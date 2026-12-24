@@ -46,8 +46,19 @@ impl Light {
         }
     }
 
-    /// A spark, half a cell in size, between dots: those that it touches share it. It covers what is there and leaves it no brighter
-    /// than itself.
+    /// A spark, a cell's half in size, between dots: those that it touches share its light.
+    pub fn spark(&mut self, x: f32, y: f32, ink: Ray, much: f32) {
+        let (x, y) = (x * 2.0 - 1.0, y - 0.5);
+        let (left, top) = (x.floor(), y.floor());
+        let (a, b) = (x - left, y - top);
+        for (dy, down) in [(0, 1.0 - b), (1, b)] {
+            for (dx, across) in [(0, 1.0 - a), (1, 1.0), (2, a)] {
+                self.add(left as i32 + dx, top as i32 + dy, ink, much * down * across);
+            }
+        }
+    }
+
+    /// The same, but it covers what is there and leaves it no brighter than itself.
     pub fn bead(&mut self, x: f32, y: f32, ink: Ray, much: f32) {
         let (x, y) = (x * 2.0 - 1.0, y - 0.5);
         let (left, top) = (x.floor(), y.floor());

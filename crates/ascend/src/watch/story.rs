@@ -137,8 +137,18 @@ pub const MAP: usize = 21;
 
 /// What is remembered of each copy, however long ago it was.
 pub struct Life {
+    /// Which of how many its set had.
+    pub i: usize,
+    pub of: usize,
+    pub fate: Fate,
+    /// Whether it ever played: some are made and never needed.
+    pub played: bool,
+    /// The depth it was made at.
+    pub from: i16,
     /// When it first played, or else when it was made.
     pub born: f64,
+    /// When it was last heard of.
+    pub end: f64,
     /// When it came to which depth, if it left its own level.
     pub trail: Trail,
 }
@@ -304,12 +314,18 @@ pub struct Story {
 }
 
 impl Life {
+    /// The depth it came to.
+    pub fn to(&self) -> i16 {
+        self.trail.last().map_or(self.from, |(_, depth)| *depth)
+    }
+
     /// The copy has played, and has come to those depths by now.
     fn played(&mut self, at: f64, begins: bool, trail: &Trail) {
         if begins {
             // It may have waited long for its turn.
-            self.born = at;
+            (self.fate, self.played, self.born) = (Fate::Playing, true, at);
         }
+        self.end = at;
         match (self.trail.is_empty(), &trail[..]) {
             (true, [(_, from), .., (_, to)]) if from != to => {
                 self.trail.clone_from(trail);
@@ -792,11 +808,17 @@ impl Story {
         };
         let copies = vec![copy; count];
         let first = self.lives.len();
-        let new = || Life {
+        let from = self.game.depth;
+        self.lives.extend((0..count).map(|i| Life {
+            i,
+            of: count,
+            fate: Fate::Waiting,
+            played: false,
+            from,
             born: at,
+            end: at,
             trail: Vec::new(),
-        };
-        self.lives.resize_with(first + count, new);
+        }));
         self.sets.push_back(Set {
             id,
             why,
@@ -834,8 +856,13 @@ impl Story {
         if over {
             return false;
         }
-        if matches!(copy.fate, Fate::Waiting | Fate::Playing) {
+        let played = matches!(copy.fate, Fate::Waiting | Fate::Playing);
+        if played {
             self.turns += (copy.stand.turn - copy.from).max(0);
+        }
+        if let Some(life) = self.lives.get_mut(set.first + who.1) {
+            life.fate = fate;
+            life.end = if played { at } else { life.end };
         }
         (copy.fate, copy.since) = (fate, at);
         if set.count(Fate::Waiting) + set.count(Fate::Playing) == 0 {

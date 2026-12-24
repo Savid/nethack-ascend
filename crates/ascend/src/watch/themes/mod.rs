@@ -54,6 +54,7 @@ themes! {
     trip,
     word,
     drop,
+    river,
 }
 
 /// The theme of that name.

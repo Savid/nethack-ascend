@@ -28,6 +28,7 @@ pieces! {
     AIR_20 "air-20",
     ALTAR_20 "altar-20",
     ALTAR_30 "altar-30",
+    ALTAR_40 "altar-40",
     AMULET_20 "amulet-20",
     AMULET_30 "amulet-30",
     DIVE_20 "dive-20",
@@ -52,7 +53,9 @@ macro_rules! heroes {
 }
 
 heroes! {
+    HEROES_16 "16",
     HEROES_24 "24",
+    HEROES_34 "34",
     HEROES_46 "46",
 }
 
