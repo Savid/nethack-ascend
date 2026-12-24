@@ -5,8 +5,9 @@ import fcntl, os, pty, re, struct, sys, termios, time
 
 ROWS, COLUMNS = 40, 132
 image, file = sys.argv[1], os.path.abspath(sys.argv[2])
-# Nothing but what downloads it.
-prepare = "apt-get update -qq && apt-get install -qq curl ca-certificates >/dev/null 2>&1; useradd -m -s /bin/bash player; exec su - player"
+# Nothing but what downloads it, and a terminal that is the user's own, as a login makes it.
+prepare = """apt-get update -qq && apt-get install -qq curl ca-certificates >/dev/null 2>&1
+useradd -m -s /bin/bash player && chown player "$(tty)" && exec su - player"""
 pid, tty = pty.fork()
 if pid == 0:
     time.sleep(0.2)
@@ -42,7 +43,10 @@ types("curl -fL file:///release/ascend -o ascend && chmod +x ascend")
 until(rb"\$ ", 60)
 began = time.time()
 types("./ascend")
-print(f"{image}: {until(rb'(?<!not )won in [^\r\n]*', 1200)}, {time.time() - began:.0f} s in all", flush=True)
+said = until(rb"(not )?won in [^\r\n]*|ascend: [^\r\n]*", 1200)
+print(f"{image}: {said}, {time.time() - began:.0f} s in all", flush=True)
+if not said.startswith("won"):
+    sys.exit(1)
 types("echo status $? size $(stty size)")
 until(rb"status 0 size %d %d" % (ROWS, COLUMNS), 10)
 types("exit")
