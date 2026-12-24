@@ -392,17 +392,13 @@ impl Held {
     /// Has `copy`, whose files are in this game's folder already, go on in its place and in its terminal, with `keys` to play on with.
     pub fn becomes(&self, copy: &mut Made, keys: &[u8]) -> Result<()> {
         let mut line = self.line();
-        let tty = std::fs::File::options()
-            .read(true)
-            .write(true)
-            .open(terminal(line.pid)?)?;
         let from = folder(copy.line.pid)?;
         // Its far end is the copy's from now on, and closes with its end.
         let (ends, lives) = UnixStream::pair()?;
-        let files = [tty.as_raw_fd(), lives.as_raw_fd()];
-        copy.line.asks(Ask::Become, &both(&from, &self.play), Some(files))?;
+        let files = |file: &UnixStream| Some([file.as_raw_fd(); 2]);
+        copy.line.asks(Ask::Become, &both(&from, &self.play), files(&lives))?;
         copy.line.types(keys)?;
-        line.asks(Ask::Leave, b"", Some([ends.as_raw_fd(), tty.as_raw_fd()]))?;
+        line.asks(Ask::Leave, b"", files(&ends))?;
         line.ended = true;
         copy.line.ended = true;
         Ok(())

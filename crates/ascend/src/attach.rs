@@ -13,6 +13,7 @@ use nethack::race::PROVED;
 use serde_json::json;
 
 use crate::game::{Dir, Game, Kept, Wires, lay_out};
+use crate::own;
 use crate::session::Session;
 use crate::system::{self, Held, folder, terminal};
 
@@ -188,6 +189,11 @@ impl Attached {
         if !std::fs::metadata(&tty)?.file_type().is_char_device() {
             return Err(Error::other(format!("process {pid} plays in no terminal")));
         }
+        // After `su` a terminal still belongs to who it was opened for, and opens for nobody else by its own name.
+        // SAFETY: the calls take plain values.
+        #[allow(unsafe_code)]
+        let own = unsafe { libc::getsid(pid) == libc::getsid(0) };
+        let tty = if own { own::TTY.into() } else { tty };
         let was = fits(&tty)?;
         let was = (was.ws_row != ROWS || was.ws_col != COLUMNS).then_some(was);
         if was.is_some() {

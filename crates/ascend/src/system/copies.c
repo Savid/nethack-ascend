@@ -29,6 +29,8 @@ struct told { int32_t pid; uint32_t taken; };
 /* Where it is asked, and where the first to ask knocks. */
 static int line = -1, door = -1;
 static int copy;
+/* The terminal of the game that its player started, which every copy keeps for the one that wins. After `su` it opens for nobody anew. */
+static int terminal[3] = {-1, -1, -1};
 static pid_t group;
 static char keys[4096];
 static size_t next, have;
@@ -146,6 +148,8 @@ static void begins(const char *from, const char *to, const int with[2]) {
     if (door >= 0)
         close(door);
     door = -1;
+    for (int fd = 0; fd < 3 && terminal[fd] < 0; fd++)
+        terminal[fd] = fcntl(fd, F_DUPFD_CLOEXEC, 3);
     int none = open("/dev/null", O_RDONLY);
     dup2(none, 0);
     dup2(with[1], 1);
@@ -220,7 +224,7 @@ static void serves(void) {
     } else if (ask.what == BECOME) {
         /* The game that was won goes on in the terminal of the one it is a copy of, in its folder and among its jobs. */
         for (int fd = 0; fd < 3; fd++)
-            dup2(with[0], fd);
+            dup2(terminal[fd], fd);
         setpgid(0, group);
         moves(words, to);
         copy = 0;

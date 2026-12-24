@@ -97,8 +97,8 @@ impl Child {
     }
 
     /// Lets the game begin, has another process of this program win it with `options`, and stays until it is left: by the player, or
-    /// with `finish` by itself, whether it was won or not.
-    pub fn play(self, options: &[String], finish: bool) -> Result<()> {
+    /// with `finish` by itself once it is won. One that ascend itself keeps, which `keeps` says, ends if it is not won too.
+    pub fn play(self, options: &[String], finish: bool, keeps: bool) -> Result<()> {
         let deaf = [libc::SIGINT, libc::SIGQUIT, libc::SIGTSTP];
         deaf.iter().for_each(|s| handle(*s, libc::SIG_IGN));
         self.resume();
@@ -120,7 +120,7 @@ impl Child {
                     log = Log::of(game).ok();
                     let won;
                     (told, won) = win(game, options)?;
-                    if !won && finish {
+                    if !won && keeps {
                         self.quit(game)?;
                         std::io::stderr().write_all(&told)?;
                         return Err(Error::other("that game is gone. Call it again for another"));
@@ -274,7 +274,7 @@ impl Log {
 /// Ends the game's own screen, its colors and its hidden cursor.
 pub const LEAVES: &str = "\x1b[H\x1b[2J\x1b[?1049l\x1b[0m\x1b[?25h";
 /// This process's own terminal.
-const TTY: &str = "/dev/tty";
+pub const TTY: &str = "/dev/tty";
 const POLL: Duration = Duration::from_millis(100);
 
 /// How this process's terminal is set.

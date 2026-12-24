@@ -137,7 +137,7 @@ fn run() -> Result<()> {
         give_up_rights()?;
         let mut game = Command::new(&all[at]);
         game.args(&all[at + 1..]);
-        return Child::start(game, libc::SIGHUP)?.play(&all[..at], finish);
+        return Child::start(game, libc::SIGHUP)?.play(&all[..at], finish, false);
     }
     if !attach {
         give_up_rights()?;
@@ -145,7 +145,7 @@ fn run() -> Result<()> {
         // Nobody but this program has played it: there is nothing to save.
         let game = Child::start(fetch::game(pick)?, libc::SIGKILL)?;
         let newer = fetch::newer();
-        game.play(&[&all[..], &["--finish".to_owned()]].concat(), true)?;
+        game.play(&[&all[..], &["--finish".to_owned()]].concat(), true, true)?;
         newer.try_iter().for_each(|told| eprintln!("ascend: {told}"));
         return Ok(());
     }
@@ -163,7 +163,7 @@ fn run() -> Result<()> {
         let options = all
             .into_iter()
             .filter(|a| a != "--attach" && pid.is_none_or(|p| *a != p.to_string()));
-        return child.play(&options.collect::<Vec<_>>(), false);
+        return child.play(&options.collect::<Vec<_>>(), false, false);
     }
     become_player(theirs)?;
     if let Some(parent) = front {
