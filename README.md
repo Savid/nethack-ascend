@@ -12,6 +12,9 @@ You press nothing. A random hero starts on the first level, gets her gear, fetch
 It runs on Linux, on x86-64 and 64-bit ARM. On both it has won on Ubuntu 22.04 and 24.04, Debian 12, Fedora 43 and Alpine 3.23. It needs a
 terminal of 80 by 24 or more. It keeps its game in `~/.local/share/ascend`.
 
+On Windows it runs in WSL: `wsl --install -d Ubuntu-24.04` once, and then the two lines inside it. On an Intel Mac it has won in a Linux
+virtual machine made with [Lima](https://lima-vm.io), though more slowly. On Apple silicon nobody has tried it yet.
+
 | `nproc` says | Random heroes who won | Time, on average | Slowest |
 | --- | --- | --- | --- |
 | 4 | 20 of 20 | 17 s | 26 s |
