@@ -5,6 +5,7 @@ use std::fmt;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::call::{self, Decision};
+use crate::kit::Goal;
 use crate::one_life;
 use crate::play::Halt;
 use crate::state::State;
@@ -18,7 +19,73 @@ pub struct Ruleset {
     /// What she does next. It is asked again before the move is played, without how the last one went: the move has to follow from the
     /// state alone, and how the last one went may only lead to [`Decision::Stuck`].
     pub next: fn(&State, Option<&Result<(), Halt>>) -> Decision,
+    /// The parts of the way, for whoever watches. They may end in another order than they stand here.
+    pub legs: &'static [Leg],
 }
+
+/// A part of the way, in words for somebody who never saw NetHack.
+pub struct Leg {
+    /// In capitals, and no more than 12 of them.
+    pub name: &'static str,
+    /// What goes on in it, in no more than 45 letters.
+    pub says: &'static str,
+    pub ends: Ends,
+    /// What is reached on the way through it, for a list with room for more than its name.
+    pub steps: &'static [(Goal, &'static str)],
+    /// What a picture of it shows, where there is one.
+    pub art: Option<Art>,
+}
+
+/// What ends a [`Leg`]. A win ends all of them.
+pub enum Ends {
+    /// All of these are reached.
+    With(&'static [Goal]),
+    /// The Amulet is out of the dungeon.
+    Out,
+}
+
+/// What themes have pictures of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Art {
+    /// The hero, in what is worn.
+    Hero,
+    /// The bell, the candelabrum and the book.
+    Relics,
+    Amulet,
+    /// The way up.
+    Climb,
+    Gods,
+}
+
+const RELICS: Leg = Leg {
+    name: "3 RELICS",
+    says: "Each relic is held by a boss",
+    ends: Ends::With(&[Goal::Bell, Goal::Candelabrum, Goal::Book]),
+    steps: &[
+        (Goal::Bell, "The bell"),
+        (Goal::Candelabrum, "Candelabrum"),
+        (Goal::Book, "The book"),
+    ],
+    art: Some(Art::Relics),
+};
+const AMULET: Leg = Leg {
+    name: "THE AMULET",
+    says: "It lies in a temple at the bottom",
+    ends: Ends::With(&[Goal::Amulet]),
+    steps: &[
+        (Goal::Square, "Secret spot"),
+        (Goal::Invocation, "Open the way"),
+        (Goal::Amulet, "The Amulet"),
+    ],
+    art: Some(Art::Amulet),
+};
+const GODS: Leg = Leg {
+    name: "THE GODS",
+    says: "Three altars, and one is the right god's",
+    ends: Ends::With(&[Goal::Ascension]),
+    steps: &[],
+    art: Some(Art::Gods),
+};
 
 /// Everything goes: the fastest way there is.
 pub const ANY: Ruleset = Ruleset {
@@ -26,6 +93,38 @@ pub const ANY: Ruleset = Ruleset {
     copies: true,
     wish_fishing: true,
     next: call::next,
+    legs: &[
+        Leg {
+            name: "GEAR UP",
+            says: "Copies try for wishes: armor, weapons, magic",
+            ends: Ends::With(&[Goal::Gear]),
+            steps: &[
+                (Goal::Wish, "First wish"),
+                (Goal::Xl, "Grow strong"),
+                (Goal::Kit, "Armor"),
+                (Goal::Gear, "Supplies"),
+            ],
+            art: Some(Art::Hero),
+        },
+        Leg {
+            steps: &[
+                (Goal::Bell, "The bell"),
+                (Goal::Valley, "Into hell"),
+                (Goal::Candelabrum, "Candelabrum"),
+                (Goal::Book, "The book"),
+            ],
+            ..RELICS
+        },
+        AMULET,
+        Leg {
+            name: "CLIMB OUT",
+            says: "Copies race the Amulet up to the surface",
+            ends: Ends::Out,
+            steps: &[],
+            art: Some(Art::Climb),
+        },
+        GODS,
+    ],
 };
 
 /// One game, played once.
@@ -34,6 +133,25 @@ pub const ONE_LIFE: Ruleset = Ruleset {
     copies: false,
     wish_fishing: false,
     next: one_life::next,
+    legs: &[
+        Leg {
+            name: "GO DOWN",
+            says: "The hero looks each level over and goes down",
+            ends: Ends::With(&[Goal::Valley]),
+            steps: &[],
+            art: None,
+        },
+        RELICS,
+        AMULET,
+        Leg {
+            name: "CLIMB OUT",
+            says: "The Amulet has to go up to the surface",
+            ends: Ends::Out,
+            steps: &[],
+            art: Some(Art::Climb),
+        },
+        GODS,
+    ],
 };
 
 /// All there are: a state written down holds only the name of its own.

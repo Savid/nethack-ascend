@@ -5,7 +5,7 @@ use super::ink::{FAINT, GAME, GRASS, GROUND, LIVE, SKY, SOFT, TEXT};
 use super::light::{letters, width};
 use super::parts::count;
 use super::story::{Fate, Story};
-use super::words::place;
+use super::words;
 
 /// Writes over a picture, on what it shows there made dark.
 pub fn over(c: &mut Canvas, x: usize, y: usize, text: &str, ink: Rgb, bold: bool) -> usize {
@@ -37,62 +37,50 @@ fn big(c: &mut Canvas, x: usize, y: usize, text: &str, ink: Rgb) -> usize {
     x + width(text)
 }
 
-pub fn draw(c: &mut Canvas, story: &Story, shades: Shades, gauge: bool) {
+pub fn draw(c: &mut Canvas, story: &Story, shades: Shades, gauge: Option<f32>) {
     let (w, h) = (c.w, c.h);
-    let seconds = story.won.unwrap_or(story.now);
+    // Once all is won it goes, for the picture of that to come.
+    let gone = story.won.map_or(0.0, |won| (story.now - won) * 4.0);
+    if gone >= 1.0 {
+        return;
+    }
+    let seconds = story.time();
+    let dim = |ink: Rgb| ink.toward(GROUND, gone);
     // Of large digits only blocks can be read.
     let roomy = h >= 34 && shades.unicode;
-    if story.won.is_none() {
-        // The time.
-        let end = if roomy {
-            big(c, 2, 1, &format!("{seconds:.1}"), TEXT)
-        } else {
-            over(c, 1, 0, &format!("{seconds:.1}"), TEXT, true)
-        };
-        if !roomy {
-            over(c, end + 1, 0, "s", SOFT, false);
-        }
-        let playing = story
-            .sets
-            .iter()
-            .filter(|s| !s.aside && s.ended.is_none_or(|t| story.now - t < 0.3))
-            .map(|s| {
-                if s.ended.is_some() {
-                    s.copies.len()
-                } else {
-                    s.count(Fate::Playing) + s.count(Fate::Back)
-                }
-            })
-            .max()
-            .unwrap_or(0);
-        let what = story.said.map_or("Looking at the game", |(said, _)| said.0);
-        let y = h - 2;
-        over(c, 2, y, what, GAME, true);
-        let tries = match story.said {
-            Some((said, _)) if said == super::words::RESTORED => {
-                "The game goes on from a copy put aside earlier".to_owned()
-            }
-            _ if playing > 1 => format!("{playing} copies try it at once, the best one goes on"),
-            _ => String::new(),
-        };
-        over(c, 2, y + 1, &tries, SOFT, false);
-        let made = format!("{} copies so far", count(story.made));
-        over(
-            c,
-            w - 2 - made.len() - usize::from(gauge) * 8,
-            y + 1,
-            &made,
-            LIVE.toward(GROUND, 0.2),
-            false,
-        );
+    // The time.
+    let end = if roomy {
+        big(c, 2, 1, &format!("{seconds:.1}"), dim(TEXT))
+    } else {
+        over(c, 1, 0, &format!("{seconds:.1}"), dim(TEXT), true)
+    };
+    if !roomy {
+        over(c, end + 1, 0, "s", dim(SOFT), false);
     }
-    if gauge {
-        deep(c, story);
+    if let Some((said, since)) = story.said.filter(|_| story.won.is_none()) {
+        // New words come out of the dark.
+        let new = |ink: Rgb| GROUND.toward(ink, 0.3 + (story.now - since) * 4.0);
+        let tries = match said {
+            words::RESTORED => "The game goes on from a copy put aside earlier",
+            _ if story.hero.rules.copies => "Many copies try it at once, the best one goes on",
+            _ => "One hero, one life",
+        };
+        over(c, 2, h - 2, said.0, new(GAME), true);
+        over(c, 2, h - 1, tries, SOFT, false);
+    }
+    if story.hero.rules.copies {
+        let made = format!("{} copies so far", count(story.made));
+        let left = w - 2 - made.len() - if gauge.is_some() { 8 } else { 0 };
+        over(c, left, h - 1, &made, dim(LIVE.toward(GROUND, 0.2)), false);
+    }
+    if let Some(depth) = gauge {
+        deep(c, story, depth, gone);
     }
 }
 
 /// How deep the game and its copies are, along the right edge.
-fn deep(c: &mut Canvas, story: &Story) {
+fn deep(c: &mut Canvas, story: &Story, depth: f32, gone: f64) {
+    let dim = |ink: Rgb| ink.toward(GROUND, gone);
     let (x, top, high) = (c.w - 3, 1, c.h - 3);
     let row = |d: f64| top + ((d + 4.0) / 55.0 * (high - 1) as f64).round() as usize;
     let lowest = story.track.iter().map(|t| t.1).max().unwrap_or(1);
@@ -110,11 +98,11 @@ fn deep(c: &mut Canvas, story: &Story) {
             x,
             y,
             "│",
-            ink.toward(GROUND, if known && y >= row(1.0) { 0.35 } else { 0.55 }),
+            dim(ink).toward(GROUND, if known && y >= row(1.0) { 0.35 } else { 0.55 }),
             false,
         );
     }
-    over(c, x, row(1.0), "┼", GRASS, false);
+    over(c, x, row(1.0), "┼", dim(GRASS), false);
     let mut there = vec![0usize; c.h];
     for copy in story
         .sets
@@ -127,10 +115,10 @@ fn deep(c: &mut Canvas, story: &Story) {
         }
     }
     for (y, n) in there.into_iter().enumerate().filter(|(_, n)| *n > 0) {
-        over(c, x, y, if n > 3 { "●" } else { "•" }, LIVE, true);
+        over(c, x, y, if n > 3 { "●" } else { "•" }, dim(LIVE), true);
     }
-    let y = row(f64::from(story.game.depth));
-    over(c, x, y, "★", GAME, true);
-    let name = place(story.game.depth);
-    over(c, x - 1 - name.chars().count(), y, &name, GAME, true);
+    let y = row(f64::from(depth));
+    over(c, x, y, "★", dim(GAME), true);
+    let name = story.place(story.game.depth, story.game.level).full;
+    over(c, x - 1 - name.chars().count(), y, &name, dim(GAME), true);
 }

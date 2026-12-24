@@ -1,8 +1,11 @@
-//! A picture for each of the five steps, lit by what this run has done.
+//! The pictures that legs may have, lit by what this run has done.
 
-use crate::watch::canvas::{Canvas, Colours, Rgb};
+use nethack::ruleset::Art;
+
+use crate::watch::canvas::{Canvas, Colours, Rgb, Shades};
 use crate::watch::ink::{DEAD, FAINT, GAME, GRASS, LIVE, TEXT};
-use crate::watch::story::{Fate, Slot, Story};
+use crate::watch::parts::{eased, large, tall};
+use crate::watch::story::{Slot, Story};
 
 pub const W: usize = 14;
 /// In rows of cells.
@@ -144,41 +147,41 @@ fn dots(
     }
 }
 
-/// How high up the copy is that came furthest with the Amulet, or the game itself.
-fn highest(story: &Story) -> i16 {
-    let copies = story.away().into_iter().flat_map(|set| &set.copies);
-    let living = copies.filter(|copy| copy.fate != Fate::Died);
-    living
-        .map(|copy| copy.stand.depth)
-        .chain([story.game.depth])
-        .min()
-        .unwrap_or(1)
-}
-
-/// Draws the picture of a step, from 0.
-pub fn draw(c: &mut Canvas, x: usize, y: usize, scale: usize, i: usize, story: &Story, colours: Colours) {
-    let now = story.done();
-    let begun = now >= i;
-    let bare = Dot::Bare(if now == i || i == 0 {
-        Rgb(66, 76, 106)
-    } else {
-        Rgb(42, 49, 70)
-    });
-    // What is new is white for a moment.
-    let lit = |ink: Rgb, since: Option<f64>| {
-        since.map_or(bare, |t| {
-            Dot::Done(ink.toward(Rgb(255, 255, 255), 1.0 - (story.now - t) * 2.0))
-        })
+/// Draws the picture of a leg, or its number where there is none.
+pub fn draw(c: &mut Canvas, x: usize, y: usize, scale: usize, i: usize, story: &Story, shades: Shades) {
+    const DARK: Rgb = Rgb(42, 49, 70);
+    const NEXT: Rgb = Rgb(66, 76, 106);
+    const WHITE: Rgb = Rgb(255, 255, 255);
+    let (colours, ended) = (shades.colours, story.ended(i));
+    let few = !matches!(colours, Colours::All | Colours::Many);
+    // It comes forward as its leg begins, and has its last colours once that ended.
+    let ends = ended.map_or(0.0, |at| eased(story.now, at, 0.4));
+    let begun = match ended {
+        Some(_) => 1.0,
+        None if story.leg() == i => eased(story.now, story.began(), 0.4),
+        None => 0.0,
     };
-    let (at, bell, candles, book, amulet) = (
-        (x, y),
-        story.when("bell"),
-        story.when("candelabrum"),
-        story.when("book"),
-        story.when("amulet"),
-    );
-    match i {
-        0 => dots(c, at, scale, colours, &HERO, |ch, _| {
+    let bare = if i == 0 { NEXT } else { DARK.toward(NEXT, begun) };
+    // Something gets its colour with a gleam, once that is `part` of the way.
+    let gets = |ink: Rgb, part: f64| match part {
+        ..=0.0 => Dot::Bare(bare),
+        _ if few => Dot::Done(ink),
+        _ => Dot::Done(bare.toward(ink, part).toward(WHITE, 2.4 * part * (1.0 - part))),
+    };
+    // A thing that is won lights up from its foot to its head.
+    let lit = |ink: Rgb, since: Option<f64>, row: usize, (head, foot): (usize, usize)| {
+        let gone = since.map_or(0.0, |since| eased(story.now, since, 0.6));
+        let up = (foot - row.min(foot)) as f64 / (foot - head) as f64;
+        gets(ink, ((gone * 1.4 - up) / 0.4).clamp(0.0, 1.0))
+    };
+    let at = (x, y);
+    let Some(art) = story.legs()[i].art else {
+        let ink = FAINT.toward(LIVE, begun).toward(GAME, ends);
+        let middle = (x + W * scale / 2, y + (H * scale - tall(2 * scale)) / 2);
+        return large(c, shades, middle, 2 * scale, &(i + 1).to_string(), ink, 1.0);
+    };
+    match art {
+        Art::Hero => dots(c, at, scale, colours, &HERO, |ch, _| {
             let (slot, ink) = match ch {
                 b'.' => return None,
                 // The nearest of sixteen to skin is red.
@@ -194,61 +197,64 @@ pub fn draw(c: &mut Canvas, x: usize, y: usize, scale: usize, i: usize, story: &
                 b'O' => (Slot::Feet, Rgb(196, 148, 82)),
                 _ => (Slot::Weapon, Rgb(240, 244, 255)),
             };
-            let worn = story.worn.iter().rev().find(|(t, _)| t.slot == slot);
-            Some(lit(ink, worn.map(|(_, since)| *since)))
+            let since = story.dressed(slot);
+            Some(gets(ink, since.map_or(0.0, |since| eased(story.now, since, 0.5))))
         }),
-        1 => dots(c, at, scale, colours, &RELICS, |ch, _| {
-            Some(match ch {
-                b'a' => lit(Rgb(214, 158, 62), bell),
-                b'A' => lit(Rgb(255, 214, 120), bell),
-                b'd' => lit(Rgb(150, 104, 44), bell),
-                b'h' => lit(Rgb(255, 150, 70), candles),
-                b'i' => lit(Rgb(236, 236, 226), candles),
-                b'c' => lit(Rgb(214, 158, 62), candles),
-                b'p' => lit(Rgb(130, 88, 196), book),
-                b'P' => lit(Rgb(86, 56, 140), book),
-                b'y' => lit(Rgb(255, 214, 120), book),
-                b'q' => lit(Rgb(236, 236, 226), book),
+        Art::Relics => {
+            let [bell, candles, book] = ["bell", "candelabrum", "book"].map(|goal| story.when(goal));
+            dots(c, at, scale, colours, &RELICS, |ch, row| {
+                let (ink, since, ends) = match ch {
+                    b'a' => (Rgb(214, 158, 62), bell, (0, 7)),
+                    b'A' => (Rgb(255, 214, 120), bell, (0, 7)),
+                    b'd' => (Rgb(150, 104, 44), bell, (0, 7)),
+                    b'h' => (Rgb(255, 150, 70), candles, (0, 7)),
+                    b'i' => (Rgb(236, 236, 226), candles, (0, 7)),
+                    b'c' => (Rgb(214, 158, 62), candles, (0, 7)),
+                    b'p' => (Rgb(130, 88, 196), book, (9, 15)),
+                    b'P' => (Rgb(86, 56, 140), book, (9, 15)),
+                    b'y' => (Rgb(255, 214, 120), book, (9, 15)),
+                    b'q' => (Rgb(236, 236, 226), book, (9, 15)),
+                    _ => return None,
+                };
+                Some(lit(ink, since, row, ends))
+            });
+        }
+        Art::Amulet => dots(c, at, scale, colours, &AMULET, |ch, row| {
+            let ink = match ch {
+                b'o' => Rgb(214, 158, 62),
+                b'O' => Rgb(255, 214, 120),
+                b'r' => DEAD,
+                b'R' => Rgb(255, 170, 176),
                 _ => return None,
-            })
-        }),
-        2 => dots(c, at, scale, colours, &AMULET, |ch, _| {
-            Some(match ch {
-                b'o' => lit(Rgb(214, 158, 62), amulet),
-                b'O' => lit(Rgb(255, 214, 120), amulet),
-                b'r' => lit(DEAD, amulet),
-                b'R' => lit(Rgb(255, 170, 176), amulet),
-                _ => return None,
-            })
-        }),
-        3 => {
-            // As high as the copy is that came furthest, and gold once the game is there.
-            let from = f64::from(story.trail.iter().map(|(_, d)| *d).max().unwrap_or(50).max(2));
-            let up = match now {
-                3 => 1.0 - (f64::from(highest(story)).max(0.0) / from),
-                4.. => 1.0,
-                _ => 0.0,
             };
-            let full = (16.0 * (1.0 - up)).floor().min(15.0);
+            Some(lit(ink, story.when("amulet"), row, (0, 15)))
+        }),
+        Art::Climb => {
+            // As high as the copy is that came furthest, and gold once the game is there.
+            let ink = LIVE.toward(GAME, ends);
             dots(c, at, scale, colours, &CLIMB, |ch, row| {
+                let part = (16.0 * story.climbed - (15 - row) as f64).clamp(0.0, 1.0);
                 Some(match ch {
-                    b'#' if begun && row as f64 >= full => Dot::Done(if now > 3 { GAME } else { LIVE }),
-                    b'#' => bare,
-                    b'g' if begun => Dot::Done(GRASS),
-                    b'g' => bare,
-                    b'e' if begun => Dot::Done(Rgb(92, 72, 58)),
+                    b'#' if few && part < 0.5 => Dot::Bare(bare),
+                    b'#' if part > 0.0 => Dot::Done(bare.toward(ink, part)),
+                    b'#' => Dot::Bare(bare),
+                    b'g' if begun > 0.0 => Dot::Done(bare.toward(GRASS, begun)),
+                    b'g' => Dot::Bare(bare),
+                    b'e' if begun > 0.0 => Dot::Done(Rgb(28, 32, 47).toward(Rgb(92, 72, 58), begun)),
                     b'e' => Dot::Bare(Rgb(28, 32, 47)),
                     _ => return None,
                 })
             });
         }
-        _ => dots(c, at, scale, colours, &GODS, |ch, _| {
-            Some(match (ch, now) {
-                (b'.', _) => return None,
-                (b'S', 5) => lit(Rgb(255, 232, 150), story.won),
-                (b's', 5) => lit(GAME, story.won),
-                (b't', 4..) => Dot::Done(TEXT),
-                _ => bare,
+        Art::Gods => dots(c, at, scale, colours, &GODS, |ch, _| {
+            // First the sun, and then its rays.
+            let won = |after: f64| ended.map_or(0.0, |ended| eased(story.now, ended + after, 0.5));
+            Some(match ch {
+                b'S' => gets(Rgb(255, 232, 150), won(0.0)),
+                b's' => gets(GAME, won(0.25)),
+                b't' if begun > 0.0 => Dot::Done(bare.toward(TEXT, begun)),
+                b't' => Dot::Bare(bare),
+                _ => return None,
             })
         }),
     }

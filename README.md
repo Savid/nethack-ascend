@@ -2,7 +2,10 @@
 
 **A random hero wins NetHack in your terminal, in about 20 seconds, while you watch.**
 
-<p align="center"><img src="docs/win.svg" width="100%" alt="A real game of NetHack, won in 16.6 seconds: copies of the game try everything, and the one that worked goes on"></p>
+<p align="center"><picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="docs/win-still.svg">
+<img src="docs/win.svg" width="100%" alt="NetHack gives its hero one life. To win, the hero fetches an Amulet from 49 levels down and takes it up to the gods. ascend copies the running game, each copy tries its luck, and the best one goes on. This game was won in 20.6 seconds with 5,818 copies, of which 179 died.">
+</picture></p>
 
 ## Run it
 
@@ -11,7 +14,7 @@ curl -fsSL https://raw.githubusercontent.com/Savid/nethack-ascend/master/get.sh 
 ./ascend
 ```
 
-You press nothing. It runs on Linux and on Macs.
+You press nothing, but Enter changes how it looks. It runs on Linux and on Macs.
 
 ## How it works
 

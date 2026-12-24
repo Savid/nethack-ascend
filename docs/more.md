@@ -2,17 +2,16 @@
 
 ## What you see
 
-NetHack as it's played, its copies, and how far there is to go. Every run looks different, because `ascend` picks one of its themes. Your
-terminal has to be at least 80 by 24, and a bigger one shows more.
+NetHack as it's played, its copies, and how far there is to go. Your terminal has to be at least 80 by 24, and a bigger one shows more.
 
 | | |
 | --- | --- |
 | `./ascend --plain` | NetHack alone, without the copies on its map |
-| `./ascend --theme NAME` | How it looks. `./ascend --themes` lists what there is, and [themes](themes.md) says how to make one |
+| `./ascend --theme NAME` | How it looks. `--theme random` picks one, `./ascend --themes` lists what there is, and [themes](themes.md) says how to make one |
 | `./ascend --pick` | You choose the hero |
 | `./ascend --help` | All options |
 
-Ctrl-C stops it.
+Enter changes to the next theme at any moment, and Ctrl-C stops it.
 
 ## A game of your own
 
@@ -28,7 +27,8 @@ it's won, the end is yours to read. If you press Ctrl-C, your game goes on from 
 
 ## One life
 
-`./ascend --rules one-life` plays without copies, saves or fishing for wishes. No hero has won that way yet.
+`./ascend --rules one-life` plays without copies, saves or fishing for wishes. No hero has won that way yet. Most die within seconds, so
+you see it slowed down, in a minute at most, and Space shows it faster. The time on the screen is the real one.
 
 ## When a game gets stuck
 

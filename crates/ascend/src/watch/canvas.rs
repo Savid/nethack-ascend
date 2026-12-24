@@ -2,6 +2,13 @@
 
 use std::fmt::Write;
 
+use super::ink::LIVE;
+
+/// How far a thing has come that sets off fast and arrives slowly, `part` of the time it takes gone by.
+pub fn ease(part: f64) -> f64 {
+    1.0 - (1.0 - part.clamp(0.0, 1.0)).powi(3)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
 
@@ -209,6 +216,99 @@ impl Canvas {
         }
     }
 
+    /// As it is `part` of the way from another screen of its size to this: from left to right one cell after another goes over, though not in
+    /// a line, and glows as it does.
+    pub fn after(&mut self, from: &Canvas, part: f64) {
+        const RAGGED: f64 = 0.45;
+        const GLOWS: f64 = 0.12;
+        if (from.w, from.h) != (self.w, self.h) {
+            return;
+        }
+        let part = ease(part) * (1.0 + GLOWS);
+        for (i, (cell, old)) in self.cells.iter_mut().zip(&from.cells).enumerate() {
+            // It looks like chance, and is the same each time.
+            let ragged = (i * 7919 % 1009) as f64 / 1009.0;
+            let turn = (i % self.w) as f64 / self.w as f64 * (1.0 - RAGGED) + ragged * RAGGED;
+            if part <= turn {
+                *cell = *old;
+            } else {
+                let glow = 0.6 * (1.0 - (part - turn) / GLOWS).max(0.0);
+                (cell.ink, cell.ground) = (cell.ink.toward(LIVE, glow), cell.ground.toward(LIVE, glow * 0.6));
+            }
+        }
+    }
+
+    /// Moves the rows of what is `shown` to the left where most of this is the same but for that, and says what makes a terminal do so. That
+    /// is a few bytes for a row that would otherwise be written anew.
+    fn slide(&self, shown: &mut Canvas) -> String {
+        const SAVES: usize = 12;
+        let mut out = String::new();
+        if (shown.w, shown.h) != (self.w, self.h) || self.w < SAVES {
+            return out;
+        }
+        for (y, (new, old)) in self
+            .cells
+            .chunks(self.w)
+            .zip(shown.cells.chunks_mut(self.w))
+            .enumerate()
+            // The last one ends in a corner that is never written.
+            .take(self.h.saturating_sub(1))
+        {
+            let differ = |by: usize| new.iter().zip(&old[by..]).filter(|(a, b)| a != b).count() + by;
+            let still = differ(0);
+            let Some(by) = [1, 2]
+                .into_iter()
+                .min_by_key(|by| differ(*by))
+                .filter(|by| differ(*by) + SAVES < still)
+            else {
+                continue;
+            };
+            let _ = write!(out, "\x1b[{};1H\x1b[{by}P", y + 1);
+            old.rotate_left(by);
+            // Whatever comes in at the right is no character of ours.
+            old[self.w - by..].iter_mut().for_each(|cell| cell.ch = '\0');
+        }
+        out
+    }
+
+    /// Leaves each cell as it is `shown` where no eye would tell the two apart. In a picture that moves slowly that is most of them, and
+    /// none of those has to be written. Once a cell rests an eye finds the least speck, and it is no longer left.
+    fn settle(&mut self, shown: &Canvas, before: Option<&Canvas>) {
+        const SEEN: u8 = 11;
+        if (shown.w, shown.h) != (self.w, self.h) {
+            return;
+        }
+        let near = |Rgb(r, g, b): Rgb, Rgb(x, y, z): Rgb| r.abs_diff(x).max(g.abs_diff(y)).max(b.abs_diff(z)) < SEEN;
+        // The colour of a dot of a cell that is made of four, whichever of its two inks that is.
+        let dots = |cell: &Cell| {
+            let bits = QUARTERS.iter().position(|sign| *sign == cell.ch && *sign != ' ')?;
+            Some([0, 1, 2, 3].map(|dot| if bits >> dot & 1 == 1 { cell.ink } else { cell.ground }))
+        };
+        for (i, (cell, old)) in self.cells.iter_mut().zip(&shown.cells).enumerate() {
+            if before.is_some_and(|before| before.cells.get(i) == Some(cell)) {
+                continue;
+            }
+            let alike = match (dots(cell), dots(old)) {
+                (Some(new), Some(old)) => new.into_iter().zip(old).all(|(a, b)| near(a, b)),
+                _ => {
+                    (cell.ch, cell.bold, cell.filled) == (old.ch, old.bold, old.filled)
+                        && near(cell.ink, old.ink)
+                        && near(cell.ground, old.ground)
+                }
+            };
+            if alike {
+                *cell = *old;
+            }
+        }
+    }
+
+    /// How much of it is another than in a screen of its size.
+    #[cfg(test)]
+    pub fn apart(&self, other: &Canvas) -> f64 {
+        let other = self.cells.iter().zip(&other.cells).filter(|(a, b)| a != b).count();
+        other as f64 / self.cells.len() as f64
+    }
+
     /// It without what is under its first `rows`.
     pub fn cut(mut self, rows: usize) -> Canvas {
         self.h = self.h.min(rows);
@@ -230,7 +330,7 @@ impl Canvas {
             for cell in &row[..end] {
                 let look = Cell { ch: ' ', ..*cell };
                 if shades.colours != Colours::None && pen != Some(look) {
-                    pick(look, shades.colours, &mut out);
+                    pick(look, pen, shades.colours, &mut out);
                     pen = Some(look);
                 }
                 out.push(self.sign(cell, shades));
@@ -267,6 +367,17 @@ impl Canvas {
         }
     }
 
+    /// The bytes that make a terminal that has `shown` something show this, as few as will do. What nobody would see the difference of is
+    /// left on both as it was, till it rests: what is the same as in the picture `before` is shown exactly.
+    pub fn change(&mut self, shown: Option<&mut Canvas>, before: Option<&Canvas>, shades: Shades) -> String {
+        let Some(shown) = shown else {
+            return self.draw(None, shades);
+        };
+        let slid = self.slide(shown);
+        self.settle(shown, before);
+        slid + &self.draw(Some(shown), shades)
+    }
+
     /// The bytes that make a terminal that shows `from`, or who knows what, show this.
     pub fn draw(&self, from: Option<&Canvas>, shades: Shades) -> String {
         let from = from.filter(|f| f.w == self.w && f.h == self.h);
@@ -277,14 +388,16 @@ impl Canvas {
             if from.is_some_and(|f| f.cells[i] == *cell) {
                 continue;
             }
-            if at != i || i % self.w == 0 {
+            if i > at && at % self.w > 0 && i / self.w == at / self.w {
+                let _ = write!(out, "\x1b[{}C", i - at);
+            } else if at != i || i % self.w == 0 {
                 let _ = write!(out, "\x1b[{};{}H", i / self.w + 1, i % self.w + 1);
             }
             // A blank looks the same in any ink.
             let look = Cell { ch: ' ', ..*cell };
             let same = |p: Cell| cell.ch == ' ' && !cell.filled && !p.filled && p.ground == cell.ground;
             if pen != Some(look) && !pen.is_some_and(same) {
-                pick(look, shades.colours, &mut out);
+                pick(look, pen, shades.colours, &mut out);
                 pen = Some(look);
             }
             out.push(self.sign(cell, shades));
@@ -294,24 +407,47 @@ impl Canvas {
     }
 }
 
-fn pick(look: Cell, colours: Colours, out: &mut String) {
-    out.push_str(if look.bold { "\x1b[0;1" } else { "\x1b[0" });
-    let (ink, ground) = if look.filled {
-        (look.ground, look.ink)
-    } else {
-        (look.ink, look.ground)
-    };
-    let reversed = if look.filled { ";7" } else { "" };
-    let _ = match colours {
-        Colours::All => {
-            let (Rgb(r, g, b), Rgb(x, y, z)) = (ink, ground);
-            write!(out, ";38;2;{r};{g};{b};48;2;{x};{y};{z}m")
+/// Changes from one look to another. Only what differs is said: over a slow line that is most of what a moving picture takes.
+fn pick(look: Cell, was: Option<Cell>, colours: Colours, out: &mut String) {
+    let same = was.filter(|was| (was.bold, was.filled) == (look.bold, look.filled));
+    let sides = |look: Cell| {
+        if look.filled {
+            (look.ground, look.ink)
+        } else {
+            (look.ink, look.ground)
         }
-        Colours::Many => write!(out, ";38;5;{};48;5;{}m", of_many(ink), of_many(ground)),
-        // The ground stays the player's own.
-        Colours::Sixteen => write!(out, ";{}{reversed}m", of_sixteen(look.ink)),
-        Colours::None => write!(out, "{reversed}m"),
     };
+    let (ink, ground) = sides(look);
+    let mut said = 0;
+    let mut say = |part: std::fmt::Arguments| {
+        let _ = write!(out, "{}{part}", if said > 0 { ";" } else { "\x1b[" });
+        said += 1;
+    };
+    if same.is_none() {
+        say(format_args!("{}", if look.bold { "0;1" } else { "0" }));
+    }
+    let same = same.map(sides);
+    match colours {
+        Colours::All | Colours::Many => {
+            for (code, now, was) in [(38, ink, same.map(|s| s.0)), (48, ground, same.map(|s| s.1))] {
+                let Rgb(r, g, b) = now;
+                match colours {
+                    _ if was == Some(now) => {}
+                    Colours::All => say(format_args!("{code};2;{r};{g};{b}")),
+                    _ => say(format_args!("{code};5;{}", of_many(now))),
+                }
+            }
+        }
+        // The ground stays the player's own.
+        Colours::Sixteen if look.filled => say(format_args!("{};7", of_sixteen(look.ink))),
+        Colours::Sixteen => say(format_args!("{}", of_sixteen(look.ink))),
+        Colours::None if look.filled => say(format_args!("7")),
+        Colours::None => {}
+    }
+    // Nothing said would undo all.
+    if said > 0 {
+        out.push('m');
+    }
 }
 
 /// The nearest of 256 colours: one of a cube of 6 by 6 by 6, or a grey.

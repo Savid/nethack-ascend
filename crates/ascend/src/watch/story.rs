@@ -3,9 +3,12 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use nethack::geom::Branch;
+use nethack::kit::Goal;
+use nethack::ruleset::{self, Ends, Leg, Ruleset};
 use serde::{Deserialize, Serialize};
 
-use super::words::{self, ROUTE, Said};
+use super::words::{self, Place, Said};
 
 pub const COLS: usize = 80;
 pub const ROWS: usize = 24;
@@ -116,7 +119,11 @@ pub enum Event {
     },
     /// The game was granted a wish for this.
     Wished(String),
+    /// The game that is shown is over, and how, in NetHack's own words. It may be gone back to.
+    Fell(String),
     Won,
+    /// All is over and not won, and why.
+    Over(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -136,6 +143,7 @@ pub type Track = Vec<(f64, i16, u8, u8)>;
 pub const MAP: usize = 21;
 
 /// What is remembered of each copy, however long ago it was.
+#[derive(Clone)]
 pub struct Life {
     /// Which of how many its set had.
     pub i: usize,
@@ -154,10 +162,13 @@ pub struct Life {
 }
 
 /// The map of a level as it was last seen.
+#[derive(Clone)]
 pub struct Floor {
     pub cells: Box<[Glyph; COLS * MAP]>,
     /// Whether the game itself was there, and not only copies.
     pub own: bool,
+    /// When it was first seen.
+    pub since: f64,
     level: u32,
 }
 
@@ -182,11 +193,11 @@ pub struct Copy {
     pub cause: String,
 }
 
-/// The nearest a hero came to death: health, the most it could be, and the depth.
-pub type Low = Option<(i32, i32, i16)>;
+/// The nearest a hero came to death: health, the most it could be, and the depth and the level.
+pub type Low = Option<(i32, i32, i16, u32)>;
 
 fn lower(a: Low, b: Low) -> Low {
-    let part = |l: &(i32, i32, i16)| f64::from(l.0) / f64::from(l.1.max(1));
+    let part = |l: &(i32, i32, i16, u32)| f64::from(l.0) / f64::from(l.1.max(1));
     a.into_iter().chain(b).min_by(|a, b| part(a).total_cmp(&part(b)))
 }
 
@@ -198,6 +209,7 @@ pub struct Trace {
     pub died: f64,
 }
 
+#[derive(Clone)]
 pub struct Set {
     pub id: u64,
     pub why: &'static str,
@@ -219,27 +231,15 @@ impl Set {
     }
 }
 
-/// The five steps of a win.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Step {
-    /// The hero wishes for what it needs.
-    Gear,
-    /// It wins the bell, the candelabrum and the book from those who have them.
-    Keys,
-    /// It takes the Amulet from the lowest level.
-    Amulet,
-    /// It climbs to the surface with that.
-    Climb,
-    /// It brings it to its god, through four worlds.
-    Gods,
-}
-
 /// Who plays: the hero in words, the god it plays for, and who has the Bell.
 #[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Hero {
     pub is: String,
     pub god: Option<String>,
     pub nemesis: &'static str,
+    /// What it plays by. A record that says none is of any%.
+    #[serde(default, serialize_with = "ruleset::write", deserialize_with = "ruleset::read")]
+    pub rules: &'static Ruleset,
 }
 
 /// The way a line went, and the nearest it came to death.
@@ -250,13 +250,26 @@ struct Way {
     lowest: Low,
 }
 
+/// Where a window on the map looks, in columns and rows of NetHack's screen.
+#[derive(Clone, Copy, Default)]
+pub struct Eye {
+    pub x: f64,
+    pub y: f64,
+    /// Whose map it is, and which level.
+    on: (Option<Who>, u32),
+    /// Since when it is that.
+    pub since: f64,
+}
+
 /// How many sets are remembered whole. Of those before them only the paths are.
 const SETS: usize = 80;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Story {
     /// The time, which goes on when all is won.
     pub now: f64,
+    /// When it was last moved on.
+    ticked: f64,
     /// What goes on in words, and since when: it stands long enough to be read.
     pub said: Option<(Said, f64)>,
     pub game: Stand,
@@ -270,6 +283,8 @@ pub struct Story {
     pub track: Track,
     /// Every copy that was made, in that order.
     pub lives: Vec<Life>,
+    /// The depth of Gehennom's first level, and the deepest that anybody came to in it before the way to the last was opened.
+    hell: (Option<i16>, u32),
     /// The levels that were seen, by their depth.
     pub floors: BTreeMap<i16, Floor>,
     /// The ways of copies that left their level, and what became of them.
@@ -278,7 +293,7 @@ pub struct Story {
     pub reached: Vec<(String, f64)>,
     goals: BTreeMap<u32, Vec<String>>,
     /// The games among those that are over.
-    lost: Vec<u32>,
+    ended: Vec<u32>,
     /// When each goal was last reached, by whichever game.
     when: BTreeMap<String, f64>,
     pub hero: Hero,
@@ -305,12 +320,30 @@ pub struct Story {
     /// What killed the last one that the game named a killer of.
     pub killer: Option<(String, f64)>,
     pub won: Option<f64>,
+    /// How the hero died, till another one plays on.
+    pub fell: Option<String>,
+    /// When all was over without a win, and why.
+    pub lost: Option<(f64, String)>,
+    /// Where it is shown more slowly than it was played: when what was shown, and when that was in the game's own time.
+    slowed: Vec<(f64, f64)>,
     /// Each time that a game was gone back to.
     pub restored: Vec<f64>,
     /// The copy that is furthest up while the game waits for those on other levels, and since when that one is followed.
     pub ahead: Option<(Who, f64)>,
-    /// How the last moments of each step stood: as much of the story as the map of them shows.
-    pub moments: [Vec<Story>; 5],
+    /// Where a window on the map looks. It follows the hero that is shown, once that is well off its middle.
+    pub eye: Eye,
+    /// The picture of the map that stands a little longer, where the next came too soon after it.
+    still: Option<Box<Story>>,
+    /// How many copies play, as a number that stands long enough to be read: the most there were over the time before.
+    pub busy: usize,
+    /// The most there were since, and since when.
+    most: (usize, f64),
+    /// How far up the copies are with the Amulet, from 0 to 1. It glides there.
+    pub climbed: f64,
+    /// Since when something is worn at each place, and till when.
+    dressed: Vec<(Slot, f64, Option<f64>)>,
+    /// How the last moments of each leg stood: as much of the story as the map of them shows.
+    pub moments: Vec<Vec<Story>>,
 }
 
 impl Life {
@@ -337,6 +370,12 @@ impl Life {
     }
 }
 
+/// The branch of a [`Stand::level`], and its number there.
+fn apart(level: u32) -> (Branch, u32) {
+    let branch = u8::try_from(level >> 8).unwrap_or(u8::MAX);
+    (branch.into(), level & 255)
+}
+
 /// Notes a depth. One that stays is kept as it was first and last seen.
 fn step(trail: &mut Trail, at: f64, depth: i16) {
     match trail[..] {
@@ -353,7 +392,7 @@ impl Story {
         }
     }
 
-    /// When a goal of [`ROUTE`] was reached by a game that still plays.
+    /// When a goal was reached by a game that still plays.
     pub fn when(&self, goal: &str) -> Option<f64> {
         self.reached
             .iter()
@@ -361,46 +400,127 @@ impl Story {
             .map(|(_, at)| *at)
     }
 
-    /// The step that goes on.
-    pub fn step(&self) -> Step {
-        match () {
-            () if self.when("amulet").is_some() && self.game.depth <= 0 => Step::Gods,
-            () if self.when("amulet").is_some() => Step::Climb,
-            () if self.when("book").is_some() => Step::Amulet,
-            () if self.when("gear").is_some() => Step::Keys,
-            () => Step::Gear,
+    /// The same by the rules' own name for it.
+    pub fn reached(&self, goal: Goal) -> Option<f64> {
+        self.when(&format!("{goal:?}").to_lowercase())
+    }
+
+    /// The parts of the way, by the ruleset that is played.
+    pub fn legs(&self) -> &'static [Leg] {
+        self.hero.rules.legs
+    }
+
+    /// The leg that goes on: the first that has not ended. Later ones may have. After a win it is one past the last.
+    pub fn leg(&self) -> usize {
+        let legs = self.legs();
+        let goes_on = |i: &usize| self.ended(*i).is_none();
+        (0..legs.len()).find(goes_on).unwrap_or(legs.len())
+    }
+
+    /// When a leg ended.
+    pub fn ended(&self, leg: usize) -> Option<f64> {
+        let ends = match self.legs()[leg].ends {
+            Ends::With(goals) => {
+                let mut all = goals.iter().map(|goal| self.reached(*goal));
+                all.try_fold(0.0, |last, at| Some(f64::max(last, at?)))
+            }
+            Ends::Out => self.when("amulet").and_then(|got| {
+                let mut after = self.trail.iter().filter(|(at, _)| *at > got);
+                after.find(|(_, depth)| *depth <= 0).map(|(at, _)| *at)
+            }),
+        };
+        ends.or(self.won)
+    }
+
+    /// How long a leg that has ended took, since the one that ended before it. Of those that end at once the first has all of that time.
+    pub fn took(&self, leg: usize) -> Option<f64> {
+        let ended = self.ended(leg)?;
+        let ends = (0..self.legs().len()).filter_map(|i| Some((self.ended(i)?, i)));
+        let before = ends.filter(|end| *end < (ended, leg)).map(|(at, _)| at);
+        Some(self.clock(ended) - self.clock(before.fold(0.0, f64::max)))
+    }
+
+    /// How late a time of the story was for the game itself. Themes move by the story's time, and this is what they write.
+    pub fn clock(&self, at: f64) -> f64 {
+        let shown = self.slowed.partition_point(|(shown, _)| *shown <= at);
+        match self.slowed.get(shown.saturating_sub(1)) {
+            Some((_, own)) => *own,
+            None => at,
         }
     }
 
-    /// How many of the five steps are done.
-    pub fn done(&self) -> usize {
-        if self.won.is_some() { 5 } else { self.step() as usize }
+    /// The game's own time now or, once all is over, what it took.
+    pub fn time(&self) -> f64 {
+        self.clock(self.over().unwrap_or(self.now))
     }
 
-    /// How long each step took. One that is not done took none yet.
-    pub fn lengths(&self) -> [f64; 5] {
-        let amulet = self.when("amulet");
-        let up = amulet.and_then(|got| self.trail.iter().find(|(at, depth)| *at > got && *depth <= 0));
-        let ends = [
-            self.when("gear"),
-            self.when("book"),
-            amulet,
-            up.map(|(at, _)| *at),
-            self.won,
-        ];
-        let mut last = 0.0;
-        ends.map(|end| {
-            let end = end.unwrap_or(last).max(last);
-            let took = end - last;
-            last = end;
-            took
-        })
+    /// When all was over, won or not.
+    pub fn over(&self) -> Option<f64> {
+        self.won.or(self.lost.as_ref().map(|(at, _)| *at))
+    }
+
+    /// The deepest level that the game itself was on.
+    pub fn deepest(&self) -> Place {
+        self.place_at(self.trail.iter().map(|(_, depth)| *depth).max().unwrap_or(1))
+    }
+
+    /// Takes what happened at one of the game's own times, and is shown only now.
+    pub fn take_late(&mut self, now: f64, own: f64, event: Event) {
+        if self.over().is_none() {
+            self.slowed.push((now, own));
+            self.take(now, event);
+        }
+    }
+
+    /// When the leg that goes on began: with the end of the last before it.
+    pub fn began(&self) -> f64 {
+        (0..self.leg()).filter_map(|i| self.ended(i)).fold(0.0, f64::max)
+    }
+
+    /// The leg that went on before that.
+    pub fn before(&self) -> usize {
+        let began = self.began();
+        let last = |i: &usize| self.ended(*i) == Some(began);
+        (0..self.leg()).find(last).unwrap_or(0)
     }
 
     /// How deep the game was at a time.
     pub fn depth(&self, at: f64) -> i16 {
         let before = self.trail.iter().rev().find(|(since, _)| *since <= at);
         before.or(self.trail.first()).map_or(1, |(_, depth)| *depth)
+    }
+
+    pub fn in_quest(&self) -> bool {
+        apart(self.game.level).0 == Branch::Quest
+    }
+
+    /// What a level is called, by its depth and [`Stand::level`]. The Castle is the one over the Valley, and what lies under the deepest
+    /// level that anybody came to before the way down was opened is the Sanctum: till these are known, both are levels like others.
+    pub fn place(&self, depth: i16, level: u32) -> Place {
+        let (branch, number) = apart(level);
+        let opened = self.when("invocation").is_some();
+        match branch {
+            Branch::Doom if self.hell.0.is_some_and(|valley| depth == valley - 1) => words::castle(),
+            Branch::Gehennom if opened && number > self.hell.1 && depth > 0 => words::sanctum(),
+            _ => words::place(branch, number, depth),
+        }
+    }
+
+    /// What the level is called that the game last was on at a depth.
+    pub fn place_at(&self, depth: i16) -> Place {
+        let level = self.floors.get(&depth).map_or(u32::MAX, |floor| floor.level);
+        self.place(depth, level)
+    }
+
+    /// Learns of Gehennom from any level of it that is seen.
+    fn learn(&mut self, stand: &Stand) {
+        let (branch, number) = apart(stand.level);
+        if branch == Branch::Gehennom && number > 0 {
+            self.hell.0 = Some(stand.depth + 1 - number as i16);
+            if self.when("invocation").is_none() {
+                self.hell.1 = self.hell.1.max(number);
+            }
+        }
     }
 
     /// The set of the game's own whose copies are on other levels, where any are: those that climb before all others.
@@ -443,6 +563,82 @@ impl Story {
         )
     }
 
+    /// The story as far as its map is shown. That changes to another level or another copy no faster than an eye can follow.
+    pub fn shown(&self) -> &Story {
+        self.still.as_deref().unwrap_or(self)
+    }
+
+    /// Moves the eye, the number of copies and the way up on, by the time since the last picture.
+    fn glide(&mut self, passed: f64) {
+        const STANDS: f64 = 0.5;
+        const FOLLOWS: f64 = 0.4;
+        // So far the hero may go from the middle of what is seen.
+        const FREE: (f64, f64) = (8.0, 2.0);
+        // The part of the way that is gone in this time, however many pictures that takes.
+        let part = |takes: f64| 1.0 - (-passed / takes).exp();
+        let copy = self.followed();
+        let stand = copy.map_or(&self.game, |copy| &copy.stand);
+        let on = (copy.and(self.ahead).map(|(who, _)| who), stand.level);
+        let at = stand.at.map(|(x, y)| (f64::from(x), f64::from(y)));
+        let cut = on != self.eye.on;
+        // Before the first map there is nothing to look at any longer.
+        if cut && self.eye.since > 0.0 && self.now - self.eye.since < FOLLOWS {
+            let last = self.moments.iter().filter_map(|step| step.last());
+            let last = || last.max_by(|a, b| a.now.total_cmp(&b.now)).cloned();
+            self.still = self.still.take().or_else(|| last().map(Box::new));
+        } else if let Some((x, y)) = at {
+            if cut {
+                let since = self.now;
+                self.eye = Eye { x, y, on, since };
+            }
+            self.eye.x += (self.eye.x.clamp(x - FREE.0, x + FREE.0) - self.eye.x) * part(0.1);
+            self.eye.y += (self.eye.y.clamp(y - FREE.1, y + FREE.1) - self.eye.y) * part(0.1);
+            self.still = None;
+        }
+        let up = match self.when("amulet") {
+            None => 0.0,
+            Some(_) if self.game.depth <= 0 => 1.0,
+            Some(_) => {
+                let copies = self.away().into_iter().flat_map(|set| &set.copies);
+                let living = copies.filter(|copy| copy.fate != Fate::Died);
+                let highest = living.map(|copy| copy.stand.depth).chain([self.game.depth]).min();
+                let deepest = self.trail.iter().map(|(_, depth)| *depth).max();
+                1.0 - f64::from(highest.unwrap_or(1).max(0)) / f64::from(deepest.unwrap_or(1).max(1))
+            }
+        };
+        self.climbed += (up - self.climbed) * part(0.12);
+        let n = self.at_play().count();
+        self.most.0 = self.most.0.max(n);
+        if self.busy == 0 || self.now - self.most.1 > STANDS {
+            // None play for a moment between two sets, and that is no number to read.
+            if self.most.0 > 0 {
+                self.busy = self.most.0;
+            }
+            self.most = (n, self.now);
+        }
+    }
+
+    /// Since when something is worn there. What is taken off for less than a glance is not missed.
+    pub fn dressed(&self, slot: Slot) -> Option<f64> {
+        const GLANCE: f64 = 0.6;
+        let place = self.dressed.iter().find(|(place, ..)| *place == slot)?;
+        place.2.is_none_or(|off| self.now - off < GLANCE).then_some(place.1)
+    }
+
+    /// Notes what is on the hero at a time.
+    fn dress(&mut self, at: f64, things: &[Thing]) {
+        for (slot, _, off) in &mut self.dressed {
+            if !things.iter().any(|thing| thing.slot == *slot) {
+                *off = off.or(Some(at));
+            }
+        }
+        for thing in things {
+            let on = self.dressed(thing.slot).unwrap_or(at);
+            self.dressed.retain(|(slot, ..)| *slot != thing.slot);
+            self.dressed.push((thing.slot, on, None));
+        }
+    }
+
     /// Keeps how it stands, for a while.
     fn keep(&mut self) {
         const KEPT: f64 = 0.9;
@@ -478,20 +674,20 @@ impl Story {
             way: self.way.clone(),
             sets: sets.collect(),
             ahead: self.ahead,
+            hell: self.hell,
+            reached: self.reached.clone(),
+            hero: self.hero.clone(),
+            eye: self.eye,
             ..Story::default()
         };
-        let step = self.step() as usize;
-        // A game that is gone back to comes to later steps anew.
-        self.moments[step + 1..].iter_mut().for_each(Vec::clear);
-        let moments = &mut self.moments[step];
+        let mut moment = self.still.as_deref().cloned().unwrap_or(moment);
+        moment.now = self.now;
+        let leg = self.leg();
+        // A game that is gone back to comes to later legs anew.
+        self.moments.resize_with(leg + 1, Vec::new);
+        let moments = &mut self.moments[leg];
         moments.push(moment);
         moments.retain(|moment| moment.now > self.now - KEPT);
-    }
-
-    /// The goal that comes next.
-    pub fn next(&self) -> Option<&'static str> {
-        let reached = |goal: &str| self.reached.iter().any(|(r, _)| r == goal);
-        ROUTE.iter().map(|(goal, _)| *goal).find(|goal| !reached(goal))
     }
 
     fn set(&mut self, id: u64) -> Option<&mut Set> {
@@ -539,10 +735,14 @@ impl Story {
     /// Moves on to `now`. A wish stands for a while: they come faster than anybody reads.
     pub fn tick(&mut self, now: f64) {
         const READ: f64 = 0.6;
-        self.now = now;
+        let passed = (now - self.ticked).max(0.0);
+        (self.now, self.ticked) = (now, now);
         self.listen();
         if self.won.is_none() {
             self.ahead = self.look_ahead();
+        }
+        self.glide(passed);
+        if self.won.is_none() {
             self.keep();
         }
         if now - self.told.2 > READ && self.told.0 != self.wish {
@@ -563,6 +763,11 @@ impl Story {
             self.said = Some((words::RESTORED, at));
             return;
         }
+        if !self.hero.rules.copies {
+            let leg = &self.legs()[self.leg()];
+            self.said.get_or_insert(((leg.says, ""), self.now)).0 = (leg.says, "");
+            return;
+        }
         let Some(set) = self.focus() else { return };
         // Only its first keys tell a fountain from a throne.
         if set.why == "fish" && set.keys.is_empty() {
@@ -581,25 +786,35 @@ impl Story {
     }
 
     pub fn take(&mut self, at: f64, event: Event) {
-        if self.won.is_some() {
+        if self.over().is_some() {
+            // It stops at what is said at last to have been the time.
+            if self.won.is_some() && matches!(event, Event::Won) {
+                self.won = Some(at);
+            }
             return;
         }
         self.now = self.now.max(at);
         match event {
             Event::Goals { game, reached } => {
                 // The goals of a game that is over stand till the next one tells of its own.
-                for lost in std::mem::take(&mut self.lost) {
+                for lost in std::mem::take(&mut self.ended) {
                     self.goals.remove(&lost);
                 }
                 // A game that comes with goals has them from the one it was copied of.
                 let copied = self.goals.insert(game, reached).is_none();
                 self.count_goals(at, copied);
             }
-            Event::Restored => self.restored.push(at),
-            Event::Lost(game) => self.lost.push(game),
+            Event::Restored => {
+                self.restored.push(at);
+                self.fell = None;
+            }
+            Event::Fell(how) => self.fell = Some(how),
+            Event::Over(why) => self.lost = Some((at, why)),
+            Event::Lost(game) => self.ended.push(game),
             Event::Set { set, why, count, line } => self.begin(at, set, why, count, line),
             Event::Beside { line, stand } => {
-                let low = Some((stand.hp, stand.hp_max, stand.depth)).filter(|l| l.1 > 0);
+                self.learn(&stand);
+                let low = Some((stand.hp, stand.hp_max, stand.depth, stand.level)).filter(|l| l.1 > 0);
                 let way = self.other(line);
                 step(&mut way.trail, at, stand.depth);
                 way.track.extend(stand.at.map(|(x, y)| (at, stand.depth, x, y)));
@@ -613,24 +828,35 @@ impl Story {
                 walked,
                 ..
             } => {
+                self.learn(&stand);
                 self.follow(line);
                 step(&mut self.trail, at, stand.depth);
                 self.lowest = lower(
                     self.lowest,
-                    Some((stand.hp, stand.hp_max, stand.depth)).filter(|l| l.1 > 0),
+                    Some((stand.hp, stand.hp_max, stand.depth, stand.level)).filter(|l| l.1 > 0),
                 );
                 if let Some((x, y)) = stand.at {
                     if self.game.level == stand.level {
                         self.track.extend(walked.iter().map(|(x, y)| (at, stand.depth, *x, *y)));
                     }
                     self.track.push((at, stand.depth, x, y));
-                    self.floor(true, &stand, &screen);
+                    self.floor(at, true, &stand, &screen);
                 }
                 if stand.level != self.game.level || self.crowd.is_empty() {
                     self.crowd = vec![Trace::default(); COLS * ROWS];
                     self.way.0.clear();
                 }
-                (self.game, self.screen, self.moved) = (stand, Some(screen), at);
+                if !self.hero.rules.copies && walked.len() > 1 && stand.level == self.game.level {
+                    // With no copies that lead the way, it is the hero's own that is lit.
+                    self.way = (walked, at);
+                }
+                self.fell = None;
+                // A menu over the map comes and goes too fast to be read, and hides where it is.
+                if stand.at.is_some() || self.screen.is_none() {
+                    self.screen = Some(screen);
+                }
+                let at_all = stand.at.or(self.game.at.filter(|_| stand.level == self.game.level));
+                (self.game, self.moved) = (Stand { at: at_all, ..stand }, at);
             }
             Event::Played {
                 who: Some(who),
@@ -640,6 +866,7 @@ impl Story {
                 walked,
                 ..
             } => {
+                self.learn(&stand);
                 if let Some(set) = self.set(who.0).filter(|s| s.keys.is_empty()) {
                     set.keys = keys;
                 }
@@ -655,7 +882,7 @@ impl Story {
                 copy.track.extend(stand.at.map(|(x, y)| (at, stand.depth, x, y)));
                 copy.lowest = lower(
                     copy.lowest,
-                    Some((stand.hp, stand.hp_max, stand.depth)).filter(|l| l.1 > 0),
+                    Some((stand.hp, stand.hp_max, stand.depth, stand.level)).filter(|l| l.1 > 0),
                 );
                 copy.stayed &= stand.level == copy.stand.level;
                 let fresh = if copy.stayed { &walked[..] } else { &[] };
@@ -674,7 +901,7 @@ impl Story {
                         life.played(at, begins, &copy.trail);
                     }
                     if let Some((stand, screen)) = map.filter(|_| !set.aside) {
-                        self.floor(false, &stand, &screen);
+                        self.floor(at, false, &stand, &screen);
                     }
                 }
                 let shared = self.set(who.0).is_some_and(|s| !s.aside) && self.stayed(who);
@@ -726,6 +953,7 @@ impl Story {
                 self.set(who.0).into_iter().for_each(|s| s.ended = s.ended.or(Some(at)));
             }
             Event::Worn(things) => {
+                self.dress(at, &things);
                 let since = |t: &Thing| self.worn.iter().find(|(w, _)| w == t).map_or(at, |(_, since)| *since);
                 self.worn = things
                     .into_iter()
@@ -740,7 +968,7 @@ impl Story {
     }
 
     /// Remembers the map of a level. What the game itself saw of one stands, however many copies come by.
-    fn floor(&mut self, own: bool, stand: &Stand, screen: &Screen) {
+    fn floor(&mut self, at: f64, own: bool, stand: &Stand, screen: &Screen) {
         let known = self.floors.get(&stand.depth);
         if known.is_some_and(|f| f.own && !own && (f.level != stand.level || f.level == self.game.level)) {
             return;
@@ -750,7 +978,16 @@ impl Story {
         cells.iter_mut().zip(map).for_each(|(to, glyph)| *to = *glyph);
         let own = own || known.is_some_and(|f| f.own);
         let level = stand.level;
-        self.floors.insert(stand.depth, Floor { cells, own, level });
+        let since = known.filter(|f| f.level == level).map_or(at, |f| f.since);
+        self.floors.insert(
+            stand.depth,
+            Floor {
+                cells,
+                own,
+                since,
+                level,
+            },
+        );
     }
 
     /// What is known of a line that is not shown. A new one is a copy of the one that is.

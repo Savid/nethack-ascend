@@ -1,6 +1,6 @@
 # Themes
 
-A theme is how a win looks. `./ascend` takes any of them, `./ascend --theme classic` that one, and `./ascend --themes` lists them.
+A theme is how a win looks. `./ascend` takes `classic`, `./ascend --theme trip` that one, `./ascend --theme random` any of them, and `./ascend --themes` lists them. Enter changes to the next one while it runs.
 
 ## Try one without playing
 
@@ -41,16 +41,24 @@ impl super::Theme for Look {
 
 The tests turn this one down, since it doesn't say what goes on.
 
-A theme draws the [`Story`](../crates/ascend/src/watch/story.rs): the step, the hero, the copies, the depth, what goes on in words, and the
+A theme draws the [`Story`](../crates/ascend/src/watch/story.rs): the legs, the hero, the copies, the depth, what goes on in words, and the
 win. If it needs a fact that isn't there, the fact goes there and not into the theme. What two themes draw alike goes to
-[`parts.rs`](../crates/ascend/src/watch/parts.rs).
+[`parts.rs`](../crates/ascend/src/watch/parts.rs), and a picture for any of them to `watch/art`. No theme uses a file of another.
 
 ## What holds for each of them
 
 - **Nothing is made up.** A theme has no clock, no dice and no other source than the story, and every number on its last page is a fact.
+- **It can begin at any moment.** Enter may bring it on in the middle, and 2 seconds later it shows what it would have shown had it been on from
+  the start. What it needs of the past is in the story, and it keeps no more itself than where its eye was.
+- **It draws whatever legs the ruleset has.** They stand in [`ruleset.rs`](../crates/nethack/src/ruleset.rs), each with a name, a sentence,
+  what ends it and perhaps a picture. There may be two or eight of them, they may end in another order, and there may be no copies.
 - **The game never waits for it.** Drawing takes less time than a picture stands.
 - **It works at 80 by 24 and any larger size**, without colors and with letters only.
-- **It can be followed in a win of 6 seconds.** On each step it says in words what goes on.
+- **It can be followed in a win of 6 seconds.** On each leg it says in words what goes on.
+- **A run that isn't won ends on a page of its own**, with the hero, what killed it and how far it came. The base draws that, and a theme may have
+  its own, as `lost`.
+- **A time that is written is `story.time()`**, or `story.clock(at)`. A game without copies is shown more slowly than it was played, and
+  `story.now` is the time of the show.
 - **The win is seen** for 2 to 12 seconds, or till a key is pressed, and the last page fits the terminal.
 
 `scripts/test` tries all of that for every theme in the list. The terminal, its size, the keys and the end are not a theme's to handle.

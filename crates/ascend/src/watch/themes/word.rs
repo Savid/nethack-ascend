@@ -1,123 +1,174 @@
-//! One word at a time over NetHack's own map, which is grey but for the hero and the copies. Once all is won the five moments are shown
-//! again, slowly.
+//! One word at a time over NetHack's own map, which is grey but for the hero and the copies. Once all is won the great moments are
+//! shown again, slowly.
+
+use std::cmp::Ordering;
 
 use super::Theme;
 use crate::watch::canvas::{Area, Canvas, Rgb, Shades};
 use crate::watch::ink::{FAINT, GAME, GROUND, LIVE, SOFT, TEXT};
-use crate::watch::parts::{count, large, live, middle, tall};
+use crate::watch::parts::{dim, eased, large, live, middle, tall, trying};
 use crate::watch::story::{COLS, Story};
-use crate::watch::words::{GOAL, STEPS, TRICK, came, how, passing, place, who};
+use crate::watch::words::{Place, came, down, how, telling, who};
 
 pub const SAYS: &str = "one word at a time, and the great moments again at the end";
 
 /// How long the word of the win stands, and each moment that is shown again.
 const WON: f64 = 1.6;
 const AGAIN: f64 = 1.8;
+/// How many of these there is time for.
+const MOST: usize = 5;
 /// How far NetHack's own colours go to grey.
 const PLAIN: f64 = 0.75;
+
 #[derive(Default)]
 pub struct Look;
 
-/// The word and what it means. It gives the room there is for the map.
-fn heading(c: &mut Canvas, shades: Shades, word: &str, says: &str, ink: Rgb) -> Area {
+/// The word, and what it means, each with how much of it has come. It gives the room there is for the map.
+fn heading(c: &mut Canvas, shades: Shades, ink: Rgb, (word, wrote): (&str, f64), (says, comes): (&str, f64)) -> Area {
     let scale = match (c.w, c.h) {
         (190.., 48..) => 3,
         (120.., 34..) => 2,
         _ => 1,
     };
     let gap = usize::from(scale > 1);
-    large(c, shades, (c.w / 2, gap), scale, word, ink);
+    large(c, shades, (c.w / 2, gap), scale, word, ink, wrote);
     let y = gap + tall(scale) + gap;
-    middle(c, y, says, TEXT, scale > 1);
+    middle(c, y, says, GROUND.toward(TEXT, comes), scale > 1);
     let top = y + 1 + gap;
     let h = (c.h - 1 - top).min(21);
     Area::new((c.w - COLS) / 2, top + (c.h - 1 - top - h) / 3, COLS, h)
 }
 
-/// How far it is, as five parts of a line. It tells as much without colours.
-fn line(c: &mut Canvas, done: usize) {
-    const PART: usize = 9;
-    let x = (c.w - 5 * PART) / 2;
-    for (i, col) in (0..5).flat_map(|i| (0..PART - 1).map(move |col| (i, col))) {
-        let (sign, ink) = match i {
-            _ if i < done => ('━', GAME),
-            _ if i == done => ('━', TEXT),
+/// The map, so bright from 0 to 1.
+fn map(c: &mut Canvas, area: Area, story: &Story, light: f64) -> Option<Place> {
+    let all = Area::new(0, 0, area.w, area.h);
+    let mut own = Canvas::new(area.w, area.h, TEXT, GROUND);
+    let copy = live(&mut own, all, story, PLAIN);
+    dim(&mut own, light);
+    c.lay(area.x, area.y, &own, all);
+    copy
+}
+
+/// How far it is, as a part of a line for each leg, of which one grows from the left. It tells as much without colours.
+fn line(c: &mut Canvas, story: &Story, now: usize, grown: f64) {
+    let legs = story.legs().len();
+    let part = (46 / legs).clamp(2, 9);
+    let x = (c.w - legs * part) / 2;
+    for (leg, col) in (0..legs).flat_map(|leg| (0..part - 1).map(move |col| (leg, col))) {
+        let there = (col as f64) < grown * (part - 1) as f64;
+        let done = leg < now || story.won.is_none() && story.ended(leg).is_some();
+        let (sign, ink) = match leg {
+            _ if leg == now && there => ('━', TEXT),
+            _ if leg != now && done => ('━', GAME),
             _ => ('·', FAINT),
         };
-        c.put(x + i * PART + col, c.h - 1, sign, ink);
+        c.put(x + leg * part + col, c.h - 1, sign, ink);
     }
 }
 
-fn title(c: &mut Canvas, shades: Shades, y: usize, story: &Story) {
-    let title = format!("WON IN {:.1} SECONDS", story.won.unwrap_or(story.now));
-    large(c, shades, (c.w / 2, y), 1, &title, GAME);
-    middle(c, y + 4, &who(story), TEXT, false);
+/// That it is won, as it stands so many seconds after.
+fn title(c: &mut Canvas, shades: Shades, y: usize, story: &Story, after: f64) {
+    let title = format!("WON IN {:.1} SECONDS", story.time());
+    large(c, shades, (c.w / 2, y), 1, &title, GAME, eased(after, 0.2, 0.6));
+    middle(
+        c,
+        y + 4,
+        &who(story),
+        GROUND.toward(TEXT, eased(after, 0.6, 0.4)),
+        false,
+    );
 }
 
-/// The last moments of one step after another, slower than they were.
+/// The legs whose last moments are shown again: where there isn't time for all, those with a picture first, and then the longest.
+fn great(story: &Story) -> Vec<usize> {
+    let kept = |leg: &usize| story.moments.get(*leg).is_some_and(|all| !all.is_empty());
+    let mut legs: Vec<usize> = (0..story.legs().len()).filter(kept).collect();
+    let worth = |leg: usize| (story.legs()[leg].art.is_some(), story.took(leg).unwrap_or_default());
+    legs.sort_by(|a, b| worth(*b).partial_cmp(&worth(*a)).unwrap_or(Ordering::Equal));
+    legs.truncate(MOST);
+    legs.sort_unstable();
+    legs
+}
+
+/// The last moments of one leg after another, slower than they were.
 fn again(story: &Story, shades: Shades, c: &mut Canvas, since: f64) {
-    let i = ((since / AGAIN) as usize).min(4);
-    let part = ((since / AGAIN - i as f64) / 0.8).clamp(0.0, 1.0);
-    let map = heading(c, shades, STEPS[i].0, &came(story)[i], GAME);
-    let moments = &story.moments[i];
-    if let (Some(first), Some(last)) = (moments.first(), moments.last()) {
-        let at = first.now + (last.now - first.now) * part;
+    let great = great(story);
+    let last = great.len().saturating_sub(1);
+    let n = ((since / AGAIN) as usize).min(last);
+    let i = great.get(n).copied().unwrap_or_default();
+    let since = since - n as f64 * AGAIN;
+    let comes = eased(since, 0.0, 0.35);
+    let area = heading(c, shades, GAME, (story.legs()[i].name, comes), (&came(story, i), comes));
+    let moments = story.moments.get(i).map_or(&[][..], Vec::as_slice);
+    if let (Some(first), Some(end)) = (moments.first(), moments.last()) {
+        let at = first.now + (end.now - first.now) * (since / AGAIN / 0.8).min(1.0);
         let shown = moments.iter().rev().find(|m| m.now <= at).unwrap_or(first);
-        let copy = live(c, map, shown, PLAIN);
-        let mut tag = format!("replay {:.1} s", shown.now);
-        if let Some(depth) = copy.filter(|_| c.w > 110) {
-            tag += &format!(", a copy: {}", place(depth));
+        // One goes into the dark as the next comes out of it.
+        let goes = if n < last { eased(AGAIN - since, 0.0, 0.2) } else { 1.0 };
+        let copy = map(c, area, shown, comes.min(goes));
+        let mut tag = format!("replay {:.1} s", story.clock(shown.now));
+        if let Some(place) = copy.filter(|_| c.w > 110) {
+            let depth = shown.shown().followed().map_or(0, |copy| copy.stand.depth);
+            tag += &format!(", {}: {}", down("a copy", depth), place.full);
         }
         c.text(1, c.h - 1, &tag, SOFT);
     }
-    line(c, i);
+    line(c, story, i, comes);
     let ends = "any key ends";
     c.text(c.w - 1 - ends.len(), c.h - 1, ends, FAINT);
 }
 
 impl Theme for Look {
     fn draw(&mut self, story: &Story, shades: Shades, c: &mut Canvas) {
-        let done = story.done();
-        if let Some(won) = story.won {
-            let since = story.now - won;
-            if since > WON {
-                return again(story, shades, c, since - WON);
-            }
-            title(c, shades, (c.h - 6) / 2, story);
-            return line(c, done);
+        let leg = story.leg();
+        let after = story.won.map(|won| story.now - won);
+        if let Some(since) = after.map(|after| after - WON).filter(|since| *since > 0.0) {
+            return again(story, shades, c, since);
         }
-        let says = match story.now {
-            ..2.0 if done == 0 => GOAL,
-            ..4.0 if done == 0 => TRICK,
-            _ => passing(story),
-        };
-        let began: f64 = story.lengths()[..done].iter().sum();
-        let ink = GAME.toward(TEXT, (story.now - began) * 1.5);
-        let area = heading(c, shades, STEPS[done].0, says, ink);
-        live(c, area, story, PLAIN);
-
-        let n = story.at_play().count();
-        let n = if n == 0 { String::new() } else { count(n) };
-        c.bold(1, c.h - 1, "@", LIVE);
-        c.text(3, c.h - 1, &format!("{n:>3} copies"), SOFT);
-        line(c, done);
-        let clock = format!("{:.1} s", story.now);
+        // What was there stands still as it goes.
+        let comes = |since: f64| after.map_or(eased(story.now, since, 0.35), |_| 1.0);
+        let (says, since) = telling(story);
+        let legs = story.legs();
+        let word = legs[leg.min(legs.len() - 1)].name;
+        // It is gold as it comes, and white to be read.
+        let ink = GAME.toward(TEXT, comes(story.began() + 0.35));
+        let area = heading(c, shades, ink, (word, comes(story.began())), (says, comes(since)));
+        map(c, area, story, 1.0);
+        if let Some(after) = after {
+            // The word and the map go before that comes which stands in their middle.
+            let mut own = Canvas::new(c.w, 6, TEXT, GROUND);
+            title(&mut own, shades, 0, story, after);
+            dim(c, 1.0 - after / 0.2);
+            if after >= 0.2 {
+                c.lay(0, (c.h - 6) / 2, &own, Area::new(0, 0, own.w, own.h));
+            }
+            return line(c, story, leg, 1.0);
+        }
+        let copies = trying(story, "");
+        if !copies.is_empty() {
+            c.bold(1, c.h - 1, "@", LIVE);
+            c.text(3, c.h - 1, &copies, SOFT);
+        }
+        line(c, story, leg, comes(story.began()));
+        let clock = format!("{:.1} s", story.time());
         c.bold(c.w - 1 - clock.len(), c.h - 1, &clock, TEXT);
     }
 
     fn stands(&self) -> f64 {
-        WON + 5.0 * AGAIN
+        WON + MOST as f64 * AGAIN
     }
 
     fn leaves(&mut self, story: &Story, shades: Shades, _: usize, _: usize) -> Canvas {
-        let mut c = Canvas::new(COLS, 13, TEXT, GROUND);
-        title(&mut c, shades, 0, story);
-        for (i, (text, took)) in came(story).iter().zip(story.lengths()).enumerate() {
-            c.bold(2, 6 + i, STEPS[i].0, GAME);
-            c.text(14, 6 + i, &format!("{took:>5.1} s"), SOFT);
-            c.text(24, 6 + i, text, TEXT);
+        let legs = story.legs();
+        let mut c = Canvas::new(COLS, 8 + legs.len(), TEXT, GROUND);
+        title(&mut c, shades, 0, story, f64::INFINITY);
+        for (i, leg) in legs.iter().enumerate() {
+            let took = story.took(i).unwrap_or_default();
+            c.bold(2, 6 + i, leg.name, GAME);
+            c.text(16, 6 + i, &format!("{took:>5.1} s"), SOFT);
+            c.text(26, 6 + i, &came(story, i), TEXT);
         }
-        c.text(2, 12, &how(story), LIVE);
+        c.text(2, 7 + legs.len(), &how(story), LIVE);
         c
     }
 }

@@ -1,7 +1,7 @@
 //! A whole attempt at a game: the engine and the rules, over copies of it on this machine, in real time.
 
 use std::fs::File;
-use std::io::{Error, Result, Write};
+use std::io::{Error, ErrorKind, Result, Write};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -151,10 +151,13 @@ async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
         ended.await.map_err(Error::other)?.map_err(Error::other)?;
     }
     farm.won().ok_or_else(|| {
-        Error::other(match run.phase() {
+        // Whoever ended it knows why.
+        let kind = why.map_or(ErrorKind::Other, |_| ErrorKind::Interrupted);
+        let why = match run.phase() {
             Phase::Stopped(by) if by == "deadline" => "its time was up, and another try may well win".to_owned(),
             Phase::Stopped(by) => by,
             _ => "the run did not end".to_owned(),
-        })
+        };
+        Error::new(kind, why)
     })
 }

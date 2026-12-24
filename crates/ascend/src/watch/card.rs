@@ -1,10 +1,12 @@
 //! What is left on the terminal when all is over: who won and how, in 80 columns, and fit to be pasted as text.
 
+use nethack::ruleset::Leg;
+
 use super::canvas::{Area, Canvas};
 use super::ink::{DEAD, FAINT, GAME, GROUND, SOFT, TEXT};
 use super::parts::{count, route};
 use super::story::Story;
-use super::words::{ROUTE, level, plain, who};
+use super::words::{how, plain, who};
 
 const W: usize = 80;
 /// Where what each line tells begins.
@@ -12,10 +14,35 @@ const TELLS: usize = 16;
 
 /// The card of a win, in no more than so many rows.
 pub fn won(story: &Story, h: usize) -> Canvas {
-    let took = story.won.unwrap_or(story.now);
-    let mut gear = gear(story);
-    gear.truncate(h.saturating_sub(16).max(1));
-    let mut c = Canvas::new(W, 16 + gear.len(), TEXT, GROUND);
+    let took = story.time();
+    let names = |name: &'static str, lines: Vec<String>| {
+        let line = move |(i, line)| (if i == 0 { name } else { "" }, line);
+        lines.into_iter().enumerate().map(line)
+    };
+    let mut lines: Vec<(&str, String)> = names("the time", packed(legs(story))).collect();
+    let turns = format!("{} turns of NetHack", count(story.game.turn as usize));
+    if story.hero.rules.copies {
+        lines.push((
+            "the play",
+            format!("{turns}, and {} in the copies", count(story.turns as usize)),
+        ));
+        let [made, died, kept] = [story.made, story.died, story.kept].map(count);
+        lines.push((
+            "the copies",
+            format!("{made} made, {died} died, {kept} kept as the game"),
+        ));
+        lines.push(("killed them", killers(story)));
+    } else {
+        lines.push(("the play", turns));
+    }
+    let close = story.lowest.map_or(String::new(), |(hp, most, depth, level)| {
+        format!("{hp} of {most} health left, at {}", story.place(depth, level).full)
+    });
+    lines.push(("closest call", close));
+    let worn = story.worn.iter().map(|(thing, _)| plain(&thing.name));
+    lines.extend(names("wearing", packed(worn)));
+    lines.truncate(h.saturating_sub(11));
+    let mut c = Canvas::new(W, 11 + lines.len(), TEXT, GROUND);
     let (x, w) = (2, W - 4);
     c.frame(0, 0, W, c.h, GAME.toward(GROUND, 0.45));
     let at = c.bold(x, 0, " ★ WON ", GAME);
@@ -23,38 +50,6 @@ pub fn won(story: &Story, h: usize) -> Canvas {
     c.bold(x, 1, &who(story), TEXT);
     route(&mut c, Area::new(x, 2, w, 8), story);
 
-    let mut lines: Vec<(&str, String)> = vec![("the time", legs(story, took))];
-    lines.push((
-        "the play",
-        format!(
-            "{} turns of NetHack, and {} in the copies",
-            count(story.game.turn as usize),
-            count(story.turns as usize)
-        ),
-    ));
-    lines.push((
-        "the copies",
-        format!(
-            "{} made, {} died, {} kept as the game",
-            count(story.made),
-            count(story.died),
-            count(story.kept)
-        ),
-    ));
-    lines.push(("killed them", killers(story)));
-    let close = story.lowest.map_or(String::new(), |(hp, most, depth)| {
-        format!(
-            "{hp} of {most} health left, {} {}",
-            if (-3..1).contains(&depth) { "in" } else { "on" },
-            level(depth)
-        )
-    });
-    lines.push(("closest call", close));
-    lines.extend(
-        gear.into_iter()
-            .enumerate()
-            .map(|(i, line)| (if i == 0 { "wearing" } else { "" }, line)),
-    );
     for (y, (name, text)) in (10..).zip(lines) {
         c.text(x, y, name, FAINT);
         c.text(TELLS, y, &text.chars().take(W - TELLS - 2).collect::<String>(), TEXT);
@@ -64,51 +59,41 @@ pub fn won(story: &Story, h: usize) -> Canvas {
 
 /// The card of a run that did not win.
 pub fn lost(story: &Story) -> Canvas {
-    let mut c = Canvas::new(W, 6, TEXT, GROUND);
-    c.frame(0, 0, W, 6, DEAD.toward(GROUND, 0.45));
-    let at = c.bold(2, 0, " NOT WON ", DEAD);
-    c.text(at, 0, &format!("in {:.1} seconds ", story.now), SOFT);
-    let next = story
-        .next()
-        .and_then(|next| ROUTE.iter().find(|(goal, _)| *goal == next));
-    let next = next.map_or("the end", |(_, name)| name);
-    let deepest = story.trail.iter().map(|(_, d)| *d).max().unwrap_or(1);
-    let (reached, all) = (story.reached.len(), ROUTE.len());
-    c.text(
-        2,
-        1,
-        &format!("{reached} of {all} stages done, down to level {deepest}. Next on the list: {next}"),
-        TEXT,
-    );
-    c.text(
-        2,
-        2,
-        &format!("{} copies made, {} died", count(story.made), count(story.died)),
-        TEXT,
-    );
+    let legs = story.legs();
+    let done = (0..legs.len()).filter(|i| story.ended(*i).is_some()).count();
+    let next = legs.get(story.leg()).map_or("the end", |leg| leg.name);
+    let turns = count(story.game.turn as usize);
+    let mut lines = vec![
+        format!("{}, {turns} turns, down to {}", story.hero.is, story.deepest().full),
+        format!("{done} of {} steps finished. The next was {next}", legs.len()),
+    ];
+    if let Some(how) = &story.fell {
+        lines.insert(1, how.clone());
+    }
+    if story.hero.rules.copies {
+        lines.push(format!("{} copies made, {} died", count(story.made), count(story.died)));
+    } else {
+        lines.push(how(story));
+    }
     if let Some((cause, n)) = story.causes.iter().max_by_key(|(_, n)| *n) {
         let what = if story.died == 1 { "it was" } else { "most of them were" };
-        c.text(2, 3, &format!("{what} killed by {cause} ({n})"), TEXT);
+        lines.push(format!("{what} killed by {cause} ({n})"));
     }
-    c.text(2, 4, "No two runs go the same way: call it again for another.", SOFT);
+    let mut c = Canvas::new(W, lines.len() + 2, TEXT, GROUND);
+    c.frame(0, 0, W, lines.len() + 2, DEAD.toward(GROUND, 0.45));
+    let what = if story.fell.is_some() { " DIED " } else { " NOT WON " };
+    let at = c.bold(2, 0, what, DEAD);
+    c.text(at, 0, &format!("in {:.1} seconds ", story.time()), SOFT);
+    for (y, line) in (1..).zip(lines) {
+        c.text(2, y, &line.chars().take(W - 4).collect::<String>(), TEXT);
+    }
     c
 }
 
 /// How long each leg took.
-fn legs(story: &Story, took: f64) -> String {
-    let ends = [
-        ("gear", story.when("gear")),
-        ("relics", story.when("book")),
-        ("Amulet", story.when("amulet")),
-        ("way up", Some(took)),
-    ];
-    let (mut last, mut told) = (0.0, Vec::new());
-    for (name, end) in ends {
-        let Some(end) = end else { continue };
-        told.push(format!("{name} {:.1} s", (end - last).max(0.0)));
-        last = end;
-    }
-    told.join(", ")
+fn legs(story: &Story) -> impl Iterator<Item = String> {
+    let took = |(i, leg): (usize, &Leg)| Some(format!("{} {:.1} s", leg.name.to_lowercase(), story.took(i)?));
+    story.legs().iter().enumerate().filter_map(took)
 }
 
 /// What killed the most copies, and how many of them died of other things.
@@ -133,20 +118,19 @@ fn killers(story: &Story) -> String {
     }
 }
 
-/// What was worn at the end, in lines that fit beside their name.
-fn gear(story: &Story) -> Vec<String> {
+/// All of them in lines that fit beside a name.
+fn packed(all: impl Iterator<Item = String>) -> Vec<String> {
     let mut lines = vec![String::new()];
-    for (thing, _) in &story.worn {
-        let name = plain(&thing.name);
+    for one in all {
         let Some(line) = lines.last_mut() else { break };
         if line.is_empty() {
-            line.push_str(&name);
-        } else if line.chars().count() + name.chars().count() + 2 > W - TELLS - 3 {
+            line.push_str(&one);
+        } else if line.chars().count() + one.chars().count() + 2 > W - TELLS - 3 {
             line.push(',');
-            lines.push(name);
+            lines.push(one);
         } else {
             line.push_str(", ");
-            line.push_str(&name);
+            line.push_str(&one);
         }
     }
     lines

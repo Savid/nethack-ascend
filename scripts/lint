@@ -6,4 +6,13 @@ scripts/words
 cargo fmt --all --check
 # The files that a macro names are not found by that.
 rustfmt --check --edition 2024 crates/ascend/src/watch/themes/*.rs
+# A theme can be taken away without a look at the others.
+for theme in crates/ascend/src/watch/themes/*.rs; do
+    name=$(basename "$theme" .rs)
+    case $name in mod | tests) continue ;; esac
+    if grep -rnE "(themes|super)::(\{[^}]*)?$name\b" crates/ascend/src/watch/themes --include=*.rs | grep -vE "themes/(mod\.rs|$name(\.rs|/))"; then
+        echo "a theme uses $name, which is another"
+        exit 1
+    fi
+done
 cargo clippy --workspace --all-targets --locked -- -D warnings
