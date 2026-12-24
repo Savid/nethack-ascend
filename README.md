@@ -7,7 +7,11 @@ curl -fL https://github.com/Savid/nethack-ascend/releases/latest/download/ascend
 chmod +x ascend && ./ascend
 ```
 
-You press nothing. A random hero starts on the first level, gets her gear, fetches the Amulet of Yendor and offers it on the Astral Plane.
+You press nothing. A random hero starts on the first level, wishes for her gear, fetches the Amulet of Yendor and offers it on the Astral
+Plane. Now and then a game gets stuck: press Ctrl-C and run it again.
+
+The file holds everything, NetHack 5.0.1 too, and the release lists its checksum. Its one call home asks nethack.org whether a newer
+NetHack is out.
 
 It runs on Linux, on x86-64 and 64-bit ARM. On both it has won on Ubuntu 22.04 and 24.04, Debian 12, Fedora 43 and Alpine 3.23. It needs a
 terminal of 80 by 24 or more. It keeps its game in `~/.local/share/ascend`.
@@ -27,6 +31,8 @@ That was on a cloud machine's 2.6 GHz Xeon with nothing else running.
 It copies the game while it runs. Before anything risky it tries many ways at once, each in a copy of the game's process, and goes on as the
 copy that came out best. One win takes thousands of copies. It is save-scumming, done very fast.
 
+That is also how she gets her gear. She drinks and sits in copies until one of them is granted a wish, and does so some 65 times a game.
+
 The hero knows only what a player could: what the screen showed her, and what her copies saw. Nothing reads the game's memory to learn from
 it, nothing predicts its dice, and NetHack itself isn't changed. What to do is decided by plain rules. There is no AI model.
 
@@ -34,13 +40,13 @@ it, nothing predicts its dice, and NetHack itself isn't changed. What to do is d
 
 | | |
 | --- | --- |
-| `ascend` | A random hero, from the first turn to the end |
-| `ascend --pick` | You choose who she is |
-| `ascend nethack` | Your own NetHack 5.0, with your options |
-| `ascend --attach` | Takes over a game you just started in another terminal, and hands it back won |
-| `ascend --rules one-life` | One life and no copies. She does not win |
+| `./ascend` | A random hero, from the first turn to the end |
+| `./ascend --pick` | You choose who she is |
+| `./ascend nethack` | Your own NetHack 5.0, with your options. Many systems still have 3.6, which it cannot read |
+| `./ascend --attach` | Takes over a game you just started in another terminal, and hands it back won |
+| `./ascend --rules one-life` | One life and no copies. She does not win |
 
-Ctrl-C stops it and leaves the game to you. It can't play on a public server: there the game runs on another machine.
+Ctrl-C stops it. A game of your own then goes on from where it was taken over. It can't play on a public server: there the game runs on another machine.
 
 ## License
 

@@ -1,13 +1,13 @@
 //! A NetHack in this process's own terminal: one it starts, or one that the shell it took the place of had started. Linux lets a process
 //! look into its children without asking for more, so nobody needs any rights of root's here.
 
-use std::io::{Error, Result, Write};
+use std::io::{Error, ErrorKind, Result, Write};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::Duration;
 
-use crate::attach::{begun, erase, fits, parent, running};
+use crate::attach::{begun, erase, fits, parent, processes};
 use crate::ptrace;
 
 /// Has the terminal's keys and its Ctrl-C go to the processes of `group`.
@@ -28,6 +28,13 @@ pub fn take_front() {
     // SAFETY: it takes nothing and cannot fail.
     #[allow(unsafe_code)]
     front(unsafe { libc::getpgrp() });
+}
+
+/// Drops what was typed while nobody read it: the shell would take it for commands.
+#[allow(unsafe_code)]
+fn forget_keys() {
+    // SAFETY: the call takes plain values.
+    unsafe { libc::tcflush(0, libc::TCIFLUSH) };
 }
 
 /// Whether this process has a terminal of its own that a game fits in.
@@ -104,23 +111,19 @@ impl Child {
             if let Some(status) = self.waited(libc::WNOHANG)? {
                 break status;
             }
-            let Some(game) = running().into_iter().find(|pid| self.leads_to(*pid)) else {
-                std::thread::sleep(POLL);
-                continue;
-            };
-            match begun(game) {
-                Ok(true) => {
+            match self.game() {
+                Ok(Some(game)) => {
                     let won;
                     (told, won) = win(game, options)?;
                     if !won && finish {
                         self.quit(game)?;
                         std::io::stderr().write_all(&told)?;
-                        return Err(Error::other("the game was left there. Call it again for another"));
+                        return Err(Error::other("that game is gone. Call it again for another"));
                     }
                     self.resume();
                     break self.ended()?;
                 }
-                Ok(false) => std::thread::sleep(POLL),
+                Ok(None) => std::thread::sleep(POLL),
                 Err(e) => {
                     told = format!("ascend: the game keeps others out ({e}), so nobody helped you\n").into();
                     break self.ended()?;
@@ -128,6 +131,9 @@ impl Child {
             }
         };
         take_front();
+        if finish {
+            forget_keys();
+        }
         std::io::stderr().write_all(&told)?;
         if self.adopted {
             // The terminal is left with the shell it had.
@@ -152,10 +158,25 @@ impl Child {
         take_front();
         // SAFETY: the settings are those the terminal had.
         unsafe { libc::tcsetattr(0, libc::TCSANOW, &self.was) };
+        forget_keys();
         // Its own screen, colors and hidden cursor go with it.
         let mut out = std::io::stdout();
         out.write_all(b"\x1b[H\x1b[2J\x1b[?1049l\x1b[0m\x1b[?25h")?;
         out.flush()
+    }
+
+    /// The game's process, whatever its name is, once it has begun. That may be one that its wrapper started.
+    fn game(&self) -> Result<Option<i32>> {
+        let mut out = None;
+        for pid in processes().filter(|pid| self.leads_to(*pid)) {
+            match begun(pid) {
+                Ok(true) => return Ok(Some(pid)),
+                Err(e) if e.kind() == ErrorKind::PermissionDenied => out = Some(e),
+                // It has ended since, or has yet to begin.
+                Ok(false) | Err(_) => {}
+            }
+        }
+        out.map_or(Ok(None), Err)
     }
 
     /// Whether `pid` is the game, or one its wrapper started.
@@ -232,7 +253,7 @@ fn stop() {
 }
 
 /// Has another process of this program win the game. Gives back what it said, and whether it won. It ends by Ctrl-C, and the game goes
-/// on.
+/// on from where it was.
 fn win(game: i32, options: &[String]) -> Result<(Vec<u8>, bool)> {
     let mut winner = Command::new(std::env::current_exe()?);
     winner.args(options).args(["--front", "--attach", &game.to_string()]);
@@ -251,8 +272,9 @@ fn win(game: i32, options: &[String]) -> Result<(Vec<u8>, bool)> {
         .output()?;
     let mut told = done.stdout;
     told.extend(done.stderr);
+    // It may not have come to hear Ctrl-C itself.
     if done.status.signal() == Some(libc::SIGINT) {
-        told.extend(b"ascend: stopped, and the game was yours again\n");
+        told.extend(b"ascend: stopped\n");
     }
     Ok((told, done.status.success()))
 }

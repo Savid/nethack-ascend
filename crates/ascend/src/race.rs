@@ -9,7 +9,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 use engine::config::Config;
 use engine::log::{Body, Row, Sink, Unfinished, lines};
-use engine::{Engine, World};
+use engine::{Engine, Phase, World};
 use nethack::ruleset::Ruleset;
 use serde_json::json;
 
@@ -38,7 +38,6 @@ pub struct Race {
 struct Record {
     events: Option<Mutex<File>>,
     stage: Option<Arc<Show>>,
-    won: tokio::sync::Notify,
 }
 
 #[async_trait]
@@ -53,10 +52,6 @@ impl Sink for Record {
             if let (Some(stage), Body::Event { kind, row, .. }) = (&self.stage, &row.body) {
                 stage.hears(kind, &serde_json::from_str(row).unwrap_or_default());
             }
-        }
-        let won = |row: &Row| matches!(&row.body, Body::Event { row, .. } if row.contains("\"won: "));
-        if rows.iter().any(won) {
-            self.won.notify_one();
         }
         Ok(())
     }
@@ -84,8 +79,8 @@ impl Race {
     }
 }
 
-/// Plays it, and gives back the game that won as it stood before its last keys, with those keys.
-pub fn play(race: Race) -> Result<Option<(Session, Vec<u8>)>> {
+/// Plays it, and gives back the game that won as it stood before its last keys, with those keys. Else says why none did.
+pub fn play(race: Race) -> Result<(Session, Vec<u8>)> {
     game::open_files()?;
     // The games share this machine's cores, and so many threads and no more serve them.
     let threads = 2 * std::thread::available_parallelism()?.get();
@@ -94,7 +89,7 @@ pub fn play(race: Race) -> Result<Option<(Session, Vec<u8>)>> {
     runtime.block_on(run(race))
 }
 
-async fn run(race: Race) -> Result<Option<(Session, Vec<u8>)>> {
+async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
     let file = |name: &str| race.dir.as_ref().map(|dir| File::create(dir.join(name))).transpose();
     if let Some(dir) = &race.dir {
         std::fs::create_dir_all(dir)?;
@@ -110,24 +105,28 @@ async fn run(race: Race) -> Result<Option<(Session, Vec<u8>)>> {
     let record = Arc::new(Record {
         events: file("events.jsonl")?.map(Mutex::new),
         stage: race.stage.clone(),
-        won: tokio::sync::Notify::new(),
     });
     let farm = Farm::new(race.theirs.clone(), race.places, race.stage.clone());
     let world = World {
         vms: Arc::new(farm.clone()),
-        sink: record.clone(),
+        sink: record,
         watch: None,
     };
     let engine = Engine::open(world, "ascend").await.map_err(Error::other)?;
     let (run, mut done) = engine.start(race.config()?, rules).map_err(Error::other)?;
     tokio::select! {
-        ended = &mut done => return ended.map(|()| farm.won()).map_err(Error::other),
-        () = record.won.notified() => run.stop("a win"),
-        _ = tokio::signal::ctrl_c() => run.stop("request"),
+        ended = &mut done => ended.map_err(Error::other)?,
+        _ = tokio::signal::ctrl_c() => {
+            run.stop("Ctrl-C");
+            let ended = tokio::time::timeout(Duration::from_secs(60), done);
+            ended.await.map_err(Error::other)?.map_err(Error::other)?;
+        }
     }
-    tokio::time::timeout(Duration::from_secs(60), done)
-        .await
-        .map_err(Error::other)?
-        .map_err(Error::other)?;
-    Ok(farm.won())
+    farm.won().ok_or_else(|| {
+        Error::other(match run.phase() {
+            Phase::Stopped(by) if by == "deadline" => "its time was up, and another try may well win".to_owned(),
+            Phase::Stopped(by) => by,
+            _ => "the run did not end".to_owned(),
+        })
+    })
 }
