@@ -55,6 +55,7 @@ themes! {
     word,
     drop,
     river,
+    bloom,
 }
 
 /// The theme of that name.
