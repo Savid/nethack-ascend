@@ -22,7 +22,8 @@ it's won, the end is yours to read. If you press Ctrl-C, your game goes on from 
 - It needs NetHack 5.0. Many systems still have 3.6.
 - It can't play with these options: `number_pad`, drawn symbols such as DECgraphics, `menustyle:traditional` or `partial`,
   `statuslines:3`, `force_invmenu` and `!sortpack`.
-- Don't use `--finish` with a game you care about. In v0.3.0 you lose the game if it isn't won.
+- `--finish` ends the game for you once it's won.
+- On a Mac, `--attach` only takes over a game that was started with `./ascend --open nethack`.
 - It can't play on a public server, because the game runs on another machine there.
 
 ## One life
