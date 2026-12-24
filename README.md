@@ -2,9 +2,14 @@
 
 **Wins a game of NetHack in your terminal while you watch.**
 
-A ready-made download for Linux is coming.
+```sh
+curl -fL https://github.com/Savid/nethack-ascend/releases/latest/download/ascend-linux-x86_64 -o ascend
+chmod +x ascend && ./ascend
+```
 
 You press nothing. A random hero starts on the first level, gets her gear, fetches the Amulet of Yendor and offers it on the Astral Plane.
+
+It runs on x86-64 Linux, tried on Ubuntu 22.04 and 24.04, in a terminal of 80 by 24 or more. It keeps its game in `~/.local/share/ascend`.
 
 ## How it wins
 
