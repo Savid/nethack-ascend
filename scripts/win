@@ -1,0 +1,490 @@
+#!/usr/bin/env python3
+"""Draws docs/win.svg, the moving picture in the README, from a win that `ascend --record DIR` kept:
+
+    scripts/win target/release/ascend DIR/watch.jsonl docs/win.svg
+
+It is a window with `ascend` in its classic theme, a camera that goes to what matters, and words for somebody who never heard of NetHack. All
+that is in the window is what ascend itself draws of that win at a moment, which --at prints. Only the small games of the copies that fight
+are drawn here, out of the record, because they last some thousandths of a second. The window says how much the win is slowed or sped up.
+
+A win is good for it when 8 copies fought something at its beginning, one of them died, and one went on. It moves by CSS alone, for a README
+runs no scripts. Its end is beside it as docs/win-still.svg, for who wants no movement: a browser doesn't tell that to a picture in a page."""
+import base64, fcntl, html, json, math, os, pty, re, struct, sys, termios
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+
+ASCEND, RECORD, OUT = sys.argv[1:4]
+HERE = os.path.dirname(os.path.realpath(__file__))
+COLS, ROWS = 142, 42  # the terminal
+CW, CH, UP = 6, 12.6, 9.9  # a cell at font size 10, and how far its top is over the line that letters stand on
+WIDE, BAR, EDGE, VIEW, SAYS = 1000, 46, 10, 580, 136  # the window: its bar, its picture, and its words
+AREA, HIGH = WIDE - 2 * EDGE, BAR + VIEW + SAYS
+GROUND, TEXT, SOFT, GAME, LIVE, DEAD = '0b0d14', 'd6dcea', '8b93ab', 'ffc44d', '46d6c8', 'ff5868'
+INKS = 'c4cad8 5c6c96 e0525c 5cb86a c49452 5c80e8 c06cd6 4eb8c4 c4cad8 707992 ff845c 80e880 fae06e 80a4ff f096fa 80e8f0 f6f8ff'.split()
+
+
+# What ascend draws
+
+def draw(*args):
+    """All that it writes in a terminal of its own."""
+    pid, tty = pty.fork()
+    if pid == 0:
+        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', ROWS, COLS, 0, 0))
+        os.environ.pop('NO_COLOR', None)
+        os.environ.update(COLORTERM='truecolor', TERM='xterm-256color', LANG='C.UTF-8')
+        os.execv(ASCEND, [ASCEND, '--replay', RECORD, '--theme', 'classic', *args])
+    text = b''
+    try:
+        while got := os.read(tty, 65536):
+            text += got
+    except OSError:
+        pass
+    os.waitpid(pid, 0)
+    return text.decode('utf-8', 'replace')
+
+
+def cells(text):
+    """Printed lines as rows of (character, ink, ground, whether it is bold)."""
+    rows, ink, ground, bold = [], TEXT, GROUND, False
+    for line in text.split('\r\n'):
+        row = []
+        for codes, ch in re.findall(r'\x1b\[([\d;]*)m|([^\x1b\r])', line):
+            if ch:
+                row.append((ch, TEXT if ch in ' \u2800' else ink, ground, bold and ch != ' '))
+                continue
+            codes = [int(code or 0) for code in codes.split(';')]
+            while codes:
+                code = codes.pop(0)
+                if code == 0:
+                    ink, ground, bold = TEXT, GROUND, False
+                elif code == 1:
+                    bold = True
+                elif code in (38, 48):
+                    colour = '%02x%02x%02x' % tuple(codes[1:4])
+                    ink, ground, codes = (colour, ground, codes[4:]) if code == 38 else (ink, colour, codes[4:])
+        rows.append(tuple((row + [(' ', TEXT, GROUND, False)] * COLS)[:COLS]))
+    return (rows + [((' ', TEXT, GROUND, False),) * COLS] * ROWS)[:ROWS]
+
+
+# What the record says of the fight
+
+def read(path):
+    """Each event as (when, what, its value, the screen it left)."""
+    lines = open(path, encoding='utf-8')
+    next(lines)
+    last, own, events = [[(' ', 0)] * 80 for _ in range(24)], {}, []
+    for line in map(json.loads, lines):
+        event, screen = line['event'], None
+        name, value = (event, None) if isinstance(event, str) else next(iter(event.items()))
+        if name == 'Played':
+            who = value['who'] = tuple(value['who']) if value['who'] else None
+            screen = [row[:] for row in (own.get(who, last) if line.get('own') else last)]
+            for y, x, chars, inks in line.get('rows', []):
+                inks = ''.join(ink * int(n or 1) for ink, n in re.findall(r'([A-Za-z])(\d*)', inks))
+                screen[y][x:x + len(chars)] = [(ch, INKS[min(16, ord(ink.lower()) - 97)]) for ch, ink in zip(chars, inks)]
+            last = own[who] = screen
+        events.append((line['at'], name, value, screen))
+    return events
+
+
+events = read(RECORD)
+sets, died, kept, gone, goals = {}, {}, {}, set(), {}
+for at, name, value, _ in events:
+    if name == 'Set':
+        sets.setdefault(value['set'], (at, value['why'], value['count']))
+    elif name == 'Dropped':
+        gone.add(tuple(value))
+    elif name == 'Died' and tuple(value['who']) not in gone:
+        died[tuple(value['who'])] = (at, value['cause'])
+    elif name == 'Kept':
+        kept[value[0]] = (at, value[1])
+    elif name == 'Goals':
+        for goal in value['reached']:
+            goals.setdefault(goal, at)
+    elif name == 'Won':
+        won = at
+lost = lambda n: sum(who[0] == n for who in died)
+fights = [n for n, (_, why, count) in sets.items() if why == 'fight' and count == 8 and lost(n) and n in kept]
+if not fights:
+    sys.exit('no 8 copies fought at the beginning of this win so that one died and one went on: record another')
+fight = fights[0]
+best = kept[fight][1]
+runs_ = [n for n, (_, why, _) in sets.items() if why == 'astral']
+made = sum(count for _, _, count in sets.values())
+before = [(value['stand'], screen) for at, name, value, screen in events if name == 'Played' and not value['who'] and at < sets[fight][0]][-1]
+tries, over = {n: before for n in range(8)}, set()
+for at, name, value, screen in events:
+    if name == 'Played' and value['who'] and value['who'][0] == fight and value['who'][1] not in over:
+        tries[value['who'][1]] = (value['stand'], screen)
+    elif name == 'Dropped' and value[0] == fight:
+        over.add(value[1])
+
+
+# The story: how long, what is seen of the win from when to when, where the camera is, and what is said
+
+ALL, HERO, WAY, ALTARS, CARD, PROMPT = (-2.7, 0, 147.4), (82.5, 8.9, 64), (75, 27.95, 63), (25, 3.4, 53), (-1, -0.6, 84), (-1, -0.5, 36)
+FIRST, ROOM = 'the first room', 'the room of the fight'
+begins = sets[fight][0]
+deep = max(value['stand']['depth'] for at, name, value, _ in events if name == 'Played' and not value['who'] and at <= goals['amulet'])
+name_of = re.sub(r'^(an?|the) ', '', next(cause for who, (_, cause) in died.items() if who[0] == fight))
+SCENES = [
+    dict(long=1.9, view=PROMPT, says=['One command.', 'Then you just watch.']),
+    dict(long=2.6, at=0.01, view=FIRST, says=['This is NetHack.', '@ is the hero.']),
+    dict(long=4.6, at=0.01, view=FIRST, says=[f'Fetch the Amulet, {deep} levels down,', 'and take it up to the gods.'], quest=True),
+    dict(long=2.5, at=begins - 0.02, view=ROOM, says=['But there is only one life.', 'Die once, and it is over.']),
+    dict(long=2.0, at=begins - 0.02, view=ROOM, says=['So ascend copies the game', '8 times, while it runs.'], copies=True),
+    dict(long=2.0, at=begins - 0.02, view=ROOM, says=[f'8 copies fight the same {name_of}.', 'One dies.' if lost(fight) == 1 else f'{lost(fight)} die.'], copies=True),
+    dict(long=2.5, at=kept[fight][0] + 0.03, view=ROOM, says=['The best one goes on.', 'The others are thrown away.'], copies=True),
+    dict(long=1.2, at=kept[fight][0] + 0.03, to=1.0, fps=8, view=ALL, says=['Copies try for wishes, too.', 'The lucky one goes on.']),
+    dict(long=3.2, to=goals['gear'] - 0.1, fps=9, view=HERO, says=['Copies try for wishes, too.', 'The lucky one goes on.']),
+    dict(long=3.4, to=goals['amulet'], fps=12, view=WAY, says=['Again and again:', 'down for the Amulet,']),
+    dict(long=2.4, to=sets[runs_[0]][0], fps=12, view=WAY, says=['and back up with it.', 'Copies race ahead.']),
+]
+for i, n in enumerate(runs_):
+    first, end = i == 0, i == len(runs_) - 1
+    says = [f'{sets[n][2]} copies run for the gods.' if first else f'{sets[n][2]} more try.', 'One gets there.' if end else f'{lost(n)} die.']
+    until = won if end else sets[runs_[i + 1]][0]
+    SCENES.append(dict(long=max(1.6, (until - sets[n][0]) * 1.05), to=until, fps=12, view=ALTARS, says=says))
+SCENES += [
+    dict(long=1.1, at=won + 0.1, view=ALTARS, says=SCENES[-1]['says']),
+    dict(long=2.0, at=won + 0.1, view=ALL, says=[f'Won in {won:.1f} seconds.', 'The right god has the Amulet.']),
+    dict(long=3.9, view=CARD, says=[f'{made:,} copies. {len(died)} died.', 'The hero did not.'], card=True),
+]
+TURN = 0.7  # how long the camera takes
+LONG = sum(scene['long'] for scene in SCENES)
+shots, t, real = [], 0, 0  # (when it is seen, the moment of the win)
+for scene in SCENES:
+    scene['begins'] = t
+    start = scene.get('at', real)
+    end = scene.get('to', start)
+    n = max(1, round(scene['long'] * scene.get('fps', 0)))
+    scene['speed'] = (end - start) / scene['long']
+    shots += [(t + scene['long'] * i / n, start + (end - start) * i / n, scene) for i in range(n)]
+    t, real = t + scene['long'], end
+
+prompt = lambda text: cells(f'$ \x1b[1m{text}\x1b[0m\x1b[7m\x1b[0m')
+moments = sorted({f'{at:.3f}' for _, at, scene in shots if at and not scene.get('card')})
+with ThreadPoolExecutor(os.cpu_count()) as pool:
+    drawn = dict(zip(moments, pool.map(lambda at: cells(draw('--at', at)), moments)))
+end = cells(draw().rpartition('\x1b[2J\x1b[H')[2])  # what stays in the terminal
+frames = [(0, prompt(''))] + [(0.3 + i * 0.08, prompt('./ascend'[:i + 1])) for i in range(8)]
+frames += [(t, end if scene.get('card') else drawn[f'{at:.3f}']) for t, at, scene in shots[1:]]
+# Between two runs for the altar ascend goes over to copies elsewhere and back. The map of the altar stands meanwhile.
+whole = lambda frame: 'YOUR GAME Astral' in ''.join(cell[0] for cell in frame[1])
+other = [at for (_, at, scene), (_, frame) in zip(shots[1:], frames[-len(shots) + 1:]) if scene['view'] == ALTARS and not whole(frame)]
+for i, (t, at, scene) in enumerate(shots[1:], len(frames) - len(shots) + 1):
+    if scene['view'] == ALTARS and any(-0.05 < at - then < 0.4 for then in other) and frames[i - 1]:
+        frames[i] = (t, frames[i - 1][1])
+
+
+# Movement
+
+rules = []
+
+
+def num(x):
+    return f'{x:.2f}'.rstrip('0').rstrip('.') if abs(x) < 100 else f'{x:.1f}'.rstrip('0').rstrip('.')
+
+
+def move(keys, prop='opacity', ease='linear', more=''):
+    """The style of what goes through (when, value) in turn. Where nothing moves, the last of them stands."""
+    keys = sorted(keys, key=lambda key: key[0])
+    keys = ([(0, keys[0][1])] if keys[0][0] > 0 else []) + keys + ([(LONG, keys[-1][1])] if keys[-1][0] < LONG else [])
+    if ease == 'step-end':
+        keys = [key for i, key in enumerate(keys) if i in (0, len(keys) - 1) or key[1] != keys[i - 1][1]]
+    else:
+        keys = [key for i, key in enumerate(keys) if i in (0, len(keys) - 1) or not keys[i - 1][1] == key[1] == keys[i + 1][1]]
+    steps = defaultdict(list)
+    for at, value in keys:
+        steps[value].append(f'{at / LONG * 100:.3f}%')
+    still = [value for at, value in keys if at < LONG - 0.5][-1]
+    rule = ''.join(f'{",".join(at)}{{{prop}:{value}}}' for value, at in steps.items())
+    if rule not in rules:
+        rules.append(rule)
+    return f'style="{more}{prop}:{still};animation:k{rules.index(rule)} {num(LONG)}s {ease} infinite"'
+
+
+def shown(a, b, fade=0.2):
+    keys = [(0, 1)] if a <= 0 else [(0, 0), (a, 0), (a + fade, 1)]
+    return move(keys + ([(b - fade, 1), (b, 0)] if b < LONG else [(LONG, 1)]))
+
+
+def smooth(u):
+    return u * u * u * (u * (6 * u - 15) + 10)
+
+
+# Rows of the terminal
+
+classes = {}
+
+
+def cls(colour):
+    return classes.setdefault(colour, 'c' + 'abcdefghijklmnopqrstuvwxyz'[len(classes) // 26 % 26] * (len(classes) >= 26) + 'abcdefghijklmnopqrstuvwxyz'[len(classes) % 26])
+
+
+def coarse(colour):
+    """Fewer colours, so that a glow which goes out changes its row less often."""
+    return colour if colour in (GROUND, TEXT) else ''.join(f'{min(255, round(int(colour[i:i + 2], 16) / 9) * 9):02x}' for i in (0, 2, 4))
+
+
+def row(line, x0):
+    paths, n = defaultdict(str), len(line)
+
+    def blocks(key, y, h):
+        x = 0
+        while x < n:
+            colour, start = key(line[x]), x
+            while x < n and key(line[x]) == colour:
+                x += 1
+            if colour:
+                paths[colour] += f'M{num((start + x0) * CW)} {num(y)}h{num((x - start) * CW + 0.05)}v{num(h)}H{num((start + x0) * CW)}z'
+
+    blocks(lambda c: c[2] if c[2] != GROUND else None, -UP, CH + 0.05)
+    blocks(lambda c: c[1] if c[0] in '█▀' else None, -UP, CH / 2 + 0.05)
+    blocks(lambda c: c[1] if c[0] in '█▄' else None, CH / 2 - UP, CH / 2 + 0.05)
+    out = ''.join(f'<path class="{cls(colour)}" d="{path}"/>' for colour, path in paths.items())
+    spans, x = [], 0
+    while x < n:
+        ch, ink, _, bold = line[x]
+        if ch in ' █▀▄\u2800':
+            x += 1
+            continue
+        start, text = x, ''
+        while x < n and line[x][0] not in '█▀▄\u2800' and (line[x][0] == ' ' or line[x][1] == ink and line[x][3] == bold):
+            if all(c[0] == ' ' for c in line[x:x + 3]):
+                break
+            text += line[x][0]
+            x += 1
+        spans.append(f'<tspan x="{num((start + x0) * CW)}" class="{cls(ink)}{" B" * bold}">{html.escape(text.rstrip(), False)}</tspan>')
+    return out + (f'<text>{"".join(spans)}</text>' if spans else '')
+
+
+FAR = 700  # how far apart the versions of a row lie, so that only one is ever seen
+
+
+def strip(values, body, x=0, y=0):
+    """All that stands in one place, one after another, on a strip that jumps from one to the next."""
+    order, out, keys = {}, [], []
+    for at, value in values:
+        if value not in order:
+            order[value] = len(order)
+            out.append(f'<g transform="translate({num(x)} {num(y + order[value] * FAR)})">{body(value)}</g>')
+        keys.append((at, f'translateY(-{order[value] * FAR}px)' if order[value] else 'none'))
+    if len(order) == 1:
+        return out[0]
+    return f'<g {move(keys, "transform", "step-end")}>{"".join(out)}</g>'
+
+
+# The camera
+
+hero = next((y, x) for y, line in enumerate(drawn[f'{begins - 0.02:.3f}']) for x, cell in enumerate(line[:82]) if cell[0] == '@' and cell[2] == GAME)
+off = (hero[1] - before[0]['at'][0], hero[0] - before[0]['at'][1])  # where the map is in the terminal
+CORNER = (before[0]['at'][0] - 7, before[0]['at'][1] - 4)  # what a copy's small game shows of it
+SMALL, CARD_W, CARD_H = (12, 6), 236, 282
+NEAR = 31  # columns
+rows = lambda wide: VIEW / (AREA / wide / CW * CH)
+start = events[next(i for i, event in enumerate(events) if event[1] == 'Played')][2]['stand']['at']
+room = (CORNER[0] + off[0] + SMALL[0] / 2 - NEAR / 2, CORNER[1] + off[1] + SMALL[1] / 2 - rows(NEAR) / 2, NEAR)
+first = (start[0] + off[0] + 0.5 - NEAR / 2, start[1] + off[1] + 1 - rows(NEAR) / 2, NEAR)
+for scene in SCENES:
+    scene['view'] = {ROOM: room, FIRST: first}.get(scene['view'], scene['view'])
+
+
+def camera(view):
+    k = AREA / (view[2] * CW)
+    return -view[0] * CW * k, -view[1] * CH * k, k
+
+
+keys, seen = [(0, SCENES[0]['view'])], [(0, SCENES[0]['view'])]
+for was, scene in zip(SCENES, SCENES[1:]):
+    a, b, t = was['view'], scene['view'], scene['begins']
+    if a == b:
+        continue
+    if was is SCENES[0] or scene.get('card') or was.get('quest'):  # a cut, behind the dark
+        keys += [(t, a), (t + 0.01, b)]
+        continue
+    keys.append((t, a))
+    for i in range(1, 17):
+        u = smooth(i / 16)
+        w = math.exp(math.log(a[2]) * (1 - u) + math.log(b[2]) * u)
+        v = (w - a[2]) / (b[2] - a[2]) if abs(b[2] - a[2]) > 1 else u  # so that what is in the middle goes there on a line
+        keys.append((t + TURN * i / 16, (a[0] + (b[0] - a[0]) * v, a[1] + (b[1] - a[1]) * v, w)))
+places = [(t, 'translate({}px,{}px) scale({:.4f})'.format(*map(num, camera(view)[:2]), camera(view)[2])) for t, view in keys]
+
+
+def visible(t, until, y, a, b):
+    """Whether a part of a row is in the picture at some time between."""
+    near = [view for i, (at, view) in enumerate(keys) if at <= until and (i + 1 == len(keys) or keys[i + 1][0] >= t)]
+    return any(view[1] - 1 < y < view[1] + VIEW / AREA * view[2] * CW / CH and a < view[0] + view[2] and b > view[0] for view in near)
+
+
+terminal = []
+for y in range(ROWS):
+    for a, b in ((0, 82), (82, COLS)):
+        values = []
+        for (t, frame), (until, _) in zip(frames, frames[1:] + [(LONG, None)]):
+            now = tuple((ch, coarse(ink), coarse(ground), bold) for ch, ink, ground, bold in frame[y][a:b])
+            values.append((t, now if not values or visible(t, until, y, a, b) else values[-1][1]))
+        if any(cell[0] != ' ' or cell[2] != GROUND for _, value in values for cell in value):
+            terminal.append(strip(values, lambda line: row(line, a), 0, y * CH + UP))
+
+
+# The copies' small games
+
+def games():
+    out = []
+    size = 17 / CW  # of a small game's letters against the terminal's
+    big = AREA / (NEAR * CW) / size
+    begin = next(scene['begins'] for scene in SCENES if scene.get('copies'))
+    fought = begin + 2.0
+    chosen, back = fought + 2.0, fought + 3.35
+    done = fought + 4.5
+    home = ((CORNER[0] + off[0] - room[0]) * AREA / NEAR, (CORNER[1] + off[1] - room[1]) * AREA / NEAR / CW * CH)
+    margin = ((CARD_W - SMALL[0] * 17) / 2, 30)
+    whole = f'translate({num(home[0] - margin[0] * big)}px,{num(home[1] - margin[1] * big)}px) scale({big:.4f})'
+    middle = f'translate({num((AREA - CARD_W * 1.4) / 2)}px,{num((VIEW - CARD_H * 1.4) / 2)}px) scale(1.4)'
+    gap = 8
+    left, top = (AREA - 4 * CARD_W - 3 * gap) / 2, (VIEW - 2 * CARD_H - gap) / 2
+    out.append(f'<g {shown(begin, done, 0.1)}><path d="M0 0h{AREA}v{VIEW}H0z" fill="#{GROUND}"/>')
+    stand, screen = before
+    at = (stand['at'][1], stand['at'][0])
+    for n in [n for n in range(8) if n != best] + [best]:
+        x, y = left + n % 4 * (CARD_W + gap), top + n // 4 * (CARD_H + gap)
+        place = f'translate({num(x)}px,{num(y)}px) scale(1)'
+        deal, tells = begin + 0.75 + n * 0.07, fought + 0.3 + n * 0.1
+        way = [(0, whole), (begin + 0.1, whole), (begin + 0.6, middle), (deal, middle), (deal + 0.4, place)]
+        if n == best:
+            way += [(back, place), (back + 0.45, middle), (back + 0.6, middle), (back + 1.05, whole)]
+        out.append(f'<g {move(way, "transform", "cubic-bezier(.4,0,.2,1)")}><path d="M0 0h{CARD_W}v{CARD_H}H0z" fill="#{GROUND}"/>')
+        dead = (fight, n) in died
+        for ink, more in ((DEAD, move([(0, 0), (tells, 0), (tells + 0.1, 1)])), (LIVE, move([(0, 1), (tells, 1), (tells + 0.1, 0)]))) if dead else (
+                (GAME, move([(0, 0), (chosen, 0), (chosen + 0.15, 1)])), (LIVE, move([(0, 1), (chosen, 1), (chosen + 0.15, 0)]))) if n == best else ((LIVE, ''),):
+            title = f'copy {n + 1}'
+            out.append(f'<g {more}><path d="M20 12H9V{CARD_H - 8}H{CARD_W - 9}V12H{34 + len(title) * 14.4:.0f}" stroke="#{ink}" stroke-width="2.4" fill="none"/>'
+                       f'<text x="27" y="20" font-size="24" fill="#{ink}">{title}</text></g>')
+        out.append(f'<g {move([(0, 1), (tells, 1), (tells + 0.2, 0.3)])}>' if dead else '<g>')
+        then, now = tries[n]
+        within = [(r, c) for r in range(CORNER[1], CORNER[1] + SMALL[1]) for c in range(CORNER[0], CORNER[0] + SMALL[0])]
+        changed = [p for p in within if screen[p[0]][p[1]] != now[p[0]][p[1]] and p != at]
+        put = lambda points, of: ''.join(
+            f'<tspan x="{num((c - CORNER[0]) * CW)}" y="{num((r - CORNER[1]) * CH + UP)}" fill="#{of[r][c][1]}">{html.escape(of[r][c][0])}</tspan>' for r, c in points if of[r][c][0] != ' ')
+        out.append(f'<g transform="translate({num(margin[0])} {margin[1]}) scale({size:.4f})"><text>{put([p for p in within if p not in changed and p != at], screen)}</text>')
+        if changed:
+            out.append(f'<text {move([(0, 1), (tells, 1), (tells + 0.05, 0)])}>{put(changed, screen)}</text><text {move([(0, 0), (tells, 0), (tells + 0.05, 1)])}>{put(changed, now)}</text>')
+        hx, hy = (at[1] - CORNER[0]) * CW, (at[0] - CORNER[1]) * CH
+        out.append(f'<path d="M{num(hx)} {num(hy)}h{CW}v{CH}h-{CW}z" fill="#{LIVE}"/>')
+        if n == best:
+            out.append(f'<path d="M{num(hx)} {num(hy)}h{CW}v{CH}h-{CW}z" fill="#{GAME}" {move([(0, 0), (chosen, 0), (chosen + 0.15, 1)])}/>')
+        out.append(f'<text class="B" x="{num(hx)}" y="{num(hy + UP)}" fill="#{GROUND}">@</text></g>')
+        for hp, a, b in ((stand['hp'], 0, tells + 0.1), (0 if dead else then['hp'], tells, LONG)):
+            out.append(f'<g {shown(a, b, 0.1)}><text class="B" x="20" y="{CARD_H - 20}" font-size="27" fill="#{DEAD if hp <= stand["hp_max"] / 3 else TEXT}">health {hp}</text></g>')
+        out.append('</g>')
+        if dead:
+            out.append(f'<path d="M{CARD_W / 2 - 48} 82l96 96m0 -96l-96 96" stroke="#{DEAD}" stroke-width="17" {move([(0, 0), (tells, 0), (tells + 0.12, 1)])}/>')
+        if n != best:
+            out.append(f'<path d="M0 0h{CARD_W}v{CARD_H}H0z" fill="#{GROUND}" {move([(0, 0), (chosen, 0), (chosen + 0.35, 0.72), (back, 0.72), (back + 0.3, 1)])}/>')
+        out.append('</g>')
+    return ''.join(out) + '</g>'
+
+
+# What the record can't show, in the look of the chart that ascend draws
+
+def dots(points, gap, ink, begin, takes, size):
+    """A dotted line that grows along its corners."""
+    out, along = '', []
+    for (a, b), (c, d) in zip(points, points[1:]):
+        n = round(math.dist((a, b), (c, d)) / gap)
+        along += [(a + (c - a) * i / n, b + (d - b) * i / n) for i in range(n)]
+    for i in range(0, len(along), 6):
+        t = begin + takes * i / len(along)
+        path = ''.join(f'M{num(x)} {num(y)}h.01' for x, y in along[i:i + 6])
+        out += f'<path d="{path}" stroke="#{ink}" stroke-width="{size}" stroke-linecap="round" {move([(0, 0), (t, 0), (t + 0.05, 1)])}/>'
+    return out
+
+
+def quest():
+    scene = next(scene for scene in SCENES if scene.get('quest'))
+    a, b = scene['begins'], scene['begins'] + scene['long']
+    level = lambda depth: 112 + depth * 7.9
+    bottom, x0, x1, x2 = level(deep), 320, 640, 870
+    out = f'<g {move([(0, 0), (a + 0.05, 0), (a + 0.4, 1), (b, 1), (b + 0.01, 0)])}><path d="M0 0h{AREA}v{VIEW}H0z" fill="#{GROUND}"/>'
+    out += f'<path d="M215 {level(0)}H{AREA - 30}" stroke="#4d7049" stroke-width="3" stroke-dasharray="13 9"/>'
+    for text, y, ink in (('the gods', 50, '96aaff'), ('surface', level(0), '78b070'), ('level 20', level(20), '525b76'), ('level 40', level(40), '525b76')):
+        out += letters(30, y + 10, text, 32, ink, 'start', False)
+    down, up = a + 0.6, a + 2.4
+    out += dots([(x0, level(0)), (x0, level(9)), (430, level(9)), (430, level(24)), (515, level(24)), (515, bottom), (x1 - 34, bottom)], 11, GAME, down, 1.3, 7)
+    out += dots([(x1 + 34, bottom), (765, bottom), (765, level(18)), (820, level(18)), (820, level(0)), (x2, level(0)), (x2, 78)], 11, TEXT, up, 1.2, 7)
+    out += f'<path d="M{x2} 34l17 30h-34z" fill="#{TEXT}" {move([(0, 0), (up + 1.2, 0), (up + 1.3, 1)])}/>'
+    out += (f'<g transform="translate({x1} {num(bottom)})" stroke-linejoin="miter"><circle r="40" fill="#{DEAD}" opacity=".22"/><path d="M-20-30v12h10v10h20v-10h10v-12" stroke="#{GAME}" stroke-width="7" fill="none"/>'
+            f'<path d="M-14-8h28v28h-28z" fill="#{GAME}"/><path d="M-7-1h14v14h-14z" fill="#{DEAD}"/></g>')
+    out += letters(x1, bottom - 52, 'the Amulet', 32, GAME)
+    out += f'<path d="M{x0 - 15} {level(0) - 57}h30v56h-30z" fill="#{GAME}"/>' + letters(x0, level(0) - 17, '@', 46, GROUND)
+    return out + '</g>'
+
+
+def names():
+    """What ascend says at the edge of its chart, and which altar it is that all of them run for."""
+    def place(view, x, y):
+        k = AREA / view[2] / CW
+        return (x - view[0]) * CW * k, (y - view[1]) * CH * k
+    a, b = (next(scene['begins'] for scene in SCENES if scene['view'] == view) for view in (WAY, ALTARS))
+    chart = drawn[f'{shots[-1][1]:.3f}'] if not shots[-1][2].get('card') else drawn[moments[-1]]
+    find = lambda text: next(y for y, line in enumerate(chart) if text in ''.join(cell[0] for cell in line[:COLS])[26:40])
+    out = f'<g {shown(a + 0.5, b, 0.3)}>'
+    for text, ink in (('the gods', '96aaff'), ('surface', '78b070'), ('level 20', '525b76'), ('level 40', '525b76')):
+        y = place(WAY, 0, find(text) + 0.5)[1]
+        wide = len(text) * 16.8 + 24
+        out += f'<path d="M{AREA - wide} {num(y - 19)}h{wide}v38h-{wide}z" fill="#{GROUND}"/>{letters(AREA - 12, y + 10, text, 28, ink, "end", False)}'
+    a, b = b, SCENES[-3]['begins']
+    goal = [value['stand']['at'] for _, name, value, _ in events if name == 'Played' and not value['who'] and value['stand']['at']][-1]
+    x, y = place(ALTARS, goal[0] + off[0] + 0.5, goal[1] + off[1] + 0.5)
+    pulse = move([(a + i / 2, (0.35, 1)[i % 2]) for i in range(int((b - a) * 2) + 1)])
+    return out + f'</g><g {shown(a + 0.4, b, 0.3)}><circle cx="{num(x)}" cy="{num(y)}" r="30" stroke="#{GAME}" stroke-width="5" fill="none" {pulse}/>{letters(x, y + 68, "the altar", 30, GAME)}</g>'
+
+
+# The window round it, and the words
+
+def letters(x, y, text, size, ink, anchor='middle', bold=True):
+    return f'<text x="{num(x)}" y="{num(y)}" text-anchor="{anchor}" font-size="{size}" fill="#{ink}"{" class=\"B\"" * bold}>{html.escape(text, False)}</text>'
+
+
+clock = [(t, f'{min(won, at):.1f} s' if at else '') for t, at, _ in shots]
+pace = lambda v: '' if not v else 'real time' if 0.8 < v < 1.25 else f'{v:.1f}× speed' if v > 1 else f'slowed to {v:.1f}×'
+paces = [(scene['begins'], pace(scene['speed'])) for scene in SCENES]
+says = []
+for scene in SCENES:
+    if says and says[-1][2] == scene['says']:
+        says[-1][1] += scene['long']
+    else:
+        says.append([scene['begins'], scene['begins'] + scene['long'], scene['says']])
+words = ''
+for a, b, lines in says:
+    for line in lines:
+        assert len(line) <= 37, line
+    words += (f'<g {shown(a, b, 0.15)}>{letters(WIDE / 2, BAR + VIEW + 51, lines[0], 42, GAME)}{letters(WIDE / 2, BAR + VIEW + 102, lines[1], 42, TEXT, bold=False)}</g>')
+parts = [scene['begins'] for scene in (SCENES[0], SCENES[3], SCENES[7], SCENES[9], SCENES[11], SCENES[-1])] + [LONG]
+wide = (AREA - 40 - 8 * (len(parts) - 2)) / (len(parts) - 1)
+for i, (a, b) in enumerate(zip(parts, parts[1:])):
+    x = EDGE + 20 + i * (wide + 8)
+    grown = move([(0, 'scaleX(0)'), (a, 'scaleX(0)'), (b, 'scaleX(1)')], 'transform', more=f'transform-origin:{num(x)}px 0;')
+    words += f'<path d="M{num(x)} {HIGH - 15}h{num(wide)}v5h-{num(wide)}z" fill="#232838"/><path d="M{num(x)} {HIGH - 15}h{num(wide)}v5h-{num(wide)}z" fill="#{GAME}" {grown}/>'
+card = SCENES[-1]['begins']
+dark = move([(0, 1), (0.25, 0), (SCENES[1]['begins'] - 0.2, 0), (SCENES[1]['begins'], 1), (SCENES[1]['begins'] + 0.35, 0), (SCENES[3]['begins'] - 0.3, 0), (SCENES[3]['begins'], 1), (SCENES[3]['begins'] + 0.35, 0), (card - 0.2, 0), (card, 1), (card + 0.35, 0), (LONG - 0.35, 0), (LONG, 1)])
+fonts = [base64.b64encode(open(os.path.join(HERE, '../docs', name), 'rb').read()).decode() for name in ('mono.woff2', 'mono-bold.woff2')]
+small = games() + quest() + names()
+picture = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDE} {HIGH}" font-family="T,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace" font-size="10"><title>ascend wins a game of NetHack in {won:.1f} seconds: copies of the running game try everything, and the best one goes on</title><!-- Drawn by scripts/win. The letters are of JetBrains Mono, (c) The JetBrains Mono Project Authors, SIL Open Font License 1.1, and a few signs of DejaVu Sans Mono. -->
+<rect x="1" y="1" width="{WIDE - 2}" height="{HIGH - 2}" rx="14" fill="#{GROUND}" stroke="#3a4157" stroke-width="2"/><path d="M2 {BAR}h{WIDE - 4}M2 {BAR + VIEW}h{WIDE - 4}" stroke="#232838" stroke-width="1.5"/><circle cx="26" cy="23" r="6.5" fill="#{DEAD}"/><circle cx="48" cy="23" r="6.5" fill="#{GAME}"/><circle cx="70" cy="23" r="6.5" fill="#{LIVE}"/>
+<g clip-path="url(#t)">{letters(98, 31, 'ascend', 22, SOFT, 'start', False)}{strip(clock, lambda text: letters(WIDE - 22, 33, text, 29, GAME if text == f'{won:.1f} s' else TEXT, 'end'))}{strip(paces, lambda text: letters(WIDE - 150, 32, text, 22, '6e7792', 'end', False))}</g>
+<g clip-path="url(#i)"><g transform="translate({EDGE} {BAR})"><g class="S" {move(places, 'transform')}>{chr(10).join(terminal)}</g>
+{small}<path d="M0 0h{AREA}v{VIEW}H0z" fill="#{GROUND}" {dark}/></g></g>
+{words}</svg>
+'''
+style = ''.join(f'.{name}{{fill:#{colour}}}' for colour, name in classes.items())
+faces = ''.join(f'@font-face{{font-family:T;font-weight:{weight};src:url(data:font/woff2;base64,{font})}}' for weight, font in zip((400, 700), fonts))
+clips = f'<clipPath id="t"><path d="M0 0h{WIDE}v{BAR}H0z"/></clipPath><clipPath id="i"><path d="M{EDGE} {BAR + 1}h{AREA}v{VIEW - 2}h-{AREA}z"/></clipPath>'
+base = f'<style>{faces}text{{white-space:pre;text-rendering:geometricPrecision}}.S path{{shape-rendering:crispEdges}}.B{{font-weight:700}}{style}'
+moving = ''.join(f'@keyframes k{i}{{{rule}}}' for i, rule in enumerate(rules))
+still = re.sub(r';animation:[^"]*', '', picture).replace('scaleX(0)', 'scaleX(1)')
+for name, text in ((OUT, picture.replace('\n', f'{base}{moving}</style>{clips}\n', 1)), (OUT.replace('.svg', '-still.svg'), still.replace('\n', f'{base}</style>{clips}\n', 1))):
+    open(name, 'w', encoding='utf-8').write(text)
+print(f'{LONG:.1f} s, {len(frames)} pictures, {len(rules)} movements, {len(classes)} colours, {made} copies, {len(died)} died, won in {won:.1f}')
