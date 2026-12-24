@@ -138,6 +138,7 @@ pub type Track = Vec<(f64, i16, u8, u8)>;
 pub const MAP: usize = 21;
 
 /// What is remembered of each copy, however long ago it was.
+#[derive(Clone)]
 pub struct Life {
     /// Which of how many its set had.
     pub i: usize,
@@ -156,6 +157,7 @@ pub struct Life {
 }
 
 /// The map of a level as it was last seen.
+#[derive(Clone)]
 pub struct Floor {
     pub cells: Box<[Glyph; COLS * MAP]>,
     /// Whether the game itself was there, and not only copies.
@@ -200,6 +202,7 @@ pub struct Trace {
     pub died: f64,
 }
 
+#[derive(Clone)]
 pub struct Set {
     pub id: u64,
     pub why: &'static str,
@@ -240,13 +243,26 @@ struct Way {
     lowest: Low,
 }
 
+/// Where a window on the map looks, in columns and rows of NetHack's screen.
+#[derive(Clone, Copy, Default)]
+pub struct Eye {
+    pub x: f64,
+    pub y: f64,
+    /// Whose map it is, and which level.
+    on: (Option<Who>, u32),
+    /// Since when it is that.
+    pub since: f64,
+}
+
 /// How many sets are remembered whole. Of those before them only the paths are.
 const SETS: usize = 80;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Story {
     /// The time, which goes on when all is won.
     pub now: f64,
+    /// When it was last moved on.
+    ticked: f64,
     /// What goes on in words, and since when: it stands long enough to be read.
     pub said: Option<(Said, f64)>,
     pub game: Stand,
@@ -301,6 +317,18 @@ pub struct Story {
     pub restored: Vec<f64>,
     /// The copy that is furthest up while the game waits for those on other levels, and since when that one is followed.
     pub ahead: Option<(Who, f64)>,
+    /// Where a window on the map looks. It follows the hero that is shown, once that is well off its middle.
+    pub eye: Eye,
+    /// The picture of the map that stands a little longer, where the next came too soon after it.
+    still: Option<Box<Story>>,
+    /// How many copies play, as a number that stands long enough to be read: the most there were over the time before.
+    pub busy: usize,
+    /// The most there were since, and since when.
+    most: (usize, f64),
+    /// How far up the copies are with the Amulet, from 0 to 1. It glides there.
+    pub climbed: f64,
+    /// Since when something is worn at each place, and till when.
+    dressed: Vec<(Slot, f64, Option<f64>)>,
     /// How the last moments of each leg stood: as much of the story as the map of them shows.
     pub moments: Vec<Vec<Story>>,
 }
@@ -394,6 +422,18 @@ impl Story {
         Some(ended - before.fold(0.0, f64::max))
     }
 
+    /// When the leg that goes on began: with the end of the last before it.
+    pub fn began(&self) -> f64 {
+        (0..self.leg()).filter_map(|i| self.ended(i)).fold(0.0, f64::max)
+    }
+
+    /// The leg that went on before that.
+    pub fn before(&self) -> usize {
+        let began = self.began();
+        let last = |i: &usize| self.ended(*i) == Some(began);
+        (0..self.leg()).find(last).unwrap_or(0)
+    }
+
     /// How deep the game was at a time.
     pub fn depth(&self, at: f64) -> i16 {
         let before = self.trail.iter().rev().find(|(since, _)| *since <= at);
@@ -473,6 +513,82 @@ impl Story {
         )
     }
 
+    /// The story as far as its map is shown. That changes to another level or another copy no faster than an eye can follow.
+    pub fn shown(&self) -> &Story {
+        self.still.as_deref().unwrap_or(self)
+    }
+
+    /// Moves the eye, the number of copies and the way up on, by the time since the last picture.
+    fn glide(&mut self, passed: f64) {
+        const STANDS: f64 = 0.5;
+        const FOLLOWS: f64 = 0.4;
+        // So far the hero may go from the middle of what is seen.
+        const FREE: (f64, f64) = (8.0, 2.0);
+        // The part of the way that is gone in this time, however many pictures that takes.
+        let part = |takes: f64| 1.0 - (-passed / takes).exp();
+        let copy = self.followed();
+        let stand = copy.map_or(&self.game, |copy| &copy.stand);
+        let on = (copy.and(self.ahead).map(|(who, _)| who), stand.level);
+        let at = stand.at.map(|(x, y)| (f64::from(x), f64::from(y)));
+        let cut = on != self.eye.on;
+        // Before the first map there is nothing to look at any longer.
+        if cut && self.eye.since > 0.0 && self.now - self.eye.since < FOLLOWS {
+            let last = self.moments.iter().filter_map(|step| step.last());
+            let last = || last.max_by(|a, b| a.now.total_cmp(&b.now)).cloned();
+            self.still = self.still.take().or_else(|| last().map(Box::new));
+        } else if let Some((x, y)) = at {
+            if cut {
+                let since = self.now;
+                self.eye = Eye { x, y, on, since };
+            }
+            self.eye.x += (self.eye.x.clamp(x - FREE.0, x + FREE.0) - self.eye.x) * part(0.1);
+            self.eye.y += (self.eye.y.clamp(y - FREE.1, y + FREE.1) - self.eye.y) * part(0.1);
+            self.still = None;
+        }
+        let up = match self.when("amulet") {
+            None => 0.0,
+            Some(_) if self.game.depth <= 0 => 1.0,
+            Some(_) => {
+                let copies = self.away().into_iter().flat_map(|set| &set.copies);
+                let living = copies.filter(|copy| copy.fate != Fate::Died);
+                let highest = living.map(|copy| copy.stand.depth).chain([self.game.depth]).min();
+                let deepest = self.trail.iter().map(|(_, depth)| *depth).max();
+                1.0 - f64::from(highest.unwrap_or(1).max(0)) / f64::from(deepest.unwrap_or(1).max(1))
+            }
+        };
+        self.climbed += (up - self.climbed) * part(0.12);
+        let n = self.at_play().count();
+        self.most.0 = self.most.0.max(n);
+        if self.busy == 0 || self.now - self.most.1 > STANDS {
+            // None play for a moment between two sets, and that is no number to read.
+            if self.most.0 > 0 {
+                self.busy = self.most.0;
+            }
+            self.most = (n, self.now);
+        }
+    }
+
+    /// Since when something is worn there. What is taken off for less than a glance is not missed.
+    pub fn dressed(&self, slot: Slot) -> Option<f64> {
+        const GLANCE: f64 = 0.6;
+        let place = self.dressed.iter().find(|(place, ..)| *place == slot)?;
+        place.2.is_none_or(|off| self.now - off < GLANCE).then_some(place.1)
+    }
+
+    /// Notes what is on the hero at a time.
+    fn dress(&mut self, at: f64, things: &[Thing]) {
+        for (slot, _, off) in &mut self.dressed {
+            if !things.iter().any(|thing| thing.slot == *slot) {
+                *off = off.or(Some(at));
+            }
+        }
+        for thing in things {
+            let on = self.dressed(thing.slot).unwrap_or(at);
+            self.dressed.retain(|(slot, ..)| *slot != thing.slot);
+            self.dressed.push((thing.slot, on, None));
+        }
+    }
+
     /// Keeps how it stands, for a while.
     fn keep(&mut self) {
         const KEPT: f64 = 0.9;
@@ -511,8 +627,11 @@ impl Story {
             hell: self.hell,
             reached: self.reached.clone(),
             hero: self.hero.clone(),
+            eye: self.eye,
             ..Story::default()
         };
+        let mut moment = self.still.as_deref().cloned().unwrap_or(moment);
+        moment.now = self.now;
         let leg = self.leg();
         // A game that is gone back to comes to later legs anew.
         self.moments.resize_with(leg + 1, Vec::new);
@@ -566,10 +685,14 @@ impl Story {
     /// Moves on to `now`. A wish stands for a while: they come faster than anybody reads.
     pub fn tick(&mut self, now: f64) {
         const READ: f64 = 0.6;
-        self.now = now;
+        let passed = (now - self.ticked).max(0.0);
+        (self.now, self.ticked) = (now, now);
         self.listen();
         if self.won.is_none() {
             self.ahead = self.look_ahead();
+        }
+        self.glide(passed);
+        if self.won.is_none() {
             self.keep();
         }
         if now - self.told.2 > READ && self.told.0 != self.wish {
@@ -664,7 +787,12 @@ impl Story {
                     self.crowd = vec![Trace::default(); COLS * ROWS];
                     self.way.0.clear();
                 }
-                (self.game, self.screen, self.moved) = (stand, Some(screen), at);
+                // A menu over the map comes and goes too fast to be read, and hides where it is.
+                if stand.at.is_some() || self.screen.is_none() {
+                    self.screen = Some(screen);
+                }
+                let at_all = stand.at.or(self.game.at.filter(|_| stand.level == self.game.level));
+                (self.game, self.moved) = (Stand { at: at_all, ..stand }, at);
             }
             Event::Played {
                 who: Some(who),
@@ -761,6 +889,7 @@ impl Story {
                 self.set(who.0).into_iter().for_each(|s| s.ended = s.ended.or(Some(at)));
             }
             Event::Worn(things) => {
+                self.dress(at, &things);
                 let since = |t: &Thing| self.worn.iter().find(|(w, _)| w == t).map_or(at, |(_, since)| *since);
                 self.worn = things
                     .into_iter()

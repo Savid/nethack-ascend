@@ -126,7 +126,13 @@ fn legs(c: &mut Canvas, area: Area, story: &Story) {
     /// What a name takes with its sign.
     const WIDE: usize = 16;
     let row = area.h == 1;
-    for (n, i) in span(story, if row { area.w / WIDE } else { area.h }).enumerate() {
+    for (n, i) in span(
+        story.legs().len(),
+        story.leg(),
+        if row { area.w / WIDE } else { area.h },
+    )
+    .enumerate()
+    {
         let (x, y) = if row {
             (area.x + n * WIDE, area.y)
         } else {

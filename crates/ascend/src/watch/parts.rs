@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::canvas::{Area, Canvas, Dots, Rgb, Shades};
+use super::canvas::{Area, Canvas, Dots, Rgb, Shades, ease};
 use super::ink::{DEAD, FAINT, GAME, GRASS, GROUND, INKS, LINE, LIVE, SKY, SOFT, TEXT, sign};
 use super::story::{COLS, Copy, Fate, ROWS, Screen, Set, Story, Trail};
 use super::words::Place;
@@ -17,6 +17,11 @@ pub fn count(n: usize) -> String {
     } else {
         format!("{},{:03}", n / 1000, n % 1000)
     }
+}
+
+/// How much is done, from 0 to 1, of a movement that began at a time and takes so long: fast at first, and gently to its end.
+pub fn eased(now: f64, since: f64, takes: f64) -> f64 {
+    ease((now - since) / takes)
 }
 
 /// A heading in a line across.
@@ -247,6 +252,9 @@ pub fn route(c: &mut Canvas, area: Area, story: &Story) {
 pub fn live(c: &mut Canvas, area: Area, story: &Story, plain: f64) -> Option<Place> {
     /// The rows of the map on NetHack's screen, from the second on.
     const MAP: usize = 21;
+    // Another map comes out of the dark.
+    let light = 0.3 + 0.7 * eased(story.now, story.eye.since, 0.3);
+    let story = story.shown();
     let mut screen = Canvas::new(COLS, ROWS, TEXT, GROUND);
     let copy = story.followed();
     if let Some(copy) = copy {
@@ -270,15 +278,17 @@ pub fn live(c: &mut Canvas, area: Area, story: &Story, plain: f64) -> Option<Pla
             cell.ink = cell.ink.toward(GROUND, 0.5);
         }
     }
+    for (x, y) in all().filter(|_| light < 1.0) {
+        if let Some(cell) = screen.at(x, y) {
+            (cell.ink, cell.ground) = (GROUND.toward(cell.ink, light), GROUND.toward(cell.ground, light));
+        }
+    }
     let (w, h) = (area.w.min(COLS), area.h.min(MAP));
-    let at = copy.map_or(story.game.at, |copy| copy.stand.at);
-    let (x, y) = at.map_or((COLS / 2, MAP / 2), |(x, y)| (x.into(), usize::from(y).clamp(1, MAP)));
-    // It moves by half its height at a time, for the map to stand still under most steps.
-    let half = (h / 2).max(1);
-    let top = 1 + (y.saturating_sub(half + 1) + half / 2) / half * half;
-    let left = x.saturating_sub(w / 2).min(COLS - w);
-    let part = Area::new(left, top.min(MAP + 1 - h), w, h);
-    c.lay(area.x + (area.w - w) / 2, area.y + (area.h - h) / 2, &screen, part);
+    let from = |middle: f64, size: usize| (middle - size as f64 / 2.0).round().max(0.0) as usize;
+    let left = from(story.eye.x + 0.5, w).min(COLS - w);
+    let top = from(story.eye.y + 0.5, h).clamp(1, MAP + 1 - h);
+    let (x, y) = (area.x + (area.w - w) / 2, area.y + (area.h - h) / 2);
+    c.lay(x, y, &screen, Area::new(left, top, w, h));
     copy.map(|copy| story.place(copy.stand.depth, copy.stand.level))
 }
 
@@ -314,33 +324,90 @@ pub fn paragraph(c: &mut Canvas, x: usize, y: usize, w: usize, text: &str, ink: 
     row + 1
 }
 
-/// Which legs have room beside each other: all of them or, where no more than `most` have, those round the one that goes on.
-pub fn span(story: &Story, most: usize) -> Range<usize> {
-    let (all, most) = (story.legs().len(), most.max(1));
-    let from = story.leg().saturating_sub(most / 2).min(all.saturating_sub(most));
-    from..all.min(from + most)
+/// Which of so many legs have room beside each other: all of them or, where no more than `most` have, those round one.
+pub fn span(legs: usize, leg: usize, most: usize) -> Range<usize> {
+    let most = most.max(1);
+    let from = leg.saturating_sub(most / 2).min(legs.saturating_sub(most));
+    from..legs.min(from + most)
 }
 
-/// The names of some legs, each round a column: those that are done, the one that goes on and those to come.
+/// Darkens all that is drawn, down to nothing at 0.
+pub fn dim(c: &mut Canvas, light: f64) {
+    let (w, h) = (c.w, c.h);
+    for (x, y) in (0..h).flat_map(|y| (0..w).map(move |x| (x, y))) {
+        if let Some(cell) = c.at(x, y) {
+            (cell.ink, cell.ground) = (GROUND.toward(cell.ink, light), GROUND.toward(cell.ground, light));
+            if light <= 0.0 {
+                cell.ch = ' ';
+            }
+        }
+    }
+}
+
+/// The names of some legs, each round a column: those that are done, the one that goes on and those to come. A bar moves from one to the
+/// next. One that has no room beside those nearer to it shows no more than its sign.
 pub fn names(c: &mut Canvas, columns: &[(usize, usize)], y: usize, story: &Story) {
-    for (i, x) in columns.iter().copied() {
-        let name = story.legs()[i].name;
-        if story.ended(i).is_some() {
-            centred(c, x, y, &format!("✓ {name}"), GAME.toward(GROUND, 0.2), false);
-        } else if i == story.leg() {
-            let label = format!(" {name} ");
-            centred(c, x, y, &label, TEXT, true);
-            let from = x.saturating_sub(label.len() / 2);
-            (from..from + label.len()).for_each(|x| c.at(x, y).into_iter().for_each(|cell| cell.filled = true));
+    let (now, was) = (story.leg(), story.before());
+    let moved = eased(story.now, story.began(), 0.35);
+    let label = |leg: usize, x: usize| {
+        let name = story.legs()[leg].name;
+        let text = if story.ended(leg).is_some() {
+            format!("✓ {name}")
         } else {
-            centred(c, x, y, name, FAINT, false);
+            name.to_owned()
+        };
+        let long = text.chars().count();
+        // It stays on the screen, with a column on each side for the bar.
+        let from = x
+            .saturating_sub(long / 2)
+            .clamp(1, (c.w - 1).saturating_sub(long).max(1));
+        (text, from, from + long)
+    };
+    let mut nearest: Vec<_> = columns
+        .iter()
+        .copied()
+        .map(|(leg, x)| (leg, x, label(leg, x)))
+        .collect();
+    nearest.sort_by_key(|(leg, ..)| leg.abs_diff(now));
+    let mut taken: Vec<Range<usize>> = Vec::new();
+    for (leg, x, (text, from, to)) in &nearest {
+        let done = story.ended(*leg).map(|at| eased(story.now, at, 0.35));
+        let ink = match done {
+            Some(done) => TEXT.toward(GAME.toward(GROUND, 0.2), done),
+            None if *leg == now => FAINT.toward(TEXT, moved),
+            None => FAINT,
+        };
+        if taken.iter().any(|t| *from <= t.end + 1 && t.start <= to + 1) {
+            let free = !taken.iter().any(|t| (t.start.saturating_sub(1)..=t.end).contains(x));
+            if free {
+                c.put(*x, y, if done.is_some() { '✓' } else { '·' }, ink);
+            }
+            continue;
+        }
+        taken.push(*from..*to);
+        if *leg == now {
+            c.bold(*from, y, text, ink);
+        } else {
+            c.text(*from, y, text, ink);
+        }
+    }
+    let ends = |leg: usize| {
+        let (.., (_, from, to)) = nearest.iter().find(|(there, ..)| *there == leg)?;
+        Some([*from as f64 - 1.0, *to as f64 + 1.0])
+    };
+    let Some(is) = ends(now) else { return };
+    let was = ends(was).unwrap_or(is);
+    let [from, to] = [0, 1].map(|end| (was[end] + (is[end] - was[end]) * moved).round().max(0.0) as usize);
+    for x in from..to {
+        if let Some(cell) = c.at(x, y) {
+            (cell.ink, cell.filled) = (TEXT, true);
         }
     }
 }
 
 /// How many copies there are and what they do, for a legend. Nothing where the ruleset makes none.
 pub fn trying(story: &Story, does: &str) -> String {
-    let n = match story.at_play().count() {
+    let n = match story.busy {
         _ if !story.hero.rules.copies => return String::new(),
         0 => String::new(),
         n => count(n),
@@ -397,13 +464,14 @@ pub fn tall(scale: usize) -> usize {
     (5 * scale).div_ceil(2)
 }
 
-/// Writes in large letters round a column. Of no more than letters none could be made that anybody reads: there it stands in their
-/// middle as it is.
-pub fn large(c: &mut Canvas, shades: Shades, (x, y): (usize, usize), scale: usize, text: &str, ink: Rgb) {
+/// Writes in large letters round a column, so much of them from the left as `shown` says from 0 to 1. Of no more than letters none could
+/// be made that anybody reads: there it stands in their middle as it is.
+pub fn large(c: &mut Canvas, shades: Shades, (x, y): (usize, usize), scale: usize, text: &str, ink: Rgb, shown: f64) {
     if !shades.unicode {
         return centred(c, x, y + tall(scale) / 2, text, ink, true);
     }
     let mut left = x.saturating_sub(wide(text, scale) / 2);
+    let end = left + (wide(text, scale) as f64 * shown).ceil() as usize;
     for rows in text.chars().map(letter) {
         let dot = |x: usize, y: usize| {
             let on = rows.get(y / scale).is_some_and(|row| row.as_bytes()[x / scale] == b'#');
@@ -411,6 +479,9 @@ pub fn large(c: &mut Canvas, shades: Shades, (x, y): (usize, usize), scale: usiz
         };
         let w = rows[0].len() * scale;
         for (row, col) in (0..tall(scale)).flat_map(|row| (0..w).map(move |col| (row, col))) {
+            if left + col >= end {
+                continue;
+            }
             c.halves(left + col, y + row, dot(col, 2 * row), dot(col, 2 * row + 1));
         }
         left += w + scale;
