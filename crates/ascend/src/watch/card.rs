@@ -16,7 +16,7 @@ pub fn won(story: &Story, took: f64) -> Canvas {
     let mut c = Canvas::new(W, 16 + gear.len(), TEXT, GROUND);
     let (x, w) = (2, W - 4);
     c.frame(0, 0, W, c.h, GAME.toward(GROUND, 0.45));
-    let at = c.bold(x, 0, " ★ ASCENDED ", GAME);
+    let at = c.bold(x, 0, " ★ WON ", GAME);
     c.bold(at, 0, &format!("in {took:.1} seconds "), TEXT);
     let god = story
         .hero
@@ -39,26 +39,19 @@ pub fn won(story: &Story, took: f64) -> Canvas {
     lines.push((
         "the copies",
         format!(
-            "{} made, {} died, the game went on as {}",
+            "{} made, {} died, {} kept as the game",
             count(story.made),
             count(story.died),
             count(story.kept)
         ),
     ));
-    let mut causes = story.causes.clone();
-    causes.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
-    let causes = causes.iter().map(|(what, n)| format!("{what} ({n})"));
-    let killers = fitted(causes).swap_remove(0);
-    lines.push((
-        "killed them",
-        if killers.is_empty() {
-            "nothing".to_owned()
-        } else {
-            killers.trim_end_matches(',').to_owned()
-        },
-    ));
+    lines.push(("killed them", killers(story)));
     let close = story.lowest.map_or(String::new(), |(hp, most, depth)| {
-        format!("{hp} of {most} health left, on {}", level(depth))
+        format!(
+            "{hp} of {most} health left, {} {}",
+            if (-3..1).contains(&depth) { "in" } else { "on" },
+            level(depth)
+        )
     });
     lines.push(("closest call", close));
     lines.extend(
@@ -122,15 +115,33 @@ fn legs(story: &Story, took: f64) -> String {
     told.join(", ")
 }
 
-/// What was worn at the end, in lines that fit.
-fn gear(story: &Story) -> Vec<String> {
-    fitted(story.worn.iter().map(|(thing, _)| plain(&thing.name)))
+/// What killed the most copies, and how many of them died of other things.
+fn killers(story: &Story) -> String {
+    let mut causes = story.causes.clone();
+    causes.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    let (mut line, mut told) = (String::new(), 0);
+    for (what, n) in causes {
+        let next = format!("{}{what} ({n})", if told > 0 { ", " } else { "" });
+        if line.chars().count() + next.chars().count() + ", and 9,999 others".len() > W - TELLS - 2 {
+            break;
+        }
+        line += &next;
+        told += n;
+    }
+    match story.died.saturating_sub(told) {
+        0 if told == 0 => "nothing".to_owned(),
+        0 => line,
+        left if told == 0 => format!("many things ({})", count(left)),
+        1 => format!("{line}, and 1 other"),
+        left => format!("{line}, and {} others", count(left)),
+    }
 }
 
-/// A list in lines that fit beside their name.
-fn fitted(list: impl Iterator<Item = String>) -> Vec<String> {
+/// What was worn at the end, in lines that fit beside their name.
+fn gear(story: &Story) -> Vec<String> {
     let mut lines = vec![String::new()];
-    for name in list {
+    for (thing, _) in &story.worn {
+        let name = plain(&thing.name);
         let Some(line) = lines.last_mut() else { break };
         if line.is_empty() {
             line.push_str(&name);

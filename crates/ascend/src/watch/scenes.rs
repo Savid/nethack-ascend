@@ -140,18 +140,17 @@ fn gear(c: &mut Canvas, area: Area, story: &Story) {
         c.text(x, y + 1, "just got", FAINT);
         c.text(x + 14, y + 1, &cut(&plain(&story.told.1), w - 14), TEXT);
     }
-    let end = c.text(x, y + 2, "wish list", FAINT).max(x + 14);
-    let mut at = end;
-    for (_, held, wanted) in wanted.iter().take(w - 24) {
-        let (ch, ink) = match held {
-            0 => ('□', LINE.toward(TEXT, 0.2)),
-            _ if held < wanted => ('■', LIVE.toward(GROUND, 0.45)),
-            _ => ('■', GAME),
+    c.text(x, y + 2, "wish list", FAINT);
+    let (left, room) = (x + 14, wanted.len().min(w - 21));
+    for i in 0..room {
+        let (ch, ink) = if i < (done * room).div_ceil(wanted.len()) {
+            ('■', GAME)
+        } else {
+            ('□', LINE.toward(TEXT, 0.2))
         };
-        c.put(at, y + 2, ch, ink);
-        at += 1;
+        c.put(left + i, y + 2, ch, ink);
     }
-    c.text(at + 1, y + 2, &format!("{done}/{}", wanted.len()), SOFT);
+    c.text(left + room + 1, y + 2, &format!("{done}/{}", wanted.len()), SOFT);
 }
 
 /// The health of each copy of a set as a bar, those that died marked.

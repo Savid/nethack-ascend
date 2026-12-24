@@ -229,7 +229,8 @@ impl Log {
     /// What it says of the game, in its own words.
     fn said(&self) -> Option<String> {
         let all = String::from_utf8(std::fs::read(&self.at).ok()?).ok()?;
-        let line = all.get(self.was..)?.lines().next()?;
+        // The game wrote it as it ended. Others may have ended in other terminals before.
+        let line = all.get(self.was..)?.lines().next_back()?;
         let fields = || line.split('\t').filter_map(|field| field.split_once('='));
         let told = ["death", "points", "turns", "wish_cnt"];
         let told = told.iter().filter_map(|name| fields().find(|(key, _)| key == name));
@@ -287,16 +288,21 @@ fn ends(how: i32) -> libc::sigset_t {
 fn heed(child: i32) {
     let ends = ends(libc::SIG_BLOCK);
     std::thread::spawn(move || {
-        loop {
+        for time in 1.. {
             let mut signal = 0;
             // SAFETY: the calls take plain values, and the signal outlives the call that fills it.
             #[allow(unsafe_code)]
             unsafe {
                 libc::sigwait(&ends, &mut signal);
-                match WINNER.load(Relaxed) {
-                    0 => libc::kill(-libc::getpgid(child), signal),
-                    winner => libc::kill(winner, libc::SIGINT),
+                match (WINNER.load(Relaxed), libc::getpgid(child)) {
+                    (0, group) if group > 1 => libc::kill(-group, signal),
+                    (0, _) => 0,
+                    (winner, _) => libc::kill(winner, libc::SIGINT),
                 };
+                // Told twice, it waits for nobody: a terminal that takes nothing more holds it for good.
+                if time > 1 && WINNER.load(Relaxed) == 0 {
+                    std::process::exit(128 + signal);
+                }
             }
         }
     });

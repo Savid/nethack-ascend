@@ -190,6 +190,8 @@ pub struct Story {
     /// The goals that a game which still plays has reached, and since when.
     pub reached: Vec<(String, f64)>,
     goals: BTreeMap<u32, Vec<String>>,
+    /// The games among those that are over.
+    lost: Vec<u32>,
     /// When each goal was last reached, by whichever game.
     when: BTreeMap<String, f64>,
     pub hero: Hero,
@@ -256,29 +258,27 @@ impl Story {
         self.set(set)?.copies.get_mut(i)
     }
 
-    /// The set that tells the most of what goes on: the game's own before another line's, and the largest first.
+    /// The set of the game's own that tells the most of what goes on: the largest that plays, or else the last.
     pub fn focus(&self) -> Option<&Set> {
-        let told = || self.sets.iter().filter(|s| s.why != "count");
+        let told = || self.sets.iter().filter(|s| s.why != "count" && !s.aside);
         if self.won.is_some() {
-            return told().rev().find(|s| !s.aside && s.count(Fate::Kept) > 0);
+            return told().rev().find(|s| s.count(Fate::Kept) > 0);
         }
         let busy = told().filter(|s| s.ended.is_none() && s.count(Fate::Playing) > 0);
-        busy.max_by_key(|s| (!s.aside, s.copies.len(), s.id))
-            .or_else(|| told().rev().find(|s| !s.aside))
+        busy.max_by_key(|s| (s.copies.len(), s.id))
+            .or_else(|| told().next_back())
     }
 
-    /// How many copies play, or did a moment ago: most sets are over before anybody could read their number.
-    pub fn playing(&self) -> usize {
-        let now = self
-            .sets
-            .iter()
-            .filter(|s| s.ended.is_none())
-            .map(|s| s.count(Fate::Playing))
-            .sum();
-        let short = self.sets.iter().filter(|s| s.ended.is_some_and(|t| self.now - t < 0.3));
-        short
-            .map(|s| s.copies.iter().filter(|c| c.screen.is_some()).count())
-            .fold(now, usize::max)
+    /// The copies that play, or did a moment ago: most sets are over before anybody could read their number. With each comes whether
+    /// it is on the game's own map.
+    pub fn at_play(&self) -> impl Iterator<Item = bool> {
+        let short = |s: &Set| s.ended.is_some_and(|t| self.now - t < 0.3);
+        let sets = self.sets.iter().filter(move |s| s.ended.is_none() || short(s));
+        sets.flat_map(move |s| {
+            let plays = move |c: &&Copy| c.fate == Fate::Playing || short(s) && c.screen.is_some();
+            let here = |c: &Copy| !s.aside && c.stayed && c.stand.level == self.game.level;
+            s.copies.iter().filter(plays).map(here)
+        })
     }
 
     /// Whether the game stands still while its copies play.
@@ -303,15 +303,16 @@ impl Story {
         self.now = self.now.max(at);
         match event {
             Event::Goals { game, reached } => {
+                // The goals of a game that is over stand till the next one tells of its own.
+                for lost in std::mem::take(&mut self.lost) {
+                    self.goals.remove(&lost);
+                }
                 // A game that comes with goals has them from the one it was copied of.
                 let copied = self.goals.insert(game, reached).is_none();
                 self.count_goals(at, copied);
             }
             Event::Restored => self.restored = Some(at),
-            Event::Lost(game) => {
-                self.goals.remove(&game);
-                self.count_goals(at, false);
-            }
+            Event::Lost(game) => self.lost.push(game),
             Event::Set { set, why, count, aside } => self.begin(at, set, why, count, aside),
             Event::Played {
                 who: None,

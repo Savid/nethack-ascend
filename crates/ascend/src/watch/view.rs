@@ -88,10 +88,11 @@ impl View {
         }
         let framed = c.w >= FRAMED_W && c.h >= FRAMED_H;
         // A line on top where there is one to spare.
-        let top = usize::from(under && c.h > FRAMED_H + UNDER + 4);
+        let top = usize::from(c.h > FRAMED_H && (!under || c.h > FRAMED_H + UNDER + 4));
         if top == 1 {
             let at = c.bold(1, 0, "ascend", GAME);
-            c.text(at + 1, 0, WHOLE, SOFT);
+            let whole = WHOLE.iter().find(|line| at + 1 + line.len() < c.w);
+            c.text(at + 1, 0, whole.unwrap_or(&""), SOFT);
         }
         self.stage.draw(c, 0, top, framed, story);
         let below = top + if framed { FRAMED_H } else { ROWS };
@@ -112,7 +113,8 @@ impl View {
                 let list = 25;
                 heading(c, 0, below, list, "what it takes");
                 stages(c, Area::new(1, below + 1, list - 1, h - 1), story);
-                let (x, w) = (list + 2, w - list - 3);
+                (below + 1..c.h).for_each(|y| c.put(list + 1, y, '│', LINE));
+                let (x, w) = (list + 4, w - list - 5);
                 if Scene::of(story) == Scene::Gear {
                     // The way is a flat line yet.
                     heading(
@@ -120,7 +122,7 @@ impl View {
                         x,
                         below,
                         w,
-                        "the copies: a row for each try, the newest below, ★ is the one the game went on as",
+                        "the copies: a row for each try, ★ is the one the game went on as, the rest are let go",
                     );
                     rows(c, Area::new(x, below + 1, w, h - 1), story);
                 } else {
@@ -141,11 +143,12 @@ impl View {
     /// Follows what is tried. A new thing is said once the last was read, however fast the sets come.
     fn listen(&mut self, story: &Story) {
         const READ: f64 = 1.3;
+        const FAILED: f64 = 2.0;
         if story.won.is_some() {
             self.said = Some(words::WON);
             return;
         }
-        if let Some(at) = story.restored.filter(|at| story.now - at < 2.0 * READ) {
+        if let Some(at) = story.restored.filter(|at| story.now - at < FAILED) {
             (self.said, self.since) = (Some(words::RESTORED), at);
             return;
         }
@@ -212,11 +215,17 @@ impl View {
         let y = if spare == 0 { 0 } else { ROWS };
         (0..c.w).for_each(|x| c.put(x, y, ' ', TEXT));
         let at = c.bold(1, y, &format!("{:.1} s", story.won.unwrap_or(story.now)), TEXT);
-        let at = c.bold(at + 2, y, self.said.map_or("", |s| s.0), GAME);
+        // Nobody knows yet what this is.
+        let says = if story.now < 4.0 {
+            format!("It {}", WHOLE[2])
+        } else {
+            self.said.map_or(String::new(), |s| s.0.to_owned())
+        };
+        let at = c.bold(at + 2, y, &says, GAME);
         if spare > 1 {
             tally(c, 1, y + 1, story);
         } else if at + 3 < c.w {
-            let text = format!("● {} playing", story.playing());
+            let text = format!("● {} copies playing", story.at_play().count());
             c.text(
                 (c.w - 1).saturating_sub(text.chars().count()).max(at + 2),
                 y,
@@ -241,9 +250,9 @@ impl View {
         let Some(set) = find(self.wall.0) else { return };
         let (across, down) = (w / TILE_W, (c.h - 1) / TILE_H);
         // Those that play come first where there is no room for all.
-        let mut shown: Vec<&Copy> = set.copies.iter().collect();
+        let mut shown: Vec<&Copy> = set.copies.iter().filter(|k| k.screen.is_some()).collect();
         if shown.len() > across * down {
-            shown.sort_by_key(|k| matches!(k.fate, Fate::Waiting | Fate::Dropped));
+            shown.sort_by_key(|k| k.fate == Fate::Dropped);
         }
         for (i, copy) in shown.into_iter().take(across * down).enumerate() {
             let area = Area::new(x + i % across * TILE_W, 1 + i / across * TILE_H, TILE_W - 1, TILE_H);
@@ -255,7 +264,7 @@ impl View {
 /// How many copies play, died and were kept.
 fn tally(c: &mut Canvas, x: usize, y: usize, story: &Story) {
     let all = [
-        ('●', LIVE, story.playing(), "playing"),
+        ('●', LIVE, story.at_play().count(), "playing"),
         ('✕', DEAD, story.died, "died"),
         ('★', GAME, story.kept, "kept"),
         (' ', SOFT, story.made, "made"),

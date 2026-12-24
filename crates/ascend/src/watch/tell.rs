@@ -157,7 +157,7 @@ fn keys(request: &str) -> String {
 /// What killed a hero, out of the game's own words.
 fn cause(end: &str) -> String {
     let words = end.split_once("illed by ").map_or("", |(_, words)| words);
-    let words = words.split([',', '.']).next().unwrap_or_default();
+    let words = words.split(',').next().unwrap_or_default().trim_end_matches('.');
     let words = words.split(" called ").next().unwrap_or_default();
     words.replace(" (with the Amulet)", "").trim().to_owned()
 }

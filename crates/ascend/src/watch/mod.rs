@@ -31,6 +31,8 @@ use view::View;
 
 /// How long a picture stands.
 const FRAME: Duration = Duration::from_millis(40);
+/// How long the picture of a win stands, for it to be seen. The clock has stopped by then.
+const WON: Duration = Duration::from_millis(2500);
 /// How much of what is told may wait to be gathered. Past it what is told is lost, and the picture wrong for a while.
 const ROOM: usize = 4096;
 /// What gives a terminal back as it was: out of any sequence begun, in its own colours, with its cursor.
@@ -85,6 +87,9 @@ impl Watch {
 
     /// The card of how it went, once the terminal is given back: of a win that took so many seconds, or of none.
     pub fn close(mut self, won: Option<f64>) -> String {
+        if won.is_some() {
+            std::thread::sleep(WON);
+        }
         self.stop();
         let story = held(&self.story);
         let card = match won {
@@ -241,12 +246,41 @@ mod tests {
         story.tick(0.5);
         let crossed: Vec<usize> = (0..COLS * ROWS).filter(|i| story.crowd[*i].steps > 0).collect();
         assert_eq!(crossed, [11, 12, 14].map(|x| 10 * COLS + x));
-        assert_eq!((story.playing(), story.died), (2, 1));
+        assert_eq!((story.at_play().count(), story.died), (2, 1));
         // Let go of, it stays dead and is counted once.
         story.take(0.6, Event::Dropped((1, 2)));
         story.take(0.6, Event::Kept((1, 0)));
         story.tick(1.0);
-        assert_eq!((story.playing(), story.died, story.kept), (0, 1, 1));
+        assert_eq!((story.at_play().count(), story.died, story.kept), (0, 1, 1));
+    }
+
+    /// Another line plays beside the game's own, and one takes over from one that was lost.
+    #[test]
+    fn what_is_told_is_the_games_own() {
+        let mut story = story();
+        story.take(
+            0.6,
+            Event::Set {
+                set: 2,
+                why: "sanctum",
+                count: 9,
+                aside: true,
+            },
+        );
+        story.take(0.6, plays(Some((2, 0)), stand(40, 40, (1, 1)), &[]));
+        assert_eq!(story.focus().map(|s| s.why), Some("climb"));
+        let goals = |game, all: &[&str]| Event::Goals {
+            game,
+            reached: all.iter().map(|g| (*g).to_owned()).collect(),
+        };
+        story.take(1.0, goals(1, &["wish"]));
+        story.take(2.0, goals(1, &["wish", "xl"]));
+        story.take(3.0, Event::Lost(1));
+        assert_eq!(story.next(), Some("kit"));
+        // It is one that was saved, from before the last goal, which it has yet to reach.
+        story.take(4.0, goals(2, &["wish"]));
+        story.take(5.0, goals(2, &["wish", "xl"]));
+        assert_eq!(story.reached, [("wish".to_owned(), 1.0), ("xl".to_owned(), 5.0)]);
     }
 
     /// Whatever a terminal shows, the bytes that change one picture into the next leave the next.

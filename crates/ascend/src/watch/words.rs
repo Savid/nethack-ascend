@@ -19,15 +19,23 @@ pub const ROUTE: [(&str, &str); 13] = [
     ("ascension", "Back up"),
 ];
 
-pub const WHOLE: &str = "copies the running game, tries things in the copies, and goes on as the copy that worked";
+/// What all of it is, the longest first.
+pub const WHOLE: [&str; 3] = [
+    "wins NetHack by taking the Amulet up to the gods. It tries everything in copies of the game, and goes on as one that worked",
+    "wins NetHack: it tries everything in copies of the game, and goes on as one that worked",
+    "tries things in copies, keeps one that worked",
+];
 
 /// What is tried or came about, and what that is good for.
 type Said = (&'static str, &'static str);
 
-pub const WON: Said = ("Won", "The Amulet goes to the right god, and the hero lives forever.");
+pub const WON: Said = (
+    "Won: the right god has the Amulet",
+    "The hero is made immortal for it. That is how NetHack is won.",
+);
 pub const RESTORED: Said = (
-    "Back to a saved moment",
-    "That went wrong. The game goes on from a copy that was put aside earlier.",
+    "That went wrong: back to a save",
+    "The game goes on from a copy that was put aside earlier.",
 );
 
 /// What the copies of a set try, and how that helps.
@@ -83,11 +91,11 @@ pub fn told(set: &Set, story: &Story) -> Said {
         ),
         "climb" | "rise" | "stairs up" => (
             "Climbing out with the Amulet",
-            "Everything down here wants it back. Each copy plays the whole way up, and the game goes on as one that made it.",
+            "Everything wants it back. Each copy plays the whole way up, then through four more worlds to the gods.",
         ),
         "planes" | "a look for the portal" => (
-            "Crossing earth, air, fire and water",
-            "Four worlds lie between the surface and the gods. Each copy looks for the way through.",
+            "Crossing four more worlds",
+            "Earth, air, fire and water lie between the surface and the gods. Each copy looks for the way through.",
         ),
         "astral" => (
             "Running for the right altar",
@@ -103,10 +111,10 @@ pub fn told(set: &Set, story: &Story) -> Said {
 /// A level in a word or two.
 pub fn level(depth: i16) -> String {
     match depth {
-        0 => "earth".to_owned(),
-        -1 => "air".to_owned(),
-        -2 => "fire".to_owned(),
-        -3 => "water".to_owned(),
+        0 => "the world of earth".to_owned(),
+        -1 => "the world of air".to_owned(),
+        -2 => "the world of fire".to_owned(),
+        -3 => "the world of water".to_owned(),
         ..=-4 => "the astral plane".to_owned(),
         _ => format!("level {depth}"),
     }

@@ -30,6 +30,7 @@ impl Stage {
     pub fn draw(&mut self, c: &mut Canvas, x: usize, y: usize, framed: bool, story: &Story) {
         let away = story
             .focus()
+            .filter(|s| s.ended.is_none_or(|t| story.now - t < 1.0))
             .filter(|s| story.waits() && self.cut != Cut::Never && gone(s) > 0);
         let inner = if framed { (x + 1, y + 1) } else { (x, y) };
         let Some(set) = away else {
@@ -139,20 +140,16 @@ fn real_frame(c: &mut Canvas, x: usize, y: usize, story: &Story) {
         GAME.toward(LINE, if story.kept > 0 { flash } else { 1.0 }),
     );
     c.bold(x + 2, y, " ★ YOUR GAME ", GAME);
-    let sets = story.sets.iter().filter(|s| !s.aside && s.ended.is_none());
-    let (mut here, mut left) = (0, 0);
-    for copy in sets.flat_map(|s| &s.copies) {
-        here += usize::from(copy.stayed && copy.fate == Fate::Playing);
-        left += usize::from(!copy.stayed && copy.fate == Fate::Playing);
-    }
-    if here + left > 0 {
-        let more = if left > 0 {
-            format!(", {left} on other levels")
-        } else {
-            String::new()
+    let (here, left): (Vec<bool>, Vec<bool>) = story.at_play().partition(|here| *here);
+    let (here, left) = (here.len(), left.len());
+    if here + left > 0 && story.won.is_none() {
+        let copies = if here + left == 1 { "copy" } else { "copies" };
+        let told = match (here, left) {
+            (_, 0) => format!("{here} {copies} on this map"),
+            (0, _) => format!("{left} {copies} elsewhere"),
+            _ => format!("{here} {copies} on this map, {left} elsewhere"),
         };
-        let copies = if here == 1 { "copy" } else { "copies" };
-        let text = format!(" ● {here} {copies} on this map{more} ");
+        let text = format!(" ● {told} ");
         c.text(x + FRAMED_W - 2 - text.chars().count(), y, &text, LIVE);
     }
 }
@@ -276,7 +273,7 @@ pub fn window(c: &mut Canvas, area: Area, copy: &Copy, number: usize, age: f64) 
         let level = level(copy.stand.depth);
         format!(" copy {number}: {} ", level.trim_start_matches("the "))
     } else {
-        format!(" {} ", level(copy.stand.depth).trim_start_matches("level "))
+        format!(" {} ", level(copy.stand.depth).trim_start_matches("the world of "))
     };
     c.text(x + 1, y, &title, ink);
     match copy.fate {
