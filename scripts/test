@@ -1,0 +1,5 @@
+#!/bin/sh
+# The tests, all of them in a few seconds. Whole games are scripts/games.
+set -eu
+cd "$(dirname "$0")/.."
+cargo test --workspace --locked --quiet

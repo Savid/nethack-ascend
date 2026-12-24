@@ -1,0 +1,187 @@
+//! A game and the hands and eyes that play it: what a request to it comes to, in the words the rules read.
+
+use std::io::{Error, Result};
+
+use nethack::geom::Place;
+use nethack::image::Character;
+use nethack::machine::Seen;
+use screen::link::{LinkError, Term, Terminal, Wire};
+use screen::play::Play;
+use screen::request::{handle, parse_request};
+use screen::screen::View;
+use screen::types::{ExitCode, Reply};
+use serde::Deserialize;
+
+use crate::eyes::Eyes;
+use crate::game::Game;
+
+/// The command that wins.
+const OFFERS: &str = "#offer";
+
+#[derive(Clone)]
+pub struct Answer {
+    pub code: i32,
+    /// The reply, as JSON.
+    pub out: Vec<u8>,
+    /// What the player saw while it was played, a row a line.
+    pub rows: Vec<u8>,
+    /// How the game ended, in its own words.
+    pub end: Option<String>,
+}
+
+impl Answer {
+    /// Whether none of the request was played: it reports nothing.
+    pub fn refused(&self) -> bool {
+        #[derive(Deserialize)]
+        struct Said {
+            facts: Facts,
+        }
+        #[derive(Deserialize)]
+        struct Facts {
+            report: Option<serde::de::IgnoredAny>,
+        }
+        self.code == ExitCode::Usage as i32
+            || self.code == 1 && serde_json::from_slice::<Said>(&self.out).is_ok_and(|said| said.facts.report.is_none())
+    }
+
+    /// Whether a run goes on past it, as a copy that played it did.
+    pub fn goes_on(&self) -> bool {
+        matches!(self.code, 0 | 2)
+    }
+}
+
+pub struct Session {
+    play: Play<Term<Game>>,
+    eyes: Eyes,
+    /// The game as it stood before it offered the Amulet, and the keys that offered it.
+    eve: Option<Box<(Session, Vec<u8>)>>,
+}
+
+impl Session {
+    /// A copy of a game somebody started. It is looked at with [`open`](Self::open) before its first request.
+    pub fn of(game: Game) -> Session {
+        Session {
+            play: Play::new(Term::over(game)),
+            eyes: Eyes::new(),
+            eve: None,
+        }
+    }
+
+    /// Looks at the game for the first time.
+    pub fn open(&mut self) -> Result<()> {
+        // An Escape at the questions before a game leaves it.
+        let failed = |e: LinkError| match e {
+            LinkError::Closed(_) => Error::other("the game has not begun: choose who you are first"),
+            e => Error::other(e.to_string()),
+        };
+        // It draws nothing anew while a page or a question waits, and at a command an Escape does nothing. A new game may open with
+        // its story, a welcome and the question whether to learn to play.
+        self.game().exchange(&[b'\x1b'; 5], 5000).map_err(failed)?;
+        self.eyes.open(&mut self.play).map_err(failed)?;
+        self.eyes.again();
+        Ok(())
+    }
+
+    /// Who the hero is.
+    pub fn hero(&self) -> &Character {
+        self.eyes.hero()
+    }
+
+    /// Has the next answer tell the whole game again: whoever plays on knows less than was told.
+    pub fn tell_all(&mut self) {
+        self.eyes.again();
+    }
+
+    pub fn game(&mut self) -> &mut Game {
+        self.play.term_mut().wire()
+    }
+
+    /// `n` copies of it.
+    pub fn fork(&mut self, n: usize) -> Result<Vec<Session>> {
+        let games = self.game().fork(n)?;
+        let copy = |game| Session {
+            play: self.play.fork(game),
+            eyes: self.eyes.clone(),
+            eve: None,
+        };
+        Ok(games.into_iter().map(copy).collect())
+    }
+
+    /// Where it stands, as last seen.
+    pub fn seen(&self) -> Seen {
+        let s = self.eyes.stands();
+        Seen {
+            turn: s.turn,
+            hp: s.hp,
+            x: s.x.into(),
+            y: s.y.into(),
+        }
+    }
+
+    /// The level it stands on.
+    pub fn place(&self) -> Place {
+        self.eyes.place()
+    }
+
+    /// How far that is below the surface.
+    pub fn depth(&self) -> i16 {
+        self.eyes.depth()
+    }
+
+    /// The screen as it was read last.
+    pub fn view(&mut self) -> &View {
+        self.play.term_mut().view()
+    }
+
+    /// The squares the hero was seen on in the last request, by column and row of the screen.
+    pub fn walked(&mut self) -> Vec<(u8, u8)> {
+        let walked = std::mem::take(&mut self.play.term_mut().walked);
+        walked.into_iter().map(|at| (at.x, at.y)).collect()
+    }
+
+    /// The name of each thing the hero carries, and the game's bits for where it is worn.
+    pub fn pack(&self) -> impl Iterator<Item = (&str, u32)> {
+        self.eyes.pack()
+    }
+
+    /// The god who is to have the Amulet from this hero.
+    pub fn god(&self) -> Option<&str> {
+        self.eyes.god()
+    }
+
+    /// Plays one request.
+    pub fn call(&mut self, request: &str) -> Answer {
+        if request.contains(OFFERS) {
+            self.eve = self.before(request);
+        }
+        self.play.term_mut().walked.clear();
+        let reply = match parse_request(request.as_bytes()) {
+            Ok(request) => handle(&mut self.play, &request).0,
+            Err(why) => Reply::message(ExitCode::Usage, why),
+        };
+        let told = self.eyes.after(&mut self.play, request, &reply);
+        Answer {
+            code: reply.code as i32,
+            out: serde_json::to_vec(&reply).unwrap_or_default(),
+            rows: told.rows,
+            end: reply.facts.end.and_then(|end| end.death),
+        }
+    }
+
+    /// A copy of it as it stands before a request, and the keys the request types.
+    fn before(&mut self, request: &str) -> Option<Box<(Session, Vec<u8>)>> {
+        #[derive(Deserialize)]
+        struct Asked {
+            keys: String,
+        }
+        let asked: Asked = serde_json::from_str(request).ok()?;
+        let keys = screen::types::unescape(&asked.keys).ok()?;
+        let copy = self.fork(1).ok()?.pop()?;
+        Some(Box::new((copy, keys)))
+    }
+
+    /// Takes the game as it stood before the offering that won it.
+    pub fn eve(&mut self) -> Option<(Session, Vec<u8>)> {
+        self.eve.take().map(|eve| *eve)
+    }
+}

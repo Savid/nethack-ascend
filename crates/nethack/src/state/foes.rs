@@ -1,0 +1,191 @@
+//! What the monsters in view may do to the hero.
+
+use crate::data::Species;
+use crate::geom::{Branch, Dir, Square};
+use crate::map::route::{Reach, Way};
+use crate::proto::reply::{Monster, Mood};
+use crate::state::{Prop, State};
+use crate::text::Conditions;
+
+/// A death ray, a sleep ray or a dig reaches so far.
+pub const RAY: u8 = 13;
+
+impl Monster {
+    pub fn hostile(&self) -> bool {
+        self.mood == Mood::Hostile
+    }
+
+    pub fn is(&self, any: &[Species]) -> bool {
+        self.species.is_some_and(|s| any.contains(&s))
+    }
+
+    pub fn class(&self) -> &'static str {
+        self.species.map_or("", |s| s.info().class)
+    }
+
+    /// Whether it may harm a hero that leaves it alone: not a mold, a jelly or a worm's tail. A lichen only holds on.
+    pub fn harms(&self) -> bool {
+        self.hostile() && !self.quiet()
+    }
+
+    /// A hostile one that hurts only who hits it, as a mold does, or a thief asleep. A line that fell among a dozen nymphs struck
+    /// one, and her scream woke the rest: they had its boots, its amulet and its sword.
+    pub fn quiet(&self) -> bool {
+        let idle = |s: Species| s != Species::LICHEN && s.info().hit == 0 && s.info().costs.is_empty();
+        let asleep = self.still && self.steals();
+        self.hostile() && (self.glyph == '~' || asleep || self.species.is_some_and(idle))
+    }
+
+    pub fn steals(&self) -> bool {
+        self.class() == "NYMPH" || self.is(&[Species::LEPRECHAUN]) || self.name.contains("monkey")
+    }
+
+    pub fn rider(&self) -> bool {
+        self.is(&[Species::DEATH, Species::PESTILENCE, Species::FAMINE])
+    }
+
+    /// Whether its touch turns a bare hand to stone.
+    pub fn stones(&self) -> bool {
+        self.is(&[Species::COCKATRICE, Species::CHICKATRICE])
+    }
+
+    /// Whether a written Elbereth does not hold it off.
+    pub fn defies_elbereth(&self) -> bool {
+        matches!(self.glyph, '@' | 'A') || self.name.contains("minotaur") || self.rider()
+    }
+
+    pub fn death_proof(&self) -> bool {
+        self.species.is_some_and(death_proof)
+    }
+}
+
+/// Whether a death ray does nothing to a kind: the undead, demons, Death alone of the Riders, and what resists magic (`mondata.c`
+/// `resists_magm`). The mirror a Knight's nemesis carries gives it that, and so does the card of a Tourist's. Of 233 rays that
+/// hit those two and the Caveman's none killed, while Ixoth cursed the hero's bag.
+pub fn death_proof(s: Species) -> bool {
+    const PROOF: [Species; 4] = [
+        Species::DEATH,
+        Species::IXOTH,
+        Species::MASTER_OF_THIEVES,
+        Species::CHROMATIC_DRAGON,
+    ];
+    s.is("M2_UNDEAD") || s.is("M2_DEMON") || s.is("MR_DEATH") || PROOF.contains(&s)
+}
+
+impl State {
+    /// The monsters in view that may harm the hero, nearest first.
+    pub fn foes(&self) -> impl Iterator<Item = &Monster> {
+        // A mark of something unseen stays where it was: it is a foe only while it may still be beside the hero.
+        let gone = |m: &Monster| m.glyph == 'I' && m.at.dist(self.hero.at) > 1;
+        self.view.monsters.iter().filter(move |m| m.harms() && !gone(m))
+    }
+
+    /// Those within `r` squares. An engulfer lists none: see [`State::pressed`].
+    pub fn foes_in(&self, r: u8) -> impl Iterator<Item = &Monster> {
+        let at = self.hero.at;
+        self.foes().filter(move |m| m.at.dist(at) <= r)
+    }
+
+    /// Whether something that may harm the hero is within `r` squares, or holds it.
+    pub fn pressed(&self, r: u8) -> bool {
+        self.view.engulfed || self.foes_in(r).next().is_some()
+    }
+
+    /// Whether one within `r` squares is soon beside the hero, and not shut off by walls or boulders: a hero wished for 500 turns
+    /// behind a row of them, a crowd on the other side, and drank and wore nothing it was granted.
+    pub fn met(&self, r: u8) -> bool {
+        let boulders = self.boulders();
+        let way = Way {
+            avoid: &boulders,
+            ..Way::default()
+        };
+        let near = self.level().map(|l| Reach::new(l, self.hero.at, &way));
+        let comes = |m: &Monster| {
+            near.as_ref()
+                .is_none_or(|n| n.cost(m.at).is_some_and(|c| c <= 3 * u32::from(r)))
+        };
+        self.view.engulfed || self.foes_in(r).any(comes)
+    }
+
+    /// Whether what stands beside the hero can cost it more than HP: a level, an item, its life in the water.
+    pub fn danger_beside(&self) -> bool {
+        let drain_proof = self.has(Prop::DrainResistance);
+        // The most that one poisoning takes (`attrib.c` `poisoned`).
+        const POISON: i32 = 34;
+        let poison_proof = self.has(Prop::PoisonResistance) || self.hero.hp > POISON;
+        self.foes_in(1).any(|m| {
+            let costs = m.species.map_or(&[][..], |s| &s.info().costs);
+            // A sphere explodes, and turns rings and wands to dust.
+            let sphere = |s: Species| s.info().names.iter().any(|n| n.ends_with(" sphere"));
+            // The Quest's nemesis has a blade that cuts a hero in two, whatever its HP. Killed from afar he drops it: a samurai
+            // took it up, and cut one in two twice in three turns.
+            m.class() == "EEL"
+                || self.in_branch(Branch::Quest) && self.legs.blade.is_some() && self.legs.blade == m.species
+                || m.is(&[self.hero.role.info().nemesis])
+                || m.species.is_some_and(sphere)
+                || costs.iter().any(|c| match *c {
+                    "DRLI" => !drain_proof,
+                    "DRST" | "DRDX" | "DRCO" => !poison_proof,
+                    // Rust and rot take a point of armor. A caster has more than one spell, and curses are waited out.
+                    "RUST" | "CORR" | "DCAY" | "SPEL" | "CLRC" | "SLEE" => false,
+                    "PLYS" => !self.has(Prop::FreeAction),
+                    _ => true,
+                })
+        })
+    }
+
+    pub fn monster_at(&self, s: Square) -> Option<&Monster> {
+        self.view.monsters.iter().find(|m| m.at == s)
+    }
+
+    /// Whether a blow at it costs Luck, alignment or a friend: a pet, a peaceful one, or a unicorn of the hero's own
+    /// kind. Or the hero's life: a green slime, with no fire at hand.
+    pub fn spare(&self, m: &Monster) -> bool {
+        // A hallucinating hero cannot tell the peaceful ones. What strikes it is not one of them.
+        let struck = self.hero.struck.is_some_and(|t| self.hero.turn <= t + 3);
+        // At the Quest's home one blow at a guardian turns them all, whoever struck it.
+        let home = self.in_branch(Branch::Quest) && self.hero.place.level == 1;
+        let unsure = self.hero.is(Conditions::HALLUCINATING) && (home || !struck);
+        unsure
+            || !m.hostile()
+            || self.own_unicorn(m)
+            || m.is(&[Species::GREEN_SLIME]) && !crate::guard::slime_cure(self)
+    }
+
+    /// How many blows in a row it is safe to strike in a direction. The reader strikes on while the square shows the same letter:
+    /// a peaceful roshi took a dead ninja's place there, and the blow at him made the whole Quest an enemy.
+    pub fn blows(&self, dir: Dir) -> u8 {
+        // The Quest's nemesis comes beside a hero in the middle of a fight, and his blade cuts it in two.
+        let stalked = self.dungeon.bottom(Branch::Quest) == Some(self.hero.place)
+            && self.killed(self.hero.role.info().nemesis).is_none();
+        let most = if stalked { 2 } else { u8::MAX };
+        let at = self.hero.at.step(dir, 1);
+        let Some(foe) = at.and_then(|at| self.monster_at(at)) else {
+            return most;
+        };
+        let alike = self
+            .view
+            .monsters
+            .iter()
+            .filter(|m| m.glyph == foe.glyph && self.spare(m));
+        let near = alike.map(|m| m.at.dist(foe.at)).min();
+        near.map_or(most, |d| d.saturating_sub(1).clamp(1, most))
+    }
+
+    /// Its kill costs 5 Luck, and below 0 every wish may come cursed.
+    pub fn own_unicorn(&self, m: &Monster) -> bool {
+        m.species == Some(self.hero.alignment.unicorn())
+    }
+
+    /// The nearest monster on the line from the hero in a direction, and whether one to spare is on it.
+    pub fn in_line(&self, d: Dir, reach: u8) -> (Option<&Monster>, bool) {
+        let at = self.hero.at;
+        let on = |m: &&Monster| at.toward(m.at) == Some(d) && at.dist(m.at) <= reach;
+        let mut line: Vec<&Monster> = self.view.monsters.iter().filter(on).collect();
+        line.sort_by_key(|m| at.dist(m.at));
+        (
+            line.iter().copied().find(|m| m.harms()),
+            line.iter().any(|m| self.spare(m)),
+        )
+    }
+}

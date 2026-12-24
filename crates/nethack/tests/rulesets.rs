@@ -1,0 +1,307 @@
+//! What each ruleset lets a hero do, played on a small game of its own: one room a level, with stairs, and jackals now and then.
+
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use futures::StreamExt;
+use futures::executor::block_on;
+use futures::future::{BoxFuture, FutureExt, ready};
+use nethack::data::{Kind, Species};
+use nethack::geom::{COLS, Square};
+use nethack::guard::Refusal;
+use nethack::image::Character;
+use nethack::machine::{Clock, Lost, Machine, Reply, Step};
+use nethack::play::{Game, Halt};
+use nethack::proto::Request;
+use nethack::race::Race;
+use nethack::rules::{self, Image, Next, Rules, Seat};
+use nethack::ruleset::{ANY, ONE_LIFE, Ruleset};
+use nethack::state::State;
+use serde_json::{Value, json};
+
+const FLOOR: u8 = 19;
+const DOWN: u8 = 26;
+const THRONE: u8 = 35;
+const FOUNTAIN: u8 = 37;
+const POTION: char = 's';
+
+/// Time that only a sleep moves.
+#[derive(Default)]
+struct Time(Arc<AtomicU64>);
+
+impl Clock for Time {
+    fn now(&self) -> Duration {
+        Duration::from_millis(self.0.load(Relaxed))
+    }
+
+    fn sleep(&self, d: Duration) -> BoxFuture<'static, ()> {
+        let time = self.0.clone();
+        async move {
+            time.fetch_add(d.as_millis() as u64, Relaxed);
+        }
+        .boxed()
+    }
+}
+
+#[derive(Clone)]
+struct World {
+    turn: i64,
+    hp: i32,
+    level: u8,
+    at: Square,
+    /// What the room has on its square of note, how far it was seen, and where a jackal stands.
+    note: u8,
+    seen: u8,
+    foe: Option<Square>,
+    kills: usize,
+    asked: Vec<String>,
+}
+
+const NOTE: Square = Square::new(25, 8);
+const HP: i32 = 16;
+
+impl World {
+    fn new(note: u8, at: Square) -> World {
+        World {
+            turn: 1,
+            hp: HP,
+            level: 1,
+            at,
+            note,
+            seen: 15,
+            foe: None,
+            kills: 0,
+            asked: Vec::new(),
+        }
+    }
+
+    fn passes(&mut self, turns: i64) {
+        self.turn += turns;
+        self.hp = (self.hp + turns as i32 / 10).min(HP);
+        match self.foe {
+            Some(_) => self.hp -= (self.turn % 3) as i32,
+            None if self.turn % 7 == 0 => self.foe = self.at.around().map(|(_, s)| s).find(|s| s.x > 10 && s.y > 5),
+            None => {}
+        }
+    }
+
+    fn play(&mut self, request: &str) -> Reply {
+        self.asked.push(request.to_owned());
+        let r: Value = serde_json::from_str(request).expect("a request");
+        match r["cmd"].as_str().expect("a command") {
+            "explore" if self.foe.is_none() && self.seen < 30 => {
+                self.seen += 5;
+                self.at.x += 1;
+                self.passes(5);
+            }
+            "fight" => {
+                self.foe = None;
+                self.kills += 1;
+                self.passes(2);
+            }
+            "steps" if self.foe.is_none() => {
+                for key in r["keys"].as_str().expect("keys").chars() {
+                    let dir = nethack::geom::Dir::of_key(key).expect("a direction");
+                    self.at = self.at.step(dir, 1).expect("a square");
+                }
+                self.passes(1);
+            }
+            "rest" => self.passes(20),
+            "send" if r["keys"].as_str().is_some_and(|k| k.contains('>')) && self.at == NOTE => {
+                self.level += 1;
+                (self.seen, self.at, self.foe) = (15, Square::new(12, 8), None);
+                self.passes(1);
+            }
+            "send" => self.passes(1),
+            _ => {}
+        }
+        let land: Vec<_> = (6..12u8)
+            .flat_map(|y| (11..self.seen.max(13)).map(move |x| Square::new(x, y)))
+            .map(|s| json!([s.cell(), if s == NOTE { self.note } else { FLOOR }]))
+            .collect();
+        let ways: Vec<_> = (self.note == DOWN)
+            .then(|| json!({"i": NOTE.cell(), "up": 0}))
+            .into_iter()
+            .collect();
+        let jackal = Species::named("jackal").expect("a kind").0;
+        let smoky = Kind::all().find(|k| k.info().look == "smoky").expect("a look").0;
+        let mon: Vec<_> = self
+            .foe
+            .iter()
+            .map(|s| json!({"i": s.cell(), "mnum": jackal}))
+            .collect();
+        let row = json!({"t": self.turn, "whole": 1, "land": land, "mon": mon, "ways": ways,
+            "hero": {"x": self.at.x, "y": self.at.y, "dn": 0, "dl": self.level, "dep": self.level, "hp": self.hp, "hpmax": HP,
+                "ac": 4, "xl": 3, "hs": 1, "cap": 0, "cond": 0},
+            "inv": [{"n": 1, "let": POTION, "name": "a potion", "cls": "!", "look": smoky}]});
+        let near: Vec<_> = self
+            .foe
+            .iter()
+            .map(|s| json!({"name": "jackal", "glyph": "d", "x": s.x - 1, "y": s.y + 1}))
+            .collect();
+        let facts = json!({"turn": self.turn, "hp": self.hp, "hpmax": HP, "xl": 3, "ac": 4, "pos": [self.at.x - 1, self.at.y + 1],
+            "monsters": near});
+        let code = if self.hp > 0 { 0 } else { 3 };
+        let text = format!("T{} on {}", self.turn, self.at.cell() % COLS);
+        Reply {
+            code,
+            stdout: json!({"code": code, "text": text, "facts": facts})
+                .to_string()
+                .into_bytes(),
+            rows: format!(r#"{{"k":"view",{}"#, &row.to_string()[1..]).into_bytes(),
+            stderr: Vec::new(),
+        }
+    }
+}
+
+/// A game in this world. `copies` holds what all copies were asked, `None` where none may be made.
+struct Fake {
+    world: Mutex<World>,
+    copies: Option<Arc<Mutex<Vec<String>>>>,
+    copy: bool,
+}
+
+impl Machine for Fake {
+    fn run(&self, steps: Vec<Step>) -> BoxFuture<'_, Result<Vec<Reply>, Lost>> {
+        let mut world = self.world.lock().expect("the world");
+        if let Some(copies) = self.copies.as_ref().filter(|_| self.copy) {
+            let mut copies = copies.lock().expect("the list");
+            copies.extend(steps.iter().map(|s| s.request.clone()));
+        }
+        ready(Ok(steps.iter().map(|s| world.play(&s.request)).collect())).boxed()
+    }
+
+    fn fork(&self, n: usize, why: &'static str) -> Vec<BoxFuture<'static, Result<Arc<dyn Machine>, Lost>>> {
+        assert!(n == 0 || self.copies.is_some(), "{n} copies for {why}");
+        let copy = || -> Arc<dyn Machine> {
+            Arc::new(Fake {
+                world: Mutex::new(self.world.lock().expect("the world").clone()),
+                copies: self.copies.clone(),
+                copy: true,
+            })
+        };
+        (0..n).map(|_| ready(Ok(copy())).boxed()).collect()
+    }
+
+    fn room(&self, _: &'static str) -> usize {
+        if self.copies.is_some() { 8 } else { 0 }
+    }
+}
+
+/// With one life she fights, rests and goes down, for hundreds of turns, and asks for no copy.
+#[test]
+fn one_life_is_played_without_a_copy() {
+    let machine = Arc::new(Fake {
+        world: Mutex::new(World::new(DOWN, Square::new(12, 8))),
+        copies: None,
+        copy: false,
+    });
+    let image = Image {
+        snapshot: String::new(),
+        start: Vec::new(),
+        app: Vec::new(),
+        after_fork: Vec::new(),
+        save: Vec::new(),
+        stop: Vec::new(),
+        feed: String::new(),
+        port: 0,
+    };
+    let race = Race::new(image, Character::default(), false, &ONE_LIFE);
+    assert!(!race.copies());
+    let clock = Arc::new(Time::default());
+    let (mut state, mut ask) = (State::default(), race.lead());
+    for call in 0..150 {
+        let game = rules::Game {
+            machine: machine.clone(),
+            clock: clock.clone(),
+            state,
+            seat: Seat(1),
+            seated: true,
+            call,
+        };
+        let turn = block_on(race.play(game, ask, None));
+        assert_eq!(turn.end, None, "{}", turn.text);
+        let Some(Next::Play(next) | Next::Stuck(next, _)) = turn.next else {
+            panic!("nothing to play after {}", turn.text);
+        };
+        (state, ask) = (turn.state, next);
+    }
+    let world = machine.world.lock().expect("the world");
+    let rests = world.asked.iter().filter(|r| r.contains(r#""rest""#)).count();
+    assert!(
+        world.turn > 300 && world.level > 3,
+        "level {} on turn {}",
+        world.level,
+        world.turn
+    );
+    assert!(world.kills > 10 && rests > 0, "{} kills, {rests} rests", world.kills);
+}
+
+/// Copies, but none to fish in.
+const HONEST: Ruleset = Ruleset {
+    name: "honest",
+    wish_fishing: false,
+    ..ANY
+};
+
+/// Under a ruleset without wish fishing no copy sends a gamble, and what one comes to on a new level is neither told nor chosen.
+/// The hero herself may do it all, and so may the copies of any%.
+#[test]
+fn no_copy_fishes_where_it_may_not() {
+    let sip = Request::keys("qy");
+    let wish = Request::keys(r"3 blessed scrolls of genocide\r");
+    let first = |n: u16| Request::after(n, format!("q{POTION}"));
+    let tries = [
+        (FOUNTAIN, sip, false),
+        (THRONE, Request::keys(r"#sit\r"), false),
+        (FLOOR, first(0), false),
+        (FLOOR, first(3), false),
+        (FLOOR, wish, true),
+        (DOWN, Request::keys(">"), false),
+        (FOUNTAIN, Request::keys("s"), false),
+        (THRONE, Request::keys(r"\e"), true),
+    ];
+    for (n, (note, request, asked)) in tries.into_iter().enumerate() {
+        for ruleset in [&ANY, &HONEST] {
+            let copies = Arc::new(Mutex::new(Vec::new()));
+            let machine = Arc::new(Fake {
+                world: Mutex::new(World {
+                    seen: 30,
+                    ..World::new(note, NOTE)
+                }),
+                copies: Some(copies.clone()),
+                copy: false,
+            });
+            let state = State {
+                ruleset,
+                ..State::default()
+            };
+            let mut g = Game::new(machine, Arc::new(Time::default()), state);
+            block_on(g.play(Request::Look)).expect("a look");
+            g.state.view.prompt = asked.then(|| "For what do you wish, assistant?".to_owned());
+            let fishes = n < 6 && !ruleset.wish_fishing;
+            let typed = request.clone();
+            let mut set = g.copies(3, "a test", move |_, c| {
+                let typed = typed.clone();
+                Box::pin(async move { c.play(typed).await })
+            });
+            while let Some(t) = block_on(set.next()) {
+                let came = if fishes {
+                    Err(Halt::Refused(Refusal::Fishes))
+                } else {
+                    Ok(())
+                };
+                assert_eq!(t.out, came, "{request:?} by {}", ruleset.name);
+                assert_eq!(t.log.is_empty(), fishes);
+                assert_eq!(t.state.hero.place.level, if note == DOWN && !fishes { 2 } else { 1 });
+            }
+            drop(set);
+            g.hear();
+            assert_eq!(g.state.dungeon.levels().count(), 1);
+            let sent = copies.lock().expect("the list").len();
+            assert_eq!(sent, if fishes && note != DOWN { 0 } else { 3 }, "{request:?}");
+            assert_eq!(block_on(g.play(request.clone())), Ok(()));
+        }
+    }
+}

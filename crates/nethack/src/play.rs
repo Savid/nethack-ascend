@@ -1,0 +1,290 @@
+//! A game being played, or a copy of one: what a leg acts through. The same leg plays both.
+
+use std::fmt;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use crate::guard::{self, Refusal};
+use crate::machine::{Clock, Lost, Machine, Step};
+use crate::map::Dungeon;
+use crate::proto::reply::Death;
+use crate::proto::seen::rows;
+use crate::proto::{Answer, Outcome, Request, Unread};
+use crate::state::State;
+use crate::text::Conditions;
+
+pub struct Game {
+    machine: Arc<dyn Machine>,
+    pub clock: Arc<dyn Clock>,
+    pub state: State,
+    /// Whether it is a copy that only fights, and makes none of its own ([`Game::rehearse`]).
+    pub copy: bool,
+    /// How many times [`crate::moves::steady`] is within itself.
+    pub(crate) nested: u8,
+    /// Whether it is thrown away once it has shown what it came to, as every copy is.
+    pub(crate) thrown: bool,
+    /// What the levels showed the copies that have come back.
+    pub(crate) heard: Arc<Mutex<Vec<Arc<Dungeon>>>>,
+    /// What was played since the call began, or since the copy was made, each step with what it came to.
+    log: Vec<Step>,
+}
+
+/// Why a leg cannot play on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Halt {
+    Over(Death),
+    /// The rules never send it.
+    Refused(Refusal),
+    /// The machine gave no answer, even to a second look.
+    Lost(String),
+    /// Something else must be seen to first.
+    Stopped(Stop),
+}
+
+/// Why a leg stopped short of its end. What a game does next is decided by these, never by their words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stop {
+    /// A question of the game's is open.
+    Asked(String),
+    /// HP fell too low to go on.
+    Hurt,
+    /// No copy lived through what the hero has to fight.
+    Fight,
+    /// No copy came to try it in, and the game does not try it blind.
+    Alone,
+    NoWay(String),
+    /// It keeps coming to nothing.
+    Stuck(String),
+    /// Something it needs is not held.
+    Lacks(String),
+    /// Something cursed keeps the ring of a jump off, and no scroll is at hand to lift it.
+    Held,
+}
+
+impl From<Stop> for Halt {
+    fn from(s: Stop) -> Halt {
+        Halt::Stopped(s)
+    }
+}
+
+impl fmt::Display for Stop {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Stop::Asked(q) => write!(f, "the game asks: {q}"),
+            Stop::Hurt => f.write_str("HP is low"),
+            Stop::Fight => f.write_str("every copy of the fight died"),
+            Stop::Alone => f.write_str("there is no room for a copy"),
+            Stop::NoWay(to) => write!(f, "there is no way to {to}"),
+            Stop::Stuck(what) => write!(f, "{what} came to nothing"),
+            Stop::Lacks(what) => write!(f, "you hold no {what}"),
+            Stop::Held => f.write_str("something cursed on your hands keeps your ring of teleport control off"),
+        }
+    }
+}
+
+impl fmt::Display for Halt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Halt::Over(Death::Ascended) => f.write_str("you ascended"),
+            Halt::Over(Death::Died(how)) => f.write_str(how.as_deref().unwrap_or("the game ended")),
+            Halt::Over(Death::Closed) => f.write_str("the game's terminal closed"),
+            Halt::Refused(r) => r.fmt(f),
+            Halt::Lost(why) => write!(f, "the game gave no answer: {why}"),
+            Halt::Stopped(s) => s.fmt(f),
+        }
+    }
+}
+
+impl Game {
+    pub fn new(machine: Arc<dyn Machine>, clock: Arc<dyn Clock>, state: State) -> Game {
+        Game {
+            machine,
+            clock,
+            nested: 0,
+            state,
+            copy: false,
+            thrown: false,
+            heard: Arc::default(),
+            log: Vec::new(),
+        }
+    }
+
+    /// Sends one request, unless the rules refuse it, and takes in what it answers.
+    pub async fn play(&mut self, mut r: Request) -> Result<(), Halt> {
+        // The game asks for a name for a scroll read or a potion whose vapors were breathed, and takes any keys for it: a line
+        // for the dust became the name of a scroll.
+        let names = self
+            .state
+            .view
+            .prompt
+            .as_deref()
+            .is_some_and(|p| p.starts_with("Call "));
+        if names {
+            let close = Request::keys(r"\e").json();
+            self.step(vec![Step {
+                request: close,
+                expect: None,
+            }])
+            .await?;
+        }
+        if let Request::Fight { direction, count, .. } = &mut r {
+            *count = (*count).min(self.state.blows(*direction));
+        }
+        let borne = |why: &Refusal| self.copy && why.borne_by_copies();
+        if let Some(why) = guard::refuse(&self.state, &r).filter(|why| !borne(why)) {
+            return Err(Halt::Refused(why));
+        }
+        self.step(vec![Step {
+            request: self.json(&r),
+            expect: None,
+        }])
+        .await
+        .map(|_| ())
+    }
+
+    /// A game taken up again has read no view of all that stands there. A hero struck a peaceful roshi with its first command, and the
+    /// whole Quest turned on it. A hallucinating hero is told any name.
+    fn json(&self, r: &Request) -> String {
+        let told = self.state.around.told && !self.state.hero.is(Conditions::HALLUCINATING);
+        if told { r.json() } else { r.looking() }
+    }
+
+    /// Types keys that only answer a question whose text holds `prompt`, and says whether they did.
+    pub async fn answer(&mut self, prompt: &str, keys: impl Into<String>) -> Result<bool, Halt> {
+        self.play(Request::answer(prompt, keys)).await?;
+        Ok(self.state.view.answered(prompt))
+    }
+
+    pub async fn keys(&mut self, keys: impl Into<String>) -> Result<(), Halt> {
+        self.play(Request::keys(keys)).await
+    }
+
+    /// Plays what a copy of the game played, in one run, which stops at the first step that comes out otherwise. Answers
+    /// whether all of it came out the same.
+    pub async fn replay(&mut self, mut log: Vec<Step>) -> Result<bool, Halt> {
+        // A run also ends at a step whose messages outran the reader, though the game stands where the copy did.
+        while !log.is_empty() {
+            let (played, same) = self.step(log.clone()).await?;
+            if same < played || played == 0 {
+                return Ok(false);
+            }
+            log.drain(..played);
+        }
+        Ok(true)
+    }
+
+    /// Runs steps as [`Game::run`] does, all that a game or a copy plays. A copy that may not fish plays them one by one, and what
+    /// it saw of a level it was the first on is forgotten.
+    async fn step(&mut self, mut steps: Vec<Step>) -> Result<(usize, usize), Halt> {
+        if !self.thrown || self.state.ruleset.wish_fishing {
+            return self.run(steps).await;
+        }
+        steps.truncate(1);
+        let request = steps.first().map_or_else(String::new, |s| s.request.clone());
+        let (before, played) = (self.state.clone(), self.log.len());
+        let fished = || Err(Halt::Refused(Refusal::Fishes));
+        if guard::fishes(&before, &request, before.hero.place) {
+            return fished();
+        }
+        let came = self.run(steps).await;
+        if guard::fishes(&before, &request, self.state.hero.place) {
+            self.state = before;
+            self.log.truncate(played);
+            return fished();
+        }
+        came
+    }
+
+    /// Runs steps and takes in their answers. Says how many were played and how many came out as they expect.
+    async fn run(&mut self, steps: Vec<Step>) -> Result<(usize, usize), Halt> {
+        self.hear();
+        let replies = match self.machine.run(steps.clone()).await {
+            Ok(r) => r,
+            Err(Lost::Refused(why)) => return Err(Halt::Lost(why)),
+            Err(Lost::Short) => return Err(Halt::Lost("no room for a copy".to_owned())),
+            // It may have been played: what the game shows now says. But not what was wished for: potions asked for cursed were
+            // taken for sound, and drunk.
+            Err(Lost::Unknown(_)) => {
+                steps.iter().for_each(|s| self.state.may_have_done(&s.request));
+                return self.look_again().await.map(|()| (0, 0));
+            }
+        };
+        let (mut played, mut same) = (0, 0);
+        for (step, reply) in steps.into_iter().zip(replies) {
+            let answer = match Answer::read(&reply) {
+                Ok(a) => a,
+                // Asked again it would be refused again.
+                Err(Unread::Malformed(why)) => return Err(Stop::Stuck(format!("a request ({why})")).into()),
+                Err(Unread::Silent(_)) => {
+                    self.state.may_have_done(&step.request);
+                    // They come but once, and what was wished for is known by the words noted above.
+                    rows(&reply.rows).for_each(|row| self.state.take(row));
+                    return self.look_again().await.map(|()| (0, 0));
+                }
+            };
+            let outcome = answer.outcome.clone();
+            // One the reader refused has no report: it played nothing.
+            let refused = outcome == Outcome::Failed && answer.view.report.is_none();
+            if !refused {
+                self.state.does(&step.request);
+            }
+            self.state.read(answer);
+            let came = self.state.shows();
+            played += 1;
+            same += usize::from(step.expect.is_none() || step.expect == came);
+            if !refused {
+                self.log.push(Step {
+                    request: step.request,
+                    expect: came,
+                });
+            }
+            if let Outcome::Over(death) = outcome {
+                return Err(Halt::Over(death));
+            }
+        }
+        Ok((played, same))
+    }
+
+    /// Takes in what the copies saw that have come back since.
+    pub fn hear(&mut self) {
+        let heard = std::mem::take(&mut *self.heard.lock().unwrap_or_else(PoisonError::into_inner));
+        for told in &heard {
+            if !Arc::ptr_eq(told, &self.state.dungeon) {
+                Arc::make_mut(&mut self.state.dungeon).hear(told);
+            }
+        }
+    }
+
+    async fn look_again(&mut self) -> Result<(), Halt> {
+        let look = Step {
+            request: self.json(&Request::Look),
+            expect: None,
+        };
+        let lost = |why: String| Halt::Lost(why);
+        let r = self.machine.run(vec![look]).await.map_err(|e| lost(format!("{e:?}")))?;
+        let a = Answer::read(r.first().ok_or_else(|| lost("no reply".to_owned()))?).map_err(|e| lost(e.to_string()))?;
+        let over = a.outcome.clone();
+        self.state.read(a);
+        match over {
+            Outcome::Over(d) => Err(Halt::Over(d)),
+            _ => Ok(()),
+        }
+    }
+
+    pub fn log(&self) -> &[Step] {
+        &self.log
+    }
+
+    pub fn into_log(self) -> (State, Vec<Step>) {
+        (self.state, self.log)
+    }
+
+    pub(crate) fn machine(&self) -> &Arc<dyn Machine> {
+        &self.machine
+    }
+
+    /// Whether `limit` has passed since `began`: a second bound on a search, after its count of commands.
+    pub fn past(&self, began: Duration, limit: Duration) -> bool {
+        self.clock.now().saturating_sub(began) > limit
+    }
+}

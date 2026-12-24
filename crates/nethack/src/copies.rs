@@ -1,0 +1,323 @@
+//! Copies of a game, which show what it would come to. No dice are rolled anew in one: copies part only by the turns each
+//! waits first, and what one shows the game will show too, if it is played the same.
+
+use std::pin::Pin;
+use std::sync::{Arc, PoisonError};
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use futures::channel::oneshot;
+use futures::future::{AbortHandle, BoxFuture, FutureExt, abortable};
+use futures::stream::{FuturesUnordered, Stream, StreamExt};
+
+use crate::data::{Class, Kind};
+use crate::geom::Spot;
+use crate::legs::RELICS;
+use crate::machine::{Clock, Lost, Machine, Step};
+use crate::map::route::drowns;
+use crate::play::{Game, Halt};
+use crate::proto::reply::Death;
+use crate::state::{Item, Relics, State};
+use crate::text::Conditions;
+
+type Fork = BoxFuture<'static, Result<Arc<dyn Machine>, Lost>>;
+
+/// What a copy came to.
+pub struct Tried<T> {
+    /// Which of the set it was.
+    pub index: usize,
+    /// What its leg answered.
+    pub out: Result<T, Halt>,
+    pub state: State,
+    pub log: Vec<Step>,
+}
+
+/// A set of copies, each playing the same leg from its own dice: a stream of what they come to, in the order they land.
+/// Dropping it stops and deletes those still playing, so whoever has seen enough just leaves. It ends after a while without
+/// the ones that have not landed: one copy that never answers would hold the game still until its seat is taken from it.
+pub struct Copies<T> {
+    playing: FuturesUnordered<BoxFuture<'static, Option<Tried<T>>>>,
+    /// What ends the wait for a copy that has not come.
+    coming: Vec<AbortHandle>,
+    clock: Arc<dyn Clock>,
+    began: Duration,
+    /// How many were forked, but for those that never came, and how many landed.
+    forked: usize,
+    came: usize,
+    /// How long it took till enough had for the rest to be hurried.
+    took: Option<Duration>,
+    hurried: bool,
+    longest: Duration,
+    end: BoxFuture<'static, ()>,
+}
+
+/// How long the copies of a set play at most. A seat that shows no turn for 60 s goes on from a point.
+const LONGEST: Duration = Duration::from_secs(45);
+/// Once three in four have landed, and one worth playing with them, the rest get so many times as long as those took, and a while
+/// at the least. Of 428 sets on the way to the Bell and up from it no choice would have been another. The one that is worth it
+/// must be waited for: half the copies of a set for the Sanctum died in 0.3 s, and the first that came through took 5.
+const TIMES: u32 = 4;
+const LEAST: Duration = Duration::from_secs(2);
+
+impl Game {
+    /// Forks `n` copies for `why`, fewer when there is no room, and plays `leg` in each.
+    pub fn copies<T, F>(&self, n: usize, why: &'static str, leg: F) -> Copies<T>
+    where
+        T: Send + 'static,
+        F: for<'g> Fn(usize, &'g mut Game) -> BoxFuture<'g, Result<T, Halt>> + Send + Sync + 'static,
+    {
+        let (leg, stands) = (Arc::new(leg), Arc::new(self.state.clone()));
+        let forks = self.machine().fork(n.min(self.machine().room(why)), why);
+        let mut coming = Vec::with_capacity(forks.len());
+        let play = |(index, fork): (usize, Fork)| {
+            let (fork, stop) = abortable(fork);
+            coming.push(stop);
+            let (leg, clock, stands, heard) = (leg.clone(), self.clock.clone(), stands.clone(), self.heard.clone());
+            let (done, came) = oneshot::channel();
+            let work = self.machine().apart(Box::pin(async move {
+                // One that never came is one try fewer.
+                let Ok(Ok(machine)) = fork.await else { return };
+                let mut game = Game::new(machine, clock, (*stands).clone());
+                game.thrown = true;
+                let out = leg(index, &mut game).await;
+                let (state, log) = game.into_log();
+                heard
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(state.dungeon.clone());
+                let _ = done.send(Tried { index, out, state, log });
+            }));
+            Box::pin(async move {
+                work.await;
+                came.await.ok()
+            }) as BoxFuture<'static, _>
+        };
+        let playing: FuturesUnordered<_> = forks.into_iter().enumerate().map(play).collect();
+        Copies {
+            forked: playing.len(),
+            came: 0,
+            playing,
+            coming,
+            clock: self.clock.clone(),
+            began: self.clock.now(),
+            took: None,
+            hurried: false,
+            longest: LONGEST,
+            end: self.clock.sleep(LONGEST),
+        }
+    }
+}
+
+impl<T> Stream for Copies<T> {
+    type Item = Tried<T>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Tried<T>>> {
+        loop {
+            match self.playing.poll_next_unpin(cx) {
+                Poll::Ready(Some(tried)) => {
+                    self.landed(tried.is_some());
+                    if tried.is_some() {
+                        return Poll::Ready(tried);
+                    }
+                }
+                Poll::Ready(None) => return Poll::Ready(None),
+                Poll::Pending if self.end.poll_unpin(cx).is_ready() => {
+                    self.playing.clear();
+                    return Poll::Ready(None);
+                }
+                Poll::Pending => return Poll::Pending,
+            }
+        }
+    }
+}
+
+/// What a judge makes of a copy as it lands.
+pub enum Verdict {
+    /// Not to be played.
+    Never,
+    /// To be played unless one of a higher score lands.
+    Worth(i64),
+    /// Good enough: the rest are stopped, and this one is played.
+    Take,
+}
+
+impl<T> Copies<T> {
+    /// Counts one that landed, or that never came: a set most of whose forks were refused at once waits for the rest.
+    fn landed(&mut self, came: bool) {
+        self.came += usize::from(came);
+        self.forked -= usize::from(!came);
+        if self.came > 0 && 4 * self.came >= 3 * self.forked && self.took.is_none() {
+            self.took = Some(self.clock.now().saturating_sub(self.began));
+            self.pace();
+        }
+    }
+
+    /// Lets the copies still playing no longer hold up the game: one that landed is worth playing.
+    pub fn hurry(&mut self) {
+        if !self.hurried {
+            self.hurried = true;
+            self.pace();
+        }
+    }
+
+    fn pace(&mut self) {
+        if let Some(took) = self.took.filter(|_| self.hurried) {
+            let now = self.clock.now().saturating_sub(self.began);
+            let end = (took * TIMES).max(now + LEAST).min(self.longest.max(now));
+            self.end = self.clock.sleep(end - now);
+        }
+    }
+
+    /// Ends the set after `longest` at the most, for copies that have less to do.
+    pub fn within(self, longest: Duration) -> Self {
+        let end = self.clock.sleep(longest);
+        Copies { longest, end, ..self }
+    }
+
+    /// As [`Copies::hurry`] from the start, for a set whose copies are each as likely to be worth nothing.
+    pub fn hurried(self) -> Self {
+        Copies { hurried: true, ..self }
+    }
+
+    /// What has no more copies made for the set, once one of it will be played: those that have come play on.
+    pub fn cut(&mut self) -> impl Fn() + Send + Sync + use<T> {
+        let coming = std::mem::take(&mut self.coming);
+        move || coming.iter().for_each(AbortHandle::abort)
+    }
+
+    /// How many there are still to land.
+    #[allow(clippy::len_without_is_empty)]
+    pub fn len(&self) -> usize {
+        self.playing.len()
+    }
+
+    /// The copy to play. It is known as soon as one is good enough, not when the slowest lands. On a tie the lowest index
+    /// stands, so the order they land in changes nothing.
+    pub async fn best(mut self, mut judge: impl FnMut(&Tried<T>) -> Verdict) -> Option<Tried<T>> {
+        let mut best: Option<(i64, Tried<T>)> = None;
+        let n = self.len();
+        while let Some(t) = self.next().await {
+            // One that never answers held a Tourist over a scroll for 45 s, none of the others being worth playing.
+            if 8 * self.len() <= n {
+                self.hurry();
+            }
+            match judge(&t) {
+                Verdict::Take => return Some(t),
+                Verdict::Never => {}
+                Verdict::Worth(score) => {
+                    let beats = |(s, b): &(i64, Tried<T>)| score > *s || score == *s && t.index < b.index;
+                    if best.as_ref().is_none_or(beats) {
+                        best = Some((score, t));
+                    }
+                    self.hurry();
+                }
+            }
+        }
+        best.map(|(_, t)| t)
+    }
+}
+
+/// What a copy cost its hero, beside the state it was made from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Harm {
+    Died,
+    /// It ended whole, but only an amulet of life saving brought it back.
+    LifeSaved,
+    /// A condition that kills if left.
+    Deadly(Conditions),
+    Blind,
+    Lycanthropy,
+    Luck(i8),
+    Levels(u8),
+    /// The curse on an item that had none.
+    Cursed(Kind),
+    /// Something worn or kept that is gone, or an artifact or relic.
+    Lost(Kind),
+}
+
+impl<T> Tried<T> {
+    /// What it cost, worst first. Whoever judges says which of them a leg may bear.
+    pub fn harms(&self, before: &State) -> Vec<Harm> {
+        let died = matches!(self.out, Err(Halt::Over(ref d)) if *d != Death::Ascended);
+        let mut harms: Vec<Harm> = died.then_some(Harm::Died).into_iter().collect();
+        harms.extend(harms_between(before, &self.state));
+        harms
+    }
+
+    pub fn died(&self) -> bool {
+        matches!(self.out, Err(Halt::Over(ref d)) if *d != Death::Ascended)
+    }
+}
+
+/// What the hero of `after` has lost since `before`.
+pub fn harms_between(before: &State, after: &State) -> Vec<Harm> {
+    let mut harms = Vec::new();
+    let (b, a) = (&before.hero, &after.hero);
+    let saves = |s: &State| {
+        s.pack
+            .items
+            .iter()
+            .filter(|i| i.kind == Kind::AMULET_OF_LIFE_SAVING)
+            .map(|i| i.count)
+            .sum::<u32>()
+    };
+    // The game takes the amulet as it saves its wearer. One taken off, dropped or stolen leaves no such message.
+    let saved = after.saved_life > before.saved_life;
+    if saves(after) < saves(before) && saved {
+        harms.push(Harm::LifeSaved);
+    }
+    let new = a.conditions.beyond(b.conditions);
+    if new.has(Conditions::DEADLY) {
+        harms.push(Harm::Deadly(new));
+    }
+    if new.has(Conditions::BLIND) {
+        harms.push(Harm::Blind);
+    }
+    if a.lycanthrope && !b.lycanthrope {
+        harms.push(Harm::Lycanthropy);
+    }
+    if a.favor.luck < b.favor.luck {
+        harms.push(Harm::Luck(b.favor.luck - a.favor.luck));
+    }
+    if a.xl < b.xl {
+        harms.push(Harm::Levels(b.xl - a.xl));
+    }
+    let now = |id: u32| after.pack.all().find(|i| i.id == id);
+    let dear = |i: &Item| {
+        i.on()
+            || i.artifact.is_some()
+            || matches!(i.kind.class(), Class::Amulet | Class::Ring | Class::Wand | Class::Tool)
+    };
+    for i in before.pack.all() {
+        match now(i.id) {
+            Some(n) if n.cursed() && !i.cursed() => harms.push(Harm::Cursed(i.kind)),
+            None if dear(i) && !(saved && i.kind == Kind::AMULET_OF_LIFE_SAVING) => harms.push(Harm::Lost(i.kind)),
+            _ => {}
+        }
+    }
+    // Killed over lava, the Wizard let the Book fall where nothing brings it up from.
+    let hunted = |relic: Kind| after.legs.hunt.is_some_and(|h| h.relic == relic) && !after.pack.holds(relic);
+    let fallen = |s: &State, relic: Kind| s.dropped_by(relic).map(|k| k.at);
+    let sunk = |at: Spot| after.on_level(at.place) && after.level().is_some_and(|l| drowns(l.terrain(at.at)));
+    for relic in RELICS.into_iter().filter(|r| hunted(*r)) {
+        if fallen(before, relic).is_none() && fallen(after, relic).is_some_and(sunk) {
+            harms.push(Harm::Lost(relic));
+        }
+    }
+    harms
+}
+
+impl Harm {
+    /// Whether no gain is worth it.
+    pub fn grave(&self, held: Relics) -> bool {
+        match self {
+            Harm::Died | Harm::Lycanthropy | Harm::LifeSaved | Harm::Deadly(_) | Harm::Luck(_) | Harm::Lost(_) => true,
+            Harm::Cursed(k) => matches!(
+                *k,
+                Kind::BELL_OF_OPENING | Kind::CANDELABRUM_OF_INVOCATION | Kind::SPE_BOOK_OF_THE_DEAD
+            ),
+            // The Amulet's climb goes on blind and a level short.
+            Harm::Blind | Harm::Levels(_) => !held.amulet,
+        }
+    }
+}

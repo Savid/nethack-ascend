@@ -1,0 +1,58 @@
+name: ci
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+# Everything on a push, side by side, in two minutes at most. More games are played with scripts/games.
+jobs:
+  check:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [lint, test]
+    name: ${{ matrix.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # scripts/words reads the messages of all commits that the default branch lacks.
+          fetch-depth: 0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ matrix.run }}
+          cache-on-failure: true
+      - run: scripts/${{ matrix.run }}
+  game:
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    env:
+      CARGO_PROFILE_DEV_OPT_LEVEL: 1
+      ASCEND: target/debug/ascend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: game
+          cache-on-failure: true
+      - uses: actions/cache@v6
+        with:
+          path: ~/.local/share/ascend
+          key: nethack-${{ hashFiles('crates/ascend/src/fetch.rs') }}
+      - run: cargo build --locked -p ascend
+      # One game in a hundred may be lost on so small a machine, and two in a row are not.
+      - run: scripts/games 1 --minutes 1 || scripts/games 1 --minutes 1

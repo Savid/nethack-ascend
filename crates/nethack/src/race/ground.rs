@@ -1,0 +1,445 @@
+//! Where a seat goes on from: after its game ended, and when another seat's line has left it behind.
+//!
+//! All seats play one dungeon, and a point is any seat's to restore. What tells a good one from a bad one is the level it
+//! stands on. A level is made once, with its crowd and its way through, for every game that goes on from a point on it. In 17
+//! races, of the points on the Planes first tried with 150 s or more left, 31 of 101 led to a win while no game
+//! had ended badly on their level, and 1 of 38 once one had, at the same HP and on the same planes. A point below makes the
+//! level anew.
+
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+use crate::data::Kind;
+use crate::geom::Branch;
+use crate::kit::{Goal, Phase};
+use crate::race::watch::Course;
+use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
+use crate::state::{Bless, Relics, State};
+
+/// Bad ends on a level that make its points count as a goal less.
+const DOOMED: usize = 3;
+/// Bad ends of games from one point, with no goal gained by any, after which every other point is better, whatever relic it
+/// holds: a relic comes before all else, and a seat went back to one such point for ever.
+const VAIN: usize = 5;
+/// What [`State::rank`] counts a want met in full.
+const WANT: i64 = 100;
+/// Dlvls of the climb worth a move, each being some 15 s of it.
+const CLIMB: i64 = 10;
+/// How long a game plays before its seat is moved: about what a move costs, twice. A point is ready some 6 s after its moment,
+/// and a game restored from it is up in 1 to 4 s.
+const SETTLE: Duration = Duration::from_secs(20);
+/// A game that ends sooner than this went nowhere from its point.
+const BRIEF: Duration = Duration::from_secs(20);
+/// How long a seat is left to climb as far by itself, onto a level of its own: a third of them do.
+const PATIENCE: Duration = Duration::from_secs(30);
+/// How many seats stay off the line of one Amulet, while another holds one. Its thief comes at the same turn in every game of
+/// it: one race had all six on one, and won on another.
+const APART: usize = 2;
+
+type Run = Archive<State>;
+
+/// How the run's games fared, by the level they ended on and the point they began from.
+pub struct Record<'a> {
+    run: &'a Run,
+    lost: BTreeMap<&'a str, usize>,
+    won: BTreeSet<&'a str>,
+    /// The points games that won began from.
+    proven: BTreeSet<PointId>,
+    /// How many seats play on each plane.
+    crowd: BTreeMap<&'a str, usize>,
+    begun: BTreeMap<PointId, u16>,
+    spent: BTreeMap<PointId, usize>,
+    /// How many games from it ended badly.
+    failed: BTreeMap<PointId, usize>,
+    /// The points a game went on from to another goal.
+    gained: BTreeSet<PointId>,
+    /// How many seats play on with the Amulet taken at each turn.
+    lines: BTreeMap<i64, usize>,
+    /// How many seats play on from it now.
+    live: BTreeMap<PointId, usize>,
+}
+
+/// How good a point is, compared in order.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Worth {
+    /// Whether games from it came to nothing [`VAIN`] times.
+    vain: Reverse<bool>,
+    /// How many it holds of the relics the line has had and still needs. Nothing else is worth one.
+    keeps: usize,
+    fit: bool,
+    /// A game won from it, or on its level.
+    won: (bool, bool),
+    goals: i64,
+    armed: bool,
+    /// What a line stocking up holds, less a whole want for each bad end: one with 30 potions died once, and its seat went on
+    /// with 1.
+    stock: i64,
+    /// Bad ends on its level, and of games that began from it, fewest first.
+    lost: Reverse<(usize, usize)>,
+    /// How far on it is within its goal, then what it holds.
+    way: Vec<i64>,
+    /// Of points as good, seats take one each.
+    live: Reverse<usize>,
+    turn: i64,
+}
+
+fn level(s: &State) -> &str {
+    s.level().map_or("", |l| &l.id)
+}
+
+fn bad(end: &End) -> bool {
+    matches!(end, End::Died(_) | End::Restore(_))
+}
+
+impl<'a> Record<'a> {
+    pub fn of(run: &'a Run) -> Record<'a> {
+        let mut r = Record {
+            run,
+            lost: BTreeMap::new(),
+            won: BTreeSet::new(),
+            proven: BTreeSet::new(),
+            crowd: BTreeMap::new(),
+            begun: BTreeMap::new(),
+            spent: BTreeMap::new(),
+            failed: BTreeMap::new(),
+            gained: BTreeSet::new(),
+            lines: BTreeMap::new(),
+            live: BTreeMap::new(),
+        };
+        for g in run.games.values() {
+            if g.seated
+                && g.stage != Stage::Ended
+                && let Some(taken) = g.state.amulet_at
+            {
+                *r.lines.entry(taken).or_default() += 1;
+            }
+            let failed = g.end.as_ref().is_some_and(bad);
+            // Whatever ended it so soon, a fault of the engine's too, may well come again.
+            let brief = g.ended.is_some_and(|t| t.saturating_sub(g.born) < BRIEF);
+            if let Origin::Restored { point, .. } = g.origin {
+                *r.begun.entry(point).or_default() += 1;
+                *r.spent.entry(point).or_default() += usize::from(failed || brief);
+                *r.failed.entry(point).or_default() += usize::from(failed);
+                let from = run.points.get(&point).map(|p| p.state.reached.len());
+                if matches!(g.end, Some(End::Won(_))) || from.is_some_and(|n| g.state.reached.len() > n) {
+                    r.gained.insert(point);
+                }
+                *r.live.entry(point).or_default() += usize::from(g.seated && g.stage != Stage::Ended);
+            }
+            let at = level(&g.state);
+            if at.is_empty() {
+                continue;
+            }
+            if failed {
+                *r.lost.entry(at).or_default() += 1;
+            }
+            if matches!(g.end, Some(End::Won(_))) {
+                r.won.insert(at);
+                if let Origin::Restored { point, .. } = g.origin {
+                    r.proven.insert(point);
+                }
+            }
+            if g.seated && g.stage != Stage::Ended && g.state.in_branch(Branch::Planes) {
+                *r.crowd.entry(at).or_default() += 1;
+            }
+        }
+        r
+    }
+
+    /// The points a game can go on from. One of a hero past saving would end at once, whatever relic it holds.
+    fn ready(&self) -> impl Iterator<Item = (PointId, &'a Point<State>)> {
+        let lives = |p: &Point<State>| p.stage == Kept::Ready && p.state.dying().is_none();
+        let kept = self.run.points.iter().filter(move |(_, p)| lives(p));
+        kept.map(|(id, p)| (*id, p))
+    }
+
+    fn won(&self, s: &State) -> bool {
+        self.won.contains(level(s))
+    }
+
+    /// Whether a game ended badly on its level.
+    pub fn deadly(&self, s: &State) -> bool {
+        self.lost.contains_key(level(s))
+    }
+
+    /// The bad ends on its level. Half the seats on one plane count as one: they would share its fate. So do two foes beside
+    /// the hero on the Astral Plane: 2 of 13 such points led to a win, and 8 of 15 others. Elsewhere it made no difference.
+    fn lost(&self, p: &Point<State>) -> usize {
+        let s = &p.state;
+        let at = level(s);
+        let beset = s.at_special("astral") && s.foes_in(1).count() > 1;
+        let crowded = 2 * self.crowd.get(at).copied().unwrap_or(0) >= usize::from(self.run.seats).max(2);
+        self.lost.get(at).copied().unwrap_or(0) + usize::from((crowded || beset || self.full(s)) && !self.won(s))
+    }
+
+    /// Whether as many seats play for its Amulet as may.
+    fn full(&self, s: &State) -> bool {
+        let most = usize::from(self.run.seats).saturating_sub(APART).max(1);
+        s.amulet_at
+            .is_some_and(|t| self.lines.get(&t).is_some_and(|n| *n >= most))
+    }
+
+    fn vain(&self, id: PointId) -> bool {
+        self.failed.get(&id).is_some_and(|n| *n >= VAIN) && !self.gained.contains(&id)
+    }
+
+    fn worth(&self, id: PointId, point: &Point<State>, due: Relics) -> Worth {
+        let p = &point.state;
+        let lost = self.lost(point);
+        let spent = self.spent.get(&id).copied().unwrap_or(0);
+        let rank = p.rank();
+        Worth {
+            vain: Reverse(self.vain(id)),
+            keeps: p.pack.relics().of(due),
+            fit: p.fit(),
+            won: (self.proven.contains(&id), self.won(p)),
+            goals: rank[0] - (lost.max(spent) / DOOMED) as i64,
+            armed: p.armed(),
+            stock: if p.phase() == Phase::Stock {
+                rank[1] - WANT * (lost + spent) as i64
+            } else {
+                0
+            },
+            lost: Reverse((lost, spent)),
+            way: rank[1..].to_vec(),
+            live: Reverse(self.live.get(&id).copied().unwrap_or(0)),
+            turn: p.hero.turn,
+        }
+    }
+
+    /// The best ready point for a line that stood at `from`, of those that `may` be.
+    fn best(&self, from: &State, may: impl Fn(&Point<State>) -> bool) -> Option<(PointId, &'a Point<State>)> {
+        let due = from.relics_due();
+        let of = self.ready().filter(|(_, p)| may(p));
+        of.max_by_key(|(id, p)| (self.worth(*id, p, due), *id))
+    }
+
+    /// What the point lacks beside the line it is for, and beside the best clean point with more of some piece. Nothing is
+    /// decided by it: the first races show whether a line comes up short.
+    fn short(&self, id: PointId, line: &State, may: impl Fn(&Point<State>) -> bool) -> Option<Short> {
+        let holds = kit(&self.run.points.get(&id)?.state);
+        let due = line.relics_due();
+        let more = |p: &Point<State>| kit(&p.state).iter().zip(&holds).any(|((_, a), (_, b))| a > b);
+        let clean = |p: &Point<State>| self.lost(p) == 0 && p.state.fit() && p.state.pack.relics().cover(due);
+        let other = self.best(line, |p| may(p) && clean(p) && more(p));
+        let theirs = other.map(|(_, p)| kit(&p.state));
+        let pieces = holds
+            .iter()
+            .zip(kit(line))
+            .enumerate()
+            .map(|(i, (&(name, holds), (_, line)))| Piece {
+                name,
+                holds,
+                line,
+                other: theirs.map_or(0, |t| t[i].1),
+            });
+        let pieces: Vec<_> = pieces.filter(|p| p.holds < p.line.max(p.other)).collect();
+        (!pieces.is_empty()).then(|| Short {
+            other: other.map(|(id, _)| id),
+            pieces,
+        })
+    }
+
+    /// Begins a game from a point, and counts it.
+    fn begin(&mut self, id: PointId, p: &'a Point<State>, short: Option<Short>) -> Restore<State> {
+        let begun = self.begun.entry(id).or_default();
+        *begun = begun.saturating_add(1);
+        let vary = slips(*begun);
+        *self.live.entry(id).or_default() += 1;
+        if p.state.in_branch(Branch::Planes) {
+            *self.crowd.entry(level(&p.state)).or_default() += 1;
+        }
+        let mut state = State {
+            course: Course::begun(&p.state, self.run.now, vary),
+            ..(*p.state).clone()
+        };
+        // With other dice, it may find now what it did not then.
+        state.legs.climb.missed = 0;
+        state.legs.hunt = None;
+        if let Some(taken) = p.state.amulet_at {
+            *self.lines.entry(taken).or_default() += 1;
+        }
+        let told = format!("{}.{}", p.state.progress().summary, self.told(&p.state));
+        Restore {
+            point: id,
+            state,
+            told: Some(told),
+            short,
+        }
+    }
+
+    /// The newest ends on the point's level, for the log.
+    fn told(&self, p: &State) -> String {
+        let here = self.run.games.values().rev().filter(|g| level(&g.state) == level(p));
+        let end = |g: &Line<State>| match &g.end {
+            Some(End::Died(why) | End::Restore(why)) => Some(format!("{why} (T{})", g.state.hero.turn)),
+            _ => None,
+        };
+        let ends: Vec<_> = here.filter_map(end).take(3).collect();
+        if ends.is_empty() || level(p).is_empty() {
+            return String::new();
+        }
+        format!(
+            " Other games ended on this very level: {}. Do otherwise.",
+            ends.join("; ")
+        )
+    }
+}
+
+/// How often the `nth` game restored from one moment slips. All games of a moment read one row of dice, each from where its slips
+/// left it. Two that stand close may land on the same die, since no turn takes a fixed number of them, and are one game from
+/// then on. Of the pairs of one build's games 8 of 388 with 2 slips between them shared ten turns or
+/// more, and 3 of 728 others.
+pub fn slips(nth: u16) -> u16 {
+    nth.saturating_mul(4)
+}
+
+/// What the seat of a game that ended plays on from.
+pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
+    let mut record = Record::of(run);
+    let line = &run.games.get(&ended)?.state;
+    let (id, p) = record.best(line, |_| true)?;
+    let short = record.short(id, line, |_| true);
+    Some(record.begin(id, p, short))
+}
+
+/// A seat's first game, from the run's first view.
+pub fn opening(run: &Run, start: PointId) -> Restore<State> {
+    let state = run.points.get(&start).map(|p| (*p.state).clone()).unwrap_or_default();
+    // Seat 1 may have gone on from it already, as it may be a later point that stands in for a start that was lost.
+    let begun = Record::of(run).begun.get(&start).copied().unwrap_or(0);
+    let vary = slips(begun.saturating_add(1));
+    Restore {
+        point: start,
+        state: State {
+            course: Course::begun(&state, run.now, vary),
+            ..state
+        },
+        told: None,
+        short: None,
+    }
+}
+
+/// Moves each seat that another line has left behind onto that line's ground.
+///
+/// In every win of one day's races the line that won was a relay: whichever seat finished a leg first kept a point, and the others
+/// went on from it.
+pub fn moves(run: &Run) -> Vec<Move<State>> {
+    let mut record = Record::of(run);
+    let seated = run
+        .games
+        .iter()
+        .filter(|(_, g)| g.seated && g.stage == Stage::Playing && g.successor.is_none());
+    let mut seats: Vec<_> = seated
+        .filter(|(_, g)| run.now.saturating_sub(g.born) >= SETTLE)
+        .collect();
+    // The furthest behind goes first.
+    seats.sort_by_key(|(id, g)| (g.state.rank(), **id));
+    let mut out = Vec::new();
+    for (_, g) in seats {
+        let own = g.state.amulet_at;
+        // A seat may climb within its own line, however full: that adds none to it.
+        let clean = |p: &Point<State>| {
+            record.lost(p) == usize::from(own.is_some() && p.state.amulet_at == own && record.full(&p.state))
+        };
+        let ahead = |p: &Point<State>| ahead(&p.state, &g.state) && (record.won(&p.state) || clean(p));
+        // What it lacks a goal for it goes to at once. A climb is waited for.
+        let due = |p: &Point<State>| p.state.rank()[0] > g.state.rank()[0] || run.now.saturating_sub(p.at) >= PATIENCE;
+        let due = record.ready().any(|(_, p)| ahead(p) && due(p));
+        let to = record
+            .best(&g.state, ahead)
+            .filter(|(id, p)| due && !record.vain(*id) && p.state.pack.relics().cover(g.state.relics_due()));
+        // A seat took a point its own fork had kept on the climb, and the fork, further up with the race's first Amulet, was ended.
+        let mut forks = run
+            .games
+            .values()
+            .filter(|f| f.seat == g.seat && !f.seated && f.stage == Stage::Playing && !f.over);
+        let to = to.filter(|(_, p)| forks.all(|f| self::ahead(&p.state, &f.state)));
+        if let Some((point, p)) = to {
+            let short = record.short(point, &g.state, ahead);
+            out.push(Move {
+                seat: g.seat,
+                why: format!("another line has gone further: {}", p.state.progress().summary),
+                restore: record.begin(point, p, short),
+            });
+        }
+    }
+    out
+}
+
+/// Whether a point is so far past a line that its seat gains by a move.
+pub fn ahead(p: &State, line: &State) -> bool {
+    // A line that left its kit unfinished is no ground for one that did not: a race moved every seat onto one, and all
+    // reached the Book short of it.
+    let short = |s: &State| s.reached.last() > Some(&Goal::Gear) && !s.reached.contains(&Goal::Gear);
+    if short(p) && !short(line) {
+        return false;
+    }
+    let (theirs, mine) = (p.rank(), line.rank());
+    let up = theirs[1] - mine[1];
+    theirs[0] > mine[0]
+        || theirs[0] == mine[0] && p.pack.relics().amulet && up >= if p.in_branch(Branch::Planes) { 1 } else { CLIMB }
+}
+
+/// The pieces a line needs and may run out of, each up to as many as matter.
+fn kit(s: &State) -> [(&'static str, u32); 8] {
+    let count = |kinds: &[Kind], most: u32| s.pack.sum(|i| kinds.contains(&i.kind) && !i.cursed()).min(most);
+    let digs = s.pack.holds(Kind::PICK_AXE) || s.pack.charges(Kind::WAN_DIGGING) > 0;
+    [
+        ("smoky", s.pack.smoky().map(|i| i.count).sum::<u32>().min(1)),
+        ("life saving", count(&[Kind::AMULET_OF_LIFE_SAVING], 2)),
+        ("full healing", count(&[Kind::POT_FULL_HEALING], 4)),
+        (
+            "meals",
+            count(&[Kind::LEMBAS_WAFER, Kind::FOOD_RATION, Kind::CRAM_RATION], 2),
+        ),
+        ("digger", u32::from(digs)),
+        ("rises", s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed).min(8)),
+        ("unicorn horn", count(&[Kind::UNICORN_HORN], 1)),
+        ("weapon", s.pack.sum(|i| s.is_weapon(i)).min(1)),
+    ]
+}
+
+/// Why ending this game for a restore would cost its seat more than it mends.
+pub fn loses(run: &Run, state: &State) -> Option<String> {
+    // The relics of a hero past saving, or of a game that gets nowhere, are as good as lost.
+    if state.dying().is_some() || state.stalled(run.now) {
+        return None;
+    }
+    let record = Record::of(run);
+    let best = record.best(state, |_| true).map(|(_, p)| &p.state);
+    let held = Relics {
+        amulet: state.pack.relics().amulet,
+        ..if state.invoked() {
+            Relics::default()
+        } else {
+            state.pack.relics()
+        }
+    };
+    if held != Relics::default() && !best.is_some_and(|b| b.pack.relics().cover(held)) {
+        return Some("no point of the run holds the relics you do".to_owned());
+    }
+    // One that lost a relic goes back to a point that holds it. That leaves a sword lost.
+    let robbed = !state.pack.relics().cover(state.relics_due());
+    // And before its first goal a line has nothing to lose.
+    if robbed || state.armed() || state.reached.is_empty() {
+        return None;
+    }
+    let as_far = best.is_some_and(|b| b.armed() && b.rank()[0] >= state.rank()[0]);
+    (!as_far).then(|| "no point of the run stands as far on with it".to_owned())
+}
+
+impl State {
+    /// The relics the line has had and still needs. The invocation spends its three.
+    fn relics_due(&self) -> Relics {
+        let had = |g| self.reached.contains(&g);
+        let due = !self.invoked();
+        Relics {
+            bell: due && had(Goal::Bell),
+            candelabrum: due && had(Goal::Candelabrum),
+            book: due && had(Goal::Book),
+            amulet: had(Goal::Amulet),
+        }
+    }
+}

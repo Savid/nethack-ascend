@@ -1,0 +1,677 @@
+//! Through a crowd: a few steps a request along the shortest way, and blows only at what stands on it. What stands beside
+//! it is left behind, not beaten.
+
+use crate::data::{Class, Kind, Slot, Species};
+use crate::geom::{Branch, Dir, Square};
+use crate::legs::fit::{Chore, dress};
+use crate::look::toward;
+use crate::map::route::{Way, drowns, route};
+use crate::map::{Door, Terrain};
+use crate::moves::{beside, drink_letter, eat, heal, land, pick_up, put_away, take_out, tried_door};
+use crate::play::{Game, Halt, Stop};
+use crate::proto::Request;
+use crate::proto::reply::Monster;
+use crate::proto::request::WAIT;
+use crate::state::{Bless, Deed, Item, State, Worn};
+use crate::text::{Conditions, Hunger, Load};
+
+/// Steps of one request with something near, and with nothing.
+const STRIDE: usize = 4;
+/// Squares from Water's portal within which each step is aimed anew.
+const DRIFT: u8 = 3;
+const RUN: usize = 12;
+/// The squares worth walking further round something that stands in the way.
+const ROUND: usize = 4;
+const WIZARD: Species = Species::WIZARD_OF_YENDOR;
+
+/// Questions no step answers: a `y` that steps north-west would be a yes.
+fn walk_keys(keys: String) -> Request {
+    Request::Send {
+        keys,
+        repeat: None,
+        guard: vec!["Really".to_owned(), "into that".to_owned(), "wish for".to_owned()],
+        at: Vec::new(),
+    }
+}
+
+/// Sees to what stops any step: a question, an engulfer, a spinning head, HP, hunger. Says whether it took a move.
+pub async fn care(g: &mut Game, low: i32) -> Result<bool, Halt> {
+    let s = &g.state;
+    if s.view.prompt.is_some() || s.view.status.is_none() {
+        g.keys(r"\e\e").await?;
+        return Ok(true);
+    }
+    if s.hero.below(low) && ready(heal(g).await)? {
+        return Ok(true);
+    }
+    if g.state.pinned() {
+        unburden(g).await?;
+        return Ok(true);
+    }
+    if g.state.view.engulfed {
+        break_out(g, low).await?;
+        return Ok(true);
+    }
+    // What holds the hero lets it neither walk nor reach the floor until it is dead.
+    let s = &g.state;
+    if let Some(dir) = s.around.holder().and_then(|at| s.hero.at.toward(at)) {
+        strike(g, dir, 4).await?;
+        return Ok(true);
+    }
+    let s = &g.state;
+    const HEAD: Conditions = Conditions(Conditions::ASTRAY.0 | Conditions::SICK.0);
+    // A blind hero walks on, unless it must see what holds it.
+    let held = || s.view.messages.iter().any(|m| m.contains("cannot escape from it"));
+    if (s.hero.is(HEAD) || s.hero.is(Conditions::BLIND) && held())
+        && let Some(horn) = g.state.horn()
+    {
+        g.keys(format!("a{horn}")).await?;
+        return Ok(true);
+    }
+    // Left alone an illness kills, and a hero with an amulet of life saving pays that for it.
+    if g.state.hero.is(Conditions::SICK) && ready(heal(g).await)? {
+        return Ok(true);
+    }
+    if dress(g).await? {
+        return Ok(true);
+    }
+    // A faint among thieves costs the Amulet.
+    let hungry = match g.state.hero.hunger {
+        Hunger::Weak | Hunger::Fainting => true,
+        Hunger::Hungry => !g.state.pressed(1),
+        _ => false,
+    };
+    if !hungry {
+        return Ok(false);
+    }
+    match eat(g).await {
+        Err(Halt::Stopped(_) | Halt::Refused(_)) => Ok(false),
+        ate => ate,
+    }
+}
+
+/// Out of what has swallowed the hero: by one zap, where a purple worm digests it in a few turns, as it did 62 copies of 64, set
+/// after set. What that leaves it inside of is fought.
+async fn break_out(g: &mut Game, low: i32) -> Result<(), Halt> {
+    const BLOWS: usize = 8;
+    let s = &g.state;
+    let zap = |k| letter(s, |i| i.kind == k && i.spe > 0);
+    // Teleportation takes the hero along with it, but on a level where nobody teleports, where it only lets go. Digging opens
+    // nothing in a vortex or an air elemental, and the Quest's guard refuses it.
+    let bottom = s.dungeon.bottom(Branch::Gehennom);
+    let stays = s.in_branch(Branch::Planes) || bottom == Some(s.hero.place);
+    let sends = zap(Kind::WAN_TELEPORTATION).filter(|_| stays);
+    let digs = || zap(Kind::WAN_DIGGING).filter(|_| !s.in_branch(Branch::Quest));
+    if let Some(wand) = sends.or_else(digs) {
+        g.keys(format!("z{wand}j")).await?;
+    }
+    for _ in 0..BLOWS {
+        if !g.state.view.engulfed || g.state.hero.below(low) {
+            break;
+        }
+        // A `fight` does nothing at the map's top, whose row the view then does not show.
+        g.keys("FjFjFj").await?;
+    }
+    Ok(())
+}
+
+/// Whether something was done. What it lacked for it is no reason to stand still.
+fn ready(done: Result<(), Halt>) -> Result<bool, Halt> {
+    match done {
+        Ok(()) => Ok(true),
+        Err(Halt::Stopped(_) | Halt::Refused(_)) => Ok(false),
+        Err(halt) => Err(halt),
+    }
+}
+
+/// The letter of the first in the open pack that `is`.
+pub fn letter(s: &State, is: impl Fn(&Item) -> bool) -> Option<char> {
+    s.pack.find(is).and_then(|i| i.letter)
+}
+
+/// One move toward `to` on the way that `cross` takes: a few steps, a blow at what stands on it, a door or what hides one.
+/// `idle` is how many moves before it came to nothing: then it goes any way round.
+pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Result<(), Halt> {
+    let s = &g.state;
+    let at = s.hero.at;
+    let level = s.level().ok_or_else(|| Stop::NoWay("a level not seen".to_owned()))?;
+    // Round what stands there where that is no great way, else through it.
+    let mut held = cross.avoid.to_vec();
+    let straight = route(level, at, to, &cross);
+    held.extend(s.view.monsters.iter().map(|m| m.at).filter(|m| *m != to));
+    held.extend(s.boulders());
+    let round = route(level, at, to, &Way { avoid: &held, ..cross });
+    let pick = letter(s, |i| i.kind.digs());
+    // Out of a pocket by the pick, unless the hero has yet to float over what shuts it.
+    let sinks = idle < 2 && !s.hero.floats() && s.pack.ring(Kind::RIN_LEVITATION);
+    let digs = || {
+        let digs = pick.is_some() && !sinks;
+        route(level, at, to, &Way { digs, ..cross })
+    };
+    // Through a crowd that leaves no way round it.
+    let on = || toward(level, at, to, &Way { avoid: &held, ..cross }).or_else(|| toward(level, at, to, &cross));
+    let path = match (straight.or_else(digs).or_else(on), round) {
+        (Some(a), Some(b)) if idle > 1 || b.len() <= a.len() + ROUND => b,
+        (Some(a), _) => a,
+        (None, Some(b)) => b,
+        // One that is blind has not seen the ground about it.
+        (None, None) if s.hero.is(Conditions::BLIND) => return sharpen(g).await,
+        // Nor does anybody see the ground under a monster.
+        (None, None) => match beside(s) {
+            Some(dir) => return strike(g, dir, 4).await,
+            None => return Err(Stop::NoWay(format!("{},{}", to.x, to.y)).into()),
+        },
+    };
+    let Some(&(dir, next)) = path.first() else {
+        return Ok(());
+    };
+    if let Some(m) = s.monster_at(next).filter(|m| m.hostile()) {
+        if m.is(&[WIZARD])
+            && !s.barred.contains(&s.hero.place)
+            && let Some(wand) = letter(s, |i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0)
+        {
+            return g.keys(format!("z{wand}{}", dir.key())).await;
+        }
+        return strike(g, dir, 3).await;
+    }
+    let boulder = s.boulders().contains(&next);
+    let locked = level.terrain(next) == Terrain::Door(Door::Locked);
+    let rock = matches!(
+        level.terrain(next),
+        Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::Tree
+    );
+    // Off the ground it has no hold to push or kick.
+    let loose = s.hero.floats() && (boulder || locked);
+    if (rock || loose || idle > 1 && boulder)
+        && let Some(pick) = pick
+    {
+        return g.keys(format!(r"a{pick}{}\e", dir.key())).await;
+    }
+    if loose {
+        return land(g).await;
+    }
+    if locked {
+        return g.play(walk_keys(format!(r"\x04{}", dir.key()))).await;
+    }
+    if matches!(level.terrain(next), Terrain::SecretDoor | Terrain::SecretCorridor) {
+        return g.play(Request::search(5)).await;
+    }
+    // Straight on only: a blow in place of a step then leaves the hero short of the way, not off it.
+    let most = match idle {
+        0 if s.pressed(3) => STRIDE,
+        0 => RUN,
+        // The key of a second step south-east says no to a question that the first one opens, past the reader's guard.
+        _ => 1,
+    };
+    let open = |sq: Square| !matches!(level.terrain(sq), Terrain::Door(Door::Closed | Door::Locked));
+    let run = path
+        .iter()
+        .take(most)
+        .take_while(|(d, sq)| *d == dir && (*sq == next || open(*sq)));
+    let keys: String = run.map(|(d, _)| d.key()).collect();
+    let place = s.hero.place;
+    step(g, keys).await?;
+    tried_door(g, place, next);
+    Ok(())
+}
+
+/// Blows at what stands beside the hero, until it stands there no more.
+pub async fn strike(g: &mut Game, direction: Dir, count: u8) -> Result<(), Halt> {
+    // The pick it dug with is no weapon.
+    if let Some(Chore::Wield(sword)) = g.state.arms() {
+        g.keys(format!("w{sword}")).await?;
+    }
+    // The reader strikes no blow at or under the HP it is to stop at.
+    let third = g.state.hero.hp_max / 3;
+    let hp = if g.state.hero.hp > third { third } else { 0 };
+    g.play(Request::Fight { direction, count, hp }).await
+}
+
+/// Takes steps, on through a trap, a portal or a cloud of gas, which the way crosses only where it must.
+pub async fn step(g: &mut Game, keys: String) -> Result<(), Halt> {
+    g.play(walk_keys(keys)).await?;
+    let asks = |p: &str| (p.starts_with("Really ") || p.contains("into that")) && !p.contains("attack");
+    // For a trap under a cloud of gas it asks twice.
+    for _ in 0..2 {
+        if g.state.view.prompt.as_deref().is_some_and(asks) {
+            g.answer("[yn]", "y").await?;
+        }
+    }
+    Ok(())
+}
+
+/// Drinks a potion of invisibility, for a hero that is seen and holds one. Most of what stands on the Planes and in the
+/// Sanctum cannot see an invisible hero, and then walks at random.
+pub async fn vanish(g: &mut Game) -> Result<(), Halt> {
+    if g.state.hero.invisible {
+        return Ok(());
+    }
+    let is = |i: &Item| i.kind == Kind::POT_INVISIBILITY && !i.cursed();
+    let found = match letter(&g.state, is) {
+        Some(l) => Some(l),
+        None => take_out(g, is, 1).await?,
+    };
+    match found {
+        Some(l) => g.keys(format!(r"q{l}\e")).await,
+        None => Ok(()),
+    }
+}
+
+/// Whether something cursed keeps the rings as they are: gauntlets on both hands, a weapon on one or both.
+pub fn held(s: &State) -> bool {
+    let rings: Vec<&Item> = s.pack.items.iter().filter(|i| i.worn.has(HANDS)).collect();
+    let grips = |i: &Item| i.cursed() && (i.worn.has(Worn::WIELDED) || gloves(i));
+    s.pack.items.iter().any(grips) || rings.len() == 2 && rings.iter().all(|i| i.cursed())
+}
+
+const HANDS: Worn = Worn(Worn::LEFT_RING.0 | Worn::RIGHT_RING.0);
+
+pub fn gloves(i: &Item) -> bool {
+    i.on() && i.kind.info().slot == Some(Slot::Gloves)
+}
+
+/// Lifts the curse on what is worn where another thing is to go: a ring, an amulet, or the gloves or weapon that hold a ring
+/// on.
+pub async fn uncurse(g: &mut Game) -> Result<(), Halt> {
+    let holds = |i: &Item| {
+        let hand = i.worn.has(Worn::WIELDED) || gloves(i);
+        i.cursed() && (hand || i.on() && matches!(i.kind.class(), Class::Ring | Class::Amulet))
+    };
+    if g.state.pack.items.iter().any(holds) {
+        lift_curses(g).await?;
+    }
+    Ok(())
+}
+
+pub fn lifts(i: &Item) -> bool {
+    i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed()
+}
+
+/// What a blessed scroll of remove curse spoils in the open pack: the scrolls that leave a level and the potions of the climb.
+pub fn spoils(i: &Item) -> bool {
+    i.is(Kind::SCR_TELEPORTATION, Bless::Cursed) || i.is(Kind::POT_GAIN_LEVEL, Bless::Cursed)
+}
+
+/// Reads a scroll of remove curse, out of the bag if need be.
+pub async fn lift_curses(g: &mut Game) -> Result<(), Halt> {
+    if g.state.hero.is(Conditions::ASTRAY) {
+        return Ok(());
+    }
+    let scroll = match letter(&g.state, lifts) {
+        Some(l) => Some(l),
+        None => take_out(g, lifts, 1).await?,
+    };
+    let Some(l) = scroll else { return Ok(()) };
+    let blessed = g.state.pack.letter(l).is_some_and(|i| i.bless == Bless::Blessed);
+    // Past the climb nothing is lost by it.
+    if blessed && !g.state.in_branch(Branch::Planes) && !shelter(g).await? {
+        return Ok(());
+    }
+    g.keys(format!(r"r{l}\e")).await
+}
+
+impl State {
+    /// Whether a curse has made its load too much, and it can lift that: in a cursed bag all weighs twice what it does, and not a
+    /// quarter. Nothing else makes a hero Overtaxed. It then has to put the bag down and open it, which takes a hand, a clear
+    /// head and firm ground. Nobody beside it takes the bag, which lies under it.
+    pub fn overborne(&self) -> bool {
+        let lifts = |i: &Item| i.is(Kind::SCR_REMOVE_CURSE, Bless::Blessed);
+        let hexed = match self.hero.load {
+            Load::Overtaxed | Load::Overloaded => {
+                let sinks = self.hero.floats() && drowns(self.underfoot());
+                self.pack.free_hand() && !self.hero.is(Conditions::ASTRAY) && !sinks
+            }
+            load => load >= Load::Stressed && self.hero.cursed_turn.is_some(),
+        };
+        hexed && self.pack.all().any(lifts)
+    }
+
+    /// Whether that load lets it do nothing else first. What it drops inside a monster is the monster's.
+    pub fn pinned(&self) -> bool {
+        self.hero.load >= Load::Overtaxed && self.overborne() && self.pack.bag().is_some() && !self.view.engulfed
+    }
+}
+
+/// Lifts the curse of the bag that bears the hero down. The Wizard's curse left a line with 56 potions of the climb unable to
+/// take a step. A line that does not have its bag back is given up.
+pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
+    let Some(bag) = g.state.pack.bag().cloned() else {
+        return Ok(());
+    };
+    let mut laid = Vec::new();
+    let relieved = relieve(g, &bag, &mut laid).await;
+    g.state.course.bagless = g.state.pack.bag().is_none();
+    if g.state.course.bagless {
+        relieved?;
+        return Err(Stop::Stuck("lifting its bag again".to_owned()).into());
+    }
+    lift_curses(g).await?;
+    let held: Vec<u32> = g.state.pack.all().map(|i| i.id).collect();
+    pick_up(g, &["potion", "scroll"]).await?;
+    bear(g).await?;
+    // They are the ones it laid down, and it knows them for cursed. By the player's view a thing picked up again has a new number.
+    // Her sword may lie there too: a giant with a Valkyrie's died a step from her, and she forgot it over her load.
+    g.state.dropped.retain(|(_, d)| laid.iter().all(|was| was.id != d.id));
+    g.state.pack.learn(|i| {
+        let alike = |was: &&Item| (was.kind, &was.look, was.count) == (i.kind, &i.look, i.count);
+        let new = !held.contains(&i.id);
+        let was = laid.iter().find(|was| was.id == i.id);
+        if let Some(was) = was.or_else(|| laid.iter().filter(|_| new).find(alike)) {
+            i.bless = was.bless;
+        }
+    });
+    shelter(g).await?;
+    relieved
+}
+
+/// Takes the potions out of the bag and lifts it again, light enough to read a scroll with. Overtaxed, the hero can neither read
+/// nor open what it carries, but it can put the bag down and open it there. On the floor stays only what the scroll would spoil:
+/// one stack in two breaks on Gehennom's hot ground.
+async fn relieve(g: &mut Game, bag: &Item, laid: &mut Vec<Item>) -> Result<(), Halt> {
+    let Some(l) = bag.letter else { return Ok(()) };
+    // Afloat it reaches nothing it has dropped.
+    let ring = |i: &Item| i.kind == Kind::RIN_LEVITATION && i.on();
+    if let Some(ring) = letter(&g.state, ring) {
+        g.keys(format!("R{ring}")).await?;
+    }
+    if g.state.hero.is(Conditions::LEVITATING) {
+        return Err(Stop::Stuck("coming down to its bag".to_owned()).into());
+    }
+    g.keys(format!("d{l}")).await?;
+    if g.state.pack.bag().is_some() {
+        return Err(Stop::Stuck("putting its bag down".to_owned()).into());
+    }
+    // Keys typed with no menu open are commands.
+    g.keys(r"#loot\r").await?;
+    if !g.state.view.menu().is_empty() {
+        let kinds = |i: &Item| i.kind.class() != bag.contents[0].kind.class();
+        // o: take out, a: of all kinds, which the game asks only where there is more than one.
+        let mixed = bag.contents.iter().any(kinds);
+        g.keys(if mixed { r"oa\r" } else { "o" }).await?;
+        if !g.state.view.menu().is_empty() {
+            let scroll = bag.contents.iter().find(|i| lifts(i));
+            let scroll = scroll.map_or(String::new(), |i| format!(r":{}\r", i.name));
+            g.keys(format!(r":potion\r{scroll}\r")).await?;
+            bear(g).await?;
+        }
+    }
+    for i in g.state.pack.items.clone().into_iter().filter(spoils) {
+        lay_down(g, i, laid).await?;
+    }
+    pick_up(g, &["bag"]).await?;
+    bear(g).await?;
+    for _ in 0..4 {
+        let heavy = g.state.hero.load >= Load::Overtaxed;
+        let stacks = g
+            .state
+            .pack
+            .items
+            .iter()
+            .filter(|i| i.kind.class() == Class::Potion && i.count > 1);
+        let Some(most) = stacks.max_by_key(|i| i.count).filter(|_| heavy).cloned() else {
+            break;
+        };
+        lay_down(g, most, laid).await?;
+    }
+    Ok(())
+}
+
+async fn lay_down(g: &mut Game, i: Item, laid: &mut Vec<Item>) -> Result<(), Halt> {
+    if let Some(l) = i.letter {
+        g.keys(format!("d{l}")).await?;
+        laid.push(i);
+    }
+    Ok(())
+}
+
+/// Lifts all the same what the game calls heavy: it asks about each stack that makes the load worse.
+async fn bear(g: &mut Game) -> Result<(), Halt> {
+    const HEAVY: &str = "Continue?";
+    let asks = |s: &State| s.view.prompt.as_deref().is_some_and(|p| p.contains(HEAVY));
+    // One longer than the screen's top line, as for 56 potions, is told as a message. Knights left it open, and their bags behind.
+    let long = |s: &State| s.view.messages.last().is_some_and(|m| m.ends_with("Continue? [ynq]"));
+    loop {
+        if asks(&g.state) {
+            if !g.answer(HEAVY, "y").await? {
+                return Ok(());
+            }
+        } else if long(&g.state) {
+            g.keys("y").await?;
+        } else {
+            return Ok(());
+        }
+    }
+}
+
+/// Puts away what a blessed scroll of remove curse [`spoils`]. Says whether none is left.
+pub async fn shelter(g: &mut Game) -> Result<bool, Halt> {
+    let loose = g.state.pack.items.iter().filter(|i| spoils(i)).filter_map(|i| i.letter);
+    for l in loose.collect::<Vec<_>>() {
+        put_away(g, l).await?;
+    }
+    Ok(!g.state.pack.items.iter().any(spoils))
+}
+
+/// Whether the game lets the hero walk into water unasked: it does not see it, or does not know where it goes.
+pub fn dulled(s: &State) -> bool {
+    s.hero.is(Conditions(Conditions::ASTRAY.0 | Conditions::BLIND.0))
+}
+
+/// Clears such a head by the horn, or a blind one's eyes by a full healing, or waits.
+pub async fn sharpen(g: &mut Game) -> Result<(), Halt> {
+    let s = &g.state;
+    if let Some(horn) = letter(s, |i| i.kind == Kind::UNICORN_HORN && !i.cursed()) {
+        return g.keys(format!("a{horn}")).await;
+    }
+    if s.hero.is(Conditions::BLIND) {
+        let is = |i: &Item| i.kind == Kind::POT_FULL_HEALING;
+        let potion = match letter(s, is) {
+            Some(l) => Some(l),
+            None => take_out(g, is, 1).await?,
+        };
+        if let Some(potion) = potion {
+            return drink_letter(g, potion).await;
+        }
+    }
+    let s = &g.state;
+    if let Some(dir) = beside(s) {
+        return strike(g, dir, 4).await;
+    }
+    g.play(Request::after(4, WAIT)).await
+}
+
+/// One step or blow toward a square of the Plane of Water, whose bubbles drift: aimed anew each time. A step into the water is
+/// taken only after `m`, and drowns a hero that cannot breathe it: that one waits for a bubble. `held` is how often it moved
+/// nothing before.
+pub async fn swim(g: &mut Game, to: Square, held: u16) -> Result<(), Halt> {
+    let breathes = g.state.pack.wearing(Kind::AMULET_OF_MAGICAL_BREATHING);
+    if !breathes && dulled(&g.state) {
+        return sharpen(g).await;
+    }
+    // The steps nearest the straight way first; one that moved nothing is not tried twice running.
+    let at = g.state.hero.at;
+    let mut ways: Vec<(Dir, Square)> = at.around().collect();
+    ways.sort_by_key(|(_, sq)| {
+        let (dx, dy) = (i32::from(sq.x.abs_diff(to.x)), i32::from(sq.y.abs_diff(to.y)));
+        dx * dx + dy * dy
+    });
+    let (dir, sq) = ways[usize::from(held / 2) % ways.len()];
+    if g.state.monster_at(sq).is_some_and(|m| m.hostile()) {
+        return strike(g, dir, 2).await;
+    }
+    // The portal drifts, and far from it that is no matter for some steps.
+    let aslant = if dir.diagonal() {
+        at.x.abs_diff(to.x).min(at.y.abs_diff(to.y))
+    } else {
+        u8::MAX
+    };
+    let far = usize::from(at.dist(to).saturating_sub(DRIFT).min(aslant)).clamp(1, STRIDE);
+    let dir = dir.key();
+    g.keys(if !breathes {
+        format!("{dir}{WAIT}")
+    } else if held == 0 {
+        format!("m{dir}").repeat(far)
+    } else {
+        format!("m{dir}")
+    })
+    .await
+}
+
+/// One move toward a thief or what he let fall.
+async fn after(g: &mut Game, at: Square, idle: u16) -> Result<(), Halt> {
+    if g.state.at_special("water") {
+        return swim(g, at, idle).await;
+    }
+    let way = g.state.way(&[]);
+    advance(g, at, way, idle).await
+}
+
+/// Where the Amulet lies on this level: in sight, or where its last holder died a short while ago. Later something unseen may
+/// have taken it from there.
+pub fn lies(s: &State) -> Option<Square> {
+    const FRESH: i64 = 30;
+    let seen = s.view.items.iter().find(|i| i.label.contains("Amulet of Yendor"));
+    let dropped = || {
+        let fell = s.dropped_by(Kind::AMULET_OF_YENDOR)?;
+        let here = fell.at.place == s.hero.place && s.hero.turn - fell.turn < FRESH;
+        here.then_some(fell.at.at)
+    };
+    seen.map(|i| i.at).or_else(dropped)
+}
+
+/// Who in sight has the Amulet: the high priest until he falls, then whoever was seen to take it.
+pub fn holder(s: &State) -> Option<&Monster> {
+    let his = s.has_it(Kind::AMULET_OF_YENDOR)?;
+    let his = s.view.monsters.iter().filter(|m| m.is(&[his]));
+    his.min_by_key(|m| m.at.dist(s.hero.at))
+}
+
+/// Goes after an Amulet that was stolen. Off the stairs' levels the Wizard keeps coming back beside the hero with it, and it
+/// falls where he dies. Says whether there was cause to.
+pub async fn regain(g: &mut Game, idle: u16) -> Result<bool, Halt> {
+    let s = &g.state;
+    if s.pack.relics().amulet {
+        return Ok(false);
+    }
+    // Not again at once where nothing was.
+    let there = lies(s).filter(|at| *at != s.hero.at || idle == 0);
+    match (there, holder(s).map(|m| m.at)) {
+        (Some(at), _) if at == s.hero.at => lift(g).await?,
+        (Some(at), _) => after(g, at, idle).await?,
+        (None, Some(at)) => at_thief(g, at, idle).await?,
+        (None, None) => bide(g).await?,
+    }
+    Ok(true)
+}
+
+/// A turn while whoever took the Amulet is out of sight, spent on what stands beside the hero.
+pub async fn bide(g: &mut Game) -> Result<(), Halt> {
+    // A blind one does not see the thief come back beside it.
+    if g.state.hero.is(Conditions::BLIND) {
+        return sharpen(g).await;
+    }
+    match beside(&g.state) {
+        Some(dir) => strike(g, dir, 4).await,
+        None => g.keys(WAIT).await,
+    }
+}
+
+/// A death ray at the Amulet's thief, a blow, or a move to him.
+async fn at_thief(g: &mut Game, at: Square, idle: u16) -> Result<(), Halt> {
+    let s = &g.state;
+    match s.hero.at.toward(at).filter(|_| at.beside(s.hero.at)) {
+        _ if let Some(ray) = s.death_ray(at, 0) => g.keys(ray).await,
+        Some(dir) => strike(g, dir, 4).await,
+        None => after(g, at, idle).await,
+    }
+}
+
+/// Meets the Wizard while the hero still holds the Amulet: each of his blows may take it. Says whether he was near.
+pub async fn ward(g: &mut Game, fights: bool) -> Result<bool, Halt> {
+    let s = &g.state;
+    let Some(at) = s.view.monsters.iter().find(|m| m.is(&[WIZARD])).map(|m| m.at) else {
+        return Ok(false);
+    };
+    if s.death_ray(at, 0).is_none() && !(fights && at.beside(s.hero.at)) {
+        return Ok(false);
+    }
+    at_thief(g, at, 0).await?;
+    Ok(true)
+}
+
+/// Picks up every amulet that lies here: the list's `"` takes them, and one thing alone opens none.
+pub async fn lift(g: &mut Game) -> Result<(), Halt> {
+    // In air and water a floating hero reaches all there is.
+    if !["air", "water"].iter().any(|p| g.state.at_special(p)) {
+        land(g).await?;
+    }
+    let mut take = walk_keys(r#","\r"#.to_owned());
+    if let Request::Send { guard, .. } = &mut take {
+        guard.retain(|t| t == "wish for");
+    }
+    let had = g.state.hero.did(Deed::Amulet);
+    g.play(take).await?;
+    // The Wizard's doubles drop plastic ones, and only the first time does the game say which is the Amulet.
+    if had { sort_amulets(g).await } else { Ok(()) }
+}
+
+/// Puts what may be the Amulet in the bag. The real one goes into none ("cannot be confined in such trappings"), and a plastic one
+/// does no harm there: eight copies had left the dungeon with one, and ended.
+async fn sort_amulets(g: &mut Game) -> Result<(), Halt> {
+    let pack = &g.state.pack;
+    let Some(bag) = pack.bag().and_then(|b| b.letter).filter(|_| pack.free_hand()) else {
+        return Ok(());
+    };
+    let doubtful = pack.items.iter().filter(|i| i.may_be_amulet() && !i.on());
+    let keys: String = doubtful.filter_map(|i| Some(format!("a{bag}s{}", i.letter?))).collect();
+    if keys.is_empty() { Ok(()) } else { g.keys(keys).await }
+}
+
+/// Wears these rings and no other, as far as they are held and curses allow.
+pub async fn rings(g: &mut Game, wanted: &[Kind]) -> Result<(), Halt> {
+    for &kind in wanted {
+        if g.state.pack.wearing(kind) || !g.state.pack.holds(kind) {
+            continue;
+        }
+        // To read beside a monster costs more than the ring is worth.
+        if held(&g.state) && !g.state.pressed(1) {
+            ready(uncurse(g).await)?;
+        }
+        if g.state.pack.items.iter().any(|i| i.cursed() && gloves(i)) {
+            continue;
+        }
+        let gripped = g.state.pack.wielded().is_some_and(Item::cursed);
+        let is = |i: &Item| i.kind == kind && !i.cursed();
+        let Some(ring) = (match letter(&g.state, is) {
+            Some(l) => Some(l),
+            None => take_out(g, is, 1).await?,
+        }) else {
+            continue;
+        };
+        let on: Vec<&Item> = g
+            .state
+            .pack
+            .items
+            .iter()
+            .filter(|i| i.on() && i.kind.class() == crate::data::Class::Ring)
+            .collect();
+        let off = on
+            .iter()
+            // What is wanted more than this one stays: with a cursed ring on, free action was in the way of levitation.
+            .filter(|i| !i.cursed() && !wanted.iter().take_while(|k| **k != kind).any(|k| *k == i.kind))
+            // The one on the hand of a cursed weapon stays.
+            .filter(|i| !(gripped && i.worn.has(Worn::RIGHT_RING)))
+            // Beside monsters the guard keeps this one on.
+            .min_by_key(|i| (wanted.contains(&i.kind), i.kind == Kind::RIN_FREE_ACTION))
+            .and_then(|i| i.letter);
+        let keys = match (on.len(), off) {
+            (2, None) => continue,
+            (2, Some(o)) => format!("R{o}P{ring}"),
+            // With both hands free the game asks which.
+            (1, _) => format!("P{ring}"),
+            _ => format!("P{ring}{}", if gripped { "l" } else { "r" }),
+        };
+        ready(g.keys(keys + r"\e").await)?;
+    }
+    Ok(())
+}

@@ -1,0 +1,281 @@
+//! A fight judged in copies: each copy fights it from its own dice, and the game then plays the one that came out best, in
+//! one run. A copy only fights: it makes no copies of its own.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures::future::BoxFuture;
+
+use crate::copies::{Tried, Verdict};
+use crate::data::{Kind, Species};
+use crate::geom::{Spot, Square};
+use crate::guard::Refusal;
+use crate::moves::{rest, steady, walk_until};
+use crate::play::{Game, Halt, Stop};
+use crate::proto::Request;
+use crate::proto::request::WAIT;
+use crate::state::State;
+use crate::state::foes::RAY;
+
+/// Copies a fight is tried in.
+const TRIES: usize = 8;
+/// What a full healing drunk, and a harm no gain is worth, count beside a hundredth of the hero's HP.
+const POTION: i64 = 40;
+const GRAVE: i64 = 1000;
+/// What a copy that stopped short of its leg's end counts less.
+const STOPPED: i64 = 100;
+/// The hundredths of its HP a copy may lose and still be played before the rest have landed.
+const CHEAP: i64 = 10;
+/// Death rays kept from any fight they are not for: the Wizard's, the high priest's two and two more for the Plane of Earth.
+const RAYS_KEPT: u32 = 5;
+
+/// How long a game waits for room for its copies, and how often it asks.
+const ROOM: Duration = Duration::from_secs(20);
+const SOON: Duration = Duration::from_millis(500);
+
+/// HP in hundredths of the most.
+fn share(s: &State) -> i64 {
+    i64::from(s.hero.hp) * 100 / i64::from(s.hero.hp_max.max(1))
+}
+
+/// What a copy is worth to the game `before` it: the HP it ended with, less what it spent and lost. `None` for a dead one.
+pub fn worth<T>(before: &State, t: &Tried<T>) -> Option<i64> {
+    let held = |s: &State| i64::from(s.pack.count(Kind::POT_FULL_HEALING));
+    let grave = t.harms(before).iter().filter(|h| h.grave(before.pack.relics())).count() as i64;
+    let drunk = (held(before) - held(&t.state)).max(0);
+    let turns = (t.state.hero.turn - before.hero.turn) / 20;
+    (!t.died()).then(|| share(&t.state) - drunk * POTION - grave * GRAVE - turns)
+}
+
+impl Game {
+    /// Plays `leg` in `n` copies, the `i`th from `i` dice further on, and then in the game as the best of them went. `gain`
+    /// is what a copy did for the leg, in hundredths of HP; one that gained `enough` and lost little ends the search.
+    /// Answers what the leg did there, or `None` when the game went another way than its copy.
+    pub async fn rehearse<T, F>(
+        &mut self,
+        n: usize,
+        why: &'static str,
+        enough: i64,
+        gain: impl Fn(&Tried<T>) -> i64,
+        leg: F,
+    ) -> Result<Option<T>, Halt>
+    where
+        T: Send + 'static,
+        F: for<'g> Fn(usize, &'g mut Game) -> BoxFuture<'g, Result<T, Halt>> + Send + Sync + 'static,
+    {
+        let before = self.state.clone();
+        let leg = Arc::new(leg);
+        let (began, mut landed) = (self.clock.now(), 0);
+        let best = loop {
+            let leg = leg.clone();
+            let set = self.copies(n, why, move |i, c| {
+                let leg = leg.clone();
+                Box::pin(async move {
+                    c.copy = true;
+                    // A line in the dust takes one turn however many letters it has, and a hero that steps aside to write takes
+                    // more.
+                    if i > 0 && c.state.bare(c.state.hero.at) {
+                        c.play(c.state.shifted(i, r"\e")).await?;
+                    } else if i > 0 {
+                        c.play(Request::after(i as u16 - 1, WAIT)).await?;
+                    }
+                    leg(i, c).await
+                })
+            });
+            let judge = |t: &Tried<T>| {
+                landed += 1;
+                match (worth(&before, t), gain(t)) {
+                    (None, _) => Verdict::Never,
+                    (Some(w), g) if t.out.is_err() => Verdict::Worth(w + g - STOPPED),
+                    (Some(w), g) if g >= enough && w >= share(&before) - CHEAP => Verdict::Take,
+                    (Some(w), g) => Verdict::Worth(w + g),
+                }
+            };
+            match set.best(judge).await {
+                Some(best) => break best,
+                None if landed > 0 => return Err(Stop::Fight.into()),
+                // The game stands still till there is room, which costs it no turn.
+                None if self.past(began, ROOM) => return Err(Stop::Alone.into()),
+                None => self.clock.sleep(SOON).await,
+            }
+        };
+        if !self.replay(best.log).await? {
+            return Ok(None);
+        }
+        // What the leg noted is in no row.
+        self.state.legs = best.state.legs;
+        match best.out {
+            // Where no copy may go first, the game goes on by itself.
+            Err(Halt::Refused(Refusal::Fishes)) => leg(0, self).await.map(Some),
+            out => out.map(Some),
+        }
+    }
+}
+
+/// Fights what stands beside the hero, in copies first where it may cost more than HP to spare.
+pub async fn fight(g: &mut Game) -> Result<(), Halt> {
+    // What is near and not yet beside the hero gives copies nothing to try.
+    let met = g.state.view.engulfed || g.state.foes_in(1).next().is_some();
+    if g.copy || !g.state.ruleset.copies || !met || g.state.outclasses() {
+        return steady(g).await;
+    }
+    g.rehearse(TRIES, "fight", 0, |_| 0, |i, c| Box::pin(brawl(c, i)))
+        .await
+        .map(|_| ())
+}
+
+/// One way to fight it: the second copy zaps first, where there is something in line to zap.
+async fn brawl(g: &mut Game, i: usize) -> Result<(), Halt> {
+    let ray = g.state.foes_in(RAY).find_map(|m| g.state.death_ray(m.at, RAYS_KEPT));
+    if let Some(keys) = ray.filter(|_| i == 1) {
+        g.keys(keys).await?;
+    }
+    steady(g).await
+}
+
+impl State {
+    fn kills_of(&self, foe: Species) -> usize {
+        self.kills.iter().filter(|k| k.species == foe).count()
+    }
+
+    /// Whether the hero may fight what is near with no copy: it has HP to spare for some rounds of it, and nothing near takes
+    /// more than HP.
+    pub fn outclasses(&self) -> bool {
+        const ROUNDS: i32 = 3;
+        let hit: i32 = self
+            .foes_in(2)
+            .map(|m| m.species.map_or(40, |s| i32::from(s.info().hit)))
+            .sum();
+        !self.view.engulfed && !self.danger_beside() && self.hero.hp - hit * ROUNDS > self.low()
+    }
+
+    /// Where the last of a kind died.
+    pub fn fell(&self, foe: Species) -> Option<Spot> {
+        self.killed(foe).map(|k| k.at)
+    }
+
+    /// The keys that zap a wand of death at a monster in line and in sight, when more than `keep` charges are held.
+    pub fn death_ray(&self, at: Square, keep: u32) -> Option<String> {
+        let m = self.monster_at(at)?;
+        let proof = m.death_proof() || m.species.is_some_and(|s| self.ray_proof.contains(&s));
+        let dir = self.hero.at.toward(at).filter(|_| !proof)?;
+        let (first, spared) = self.in_line(dir, RAY);
+        if spared || first?.at != at || !self.clear_to(at) || self.pack.charges(Kind::WAN_DEATH) <= keep {
+            return None;
+        }
+        let wand = self.pack.find(|i| i.kind == Kind::WAN_DEATH && i.spe > 0)?;
+        Some(format!("z{}{}", wand.letter?, dir.key()))
+    }
+
+    /// The keys that zap a nymph awake with death before she comes near, and whoever robbed the hero. A Rogue saw one for 38
+    /// turns, 2 to 8 squares off, with two such wands, and walked on till she had it. One asleep wakes on one turn in 350, however
+    /// near the hero passes.
+    pub fn thief_ray(&self) -> Option<String> {
+        const LAST: u32 = 3;
+        self.foes_in(RAY).find_map(|m| {
+            let keep = match m.class() {
+                _ if self.took(m).is_some() => LAST,
+                "NYMPH" if !m.still && !m.name.is_empty() => RAYS_KEPT,
+                _ => return None,
+            };
+            self.death_ray(m.at, keep)
+        })
+    }
+
+    /// Whether one of a kind is in view, `r` squares off at most.
+    pub fn sees(&self, kind: Species, r: u8) -> bool {
+        let near = |at: Square| at.dist(self.hero.at) <= r;
+        self.view.monsters.iter().any(|m| m.is(&[kind]) && near(m.at))
+    }
+
+    /// Whether nothing solid stands on the straight line to a square.
+    pub fn clear_to(&self, to: Square) -> bool {
+        self.level().is_some_and(|l| l.clear(self.hero.at, to))
+    }
+}
+
+/// Fights one monster to its death, in copies first, and says whether it died: not when it is nowhere to be seen. One that
+/// waits for the hero is gone to, at `lair` while out of sight. `keep` death rays are not for it.
+pub async fn duel(g: &mut Game, foe: Species, lair: Option<Square>, keep: u32) -> Result<bool, Halt> {
+    const DUELS: usize = 6;
+    /// What its death counts, in hundredths of HP.
+    const KILL: i64 = 300;
+    let dead = g.state.kills_of(foe);
+    for _ in 0..DUELS {
+        let turn = g.state.hero.turn;
+        let gain = move |t: &Tried<bool>| if t.state.kills_of(foe) > dead { KILL } else { 0 };
+        let met = g
+            .rehearse(2 * TRIES, "duel", KILL, gain, move |_, c| {
+                Box::pin(slay(c, foe, lair, keep))
+            })
+            .await?;
+        if g.state.kills_of(foe) > dead {
+            return Ok(true);
+        }
+        if met == Some(false) {
+            return Ok(false);
+        }
+        // No copy did a thing, and none would the next time.
+        if g.state.hero.turn == turn {
+            break;
+        }
+    }
+    Err(Stop::Stuck(format!("the fight with {foe}")).into())
+}
+
+/// One try at it. Says whether it was there.
+async fn slay(g: &mut Game, foe: Species, lair: Option<Square>, keep: u32) -> Result<bool, Halt> {
+    const ROUNDS: usize = 40;
+    /// Turns it may stay out of sight. One that wants what the hero has, or is wanted by it, comes in a few. A lich that had
+    /// taken the Book came back after 23.
+    const AWAY: i64 = 40;
+    let (dead, place) = (g.state.kills_of(foe), g.state.hero.place);
+    let (mut seen, mut woken) = (g.state.hero.turn, false);
+    // A fast hero's blow may pass no turn, but not one after another.
+    let (mut turn, mut still) = (0, 0);
+    for _ in 0..ROUNDS {
+        let s = &g.state;
+        still = if s.hero.turn == turn { still + 1 } else { 0 };
+        turn = s.hero.turn;
+        if s.kills_of(foe) > dead || !s.on_level(place) || still > 6 {
+            return Ok(true);
+        }
+        let him = s.view.monsters.iter().find(|m| m.is(&[foe]));
+        let at = him.map(|m| m.at);
+        woken |= him.is_some_and(|m| !m.still);
+        seen = if at.is_some() { turn } else { seen };
+        if turn > seen + AWAY {
+            return Ok(false);
+        }
+        let dir = at.filter(|at| at.beside(s.hero.at)).and_then(|at| s.hero.at.toward(at));
+        let fit = s.view.prompt.is_none() && s.view.status.is_some() && (!s.hurt() || s.spent());
+        let to = at.or(lair).filter(|_| !woken);
+        if let Some(keys) = at.filter(|_| fit).and_then(|at| s.death_ray(at, keep)) {
+            g.keys(keys).await?;
+        } else if let Some(direction) = dir.filter(|_| fit) {
+            let hp = s.floor();
+            g.play(Request::Fight {
+                direction,
+                count: 4,
+                hp,
+            })
+            .await?;
+        } else if !fit || s.pressed(1) {
+            steady(g).await?;
+        } else if let Some(to) = to.filter(|to| *to != s.hero.at) {
+            let from = s.hero.at;
+            let near = |s: &State| s.hero.at.dist(from) > 2 || !woken && s.sees(foe, 1);
+            match walk_until(g, to, &foe.to_string(), near).await {
+                // Shut in, it is waited for: the Wizard comes to the hero through any wall.
+                Err(Halt::Stopped(Stop::NoWay(_))) => woken = true,
+                done => {
+                    done?;
+                    seen = g.state.hero.turn;
+                }
+            }
+        } else {
+            rest(g, 5, 1).await?;
+        }
+    }
+    Ok(true)
+}

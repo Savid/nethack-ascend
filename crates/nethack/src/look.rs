@@ -1,0 +1,741 @@
+//! Going to look: what nobody has seen yet of a level is found by copies, which walk about it and tell the game what they saw.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures::StreamExt;
+use futures::future::{Either, select};
+
+use crate::copies::{Copies, Tried, Verdict};
+use crate::data::Kind;
+use crate::fight::fight;
+use crate::geom::{Branch, CELLS, Dir, Square};
+use crate::kit::Wish;
+use crate::legs::invoke::hop;
+use crate::legs::stock::dig;
+use crate::map::route::{Reach, Way};
+use crate::map::{Level, Room, Terrain, TrapKind};
+use crate::moves::{fit_down, jump, leap, obtain, steerable, take_out, walk, walk_until};
+use crate::play::{Game, Halt, Stop};
+use crate::proto::Request;
+use crate::proto::reply::Monster;
+use crate::push::letter;
+use crate::state::{Item, State};
+use crate::text::Conditions;
+
+/// The copies that go, and how often anew from what the last ones saw.
+const COPIES: usize = 16;
+const SETS: usize = 3;
+/// The copies that go for the first fountain, on which all else waits.
+const FIRST: usize = 64;
+/// How many stretches one walks, and how often it searches once all is seen.
+const STRETCHES: usize = 120;
+const SEARCHES: usize = 24;
+
+/// How long one looks. It tells what it saw then, and the next set goes on from that: one line stood for 100 s while a set walked on,
+/// and a seat is taken from it after 60.
+const LOOK: Duration = Duration::from_secs(12);
+/// How long a set looks that something else may take the place of. Three finds in four came within a second of race time, and copies
+/// that found nothing fought on for twelve.
+const SHORT: Duration = Duration::from_secs(2);
+
+/// Has the level looked over until what the hero knows of it is `found`. The game itself stays where it is, but for one with no
+/// room for copies.
+pub async fn look_about<F>(g: &mut Game, what: &str, found: F) -> Result<(), Halt>
+where
+    F: Fn(&State) -> bool + Clone + Send + Sync + 'static,
+{
+    if !found(&g.state) {
+        map_told(g).await;
+    }
+    for _ in 0..SETS {
+        if found(&g.state) {
+            return Ok(());
+        }
+        if g.machine().room("a look about") == 0 {
+            return roam(g, 0, STRETCHES, None, found, |_| false).await;
+        }
+        about(g, found.clone()).best(first).await;
+        g.hear();
+    }
+    if found(&g.state) {
+        return Ok(());
+    }
+    Err(Stop::NoWay(what.to_owned()).into())
+}
+
+/// Copies that walk about the level until it is `found`.
+fn about<F>(g: &Game, found: F) -> Copies<()>
+where
+    F: Fn(&State) -> bool + Clone + Send + Sync + 'static,
+{
+    g.copies(COPIES, "a look about", move |i, c| {
+        let is = found.clone();
+        Box::pin(async move {
+            c.copy = true;
+            roam_for(c, i, LOOK, None, is).await
+        })
+    })
+}
+
+/// As [`roam`], in a copy: it ends after `longest` at the most, to tell what it saw.
+async fn roam_for<F>(
+    c: &mut Game,
+    index: usize,
+    longest: Duration,
+    toward: Option<Square>,
+    found: F,
+) -> Result<(), Halt>
+where
+    F: Fn(&State) -> bool + Send,
+{
+    let end = c.clock.sleep(longest);
+    match select(Box::pin(roam(c, index, STRETCHES, toward, found, |_| false)), end).await {
+        Either::Left((looked, _)) => looked,
+        Either::Right(_) => Err(Stop::NoWay("what it looks for".to_owned()).into()),
+    }
+}
+
+/// The first that comes through is enough.
+fn first<T>(t: &Tried<T>) -> Verdict {
+    if t.out.is_ok() { Verdict::Take } else { Verdict::Never }
+}
+
+/// Looks for stairs of this level that the hero has not seen, for a few seconds at the most.
+pub async fn more_stairs(g: &mut Game) {
+    let count = |s: &State| s.level().map_or(0, |l| l.stairs.len());
+    map_told(g).await;
+    // A level has two, but for Vlad's Tower above one.
+    for _ in 0..2 {
+        let known = count(&g.state);
+        if known < 3 {
+            about(g, move |s| count(s) > known).within(SHORT).best(first).await;
+            g.hear();
+        }
+    }
+}
+
+/// The copies that read a scroll: one is enough, and one may never come.
+const READERS: usize = 2;
+/// How often they are asked for, and how long it waits where there is no room for them.
+const READINGS: usize = 8;
+const SOON: Duration = Duration::from_millis(250);
+
+/// Has a copy read the magic mapping the hero holds, if it does, and takes in what it saw. The hero keeps the scroll.
+pub async fn map_told(g: &mut Game) {
+    if g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) {
+        let set = g.copies(READERS, "a map read", |_, c| Box::pin(map(c)));
+        set.best(first).await;
+        g.hear();
+    }
+}
+
+/// Reads a scroll of magic mapping, if it holds one.
+pub async fn map(c: &mut Game) -> Result<(), Halt> {
+    if let Some(scroll) = at_hand(c, Kind::SCR_MAGIC_MAPPING).await? {
+        c.keys(format!(r"r{scroll}\e")).await?;
+    }
+    Ok(())
+}
+
+/// Finds the trap of a kind on this level. A copy reads the hero's scroll of gold detection, confused by her potion, and tells what
+/// each trap is; she keeps both. A cursed scroll only marks them, and copies step on the marks, each on another, until one is it.
+pub async fn trap(g: &mut Game, kind: TrapKind, what: &str) -> Result<Square, Halt> {
+    let at = move |s: &State| s.level().and_then(|l| l.trap_of(kind)).map(|t| t.at);
+    if at(&g.state).is_none() {
+        let gold = |i: &Item| i.kind == Kind::SCR_GOLD_DETECTION;
+        if !g.state.pack.all().any(gold) {
+            obtain(g, Wish::plain(Kind::SCR_GOLD_DETECTION)).await?;
+        }
+        let marks = |s: &State| s.pack.all().any(|i| gold(i) && i.cursed());
+        if !marks(&g.state) && !g.state.pack.holds(Kind::POT_CONFUSION) {
+            obtain(g, Wish::plain(Kind::POT_CONFUSION)).await?;
+        }
+        // Hers is not spent for want of a copy: two lines read their last on the Plane of Air, and stood on Fire's.
+        let mut marks = None;
+        for _ in 0..if g.copy { 0 } else { READINGS } {
+            if g.machine().room("a scroll read") == 0 {
+                g.clock.sleep(SOON).await;
+                continue;
+            }
+            let set = g.copies(READERS, "a scroll read", |_, c| {
+                Box::pin(async move {
+                    c.copy = true;
+                    find_traps(c).await
+                })
+            });
+            let read = set.best(first);
+            marks = read.await.and_then(|t| t.out.ok());
+            g.hear();
+            if marks.is_some() {
+                break;
+            }
+        }
+        let marks = match marks {
+            Some(marks) => marks,
+            None => find_traps(g).await?,
+        };
+        if at(&g.state).is_none() {
+            let set = g.copies(marks.len(), "a look at the marks", move |i, c| {
+                let mark = marks[i];
+                Box::pin(async move {
+                    c.copy = true;
+                    hop(c, mark).await?;
+                    walk(c, mark, "a mark").await
+                })
+            });
+            let mut set = set.hurried();
+            while at(&g.state).is_none() && set.next().await.is_some() {
+                g.hear();
+            }
+        }
+    }
+    at(&g.state).ok_or_else(|| Stop::NoWay(what.to_owned()).into())
+}
+
+/// Whether the hero holds what [`trap`] reads.
+pub fn reads(s: &State) -> bool {
+    let gold = |i: &Item| i.kind == Kind::SCR_GOLD_DETECTION;
+    let cursed = |i: &Item| gold(i) && i.cursed();
+    s.pack.all().any(cursed) || s.pack.all().any(gold) && s.pack.holds(Kind::POT_CONFUSION)
+}
+
+/// Finds the vibrating square with nothing to read: copies step on every square that may be it, each on its own share of them.
+pub async fn tread(g: &mut Game) -> Result<(), Halt> {
+    const TREADS: usize = 48;
+    /// It is never nearer to the level's edge (`mkinvokearea` in `mkmaze.c`).
+    const MAY: Room = Room {
+        low: Square::new(7, 6),
+        high: Square::new(73, 16),
+    };
+    const LONG: Duration = Duration::from_secs(40);
+    let is = |s: &State| {
+        s.level()
+            .is_some_and(|l| l.trap_of(TrapKind::VibratingSquare).is_some())
+    };
+    map_told(g).await;
+    let may = |l: &Level, s: &Square| MAY.holds(*s) && l.traps_may(*s);
+    let level = g.state.level().ok_or_else(|| Stop::NoWay("a level".to_owned()))?;
+    let mut squares: Vec<Square> = (0..CELLS).map(Square::of_cell).filter(|s| may(level, s)).collect();
+    squares.sort_unstable_by_key(|s| (s.x / 6, s.y, s.x));
+    // With room for one or two copies, those walk over all of it: they went over their 48th of it alone, and gave up.
+    let walkers = g.machine().room("a walk over the level").clamp(1, TREADS);
+    let size = squares.len().div_ceil(walkers).max(1);
+    let shares: Vec<Vec<Square>> = squares.chunks(size).map(<[Square]>::to_vec).collect();
+    let set = g.copies(shares.len(), "a walk over the level", move |i, c| {
+        let mut left = shares[i].clone();
+        Box::pin(async move {
+            c.copy = true;
+            while !is(&c.state) {
+                let at = c.state.hero.at;
+                left.retain(|s| *s != at && c.state.level().is_some_and(|l| may(l, s)));
+                let next = left.iter().copied().min_by_key(|s| at.dist(*s));
+                let next = next.ok_or_else(|| Stop::NoWay("the vibrating square".to_owned()))?;
+                match walk_until(c, next, "a square to step on", is).await {
+                    Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => left.retain(|s| *s != next),
+                    went => went?,
+                }
+            }
+            Ok(())
+        })
+    });
+    set.within(LONG).best(first).await;
+    g.hear();
+    if is(&g.state) {
+        return Ok(());
+    }
+    Err(Stop::NoWay("the vibrating square".to_owned()).into())
+}
+
+/// How often copies go to look for a level. A set takes two seconds, and a look over one level after another half a minute each: two
+/// hunts for Vlad that went on to that after three sets took 133 and 145 s.
+pub const SEEKS: usize = 8;
+
+/// Jumps to the one of some levels, by their depths, that holds what is to be `found`, and goes to where it shows. A level is
+/// made as the hero first comes to it, so every copy gets another one there. The game lands as the copy that found it did, which
+/// gives it the same level, and is told what that copy saw of it. A copy that has seen `enough` of a level tells of it and is done,
+/// and `depths` says from all that was told which are left. It looks `toward` where such a level has what it looks for. After fewer
+/// `sets` than [`SEEKS`] the hero does not go on foot.
+pub async fn seek_out<F>(
+    g: &mut Game,
+    what: &str,
+    depths: fn(&State) -> Vec<i16>,
+    toward: Option<Square>,
+    found: F,
+    enough: fn(&State) -> bool,
+    sets: usize,
+) -> Result<(), Halt>
+where
+    F: Fn(&State) -> bool + Clone + Send + Sync + 'static,
+{
+    /// The landings on all the levels together.
+    const LANDINGS: usize = 48;
+    /// How long it looks before it begins on no other level.
+    const WHILE: Duration = Duration::from_secs(40);
+    // How long it waits for room for copies, less for fewer sets: the Wizard's Tower is looked for twice.
+    let wait = Duration::from_millis(2500) * sets as u32;
+    const WHY: &str = "a look for a level";
+    let began = g.clock.now();
+    let mut set = 0;
+    while set < sets {
+        if found(&g.state) {
+            return Ok(());
+        }
+        // The guard lets no copy jump down hurt.
+        fit_down(g).await?;
+        if !steerable(g).await? {
+            break;
+        }
+        if g.machine().room(WHY) == 0 {
+            if g.past(began, wait) {
+                break;
+            }
+            g.clock.sleep(SOON).await;
+            continue;
+        }
+        let (is, to) = (found.clone(), depths(&g.state));
+        if to.is_empty() {
+            break;
+        }
+        let copies = g.copies(LANDINGS, WHY, move |i, c| {
+            let (is, depth, index) = (is.clone(), to[(i + set) % to.len()], i / to.len());
+            // With one or two copies to a set, each set looks on other levels. Those that jump to other levels may roll the same
+            // dice, but no two sets.
+            let slips = index + set * LANDINGS.div_ceil(to.len());
+            Box::pin(async move {
+                c.copy = true;
+                if slips > 0 {
+                    c.play(c.state.shifted(slips, r"\e")).await?;
+                }
+                // Every other one of those there already lands anew: walls or lava may shut it in.
+                if c.state.depth() == depth && index % 2 == 1 {
+                    leap(c, depth - 1).await?;
+                }
+                if c.state.depth() != depth {
+                    leap(c, depth).await?;
+                }
+                let landed = c.log().len();
+                map(c).await?;
+                roam_for(c, index, SHORT, toward, |s| is(s) || enough(s)).await?;
+                if is(&c.state) {
+                    Ok(landed)
+                } else {
+                    Err(Stop::NoWay("what it looks for".to_owned()).into())
+                }
+            })
+        });
+        let mut landed = 0;
+        let judge = |t: &Tried<usize>| {
+            landed += 1;
+            match t.out {
+                Ok(_) if !t.state.hurt() => Verdict::Take,
+                Ok(_) => Verdict::Worth(t.state.hero.hp.into()),
+                Err(_) => Verdict::Never,
+            }
+        };
+        let best = copies.within(2 * SHORT).best(judge).await;
+        // All of them were refused. Two games spent eight such sets in 0.4 s.
+        if landed == 0 && !g.past(began, wait) {
+            g.clock.sleep(SOON).await;
+            continue;
+        }
+        set += 1;
+        g.hear();
+        if let Some(Tried {
+            out: Ok(landed),
+            state,
+            mut log,
+            ..
+        }) = best
+        {
+            log.truncate(landed);
+            g.replay(log).await?;
+            Arc::make_mut(&mut g.state.dungeon).hear(&state.dungeon);
+        }
+    }
+    // With nothing to jump by it looks on one level after another.
+    let mut gone = Vec::new();
+    while sets >= SEEKS && !found(&g.state) && !g.past(began, WHILE) {
+        let here = g.state.depth();
+        let left = depths(&g.state).into_iter().filter(|d| !gone.contains(d));
+        let Some(depth) = left.min_by_key(|d| d.abs_diff(here)) else {
+            break;
+        };
+        gone.push(depth);
+        // A jump to the level she stands on comes to nothing.
+        if depth != here {
+            jump(g, depth).await?;
+        }
+        let is = found.clone();
+        match look_about(g, what, move |s| is(s) || enough(s)).await {
+            Err(Halt::Stopped(Stop::NoWay(_))) => {}
+            looked => looked?,
+        }
+    }
+    if found(&g.state) {
+        return Ok(());
+    }
+    Err(Stop::NoWay(what.to_owned()).into())
+}
+
+/// Where a hero with nothing to wish by goes on.
+pub enum Onward {
+    /// To a place of this level to wish at.
+    Place,
+    /// To the next level, by its stairs, or through the floor where it digs.
+    Down(Option<Square>),
+}
+
+/// Looks for a place to wish at, and else for the stairs down. Half the copies stay on this level. The others go on down as soon as
+/// they can, by the stairs or through the floor where the hero `digs`, and look there. A level is made as the hero first comes to
+/// it, so each of them gets another, and soon one stands on a level with a fountain. The hero goes down as that one did, which gives
+/// it the same level, and is told what that one saw.
+pub async fn onward(g: &mut Game, digs: bool) -> Result<Onward, Halt> {
+    let place = |s: &State| s.place_left();
+    for _ in 0..SETS {
+        if place(&g.state) {
+            return Ok(Onward::Place);
+        }
+        if g.machine().room("a look about") == 0 {
+            let is = move |s: &State| place(s) || digs || s.stairs_down().is_some();
+            roam(g, 0, STRETCHES, None, is, |_| false).await?;
+            break;
+        }
+        let mut set = g.copies(FIRST, "a look about", move |i, c| Box::pin(ahead(c, i, digs)));
+        let mut end = g.clock.sleep(LONGEST);
+        while let Either::Left((Some(t), rest)) = select(set.next(), end).await {
+            end = rest;
+            g.hear();
+            if place(&g.state) {
+                return Ok(Onward::Place);
+            }
+            if let Ok(landed) = t.out
+                && landed > 0
+                && !t.state.hurt()
+            {
+                let mut log = t.log;
+                log.truncate(landed);
+                g.replay(log).await?;
+                Arc::make_mut(&mut g.state.dungeon).hear(&t.state.dungeon);
+                return Ok(Onward::Place);
+            }
+        }
+        if digs || g.state.stairs_down().is_some() {
+            break;
+        }
+    }
+    match g.state.stairs_down() {
+        _ if place(&g.state) => Ok(Onward::Place),
+        None if !digs => Err(Stop::NoWay("a fountain or the stairs down".to_owned()).into()),
+        at => Ok(Onward::Down(at)),
+    }
+}
+
+/// Looks for a place to wish at in a copy, every other one on the levels below too. Answers how much it had played when it came to
+/// the level where it saw one.
+async fn ahead(c: &mut Game, index: usize, digs: bool) -> Result<usize, Halt> {
+    /// How many stretches one that digs looks about on a level before it digs on.
+    const LOOKS: usize = 12;
+    c.copy = true;
+    let place = |s: &State| s.place_left();
+    let goes = index.is_multiple_of(2);
+    let mut landed = 0;
+    if digs && goes && index > 0 {
+        c.play(c.state.shifted(index / 2, r"\e")).await?;
+    }
+    loop {
+        // Heroes of the first levels die on the fifth.
+        let on = goes && c.state.depth() < 4;
+        let looks = match () {
+            _ if digs && on && landed == 0 => 0,
+            _ if digs && on => LOOKS,
+            _ => STRETCHES,
+        };
+        let is = move |s: &State| place(s) || on && !digs && s.stairs_down().is_some();
+        // One with nothing left to see that knows a way down searches for no hidden way.
+        let looked = roam(c, index, looks, None, is, move |s| digs || s.stairs_down().is_some()).await;
+        if place(&c.state) {
+            return Ok(landed);
+        }
+        match looked {
+            Err(Halt::Stopped(Stop::NoWay(_))) if digs && on => {}
+            looked => looked?,
+        }
+        let from = c.state.hero.place;
+        match c.state.stairs_down() {
+            _ if !on => return Err(Stop::NoWay("a fountain".to_owned()).into()),
+            Some(at) if !digs => {
+                walk(c, at, "the stairs down").await?;
+                c.keys(">").await?;
+            }
+            _ => dig(c).await?,
+        }
+        // The Mines have no fountain this far up. Whoever comes to them tells which stairs lead there.
+        if c.state.hero.place == from || c.state.in_branch(Branch::Mines) {
+            return Err(Stop::NoWay("a level below".to_owned()).into());
+        }
+        landed = c.log().len();
+    }
+}
+
+/// How long the copies look at the most.
+const LONGEST: Duration = Duration::from_secs(20);
+
+/// Walks about the level until it is `found`, each of a set another way. Once nothing is left to see it searches for hidden ways,
+/// unless it is `over`. What stands at a square of every such level is looked for `toward` it.
+pub async fn roam<F>(
+    g: &mut Game,
+    index: usize,
+    stretches: usize,
+    toward: Option<Square>,
+    found: F,
+    over: impl Fn(&State) -> bool + Send,
+) -> Result<(), Halt>
+where
+    F: Fn(&State) -> bool + Send,
+{
+    let place = g.state.hero.place;
+    let mut draw = draws(index);
+    let (mut searches, mut searched) = (0, vec![0u8; CELLS]);
+    let mut dry = false;
+    for stretch in 0..stretches {
+        if found(&g.state) {
+            return Ok(());
+        }
+        if g.state.hero.place != place {
+            break;
+        }
+        fight(g).await?;
+        // The first of a set goes to what is nearest. The others go another way first, and at times later.
+        let strays = toward.is_some() || index > 0 && (stretch < 2 || draw(4) == 0);
+        let (at, turn) = (g.state.hero.at, g.state.hero.turn);
+        if !strays && !dry {
+            let count = 1 + draw(3) as u8;
+            g.play(Request::Explore { count, near: Some(2) }).await?;
+            // It knows of no locked doors, and of nothing behind them.
+            dry = (g.state.hero.at, g.state.hero.turn) == (at, turn);
+            continue;
+        }
+        let any = Square::new(1 + draw(78) as u8, 1 + draw(20) as u8);
+        let to = toward.filter(|_| draw(4) > 0).unwrap_or(any);
+        match g.state.brink(to, if strays { 1 } else { 0 }) {
+            Some(next) => {
+                let went = walk_until(g, next, "what is unseen", |s| found(s)).await;
+                match went {
+                    Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => g.play(Request::search(3)).await?,
+                    went => went?,
+                }
+                dry = false;
+            }
+            None if searches < SEARCHES && !over(&g.state) => {
+                searches += 1;
+                let Some(spot) = g.state.hides(&searched, &mut draw) else {
+                    break;
+                };
+                match walk(g, spot, "where a way may be hidden").await {
+                    Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => {}
+                    went => went?,
+                }
+                const TURNS: u8 = 8;
+                g.play(Request::search(TURNS.into())).await?;
+                for (_, q) in g.state.hero.at.around() {
+                    searched[q.cell()] = searched[q.cell()].saturating_add(TURNS);
+                }
+                dry = false;
+            }
+            None => break,
+        }
+    }
+    if found(&g.state) {
+        return Ok(());
+    }
+    Err(Stop::NoWay("what it looks for".to_owned()).into())
+}
+
+/// Draws of its own for each of a set, so that no two go the same way.
+fn draws(index: usize) -> impl FnMut(usize) -> usize + Send {
+    let mut x = (index as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    move |n| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x >> 20) as usize % n.max(1)
+    }
+}
+
+/// Reads a scroll of gold detection for the traps of this level, portals and the vibrating square among them, and answers their
+/// squares. A cursed one marks each with gold, trapped doors and chests too, and tells none from another. Any other wants the
+/// hero confused, so a potion goes before it; then the level holds each trap for what it is.
+pub async fn find_traps(g: &mut Game) -> Result<Vec<Square>, Halt> {
+    let lacks = |k: Kind| Stop::Lacks(k.to_string());
+    let scroll = at_hand(g, Kind::SCR_GOLD_DETECTION).await?;
+    let scroll = scroll.ok_or_else(|| lacks(Kind::SCR_GOLD_DETECTION))?;
+    let cursed = g.state.pack.letter(scroll).is_some_and(Item::cursed);
+    let mut drink = String::new();
+    if !cursed && !g.state.hero.is(Conditions::CONFUSED) {
+        let potion = at_hand(g, Kind::POT_CONFUSION).await?;
+        drink = format!(r"q{}\e", potion.ok_or_else(|| lacks(Kind::POT_CONFUSION))?);
+    }
+    // The horn does nothing one time in five.
+    let horn = letter(&g.state, |i| i.kind == Kind::UNICORN_HORN && !i.cursed());
+    let clear = horn.filter(|_| !cursed);
+    let clear = clear.map_or(String::new(), |h| format!(r"a{h}\e").repeat(2));
+    let gold = g.state.shown('$');
+    // The first Escape closes the map, the second the question what to call a scroll that did not make itself known, as a cursed
+    // one does not. One that a monster has cursed shows as much only now. Its marks go from the map again where that changes by itself, as on
+    // the Planes of Air and Water, so that they are read before the Escape.
+    let mut marks = Vec::new();
+    // There no more is known than what is in sight, and the one trap is the portal: the mark is gone with the map. By the player's view
+    // all copies of a race read their scrolls there and saw no portal.
+    let fades = g.state.level().is_some_and(Level::fades);
+    if cursed || g.state.hero.cursed_turn.is_some() || fades {
+        g.keys(format!("{drink}r{scroll}")).await?;
+        marks = if fades { g.state.shown('^') } else { Vec::new() };
+        if marks.is_empty() {
+            marks = g.state.shown('$');
+        }
+        g.keys(format!(r"\e\e{clear}")).await?;
+        if let ([at], true) = (&marks[..], fades) {
+            let place = g.state.hero.place;
+            Arc::make_mut(&mut g.state.dungeon).portal(place, *at);
+        }
+    } else {
+        g.keys(format!(r"{drink}r{scroll}\e\e{clear}")).await?;
+    }
+    marks.retain(|m| !gold.contains(m));
+    if marks.is_empty()
+        && let Some(level) = g.state.level()
+    {
+        marks.extend(level.traps.iter().map(|t| t.at));
+    }
+    Ok(marks)
+}
+
+/// The letter of one in the open pack, or taken out of the bag.
+async fn at_hand(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
+    let is = |i: &Item| i.kind == kind;
+    // A blessed map shows the hidden doors too.
+    let open = g.state.pack.items.iter().filter(|i| is(i)).max_by_key(|i| i.bless);
+    match open.and_then(|i| i.letter) {
+        Some(l) => Ok(Some(l)),
+        None => take_out(g, is, 1).await,
+    }
+}
+
+/// The stairs of this branch that lead up or down, which copies look for where nobody has seen them.
+pub async fn way(g: &mut Game, up: bool) -> Result<Square, Halt> {
+    let what = if up { "the stairs up" } else { "the stairs down" };
+    // A map may show stairs that nothing seen leads to: a Tourist stood before them for 1,600 turns, behind a hidden door.
+    let leads = |s: &State, at: Square| s.pack.all().any(|i| i.kind.digs()) || s.comes_to(at);
+    let at = move |s: &State| {
+        let way = s.level().and_then(|l| l.way(up)).map(|w| w.at);
+        way.filter(|at| leads(s, *at))
+    };
+    look_about(g, what, move |s| at(s).is_some()).await?;
+    at(&g.state).ok_or_else(|| Stop::NoWay(what.to_owned()).into())
+}
+
+impl State {
+    /// The stairs down of this level, if the hero knows a way to them.
+    pub(crate) fn stairs_down(&self) -> Option<Square> {
+        let at = self.level()?.way(false)?.at;
+        self.comes_to(at).then_some(at)
+    }
+
+    /// Whether a way there is known that nothing stands on for good, such as a floating eye in a corridor.
+    fn comes_to(&self, to: Square) -> bool {
+        let bars = |m: &&Monster| m.quiet() && self.missile().is_none();
+        let quiet: Vec<Square> = self.view.monsters.iter().filter(bars).map(|m| m.at).collect();
+        let way = Way {
+            secrets: true,
+            ..self.way(&quiet)
+        };
+        self.level()
+            .is_some_and(|l| Reach::new(l, self.hero.at, &way).cost(to).is_some())
+    }
+
+    /// A square to search from, drawn by how likely a turn there is to find a hidden way: every wall may hide a door, the more so
+    /// the more unseen ground lies behind it, and a corridor that ends goes on. A turn finds what is beside it 1 time in 7.
+    fn hides(&self, searched: &[u8], draw: &mut impl FnMut(usize) -> usize) -> Option<Square> {
+        const END: f64 = 6.0;
+        let level = self.level()?;
+        let ways = Reach::new(level, self.hero.at, &self.way(&[]));
+        let at = |x: i16, y: i16| Square::on_map(x, y).map(|q| level.terrain(q));
+        let unseen = |x: i16, y: i16| at(x, y) == Some(Terrain::Unseen);
+        let open = |q: Square| ways.cost(q).is_some();
+        let hidden = |q: Square| -> f64 {
+            let (x, y) = (i16::from(q.x), i16::from(q.y));
+            let sides = q.around().filter(|(d, _)| !d.diagonal());
+            let worth = match level.terrain(q) {
+                // The ground behind it, 9 squares deep and 7 wide.
+                Terrain::Wall => {
+                    let blank = |(_, from): (Dir, Square)| {
+                        let (dx, dy) = (x - i16::from(from.x), y - i16::from(from.y));
+                        let behind = (1..=9i16).flat_map(|n| (-3..=3i16).map(move |w| (n, w)));
+                        let blank = |(n, w): &(i16, i16)| unseen(x + dx * n + dy * w, y + dy * n + dx * w);
+                        if unseen(x + dx, y + dy) {
+                            behind.filter(blank).count() as f64 / 63.0
+                        } else {
+                            0.0
+                        }
+                    };
+                    sides.filter(|(_, n)| open(*n)).map(blank).fold(0.0, f64::max).powi(2)
+                }
+                Terrain::Unseen | Terrain::Rock => {
+                    let ends = |(_, n): (Dir, Square)| {
+                        open(n)
+                            && level.terrain(n) == Terrain::Floor
+                            && n.around().filter(|(_, m)| open(*m)).count() <= 1
+                    };
+                    if sides.into_iter().any(ends) { END } else { 0.0 }
+                }
+                _ => 0.0,
+            };
+            worth * (6.0f64 / 7.0).powi(searched[q.cell()].into())
+        };
+        let hidden: Vec<f64> = (0..CELLS).map(|c| hidden(Square::of_cell(c))).collect();
+        let worth = |q: Square| {
+            let all: f64 = q.around().map(|(_, n)| hidden[n.cell()]).sum();
+            Some((q, (all / f64::from(12 + ways.cost(q)?) * 1e4) as usize))
+        };
+        let spots: Vec<(Square, usize)> = level.known().filter_map(worth).filter(|w| w.1 > 0).collect();
+        let mut left = draw(spots.iter().map(|w| w.1).sum());
+        let drawn = |w: &&(Square, usize)| {
+            let hit = left < w.1;
+            left = left.saturating_sub(w.1);
+            hit
+        };
+        spots.iter().find(drawn).map(|w| w.0)
+    }
+
+    /// The square to go on from: one the hero can come to that has something unseen beside it, near here and near `to`, which
+    /// weighs as much as `pull` steps a square.
+    pub fn brink(&self, to: Square, pull: u32) -> Option<Square> {
+        let level = self.level()?;
+        let boulders = self.boulders();
+        let on_foot = Way {
+            secrets: true,
+            ..self.way(&boulders)
+        };
+        let digs = self.pack.all().any(|i| i.kind.digs());
+        let at = self.hero.at;
+        brink(level, at, to, pull, &on_foot).or_else(|| {
+            let past = Way { digs: true, ..on_foot };
+            digs.then(|| brink(level, at, to, pull, &past))?
+        })
+    }
+}
+
+fn brink(level: &Level, at: Square, to: Square, pull: u32, way: &Way) -> Option<Square> {
+    let ways = Reach::new(level, at, way);
+    let dark = |s: Square| s.around().any(|(_, n)| level.terrain(n) == Terrain::Unseen);
+    let all = level.known().filter(|s| *s != at && dark(*s));
+    let worth = |s: Square| Some((ways.cost(s)? + pull * u32::from(s.dist(to)), s));
+    all.filter_map(worth).min().map(|w| w.1)
+}
+
+/// The steps toward a square that no way leads to as far as is seen, to where more of the level will show.
+pub fn toward(level: &Level, at: Square, to: Square, way: &Way) -> Option<Vec<(Dir, Square)>> {
+    let next = brink(level, at, to, 2, way)?;
+    Reach::new(level, at, way).path(next)
+}

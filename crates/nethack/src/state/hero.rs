@@ -1,0 +1,271 @@
+//! The hero: where it stands and how it is.
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+
+use super::favor::Favor;
+use crate::data::Species;
+use crate::data::role::{Gender, Race, Role};
+use crate::geom::{Place, Square};
+use crate::proto::reply::Status;
+use crate::text::{Conditions, Hunger, Load};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Hero {
+    pub role: Role,
+    pub race: Race,
+    pub gender: Gender,
+    /// 0 until the game has shown anything: its first turn is 1.
+    pub turn: i64,
+    pub place: Place,
+    pub at: Square,
+    pub hp: i32,
+    pub hp_max: i32,
+    pub ac: i32,
+    /// Kept through another monster's form, whose status line shows none.
+    pub xl: u8,
+    /// The game's count of food: hungry below 150, weak below 50.
+    pub hunger: Hunger,
+    pub load: Load,
+    pub conditions: Conditions,
+    pub favor: Favor,
+    /// Whether it wears another monster's form.
+    pub polymorphed: bool,
+    /// Whether it has caught lycanthropy, which a prayer or holy water lifts.
+    pub lycanthrope: bool,
+    pub alignment: Alignment,
+    /// The turn it last prayed.
+    pub prayed: Option<i64>,
+    /// The turn it last lost HP.
+    pub struck: Option<i64>,
+    /// The turns of those of its kills that mend its alignment, as the game's words told them.
+    pub slain: Vec<i64>,
+    /// What it has by itself, as far as the game has said. What its gear gives is [`Pack::gives`](super::Pack::gives).
+    pub own: BTreeSet<Prop>,
+    pub invisible: bool,
+    pub skills: Vec<Skill>,
+    /// Wishes granted.
+    pub wishes: u32,
+    pub deeds: BTreeSet<Deed>,
+    pub genocided: BTreeSet<Species>,
+    /// The turn a monster last cursed what it carries.
+    pub cursed_turn: Option<i64>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Alignment {
+    #[default]
+    Lawful,
+    Neutral,
+    Chaotic,
+}
+
+impl Alignment {
+    /// The game's number for it.
+    pub fn number(self) -> i8 {
+        match self {
+            Alignment::Lawful => 1,
+            Alignment::Neutral => 0,
+            Alignment::Chaotic => -1,
+        }
+    }
+
+    /// The unicorn that shares it.
+    pub fn unicorn(self) -> Species {
+        match self {
+            Alignment::Lawful => Species::WHITE_UNICORN,
+            Alignment::Neutral => Species::GRAY_UNICORN,
+            Alignment::Chaotic => Species::BLACK_UNICORN,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Skill {
+    /// The game's number for it.
+    pub skill: u8,
+    /// 1 unskilled to 4 expert.
+    pub level: u8,
+    pub most: u8,
+    /// Whether `#enhance` would raise it now.
+    pub ripe: bool,
+}
+
+/// The properties a rule asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Prop {
+    PoisonResistance,
+    SleepResistance,
+    DrainResistance,
+    MagicResistance,
+    Reflection,
+    FreeAction,
+    TeleportControl,
+    Telepathy,
+    SeeInvisible,
+    Conflict,
+    Levitation,
+    Flying,
+    WaterWalking,
+    MagicalBreathing,
+    SlowDigestion,
+    LifeSaving,
+}
+
+impl Prop {
+    /// The game's own name for it (`prop.h`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Prop::PoisonResistance => "POISON_RES",
+            Prop::SleepResistance => "SLEEP_RES",
+            Prop::DrainResistance => "DRAIN_RES",
+            Prop::MagicResistance => "ANTIMAGIC",
+            Prop::Reflection => "REFLECTING",
+            Prop::FreeAction => "FREE_ACTION",
+            Prop::TeleportControl => "TELEPORT_CONTROL",
+            Prop::Telepathy => "TELEPAT",
+            Prop::SeeInvisible => "SEE_INVIS",
+            Prop::Conflict => "CONFLICT",
+            Prop::Levitation => "LEVITATION",
+            Prop::Flying => "FLYING",
+            Prop::WaterWalking => "WWALKING",
+            Prop::MagicalBreathing => "MAGICAL_BREATHING",
+            Prop::SlowDigestion => "SLOW_DIGESTION",
+            Prop::LifeSaving => "LIFESAVED",
+        }
+    }
+}
+
+/// The game's own milestones (`you.h` achievements).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Deed {
+    Bell,
+    Gehennom,
+    Candelabrum,
+    Book,
+    Invoked,
+    Amulet,
+    Planes,
+    Astral,
+    Ascended,
+}
+
+impl Default for Hero {
+    fn default() -> Hero {
+        Hero {
+            role: Role::default(),
+            race: Race::default(),
+            gender: Gender::default(),
+            turn: 0,
+            place: Place::default(),
+            at: Square::new(1, 0),
+            hp: 1,
+            hp_max: 1,
+            ac: 10,
+            xl: 1,
+            hunger: Hunger::Fed,
+            load: Load::Free,
+            conditions: Conditions::default(),
+            favor: Favor::default(),
+            polymorphed: false,
+            lycanthrope: false,
+            alignment: Alignment::Lawful,
+            prayed: None,
+            struck: None,
+            slain: Vec::new(),
+            own: BTreeSet::new(),
+            invisible: false,
+            skills: Vec::new(),
+            wishes: 0,
+            deeds: BTreeSet::new(),
+            genocided: BTreeSet::new(),
+            cursed_turn: None,
+        }
+    }
+}
+
+/// The status line's word for hunger, by its number.
+pub(super) fn hunger(hs: u8) -> Hunger {
+    match hs {
+        0 => Hunger::Satiated,
+        1 => Hunger::Fed,
+        2 => Hunger::Hungry,
+        3 => Hunger::Weak,
+        _ => Hunger::Fainting,
+    }
+}
+
+/// Its word for the load.
+pub(super) fn load(cap: u8) -> Load {
+    match cap {
+        0 => Load::Free,
+        1 => Load::Burdened,
+        2 => Load::Stressed,
+        3 => Load::Strained,
+        4 => Load::Overtaxed,
+        _ => Load::Overloaded,
+    }
+}
+
+impl Hero {
+    /// What the status line shows.
+    pub(super) fn show(&mut self, s: &Status) {
+        self.turn = s.turn;
+        self.feel(s.hp);
+        self.hp_max = s.hp_max;
+        self.ac = s.ac;
+        self.polymorphed = s.xl.is_none();
+        self.xl = s.xl.unwrap_or(self.xl);
+        self.hunger = s.hunger;
+        self.load = s.load;
+        self.conditions = s.conditions;
+    }
+
+    pub(super) fn feel(&mut self, hp: i32) {
+        if hp < self.hp {
+            self.struck = Some(self.turn);
+        }
+        self.hp = hp;
+    }
+
+    /// Takes in how many wishes it was granted, its milestones, and what it wiped out.
+    pub(super) fn achieved(&mut self, wishes: u32, milestones: &[i8], genocided: Vec<Species>) {
+        const ACHIEVED: [Deed; 9] = [
+            Deed::Bell,
+            Deed::Gehennom,
+            Deed::Candelabrum,
+            Deed::Book,
+            Deed::Invoked,
+            Deed::Amulet,
+            Deed::Planes,
+            Deed::Astral,
+            Deed::Ascended,
+        ];
+        self.favor.wished(wishes.saturating_sub(self.wishes));
+        self.wishes = wishes;
+        let done = milestones
+            .iter()
+            .filter_map(|n| ACHIEVED.get(usize::try_from(*n).ok()?.wrapping_sub(1)));
+        self.deeds.extend(done);
+        self.genocided = genocided.into_iter().collect();
+    }
+
+    pub fn did(&self, d: Deed) -> bool {
+        self.deeds.contains(&d)
+    }
+
+    /// Whether HP is below `part` hundredths of its most.
+    pub fn below(&self, part: i32) -> bool {
+        self.hp * 100 < self.hp_max * part
+    }
+
+    pub fn is(&self, any: Conditions) -> bool {
+        self.conditions.has(any)
+    }
+
+    /// Whether it is off the ground, over water, lava and most traps.
+    pub fn floats(&self) -> bool {
+        self.is(Conditions(Conditions::LEVITATING.0 | Conditions::FLYING.0))
+    }
+}

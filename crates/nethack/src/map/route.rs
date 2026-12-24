@@ -1,0 +1,215 @@
+//! Ways across a level by its whole map, seen or not. The reader's own `go` knows only what the screen has shown.
+
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+use crate::geom::{CELLS, Dir, Square};
+use crate::map::{Door, Level, Terrain, Trap, TrapKind};
+
+/// What a hero can cross, and what it keeps off.
+#[derive(Clone, Copy, Default)]
+pub struct Way<'a> {
+    /// It levitates or flies: water, lava and ground traps are nothing to it.
+    pub floats: bool,
+    /// It walks through water, and carries nothing that water spoils.
+    pub wet: bool,
+    /// It digs through rock and walls that can be.
+    pub digs: bool,
+    /// It has a wand that fells trees. No pick-axe does.
+    pub fells: bool,
+    /// It searches for the doors and corridors still hidden.
+    pub secrets: bool,
+    /// It resists magic, so a level teleporter or a polymorph trap does nothing.
+    pub resists: bool,
+    /// Squares held by a boulder, a peaceful monster or a danger.
+    pub avoid: &'a [Square],
+    /// Squares held by a peaceful monster that the hero may swap places with.
+    pub swaps: &'a [Square],
+    /// Steps the game has refused, whatever the map says of them.
+    pub refused: &'a [(Square, Dir)],
+}
+
+/// What a step costs, in plain steps. A trap costs the detour worth taking round it.
+const PLAIN: u32 = 1;
+const SWIM: u32 = 4;
+const LOCKED: u32 = 4;
+const DIG: u32 = 6;
+const SEARCH: u32 = 12;
+const SWAP: u32 = 10;
+const TRAP: u32 = 8;
+const BAD_TRAP: u32 = 40;
+
+impl Way<'_> {
+    /// What a trap on the way adds, `None` for one never stepped on.
+    fn trap(&self, t: Trap) -> Option<u32> {
+        if self.floats && t.kind.on_ground() {
+            return Some(0);
+        }
+        match t.kind {
+            // Each leaves the level.
+            TrapKind::MagicPortal | TrapKind::Hole | TrapKind::TrapDoor => None,
+            TrapKind::LevelTeleport | TrapKind::Polymorph if !self.resists => None,
+            TrapKind::LevelTeleport | TrapKind::Polymorph | TrapKind::VibratingSquare => Some(0),
+            TrapKind::Web | TrapKind::SqueakyBoard | TrapKind::Bear | TrapKind::Rust => Some(TRAP),
+            _ => Some(BAD_TRAP),
+        }
+    }
+
+    /// What stepping onto a square costs, `None` for one it does not enter.
+    fn enter(&self, level: &Level, to: Square) -> Option<u32> {
+        let cell = level.cell(to);
+        let shore = || to.around().any(|(_, s)| drowns(level.terrain(s)));
+        let trap = level.trap(to);
+        // Lava runs into the hole a mine blows beside it. One hero stood in that, and lost its cloak and a life.
+        if !self.floats && trap.is_some_and(|t| t.kind == TrapKind::LandMine) && shore() {
+            return None;
+        }
+        let step = match cell.terrain() {
+            Terrain::Tree if self.fells && !level.undiggable(to) => DIG,
+            Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::SecretDoor | Terrain::SecretCorridor
+                if self.digs && !level.undiggable(to) =>
+            {
+                DIG
+            }
+            Terrain::SecretDoor | Terrain::SecretCorridor if self.secrets => SEARCH,
+            Terrain::Water | Terrain::Raised | Terrain::Lava if self.floats => PLAIN,
+            Terrain::Water | Terrain::Raised if self.wet => SWIM,
+            // Its keeper is paid for a shop's door, or kills for it.
+            Terrain::Door(Door::Locked) if to.around().any(|(_, s)| level.shop(s)) => return None,
+            Terrain::Door(Door::Locked) => LOCKED,
+            Terrain::Door(_) | Terrain::Floor | Terrain::Stairs | Terrain::Fountain | Terrain::Throne => PLAIN,
+            // A hero that slipped on it into a pool had all its scrolls washed blank.
+            Terrain::Ice if !self.floats && shore() => BAD_TRAP,
+            Terrain::Sink | Terrain::Altar | Terrain::Grave | Terrain::Ice | Terrain::Air | Terrain::Cloud => PLAIN,
+            _ => return None,
+        };
+        Some(step + trap.map_or(Some(0), |t| self.trap(t))?)
+    }
+}
+
+/// Whether a hero that does not float goes under in it.
+pub fn drowns(t: Terrain) -> bool {
+    matches!(t, Terrain::Water | Terrain::Raised | Terrain::Lava)
+}
+
+/// Whether the square is a door's, which no diagonal step enters or leaves. A broken door or an empty doorway is none.
+fn doorway(level: &Level, s: Square) -> bool {
+    matches!(
+        level.terrain(s),
+        Terrain::Door(Door::Open | Door::Closed | Door::Locked) | Terrain::SecretDoor
+    )
+}
+
+/// How far a hero is from every square it can come to.
+pub struct Reach {
+    cost: Vec<u32>,
+    /// The step that came to each square.
+    by: Vec<Option<Dir>>,
+}
+
+/// What a search asks of a square again and again.
+#[derive(Clone, Copy)]
+struct Entry {
+    step: Option<u32>,
+    doorway: bool,
+    avoided: bool,
+}
+
+impl Reach {
+    pub fn new(level: &Level, from: Square, way: &Way) -> Reach {
+        Reach::until(level, from, None, way)
+    }
+
+    fn until(level: &Level, from: Square, goal: Option<Square>, way: &Way) -> Reach {
+        let mut r = Reach {
+            cost: vec![u32::MAX; CELLS],
+            by: vec![None; CELLS],
+        };
+        let mut open = BinaryHeap::from([Reverse((0, from))]);
+        r.cost[from.cell()] = 0;
+        let mut entries: Vec<Option<Entry>> = vec![None; CELLS];
+        let mut entry = |s: Square| {
+            *entries[s.cell()].get_or_insert_with(|| Entry {
+                step: way
+                    .enter(level, s)
+                    .map(|step| step + if way.swaps.contains(&s) { SWAP } else { 0 }),
+                doorway: doorway(level, s),
+                avoided: way.avoid.contains(&s),
+            })
+        };
+        while let Some(Reverse((cost, at))) = open.pop() {
+            if Some(at) == goal {
+                break;
+            }
+            if cost > r.cost[at.cell()] {
+                continue;
+            }
+            let doorway = doorway(level, at);
+            for (dir, to) in at.around() {
+                // Most squares around are come to already, and no step costs less than a plain one.
+                if cost + PLAIN >= r.cost[to.cell()] {
+                    continue;
+                }
+                let entry = entry(to);
+                let step = match entry.step {
+                    // The goal may be the portal or the trap door itself.
+                    None if Some(to) == goal && level.trap(to).is_some() => PLAIN,
+                    None => continue,
+                    Some(_) if entry.avoided && Some(to) != goal => continue,
+                    Some(step) => step,
+                };
+                let next = cost + step;
+                let barred = || doorway || entry.doorway || tight(level, at, dir);
+                if next < r.cost[to.cell()] && !(dir.diagonal() && barred() || way.refused.contains(&(at, dir))) {
+                    r.cost[to.cell()] = next;
+                    r.by[to.cell()] = Some(dir);
+                    open.push(Reverse((next, to)));
+                }
+            }
+        }
+        r
+    }
+
+    /// What it costs to come to a square, `None` when there is no way.
+    pub fn cost(&self, to: Square) -> Option<u32> {
+        Some(self.cost[to.cell()]).filter(|c| *c != u32::MAX)
+    }
+
+    /// The steps to a square and the squares they enter.
+    pub fn path(&self, to: Square) -> Option<Vec<(Dir, Square)>> {
+        self.cost(to)?;
+        let (mut path, mut at) = (Vec::new(), to);
+        while let Some(dir) = self.by[at.cell()] {
+            path.push((dir, at));
+            at = at.step(dir, -1)?;
+        }
+        path.reverse();
+        Some(path)
+    }
+}
+
+/// Whether a diagonal step squeezes between two squares of rock or wall, which takes a light pack. What is hidden there is
+/// rock until it is found.
+fn tight(level: &Level, at: Square, dir: Dir) -> bool {
+    let (dx, dy) = dir.delta();
+    let shut = |x: i8, y: i8| {
+        let side = Square::on_map(i16::from(at.x) + i16::from(x), i16::from(at.y) + i16::from(y));
+        side.is_none_or(|s| {
+            matches!(
+                level.terrain(s),
+                Terrain::Unseen
+                    | Terrain::Rock
+                    | Terrain::Wall
+                    | Terrain::Tree
+                    | Terrain::SecretDoor
+                    | Terrain::SecretCorridor
+            )
+        })
+    };
+    shut(dx, 0) && shut(0, dy)
+}
+
+/// The cheapest way from one square to another: the steps, and the squares they enter.
+pub fn route(level: &Level, from: Square, to: Square, way: &Way) -> Option<Vec<(Dir, Square)>> {
+    Reach::until(level, from, Some(to), way).path(to)
+}

@@ -1,0 +1,226 @@
+//! The Book of the Dead: a drum of earthquake played outside the Wizard's Tower wakes the Wizard, who comes through its walls
+//! with the Book for the relics the hero holds, and dies of a death ray beside it.
+
+use crate::data::{Kind, Species};
+use crate::fight::duel;
+use crate::geom::{Branch, Place, Spot, Square};
+use crate::legs::vlad::{DEEPEST, leave_tower};
+use crate::legs::{Holder, chase, sought};
+use crate::look;
+use crate::map::route::{Reach, Way};
+use crate::map::{Level, Terrain, published};
+use crate::moves::{clear_head, cross, drink_to, land, mend, pick_up, put_on, see, take_out, walk_until};
+use crate::play::{Game, Halt, Stop};
+use crate::state::{Item, State};
+use crate::text::Said;
+
+const WIZARD: Species = Species::WIZARD_OF_YENDOR;
+const BOOK: Kind = Kind::SPE_BOOK_OF_THE_DEAD;
+
+/// Death rays he is not zapped with: the high priest's.
+const RAYS_KEPT: u32 = 2;
+
+/// The experience level from which the drum wakes him from a square the hero can reach. Below it the drum reaches 6 squares,
+/// and on the tower's top level in five dungeons no way led so near.
+pub const DRUMMER: u8 = 10;
+
+/// The one from which it wakes him in any maze. From outside his tower looks the same turned top for bottom, so he may be 7 or 9
+/// squares from the nearest corridor, and one level lower the drum reaches 8. A Healer of XL 12, with 59 potions of gain level in
+/// her bag, stood on his level and gave the search up.
+const SURE: u8 = 13;
+
+/// About where his tower stands on each of its levels (`wizard1.lua`).
+const MIDDLE: Square = Square::new(40, 11);
+
+/// The sets of copies that look for a square with no lava beside it before any other will do. A Wizard who died above lava left the
+/// Book in it.
+const DRY: usize = 3;
+
+/// Takes the Book of the Dead from the Wizard, from anywhere in Gehennom.
+pub async fn book(g: &mut Game) -> Result<(), Halt> {
+    // It may lie underfoot already, where he fell to a fight no leg fought.
+    if g.state.here("papyrus") {
+        pick_up(g, &["papyrus"]).await?;
+    }
+    let taken = (g.state.legs.holder(BOOK)).is_some_and(|h| h.dead || h.species != WIZARD);
+    let done = g.state.drummed() || g.state.pack.relics().book;
+    if !done && !taken && g.state.fell(WIZARD).is_none() {
+        // A drained hero's drum reaches too few squares.
+        drink_to(g, SURE).await?;
+        let dry = |s: &State| drum_square(s, false).is_some();
+        let any = |s: &State| drum_square(s, true).is_some();
+        if !dry(&g.state) {
+            leave_tower(g, DEEPEST).await?;
+            // Where a copy lands walls or lava may shut it in, with nothing to dig with. Others land elsewhere.
+            let what = "the Wizard's Tower";
+            let mut found = look::seek_out(g, what, depths, Some(MIDDLE), dry, other, DRY).await;
+            if matches!(found, Err(Halt::Stopped(Stop::NoWay(_)))) {
+                found = look::seek_out(g, what, depths, Some(MIDDLE), any, other, look::SEEKS).await;
+            }
+            sought(g, BOOK, found)?;
+        }
+        wake(g).await?;
+    }
+    g.state.hunts(BOOK);
+    let fell = g.state.fell(WIZARD);
+    for _ in 0..3 {
+        // He may have been met already, or something else than he has it.
+        if g.state.sighting(WIZARD).is_some() || fell.is_some() || taken {
+            break;
+        }
+        let drums = g.state.pack.charges(Kind::DRUM_OF_EARTHQUAKE) > 0;
+        if !duel(g, WIZARD, None, RAYS_KEPT).await? && drums {
+            wake(g).await?;
+        }
+    }
+    if g.state.legs.holder(BOOK).is_none() && !g.state.pack.relics().book {
+        // He comes to a hero on his own level only.
+        let last = || g.state.sighting(WIZARD).map(|s| s.at);
+        let fell = g.state.fell(WIZARD);
+        let at = fell.or_else(last);
+        let at = at.unwrap_or(Spot {
+            place: g.state.dungeon.special("wizard1").unwrap_or(g.state.hero.place),
+            at: g.state.hero.at,
+        });
+        g.state.legs.holders.push(Holder {
+            relic: BOOK,
+            species: WIZARD,
+            at,
+            stolen: false,
+            dead: fell.is_some(),
+        });
+    }
+    chase(g, BOOK).await
+}
+
+/// The depths to look for his first level at.
+fn depths(s: &State) -> Vec<i16> {
+    let d = &s.dungeon;
+    if let Some(first) = d.special("wizard1") {
+        return vec![d.depth(first)];
+    }
+    let depth = |l| d.depth(Place::new(Branch::Gehennom, l));
+    d.tells_towers().into_iter().map(depth).collect()
+}
+
+/// Whether it is seen that the hero stands on another level than the Wizard's, or on one that looks like it from outside.
+fn other(s: &State) -> bool {
+    let first = s.dungeon.special("wizard1");
+    first.is_none_or(|first| !s.on_level(first)) && s.dungeon.tower(s.hero.place).is_some()
+}
+
+/// Plays the drum within its reach of him.
+async fn wake(g: &mut Game) -> Result<(), Halt> {
+    let at = drum_square(&g.state, true)
+        .ok_or_else(|| Stop::NoWay("a square in the drum's reach of the Wizard".to_owned()))?;
+    cross(g, at, "the drum's square").await?;
+    let wet = by_water(g.state.level(), at);
+    if !wet {
+        land(g).await?;
+    }
+    mend(g, 80).await?;
+    clear_head(g).await?;
+    // He turns invisible as he comes.
+    see(g).await?;
+    let drum = |i: &Item| i.kind == Kind::DRUM_OF_EARTHQUAKE && i.spe > 0;
+    let letter = match g.state.pack.find(drum).and_then(|i| i.letter) {
+        Some(l) => l,
+        None => take_out(g, drum, 1)
+            .await?
+            .ok_or_else(|| Stop::Lacks(Kind::DRUM_OF_EARTHQUAKE.to_string()))?,
+    };
+    if wet {
+        put_on(g, Kind::RIN_LEVITATION).await?;
+    }
+    g.keys(format!("a{letter}")).await?;
+    let rumbled = |m: &String| Said::read(m).any(|s| s == Said::Rumbled);
+    if g.state.view.messages.iter().any(rumbled) {
+        g.state.legs.book.drummed = Some(g.state.hero.place);
+    } else {
+        return Err(Stop::Stuck("the drum of earthquake".to_owned()).into());
+    }
+    if let Some(dry) = dry_ground(&g.state).filter(|_| wet) {
+        // What he drops above lava no hero takes up. Once he is beside the hero he is fought there.
+        match walk_until(g, dry, "dry ground", |s| s.sees(WIZARD, 1)).await {
+            Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
+            walked => walked?,
+        }
+        if g.state.hero.at == dry {
+            land(g).await?;
+        }
+    }
+    Ok(())
+}
+
+impl State {
+    /// Whether the drum woke the Wizard: a level where it was played may be found not to be his after all.
+    pub fn drummed(&self) -> bool {
+        let at = self.legs.book.drummed;
+        at.is_some() && at == self.dungeon.special("wizard1")
+    }
+}
+
+/// Whether water or lava lies beside a square.
+pub fn by_water(level: Option<&Level>, at: Square) -> bool {
+    let wet = |l: &Level, q: Square| matches!(l.terrain(q), Terrain::Water | Terrain::Lava);
+    level.is_some_and(|l| at.around().any(|(_, n)| wet(l, n)))
+}
+
+/// The nearest floor with no water, lava or trap to it.
+fn dry_ground(s: &State) -> Option<Square> {
+    let level = s.level()?;
+    let boulders = s.boulders();
+    let ways = Reach::new(level, s.hero.at, &s.way(&boulders));
+    let dry = level
+        .squares(Terrain::Floor)
+        .filter(|q| level.trap(*q).is_none() && !by_water(Some(level), *q));
+    dry.filter_map(|q| Some((ways.cost(q)?, q))).min().map(|(_, q)| q)
+}
+
+/// The nearest square the drum wakes him from. It wakes what is so near on either axis (`music.c`), and digs pits, which flood
+/// beside water: there the hero plays afloat, and only where no other square will do.
+fn drum_square(s: &State, wet_too: bool) -> Option<Square> {
+    let level = s.level().filter(|l| l.special == "wizard1")?;
+    // Until enough was seen to tell which way the tower lies, he may be at one of four squares two apart.
+    let fits = published::fitting(&level.special, |q| {
+        Some(level.terrain(q)).filter(|t| *t != Terrain::Unseen)
+    });
+    let around = published::places(&fits, "board");
+    let him = |q: Square| around.iter().map(|b| b.dist(q)).max();
+    let reach = 2 * ((s.hero.xl.max(1) - 1) / 3 + 1);
+    let boulders = s.boulders();
+    let on_foot = s.way(&boulders);
+    // A Monk's ring had gone to dust in a shocking sphere. Sent across the lava all the same, it dug nowhere.
+    let afloat = Way {
+        floats: s.hero.floats() || s.pack.ring(Kind::RIN_LEVITATION),
+        ..on_foot
+    };
+    let near = level
+        .squares(Terrain::Floor)
+        .filter(|q| him(*q).is_some_and(|far| far <= reach + 1) && level.trap(*q).is_none());
+    let (wet, dry): (Vec<Square>, Vec<Square>) = near.partition(|q| by_water(Some(level), *q));
+    let pushing = Way { avoid: &[], ..on_foot };
+    let digging = Way {
+        secrets: true,
+        digs: s.pack.all().any(|i| i.kind.digs()),
+        ..pushing
+    };
+    let both = Way {
+        floats: afloat.floats,
+        ..digging
+    };
+    // Gehennom walls some corridors with lava, and a boulder fills others. One line stood shut in by both. Once lava ran
+    // along the tower on both sides, and no square in reach of him was dry.
+    let ways = [on_foot, afloat, pushing, digging, both].map(|way| (way, &dry));
+    let floats = [afloat, both]
+        .into_iter()
+        .filter(|w| wet_too && w.floats)
+        .map(|way| (way, &wet));
+    ways.into_iter()
+        .chain(floats)
+        .find_map(|(way, squares)| {
+            let ways = Reach::new(level, s.hero.at, &way);
+            squares.iter().filter_map(|q| Some((ways.cost(*q)?, *q))).min()
+        })
+        .map(|(_, q)| q)
+}

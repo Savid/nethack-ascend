@@ -1,0 +1,7 @@
+#!/bin/sh
+# What a push must pass beside the tests.
+set -eu
+cd "$(dirname "$0")/.."
+scripts/words
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings

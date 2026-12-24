@@ -1,0 +1,52 @@
+#!/bin/sh
+# Makes dist/: ascend in one file, with NetHack built inside, that runs on any Linux of this machine's kind, and the source of what is in
+# it that asks for that. It needs what cargo needs, docker, and the static C library and the source packages of an Ubuntu.
+set -eu
+cd "$(dirname "$0")/.."
+target=$(uname -m)-unknown-linux-gnu
+work=$PWD/target/whole
+game=$work/nethack
+rm -rf dist "$work"
+mkdir -p dist "$work/source"
+
+# The same source that a player's own machine would build.
+said() { sed -n "s/^const $1: &str = \"\(.*\)\";/\1/p" crates/ascend/src/fetch.rs; }
+curl -fsSL --retry 3 "$(said SOURCE)" -o "$work/source/nethack-src.tgz"
+echo "$(said SUM)  $work/source/nethack-src.tgz" | sha256sum -c
+
+# Linked with all it needs, and with the folder it is started in for its own.
+docker run --rm -i -v "$work:/work" -e "OWNER=$(id -u):$(id -g)" -e "TREE=$(said TREE)" -e "HINTS=$(said HINTS)" alpine:3.23 sh -eu <<'END'
+apk add -q build-base linux-headers ncurses-dev ncurses-static ncurses-terminfo-base
+cd /tmp
+tar xzf /work/source/nethack-src.tgz
+cd "$TREE"
+(cd sys/unix && sh setup.sh "$HINTS")
+for what in luabin all; do make -s -j"$(nproc)" musl=1 HACKDIR=. LFLAGS=-static "$what"; done >/work/build.log 2>&1 || { tail -50 /work/build.log; exit 1; }
+make -s musl=1 HACKDIR=/work/nethack install >>/work/build.log 2>&1
+strip /work/nethack/nethack
+mkdir -p /work/nethack/terminfo/x
+cp "$(find /etc/terminfo /usr/share/terminfo -name xterm-256color | head -n 1)" /work/nethack/terminfo/x/
+chown -R "$OWNER" /work
+END
+
+# The licenses of all that is in the file, which it unpacks beside the game.
+python3 - "$target" >"$game/NOTICE" <<'END'
+import glob, json, os, subprocess, sys
+print(open("NOTICE").read())
+told = subprocess.run(["cargo", "metadata", "--format-version=1", "--locked", "--filter-platform", sys.argv[1]], capture_output=True, check=True)
+for p in json.loads(told.stdout)["packages"]:
+    if p["source"]:
+        print("=" * 100, f'{p["name"]} {p["version"]}: {p["license"]}', sep="\n")
+        for name in sorted(glob.glob(os.path.dirname(p["manifest_path"]) + "/[LCU][ION][CPL]*")):
+            if os.path.isfile(name):
+                print("", open(name).read(), sep="\n")
+print("=" * 100, "The GNU C Library", open("/usr/share/common-licenses/LGPL-2.1").read(), sep="\n")
+END
+(cd "$work/source" && apt-get source -qq --download-only glibc)
+tar cf dist/sources.tar -C "$work/source" .
+
+ASCEND_NETHACK=$game CARGO_PROFILE_RELEASE_STRIP=true RUSTFLAGS="-C target-feature=+crt-static" \
+    cargo build --release --locked -p ascend --features ascend/whole --target "$target"
+cp "target/$target/release/ascend" "dist/ascend-linux-$(uname -m)"
+cp LICENSE "$game/NOTICE" dist/
+ls -l dist

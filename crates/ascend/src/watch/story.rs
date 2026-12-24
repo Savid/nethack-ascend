@@ -1,0 +1,547 @@
+//! What the run has told of itself so far.
+
+use std::collections::{BTreeMap, VecDeque};
+
+use super::words::ROUTE;
+
+pub const COLS: usize = 80;
+pub const ROWS: usize = 24;
+
+/// A cell of NetHack's screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Glyph {
+    pub ch: char,
+    /// The terminal's own ink, then the sixteen.
+    pub ink: u8,
+    pub reversed: bool,
+}
+
+pub type Screen = Box<[[Glyph; COLS]; ROWS]>;
+
+/// How a game stands.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Stand {
+    /// Levels below the surface: 1 is the first, and the five planes above it are 0 to -4.
+    pub depth: i16,
+    /// Which level that is: a branch of the dungeon has others as deep.
+    pub level: u32,
+    pub turn: i64,
+    pub hp: i32,
+    pub hp_max: i32,
+    /// The hero's column and row on the screen.
+    pub at: Option<(u8, u8)>,
+}
+
+/// Where on the hero a thing is worn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    Head,
+    Neck,
+    Body,
+    Cloak,
+    Hands,
+    Shield,
+    Feet,
+    Finger,
+    Weapon,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Thing {
+    pub name: String,
+    pub slot: Slot,
+}
+
+/// A copy, by its set and its number there.
+pub type Who = (u64, usize);
+
+pub enum Event {
+    /// The goals a game has reached.
+    Goals {
+        game: u32,
+        reached: Vec<String>,
+    },
+    /// A game is over, and its goals with it.
+    Lost(u32),
+    /// A game goes on from a moment that was saved, in place of one that came to nothing.
+    Restored,
+    /// Copies are made of the game of a line. Lines play beside one another, and one of them is shown.
+    Set {
+        set: u64,
+        why: &'static str,
+        count: usize,
+        line: u64,
+    },
+    /// The game of a line that is not shown stands so.
+    Beside {
+        line: u64,
+        stand: Stand,
+    },
+    /// The game, or a copy, has played what it was asked.
+    /// With it come the squares the hero was seen on since the last.
+    Played {
+        who: Option<Who>,
+        line: u64,
+        stand: Stand,
+        screen: Screen,
+        keys: String,
+        walked: Vec<(u8, u8)>,
+    },
+    Died {
+        who: Who,
+        cause: String,
+    },
+    /// It has played all it was made for.
+    Back(Who),
+    /// Nobody waits for it any more.
+    Dropped(Who),
+    /// The game goes on as this one.
+    Kept(Who),
+    /// What the hero wears and wields.
+    Worn(Vec<Thing>),
+    /// What the next wish is for, and all that is wished for: how many are held, and how many wanted.
+    Wants {
+        next: String,
+        list: Vec<(String, u32, u32)>,
+    },
+    /// The game was granted a wish for this.
+    Wished(String),
+    Won,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fate {
+    Waiting,
+    Playing,
+    Back,
+    Died,
+    Dropped,
+    Kept,
+}
+
+/// When something came to which depth.
+pub type Trail = Vec<(f64, i16)>;
+
+#[derive(Clone)]
+pub struct Copy {
+    pub fate: Fate,
+    pub since: f64,
+    pub stand: Stand,
+    pub screen: Option<Screen>,
+    pub trail: Trail,
+    /// Whether it never left the level it was made on, which is then the game's own.
+    pub stayed: bool,
+    pub walked: Vec<(u8, u8)>,
+    /// Its least health, and where.
+    pub lowest: Low,
+    /// The turn it was made at.
+    pub from: i64,
+    pub cause: String,
+}
+
+/// The nearest a hero came to death: health, the most it could be, and the depth.
+pub type Low = Option<(i32, i32, i16)>;
+
+fn lower(a: Low, b: Low) -> Low {
+    let part = |l: &(i32, i32, i16)| f64::from(l.0) / f64::from(l.1.max(1));
+    a.into_iter().chain(b).min_by(|a, b| part(a).total_cmp(&part(b)))
+}
+
+/// What the copies left on a square of the game's level.
+#[derive(Clone, Copy, Default)]
+pub struct Trace {
+    pub steps: u32,
+    pub last: f64,
+    pub died: f64,
+}
+
+pub struct Set {
+    pub id: u64,
+    pub why: &'static str,
+    line: u64,
+    /// Whether that is not the one shown.
+    pub aside: bool,
+    /// The keys its copies began with: they tell a fountain from a throne.
+    pub keys: String,
+    /// When one of it was kept, or the last of it was done.
+    pub ended: Option<f64>,
+    pub copies: Vec<Copy>,
+}
+
+impl Set {
+    pub fn count(&self, fate: Fate) -> usize {
+        self.copies.iter().filter(|c| c.fate == fate).count()
+    }
+}
+
+/// Who plays: the hero in words, the god it plays for, and who has the Bell.
+#[derive(Clone, Default)]
+pub struct Hero {
+    pub is: String,
+    pub god: Option<String>,
+    pub nemesis: &'static str,
+}
+
+/// How many sets are remembered whole. Of those before them only the paths are.
+const SETS: usize = 80;
+
+#[derive(Default)]
+pub struct Story {
+    pub now: f64,
+    pub game: Stand,
+    /// The line that is shown, and of each other the way it went and the nearest it came to death.
+    line: u64,
+    beside: BTreeMap<u64, (Trail, Low)>,
+    pub screen: Option<Screen>,
+    /// When the game itself last played.
+    pub moved: f64,
+    pub trail: Trail,
+    /// The ways of copies that left their level, and what became of them.
+    pub paths: Vec<(Trail, f64, Fate)>,
+    /// The goals that a game which still plays has reached, and since when.
+    pub reached: Vec<(String, f64)>,
+    goals: BTreeMap<u32, Vec<String>>,
+    /// The games among those that are over.
+    lost: Vec<u32>,
+    /// When each goal was last reached, by whichever game.
+    when: BTreeMap<String, f64>,
+    pub hero: Hero,
+    /// What is worn, and since when.
+    pub worn: Vec<(Thing, f64)>,
+    /// What was wished for, and when.
+    pub wishes: Vec<(String, f64)>,
+    pub wish: String,
+    /// The wish and the last one granted as they are shown, and since when.
+    pub told: (String, String, f64),
+    pub wants: Vec<(String, u32, u32)>,
+    /// The squares of this level that copies came over, by row and column.
+    pub crowd: Vec<Trace>,
+    /// The way the last copy that was kept went on it, and when.
+    pub way: (Vec<(u8, u8)>, f64),
+    pub lowest: Low,
+    /// All turns that copies played.
+    pub turns: i64,
+    pub causes: Vec<(String, usize)>,
+    pub sets: VecDeque<Set>,
+    pub made: usize,
+    pub died: usize,
+    pub kept: usize,
+    /// What killed the last one that the game named a killer of.
+    pub killer: Option<(String, f64)>,
+    pub won: Option<f64>,
+    /// When a game was last gone back to.
+    pub restored: Option<f64>,
+}
+
+/// Notes a depth. One that stays is kept as it was first and last seen.
+fn step(trail: &mut Trail, at: f64, depth: i16) {
+    match trail[..] {
+        [.., (_, before), ref mut last] if before == depth && last.1 == depth => last.0 = at,
+        _ => trail.push((at, depth)),
+    }
+}
+
+impl Story {
+    pub fn new(hero: Hero) -> Story {
+        Story {
+            hero,
+            ..Story::default()
+        }
+    }
+
+    /// The goal that comes next.
+    pub fn next(&self) -> Option<&'static str> {
+        let reached = |goal: &str| self.reached.iter().any(|(r, _)| r == goal);
+        ROUTE.iter().map(|(goal, _)| *goal).find(|goal| !reached(goal))
+    }
+
+    fn set(&mut self, id: u64) -> Option<&mut Set> {
+        self.sets.iter_mut().rev().find(|s| s.id == id)
+    }
+
+    fn stayed(&self, (set, i): Who) -> bool {
+        let set = self.sets.iter().rev().find(|s| s.id == set);
+        set.and_then(|s| s.copies.get(i))
+            .is_some_and(|c| c.stayed && c.stand.level == self.game.level)
+    }
+
+    fn copy(&mut self, (set, i): Who) -> Option<&mut Copy> {
+        self.set(set)?.copies.get_mut(i)
+    }
+
+    /// The set of the game's own that tells the most of what goes on: the largest that plays, or else the last.
+    pub fn focus(&self) -> Option<&Set> {
+        let told = || self.sets.iter().filter(|s| s.why != "count" && !s.aside);
+        if self.won.is_some() {
+            return told().rev().find(|s| s.count(Fate::Kept) > 0);
+        }
+        let busy = told().filter(|s| s.ended.is_none() && s.count(Fate::Playing) > 0);
+        busy.max_by_key(|s| (s.copies.len(), s.id))
+            .or_else(|| told().next_back())
+    }
+
+    /// The copies that play, or did a moment ago: most sets are over before anybody could read their number. With each comes whether
+    /// it is on the game's own map.
+    pub fn at_play(&self) -> impl Iterator<Item = bool> {
+        let short = |s: &Set| s.ended.is_some_and(|t| self.now - t < 0.3);
+        let sets = self.sets.iter().filter(move |s| s.ended.is_none() || short(s));
+        sets.flat_map(move |s| {
+            let plays = move |c: &&Copy| c.fate == Fate::Playing || short(s) && c.screen.is_some();
+            let here = |c: &Copy| !s.aside && c.stayed && c.stand.level == self.game.level;
+            s.copies.iter().filter(plays).map(here)
+        })
+    }
+
+    /// Whether the game stands still while its copies play.
+    pub fn waits(&self) -> bool {
+        self.won.is_none() && self.now - self.moved > 0.8
+    }
+
+    /// Moves on to `now`. A wish stands for a while: they come faster than anybody reads.
+    pub fn tick(&mut self, now: f64) {
+        const READ: f64 = 0.6;
+        self.now = now;
+        if now - self.told.2 > READ && self.told.0 != self.wish {
+            let got = self.wishes.last().map(|(w, _)| w.clone()).unwrap_or_default();
+            self.told = (self.wish.clone(), got, now);
+        }
+    }
+
+    pub fn take(&mut self, at: f64, event: Event) {
+        if self.won.is_some() {
+            return;
+        }
+        self.now = self.now.max(at);
+        match event {
+            Event::Goals { game, reached } => {
+                // The goals of a game that is over stand till the next one tells of its own.
+                for lost in std::mem::take(&mut self.lost) {
+                    self.goals.remove(&lost);
+                }
+                // A game that comes with goals has them from the one it was copied of.
+                let copied = self.goals.insert(game, reached).is_none();
+                self.count_goals(at, copied);
+            }
+            Event::Restored => self.restored = Some(at),
+            Event::Lost(game) => self.lost.push(game),
+            Event::Set { set, why, count, line } => self.begin(at, set, why, count, line),
+            Event::Beside { line, stand } => {
+                let low = Some((stand.hp, stand.hp_max, stand.depth)).filter(|l| l.1 > 0);
+                let (trail, lowest) = self.other(line);
+                step(trail, at, stand.depth);
+                *lowest = lower(*lowest, low);
+            }
+            Event::Played {
+                who: None,
+                line,
+                stand,
+                screen,
+                ..
+            } => {
+                self.follow(line);
+                step(&mut self.trail, at, stand.depth);
+                self.lowest = lower(
+                    self.lowest,
+                    Some((stand.hp, stand.hp_max, stand.depth)).filter(|l| l.1 > 0),
+                );
+                if stand.level != self.game.level || self.crowd.is_empty() {
+                    self.crowd = vec![Trace::default(); COLS * ROWS];
+                    self.way.0.clear();
+                }
+                (self.game, self.screen, self.moved) = (stand, Some(screen), at);
+            }
+            Event::Played {
+                who: Some(who),
+                stand,
+                screen,
+                keys,
+                walked,
+                ..
+            } => {
+                if let Some(set) = self.set(who.0).filter(|s| s.keys.is_empty()) {
+                    set.keys = keys;
+                }
+                let Some(copy) = self.copy(who) else { return };
+                if copy.fate == Fate::Waiting {
+                    (copy.fate, copy.since) = (Fate::Playing, at);
+                }
+                step(&mut copy.trail, at, stand.depth);
+                copy.lowest = lower(
+                    copy.lowest,
+                    Some((stand.hp, stand.hp_max, stand.depth)).filter(|l| l.1 > 0),
+                );
+                copy.stayed &= stand.level == copy.stand.level;
+                let fresh = if copy.stayed { &walked[..] } else { &[] };
+                copy.walked.extend(fresh);
+                // A menu over the map shows nothing of where it is.
+                if stand.at.is_some() || copy.screen.is_none() {
+                    copy.screen = Some(screen);
+                }
+                copy.stand = Stand {
+                    at: stand.at.or(copy.stand.at),
+                    ..stand
+                };
+                let shared = self.set(who.0).is_some_and(|s| !s.aside) && self.stayed(who);
+                for (x, y) in walked.into_iter().filter(|(_, y)| shared && (1..22).contains(y)) {
+                    if let Some(trace) = self.crowd.get_mut(usize::from(y) * COLS + usize::from(x)) {
+                        (trace.steps, trace.last) = (trace.steps + 1, at);
+                    }
+                }
+            }
+            Event::Died { who, cause } => {
+                if !self.end(at, who, Fate::Died) {
+                    return;
+                }
+                self.died += 1;
+                let own = self.set(who.0).is_some_and(|s| !s.aside) && self.stayed(who);
+                if let Some((x, y)) = self.copy(who).and_then(|c| c.stand.at).filter(|_| own)
+                    && let Some(trace) = self.crowd.get_mut(usize::from(y) * COLS + usize::from(x))
+                {
+                    trace.died = at;
+                }
+                if !cause.is_empty() {
+                    self.copy(who).into_iter().for_each(|c| c.cause.clone_from(&cause));
+                    match self.causes.iter_mut().find(|(c, _)| *c == cause) {
+                        Some((_, n)) => *n += 1,
+                        None => self.causes.push((cause.clone(), 1)),
+                    }
+                    self.killer = Some((cause, at));
+                }
+            }
+            Event::Back(who) => drop(self.end(at, who, Fate::Back)),
+            Event::Dropped(who) => drop(self.end(at, who, Fate::Dropped)),
+            Event::Kept(who) => {
+                self.kept += usize::from(self.set(who.0).is_some_and(|s| !s.aside));
+                self.end(at, who, Fate::Kept);
+                let kept = self
+                    .set(who.0)
+                    .map(|s| (s.aside, s.line, s.copies.get(who.1).and_then(|c| c.lowest)));
+                if let Some((true, line, low)) = kept {
+                    let (_, lowest) = self.other(line);
+                    *lowest = lower(*lowest, low);
+                }
+                if let Some(copy) = self.set(who.0).filter(|s| !s.aside).and_then(|s| s.copies.get(who.1)) {
+                    let (low, stayed) = (copy.lowest, copy.stayed);
+                    let walked = if stayed { copy.walked.clone() } else { Vec::new() };
+                    self.lowest = lower(self.lowest, low);
+                    self.way = (walked, at);
+                }
+                self.set(who.0).into_iter().for_each(|s| s.ended = s.ended.or(Some(at)));
+            }
+            Event::Worn(things) => {
+                let since = |t: &Thing| self.worn.iter().find(|(w, _)| w == t).map_or(at, |(_, since)| *since);
+                self.worn = things
+                    .into_iter()
+                    .map(|t| (since(&t), t))
+                    .map(|(since, t)| (t, since))
+                    .collect();
+            }
+            Event::Wants { next, list } => (self.wish, self.wants) = (next, list),
+            Event::Wished(wish) => self.wishes.push((wish, at)),
+            Event::Won => self.won = Some(at),
+        }
+    }
+
+    /// What is known of a line that is not shown. A new one is a copy of the one that is.
+    fn other(&mut self, line: u64) -> &mut (Trail, Low) {
+        let same = || (self.trail.clone(), self.lowest);
+        self.beside.entry(line).or_insert_with(same)
+    }
+
+    /// Goes over to another line, with the way it went itself.
+    fn follow(&mut self, line: u64) {
+        if line == self.line {
+            return;
+        }
+        if self.line > 0 {
+            let (trail, lowest) = self.other(line).clone();
+            self.beside.remove(&line);
+            let old = (
+                std::mem::replace(&mut self.trail, trail),
+                std::mem::replace(&mut self.lowest, lowest),
+            );
+            self.beside.insert(self.line, old);
+        }
+        self.line = line;
+        self.sets.iter_mut().for_each(|s| s.aside = s.line != line);
+    }
+
+    fn begin(&mut self, at: f64, id: u64, why: &'static str, count: usize, line: u64) {
+        // Its copies are made in parts, and each says it.
+        if count == 0 || self.set(id).is_some() {
+            return;
+        }
+        self.made += count;
+        let copy = Copy {
+            fate: Fate::Waiting,
+            since: at,
+            stand: self.game.clone(),
+            screen: None,
+            trail: vec![(at, self.game.depth)],
+            stayed: true,
+            walked: Vec::new(),
+            lowest: None,
+            from: self.game.turn,
+            cause: String::new(),
+        };
+        let copies = vec![copy; count];
+        self.sets.push_back(Set {
+            id,
+            why,
+            line,
+            aside: self.line > 0 && line != self.line,
+            keys: String::new(),
+            ended: None,
+            copies,
+        });
+        if self.sets.len() > SETS
+            && let Some(old) = self.sets.pop_front()
+        {
+            let left = old
+                .copies
+                .into_iter()
+                .filter(|c| c.trail.iter().any(|(_, d)| *d != c.trail[0].1));
+            self.paths.extend(left.map(|c| (c.trail, c.since, c.fate)));
+        }
+    }
+
+    /// Says what became of a copy, once: one that died stays dead when it is let go of.
+    fn end(&mut self, at: f64, who: Who, fate: Fate) -> bool {
+        let Some(set) = self.sets.iter_mut().rev().find(|s| s.id == who.0) else {
+            return false;
+        };
+        let Some(copy) = set.copies.get_mut(who.1) else {
+            return false;
+        };
+        let over = match copy.fate {
+            Fate::Waiting | Fate::Playing => false,
+            Fate::Back => fate == Fate::Dropped,
+            Fate::Died | Fate::Dropped | Fate::Kept => fate != Fate::Kept,
+        };
+        if over {
+            return false;
+        }
+        if matches!(copy.fate, Fate::Waiting | Fate::Playing) {
+            self.turns += (copy.stand.turn - copy.from).max(0);
+        }
+        (copy.fate, copy.since) = (fate, at);
+        if set.count(Fate::Waiting) + set.count(Fate::Playing) == 0 {
+            set.ended.get_or_insert(at);
+        }
+        true
+    }
+
+    fn count_goals(&mut self, at: f64, copied: bool) {
+        let has = |goal: &String| self.goals.values().any(|goals| goals.contains(goal));
+        self.reached.retain(|(goal, _)| has(goal));
+        for goal in self.goals.values().flatten() {
+            if !self.reached.iter().any(|(reached, _)| reached == goal) {
+                let since = self.when.entry(goal.clone()).or_insert(at);
+                if !copied {
+                    *since = at;
+                }
+                self.reached.push((goal.clone(), *since));
+            }
+        }
+    }
+}

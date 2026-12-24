@@ -1,0 +1,276 @@
+//! The invocation: down to the vibrating square, the relics made clean, and the ritual. It is played whole in copies first.
+//!
+//! The Wizard and the liches call up more than a hero can beat, so it goes through what comes and stops for nothing. Lines that
+//! fought all that stood beside them drank fourteen potions where they had landed, or fought a hundred turns one step from the
+//! square.
+
+use crate::data::Kind;
+use crate::geom::Square;
+use crate::guard::hurt_down;
+use crate::kit::Wish;
+use crate::legs::RELICS;
+use crate::legs::vlad::{DEEPEST, candles, leave_tower};
+use crate::look;
+use crate::map::TrapKind;
+use crate::map::route::{Reach, Way};
+use crate::moves::{CONTROL, clear_head, fit_down, jump, land, obtain, put_on, steady, take_out};
+use crate::play::{Game, Halt, Stop};
+use crate::push::{advance, care, rings, shelter};
+use crate::scout::{Trail, scout};
+use crate::state::{Bless, Item, State};
+
+const COPIES: usize = 16;
+/// The share of HP a copy drinks under.
+const LOW: i32 = 40;
+/// What a level above it counts in steps, where there is no scroll to jump by, and what any level does where there is one.
+const FAR: u32 = 300;
+
+/// Opens the way to the Sanctum, from anywhere in Gehennom with the three relics.
+pub async fn invoke(g: &mut Game) -> Result<(), Halt> {
+    leave_tower(g, DEEPEST).await?;
+    if square(&g.state).is_none() && hurt_down(&g.state) && !g.state.pressed(3) {
+        fit_down(g).await?;
+    }
+    // Only the game may wish. Five lines that set out with no scroll left walked four to eight levels down in 10 to 35 s.
+    if square(&g.state).is_none() && g.state.pack.count(Kind::SCR_TELEPORTATION) == 0 {
+        obtain(g, Wish::stack(3, Bless::Cursed, Kind::SCR_TELEPORTATION)).await?;
+    }
+    // A cursed bag had lost the ring, and 464 copies walked down with the scrolls in hand, for 166 s.
+    if square(&g.state).is_none() && !g.state.steers() {
+        obtain(g, CONTROL).await?;
+    }
+    if square(&g.state).is_none() {
+        // Asked for a level past the vibrating square's, the game says "Sorry..." and lands the hero on that one.
+        let there = |s: &State| s.dungeon.vibrating() == Some(s.hero.place);
+        if !there(&g.state) {
+            match jump(g, DEEPEST).await {
+                Err(Halt::Stopped(_)) if there(&g.state) => {}
+                done => done?,
+            }
+        }
+        // Heroes whose last scroll burned or was stolen were given up here. Copies that step about take no longer than a wish.
+        let mut found = Err(Stop::NoWay(String::new()).into());
+        for reads in [look::reads(&g.state), !look::reads(&g.state)] {
+            if let Err(Halt::Stopped(Stop::Lacks(_) | Stop::NoWay(_))) = found {
+                found = match reads {
+                    true => look::trap(g, TrapKind::VibratingSquare, "the vibrating square")
+                        .await
+                        .map(|_| ()),
+                    false => look::tread(g).await,
+                };
+            }
+        }
+        found?;
+    }
+    if square(&g.state) == Some(g.state.hero.at) {
+        ready(g).await?;
+    }
+    scout(g, COPIES, "invocation", |g, t| Box::pin(open(g, t))).await?;
+    Ok(())
+}
+
+fn square(s: &State) -> Option<Square> {
+    s.level()?.trap_of(TrapKind::VibratingSquare).map(|t| t.at)
+}
+
+/// A copy's whole way, from where the hero stands to the end of the ritual.
+async fn open(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
+    let (mut hopped, mut read) = (false, false);
+    while !g.state.invoked() {
+        let s = &g.state;
+        let way = Way {
+            secrets: true,
+            ..s.way(&[])
+        };
+        let to = square(s);
+        let steps = |to: Square| Reach::new(s.level()?, s.hero.at, &way).cost(to);
+        let jumps = s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
+        // Gehennom has 24 levels at the most.
+        let levels = u32::from(24u8.saturating_sub(s.hero.place.level).max(1));
+        let off = if jumps > 0 { FAR } else { FAR * levels };
+        t.mark(g, to.map_or(off, |to| steps(to).unwrap_or(FAR / 2))).await?;
+        // The guard lets no copy go down hurt.
+        if care(g, if to.is_some() { LOW } else { 50 }).await? {
+            continue;
+        }
+        let Some(to) = to else {
+            // Asked for a level past the vibrating square's, the game says "Sorry..." and lands the hero on that one.
+            jump(g, if jumps > 0 { DEEPEST } else { g.state.depth() + 1 }).await?;
+            continue;
+        };
+        // Every other copy leaves a crowd that has hurt it, and lands somewhere else.
+        if t.index % 2 == 1 && jumps > 1 && g.state.hero.below(70) && g.state.foes_in(1).count() > 2 {
+            jump(g, g.state.depth() - 1).await?;
+            continue;
+        }
+        if g.state.hero.at != to {
+            if !hopped {
+                hopped = true;
+                hop(g, to).await?;
+            } else {
+                approach(g, to, t.idle).await?;
+            }
+            continue;
+        }
+        land(g).await?;
+        ready(g).await?;
+        // What stands beside the hero breaks off its reading. Every other copy beats it before it reads again.
+        if read && t.index.is_multiple_of(2) {
+            steady(g).await?;
+        }
+        read = true;
+        if g.state.hero.at == to {
+            ritual(g).await?;
+        }
+    }
+    Ok(())
+}
+
+/// One move to the square, afloat where rivers of lava leave no other way.
+async fn approach(g: &mut Game, to: Square, idle: u16) -> Result<(), Halt> {
+    let way = Way {
+        secrets: true,
+        ..g.state.way(&[])
+    };
+    match advance(g, to, way, idle).await {
+        Err(Halt::Stopped(Stop::NoWay(_))) if !g.state.hero.floats() && g.state.pack.ring(Kind::RIN_LEVITATION) => {
+            rings(g, &[Kind::RIN_LEVITATION, Kind::RIN_FREE_ACTION]).await
+        }
+        done => done,
+    }
+}
+
+/// Makes the relics fit for the ritual: the candles on, a charge in the Bell, and no curse on any.
+async fn ready(g: &mut Game) -> Result<(), Halt> {
+    if g.state.pack.find(|i| i.kind == RELICS[0]).is_some_and(|i| i.spe < 7) {
+        candles(g).await?;
+    }
+    charge(g).await?;
+    clean(g).await?;
+    clear_head(g).await
+}
+
+/// Puts teleport control on for a [`hop`], and gives the wand's letter. None where there is no wand or ring for one, or the level
+/// has let no one teleport.
+pub async fn aim(g: &mut Game) -> Result<Option<char>, Halt> {
+    if g.state.barred.contains(&g.state.hero.place) {
+        return Ok(None);
+    }
+    let wand = |i: &Item| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0;
+    let letter = match g.state.pack.find(wand).and_then(|i| i.letter) {
+        Some(l) => Some(l),
+        None => take_out(g, wand, 1).await?,
+    };
+    if letter.is_none() {
+        return Ok(None);
+    }
+    clear_head(g).await?;
+    if !g.state.pack.ring(Kind::RIN_TELEPORT_CONTROL) {
+        return Ok(None);
+    }
+    match put_on(g, Kind::RIN_TELEPORT_CONTROL).await {
+        Err(Halt::Stopped(_) | Halt::Refused(_)) => Ok(None),
+        on => on.map(|()| letter),
+    }
+}
+
+/// Teleports onto a square of this level by the wand, teleport control on, where there is one: the walk would be fought. Where
+/// the level or the wand does not let it, the hero is where it was.
+pub async fn hop(g: &mut Game, to: Square) -> Result<(), Halt> {
+    let Some(l) = aim(g).await? else {
+        return Ok(());
+    };
+    match g.keys(format!("z{l}.")).await {
+        Err(Halt::Refused(_)) => return Ok(()),
+        zapped => zapped?,
+    }
+    if g.state.view.prompt.is_none() && g.state.view.status.is_some() {
+        return Ok(());
+    }
+    let from = g.state.hero.at;
+    g.keys(format!("{}.", cursor(from, to))).await
+}
+
+/// The keys that move the game's cursor between two squares, eight a capital.
+fn cursor(from: Square, to: Square) -> String {
+    let along = |a: u8, b: u8, less: &str, more: &str| {
+        let (n, key) = (usize::from(a.abs_diff(b)), if b < a { less } else { more });
+        key.to_uppercase().repeat(n / 8) + &key.repeat(n % 8)
+    };
+    along(from.x, to.x, "h", "l") + &along(from.y, to.y, "k", "j")
+}
+
+/// Whether a relic is cursed, or may be since something cursed what the hero carries.
+fn cursed(s: &State) -> bool {
+    let hexed = s.hero.cursed_turn.is_some();
+    s.pack
+        .items
+        .iter()
+        .any(|i| (i.cursed() || hexed) && RELICS.contains(&i.kind))
+}
+
+/// Lifts the curse from the relics, which would spoil the ritual and raise the dead instead.
+async fn clean(g: &mut Game) -> Result<(), Halt> {
+    for _ in 0..4 {
+        if !cursed(&g.state) {
+            return Ok(());
+        }
+        let lift = |i: &Item| i.is(Kind::SCR_REMOVE_CURSE, Bless::Blessed);
+        let letter = match g.state.pack.find(lift).and_then(|i| i.letter) {
+            Some(l) => Some(l),
+            None => take_out(g, lift, 1).await?,
+        };
+        if let Some(l) = letter {
+            shelter(g).await?;
+            g.keys(format!("r{l}")).await?;
+        } else if !g
+            .state
+            .pack
+            .items
+            .iter()
+            .any(|i| i.cursed() && RELICS.contains(&i.kind))
+        {
+            // Only maybe cursed: the ritual shows it.
+            return Ok(());
+        } else {
+            obtain(g, Wish::stack(2, Bless::Blessed, Kind::SCR_REMOVE_CURSE)).await?;
+        }
+    }
+    Err(Stop::Lacks(Kind::SCR_REMOVE_CURSE.to_string()).into())
+}
+
+/// Charges a Bell that has none left, by a wished scroll. Each ring at the square spends one of three.
+async fn charge(g: &mut Game) -> Result<(), Halt> {
+    let empty = |i: &&Item| i.kind == Kind::BELL_OF_OPENING && i.spe <= 0;
+    let Some(bell) = g.state.pack.items.iter().find(empty).and_then(|i| i.letter) else {
+        return Ok(());
+    };
+    let scroll = |i: &Item| i.kind == Kind::SCR_CHARGING && !i.cursed();
+    if !g.state.pack.all().any(scroll) {
+        obtain(g, Wish::stack(2, Bless::Blessed, Kind::SCR_CHARGING)).await?;
+    }
+    let letter = match g.state.pack.find(scroll).and_then(|i| i.letter) {
+        Some(l) => Some(l),
+        None => take_out(g, scroll, 1).await?,
+    };
+    let l = letter.ok_or_else(|| Stop::Lacks(Kind::SCR_CHARGING.to_string()))?;
+    g.keys(format!("r{l}")).await?;
+    g.answer("want to charge", bell).await.map(|_| ())
+}
+
+/// Lights the Candelabrum, rings the Bell and reads the Book in one go: the Bell's ring counts for five turns.
+async fn ritual(g: &mut Game) -> Result<(), Halt> {
+    let found = |k: Kind| {
+        let item = g.state.pack.find(|i| i.kind == k)?;
+        Some((item.letter?, item.lit))
+    };
+    let [Some((candles, lit)), Some((bell, _)), Some((book, _))] = RELICS.map(found) else {
+        return Err(Stop::Lacks("relic of the invocation".to_owned()).into());
+    };
+    let light = if lit {
+        String::new()
+    } else {
+        format!(r"a{candles}\e\e\e")
+    };
+    g.keys(format!(r"{light}a{bell}\e\e\er{book}")).await
+}

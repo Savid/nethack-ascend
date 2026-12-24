@@ -1,0 +1,411 @@
+//! A stretch of a leg played whole in copies first, each from other dice. The game then plays what the first to come
+//! through played, or, when none did, the best of them up to the best moment it had.
+
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use futures::StreamExt;
+use futures::future::{BoxFuture, Either, select};
+
+use crate::copies::{Harm, harms_between};
+use crate::data::{Class, Kind, Slot};
+use crate::geom::{Place, Square};
+use crate::guard::Refusal;
+use crate::legs::planes::{EARTH, WATER, readings};
+use crate::machine::Step;
+use crate::play::{Game, Halt, Stop};
+use crate::proto::Request;
+use crate::proto::reply::Death;
+use crate::proto::request::WAIT;
+use crate::state::State;
+
+/// The most requests a copy plays on a level, and the most time it has from when its set was begun. Each blow stops the digging on
+/// the Plane of Earth: at 160 requests hale copies ended there well on their way, and a seat with room for one stood for 357 s.
+const MOVES: u16 = 320;
+/// Those on the Plane of Earth, where a pick takes six to a square: a line of a seat with room for 33 copies stood there for 125 s,
+/// all that made for the portal's far corner ending on the way with two thirds of their HP.
+const ROCK: u16 = 640;
+const LONGEST: Duration = Duration::from_secs(25);
+/// How much longer its last request may take.
+const GRACE: Duration = Duration::from_secs(2);
+/// Moves in a row that pass no turn. A fast hero makes some, and more are a way that does not open.
+const IDLE: u16 = 10;
+
+/// One copy's way through a stretch, as far as it has come.
+pub struct Trail {
+    /// The game as the copies were made.
+    pub before: Arc<State>,
+    /// Which copy it is. A stretch may try another way in every other one.
+    pub index: usize,
+    /// Letters it writes, or turns it waits, once it has made `at` moves: how it comes to other dice.
+    waits: u16,
+    at: u16,
+    moves: u16,
+    /// The level of its last mark, and the moves before it came there.
+    level: (Place, u16),
+    /// The turn of its last mark, and the moves since that passed none.
+    turn: i64,
+    pub idle: u16,
+    began: Duration,
+    /// The moments it may be played up to, by their turns.
+    marks: Vec<(i64, Ran)>,
+    /// The Astral Plane's altars that a copy of this moment, or of one before it, found to be another god's, or the squares of an
+    /// earlier plane where one found no portal.
+    pub others: Others,
+    /// Whether the game goes by itself, where no copy may go first: only to the next level.
+    first: bool,
+}
+
+type Others = Arc<Mutex<BTreeSet<Square>>>;
+
+/// A moment a copy may be played up to.
+#[derive(Clone, Copy)]
+struct Ran {
+    /// In steps, more the nearer it is to the end of the stretch and the less it cost.
+    worth: i64,
+    /// How much of the copy's log leads to it.
+    steps: usize,
+    through: bool,
+    /// Whether the hero ends it with HP to spare.
+    fit: bool,
+    /// Whether it died soon after. Its worth is then the turns it had left.
+    doomed: bool,
+    /// Whether it came to where no copy may go first, and the game has to.
+    first: bool,
+}
+
+impl Ran {
+    fn rank(&self) -> (bool, i64) {
+        (!self.doomed, self.worth)
+    }
+
+    /// Whether to play it with no more tries: only one that came through, and not a wreck. Played a part of the way, a line on
+    /// the Astral Plane bled from 188 HP to its death, a turn or two a set, and seats with room for one copy lost 4 lines of 7
+    /// from the invocation that they won with more tries.
+    fn settles(&self) -> bool {
+        self.through && self.worth >= THROUGH - DEAR
+    }
+}
+
+/// What coming through is worth over a moment at the very end: a life saved on the way, and not one near death besides. Where
+/// few come through, the rest of a good moment is worth less than it looks.
+const THROUGH: i64 = 300;
+const ASCENDED: i64 = 1 << 20;
+
+impl Trail {
+    fn new(index: usize, before: Arc<State>, began: Duration, others: Others) -> Trail {
+        Trail {
+            level: (before.hero.place, 0),
+            before,
+            index,
+            waits: (index % 8 + usize::from(index >= 8) + 8 * (index / 32)) as u16,
+            at: (index % 32 / 8 * 3) as u16,
+            moves: 0,
+            turn: 0,
+            idle: 0,
+            began,
+            marks: Vec::new(),
+            others,
+            first: false,
+        }
+    }
+
+    /// Between two moves, `left` steps from the end of the stretch: marks the moment, and ends a copy that goes nowhere.
+    pub async fn mark(&mut self, g: &mut Game, left: u32) -> Result<(), Halt> {
+        if self.first && g.state.hero.place != self.before.hero.place {
+            return Err(Halt::Refused(Refusal::Fishes));
+        }
+        let turn = g.state.hero.turn;
+        // Standing still is no way on.
+        if turn > self.before.hero.turn
+            && let Some(worth) = toll(&self.before, &g.state).map(|cost| -i64::from(left) - cost)
+        {
+            let ran = Ran {
+                worth,
+                steps: g.log().len(),
+                through: false,
+                fit: false,
+                doomed: false,
+                first: false,
+            };
+            self.marks.push((turn, ran));
+        }
+        if self.moves == self.at && self.waits > 0 {
+            let lines = g.state.scrawl(self.waits.into());
+            let lines = lines.map(|keys| Request::keys(format!(r"\e{keys}")));
+            g.play(lines.unwrap_or_else(|| Request::after(self.waits - 1, WAIT)))
+                .await?;
+        }
+        if g.state.hero.place != self.level.0 {
+            self.level = (g.state.hero.place, self.moves);
+        }
+        self.moves += 1;
+        self.idle = if turn == self.turn { self.idle + 1 } else { 0 };
+        self.turn = turn;
+        let most = if g.state.depth() == EARTH { ROCK } else { MOVES };
+        if self.idle > IDLE || self.moves - self.level.1 > most || g.past(self.began, LONGEST) {
+            return Err(Stop::Stuck("the way through".to_owned()).into());
+        }
+        Ok(())
+    }
+}
+
+/// Turns a copy must have lived past a moment for that to be a good one: less, and the hero is about to die there.
+const LIVED: i64 = 6;
+
+impl Trail {
+    /// The best moment of a copy that did not come through.
+    fn best(&self, died: Option<i64>) -> Option<Ran> {
+        let left = |turn: i64| died.map_or(i64::MAX, |end| end - turn);
+        let good = self.marks.iter().filter(|(turn, _)| left(*turn) >= LIVED);
+        // Of two alike, the first.
+        let good = good.map(|(_, ran)| *ran).rev().max_by_key(|ran| ran.worth);
+        good.or_else(|| {
+            let (turn, ran) = self.marks.first()?;
+            let (worth, doomed) = (left(*turn), true);
+            Some(Ran { worth, doomed, ..*ran })
+        })
+    }
+}
+
+/// What the hero of `now` has paid since `before`, in steps it would walk again to have it back. `None` for what no way is
+/// worth.
+fn toll(before: &State, now: &State) -> Option<i64> {
+    let robbed = before.pack.relics().amulet && !now.pack.relics().amulet;
+    // A ritual that was broken off has spent one of the Bell's three charges, and only a finished one is played.
+    let charges = |s: &State| s.pack.charges(Kind::BELL_OF_OPENING);
+    let rung = charges(now) < charges(before) && !now.invoked();
+    // The run ends a game whose hero is as good as dead.
+    if robbed || rung || now.dying().is_some() && before.dying().is_none() {
+        return None;
+    }
+    let mut cost = 0;
+    for harm in harms_between(before, now) {
+        cost += match harm {
+            Harm::LifeSaved => 200,
+            Harm::Deadly(_) => 300,
+            Harm::Levels(n) => 15 * i64::from(n),
+            // One holds the breath of the Plane of Water off, the others a ring on.
+            Harm::Cursed(k) if k.class() == Class::Amulet || k.info().slot == Some(Slot::Gloves) => 30,
+            _ if harm.grave(before.pack.relics()) => 20,
+            _ => 0,
+        };
+    }
+    let short = (50 - share(before, now)).max(0);
+    // The Plane of Water turns those it reaches to water, and no win missed them.
+    let full = |s: &State| i64::from(s.pack.count(Kind::POT_FULL_HEALING) + s.pack.count(Kind::POT_WATER));
+    let drunk = if now.depth() > WATER {
+        full(before) - full(now)
+    } else {
+        0
+    };
+    Some(cost + short * short / 5 + 10 * drunk.max(0))
+}
+
+/// Whether water blanked its scrolls on the way up. With nothing to read for the portals it has the least to do and is the first to
+/// end its way: two seats played such a copy, and searched the Plane of Earth for 40 s and more. It has not come through, and is
+/// played only where nothing better is left. One that read its last on Earth has no more of them blank.
+fn blanked(before: &State, now: &State) -> bool {
+    let blank = |s: &State| s.pack.sum(|i| i.kind == Kind::SCR_BLANK_PAPER);
+    let spent = readings(now) == 0 && readings(before) > 0;
+    before.depth() > 0 && now.depth() >= EARTH && spent && blank(now) > blank(before)
+}
+
+/// The hero's HP in hundredths of the most it had: Death's touch takes the most HP too.
+fn share(before: &State, now: &State) -> i64 {
+    let most = before.hero.hp_max.max(now.hero.hp_max).max(1);
+    i64::from(now.hero.hp) * 100 / i64::from(most)
+}
+
+/// The share of HP to end a stretch with, and how long the copies still playing are waited for once one came through with
+/// less: a game that parts from its copy then has something left to go on with.
+const FLOOR: i64 = 50;
+const PATIENCE: Duration = Duration::from_secs(1);
+
+/// What a copy that came through may have paid for the rest to be stopped at once, and how many that paid more are enough to
+/// choose from.
+const CHEAP: i64 = 25;
+const ENOUGH: usize = 6;
+/// What a copy that came through may have paid at most for no more to be tried: a fifth of its HP left, or a life. In one win's
+/// line 31 of 32 copies died in Water, and the one that came through with 58 of 269 HP died on the Astral Plane.
+const DEAR: i64 = 150;
+/// Copies tried of one moment, in sets of as many as there is room for. No set is begun [`LONGEST`] after the first: a seat with
+/// room for one copy stood still for 100 s before the Sanctum, 25 s a set.
+pub const TRIES: usize = 64;
+
+/// How long a game stands still for want of room for its copies, and how often it asks. In one race the forks of a seat
+/// had none and played on without: 16 of the 19 games that lost the Amulet to the Wizard had made no copy.
+const ROOM: Duration = Duration::from_secs(30);
+/// The fewest copies worth a set, and how long they are waited for where there is room for some. Played from the 18 wins, sets
+/// of 16 ascended in 35 of 36 as sets of 32 did in all, and sets of 8 in 32.
+const FEWEST: usize = 16;
+const SHORT: Duration = Duration::from_secs(2);
+const SOON: Duration = Duration::from_millis(250);
+
+/// Plays `leg` in `n` copies for `why`, and in the game what the best of them played. Answers whether that came through.
+/// Where the best does not settle it, more are tried from other dice, two sets or [`TRIES`] in all, while there is time. Where all
+/// still die the game plays the first turns of one that lived longest: a set made again of the same moment would only die again.
+/// A game that parted from its copy is a stop, and the leg goes on from where that left it, with copies of its own.
+pub async fn scout<F>(g: &mut Game, n: usize, why: &'static str, leg: F) -> Result<bool, Halt>
+where
+    F: for<'g> Fn(&'g mut Game, &'g mut Trail) -> BoxFuture<'g, Result<(), Halt>> + Send + Sync + 'static,
+{
+    let leg = Arc::new(leg);
+    let (mut began, mut best, mut tried) = (g.clock.now(), None, 0);
+    let mut first = None;
+    let others = Others::new(Mutex::new(g.state.course.others.clone()));
+    let most = TRIES.max(2 * n);
+    while tried < most && first.is_none_or(|first| !g.past(first, LONGEST)) {
+        let room = g.machine().room(why);
+        let short = room < n.min(FEWEST);
+        let wait = match (room, g.state.course.short) {
+            (0, _) => ROOM,
+            // It was waited for before, and more never came.
+            (_, true) => Duration::ZERO,
+            _ => SHORT,
+        };
+        if short && !wait.is_zero() && !g.past(began, wait) {
+            g.clock.sleep(SOON).await;
+            continue;
+        }
+        g.state.course.short = short;
+        if room == 0 {
+            break;
+        }
+        let n = n.min(room);
+        first.get_or_insert(g.clock.now());
+        let landed = best_of(g, n, tried, why, leg.clone(), &others, &mut best).await;
+        (g.state.course.others).clone_from(&others.lock().unwrap_or_else(PoisonError::into_inner));
+        if landed {
+            (began, tried) = (g.clock.now(), tried + n);
+            if matches!(&best, Some(Ok((ran, _))) if ran.settles()) {
+                break;
+            }
+        } else if g.past(began, ROOM) {
+            break;
+        } else {
+            g.clock.sleep(SOON).await;
+        }
+    }
+    let mut first = false;
+    match best {
+        Some(Ok((ran, mut log))) => {
+            log.truncate(ran.steps);
+            let same = g.replay(log).await?;
+            first = same && ran.first;
+            if !first {
+                return Ok(same && ran.through);
+            }
+        }
+        Some(Err(halt)) => return Err(halt),
+        None => {}
+    }
+    // With no room for a copy still it is played as it comes.
+    let mut trail = Trail::new(0, Arc::new(g.state.clone()), g.clock.now(), others);
+    trail.first = first;
+    match leg(g, &mut trail).await {
+        Err(Halt::Refused(Refusal::Fishes)) => Ok(false),
+        done => done.map(|()| true),
+    }
+}
+
+/// The copy to play with what it played, or why there is none.
+type Best = Option<Result<(Ran, Vec<Step>), Halt>>;
+
+/// Plays `leg` in the copies from the `first` on, and puts the best of them in `best` if it is better than what is there.
+/// Says whether any landed.
+async fn best_of<F>(
+    g: &Game,
+    n: usize,
+    first: usize,
+    why: &'static str,
+    leg: Arc<F>,
+    others: &Others,
+    best: &mut Best,
+) -> bool
+where
+    F: for<'g> Fn(&'g mut Game, &'g mut Trail) -> BoxFuture<'g, Result<(), Halt>> + Send + Sync + 'static,
+{
+    let (before, began) = (Arc::new(g.state.clone()), g.clock.now());
+    let others = others.clone();
+    let set = g.copies(n, why, move |i, c| {
+        let (leg, before, others) = (leg.clone(), before.clone(), others.clone());
+        Box::pin(async move {
+            c.copy = true;
+            // What came to nothing in the game says nothing of the copy.
+            c.state.course.idle = 0;
+            let mut trail = Trail::new(first + i, before, began, others);
+            let end = leg(c, &mut trail).await;
+            let left = share(&trail.before, &c.state);
+            let through = |worth| Ran {
+                worth,
+                steps: c.log().len(),
+                through: true,
+                fit: left >= FLOOR,
+                doomed: false,
+                first: matches!(end, Err(Halt::Refused(Refusal::Fishes))),
+            };
+            let ran = match &end {
+                Ok(()) | Err(Halt::Refused(Refusal::Fishes)) => {
+                    toll(&trail.before, &c.state).map(|cost| match blanked(&trail.before, &c.state) {
+                        true => Ran {
+                            through: false,
+                            ..through(0)
+                        },
+                        false => through(THROUGH - cost),
+                    })
+                }
+                Err(Halt::Over(Death::Ascended)) => Some(through(ASCENDED + left)),
+                Err(Halt::Over(_)) => trail.best(Some(c.state.hero.turn)),
+                Err(_) => trail.best(None),
+            };
+            ran.ok_or(match end {
+                Err(halt @ Halt::Stopped(_)) => halt,
+                _ => Stop::Stuck(why.to_owned()).into(),
+            })
+        })
+    });
+    // One that never answers held a small set for 45 s.
+    let mut set = set.within(LONGEST + GRACE);
+    let (mut landed, mut through) = (false, 0);
+    let mut patience = None;
+    loop {
+        let next = match &mut patience {
+            None => set.next().await,
+            Some(end) => match select(set.next(), end).await {
+                Either::Left((t, _)) => t,
+                Either::Right(_) => None,
+            },
+        };
+        let Some(t) = next else { break };
+        landed = true;
+        // One that never answers held a game on the climb for 45 s, none of the others being worth it.
+        if 8 * set.len() <= n {
+            set.hurry();
+        }
+        let ran = match t.out {
+            Ok(ran) => ran,
+            Err(halt) => {
+                best.get_or_insert(Err(halt));
+                continue;
+            }
+        };
+        if !matches!(best, Some(Ok((b, _))) if b.rank() >= ran.rank()) {
+            *best = Some(Ok((ran, t.log)));
+        }
+        // Enough is the first that came through at little cost, or a few that did at more.
+        through += usize::from(ran.through);
+        if ran.through {
+            set.hurry();
+        }
+        let cheap = ran.through && ran.worth >= THROUGH - CHEAP;
+        if cheap && ran.fit || ran.worth >= ASCENDED || through >= ENOUGH {
+            break;
+        }
+        if cheap && patience.is_none() {
+            patience = Some(g.clock.sleep(PATIENCE));
+        }
+    }
+    landed
+}
