@@ -3,7 +3,8 @@
 # rest. It needs what cargo needs, which has a C compiler and make with it.
 set -eu
 cd "$(dirname "$0")/.."
-# When NetHack says it was built.
+# When NetHack says it was built, and no other time: the same source then makes the same file.
+export ZERO_AR_DATE=1
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
 # The oldest macOS that it is to run on.
 export MACOSX_DEPLOYMENT_TARGET=12.0
@@ -27,7 +28,9 @@ hints=$(said MACOS)
     for what in luabin all; do makes -j4 HACKDIR=. "$what" || makes HACKDIR=. "$what" || exit 1; done
     makes HACKDIR="$game" install
 ) >"$work/build.log" 2>&1 || { tail -50 "$work/build.log"; exit 1; }
-cc -O2 -dynamiclib crates/ascend/src/system/copies.c -o "$game/copies.dylib"
+cc -O2 -dynamiclib -install_name copies.dylib crates/ascend/src/system/copies.c -o "$game/copies.dylib"
+# Its debug symbols name the folder it was built in. The others are asked for by copies.c.
+strip -S "$game/nethack"
 if otool -L "$game/nethack" "$game/copies.dylib" | grep "^\s" | grep -vE "/usr/lib/|/System/|copies.dylib"; then
     echo "It needs these, which a Mac may lack" >&2
     exit 1
