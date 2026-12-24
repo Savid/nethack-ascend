@@ -90,6 +90,16 @@ pub fn square(p: Pos) -> Square {
     Square::new(p.x + 1, p.y - 1)
 }
 
+/// Whether a place on the screen is a square of the game, which has none for the map's last column.
+fn on_level(p: Pos) -> bool {
+    p.on_map() && usize::from(p.x) + 1 < COLS
+}
+
+/// The squares beside one on the screen, each with the key that steps there.
+pub fn beside(p: Pos) -> impl Iterator<Item = (u8, Pos)> {
+    p.neighbours().filter(|(_, q)| on_level(*q))
+}
+
 pub fn shown(s: Square) -> Pos {
     Pos::new(s.y + 1, s.x - 1)
 }
@@ -283,14 +293,14 @@ impl Ground {
         // Of what blocks the way beside it the hero is sure.
         let airy = planes && matches!(self.place.level, 2 | 4);
         if let Some(h) = hero.filter(|_| !blind && !view.engulfed && !airy) {
-            for (_, p) in h.neighbours().filter(|(_, p)| view.ch(*p) == ' ') {
+            for (_, p) in beside(h).filter(|(_, p)| view.ch(*p) == ' ') {
                 if self.cells[square(p).cell()].0 == UNSEEN {
                     self.set(news, square(p), ROCK, 0);
                 }
             }
             let at = square(h);
             if self.typ(at) == UNSEEN {
-                let near = |ch: char| h.neighbours().filter(|(_, p)| view.ch(*p) == ch).count();
+                let near = |ch: char| beside(h).filter(|(_, p)| view.ch(*p) == ch).count();
                 let hall = near('#') > 0 && near('.') == 0;
                 self.set(news, at, if hall { CORRIDOR } else { ROOM }, 0);
             } else if matches!(self.typ(at), ROCK | 1..=12) {
@@ -318,17 +328,14 @@ impl Ground {
     fn doorway(&self, view: &View, p: Pos) -> bool {
         let wall = |dy, dx| {
             p.step(dy, dx).is_some_and(|q| {
-                q.on_map() && (matches!(view.ch(q), '|' | '-' | '+') || (1..=12).contains(&self.typ(square(q))))
+                on_level(q) && (matches!(view.ch(q), '|' | '-' | '+') || (1..=12).contains(&self.typ(square(q))))
             })
         };
         // From the corridor that leads to it, the walls beside it are not seen.
-        let corridor = || {
-            p.neighbours()
-                .any(|(_, q)| view.ch(q) == '#' || self.typ(square(q)) == CORRIDOR)
-        };
+        let corridor = || beside(p).any(|(_, q)| view.ch(q) == '#' || self.typ(square(q)) == CORRIDOR);
         let dark = |dy, dx| {
             p.step(dy, dx)
-                .is_none_or(|q| !q.on_map() || view.ch(q) == ' ' && self.typ(square(q)) == UNSEEN)
+                .is_none_or(|q| !on_level(q) || view.ch(q) == ' ' && self.typ(square(q)) == UNSEEN)
         };
         let shut_in = |dy, dx| (wall(dy, dx) || dark(dy, dx)) && (wall(-dy, -dx) || dark(-dy, -dx));
         wall(0, -1) && wall(0, 1)
@@ -339,8 +346,8 @@ impl Ground {
 
     /// Whether the ground beside a square is seen.
     fn lit_beside(&self, view: &View, p: Pos) -> bool {
-        let seen = |q: Pos| q.x + 1 < COLS as u8 && (matches!(view.ch(q), '.' | '#') || self.typ(square(q)) == ROOM);
-        p.neighbours().any(|(_, q)| seen(q))
+        let seen = |q: Pos| matches!(view.ch(q), '.' | '#') || self.typ(square(q)) == ROOM;
+        beside(p).any(|(_, q)| seen(q))
     }
 
     /// The ground under a thing: what was seen there before, or floor.
@@ -525,5 +532,21 @@ fn whose(shade: Shade) -> u8 {
         Base::White => 3,
         Base::Magenta => 4,
         _ => 2,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use nethack::geom::ROWS;
+
+    use super::*;
+
+    /// A Knight stood in the corner that the map's last column makes with its last row, and each look at her ended the copy that looked.
+    #[test]
+    fn a_corner_has_only_the_games_own_squares_beside_it() {
+        let corner = shown(Square::new(COLS as u8 - 1, ROWS as u8 - 1));
+        let cells: Vec<usize> = beside(corner).map(|(_, p)| square(p).cell()).collect();
+        assert_eq!(cells.len(), 3);
+        assert!(cells.iter().all(|c| *c < CELLS && c % COLS != 0));
     }
 }

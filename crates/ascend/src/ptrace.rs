@@ -219,14 +219,25 @@ fn hold(pid: i32) -> Result<Stopped> {
     let opts = libc::PTRACE_O_TRACEFORK | libc::PTRACE_O_TRACECLONE;
     pt(libc::PTRACE_SEIZE, pid, 0, opts as usize)?;
     pt(libc::PTRACE_INTERRUPT, pid, 0, 0)?;
-    stopped(pid)?;
+    // A signal may stop it first, as when its terminal's size has just changed. That goes on to the game, and its own stop follows.
+    let mut st = stopped(pid)?;
+    while st >> 16 != libc::PTRACE_EVENT_STOP {
+        pt(libc::PTRACE_CONT, pid, 0, libc::WSTOPSIG(st) as usize)?;
+        st = stopped(pid)?;
+    }
     let mut at = regs(pid)?;
-    // The wait starts over in the parent and in each child, as after any interrupted call. A game stopped again before it ran on
-    // from the last fork is in that form already.
-    let waits = |nr: u64| WAITS.iter().any(|w| *w as u64 == nr);
-    if waits(at.orig_rax) {
+    // The wait starts over in the parent and in each child, as after any interrupted call. A call that was answered must not run again:
+    // a game that starts reads its own files too.
+    let keys = |nr: u64| WAITS.iter().any(|w| *w as u64 == nr) && (nr != libc::SYS_read as u64 || at.rdi == 0);
+    let cut = (512..=516).contains(&(at.rax as i64).wrapping_neg());
+    // A game stopped again before it ran on from the last fork is in that form already. One at work may have such a number there too.
+    let again = || {
+        let mut code = [0; 2];
+        mem(pid, at.rip, &mut code, false).is_ok() && code == [0x0f, 0x05]
+    };
+    if keys(at.orig_rax) && cut {
         (at.rip, at.rax, at.orig_rax) = (at.rip - 2, at.orig_rax, u64::MAX);
-    } else if at.orig_rax != u64::MAX || !waits(at.rax) {
+    } else if at.orig_rax != u64::MAX || !keys(at.rax) || !again() {
         pt(libc::PTRACE_DETACH, pid, 0, 0)?;
         return Err(Error::other(format!(
             "the game is not at a key wait: system call {}",

@@ -98,6 +98,9 @@ impl Rules for Race {
 
     fn save(&self, point: &str, printed: &Reply) -> Result<Option<Box<RawValue>>, String> {
         let text = printed_text(printed)?;
+        if text.is_empty() {
+            return Ok(None);
+        }
         let [name, version, bytes] = text.lines().collect::<Vec<_>>()[..] else {
             return Err("the save is not three lines".to_owned());
         };

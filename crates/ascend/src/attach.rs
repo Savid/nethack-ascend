@@ -183,6 +183,22 @@ pub fn fits(tty: &Path) -> Result<libc::winsize> {
     Ok(is)
 }
 
+/// Removes the level files in `play` of games that were killed, which are those of the processes that are `gone`. NetHack counts them as
+/// played for three days, and starts no more than ten.
+pub fn erase(play: &Path, gone: impl Fn(i32) -> bool) -> Result<()> {
+    for entry in std::fs::read_dir(play)?.flatten() {
+        if entry.path().extension().is_some_and(|e| e == "0")
+            && let Ok(first) = std::fs::read(entry.path())
+            && let Some(pid) = first.first_chunk().map(|p| i32::from_ne_bytes(*p)).filter(|p| gone(*p))
+        {
+            for file in locks(play, pid)? {
+                std::fs::remove_file(play.join(file))?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Has a game draw all of its screen anew, which takes no time in it. NetHack 5.0.1 looks at how big its terminal is only once it has
 /// got a key.
 const REDRAW: &[u8] = b"\x12";
@@ -356,6 +372,11 @@ impl Attached {
     fn ask(&self, ask: Ask) -> Result<()> {
         let asks = self.asks.as_ref().ok_or_else(|| Error::other("the game is not held"))?;
         asks.send(ask).map_err(|_| Error::other("the game is not held"))
+    }
+
+    /// How many rows its terminal has, whatever the game is told.
+    pub fn rows(&self) -> u16 {
+        self.was.map_or(ROWS, |was| was.ws_row)
     }
 
     /// The first copy of it, which the others are made of.

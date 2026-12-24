@@ -9,6 +9,9 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
+use crate::attach::erase;
+use crate::show::busy;
+
 /// It won 20 random heroes here before it was written in. The sum is the one its makers list (`v501/md5sums.txt`, which are SHA-256).
 const VERSION: [u32; 3] = [5, 0, 1];
 const SOURCE: &str = "https://www.nethack.org/download/5.0.1/nethack-501-src.tgz";
@@ -60,6 +63,7 @@ pub fn game(pick: bool) -> Result<Command> {
             build(&home, &play)?;
         }
     }
+    erase(&play, |pid| !Path::new(&format!("/proc/{pid}")).exists())?;
     let options = home.join("options");
     if !options.exists() {
         std::fs::write(&options, OPTIONS)?;
@@ -97,8 +101,9 @@ fn build(home: &Path, play: &Path) -> Result<()> {
     let work = home.join("build");
     let _ = std::fs::remove_dir_all(&work);
     std::fs::create_dir_all(&work)?;
-    println!("Fetching NetHack {version} from nethack.org");
-    let source = fetch(SOURCE, Duration::from_secs(600))?;
+    let source = busy(&format!("Fetching NetHack {version} from nethack.org"), || {
+        fetch(SOURCE, Duration::from_secs(600))
+    })?;
     let sum: String = Sha256::digest(&source).iter().map(|b| format!("{b:02x}")).collect();
     if sum != SUM {
         return Err(Error::other(format!(
@@ -133,23 +138,24 @@ fn build(home: &Path, play: &Path) -> Result<()> {
             wrong.join("\n")
         )))
     };
-    println!("Building it");
-    run("tar", &["xzf", "-"], &work, Some(&source))?;
     let tree = work.join(TREE);
-    run("sh", &["setup.sh", HINTS], &tree.join("sys/unix"), None)?;
-    let jobs = format!("-j{}", std::thread::available_parallelism()?);
     // The game knows its folder by name from the first, and is moved there once all of it is made.
     let made = work.join("made");
-    let place = format!("HACKDIR={}", play.display());
-    // Its makefiles do not say that the game is linked with Lua, and jobs side by side may come to that too early.
-    run("make", &[&jobs, &place, "luabin"], &tree, None)?;
-    run("make", &[&jobs, &place, "all"], &tree, None)?;
-    run(
-        "make",
-        &[&format!("HACKDIR={}", made.display()), "install"],
-        &tree,
-        None,
-    )?;
+    busy("Building it, once", || {
+        run("tar", &["xzf", "-"], &work, Some(&source))?;
+        run("sh", &["setup.sh", HINTS], &tree.join("sys/unix"), None)?;
+        let jobs = format!("-j{}", std::thread::available_parallelism()?);
+        let place = format!("HACKDIR={}", play.display());
+        // Its makefiles do not say that the game is linked with Lua, and jobs side by side may come to that too early.
+        run("make", &[&jobs, &place, "luabin"], &tree, None)?;
+        run("make", &[&jobs, &place, "all"], &tree, None)?;
+        run(
+            "make",
+            &[&format!("HACKDIR={}", made.display()), "install"],
+            &tree,
+            None,
+        )
+    })?;
     std::fs::rename(&made, play)?;
     std::fs::remove_dir_all(&work)?;
     std::fs::remove_file(&log)?;

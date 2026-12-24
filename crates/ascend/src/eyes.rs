@@ -30,7 +30,7 @@ use serde_json::{Value, json};
 
 use around::{Around, Since};
 use deeds::Deeds;
-use ground::{Ground, News, shown, square};
+use ground::{Ground, News, beside, shown, square};
 use item::Thing;
 use pack::{Pack, takes_out};
 use peek::{Cost, Peek, page};
@@ -479,9 +479,7 @@ impl Eyes {
         }
         // A step that takes no time and says nothing met rock.
         let still = !new_level && turns == 0 && before.at == self.now.at && late.messages.is_empty();
-        let steps = shown(self.now.at)
-            .neighbours()
-            .find(|(key, _)| late.keys.ends_with(char::from(*key)));
+        let steps = beside(shown(self.now.at)).find(|(key, _)| late.keys.ends_with(char::from(*key)));
         if let Some((_, to)) = steps.filter(|(_, to)| still && peek.view().ch(*to) == ' ') {
             g.rock(&mut news, square(to));
         }

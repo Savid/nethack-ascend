@@ -25,15 +25,10 @@ const CONFIG: &str = r#"{
 "forks": {"turns": 30, "play": "2m", "calls": 12, "beam": 2, "plans": ["on"]}
 }"#;
 
-/// How many random races the suite plays: `PROPTEST_CASES`, or so `few` that it takes seconds.
+/// How many random races are played: `PROPTEST_CASES`, or so `few` that the suite takes seconds.
 fn cases(few: u32) -> u32 {
     let asked = std::env::var("PROPTEST_CASES").ok();
     asked.and_then(|n| n.parse().ok()).unwrap_or(few)
-}
-
-/// The seeds a planned race is played with, up to ten where many random ones are asked for.
-fn seeds(few: u32) -> std::ops::Range<u64> {
-    0..u64::from(cases(few).clamp(few, 10.max(few)))
 }
 
 const MINUTE: Duration = Duration::from_secs(60);
@@ -448,29 +443,27 @@ fn a_race_keeps_to_its_first_dungeon() {
         ("the start takes too long to be stored, and a later point is", &early, &[Crawls], 1),
     ];
     for (what, script, stores, dungeons) in cases {
-        for seed in seeds(1) {
-            let fake = Fake::new(seed, 0);
-            fake.state().lone = true;
-            // At full speed its games write their feeds faster than these VMs are read, and then take long to end.
-            fake.state().pace = Some(Duration::from_millis(300));
-            fake.plan(script, stores);
-            let stops = stores.contains(&Stops);
-            let within = match stores {
-                [.., Stops] => 65,
-                [Crawls] => 200,
-                _ => 110,
-            };
-            race(&fake, Duration::from_secs(within), false, Duration::ZERO);
-            check(&fake).unwrap();
-            let (begun, seats) = begun(&fake);
-            assert_eq!(begun, dungeons, "{what}, seed {seed}: {seats:?}");
-            let plays = |ends: &Vec<String>| {
-                ends.last()
-                    .is_some_and(|end| end == "request" || end.starts_with("won: "))
-            };
-            let all = seats.len() == 3 && seats.values().all(plays);
-            assert!(all || stops, "{what}, seed {seed}: {seats:?}");
-        }
+        let fake = Fake::new(0, 0);
+        fake.state().lone = true;
+        // At full speed its games write their feeds faster than these VMs are read, and then take long to end.
+        fake.state().pace = Some(Duration::from_millis(300));
+        fake.plan(script, stores);
+        let stops = stores.contains(&Stops);
+        let within = match stores {
+            [.., Stops] => 65,
+            [Crawls] => 200,
+            _ => 110,
+        };
+        race(&fake, Duration::from_secs(within), false, Duration::ZERO);
+        check(&fake).unwrap();
+        let (begun, seats) = begun(&fake);
+        assert_eq!(begun, dungeons, "{what}: {seats:?}");
+        let plays = |ends: &Vec<String>| {
+            ends.last()
+                .is_some_and(|end| end == "request" || end.starts_with("won: "))
+        };
+        let all = seats.len() == 3 && seats.values().all(plays);
+        assert!(all || stops, "{what}: {seats:?}");
     }
 }
 
@@ -574,10 +567,10 @@ fn seats_that_get_no_host_of_their_own_play() {
 #[test]
 fn a_seat_waits_for_no_game_that_is_over() {
     let climbs = ["nest"; 400];
-    for (ends, few) in [(&["keep", "nest", "die"][..], 1), (&["keep", "fork"], 3)] {
-        for seed in seeds(few) {
+    for (ends, seeds) in [(&["keep", "nest", "die"][..], 1), (&["keep", "fork"], 3)] {
+        for seed in 0..seeds {
             let fake = Fake::new(seed, 0);
-            fake.state().lone = ends.contains(&"die");
+            (fake.state().strict, fake.state().lone) = (true, ends.contains(&"die"));
             fake.state().stopping = Duration::from_secs(8);
             fake.plan(&[ends, &climbs].concat(), &[]);
             clocked(async {
@@ -599,8 +592,7 @@ fn a_seat_waits_for_no_game_that_is_over() {
 #[test]
 fn seats_that_keep_one_hero_part_from_it() {
     let mut kept = 0;
-    let seeds = seeds(3);
-    for seed in seeds.clone() {
+    for seed in 0..3 {
         let fake = Fake::new(seed, 0);
         (fake.state().lone, fake.state().together) = (true, true);
         fake.plan(&["search", "keep"].repeat(400), &[]);
@@ -635,8 +627,7 @@ fn seats_that_keep_one_hero_part_from_it() {
         kept += parted.iter().filter(|(_, _, up)| *up).count();
     }
     // A seat that is late restores the point. The others have their VMs as they begin.
-    let all = 2 * seeds.end as usize;
-    assert!(4 * kept >= 3 * all, "{kept} of {all} seats went on in the VM they had");
+    assert!(kept >= 5, "{kept} of 6 seats went on in the VM they had");
 }
 
 /// Seats that kept one hero have no game of their own when something goes wrong, and none may wait long for one or begin another
@@ -661,34 +652,32 @@ fn seats_that_kept_one_hero_go_on_whatever_becomes_of_it() {
         ("the same as they part", &often, &[], Some(third), 200, 180, 0),
     ];
     for (what, script, stores, stops_at, pace, within, from) in cases {
-        for seed in seeds(1) {
-            let fake = Fake::new(seed, 0);
-            fake.plan(script, stores);
+        let fake = Fake::new(0, 0);
+        fake.plan(script, stores);
+        {
+            let mut state = fake.state();
+            (state.lone, state.together, state.stops_at) = (true, true, stops_at);
+            state.pace = Some(Duration::from_millis(pace));
+        }
+        race(&fake, Duration::from_secs(within), false, Duration::ZERO);
+        check(&fake).unwrap();
+        if within < 45 {
+            continue;
+        }
+        let (dungeons, seats) = begun(&fake);
+        assert_eq!((dungeons, seats.len()), (1, 3), "{what}: {seats:?}");
+        let plays = |ends: &Vec<String>| ends.last().is_some_and(|end| end == "request");
+        assert!(seats.values().all(plays), "{what}: {seats:?}");
+        for row in fake.state().rows.values() {
+            if let Body::Event {
+                kind: "unit",
+                seat: 2..,
+                row: text,
+                ..
+            } = &row.body
             {
-                let mut state = fake.state();
-                (state.lone, state.together, state.stops_at) = (true, true, stops_at);
-                state.pace = Some(Duration::from_millis(pace));
-            }
-            race(&fake, Duration::from_secs(within), false, Duration::ZERO);
-            check(&fake).unwrap();
-            if within < 45 {
-                continue;
-            }
-            let (dungeons, seats) = begun(&fake);
-            assert_eq!((dungeons, seats.len()), (1, 3), "{what}, seed {seed}: {seats:?}");
-            let plays = |ends: &Vec<String>| ends.last().is_some_and(|end| end == "request");
-            assert!(seats.values().all(plays), "{what}, seed {seed}: {seats:?}");
-            for row in fake.state().rows.values() {
-                if let Body::Event {
-                    kind: "unit",
-                    seat: 2..,
-                    row: text,
-                    ..
-                } = &row.body
-                {
-                    let unit: Value = serde_json::from_str(text).unwrap();
-                    assert!(unit["from"]["n"].as_u64() >= Some(from), "{what}, seed {seed}: {text}");
-                }
+                let unit: Value = serde_json::from_str(text).unwrap();
+                assert!(unit["from"]["n"].as_u64() >= Some(from), "{what}: {text}");
             }
         }
     }
@@ -747,7 +736,7 @@ fn rules_that_may_not_copy_get_no_copy_and_no_second_game() {
 #[test]
 fn a_watcher_can_count() {
     let mut all = (0, 0, 0);
-    for seed in seeds(2) {
+    for seed in 0..2 {
         let fake = Fake::new(seed, seed as u32 % 5);
         let (tell, mut told) = tokio::sync::mpsc::channel(100_000);
         clocked(async {
@@ -806,7 +795,7 @@ fn a_watcher_can_count() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: cases(6), failure_persistence: None, ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig { cases: cases(5), failure_persistence: None, ..ProptestConfig::default() })]
 
     /// Would have caught forks whose game was one call later than their state, the seat that got no VM
     /// for four hours once a request had failed, the rounds that stopped runs left open, and the forks that

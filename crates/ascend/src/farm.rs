@@ -18,6 +18,7 @@ use tokio::time::Instant;
 use crate::attach::Theirs;
 use crate::queue::{Queue, Rank};
 use crate::session::{Answer, Session};
+use crate::show::Show;
 
 /// A place's game; none before it is started.
 type Slot = Arc<Mutex<Option<Session>>>;
@@ -109,17 +110,19 @@ struct Shared {
     cores: Arc<Queue>,
     /// The game somebody started that is to be won.
     theirs: Arc<Theirs>,
-    stage: Option<Stage>,
+    stage: Option<Arc<Show>>,
     /// The game that won, as it stood before its last keys, and those keys.
     won: Mutex<Option<(Session, Vec<u8>)>>,
-    /// When the last picture was taken.
+    /// When the last picture of the first line was taken.
     drawn: Mutex<Instant>,
+    /// The copy that is shown while that stands still, and when it was last.
+    watched: Mutex<(Id, Instant)>,
 }
 
-/// Takes the picture of the first line's game when it has come on.
-pub type Stage = Arc<dyn Fn(&[u8]) + Send + Sync>;
 /// How long a picture stands at least.
 const STANDS: Duration = Duration::from_millis(50);
+/// How long the first line's game may stand still before a copy is shown in its place.
+const STILL: Duration = Duration::from_secs(1);
 
 /// What a game's place is asked to play.
 #[derive(Deserialize)]
@@ -147,7 +150,7 @@ fn step(session: &mut Session, step: &Step) -> (Answer, bool) {
 
 impl Farm {
     /// Copies of `theirs`, `places` of which play at once.
-    pub fn new(theirs: Arc<Theirs>, places: usize, stage: Option<Stage>) -> Farm {
+    pub fn new(theirs: Arc<Theirs>, places: usize, stage: Option<Arc<Show>>) -> Farm {
         Farm(Arc::new(Shared {
             image: image(),
             vms: Mutex::default(),
@@ -158,6 +161,7 @@ impl Farm {
             stage,
             won: Mutex::default(),
             drawn: Mutex::new(Instant::now()),
+            watched: Mutex::new((Id::new(), Instant::now())),
         }))
     }
 
@@ -178,7 +182,23 @@ impl Farm {
         if first.as_deref() == Some(vm) && drawn.elapsed() >= STANDS {
             *drawn = Instant::now();
             if let Ok(Some(picture)) = session.game().picture() {
-                stage(&picture);
+                stage.picture(&picture, false);
+            }
+        }
+    }
+
+    /// Shows a copy while the first line's game stands still: the same one as long as it plays on.
+    fn peeks(&self, vm: &str, session: &mut Session) {
+        let Some(stage) = &self.0.stage else { return };
+        if held(&self.0.drawn).elapsed() < STILL {
+            return;
+        }
+        let mut watched = held(&self.0.watched);
+        let stands = if watched.0 == vm { 2 * STANDS } else { STILL / 2 };
+        if watched.1.elapsed() >= stands {
+            *watched = (vm.to_owned(), Instant::now());
+            if let Ok(Some(picture)) = session.game().picture() {
+                stage.picture(&picture, true);
             }
         }
     }
@@ -310,6 +330,9 @@ impl Farm {
                 held(past).played.push((one.request.clone(), answer.clone()));
             }
             played.push(answer);
+            if is_copy {
+                self.peeks(id, session);
+            }
             if is_copy
                 && session.place() != place
                 && let Some(stands) = session.fork(1).ok().and_then(|mut one| one.pop())

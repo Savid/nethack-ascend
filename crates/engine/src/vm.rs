@@ -873,7 +873,7 @@ impl Handle {
         let (made, fleet, berth, seated) = (forked.ids.len(), vm.fleet.clone(), vm.berth.clone(), self.seated());
         if let Some((tries, nth)) = set.tries() {
             tries.landed(nth, made);
-            tries.lost(nth, n - made, Fate::Refused);
+            tries.lost(nth, n.saturating_sub(made), Fate::Refused);
         }
         let slots: Vec<Arc<Slot>> = slots.into_iter().map(Arc::new).collect();
         let landing = slots.clone();
@@ -938,7 +938,7 @@ impl Machine for Handle {
             if let Some(tried) = &self.tried {
                 match &replies {
                     Ok((replies, _)) => {
-                        tried.played(steps[..replies.len()].iter().map(|step| step.request.clone()));
+                        tried.played(steps.iter().zip(replies).map(|(step, _)| step.request.clone()));
                         // From 3 up its game is over.
                         if replies.last().is_some_and(|(reply, _)| reply.code >= 3) {
                             tried.lost(Fate::Died);

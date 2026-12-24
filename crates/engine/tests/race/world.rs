@@ -168,6 +168,8 @@ pub struct State {
     trips: bool,
     /// Whether there is one seat.
     pub solo: bool,
+    /// Whether no game may wait for one that does not play. One may for a while, whose forks or point are being made.
+    pub strict: bool,
     /// Whether games are never forked.
     pub lone: bool,
     /// Whether the seats keep one hero until it has come some way.

@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::Duration;
 
-use crate::attach::{begun, fits, parent, running};
+use crate::attach::{begun, erase, fits, parent, running};
 use crate::ptrace;
 
 /// Has the terminal's keys and its Ctrl-C go to the processes of `group`.
@@ -113,7 +113,7 @@ impl Child {
                     let won;
                     (told, won) = win(game, options)?;
                     if !won && finish {
-                        self.quit()?;
+                        self.quit(game)?;
                         std::io::stderr().write_all(&told)?;
                         return Err(Error::other("the game was left there. Call it again for another"));
                     }
@@ -141,12 +141,14 @@ impl Child {
         Ok(())
     }
 
-    /// Ends the game where it stands, with nothing saved, and leaves the terminal as it was before.
+    /// Ends the game, whose process is `game`, where it stands, with nothing saved, and leaves the terminal as it was before.
     #[allow(unsafe_code)]
-    fn quit(&self) -> Result<()> {
+    fn quit(&self, game: i32) -> Result<()> {
+        let play = std::fs::read_link(format!("/proc/{game}/cwd"))?;
         // SAFETY: the calls take plain values. Its wrapper, if it has one, is in its group.
         unsafe { libc::kill(-libc::getpgid(self.pid), libc::SIGKILL) };
         self.waited(0)?;
+        erase(&play, |pid| pid == game)?;
         take_front();
         // SAFETY: the settings are those the terminal had.
         unsafe { libc::tcsetattr(0, libc::TCSANOW, &self.was) };

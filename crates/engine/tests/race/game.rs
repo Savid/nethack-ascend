@@ -132,11 +132,10 @@ impl Counting {
         }
     }
 
-    /// Waits as real rules do for a game of its seat that is ahead, which plays unless something of it went wrong. For less time
-    /// than one that plays nothing goes first (`IDLE`).
+    /// Waits as real rules do for a game of its seat that is ahead: for less time than one that plays nothing goes first (`IDLE`).
     async fn waits(&self, machine: &dyn Machine, seat: Seat, why: &'static str) {
         for _ in 0..20 {
-            let others = self.fake.state().playing[&seat.0] > 1 || self.fake.state().trouble > 0;
+            let others = self.fake.state().playing[&seat.0] > 1 || !self.fake.state().strict;
             if others || machine.room(why) > 0 || machine.room("nest") == 0 {
                 return;
             }

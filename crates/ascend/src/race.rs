@@ -14,9 +14,10 @@ use nethack::ruleset::Ruleset;
 use serde_json::json;
 
 use crate::attach::Theirs;
-use crate::farm::{Farm, Stage, image};
+use crate::farm::{Farm, image};
 use crate::game;
 use crate::session::Session;
+use crate::show::Show;
 
 pub struct Race {
     /// Where the record goes, if anywhere.
@@ -30,12 +31,13 @@ pub struct Race {
     pub theirs: Arc<Theirs>,
     pub ruleset: &'static Ruleset,
     /// Who watches it.
-    pub stage: Option<Stage>,
+    pub stage: Option<Arc<Show>>,
 }
 
 /// The record of the attempt: a file of its events, in `dir`.
 struct Record {
     events: Option<Mutex<File>>,
+    stage: Option<Arc<Show>>,
     won: tokio::sync::Notify,
 }
 
@@ -46,6 +48,11 @@ impl Sink for Record {
             let [_, events] = lines(rows);
             let mut file = file.lock().unwrap_or_else(PoisonError::into_inner);
             file.write_all(events.as_bytes()).map_err(|e| e.to_string())?;
+        }
+        for row in rows {
+            if let (Some(stage), Body::Event { kind, row, .. }) = (&self.stage, &row.body) {
+                stage.hears(kind, &serde_json::from_str(row).unwrap_or_default());
+            }
         }
         let won = |row: &Row| matches!(&row.body, Body::Event { row, .. } if row.contains("\"won: "));
         if rows.iter().any(won) {
@@ -102,6 +109,7 @@ async fn run(race: Race) -> Result<Option<(Session, Vec<u8>)>> {
     let rules = nethack::race::Race::new(image(), race.theirs.hero.clone(), false, race.ruleset);
     let record = Arc::new(Record {
         events: file("events.jsonl")?.map(Mutex::new),
+        stage: race.stage.clone(),
         won: tokio::sync::Notify::new(),
     });
     let farm = Farm::new(race.theirs.clone(), race.places, race.stage.clone());

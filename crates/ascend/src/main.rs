@@ -10,6 +10,7 @@ mod ptrace;
 mod queue;
 mod race;
 mod session;
+mod show;
 mod sys;
 
 use std::io::{Error, Result};
@@ -19,11 +20,11 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use attach::{Attached, Theirs, become_player, give_up_rights, running};
-use farm::Stage;
 use game::Games;
 use nethack::ruleset::{ANY, ONE_LIFE, Ruleset};
 use own::Child;
 use race::{Race, play};
+use show::Show;
 
 const USAGE: &str = "\
 ascend                  starts NetHack with a random hero in this terminal, wins it, and ends it. You press nothing. The first time
@@ -147,19 +148,23 @@ fn run() -> Result<()> {
         .map(String::as_str)
         .join(" ");
     let draws = attached.clone();
-    let stage: Stage = Arc::new(move |picture: &[u8]| drop(draws.draw(picture)));
+    let stage = Show::new(attached.rows(), move |picture| drop(draws.draw(picture)));
     let began = Instant::now();
-    let won = play(Race {
+    let mut won = play(Race {
         dir: record.clone(),
         minutes,
         copies,
         places,
         theirs: game,
         ruleset,
-        stage: Some(stage),
-    })?;
+        stage: Some(stage.clone()),
+    });
     let took = began.elapsed().as_secs_f64();
-    let Some((mut eve, keys)) = won else {
+    // The game goes on from the winner's picture.
+    let last = won.as_mut().ok().and_then(Option::as_mut);
+    let last = last.and_then(|(eve, _)| eve.game().picture().ok()?);
+    stage.over(last.as_deref());
+    let Some((mut eve, keys)) = won? else {
         let kept = record.map_or(String::new(), |dir| format!(": see {}", dir.display()));
         return Err(Error::other(format!("not won in {took:.1} s{kept}")));
     };
