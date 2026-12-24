@@ -3,7 +3,7 @@
 use futures::future::{BoxFuture, FutureExt, join_all, pending, select_ok};
 use nethack::machine::{Lost, Machine, Reply, Seen, Step};
 use nethack::rules::*;
-use rand::Rng;
+use rand::RngExt;
 use rand::rngs::SmallRng;
 use serde_json::value::{RawValue, to_raw_value};
 use serde_json::{Value, json};

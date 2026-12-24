@@ -10,7 +10,7 @@ use engine::log::Row;
 use engine::vms::{Fork, Id, VmError, Vms};
 use nethack::machine::{Reply, Step};
 use rand::rngs::SmallRng;
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 use tokio::time::sleep;
 
 /// What a new game shows.

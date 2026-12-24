@@ -15,12 +15,15 @@ use nethack::state::State;
 use serde_json::json;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::mpsc::UnboundedReceiver;
+use tracing::Level;
+use tracing_subscriber::filter::Targets;
+use tracing_subscriber::prelude::*;
 
 use crate::attach::Theirs;
 use crate::farm::{Farm, Shown};
 use crate::note::Note;
+use crate::own;
 use crate::session::Session;
-use crate::{game, own};
 
 pub struct Race {
     /// Where the record goes, if anywhere.
@@ -59,7 +62,6 @@ async fn keeps(mut rows: UnboundedReceiver<Row>, note: Arc<Note>, mut events: Op
 
 /// Plays it, and gives back the game that won as it stood before its last keys, with those keys. Else says why none did.
 pub fn play(race: Race) -> Result<(Session, Vec<u8>)> {
-    game::open_files()?;
     // The games share this machine's cores, and so many threads and no more serve them.
     let threads = 2 * std::thread::available_parallelism()?.get();
     let mut runtime = tokio::runtime::Builder::new_multi_thread();
@@ -69,15 +71,13 @@ pub fn play(race: Race) -> Result<(Session, Vec<u8>)> {
 
 async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
     let file = |name: &str| race.dir.as_ref().map(|dir| File::create(dir.join(name))).transpose();
-    if let Some(dir) = &race.dir {
-        std::fs::create_dir_all(dir)?;
-    }
     if let Some(log) = file("engine.log")? {
-        tracing_subscriber::fmt()
+        let most = Targets::new().with_default(Level::INFO);
+        let most = most.with_targets([("engine", Level::DEBUG), ("ascend", Level::DEBUG)]);
+        let lines = tracing_subscriber::fmt::layer()
             .with_writer(Mutex::new(log))
-            .with_ansi(false)
-            .with_env_filter("info,engine=debug,ascend=debug")
-            .init();
+            .with_ansi(false);
+        tracing_subscriber::registry().with(lines).with(most).init();
     }
     let mut rules = nethack::race::Race::new(no_image(), race.theirs.hero.clone(), race.ruleset);
     rules.from = race.from;
