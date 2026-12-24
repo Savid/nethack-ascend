@@ -257,8 +257,12 @@ pub struct Story {
     /// What killed the last one that the game named a killer of.
     pub killer: Option<(String, f64)>,
     pub won: Option<f64>,
-    /// When a game was last gone back to.
-    pub restored: Option<f64>,
+    /// Each time that a game was gone back to.
+    pub restored: Vec<f64>,
+    /// The copy that is furthest up while the game waits for those on other levels, and since when that one is followed.
+    pub ahead: Option<(Who, f64)>,
+    /// How the last moments of each step stood: as much of the story as the map of them shows.
+    pub moments: [Vec<Story>; 5],
 }
 
 /// Notes a depth. One that stays is kept as it was first and last seen.
@@ -294,6 +298,121 @@ impl Story {
             () if self.when("gear").is_some() => Step::Keys,
             () => Step::Gear,
         }
+    }
+
+    /// How many of the five steps are done.
+    pub fn done(&self) -> usize {
+        if self.won.is_some() { 5 } else { self.step() as usize }
+    }
+
+    /// How long each step took. One that is not done took none yet.
+    pub fn lengths(&self) -> [f64; 5] {
+        let amulet = self.when("amulet");
+        let up = amulet.and_then(|got| self.trail.iter().find(|(at, depth)| *at > got && *depth <= 0));
+        let ends = [
+            self.when("gear"),
+            self.when("book"),
+            amulet,
+            up.map(|(at, _)| *at),
+            self.won,
+        ];
+        let mut last = 0.0;
+        ends.map(|end| {
+            let end = end.unwrap_or(last).max(last);
+            let took = end - last;
+            last = end;
+            took
+        })
+    }
+
+    /// How deep the game was at a time.
+    pub fn depth(&self, at: f64) -> i16 {
+        let before = self.trail.iter().rev().find(|(since, _)| *since <= at);
+        before.or(self.trail.first()).map_or(1, |(_, depth)| *depth)
+    }
+
+    /// The set of the game's own whose copies are on other levels, where any are: those that climb before all others.
+    pub fn away(&self) -> Option<&Set> {
+        let gone = |s: &Set| s.copies.iter().filter(|k| !k.stayed).count();
+        let open = |s: &&Set| !s.aside && s.ended.is_none_or(|t| self.now - t < 0.6) && gone(s) > 0;
+        self.sets
+            .iter()
+            .filter(open)
+            .max_by_key(|s| (s.why == "climb", gone(s)))
+    }
+
+    /// The copy that is followed.
+    pub fn followed(&self) -> Option<&Copy> {
+        let ((id, i), _) = self.ahead?;
+        self.sets.iter().rev().find(|s| s.id == id)?.copies.get(i)
+    }
+
+    /// Follows the copy that is furthest up. Another takes its place only where that is well ahead, and never at once.
+    fn look_ahead(&self) -> Option<(Who, f64)> {
+        const WAITS: f64 = 0.3;
+        const STAYS: f64 = 0.7;
+        const AHEAD: i16 = 4;
+        let set = self.away().filter(|_| self.now - self.moved > WAITS)?;
+        let copies = &set.copies;
+        let plays = |i: usize| copies[i].fate == Fate::Playing && copies[i].screen.is_some();
+        let kept = copies.iter().position(|k| k.fate == Fate::Kept);
+        let first = (0..copies.len())
+            .filter(|i| plays(*i))
+            .min_by_key(|i| copies[*i].stand.depth);
+        let was = self.ahead.filter(|((id, i), _)| *id == set.id && *i < copies.len());
+        let stays = was.filter(|((_, i), since)| {
+            let ahead = first.map_or(0, |first| copies[*i].stand.depth - copies[first].stand.depth);
+            first.is_none() || self.now - since < STAYS || plays(*i) && ahead < AHEAD
+        });
+        let next = kept.or(stays.map(|((_, i), _)| i)).or(first)?;
+        Some(
+            was.filter(|((_, i), _)| *i == next)
+                .unwrap_or(((set.id, next), self.now)),
+        )
+    }
+
+    /// Keeps how it stands, for a while.
+    fn keep(&mut self) {
+        const KEPT: f64 = 0.9;
+        let short = |s: &&Set| !s.aside && s.ended.is_none_or(|t| self.now - t < 1.0);
+        let slim = |set: &Set, i: usize, copy: &Copy| Copy {
+            screen: copy
+                .screen
+                .clone()
+                .filter(|_| self.ahead.is_some_and(|(who, _)| who == (set.id, i))),
+            stand: copy.stand.clone(),
+            cause: String::new(),
+            trail: Trail::new(),
+            walked: Vec::new(),
+            ..*copy
+        };
+        let sets = self.sets.iter().filter(short).map(|set| Set {
+            copies: set
+                .copies
+                .iter()
+                .enumerate()
+                .map(|(i, copy)| slim(set, i, copy))
+                .collect(),
+            keys: String::new(),
+            ..*set
+        });
+        let moment = Story {
+            now: self.now,
+            moved: self.moved,
+            game: self.game.clone(),
+            screen: self.screen.clone(),
+            crowd: self.crowd.clone(),
+            way: self.way.clone(),
+            sets: sets.collect(),
+            ahead: self.ahead,
+            ..Story::default()
+        };
+        let step = self.step() as usize;
+        // A game that is gone back to comes to later steps anew.
+        self.moments[step + 1..].iter_mut().for_each(Vec::clear);
+        let moments = &mut self.moments[step];
+        moments.push(moment);
+        moments.retain(|moment| moment.now > self.now - KEPT);
     }
 
     /// The goal that comes next.
@@ -349,6 +468,10 @@ impl Story {
         const READ: f64 = 0.6;
         self.now = now;
         self.listen();
+        if self.won.is_none() {
+            self.ahead = self.look_ahead();
+            self.keep();
+        }
         if now - self.told.2 > READ && self.told.0 != self.wish {
             let got = self.wishes.last().map(|(w, _)| w.clone()).unwrap_or_default();
             self.told = (self.wish.clone(), got, now);
@@ -363,7 +486,7 @@ impl Story {
             self.said = Some((words::WON, won));
             return;
         }
-        if let Some(at) = self.restored.filter(|at| self.now - at < FAILED) {
+        if let Some(at) = self.restored.last().copied().filter(|at| self.now - at < FAILED) {
             self.said = Some((words::RESTORED, at));
             return;
         }
@@ -399,7 +522,7 @@ impl Story {
                 let copied = self.goals.insert(game, reached).is_none();
                 self.count_goals(at, copied);
             }
-            Event::Restored => self.restored = Some(at),
+            Event::Restored => self.restored.push(at),
             Event::Lost(game) => self.lost.push(game),
             Event::Set { set, why, count, line } => self.begin(at, set, why, count, line),
             Event::Beside { line, stand } => {

@@ -191,11 +191,36 @@ impl Canvas {
         }
     }
 
+    /// Copies a part of another screen to a place on this.
+    pub fn lay(&mut self, x: usize, y: usize, from: &Canvas, part: Area) {
+        for (row, col) in (0..part.h).flat_map(|row| (0..part.w).map(move |col| (row, col))) {
+            let (from_x, from_y) = (part.x + col, part.y + row);
+            if from_x < from.w
+                && from_y < from.h
+                && let Some(cell) = self.at(x + col, y + row)
+            {
+                *cell = from.cells[from_y * from.w + from_x];
+            }
+        }
+    }
+
+    /// It without what is under its first `rows`.
+    pub fn cut(mut self, rows: usize) -> Canvas {
+        self.h = self.h.min(rows);
+        self.cells.truncate(self.w * self.h);
+        self
+    }
+
     /// It as lines, for a terminal that scrolls.
     pub fn lines(&self, shades: Shades) -> String {
         let mut out = String::new();
         for row in self.cells.chunks(self.w) {
-            let end = row.iter().rposition(|c| c.ch != ' ').map_or(0, |i| i + 1);
+            // A ground of its own is no ragged one.
+            let end = if matches!(shades.colours, Colours::All | Colours::Many) {
+                self.w
+            } else {
+                row.iter().rposition(|c| c.ch != ' ').map_or(0, |i| i + 1)
+            };
             let mut pen = None;
             for cell in &row[..end] {
                 let look = Cell { ch: ' ', ..*cell };
@@ -323,13 +348,13 @@ fn of_sixteen(Rgb(r, g, b): Rgb) -> u8 {
 fn ascii(ch: char) -> char {
     match ch {
         ' '..='~' => ch,
-        '─' | '╌' => '-',
+        '─' | '╌' | '▔' => '-',
         '│' => '|',
         '╭' | '╮' | '╰' | '╯' => '+',
         '●' => 'o',
         '○' | '·' | '…' => '.',
         '✕' => 'x',
-        '★' => '*',
+        '★' | '◆' => '*',
         '✓' => '+',
         '▶' => '>',
         '▀' => '"',

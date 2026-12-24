@@ -1,9 +1,9 @@
-//! What themes may share: the live map with its copies, a copy's own small screen, and the way down and back up.
+//! What themes may share: words large and small, the live map with its copies, whole or cut to a window, a copy's own small screen, and the way down and back up.
 
-use super::canvas::{Area, Canvas, Dots, Rgb};
+use super::canvas::{Area, Canvas, Dots, Rgb, Shades};
 use super::ink::{DEAD, FAINT, GAME, GRASS, GROUND, INKS, LINE, LIVE, SKY, SOFT, TEXT, sign};
-use super::story::{COLS, Copy, Fate, Screen, Set, Story, Trail};
-use super::words::{level, place};
+use super::story::{COLS, Copy, Fate, ROWS, Screen, Set, Story, Trail};
+use super::words::{STEPS, level, place};
 
 /// How deep the dungeon is drawn, and how high the planes over it.
 const DEEPEST: f64 = 51.0;
@@ -29,11 +29,11 @@ pub fn gone(set: &Set) -> usize {
 }
 
 /// NetHack's own screen, and over its map every copy that is still on this very level. One that came to another level is left
-/// out, even where that is as deep: it has a map of its own.
-pub fn real(c: &mut Canvas, x: usize, y: usize, story: &Story) {
+/// out, even where that is as deep: it has a map of its own. NetHack's own colours go `plain` of the way to grey.
+pub fn real(c: &mut Canvas, x: usize, y: usize, story: &Story, plain: f64) {
     let Some(screen) = &story.screen else { return };
     let dim = if story.waits() { 0.3 } else { 0.0 };
-    whole(c, x, y, screen, |ink| ink.toward(GROUND, dim));
+    whole(c, x, y, screen, |ink| ink.toward(FAINT, plain).toward(GROUND, dim));
     for (i, trace) in story.crowd.iter().enumerate().filter(|(_, t)| t.steps > 0) {
         // It fades once the crowd is gone, and the more came by, the brighter it is.
         let fresh = (1.0 - (story.now - trace.last) / 2.5).clamp(0.0, 1.0);
@@ -245,4 +245,162 @@ pub fn route(c: &mut Canvas, area: Area, story: &Story) {
     }
     let (x, y) = cell(now, story.game.depth);
     c.put(x, y, '★', GAME);
+}
+
+/// Draws the live game in a window that may be smaller than its map: with its copies or, while it waits for those on other levels, the one
+/// of them that came furthest. Then it says how deep that is.
+pub fn live(c: &mut Canvas, area: Area, story: &Story, plain: f64) -> Option<i16> {
+    /// The rows of the map on NetHack's screen, from the second on.
+    const MAP: usize = 21;
+    let mut screen = Canvas::new(COLS, ROWS, TEXT, GROUND);
+    let copy = story.followed();
+    if let Some(copy) = copy {
+        if let Some(own) = &copy.screen {
+            whole(&mut screen, 0, 0, own, |ink| ink.toward(FAINT, plain));
+        }
+        if let Some((x, y)) = copy.stand.at {
+            let (x, y) = (usize::from(x), usize::from(y));
+            screen.bold(x, y, "@", LIVE);
+            screen.at(x, y).into_iter().for_each(|cell| cell.filled = true);
+        }
+    } else {
+        real(&mut screen, 0, 0, story, plain);
+    }
+    // Water, lava and clouds fill whole maps, and nobody is to look at them.
+    let all = || (1..=MAP).flat_map(|y| (0..COLS).map(move |x| (x, y)));
+    let mut is = |x, y, ch| screen.at(x, y).is_some_and(|cell| cell.ch == ch);
+    let clouds = all().filter(|(x, y)| is(*x, *y, '#')).count() > 500;
+    for (x, y) in all() {
+        if let Some(cell) = screen.at(x, y).filter(|k| k.ch == '}' || clouds && k.ch == '#') {
+            cell.ink = cell.ink.toward(GROUND, 0.5);
+        }
+    }
+    let (w, h) = (area.w.min(COLS), area.h.min(MAP));
+    let at = copy.map_or(story.game.at, |copy| copy.stand.at);
+    let (x, y) = at.map_or((COLS / 2, MAP / 2), |(x, y)| (x.into(), usize::from(y).clamp(1, MAP)));
+    // It moves by half its height at a time, for the map to stand still under most steps.
+    let half = (h / 2).max(1);
+    let top = 1 + (y.saturating_sub(half + 1) + half / 2) / half * half;
+    let left = x.saturating_sub(w / 2).min(COLS - w);
+    let part = Area::new(left, top.min(MAP + 1 - h), w, h);
+    c.lay(area.x + (area.w - w) / 2, area.y + (area.h - h) / 2, &screen, part);
+    copy.map(|copy| copy.stand.depth)
+}
+
+/// Writes in the middle of the screen.
+pub fn middle(c: &mut Canvas, y: usize, text: &str, ink: Rgb, bold: bool) {
+    centred(c, c.w / 2, y, text, ink, bold);
+}
+
+/// Writes round a column.
+pub fn centred(c: &mut Canvas, x: usize, y: usize, text: &str, ink: Rgb, bold: bool) {
+    let x = x.saturating_sub(text.chars().count() / 2);
+    if bold {
+        c.bold(x, y, text, ink);
+    } else {
+        c.text(x, y, text, ink);
+    }
+}
+
+/// A text round a column in lines of no more than `w`. It says how many they are.
+pub fn paragraph(c: &mut Canvas, x: usize, y: usize, w: usize, text: &str, ink: Rgb) -> usize {
+    let (mut line, mut row) = (String::new(), 0);
+    for word in text.split(' ') {
+        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > w {
+            centred(c, x, y + row, &line, ink, false);
+            (line, row) = (String::new(), row + 1);
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(word);
+    }
+    centred(c, x, y + row, &line, ink, false);
+    row + 1
+}
+
+/// The names of the five steps, each round a column: those that are done, the one that goes on and those to come.
+pub fn steps(c: &mut Canvas, columns: [usize; 5], y: usize, story: &Story) {
+    let now = story.done();
+    for (i, (x, (name, _))) in columns.into_iter().zip(STEPS).enumerate() {
+        if i < now {
+            centred(c, x, y, &format!("✓ {name}"), GAME.toward(GROUND, 0.2), false);
+        } else if i > now {
+            centred(c, x, y, name, FAINT, false);
+        } else {
+            let label = format!(" {name} ");
+            centred(c, x, y, &label, TEXT, true);
+            let from = x.saturating_sub(label.len() / 2);
+            (from..from + label.len()).for_each(|x| c.at(x, y).into_iter().for_each(|cell| cell.filled = true));
+        }
+    }
+}
+
+/// A letter of five rows of dots.
+fn letter(ch: char) -> [&'static str; 5] {
+    match ch {
+        'A' => [".#.", "#.#", "###", "#.#", "#.#"],
+        'B' => ["##.", "#.#", "##.", "#.#", "##."],
+        'C' => ["###", "#..", "#..", "#..", "###"],
+        'D' => ["##.", "#.#", "#.#", "#.#", "##."],
+        'E' => ["###", "#..", "##.", "#..", "###"],
+        'F' => ["###", "#..", "##.", "#..", "#.."],
+        'G' => ["####", "#...", "#.##", "#..#", "####"],
+        'H' => ["#.#", "#.#", "###", "#.#", "#.#"],
+        'I' => ["#", "#", "#", "#", "#"],
+        'K' => ["#.#", "#.#", "##.", "#.#", "#.#"],
+        'L' => ["#..", "#..", "#..", "#..", "###"],
+        'M' => ["#...#", "##.##", "#.#.#", "#...#", "#...#"],
+        'N' => ["#..#", "##.#", "#.##", "#..#", "#..#"],
+        'O' | '0' => ["###", "#.#", "#.#", "#.#", "###"],
+        'P' => ["###", "#.#", "###", "#..", "#.."],
+        'R' => ["##.", "#.#", "##.", "#.#", "#.#"],
+        'S' | '5' => ["###", "#..", "###", "..#", "###"],
+        'T' => ["###", ".#.", ".#.", ".#.", ".#."],
+        'U' => ["#.#", "#.#", "#.#", "#.#", "###"],
+        'V' => ["#.#", "#.#", "#.#", "#.#", ".#."],
+        'W' => ["#...#", "#...#", "#.#.#", "##.##", "#...#"],
+        'Y' => ["#.#", "#.#", ".#.", ".#.", ".#."],
+        '1' => ["##.", ".#.", ".#.", ".#.", "###"],
+        '2' => ["###", "..#", "###", "#..", "###"],
+        '3' => ["###", "..#", "###", "..#", "###"],
+        '4' => ["#.#", "#.#", "###", "..#", "..#"],
+        '6' => ["###", "#..", "###", "#.#", "###"],
+        '7' => ["###", "..#", "..#", "..#", "..#"],
+        '8' => ["###", "#.#", "###", "#.#", "###"],
+        '9' => ["###", "#.#", "###", "..#", "###"],
+        '.' => [".", ".", ".", ".", "#"],
+        _ => ["..", "..", "..", "..", ".."],
+    }
+}
+
+/// How wide `text` is in large letters, of so many cells to a dot.
+pub fn wide(text: &str, scale: usize) -> usize {
+    let dots: usize = text.chars().map(|ch| letter(ch)[0].len() + 1).sum();
+    (dots * scale).saturating_sub(scale)
+}
+
+/// How many rows large letters take.
+pub fn tall(scale: usize) -> usize {
+    (5 * scale).div_ceil(2)
+}
+
+/// Writes in large letters round a column. Of no more than letters none could be made that anybody reads: there it stands in their
+/// middle as it is.
+pub fn large(c: &mut Canvas, shades: Shades, (x, y): (usize, usize), scale: usize, text: &str, ink: Rgb) {
+    if !shades.unicode {
+        return centred(c, x, y + tall(scale) / 2, text, ink, true);
+    }
+    let mut left = x.saturating_sub(wide(text, scale) / 2);
+    for rows in text.chars().map(letter) {
+        let dot = |x: usize, y: usize| {
+            let on = rows.get(y / scale).is_some_and(|row| row.as_bytes()[x / scale] == b'#');
+            on.then_some(ink)
+        };
+        let w = rows[0].len() * scale;
+        for (row, col) in (0..tall(scale)).flat_map(|row| (0..w).map(move |col| (row, col))) {
+            c.halves(left + col, y + row, dot(col, 2 * row), dot(col, 2 * row + 1));
+        }
+        left += w + scale;
+    }
 }
