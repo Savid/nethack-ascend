@@ -1,63 +1,31 @@
-# ascend
+# nethack-ascend
 
-**Wins a game of NetHack in your terminal, in about 15 seconds, while you watch.**
+**A random hero wins NetHack in your terminal, in about 20 seconds, while you watch.**
+
+## Run it
 
 ```sh
-curl -fL https://github.com/Savid/nethack-ascend/releases/latest/download/ascend-linux-$(uname -m) -o ascend
-chmod +x ascend && ./ascend
+curl -fsSL https://raw.githubusercontent.com/Savid/nethack-ascend/master/get.sh | sh
+./ascend
 ```
 
-You press nothing. A random hero starts on the first level, wishes for her gear, fetches the Amulet of Yendor and offers it on the Astral
-Plane. Now and then a game gets stuck: press Ctrl-C and run it again. It then names a short text file that says what went wrong. Nothing
-in it is about you, and of your machine only how many CPUs it has. If you open an issue, please paste it there.
+You press nothing. It runs on Linux, on x86-64 and ARM.
 
-The file holds everything, NetHack 5.0.1 too, and the release lists its checksum. Its one call home asks nethack.org whether a newer
-NetHack is out.
+## How it works
 
-It runs on Linux, on x86-64 and 64-bit ARM. On both it has won on Ubuntu 22.04 and 24.04, Debian 12, Fedora 43 and Alpine 3.23. It needs a
-terminal of 80 by 24 or more. It keeps its game in `~/.local/share/ascend`.
+NetHack gives you one life. `ascend` gives its hero thousands.
 
-On Windows it runs in WSL: `wsl --install -d Ubuntu-24.04` once, and then the two lines inside it. On an Intel Mac it has won in a Linux
-virtual machine made with [Lima](https://lima-vm.io), though more slowly. On Apple silicon nobody has tried it yet.
+1. **Copy.** It copies the whole running game, up to 199 times at once.
+2. **Try.** Each copy tries something different: a fight, a step, a sip from a fountain.
+3. **Keep.** The game goes on as the copy that did best. The others are thrown away.
+4. **Repeat,** a few thousand times, until she has ascended.
 
-| `nproc` says | Random heroes who won | Time, on average | Slowest |
-| --- | --- | --- | --- |
-| 4 | 20 of 20 | 17 s | 26 s |
-| 8 | 20 of 20 | 15 s | 22 s |
+**This is not a fair way to play.** It is save-scumming, done very fast, and even her gear is wished for that way. The game is a plain,
+unchanged NetHack 5.0.1, though. She knows only what the screen shows her and her copies, nothing reads or predicts the dice, and plain
+rules decide what to try. There is no AI model.
 
-That was on a cloud machine's 2.6 GHz Xeon with nothing else running.
+It can also win [a game of your own](docs/more.md#a-game-of-your-own), or [play fair and lose](docs/more.md#one-life).
 
-## How it wins
+**[More: options, Windows, and what to do when a game gets stuck](docs/more.md)**
 
-It copies the game while it runs. Before anything risky it tries many ways at once, each in a copy of the game's process, and goes on as the
-copy that came out best. One win takes thousands of copies. It is save-scumming, done very fast.
-
-That is also how she gets her gear. She drinks and sits in copies until one of them is granted a wish, and does so some 65 times a game.
-
-The hero knows only what a player could: what the screen showed her, and what her copies saw. Nothing reads the game's memory to learn from
-it, nothing predicts its dice, and NetHack itself isn't changed. What to do is decided by plain rules. There is no AI model.
-
-## What you see
-
-NetHack, with the copies on its map: where they went, where they died, and the way of the one the game went on as. While the game waits for
-copies that play on elsewhere, you see six of those. Nothing of it is made up, and the game never waits for the picture.
-
-A bigger terminal shows more. At 80 by 24 a line in place of NetHack's messages says what is tried. From 120 columns a panel tells it in plain
-words, from 33 rows the stages and the route stand below, and from 170 columns there is a wall of copies. `./ascend --plain` shows NetHack alone.
-
-## More ways to run it
-
-| | |
-| --- | --- |
-| `./ascend` | A random hero, from the first turn to the end |
-| `./ascend --plain` | NetHack is all you see |
-| `./ascend --pick` | You choose who she is |
-| `./ascend nethack` | Your own NetHack 5.0, with your options, but for `number_pad` and drawn symbols such as DECgraphics. Many systems still have 3.6, which it cannot read |
-| `./ascend --attach` | Takes over a game you just started in another terminal, and hands it back won |
-| `./ascend --rules one-life` | One life and no copies. She does not win |
-
-Ctrl-C stops it. A game of your own then goes on from where it was taken over. It can't play on a public server: there the game runs on another machine.
-
-## License
-
-[NetHack's General Public License](LICENSE), because the rules hold maps and tables that come from NetHack.
+<sub>[NetHack's General Public License](LICENSE), because the rules hold maps and tables that come from NetHack.</sub>
