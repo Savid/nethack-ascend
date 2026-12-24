@@ -330,20 +330,21 @@ mod tests {
 
     /// What lies where the games are to be kept, a link in it too, is not written through or kept, and nobody else gets in.
     #[test]
-    fn the_games_have_a_folder_of_their_own() {
+    fn the_games_have_a_folder_of_their_own() -> Result<()> {
         let others = std::env::temp_dir().join(format!("ascend-others-{}", std::process::id()));
-        std::fs::write(&others, "theirs").unwrap();
+        std::fs::write(&others, "theirs")?;
         let play = root().join("1/play");
-        std::fs::create_dir_all(&play).unwrap();
-        std::os::unix::fs::symlink(&others, play.join("record")).unwrap();
+        std::fs::create_dir_all(&play)?;
+        std::os::unix::fs::symlink(&others, play.join("record"))?;
 
-        let games = Games::open().unwrap();
-        lay_out(&[("record".into(), Kept::File(b"ours".to_vec()))], &play).unwrap();
-        let mode = std::fs::metadata(root()).unwrap().permissions().mode();
-        let left = std::fs::read(&others).unwrap();
+        let games = Games::open()?;
+        lay_out(&[("record".into(), Kept::File(b"ours".to_vec()))], &play)?;
+        let mode = std::fs::metadata(root())?.permissions().mode();
+        let left = std::fs::read(&others)?;
         drop(games);
-        std::fs::remove_file(&others).unwrap();
+        std::fs::remove_file(&others)?;
         assert_eq!((left.as_slice(), mode & 0o777), (&b"theirs"[..], 0o700));
         assert!(!root().exists());
+        Ok(())
     }
 }
