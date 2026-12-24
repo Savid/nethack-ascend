@@ -229,6 +229,8 @@ pub enum Harm {
     Lycanthropy,
     Luck(i8),
     Levels(u8),
+    /// So much of the enchantment of the armor it wears, which a disenchanter takes with each blow and nothing brings back.
+    Drained(i16),
     /// The curse on an item that had none.
     Cursed(Kind),
     /// Something worn or kept that is gone, or an artifact or relic.
@@ -295,6 +297,15 @@ pub fn harms_between(before: &State, after: &State) -> Vec<Harm> {
             _ => {}
         }
     }
+    let armor = before
+        .pack
+        .items
+        .iter()
+        .filter(|i| i.on() && i.kind.class() == Class::Armor);
+    let drained = armor.filter_map(|i| Some((i.spe - now(i.id)?.spe).max(0))).sum();
+    if drained > 0 {
+        harms.push(Harm::Drained(drained));
+    }
     // Killed over lava, the Wizard let the Book fall where nothing brings it up from.
     let hunted = |relic: Kind| after.legs.hunt.is_some_and(|h| h.relic == relic) && !after.pack.holds(relic);
     let fallen = |s: &State, relic: Kind| s.dropped_by(relic).map(|k| k.at);
@@ -318,6 +329,7 @@ impl Harm {
             ),
             // The Amulet's climb goes on blind and a level short.
             Harm::Blind | Harm::Levels(_) => !held.amulet,
+            Harm::Drained(_) => false,
         }
     }
 }
