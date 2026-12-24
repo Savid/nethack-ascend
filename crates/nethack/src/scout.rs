@@ -186,6 +186,7 @@ fn toll(before: &State, now: &State) -> Option<i64> {
             Harm::LifeSaved => 200,
             Harm::Deadly(_) => 300,
             Harm::Levels(n) => 15 * i64::from(n),
+            Harm::Drained(n) => 15 * i64::from(n),
             // One holds the breath of the Plane of Water off, the others a ring on.
             Harm::Cursed(k) if k.class() == Class::Amulet || k.info().slot == Some(Slot::Gloves) => 30,
             _ if harm.grave(before.pack.relics()) => 20,

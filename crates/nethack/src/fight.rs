@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 
-use crate::copies::{Tried, Verdict};
+use crate::copies::{Harm, Tried, Verdict};
 use crate::data::{Kind, Species};
 use crate::geom::{Spot, Square};
 use crate::guard::Refusal;
@@ -22,6 +22,9 @@ const TRIES: usize = 8;
 /// What a full healing drunk, and a harm no gain is worth, count beside a hundredth of the hero's HP.
 const POTION: i64 = 40;
 const GRAVE: i64 = 1000;
+/// The same of a point of enchantment, which does not come back as HP does. In a Gehennom with more disenchanters 30 Monks came to the
+/// Amulet 6 points short of what they had at the Castle, and 30 others 2 with this.
+const DRAINED: i64 = 20;
 /// What a copy that stopped short of its leg's end counts less.
 const STOPPED: i64 = 100;
 /// The hundredths of its HP a copy may lose and still be played before the rest have landed.
@@ -41,10 +44,13 @@ fn share(s: &State) -> i64 {
 /// What a copy is worth to the game `before` it: the HP it ended with, less what it spent and lost. `None` for a dead one.
 pub fn worth<T>(before: &State, t: &Tried<T>) -> Option<i64> {
     let held = |s: &State| i64::from(s.pack.count(Kind::POT_FULL_HEALING));
-    let grave = t.harms(before).iter().filter(|h| h.grave(before.pack.relics())).count() as i64;
+    let harms = t.harms(before);
+    let grave = harms.iter().filter(|h| h.grave(before.pack.relics())).count() as i64;
+    let drained = |h: &Harm| if let Harm::Drained(n) = h { i64::from(*n) } else { 0 };
+    let drained: i64 = harms.iter().map(drained).sum();
     let drunk = (held(before) - held(&t.state)).max(0);
     let turns = (t.state.hero.turn - before.hero.turn) / 20;
-    (!t.died()).then(|| share(&t.state) - drunk * POTION - grave * GRAVE - turns)
+    (!t.died()).then(|| share(&t.state) - drunk * POTION - grave * GRAVE - drained * DRAINED - turns)
 }
 
 impl Game {
