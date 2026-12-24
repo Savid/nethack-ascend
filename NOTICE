@@ -1,7 +1,8 @@
 ascend, as released in one file, holds a NetHack 5.0.1 that was built from the source its makers released, with nothing changed in it.
 
 NetHack is copyright 1985 to 2026 by Stichting Mathematisch Centrum and M. Stephenson. It and ascend may be passed on under NetHack's
-General Public License, which the file `license` or `LICENSE` beside this one holds. There is no warranty.
+General Public License, which the file `license` or `LICENSE` beside this one holds. There is no warranty. ascend's tables of monsters,
+objects and maps were made from NetHack's own files in 2026.
 
 Where the source is:
 
@@ -49,5 +50,6 @@ Except as contained in this notice, the name(s) of the above copyright holders s
 the sale, use or other dealings in this Software without prior written authorization.
 
 ====================================================================================================
-ascend is linked with Rust's standard library, copyright The Rust Project Developers (https://thanks.rust-lang.org), by the license of Lua
-and musl above, and with the libraries below.
+ascend is linked with Rust's standard library, copyright The Rust Project Developers (https://thanks.rust-lang.org), and with what that is
+made of, copyright their own authors: addr2line, adler2, cfg-if, gimli, hashbrown, libc, memchr, miniz_oxide, object and rustc-demangle. All
+of them may be passed on by the license of Lua and musl above. The libraries below are in it too.
