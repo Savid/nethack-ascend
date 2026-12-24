@@ -193,9 +193,11 @@ fn build(home: &Path, play: &Path) -> Result<()> {
         run("sh", &["setup.sh", HINTS], &tree.join("sys/unix"), None)?;
         let jobs = format!("-j{}", std::thread::available_parallelism()?);
         let place = format!("HACKDIR={}", play.display());
-        // Its makefiles do not say that the game is linked with Lua, and jobs side by side may come to that too early.
-        run("make", &[&jobs, &place, "luabin"], &tree, None)?;
-        run("make", &[&jobs, &place, "all"], &tree, None)?;
+        // Its makefiles do not name all that a part is made of, such as Lua, and jobs side by side may come to one too early: the rest
+        // is made one by one then.
+        for what in ["luabin", "all"] {
+            run("make", &[&jobs, &place, what], &tree, None).or_else(|_| run("make", &[&place, what], &tree, None))?;
+        }
         run(
             "make",
             &[&format!("HACKDIR={}", made.display()), "install"],
