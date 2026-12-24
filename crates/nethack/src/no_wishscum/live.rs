@@ -76,6 +76,9 @@ impl State {
 /// Turns on one level, after which the hero goes on whatever its level of experience.
 const CAMPED: i64 = 6000;
 
+/// The last level that is always above Medusa's (`dungeon.lua`).
+const WAITS: u8 = 20;
+
 /// The highest level the Castle lies on, and the lowest (`dungeon.lua`).
 const LAST: u8 = 25;
 const LOWEST: u8 = 29;
@@ -105,18 +108,29 @@ impl State {
         self.found.levels.get(&place).copied().unwrap_or_default()
     }
 
-    /// Whether it is fit for the Castle and holds what opens it. It waits a level above till then, though not for ever to grow.
+    /// Whether Medusa's level lies above.
+    fn past_medusa(&self) -> bool {
+        let above = (WAITS..self.hero.place.level).map(|l| Place::new(Branch::Doom, l));
+        self.in_branch(Branch::Doom) && above.filter_map(|p| self.dungeon.level(p)).any(|l| l.isles())
+    }
+
+    /// Whether it is fit for the Castle and holds what opens it. It waits above Medusa's till then, though not for ever to grow.
     pub fn matches_castle(&self) -> bool {
-        let castle = self.dungeon.special("castle");
-        let above = castle.map(|c| Place::new(c.branch, c.level - 1));
-        let waited = above.map_or(0, |a| self.been(a).turns) + castle.map_or(0, |c| self.been(c).turns);
+        let deep = |(p, _): &(&Place, &Been)| p.branch == Branch::Doom && p.level >= WAITS;
+        let waited: i64 = self.found.levels.iter().filter(deep).map(|(_, b)| b.turns).sum();
         // A tune shuts the bridge again too, and is worth some waiting for.
         let tune = self.pack.find(loot::plays).is_some() || waited > CAMPED / 2;
-        // There is little to eat before the Castle, so it comes to it fed, or with a meal.
-        let camped = above.is_some_and(|a| a == self.hero.place);
-        let fed = self.meal_here().is_some()
-            || self.hero.hunger < Hunger::Hungry && !(camped && self.hero.turn > self.found.ate + SOON);
+        // There is little to eat from here on, so it goes fed, or with a meal.
+        let fed = !self.waits()
+            || self.meal_here().is_some()
+            || self.hero.hunger < Hunger::Hungry && self.hero.turn <= self.found.ate + SOON;
         self.opens() && (self.hero.xl >= XL && tune && fed || waited > 2 * CAMPED)
+    }
+
+    /// Whether it stands where it waits to be fit for the Castle: above Medusa's. Between her and the Castle most levels are mazes, with
+    /// a minotaur in two of three, which kills most heroes of the 14th level in three turns.
+    fn waits(&self) -> bool {
+        self.in_branch(Branch::Doom) && self.hero.place.level >= WAITS && !self.past_medusa()
     }
 
     fn digs(&self) -> bool {
@@ -136,13 +150,15 @@ impl State {
         let level = self.level();
         // There is nothing for it on the island it comes to at Medusa's, and what swims there drowns it.
         let isle = level.is_some_and(|l| l.isles()) && self.digs();
-        // Before the Castle it waits for something to open that with: monsters carry wands, and officers bugles.
+        // It waits for something to open the Castle with too: monsters carry wands, and officers bugles.
         let below = Place::new(place.branch, place.level + 1);
-        let barred = self.dungeon.special("castle") == Some(below) && !self.matches_castle();
+        let next = self.dungeon.special("castle") == Some(below);
+        let barred = !isle && (self.waits() || next) && !self.matches_castle();
         // Any level from here on may be the Castle's, and a dig is what tells.
-        let last = place.level >= LAST && self.dungeon.special("castle").is_none() && self.digs();
+        let last =
+            (place.level >= LAST || self.past_medusa()) && self.dungeon.special("castle").is_none() && self.digs();
         let done = done || isle || last;
-        let fit = isle || self.hero.xl >= asks(self.depth() + 1) && !barred;
+        let fit = isle || last || self.hero.xl >= asks(self.depth() + 1) && !barred;
         match place.branch {
             Branch::Doom if self.dungeon.special("castle") == Some(place) => {
                 if been.dry < DRY {
