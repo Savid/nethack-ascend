@@ -79,8 +79,17 @@ pub fn keeps(play: &Path) -> bool {
         .is_ok_and(|home| play.starts_with(home))
 }
 
-/// Names that NetHack takes for no player's, and asks for another.
-const NOBODY: [&str; 7] = ["", "play", "player", "game", "games", "nethack", "nethacker"];
+/// Names that NetHack takes for no player's (`GENERICUSERS` in its `sysconf`), and asks for another.
+const NOBODY: [&str; 8] = [
+    "",
+    "play",
+    "player",
+    "game",
+    "games",
+    "nethack",
+    "nethacker",
+    "ec2-user",
+];
 
 /// The library that has a game copy itself, where the system lets nobody else do that.
 #[cfg(target_os = "macos")]
