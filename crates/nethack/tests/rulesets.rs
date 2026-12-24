@@ -220,7 +220,7 @@ fn one_life_is_played_without_a_copy() {
             seated: true,
             call,
         };
-        let turn = block_on(race.play(game, ask, None));
+        let turn = block_on(race.play(game, ask));
         assert_eq!(turn.end, None, "{}", turn.text);
         let Some(Next::Play(next) | Next::Stuck(next, _)) = turn.next else {
             panic!("nothing to play after {}", turn.text);

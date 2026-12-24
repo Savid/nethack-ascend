@@ -14,7 +14,7 @@ use crate::data::Kind;
 use crate::geom::Branch;
 use crate::kit::{Goal, Phase};
 use crate::race::watch::Course;
-use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
+use crate::rules::{Archive, End, GameId, Kept, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
 use crate::state::{Bless, Relics, State};
 
 /// Bad ends on a level that make its points count as a goal less.
@@ -260,30 +260,11 @@ impl<'a> Record<'a> {
         if let Some(taken) = p.state.amulet_at {
             *self.lines.entry(taken).or_default() += 1;
         }
-        let told = format!("{}.{}", p.state.progress().summary, self.told(&p.state));
         Restore {
             point: id,
             state,
-            told: Some(told),
             short,
         }
-    }
-
-    /// The newest ends on the point's level, for the log.
-    fn told(&self, p: &State) -> String {
-        let here = self.run.games.values().rev().filter(|g| level(&g.state) == level(p));
-        let end = |g: &Line<State>| match &g.end {
-            Some(End::Died(why) | End::Restore(why)) => Some(format!("{why} (T{})", g.state.hero.turn)),
-            _ => None,
-        };
-        let ends: Vec<_> = here.filter_map(end).take(3).collect();
-        if ends.is_empty() || level(p).is_empty() {
-            return String::new();
-        }
-        format!(
-            " Other games ended on this very level: {}. Do otherwise.",
-            ends.join("; ")
-        )
     }
 }
 
@@ -316,7 +297,6 @@ pub fn opening(run: &Run, start: PointId) -> Restore<State> {
             course: Course::begun(&state, run.now, vary),
             ..state
         },
-        told: None,
         short: None,
     }
 }
