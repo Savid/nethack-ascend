@@ -50,6 +50,7 @@ macro_rules! themes {
 
 themes! {
     classic,
+    five,
 }
 
 /// The theme of that name.
