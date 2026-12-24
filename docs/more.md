@@ -12,7 +12,7 @@ terminal has to be at least 80 by 24, and a bigger one shows more.
 | `./ascend --pick` | You choose the hero |
 | `./ascend --help` | All options |
 
-Ctrl-C stops it.
+Enter changes to the next theme at any moment, and Ctrl-C stops it.
 
 ## A game of your own
 

@@ -38,8 +38,8 @@ pub use story::{Hero, Who};
 pub use tell::{Teller, cause};
 use themes::{Named, Painter};
 
-/// How long a picture stands.
-const FRAME: Duration = Duration::from_millis(40);
+/// How long a picture stands: two of a common screen's own, for all to be as long.
+const FRAME: Duration = Duration::from_micros(33_333);
 /// How much of what is told may wait to be gathered. Past it what is told is lost, and the picture wrong for a while.
 const ROOM: usize = 4096;
 /// What gives a terminal back as it was: out of any sequence begun, in its own colours, with its cursor.
@@ -126,7 +126,8 @@ fn gather(told: &Receiver<(f64, Event)>, story: &Mutex<Story>, record: &mut Opti
     }
 }
 
-/// Draws till it is over: when it is told so, or once a win has stood for as long as its theme says or till a key is pressed.
+/// Draws till it is over: when it is told so, or once a win has stood for as long as its theme says or till a key is pressed. Enter goes on
+/// to the next theme at any time.
 fn draw(
     mut tty: File,
     story: &Mutex<Story>,
@@ -144,10 +145,18 @@ fn draw(
             break;
         };
         at = [size.ws_col.into(), size.ws_row.into()];
+        let mut keys = [0; 64];
+        let keys = tty.read(&mut keys).map_or(&[][..], |n| &keys[..n]);
+        let another = keys.iter().any(|key| matches!(key, b'\r' | b'\n'));
         let (canvas, won) = {
             let mut story = held(story);
             story.tick(began.elapsed().as_secs_f64());
-            (painter.draw(&story, at[0], at[1]), story.won.is_some())
+            if let Some(shown) = shown.clone().filter(|_| another) {
+                painter.next(shown, story.now);
+            }
+            let mut canvas = painter.draw(&story, at[0], at[1]);
+            painter.hint(&story, &mut canvas);
+            (canvas, story.won.is_some())
         };
         let changed = canvas.draw(shown.as_ref(), painter.shades);
         if !changed.is_empty() && write(&mut tty, &format!("{BEGIN}{changed}{END}"), waits).is_err() {
@@ -160,13 +169,16 @@ fn draw(
                 crate::sys::forget_keys(&tty);
                 since = Some(Instant::now());
             }
-            Some(since) => {
-                let key = tty.read(&mut [0; 64]).is_ok_and(|n| n > 0);
-                if key || crate::sys::told_to_end() || since.elapsed().as_secs_f64() > painter.stands() {
-                    break;
-                }
+            // This one is to be seen as long.
+            Some(_) if another => since = Some(Instant::now()),
+            Some(since)
+                if !keys.is_empty()
+                    || crate::sys::told_to_end()
+                    || since.elapsed().as_secs_f64() > painter.stands() =>
+            {
+                break;
             }
-            None => {}
+            _ => {}
         }
         std::thread::sleep(next.saturating_duration_since(Instant::now()));
     }

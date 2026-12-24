@@ -93,6 +93,61 @@ fn it_shows_the_same_of_the_same_story() {
     }
 }
 
+/// A theme may be changed to at any moment. What it shows soon after is what it would show had it been on from the start.
+#[test]
+fn it_may_come_in_at_any_moment() {
+    /// A theme may take so long to move to where the other is.
+    const SETTLES: f64 = 2.0;
+    const APART: f64 = 0.05;
+    for theme in ALL {
+        let (mut first, mut late, mut frame) = (Painter::new(theme, BEST), Vec::new(), 0);
+        film().run(first.stands(), |story| {
+            frame += 1;
+            if frame % 3 > 0 {
+                return true;
+            }
+            if frame % 24 == 0 {
+                late.push((Painter::new(theme, BEST), story.now));
+            }
+            let shown = first.draw(story, 120, 34);
+            late.retain_mut(|(painter, since)| {
+                let own = painter.draw(story, 120, 34);
+                let settled = story.now - *since > SETTLES;
+                let apart = if settled { shown.apart(&own) } else { 0.0 };
+                let (name, now) = (theme.name, story.now);
+                assert!(
+                    apart <= APART,
+                    "{name} from {since:.1} on: {apart:.2} of it is another at {now:.1}"
+                );
+                !settled
+            });
+            true
+        });
+    }
+}
+
+/// The next theme takes over from the picture that is shown, which is gone soon after.
+#[test]
+fn one_theme_gives_way_to_the_next() {
+    for (theme, next) in ALL.iter().zip(ALL.iter().cycle().skip(1)) {
+        let mut story = steps().next().unwrap();
+        let (mut painter, mut own) = (Painter::new(theme, BEST), Painter::new(next, BEST));
+        let shown = painter.draw(&story, COLS, ROWS);
+        painter.next(shown.clone(), NOW);
+        let mut same = |seconds: f64| {
+            story.tick(NOW + seconds);
+            let [new, own] = [&mut painter, &mut own].map(|painter| painter.draw(&story, COLS, ROWS));
+            (new == shown, new == own)
+        };
+        assert_eq!(
+            [0.0, 0.2, 1.0].map(&mut same),
+            [(true, false), (false, false), (false, true)],
+            "{}",
+            next.name
+        );
+    }
+}
+
 /// What a terminal of the common size shows after each change is the picture, in the plainest one too.
 #[test]
 fn a_terminal_shows_each_picture_whole() {
