@@ -1,6 +1,6 @@
 # Themes
 
-A theme is how a win looks. `./ascend` takes any of them, `./ascend --theme classic` that one, and `./ascend --themes` lists them. Enter changes to the next one while it runs.
+A theme is how a win looks. `./ascend` takes `classic`, `./ascend --theme trip` that one, `./ascend --theme random` any of them, and `./ascend --themes` lists them. Enter changes to the next one while it runs.
 
 ## Try one without playing
 

@@ -53,8 +53,8 @@ ascend --open COMMAND.. starts a NetHack as you would, which `ascend --attach`
 
   --plain               shows NetHack alone, without its copies and what goes on
                         beside it
-  --theme NAME          how it looks: one of those that --themes lists, where it
-                        else takes any of them
+  --theme NAME          how it looks (classic). `random` takes any theme, and
+                        Enter goes on to the next one while it runs
   --themes              lists them
   --finish              with a COMMAND: ends the game too once it is won
   --rules NAME          what is allowed: any% (copies, saves and fishing for
@@ -146,6 +146,7 @@ fn run() -> Result<()> {
                 themes::ALL
                     .iter()
                     .for_each(|theme| println!("{:<10} {}", theme.name, theme.says));
+                println!("{:<10} any of them", themes::RANDOM);
                 return Ok(());
             }
             "--replay" => again = Some(PathBuf::from(value()?)),
@@ -162,7 +163,7 @@ fn run() -> Result<()> {
             _ => return Err(Error::other(format!("there is no option {arg}: see `ascend --help`"))),
         }
     }
-    let theme = theme.unwrap_or_else(themes::any);
+    let theme = theme.unwrap_or_else(themes::default);
     if let Some(file) = again {
         return replay::play(&file, theme, speed, moment);
     }

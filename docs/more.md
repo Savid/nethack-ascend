@@ -2,13 +2,12 @@
 
 ## What you see
 
-NetHack as it's played, its copies, and how far there is to go. Every run looks different, because `ascend` picks one of its themes. Your
-terminal has to be at least 80 by 24, and a bigger one shows more.
+NetHack as it's played, its copies, and how far there is to go. Your terminal has to be at least 80 by 24, and a bigger one shows more.
 
 | | |
 | --- | --- |
 | `./ascend --plain` | NetHack alone, without the copies on its map |
-| `./ascend --theme NAME` | How it looks. `./ascend --themes` lists what there is, and [themes](themes.md) says how to make one |
+| `./ascend --theme NAME` | How it looks. `--theme random` picks one, `./ascend --themes` lists what there is, and [themes](themes.md) says how to make one |
 | `./ascend --pick` | You choose the hero |
 | `./ascend --help` | All options |
 

@@ -30,6 +30,8 @@ pub struct Leg {
     /// What goes on in it, in no more than 45 letters.
     pub says: &'static str,
     pub ends: Ends,
+    /// What is reached on the way through it, for a list with room for more than its name.
+    pub steps: &'static [(Goal, &'static str)],
     /// What a picture of it shows, where there is one.
     pub art: Option<Art>,
 }
@@ -59,18 +61,29 @@ const RELICS: Leg = Leg {
     name: "3 RELICS",
     says: "Each relic is held by a boss",
     ends: Ends::With(&[Goal::Bell, Goal::Candelabrum, Goal::Book]),
+    steps: &[
+        (Goal::Bell, "The bell"),
+        (Goal::Candelabrum, "Candelabrum"),
+        (Goal::Book, "The book"),
+    ],
     art: Some(Art::Relics),
 };
 const AMULET: Leg = Leg {
     name: "THE AMULET",
     says: "It lies in a temple at the bottom",
     ends: Ends::With(&[Goal::Amulet]),
+    steps: &[
+        (Goal::Square, "Secret spot"),
+        (Goal::Invocation, "Open the way"),
+        (Goal::Amulet, "The Amulet"),
+    ],
     art: Some(Art::Amulet),
 };
 const GODS: Leg = Leg {
     name: "THE GODS",
     says: "Three altars, and one is the right god's",
     ends: Ends::With(&[Goal::Ascension]),
+    steps: &[],
     art: Some(Art::Gods),
 };
 
@@ -85,14 +98,29 @@ pub const ANY: Ruleset = Ruleset {
             name: "GEAR UP",
             says: "Copies try for wishes: armor, weapons, magic",
             ends: Ends::With(&[Goal::Gear]),
+            steps: &[
+                (Goal::Wish, "First wish"),
+                (Goal::Xl, "Grow strong"),
+                (Goal::Kit, "Armor"),
+                (Goal::Gear, "Supplies"),
+            ],
             art: Some(Art::Hero),
         },
-        RELICS,
+        Leg {
+            steps: &[
+                (Goal::Bell, "The bell"),
+                (Goal::Valley, "Into hell"),
+                (Goal::Candelabrum, "Candelabrum"),
+                (Goal::Book, "The book"),
+            ],
+            ..RELICS
+        },
         AMULET,
         Leg {
             name: "CLIMB OUT",
             says: "Copies race the Amulet up to the surface",
             ends: Ends::Out,
+            steps: &[],
             art: Some(Art::Climb),
         },
         GODS,
@@ -110,6 +138,7 @@ pub const ONE_LIFE: Ruleset = Ruleset {
             name: "GO DOWN",
             says: "The hero looks each level over and goes down",
             ends: Ends::With(&[Goal::Valley]),
+            steps: &[],
             art: None,
         },
         RELICS,
@@ -118,6 +147,7 @@ pub const ONE_LIFE: Ruleset = Ruleset {
             name: "CLIMB OUT",
             says: "The Amulet has to go up to the surface",
             ends: Ends::Out,
+            steps: &[],
             art: Some(Art::Climb),
         },
         GODS,
