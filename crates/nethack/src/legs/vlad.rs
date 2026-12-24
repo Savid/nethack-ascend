@@ -122,7 +122,7 @@ pub async fn candelabrum(g: &mut Game) -> Result<(), Halt> {
             travel(g, there).await?;
             // Out of his tower he leaves by stairs the hero may not have seen: lines went up and down in it for 900 turns.
             if !g.state.in_branch(Branch::Vlad) {
-                look::more_stairs(g).await;
+                look::more_stairs(g, look::SHORT).await;
             }
             mend(g, 80).await?;
             // He may have died in that already. A line then waited for him 200 turns, and something took what he left.
@@ -153,6 +153,12 @@ async fn travel(g: &mut Game, to: Place) -> Result<(), Halt> {
     let no_way = || Stop::NoWay("Vlad's Tower".to_owned());
     let (below, _) = g.state.dungeon.way_into(Branch::Vlad).ok_or_else(no_way)?;
     while !g.state.on_level(to) {
+        // On the way to look for him elsewhere. The Healer climbed on past him to his tower.
+        if g.state.sees(VLAD, 8) {
+            let here = g.state.hero.place;
+            g.state.legs.vlad.missed.retain(|m| *m != here);
+            return Ok(());
+        }
         let level = g.state.level();
         if g.state.in_branch(Branch::Vlad) && to.branch == Branch::Vlad {
             let up = to.level < g.state.hero.place.level;
@@ -190,7 +196,11 @@ pub async fn leave_tower(g: &mut Game, to: i16) -> Result<(), Halt> {
             _ if g.state.spares_jump() && level.is_none_or(|l| l.way_into(Branch::Gehennom).is_none()) => {
                 jump(g, above.min(to)).await?
             }
-            Some(at) => take_stairs(g, at, false).await?,
+            Some(at) => match take_stairs(g, at, false).await {
+                // Two boulders shut a Tourist in on its lowest level. She kept her two scrolls for the way after it, and was given up.
+                Err(Halt::Stopped(Stop::NoWay(_))) => jump(g, above.min(to)).await?,
+                done => done?,
+            },
             None => return Err(Stop::NoWay("the way out of Vlad's Tower".to_owned()).into()),
         }
     }
@@ -220,62 +230,80 @@ fn stairs(s: &State, place: Place, at: Square) -> Vec<Stairs> {
     all
 }
 
-/// Fights him on this level. Struck, he is at his own stairs the next turn, one set on each level, and leaves by them when he is
-/// all but dead. From on top of them he is struck again and again, for he then comes beside the hero.
+/// Fights him on this level, and notes one he is not met on.
 async fn vlad(g: &mut Game) -> Result<(), Halt> {
-    const FIGHTS: usize = 6;
-    /// What his death counts, and that he is gone, in hundredths of HP.
+    let here = g.state.hero.place;
+    let seen = |s: &State| s.sighting(VLAD).map(|s| s.turn);
+    loop {
+        let before = seen(&g.state);
+        if at_stairs(g, VLAD, 6).await? {
+            return Ok(());
+        }
+        // Seen since, he is still about: at stairs of this level that the hero has not seen, or just off it. A Healer who knew two of
+        // three left him on such a level, and looked for him for 700 turns.
+        if seen(&g.state) != before {
+            g.state.legs.vlad.missed.clear();
+            if !g.state.in_branch(Branch::Vlad) && look::more_stairs(g, look::LOOK).await {
+                continue;
+            }
+        }
+        g.state.legs.vlad.missed.push(here);
+        return Ok(());
+    }
+}
+
+/// Fights one that heals at its stairs, on this level. Struck, it is at them the next turn, one set on each level, and leaves by them
+/// when it is all but dead. From on top of them it is struck again and again, for it then comes beside the hero. Says whether it
+/// died: not when it is not on the level.
+pub async fn at_stairs(g: &mut Game, foe: Species, fights: usize) -> Result<bool, Halt> {
+    /// What its death counts, and that it is gone, in hundredths of HP.
     const KILL: i64 = 300;
     const GONE: i64 = 50;
-    let here = g.state.hero.place;
-    let before = g.state.sighting(VLAD).map(|s| s.turn);
-    for _ in 0..FIGHTS {
-        let gain = |t: &Tried<bool>| match t.out {
-            _ if t.state.fell(VLAD).is_some() => KILL,
+    let dead = g.state.kills_of(foe);
+    for _ in 0..fights {
+        let gain = move |t: &Tried<bool>| match t.out {
+            _ if t.state.kills_of(foe) > dead => KILL,
             Ok(false) => -GONE,
             _ => 0,
         };
         let met = g
-            .rehearse(16, "Vlad", KILL, gain, |i, c| Box::pin(corner(c, i)))
+            .rehearse(16, "a fight at its stairs", KILL, gain, move |i, c| {
+                Box::pin(corner(c, i, foe))
+            })
             .await?;
-        if g.state.fell(VLAD).is_some() {
-            return Ok(());
+        if g.state.kills_of(foe) > dead {
+            return Ok(true);
         }
         if met == Some(false) {
-            // Seen since, he is still about, just off this level.
-            if g.state.sighting(VLAD).map(|s| s.turn) != before {
-                g.state.legs.vlad.missed.clear();
-            }
-            g.state.legs.vlad.missed.push(here);
-            return Ok(());
+            return Ok(false);
         }
     }
-    Err(Stop::Stuck("the fight with Vlad".to_owned()).into())
+    Err(Stop::Stuck(format!("the fight with {foe}")).into())
 }
 
 /// One try at him: wakes him, takes his stairs and strikes him from there. Every other copy goes to them without a blow, for he
 /// leaves by them all but dead, and stands beside them till then. Says whether he is on the level.
-async fn corner(g: &mut Game, i: usize) -> Result<bool, Halt> {
+async fn corner(g: &mut Game, i: usize, foe: Species) -> Result<bool, Halt> {
     const ROUNDS: usize = 60;
     /// How long it stands in one place on its way to them, in turns that pass and moves that pass none.
     const STANDS: usize = 12;
-    let here = g.state.hero.place;
+    let (here, dead) = (g.state.hero.place, g.state.kills_of(foe));
     let throne = g.state.level().and_then(|l| l.squares(Terrain::Throne).next());
-    let mut holds = holds(&g.state);
+    let mut holds = holds(&g.state, foe);
     // He sits on his throne till he sees the hero.
-    let mut woken = throne.is_none() || g.state.sighting(VLAD).is_some_and(|v| Some(v.at.at) != throne);
+    let mut woken = throne.is_none() || g.state.sighting(foe).is_some_and(|v| Some(v.at.at) != throne);
     // Whether the first of them is known for his, a blow from there was the last thing done, and how often he then stayed away.
     let (mut known, mut struck, mut strayed) = (false, false, 0);
     let (mut rests, mut stood, mut stands) = (0, (g.state.hero.at, 0), 0);
     for _ in 0..ROUNDS {
         let s = &g.state;
-        if s.fell(VLAD).is_some() || !s.on_level(here) {
+        if s.kills_of(foe) > dead || !s.on_level(here) {
             return Ok(true);
         }
-        let Some(&hold) = holds.first() else {
+        let Some(&hold) = holds.first().filter(|_| !s.eluded()) else {
             return Ok(false);
         };
-        let him = s.view.monsters.iter().find(|m| m.is(&[VLAD]));
+        let him = s.view.monsters.iter().find(|m| m.is(&[foe]));
         woken |= him.is_some_and(|m| !m.still);
         let (at, me) = (him.map(|m| m.at), s.hero.at);
         let beside = at.filter(|at| at.beside(me)).and_then(|at| me.toward(at));
@@ -326,13 +354,13 @@ async fn corner(g: &mut Game, i: usize) -> Result<bool, Halt> {
             steady(g).await?;
         } else if !woken {
             let to = at.or(throne).unwrap_or(hold);
-            let near = |s: &State| s.hero.at.dist(me) > 2 || s.sees(VLAD, 1);
-            walk_until(g, to, "Vlad", near).await?;
+            let near = |s: &State| s.hero.at.dist(me) > 2 || s.sees(foe, 1);
+            walk_until(g, to, &foe.to_string(), near).await?;
             // Not to be seen on it: he is up, and an invisible one is met like any other.
             woken = g.state.hero.at == to;
         } else if me != hold {
             // Below his tower some are shut in by water and walls.
-            match walk_until(g, hold, "Vlad's stairs", |s| s.hero.at.dist(me) > 2).await {
+            match walk_until(g, hold, "the foe's stairs", |s| s.hero.at.dist(me) > 2).await {
                 Err(Halt::Stopped(Stop::NoWay(_))) => drop(holds.remove(0)),
                 done => done?,
             }
@@ -373,14 +401,18 @@ fn way_past(s: &State, to: Square) -> Option<Vec<Dir>> {
 }
 
 /// The stairs he may keep to, the likeliest first: the nearest to where he was last seen here, else the ladder down, or under
-/// his tower the stairs the hero came by.
-fn holds(s: &State) -> Vec<Square> {
+/// his tower the stairs the hero came by. With none known, as after a jump, he is fought where he was seen.
+fn holds(s: &State, foe: Species) -> Vec<Square> {
     let here = s.hero.place;
     let ladder = s.level().and_then(|l| l.way(false)).map(|w| w.at);
     let ladder = ladder.filter(|_| s.in_branch(Branch::Vlad));
-    let seen = s.sighting(VLAD).filter(|v| v.at.place == here).map(|v| v.at.at);
+    let seen = s.sighting(foe).filter(|v| v.at.place == here).map(|v| v.at.at);
     let near = seen.or(ladder).unwrap_or(s.hero.at);
-    stairs(s, here, near).into_iter().map(|w| w.at).collect()
+    let mut all: Vec<Square> = stairs(s, here, near).into_iter().map(|w| w.at).collect();
+    if all.is_empty() {
+        all.push(near);
+    }
+    all
 }
 
 /// Puts the seven candles on the Candelabrum, just before its ritual. A flame lights it with candles on, and they burned out

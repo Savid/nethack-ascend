@@ -12,6 +12,7 @@ use futures::stream::{FuturesUnordered, Stream, StreamExt};
 
 use crate::data::{Class, Kind};
 use crate::geom::Spot;
+use crate::kit::Phase;
 use crate::legs::RELICS;
 use crate::machine::{Clock, Lost, Machine, Step};
 use crate::map::route::drowns;
@@ -235,6 +236,8 @@ pub enum Harm {
     Cursed(Kind),
     /// Something worn or kept that is gone, or an artifact or relic.
     Lost(Kind),
+    /// Armor that a succubus took off.
+    Undressed(Kind),
 }
 
 impl<T> Tried<T> {
@@ -293,6 +296,9 @@ pub fn harms_between(before: &State, after: &State) -> Vec<Harm> {
     for i in before.pack.all() {
         match now(i.id) {
             Some(n) if n.cursed() && !i.cursed() => harms.push(Harm::Cursed(i.kind)),
+            Some(n) if i.on() && !n.on() && i.kind.class() == Class::Armor && before.phase() != Phase::Stock => {
+                harms.push(Harm::Undressed(i.kind));
+            }
             None if dear(i) && !(saved && i.kind == Kind::AMULET_OF_LIFE_SAVING) => harms.push(Harm::Lost(i.kind)),
             _ => {}
         }
@@ -322,7 +328,8 @@ impl Harm {
     /// Whether no gain is worth it.
     pub fn grave(&self, held: Relics) -> bool {
         match self {
-            Harm::Died | Harm::Lycanthropy | Harm::LifeSaved | Harm::Deadly(_) | Harm::Luck(_) | Harm::Lost(_) => true,
+            Harm::Died | Harm::Lycanthropy | Harm::LifeSaved | Harm::Deadly(_) => true,
+            Harm::Luck(_) | Harm::Lost(_) | Harm::Undressed(_) => true,
             Harm::Cursed(k) => matches!(
                 *k,
                 Kind::BELL_OF_OPENING | Kind::CANDELABRUM_OF_INVOCATION | Kind::SPE_BOOK_OF_THE_DEAD

@@ -21,6 +21,8 @@ pub struct Game {
     pub copy: bool,
     /// How many times [`crate::moves::steady`] is within itself.
     pub(crate) nested: u8,
+    /// Whether it is on its way to what a thief dropped.
+    pub(crate) fetching: bool,
     /// Whether it is thrown away once it has shown what it came to, as every copy is.
     pub(crate) thrown: bool,
     /// What the levels showed the copies that have come back.
@@ -101,6 +103,7 @@ impl Game {
             machine,
             clock,
             nested: 0,
+            fetching: false,
             state,
             copy: false,
             thrown: false,

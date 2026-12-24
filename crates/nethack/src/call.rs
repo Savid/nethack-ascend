@@ -272,6 +272,11 @@ pub async fn play(game: rules::Game<State>, ask: Ask, new: bool) -> Turn<State> 
     let shared = g.machine().hosts() > 1;
     let mut after = g.state;
     after.course.shared = shared;
+    match &came {
+        Err(Halt::Stopped(Stop::Fight)) => after.course.beaten = after.course.beaten.saturating_add(1),
+        _ if !after.hero.below(50) => after.course.beaten = 0,
+        _ => {}
+    }
     let keep = watch::note(&before, &mut after, g.clock.now());
     let passed = after.hero.turn - before.hero.turn;
     let mut decided = (after.ruleset.next)(&after, Some(&came));

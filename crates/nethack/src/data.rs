@@ -342,6 +342,12 @@ impl Species {
         self.info().flags.contains(&flag)
     }
 
+    /// Whether nobody else teleports on a level of Gehennom it is on, not the Wizard either (`teleport.c` `noteleport_level`): a demon
+    /// lord or prince.
+    pub fn wards(self) -> bool {
+        self.is("M2_DEMON") && (self.is("M2_LORD") || self.is("M2_PRINCE"))
+    }
+
     /// Whether the kill of a hostile one mends the alignment of a hero, whose own is below 0 for chaotic and above it for lawful
     /// (`makemon.c` `set_malign`). One that is always hostile earns nothing to its own side, and any other of none earns only
     /// a neutral hero something.

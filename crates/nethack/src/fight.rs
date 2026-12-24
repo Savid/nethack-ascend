@@ -140,7 +140,7 @@ async fn brawl(g: &mut Game, i: usize) -> Result<(), Halt> {
 }
 
 impl State {
-    fn kills_of(&self, foe: Species) -> usize {
+    pub fn kills_of(&self, foe: Species) -> usize {
         self.kills.iter().filter(|k| k.species == foe).count()
     }
 

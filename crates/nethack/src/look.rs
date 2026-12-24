@@ -34,10 +34,10 @@ const SEARCHES: usize = 24;
 
 /// How long one looks. It tells what it saw then, and the next set goes on from that: one line stood for 100 s while a set walked on,
 /// and a seat is taken from it after 60.
-const LOOK: Duration = Duration::from_secs(12);
+pub const LOOK: Duration = Duration::from_secs(12);
 /// How long a set looks that something else may take the place of. Three finds in four came within a second of race time, and copies
 /// that found nothing fought on for twelve.
-const SHORT: Duration = Duration::from_secs(2);
+pub const SHORT: Duration = Duration::from_secs(2);
 
 /// Has the level looked over until what the hero knows of it is `found`. The game itself stays where it is, but for one with no
 /// room for copies.
@@ -101,18 +101,22 @@ fn first<T>(t: &Tried<T>) -> Verdict {
     if t.out.is_ok() { Verdict::Take } else { Verdict::Never }
 }
 
-/// Looks for stairs of this level that the hero has not seen, for a few seconds at the most.
-pub async fn more_stairs(g: &mut Game) {
+/// Looks for stairs of this level that the hero has not seen, each for so `long` at the most. Says whether it found any.
+pub async fn more_stairs(g: &mut Game, long: Duration) -> bool {
     let count = |s: &State| s.level().map_or(0, |l| l.stairs.len());
+    let before = count(&g.state);
     map_told(g).await;
     // A level has two, but for Vlad's Tower above one.
-    for _ in 0..2 {
+    let tower = g.state.dungeon.way_into(Branch::Vlad);
+    let all = 2 + usize::from(tower.is_some_and(|(below, _)| g.state.on_level(below)));
+    for _ in before..all {
         let known = count(&g.state);
-        if known < 3 {
-            about(g, move |s| count(s) > known).within(SHORT).best(first).await;
+        if known < all {
+            about(g, move |s| count(s) > known).within(long).best(first).await;
             g.hear();
         }
     }
+    count(&g.state) > before
 }
 
 /// The copies that read a scroll: one is enough, and one may never come.
@@ -121,13 +125,16 @@ const READERS: usize = 2;
 const READINGS: usize = 8;
 const SOON: Duration = Duration::from_millis(250);
 
-/// Has a copy read the magic mapping the hero holds, if it does, and takes in what it saw. The hero keeps the scroll.
-pub async fn map_told(g: &mut Game) {
-    if g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) {
-        let set = g.copies(READERS, "a map read", |_, c| Box::pin(map(c)));
-        set.best(first).await;
-        g.hear();
+/// Has a copy read the magic mapping the hero holds, if it does, and takes in what it saw. The hero keeps the scroll. Says
+/// whether one came back.
+pub async fn map_told(g: &mut Game) -> bool {
+    if !g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) {
+        return false;
     }
+    let set = g.copies(READERS, "a map read", |_, c| Box::pin(map(c)));
+    let came = set.best(first).await.is_some();
+    g.hear();
+    came
 }
 
 /// Reads a scroll of magic mapping, if it holds one.
