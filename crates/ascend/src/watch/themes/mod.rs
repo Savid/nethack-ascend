@@ -58,15 +58,20 @@ themes! {
     bloom,
 }
 
-/// The theme of that name.
+/// The theme of that name, or for `random` any of them.
 pub fn named(name: &str) -> Option<&'static Named> {
+    if name == RANDOM {
+        return ALL.choose(&mut rand::rng());
+    }
     ALL.iter().find(|theme| theme.name == name)
 }
 
-/// Any of them.
-pub fn any() -> &'static Named {
-    ALL.choose(&mut rand::rng()).unwrap_or(&ALL[0])
+/// The first of the list, for who names none.
+pub fn default() -> &'static Named {
+    &ALL[0]
 }
+
+pub const RANDOM: &str = "random";
 
 /// Draws a story by a theme, which may give way to the next one at any time. A window that somebody made smaller than NetHack's own is the
 /// same in all of them.

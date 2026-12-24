@@ -110,7 +110,7 @@ fn whole(c: &mut Canvas, x: usize, y: usize, screen: &Screen, shade: impl Fn(Rgb
 }
 
 /// A copy's own screen, as much of its map as fits round its hero.
-pub fn window(c: &mut Canvas, area: Area, story: &Story, copy: &Copy, age: f64) {
+pub fn window(c: &mut Canvas, area: Area, story: &Story, copy: &Copy, number: usize, age: f64) {
     let Area { x, y, w, h } = area;
     let (_, ink) = sign(copy.fate);
     let ink = if matches!(copy.fate, Fate::Waiting | Fate::Dropped) {
@@ -156,12 +156,15 @@ pub fn window(c: &mut Canvas, area: Area, story: &Story, copy: &Copy, age: f64) 
         c.bold(at.0, at.1, "@", if copy.fate == Fate::Died { DEAD } else { LIVE });
         c.at(at.0, at.1).into_iter().for_each(|cell| cell.filled = true);
     }
-    c.text(
-        x + 1,
-        y,
-        &format!(" {} ", story.place(copy.stand.depth, copy.stand.level).within(w - 4)),
-        ink,
-    );
+    // As much as fits between the corners.
+    let place = story.place(copy.stand.depth, copy.stand.level);
+    let titles = [
+        format!(" copy {number}: {} ", place.full),
+        format!(" copy {number}: {} ", place.short),
+        format!(" {} ", place.within(w - 4)),
+    ];
+    let title = titles.iter().find(|title| title.chars().count() <= w - 2);
+    c.text(x + 1, y, title.map_or("", String::as_str), ink);
     match copy.fate {
         Fate::Died => {
             let cause: String = if copy.cause.is_empty() || w < 20 {
@@ -187,7 +190,7 @@ pub fn route(c: &mut Canvas, area: Area, story: &Story) {
     let Area { x, y, w, h } = area;
     heading(c, x, y, w, "the way down, and back up");
     let (y, h) = (y + 1, h - 1);
-    let (left, w) = (x + 12, w - 12);
+    let (left, w) = (x + 9, w - 9);
     let now = story.won.unwrap_or(story.now);
     let across = now.max(20.0) * 1.02;
     let col = |t: f64| t / across * (2 * w - 1) as f64;
@@ -195,11 +198,13 @@ pub fn route(c: &mut Canvas, area: Area, story: &Story) {
     let cell = |t: f64, d: i16| (left + col(t) as usize / 2, y + row(d) as usize / 4);
     let surface = cell(0.0, 1).1;
     (left..left + w).for_each(|x| c.put(x, surface, '╌', GRASS.toward(GROUND, 0.55)));
+    for depth in [20, 40] {
+        c.text(x, cell(0.0, depth).1, &format!("level {depth}"), FAINT);
+    }
     if surface > y {
         c.text(x, y, "the gods", SKY.toward(GROUND, 0.25));
     }
-    c.text(x, surface, "the surface", GRASS);
-    c.text(x, y + h - 1, "the Amulet", GAME.toward(GROUND, 0.45));
+    c.text(x, surface, "surface", GRASS);
 
     let mut dots = Dots::new(w, h);
     let mut way = |trail: &Trail, end: f64, ink: Rgb, weight: u8| {
@@ -243,6 +248,13 @@ pub fn route(c: &mut Canvas, area: Area, story: &Story) {
     way(&story.trail, now, GAME, 5);
     dots.show(c, left, y);
     deaths.into_iter().for_each(|(x, y)| c.put(x, y, '✕', DEAD));
+    if let Some(at) = story.when("amulet") {
+        let (at, row) = cell(at, story.depth(at));
+        let text = "the Amulet ";
+        if at > left + text.len() {
+            c.text(at - text.len(), row, text, GAME.toward(GROUND, 0.2));
+        }
+    }
     let (x, y) = cell(now, story.game.depth);
     c.put(x, y, '★', GAME);
 }

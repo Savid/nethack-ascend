@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use nethack::geom::Branch;
+use nethack::kit::Goal;
 use nethack::ruleset::{self, Ends, Leg, Ruleset};
 use serde::{Deserialize, Serialize};
 
@@ -387,6 +388,11 @@ impl Story {
             .map(|(_, at)| *at)
     }
 
+    /// The same by the rules' own name for it.
+    pub fn reached(&self, goal: Goal) -> Option<f64> {
+        self.when(&format!("{goal:?}").to_lowercase())
+    }
+
     /// The parts of the way, by the ruleset that is played.
     pub fn legs(&self) -> &'static [Leg] {
         self.hero.rules.legs
@@ -403,7 +409,7 @@ impl Story {
     pub fn ended(&self, leg: usize) -> Option<f64> {
         let ends = match self.legs()[leg].ends {
             Ends::With(goals) => {
-                let mut all = goals.iter().map(|goal| self.when(&format!("{goal:?}").to_lowercase()));
+                let mut all = goals.iter().map(|goal| self.reached(*goal));
                 all.try_fold(0.0, |last, at| Some(f64::max(last, at?)))
             }
             Ends::Out => self.when("amulet").and_then(|got| {

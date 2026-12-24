@@ -1,29 +1,31 @@
-//! NetHack with its copies over the map, and beside it what goes on, how far it is and what the hero has. Under it, with room for that,
-//! is the way.
+//! NetHack with its copies over the map, and beside it what goes on: the more of it, the more room there is.
 
-mod pictures;
+mod scenes;
 mod stage;
 
-use nethack::ruleset::Art;
+use scenes::rows;
 use stage::{FRAMED_H, FRAMED_W, Stage};
 
-use crate::watch::canvas::{Area, Canvas, Rgb, Shades, ease};
-use crate::watch::ink::{FAINT, GAME, GROUND, LIVE, SOFT, TEXT};
-use crate::watch::parts::{count, route, span};
-use crate::watch::story::{ROWS, Story};
-use crate::watch::words::{GOAL, trick};
+use nethack::ruleset::Art;
 
-/// The least that the panel beside the game takes, and the way under it.
+use crate::watch::canvas::{Area, Canvas, Rgb, Shades, ease};
+use crate::watch::ink::{DEAD, FAINT, GAME, GROUND, LINE, LIVE, SOFT, TEXT};
+use crate::watch::parts::{count, heading, route, window};
+use crate::watch::story::{Copy, Fate, ROWS, Story};
+use crate::watch::words::{ALONE, WHOLE};
+
+/// The least that the panel beside the game takes, and the one under it.
 const SIDE: usize = 36;
 const UNDER: usize = 7;
-/// On a larger window it stands in the middle.
-const WIDEST: usize = 150;
-const HIGHEST: usize = 46;
-
-pub const SAYS: &str = "the real map with the copies on it, and beside it how far it is";
+/// A copy's own small screen.
+const TILE_W: usize = 14;
+const TILE_H: usize = 6;
+pub const SAYS: &str = "the map with its copies, and beside it all there is to know";
 
 #[derive(Default)]
 pub struct Look {
+    /// The set whose copies the wall shows, and since when.
+    wall: (u64, f64),
     stage: Stage,
 }
 
@@ -31,14 +33,8 @@ pub struct Look {
 fn clock(c: &mut Canvas, x: usize, y: usize, story: &Story, ascii: bool) {
     let seconds = story.won.unwrap_or(story.now);
     let ink = if story.won.is_some() { GAME } else { TEXT };
-    let made = if story.hero.rules.copies {
-        format!("seconds, {} copies", count(story.made))
-    } else {
-        "seconds".to_owned()
-    };
     if ascii {
-        let at = c.bold(x, y + 1, &format!("{seconds:.1}"), ink);
-        c.text(at + 1, y + 1, &made, FAINT);
+        c.bold(x, y + 1, &format!("{seconds:.1} seconds"), ink);
         return;
     }
     const DIGITS: [[&str; 3]; 10] = [
@@ -65,121 +61,129 @@ fn clock(c: &mut Canvas, x: usize, y: usize, story: &Story, ascii: bool) {
             None => at = c.text(at, y + 2, "▀", ink) + 1,
         }
     }
-    c.text(at, y + 2, &made, FAINT);
+    c.text(at, y + 2, "seconds", FAINT);
+}
+
+/// What a picture of the leg shows that goes on.
+fn art(story: &Story) -> Option<Art> {
+    story.legs().get(story.leg()).map_or(Some(Art::Gods), |leg| leg.art)
+}
+
+/// What all of it is, in so many letters.
+fn whole(story: &Story, w: usize) -> &'static str {
+    let all: &[&str] = if story.hero.rules.copies { &WHOLE } else { &[ALONE] };
+    all.iter().find(|line| line.len() <= w).unwrap_or(&"")
 }
 
 impl super::Theme for Look {
     fn draw(&mut self, story: &Story, shades: Shades, c: &mut Canvas) {
+        let ascii = !shades.unicode;
         let beside = c.w >= FRAMED_W + 2 + SIDE;
         let under = c.h >= FRAMED_H + UNDER;
         if !beside && !under {
             return self.small(story, c);
         }
-        let (w, h) = (c.w.min(WIDEST), c.h.min(HIGHEST));
-        let (x, mut y) = ((c.w - w) / 2, (c.h - h) / 2);
+        let framed = c.w >= FRAMED_W && c.h >= FRAMED_H;
         // A line on top where there is one to spare.
-        if h > FRAMED_H && (!under || h > FRAMED_H + UNDER + 4) {
-            let at = c.text(x + 1, y, GOAL, TEXT);
-            if at + 3 + trick(story).len() < x + w {
-                c.text(at + 3, y, trick(story), SOFT);
-            }
-            y += 1;
+        let top = usize::from(c.h > FRAMED_H && (!under || c.h > FRAMED_H + UNDER + 4));
+        if top == 1 {
+            let at = c.bold(1, 0, "ascend", GAME);
+            c.text(at + 1, 0, whole(story, c.w - at - 2), SOFT);
         }
-        let framed = w >= FRAMED_W && h >= FRAMED_H;
-        self.stage.draw(c, x, y, framed, story);
-        let below = y + if framed { FRAMED_H } else { ROWS };
-        let left = (c.h - h) / 2 + h - below;
-        if beside {
-            let area = Area::new(x + FRAMED_W + 2, y, w - FRAMED_W - 3, FRAMED_H.min(c.h - y));
-            panel(c, area, story, !under, !shades.unicode);
+        self.stage.draw(c, 0, top, framed, story);
+        let below = top + if framed { FRAMED_H } else { ROWS };
+        let wall = if under && c.w >= 170 {
+            (c.w - 140) / TILE_W * TILE_W
         } else {
-            clock(c, x + 1, below, story, !shades.unicode);
-            say(c, Area::new(x + 40, below, w - 41, 3), story);
-            legs(c, Area::new(x + 1, below + 3, w - 2, 1), story);
+            0
+        };
+        let w = c.w - wall;
+        if beside {
+            let (x, w) = (FRAMED_W + 2, w - FRAMED_W - 3);
+            let h = if under { below } else { c.h } - top;
+            self.panel(c, Area::new(x, top, w, h), story, !under, ascii);
         }
         if under {
-            // The panel says the rest.
-            let taken = if beside { 0 } else { 4 };
-            route(c, Area::new(x + 1, below, w - 2, left).below(taken), story);
+            let h = c.h - below;
+            if beside {
+                let list = 25;
+                heading(c, 0, below, list, "what it takes");
+                stages(c, Area::new(1, below + 1, list - 1, h - 1), story);
+                (below + 1..c.h).for_each(|y| c.put(list + 1, y, '│', LINE));
+                let (x, w) = (list + 4, w - list - 5);
+                if art(story) == Some(Art::Hero) && story.hero.rules.copies {
+                    // The way is a flat line yet.
+                    heading(
+                        c,
+                        x,
+                        below,
+                        w,
+                        "the copies: a row for each try, ★ is the one the game went on as, the rest are let go",
+                    );
+                    rows(c, Area::new(x, below + 1, w, h - 1), story);
+                } else {
+                    route(c, Area::new(x, below, w, h), story);
+                }
+            } else {
+                clock(c, 1, below + 1, story, ascii);
+                Self::say(c, Area::new(30, below + 1, w - 31, 2), story);
+                tally(c, 30, below + 4, story);
+                route(c, Area::new(1, below + 5, w - 2, h - 5), story);
+            }
         }
-    }
-}
-
-/// What goes on, and why that helps.
-fn say(c: &mut Canvas, area: Area, story: &Story) {
-    let Area { x, y, w, h } = area;
-    let Some(((what, how), since)) = story.said else {
-        c.bold(x, y, "Looking at the game", TEXT);
-        return;
-    };
-    let ink = if story.won.is_some() {
-        GAME
-    } else {
-        TEXT.toward(GAME, 1.0 - ease((story.now - since) / 0.8))
-    };
-    c.bold(x, y, what, ink);
-    c.wrap(x, y + 1, w, h - 1, how, SOFT);
-}
-
-/// The legs, one under the other or, in a single row, as many beside each other as there is room for.
-fn legs(c: &mut Canvas, area: Area, story: &Story) {
-    /// What a name takes with its sign.
-    const WIDE: usize = 16;
-    let row = area.h == 1;
-    for (n, i) in span(
-        story.legs().len(),
-        story.leg(),
-        if row { area.w / WIDE } else { area.h },
-    )
-    .enumerate()
-    {
-        let (x, y) = if row {
-            (area.x + n * WIDE, area.y)
-        } else {
-            (area.x, area.y + n)
-        };
-        let name = story.legs()[i].name;
-        if let Some(at) = story.ended(i) {
-            let new = 1.0 - ease((story.now - at) / 1.5);
-            let ink = |ink: Rgb| ink.toward(Rgb(255, 255, 255), new);
-            c.put(x, y, '✓', ink(GAME));
-            c.text(x + 2, y, name, ink(GAME.toward(GROUND, 0.25)));
-        } else if i == story.leg() {
-            c.put(x, y, '▶', LIVE);
-            c.bold(x + 2, y, name, TEXT);
-        } else {
-            c.put(x, y, '·', FAINT);
-            c.text(x + 2, y, name, FAINT);
+        if wall > 0 {
+            self.wall(c, w + 1, wall, story);
         }
-    }
-}
-
-/// What goes on beside the game, always in the same places.
-fn panel(c: &mut Canvas, area: Area, story: &Story, with_route: bool, ascii: bool) {
-    let Area { x, y, w, .. } = area;
-    clock(c, x, y, story, ascii);
-    let how = if w < 45 { 4 } else { 3 };
-    say(c, Area::new(x, y + 4, w, how), story);
-    // As many as leave room for the picture.
-    let listed = story.legs().len().min(area.h.saturating_sub(6 + how + pictures::HIGH));
-    legs(
-        c,
-        Area {
-            h: listed,
-            ..area.below(5 + how)
-        },
-        story,
-    );
-    let rest = area.below(6 + how + listed);
-    let picture = story.legs().get(story.leg()).map_or(Some(Art::Amulet), |leg| leg.art);
-    if with_route && !matches!(picture, Some(Art::Hero | Art::Relics)) {
-        route(c, rest, story);
-    } else if rest.h >= pictures::HIGH {
-        pictures::draw(c, rest, story, picture);
     }
 }
 
 impl Look {
+    fn say(c: &mut Canvas, area: Area, story: &Story) {
+        let Area { x, y, w, h } = area;
+        let Some(((what, how), since)) = story.said else {
+            c.bold(x, y, "Looking at the game", TEXT);
+            return;
+        };
+        let fresh = 1.0 - ease((story.now - since) / 0.8);
+        let ink = if story.won.is_some() {
+            GAME
+        } else {
+            TEXT.toward(GAME, fresh)
+        };
+        // Where nothing is tried, the leg itself is all there is to say.
+        let (what, how) = match story.legs().get(story.leg()) {
+            Some(leg) if how.is_empty() => (leg.name, what),
+            _ => (what, how),
+        };
+        c.bold(x, y, what, ink);
+        c.wrap(x, y + 1, w, h, how, SOFT);
+    }
+
+    /// What goes on, beside the game: always in the same words and places, but for the scene of the leg below them.
+    fn panel(&mut self, c: &mut Canvas, area: Area, story: &Story, with_route: bool, ascii: bool) {
+        let Area { x, y, w, h } = area;
+        clock(c, x, y, story, ascii);
+        let how = if w < 48 { 4 } else { 3 };
+        Self::say(c, Area::new(x, y + 4, w, how), story);
+        let (y, h) = (y + 5 + how, h - 5 - how);
+        tally(c, x, y, story);
+        if let Some((killer, at)) = &story.killer {
+            let line: String = format!("killed by {killer}").chars().take(w - 2).collect();
+            c.text(
+                x,
+                y + 1,
+                &format!("✕ {line}"),
+                DEAD.toward(FAINT, (story.now - at) / 3.0),
+            );
+        }
+        let (y, h) = (y + 2, h - 2);
+        if with_route && !matches!(art(story), None | Some(Art::Hero | Art::Relics)) {
+            return route(c, Area { x, y, w, h }, story);
+        }
+        heading(c, x, y, w, &scenes::title(story));
+        scenes::draw(c, Area { x, y, w, h }.below(2), story);
+    }
+
     /// NetHack alone, and what goes on in the rows that it leaves. Where it leaves none, that takes the place of its messages,
     /// which come faster than anybody reads.
     pub fn small(&mut self, story: &Story, c: &mut Canvas) {
@@ -187,27 +191,116 @@ impl Look {
         let spare = c.h.saturating_sub(ROWS);
         let y = if spare == 0 { 0 } else { ROWS };
         (0..c.w).for_each(|x| c.put(x, y, ' ', TEXT));
-        let at = c.bold(1, y, &format!("{:.1} s", story.won.unwrap_or(story.now)), TEXT) + 2;
+        let at = c.bold(1, y, &format!("{:.1} s", story.won.unwrap_or(story.now)), TEXT);
         // Nobody knows yet what this is.
-        if story.now < 2.5 {
-            c.bold(at, y, GOAL, GAME);
-            return;
-        }
-        if spare > 1 {
-            legs(c, Area::new(1, y + 1, c.w, 1), story);
-        }
-        let step = if spare > 1 || story.won.is_some() {
-            ""
+        let says = if story.now < 4.0 {
+            match whole(story, WHOLE[2].len()) {
+                ALONE => ALONE.to_owned(),
+                whole => format!("It {whole}"),
+            }
         } else {
-            story.legs()[story.leg()].name
+            story.said.map_or(String::new(), |((what, _), _)| what.to_owned())
         };
-        let at = c.text(at, y, step, SOFT) + if step.is_empty() { 0 } else { 2 };
-        let at = c.bold(at, y, story.said.map_or("", |((what, _), _)| what), GAME);
-        let copies = story.at_play().count();
-        let text = format!("● {copies} copies");
-        let x = c.w.saturating_sub(text.chars().count() + 1);
-        if x > at + 1 && copies > 0 {
-            c.text(x, y, &text, LIVE);
+        // Which leg that is, in its two or three words.
+        let leg = story.legs().get(story.leg()).filter(|_| spare < 2 && story.now >= 4.0);
+        let at = leg.map_or(at, |leg| c.text(at + 2, y, leg.name, SOFT));
+        let at = c.bold(at + 2, y, &says, GAME);
+        if spare > 1 {
+            tally(c, 1, y + 1, story);
+        } else if at + 3 < c.w && story.hero.rules.copies {
+            let text = format!("● {} copies playing", story.at_play().count());
+            c.text(
+                (c.w - 1).saturating_sub(text.chars().count()).max(at + 2),
+                y,
+                &text,
+                LIVE,
+            );
+        }
+    }
+
+    /// The screens of the copies themselves, around their heroes.
+    fn wall(&mut self, c: &mut Canvas, x: usize, w: usize, story: &Story) {
+        // Most sets last for less than an eye needs. The one shown stays a while, as it ended.
+        const STAYS: f64 = 0.7;
+        let find = |id: u64| story.sets.iter().find(|s| s.id == id);
+        if let Some(new) = story.focus()
+            && new.id != self.wall.0
+            && (story.now - self.wall.1 > STAYS || find(self.wall.0).is_none())
+        {
+            self.wall = (new.id, story.now);
+        }
+        heading(c, x, 0, w - 1, "some of the copies, each a whole game");
+        let Some(set) = find(self.wall.0) else { return };
+        let (across, down) = (w / TILE_W, (c.h - 1) / TILE_H);
+        // Those that play come first where there is no room for all.
+        let mut shown: Vec<&Copy> = set.copies.iter().filter(|k| k.screen.is_some()).collect();
+        if shown.len() > across * down {
+            shown.sort_by_key(|k| k.fate == Fate::Dropped);
+        }
+        for (i, copy) in shown.into_iter().take(across * down).enumerate() {
+            let area = Area::new(x + i % across * TILE_W, 1 + i / across * TILE_H, TILE_W - 1, TILE_H);
+            window(c, area, story, copy, i + 1, 9.0);
+        }
+    }
+}
+
+/// How many copies play, died and were kept.
+fn tally(c: &mut Canvas, x: usize, y: usize, story: &Story) {
+    if !story.hero.rules.copies {
+        return;
+    }
+    let all = [
+        ('●', LIVE, story.at_play().count(), "playing"),
+        ('✕', DEAD, story.died, "died"),
+        ('★', GAME, story.kept, "kept"),
+        (' ', SOFT, story.made, "made"),
+    ];
+    let mut at = x;
+    for (sign, ink, n, what) in all {
+        if sign != ' ' {
+            c.put(at, y, sign, ink);
+            at += 2;
+        }
+        at = c.bold(at, y, &format!("{:>2}", count(n)), TEXT);
+        at = c.text(at + 1, y, what, SOFT) + 2;
+    }
+}
+
+/// All that is reached on the way, and when: the steps of each leg, or its name where it has none.
+fn stages(c: &mut Canvas, area: Area, story: &Story) {
+    let Area { x, y, w, h } = area;
+    let legs = story.legs().iter().enumerate();
+    let all: Vec<(String, Option<f64>)> = legs
+        .flat_map(|(i, leg)| {
+            let own = leg.steps.is_empty().then(|| {
+                let (first, rest) = leg.name.split_at(1);
+                (first.to_owned() + &rest.to_lowercase(), story.ended(i))
+            });
+            let steps = leg.steps.iter();
+            let steps = steps.map(|(goal, name)| ((*name).to_owned(), story.reached(*goal).or(story.won)));
+            steps.chain(own)
+        })
+        .collect();
+    let next = all.iter().position(|(_, when)| when.is_none()).unwrap_or(all.len());
+    // With little room those round the next one.
+    let from = (next + 2).saturating_sub(h).min(all.len().saturating_sub(h));
+    let last = all.iter().filter_map(|(_, when)| *when).fold(0.0, f64::max);
+    for (i, (name, when)) in all.iter().enumerate().skip(from).take(h) {
+        let y = y + i - from;
+        let (sign, ink, name_ink, time) = match when {
+            Some(at) => {
+                let new = 1.0 - ease((story.now - at) / 1.5);
+                let ink = |ink: Rgb, dim: f64| ink.toward(GROUND, dim).toward(Rgb(255, 255, 255), new);
+                ('✓', ink(GAME, 0.25), ink(TEXT, 0.2), Some((*at, SOFT)))
+            }
+            None if i == next => ('▶', LIVE, TEXT, Some((story.now - last, LIVE))),
+            None => ('·', FAINT, FAINT, None),
+        };
+        c.put(x, y, sign, ink);
+        c.text(x + 2, y, name, name_ink);
+        if let Some((t, ink)) = time {
+            let time = format!("{t:.1}");
+            c.text(x + w - 1 - time.len(), y, &time, ink);
         }
     }
 }

@@ -66,6 +66,7 @@ const MANY: Ruleset = Ruleset {
             name: "OUT OF THERE",
             says: "Up through all of the dungeon",
             ends: Ends::Out,
+            steps: &[],
             art: None,
         },
         leg(
@@ -91,7 +92,13 @@ static RULES: [&Ruleset; 4] = [&ANY, &ONE_LIFE, &MANY, &FEW];
 
 const fn leg(name: &'static str, says: &'static str, goals: &'static [Goal], art: Option<Art>) -> Leg {
     let ends = Ends::With(goals);
-    Leg { name, says, ends, art }
+    Leg {
+        name,
+        says,
+        ends,
+        steps: &[],
+        art,
+    }
 }
 
 /// The made-up story on each leg of each ruleset, with what the copies do on that.
