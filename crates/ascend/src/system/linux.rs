@@ -27,6 +27,9 @@ pub fn folder(pid: i32) -> Result<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/cwd"))
 }
 
+/// The folder `pid` is in, which is the same: a NetHack that writes elsewhere runs as another group on Linux.
+pub use folder as stands;
+
 /// What `pid` reads its keys from.
 pub fn terminal(pid: i32) -> Result<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/fd/0"))

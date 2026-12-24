@@ -1,7 +1,7 @@
 //! An ordinary NetHack that somebody started: held still at its wait for a key while copies of it play, and made the one that won.
 
 use std::ffi::OsString;
-use std::fs::{File, OpenOptions};
+use std::fs::{DirEntry, File, OpenOptions};
 use std::io::{Error, Result};
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
@@ -225,7 +225,12 @@ impl Attached {
     pub fn copy(&self) -> Result<Game> {
         let own = locks(&self.play, self.pid)?;
         let mut files = Vec::new();
-        for entry in std::fs::read_dir(&self.play)?.flatten() {
+        // One that writes elsewhere than where it stands has what never changes there.
+        let stands = system::stands(self.pid)?;
+        let data = (stands != self.play).then(|| std::fs::read_dir(&stands)).transpose()?;
+        let missing = |e: &DirEntry| !self.play.join(e.file_name()).exists();
+        let data = data.into_iter().flatten().flatten().filter(missing);
+        for entry in std::fs::read_dir(&self.play)?.flatten().chain(data) {
             let (name, at) = (entry.file_name(), entry.path());
             let text = name.to_string_lossy();
             let kept = if own.contains(&name) {

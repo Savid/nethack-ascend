@@ -21,8 +21,9 @@ If the picture is torn, your terminal draws some signs two cells wide. `LC_ALL=C
 `./ascend nethack` starts your own NetHack 5.0 and wins it. `./ascend --attach` takes over one that already runs in another terminal. Once
 it's won, the end is yours to read. If you press Ctrl-C, your game goes on from where it was taken over.
 
-- It needs NetHack 5.0. Many systems still have 3.6. Linux packages of 5.0 run as a group of their own, which only root may look into:
-  start such a NetHack by itself, and then `sudo ./ascend --attach` in another terminal.
+- It needs NetHack 5.0, one you built or Homebrew's. Many systems still have 3.6.
+- Linux packages of 5.0 run as a group of their own, and only root may look into them. On Arch, start `nethack` by itself, and then
+  `sudo ./ascend --attach` in another terminal. Those of Fedora and Alpine can't be taken over.
 - It can't play with every option, `number_pad` and DECgraphics among them, and says so. It can't tell when your own `SYMBOLS` or `BIND`
   lines are in its way.
 - A hero who is already in Gehennom is often not won.
