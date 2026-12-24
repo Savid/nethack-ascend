@@ -192,7 +192,8 @@ pub fn route(c: &mut Canvas, area: Area, story: &Story) {
     let (y, h) = (y + 1, h - 1);
     let (left, w) = (x + 9, w - 9);
     let now = story.won.unwrap_or(story.now);
-    let across = now.max(20.0) * 1.02;
+    // It fills as time goes on, and does so in a win of 6 seconds too.
+    let across = now.max(8.0) * 1.03;
     let col = |t: f64| t / across * (2 * w - 1) as f64;
     let row = |d: i16| (f64::from(d) - HIGHEST) / (DEEPEST - HIGHEST) * (4 * h - 1) as f64;
     let cell = |t: f64, d: i16| (left + col(t) as usize / 2, y + row(d) as usize / 4);
@@ -200,6 +201,12 @@ pub fn route(c: &mut Canvas, area: Area, story: &Story) {
     (left..left + w).for_each(|x| c.put(x, surface, '╌', GRASS.toward(GROUND, 0.55)));
     for depth in [20, 40] {
         c.text(x, cell(0.0, depth).1, &format!("level {depth}"), FAINT);
+    }
+    if let Some(at) = story.when("valley") {
+        // From here down it is hell.
+        let hell = cell(0.0, story.depth(at)).1;
+        (left..left + w).for_each(|x| c.put(x, hell, '╌', DEAD.toward(GROUND, 0.65)));
+        c.text(x, hell, "Gehennom ", DEAD.toward(GROUND, 0.25));
     }
     if surface > y {
         c.text(x, y, "the gods", SKY.toward(GROUND, 0.25));
@@ -253,6 +260,20 @@ pub fn route(c: &mut Canvas, area: Area, story: &Story) {
         let text = "the Amulet ";
         if at > left + text.len() {
             c.text(at - text.len(), row, text, GAME.toward(GROUND, 0.2));
+        }
+    }
+    for (goal, name) in [("bell", "bell "), ("candelabrum", "candles "), ("book", "book ")] {
+        let Some(at) = story.when(goal) else { continue };
+        let (at, row) = cell(at, story.depth(at));
+        c.put(at, row, '◆', TEXT);
+        // Its name stands where nothing else does, or nowhere.
+        let from = at.saturating_sub(name.len()).max(left);
+        let mut free = |row: usize| (from..at).all(|x| c.at(x, row).is_some_and(|cell| matches!(cell.ch, ' ' | '╌')));
+        let rows = [row + 1, row.saturating_sub(1)];
+        if at >= left + name.len()
+            && let Some(row) = rows.into_iter().find(|row| (y..y + h).contains(row) && free(*row))
+        {
+            c.text(from, row, name, TEXT);
         }
     }
     let (x, y) = cell(now, story.game.depth);

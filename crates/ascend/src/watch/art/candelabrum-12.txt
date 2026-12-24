@@ -1,0 +1,17 @@
+f ff8a2a
+g ffc44d
+w e8ecf8
+
+ '    '    '
+ |    |    |
+ |    |    |
+ \____|____/
+      |
+   ___|___
+---
+ f    f    f
+ w    w    w
+ w    w    w
+ ggggggggggg
+      g
+   ggggggg

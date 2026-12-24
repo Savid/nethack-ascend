@@ -34,7 +34,7 @@ pub struct Look;
 
 impl super::Theme for Look {
     fn draw(&mut self, story: &Story, _: Shades, c: &mut Canvas) {
-        c.bold(1, 1, &format!("{:.1} s", story.won.unwrap_or(story.now)), GAME);
+        c.bold(1, 1, &format!("{:.1} s", story.time()), GAME);
     }
 }
 ```

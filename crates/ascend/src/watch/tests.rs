@@ -147,6 +147,12 @@ fn legs_may_end_in_another_order() {
     assert_eq!((story.leg(), story.took(3)), (4, Some(1.0)));
     story.take(9.0, Event::Won);
     assert_eq!((story.leg(), story.took(4)), (5, Some(2.0)));
+    // The clock goes on to what all of it took, and the win stays where it was.
+    story.tick(9.25);
+    assert_eq!((story.won, story.time()), (Some(9.0), 9.25));
+    story.take(9.5, Event::Won);
+    story.tick(12.0);
+    assert_eq!((story.won, story.time(), story.took(4)), (Some(9.0), 9.5, Some(2.5)));
 }
 
 /// A game without copies is over long before it was shown. Each turn of it is, in order and for long enough, and the clock is its own.
