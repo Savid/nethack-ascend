@@ -437,7 +437,9 @@ async fn nemesis(g: &mut Game) -> Result<(), Halt> {
                 return Ok(());
             }
             match g
-                .rehearse(TRIES, "duel", KILL, gain, move |_, c| Box::pin(hold(c, up, who)))
+                .rehearse((TRIES, TRIES), "duel", KILL, gain, move |_, c| {
+                    Box::pin(hold(c, up, who))
+                })
                 .await
             {
                 // One that does not come is looked for.

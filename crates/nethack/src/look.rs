@@ -275,8 +275,11 @@ pub async fn seek_out<F>(
 where
     F: Fn(&State) -> bool + Clone + Send + Sync + 'static,
 {
-    /// The landings on all the levels together.
-    const LANDINGS: usize = 48;
+    /// The landings on all the levels together, and in how many parts a set asks for them. Of 37 levels found in play, 36
+    /// were found in the first half.
+    const PARTS: usize = 2;
+    const LANDINGS: usize = 48 / PARTS;
+    const MOST: usize = 12;
     /// How long it looks before it begins on no other level.
     const WHILE: Duration = Duration::from_secs(40);
     // How long it waits for room for copies, less for fewer sets: the Wizard's Tower is looked for twice.
@@ -284,7 +287,7 @@ where
     const WHY: &str = "a look for a level";
     let began = g.clock.now();
     let mut set = 0;
-    while set < sets {
+    while set < MOST.min(PARTS * sets) {
         if found(&g.state) {
             return Ok(());
         }

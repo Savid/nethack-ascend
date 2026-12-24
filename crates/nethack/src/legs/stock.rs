@@ -354,7 +354,9 @@ pub async fn down(g: &mut Game) -> Result<(), Halt> {
         _ if keeper(&t.state) => -100,
         _ => 0,
     };
-    g.rehearse(4, "dig", 0, gain, |_, c| Box::pin(dig(c))).await.map(|_| ())
+    g.rehearse((4, 4), "dig", 0, gain, |_, c| Box::pin(dig(c)))
+        .await
+        .map(|_| ())
 }
 
 /// In a shop, as its keeper in sight tells. One closed for inventory lets nobody out, and any keeper stands in his door before a

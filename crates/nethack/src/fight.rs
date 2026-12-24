@@ -8,17 +8,22 @@ use futures::future::BoxFuture;
 
 use crate::copies::{Harm, Tried, Verdict};
 use crate::data::{Kind, Species};
-use crate::geom::{Spot, Square};
+use crate::geom::{Branch, Spot, Square};
 use crate::guard::Refusal;
 use crate::moves::{rest, steady, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
+use crate::proto::reply::Monster;
 use crate::proto::request::WAIT;
 use crate::state::State;
 use crate::state::foes::RAY;
+use crate::text::Conditions;
 
 /// Copies a fight is tried in.
 const TRIES: usize = 8;
+/// How many are asked for first, where the hero is in no danger. In twenty plays one of three was played in 92 of 100 fights, and over 26
+/// races four in ten copies made for fights never answered once.
+const FIRST: usize = 3;
 /// What a full healing drunk, and a harm no gain is worth, count beside a hundredth of the hero's HP.
 const POTION: i64 = 40;
 const GRAVE: i64 = 1000;
@@ -35,6 +40,8 @@ const RAYS_KEPT: u32 = 5;
 /// How long a game waits for room for its copies, and how often it asks.
 const ROOM: Duration = Duration::from_secs(20);
 const SOON: Duration = Duration::from_millis(500);
+/// How long for the rest of them, once the first have all died.
+const SHORT: Duration = Duration::from_secs(3);
 
 /// HP in hundredths of the most.
 fn share(s: &State) -> i64 {
@@ -55,11 +62,12 @@ pub fn worth<T>(before: &State, t: &Tried<T>) -> Option<i64> {
 
 impl Game {
     /// Plays `leg` in `n` copies, the `i`th from `i` dice further on, and then in the game as the best of them went. `gain`
-    /// is what a copy did for the leg, in hundredths of HP; one that gained `enough` and lost little ends the search.
+    /// is what a copy did for the leg, in hundredths of HP; one that gained `enough` and lost little ends the search. The `first`
+    /// of them are asked for alone, and the others only if none of those ends it.
     /// Answers what the leg did there, or `None` when the game went another way than its copy.
     pub async fn rehearse<T, F>(
         &mut self,
-        n: usize,
+        (first, n): (usize, usize),
         why: &'static str,
         enough: i64,
         gain: impl Fn(&Tried<T>) -> i64,
@@ -71,10 +79,14 @@ impl Game {
     {
         let before = self.state.clone();
         let leg = Arc::new(leg);
-        let (began, mut landed) = (self.clock.now(), 0);
+        let mut began = self.clock.now();
+        let mut best = None;
+        let mut from = 0;
         let best = loop {
             let leg = leg.clone();
-            let set = self.copies(n, why, move |i, c| {
+            let mut landed = 0;
+            let part = if from == 0 { first } else { n - from };
+            let set = self.copies_from(from, part, why, move |i, c| {
                 let leg = leg.clone();
                 Box::pin(async move {
                     c.copy = true;
@@ -97,10 +109,17 @@ impl Game {
                     (Some(w), g) => Verdict::Worth(w + g),
                 }
             };
-            match set.best(judge).await {
-                Some(best) => break best,
+            let taken = set.better(&mut best, judge).await;
+            if !taken && landed > 0 && from + part < n {
+                (from, began) = (from + part, self.clock.now());
+                continue;
+            }
+            match best.take() {
+                // One of the first is worth playing though there is no room for the others now.
+                Some((_, best)) => break best,
                 None if landed > 0 => return Err(Stop::Fight.into()),
                 // The game stands still till there is room, which costs it no turn.
+                None if from > 0 && self.past(began, SHORT) => return Err(Stop::Fight.into()),
                 None if self.past(began, ROOM) => return Err(Stop::Alone.into()),
                 None => self.clock.sleep(SOON).await,
             }
@@ -125,7 +144,8 @@ pub async fn fight(g: &mut Game) -> Result<(), Halt> {
     if g.copy || !g.state.ruleset.copies || !met || g.state.outclasses() {
         return steady(g).await;
     }
-    g.rehearse(TRIES, "fight", 0, |_| 0, |i, c| Box::pin(brawl(c, i)))
+    let first = if g.state.endangered() { TRIES } else { FIRST };
+    g.rehearse((first, TRIES), "fight", 0, |_| 0, |i, c| Box::pin(brawl(c, i)))
         .await
         .map(|_| ())
 }
@@ -148,11 +168,23 @@ impl State {
     /// more than HP.
     pub fn outclasses(&self) -> bool {
         const ROUNDS: i32 = 3;
-        let hit: i32 = self
+        !self.view.engulfed && !self.danger_beside() && self.hero.hp - self.hit() * ROUNDS > self.low()
+    }
+
+    /// Whether a fight may be lost before more copies come: it has lost half its HP, something digests or holds it, or what is near
+    /// can take the rest in two rounds or cost it more than HP.
+    fn endangered(&self) -> bool {
+        const ROUNDS: i32 = 2;
+        let bound = self.view.engulfed || self.hero.is(Conditions(Conditions::HELD.0 | Conditions::STUNNED.0));
+        bound || self.hero.below(50) || self.danger_beside() || self.hit() * ROUNDS >= self.hero.hp
+    }
+
+    /// How much what is near hits for in a round.
+    fn hit(&self) -> i32 {
+        let hits = self
             .foes_in(2)
-            .map(|m| m.species.map_or(40, |s| i32::from(s.info().hit)))
-            .sum();
-        !self.view.engulfed && !self.danger_beside() && self.hero.hp - hit * ROUNDS > self.low()
+            .map(|m| m.species.map_or(40, |s| i32::from(s.info().hit)));
+        hits.sum()
     }
 
     /// Where the last of a kind died.
@@ -173,15 +205,19 @@ impl State {
         Some(format!("z{}{}", wand.letter?, dir.key()))
     }
 
-    /// The keys that zap a nymph awake with death before she comes near, and whoever robbed the hero. A Rogue saw one for 38
-    /// turns, 2 to 8 squares off, with two such wands, and walked on till she had it. One asleep wakes on one turn in 350, however
-    /// near the hero passes.
-    pub fn thief_ray(&self) -> Option<String> {
+    /// The keys that zap with death what is not to come near or to go on: a nymph awake, whoever robbed the hero, and what calls up
+    /// more than she can kill. A Rogue saw a nymph for 38 turns, 2 to 8 squares off, with two such wands, and walked on till she had
+    /// it. One asleep wakes on one turn in 350, however near the hero passes.
+    pub fn first_ray(&self) -> Option<String> {
         const LAST: u32 = 3;
+        // A Healer beat what a ki-rin called up, 45 times, for 520 turns. On the Planes they are too many, and an Archon's shield sends
+        // the ray back.
+        let calls = |m: &Monster| m.is(&[Species::KI_RIN]) && !m.still && !self.in_branch(Branch::Planes);
         self.foes_in(RAY).find_map(|m| {
             let keep = match m.class() {
                 _ if self.took(m).is_some() => LAST,
                 "NYMPH" if !m.still && !m.name.is_empty() => RAYS_KEPT,
+                _ if calls(m) => RAYS_KEPT,
                 _ => return None,
             };
             self.death_ray(m.at, keep)
@@ -211,7 +247,7 @@ pub async fn duel(g: &mut Game, foe: Species, lair: Option<Square>, keep: u32) -
         let turn = g.state.hero.turn;
         let gain = move |t: &Tried<bool>| if t.state.kills_of(foe) > dead { KILL } else { 0 };
         let met = g
-            .rehearse(2 * TRIES, "duel", KILL, gain, move |_, c| {
+            .rehearse((2 * TRIES, 2 * TRIES), "duel", KILL, gain, move |_, c| {
                 Box::pin(slay(c, foe, lair, keep))
             })
             .await?;
