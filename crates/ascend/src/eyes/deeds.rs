@@ -206,7 +206,7 @@ pub fn character(lines: &[String]) -> Character {
     }
 }
 
-/// Who it is, as NetHack would say it: "chaotic female elven Priestess".
+/// Who it is, as NetHack says it: "chaotic elven Priestess", "lawful male human Samurai".
 pub fn called(hero: &Character) -> String {
     let race = match hero.race.as_str() {
         "elf" => "elven",
@@ -215,12 +215,14 @@ pub fn called(hero: &Character) -> String {
         "orc" => "orcish",
         race => race,
     };
-    let role = match (hero.gender.as_str(), hero.role.as_str()) {
-        ("female", "Caveman") => "Cavewoman",
-        ("female", "Priest") => "Priestess",
-        (_, role) => role,
+    // Some roles tell the gender.
+    let role = match (hero.role.as_str(), hero.gender.as_str()) {
+        ("Caveman", "female") => "Cavewoman",
+        ("Priest", "female") => "Priestess",
+        ("Caveman" | "Priest" | "Valkyrie", _) => &hero.role,
+        (role, gender) => return format!("{} {gender} {race} {role}", hero.align),
     };
-    format!("{} {} {race} {role}", hero.align, hero.gender)
+    format!("{} {race} {role}", hero.align)
 }
 
 /// The gods of its faith, each with its side: "You are chaotic, on a mission for Kos who is opposed by Issek (lawful) and Mog (neutral)."

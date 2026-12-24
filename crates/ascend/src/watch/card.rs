@@ -81,7 +81,8 @@ pub fn lost(story: &Story) -> Canvas {
     } else {
         lines.push(how(story));
     }
-    if let Some((cause, n)) = story.causes.iter().max_by_key(|(_, n)| *n) {
+    let cause = story.causes.iter().max_by_key(|(_, n)| *n);
+    if let Some((cause, n)) = cause.filter(|(_, n)| 2 * *n > story.died) {
         let what = if story.died == 1 { "it was" } else { "most of them were" };
         lines.push(format!("{what} killed by {cause} ({n})"));
     }
