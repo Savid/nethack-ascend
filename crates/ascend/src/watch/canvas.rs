@@ -272,8 +272,8 @@ impl Canvas {
     }
 
     /// Leaves each cell as it is `shown` where no eye would tell the two apart. In a picture that moves slowly that is most of them, and
-    /// none of those has to be written.
-    fn settle(&mut self, shown: &Canvas) {
+    /// none of those has to be written. Once a cell rests an eye finds the least speck, and it is no longer left.
+    fn settle(&mut self, shown: &Canvas, before: Option<&Canvas>) {
         const SEEN: u8 = 11;
         if (shown.w, shown.h) != (self.w, self.h) {
             return;
@@ -284,7 +284,10 @@ impl Canvas {
             let bits = QUARTERS.iter().position(|sign| *sign == cell.ch && *sign != ' ')?;
             Some([0, 1, 2, 3].map(|dot| if bits >> dot & 1 == 1 { cell.ink } else { cell.ground }))
         };
-        for (cell, old) in self.cells.iter_mut().zip(&shown.cells) {
+        for (i, (cell, old)) in self.cells.iter_mut().zip(&shown.cells).enumerate() {
+            if before.is_some_and(|before| before.cells.get(i) == Some(cell)) {
+                continue;
+            }
             let alike = match (dots(cell), dots(old)) {
                 (Some(new), Some(old)) => new.into_iter().zip(old).all(|(a, b)| near(a, b)),
                 _ => {
@@ -365,13 +368,13 @@ impl Canvas {
     }
 
     /// The bytes that make a terminal that has `shown` something show this, as few as will do. What nobody would see the difference of is
-    /// left on both as it was.
-    pub fn change(&mut self, shown: Option<&mut Canvas>, shades: Shades) -> String {
+    /// left on both as it was, till it rests: what is the same as in the picture `before` is shown exactly.
+    pub fn change(&mut self, shown: Option<&mut Canvas>, before: Option<&Canvas>, shades: Shades) -> String {
         let Some(shown) = shown else {
             return self.draw(None, shades);
         };
         let slid = self.slide(shown);
-        self.settle(shown);
+        self.settle(shown, before);
         slid + &self.draw(Some(shown), shades)
     }
 
