@@ -11,7 +11,8 @@ NetHack as it's played, its copies, and how far there is to go. Your terminal ha
 | `./ascend --pick` | You choose the hero |
 | `./ascend --help` | All options |
 
-Enter changes to the next theme at any moment, and Ctrl-C stops it.
+Enter changes to the next theme at any moment, and Ctrl-C stops it. A win takes about 700 MB of memory while it lasts, and longer than 20
+seconds on fewer than 4 cores.
 
 ## A game of your own
 

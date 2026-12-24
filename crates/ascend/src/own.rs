@@ -437,7 +437,7 @@ fn win(game: i32, options: &[String]) -> Result<(Vec<u8>, bool)> {
     }
     if done.status.signal() == Some(libc::SIGKILL) {
         Games::sweep();
-        told.extend(b"ascend: something killed it, as Linux does where memory runs out: it needs 1 GB\n");
+        told.extend(b"ascend: something killed it, as Linux does where memory runs out: it needs 700 MB\n");
     }
     Ok((told, done.status.success()))
 }
