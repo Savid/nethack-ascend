@@ -323,13 +323,16 @@ impl State {
         // last ring holds for five turns more, and a line that could read again in them is given up all the same: it is rare,
         // as the ritual is played in copies whole. A stack counts beside a throne too, which `buy` names first.
         let wishes = || matches!(self.buy(), Some(Buy::Here(_))) || self.pack.smoky().next().is_some();
-        if self.unready().is_some() && !wishes() {
+        // A hero that finds its gear has to do without wishes all the way.
+        let bought = !self.ruleset.finds_gear;
+        if bought && self.unready().is_some() && !wishes() {
             return Some("it lacks what the invocation takes, with no wish at hand".to_owned());
         }
         // Every leg from the Quest on jumps. A seat went back to such a point 12 times of 12.
         let gloved = self.pack.items.iter().any(|i| i.cursed() && gloves(i));
         let steered = self.has(Prop::TeleportControl) || self.invoked();
-        if gloved
+        if bought
+            && gloved
             && !steered
             && self.phase() == Phase::Below
             && !self.in_branch(Branch::Doom)
@@ -340,7 +343,7 @@ impl State {
         }
         // One asked for a scroll there 120 times in 900 turns.
         let deep = self.in_branch(Branch::Quest) && self.hero.place.level > 1;
-        if deep && self.pack.count(Kind::SCR_TELEPORTATION) == 0 && !wishes() {
+        if bought && deep && self.pack.count(Kind::SCR_TELEPORTATION) == 0 && !wishes() {
             return Some("no scroll to leave the Quest by, with no wish at hand".to_owned());
         }
         if self.lost_relic() {

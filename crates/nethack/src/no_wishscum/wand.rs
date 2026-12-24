@@ -24,22 +24,23 @@ impl State {
     }
 }
 
-/// Grows by the wand, once it is held. Says whether there was anything to do.
+/// Uses the wand, once it is held: to grow, and else for what is most wanted. Says whether there was anything to do.
 pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
-    if g.state.hero.xl >= XL {
-        return Ok(false);
-    }
+    let small = g.state.hero.xl < XL;
     // Four to six at once are too much for a hero of the first levels.
-    if g.state.sends().is_some() && g.state.hero.xl >= 10 {
+    if small && g.state.sends().is_some() && g.state.hero.xl >= 10 {
         mend(g, 90).await?;
         return call(g).await.map(|()| true);
     }
-    let Some(wand) = g.state.granter().and_then(|i| i.letter) else {
+    let Some(wand) = g.state.granter().and_then(|i| i.letter).filter(|_| g.state.grants()) else {
         return Ok(false);
     };
     mend(g, 60).await?;
-    // The game itself asks for the one wish: no copy sees what comes of it. With no charge left each zap wrests one 1 time in 121.
+    // The game itself asks for the one wish: no copy sees what comes of it.
     g.keys(format!("z{wand}")).await?;
+    // With no charge left a zap wrests one only 1 time in 121.
+    g.state.found.spent |= g.state.view.messages.iter().any(|m| m.contains("othing happens"));
+    tracing::info!(said = ?g.state.view.messages, asked = ?g.state.view.prompt, "a zap of the wand");
     steady(g).await?;
     Ok(true)
 }

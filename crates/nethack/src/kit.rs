@@ -529,9 +529,6 @@ impl State {
 
     /// Notes the goals the hero stands at now.
     pub(crate) fn reach(&mut self) {
-        if self.ruleset.finds_gear {
-            return no_wishscum::reach(self);
-        }
         let r = self.pack.relics();
         let vibrating = self.dungeon.vibrating() == Some(self.hero.place);
         let now = [
@@ -552,12 +549,14 @@ impl State {
             (Goal::Invocation, self.invoked()),
             (Goal::Amulet, r.amulet),
             (Goal::Ascension, self.hero.did(Deed::Ascended)),
+            (Goal::Wand, no_wishscum::has_wand(self)),
         ];
         if r.amulet {
             self.amulet_at.get_or_insert(self.hero.turn);
         }
-        self.reached
-            .extend(now.into_iter().filter(|(_, met)| *met).map(|(g, _)| g));
+        let goals = self.ruleset.goals;
+        let met = now.into_iter().filter(|(g, met)| *met && goals.contains(g));
+        self.reached.extend(met.map(|(g, _)| g));
     }
 
     /// What the line works toward: the first goal of the route it has not reached.

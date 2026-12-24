@@ -122,7 +122,7 @@ impl State {
     }
 
     /// How far along the leg to its goal it stands. Every level nearer counts one, and what cannot be walked past more.
-    fn along(&self) -> i64 {
+    pub fn along(&self) -> i64 {
         let d = &self.dungeon;
         let depth = i64::from(self.depth());
         // One that knows where to go is ahead of one that has yet to look.

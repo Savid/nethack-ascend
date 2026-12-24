@@ -15,16 +15,28 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::call::{Decision, Move, Why};
-use crate::data::Species;
+use crate::call::{self, Decision, Move, Why};
+use crate::data::{Kind, Species};
 use crate::geom::{Place, Square};
 use crate::kit::{Goal, Wish, XL};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::seen::Run;
-use crate::state::State;
+use crate::state::{Bless, Prop, State};
 
-/// Its goals so far: the opening alone is written.
-pub static GOALS: [Goal; 3] = [Goal::Wand, Goal::Xl, Goal::Ascension];
+/// Its goals: what is its own first, and then those of the route every ruleset ends by.
+pub static GOALS: [Goal; 11] = [
+    Goal::Wand,
+    Goal::Xl,
+    Goal::Bell,
+    Goal::Castle,
+    Goal::Valley,
+    Goal::Candelabrum,
+    Goal::Book,
+    Goal::Square,
+    Goal::Invocation,
+    Goal::Amulet,
+    Goal::Ascension,
+];
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Notes {
@@ -40,6 +52,9 @@ pub struct Notes {
     pub levels: BTreeMap<Place, Been>,
     #[serde(default)]
     pub bridge: castle::Bridge,
+    /// Its wand of wishing grants no more.
+    #[serde(default)]
+    pub spent: bool,
     /// What lies about on the level it stands on, by the cell: a kind it can tell, or less the number of one that looks so.
     #[serde(skip)]
     pub things: BTreeMap<u16, i32>,
@@ -129,6 +144,16 @@ impl Notes {
 }
 
 impl State {
+    /// Whether it is done with what is its own: strong, and with what the Castle holds.
+    pub fn grown_up(&self) -> bool {
+        [Goal::Wand, Goal::Xl].iter().all(|g| self.reached.contains(g))
+    }
+
+    /// Whether it holds a wand that may grant a wish yet.
+    pub fn grants(&self) -> bool {
+        !self.found.spent && self.granter().is_some()
+    }
+
     /// Its experience: what its kills earned, within what its level says.
     pub fn experience(&self) -> i64 {
         let xl = self.hero.xl.max(1);
@@ -150,8 +175,9 @@ pub fn next(s: &State, last: Option<&Result<(), Halt>>) -> Decision {
         Some(Err(halt)) => return Decision::Stuck(Why::Stopped(halt.clone())),
         _ => {}
     }
-    if s.goal() == Goal::Ascension {
-        return Decision::Stuck(Why::Open(Goal::Ascension));
+    // Past the Castle it goes the way of any other hero, with what it has.
+    if s.grown_up() && !s.grants() {
+        return call::next(s, last);
     }
     // It fights in copies first, but a question or a menu hides the game from them.
     let hidden = s.view.prompt.is_some() || s.view.status.is_none();
@@ -161,24 +187,30 @@ pub fn next(s: &State, last: Option<&Result<(), Halt>>) -> Decision {
     Decision::Play(Move::Forage)
 }
 
-/// Notes the goals it stands at.
-pub fn reach(s: &mut State) {
-    let wand = s.pack.find(|i| s.found.bridge.wand == Some(i.id)).is_some();
-    let now = [(Goal::Wand, wand), (Goal::Xl, s.hero.xl >= XL)];
-    s.reached
-        .extend(now.into_iter().filter(|(_, met)| *met).map(|(g, _)| g));
+/// Whether it holds the wand out of the Castle's chest.
+pub fn has_wand(s: &State) -> bool {
+    s.pack.find(|i| s.found.bridge.wand == Some(i.id)).is_some()
 }
 
 pub fn rank(s: &State) -> Vec<i64> {
-    vec![
-        s.reached.len() as i64,
-        s.grown() / 20 + 5 * i64::from(s.depth()) + s.siege(),
-    ]
+    let on = if s.grown_up() {
+        1000 + s.along()
+    } else {
+        s.grown() / 20 + 5 * i64::from(s.depth()) + s.siege()
+    };
+    vec![s.reached.len() as i64, on]
 }
 
 /// What it asks for if a wish is granted.
 pub fn wish(s: &State) -> Option<Wish> {
-    (s.hero.xl < XL).then_some(wand::WRAITHS)
+    const ARMOR: Wish = Wish::blessed(Kind::GRAY_DRAGON_SCALE_MAIL);
+    const CANDLES: Wish = Wish::stack(7, Bless::Blessed, Kind::WAX_CANDLE);
+    Some(match () {
+        _ if s.hero.xl < XL => wand::WRAITHS,
+        // What the deep casts at a hero kills one that does not resist it.
+        _ if !s.has(Prop::MagicResistance) => ARMOR,
+        _ => CANDLES,
+    })
 }
 
 /// Plays on from where the hero stands.

@@ -14,7 +14,7 @@ use crate::data::{Class, Kind};
 use crate::geom::{Dir, Square};
 use crate::map::Terrain;
 use crate::map::route::{Reach, Way};
-use crate::moves::{mend, take_stairs, walk};
+use crate::moves::{mend, take_stairs, walk, walk_to};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::state::{Item, State};
@@ -261,6 +261,32 @@ impl State {
         self.castle()
             .is_some_and(|c| !self.inside(c) && self.gate(c) == Gate::Up)
     }
+}
+
+/// Comes from anywhere above to the Valley, by the first of the trap doors at the far end of the Castle.
+pub async fn fall(g: &mut Game) -> Result<(), Halt> {
+    const DOOR: (i16, i16) = (40, 8);
+    let lies = |s: &State| s.dungeon.special("castle").map(|p| s.dungeon.depth(p));
+    let depth = lies(&g.state).ok_or_else(|| Stop::NoWay("the Castle".to_owned()))?;
+    if g.state.depth() != depth {
+        return walk_to(g, depth).await;
+    }
+    let castle = g.state.castle().ok_or_else(|| Stop::NoWay("the Castle".to_owned()))?;
+    let from = g.state.hero.place;
+    for _ in 0..60 {
+        if g.state.hero.place != from {
+            return Ok(());
+        }
+        match g.state.gate(castle) {
+            Gate::Up => open(g, castle).await?,
+            _ => walk(g, castle.at(DOOR), "the trap doors").await?,
+        }
+        if g.state.hero.at == castle.at(DOOR) {
+            // One that it knows of is stepped over till it is asked for.
+            g.keys(">").await?;
+        }
+    }
+    Err(Stop::Stuck("the way to the Valley".to_owned()).into())
 }
 
 /// Opens the drawbridge, or goes to where that is done from.

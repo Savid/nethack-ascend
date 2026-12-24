@@ -14,6 +14,7 @@ use crate::look;
 use crate::map::route::route;
 use crate::map::{Stairs, Terrain};
 use crate::moves::{jump, mend, obtain, rest, see, steady, take_out, take_stairs, walk_to, walk_until};
+use crate::no_wishscum::castle;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::request::WAIT;
@@ -26,6 +27,9 @@ pub const DEEPEST: i16 = 60;
 pub async fn valley(g: &mut Game) -> Result<(), Halt> {
     if g.state.in_branch(Branch::Quest) {
         quest::leave(g).await?;
+    }
+    if g.state.ruleset.finds_gear {
+        return castle::fall(g).await;
     }
     jump(g, DEEPEST).await
 }

@@ -1240,6 +1240,10 @@ pub async fn jump(g: &mut Game, depth: i16) -> Result<(), Halt> {
         back(g).await?;
     }
     let cursed = |i: &Item| i.is(Kind::SCR_TELEPORTATION, Bless::Cursed);
+    // With no wish to have scrolls by, it walks.
+    if g.state.ruleset.finds_gear && !(g.state.pack.all().any(cursed) && g.state.steers()) {
+        return walk_to(g, depth).await;
+    }
     if g.state.in_gehennom() && !g.state.pack.all().any(cursed) {
         obtain(g, Wish::stack(3, Bless::Cursed, Kind::SCR_TELEPORTATION)).await?;
         if !g.state.pack.all().any(cursed) {
