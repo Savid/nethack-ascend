@@ -107,14 +107,23 @@ pub fn told(set: &Set, story: &Story) -> Said {
     }
 }
 
-/// A level in a word or two.
+/// A level in a few words.
 pub fn level(depth: i16) -> String {
     match depth {
-        0 => "the world of earth".to_owned(),
-        -1 => "the world of air".to_owned(),
-        -2 => "the world of fire".to_owned(),
-        -3 => "the world of water".to_owned(),
         ..=-4 => "the astral plane".to_owned(),
+        -3..=0 => format!("the world of {}", place(depth)),
+        _ => place(depth),
+    }
+}
+
+/// The same where there is hardly any room.
+pub fn place(depth: i16) -> String {
+    match depth {
+        0 => "earth".to_owned(),
+        -1 => "air".to_owned(),
+        -2 => "fire".to_owned(),
+        -3 => "water".to_owned(),
+        ..=-4 => "astral".to_owned(),
         _ => format!("level {depth}"),
     }
 }

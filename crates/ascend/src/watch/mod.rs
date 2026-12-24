@@ -186,7 +186,7 @@ mod tests {
     use screen::vt::Vt;
 
     use super::canvas::{Colours, Rgb};
-    use super::story::{COLS, Glyph, ROWS, Stand};
+    use super::story::{COLS, Fate, Glyph, ROWS, Stand};
     use super::*;
 
     const SHADES: Shades = Shades {
@@ -334,6 +334,48 @@ mod tests {
                 assert_eq!(on.trim_end(), row.trim_end(), "row {y} at {tenth}");
             }
             shown = Some(canvas);
+        }
+    }
+
+    /// What a copy's own small screen says of it stays between its corners, however long, and always says where it is.
+    #[test]
+    fn a_label_ends_before_its_tile_does() {
+        const LEFT: usize = 3;
+        let mut copy = story().sets[0].copies[1].clone();
+        copy.cause = "a killer whose name is far too long for any of them".to_owned();
+        let fates = [
+            Fate::Waiting,
+            Fate::Playing,
+            Fate::Back,
+            Fate::Died,
+            Fate::Dropped,
+            Fate::Kept,
+        ];
+        for (depth, w) in [-4, -3, -2, -1, 0, 1, 52]
+            .into_iter()
+            .flat_map(|depth| (13..=40).map(move |w| (depth, w)))
+        {
+            copy.stand.depth = depth;
+            for (number, fate) in [1, 64, 199, 99_999]
+                .into_iter()
+                .flat_map(|n| fates.map(|fate| (n, fate)))
+            {
+                copy.fate = fate;
+                let area = canvas::Area::new(LEFT, 0, w, 6);
+                let (mut bare, mut c) = (
+                    Canvas::new(50, 6, ink::TEXT, ink::GROUND),
+                    Canvas::new(50, 6, ink::TEXT, ink::GROUND),
+                );
+                bare.frame(LEFT, 0, w, 6, ink::TEXT);
+                stage::window(&mut c, area, &copy, number, 9.0);
+                let mut at = |x, y| (c.at(x, y).map(|k| k.ch), bare.at(x, y).map(|k| k.ch));
+                for (x, y) in (0..=LEFT).chain(LEFT + w - 1..50).flat_map(|x| [(x, 0), (x, 5)]) {
+                    let (drawn, frame) = at(x, y);
+                    assert_eq!(drawn, frame, "depth {depth}, copy {number}, {w} wide, column {x}");
+                }
+                let title: String = (LEFT + 1..LEFT + w - 1).filter_map(|x| at(x, 0).0).collect();
+                assert!(title.contains(&format!("{} ", words::place(depth))), "{title}");
+            }
         }
     }
 
