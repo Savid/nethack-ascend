@@ -85,6 +85,11 @@ impl Shades {
     }
 }
 
+/// A cell of four dots, by which of them are lit: the first is the left one above, and the last the right one below.
+pub const QUARTERS: [char; 16] = [
+    ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
+];
+
 #[derive(Clone, PartialEq)]
 pub struct Canvas {
     pub w: usize,
@@ -191,11 +196,36 @@ impl Canvas {
         }
     }
 
+    /// Copies a part of another screen to a place on this.
+    pub fn lay(&mut self, x: usize, y: usize, from: &Canvas, part: Area) {
+        for (row, col) in (0..part.h).flat_map(|row| (0..part.w).map(move |col| (row, col))) {
+            let (from_x, from_y) = (part.x + col, part.y + row);
+            if from_x < from.w
+                && from_y < from.h
+                && let Some(cell) = self.at(x + col, y + row)
+            {
+                *cell = from.cells[from_y * from.w + from_x];
+            }
+        }
+    }
+
+    /// It without what is under its first `rows`.
+    pub fn cut(mut self, rows: usize) -> Canvas {
+        self.h = self.h.min(rows);
+        self.cells.truncate(self.w * self.h);
+        self
+    }
+
     /// It as lines, for a terminal that scrolls.
     pub fn lines(&self, shades: Shades) -> String {
         let mut out = String::new();
         for row in self.cells.chunks(self.w) {
-            let end = row.iter().rposition(|c| c.ch != ' ').map_or(0, |i| i + 1);
+            // A ground of its own is no ragged one.
+            let end = if matches!(shades.colours, Colours::All | Colours::Many) {
+                self.w
+            } else {
+                row.iter().rposition(|c| c.ch != ' ').map_or(0, |i| i + 1)
+            };
             let mut pen = None;
             for cell in &row[..end] {
                 let look = Cell { ch: ' ', ..*cell };
@@ -223,6 +253,11 @@ impl Canvas {
                 (false, false) => ' ',
             },
             ('▄', _) if !shows(cell.ink) => ' ',
+            (ch, _) if QUARTERS.contains(&ch) => match (shows(cell.ink), shows(cell.ground)) {
+                (true, true) => '█',
+                (true, false) => ch,
+                _ => ' ',
+            },
             (ch, _) => ch,
         };
         match ch {
@@ -323,13 +358,18 @@ fn of_sixteen(Rgb(r, g, b): Rgb) -> u8 {
 fn ascii(ch: char) -> char {
     match ch {
         ' '..='~' => ch,
-        '─' | '╌' => '-',
+        '─' | '╌' | '▔' => '-',
         '│' => '|',
         '╭' | '╮' | '╰' | '╯' => '+',
-        '●' => 'o',
+        '●' | '•' => 'o',
+        '┼' => '+',
+        '▘' | '▝' => '\'',
+        '▖' | '▗' => '.',
+        '▌' | '▐' | '▞' | '▚' => ':',
+        '▛' | '▜' | '▙' | '▟' => '#',
         '○' | '·' | '…' => '.',
         '✕' => 'x',
-        '★' => '*',
+        '★' | '◆' => '*',
         '✓' => '+',
         '▶' => '>',
         '▀' => '"',
@@ -372,11 +412,35 @@ impl Dots {
     }
 
     pub fn line(&mut self, (x, y): (f64, f64), (to_x, to_y): (f64, f64), ink: Rgb, weight: u8) {
+        // What is far off the picture takes no time.
+        let far = (8 * (self.w + self.h)) as f64;
+        if [x, y, to_x, to_y].iter().any(|v| !v.is_finite() || v.abs() > far) {
+            return;
+        }
         let steps = (to_x - x).abs().max((to_y - y).abs()).ceil().max(1.0);
         for i in 0..=steps as usize {
             let part = i as f64 / steps;
             let (x, y) = (x + (to_x - x) * part, y + (to_y - y) * part);
             self.dot(x.round() as usize, y.round() as usize, ink, weight);
+        }
+    }
+
+    /// Puts them over a picture of the same size, but not where that is bright.
+    pub fn over(&self, canvas: &mut Canvas) {
+        for (i, bits) in self.bits.iter().enumerate().filter(|(_, bits)| **bits != 0) {
+            let ch = char::from_u32(0x2800 + u32::from(*bits)).unwrap_or(' ');
+            let Some(cell) = canvas.at(i % self.w, i / self.w) else {
+                continue;
+            };
+            let light = |Rgb(r, g, b): Rgb| u32::from(r) + u32::from(g) + u32::from(b);
+            if cell.ch == ' ' || light(cell.ink) < 260 {
+                let under = if cell.ch == ' ' {
+                    cell.ground
+                } else {
+                    cell.ink.toward(cell.ground, 0.5)
+                };
+                (cell.ch, cell.ink, cell.ground) = (ch, self.inks[i].1, under);
+            }
         }
     }
 

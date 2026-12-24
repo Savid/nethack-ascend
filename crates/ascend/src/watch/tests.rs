@@ -138,10 +138,7 @@ fn a_label_ends_before_its_tile_does() {
         .flat_map(|depth| (13..=40).map(move |w| (depth, w)))
     {
         copy.stand.depth = depth;
-        for (number, fate) in [1, 64, 199, 99_999]
-            .into_iter()
-            .flat_map(|n| fates.map(|fate| (n, fate)))
-        {
+        for fate in fates {
             copy.fate = fate;
             let area = canvas::Area::new(LEFT, 0, w, 6);
             let (mut bare, mut c) = (
@@ -149,11 +146,11 @@ fn a_label_ends_before_its_tile_does() {
                 Canvas::new(50, 6, ink::TEXT, ink::GROUND),
             );
             bare.frame(LEFT, 0, w, 6, ink::TEXT);
-            parts::window(&mut c, area, &copy, number, 9.0);
+            parts::window(&mut c, area, &copy, 9.0);
             let mut at = |x, y| (c.at(x, y).map(|k| k.ch), bare.at(x, y).map(|k| k.ch));
             for (x, y) in (0..=LEFT).chain(LEFT + w - 1..50).flat_map(|x| [(x, 0), (x, 5)]) {
                 let (drawn, frame) = at(x, y);
-                assert_eq!(drawn, frame, "depth {depth}, copy {number}, {w} wide, column {x}");
+                assert_eq!(drawn, frame, "depth {depth}, {w} wide, column {x}");
             }
             let title: String = (LEFT + 1..LEFT + w - 1).filter_map(|x| at(x, 0).0).collect();
             assert!(title.contains(&format!("{} ", words::place(depth))), "{title}");

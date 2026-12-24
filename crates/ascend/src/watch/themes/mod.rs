@@ -50,6 +50,12 @@ macro_rules! themes {
 
 themes! {
     classic,
+    five,
+    trip,
+    word,
+    drop,
+    river,
+    bloom,
 }
 
 /// The theme of that name.

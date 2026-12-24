@@ -129,6 +129,38 @@ pub enum Fate {
     Kept,
 }
 
+/// Where something was, and when: its depth, column and row.
+pub type Track = Vec<(f64, i16, u8, u8)>;
+
+/// The rows of a level's map, which are the screen's from its second on.
+pub const MAP: usize = 21;
+
+/// What is remembered of each copy, however long ago it was.
+pub struct Life {
+    /// Which of how many its set had.
+    pub i: usize,
+    pub of: usize,
+    pub fate: Fate,
+    /// Whether it ever played: some are made and never needed.
+    pub played: bool,
+    /// The depth it was made at.
+    pub from: i16,
+    /// When it first played, or else when it was made.
+    pub born: f64,
+    /// When it was last heard of.
+    pub end: f64,
+    /// When it came to which depth, if it left its own level.
+    pub trail: Trail,
+}
+
+/// The map of a level as it was last seen.
+pub struct Floor {
+    pub cells: Box<[Glyph; COLS * MAP]>,
+    /// Whether the game itself was there, and not only copies.
+    pub own: bool,
+    level: u32,
+}
+
 /// When something came to which depth.
 pub type Trail = Vec<(f64, i16)>;
 
@@ -139,6 +171,7 @@ pub struct Copy {
     pub stand: Stand,
     pub screen: Option<Screen>,
     pub trail: Trail,
+    pub track: Track,
     /// Whether it never left the level it was made on, which is then the game's own.
     pub stayed: bool,
     pub walked: Vec<(u8, u8)>,
@@ -176,6 +209,8 @@ pub struct Set {
     /// When one of it was kept, or the last of it was done.
     pub ended: Option<f64>,
     pub copies: Vec<Copy>,
+    /// Which of all [`Story::lives`] is that of its first copy.
+    first: usize,
 }
 
 impl Set {
@@ -207,6 +242,14 @@ pub struct Hero {
     pub nemesis: &'static str,
 }
 
+/// The way a line went, and the nearest it came to death.
+#[derive(Clone)]
+struct Way {
+    trail: Trail,
+    track: Track,
+    lowest: Low,
+}
+
 /// How many sets are remembered whole. Of those before them only the paths are.
 const SETS: usize = 80;
 
@@ -219,11 +262,16 @@ pub struct Story {
     pub game: Stand,
     /// The line that is shown, and of each other the way it went and the nearest it came to death.
     line: u64,
-    beside: BTreeMap<u64, (Trail, Low)>,
+    beside: BTreeMap<u64, Way>,
     pub screen: Option<Screen>,
     /// When the game itself last played.
     pub moved: f64,
     pub trail: Trail,
+    pub track: Track,
+    /// Every copy that was made, in that order.
+    pub lives: Vec<Life>,
+    /// The levels that were seen, by their depth.
+    pub floors: BTreeMap<i16, Floor>,
     /// The ways of copies that left their level, and what became of them.
     pub paths: Vec<(Trail, f64, Fate)>,
     /// The goals that a game which still plays has reached, and since when.
@@ -257,8 +305,36 @@ pub struct Story {
     /// What killed the last one that the game named a killer of.
     pub killer: Option<(String, f64)>,
     pub won: Option<f64>,
-    /// When a game was last gone back to.
-    pub restored: Option<f64>,
+    /// Each time that a game was gone back to.
+    pub restored: Vec<f64>,
+    /// The copy that is furthest up while the game waits for those on other levels, and since when that one is followed.
+    pub ahead: Option<(Who, f64)>,
+    /// How the last moments of each step stood: as much of the story as the map of them shows.
+    pub moments: [Vec<Story>; 5],
+}
+
+impl Life {
+    /// The depth it came to.
+    pub fn to(&self) -> i16 {
+        self.trail.last().map_or(self.from, |(_, depth)| *depth)
+    }
+
+    /// The copy has played, and has come to those depths by now.
+    fn played(&mut self, at: f64, begins: bool, trail: &Trail) {
+        if begins {
+            // It may have waited long for its turn.
+            (self.fate, self.played, self.born) = (Fate::Playing, true, at);
+        }
+        self.end = at;
+        match (self.trail.is_empty(), &trail[..]) {
+            (true, [(_, from), .., (_, to)]) if from != to => {
+                self.trail.clone_from(trail);
+                self.trail[0].0 = self.born;
+            }
+            (false, [.., (_, depth)]) => step(&mut self.trail, at, *depth),
+            _ => {}
+        }
+    }
 }
 
 /// Notes a depth. One that stays is kept as it was first and last seen.
@@ -294,6 +370,122 @@ impl Story {
             () if self.when("gear").is_some() => Step::Keys,
             () => Step::Gear,
         }
+    }
+
+    /// How many of the five steps are done.
+    pub fn done(&self) -> usize {
+        if self.won.is_some() { 5 } else { self.step() as usize }
+    }
+
+    /// How long each step took. One that is not done took none yet.
+    pub fn lengths(&self) -> [f64; 5] {
+        let amulet = self.when("amulet");
+        let up = amulet.and_then(|got| self.trail.iter().find(|(at, depth)| *at > got && *depth <= 0));
+        let ends = [
+            self.when("gear"),
+            self.when("book"),
+            amulet,
+            up.map(|(at, _)| *at),
+            self.won,
+        ];
+        let mut last = 0.0;
+        ends.map(|end| {
+            let end = end.unwrap_or(last).max(last);
+            let took = end - last;
+            last = end;
+            took
+        })
+    }
+
+    /// How deep the game was at a time.
+    pub fn depth(&self, at: f64) -> i16 {
+        let before = self.trail.iter().rev().find(|(since, _)| *since <= at);
+        before.or(self.trail.first()).map_or(1, |(_, depth)| *depth)
+    }
+
+    /// The set of the game's own whose copies are on other levels, where any are: those that climb before all others.
+    pub fn away(&self) -> Option<&Set> {
+        let gone = |s: &Set| s.copies.iter().filter(|k| !k.stayed).count();
+        let open = |s: &&Set| !s.aside && s.ended.is_none_or(|t| self.now - t < 0.6) && gone(s) > 0;
+        self.sets
+            .iter()
+            .filter(open)
+            .max_by_key(|s| (s.why == "climb", gone(s)))
+    }
+
+    /// The copy that is followed.
+    pub fn followed(&self) -> Option<&Copy> {
+        let ((id, i), _) = self.ahead?;
+        self.sets.iter().rev().find(|s| s.id == id)?.copies.get(i)
+    }
+
+    /// Follows the copy that is furthest up. Another takes its place only where that is well ahead, and never at once.
+    fn look_ahead(&self) -> Option<(Who, f64)> {
+        const WAITS: f64 = 0.3;
+        const STAYS: f64 = 0.7;
+        const AHEAD: i16 = 4;
+        let set = self.away().filter(|_| self.now - self.moved > WAITS)?;
+        let copies = &set.copies;
+        let plays = |i: usize| copies[i].fate == Fate::Playing && copies[i].screen.is_some();
+        let kept = copies.iter().position(|k| k.fate == Fate::Kept);
+        let first = (0..copies.len())
+            .filter(|i| plays(*i))
+            .min_by_key(|i| copies[*i].stand.depth);
+        let was = self.ahead.filter(|((id, i), _)| *id == set.id && *i < copies.len());
+        let stays = was.filter(|((_, i), since)| {
+            let ahead = first.map_or(0, |first| copies[*i].stand.depth - copies[first].stand.depth);
+            first.is_none() || self.now - since < STAYS || plays(*i) && ahead < AHEAD
+        });
+        let next = kept.or(stays.map(|((_, i), _)| i)).or(first)?;
+        Some(
+            was.filter(|((_, i), _)| *i == next)
+                .unwrap_or(((set.id, next), self.now)),
+        )
+    }
+
+    /// Keeps how it stands, for a while.
+    fn keep(&mut self) {
+        const KEPT: f64 = 0.9;
+        let short = |s: &&Set| !s.aside && s.ended.is_none_or(|t| self.now - t < 1.0);
+        let slim = |set: &Set, i: usize, copy: &Copy| Copy {
+            screen: copy
+                .screen
+                .clone()
+                .filter(|_| self.ahead.is_some_and(|(who, _)| who == (set.id, i))),
+            stand: copy.stand.clone(),
+            cause: String::new(),
+            trail: Trail::new(),
+            track: Track::new(),
+            walked: Vec::new(),
+            ..*copy
+        };
+        let sets = self.sets.iter().filter(short).map(|set| Set {
+            copies: set
+                .copies
+                .iter()
+                .enumerate()
+                .map(|(i, copy)| slim(set, i, copy))
+                .collect(),
+            keys: String::new(),
+            ..*set
+        });
+        let moment = Story {
+            now: self.now,
+            moved: self.moved,
+            game: self.game.clone(),
+            screen: self.screen.clone(),
+            crowd: self.crowd.clone(),
+            way: self.way.clone(),
+            sets: sets.collect(),
+            ahead: self.ahead,
+            ..Story::default()
+        };
+        let step = self.step() as usize;
+        // A game that is gone back to comes to later steps anew.
+        self.moments[step + 1..].iter_mut().for_each(Vec::clear);
+        let moments = &mut self.moments[step];
+        moments.push(moment);
+        moments.retain(|moment| moment.now > self.now - KEPT);
     }
 
     /// The goal that comes next.
@@ -349,6 +541,10 @@ impl Story {
         const READ: f64 = 0.6;
         self.now = now;
         self.listen();
+        if self.won.is_none() {
+            self.ahead = self.look_ahead();
+            self.keep();
+        }
         if now - self.told.2 > READ && self.told.0 != self.wish {
             let got = self.wishes.last().map(|(w, _)| w.clone()).unwrap_or_default();
             self.told = (self.wish.clone(), got, now);
@@ -363,7 +559,7 @@ impl Story {
             self.said = Some((words::WON, won));
             return;
         }
-        if let Some(at) = self.restored.filter(|at| self.now - at < FAILED) {
+        if let Some(at) = self.restored.last().copied().filter(|at| self.now - at < FAILED) {
             self.said = Some((words::RESTORED, at));
             return;
         }
@@ -399,20 +595,22 @@ impl Story {
                 let copied = self.goals.insert(game, reached).is_none();
                 self.count_goals(at, copied);
             }
-            Event::Restored => self.restored = Some(at),
+            Event::Restored => self.restored.push(at),
             Event::Lost(game) => self.lost.push(game),
             Event::Set { set, why, count, line } => self.begin(at, set, why, count, line),
             Event::Beside { line, stand } => {
                 let low = Some((stand.hp, stand.hp_max, stand.depth)).filter(|l| l.1 > 0);
-                let (trail, lowest) = self.other(line);
-                step(trail, at, stand.depth);
-                *lowest = lower(*lowest, low);
+                let way = self.other(line);
+                step(&mut way.trail, at, stand.depth);
+                way.track.extend(stand.at.map(|(x, y)| (at, stand.depth, x, y)));
+                way.lowest = lower(way.lowest, low);
             }
             Event::Played {
                 who: None,
                 line,
                 stand,
                 screen,
+                walked,
                 ..
             } => {
                 self.follow(line);
@@ -421,6 +619,13 @@ impl Story {
                     self.lowest,
                     Some((stand.hp, stand.hp_max, stand.depth)).filter(|l| l.1 > 0),
                 );
+                if let Some((x, y)) = stand.at {
+                    if self.game.level == stand.level {
+                        self.track.extend(walked.iter().map(|(x, y)| (at, stand.depth, *x, *y)));
+                    }
+                    self.track.push((at, stand.depth, x, y));
+                    self.floor(true, &stand, &screen);
+                }
                 if stand.level != self.game.level || self.crowd.is_empty() {
                     self.crowd = vec![Trace::default(); COLS * ROWS];
                     self.way.0.clear();
@@ -439,10 +644,15 @@ impl Story {
                     set.keys = keys;
                 }
                 let Some(copy) = self.copy(who) else { return };
-                if copy.fate == Fate::Waiting {
+                let begins = copy.fate == Fate::Waiting;
+                if begins {
                     (copy.fate, copy.since) = (Fate::Playing, at);
                 }
                 step(&mut copy.trail, at, stand.depth);
+                if copy.stand.level == stand.level {
+                    copy.track.extend(walked.iter().map(|(x, y)| (at, stand.depth, *x, *y)));
+                }
+                copy.track.extend(stand.at.map(|(x, y)| (at, stand.depth, x, y)));
                 copy.lowest = lower(
                     copy.lowest,
                     Some((stand.hp, stand.hp_max, stand.depth)).filter(|l| l.1 > 0),
@@ -450,6 +660,7 @@ impl Story {
                 copy.stayed &= stand.level == copy.stand.level;
                 let fresh = if copy.stayed { &walked[..] } else { &[] };
                 copy.walked.extend(fresh);
+                let map = stand.at.map(|_| (stand.clone(), screen.clone()));
                 // A menu over the map shows nothing of where it is.
                 if stand.at.is_some() || copy.screen.is_none() {
                     copy.screen = Some(screen);
@@ -458,6 +669,14 @@ impl Story {
                     at: stand.at.or(copy.stand.at),
                     ..stand
                 };
+                if let Some(set) = self.sets.iter().rev().find(|s| s.id == who.0) {
+                    if let (Some(life), Some(copy)) = (self.lives.get_mut(set.first + who.1), set.copies.get(who.1)) {
+                        life.played(at, begins, &copy.trail);
+                    }
+                    if let Some((stand, screen)) = map.filter(|_| !set.aside) {
+                        self.floor(false, &stand, &screen);
+                    }
+                }
                 let shared = self.set(who.0).is_some_and(|s| !s.aside) && self.stayed(who);
                 for (x, y) in walked.into_iter().filter(|(_, y)| shared && (1..22).contains(y)) {
                     if let Some(trace) = self.crowd.get_mut(usize::from(y) * COLS + usize::from(x)) {
@@ -494,14 +713,15 @@ impl Story {
                     .set(who.0)
                     .map(|s| (s.aside, s.line, s.copies.get(who.1).and_then(|c| c.lowest)));
                 if let Some((true, line, low)) = kept {
-                    let (_, lowest) = self.other(line);
-                    *lowest = lower(*lowest, low);
+                    let way = self.other(line);
+                    way.lowest = lower(way.lowest, low);
                 }
                 if let Some(copy) = self.set(who.0).filter(|s| !s.aside).and_then(|s| s.copies.get(who.1)) {
-                    let (low, stayed) = (copy.lowest, copy.stayed);
+                    let (low, stayed, track) = (copy.lowest, copy.stayed, copy.track.clone());
                     let walked = if stayed { copy.walked.clone() } else { Vec::new() };
                     self.lowest = lower(self.lowest, low);
                     self.way = (walked, at);
+                    self.track.extend(track);
                 }
                 self.set(who.0).into_iter().for_each(|s| s.ended = s.ended.or(Some(at)));
             }
@@ -519,9 +739,27 @@ impl Story {
         }
     }
 
+    /// Remembers the map of a level. What the game itself saw of one stands, however many copies come by.
+    fn floor(&mut self, own: bool, stand: &Stand, screen: &Screen) {
+        let known = self.floors.get(&stand.depth);
+        if known.is_some_and(|f| f.own && !own && (f.level != stand.level || f.level == self.game.level)) {
+            return;
+        }
+        let mut cells = Box::new([Glyph::default(); COLS * MAP]);
+        let map = screen[1..=MAP].iter().flatten();
+        cells.iter_mut().zip(map).for_each(|(to, glyph)| *to = *glyph);
+        let own = own || known.is_some_and(|f| f.own);
+        let level = stand.level;
+        self.floors.insert(stand.depth, Floor { cells, own, level });
+    }
+
     /// What is known of a line that is not shown. A new one is a copy of the one that is.
-    fn other(&mut self, line: u64) -> &mut (Trail, Low) {
-        let same = || (self.trail.clone(), self.lowest);
+    fn other(&mut self, line: u64) -> &mut Way {
+        let same = || Way {
+            trail: self.trail.clone(),
+            track: self.track.clone(),
+            lowest: self.lowest,
+        };
         self.beside.entry(line).or_insert_with(same)
     }
 
@@ -531,12 +769,13 @@ impl Story {
             return;
         }
         if self.line > 0 {
-            let (trail, lowest) = self.other(line).clone();
+            let way = self.other(line).clone();
             self.beside.remove(&line);
-            let old = (
-                std::mem::replace(&mut self.trail, trail),
-                std::mem::replace(&mut self.lowest, lowest),
-            );
+            let old = Way {
+                trail: std::mem::replace(&mut self.trail, way.trail),
+                track: std::mem::replace(&mut self.track, way.track),
+                lowest: std::mem::replace(&mut self.lowest, way.lowest),
+            };
             self.beside.insert(self.line, old);
         }
         self.line = line;
@@ -555,6 +794,12 @@ impl Story {
             stand: self.game.clone(),
             screen: None,
             trail: vec![(at, self.game.depth)],
+            track: self
+                .game
+                .at
+                .map(|(x, y)| (at, self.game.depth, x, y))
+                .into_iter()
+                .collect(),
             stayed: true,
             walked: Vec::new(),
             lowest: None,
@@ -562,6 +807,18 @@ impl Story {
             cause: String::new(),
         };
         let copies = vec![copy; count];
+        let first = self.lives.len();
+        let from = self.game.depth;
+        self.lives.extend((0..count).map(|i| Life {
+            i,
+            of: count,
+            fate: Fate::Waiting,
+            played: false,
+            from,
+            born: at,
+            end: at,
+            trail: Vec::new(),
+        }));
         self.sets.push_back(Set {
             id,
             why,
@@ -570,6 +827,7 @@ impl Story {
             keys: String::new(),
             ended: None,
             copies,
+            first,
         });
         if self.sets.len() > SETS
             && let Some(old) = self.sets.pop_front()
@@ -598,8 +856,13 @@ impl Story {
         if over {
             return false;
         }
-        if matches!(copy.fate, Fate::Waiting | Fate::Playing) {
+        let played = matches!(copy.fate, Fate::Waiting | Fate::Playing);
+        if played {
             self.turns += (copy.stand.turn - copy.from).max(0);
+        }
+        if let Some(life) = self.lives.get_mut(set.first + who.1) {
+            life.fate = fate;
+            life.end = if played { at } else { life.end };
         }
         (copy.fate, copy.since) = (fate, at);
         if set.count(Fate::Waiting) + set.count(Fate::Playing) == 0 {

@@ -1,0 +1,43 @@
+a fafcfe
+b f4f8ff
+c f2f6ff
+d f0f5ff
+e e9effe
+f fff7dc
+g dbe7fe
+h fcd5e5
+i d2dff8
+j c7d2ea
+k f9d4a1
+l c7cbd5
+m b6c2db
+n aeb6ca
+o 8f9bb5
+p f6575e
+q 818999
+r 686d77
+s 5a6274
+
+
+  _8M8|      p
+  |P'_@@@p_  P
+  '  @@@@@@  M
+     ______  M
+     8MTTM|  M
+      _||_   M
+ JW@@M@@$@MWWM'
+  PSp@WSTW@q|'
+  WWMWW__dWJM|
+  TT=PPT!T!'''
+---
+
+  ppppp      i
+  ppphdacgo  e
+  p  eaabgm  g
+     jlrrno  g
+     jiijno  g
+      jnnm   i
+ nbdgbdccdbggmq
+  gccccfkccejo
+  dddcakkfelmo
+  nnnlllnnoqqs

@@ -4,9 +4,13 @@
 //! another draws that some times a second on the player's terminal, however slow that is. Whatever a theme does, the terminal, its size,
 //! its colours, the clock and the keys are seen to here.
 
+mod art;
 mod canvas;
 mod card;
+mod hud;
 mod ink;
+mod light;
+mod moments;
 mod parts;
 mod record;
 pub mod replay;
