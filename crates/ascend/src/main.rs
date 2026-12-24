@@ -59,8 +59,8 @@ ascend --open COMMAND.. starts a NetHack as you would, which `ascend --attach`
   --threads N           how many copies play at once (this machine's threads)
   --copies N            how many copies may stand by at once (199)
   --minutes N           how long it tries (5)
-  --record DIR          keeps what happened there, with NetHack's own saves of
-                        the game, which hold its player's name
+  --record DIR          keeps what happened there, and of ascend's own NetHack
+                        saves too, which hold the player's name
   --version             says which ascend this is";
 
 /// How many keys are left for the questions after a game's end: more than it asks, and with the offering's few no more than it reads
@@ -185,6 +185,8 @@ fn run() -> Result<()> {
     if front.is_some() {
         own::take_front();
     }
+    // A copy of a player's own NetHack might write its save beside the player's.
+    let saves = record.is_some() && (from.is_some() || fetch::keeps(&system::folder(theirs)?));
     let (from, memory) = from.map_or_else(Default::default, |(state, memory)| (Some(state), memory));
     let game = Arc::new(Theirs::new(&attached, memory)?);
     let hero = &game.hero;
@@ -215,6 +217,7 @@ fn run() -> Result<()> {
         theirs: game,
         ruleset,
         shown,
+        saves,
         from,
         note: note.clone(),
     });

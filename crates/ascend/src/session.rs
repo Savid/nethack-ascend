@@ -119,9 +119,14 @@ impl Session {
             .ok_or_else(|| Error::other("no copy was made"))?;
         copy.exchange(b"S", 1000).map_err(failed)?;
         copy.exchange(b"y", 5000).map_err(failed)?;
-        // It says goodbye, and waits for a key.
-        while !copy.exited {
-            copy.exchange(b"\r", 1000).map_err(failed)?;
+        // It says goodbye, and waits for a key or two. One that cannot save plays on.
+        for _ in 0..10 {
+            if !copy.exited {
+                copy.exchange(b"\r", 1000).map_err(failed)?;
+            }
+        }
+        if !copy.exited {
+            return Err(Error::other("the game did not end with its save"));
         }
         let file = std::fs::read_dir(copy.play().join("save"))?.next();
         let file = file.ok_or_else(|| Error::other("the game left no save"))??;

@@ -34,6 +34,8 @@ pub struct Race {
     pub ruleset: &'static Ruleset,
     /// Who is shown it.
     pub shown: Shown,
+    /// Whether the record gets a save of each kept moment.
+    pub saves: bool,
     /// What the rules knew of the game where it is one played on from a record.
     pub from: Option<State>,
     /// What is to be told of it if it is not won.
@@ -123,7 +125,7 @@ async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
             Some(to)
         }
     };
-    let farm = Farm::new(race.theirs, race.places, race.shown, race.note, race.dir.is_some());
+    let farm = Farm::new(race.theirs, race.places, race.shown, race.note, race.saves);
     let world = World {
         vms: Arc::new(farm.clone()),
         sink: record,
