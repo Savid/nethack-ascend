@@ -11,6 +11,7 @@ mod hud;
 mod ink;
 mod light;
 mod moments;
+mod motion;
 mod parts;
 mod record;
 pub mod replay;
