@@ -9,12 +9,12 @@
 use std::fmt::{Arguments, Write};
 
 use crate::glyphs::{Shade, feature_name};
-use crate::level::{Ground, Level, Near, Paths, Squares, door_sides};
+use crate::level::{Ground, Level, Near, Paths, door_sides};
 use crate::observe::{Entity, EntityKind, Memory};
 use crate::screen::{Phase, View, strip_more};
 use crate::types::{
     Answered, COLS, Facts, Frontier, MAP_BOTTOM, MAP_TOP, Monster, NoTime, NoTimeWhy, Place, Pos,
-    ROWS, Report, SquareSet, Tracked,
+    ROWS, Report, SquareSet,
 };
 
 /// Most monsters named by farlook in one look.
@@ -62,31 +62,11 @@ pub struct Names {
     /// the next reply.
     stale: Vec<String>,
     gone: Vec<(Key, String, u32)>,
-    /// What the last farlook at each monster the wire lists said, while it lists it (see `follow`).
-    looked: Vec<Looked>,
-}
-
-/// A farlook's answer for a monster the wire lists: what the wire said of it then, how the screen drew it, and
-/// the name.
-#[derive(Clone)]
-struct Looked {
-    monster: Tracked,
-    drawn: (char, Shade, bool),
-    name: String,
 }
 
 /// Whether farlook names `entity`: a monster other than a long worm's tail.
 fn nameable(entity: &Entity) -> bool {
     entity.kind == EntityKind::Monster && entity.glyph != '~'
-}
-
-/// The one monster `listed` shows at `pos`.
-fn listed_at(listed: &[Tracked], pos: Pos) -> Option<&Tracked> {
-    let mut at = listed.iter().filter(|m| m.pos == pos);
-    match (at.next(), at.next()) {
-        (Some(monster), None) => Some(monster),
-        _ => None,
-    }
 }
 
 impl Names {
@@ -199,57 +179,6 @@ impl Names {
         self.entries.push((key, name.to_owned(), turn));
     }
 
-    /// Names each unnamed monster in `entities` that `listed`, the wire's list for this screen, shows to be one
-    /// already looked at: the same id, all else the wire says of it unchanged, and drawn the same. Not one beside
-    /// `hero`, of whom a farlook says more than the list holds: whether it holds the hero, and which god a high
-    /// priest serves. Nor by a name that told how it stood (`, asleep`, `, meditating`), which may have ended
-    /// unseen, on the same square too.
-    pub fn follow(
-        &mut self,
-        level: u16,
-        hero: Pos,
-        entities: &[Entity],
-        listed: &[Tracked],
-        turn: u32,
-    ) {
-        self.looked
-            .retain(|looked| listed.iter().any(|m| m.id == looked.monster.id));
-        for entity in entities {
-            if !nameable(entity)
-                || entity.pos.chebyshev(hero) <= 1
-                || self.get(level, entity).is_some()
-            {
-                continue;
-            }
-            let Some(monster) = listed_at(listed, entity.pos) else {
-                continue;
-            };
-            let name = self.looked.iter().find_map(|looked| {
-                let same = looked.monster.id == monster.id
-                    && looked.monster.state == monster.state
-                    && looked.drawn == (entity.glyph, entity.shade, entity.pet)
-                    && !looked.name.contains(", ");
-                same.then(|| looked.name.clone())
-            });
-            if let Some(name) = name {
-                self.insert(level, entity, &name, turn);
-            }
-        }
-    }
-
-    /// Keeps a farlook's answer, `name`, for the monster `listed` shows at `entity`, for `follow`.
-    pub fn looked_at(&mut self, entity: &Entity, listed: &[Tracked], name: &str) {
-        let Some(monster) = listed_at(listed, entity.pos) else {
-            return;
-        };
-        self.looked.retain(|looked| looked.monster.id != monster.id);
-        self.looked.push(Looked {
-            monster: monster.clone(),
-            drawn: (entity.glyph, entity.shade, entity.pet),
-            name: name.to_owned(),
-        });
-    }
-
     /// Carried names a fresh look contradicted since the last reply.
     pub fn stale(&self) -> &[String] {
         &self.stale
@@ -260,38 +189,24 @@ impl Names {
         self.stale.clear();
     }
 
-    /// The unnamed monsters in `entities` where none of `known` stands, nearest to `hero` first, at most `FARLOOKS`,
-    /// written into `out`.
-    pub fn unnamed(
-        &self,
-        level: u16,
-        hero: Pos,
-        entities: &[Entity],
-        known: &[Tracked],
-        out: &mut Vec<Entity>,
-    ) {
+    /// The unnamed monsters in `entities`, nearest to `hero` first, at most `FARLOOKS`, written into `out`.
+    pub fn unnamed(&self, level: u16, hero: Pos, entities: &[Entity], out: &mut Vec<Entity>) {
         out.clear();
         out.extend_from_slice(entities);
-        out.retain(|entity| {
-            nameable(entity)
-                && self.get(level, entity).is_none()
-                && !known.iter().any(|m| m.pos == entity.pos)
-        });
+        out.retain(|entity| nameable(entity) && self.get(level, entity).is_none());
         out.sort_by_key(|entity| entity.pos.chebyshev(hero));
         out.truncate(FARLOOKS);
     }
 }
 
 /// A remembered place, or one a `go` target names: its square, glyph (`None` for a chosen square or frontier),
-/// what it is (`down stairs`, `door`, `item`, `frontier`, …), the squares a walk to it may end on, and whether it
-/// is remembered only from what the caller told of its square.
+/// what it is (`down stairs`, `door`, `item`, `frontier`, …), and the squares a walk to it may end on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Landmark {
     pub pos: Pos,
     pub glyph: Option<char>,
     pub label: String,
     pub goals: Near,
-    pub told: bool,
 }
 
 impl Landmark {
@@ -304,7 +219,6 @@ impl Landmark {
             glyph,
             label: label.to_owned(),
             goals,
-            told: false,
         }
     }
 
@@ -336,10 +250,7 @@ pub fn landmarks(level: &Level, entities: &[Entity], out: &mut Vec<Landmark>) {
         } else {
             continue;
         };
-        out.push(Landmark {
-            told: level.told.contains(p),
-            ..landmark
-        });
+        out.push(landmark);
     }
     for entity in entities {
         let label = match entity.kind {
@@ -364,7 +275,7 @@ pub struct Scene<'a> {
 }
 
 /// One `seen:` or `items:` entry while it is sorted: unreachable last, then by route length and square. `at` is its
-/// square and route, such as `32,7 (adjacent j)` or `40,4 (8)`, with `(told)` after it for a told landmark.
+/// square and route, such as `32,7 (adjacent j)` or `40,4 (8)`.
 #[derive(Clone)]
 struct Listed {
     place: Place,
@@ -378,30 +289,28 @@ impl Listed {
     }
 }
 
-/// Routes from the hero over `ground` and `squares`: the entities in view, the squares monsters and unseen things
-/// other than the pet hold, the routes around them, and two more searched only when asked for: the routes over
-/// terrain alone, and the routes around them that enter no square the caller told of.
+/// Routes from the hero over `ground`: the entities in view, the squares monsters and unseen things
+/// other than the pet hold, the routes around them, and, searched only when asked for, the routes over terrain
+/// alone.
 #[derive(Clone, Default)]
 pub struct Routes {
     pub entities: Vec<Entity>,
     pub occupied: SquareSet,
     pub paths: Paths,
     ground: Ground,
-    squares: Squares,
-    /// The hero the last search ran from, for a later search around told squares (see avoiding).
+    /// The hero the last search ran from, for a later search around more squares (see avoiding).
     hero: Option<Pos>,
     avoided: Paths,
     terrain: Paths,
-    terrain_from: Option<(u16, Pos, Ground, Squares)>,
-    shown: Paths,
+    terrain_from: Option<(u16, Pos, Ground)>,
     region: Paths,
 }
 
 impl Routes {
-    /// Takes the entities of `view` and routes from its hero around them over `ground` and `squares`. A route step
+    /// Takes the entities of `view` and routes from its hero around them over `ground`. A route step
     /// into the highlighted pet swaps places with it, so the pet blocks nothing.
     #[allow(clippy::wrong_self_convention)] // The hero is where the routes start, not what they are made of.
-    pub fn from_hero(&mut self, memory: &Memory, view: &View, ground: Ground, squares: Squares) {
+    pub fn from_hero(&mut self, memory: &Memory, view: &View, ground: Ground) {
         memory.entities(view, &mut self.entities);
         self.occupied.clear();
         for entity in &self.entities {
@@ -411,10 +320,9 @@ impl Routes {
         }
         self.terrain_from = None;
         self.ground = ground;
-        self.squares = squares;
         self.hero = view.hero;
         if let (Some(level), Some(hero)) = (memory.current(), view.hero) {
-            level.paths(hero, &self.occupied, ground, squares, &mut self.paths);
+            level.paths(hero, &self.occupied, ground, &mut self.paths);
         }
     }
 
@@ -423,13 +331,13 @@ impl Routes {
         self.ground
     }
 
-    /// Routes from `hero` over `level`'s terrain, on the ground and squares of the last search from the hero, as if
+    /// Routes from `hero` over `level`'s terrain, on the ground of the last search from the hero, as if
     /// no monster stood anywhere; searched once per hero square.
     pub fn terrain(&mut self, level: &Level, hero: Pos) -> &Paths {
-        let from = Some((level.id, hero, self.ground, self.squares));
+        let from = Some((level.id, hero, self.ground));
         if self.terrain_from != from {
             let nothing = SquareSet::new();
-            level.paths(hero, &nothing, self.ground, self.squares, &mut self.terrain);
+            level.paths(hero, &nothing, self.ground, &mut self.terrain);
             self.terrain_from = from;
         }
         &self.terrain
@@ -462,31 +370,13 @@ impl Routes {
         for square in avoid.iter() {
             occupied.insert(square);
         }
-        let (ground, squares) = (self.ground, self.squares);
-        level.paths(hero, &occupied, ground, squares, &mut self.avoided);
+        level.paths(hero, &occupied, self.ground, &mut self.avoided);
         Some(&self.avoided)
     }
 
-    /// The routes of the last search around told squares (see around).
+    /// The routes of the last search around avoided squares (see around).
     pub fn avoided(&self) -> &Paths {
         &self.avoided
-    }
-
-    /// The routes of the last search from the hero that enter no square the caller told of: that search itself
-    /// where it entered none, or one from `hero` over `level` again without them.
-    pub fn shown(&mut self, level: &Level, hero: Pos) -> &Paths {
-        if self.squares == Squares::Shown || level.told.is_empty() {
-            return &self.paths;
-        }
-        let ground = self.ground;
-        level.paths(
-            hero,
-            &self.occupied,
-            ground,
-            Squares::Shown,
-            &mut self.shown,
-        );
-        &self.shown
     }
 }
 
@@ -570,7 +460,6 @@ impl Renderer {
         let mut text = String::with_capacity(4096);
         let status = &view.status;
         let mut facts = Facts {
-            reader: env!("CARGO_PKG_VERSION"),
             dlvl: status.dlvl,
             turn: status.turn,
             hp: status.hp,
@@ -656,8 +545,7 @@ impl Renderer {
             return;
         };
         let (memory, view) = (scene.memory, scene.view);
-        self.routes
-            .from_hero(memory, view, Ground::Dry, Squares::Known);
+        self.routes.from_hero(memory, view, Ground::Dry);
         let turn = scene.view.status.turn;
         // A stable sort keeps row-then-column order among monsters at the same distance.
         let entities = &mut self.routes.entities;
@@ -742,7 +630,7 @@ impl Renderer {
         self.listed_level = Some(level.id);
         for landmark in &self.landmarks {
             let item = landmark.is_item();
-            let stairs = !item && !landmark.told;
+            let stairs = !item;
             if stairs && landmark.glyph == Some('>') {
                 facts.stairs_down.get_or_insert(landmark.pos);
             }
@@ -779,9 +667,6 @@ impl Renderer {
                     None => write!(at, "{} (no route)", landmark.pos),
                 },
             };
-            if landmark.told {
-                at.push_str(" (told)");
-            }
             let place = Place {
                 glyph,
                 label: label.to_owned(),
@@ -790,7 +675,6 @@ impl Renderer {
                 steps,
                 blocked,
                 behind,
-                told: landmark.told,
             };
             let listed = Listed { place, at };
             if item {
@@ -826,7 +710,7 @@ impl Renderer {
             .items
             .extend(self.items.drain(..).map(|entry| entry.place));
 
-        level.frontier_targets(self.routes.shown(level, hero), &mut self.edges);
+        level.frontier_targets(&self.routes.paths, &mut self.edges);
         listing(text, "frontier", &self.edges, |text, (p, steps)| {
             let _ = write!(text, "{p} ({steps})");
         });
@@ -928,7 +812,7 @@ fn tail(scene: &Scene, map: bool, text: &mut String, facts: &mut Facts) {
 }
 
 /// The report line, such as `go >: 5 steps, 5 turns, now at 40,7; done`,
-/// `go >: 9 steps, 4 told, 9 turns, now at 60,12; done` for a walk that entered four told squares, or
+/// or
 /// `rest 20: 3 searches, 3 turns; stopped: a monster came into view or next to the hero (d 41,8)`. A rest says
 /// when the turn counter was not shown, and how many searches took no time with what the screen showed for them:
 /// `rest 20: 20 searches, 15 turns, 5 took no time (turn counter unchanged, no message or prompt); done`.
@@ -952,9 +836,6 @@ pub fn report_line(report: &Report, hero: Option<Pos>, out: &mut String) {
     plural(report.steps.into(), unit, out);
     if let Some(wet) = report.wet {
         let _ = write!(out, ", {wet} wet");
-    }
-    if let Some(told) = report.told.filter(|&n| n > 0) {
-        let _ = write!(out, ", {told} told");
     }
     if let Some(turns) = report.turns {
         out.push_str(", ");
@@ -1186,7 +1067,7 @@ mod tests {
         let mut names = Names::default();
         names.insert(1, &entities[11], "jackal", 1);
         let mut out = Vec::new();
-        names.unnamed(1, hero, &entities, &[], &mut out);
+        names.unnamed(1, hero, &entities, &mut out);
         assert_eq!(out.len(), FARLOOKS);
         assert_eq!(out[0].pos, Pos::new(10, 50));
         assert!(

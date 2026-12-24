@@ -69,16 +69,6 @@ impl Pos {
     }
 }
 
-/// A monster as the wire lists it: an id it keeps for as long as it lives, its square on the screen,
-/// and what else the wire says of it: all a farlook's words depend on, whether the hero sees it among them, and
-/// neither its id nor its square.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Tracked {
-    pub id: i64,
-    pub pos: Pos,
-    pub state: serde_json::Map<String, serde_json::Value>,
-}
-
 impl std::fmt::Display for Pos {
     /// Prints `x,y`, the order the view uses.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -271,8 +261,6 @@ pub enum ExitCode {
     Over = 3,
     /// The terminal is closed or unreachable.
     Closed = 4,
-    /// The game has not started taking input yet.
-    Held = 5,
     /// The request was malformed.
     Usage = 64,
 }
@@ -311,8 +299,6 @@ impl Reply {
 /// The machine form of a view.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Facts {
-    /// The version of the reader that wrote this reply.
-    pub reader: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dlvl: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -386,9 +372,6 @@ pub struct Place {
     /// With no route, the closed door it lies behind: the nearest on the edge of the area routes from it reach.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub behind: Option<Pos>,
-    /// The caller told the reader about its square, which the screen has not shown.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub told: bool,
 }
 
 /// A frontier square: reachable known ground beside unexplored squares.
@@ -434,9 +417,6 @@ pub struct Report {
     /// For a `go` over `wet` ground, the steps sent into water.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wet: Option<u32>,
-    /// For `go`, the steps onto squares that were told when the walk began.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub told: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turns: Option<i64>,
     /// For `rest`, when the turn counter was shown before and after it: the searches after which it read as before.

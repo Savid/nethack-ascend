@@ -6,7 +6,7 @@ use crate::glyphs::{
 };
 use crate::level::{Inspection, Level, Plus, plus_kind};
 use crate::screen::{EndKind, MenuEntry, Phase, View, byte_at, strip_more};
-use crate::types::{End, Inventory, MAP_SQUARES, Pos, Tracked};
+use crate::types::{End, Inventory, MAP_SQUARES, Pos};
 
 /// Messages kept for the view.
 pub const MESSAGES: usize = 20;
@@ -597,7 +597,7 @@ impl Memory {
 
     /// The known level labelled `label` that leaving level `old` at `at` and arriving at `hero` connects: the same
     /// stair taken before, the stair that brought the hero back, or a level remembering the opposite stair at or
-    /// beside the arrival square, other than from what the caller told of it.
+    /// beside the arrival square.
     fn connected(
         &self,
         old: usize,
@@ -626,26 +626,11 @@ impl Memory {
         self.levels.iter().enumerate().position(|(i, level)| {
             i != old
                 && level.label == label
-                && (level.observed(hero) == Some(opposite)
+                && (level.terrain(hero) == Some(opposite)
                     || hero
                         .neighbours()
-                        .any(|(_, p)| level.observed(p) == Some(opposite)))
+                        .any(|(_, p)| level.terrain(p) == Some(opposite)))
         })
-    }
-
-    /// Remembers the hero's pet by what the wire lists it as.
-    pub fn know_pet(&mut self, monster: &Tracked) {
-        if monster.state.get("tame").and_then(|t| t.as_i64()) > Some(0) {
-            for name in ["name", "given"] {
-                self.remember_pet(
-                    monster
-                        .state
-                        .get(name)
-                        .and_then(|n| n.as_str())
-                        .unwrap_or(""),
-                );
-            }
-        }
     }
 
     fn remember_pet(&mut self, name: &str) {

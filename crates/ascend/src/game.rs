@@ -10,8 +10,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use screen::link::{Exchange, LinkError, Wire};
-use screen::types::Tracked;
+use screen::link::{LinkError, Wire};
 
 use crate::sys;
 use crate::system::{self, Made};
@@ -274,7 +273,7 @@ pub fn lay_out(files: &[(OsString, Kept)], dir: &Path) -> Result<()> {
 }
 
 impl Wire for Game {
-    fn exchange(&mut self, input: &[u8], wait_ms: u32) -> std::result::Result<Exchange, LinkError> {
+    fn exchange(&mut self, input: &[u8], wait_ms: u32) -> std::result::Result<bool, LinkError> {
         if self.exited {
             return Err(LinkError::Closed("game has exited".to_owned()));
         }
@@ -284,16 +283,11 @@ impl Wire for Game {
         }
         let waiting = self.settle(Duration::from_millis(u64::from(wait_ms)));
         self.given = std::mem::take(&mut self.out);
-        Ok(Exchange { reset: false, waiting })
+        Ok(waiting)
     }
 
     fn output(&self) -> &[u8] {
         &self.given
-    }
-
-    /// Nobody lists them here: they are read off the screen.
-    fn monsters(&mut self) -> Option<Vec<Tracked>> {
-        None
     }
 }
 

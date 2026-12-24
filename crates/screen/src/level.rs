@@ -1,4 +1,4 @@
-//! Per-level memory of observed terrain and of squares the caller told of, passability, shortest routes through
+//! Per-level memory of observed terrain, passability, shortest routes through
 //! known squares, and the frontier.
 
 use std::cmp::Reverse;
@@ -42,15 +42,6 @@ pub struct Sighting {
     pub pos: Pos,
     pub shade: Shade,
     pub turn: Option<u32>,
-}
-
-/// Which remembered squares a route may enter: all of them (`Known`), or only those the screen has shown (`Shown`),
-/// leaving out the squares the caller told of.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Squares {
-    #[default]
-    Known,
-    Shown,
 }
 
 /// What a `+` is: a closed door and a spellbook are both drawn `+`.
@@ -201,9 +192,6 @@ pub struct Level {
     pub seen: SquareSet,
     /// Squares the last screen of this level showed a monster on.
     monsters: SquareSet,
-    /// Squares the caller told of that the screen has not shown since: what is remembered of them is what was
-    /// told.
-    pub told: SquareSet,
     /// Squares known only as showing an object.
     pub object_squares: SquareSet,
     /// Squares showing a `+` that may be a closed door or an object: routes neither enter nor leave them
@@ -241,7 +229,6 @@ impl Level {
             inferred_floor: SquareSet::new(),
             seen: SquareSet::new(),
             monsters: SquareSet::new(),
-            told: SquareSet::new(),
             object_squares: SquareSet::new(),
             maybe_doors: SquareSet::new(),
             open_doors: SquareSet::new(),
@@ -266,11 +253,6 @@ impl Level {
         p.index().and_then(|i| self.colours[i])
     }
 
-    /// The remembered glyph at `p` unless the caller told of it: what the screen showed or the game said.
-    pub fn observed(&self, p: Pos) -> Option<char> {
-        self.terrain(p).filter(|_| !self.told.contains(p))
-    }
-
     /// The remembered squares with their glyphs, row then column.
     pub fn known(&self) -> impl Iterator<Item = (Pos, char)> + '_ {
         self.terrain
@@ -293,9 +275,8 @@ impl Level {
 
     /// Takes in every map square of a screen in normal play: terrain, objects, doors, engravings and the hero's
     /// square. A remembered trap whose square the screen shows with other terrain is forgotten, with its name and
-    /// the notes underfoot that describe it: the game draws every trap it has seen. What the caller told of a
-    /// square is forgotten once the screen shows the square or the hero stands on it. A sea monster shown while
-    /// the hero is neither blind nor hallucinating is a sighting.
+    /// the notes underfoot that describe it: the game draws every trap it has seen. A sea monster
+    /// shown while the hero is neither blind nor hallucinating is a sighting.
     pub fn observe(&mut self, view: &View) {
         let blind = view.cond.contains(BLIND);
         let sighted = !blind && !view.cond.contains(HALLU);
@@ -309,7 +290,6 @@ impl Level {
             // bubbles: ground a route may cross. Any other blank is nothing seen.
             if ch == ' ' && colour.base == Base::Cyan && !blind && Some(p) != view.hero {
                 self.seen.insert(p);
-                self.forget_told(p);
                 self.remember_square(p, '.', colour, None, false);
                 continue;
             }
@@ -339,12 +319,6 @@ impl Level {
             }
             self.seen.insert(p);
             let plus = (ch == '+').then(|| plus_kind(view, Some(self), p));
-            // An object drawn on a told square covers what was told of it, which stands.
-            let covers =
-                is_item(ch) || statue || matches!(plus, Some(Plus::Object | Plus::DoorOrObject));
-            if !(covers && self.told.contains(p)) {
-                self.forget_told(p);
-            }
             // The Rogue level draws every doorway as `+` and has no doors to close: one in a wall line is a doorway,
             // entered only straight, as an open door is.
             if view.status.rogue && plus == Some(Plus::Door) {
@@ -361,45 +335,12 @@ impl Level {
             && let Some(i) = hero.index()
         {
             self.seen.insert(hero);
-            self.forget_told(hero);
             self.object_squares.remove(hero);
             if self.terrain[i] == '\0' {
                 self.terrain[i] = '.';
                 self.inferred_floor.insert(hero);
             }
         }
-    }
-
-    /// Takes in the squares the caller tells of: `told(p)` is the glyph and colour it gives for `p`, `None` where
-    /// it tells nothing. A square is learned only where no terrain is remembered, under an object the screen
-    /// showed too; it is decoded as `observe` decodes a square on screen, so a monster, an `I` or a warning tells
-    /// nothing of its square, nor an object of one already known to hold one, and it is marked told, not seen.
-    /// Returns how many squares were learned.
-    pub fn learn(&mut self, told: impl Fn(Pos) -> Option<(char, Shade)>) -> u32 {
-        let mut learned = 0;
-        for i in 0..MAP_SQUARES {
-            let p = Pos::from_index(i);
-            let Some((ch, colour)) = told(p) else {
-                continue;
-            };
-            if self.terrain[i] != '\0'
-                || self.object_squares.contains(p) && (is_item(ch) || ch == '+')
-                || self.told.contains(p)
-                || is_monster(ch)
-                || is_warning(ch, colour)
-                || ch == 'I'
-            {
-                continue;
-            }
-            let plus = (ch == '+').then(|| {
-                let around = |q| told(q).map(|(ch, _)| ch).or_else(|| self.terrain(q));
-                plus_among(|q| around(q).unwrap_or(' '), None, p)
-            });
-            self.remember_square(p, ch, colour, plus, false);
-            self.told.insert(p);
-            learned += 1;
-        }
-        learned
     }
 
     /// Remembers what the square `p` holds from its glyph and colour, a monster's aside: an object (a `statue`,
@@ -472,24 +413,6 @@ impl Level {
         }
         if let Some(p) = unknown {
             self.remember_terrain(p, if up { '>' } else { '<' }, None);
-        }
-    }
-
-    /// Forgets what the caller told of `p`, if it told anything.
-    fn forget_told(&mut self, p: Pos) {
-        let (true, Some(i)) = (self.told.remove(p), p.index()) else {
-            return;
-        };
-        self.terrain[i] = '\0';
-        self.colours[i] = None;
-        for set in [
-            &mut self.object_squares,
-            &mut self.maybe_doors,
-            &mut self.open_doors,
-            &mut self.graves,
-            &mut self.engravings,
-        ] {
-            set.remove(p);
         }
     }
 
@@ -614,10 +537,9 @@ impl Level {
         }
     }
 
-    /// Whether `p` is remembered as the screen showed it, terrain or an object, rather than told of or assumed.
+    /// Whether `p` is remembered as the screen showed it, terrain or an object, rather than assumed.
     pub fn remembered_shown(&self, p: Pos) -> bool {
         self.seen.contains(p)
-            && !self.told.contains(p)
             && !self.inferred_floor.contains(p)
             && (self.terrain(p).is_some() || self.object_squares.contains(p))
     }
@@ -639,9 +561,7 @@ impl Level {
     /// Whether a corridor walk may step onto `q`: ground or a door the screen has shown, but no coloured `#`.
     fn connects(&self, q: Pos) -> bool {
         let ch = self.terrain(q);
-        !self.told.contains(q)
-            && (ch.is_some_and(|ch| ch == '+' || PASSABLE.contains(&ch))
-                || self.open_doors.contains(q))
+        (ch.is_some_and(|ch| ch == '+' || PASSABLE.contains(&ch)) || self.open_doors.contains(q))
             && (ch != Some('#') || self.corridor(q))
     }
 
@@ -654,7 +574,7 @@ impl Level {
 
     /// Corridor squares the screen has shown beyond `p` that are not in `covered`, cardinal ones first.
     pub fn continuations(&self, p: Pos, covered: &SquareSet) -> Near {
-        let corridor = |q| self.corridor(q) && !self.told.contains(q);
+        let corridor = |q| self.corridor(q);
         let open = |q| !covered.contains(q) && corridor(q);
         let straight = Near::around(p, |key, q| cardinal(key) && open(q));
         if !straight.is_empty() {
@@ -664,19 +584,12 @@ impl Level {
         Near::around(p, |key, q| !cardinal(key) && open(q) && diagonal(q))
     }
 
-    /// Fills `paths` with shortest routes from `start` over `squares` avoiding `occupied`: fewest refused steps,
+    /// Fills `paths` with shortest routes from `start` avoiding `occupied`: fewest refused steps,
     /// then fewest remembered traps (on the Plane of Air, clouds count as traps), then fewest steps, as the game's
     /// own travel prefers. A `Wet` search may also
     /// enter remembered water, a `Lava` search remembered water and lava, and of routes otherwise equal either takes
     /// the one with fewest steps into them. An `Inland` search enters no square beside remembered water.
-    pub fn paths(
-        &self,
-        start: Pos,
-        occupied: &SquareSet,
-        ground: Ground,
-        squares: Squares,
-        paths: &mut Paths,
-    ) {
+    pub fn paths(&self, start: Pos, occupied: &SquareSet, ground: Ground, paths: &mut Paths) {
         paths.reached.clear();
         paths.queue.clear();
         let Some(si) = start.index() else {
@@ -705,7 +618,6 @@ impl Level {
                 };
                 let water = wet(q);
                 if (q != start && occupied.contains(q))
-                    || (squares == Squares::Shown && self.told.contains(q))
                     || !(self.passable(q) || water)
                     || shore(q)
                     || (ch == Some('#') && !self.corridor(q))
@@ -735,7 +647,7 @@ impl Level {
     /// `goal`, searched into `paths`: the door a square no route reaches lies behind. `None` when no closed door
     /// edges that area.
     pub fn behind(&self, goal: Pos, hero: Pos, paths: &mut Paths) -> Option<Pos> {
-        self.paths(goal, &SquareSet::new(), Ground::Dry, Squares::Known, paths);
+        self.paths(goal, &SquareSet::new(), Ground::Dry, paths);
         let mut door: Option<Pos> = None;
         for p in paths.reached().iter() {
             for (key, q) in p.neighbours() {
@@ -763,7 +675,6 @@ impl Level {
         self.seen.contains(q)
             && self.terrain(q).is_none()
             && !self.object_squares.contains(q)
-            && !self.told.contains(q)
             && !self.monsters.contains(q)
     }
 
@@ -1018,7 +929,7 @@ mod tests {
             blocked.insert(q);
         }
         let mut paths = Paths::default();
-        level.paths(start, &blocked, Ground::Dry, Squares::Known, &mut paths);
+        level.paths(start, &blocked, Ground::Dry, &mut paths);
         paths
     }
 
@@ -1034,7 +945,7 @@ mod tests {
             blocked.insert(q);
         }
         let mut paths = Paths::default();
-        level.paths(start, &blocked, ground, Squares::Known, &mut paths);
+        level.paths(start, &blocked, ground, &mut paths);
         let mut out = Vec::new();
         paths.route(target, &mut out).then_some(out)
     }
@@ -1049,86 +960,11 @@ mod tests {
         Pos::new(y, x)
     }
 
-    /// Tells `level` of the map rows `rows`, from terminal row 1 down, each square in the default colour.
-    fn tell(level: &mut Level, rows: &[&str]) -> u32 {
-        level.learn(|p| {
-            let row = rows.get(usize::from(p.y) - 1)?;
-            let ch = char::from(*row.as_bytes().get(usize::from(p.x))?);
-            (ch != ' ').then_some((ch, Shade::GRAY))
-        })
-    }
-
     fn frontier(level: &Level, start: Pos) -> Vec<(Pos, u32)> {
         let paths = search(level, start, &[]);
         let mut out = Vec::new();
         level.frontier_targets(&paths, &mut out);
         out
-    }
-
-    #[test]
-    fn routes_cross_told_squares_and_the_frontier_stays_where_the_screen_left_it() {
-        let mut level = observed(&map(&["", "   @#"]), 2, 3);
-        let shown = frontier(&level, at(2, 3));
-        assert_eq!(shown, [(at(2, 4), 1)]);
-        assert!(route(&level, at(2, 3), at(2, 8), &[]).is_none());
-        // The hero's `@` tells nothing, and neither does a square already remembered.
-        assert_eq!(tell(&mut level, &["", "   @.###>"]), 4);
-        assert_eq!(level.terrain(at(2, 4)), Some('#'));
-        assert_eq!(
-            route(&level, at(2, 3), at(2, 8), &[]),
-            Some((4..=8).map(|x| at(2, x)).collect())
-        );
-        assert!(level.told.contains(at(2, 8)) && !level.seen.contains(at(2, 8)));
-        assert_eq!(level.observed(at(2, 8)), None);
-        let mut paths = Paths::default();
-        level.paths(
-            at(2, 3),
-            &SquareSet::new(),
-            Ground::Dry,
-            Squares::Shown,
-            &mut paths,
-        );
-        let mut edges = Vec::new();
-        level.frontier_targets(&paths, &mut edges);
-        assert_eq!(edges, shown);
-        assert!(level.continuations(at(2, 4), &SquareSet::new()).is_empty());
-    }
-
-    #[test]
-    fn terrain_told_under_an_object_stands_while_the_object_covers_it() {
-        // Down stairs under a plate mail seen at first sight: the screen shows only the object.
-        let mut level = observed(&map(&["", "   @..["]), 2, 3);
-        assert!(level.object_squares.contains(at(2, 6)) && level.terrain(at(2, 6)).is_none());
-        // An object told of an object square tells nothing; its terrain does.
-        assert_eq!(tell(&mut level, &["", "      )"]), 0);
-        assert_eq!(tell(&mut level, &["", "      >"]), 1);
-        assert_eq!(level.terrain(at(2, 6)), Some('>'));
-        // The object still drawn there leaves the stairs told.
-        visit(&mut level, &map(&["", "   .@.["]), 2, 4, 401);
-        assert_eq!(level.terrain(at(2, 6)), Some('>'));
-        assert_eq!(
-            route(&level, at(2, 4), at(2, 6), &[]),
-            Some(vec![at(2, 5), at(2, 6)])
-        );
-        // Once the screen shows the square's own terrain, that replaces what was told.
-        visit(&mut level, &map(&["", "   .@.."]), 2, 4, 402);
-        assert_eq!(level.terrain(at(2, 6)), Some('.'));
-        assert!(!level.told.contains(at(2, 6)));
-    }
-
-    #[test]
-    fn a_told_square_is_replaced_once_the_screen_shows_it() {
-        let mut level = observed(&map(&["", "   @#"]), 2, 3);
-        assert_eq!(tell(&mut level, &["", "     |>"]), 2);
-        assert_eq!(level.terrain(at(2, 5)), Some('|'));
-        visit(&mut level, &map(&["", "   #@."]), 2, 4, 401);
-        assert_eq!(level.terrain(at(2, 5)), Some('.'));
-        assert!(!level.told.contains(at(2, 5)) && level.seen.contains(at(2, 5)));
-        assert!(level.told.contains(at(2, 6)));
-        // A square told once is not told again, and one the hero stands on is as if never told.
-        assert_eq!(tell(&mut level, &["", "     .."]), 0);
-        visit(&mut level, &map(&["", "   #.#@"]), 2, 6, 402);
-        assert!(!level.told.contains(at(2, 6)) && level.inferred_floor.contains(at(2, 6)));
     }
 
     #[test]
