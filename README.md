@@ -52,7 +52,7 @@ words, from 33 rows the stages and the route stand below, and from 170 columns t
 | `./ascend` | A random hero, from the first turn to the end |
 | `./ascend --plain` | NetHack is all you see |
 | `./ascend --pick` | You choose who she is |
-| `./ascend nethack` | Your own NetHack 5.0, with your options. Many systems still have 3.6, which it cannot read |
+| `./ascend nethack` | Your own NetHack 5.0, with your options, but for `number_pad` and drawn symbols such as DECgraphics. Many systems still have 3.6, which it cannot read |
 | `./ascend --attach` | Takes over a game you just started in another terminal, and hands it back won |
 | `./ascend --rules one-life` | One life and no copies. She does not win |
 

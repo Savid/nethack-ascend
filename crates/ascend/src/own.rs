@@ -6,7 +6,7 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::attach::{begun, erase, fits, parent, processes};
 use crate::game::Games;
@@ -347,9 +347,15 @@ fn heed(child: i32) {
                 libc::sigwait(&ends, &mut signal);
                 TOLD.store(true, Relaxed);
                 match WINNER.load(Relaxed) {
-                    // Of a closed terminal Linux tells the game itself, which is in front, once the shell has ended. Without a shell
-                    // this process is the one that would have to end.
-                    0 if signal == libc::SIGHUP && libc::getsid(0) != libc::getpid() => {}
+                    // In the player's hands it sees by itself that its terminal is closed, and Linux may tell it too. A save takes no
+                    // time to speak of: a game that is still there has seen nothing.
+                    0 if signal == libc::SIGHUP => {
+                        let since = Instant::now();
+                        while since.elapsed() < Duration::from_secs(5) && libc::getpgid(child) >= 0 {
+                            std::thread::sleep(POLL);
+                        }
+                        hang_up(child);
+                    }
                     0 => hang_up(child),
                     winner => drop(libc::kill(winner, libc::SIGINT)),
                 }
