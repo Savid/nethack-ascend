@@ -33,6 +33,8 @@ struct Stood {
     died: BTreeMap<String, usize>,
     /// Why the rules had no good move.
     said: BTreeMap<String, usize>,
+    /// Why the system made none of the last copies that were asked of it.
+    refused: Option<String>,
     /// How the games ended that were given up for an earlier moment, from the start.
     lost: BTreeMap<String, usize>,
 }
@@ -86,6 +88,16 @@ impl Note {
         *self.stood().died.entry(cause(end)).or_default() += 1;
     }
 
+    /// The system was asked for copies, and made them or said why not.
+    pub fn copies<T>(&self, made: &Result<T>) {
+        self.stood().refused = made.as_ref().err().map(ToString::to_string);
+    }
+
+    /// What kept it from making copies, up to the end.
+    pub fn refused(&self) -> Option<String> {
+        self.stood().refused.clone()
+    }
+
     /// All of it, of a game that `hero` played for so many seconds, and why it ended.
     pub fn text(&self, hero: &str, took: f64, cpus: usize, why: &str) -> String {
         let s = self.stood();
@@ -103,6 +115,7 @@ impl Note {
         line("furthest", s.best.summary.clone());
         line("no further", format!("for {} s", (s.now - s.since).as_secs()));
         line("copies", format!("{} since then, in sets{}", s.made, counted(&s.sets)));
+        line("refused", s.refused.clone().unwrap_or_default());
         line(
             "died",
             format!("{}{}", s.died.values().sum::<usize>(), counted(&s.died)),

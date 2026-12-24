@@ -67,7 +67,9 @@ fn named(version: [u32; 3]) -> String {
 pub fn home() -> Result<PathBuf> {
     let set = |name| std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
     let data = set("XDG_DATA_HOME").or_else(|| Some(set("HOME")?.join(".local/share")));
-    Ok(data.ok_or_else(|| Error::other("HOME is not set"))?.join("ascend"))
+    Ok(data
+        .ok_or_else(|| Error::other("HOME is not set to a folder"))?
+        .join("ascend"))
 }
 
 /// Whether the game that plays in this folder is one of those.
@@ -88,12 +90,13 @@ pub const COPIES: &str = "copies.dylib";
 pub fn place() -> Result<PathBuf> {
     let home = home()?;
     let play = home.join(format!("nethack-{}", named(VERSION)));
-    std::fs::create_dir_all(&home)?;
+    let at = |e: Error| Error::new(e.kind(), format!("NetHack is kept in {}: {e}", home.display()));
+    std::fs::create_dir_all(&home).map_err(at)?;
     // Another may be at it in another terminal.
     let lock = File::create(home.join("lock"))?;
     lock.lock()?;
     if !BUILT.is_empty() {
-        unpack(&play)?;
+        unpack(&play).map_err(at)?;
     } else if !play.join("nethack").exists() {
         build(&home, &play)?;
     }
@@ -119,9 +122,9 @@ pub fn game(pick: bool) -> Result<Command> {
     if terminals.exists() || MAC {
         game.env("TERM", TERMINAL);
     }
-    let mut file = std::ffi::OsString::from("--nethackrc=");
-    file.push(&options);
-    game.arg(file).env("NETHACKOPTIONS", "!legacy,!tutorial");
+    // By its way from there: NetHack takes no name of 100 letters.
+    game.arg("--nethackrc=../options")
+        .env("NETHACKOPTIONS", "!legacy,!tutorial");
     let name = ["USER", "LOGNAME"].iter().find_map(|n| std::env::var(n).ok());
     let name = name.unwrap_or_default();
     if NOBODY.contains(&&*name) || !pick && saved(&play, &name) {
@@ -189,12 +192,7 @@ fn build(home: &Path, play: &Path) -> Result<()> {
     let source = busy(&format!("Fetching NetHack {version} from nethack.org"), || {
         fetch(SOURCE, Duration::from_secs(600))
     })?;
-    let sum: String = Sha256::digest(&source).iter().map(|b| format!("{b:02x}")).collect();
-    if sum != SUM {
-        return Err(Error::other(format!(
-            "{SOURCE} is not what its makers released: its SHA-256 is {sum}, not {SUM}. Nothing was unpacked"
-        )));
-    }
+    genuine(&source)?;
     let log = home.join("build.log");
     let out = File::create(&log)?;
     let run = |what: &str, args: &[&str], dir: &Path, input: Option<&[u8]>| -> Result<()> {
@@ -252,6 +250,17 @@ fn build(home: &Path, play: &Path) -> Result<()> {
     std::fs::remove_file(&log)?;
     println!("NetHack {version} is in {}", play.display());
     Ok(())
+}
+
+/// Whether that is what the game's makers released.
+fn genuine(source: &[u8]) -> Result<()> {
+    let sum: String = Sha256::digest(source).iter().map(|b| format!("{b:02x}")).collect();
+    if sum == SUM {
+        return Ok(());
+    }
+    Err(Error::other(format!(
+        "{SOURCE} is not what its makers released: its SHA-256 is {sum}, not {SUM}. Nothing was unpacked"
+    )))
 }
 
 /// Whether the machine has what NetHack is built with, or else what to install.
@@ -357,7 +366,7 @@ pub fn newer() -> Receiver<String> {
     let (tell, told) = channel();
     std::thread::spawn(move || {
         let page = fetch(HOME_PAGE, Duration::from_secs(20)).unwrap_or_default();
-        if let Some(out) = version(&String::from_utf8_lossy(&page)).filter(|v| *v > VERSION) {
+        if let Some(out) = newer_than(VERSION, &String::from_utf8_lossy(&page)) {
             let _ = tell.send(format!(
                 "NetHack {} is out. This ascend was tried on none newer than {}, so that is what it plays. A newer ascend may know it",
                 named(out),
@@ -368,9 +377,29 @@ pub fn newer() -> Receiver<String> {
     told
 }
 
-/// The version that NetHack's home page is titled with: `<title>NetHack 5.0.1: NetHack Home Page</title>`.
-fn version(page: &str) -> Option<[u32; 3]> {
+/// The version that NetHack's home page is titled with, if it is newer: `<title>NetHack 5.0.1: NetHack Home Page</title>`.
+fn newer_than(this: [u32; 3], page: &str) -> Option<[u32; 3]> {
     let (_, title) = page.split_once("<title>NetHack ")?;
     let numbers = title.split_once(':')?.0.split('.').map(|n| n.trim().parse().ok());
-    numbers.collect::<Option<Vec<u32>>>()?.try_into().ok()
+    let out: [u32; 3] = numbers.collect::<Option<Vec<u32>>>()?.try_into().ok()?;
+    (out > this).then_some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn another_archive_is_not_unpacked() {
+        assert!(genuine(b"another").is_err());
+    }
+
+    #[test]
+    fn only_a_newer_nethack_is_told_of() {
+        let page = "<html><title>NetHack 5.1.0: NetHack Home Page</title>";
+        assert_eq!(newer_than([5, 0, 1], page), Some([5, 1, 0]));
+        assert_eq!(newer_than([5, 1, 0], page), None);
+        assert_eq!(newer_than([5, 10, 0], page), None);
+        assert_eq!(newer_than([5, 0, 1], "<title>Not found</title>"), None);
+    }
 }

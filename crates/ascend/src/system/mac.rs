@@ -6,6 +6,7 @@ use std::ffi::{CStr, c_int, c_void};
 use std::io::{Error, ErrorKind, IoSlice, Read, Result, Write};
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -95,7 +96,11 @@ fn doors() -> PathBuf {
 /// the signal `end`.
 pub fn readies(game: &mut Command, _: u64, end: Option<i32>) -> Result<()> {
     let doors = doors();
-    std::fs::create_dir_all(&doors)?;
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&doors)?;
+    // SAFETY: it takes nothing and cannot fail.
+    if std::fs::metadata(&doors)?.uid() != unsafe { libc::getuid() } {
+        return Err(Error::other(format!("{} is somebody else's", doors.display())));
+    }
     for old in std::fs::read_dir(&doors)?.flatten() {
         let pid = old.file_name().to_str().and_then(|n| n.parse().ok());
         if pid.is_some_and(|pid| !lives(pid)) {
@@ -140,6 +145,9 @@ pub fn ends_with(parent: u32) {
 
 /// macOS asks nobody who is to go first where memory runs out.
 pub fn goes_first(_: i32) {}
+
+/// No Mac has this program for its first process.
+pub fn buries() {}
 
 /// Nobody needs root's rights here. But who is not in front of a terminal may only set its size with this signal ignored.
 pub fn become_player(_: i32) -> Result<()> {

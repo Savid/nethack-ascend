@@ -23,6 +23,10 @@ impl Film {
     pub fn new(text: String, speed: f64) -> Result<Film> {
         let (hero, mut told) = record::read(text)?;
         told.iter_mut().for_each(|(at, _)| *at /= speed);
+        // A day is more than anybody watches, and no clock takes any number.
+        if told.iter().any(|(at, _)| !(0.0..86400.0).contains(at)) {
+            return Err(Error::other("its times are none that can be shown"));
+        }
         // The last that is told of a win is what it took.
         let won = told.iter().rev().find(|(_, event)| matches!(event, Event::Won));
         let won = won.map(|(at, _)| (*at, Event::Won));
@@ -54,7 +58,13 @@ pub fn play(file: &Path, theme: &Named, speed: f64, at: Option<f64>) -> Result<(
     if speed.is_nan() || speed <= 0.0 {
         return Err(Error::other("--speed takes a number above 0"));
     }
-    let film = Film::new(std::fs::read_to_string(file)?, speed)?;
+    let name = file.display();
+    let text = std::fs::read_to_string(file).map_err(|e| match e.kind() {
+        ErrorKind::NotFound => Error::other(format!("there is no {name}")),
+        _ => Error::other(format!("{name}: {e}")),
+    });
+    let film = Film::new(text?, speed)
+        .map_err(|e| Error::other(format!("{name} is no watch.jsonl, which --record keeps: {e}")))?;
     if let Some(at) = at {
         let tty = File::open(TTY)?;
         let size = crate::attach::size(&tty, None)?;
@@ -67,9 +77,9 @@ pub fn play(file: &Path, theme: &Named, speed: f64, at: Option<f64>) -> Result<(
         return Ok(());
     }
     let tty = File::open(TTY)?;
-    let was = sys::keys_raw(tty.as_raw_fd())?;
     own::hold(libc::SIG_BLOCK);
     let watch = Watch::open(Path::new(TTY), film.hero, theme, None)?;
+    let was = sys::keys_raw(tty.as_raw_fd())?;
     let began = Instant::now();
     let (mut took, mut lost) = (0.0, Some(Error::other("the record ends here")));
     for (at, event) in film.told {

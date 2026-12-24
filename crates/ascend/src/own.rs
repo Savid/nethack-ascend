@@ -49,7 +49,14 @@ pub fn open(command: &[String]) -> Error {
 }
 
 fn failed(name: &str, e: &Error) -> Error {
-    Error::new(e.kind(), format!("{name} does not start: {e}"))
+    Error::other(match e.kind() {
+        ErrorKind::NotFound => {
+            format!(
+                "there is no program {name}. `ascend` alone plays its own NetHack, and `ascend --help` lists the options"
+            )
+        }
+        _ => format!("{name} does not start: {e}"),
+    })
 }
 
 /// A game that is a child of this process, in a group of its own.
@@ -97,8 +104,8 @@ impl Child {
     }
 
     /// Lets the game begin, has another process of this program win it with `options`, and stays until it is left: by the player, or
-    /// with `finish` by itself once it is won. One that ascend itself keeps, which `keeps` says, ends if it is not won too.
-    pub fn play(self, options: &[String], finish: bool, keeps: bool) -> Result<()> {
+    /// with `finish` by itself once it is won. One that ascend itself keeps, which `keeps` says, ends if it is not won too: false then.
+    pub fn play(self, options: &[String], finish: bool, keeps: bool) -> Result<bool> {
         let deaf = [libc::SIGINT, libc::SIGQUIT, libc::SIGTSTP];
         deaf.iter().for_each(|s| handle(*s, libc::SIG_IGN));
         self.resume();
@@ -123,7 +130,7 @@ impl Child {
                     if !won && keeps {
                         self.quit(game)?;
                         std::io::stderr().write_all(&told)?;
-                        return Err(Error::other("that game is gone. Call it again for another"));
+                        return Ok(false);
                     }
                     // What ended the winner was meant for the game too, which was not in front.
                     let told = TOLD.load(Relaxed);
@@ -158,7 +165,7 @@ impl Child {
         if told.is_empty() && !ended.success() {
             return Err(Error::other(format!("the game ended: {ended}")));
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Ends the game, whose process is `game`, where it stands, with nothing saved, and leaves the terminal as it was before.
@@ -180,7 +187,7 @@ impl Child {
         // SAFETY: the settings are those the terminal had.
         unsafe { libc::tcsetattr(0, libc::TCSANOW, &self.was) };
         sys::forget_keys(&std::io::stdin());
-        watch::give_back(Path::new(TTY), LEAVES)
+        watch::give_back(Path::new(TTY), LEAVES.as_bytes())
     }
 
     /// The game's process, whatever its name is, once it has begun. That may be one that its wrapper started, and so may others that
@@ -264,10 +271,12 @@ impl Log {
         // The game wrote it as it ended. Others may have ended in other terminals before.
         let line = all.get(self.was..)?.lines().next_back()?;
         let fields = || line.split('\t').filter_map(|field| field.split_once('='));
-        let told = ["death", "points", "turns", "wish_cnt"];
-        let told = told.iter().filter_map(|name| fields().find(|(key, _)| key == name));
-        let told: Vec<String> = told.map(|(key, value)| format!("{key}={value}")).collect();
-        Some(format!("NetHack's own log: {}", told.join(" ")))
+        let is = |name| fields().find(|(key, _)| *key == name).map(|(_, value)| value);
+        let (points, turns, wishes) = (is("points")?, is("turns")?, is("wish_cnt")?);
+        Some(format!(
+            "NetHack's own log: {}, {points} points, {turns} turns, {wishes} wishes",
+            is("death")?
+        ))
     }
 }
 
@@ -407,11 +416,19 @@ fn win(game: i32, options: &[String]) -> Result<(Vec<u8>, bool)> {
         .stderr(Stdio::piped())
         .spawn()?;
     WINNER.store(playing.id() as i32, Relaxed);
+    if TOLD.load(Relaxed) {
+        // It came as nobody played yet.
+        // SAFETY: it takes plain values.
+        #[allow(unsafe_code)]
+        unsafe {
+            libc::kill(playing.id() as i32, libc::SIGINT)
+        };
+    }
     let done = playing.wait_with_output();
     WINNER.store(0, Relaxed);
     let done = done?;
     // However it ended, the terminal is as it was.
-    let _ = watch::give_back(Path::new(TTY), watch::RESET);
+    let _ = watch::give_back(Path::new(TTY), watch::RESET.as_bytes());
     let mut told = done.stdout;
     told.extend(done.stderr);
     // It may not have come to hear Ctrl-C itself.
@@ -420,7 +437,7 @@ fn win(game: i32, options: &[String]) -> Result<(Vec<u8>, bool)> {
     }
     if done.status.signal() == Some(libc::SIGKILL) {
         Games::sweep();
-        told.extend(b"ascend: something killed it, as Linux does where memory runs out\n");
+        told.extend(b"ascend: something killed it, as Linux does where memory runs out: it needs 1 GB\n");
     }
     Ok((told, done.status.success()))
 }

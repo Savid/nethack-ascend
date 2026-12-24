@@ -169,7 +169,7 @@ impl Farm {
                 if drawn.elapsed() >= STANDS {
                     *drawn = Instant::now();
                     if let Ok(Some(picture)) = session.game().picture() {
-                        let _ = terminal.draw(&picture);
+                        terminal.draw(&picture);
                     }
                 }
             }
@@ -274,7 +274,9 @@ impl Farm {
     fn copies(&self, slot: &Slot, count: usize) -> Result<Vec<Session>, VmError> {
         let mut source = held(slot);
         let source = source.as_mut().ok_or_else(|| refused("another took its game"))?;
-        source.fork(count).map_err(refused)
+        let made = source.fork(count);
+        self.0.note.copies(&made);
+        made.map_err(refused)
     }
 
     fn copy(&self, slot: &Slot) -> Result<Session, VmError> {
@@ -311,11 +313,11 @@ impl Farm {
             drop(past);
             played = answers;
             let before = std::mem::replace(session, copy);
-            std::thread::spawn(move || drop(before));
+            tokio::task::spawn_blocking(move || drop(before));
         }
         let gone = self.moves(id);
         if !gone.is_empty() {
-            std::thread::spawn(move || drop(gone));
+            tokio::task::spawn_blocking(move || drop(gone));
         }
         let is_copy = held(past).of.is_some();
         if !is_copy && !played.last().is_none_or(Answer::goes_on) {

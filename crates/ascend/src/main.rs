@@ -18,7 +18,7 @@ mod sys;
 mod system;
 mod watch;
 
-use std::io::{Error, Result, Write};
+use std::io::{Error, ErrorKind, Result, Write};
 use std::os::unix::process::parent_id;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
@@ -30,7 +30,7 @@ use eyes::Memory;
 use farm::Shown;
 use game::Games;
 use nethack::data::role::Role;
-use nethack::ruleset::{ANY, Ruleset};
+use nethack::ruleset::{self, ANY, Ruleset};
 use nethack::state::State;
 use note::Note;
 use own::Child;
@@ -62,12 +62,14 @@ ascend --open COMMAND.. starts a NetHack as you would, which `ascend --attach`
   --threads N           how many copies play at once (this machine's threads)
   --copies N            how many copies may stand by at once (199)
   --minutes N           how long it tries (5)
-  --record DIR          keeps what happened there, and of ascend's own NetHack
-                        saves too, which hold the player's name
+  --record DIR          keeps what happened there, the player's name with it,
+                        and of ascend's own NetHack saves too
   --replay FILE         shows a win again from its record's watch.jsonl
   --speed N             with --replay: so many times as fast (1)
   --at SECONDS          with --replay: prints how it stood then, and no more
-  --version             says which ascend this is";
+  --version             says which ascend this is
+
+More: https://github.com/Savid/nethack-ascend/blob/master/docs/more.md";
 
 /// How many keys are left for the questions after a game's end: more than it asks, and with the offering's few no more than it reads
 /// at once.
@@ -77,8 +79,11 @@ const LAST: usize = 100;
 const WAITS: &[u8] = b"NetHack waits for a key: press Enter, and then Ctrl-R to see all of the map.";
 
 fn main() -> ExitCode {
+    system::buries();
     match run() {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(true) => ExitCode::SUCCESS,
+        // It was said why.
+        Ok(false) => ExitCode::FAILURE,
         Err(e) => {
             eprintln!("ascend: {e}");
             ExitCode::FAILURE
@@ -86,11 +91,12 @@ fn main() -> ExitCode {
     }
 }
 
-fn run() -> Result<()> {
+/// Does what the arguments ask for. False where a game was not won, which is told of by then.
+fn run() -> Result<bool> {
     let (mut pid, mut record, mut from) = (None, None, None::<(State, Memory)>);
     let (mut attach, mut pick, mut finish, mut plain) = (false, false, false, false);
     let (mut front, mut command) = (None, None);
-    let (mut theme, mut again, mut speed, mut moment) = (None, None, 1.0, None);
+    let (mut theme, mut again, mut speed, mut moment) = (None, None, None, None);
     let threads = std::thread::available_parallelism()?.get();
     let (mut places, mut copies, mut minutes) = (threads, 199, 5);
     let mut ruleset: &'static Ruleset = &ANY;
@@ -98,7 +104,10 @@ fn run() -> Result<()> {
     let mut args = all.iter().cloned();
     while let Some(arg) = args.next() {
         let at = all.len() - args.len();
-        if arg == "--open" && at < all.len() {
+        if arg == "--open" {
+            if at == all.len() {
+                return Err(Error::other("--open needs a command, as `ascend --open nethack`"));
+            }
             give_up_rights()?;
             return Err(own::open(&all[at..]));
         }
@@ -129,11 +138,14 @@ fn run() -> Result<()> {
             "--front" => front = Some(count(value()?)? as u32),
             "--rules" => {
                 let name = value()?;
-                ruleset = Ruleset::named(&name).ok_or_else(|| Error::other(format!("no rules are called {name}")))?;
+                ruleset = Ruleset::named(&name).ok_or_else(|| {
+                    let all: Vec<&str> = ruleset::ALL.iter().map(|rules| rules.name).collect();
+                    Error::other(format!("no rules are called {name}. There are: {}", all.join(", ")))
+                })?;
             }
             "--threads" => places = count(value()?)?.max(1),
             "--copies" => copies = count(value()?)?.max(1),
-            "--minutes" => minutes = count(value()?)?.max(1),
+            "--minutes" => minutes = count(value()?)?.clamp(1, 24 * 60),
             "--record" => record = Some(PathBuf::from(value()?)),
             "--theme" => {
                 let name = value()?;
@@ -143,29 +155,34 @@ fn run() -> Result<()> {
                 })?);
             }
             "--themes" => {
-                themes::ALL
-                    .iter()
-                    .for_each(|theme| println!("{:<10} {}", theme.name, theme.says));
-                println!("{:<10} any of them", themes::RANDOM);
-                return Ok(());
+                // Whoever reads them may have enough of it before the last.
+                let mut out = std::io::stdout();
+                for theme in themes::ALL {
+                    let _ = writeln!(out, "{:<10} {}", theme.name, theme.says);
+                }
+                let _ = writeln!(out, "{:<10} any of them", themes::RANDOM);
+                return Ok(true);
             }
             "--replay" => again = Some(PathBuf::from(value()?)),
-            "--speed" => speed = number(value()?)?,
+            "--speed" => speed = Some(number(value()?)?),
             "--at" => moment = Some(number(value()?)?),
             "--version" => {
                 println!("ascend {}", env!("CARGO_PKG_VERSION"));
-                return Ok(());
+                return Ok(true);
             }
             "--help" | "-h" => {
-                println!("{USAGE}");
-                return Ok(());
+                let _ = writeln!(std::io::stdout(), "{USAGE}");
+                return Ok(true);
             }
             _ => return Err(Error::other(format!("there is no option {arg}: see `ascend --help`"))),
         }
     }
     let theme = theme.unwrap_or_else(themes::default);
     if let Some(file) = again {
-        return replay::play(&file, theme, speed, moment);
+        return replay::play(&file, theme, speed.unwrap_or(1.0), moment).map(|()| true);
+    }
+    if speed.is_some() || moment.is_some() {
+        return Err(Error::other("--speed and --at go with --replay"));
     }
     if let Some(at) = command {
         give_up_rights()?;
@@ -179,9 +196,9 @@ fn run() -> Result<()> {
         // Nobody but this program has played it: there is nothing to save.
         let game = Child::start(fetch::game(pick)?, libc::SIGKILL)?;
         let newer = fetch::newer();
-        game.play(&[&all[..], &["--finish".to_owned()]].concat(), true, true)?;
+        let won = game.play(&[&all[..], &["--finish".to_owned()]].concat(), true, true)?;
         newer.try_iter().for_each(|told| eprintln!("ascend: {told}"));
-        return Ok(());
+        return Ok(won);
     }
     let theirs = match (pid, &running()[..]) {
         (Some(pid), _) => pid,
@@ -207,6 +224,7 @@ fn run() -> Result<()> {
         }
     }
     system::goes_first(std::process::id() as i32);
+    let copies = copies.min(game::open_files()?);
     let _games = Games::open()?;
     // From here on the terminal is not as it was. What ends this process waits till it is told in time to put that right.
     own::hold(libc::SIG_BLOCK);
@@ -266,7 +284,7 @@ fn run() -> Result<()> {
     let _ = write!(std::io::stdout(), "{}", card.as_deref().unwrap_or_default());
     if front.is_some_and(|parent| parent_id() != parent) {
         // Nobody is left to do it.
-        attached.draw(own::LEAVES.as_bytes())?;
+        attached.draw(own::LEAVES.as_bytes());
     } else if won.is_err() {
         // The player goes on where the game was taken over. At a --More-- it draws nothing anew.
         let own = attached.copy()?.picture()?.filter(|picture| {
@@ -274,13 +292,20 @@ fn run() -> Result<()> {
             screen.feed(picture);
             screen.grid().cells.iter().flatten().any(|cell| cell.ch != ' ')
         });
-        attached.draw(own.as_deref().unwrap_or(WAITS))?;
+        attached.draw(own.as_deref().unwrap_or(WAITS));
     }
     let (mut eve, keys) = won.map_err(|why| {
         let text = note.text(&who, took, threads, &why.to_string());
         let kept = note::keep(record.as_deref(), &text);
+        if why.kind() == ErrorKind::Interrupted {
+            // Whoever did that knows why.
+            return Error::other(format!("stopped after {took:.1} s"));
+        }
+        let refused = note
+            .refused()
+            .map_or(String::new(), |e| format!(". It could not copy the game: {e}"));
         let kept = kept.map_or(String::new(), |at| format!(". What happened is in {}", at.display()));
-        Error::other(format!("not won in {took:.1} s: {why}{kept}"))
+        Error::other(format!("not won in {took:.1} s: {why}{refused}{kept}"))
     })?;
     let mut keys = eve.game().typed_as(&keys);
     if finish {
@@ -289,7 +314,7 @@ fn run() -> Result<()> {
     }
     // The game goes on from the winner's picture.
     if let Some(picture) = eve.game().picture()? {
-        attached.draw(&picture)?;
+        attached.draw(&picture);
     }
     attached.becomes(eve.game(), &keys)?;
     // In the game's own terminal this is read once it has ended.
@@ -299,5 +324,5 @@ fn run() -> Result<()> {
         "the Amulet is offered, and the rest is yours to read".to_owned()
     };
     println!("won in {took:.1} s: {rest} (ascend {})", env!("CARGO_PKG_VERSION"));
-    Ok(())
+    Ok(true)
 }

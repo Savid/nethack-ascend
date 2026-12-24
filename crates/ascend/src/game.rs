@@ -291,8 +291,11 @@ impl Wire for Game {
     }
 }
 
-/// Raises this process's limit of open files as far as it may go: 200 copies hold about 1,000.
-pub fn open_files() -> Result<()> {
+/// Raises this process's limit of open files as far as it may go, and says how many copies of a game that is enough for.
+pub fn open_files() -> Result<usize> {
+    /// What a copy holds, and what else there is.
+    const EACH: usize = 8;
+    const LEAST: usize = 256;
     let mut limit = libc::rlimit {
         rlim_cur: 0,
         rlim_max: 0,
@@ -310,11 +313,16 @@ pub fn open_files() -> Result<()> {
             libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit) == 0
         }
     };
-    if raised {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
+    if !raised {
+        return Err(std::io::Error::last_os_error());
     }
+    let files = usize::try_from(limit.rlim_cur).unwrap_or(usize::MAX);
+    if files < LEAST {
+        return Err(std::io::Error::other(format!(
+            "no more than {files} files may be open here, and the copies need {LEAST}: see `ulimit -n`"
+        )));
+    }
+    Ok(files / EACH)
 }
 
 #[cfg(test)]

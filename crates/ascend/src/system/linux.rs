@@ -56,6 +56,44 @@ pub fn ends_with(_: u32) {
     unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGINT) };
 }
 
+/// Where this process is the first of all, as in a container, has another go on in its place: comes back in that one. The first is the one
+/// that has to wait for whatever ends, and copies end by the thousand: they would pile up till no more could be made.
+pub fn buries() {
+    if std::process::id() != 1 {
+        return;
+    }
+    // SAFETY: there is one thread yet. The calls take plain values, a set that the first call fills, and numbers that outlive them.
+    unsafe {
+        let mut heard: libc::sigset_t = std::mem::zeroed();
+        libc::sigemptyset(&mut heard);
+        for signal in [libc::SIGCHLD, libc::SIGTERM, libc::SIGHUP] {
+            libc::sigaddset(&mut heard, signal);
+        }
+        libc::sigprocmask(libc::SIG_BLOCK, &heard, std::ptr::null_mut());
+        let other = libc::fork();
+        if other <= 0 {
+            libc::sigprocmask(libc::SIG_UNBLOCK, &heard, std::ptr::null_mut());
+            return;
+        }
+        loop {
+            let (mut signal, mut status) = (0, 0);
+            libc::sigwait(&heard, &mut signal);
+            if signal != libc::SIGCHLD {
+                libc::kill(other, signal);
+            }
+            while let ended @ 1.. = libc::waitpid(-1, &mut status, libc::WNOHANG) {
+                if ended == other {
+                    std::process::exit(if libc::WIFEXITED(status) {
+                        libc::WEXITSTATUS(status)
+                    } else {
+                        1
+                    });
+                }
+            }
+        }
+    }
+}
+
 /// Goes on as the user and the group that the game `pid` plays as, with nothing left of root's rights but those of looking into other
 /// processes. Its copies then find all that is made for them theirs. Call it before there is a second thread: each has its own rights.
 pub fn become_player(pid: i32) -> Result<()> {
@@ -212,7 +250,11 @@ pub fn mine(pid: i32) -> Result<()> {
 impl Held {
     /// Holds the game `pid`, which plays in the folder `play`.
     pub fn new(pid: i32, play: &Path) -> Result<Held> {
+        let taken = |by: String| by != "0";
         let denied = |e: Error| match e.raw_os_error() {
+            Some(libc::EPERM) if status(pid, "TracerPid:").is_some_and(taken) => {
+                Error::other(format!("another ascend, or a debugger, has hold of process {pid}"))
+            }
             Some(libc::EPERM) => {
                 let me = std::env::current_exe().unwrap_or_default();
                 let me = me.display();
@@ -448,5 +490,82 @@ fn reads_key(line: &str) -> bool {
         Ok(nr) if ptrace::POLLS.contains(&nr) => arg(1) == 1,
         Ok(nr) if nr == libc::SYS_read => arg(0) == 0,
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+
+    use super::*;
+
+    /// Has a copy take a line, and gives back what it says to that.
+    fn asks(copy: &mut Made, line: &str) -> Result<String> {
+        copy.types(format!("{line}\n").as_bytes())?;
+        while !copy.waits() {
+            copy.nap(Duration::from_millis(1));
+        }
+        let (mut said, mut buf) = (Vec::new(), [0; 4096]);
+        while let Ok(n @ 1..) = sys::read(copy.screen(), &mut buf) {
+            said.extend_from_slice(&buf[..n]);
+        }
+        Ok(String::from_utf8_lossy(&said).trim().to_owned())
+    }
+
+    /// A shell stands in for the game: it waits at a read of its keys, holds a file open, and its variables are its memory.
+    #[test]
+    fn a_process_becomes_what_its_copy_came_to() -> Result<()> {
+        // A megabyte.
+        const DOUBLE: &str = "x=0123456789abcdef; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do x=$x$x; done";
+        let top = std::env::temp_dir().join(format!("ascend-copies-{}", std::process::id()));
+        let dirs = ["own", "first", "a", "b"].map(|name| top.join(name));
+        let [own, first, a, b] = &dirs;
+        std::fs::create_dir_all(own)?;
+        std::fs::write(own.join("level"), "one\ntwo\nthree\nfour\n")?;
+        let mut game = Command::new("sh")
+            .args([
+                "-c",
+                r#"exec 3<level; read -r l <&3; while read -r keys; do eval "$keys"; done"#,
+            ])
+            .current_dir(own)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let held = Held::new(game.id() as i32, own)?;
+        lay_out(&files(own)?, first)?;
+        let mut source = held.copy(first)?;
+        asks(&mut source, "")?;
+        let mut copies = source.fork(first, &[a.clone(), b.clone()])?;
+        // Each goes on from where it was copied, in a folder and with a file of its own.
+        for (copy, dir) in copies.iter_mut().zip([a, b]) {
+            let said = asks(copy, "m=$l; read -r l <&3; : >here; echo $m $l")?;
+            assert_eq!(said, "one two");
+            assert!(dir.join("here").exists());
+        }
+        let mut best = copies.pop().ok_or_else(|| Error::other("no copy"))?;
+        asks(&mut best, DOUBLE)?;
+        assert_eq!(asks(&mut source, "echo $l")?, "one");
+        held.becomes(&mut best, b"\n")?;
+        let gone = best.pid();
+        drop((best, copies, source, held));
+        // A dropped copy is gone.
+        assert!((0..200).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            !lives(gone)
+        }));
+        // The first process has its copy's memory, and has read as far.
+        let mut keys = game.stdin.take().ok_or_else(|| Error::other("no keys"))?;
+        writeln!(
+            keys,
+            r#"read -r n <&3; y=$x; {DOUBLE}; [ "$x" = "$y" ]; echo $m $l $n ${{#y}} $?"#
+        )?;
+        let mut said = String::new();
+        BufReader::new(game.stdout.take().ok_or_else(|| Error::other("no screen"))?).read_line(&mut said)?;
+        assert_eq!(said.trim(), "one two three 1048576 0");
+        drop(keys);
+        assert!(game.wait()?.success());
+        std::fs::remove_dir_all(top)
     }
 }

@@ -124,6 +124,7 @@ impl Watch {
         match (lost, drawn) {
             (None, Some((mut painter, [w, h]))) => painter.leaves(&story, w, h).lines(painter.shades),
             (None, None) => card::won(&story, story::ROWS).lines(shades()),
+            (Some(why), _) if why.kind() == ErrorKind::Interrupted => String::new(),
             (Some(_), _) => card::lost(&story).lines(shades()),
         }
     }
@@ -187,7 +188,7 @@ fn draw(
     let mut before = None::<Canvas>;
     // It gives up a while after all is over.
     let waits = |naps| naps < 20 || !over.load(Relaxed) && !told_to_end();
-    let _ = write(&mut tty, HIDE, waits);
+    let _ = write(&mut tty, HIDE.as_bytes(), waits);
     while !over.load(Relaxed) && !told_to_end() {
         let next = Instant::now() + FRAME;
         let Ok(size) = crate::attach::size(&tty, None) else {
@@ -221,7 +222,7 @@ fn draw(
         let picture = canvas.clone();
         let changed = canvas.change(shown.as_mut(), before.as_ref(), painter.shades);
         before = Some(picture);
-        if !changed.is_empty() && write(&mut tty, &format!("{BEGIN}{changed}{END}"), waits).is_err() {
+        if !changed.is_empty() && write(&mut tty, format!("{BEGIN}{changed}{END}").as_bytes(), waits).is_err() {
             break;
         }
         shown = Some(canvas);
@@ -245,7 +246,7 @@ fn draw(
     }
     // Keys typed at the picture are none of the game's.
     crate::sys::forget_keys(&tty);
-    let _ = write(&mut tty, &format!("{RESET}\x1b[2J\x1b[H"), LAST);
+    let _ = write(&mut tty, format!("{RESET}\x1b[2J\x1b[H").as_bytes(), LAST);
     (painter, at)
 }
 
@@ -253,7 +254,7 @@ fn draw(
 const LAST: fn(u32) -> bool = |naps| naps < 400;
 
 /// Writes the `last` of all to a terminal, however full of pictures it is.
-pub fn give_back(tty: &Path, last: &str) -> Result<()> {
+pub fn give_back(tty: &Path, last: &[u8]) -> Result<()> {
     write(&mut nonblocking(tty)?, last, LAST)
 }
 
@@ -266,9 +267,9 @@ fn nonblocking(tty: &Path) -> Result<File> {
 }
 
 /// Writes all of `text` as fast as the terminal takes it, for as many naps of 5 ms as it `waits`.
-fn write(tty: &mut File, text: &str, waits: impl Fn(u32) -> bool) -> Result<()> {
+fn write(tty: &mut File, text: &[u8], waits: impl Fn(u32) -> bool) -> Result<()> {
     const NAP: Duration = Duration::from_millis(5);
-    let (mut left, mut naps) = (text.as_bytes(), 0);
+    let (mut left, mut naps) = (text, 0);
     while !left.is_empty() {
         match tty.write(left) {
             Ok(n) => left = &left[n..],

@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
-use std::io::{Error, Result, Write};
+use std::io::{Error, Result};
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -294,8 +294,8 @@ impl Attached {
         })
     }
 
-    /// Draws on its terminal.
-    pub fn draw(&self, bytes: &[u8]) -> Result<()> {
-        OpenOptions::new().write(true).open(&self.tty)?.write_all(bytes)
+    /// Draws on its terminal, as much as that takes: one that nobody reads must not keep the game held.
+    pub fn draw(&self, bytes: &[u8]) {
+        let _ = crate::watch::give_back(&self.tty, bytes);
     }
 }
