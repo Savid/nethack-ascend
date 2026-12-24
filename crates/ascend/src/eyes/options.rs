@@ -7,7 +7,7 @@ use super::pack::entry;
 use super::peek::Peek;
 
 /// Those that are on or off.
-const SWITCHES: [(&str, bool); 10] = [
+const SWITCHES: [(&str, bool); 11] = [
     // Without the turn on the status line nothing can be followed.
     ("time", true),
     ("color", true),
@@ -19,6 +19,8 @@ const SWITCHES: [(&str, bool); 10] = [
     ("mention_walls", false),
     // The game sleeps while a missile flies, and shimmers where something shields the hero.
     ("timed_delay", false),
+    // Without that it leaves its pauses to the terminal's padding, which ncurses sleeps through too: 50 ms each.
+    ("null", false),
     ("sparkle", false),
 ];
 /// The conditions the status line leaves out unless it is asked for them.
