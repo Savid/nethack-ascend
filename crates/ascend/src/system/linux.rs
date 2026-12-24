@@ -3,7 +3,7 @@
 
 use std::ffi::{CString, OsString};
 use std::fs::{File, OpenOptions};
-use std::io::{Error, Result};
+use std::io::{Error, ErrorKind, Result};
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
@@ -165,8 +165,10 @@ pub fn give_up_rights() -> Result<()> {
 pub fn running() -> Vec<i32> {
     let named = |pid: &i32| {
         let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
-        let at = terminal(*pid).unwrap_or_default();
-        name.starts_with("nethack") && at.starts_with("/dev")
+        // Of one that plays as another group its player may not even see the terminal: `Attached::new` says so.
+        let there =
+            terminal(*pid).map_or_else(|e| e.kind() == ErrorKind::PermissionDenied, |at| at.starts_with("/dev"));
+        name.starts_with("nethack") && there
     };
     processes().filter(named).collect()
 }
@@ -552,7 +554,8 @@ mod tests {
         // A dropped copy is gone.
         assert!((0..200).any(|_| {
             std::thread::sleep(Duration::from_millis(10));
-            !lives(gone)
+            // The first process of a container may wait for nobody.
+            status(gone, "State:").is_none_or(|s| s.starts_with('Z'))
         }));
         // The first process has its copy's memory, and has read as far.
         let mut keys = game.stdin.take().ok_or_else(|| Error::other("no keys"))?;

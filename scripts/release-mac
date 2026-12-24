@@ -3,6 +3,8 @@
 # rest. It needs what cargo needs, which has a C compiler and make with it.
 set -eu
 cd "$(dirname "$0")/.."
+# When NetHack says it was built.
+export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
 # The oldest macOS that it is to run on.
 export MACOSX_DEPLOYMENT_TARGET=12.0
 target=$(rustc -vV | sed -n 's/^host: //p')
@@ -32,7 +34,8 @@ if otool -L "$game/nethack" "$game/copies.dylib" | grep "^\s" | grep -vE "/usr/l
 fi
 scripts/notice "$target" >"$game/NOTICE"
 
-ASCEND_NETHACK=$game CARGO_PROFILE_RELEASE_STRIP=true cargo build --release --locked -p ascend --features ascend/whole --target "$target"
+ASCEND_NETHACK=$game CARGO_PROFILE_RELEASE_STRIP=true RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo" \
+    cargo build --release --locked -p ascend --features ascend/whole --target "$target"
 cp "target/$target/release/ascend" "dist/ascend-Darwin-$(uname -m)"
 # So that it runs where a Mac asks for a signature, whoever made it.
 codesign --force --sign - "dist/ascend-Darwin-$(uname -m)"

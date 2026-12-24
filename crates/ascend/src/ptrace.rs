@@ -13,11 +13,19 @@ use libc::{c_long, c_void};
 #[cfg_attr(target_arch = "x86_64", path = "ptrace/x86_64.rs")]
 #[cfg_attr(target_arch = "aarch64", path = "ptrace/aarch64.rs")]
 mod machine;
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
+compile_error!("ascend runs on x86-64 and on 64-bit ARM");
 
 pub use machine::POLLS;
 use machine::{CALL, Regs, STUB, VECTORS, WAITS};
 
-fn pt(req: libc::c_uint, pid: i32, addr: usize, data: usize) -> Result<c_long> {
+/// What a request is numbered with, which musl and glibc declare unlike.
+#[cfg(target_env = "musl")]
+type Asks = libc::c_int;
+#[cfg(not(target_env = "musl"))]
+type Asks = libc::c_uint;
+
+fn pt(req: Asks, pid: i32, addr: usize, data: usize) -> Result<c_long> {
     let n = unsafe { libc::ptrace(req, pid, addr as *mut c_void, data as *mut c_void) };
     if n == -1 { Err(Error::last_os_error()) } else { Ok(n) }
 }
@@ -46,7 +54,7 @@ fn stopped(pid: i32) -> Result<i32> {
 const GENERAL: usize = 1;
 
 /// Has the kernel fill `len` bytes at `to` with a stopped process's registers of a set, or take them from there: how many it did.
-fn registers(way: libc::c_uint, pid: i32, set: usize, to: *mut c_void, len: usize) -> Result<usize> {
+fn registers(way: Asks, pid: i32, set: usize, to: *mut c_void, len: usize) -> Result<usize> {
     let mut at = libc::iovec {
         iov_base: to,
         iov_len: len,
