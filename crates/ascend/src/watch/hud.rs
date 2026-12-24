@@ -75,7 +75,11 @@ pub fn draw(c: &mut Canvas, story: &Story, shades: Shades, gauge: bool) {
             _ => String::new(),
         };
         over(c, 2, y + 1, &tries, SOFT, false);
-        let made = format!("{} copies so far", count(story.made));
+        let made = if story.hero.rules.copies {
+            format!("{} copies so far", count(story.made))
+        } else {
+            String::new()
+        };
         over(
             c,
             w - 2 - made.len() - usize::from(gauge) * 8,

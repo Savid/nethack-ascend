@@ -4,15 +4,15 @@
 use super::Theme;
 use crate::watch::canvas::{Area, Canvas, Rgb, Shades};
 use crate::watch::ink::{FAINT, GAME, GROUND, LIVE, SOFT, TEXT};
-use crate::watch::parts::{count, large, live, middle, tall};
+use crate::watch::parts::{large, live, middle, tall, trying};
 use crate::watch::story::{COLS, Story};
-use crate::watch::words::{GOAL, STEPS, TRICK, came, how, passing, who};
+use crate::watch::words::{GOAL, came, how, passing, trick, who};
 
 pub const SAYS: &str = "one word at a time, and the great moments again at the end";
 
 /// How long the word of the win stands, and each moment that is shown again.
 const WON: f64 = 1.6;
-const AGAIN: f64 = 1.8;
+const AGAIN: f64 = 9.0;
 /// How far NetHack's own colours go to grey.
 const PLAIN: f64 = 0.75;
 #[derive(Default)]
@@ -34,17 +34,18 @@ fn heading(c: &mut Canvas, shades: Shades, word: &str, says: &str, ink: Rgb) -> 
     Area::new((c.w - COLS) / 2, top + (c.h - 1 - top - h) / 3, COLS, h)
 }
 
-/// How far it is, as five parts of a line. It tells as much without colours.
-fn line(c: &mut Canvas, done: usize) {
-    const PART: usize = 9;
-    let x = (c.w - 5 * PART) / 2;
-    for (i, col) in (0..5).flat_map(|i| (0..PART - 1).map(move |col| (i, col))) {
+/// How far it is, as a part of a line for each leg. It tells as much without colours.
+fn line(c: &mut Canvas, story: &Story, now: usize) {
+    let legs = story.legs().len();
+    let part = (46 / legs).clamp(2, 9);
+    let x = (c.w - legs * part) / 2;
+    for (i, col) in (0..legs).flat_map(|i| (0..part - 1).map(move |col| (i, col))) {
         let (sign, ink) = match i {
-            _ if i < done => ('━', GAME),
-            _ if i == done => ('━', TEXT),
+            _ if i == now => ('━', TEXT),
+            _ if i < now || story.won.is_none() && story.ended(i).is_some() => ('━', GAME),
             _ => ('·', FAINT),
         };
-        c.put(x + i * PART + col, c.h - 1, sign, ink);
+        c.put(x + i * part + col, c.h - 1, sign, ink);
     }
 }
 
@@ -56,13 +57,20 @@ fn title(c: &mut Canvas, shades: Shades, y: usize, story: &Story) {
 
 /// The last moments of one step after another, slower than they were.
 fn again(story: &Story, shades: Shades, c: &mut Canvas, since: f64) {
-    let i = ((since / AGAIN) as usize).min(4);
-    let part = ((since / AGAIN - i as f64) / 0.8).clamp(0.0, 1.0);
-    let map = heading(c, shades, STEPS[i].0, &came(story)[i], GAME);
-    let moments = &story.moments[i];
-    if let (Some(first), Some(last)) = (moments.first(), moments.last()) {
+    let legs = story.legs();
+    let each = AGAIN / legs.len() as f64;
+    let i = ((since / each) as usize).min(legs.len() - 1);
+    let part = ((since / each - i as f64) / 0.8).clamp(0.0, 1.0);
+    let map = heading(c, shades, legs[i].name, &came(story, i), GAME);
+    let moments = story.moments.get(i);
+    if let Some((first, last)) = moments.and_then(|all| all.first().zip(all.last())) {
         let at = first.now + (last.now - first.now) * part;
-        let shown = moments.iter().rev().find(|m| m.now <= at).unwrap_or(first);
+        let shown = moments
+            .into_iter()
+            .flatten()
+            .rev()
+            .find(|m| m.now <= at)
+            .unwrap_or(first);
         let copy = live(c, map, shown, PLAIN);
         let mut tag = format!("replay {:.1} s", shown.now);
         if let Some(place) = copy.filter(|_| c.w > 110) {
@@ -70,54 +78,62 @@ fn again(story: &Story, shades: Shades, c: &mut Canvas, since: f64) {
         }
         c.text(1, c.h - 1, &tag, SOFT);
     }
-    line(c, i);
+    line(c, story, i);
     let ends = "any key ends";
     c.text(c.w - 1 - ends.len(), c.h - 1, ends, FAINT);
 }
 
 impl Theme for Look {
     fn draw(&mut self, story: &Story, shades: Shades, c: &mut Canvas) {
-        let done = story.done();
         if let Some(won) = story.won {
             let since = story.now - won;
             if since > WON {
                 return again(story, shades, c, since - WON);
             }
             title(c, shades, (c.h - 6) / 2, story);
-            return line(c, done);
+            return line(c, story, usize::MAX);
         }
+        let leg = story.leg();
         let says = match story.now {
-            ..2.0 if done == 0 => GOAL,
-            ..4.0 if done == 0 => TRICK,
+            ..2.0 if leg == 0 => GOAL,
+            ..4.0 if leg == 0 => trick(story),
             _ => passing(story),
         };
-        let began: f64 = story.lengths()[..done].iter().sum();
+        let ends = (0..story.legs().len()).filter_map(|i| story.ended(i));
+        let began = ends.fold(0.0, f64::max);
         let ink = GAME.toward(TEXT, (story.now - began) * 1.5);
-        let area = heading(c, shades, STEPS[done].0, says, ink);
+        let area = heading(c, shades, story.legs()[leg].name, says, ink);
         live(c, area, story, PLAIN);
 
-        let n = story.at_play().count();
-        let n = if n == 0 { String::new() } else { count(n) };
-        c.bold(1, c.h - 1, "@", LIVE);
-        c.text(3, c.h - 1, &format!("{n:>3} copies"), SOFT);
-        line(c, done);
+        let copies = trying(story, "");
+        if !copies.is_empty() {
+            c.bold(1, c.h - 1, "@", LIVE);
+            c.text(3, c.h - 1, &copies, SOFT);
+        }
+        line(c, story, leg);
         let clock = format!("{:.1} s", story.now);
         c.bold(c.w - 1 - clock.len(), c.h - 1, &clock, TEXT);
     }
 
     fn stands(&self) -> f64 {
-        WON + 5.0 * AGAIN
+        WON + AGAIN
     }
 
     fn leaves(&mut self, story: &Story, shades: Shades, _: usize, _: usize) -> Canvas {
-        let mut c = Canvas::new(COLS, 13, TEXT, GROUND);
+        let legs = story.legs();
+        let mut c = Canvas::new(COLS, 8 + legs.len(), TEXT, GROUND);
         title(&mut c, shades, 0, story);
-        for (i, (text, took)) in came(story).iter().zip(story.lengths()).enumerate() {
-            c.bold(2, 6 + i, STEPS[i].0, GAME);
-            c.text(14, 6 + i, &format!("{took:>5.1} s"), SOFT);
-            c.text(24, 6 + i, text, TEXT);
+        for (i, leg) in legs.iter().enumerate() {
+            c.bold(2, 6 + i, leg.name, GAME);
+            c.text(
+                16,
+                6 + i,
+                &format!("{:>5.1} s", story.took(i).unwrap_or_default()),
+                SOFT,
+            );
+            c.text(26, 6 + i, &came(story, i), TEXT);
         }
-        c.text(2, 12, &how(story), LIVE);
+        c.text(2, 7 + legs.len(), &how(story), LIVE);
         c
     }
 }

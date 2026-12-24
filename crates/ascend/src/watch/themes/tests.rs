@@ -6,6 +6,8 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
+use nethack::kit::Goal;
+use nethack::ruleset::{ANY, Art, Ends, Leg, ONE_LIFE, Ruleset};
 use screen::vt::Vt;
 
 use super::*;
@@ -35,40 +37,108 @@ fn film() -> Film {
     Film::new(text.to_owned(), ends / TOOK).unwrap()
 }
 
-/// The made-up story at each of its steps, with what the copies of that do.
-fn steps() -> impl Iterator<Item = Story> {
-    const GOALS: [&[&str]; 5] = [
-        &["wish"],
-        &["wish", "gear"],
-        &["wish", "gear", "bell", "candelabrum", "book"],
-        &["wish", "gear", "bell", "candelabrum", "book", "amulet"],
-        &["wish", "gear", "bell", "candelabrum", "book", "amulet"],
-    ];
-    const WHY: [&str; 5] = ["fish", "Vlad", "sanctum", "climb", "astral"];
-    GOALS.iter().enumerate().map(|(step, goals)| {
-        let mut story = story();
-        let reached = goals.iter().map(|goal| (*goal).to_owned()).collect();
-        story.take(NOW, Event::Goals { game: 1, reached });
-        if step == 4 {
-            story.take(NOW, plays(None, stand(-4, 900, (10, 10)), &[]));
-        }
-        story.take(
-            NOW,
-            Event::Set {
-                set: 2,
-                why: WHY[step],
-                count: 30,
-                line: 1,
-            },
-        );
+/// Legs of no ruleset there is: more of them than have room beside each other, some without a picture, and one that ends before its turn.
+const MANY: Ruleset = Ruleset {
+    name: "many",
+    legs: &[
+        leg(
+            "GROW STRONG",
+            "Everything there is to fight is fought",
+            &[Goal::Xl],
+            None,
+        ),
+        leg(
+            "THE CASTLE",
+            "A wand that grants wishes lies in it",
+            &[Goal::Castle],
+            None,
+        ),
+        leg("THE BELL", "The Quest is for that", &[Goal::Bell], Some(Art::Relics)),
+        leg("THE CANDLES", "Vlad has them in his tower", &[Goal::Candelabrum], None),
+        leg("THE BOOK", "The Wizard has that one", &[Goal::Book], Some(Art::Hero)),
+        leg(
+            "THE AMULET",
+            "It lies at the bottom",
+            &[Goal::Amulet],
+            Some(Art::Amulet),
+        ),
+        Leg {
+            name: "OUT OF THERE",
+            says: "Up through all of the dungeon",
+            ends: Ends::Out,
+            art: None,
+        },
+        leg(
+            "THE LAST",
+            "Five worlds and an altar",
+            &[Goal::Ascension],
+            Some(Art::Gods),
+        ),
+    ],
+    ..ANY
+};
+/// And hardly any, with no copies.
+const FEW: Ruleset = Ruleset {
+    name: "few",
+    copies: false,
+    legs: &[
+        leg("GO DOWN", "All the way to hell", &[Goal::Valley], None),
+        leg("WIN", "However that is done", &[Goal::Ascension], None),
+    ],
+    ..ANY
+};
+static RULES: [&Ruleset; 4] = [&ANY, &ONE_LIFE, &MANY, &FEW];
+
+const fn leg(name: &'static str, says: &'static str, goals: &'static [Goal], art: Option<Art>) -> Leg {
+    let ends = Ends::With(goals);
+    Leg { name, says, ends, art }
+}
+
+/// The made-up story on each leg of each ruleset, with what the copies do on that.
+fn legs() -> impl Iterator<Item = (&'static Ruleset, Vec<Story>)> {
+    RULES
+        .into_iter()
+        .map(|rules| (rules, (0..rules.legs.len()).map(|leg| on(rules, leg)).collect()))
+}
+
+/// The made-up story on a leg.
+fn on(rules: &'static Ruleset, leg: usize) -> Story {
+    let mut story = story(rules);
+    let before = &rules.legs[..leg];
+    let goals = before.iter().flat_map(|leg| match leg.ends {
+        Ends::With(goals) => goals,
+        Ends::Out => &[],
+    });
+    let reached = goals.map(|goal| format!("{goal:?}").to_lowercase()).collect();
+    story.take(NOW, Event::Goals { game: 1, reached });
+    if before.iter().any(|leg| matches!(leg.ends, Ends::Out)) {
+        story.take(NOW + 0.01, plays(None, stand(-4, 900, (10, 10)), &[]));
+    }
+    if rules.copies {
+        let why = match rules.legs[leg].art {
+            Some(Art::Hero) => "fish",
+            Some(Art::Relics) => "Vlad",
+            Some(Art::Amulet) => "sanctum",
+            Some(Art::Climb) => "climb",
+            Some(Art::Gods) => "astral",
+            None => ["armor", "dig", "fight", "jump"][leg % 4],
+        };
+        let set = Event::Set {
+            set: 2,
+            why,
+            count: 30,
+            line: 1,
+        };
+        story.take(NOW + 0.01, set);
         let mut copy = plays(Some((2, 0)), stand(9, 9, (12, 10)), &[(11, 10)]);
         if let Event::Played { keys, .. } = &mut copy {
             keys.push_str("#sit");
         }
-        story.take(NOW, copy);
-        story.tick(NOW);
-        story
-    })
+        story.take(NOW + 0.01, copy);
+    }
+    story.tick(NOW + 0.02);
+    assert_eq!(story.leg(), leg, "{}", rules.name);
+    story
 }
 
 fn text(canvas: &Canvas) -> String {
@@ -130,7 +200,7 @@ fn it_may_come_in_at_any_moment() {
 #[test]
 fn one_theme_gives_way_to_the_next() {
     for (theme, next) in ALL.iter().zip(ALL.iter().cycle().skip(1)) {
-        let mut story = steps().next().unwrap();
+        let mut story = on(&ANY, 0);
         let (mut painter, mut own) = (Painter::new(theme, BEST), Painter::new(next, BEST));
         let shown = painter.draw(&story, COLS, ROWS);
         painter.next(shown.clone(), NOW);
@@ -181,12 +251,15 @@ fn it_says_what_goes_on() {
     /// What the shortest step of a fast win leaves.
     const STANDS: f64 = 0.4;
     for theme in ALL {
-        for shades in [BEST, LEAST] {
+        for (shades, (rules, legs)) in [BEST, LEAST]
+            .into_iter()
+            .flat_map(|shades| legs().map(move |of| (shades, of)))
+        {
             let mut said = BTreeSet::new();
-            for (step, mut story) in steps().enumerate() {
+            for (leg, mut story) in legs.into_iter().enumerate() {
                 let mut painter = Painter::new(theme, shades);
                 let mut stood: Option<BTreeSet<String>> = None;
-                for frame in 0..(STANDS / FRAME.as_secs_f64()) as u32 {
+                for frame in 1..=(STANDS / FRAME.as_secs_f64()) as u32 {
                     story.tick(NOW + f64::from(frame) * FRAME.as_secs_f64());
                     let canvas = painter.draw(&story, COLS, ROWS);
                     // No word of that is in the game's screen, which is empty but for the hero.
@@ -198,12 +271,12 @@ fn it_says_what_goes_on() {
                     stood = Some(stood.map_or_else(|| words.clone(), |stood| &stood & &words));
                 }
                 let stood = stood.unwrap_or_default();
-                assert!(stood.len() >= 3, "{} says {stood:?} on step {step}", theme.name);
-                assert!(
-                    said.insert(stood),
-                    "{} says on step {step} what it said before",
-                    theme.name
-                );
+                let on = format!("{} on leg {leg} of {}", theme.name, rules.name);
+                assert!(stood.len() >= 3, "{on} says {stood:?}");
+                // They may be named only to say that there are none.
+                let none = !stood.contains("copy") && (!stood.contains("copies") || stood.contains("life"));
+                assert!(rules.copies || none, "{on} says {stood:?} where there are no copies");
+                assert!(said.insert(stood), "{on} says what it said before");
             }
         }
     }
@@ -238,7 +311,7 @@ fn it_is_drawn_at_every_size() {
     ];
     for theme in ALL {
         let mut dragged = Painter::new(theme, BEST);
-        for story in steps() {
+        for story in legs().flat_map(|(_, legs)| legs) {
             for (w, h) in SIZES {
                 for painter in [&mut dragged, &mut Painter::new(theme, LEAST)] {
                     painter.draw(&story, w, h).draw(None, BEST);
@@ -282,16 +355,26 @@ fn a_name_fits_where_a_level_is_named() {
 /// The win is seen, and what stays of it fits the terminal, in the plainest one too, and says nothing but what happened.
 #[test]
 fn it_ends_on_what_happened() {
-    let story = film().run(0.0, |_| true);
-    assert!(story.won.is_some());
-    let facts = facts(&story);
-    for theme in ALL {
+    let played = film().run(0.0, |_| true);
+    let made_up = RULES.map(|rules| {
+        let mut story = on(rules, rules.legs.len() - 1);
+        story.take(TOOK, Event::Won);
+        story.tick(TOOK);
+        story
+    });
+    for (story, theme) in made_up
+        .iter()
+        .chain([&played])
+        .flat_map(|story| ALL.iter().map(move |theme| (story, theme)))
+    {
+        assert!(story.won.is_some());
+        let facts = facts(story);
         for (w, h) in [(80, 24), (100, 30), (142, 42), (200, 50)] {
             for shades in [BEST, LEAST] {
                 let mut painter = Painter::new(theme, shades);
                 assert!((2.0..=12.0).contains(&painter.stands()), "{}", theme.name);
-                painter.draw(&story, w, h);
-                let page = painter.leaves(&story, w, h);
+                painter.draw(story, w, h);
+                let page = painter.leaves(story, w, h);
                 let said = page.lines(self::shades(Colours::None, shades.unicode));
                 assert!(
                     page.w <= w && page.h + 3 <= h,

@@ -1,13 +1,13 @@
 //! One picture of the whole way: the ground cut open, with the hero's way down to the Amulet and up past the surface to the gods.
 //!
-//! The height is the real level. From left to right go the five steps, each as wide, however long it takes.
+//! The height is the real level. From left to right go the steps of any%, each as wide, however long it takes.
 
 use super::Theme;
 use crate::watch::canvas::{Area, Canvas, Dots, Rgb, Shades};
 use crate::watch::ink::{DEAD, FAINT, GAME, GRASS, GROUND, LIVE, SKY, SOFT, TEXT};
-use crate::watch::parts::{centred, count, large, live, middle, paragraph, steps, tall};
-use crate::watch::story::{Fate, Set, Step, Story};
-use crate::watch::words::{GOAL, STEPS, TRICK, came, how, passing, who};
+use crate::watch::parts::{centred, large, live, middle, names, paragraph, span, tall, trying};
+use crate::watch::story::{Fate, Set, Story};
+use crate::watch::words::{GOAL, came, how, passing, trick, who};
 
 pub const SAYS: &str = "the way down to the Amulet and up to the gods, as one line";
 
@@ -25,6 +25,8 @@ const GOALS: [(&str, f64); 10] = [
     ("invocation", 2.5),
     ("amulet", 3.0),
 ];
+/// What a leg takes in a row of them.
+const LEAST: usize = 16;
 /// Those that are marked on it.
 const MARKS: [(&str, &str); 4] = [
     ("bell", "the bell"),
@@ -100,7 +102,7 @@ impl Way {
             let on = |n: i32| along + (next - along) * 0.7 * f64::from(n) / f64::from(n + 2);
             way.line.push((on(changes), f64::from(depth)));
         }
-        if story.step() == Step::Gear {
+        if story.when("gear").is_none() && story.when("bell").is_none() {
             // What is wished for is most of the first step.
             let wanted = story.wants.iter().filter(|(_, _, n)| *n > 0);
             let held = wanted.clone().filter(|(_, held, n)| held >= n).count() as f64;
@@ -236,7 +238,7 @@ impl Cut {
         let begins = [(0.06, 0.0), (0.06, 1.0)];
         self.line(&mut dots, &begins, (GAME, 5), true);
         self.line(&mut dots, &way.line, (GAME, 5), true);
-        let climbs = story.step() >= Step::Climb;
+        let climbs = story.when("amulet").is_some();
         let heads: Vec<(Place, Fate)> = story
             .sets
             .iter()
@@ -295,16 +297,16 @@ impl Cut {
     }
 }
 
-/// The whole way, with what came of each step.
+/// The whole way, with what came of each leg.
 fn page(story: &Story, shades: Shades, w: usize, h: usize) -> Canvas {
     let mut c = Canvas::new(w, h, TEXT, GROUND);
-    let (each, tight) = (w / 5, h < 28);
+    let legs = span(story, w / LEAST);
+    let (each, tight) = (w / legs.len(), h < 28);
     let room = (each - 2).min(26);
-    let texts = came(story);
     let mut unseen = Canvas::new(w, h, TEXT, GROUND);
-    let lines = texts
-        .iter()
-        .map(|text| paragraph(&mut unseen, w / 2, 0, room, text, TEXT));
+    let lines = legs
+        .clone()
+        .map(|leg| paragraph(&mut unseen, w / 2, 0, room, &came(story, leg), TEXT));
     let most = lines.max().unwrap_or(0);
     let rest = if tight { 3 } else { 6 };
 
@@ -318,11 +320,11 @@ fn page(story: &Story, shades: Shades, w: usize, h: usize) -> Canvas {
     cut.colour(&mut c, hell);
 
     let y = cut.area.h;
-    for (i, (text, took)) in texts.iter().zip(story.lengths()).enumerate() {
-        let x = i * each + each / 2;
-        centred(&mut c, x, y, STEPS[i].0, GAME, true);
+    for (n, leg) in legs.enumerate() {
+        let (x, took) = (n * each + each / 2, story.took(leg).unwrap_or_default());
+        centred(&mut c, x, y, story.legs()[leg].name, GAME, true);
         centred(&mut c, x, y + 1, &format!("{took:.1} s"), SOFT, false);
-        paragraph(&mut c, x, y + 2, room, text, TEXT);
+        paragraph(&mut c, x, y + 2, room, &came(story, leg), TEXT);
     }
     let mut y = y + 2 + most;
     if !tight {
@@ -349,16 +351,22 @@ impl Theme for Look {
         let cut = Cut::new(Area::new(0, 1, c.w, c.h - 3));
         let hell = cut.draw(c, story);
 
-        let done = story.done();
-        let says = if story.now < 2.5 && done == 0 {
-            TRICK
+        let says = if story.now < 2.5 && story.leg() == 0 {
+            trick(story)
         } else {
             passing(story)
         };
         let roomy = c.w >= 110 && c.h >= 34;
         // The live game goes between the way down and the way up.
         let (w, h, y) = if roomy {
-            large(c, shades, (c.w / 2, cut.surface + 1), 1, STEPS[done].0, TEXT);
+            large(
+                c,
+                shades,
+                (c.w / 2, cut.surface + 1),
+                1,
+                story.legs()[story.leg()].name,
+                TEXT,
+            );
             middle(c, cut.surface + 5, says, TEXT, true);
             let h = (cut.area.h - cut.surface) / 2 - 2;
             ((c.w * 2 / 5).min(52), h, cut.surface + 7)
@@ -381,16 +389,16 @@ impl Theme for Look {
         }
         let title = format!(" {whose}: {} ", place.within(w - whose.len() - 8));
         c.text(x + 2, y, &title, ink);
-        let n = match story.at_play().count() {
-            0 => String::new(),
-            n => count(n) + " ",
-        };
-        let copies = format!(" ● {n}copies trying ");
-        c.text(x + w - 2 - copies.chars().count(), y + h - 1, &copies, LIVE);
+        let copies = trying(story, " trying");
+        if !copies.is_empty() {
+            let copies = format!(" ● {} ", copies.trim_start());
+            c.text(x + w - 2 - copies.chars().count(), y + h - 1, &copies, LIVE);
+        }
 
-        let each = c.w / 5;
-        let y = c.h - 2;
-        steps(c, [0, 1, 2, 3, 4].map(|i| i * each + each / 2), y, story);
+        let legs = span(story, c.w / LEAST);
+        let each = c.w / legs.len();
+        let columns: Vec<_> = legs.enumerate().map(|(n, leg)| (leg, n * each + each / 2)).collect();
+        names(c, &columns, c.h - 2, story);
     }
 
     fn leaves(&mut self, story: &Story, shades: Shades, w: usize, h: usize) -> Canvas {

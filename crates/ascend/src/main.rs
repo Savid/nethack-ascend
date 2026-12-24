@@ -229,14 +229,14 @@ fn run() -> Result<()> {
         std::fs::create_dir_all(dir)?;
     }
     let told = record.as_ref().map(|dir| dir.join("watch.jsonl"));
-    // Without copies there is nothing beside the game to show.
-    let shown = if plain || !ruleset.copies {
+    let shown = if plain {
         Shown::Plain(attached.clone())
     } else {
         let hero = Hero {
             is: who.clone(),
             god: game.god(),
             nemesis: Role::named(&hero.role).map_or("", |role| role.info().nemesis.info().names[0]),
+            rules: ruleset,
         };
         Shown::Watch(
             watch

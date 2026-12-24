@@ -83,7 +83,9 @@ fn real_frame(c: &mut Canvas, x: usize, y: usize, story: &Story) {
         FRAMED_H,
         GAME.toward(LINE, if story.kept > 0 { flash } else { 1.0 }),
     );
-    c.bold(x + 2, y, " ★ YOUR GAME ", GAME);
+    let at = c.bold(x + 2, y, " ★ YOUR GAME ", GAME);
+    let place = story.place(story.game.depth, story.game.level).full;
+    c.text(at, y, &format!("{place} "), SOFT);
     let copies = story.at_play().count();
     if copies > 0 && story.won.is_none() {
         let text = format!(" ● {copies} {} ", if copies == 1 { "copy tries" } else { "copies try" });
@@ -92,11 +94,13 @@ fn real_frame(c: &mut Canvas, x: usize, y: usize, story: &Story) {
     // What the signs on the map are.
     let y = y + FRAMED_H - 1;
     let mut at = x + 2;
-    for (sign, ink, what) in [
+    let signs = [
         ('@', GAME, "the hero"),
         ('@', LIVE, "a copy"),
         ('✕', DEAD, "a copy died"),
-    ] {
+    ];
+    let there_are = if story.hero.rules.copies { signs.len() } else { 1 };
+    for (sign, ink, what) in signs.into_iter().take(there_are) {
         at = c.bold(at, y, &format!(" {sign}"), ink);
         c.at(at - 1, y)
             .into_iter()

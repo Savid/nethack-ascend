@@ -116,7 +116,12 @@ impl Painter {
         const STANDS: f64 = 3.0;
         let since = self.before.as_ref().map_or(0.0, |(_, since)| *since);
         if story.now - since < STANDS && fits(c.w, c.h) {
-            let (name, key) = (format!(" {} ", self.name), "Enter: next theme ");
+            // In a small window it is over what the theme has there.
+            let (name, key) = if c.w < 120 {
+                (" Enter: ".to_owned(), "next ")
+            } else {
+                (format!(" {} ", self.name), "Enter: next theme ")
+            };
             let x = c.w - 1 - name.len() - key.len();
             let at = c.bold(x, c.h - 1, &name, ink::TEXT);
             c.text(at, c.h - 1, key, ink::SOFT);
