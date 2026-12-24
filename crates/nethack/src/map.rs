@@ -1111,15 +1111,21 @@ impl Level {
         self.inner = Room { low, high };
     }
 
-    /// Whether rock, a wall or a tree there is known to stop a dig: at the level's edge, and where NetHack's own maps say so
-    /// (`dat/*.lua`). Of the levels that have only some such walls the game says it when it is tried.
-    pub fn undiggable(&self, s: Square) -> bool {
-        const HARD: [&str; 3] = ["valley", "sanctum", "astral"];
-        /// The Castle's own map, out of which there is a maze like any other.
+    /// Whether a square is in the maze about the Castle, whose walls are dug through as any maze's are.
+    pub fn castle_maze(&self, s: Square) -> bool {
+        /// The Castle's own map, whichever way it is turned.
         const CASTLE: Room = Room {
             low: Square::new(9, 3),
             high: Square::new(71, 19),
         };
+        let tried = self.cell(s).solid() && self.cell(s).flags == Cell::HELD;
+        self.special == "castle" && !CASTLE.holds(s) && self.inner.holds(s) && !tried
+    }
+
+    /// Whether rock, a wall or a tree there is known to stop a dig: at the level's edge, and where NetHack's own maps say so
+    /// (`dat/*.lua`). Of the levels that have only some such walls the game says it when it is tried.
+    pub fn undiggable(&self, s: Square) -> bool {
+        const HARD: [&str; 4] = ["valley", "sanctum", "castle", "astral"];
         /// The Wizard's Tower stands in the middle of its three levels, whichever way they are flipped.
         const TOWER: Room = Room {
             low: Square::new(25, 5),
@@ -1136,7 +1142,6 @@ impl Level {
             || quest
             || branch
             || HARD.contains(&n)
-            || n == "castle" && CASTLE.holds(s)
             || n.starts_with("wizard") && TOWER.holds(s)
     }
 

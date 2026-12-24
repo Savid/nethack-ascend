@@ -120,6 +120,7 @@ impl State {
         Way {
             floats: self.hero.floats(),
             resists: self.has(Prop::MagicResistance),
+            mazes: self.ruleset.finds_gear,
             avoid,
             ..Way::default()
         }

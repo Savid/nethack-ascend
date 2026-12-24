@@ -15,6 +15,8 @@ pub struct Way<'a> {
     pub wet: bool,
     /// It digs through rock and walls that can be.
     pub digs: bool,
+    /// It digs through the maze about the Castle too.
+    pub mazes: bool,
     /// It has a wand that fells trees. No pick-axe does.
     pub fells: bool,
     /// It searches for the doors and corridors still hidden.
@@ -67,7 +69,7 @@ impl Way<'_> {
         let step = match cell.terrain() {
             Terrain::Tree if self.fells && !level.undiggable(to) => DIG,
             Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::SecretDoor | Terrain::SecretCorridor
-                if self.digs && !level.undiggable(to) =>
+                if self.digs && (!level.undiggable(to) || self.mazes && level.castle_maze(to)) =>
             {
                 DIG
             }
