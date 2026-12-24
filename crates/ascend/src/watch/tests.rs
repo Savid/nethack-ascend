@@ -119,11 +119,31 @@ fn what_is_told_is_the_games_own() {
     assert_eq!(story.reached, [("wish".to_owned(), 1.0), ("xl".to_owned(), 5.0)]);
 }
 
+/// Levels of every kind: their branch's number, their own there, and their depth.
+pub const LEVELS: [(u32, u32, i16); 15] = [
+    (0, 9, 9),
+    (0, 27, 27),
+    (1, 1, 28),
+    (1, 10, 37),
+    (1, 20, 47),
+    (2, 8, 13),
+    (3, 5, 17),
+    (4, 1, 5),
+    (5, 1, 24),
+    (6, 2, 36),
+    (7, 5, 0),
+    (7, 4, -1),
+    (7, 3, -2),
+    (7, 2, -3),
+    (7, 1, -4),
+];
+
 /// What a copy's own small screen says of it stays between its corners, however long, and always says where it is.
 #[test]
 fn a_label_ends_before_its_tile_does() {
     const LEFT: usize = 3;
-    let mut copy = story().sets[0].copies[1].clone();
+    let story = story();
+    let mut copy = story.sets[0].copies[1].clone();
     copy.cause = "a killer whose name is far too long for any of them".to_owned();
     let fates = [
         Fate::Waiting,
@@ -133,11 +153,8 @@ fn a_label_ends_before_its_tile_does() {
         Fate::Dropped,
         Fate::Kept,
     ];
-    for (depth, w) in [-4, -3, -2, -1, 0, 1, 52]
-        .into_iter()
-        .flat_map(|depth| (13..=40).map(move |w| (depth, w)))
-    {
-        copy.stand.depth = depth;
+    for ((branch, number, depth), w) in LEVELS.into_iter().flat_map(|level| (13..=40).map(move |w| (level, w))) {
+        (copy.stand.depth, copy.stand.level) = (depth, branch << 8 | number);
         for fate in fates {
             copy.fate = fate;
             let area = canvas::Area::new(LEFT, 0, w, 6);
@@ -146,16 +163,61 @@ fn a_label_ends_before_its_tile_does() {
                 Canvas::new(50, 6, ink::TEXT, ink::GROUND),
             );
             bare.frame(LEFT, 0, w, 6, ink::TEXT);
-            parts::window(&mut c, area, &copy, 9.0);
+            parts::window(&mut c, area, &story, &copy, 9.0);
             let mut at = |x, y| (c.at(x, y).map(|k| k.ch), bare.at(x, y).map(|k| k.ch));
             for (x, y) in (0..=LEFT).chain(LEFT + w - 1..50).flat_map(|x| [(x, 0), (x, 5)]) {
                 let (drawn, frame) = at(x, y);
                 assert_eq!(drawn, frame, "depth {depth}, {w} wide, column {x}");
             }
             let title: String = (LEFT + 1..LEFT + w - 1).filter_map(|x| at(x, 0).0).collect();
-            assert!(title.contains(&format!("{} ", words::place(depth))), "{title}");
+            let place = story.place(depth, copy.stand.level);
+            assert!(title.contains(&format!(" {} ", place.within(w - 4))), "{title}");
         }
     }
+}
+
+/// The Castle and the Sanctum are called so once it is known which levels they are, and not before.
+#[test]
+fn a_level_is_called_what_it_is_known_to_be() {
+    let mut story = story();
+    let called = |story: &Story, (branch, number, depth): (u32, u32, i16)| {
+        let place = story.place(depth, branch << 8 | number);
+        assert!(place.short.len() <= 10 && place.short.len() <= place.full.len());
+        (place.full, place.short)
+    };
+    let [castle, square, sanctum] = [(0, 27, 27), (1, 19, 46), (1, 20, 47)];
+    assert_eq!(called(&story, castle).0, "Dungeon 27");
+    story.take(1.0, plays(None, stand(46, 1 << 8 | 19, (1, 1)), &[]));
+    assert_eq!(called(&story, castle), ("The Castle".to_owned(), "Castle".to_owned()));
+    assert_eq!(called(&story, sanctum).1, "Geh 47");
+    let reached = vec!["square".to_owned(), "invocation".to_owned()];
+    story.take(2.0, Event::Goals { game: 1, reached });
+    story.take(3.0, plays(None, stand(47, 1 << 8 | 20, (1, 1)), &[]));
+    assert_eq!(called(&story, sanctum).0, "Moloch's Sanctum");
+    assert_eq!(called(&story, square).0, "Gehennom 46");
+    let all = LEVELS.map(|level| called(&story, level).0);
+    assert_eq!(
+        all,
+        [
+            "Dungeon 9",
+            "The Castle",
+            "Valley of the Dead",
+            "Gehennom 37",
+            "Moloch's Sanctum",
+            "Gnomish Mines 13",
+            "Quest 5",
+            "Sokoban 5",
+            "Fort Ludios",
+            "Vlad's Tower 36",
+            "Plane of Earth",
+            "Plane of Air",
+            "Plane of Fire",
+            "Plane of Water",
+            "Astral Plane",
+        ]
+    );
+    // One that is in no list.
+    assert_eq!(called(&story, (8, 2, 3)).0, "level 3");
 }
 
 #[test]

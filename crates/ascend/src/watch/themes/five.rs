@@ -7,7 +7,7 @@ use crate::watch::canvas::{Area, Canvas, Shades};
 use crate::watch::ink::{GAME, GROUND, LINE, LIVE, SOFT, TEXT};
 use crate::watch::parts::{centred, count, large, live, middle, paragraph, steps, tall, wide};
 use crate::watch::story::{COLS, Story};
-use crate::watch::words::{GOAL, STEPS, came, how, level, passing, who};
+use crate::watch::words::{GOAL, STEPS, came, how, passing, who};
 
 pub const SAYS: &str = "five pictures of what it takes, each lit once it is done";
 
@@ -98,9 +98,8 @@ impl Theme for Look {
         // Under the pictures are their names, the times where there is room, and the signs.
         let under = art::H * scale + 2 + usize::from(roomy);
         let map = Area::new(0, 1, c.w, (c.h - 1 - words - under).min(21));
-        if let Some(depth) = live(c, map, story, 0.35) {
-            let on = if (-3..1).contains(&depth) { "in" } else { "on" };
-            let tag = format!(" one of the copies, {on} {} ", level(depth));
+        if let Some(place) = live(c, map, story, 0.35) {
+            let tag = format!(" one of the copies: {} ", place.full);
             c.bold((c.w - COLS) / 2 + 1, 1, &tag, LIVE);
         }
         let y = map.y + map.h;

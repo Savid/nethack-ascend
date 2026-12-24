@@ -4,7 +4,7 @@ use super::canvas::{Area, Canvas};
 use super::ink::{DEAD, FAINT, GAME, GROUND, SOFT, TEXT};
 use super::parts::{count, route};
 use super::story::Story;
-use super::words::{ROUTE, level, plain, who};
+use super::words::{ROUTE, plain, who};
 
 const W: usize = 80;
 /// Where what each line tells begins.
@@ -42,12 +42,8 @@ pub fn won(story: &Story, h: usize) -> Canvas {
         ),
     ));
     lines.push(("killed them", killers(story)));
-    let close = story.lowest.map_or(String::new(), |(hp, most, depth)| {
-        format!(
-            "{hp} of {most} health left, {} {}",
-            if (-3..1).contains(&depth) { "in" } else { "on" },
-            level(depth)
-        )
+    let close = story.lowest.map_or(String::new(), |(hp, most, depth, level)| {
+        format!("{hp} of {most} health left, at {}", story.place(depth, level).full)
     });
     lines.push(("closest call", close));
     lines.extend(

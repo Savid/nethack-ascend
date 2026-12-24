@@ -69,7 +69,7 @@ impl Stage {
         for (place, ((_, i), since)) in self.cast.iter().enumerate() {
             let copy = &set.copies[*i];
             let (x, y) = (x + 1 + place % ACROSS * W, y + 2 + place / ACROSS * H);
-            window(c, Area::new(x, y, W, H), copy, story.now - since);
+            window(c, Area::new(x, y, W, H), story, copy, story.now - since);
         }
     }
 }
