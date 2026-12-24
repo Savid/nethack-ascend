@@ -62,6 +62,11 @@ pub fn forget_keys(tty: &impl AsRawFd) {
     unsafe { libc::tcflush(tty.as_raw_fd(), libc::TCIFLUSH) };
 }
 
+/// Has the thread that calls this run only on what cores the others leave.
+pub fn come_last() {
+    unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 19) };
+}
+
 pub fn give_way() {
     unsafe { libc::sched_yield() };
 }

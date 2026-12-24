@@ -66,13 +66,16 @@ impl Watch {
         let began = Instant::now();
         let (story, over) = (Arc::new(Mutex::new(Story::new(hero))), Arc::new(AtomicBool::new(false)));
         let gathers = story.clone();
-        std::thread::Builder::new()
-            .name("watch".to_owned())
-            .spawn(move || gather(&told, &gathers))?;
+        std::thread::Builder::new().name("watch".to_owned()).spawn(move || {
+            crate::sys::come_last();
+            gather(&told, &gathers);
+        })?;
         let (shown, ends) = (story.clone(), over.clone());
-        let draws = std::thread::Builder::new()
-            .name("draw".to_owned())
-            .spawn(move || draw(tty, &shown, &ends, began))?;
+        let draws = std::thread::Builder::new().name("draw".to_owned()).spawn(move || {
+            // The copies come before the picture of them.
+            crate::sys::come_last();
+            draw(tty, &shown, &ends, began);
+        })?;
         Ok(Watch {
             teller: Teller::new(to, began),
             story,
