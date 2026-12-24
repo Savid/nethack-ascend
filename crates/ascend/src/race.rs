@@ -120,6 +120,8 @@ async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
     let why = tokio::select! {
         by = run.over() => Error::other(match by.map_err(Error::other)?.as_str() {
             "deadline" => "its time was up, and another try may well win",
+            "nowhere" => "it gets no further than where it began. One of your NetHack's options may be why: \
+                https://github.com/Savid/nethack-ascend/blob/master/docs/more.md names those that ascend can't play with",
             by => by,
         }),
         _ = keys.recv() => Error::new(ErrorKind::Interrupted, "Ctrl-C"),

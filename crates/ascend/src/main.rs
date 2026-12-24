@@ -76,7 +76,7 @@ More: https://github.com/Savid/nethack-ascend/blob/master/docs/more.md";
 const LAST: usize = 100;
 
 /// What stands in a game's terminal where that is handed back at a question or a --More--.
-const WAITS: &[u8] = b"NetHack waits for a key: press Enter, and then Ctrl-R to see all of the map.";
+const WAITS: &[u8] = b"\x1b[H\x1b[2JNetHack waits for a key: press Enter, and then Ctrl-R to see all of the map.";
 
 fn main() -> ExitCode {
     system::buries();

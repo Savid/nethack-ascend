@@ -14,13 +14,15 @@ NetHack as it's played, its copies, and how far there is to go. Your terminal ha
 Enter changes to the next theme at any moment, and Ctrl-C stops it. A win takes about 700 MB of memory while it lasts, and longer than 20
 seconds on fewer than 4 cores.
 
+If the picture is torn, your terminal draws some signs two cells wide. `LC_ALL=C ./ascend` does without them.
+
 ## A game of your own
 
 `./ascend nethack` starts your own NetHack 5.0 and wins it. `./ascend --attach` takes over one that already runs in another terminal. Once
 it's won, the end is yours to read. If you press Ctrl-C, your game goes on from where it was taken over.
 
 - It needs NetHack 5.0. Many systems still have 3.6.
-- It can't play with these options: `number_pad`, drawn symbols such as DECgraphics, `menustyle:traditional` or `partial`,
+- It can't play with these options: `number_pad`, drawn symbols such as DECgraphics, every `menustyle` but `full`,
   `statuslines:3`, `force_invmenu` and `!sortpack`.
 - `--finish` ends the game for you once it's won.
 - On a Mac, `--attach` only takes over a game that was started with `./ascend --open nethack`.
@@ -33,8 +35,9 @@ you see it slowed down, in about a minute, and Space shows it faster. The time o
 
 ## When a game gets stuck
 
-It gives up after 5 minutes, or when you press Ctrl-C. Then it tells you where to find `not-won.txt`, a short file that says
-where the hero got stuck and what the copies tried. There's nothing about you in it. If you open an issue, please paste it there.
+It gives up after 5 minutes, sooner if the hero gets nowhere at all, or when you press Ctrl-C. Then it tells you where to find
+`not-won.txt`, a short file that says where the hero got stuck and what the copies tried. There's nothing about you in it. If you open an
+issue, please paste it there.
 
 ## Windows
 
