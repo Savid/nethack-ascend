@@ -50,7 +50,7 @@ pub mod request;
 pub mod screen;
 pub mod types;
 mod view;
-mod vt;
+pub mod vt;
 
 #[cfg(test)]
 mod testkit;

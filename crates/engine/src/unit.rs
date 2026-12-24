@@ -792,7 +792,10 @@ impl<R: Rules> Still<R> {
             let after = fleet.image.after_fork.clone();
             let source = self.vm.clone();
             let forks = own(async move {
-                let ids = source.fork(count, labels, source.fleet.lease(), after, None).await?.ids;
+                let ids = source
+                    .fork(count, labels, source.fleet.lease(), after, None, None)
+                    .await?
+                    .ids;
                 let new = |id| Vm::new(source.fleet.clone(), source.berth.clone(), id);
                 Ok(ids.into_iter().map(new).collect::<Vec<_>>())
             });

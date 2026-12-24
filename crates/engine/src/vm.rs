@@ -18,7 +18,7 @@ use tokio_util::task::AbortOnDropHandle;
 use crate::config::Sets;
 use crate::crew::{Crew, Mate, SECTION};
 use crate::doing::{Asked, Doing, Lead, Set};
-use crate::vms::{Forked, Id, Labels, NewFork, Output, VmError, Vms};
+use crate::vms::{Forked, Id, Labels, NewFork, Output, Share, VmError, Vms};
 use crate::watch::{Fate, Tried};
 
 /// How long a copy may live when nobody deletes it.
@@ -616,6 +616,7 @@ impl Vm {
         expires: SystemTime,
         after: Vec<String>,
         writes: Option<u32>,
+        share: Option<Share>,
     ) -> Result<Forked, VmError> {
         let request = self.fleet.request("fork");
         // The request's own label finds what it made when its answer is lost.
@@ -628,6 +629,7 @@ impl Vm {
             expires,
             after,
             writes,
+            share,
         };
         let made = self.note(self.fleet.vms.fork(fork).await);
         made.inspect_err(|e| self.fleet.doubt(e, labels))
@@ -642,7 +644,7 @@ impl Vm {
         let made = own(async move {
             let expires = SystemTime::now() + COPY_LIFE;
             let told = source.told();
-            let forked = source.fork(1, labels, expires, Vec::new(), None).await?;
+            let forked = source.fork(1, labels, expires, Vec::new(), None, None).await?;
             let id = forked.ids.first().cloned();
             Ok(id.map(|id| (source.copy(Arc::new(slot), id, told), forked)))
         });
@@ -833,7 +835,14 @@ impl Handle {
 
     /// Makes one fork of a set once its seat has a place for it, and says how many copies it asked for and got. A fork nobody
     /// waits for any more is never made, nor one of a game that has played on since the set was asked for.
-    async fn land(self, source: Source, set: Arc<Set>, mut copies: Vec<Copy>, slots: Vec<Slot>) -> (usize, usize) {
+    async fn land(
+        self,
+        source: Source,
+        set: Arc<Set>,
+        mut copies: Vec<Copy>,
+        slots: Vec<Slot>,
+        share: Option<Share>,
+    ) -> (usize, usize) {
         let (vm, n) = (&source.vm, copies.len());
         let ready = async {
             let place = vm.berth.forks.clone().acquire_owned().await.ok();
@@ -853,7 +862,7 @@ impl Handle {
         let expires = SystemTime::now() + COPY_LIFE;
         let told = vm.told();
         let made = match stands {
-            true => vm.fork(n, labels, expires, Vec::new(), Some(COPY_WRITES)).await,
+            true => vm.fork(n, labels, expires, Vec::new(), Some(COPY_WRITES), share).await,
             false => Err(VmError::Refused("its game has played on".into())),
         };
         let forked = match made {
@@ -983,7 +992,8 @@ impl Machine for Handle {
                 break;
             }
             if !slots.is_empty() {
-                parts.push((source.clone(), senders.drain(..slots.len()).collect(), slots));
+                let from = n - senders.len();
+                parts.push((source.clone(), senders.drain(..slots.len()).collect(), slots, from));
             }
         }
         let short = senders.len();
@@ -999,7 +1009,13 @@ impl Machine for Handle {
             tries.lost(nth, short, Fate::Refused);
         }
         let began = Instant::now();
-        let land = |(source, copies, slots)| self.clone().land(source, set.clone(), copies, slots);
+        // Those a copy asks for are none of the game's.
+        let own = matches!(self.part, Part::Own { .. });
+        let nth = set.tries().filter(|_| own).map(|(_, nth)| nth);
+        let land = |(source, copies, slots, from)| {
+            let share = nth.map(|set| Share { set, why, of: n, from });
+            self.clone().land(source, set.clone(), copies, slots, share)
+        };
         let batches: Vec<_> = parts.into_iter().map(land).collect();
         // On its own, holding its source: a VM is deleted only once the forks made of it have answered, and copies nobody
         // waits for any more are let go as they land.

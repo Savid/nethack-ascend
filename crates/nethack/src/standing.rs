@@ -83,6 +83,9 @@ struct Facts<'a> {
     hunger: Hunger,
     pos: [u8; 2],
     leg: Goal,
+    /// What the next wish is for, and all that is wanted where it stands: its words, how many are held, and how many wanted.
+    wish: Option<String>,
+    wants: Vec<(String, u32, u32)>,
     #[serde(flatten)]
     row: &'a Row,
 }
@@ -163,6 +166,11 @@ impl State {
             hunger: h.hunger,
             pos: h.at.shown().into(),
             leg: goal,
+            wish: self.next_wish().map(|wish| wish.to_string()),
+            wants: self
+                .wants()
+                .map(|w| (w.wish.to_string(), self.held(w), self.wanted(w)))
+                .collect(),
             row: &row,
         };
         let place = match h.place.branch {

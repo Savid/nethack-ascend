@@ -73,6 +73,17 @@ pub struct NewFork {
     pub after: Vec<String>,
     /// The most each child may write, as a percentage of its source's memory; none takes the service's own bound.
     pub writes: Option<u32>,
+    /// Which copies of which set these are, where somebody watches.
+    pub share: Option<Share>,
+}
+
+/// A share of a set of copies: its number among its game's, what it is for and how many it has, and which of them the first of these is.
+#[derive(Clone, Copy, Debug)]
+pub struct Share {
+    pub set: u64,
+    pub why: &'static str,
+    pub of: usize,
+    pub from: usize,
 }
 
 #[derive(Clone, Debug)]

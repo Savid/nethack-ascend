@@ -120,6 +120,8 @@ pub struct Term<W: Wire> {
     prompts: PromptContext,
     view: View,
     deadline: Option<Instant>,
+    /// The squares the hero was seen on, for who shows its way. Whoever sends a request empties it first.
+    pub walked: Vec<Pos>,
 }
 
 impl<W: Wire> Term<W> {
@@ -133,6 +135,7 @@ impl<W: Wire> Term<W> {
             prompts: PromptContext::default(),
             view,
             deadline: None,
+            walked: Vec::new(),
         }
     }
 
@@ -144,6 +147,7 @@ impl<W: Wire> Term<W> {
             prompts: self.prompts.clone(),
             view: self.view.clone(),
             deadline: None,
+            walked: Vec::new(),
         }
     }
 
@@ -193,6 +197,8 @@ impl<W: Wire> Term<W> {
             self.vt.feed(self.link.output());
             self.view.reparse(self.vt.grid(), self.vt.cursor());
             self.prompts.observe(&mut self.view);
+            let moved = self.view.hero.filter(|at| self.walked.last() != Some(at));
+            self.walked.extend(moved);
         }
         Ok(exchange.waiting)
     }
