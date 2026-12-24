@@ -505,3 +505,37 @@ impl Vms for Farm {
         let _ = tokio::task::spawn_blocking(|| drop(gone)).await;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A copy stands in for its source only as far as it played what that is asked for. A step that was refused does not count.
+    #[test]
+    fn a_copy_stands_in_for_what_it_played() {
+        let answer = |code| Answer {
+            code,
+            out: Vec::new(),
+            rows: Vec::new(),
+            end: None,
+        };
+        let past = Past {
+            played: vec![
+                ("a".to_owned(), answer(0)),
+                ("no".to_owned(), answer(ExitCode::Usage as i32)),
+                ("b".to_owned(), answer(2)),
+            ],
+            ..Past::default()
+        };
+        let asked = |steps: &[&str]| {
+            let step = |s: &&str| Step {
+                request: (*s).to_owned(),
+                expect: None,
+            };
+            past.best(&steps.iter().map(step).collect::<Vec<_>>())
+        };
+        assert_eq!(asked(&["a", "b", "c"]), Some((2, None)));
+        assert_eq!(asked(&["a", "c"]), None);
+        assert_eq!(asked(&["a"]), None);
+    }
+}

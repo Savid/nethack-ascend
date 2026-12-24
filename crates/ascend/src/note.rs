@@ -186,3 +186,28 @@ fn counted(of: &BTreeMap<String, usize>) -> String {
         format!(": {}", of.join("; "))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// It tells of the furthest a game came, and not what a player called anything.
+    #[test]
+    fn it_tells_how_far_it_came_and_names_nobody() {
+        let note = Note::default();
+        for (kind, row) in [
+            ("seat", "{}"),
+            ("progress", r#"{"rank":[2],"summary":"far"}"#),
+            ("progress", r#"{"rank":[1],"summary":"back"}"#),
+            ("respawn", r#"{"outcome":"restore: killed by a dog called Rex"}"#),
+        ] {
+            note.stood().hears("game-1", kind, row);
+        }
+        let text = note.text("a hero", 1.0, 4, "no");
+        assert!(
+            text.contains("stands at  back") && text.contains("furthest   far"),
+            "{text}"
+        );
+        assert!(text.contains("killed by a dog (1)") && !text.contains("Rex"), "{text}");
+    }
+}

@@ -304,3 +304,29 @@ impl Attached {
         let _ = crate::watch::give_back(&self.tty, bytes);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder has the levels of several games, and only those of one are its own, or go with it.
+    #[test]
+    fn a_games_levels_are_told_from_anothers() -> Result<()> {
+        let play = std::env::temp_dir().join(format!("ascend-levels-{}", std::process::id()));
+        std::fs::create_dir_all(&play)?;
+        for (name, pid) in [("1ann.0", 11), ("1ann.7", 0), ("1bob.0", 12), ("1bob.7", 0)] {
+            std::fs::write(play.join(name), i32::to_ne_bytes(pid))?;
+        }
+        let sorted = |pid| {
+            locks(&play, pid).map(|mut names| {
+                names.sort();
+                names
+            })
+        };
+        assert_eq!(sorted(11)?, ["1ann.0", "1ann.7"]);
+        erase(&play, |pid| pid == 12)?;
+        assert_eq!((sorted(11)?.len(), sorted(12)?.len()), (2, 0));
+        assert!(!play.join("1bob.7").exists());
+        std::fs::remove_dir_all(play)
+    }
+}

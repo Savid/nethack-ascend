@@ -544,6 +544,8 @@ mod tests {
             let said = asks(copy, "m=$l; read -r l <&3; : >here; echo $m $l")?;
             assert_eq!(said, "one two");
             assert!(dir.join("here").exists());
+            let open = std::fs::read_link(format!("/proc/{}/fd/3", copy.pid()))?;
+            assert_eq!(open, dir.join("level"));
         }
         let mut best = copies.pop().ok_or_else(|| Error::other("no copy"))?;
         asks(&mut best, DOUBLE)?;
