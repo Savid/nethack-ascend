@@ -150,11 +150,12 @@ impl Child {
     /// Ends the game, whose process is `game`, where it stands, with nothing saved, and leaves the terminal as it was before.
     #[allow(unsafe_code)]
     fn quit(&self, game: i32) -> Result<()> {
-        let play = std::fs::read_link(format!("/proc/{game}/cwd"))?;
+        let play = std::fs::read_link(format!("/proc/{game}/cwd"));
         // SAFETY: the calls take plain values. Its wrapper, if it has one, is in its group.
         unsafe { libc::kill(-libc::getpgid(self.pid), libc::SIGKILL) };
         self.waited(0)?;
-        erase(&play, |pid| pid == game)?;
+        // One that has ended by itself has no folder any more, and the next game removes what it left.
+        let _ = play.and_then(|play| erase(&play, |pid| pid == game));
         take_front();
         // SAFETY: the settings are those the terminal had.
         unsafe { libc::tcsetattr(0, libc::TCSANOW, &self.was) };
