@@ -23,7 +23,7 @@ use std::process::{Command, ExitCode};
 use std::sync::Arc;
 use std::time::Instant;
 
-use attach::{Attached, Theirs, become_player, give_up_rights};
+use attach::{Attached, Theirs};
 use farm::Shown;
 use game::Games;
 use nethack::data::role::Role;
@@ -32,7 +32,7 @@ use note::Note;
 use own::Child;
 use race::{Race, play};
 use screen::vt::Vt;
-use system::running;
+use system::{become_player, give_up_rights, running};
 use watch::{Hero, Watch};
 
 const USAGE: &str = "\
@@ -77,8 +77,8 @@ fn main() -> ExitCode {
 
 fn run() -> Result<()> {
     let (mut pid, mut record) = (None, None);
-    let (mut attach, mut front, mut pick, mut finish, mut plain, mut command) =
-        (false, false, false, false, false, None);
+    let (mut attach, mut pick, mut finish, mut plain) = (false, false, false, false);
+    let (mut front, mut command) = (None, None);
     let threads = std::thread::available_parallelism()?.get();
     let (mut places, mut copies, mut minutes) = (threads, 199, 5);
     let mut ruleset: &'static Ruleset = &ANY;
@@ -111,7 +111,7 @@ fn run() -> Result<()> {
                 }
             }
             // What this program starts itself as, to win its own child.
-            "--front" => front = true,
+            "--front" => front = Some(count(value()?)? as u32),
             "--rules" => {
                 let name = value()?;
                 ruleset = Ruleset::named(&name).ok_or_else(|| Error::other(format!("no rules are called {name}")))?;
@@ -164,13 +164,18 @@ fn run() -> Result<()> {
         return child.play(&options.collect::<Vec<_>>(), false);
     }
     become_player(theirs)?;
-    ptrace::goes_first(std::process::id() as i32);
+    if let Some(parent) = front {
+        system::ends_with(parent);
+        if parent_id() != parent {
+            return Err(Error::other("what started it has ended"));
+        }
+    }
+    system::goes_first(std::process::id() as i32);
     let _games = Games::open()?;
     // From here on the terminal is not as it was. What ends this process waits till it is told in time to put that right.
     own::hold(libc::SIG_BLOCK);
-    let parent = parent_id();
     let mut attached = Attached::new(theirs)?;
-    if front {
+    if front.is_some() {
         own::take_front();
     }
     let game = Arc::new(Theirs::new(&attached)?);
@@ -207,7 +212,7 @@ fn run() -> Result<()> {
     let took = began.elapsed().as_secs_f64();
     let card = watch.map(|watch| watch.close(won.is_ok().then_some(took)));
     let _ = write!(std::io::stdout(), "{}", card.as_deref().unwrap_or_default());
-    if front && parent_id() != parent {
+    if front.is_some_and(|parent| parent_id() != parent) {
         // Nobody is left to do it.
         attached.draw(own::LEAVES.as_bytes())?;
     } else if won.is_err() {
@@ -236,7 +241,7 @@ fn run() -> Result<()> {
     }
     attached.becomes(eve.game(), &keys)?;
     // In the game's own terminal this is read once it has ended.
-    let rest = if front {
+    let rest = if front.is_some() {
         who
     } else {
         "the Amulet is offered, and the rest is yours to read".to_owned()

@@ -1,7 +1,26 @@
-//! What ascend asks of Linux about the machine's processes.
+//! What ascend asks of Linux: to look into the game's process, to hold it, and to copy it.
+#![allow(unsafe_code)]
 
-use std::io::Result;
+use std::ffi::{CString, OsString};
+use std::fs::{File, OpenOptions};
+use std::io::{Error, Result};
+use std::os::fd::{AsRawFd, OwnedFd, RawFd};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{FileExt, OpenOptionsExt};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use crate::attach::{REDRAW, apart};
+use crate::game::{Kept, lay_out};
+use crate::ptrace::let_in;
+use crate::ptrace::{self, Origin};
+pub use crate::ptrace::{ANYONE, goes_first, lets_in};
+use crate::sys;
 
 /// The folder `pid` plays in.
 pub fn folder(pid: i32) -> Result<PathBuf> {
@@ -13,8 +32,76 @@ pub fn terminal(pid: i32) -> Result<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/fd/0"))
 }
 
+pub fn lives(pid: i32) -> bool {
+    Path::new(&format!("/proc/{pid}")).exists()
+}
+
+/// Readies a game that is to be started: `who` may take hold of it, and of what it becomes by `exec`. Where this process is killed it
+/// ends by the signal `end`.
+pub fn readies(game: &mut Command, who: u64, end: Option<i32>) -> Result<()> {
+    let ready = move || {
+        // SAFETY: it takes plain values.
+        end.map(|end| unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, end) });
+        let_in(who)
+    };
+    // SAFETY: between the fork and the exec only system calls are made.
+    unsafe { game.pre_exec(ready) };
+    Ok(())
+}
+
+/// Has this process end as by Ctrl-C where `parent`, which started it, is killed: nobody else is left to end it. One that has ended before
+/// is not told of.
+pub fn ends_with(_: u32) {
+    // SAFETY: it takes plain values.
+    unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGINT) };
+}
+
+/// Goes on as the user and the group that the game `pid` plays as, with nothing left of root's rights but those of looking into other
+/// processes. Its copies then find all that is made for them theirs. Call it before there is a second thread: each has its own rights.
+pub fn become_player(pid: i32) -> Result<()> {
+    // SAFETY: the calls read only plain values and the two structs of the capset below, which outlive it.
+    unsafe {
+        if libc::geteuid() != 0 {
+            return Ok(());
+        }
+        let status = std::fs::read_to_string(format!("/proc/{pid}/status"))?;
+        // Of the four of each, the one it acts by.
+        let acts = |what: &str| {
+            let line = status.lines().find_map(|l| l.strip_prefix(what))?;
+            line.split_ascii_whitespace().nth(1)?.parse::<u32>().ok()
+        };
+        let (Some(user), Some(group)) = (acts("Uid:"), acts("Gid:")) else {
+            return Err(Error::other(format!("process {pid} is nobody's")));
+        };
+        if user == 0 {
+            return Ok(());
+        }
+        let done = |n: i64| if n == 0 { Ok(()) } else { Err(Error::last_os_error()) };
+        done(libc::prctl(libc::PR_SET_KEEPCAPS, 1, 0, 0, 0).into())?;
+        done(libc::setgroups(0, std::ptr::null()).into())?;
+        done(libc::setresgid(group, group, group).into())?;
+        done(libc::setresuid(user, user, user).into())?;
+    }
+    // What Linux keeps of a game with a group of its own, such as its memory, belongs to root: the first two open that.
+    keep_rights(1 << 1 | 1 << 2 | 1 << 19)?;
+    NAMED.store(true, Relaxed);
+    Ok(())
+}
+
+/// Leaves this thread, and those it starts from now on, no more than these of root's rights.
+fn keep_rights(rights: u32) -> Result<()> {
+    const VERSION: u32 = 0x2008_0522;
+    let head = [VERSION, 0];
+    let rights = [rights, rights, 0, 0, 0, 0];
+    // SAFETY: the call reads only the two, which outlive it.
+    match unsafe { libc::syscall(libc::SYS_capset, head.as_ptr(), rights.as_ptr()) } {
+        0 => Ok(()),
+        _ => Err(Error::last_os_error()),
+    }
+}
+
 /// A line of what Linux tells of a process, after its name.
-pub fn status(pid: i32, what: &str) -> Option<String> {
+fn status(pid: i32, what: &str) -> Option<String> {
     let all = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
     let line = all.lines().find_map(|l| l.strip_prefix(what))?;
     Some(line.trim().to_owned())
@@ -25,8 +112,22 @@ pub fn parent(pid: i32) -> Option<i32> {
     status(pid, "PPid:")?.parse().ok()
 }
 
-pub fn lives(pid: i32) -> bool {
-    Path::new(&format!("/proc/{pid}")).exists()
+/// Whether this program's file was given a right of root's (`setcap`), which it uses once, to take hold of its player's own game.
+fn lent() -> bool {
+    let rights = status(std::process::id() as i32, "CapPrm:");
+    // SAFETY: it takes nothing and cannot fail.
+    let root = unsafe { libc::geteuid() } == 0;
+    !root && !NAMED.load(Relaxed) && rights.is_some_and(|r| !r.trim_start_matches('0').is_empty())
+}
+
+/// Gives up what the program's file was lent. Its other threads must have done so, or have begun after it.
+pub fn give_up_rights() -> Result<()> {
+    if lent() {
+        keep_rights(0)?;
+        // SAFETY: it takes plain values. The copies open the pipes that this process holds, which Linux keeps from them till then.
+        unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 1, 0, 0, 0) };
+    }
+    Ok(())
 }
 
 /// The processes of this machine that play NetHack.
@@ -43,4 +144,309 @@ pub fn running() -> Vec<i32> {
 pub fn processes() -> impl Iterator<Item = i32> {
     let all = std::fs::read_dir("/proc").into_iter().flatten().flatten();
     all.filter_map(|e| e.file_name().to_str()?.parse().ok())
+}
+
+enum Ask {
+    Copy(PathBuf, Sender<Result<Made>>),
+    Become(i32, Vec<u8>, Sender<Result<()>>),
+}
+
+fn serve(pid: i32, play: PathBuf, held: Sender<Result<()>>, asks: Receiver<Ask>) {
+    let origin = Origin::hold(pid).and_then(|origin| origin.types(REDRAW));
+    // What it may do from now on, it may because it holds the game.
+    let less = if lent() { keep_rights(0) } else { Ok(()) };
+    let mut origin = match less.and(origin) {
+        Ok(origin) => Some(origin),
+        Err(e) => return drop(held.send(Err(e))),
+    };
+    let _ = held.send(Ok(()));
+    for ask in asks {
+        match ask {
+            Ask::Copy(dir, tell) => {
+                let gone = || Error::other("the game plays on by itself");
+                let copy = |o: &Origin| {
+                    let ends = Ends::new(&dir)?;
+                    let made = o.copy(&play, &ends.own(&dir))?;
+                    Made::over(made, ends)
+                };
+                let _ = tell.send(origin.as_ref().ok_or_else(gone).and_then(copy));
+            }
+            Ask::Become(copy, keys, tell) => {
+                let gone = || Error::other("the game plays on by itself");
+                let done = origin.as_mut().ok_or_else(gone).and_then(|o| o.becomes(copy, &keys));
+                let _ = tell.send(done);
+            }
+        }
+    }
+    // What was drawn over it goes, where it plays on as it was.
+    let _ = origin.map(|origin| origin.leaves(REDRAW));
+}
+
+/// A game that waits for a key and stands still until this is dropped, or until it becomes a copy of it. Only one thread may ask
+/// anything of it.
+pub struct Held {
+    asks: Option<Sender<Ask>>,
+    holds: Option<JoinHandle<()>>,
+}
+
+impl Drop for Held {
+    /// Lets the game go before this process may end.
+    fn drop(&mut self) {
+        self.asks = None;
+        let _ = self.holds.take().map(JoinHandle::join);
+    }
+}
+
+/// Whether the game `pid` is one that this process may hold. Linux asks no more of who was lent that right, so this does: it is for games
+/// that the player started and could take over were it their parent.
+pub fn mine(pid: i32) -> Result<()> {
+    let is = |what: &str, id: u32| status(pid, what).is_some_and(|l| l.split('\t').all(|n| n.parse() == Ok(id)));
+    // SAFETY: they take nothing and cannot fail.
+    let (user, group) = unsafe { (libc::getuid(), libc::getgid()) };
+    if lent() && !(is("Uid:", user) && is("Gid:", group)) {
+        return Err(apart(pid, &Error::from_raw_os_error(libc::EPERM)));
+    }
+    Ok(())
+}
+
+impl Held {
+    /// Holds the game `pid`, which plays in the folder `play`.
+    pub fn new(pid: i32, play: &Path) -> Result<Held> {
+        let denied = |e: Error| match e.raw_os_error() {
+            Some(libc::EPERM) => {
+                let me = std::env::current_exe().unwrap_or_default();
+                let me = me.display();
+                Error::other(format!(
+                    "Linux lets only what started process {pid} take it over (kernel.yama.ptrace_scope). Without root:\n\
+                     - this game: kill -STOP {pid}, then type in its terminal: disown; exec {me} --attach\n\
+                     - the next one: start it with `{me} nethack`, or with `{me} --open nethack` to call `ascend --attach` later\n\
+                     Or once with root: sudo setcap cap_sys_ptrace=ep {me}"
+                ))
+            }
+            _ => e,
+        };
+        let (asks, asked) = channel();
+        let (tell, told) = channel();
+        let at = play.to_owned();
+        let holds = std::thread::Builder::new()
+            .name("origin".to_owned())
+            .spawn(move || serve(pid, at, tell, asked))?;
+        let held = told.recv().map_err(Error::other)?;
+        // The thread that holds the game has none left by now.
+        give_up_rights()?;
+        held.map_err(denied)?;
+        Ok(Held {
+            asks: Some(asks),
+            holds: Some(holds),
+        })
+    }
+
+    fn ask<T>(&self, ask: impl FnOnce(Sender<Result<T>>) -> Ask) -> Result<T> {
+        let free = || Error::other("the game is not held");
+        let (tell, told) = channel();
+        let asks = self.asks.as_ref().ok_or_else(free)?;
+        asks.send(ask(tell)).map_err(|_| free())?;
+        told.recv().map_err(Error::other)?
+    }
+
+    /// A copy of it that plays in the folder `dir`, which is laid out.
+    pub fn copy(&self, dir: &Path) -> Result<Made> {
+        self.ask(|tell| Ask::Copy(dir.to_owned(), tell))
+    }
+
+    /// Makes it what `copy` is now, whose files are in its folder already, and hands it `keys` to play on with in its own terminal.
+    pub fn becomes(&self, copy: &mut Made, keys: &[u8]) -> Result<()> {
+        self.ask(|tell| Ask::Become(copy.pid(), keys.to_vec(), tell))
+    }
+}
+
+/// A copy's process, which ends with this, and the pipes that it is played through.
+pub struct Made {
+    made: ptrace::Made,
+    /// Where its keys go in and its screen comes out.
+    keys: OwnedFd,
+    screen: OwnedFd,
+    /// The game's own end of `keys`.
+    peer: OwnedFd,
+    /// What it waits for, as the kernel tells.
+    syscall: File,
+}
+
+impl Made {
+    /// The game's own end of its screen is let go of here: that closes with the game, and so tells of its end.
+    fn over(made: ptrace::Made, ends: Ends) -> Result<Made> {
+        Ok(Made {
+            syscall: File::open(format!("/proc/{}/syscall", made.0))?,
+            made,
+            keys: ends.keys,
+            screen: ends.screen,
+            peer: ends.peer,
+        })
+    }
+
+    pub fn pid(&self) -> i32 {
+        self.made.0
+    }
+
+    /// A copy of it as it waits now for each of the folders `to`, with all that is in its own, `from`.
+    pub fn fork(&self, from: &Path, to: &[PathBuf]) -> Result<Vec<Made>> {
+        let files = files(from)?;
+        let mut ends = Vec::with_capacity(to.len());
+        for dir in to {
+            lay_out(&files, dir)?;
+            ends.push(Ends::new(dir)?);
+        }
+        let owns: Vec<_> = ends.iter().zip(to).map(|(ends, dir)| ends.own(dir)).collect();
+        let made = ptrace::fork(self.pid(), from, &owns)?;
+        drop(owns);
+        made.into_iter()
+            .zip(ends)
+            .map(|(made, ends)| Made::over(made, ends))
+            .collect()
+    }
+
+    /// Hands it keys as its terminal would.
+    pub fn types(&mut self, keys: &[u8]) -> Result<()> {
+        sys::write(self.keys.as_raw_fd(), keys).map(drop)
+    }
+
+    /// Where what it draws comes out.
+    pub fn screen(&self) -> RawFd {
+        self.screen.as_raw_fd()
+    }
+
+    /// Whether the game has read every key and waits for the next, as the kernel tells.
+    pub fn waits(&mut self) -> bool {
+        let mut p = [libc::pollfd {
+            fd: self.peer.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        }];
+        if !matches!(sys::poll(&mut p, Some(Duration::ZERO)), Ok(0)) {
+            return false;
+        }
+        let mut buf = [0u8; 256];
+        let n = self.syscall.read_at(&mut buf, 0).unwrap_or(0);
+        std::str::from_utf8(&buf[..n]).is_ok_and(reads_key)
+    }
+
+    /// Sleeps until the game draws something, or `bound` passes.
+    pub fn nap(&self, bound: Duration) {
+        let mut fds = [libc::pollfd {
+            fd: self.screen(),
+            events: libc::POLLIN,
+            revents: 0,
+        }];
+        let _ = sys::poll(&mut fds, Some(bound));
+    }
+}
+
+/// What a copy's own ends are, and where it finds the game's.
+struct Ends {
+    keys: OwnedFd,
+    peer: OwnedFd,
+    screen: OwnedFd,
+    draws: OwnedFd,
+    /// Where the game finds its keys and its screen, where they have names.
+    names: Option<(PathBuf, PathBuf)>,
+}
+
+/// Whether a copy's pipes have names in its directory: set where the game belongs to somebody else than this process.
+static NAMED: AtomicBool = AtomicBool::new(false);
+const KEYS: &str = ".keys";
+const SCREEN: &str = ".screen";
+
+impl Ends {
+    /// Those of a game that is to play in `dir`.
+    fn new(dir: &Path) -> Result<Ends> {
+        if NAMED.load(Relaxed) {
+            return Ends::named(dir);
+        }
+        let (peer, keys) = sys::pipe()?;
+        sys::nonblocking(keys.as_raw_fd())?;
+        let (screen, draws) = sys::pipe()?;
+        Ok(Ends {
+            keys,
+            peer,
+            screen,
+            draws,
+            names: None,
+        })
+    }
+
+    /// Pipes with names in the game's directory, for a game that may not look at what this process holds open.
+    fn named(dir: &Path) -> Result<Ends> {
+        let names = [KEYS, SCREEN].map(|name| dir.join(name));
+        for name in &names {
+            let name = CString::new(name.as_os_str().as_bytes())?;
+            // SAFETY: the name ends in a zero byte.
+            if unsafe { libc::mkfifo(name.as_ptr(), 0o600) } != 0 {
+                return Err(Error::last_os_error());
+            }
+        }
+        let open = |name: &Path, writes: bool| {
+            let mut file = OpenOptions::new();
+            // One end alone opens only once somebody has the other, unless it does not wait for that.
+            file.read(!writes).write(writes).custom_flags(libc::O_NONBLOCK);
+            file.open(name).map(OwnedFd::from)
+        };
+        let peer = open(&names[0], false)?;
+        let keys = open(&names[0], true)?;
+        let screen = open(&names[1], false)?;
+        let draws = open(&names[1], true)?;
+        let [keys_at, screen_at] = names;
+        Ok(Ends {
+            keys,
+            peer,
+            screen,
+            draws,
+            names: Some((keys_at, screen_at)),
+        })
+    }
+
+    fn own<'a>(&self, dir: &'a Path) -> ptrace::Own<'a> {
+        let ours = |fd: &OwnedFd| PathBuf::from(format!("/proc/{}/fd/{}", std::process::id(), fd.as_raw_fd()));
+        let (keys, screen) = match &self.names {
+            Some((keys, screen)) => (keys.clone(), screen.clone()),
+            None => (ours(&self.peer), ours(&self.draws)),
+        };
+        ptrace::Own { keys, screen, dir }
+    }
+}
+
+/// The files of the game's directory, whole, and its links.
+fn files(dir: &Path) -> Result<Vec<(OsString, Kept)>> {
+    let own = |entry: &Result<std::fs::DirEntry>| {
+        let name = entry.as_ref().map(std::fs::DirEntry::file_name).unwrap_or_default();
+        name != KEYS && name != SCREEN
+    };
+    std::fs::read_dir(dir)?
+        .filter(own)
+        .map(|entry| {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            let kept = if kind.is_symlink() {
+                Kept::Link(std::fs::read_link(entry.path())?)
+            } else if kind.is_dir() {
+                Kept::Dir
+            } else {
+                Kept::File(std::fs::read(entry.path())?)
+            };
+            Ok((entry.file_name(), kept))
+        })
+        .collect()
+}
+
+/// Whether `/proc/PID/syscall` says that a process waits for its terminal's next key.
+fn reads_key(line: &str) -> bool {
+    let fields: Vec<&str> = line.split_ascii_whitespace().collect();
+    if fields.len() != 9 {
+        return false;
+    }
+    let arg = |i: usize| u64::from_str_radix(fields[1 + i].trim_start_matches("0x"), 16).unwrap_or(u64::MAX);
+    match fields[0].parse::<i64>() {
+        Ok(nr) if ptrace::POLLS.contains(&nr) => arg(1) == 1,
+        Ok(nr) if nr == libc::SYS_read => arg(0) == 0,
+        _ => false,
+    }
 }
