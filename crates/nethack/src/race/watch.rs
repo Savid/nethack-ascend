@@ -76,6 +76,9 @@ pub struct Course {
     /// Whether other seats keep its hero too.
     #[serde(default)]
     pub shared: bool,
+    /// Whether it had its sword as the call began.
+    #[serde(default)]
+    pub armed: bool,
 }
 
 impl Course {
@@ -97,6 +100,7 @@ impl Course {
             trouble: None,
             bagless: false,
             shared: false,
+            armed: false,
         }
     }
 }
@@ -169,8 +173,6 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
     }
     let lost = || {
         let (had, has) = (before.pack.relics(), after.pack.relics());
-        // One that lies there still is picked up again.
-        let has_sword = |s: &State| s.armed() || s.fallen_sword().is_some();
         // The invocation spends its three, and what a thief has is taken back.
         let due = !after.invoked() && after.robbed().is_none();
         let lost = [
@@ -178,7 +180,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
             ("Candelabrum of Invocation", due && had.candelabrum && !has.candelabrum),
             ("Book of the Dead", due && had.book && !has.book),
             ("Amulet of Yendor", had.amulet && !has.amulet),
-            ("weapon", has_sword(before) && !has_sword(after)),
+            ("weapon", after.lost_sword()),
         ];
         let (what, _) = lost.into_iter().find(|(_, lost)| *lost)?;
         Some(format!("your {what} was lost at T{}", after.hero.turn))
@@ -250,6 +252,18 @@ impl State {
         self.invoked() || self.pack.sum(|i| self.is_weapon(i)) > 0
     }
 
+    /// Whether it has its sword, or may have it back: one that lies there still is picked up again, and whoever took it is in
+    /// sight.
+    pub fn has_sword(&self) -> bool {
+        self.armed() || self.fallen_sword().is_some() || self.foes().any(|m| self.took(m) == Some(true))
+    }
+
+    /// Whether the call lost it. The seat then goes on from a point, and the rest of the call is for nothing: a Knight a nymph had
+    /// robbed played on to the Wizard and dug through his tower without it, for 850 turns.
+    pub fn lost_sword(&self) -> bool {
+        self.course.armed && !self.has_sword()
+    }
+
     /// Why the hero is as good as dead: what ends it has no cure at hand, or nothing it can do passes a turn alive.
     pub fn dying(&self) -> Option<String> {
         let h = &self.hero;
@@ -296,7 +310,7 @@ impl State {
         }
         let why = if h.is(Conditions::STONING) && !self.holds_lizard() {
             "turning to stone with no cure at hand"
-        } else if h.is(Conditions::SLIMED) && !holds(&[Kind::WAN_FIRE, Kind::SCR_FIRE]) {
+        } else if h.is(Conditions::SLIMED) && !holds(&[Kind::WAN_FIRE, Kind::SCR_FIRE]) && self.to_fire().is_none() {
             "turning to slime with no fire at hand"
         } else if h.hunger >= Hunger::Fainting && !self.feeds() {
             "fainting with no food"

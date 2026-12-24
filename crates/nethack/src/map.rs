@@ -976,9 +976,10 @@ impl Level {
         }
     }
 
-    /// The ways it may lie by NetHack's own maps, as far as was seen.
+    /// The ways it may lie by NetHack's own maps, as far as was seen. A blank square tells nothing: see [`Level::fill`].
     fn fits(&self) -> Vec<published::Laid> {
-        published::fitting(&self.special, |s| self.saw(s.cell()).then(|| self.terrain(s)))
+        let seen = |s: Square| self.saw(s.cell()) && self.terrain(s) != Terrain::Rock;
+        published::fitting(&self.special, |s| seen(s).then(|| self.terrain(s)))
     }
 
     /// The squares a thing of a special level may be at, such as its "boss", by NetHack's own maps and what was seen.
@@ -1027,7 +1028,10 @@ impl Level {
         self.stairs.retain(|w| !self.drawn.contains(&(w.at.cell() as u16)));
         for (i, told) in told.into_iter().enumerate() {
             let hides = matches!(told, Some(Terrain::SecretDoor | Terrain::SecretCorridor));
-            if self.saw(i) {
+            // Floor that nobody has seen is drawn blank, as rock is, once a mark on it is taken back. In Vlad's Tower a Monk saw no way
+            // on past such a square, and two lines were given up there.
+            let blank = self.cells[i].terrain() == Terrain::Rock && told.is_some_and(|t| !Cell::drawn(Some(t)).solid());
+            if self.saw(i) && !blank {
                 // It passes for wall or rock until it is found.
                 if hides && self.cells[i].solid() {
                     self.cells[i] = Cell::drawn(told);

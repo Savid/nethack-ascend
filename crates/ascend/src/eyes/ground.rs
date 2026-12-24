@@ -338,10 +338,13 @@ impl Ground {
                 .is_none_or(|q| !on_level(q) || view.ch(q) == ' ' && self.typ(square(q)) == UNSEEN)
         };
         let shut_in = |dy, dx| (wall(dy, dx) || dark(dy, dx)) && (wall(-dy, -dx) || dark(-dy, -dx));
+        // Of one beside another door, or at a corner of what was seen, only one wall is.
+        let ends = |dy, dx| wall(dy, dx) && dark(-dy, -dx);
         wall(0, -1) && wall(0, 1)
             || wall(-1, 0) && wall(1, 0)
             || self.typ(square(p)) == DOOR
             || corridor() && (shut_in(0, 1) || shut_in(1, 0))
+            || [(0, 1), (0, -1), (1, 0), (-1, 0)].iter().any(|(dy, dx)| ends(*dy, *dx))
     }
 
     /// Whether the ground beside a square is seen.
@@ -415,6 +418,11 @@ impl Ground {
     /// Names a trap: after a look, by what the game said of it, or one the hero dug.
     pub fn name_trap(&mut self, news: &mut News, at: Square, kind: u8) {
         self.springs(news, at, kind);
+    }
+
+    /// Notes that what looked to be a thing is a shut door.
+    pub fn door(&mut self, news: &mut News, at: Square) {
+        self.set(news, at, DOOR, CLOSED);
     }
 
     /// Notes rock where the screen shows nothing.
@@ -538,6 +546,7 @@ fn whose(shade: Shade) -> u8 {
 #[cfg(test)]
 mod tests {
     use nethack::geom::ROWS;
+    use screen::types::{Cell, Colour, Grid};
 
     use super::*;
 
@@ -548,5 +557,25 @@ mod tests {
         let cells: Vec<usize> = beside(corner).map(|(_, p)| square(p).cell()).collect();
         assert_eq!(cells.len(), 3);
         assert!(cells.iter().all(|c| *c < CELLS && c % COLS != 0));
+    }
+
+    /// The Samurai's Quest begins outside a wall with two doors, and from beside them little of the wall is seen.
+    #[test]
+    fn a_door_whose_wall_is_half_seen_is_no_book() {
+        let mut grid = Grid::new();
+        for (y, row) in ["  .+", "  .+", "  .. "].iter().enumerate() {
+            for (x, ch) in row.chars().enumerate() {
+                let fg = if ch == '+' { Colour::Brown } else { Colour::Default };
+                grid.cells[y + 8][x + 9] = Cell { ch, fg, ..Cell::BLANK };
+            }
+        }
+        grid.cells[7][12] = Cell { ch: '|', ..Cell::BLANK };
+        grid.cells[10][12] = Cell::BLANK;
+        let view = View::parse(&grid, Pos::new(9, 11));
+        let mut ground = Ground::new(Place::new(Branch::Quest, 1));
+        ground.observe(&view, &mut News::default());
+        for y in [8, 9] {
+            assert!(ground.shut(square(Pos::new(y, 12))), "row {y}");
+        }
     }
 }

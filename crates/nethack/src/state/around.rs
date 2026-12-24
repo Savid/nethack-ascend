@@ -40,6 +40,12 @@ impl Around {
         his.min_by_key(|at| at.dist(to))
     }
 
+    /// What nymph stands beside a square.
+    pub fn nymph(&self, to: Square) -> Option<Species> {
+        let near = self.list.values().filter(|m| m.at().beside(to));
+        near.filter_map(|m| m.mnum).find(|s| s.info().class == "NYMPH")
+    }
+
     /// Whether the nearest of a kind to a square is peaceful, and no pet.
     pub fn peaceful(&self, species: Species, to: Square) -> bool {
         let his = self.list.values().filter(|m| m.mnum == Some(species));

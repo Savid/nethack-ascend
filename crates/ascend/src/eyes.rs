@@ -365,7 +365,9 @@ impl Eyes {
                 }
                 if let Some(g) = self.levels.get_mut(&self.place).filter(|_| !self.now.swallowed) {
                     let mut news = News::default();
-                    Arc::make_mut(g).observe(view, &mut news);
+                    let g = Arc::make_mut(g);
+                    g.observe(view, &mut news);
+                    locked(view, g, &mut news, self.now.at, &self.late);
                     g.tell(&news, false, row);
                 }
             }
@@ -476,6 +478,9 @@ impl Eyes {
         let gone = |m: &String| VANISHED.iter().any(|words| m.contains(words));
         if !new_level && late.messages.iter().any(gone) {
             g.vanish(&mut news, self.now.at);
+        }
+        if !new_level {
+            locked(peek.view(), g, &mut news, self.now.at, &late);
         }
         // A step that takes no time and says nothing met rock.
         let still = !new_level && turns == 0 && before.at == self.now.at && late.messages.is_empty();
@@ -741,6 +746,22 @@ impl Eyes {
                 g.name_trap(news, at, kind);
             }
         }
+    }
+}
+
+/// Takes a `+` for the door it is once the game says that it is locked. One whose walls are not seen looks like a book on the floor, and
+/// the rules walked at one 9 times over, up to the question whether to unlock it.
+fn locked(view: &View, g: &mut Ground, news: &mut News, from: Square, late: &Late) {
+    let says = |m: &String| m.contains("door is locked");
+    if !late.messages.iter().any(says) {
+        return;
+    }
+    let shut: Vec<(u8, Pos)> = shown(from).neighbours().filter(|(_, p)| view.ch(*p) == '+').collect();
+    let step = late.keys.bytes().rev().find(|k| b"hjklyubn".contains(k));
+    let pointed = shut.iter().find(|(key, _)| Some(*key) == step);
+    let only = || shut.first().filter(|_| shut.len() == 1);
+    if let Some((_, at)) = pointed.or_else(only) {
+        g.door(news, square(*at));
     }
 }
 

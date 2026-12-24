@@ -17,10 +17,10 @@ use crate::look::{self, Onward};
 use crate::machine::Step;
 use crate::map::route::{Reach, route};
 use crate::map::{Level, Terrain, TrapKind};
-use crate::moves::{back, follow, jump, land, steady, take_out, walk};
+use crate::moves::{back, follow, jump, land, sit_out, steady, take_out, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::{Bless, Item, State, Tries};
+use crate::state::{Bless, Item, Prop, State, Tries};
 use crate::text::{Conditions, Hunger, Said};
 
 /// What a wish may come from where the hero stands.
@@ -431,7 +431,7 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
     let fit = |s: &Square| level.trap(*s).is_none() && !level.shop(*s) && !beside(s, Terrain::Lava);
     let far = |s: &Square| near.cost(*s);
     // Blind on a level it has not seen, it digs where it stands.
-    let under = Some(g.state.hero.at).filter(|s| level.terrain(*s) == Terrain::Unseen);
+    let under = Some(g.state.hero.at).filter(|s| matches!(level.terrain(*s), Terrain::Unseen | Terrain::Rock));
     let floor = level
         .squares(Terrain::Floor)
         .chain(under)
@@ -526,9 +526,15 @@ pub async fn gamble(g: &mut Game, from: Source, wish: Wish, wants: fn(&State, Wi
         if !matches!(from, Source::Smoky(_)) {
             land(g).await?;
             if g.state.hero.is(Conditions::LEVITATING) {
-                let at = g.state.spot();
-                give_up(&mut g.state, at);
-                break;
+                if g.state.pack.gives(Prop::Levitation) {
+                    let at = g.state.spot();
+                    give_up(&mut g.state, at);
+                    break;
+                }
+                // A potion's wears off.
+                meet(g).await?;
+                sit_out(g, 20).await?;
+                continue;
             }
         }
         if round(g, from, wish).await? > 0 {

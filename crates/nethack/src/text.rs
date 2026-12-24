@@ -152,6 +152,8 @@ pub enum Said {
     CursesLifted,
     /// The Book of the Dead is cursed: nothing of it can be read on the vibrating square.
     Scrambled,
+    /// No bag opens: the weapon and the shield are both cursed to the hero's hands.
+    HandsStuck,
     /// A drum of earthquake shook the ground.
     Rumbled,
     /// Or only made a noise, with no charge left.
@@ -178,7 +180,7 @@ pub enum Said {
     Sank(Option<Species>),
     /// The Wizard made another of himself.
     Doubled,
-    /// It read a scroll of teleportation.
+    /// It read a scroll of teleportation, or one that may be.
     Scrolled(Option<Species>),
     /// It read one, and is still there.
     Stayed,
@@ -191,6 +193,10 @@ pub enum Said {
     Wielded {
         what: String,
         by: Option<Species>,
+    },
+    /// The hero's weapon fell: under who has the whip that pulled it, or at the hero's feet.
+    Disarmed {
+        under: Option<Species>,
     },
     /// Someone took what the words name.
     Stole {
@@ -258,6 +264,7 @@ const WORDS: &[(&str, Said)] = &[
     ("You feel like someone is helping you", Said::CursesLifted),
     ("You feel in touch with the Universal Oneness", Said::CursesLifted),
     ("runes appear scrambled", Said::Scrambled),
+    ("You have no free hand", Said::HandsStuck),
     ("Book seems to be ignoring you", Said::Scrambled),
     ("thunderous rolling", Said::Rumbled),
     ("You beat a deafening row", Said::Deafening),
@@ -370,8 +377,13 @@ impl Said {
         if let Some((who, _)) = s.split_once(" escapes downstairs") {
             return Some(Said::Sank(species(who)));
         }
-        if let Some((who, _)) = s.split_once(" reads a scroll of teleportation") {
-            return Some(Said::Scrolled(species(who)));
+        if let Some((who, what)) = s.split_once(" reads ")
+            && what.contains("scroll")
+        {
+            // A Priest is told of its curse, and a hero who does not know its kind of its label. Whoever reads one to get away and is
+            // still there has read another.
+            let other = what.contains("scroll of ") && !what.contains("teleportation");
+            return (!other).then(|| Said::Scrolled(species(who)));
         }
         if s.ends_with(" shudders for a moment.") || s.ends_with(" from teleporting!") {
             return Some(Said::Stayed);
@@ -387,6 +399,16 @@ impl Said {
                 what: what.to_owned(),
                 by: species(by),
             });
+        }
+        if s.starts_with("You find you must drop your ") || s == "You drop your gloves and weapon!" {
+            return Some(Said::Disarmed { under: None });
+        }
+        if let Some((who, what)) = s.split_once(" yanks ") {
+            return match species(who) {
+                _ if !what.contains(" from your ") => Some(Said::Disarmed { under: None }),
+                None => None,
+                under => Some(Said::Disarmed { under }),
+            };
         }
         for steals in [" steals ", " snatches ", " stole "] {
             if let Some((by, what)) = s.split_once(steals) {

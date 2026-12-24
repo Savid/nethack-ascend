@@ -17,7 +17,7 @@ use nethack::race::Race;
 use nethack::race::watch::Course;
 use nethack::rules::*;
 use nethack::ruleset::{ANY, ONE_LIFE, Ruleset};
-use nethack::state::{Artifact, Bless, Item, Prop, Relics, State, Worn};
+use nethack::state::{Alignment, Artifact, Bless, Item, Prop, Relics, State, Worn};
 use nethack::text::{Conditions, Hunger};
 use proptest::prelude::*;
 
@@ -783,4 +783,110 @@ proptest! {
             run.games.insert(ended, Line { origin, ..game(r.state, line.seat.0, 1) });
         }
     }
+}
+
+/// Only words tell where a sword went. A Priest's was pulled to her feet by a whip, and she fought on above it with bare hands; a nymph
+/// who had a Rogue's fell to a ray, and he walked over it. Another's boots went the same way.
+#[test]
+fn what_was_taken_is_found_by_the_words_for_it() {
+    let (at, beside) = (Square::new(9, 9), Square::new(10, 9));
+    let (sword, boots) = ("a silver saber named Grayswandir", "a +4 pair of speed boots");
+    for (who, words, lies) in [
+        ("Olog-hai", "yanks Grayswandir to the floor!", vec![(1, at)]),
+        ("Olog-hai", "yanks Grayswandir from your hand!", vec![(1, beside)]),
+        ("Olog-hai", "snatches a silver saber named Grayswandir!", vec![]),
+        (
+            "Olog-hai",
+            "snatches a silver saber named Grayswandir!/You kill the Olog-hai!",
+            vec![(1, beside)],
+        ),
+        (
+            "water nymph",
+            "smiles./She stole a silver saber named Grayswandir./The water nymph steals a +4 pair of speed boots!/You kill the water nymph!",
+            vec![(1, beside), (2, beside)],
+        ),
+        (
+            "water nymph",
+            "smiles./She stole a looking glass./You kill the water nymph!",
+            vec![],
+        ),
+    ] {
+        let mut s = State::default();
+        s.hero.alignment = Alignment::Chaotic;
+        let kind = Species::named(who).expect("a kind").0;
+        let (saber, shoes) = (Kind::SILVER_SABER.0, Kind::SPEED_BOOTS.0);
+        let mon = format!(r#""i":{},"mnum":{kind}"#, beside.cell());
+        let pack = format!(
+            r#"{{"n":1,"let":"a","name":"{sword} (weapon in right hand)","cls":")","kind":{saber},"art":1,"worn":256}},
+                {{"n":2,"let":"b","name":"{boots} (being worn)","cls":"[","kind":{shoes},"worn":32}}"#
+        );
+        s.take(view(
+            5,
+            &format!(r#""whole":1,"hero":{{"x":9,"y":9,"dn":0,"dl":1}},"mon":[{{{mon}}}],"inv":[{pack}]"#),
+        ));
+        let said: Vec<String> = (format!("The {who} {words}").split('/'))
+            .map(|w| format!(r#"[6,"{w}"]"#))
+            .collect();
+        s.take(view(6, &format!(r#""said":[{}]"#, said.join(","))));
+        let fell = s.dropped.iter().map(|(q, i)| (i.id, q.at));
+        assert_eq!(fell.collect::<Vec<_>>(), lies, "{words}");
+    }
+    // One who pulls it from a square not known yet stands on it, and it shows once he is off it.
+    let (mut s, saber) = (State::default(), Kind::SILVER_SABER.0);
+    s.hero.alignment = Alignment::Chaotic;
+    let troll = Species::named("Olog-hai").expect("a kind").0;
+    let (far, near) = (Square::new(12, 9).cell(), beside.cell());
+    for rest in [
+        format!(
+            r#""whole":1,"hero":{{"x":9,"y":9,"dn":0,"dl":1}},"mon":[{{"i":{far},"mnum":{troll}}}],"inv":[
+                {{"n":1,"let":"a","name":"{sword} (weapon in right hand)","cls":")","kind":{saber},"look":{saber},"art":1,"worn":256}}]"#
+        ),
+        format!(
+            r#""said":[[6,"The Olog-hai yanks Grayswandir from your hand!"]],"gone":[{far}],"mon":[{{"i":{near},"mnum":{troll}}}],"less":[1]"#
+        ),
+    ] {
+        s.take(view(6, &rest));
+    }
+    assert_eq!((s.taken.len(), s.dropped.len()), (1, 0));
+    s.take(view(
+        7,
+        &format!(r#""gone":[{near}],"mon":[{{"i":{far},"mnum":{troll}}}],"top":[[{near},{saber}]]"#),
+    ));
+    assert_eq!(s.fallen_sword(), Some(beside));
+}
+
+/// A Barbarian had the Amulet back from the Wizard together with a plastic one, took that for the real one, and eight copies left the
+/// dungeon with it and ended. The real one goes into no bag.
+#[test]
+fn what_goes_in_the_bag_is_not_the_amulet() {
+    let look = Kind::AMULET_OF_YENDOR.0;
+    let named = |n: u32| format!(r#"{{"n":{n},"let":"{n}","name":"the Amulet of Yendor","cls":"\"","look":{look}}}"#);
+    let bag = |held: &str| {
+        let kind = Kind::BAG_OF_HOLDING.0;
+        format!(
+            r#"{{"n":9,"let":"b","name":"a bag of holding","cls":"(","kind":{kind},"look":{kind},"contents":[{held}]}}"#
+        )
+    };
+    let said = r#""whole":1,"said":[[5,"The Amulet is bestowing a wish upon you!"]]"#;
+    let real = |s: &State| -> Vec<u32> {
+        let real = s.pack.all().filter(|i| i.kind == Kind::AMULET_OF_YENDOR);
+        real.filter_map(|i| i.letter?.to_digit(10)).collect()
+    };
+    let mut s = State::default();
+    s.take(view(5, &format!(r#"{said},"inv":[{},{}]"#, named(1), bag(""))));
+    s.take(view(6, r#""less":[1]"#));
+    // Both come back in one row, and the first is taken for what the thief had.
+    s.take(view(7, &format!(r#""inv":[{},{}]"#, named(2), named(3))));
+    assert_eq!(real(&s), [2]);
+    s.take(view(8, &format!(r#""less":[2],"inv":[{}]"#, bag(&named(2)))));
+    assert_eq!(real(&s), [3]);
+    // One that comes back alone may be of plastic too: then the thief still has the real one.
+    s.take(view(9, r#""less":[3]"#));
+    s.take(view(10, &format!(r#""inv":[{}]"#, named(4))));
+    assert_eq!(real(&s), [4]);
+    s.take(view(
+        11,
+        &format!(r#""less":[4],"inv":[{}]"#, bag(&[named(2), named(4)].join(","))),
+    ));
+    assert!(!s.pack.relics().amulet && s.robbed.iter().any(|i| i.kind == Kind::AMULET_OF_YENDOR));
 }

@@ -20,7 +20,7 @@ pub use hero::{Alignment, Deed, Hero, Prop};
 pub use pack::{Artifact, Bless, Item, Pack, Relics, Wished, Worn};
 
 use crate::data::role::Role;
-use crate::data::{Kind, Species};
+use crate::data::{Kind, Slot, Species};
 use crate::geom::{Branch, Place, Spot, Square};
 use crate::guard::kept;
 use crate::guard::keys::{self, Aim, Command, Verb};
@@ -77,6 +77,9 @@ pub struct State {
     pub robbed: Vec<Item>,
     /// Those of them that fell beside the hero.
     pub dropped: Vec<(Spot, Item)>,
+    /// What the words said somebody took, and who, till one of the kind dies.
+    #[serde(default)]
+    pub taken: Vec<(Species, Item)>,
     pub wishes: Wishes,
     /// The goals reached, which what they were reached with may be spent on: none is ever worked toward twice.
     pub reached: BTreeSet<Goal>,
@@ -164,7 +167,7 @@ impl State {
     /// last known of them stands.
     pub fn read(&mut self, mut a: Answer) {
         self.called = false;
-        let well = !self.hero.is(Conditions::SICK);
+        let before = self.hero.conditions;
         for row in a.rows {
             self.take(row);
         }
@@ -187,7 +190,11 @@ impl State {
         // heads by it, and by it again once it had poisoned them. So does Pestilence's touch, which NetHack always tells of.
         let cured = self.used.iter().find(|u| matches!(u.how, Use::Cure)).map(|u| u.id);
         let touched = || self.view.messages.iter().any(|m| m.contains("fever and chills"));
-        if well && self.hero.is(Conditions::SICK) && cured.is_some() && !touched() {
+        // It makes ill one time in seven. The others blind, confuse, stun or bring visions, as much else does: a Knight whose things
+        // Ixoth had cursed cleared his head with it for 200 s.
+        let new = self.hero.conditions.beyond(before);
+        let ails = new.has(Conditions::SICK) || self.hero.cursed_turn.is_some() && new.has(Conditions::CURABLE);
+        if ails && cured.is_some() && !touched() {
             self.pack.learn(|i| {
                 if Some(i.id) == cured {
                     i.bless = Bless::Cursed;
@@ -363,9 +370,16 @@ impl State {
         let gone = |i: &&Item| i.count == 1 && self.pack.all().all(|n| n.id != i.id) && kept(self, i);
         let gone: Vec<Item> = old.all().filter(gone).cloned().collect();
         self.robbed.extend(gone);
+        // What it had back was of plastic: the thief has the real one still.
+        let had = |p: &Pack| p.all().find(|i| i.kind == Kind::AMULET_OF_YENDOR).cloned();
+        let fake = |i: &Item| self.pack.all().any(|n| n.id == i.id);
+        if let (Some(real), None) = (had(&old).filter(fake), had(&self.pack)) {
+            self.robbed.push(Item { id: u32::MAX, ..real });
+        }
         let back = &self.pack;
         self.robbed.retain(|r| back.all().all(|i| i.id != r.id));
         self.dropped.retain(|(_, d)| back.all().all(|i| i.id != d.id));
+        self.taken.retain(|(_, t)| back.all().all(|i| i.id != t.id));
         self.legs.holders.retain(|h| !back.holds(h.relic));
     }
 
@@ -395,6 +409,14 @@ impl State {
                 Said::CursesLifted => self.uncursed(),
                 Said::Scrambled => self.pack.learn(|i| {
                     if i.kind == Kind::SPE_BOOK_OF_THE_DEAD {
+                        i.bless = Bless::Cursed;
+                    }
+                }),
+                // Monsters curse what she holds untold. An Archeologist and a Barbarian asked the bag again and again till they were
+                // given up.
+                Said::HandsStuck => self.pack.learn(|i| {
+                    let shield = i.on() && i.kind.info().slot == Some(Slot::Shield);
+                    if shield || i.worn.has(Worn::WIELDED) {
                         i.bless = Bless::Cursed;
                     }
                 }),
@@ -459,8 +481,30 @@ impl State {
                     let at = self.spot();
                     self.legs.taken(&what, by, at, false);
                 }
-                Said::Stole { what, by: Some(by) } => {
+                // Heard late, it lies on the level she has left.
+                Said::Disarmed { .. } if self.shown.unsure => {}
+                Said::Disarmed { under } => {
+                    let to = self.hero.at;
+                    let at = under.map_or(Some(to), |s| self.around.nearest(s, to).filter(|q| q.beside(to)));
+                    if let Some(lost) = self.weapon_lost().cloned() {
+                        match (at, under) {
+                            (Some(at), _) => self.dropped.push((Spot { at, ..self.spot() }, lost)),
+                            // Nobody knows where he stands, as with a menu over the map, and it lies under him till he is off it. A horned
+                            // devil had a Samurai's Excalibur so while she was at her bag, and she was given up two turns later.
+                            (None, Some(by)) => self.taken.push((by, lost)),
+                            (None, None) => {}
+                        }
+                    }
+                }
+                // "She stole" it: the nymph beside the hero.
+                Said::Stole { what, by } => {
+                    let Some(by) = by.or_else(|| self.around.nymph(self.hero.at)) else {
+                        continue;
+                    };
                     let at = self.spot();
+                    if let Some(lost) = self.lost(&what).filter(|_| !self.shown.unsure) {
+                        self.taken.push((by, lost.clone()));
+                    }
                     self.legs.taken(&what, by, at, true);
                 }
                 Said::Wielded { what, by: Some(by) } if what.contains("Tsurugi of Muramasa") => {
@@ -524,7 +568,31 @@ impl State {
             at = seen.at;
         }
         self.legs.felled(species, at);
+        let his = self.taken.extract_if(.., |(thief, _)| *thief == species);
+        self.dropped.extend(his.map(|(_, lost)| (at, lost)));
         self.kills.push(Kill { species, turn, at });
+    }
+
+    /// The weapon it wielded. Only the words tell that it fell or was taken, and the pack still has it till the next look.
+    fn weapon_lost(&self) -> Option<&Item> {
+        let had = self.pack.wielded().into_iter().chain(self.robbed.iter().rev());
+        had.filter(|i| self.is_weapon(i)).find(|i| self.unmarked(i))
+    }
+
+    /// What the hero keeps by these words, such as "a +4 pair of speed boots".
+    fn lost(&self, words: &str) -> Option<&Item> {
+        let bare = ["a ", "an ", "the "]
+            .iter()
+            .find_map(|a| words.strip_prefix(a))
+            .unwrap_or(words);
+        let had = self.pack.items.iter().chain(self.robbed.iter().rev());
+        had.filter(|i| kept(self, i) && i.name.contains(bare))
+            .find(|i| self.unmarked(i))
+    }
+
+    fn unmarked(&self, i: &Item) -> bool {
+        let taken = self.taken.iter().map(|(_, t)| t);
+        self.dropped.iter().map(|(_, d)| d).chain(taken).all(|d| d.id != i.id)
     }
 
     /// Takes back a death that an amulet of life saving undid. Lord Surtur's Bell was looked for on the floor while he fought on.

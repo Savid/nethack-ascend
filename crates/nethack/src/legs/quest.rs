@@ -118,14 +118,15 @@ pub async fn bell(g: &mut Game) -> Result<(), Halt> {
             }
         }
         nemesis(g).await?;
-        // Its ring left in the open pack burned up in Vlad's Tower.
-        unsteer(g, None).await?;
     }
     let bell = BELL.info();
     let names = [bell.name, bell.look, g.state.hero.role.info().relic];
     for _ in 0..12 {
         if g.state.pack.holds(BELL) {
             g.state.legs.hunt = None;
+            // Its ring left in the open pack burned up in Vlad's Tower. As a Priest put it away beside the Bell, an elf's wand of
+            // teleportation sent both of them off.
+            unsteer(g, None).await?;
             return Ok(());
         }
         let holder = g.state.legs.holder(BELL).filter(|h| h.dead || h.species != who);
@@ -152,7 +153,6 @@ pub async fn bell(g: &mut Game) -> Result<(), Halt> {
                 .filter(|_| cut_off(&g.state, at.at));
             let Some(to) = to else { break };
             hop(g, to).await?;
-            unsteer(g, None).await?;
         }
         if !recover(g, BELL, &names, at.at, '(', true).await? {
             break;
@@ -394,11 +394,12 @@ async fn nemesis(g: &mut Game) -> Result<(), Halt> {
         }
     }
     let stand = stairs_up(&g.state).filter(|_| stands);
+    let mut comes = true;
     if let Some(up) = stand
         && g.state.hero.at != up
     {
         if bottom {
-            rouse(g, who).await?;
+            comes = rouse(g, who).await?;
         }
         if done(&g.state) {
             return Ok(());
@@ -419,7 +420,7 @@ async fn nemesis(g: &mut Game) -> Result<(), Halt> {
         let gain = move |t: &Tried<()>| if t.state.killed(who).is_some() { KILL } else { 0 };
         for _ in 0..3 {
             let left = g.state.sighting(who).is_none_or(|s| s.at.place != place);
-            if done(&g.state) || left {
+            if done(&g.state) || left || !comes {
                 break;
             }
             match g
@@ -566,8 +567,9 @@ fn stairs_up(s: &State) -> Option<Square> {
     seen.or_else(|| post(s, "up", &[]))
 }
 
-/// Stays by him until he moves. A hero gone before that waited for him on the stairs in vain.
-async fn rouse(g: &mut Game, who: Species) -> Result<(), Halt> {
+/// Stays by him until he moves. A hero gone before that waited for him on the stairs in vain. Says whether it saw him: an Archeologist
+/// made him out only as she landed by him, and waited on the stairs for 150 turns.
+async fn rouse(g: &mut Game, who: Species) -> Result<bool, Halt> {
     let mut first = None;
     for _ in 0..8 {
         let s = &g.state;
@@ -592,7 +594,7 @@ async fn rouse(g: &mut Game, who: Species) -> Result<(), Halt> {
             walk_until(g, at, "the Quest's nemesis", |s| s.hero.at != from).await?;
         }
     }
-    Ok(())
+    Ok(first.is_some())
 }
 
 /// Fights him from the stairs.

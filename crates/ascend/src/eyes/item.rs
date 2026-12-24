@@ -352,9 +352,9 @@ impl Thing {
         }
         t.stem = SINGLE.get(s).map_or(s, String::as_str).to_owned();
         t.names(s);
-        // An enchantment or charge that shows makes "uncursed" needless, but on armor and rings.
-        let needless = t.spe.is_some() && !matches!(t.kind.class(), Class::Armor | Class::Ring);
-        if t.bless.is_none() && (needless || priest) {
+        // Of one whose enchantment or charge shows the game leaves "uncursed" out, and says as little of one cursed since. The rules take
+        // it for what it was.
+        if t.bless.is_none() && priest {
             t.bless = Some(0);
         }
         if worn {

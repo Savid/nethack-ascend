@@ -19,6 +19,8 @@ pub struct Game {
     pub state: State,
     /// Whether it is a copy that only fights, and makes none of its own ([`Game::rehearse`]).
     pub copy: bool,
+    /// How many times [`crate::moves::steady`] is within itself.
+    pub(crate) nested: u8,
     /// Whether it is thrown away once it has shown what it came to, as every copy is.
     pub(crate) thrown: bool,
     /// What the levels showed the copies that have come back.
@@ -98,6 +100,7 @@ impl Game {
         Game {
             machine,
             clock,
+            nested: 0,
             state,
             copy: false,
             thrown: false,

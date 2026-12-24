@@ -249,6 +249,8 @@ pub async fn play(game: rules::Game<State>, ask: Ask) -> Turn<State> {
     }
     let before = g.state.clone();
     let varied = vary(&mut g).await;
+    // Those keys begin the course anew.
+    g.state.course.armed = before.has_sword();
     let mut came = match read(&g.state, &ask) {
         _ if varied.is_err() => varied,
         Asked::Raw(r) => g.play(r).await,

@@ -543,20 +543,18 @@ async fn water(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     Ok(())
 }
 
-/// Drinks the potions of full healing, but for two, before the Plane of Water turns them to water. Each raises the most HP by 8, and
-/// winners of races came here with a dozen, to cross the Astral Plane with none and 60% of their HP.
+/// Drinks the potions of full healing before the Plane of Water turns them to water. Each raises the most HP by 8, and winners of
+/// races came here with a dozen, to cross the Astral Plane with none and 60% of their HP. Two were kept for the way, and in 29 of 30
+/// wins they were water by its end.
 async fn drink_healing(g: &mut Game) -> Result<(), Halt> {
-    const LEFT: u32 = 2;
     let is = |i: &Item| i.kind == Kind::POT_FULL_HEALING && !i.cursed();
     // Hands that are both cursed to what they hold open no bag.
     match take_out(g, is, u32::MAX).await {
         Ok(_) | Err(Halt::Stopped(_)) => {}
         Err(halt) => return Err(halt),
     }
-    if let Some((letter, count)) = g.state.pack.find(is).and_then(|i| Some((i.letter?, i.count)))
-        && count > LEFT
-    {
-        g.keys(format!(r"q{letter}\e").repeat((count - LEFT) as usize)).await?;
+    if let Some((letter, count)) = g.state.pack.find(is).and_then(|i| Some((i.letter?, i.count))) {
+        g.keys(format!(r"q{letter}\e").repeat(count as usize)).await?;
     }
     Ok(())
 }

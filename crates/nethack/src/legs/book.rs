@@ -161,7 +161,7 @@ impl State {
 }
 
 /// Whether water or lava lies beside a square.
-fn by_water(level: Option<&Level>, at: Square) -> bool {
+pub fn by_water(level: Option<&Level>, at: Square) -> bool {
     let wet = |l: &Level, q: Square| matches!(l.terrain(q), Terrain::Water | Terrain::Lava);
     level.is_some_and(|l| at.around().any(|(_, n)| wet(l, n)))
 }

@@ -167,6 +167,21 @@ impl State {
         Some(format!("z{}{}", wand.letter?, dir.key()))
     }
 
+    /// The keys that zap a nymph awake with death before she comes near, and whoever robbed the hero. A Rogue saw one for 38
+    /// turns, 2 to 8 squares off, with two such wands, and walked on till she had it. One asleep wakes on one turn in 350, however
+    /// near the hero passes.
+    pub fn thief_ray(&self) -> Option<String> {
+        const LAST: u32 = 3;
+        self.foes_in(RAY).find_map(|m| {
+            let keep = match m.class() {
+                _ if self.took(m).is_some() => LAST,
+                "NYMPH" if !m.still && !m.name.is_empty() => RAYS_KEPT,
+                _ => return None,
+            };
+            self.death_ray(m.at, keep)
+        })
+    }
+
     /// Whether one of a kind is in view, `r` squares off at most.
     pub fn sees(&self, kind: Species, r: u8) -> bool {
         let near = |at: Square| at.dist(self.hero.at) <= r;

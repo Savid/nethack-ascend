@@ -13,6 +13,7 @@ use crate::fight::fight;
 use crate::geom::{Branch, Dir, Place, Spot, Square};
 use crate::guard::{self, Refusal, prayer_heard};
 use crate::kit::{Phase, Wish};
+use crate::legs::book::by_water;
 use crate::legs::fit::{Chore, dress};
 use crate::legs::stock::{Buy, answer, asked, dig, gamble};
 use crate::look::{self, look_about, toward};
@@ -23,9 +24,14 @@ use crate::proto::Request;
 use crate::proto::reply::{self, Monster};
 use crate::proto::request::{STEPS, WAIT};
 use crate::push::{gloves, held, lift_curses, lifts, unburden, uncurse};
+use crate::state::foes::RAY;
 use crate::state::{Artifact, Bless, Item, Prop, State, Worn};
 use crate::text::{Conditions, Hunger, Load, Said};
 
+/// The charges of its wand of digging that a hero with a pick keeps for the trees before a Ranger's leader and the rock of the Plane
+/// of Earth. It takes a new wand for six where it may hold four. Three winners of five races came to Earth with none left, and dug
+/// for 2 to 4 s where the others took half a second.
+const KEPT: u32 = 4;
 const DRINKS: [Kind; 3] = [Kind::POT_FULL_HEALING, Kind::POT_EXTRA_HEALING, Kind::POT_HEALING];
 
 impl State {
@@ -226,12 +232,11 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         // Not a wand in the Quest, where the guard refuses its zap at a wall: two walks, to Neferet and to the Dark One,
         // stood at "the Quest's walls do not dig" for 112 and 138 s.
         let digger = g.state.digger();
-        // Nor where it holds a pick. A wand has four charges at the least, which are for the trees before a Ranger's leader and the rock
-        // of the Plane of Earth: three winners of five races came there with none, and dug for 2 to 4 s where the others took half
-        // a second.
+        // Nor its last charges where it holds a pick.
         let clings = g.state.pack.wielded().is_some_and(|i| i.cursed() && !i.kind.digs());
         let picks = (pick.is_some() || bagged && g.state.pack.free_hand()) && !clings;
-        let wand = digger.filter(|_| !picks && !g.state.in_branch(Branch::Quest));
+        let spare = !picks || g.state.pack.charges(Kind::WAN_DIGGING) > KEPT;
+        let wand = digger.filter(|_| spare && !g.state.in_branch(Branch::Quest));
         let by = |way: Way| route(level, at, to, &way);
         let on_foot = Way {
             refused: &refused,
@@ -467,7 +472,21 @@ async fn step_on(g: &mut Game) -> Result<(), Halt> {
 }
 
 /// Makes the hero fit to go on: answers what it is asked, drinks, eats, and fights what stands beside it.
+///
+/// Some of that walks, and every walk begins with this. Two rules called each other so with no key sent between, till the stack ran out
+/// and took every seat of the race down.
 pub async fn steady(g: &mut Game) -> Result<(), Halt> {
+    const DEEP: u8 = 8;
+    if g.nested >= DEEP {
+        return Ok(());
+    }
+    g.nested += 1;
+    let done = settle(g).await;
+    g.nested -= 1;
+    done
+}
+
+async fn settle(g: &mut Game) -> Result<(), Halt> {
     // Blind or stunned beside the Quest's nemesis, a line walked on under his blade.
     let mut cures = 4;
     for _ in 0..12 {
@@ -481,6 +500,9 @@ pub async fn steady(g: &mut Game) -> Result<(), Halt> {
         if g.state.view.prompt.is_some() || g.state.view.status.is_none() {
             g.keys(r"\e").await?;
             continue;
+        }
+        if g.state.lost_sword() {
+            return Err(Stop::Lacks("its sword".to_owned()).into());
         }
         // It takes 4 to 7 steps to climb out of lava, and 12 to 15 turns to go under. Two of a Monk's lines, knocked in, fought on
         // where they stood until they were gone.
@@ -511,6 +533,26 @@ pub async fn steady(g: &mut Game) -> Result<(), Halt> {
             heal(g).await?;
             continue;
         }
+        // Ten turns make the hero a green slime, which no horn stops. Fire does. One below half her HP rested
+        // till she was one.
+        if g.state.hero.is(Conditions::SLIMED) && cures > 0 {
+            cures -= 1;
+            if burn(g).await? {
+                continue;
+            }
+        }
+        if g.state.hero.is(Conditions::SLIMED)
+            && let Some(dir) = g.state.to_fire()
+        {
+            match dir {
+                Some(dir) => {
+                    g.keys(dir.key()).await?;
+                    g.answer("Really step", "y").await?;
+                }
+                None => g.keys(r"#sit\r").await?,
+            }
+            continue;
+        }
         if g.state.weary() {
             let count = 200;
             g.play(Request::Rest { count, near: Some(3) }).await?;
@@ -538,13 +580,6 @@ pub async fn steady(g: &mut Game) -> Result<(), Halt> {
             };
             if let Some(l) = letter {
                 g.keys(format!("z{l}{}", dir.key())).await?;
-                continue;
-            }
-        }
-        // Ten turns make the hero a green slime, which no horn stops. Fire does.
-        if g.state.hero.is(Conditions::SLIMED) && cures > 0 {
-            cures -= 1;
-            if burn(g).await? {
                 continue;
             }
         }
@@ -596,6 +631,10 @@ pub async fn steady(g: &mut Game) -> Result<(), Halt> {
             }
             continue;
         }
+        if let Some(keys) = g.state.thief_ray() {
+            g.keys(keys).await?;
+            continue;
+        }
         // A crowd that comes at once lets no leg begin. Dragons threw a Healer into the water round the Cyclops, and 7 tries of 39
         // were lost, most to scrolls gone blank.
         if cures > 0
@@ -627,9 +666,15 @@ pub async fn steady(g: &mut Game) -> Result<(), Halt> {
                     continue;
                 }
                 let hp = g.state.floor();
+                // A thief that comes up goes first, which eight blows at another would not see.
+                let count = if g.state.foes().any(|m| m.steals() && !m.still) {
+                    1
+                } else {
+                    8
+                };
                 g.play(Request::Fight {
                     direction: dir,
-                    count: 8,
+                    count,
                     hp,
                 })
                 .await?;
@@ -642,24 +687,39 @@ pub async fn steady(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
-/// Picks up again what a thief had when it died beside the hero. Says whether there was any. A Rogue's nymphs took his shield, his
-/// cloak and his sword in every race, and he left the shield a step away and was let into no level of Gehennom without it. The
-/// sword is walked back to.
+/// Picks up again what a thief had when it died, by a blow beside the hero or by a ray from where she stood. Says whether there was
+/// any. A Rogue's nymphs took his shield, his cloak and his sword in every race, and he left the shield a step away and was let into
+/// no level of Gehennom without it. The sword is walked back to.
 fn regain(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
     async move {
         let hero = g.state.spot();
         let from = hero.at;
-        let near = |(q, _): &&(Spot, Item)| q.place == hero.place && q.at.dist(from) <= 1;
+        let near = |(q, _): &&(Spot, Item)| q.place == hero.place && q.at.dist(from) <= RAY;
         let beside = g.state.dropped.iter().rev().find(near).map(|(q, _)| q.at);
         let sword = g.state.fallen_sword().is_some();
-        let Some(at) = g.state.fallen_sword().or(beside).filter(|_| !g.state.hero.floats()) else {
+        let Some(at) = g.state.fallen_sword().or(beside) else {
             return Ok(false);
         };
+        if g.state.hero.floats() {
+            // A Priest put the ring on for a crowd by water as a whip pulled her sword to her feet, and fought on above it with bare
+            // hands for 65 turns.
+            let level = g.state.level();
+            let dry = [from, at].iter().all(|q| !by_water(level, *q));
+            // To land from there she would walk off first, and the walk begins with what fights her way here.
+            let dry = dry && !drowns(g.state.underfoot()) && !g.state.on_portal();
+            if !(sword && dry && at.dist(from) <= 1) {
+                return Ok(false);
+            }
+            land(g).await?;
+            if g.state.hero.floats() || g.state.hero.at != from {
+                return Ok(false);
+            }
+        }
         let here = Spot { at, ..hero };
         let far = at.dist(from) > 1;
         let fell: Vec<_> = g.state.dropped.extract_if(.., |(q, _)| *q == here).collect();
         if far {
-            match walk(g, at, "the sword").await {
+            match walk(g, at, "what was stolen").await {
                 Err(Halt::Stopped(_)) => return Ok(false),
                 came => came?,
             }
@@ -703,6 +763,12 @@ impl State {
         self.fallen_sword().filter(near)
     }
 
+    /// Whether it may be who has something of the hero's, and whether that is the sword.
+    pub fn took(&self, m: &Monster) -> Option<bool> {
+        let had = self.taken.iter().filter(|(thief, _)| m.is(&[*thief]));
+        had.map(|(_, i)| self.is_weapon(i)).max()
+    }
+
     /// Where one better than it holds lies on its level, till it was looked for there.
     pub fn fallen_sword(&self) -> Option<Square> {
         let held = self.pack.all().filter_map(|i| self.blade_rank(i)).min();
@@ -724,6 +790,21 @@ impl State {
         let dry = |q: Square| level.terrain(q) == Terrain::Floor && self.monster_at(q).is_none();
         let mut around = self.hero.at.around().filter(|_| self.in_lava());
         around.find(|(_, q)| dry(*q)).map(|(dir, _)| dir)
+    }
+}
+
+impl State {
+    /// The next step to a fire trap she knows, `None` on it, for a hero with no other fire to burn slime off by. A Priest was slimed a
+    /// step from one she had just come through.
+    pub fn to_fire(&self) -> Option<Option<Dir>> {
+        /// Slime leaves ten turns, and one step in five over a trap that is known sets it off for nothing.
+        const REACH: usize = 6;
+        let level = self.level().filter(|_| !self.hero.floats())?;
+        let held = [self.spared(), self.foes().map(|m| m.at).collect()].concat();
+        let fires = level.traps.iter().filter(|t| t.kind == TrapKind::Fire);
+        let ways = fires.filter_map(|t| route(level, self.hero.at, t.at, &self.way(&held)));
+        let way = ways.min_by_key(|w| w.len()).filter(|w| w.len() <= REACH)?;
+        Some(way.first().map(|(dir, _)| *dir))
     }
 }
 
@@ -757,7 +838,13 @@ pub fn beside(s: &State) -> Option<Dir> {
         .foes_in(1)
         .filter(|m| !s.spare(m))
         // A thief goes first: a nymph beside a kobold took Excalibur while he was struck.
-        .max_by_key(|m| (m.steals(), Some(m.at) == sword, m.species.map_or(0, |k| k.info().hit)))?;
+        .max_by_key(|m| {
+            (
+                m.steals() || s.took(m).is_some(),
+                Some(m.at) == sword,
+                m.species.map_or(0, |k| k.info().hit),
+            )
+        })?;
     at.toward(foe.at)
 }
 
@@ -919,6 +1006,10 @@ pub async fn take_out(g: &mut Game, is: impl Fn(&Item) -> bool, count: u32) -> R
     }
     let Some(key) = listed else {
         g.keys(r"\e\e\e").await?;
+        // Now she knows that her hands are cursed to what they hold.
+        if !g.state.pack.free_hand() {
+            return Ok(None);
+        }
         return Err(Stop::Stuck(format!("taking {} out of the bag", item.name)).into());
     };
     let n = if count < item.count {

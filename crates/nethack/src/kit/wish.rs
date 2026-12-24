@@ -83,11 +83,13 @@ impl Wish {
     /// The words worth a copy each, the likeliest to bring most first: the same wish on other dice. The game draws one for
     /// each "wet", which is a towel's, whatever the wish is for. One copy's 5 is another's 1, and a throne that vanished for
     /// one outlasts the next, which is all that sets apart those for a single thing. Two counts with as many of them get the
-    /// same roll, so most have a number of their own. The prompt takes 80 letters, which is eleven at the most.
+    /// same roll, where a 4 comes on five and six and a 5 on six alone. The prompt takes 80 letters, which is eleven at the most.
+    /// Asked for all of both, 40 heroes on the rig had their gear with 3.6 wishes fewer than when 14 copies asked, for 1% more
+    /// copies. The 4 in every way and the 5 in two saved none: most stacks were then a 4.
     /// Without `rerolls` each count is asked once, in plain words.
     pub fn asks(self, throne: bool, rerolls: bool) -> Vec<String> {
         let stack: &[(u32, Range<usize>)] = if rerolls {
-            &[(5, 0..9), (4, 9..12), (4, 0..2)]
+            &[(5, 0..12), (4, 0..12)]
         } else {
             &[(5, 0..1), (4, 0..1), (3, 0..1), (2, 0..1), (1, 0..1)]
         };

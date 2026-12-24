@@ -12,7 +12,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::proto::request::WAIT;
-use crate::state::{Bless, Item, State, Worn};
+use crate::state::{Bless, Deed, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 /// Steps of one request with something near, and with nothing.
@@ -350,7 +350,8 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
     pick_up(g, &["potion", "scroll"]).await?;
     bear(g).await?;
     // They are the ones it laid down, and it knows them for cursed. By the player's view a thing picked up again has a new number.
-    g.state.dropped.clear();
+    // Her sword may lie there too: a giant with a Valkyrie's died a step from her, and she forgot it over her load.
+    g.state.dropped.retain(|(_, d)| laid.iter().all(|was| was.id != d.id));
     g.state.pack.learn(|i| {
         let alike = |was: &&Item| (was.kind, &was.look, was.count) == (i.kind, &i.look, i.count);
         let new = !held.contains(&i.id);
@@ -608,7 +609,22 @@ pub async fn lift(g: &mut Game) -> Result<(), Halt> {
     if let Request::Send { guard, .. } = &mut take {
         guard.retain(|t| t == "wish for");
     }
-    g.play(take).await
+    let had = g.state.hero.did(Deed::Amulet);
+    g.play(take).await?;
+    // The Wizard's doubles drop plastic ones, and only the first time does the game say which is the Amulet.
+    if had { sort_amulets(g).await } else { Ok(()) }
+}
+
+/// Puts what may be the Amulet in the bag. The real one goes into none ("cannot be confined in such trappings"), and a plastic one
+/// does no harm there: eight copies had left the dungeon with one, and ended.
+async fn sort_amulets(g: &mut Game) -> Result<(), Halt> {
+    let pack = &g.state.pack;
+    let Some(bag) = pack.bag().and_then(|b| b.letter).filter(|_| pack.free_hand()) else {
+        return Ok(());
+    };
+    let doubtful = pack.items.iter().filter(|i| i.may_be_amulet() && !i.on());
+    let keys: String = doubtful.filter_map(|i| Some(format!("a{bag}s{}", i.letter?))).collect();
+    if keys.is_empty() { Ok(()) } else { g.keys(keys).await }
 }
 
 /// Wears these rings and no other, as far as they are held and curses allow.

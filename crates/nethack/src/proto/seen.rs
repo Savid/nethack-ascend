@@ -284,7 +284,7 @@ impl Thing {
     /// The name of an artifact that a rule asks for (`artilist.h`), "another" for any other.
     pub fn artifact(&self) -> Option<&'static str> {
         let relics = Role::ALL.iter().map(|r| r.info().relic);
-        let mut known = ["Excalibur", "Grayswandir"].into_iter().chain(relics);
+        let mut known = ["Excalibur", "Grayswandir", "Frost Brand"].into_iter().chain(relics);
         self.art?;
         Some(known.find(|a| self.name.contains(a)).unwrap_or("another"))
     }

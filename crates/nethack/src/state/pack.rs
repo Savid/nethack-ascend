@@ -97,6 +97,12 @@ impl Worn {
 }
 
 impl Item {
+    /// Whether it looks like the Amulet and has not shown yet that it is of plastic. One offered on the hero's own altar did, was
+    /// taken for the real one again and offered again, and that god killed every copy that came there, set after set.
+    pub fn may_be_amulet(&self) -> bool {
+        self.look == "Amulet of Yendor" && self.kind != Kind::FAKE_AMULET_OF_YENDOR
+    }
+
     /// Reads one, taken for `held` where the game has not told the hero of it.
     fn read(o: Thing, held: &impl Fn(&Thing) -> Held) -> Item {
         let taken = held(&o);
@@ -376,15 +382,16 @@ impl Pack {
     }
 
     /// Tells the Amulet from its imitations, which look the same: the game says when the hero takes it (`took`), and it is the one
-    /// the hero did not hold before.
+    /// the hero did not hold before. It goes into no bag, so what lies in one is of plastic.
     pub fn with_amulet(mut self, took: bool, before: &Pack, robbed: &[Item]) -> Pack {
+        let bagged = self.items.iter_mut().flat_map(|i| &mut i.contents);
+        bagged
+            .filter(|i| i.may_be_amulet())
+            .for_each(|i| i.kind = Kind::FAKE_AMULET_OF_YENDOR);
         let real = |i: &Item| i.kind == Kind::AMULET_OF_YENDOR;
         if took && !self.all().any(real) && !robbed.iter().any(real) {
             let old = |i: &&mut Item| before.all().any(|b| b.id == i.id);
-            // One offered on the hero's own altar is told to be of plastic. Taken for the real one again, it was offered again, and
-            // that god killed every copy that came there, set after set.
-            let may = |i: &&mut Item| i.look == "Amulet of Yendor" && i.kind != Kind::FAKE_AMULET_OF_YENDOR;
-            let such = self.items.iter_mut().filter(may);
+            let such = self.items.iter_mut().filter(|i| i.may_be_amulet());
             if let Some(i) = such.min_by_key(old) {
                 i.kind = Kind::AMULET_OF_YENDOR;
             }

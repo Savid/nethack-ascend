@@ -272,8 +272,8 @@ where
     const LANDINGS: usize = 48;
     /// How long it looks before it begins on no other level.
     const WHILE: Duration = Duration::from_secs(40);
-    /// How long it waits for room for copies.
-    const ROOM: Duration = Duration::from_secs(20);
+    // How long it waits for room for copies, less for fewer sets: the Wizard's Tower is looked for twice.
+    let wait = Duration::from_millis(2500) * sets as u32;
     const WHY: &str = "a look for a level";
     let began = g.clock.now();
     let mut set = 0;
@@ -287,7 +287,7 @@ where
             break;
         }
         if g.machine().room(WHY) == 0 {
-            if g.past(began, ROOM) {
+            if g.past(began, wait) {
                 break;
             }
             g.clock.sleep(SOON).await;
@@ -335,7 +335,7 @@ where
         };
         let best = copies.within(2 * SHORT).best(judge).await;
         // All of them were refused. Two games spent eight such sets in 0.4 s.
-        if landed == 0 && !g.past(began, ROOM) {
+        if landed == 0 && !g.past(began, wait) {
             g.clock.sleep(SOON).await;
             continue;
         }
