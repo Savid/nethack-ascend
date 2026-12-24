@@ -37,7 +37,7 @@ use own::Child;
 use race::{Race, play};
 use screen::vt::Vt;
 use system::{become_player, give_up_rights, running};
-use watch::{Hero, Watch, replay, themes};
+use watch::{Hero, Watch, replay, themes, words};
 
 const USAGE: &str = "\
 ascend                  starts NetHack with a random hero in this terminal,
@@ -76,7 +76,7 @@ More: https://github.com/Savid/nethack-ascend/blob/master/docs/more.md";
 const LAST: usize = 100;
 
 /// What stands in a game's terminal where that is handed back at a question or a --More--.
-const WAITS: &[u8] = b"\x1b[H\x1b[2JNetHack waits for a key: press Enter, and then Ctrl-R to see all of the map.";
+const WAITS: &[u8] = b"\x1b[2J\x1b[2HNetHack waits for a key: press Enter, and then Ctrl-R to see all of the map.";
 
 fn main() -> ExitCode {
     system::buries();
@@ -237,9 +237,7 @@ fn run() -> Result<bool> {
     let (from, memory) = from.map_or_else(Default::default, |(state, memory)| (Some(state), memory));
     let game = Arc::new(Theirs::new(&attached, memory)?);
     let hero = &game.hero;
-    let who = [&hero.align, &hero.gender, &hero.race, &hero.role]
-        .map(String::as_str)
-        .join(" ");
+    let who = eyes::called(hero);
     // The copies are made of one that has the size it is to be read at.
     attached.widen()?;
     let attached = Arc::new(attached);
@@ -254,7 +252,7 @@ fn run() -> Result<bool> {
         let hero = Hero {
             is: who.clone(),
             god: game.god(),
-            nemesis: Role::named(&hero.role).map_or("", |role| role.info().nemesis.info().names[0]),
+            nemesis: Role::named(&hero.role).map_or("", |role| words::boss(role.info().nemesis.info().names[0])),
             rules: ruleset,
         };
         Shown::Watch(
@@ -290,7 +288,8 @@ fn run() -> Result<bool> {
         let own = attached.copy()?.picture()?.filter(|picture| {
             let mut screen = Vt::new();
             screen.feed(picture);
-            screen.grid().cells.iter().flatten().any(|cell| cell.ch != ' ')
+            // The line above the map and the two below it may stand there without it.
+            screen.grid().cells[1..22].iter().flatten().any(|cell| cell.ch != ' ')
         });
         attached.draw(own.as_deref().unwrap_or(WAITS));
     }

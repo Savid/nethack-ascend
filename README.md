@@ -22,8 +22,8 @@ You press nothing, but Enter changes how it looks, and a large window shows more
 
 NetHack gives you one life. `ascend` gives its hero thousands.
 
-1. **Copy.** It copies the whole running game, up to 199 times at once.
-2. **Try.** Each copy tries something different: a fight, a step, a sip from a fountain.
+1. **Copy.** It copies the whole running game, hundreds of times at once.
+2. **Try.** Each copy tries its luck: at a fight, a step, a sip from a fountain.
 3. **Keep.** The game goes on as the copy that did best, and the others are thrown away.
 4. **Repeat** until the hero has ascended.
 

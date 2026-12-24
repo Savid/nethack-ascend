@@ -25,6 +25,19 @@ pub const RESTORED: Said = (
     "The game goes on from a copy that was put aside earlier.",
 );
 
+/// Who has the Bell, by the name NetHack gives it. Some have none, and are called by what they are.
+pub fn boss(name: &'static str) -> &'static str {
+    match name {
+        "Minion of Huhetotl" => "the Minion of Huhetotl",
+        "Chromatic Dragon" => "the Chromatic Dragon",
+        "Cyclops" => "the Cyclops",
+        "Master Assassin" => "the Master Assassin",
+        "Master of Thieves" => "the Master of Thieves",
+        "Dark One" => "the Dark One",
+        name => name,
+    }
+}
+
 /// What the copies of a set try, and how that helps.
 pub fn told(set: &Set, story: &Story) -> Said {
     match set.why {
@@ -74,7 +87,7 @@ pub fn told(set: &Set, story: &Story) -> Said {
         ),
         "invocation" => (
             "Opening the way to the last level",
-            "The bell, the candles and the book, used on one secret spot, break the floor open.",
+            "The bell, the candelabrum and the book, used on one secret spot, break the floor open.",
         ),
         "sanctum" => (
             "Stealing the Amulet",
@@ -233,17 +246,7 @@ pub fn came(story: &Story, leg: usize) -> String {
             format!("{wishes} wishes: armor, weapons and magic")
         }
         Some(Art::Relics) => {
-            // Some have no name, and are called by what they are.
-            const UNNAMED: [&str; 5] = [
-                "Dark One",
-                "Chromatic Dragon",
-                "Cyclops",
-                "Minion of Huhetotl",
-                "Master Assassin",
-            ];
-            let boss = story.hero.nemesis;
-            let the = if UNNAMED.contains(&boss) { "the " } else { "" };
-            format!("won from {the}{boss}, Vlad and the Wizard")
+            format!("won from {}, Vlad and the Wizard", story.hero.nemesis)
         }
         Some(Art::Amulet) if story.when("amulet").is_some() => {
             let bottom = story.when("amulet").map_or(0, |at| story.depth(at));

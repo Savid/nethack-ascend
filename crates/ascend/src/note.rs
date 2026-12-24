@@ -98,11 +98,6 @@ impl Note {
         self.stood().refused.clone()
     }
 
-    /// Whether the game reached none of its goals.
-    pub fn nowhere(&self) -> bool {
-        self.stood().best.rank.first() == Some(&0)
-    }
-
     /// All of it, of a game that `hero` played for so many seconds, and why it ended.
     pub fn text(&self, hero: &str, took: f64, cpus: usize, why: &str) -> String {
         let s = self.stood();

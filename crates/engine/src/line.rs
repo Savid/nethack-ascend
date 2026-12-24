@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use nethack::rules::{End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Rules, Stage};
+use nethack::rules::{End, GameId, Kept, Move, Origin, Piece, Point, PointId, Restore, Rules, Stage};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 use tokio::time::Instant;
@@ -12,7 +12,7 @@ use crate::run::{Run, outcome};
 use crate::unit::Boot;
 use crate::vms::Id;
 
-/// How many lines may be lost before any point is kept but the first.
+/// How many lines may be lost before any point is kept but those they began with.
 const TRIES: usize = 20;
 /// How often, in seconds, the rules look over the line, and over the points kept.
 const LOOK: u64 = 2;
@@ -33,8 +33,8 @@ impl<R: Rules> Run<R> {
         if self.stopping.is_some() {
             return;
         }
-        if self.cx.copies && self.gets_nowhere() {
-            return self.stop("nowhere".into());
+        if let Some(why) = self.nowhere().filter(|_| self.cx.copies) {
+            return self.stop(why);
         }
         if self.archive.now >= self.cx.config.deadline {
             return self.stop("deadline".into());
@@ -118,13 +118,23 @@ impl<R: Rules> Run<R> {
         }
     }
 
-    /// Whether the rules cannot play this game, as NetHack's options can make one: many lines are lost, and no point is kept but the one
-    /// the run began with.
-    fn gets_nowhere(&self) -> bool {
-        let begun = |point: &PointId| self.archive.start == Some(*point);
-        let fork = |line: &&Line<R::State>| matches!(line.origin, Origin::Fork { .. });
-        let mut lines = self.archive.games.values().filter(|line| !fork(line));
-        self.archive.points.keys().all(begun) && lines.nth(TRIES).is_some()
+    /// Why the rules cannot play this game, as NetHack's options or a hero short of everything can make one: many lines are lost, and no
+    /// point is kept but those they began with.
+    fn nowhere(&self) -> Option<String> {
+        let lines = self.archive.games.values();
+        let lines: Vec<_> = lines
+            .filter(|line| !matches!(line.origin, Origin::Fork { .. }))
+            .collect();
+        let begun = lines.iter().filter(|line| matches!(line.origin, Origin::Fresh { .. }));
+        if lines.len() <= TRIES || self.archive.points.len() > begun.count() {
+            return None;
+        }
+        let last = lines.iter().rev().find_map(|line| line.end.as_ref())?;
+        let last = match last {
+            End::Restore(why) => why.clone(),
+            end => outcome(end),
+        };
+        Some(format!("it gets nowhere: {}", crate::calls::one_line(&last)))
     }
 
     /// Whatever follows a game's end.

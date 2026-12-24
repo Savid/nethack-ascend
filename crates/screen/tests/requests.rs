@@ -545,7 +545,7 @@ fn a_screen_never_drawn_whole_is_asked_for_and_not_believed() {
     assert_eq!(reply.code, ExitCode::Failed);
     assert_eq!(
         reply.text,
-        "the terminal has not supplied a complete screen"
+        "the game draws no whole screen, as with windowtype:curses"
     );
     assert_eq!(play.term_mut().wire().typed, 1);
 }

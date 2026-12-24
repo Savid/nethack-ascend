@@ -21,7 +21,7 @@ mod tell;
 #[cfg(test)]
 mod tests;
 pub mod themes;
-mod words;
+pub mod words;
 
 use std::fs::{File, OpenOptions};
 use std::io::{Error, ErrorKind, Read, Result, Write};

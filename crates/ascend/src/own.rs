@@ -137,6 +137,12 @@ impl Child {
                         std::io::stderr().write_all(&told)?;
                         return Ok(false);
                     }
+                    if !won {
+                        // It is read again once the game has ended, but nobody should have to guess till then.
+                        let why = String::from_utf8_lossy(&told);
+                        let why: String = why.lines().last().unwrap_or_default().chars().take(79).collect();
+                        let _ = watch::give_back(Path::new(TTY), format!("\x1b7\x1b[H\x1b[K{why}\x1b8").as_bytes());
+                    }
                     // What ended the winner was meant for the game too, which was not in front.
                     let told = TOLD.load(Relaxed);
                     self.resume();

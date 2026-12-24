@@ -31,6 +31,7 @@ use serde_json::{Value, json};
 
 use around::{Around, Since};
 use deeds::Deeds;
+pub use deeds::called;
 use ground::{Ground, News, beside, shown, square};
 use item::Thing;
 use pack::{Pack, takes_out};
@@ -289,6 +290,16 @@ impl Eyes {
                 "this is NetHack {number}, and only 5.0 is known here"
             )));
         }
+        if play.term_mut().view().phase() == Phase::Play {
+            let mut peek = Peek::new(play.term_mut());
+            let unfit = options::unfit(&mut peek);
+            peek.close();
+            if let Some(option) = unfit {
+                return Err(LinkError::Protocol(format!(
+                    "can't play with {option}. Change it with O, then retry"
+                )));
+            }
+        }
         let reply = play.show();
         let told = self.after(play, "", &reply);
         if self.open {
@@ -317,6 +328,8 @@ impl Eyes {
             let mut peek = Peek::new(term);
             options::set(&mut peek);
             self.meet(&mut peek);
+            self.deeds.recall(&mut peek);
+            peek.close();
         }
         let turn = term.view().status.turn.map_or(self.now.turn, i64::from);
         let mut touched = false;
@@ -448,24 +461,12 @@ impl Eyes {
         let lines = peek.read(b"\x18");
         peek.close();
         let character = deeds::character(&lines);
-        let adjective = match character.race.as_str() {
-            "elf" => "elven",
-            "dwarf" => "dwarven",
-            "gnome" => "gnomish",
-            "orc" => "orcish",
-            _ => "human",
-        };
-        let Character {
-            role, gender, align, ..
-        } = &character;
-        let mut opening = vec![format!(
-            "Hello, welcome to NetHack!  You are a {align} {gender} {adjective} {role}."
-        )];
+        let mut opening = vec![format!("Hello, welcome to NetHack!  You are a {}.", called(&character))];
         let days = DAYS.iter().filter(|(words, _)| lines.iter().any(|l| l.contains(words)));
         opening.extend(days.map(|(_, says)| (*says).to_owned()));
         self.hero = Arc::new(Hero {
-            role: Role::named(role).unwrap_or_default(),
-            gods: deeds::gods(&lines, align),
+            role: Role::named(&character.role).unwrap_or_default(),
+            gods: deeds::gods(&lines, &character.align),
             character,
             opening,
         });

@@ -124,7 +124,7 @@ impl<W: Wire> Term<W> {
         }
         if !self.vt.complete() {
             return Err(LinkError::Protocol(
-                "the terminal has not supplied a complete screen".to_owned(),
+                "the game draws no whole screen, as with windowtype:curses".to_owned(),
             ));
         }
         Ok(())

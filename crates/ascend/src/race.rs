@@ -96,7 +96,6 @@ async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
             Some(to)
         }
     };
-    let note = race.note.clone();
     let farm = Farm::new(race.theirs, race.places, race.shown, race.note, race.saves);
     let world = World {
         vms: Arc::new(farm.clone()),
@@ -120,9 +119,7 @@ async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
     own::hold(libc::SIG_UNBLOCK);
     let why = tokio::select! {
         by = run.over() => Error::other(match by.map_err(Error::other)?.as_str() {
-            "deadline" if !note.nowhere() => "its time was up, and another try may well win",
-            "deadline" | "nowhere" => "it gets nowhere. If the NetHack is your own, one of its options may be why: \
-                https://github.com/Savid/nethack-ascend/blob/master/docs/more.md names those that ascend can't play with",
+            "deadline" => "its time was up, and another try may well win",
             by => by,
         }),
         _ = keys.recv() => Error::new(ErrorKind::Interrupted, "Ctrl-C"),

@@ -263,7 +263,7 @@ pub fn route(c: &mut Canvas, area: Area, story: &Story) {
             c.text(at - text.len(), row, text, GAME.toward(GROUND, 0.2));
         }
     }
-    for (goal, name) in [("bell", "bell "), ("candelabrum", "candles "), ("book", "book ")] {
+    for (goal, name) in [("bell", "bell "), ("candelabrum", "candelabrum "), ("book", "book ")] {
         let Some(at) = story.when(goal) else { continue };
         let (at, row) = cell(at, story.depth(at));
         c.put(at, row, '◆', TEXT);
