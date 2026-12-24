@@ -298,6 +298,6 @@ fn run() -> Result<()> {
     } else {
         "the Amulet is offered, and the rest is yours to read".to_owned()
     };
-    println!("won in {took:.1} s: {rest}");
+    println!("won in {took:.1} s: {rest} (ascend {})", env!("CARGO_PKG_VERSION"));
     Ok(())
 }

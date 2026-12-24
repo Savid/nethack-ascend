@@ -161,6 +161,10 @@ impl Painter {
                 keys += &format!("(now {}x) ", self.speed.0);
             }
         }
+        if self.before.is_none() {
+            // Which ascend this is stands there as it begins.
+            keys += &format!(" ascend {} ", env!("CARGO_PKG_VERSION"));
+        }
         let x = c.w - 1 - name.len() - keys.len();
         let at = c.bold(x, c.h - 1, &name, ink::TEXT);
         c.text(at, c.h - 1, &keys, ink::SOFT);
