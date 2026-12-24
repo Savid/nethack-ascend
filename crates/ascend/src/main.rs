@@ -47,7 +47,7 @@ ascend --open COMMAND.. starts a NetHack as you would, which `ascend --attach`
   --plain               shows NetHack alone, without its copies and what goes on
                         beside it
   --finish              with a COMMAND: ends the game too once it is won
-  --rules NAME          what she may do: any% (copies, saves and fishing for
+  --rules NAME          what is allowed: any% (copies, saves and fishing for
                         wishes) or one-life (none of it, and no win yet)
   --threads N           how many copies play at once (this machine's threads)
   --copies N            how many copies may stand by at once (199)
