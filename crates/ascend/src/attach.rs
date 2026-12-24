@@ -258,41 +258,8 @@ impl Attached {
     /// fails, as on a full disk, the game has its own files again and is held as before.
     pub fn becomes(&self, copy: &mut Game, keys: &[u8]) -> Result<()> {
         let from = copy.play();
-        let (old, new) = (locks(&self.play, self.pid)?, locks(&from, self.pid)?);
-        // Names that no game reads.
-        let aside = |name: &OsString, end: &str| {
-            let mut name = name.clone();
-            name.push(end);
-            self.play.join(name)
-        };
-        let (kept, came) = (".kept", ".won");
-        let mut becomes = || {
-            for name in &new {
-                std::fs::copy(from.join(name), aside(name, came))?;
-            }
-            for name in &old {
-                std::fs::rename(self.play.join(name), aside(name, kept))?;
-            }
-            for name in &new {
-                std::fs::rename(aside(name, came), self.play.join(name))?;
-            }
-            self.held.becomes(copy.made(), keys)
-        };
-        let done = becomes();
-        for name in &new {
-            let _ = std::fs::remove_file(aside(name, came));
-            // A level that only the winner has been on.
-            if done.is_err() && !old.contains(name) {
-                let _ = std::fs::remove_file(self.play.join(name));
-            }
-        }
-        for name in &old {
-            let _ = match done {
-                Ok(()) => std::fs::remove_file(aside(name, kept)),
-                Err(_) => std::fs::rename(aside(name, kept), self.play.join(name)),
-            };
-        }
-        done.map_err(|e: Error| {
+        let done = with_levels(&self.play, &from, self.pid, || self.held.becomes(copy.made(), keys));
+        done.map_err(|e| {
             Error::other(format!(
                 "it was won, and your game could not be made the winner: {e}. It goes on as it was"
             ))
@@ -305,9 +272,85 @@ impl Attached {
     }
 }
 
+/// Puts the level files of the game `pid` that lie in `from` in place of those in `play`, and does `then`. If any of that fails those in
+/// `play` are as they were.
+fn with_levels(play: &Path, from: &Path, pid: i32, then: impl FnOnce() -> Result<()>) -> Result<()> {
+    let (old, new) = (locks(play, pid)?, locks(from, pid)?);
+    // Names that no game reads.
+    let aside = |name: &OsString, end: &str| {
+        let mut name = name.clone();
+        name.push(end);
+        play.join(name)
+    };
+    let (kept, came) = (".kept", ".won");
+    let becomes = || {
+        for name in &new {
+            std::fs::copy(from.join(name), aside(name, came))?;
+        }
+        for name in &old {
+            std::fs::rename(play.join(name), aside(name, kept))?;
+        }
+        for name in &new {
+            std::fs::rename(aside(name, came), play.join(name))?;
+        }
+        then()
+    };
+    let done = becomes();
+    for name in &new {
+        let _ = std::fs::remove_file(aside(name, came));
+        // A level that only the winner has been on.
+        if done.is_err() && !old.contains(name) {
+            let _ = std::fs::remove_file(play.join(name));
+        }
+    }
+    for name in &old {
+        let _ = match done {
+            Ok(()) => std::fs::remove_file(aside(name, kept)),
+            Err(_) => std::fs::rename(aside(name, kept), play.join(name)),
+        };
+    }
+    done
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A game has the winner's levels once it is that, and its own again if it could not be.
+    #[test]
+    fn a_game_keeps_its_levels_unless_it_becomes_the_winner() -> Result<()> {
+        let top = std::env::temp_dir().join(format!("ascend-swap-{}", std::process::id()));
+        let (play, from) = (top.join("play"), top.join("from"));
+        let level = |dir: &Path, n: u8, whose: &str| {
+            let text = [&7i32.to_ne_bytes()[..], whose.as_bytes()].concat();
+            std::fs::write(dir.join(format!("1ann.{n}")), text)
+        };
+        let all = |dir: &Path| -> Result<Vec<(OsString, Vec<u8>)>> {
+            let files = std::fs::read_dir(dir)?.flatten();
+            let mut files: Vec<_> = files
+                .map(|f| Ok((f.file_name(), std::fs::read(f.path())?)))
+                .collect::<Result<_>>()?;
+            files.sort();
+            Ok(files)
+        };
+        for dir in [&play, &from] {
+            std::fs::create_dir_all(dir)?;
+        }
+        for (n, dir, whose) in [
+            (0, &play, "own"),
+            (1, &play, "own"),
+            (0, &from, "won"),
+            (2, &from, "won"),
+        ] {
+            level(dir, n, whose)?;
+        }
+        let (own, won) = (all(&play)?, all(&from)?);
+        assert!(with_levels(&play, &from, 7, || Err(Error::other("no"))).is_err());
+        assert_eq!(all(&play)?, own);
+        with_levels(&play, &from, 7, || Ok(()))?;
+        assert_eq!(all(&play)?, won);
+        std::fs::remove_dir_all(top)
+    }
 
     /// A folder has the levels of several games, and only those of one are its own, or go with it.
     #[test]
