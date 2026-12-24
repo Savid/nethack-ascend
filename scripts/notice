@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+"""scripts/notice TARGET: the licenses of all that ascend is made of on a target, as each asks to be passed on with it."""
+import glob, json, os, subprocess, sys
+
+print(open("NOTICE").read())
+told = subprocess.run(["cargo", "metadata", "--format-version=1", "--locked", "--filter-platform", sys.argv[1]], capture_output=True, check=True)
+for p in json.loads(told.stdout)["packages"]:
+    if p["source"]:
+        print("=" * 100, f'{p["name"]} {p["version"]}: {p["license"]}', sep="\n")
+        for name in sorted(glob.glob(os.path.dirname(p["manifest_path"]) + "/[LCU][ION][CPL]*")):
+            if os.path.isfile(name):
+                print("", open(name).read(), sep="\n")
+print("=" * 100)

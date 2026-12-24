@@ -3,7 +3,7 @@
 **Wins a game of NetHack in your terminal, in about 15 seconds, while you watch.**
 
 ```sh
-curl -fL https://github.com/Savid/nethack-ascend/releases/latest/download/ascend-linux-$(uname -m) -o ascend
+curl -fL https://github.com/Savid/nethack-ascend/releases/latest/download/ascend-$(uname -s)-$(uname -m) -o ascend
 chmod +x ascend && ./ascend
 ```
 
@@ -14,18 +14,19 @@ in it is about you, and of your machine only how many CPUs it has. If you open a
 The file holds everything, NetHack 5.0.1 too, and the release lists its checksum. Its one call home asks nethack.org whether a newer
 NetHack is out.
 
-It runs on Linux, on x86-64 and 64-bit ARM. On both it has won on Ubuntu 22.04 and 24.04, Debian 12, Fedora 43 and Alpine 3.23. It needs a
-terminal of 80 by 24 or more. It keeps its game in `~/.local/share/ascend`.
+It runs on Linux, on x86-64 and 64-bit ARM. On both it has won on Ubuntu 22.04 and 24.04, Debian 12, Fedora 43 and Alpine 3.23. It runs on
+Macs too, and has won on macOS 15 and 27 with Apple silicon. Fetch it there with `curl` as above: macOS blocks what a browser downloads and
+Apple has not checked. It needs a terminal of 80 by 24 or more. It keeps its game in `~/.local/share/ascend`.
 
-On Windows it runs in WSL: `wsl --install -d Ubuntu-24.04` once, and then the two lines inside it. On an Intel Mac it has won in a Linux
-virtual machine made with [Lima](https://lima-vm.io), though more slowly. On Apple silicon nobody has tried it yet.
+On Windows it runs in WSL: `wsl --install -d Ubuntu-24.04` once, and then the two lines inside it.
 
 | `nproc` says | Random heroes who won | Time, on average | Slowest |
 | --- | --- | --- | --- |
 | 4 | 20 of 20 | 17 s | 26 s |
 | 8 | 20 of 20 | 15 s | 22 s |
 
-That was on a cloud machine's 2.6 GHz Xeon with nothing else running.
+That was on a cloud machine's 2.6 GHz Xeon with nothing else running. A virtual Mac with 6 cores of an M6 won 150 of 150, in 9.5 s on average.
+Its slowest took 197 s.
 
 ## How it wins
 
@@ -53,7 +54,7 @@ words, from 33 rows the stages and the route stand below, and from 170 columns t
 | `./ascend --plain` | NetHack is all you see |
 | `./ascend --pick` | You choose who she is |
 | `./ascend nethack` | Your own NetHack 5.0, with your options, but for `number_pad` and drawn symbols such as DECgraphics. Many systems still have 3.6, which it cannot read |
-| `./ascend --attach` | Takes over a game you just started in another terminal, and hands it back won |
+| `./ascend --attach` | Takes over a game you just started in another terminal, and hands it back won. On a Mac start that one with `./ascend --open nethack` |
 | `./ascend --rules one-life` | One life and no copies. She does not win |
 
 Ctrl-C stops it. A game of your own then goes on from where it was taken over. It can't play on a public server: there the game runs on another machine.

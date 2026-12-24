@@ -58,7 +58,24 @@ jobs:
       # A game may be lost, or be a long one. Two in a row are no luck.
       - run: scripts/clean ${{ matrix.image }} dist/ascend-* || scripts/clean ${{ matrix.image }} dist/ascend-*
 
-  # Windows and a Mac run the file for Linux in a Linux of their own: WSL2 and a virtual machine. No release waits for these two.
+  # Macs with Apple silicon, and those with Intel's.
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/release-mac
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ascend-${{ matrix.machine }}
+          path: dist/ascend-*
+      - run: sw_vers; csrutil status; for try in 1 2; do scripts/clean mac dist/ascend-* && exit; done; exit 1
+
+  # Windows runs the file for Linux in a Linux of its own, WSL2. No release waits for it.
   windows:
     needs: build
     runs-on: windows-2025
@@ -75,24 +92,9 @@ jobs:
           wsl --list --verbose
           wsl -d Ubuntu-24.04 -u player -- sh -c 'uname -r; cp dist/ascend-* ~/ascend && chmod +x ~/ascend && ASCEND=~/ascend python3 scripts/games 3'
 
-  mac:
-    needs: build
-    runs-on: macos-15-intel
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: ascend-ubuntu-24.04
-          path: dist
-      - run: |
-          curl -fsSL https://github.com/lima-vm/lima/releases/download/v2.3.1/lima-2.3.1-Darwin-x86_64.tar.gz | sudo tar xz -C /usr/local
-          limactl start --tty=false --cpus 4 --memory 6 --name default template:ubuntu-24.04
-          lima sh -c 'uname -r; cp dist/ascend-* /tmp/ascend && chmod +x /tmp/ascend && ASCEND=/tmp/ascend python3 scripts/games 3'
-
   publish:
     if: github.ref_type == 'tag'
-    needs: clean
+    needs: [clean, mac]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

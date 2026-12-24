@@ -19,19 +19,37 @@ const SOURCE: &str = "https://www.nethack.org/download/5.0.1/nethack-501-src.tgz
 const SUM: &str = "4cf201bd1871ae3124d15ebe7d4189af03a0909a13a524f42e383e6fb610745e";
 /// What the archive unpacks to, and its settings for Linux.
 const TREE: &str = "NetHack-5.0.1";
-const HINTS: &str = "hints/linux.501";
+const LINUX: &str = "hints/linux.501";
+const MACOS: &str = "hints/macOS.501";
+const HINTS: &str = if MAC { MACOS } else { LINUX };
+const MAC: bool = cfg!(target_os = "macos");
+/// What its makefiles are told beside: macOS has all that the game is linked with, and is to need no more.
+const TOLD: &[&str] = if MAC {
+    &["CURSES_UNICODE=sys", "SHELLDIR=."]
+} else {
+    &[]
+};
 const HOME_PAGE: &str = "https://www.nethack.org/";
 
-/// The built game's folder, file by file, in a program that `scripts/release` made. The last ones are empty: the game writes them.
+/// The built game's folder, file by file, in a program that `scripts/release` made.
 #[cfg(feature = "whole")]
-const BUILT: &[(&str, &[u8])] = {
-    macro_rules! files {
-        ($($name:literal)*) => { &[$(($name, include_bytes!(concat!(env!("ASCEND_NETHACK"), "/", $name)))),*] };
-    }
-    files!("nethack" "nhdat" "symbols" "sysconf" "license" "NOTICE" "terminfo/x/xterm-256color" "perm" "record" "logfile" "xlogfile" "livelog")
-};
+macro_rules! files {
+    ($($name:literal)*) => { &[$(($name, include_bytes!(concat!(env!("ASCEND_NETHACK"), "/", $name)))),*] };
+}
 #[cfg(not(feature = "whole"))]
-const BUILT: &[(&str, &[u8])] = &[];
+macro_rules! files {
+    ($($name:literal)*) => {
+        &[]
+    };
+}
+/// The last ones are empty: the game writes them.
+const BUILT: &[(&str, &[u8])] =
+    files!("nethack" "nhdat" "symbols" "sysconf" "license" "NOTICE" "perm" "record" "logfile" "xlogfile" "livelog");
+/// What it has on this system alone.
+#[cfg(target_os = "linux")]
+const OWN: &[(&str, &[u8])] = files!("terminfo/x/xterm-256color");
+#[cfg(target_os = "macos")]
+const OWN: &[(&str, &[u8])] = files!("copies.dylib");
 /// What the game takes the terminal for where its folder tells of terminals: every one of today knows what it draws for this one.
 const TERMINALS: &str = "terminfo";
 const TERMINAL: &str = "xterm-256color";
@@ -55,9 +73,12 @@ pub fn home() -> Result<PathBuf> {
 /// Names that NetHack takes for no player's, and asks for another.
 const NOBODY: [&str; 7] = ["", "play", "player", "game", "games", "nethack", "nethacker"];
 
-/// How the game is started, which is put in its place where it is not yet. Who the hero is is the player's to `pick`, or else the
-/// game's own dice's, and it then asks nothing.
-pub fn game(pick: bool) -> Result<Command> {
+/// The library that has a game copy itself, where the system lets nobody else do that.
+#[cfg(target_os = "macos")]
+pub const COPIES: &str = "copies.dylib";
+
+/// The folder of the game and all that is with it, which is put there where it is not yet.
+pub fn place() -> Result<PathBuf> {
     let home = home()?;
     let play = home.join(format!("nethack-{}", named(VERSION)));
     std::fs::create_dir_all(&home)?;
@@ -69,9 +90,15 @@ pub fn game(pick: bool) -> Result<Command> {
     } else if !play.join("nethack").exists() {
         build(&home, &play)?;
     }
-    drop(lock);
+    Ok(play)
+}
+
+/// How the game is started, which is put in its place where it is not yet. Who the hero is is the player's to `pick`, or else the
+/// game's own dice's, and it then asks nothing.
+pub fn game(pick: bool) -> Result<Command> {
+    let play = place()?;
     erase(&play, |pid| !lives(pid))?;
-    let options = home.join("options");
+    let options = play.with_file_name("options");
     if !options.exists() {
         std::fs::write(&options, OPTIONS)?;
     }
@@ -80,7 +107,10 @@ pub fn game(pick: bool) -> Result<Command> {
     game.current_dir(&play);
     let terminals = play.join(TERMINALS);
     if terminals.exists() {
-        game.env("TERMINFO", terminals).env("TERM", TERMINAL);
+        game.env("TERMINFO", &terminals);
+    }
+    if terminals.exists() || MAC {
+        game.env("TERM", TERMINAL);
     }
     let mut file = std::ffi::OsString::from("--nethackrc=");
     file.push(&options);
@@ -115,7 +145,7 @@ fn saved(play: &Path, name: &str) -> bool {
 fn unpack(play: &Path) -> Result<()> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(play.join("save"))?;
-    for (name, held) in BUILT {
+    for (name, held) in BUILT.iter().chain(OWN) {
         let at = play.join(name);
         // What it holds nothing for the game writes itself.
         if at.exists() && (held.is_empty() || std::fs::read(&at)? == *held) {
@@ -197,14 +227,18 @@ fn build(home: &Path, play: &Path) -> Result<()> {
         // Its makefiles do not name all that a part is made of, such as Lua, and jobs side by side may come to one too early: the rest
         // is made one by one then.
         for what in ["luabin", "all"] {
-            run("make", &[&jobs, &place, what], &tree, None).or_else(|_| run("make", &[&place, what], &tree, None))?;
+            let told = [&[&*place, what], TOLD].concat();
+            run("make", &[&[&*jobs], &*told].concat(), &tree, None).or_else(|_| run("make", &told, &tree, None))?;
         }
-        run(
-            "make",
-            &[&format!("HACKDIR={}", made.display()), "install"],
-            &tree,
-            None,
-        )
+        let place = format!("HACKDIR={}", made.display());
+        run("make", &[&[&*place, "install"], TOLD].concat(), &tree, None)?;
+        #[cfg(target_os = "macos")]
+        {
+            let copies = made.join(COPIES).display().to_string();
+            let args = ["-O2", "-dynamiclib", "-x", "c", "-", "-o", &copies];
+            run("cc", &args, &work, Some(include_bytes!("system/copies.c")))?;
+        }
+        Ok::<_, Error>(())
     })?;
     std::fs::rename(&made, play)?;
     std::fs::remove_dir_all(&work)?;
@@ -252,6 +286,7 @@ fn needs() -> Result<()> {
         ids.flat_map(|l| l.trim_matches('"').split(' ')).any(|id| id == name)
     };
     let how = match () {
+        _ if MAC => "xcode-select --install",
         _ if is("debian") || is("ubuntu") => "sudo apt install build-essential libncurses-dev",
         _ if is("fedora") || is("rhel") => "sudo dnf install gcc make ncurses-devel",
         _ if is("arch") => "sudo pacman -S --needed base-devel ncurses",

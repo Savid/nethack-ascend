@@ -7,12 +7,14 @@ mod fetch;
 mod game;
 mod note;
 mod own;
+#[cfg(target_os = "linux")]
 mod ptrace;
 mod queue;
 mod race;
 mod session;
 mod sys;
-#[path = "system/linux.rs"]
+#[cfg_attr(target_os = "linux", path = "system/linux.rs")]
+#[cfg_attr(target_os = "macos", path = "system/mac.rs")]
 mod system;
 mod watch;
 

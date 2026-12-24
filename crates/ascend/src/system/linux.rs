@@ -1,4 +1,4 @@
-//! What ascend asks of Linux: to look into the game's process, to hold it, and to copy it.
+//! What ascend asks of Linux: to look into the game's process, to hold it, and to copy it. `mac.rs` has the same for macOS.
 #![allow(unsafe_code)]
 
 use std::ffi::{CString, OsString};

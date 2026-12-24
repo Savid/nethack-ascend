@@ -303,7 +303,13 @@ pub fn open_files() -> Result<()> {
     // SAFETY: both calls only read or write `limit`.
     let raised = unsafe {
         libc::getrlimit(libc::RLIMIT_NOFILE, &raw mut limit) == 0 && {
-            limit.rlim_cur = limit.rlim_max;
+            // macOS says that there is no limit, and takes no more than this.
+            let most = if cfg!(target_os = "macos") {
+                10240
+            } else {
+                limit.rlim_max
+            };
+            limit.rlim_cur = limit.rlim_max.min(most);
             libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit) == 0
         }
     };

@@ -1,0 +1,39 @@
+#!/bin/sh
+# Makes dist/ascend-Darwin-*: ascend in one file, with NetHack built inside, for Macs of this one's kind. `scripts/release` makes the
+# rest. It needs what cargo needs, which has a C compiler and make with it.
+set -eu
+cd "$(dirname "$0")/.."
+# The oldest macOS that it is to run on.
+export MACOSX_DEPLOYMENT_TARGET=12.0
+target=$(rustc -vV | sed -n 's/^host: //p')
+work=$PWD/target/whole
+game=$work/nethack
+rm -rf dist "$work"
+mkdir -p dist "$work"
+
+said() { sed -n "s/^const $1: &str = \"\(.*\)\";/\1/p" crates/ascend/src/fetch.rs; }
+curl -fsSL --retry 3 "$(said SOURCE)" -o "$work/nethack-src.tgz"
+echo "$(said SUM)  $work/nethack-src.tgz" | shasum -a 256 -c
+tar xzf "$work/nethack-src.tgz" -C "$work"
+hints=$(said MACOS)
+# With the folder it is started in for its own, and linked with nothing but what macOS has.
+(
+    cd "$work/$(said TREE)"
+    (cd sys/unix && sh setup.sh "$hints")
+    makes() { make -s CURSES_UNICODE=sys SHELLDIR=. "$@"; }
+    # Its makefiles do not name all that a part is made of: see scripts/release.
+    for what in luabin all; do makes -j4 HACKDIR=. "$what" || makes HACKDIR=. "$what" || exit 1; done
+    makes HACKDIR="$game" install
+) >"$work/build.log" 2>&1 || { tail -50 "$work/build.log"; exit 1; }
+cc -O2 -dynamiclib crates/ascend/src/system/copies.c -o "$game/copies.dylib"
+if otool -L "$game/nethack" "$game/copies.dylib" | grep "^\s" | grep -vE "/usr/lib/|/System/|copies.dylib"; then
+    echo "It needs these, which a Mac may lack" >&2
+    exit 1
+fi
+scripts/notice "$target" >"$game/NOTICE"
+
+ASCEND_NETHACK=$game CARGO_PROFILE_RELEASE_STRIP=true cargo build --release --locked -p ascend --features ascend/whole --target "$target"
+cp "target/$target/release/ascend" "dist/ascend-Darwin-$(uname -m)"
+# So that it runs where a Mac asks for a signature, whoever made it.
+codesign --force --sign - "dist/ascend-Darwin-$(uname -m)"
+ls -l dist

@@ -1,22 +1,30 @@
 #!/usr/bin/env python3
 """scripts/clean IMAGE FILE: does what the README says with a released FILE in a clean container, as a new user in a wide terminal, and
-fails unless a game was won there with no key pressed and the shell came back."""
-import fcntl, os, pty, re, struct, subprocess, sys, termios, time
+fails unless a game was won there with no key pressed and the shell came back. On a Mac IMAGE is `mac`, and the place is an empty home with
+nothing but what macOS has."""
+import fcntl, os, pty, re, struct, subprocess, sys, tempfile, termios, time
 
 ROWS, COLUMNS = 40, 132
 image, file = sys.argv[1], os.path.abspath(sys.argv[2])
-# All but Alpine's image come with curl: a slow mirror of packages is no matter here.
-with_user = f"""FROM {image}
+if image == "mac":
+    home = tempfile.mkdtemp()
+    os.chdir(home)
+    run = ["env", "-i", f"HOME={home}", "TERM=xterm-256color", "PATH=/usr/bin:/bin:/usr/sbin:/sbin", "/bin/sh"]
+    here = file
+else:
+    # All but Alpine's image come with curl: a slow mirror of packages is no matter here.
+    with_user = f"""FROM {image}
 RUN if command -v apk; then apk add -q curl && adduser -D player; else useradd -m player; fi
 USER player
 WORKDIR /home/player
 CMD ["sh", "-c", "exec $(command -v bash || command -v sh)"]
 """
-subprocess.run(["docker", "build", "-q", "-t", "clean", "-"], input=with_user.encode(), check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["docker", "build", "-q", "-t", "clean", "-"], input=with_user.encode(), check=True, stdout=subprocess.DEVNULL)
+    here = "/release/ascend"
+    run = ["docker", "run", "--rm", "-it", "--init", "--shm-size=1g", "-v", f"{file}:{here}:ro", "clean"]
 pid, tty = pty.fork()
 if pid == 0:
     time.sleep(0.2)
-    run = ["docker", "run", "--rm", "-it", "--init", "--shm-size=1g", "-v", f"{file}:/release/ascend:ro", "clean"]
     os.execvp(run[0], run)
 fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLUMNS, 0, 0))
 seen = b""
@@ -44,7 +52,7 @@ def types(line):
 
 
 until(rb"\$ ", 300)
-types("curl -fL file:///release/ascend -o ascend && chmod +x ascend")
+types(f"curl -fL file://{here} -o ascend && chmod +x ascend")
 until(rb"\$ ", 60)
 began = time.time()
 types("./ascend")
