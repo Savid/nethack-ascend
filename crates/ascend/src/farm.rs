@@ -271,8 +271,7 @@ impl Farm {
         .await
     }
 
-    fn copies(&self, slot: &Slot, count: usize) -> Result<Vec<Session>, VmError> {
-        let mut source = held(slot);
+    fn copies(&self, source: &mut Option<Session>, count: usize) -> Result<Vec<Session>, VmError> {
         let source = source.as_mut().ok_or_else(|| refused("another took its game"))?;
         let made = source.fork(count);
         self.0.note.copies(&made);
@@ -280,7 +279,7 @@ impl Farm {
     }
 
     fn copy(&self, slot: &Slot) -> Result<Session, VmError> {
-        let copy = self.copies(slot, 1)?.pop();
+        let copy = self.copies(&mut held(slot), 1)?.pop();
         copy.ok_or_else(|| refused("no copy was made"))
     }
 
@@ -400,7 +399,9 @@ impl Vms for Farm {
             (vm.past.clone(), vm.rank.clone(), before)
         };
         let games = self.work(move |farm| {
-            let mut games = farm.copies(&slot, count)?;
+            // Whoever plays the game holds it: as long as this does, nothing more is asked of it.
+            let mut game = held(&slot);
+            let mut games = farm.copies(&mut game, count)?;
             if matches!(what, Fork::Games) {
                 games.iter_mut().for_each(Session::tell_all);
             }

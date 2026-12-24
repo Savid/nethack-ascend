@@ -320,7 +320,7 @@ impl Canvas {
     /// It as lines, for a terminal that scrolls.
     pub fn lines(&self, shades: Shades) -> String {
         let mut out = String::new();
-        for row in self.cells.chunks(self.w) {
+        for row in self.cells.chunks(self.w.max(1)) {
             // A ground of its own is no ragged one.
             let end = if matches!(shades.colours, Colours::All | Colours::Many) {
                 self.w

@@ -60,7 +60,8 @@ ascend --open COMMAND.. starts a NetHack as you would, which `ascend --attach`
   --rules NAME          what is allowed: any% (copies, saves and fishing for
                         wishes) or one-life (none of it, and no win yet)
   --threads N           how many copies play at once (this machine's threads)
-  --copies N            how many copies may stand by at once (199)
+  --copies N            how many copies are for trying things (199). Some more
+                        stand by, and on levels the hero may come back to
   --minutes N           how long it tries (5)
   --record DIR          keeps what happened there, the player's name with it,
                         and of ascend's own NetHack saves too

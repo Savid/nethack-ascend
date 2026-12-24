@@ -197,8 +197,10 @@ static void begins(const char *from, const char *to, const int with[2]) {
 /* Has a copy of itself made. It is no child of the game that its player started, which would come upon its end some day. */
 static void copies(const char *from, const char *to, const int with[2]) {
     pid_t between = copy ? 0 : fork();
-    if (between > 0) {
-        waitpid(between, 0, 0);
+    if (between) {
+        /* None where no more processes may be made: the game must stand all the same. */
+        if (between > 0)
+            waitpid(between, 0, 0);
         return;
     }
     pid_t made = fork();

@@ -151,7 +151,8 @@ fn gather(
         match told.recv_timeout(FRAME / 2) {
             Ok((at, event)) => {
                 // A disk that is full ends the record, and not the game.
-                if record.as_mut().is_some_and(|record| record.note(at, &event).is_err()) {
+                if let Some(Err(e)) = record.as_mut().map(|record| record.note(at, &event)) {
+                    eprintln!("ascend: the record ends {at:.1} s into the game: {e}");
                     *record = None;
                 }
                 if slow {

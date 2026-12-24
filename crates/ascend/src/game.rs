@@ -308,8 +308,8 @@ impl Wire for Game {
 
 /// Raises this process's limit of open files as far as it may go, and says how many copies of a game that is enough for.
 pub fn open_files() -> Result<usize> {
-    /// What a copy holds, and what else there is.
-    const EACH: usize = 8;
+    /// What a copy holds, with the spares and the levels it leaves behind, and what else there is.
+    const EACH: usize = 24;
     const LEAST: usize = 256;
     let mut limit = libc::rlimit {
         rlim_cur: 0,

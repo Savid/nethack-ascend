@@ -1,6 +1,6 @@
 //! Forks a game at a key wait from outside it: the game is stopped in its ppoll, made to call clone(CLONE_PARENT),
 //! and the child given its own session, terminal, directory and open files before either runs on. The game's
-//! program is unchanged, and the child is this process's child.
+//! program is unchanged, and the child belongs to the process that started the game.
 #![allow(unsafe_code)]
 
 use std::ffi::CString;

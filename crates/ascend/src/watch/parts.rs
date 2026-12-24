@@ -15,7 +15,7 @@ pub fn count(n: usize) -> String {
     if n < 1000 {
         n.to_string()
     } else {
-        format!("{},{:03}", n / 1000, n % 1000)
+        format!("{},{:03}", count(n / 1000), n % 1000)
     }
 }
 

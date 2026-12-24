@@ -192,8 +192,13 @@ impl Child {
     #[allow(unsafe_code)]
     fn quit(&self, game: i32) -> Result<()> {
         let play = folder(game);
-        // SAFETY: the calls take plain values. Its wrapper, if it has one, is in its group.
-        unsafe { libc::kill(-libc::getpgid(self.pid), libc::SIGKILL) };
+        // SAFETY: the calls take plain values. Its wrapper, if it has one, is in its group. One that has ended may have none.
+        unsafe {
+            let group = libc::getpgid(self.pid);
+            if group > 1 {
+                libc::kill(-group, libc::SIGKILL);
+            }
+        }
         self.waited(0)?;
         // One that has ended by itself has no folder any more, and the next game removes what it left.
         let _ = play.and_then(|play| erase(&play, |pid| pid == game));
