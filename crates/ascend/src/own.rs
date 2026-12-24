@@ -8,9 +8,10 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
-use crate::attach::{begun, erase, fits, parent, processes};
+use crate::attach::{begun, erase, fits};
 use crate::game::Games;
-use crate::{ptrace, sys, watch};
+use crate::system::{self, folder, parent, processes};
+use crate::{sys, watch};
 
 /// Has the terminal's keys and its Ctrl-C go to the processes of `group`.
 #[allow(unsafe_code)]
@@ -40,7 +41,9 @@ pub fn room() -> Result<()> {
 
 /// Becomes the game `command` starts, which any process of its player's may take over later. Comes back only when it cannot.
 pub fn open(command: &[String]) -> Error {
-    match ptrace::let_in(ptrace::ANYONE).map(|()| Command::new(&command[0]).args(&command[1..]).exec()) {
+    let mut game = Command::new(&command[0]);
+    game.args(&command[1..]);
+    match system::readies(&mut game, system::ANYONE, None).map(|()| game.exec()) {
         Ok(e) | Err(e) => failed(&command[0], &e),
     }
 }
@@ -64,14 +67,13 @@ impl Child {
     pub fn start(mut game: Command, end: i32) -> Result<Child> {
         room()?;
         let was = settings();
-        let me = std::process::id();
         game.process_group(0);
+        system::readies(&mut game, std::process::id().into(), Some(end))?;
         // SAFETY: between the fork and the exec only system calls are made.
         unsafe {
             game.pre_exec(move || {
                 front(libc::getpid());
-                libc::prctl(libc::PR_SET_PDEATHSIG, end);
-                ptrace::let_in(me.into())
+                Ok(())
             });
         }
         let name = game.get_program().to_string_lossy().into_owned();
@@ -102,7 +104,7 @@ impl Child {
         self.resume();
         if self.adopted {
             heed(self.pid);
-            ptrace::lets_in(self.pid, std::process::id().into())?;
+            system::lets_in(self.pid, std::process::id().into())?;
         }
         fits(Path::new(TTY))?;
         let (mut told, mut log, mut kept_out) = (Vec::new(), None, None);
@@ -162,7 +164,7 @@ impl Child {
     /// Ends the game, whose process is `game`, where it stands, with nothing saved, and leaves the terminal as it was before.
     #[allow(unsafe_code)]
     fn quit(&self, game: i32) -> Result<()> {
-        let play = std::fs::read_link(format!("/proc/{game}/cwd"));
+        let play = folder(game);
         // SAFETY: the calls take plain values. Its wrapper, if it has one, is in its group.
         unsafe { libc::kill(-libc::getpgid(self.pid), libc::SIGKILL) };
         self.waited(0)?;
@@ -251,7 +253,7 @@ struct Log {
 
 impl Log {
     fn of(game: i32) -> Result<Log> {
-        let at = std::fs::read_link(format!("/proc/{game}/cwd"))?.join("xlogfile");
+        let at = folder(game)?.join("xlogfile");
         let was = std::fs::read(&at)?.len();
         Ok(Log { at, was })
     }
@@ -385,15 +387,16 @@ pub fn hold(how: i32) {
 /// on from where it was.
 fn win(game: i32, options: &[String]) -> Result<(Vec<u8>, bool)> {
     let mut winner = Command::new(std::env::current_exe()?);
-    winner.args(options).args(["--front", "--attach", &game.to_string()]);
+    let me = std::process::id().to_string();
+    winner
+        .args(options)
+        .args(["--front", &me, "--attach", &game.to_string()]);
     // SAFETY: between the fork and the exec only system calls are made.
     #[allow(unsafe_code)]
     unsafe {
         winner.pre_exec(|| {
             handle(libc::SIGINT, libc::SIG_DFL);
             ends(libc::SIG_UNBLOCK);
-            // Where this process is killed, nobody is left to end that one.
-            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGINT);
             Ok(())
         });
     }

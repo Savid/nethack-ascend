@@ -5,13 +5,14 @@ General Public License, which the file `license` or `LICENSE` beside this one ho
 
 Where the source is:
 
-  ascend       https://github.com/Savid/nethack-ascend, at the tag of the release. `scripts/release` there makes the file
+  ascend       https://github.com/Savid/nethack-ascend, at the tag of the release. `scripts/release` there makes the file, and
+               `scripts/release-mac` that for Macs
   NetHack      nethack-src.tgz in sources.tar, which every release has beside the program:
                https://github.com/Savid/nethack-ascend/releases. It is https://www.nethack.org/download/5.0.1/nethack-501-src.tgz
   GNU C        ascend is linked with it, and may be linked with another by `scripts/release`. Its source is in sources.tar too, and its
   Library      license, the GNU Lesser General Public License 2.1, is below
 
-NetHack is linked with these three.
+NetHack is linked with these three. The file for Macs holds Lua, and neither the other two nor the GNU C Library.
 
 ====================================================================================================
 Lua: copyright 1994-2026 Lua.org, PUC-Rio
