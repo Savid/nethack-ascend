@@ -53,6 +53,9 @@ themes! {
     five,
     trip,
     word,
+    drop,
+    river,
+    bloom,
 }
 
 /// The theme of that name.

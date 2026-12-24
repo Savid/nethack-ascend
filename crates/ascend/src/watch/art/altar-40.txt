@@ -1,0 +1,58 @@
+a f8faff
+b f1f5ff
+c e9efff
+d dde6fe
+e fdf1cb
+f d1daf3
+g c2cbe6
+h efd999
+i b3bcd6
+j a6afca
+k ff838a
+l 99a2be
+m f4b84d
+n c1b078
+o 8790ae
+p fd654f
+q 7a8091
+r a08f59
+s 857441
+t 5d6274
+u 726b54
+v 74663c
+
+               @@@@@@@@@@
+              J@@@@@@@@@@p
+             _@@@@@@@@@@@@_
+             d@W@@WPMW@@@@b
+            _W8@PqP""W_T@@@_
+            8888 |JWM|| |888
+           _8dMT_T____P_T|88,
+   p       |||||M=____=Mp||||       q
+  J@      ;|||||||8|||||||||||      @}
+   W      ====================      %`
+  __   8WWWWWWWWWWWWWWWWWWWWWWWW8   _,
+  J@   ```T__,T__TT__TT__`````````  @}
+  J@       @@@J@@|J@@||88!|||       @}
+  J@       W@@ @@@J@@}|88'|||       @}
+  J@       ^MM MMP=MP==P= =='       @}
+  J@  JWWWWWWWWWWWWWWWWWWWWWWWWMM|  @}
+  '`  ````````````````````````````  T`
+---
+               eeeeeeeeee
+              eeeeeeeeeeee
+             ueeeeeeeheeeeu
+             hhhhhhhhhhhhhh
+            nhhhhhhhhmmhhhhn
+            nnnh hkhkpm hnnn
+           rnnhhnmmppmmrhnnnr
+   m       rrrrrhrmmmmrhnrrrr       m
+  mm      sssssssshssnssssssss      mm
+   h      sssssssssssssssssvvv      hv
+  ue   ccbbbaaaaaaabbbbccccdddfgg   eu
+  ee   jiiddddddddddffggiijjllooot  eh
+  ee       dddddddddfgijloqqt       eh
+  ee       ddd dddddfgijlqqqt       eh
+  ee       ddd dddfdfiijl qqt       eh
+  ee  dcccbbbaaaaabbbccccdddfggijl  eh
+  ue  lllljjjjjjjjjjjllllooooqqqqq  eu

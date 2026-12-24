@@ -85,6 +85,11 @@ impl Shades {
     }
 }
 
+/// A cell of four dots, by which of them are lit: the first is the left one above, and the last the right one below.
+pub const QUARTERS: [char; 16] = [
+    ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
+];
+
 #[derive(Clone, PartialEq)]
 pub struct Canvas {
     pub w: usize,
@@ -248,6 +253,11 @@ impl Canvas {
                 (false, false) => ' ',
             },
             ('▄', _) if !shows(cell.ink) => ' ',
+            (ch, _) if QUARTERS.contains(&ch) => match (shows(cell.ink), shows(cell.ground)) {
+                (true, true) => '█',
+                (true, false) => ch,
+                _ => ' ',
+            },
             (ch, _) => ch,
         };
         match ch {
@@ -351,7 +361,12 @@ fn ascii(ch: char) -> char {
         '─' | '╌' | '▔' => '-',
         '│' => '|',
         '╭' | '╮' | '╰' | '╯' => '+',
-        '●' => 'o',
+        '●' | '•' => 'o',
+        '┼' => '+',
+        '▘' | '▝' => '\'',
+        '▖' | '▗' => '.',
+        '▌' | '▐' | '▞' | '▚' => ':',
+        '▛' | '▜' | '▙' | '▟' => '#',
         '○' | '·' | '…' => '.',
         '✕' => 'x',
         '★' | '◆' => '*',
@@ -397,11 +412,35 @@ impl Dots {
     }
 
     pub fn line(&mut self, (x, y): (f64, f64), (to_x, to_y): (f64, f64), ink: Rgb, weight: u8) {
+        // What is far off the picture takes no time.
+        let far = (8 * (self.w + self.h)) as f64;
+        if [x, y, to_x, to_y].iter().any(|v| !v.is_finite() || v.abs() > far) {
+            return;
+        }
         let steps = (to_x - x).abs().max((to_y - y).abs()).ceil().max(1.0);
         for i in 0..=steps as usize {
             let part = i as f64 / steps;
             let (x, y) = (x + (to_x - x) * part, y + (to_y - y) * part);
             self.dot(x.round() as usize, y.round() as usize, ink, weight);
+        }
+    }
+
+    /// Puts them over a picture of the same size, but not where that is bright.
+    pub fn over(&self, canvas: &mut Canvas) {
+        for (i, bits) in self.bits.iter().enumerate().filter(|(_, bits)| **bits != 0) {
+            let ch = char::from_u32(0x2800 + u32::from(*bits)).unwrap_or(' ');
+            let Some(cell) = canvas.at(i % self.w, i / self.w) else {
+                continue;
+            };
+            let light = |Rgb(r, g, b): Rgb| u32::from(r) + u32::from(g) + u32::from(b);
+            if cell.ch == ' ' || light(cell.ink) < 260 {
+                let under = if cell.ch == ' ' {
+                    cell.ground
+                } else {
+                    cell.ink.toward(cell.ground, 0.5)
+                };
+                (cell.ch, cell.ink, cell.ground) = (ch, self.inks[i].1, under);
+            }
         }
     }
 

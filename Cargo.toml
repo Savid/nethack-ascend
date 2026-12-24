@@ -38,3 +38,11 @@ todo = "warn"
 
 [profile.release]
 lto = "thin"
+
+# What draws and reads pictures is tried on thousands of them.
+[profile.dev.package.ascend]
+opt-level = 1
+[profile.dev.package.screen]
+opt-level = 1
+[profile.dev.package.serde_json]
+opt-level = 1
