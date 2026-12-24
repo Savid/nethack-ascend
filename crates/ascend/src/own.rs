@@ -92,6 +92,7 @@ impl Child {
         let game = game.spawn().map_err(|e| failed(&name, &e))?;
         let pid = game.id() as i32;
         heed(pid);
+        system::buries(pid);
         Ok(Child {
             pid,
             adopted: false,
@@ -119,16 +120,13 @@ impl Child {
             system::lets_in(self.pid, std::process::id().into())?;
         }
         fits(Path::new(TTY))?;
-        let (mut told, mut log, mut kept_out) = (Vec::new(), None, None);
+        let (mut told, mut log) = (Vec::new(), None);
         let ended = loop {
             if let Some(status) = self.waited(libc::WNOHANG)? {
-                if let Some(e) = kept_out {
-                    told = format!("ascend: the game keeps others out ({e}), so nobody helped you\n").into();
-                }
                 break status;
             }
-            match self.game(&mut kept_out) {
-                Some(game) => {
+            match self.game() {
+                Ok(Some(game)) => {
                     log = Log::of(game).ok();
                     let won;
                     (told, won) = win(game, options)?;
@@ -151,7 +149,18 @@ impl Child {
                     }
                     break self.ended()?;
                 }
-                None => std::thread::sleep(POLL),
+                Ok(None) => std::thread::sleep(POLL),
+                Err(_) => {
+                    // It saves what it may have restored.
+                    hang_up(self.pid);
+                    self.ended()?;
+                    self.tidy()?;
+                    return Err(Error::other(
+                        "this NetHack plays as another user or group than you, as those of most Linux systems do, and only root may \
+                         look into it. `ascend` alone wins the same game. Or start yours without ascend, and in another terminal: \
+                         sudo ascend --attach",
+                    ));
+                }
             }
         };
         if TOLD.load(Relaxed) || ended.signal().is_some() {
@@ -201,19 +210,18 @@ impl Child {
         watch::give_back(Path::new(TTY), LEAVES.as_bytes())
     }
 
-    /// The game's process, whatever its name is, once it has begun. That may be one that its wrapper started, and so may others that
-    /// may not be looked into, which `kept_out` tells of.
-    fn game(&self, kept_out: &mut Option<Error>) -> Option<i32> {
-        let mut own = processes().filter(|pid| self.leads_to(*pid));
-        own.find(|pid| {
-            begun(*pid).unwrap_or_else(|e| {
+    /// The game's process, whatever its name is, once it has begun. That may be one that its wrapper started. An error if it may not be
+    /// looked into.
+    fn game(&self) -> Result<Option<i32>> {
+        for pid in processes().filter(|pid| self.leads_to(*pid)) {
+            match begun(pid) {
+                Ok(true) => return Ok(Some(pid)),
+                Err(e) if e.kind() == ErrorKind::PermissionDenied => return Err(e),
                 // Any other has ended since, or has yet to begin.
-                if e.kind() == ErrorKind::PermissionDenied {
-                    *kept_out = Some(e);
-                }
-                false
-            })
-        })
+                _ => {}
+            }
+        }
+        Ok(None)
     }
 
     /// Whether `pid` is the game, or one its wrapper started.
@@ -448,7 +456,7 @@ fn win(game: i32, options: &[String]) -> Result<(Vec<u8>, bool)> {
     }
     if done.status.signal() == Some(libc::SIGKILL) {
         Games::sweep();
-        told.extend(b"ascend: something killed it, as Linux does where memory runs out: it needs 700 MB\n");
+        told.extend(b"ascend: something killed it, as Linux does where memory runs out: it needs up to 1 GB\n");
     }
     Ok((told, done.status.success()))
 }

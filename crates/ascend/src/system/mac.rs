@@ -147,7 +147,7 @@ pub fn ends_with(parent: u32) {
 pub fn goes_first(_: i32) {}
 
 /// No Mac has this program for its first process.
-pub fn buries() {}
+pub fn buries(_: i32) {}
 
 /// Nobody needs root's rights here. But who is not in front of a terminal may only set its size with this signal ignored.
 pub fn become_player(_: i32) -> Result<()> {

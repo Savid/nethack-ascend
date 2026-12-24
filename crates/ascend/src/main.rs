@@ -79,7 +79,6 @@ const LAST: usize = 100;
 const WAITS: &[u8] = b"\x1b[2J\x1b[2HNetHack waits for a key: press Enter, and then Ctrl-R to see all of the map.";
 
 fn main() -> ExitCode {
-    system::buries();
     match run() {
         Ok(true) => ExitCode::SUCCESS,
         // It was said why.

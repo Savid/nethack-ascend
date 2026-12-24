@@ -14,6 +14,7 @@ fetch() {
 	# The new one takes the place of the old only once it has run here.
 	new=$(mktemp -d ./ascend.XXXXXX)
 	trap 'rm -rf "$new"' EXIT
+	trap 'exit 1' HUP INT TERM
 	if curl -fL --progress-bar "https://github.com/Savid/nethack-ascend/releases/latest/download/$file" -o "$new/ascend" &&
 		chmod +x "$new/ascend" && version=$("$new/ascend" --version) && mv "$new/ascend" .; then
 		echo "Here is $version. Start it with ./ascend"

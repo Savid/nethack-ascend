@@ -11,7 +11,7 @@ NetHack as it's played, its copies, and how far there is to go. Your terminal ha
 | `./ascend --pick` | You choose the hero |
 | `./ascend --help` | All options |
 
-Enter changes to the next theme at any moment, and Ctrl-C stops it. A win takes about 700 MB of memory while it lasts, and longer than 20
+Enter changes to the next theme at any moment, and Ctrl-C stops it. A win takes up to 1 GB of memory while it lasts, and longer than 20
 seconds on fewer than 4 cores.
 
 If the picture is torn, your terminal draws some signs two cells wide. `LC_ALL=C ./ascend` does without them.
@@ -21,7 +21,8 @@ If the picture is torn, your terminal draws some signs two cells wide. `LC_ALL=C
 `./ascend nethack` starts your own NetHack 5.0 and wins it. `./ascend --attach` takes over one that already runs in another terminal. Once
 it's won, the end is yours to read. If you press Ctrl-C, your game goes on from where it was taken over.
 
-- It needs NetHack 5.0. Many systems still have 3.6.
+- It needs NetHack 5.0. Many systems still have 3.6. Linux packages of 5.0 run as a group of their own, which only root may look into:
+  start such a NetHack by itself, and then `sudo ./ascend --attach` in another terminal.
 - It can't play with every option, `number_pad` and DECgraphics among them, and says so. It can't tell when your own `SYMBOLS` or `BIND`
   lines are in its way.
 - A hero who is already in Gehennom is often not won.

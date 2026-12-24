@@ -2,6 +2,7 @@
 
 use std::fmt::Write;
 use std::io::{Error, Result};
+use std::time::Duration;
 
 use nethack::geom::Place;
 use nethack::image::Character;
@@ -207,8 +208,15 @@ impl Session {
         }
         let asked: Asked = serde_json::from_str(request).ok()?;
         let keys = screen::types::unescape(&asked.keys).ok()?;
-        let copy = self.fork(1).ok()?.pop()?;
-        Some(Box::new((copy, keys)))
+        // Without that copy the win is lost. Where there is no room for one, others end soon.
+        let copy = (0..200).find_map(|_| {
+            let copy = self.fork(1).ok().and_then(|mut copies| copies.pop());
+            if copy.is_none() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            copy
+        });
+        Some(Box::new((copy?, keys)))
     }
 
     /// Takes the game as it stood before the offering that won it.

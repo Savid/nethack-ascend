@@ -56,42 +56,27 @@ pub fn ends_with(_: u32) {
     unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGINT) };
 }
 
-/// Where this process is the first of all, as in a container, has another go on in its place: comes back in that one. The first is the one
-/// that has to wait for whatever ends, and copies end by the thousand: they would pile up till no more could be made.
-pub fn buries() {
-    if std::process::id() != 1 {
-        return;
-    }
-    // SAFETY: there is one thread yet. The calls take plain values, a set that the first call fills, and numbers that outlive them.
-    unsafe {
-        let mut heard: libc::sigset_t = std::mem::zeroed();
-        libc::sigemptyset(&mut heard);
-        for signal in [libc::SIGCHLD, libc::SIGTERM, libc::SIGHUP] {
-            libc::sigaddset(&mut heard, signal);
-        }
-        libc::sigprocmask(libc::SIG_BLOCK, &heard, std::ptr::null_mut());
-        let other = libc::fork();
-        if other <= 0 {
-            libc::sigprocmask(libc::SIG_UNBLOCK, &heard, std::ptr::null_mut());
-            return;
-        }
+/// Has the copies that end come to this process, which started the game they are made of, and waits for them. The first process of a
+/// container may wait for nobody: they would pile up there by the thousand, till no more could be made.
+pub fn buries(game: i32) {
+    let me = std::process::id() as i32;
+    // SAFETY: it takes plain values.
+    unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) };
+    std::thread::spawn(move || {
         loop {
-            let (mut signal, mut status) = (0, 0);
-            libc::sigwait(&heard, &mut signal);
-            if signal != libc::SIGCHLD {
-                libc::kill(other, signal);
+            let ended = |pid: &i32| {
+                *pid != game
+                    && parent(*pid) == Some(me)
+                    && status(*pid, "State:").is_some_and(|s| s.starts_with('Z'))
+                    && status(*pid, "Name:") == status(game, "Name:")
+            };
+            for pid in processes().filter(ended) {
+                // SAFETY: as above.
+                unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) };
             }
-            while let ended @ 1.. = libc::waitpid(-1, &mut status, libc::WNOHANG) {
-                if ended == other {
-                    std::process::exit(if libc::WIFEXITED(status) {
-                        libc::WEXITSTATUS(status)
-                    } else {
-                        1
-                    });
-                }
-            }
+            std::thread::sleep(Duration::from_millis(500));
         }
-    }
+    });
 }
 
 /// Goes on as the user and the group that the game `pid` plays as, with nothing left of root's rights but those of looking into other
@@ -143,6 +128,11 @@ fn status(pid: i32, what: &str) -> Option<String> {
     let all = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
     let line = all.lines().find_map(|l| l.strip_prefix(what))?;
     Some(line.trim().to_owned())
+}
+
+/// The file of the program that `pid` runs.
+fn program(pid: i32) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/exe")).ok()
 }
 
 /// The process that started `pid`.
@@ -251,16 +241,22 @@ impl Held {
     /// Holds the game `pid`, which plays in the folder `play`.
     pub fn new(pid: i32, play: &Path) -> Result<Held> {
         let taken = |by: String| by != "0";
+        // An ascend that started both the game and this process has let this one in.
+        let ours = |by: &i32| program(*by).is_some_and(|its| Some(its) == program(std::process::id() as i32));
+        let ours = parent(pid).filter(ours).is_some();
         let denied = |e: Error| match e.raw_os_error() {
             Some(libc::EPERM) if status(pid, "TracerPid:").is_some_and(taken) => {
                 Error::other(format!("another ascend, or a debugger, has hold of process {pid}"))
+            }
+            Some(libc::EPERM) if ours => {
+                Error::other("this system or container forbids ptrace, without which ascend cannot copy a game")
             }
             Some(libc::EPERM) => {
                 let me = std::env::current_exe().unwrap_or_default();
                 let me = me.display();
                 Error::other(format!(
                     "Linux lets only what started process {pid} take it over (kernel.yama.ptrace_scope). Without root:\n\
-                     - this game: kill -STOP {pid}, then type in its terminal: disown; exec {me} --attach\n\
+                     - this game: kill -STOP {pid}, then type in its terminal: disown; exec {me} --attach {pid}\n\
                      - the next one: start it with `{me} nethack`, or with `{me} --open nethack` to call `ascend --attach` later\n\
                      Or once with root: sudo setcap cap_sys_ptrace=ep {me}"
                 ))
