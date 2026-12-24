@@ -7,7 +7,7 @@ mod stage;
 use nethack::ruleset::Art;
 use stage::{FRAMED_H, FRAMED_W, Stage};
 
-use crate::watch::canvas::{Area, Canvas, Shades};
+use crate::watch::canvas::{Area, Canvas, Rgb, Shades, ease};
 use crate::watch::ink::{FAINT, GAME, GROUND, LIVE, SOFT, TEXT};
 use crate::watch::parts::{count, route, span};
 use crate::watch::story::{ROWS, Story};
@@ -115,7 +115,7 @@ fn say(c: &mut Canvas, area: Area, story: &Story) {
     let ink = if story.won.is_some() {
         GAME
     } else {
-        TEXT.toward(GAME, 1.0 - (story.now - since) * 2.0)
+        TEXT.toward(GAME, 1.0 - ease((story.now - since) / 0.8))
     };
     c.bold(x, y, what, ink);
     c.wrap(x, y + 1, w, h - 1, how, SOFT);
@@ -133,9 +133,11 @@ fn legs(c: &mut Canvas, area: Area, story: &Story) {
             (area.x, area.y + n)
         };
         let name = story.legs()[i].name;
-        if story.ended(i).is_some() {
-            c.put(x, y, '✓', GAME);
-            c.text(x + 2, y, name, GAME.toward(GROUND, 0.25));
+        if let Some(at) = story.ended(i) {
+            let new = 1.0 - ease((story.now - at) / 1.5);
+            let ink = |ink: Rgb| ink.toward(Rgb(255, 255, 255), new);
+            c.put(x, y, '✓', ink(GAME));
+            c.text(x + 2, y, name, ink(GAME.toward(GROUND, 0.25)));
         } else if i == story.leg() {
             c.put(x, y, '▶', LIVE);
             c.bold(x + 2, y, name, TEXT);

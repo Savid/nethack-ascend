@@ -1,7 +1,7 @@
 //! The large screen: the real game with its copies over the same map or, while they are elsewhere, the copies themselves.
 
-use crate::watch::canvas::{Area, Canvas};
-use crate::watch::ink::{DEAD, GAME, GROUND, LINE, LIVE, SOFT, sign};
+use crate::watch::canvas::{Area, Canvas, ease};
+use crate::watch::ink::{DEAD, GAME, GROUND, LINE, LIVE, SOFT, TEXT, sign};
 use crate::watch::parts::{gone, real, window};
 use crate::watch::story::{COLS, Fate, ROWS, Set, Story, Who};
 
@@ -12,10 +12,33 @@ pub const FRAMED_H: usize = ROWS + 2;
 pub struct Stage {
     /// The copies on screen, and since when each is.
     cast: Vec<(Who, f64)>,
+    /// What it showed last, and whether that was the copies.
+    last: Option<(Canvas, bool)>,
+    /// What it showed before it went over to the copies or back, and when it did.
+    before: Option<(Canvas, f64)>,
 }
 
 impl Stage {
+    /// The game, or the copies that it waits for. One goes over into the other.
     pub fn draw(&mut self, c: &mut Canvas, x: usize, y: usize, framed: bool, story: &Story) {
+        const TAKES: f64 = 0.35;
+        let (w, h) = if framed { (FRAMED_W, FRAMED_H) } else { (COLS, ROWS) };
+        let mut own = Canvas::new(w, h, TEXT, GROUND);
+        self.show(&mut own, framed, story);
+        let copies = !self.cast.is_empty();
+        if let Some((last, _)) = self.last.take_if(|(_, were)| *were != copies) {
+            self.before = Some((last, story.now));
+        }
+        self.last = Some((own.clone(), copies));
+        self.before.take_if(|(_, since)| story.now - *since > TAKES);
+        if let Some((before, since)) = &self.before {
+            own.after(before, (story.now - since) / TAKES);
+        }
+        c.lay(x, y, &own, Area::new(0, 0, w, h));
+    }
+
+    fn show(&mut self, c: &mut Canvas, framed: bool, story: &Story) {
+        let (x, y) = (0, 0);
         let away = story
             .focus()
             .filter(|s| s.ended.is_none_or(|t| story.now - t < 1.0))
@@ -75,7 +98,8 @@ impl Stage {
 }
 
 fn real_frame(c: &mut Canvas, x: usize, y: usize, story: &Story) {
-    let flash = (story.now - story.way.1) * 2.5;
+    // One is kept some times a second: it glows on, and does not flicker.
+    let flash = ease((story.now - story.way.1) / 1.2);
     c.frame(
         x,
         y,
