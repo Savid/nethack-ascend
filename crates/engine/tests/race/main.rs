@@ -221,14 +221,10 @@ fn a_race_ends_at_its_deadline() {
 /// Rules that cannot play a game at all, as with some options of NetHack, are not left to it till the deadline.
 #[test]
 fn a_race_that_gets_nowhere_is_over_soon() {
-    for (script, within) in [(["restore"; 200], 30), (["hang"; 200], 100)] {
-        let fake = Fake::new(0, 0);
-        fake.state().pace = Some(Duration::from_millis(300));
-        fake.plan(&script, &[]);
-        let by = race(&fake, CONFIG, Duration::from_secs(within));
-        assert_eq!(by, "nowhere", "{}", script[0]);
-        check(&fake).unwrap();
-    }
+    let fake = Fake::new(0, 0);
+    fake.plan(&["restore"; 200], &[]);
+    assert_eq!(race(&fake, CONFIG, Duration::from_secs(60)), "nowhere");
+    check(&fake).unwrap();
 }
 
 proptest! {

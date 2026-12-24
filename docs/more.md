@@ -35,7 +35,7 @@ you see it slowed down, in about a minute, and Space shows it faster. The time o
 
 ## When a game gets stuck
 
-It gives up after 5 minutes, sooner if the hero gets nowhere at all, or when you press Ctrl-C. Then it tells you where to find
+It gives up after 5 minutes, sooner if the hero gets nowhere, or when you press Ctrl-C. Then it tells you where to find
 `not-won.txt`, a short file that says where the hero got stuck and what the copies tried. There's nothing about you in it. If you open an
 issue, please paste it there.
 

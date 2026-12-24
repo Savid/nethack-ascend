@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use nethack::rules::{End, GameId, Kept, Move, Origin, Piece, Point, PointId, Restore, Rules, Stage};
+use nethack::rules::{End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Rules, Stage};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value, json};
 use tokio::time::Instant;
@@ -12,9 +12,8 @@ use crate::run::{Run, outcome};
 use crate::unit::Boot;
 use crate::vms::Id;
 
-/// How many lines may be lost, and how long may pass, before any point is kept but the first.
+/// How many lines may be lost before any point is kept but the first.
 const TRIES: usize = 20;
-const FIRST: Duration = Duration::from_secs(90);
 /// How often, in seconds, the rules look over the line, and over the points kept.
 const LOOK: u64 = 2;
 const EVICT: u64 = 10;
@@ -119,16 +118,13 @@ impl<R: Rules> Run<R> {
         }
     }
 
-    /// Whether the rules cannot play this game, as NetHack's options can make one: many lines are lost or much time is gone, and no point
-    /// is kept but the one the run began with.
+    /// Whether the rules cannot play this game, as NetHack's options can make one: many lines are lost, and no point is kept but the one
+    /// the run began with.
     fn gets_nowhere(&self) -> bool {
-        let lines = self
-            .archive
-            .games
-            .values()
-            .filter(|line| !matches!(line.origin, Origin::Fork { .. }));
         let begun = |point: &PointId| self.archive.start == Some(*point);
-        self.archive.points.keys().all(begun) && (self.archive.now >= FIRST || lines.count() > TRIES)
+        let fork = |line: &&Line<R::State>| matches!(line.origin, Origin::Fork { .. });
+        let mut lines = self.archive.games.values().filter(|line| !fork(line));
+        self.archive.points.keys().all(begun) && lines.nth(TRIES).is_some()
     }
 
     /// Whatever follows a game's end.
