@@ -767,7 +767,7 @@ impl Story {
     /// Follows what is tried. A new thing is said once the last was read, however fast the sets come.
     fn listen(&mut self) {
         const READ: f64 = 1.3;
-        const FAILED: f64 = 2.0;
+        const FAILED: f64 = 1.0;
         if let Some(won) = self.won {
             self.said = Some((words::WON, won));
             return;
@@ -789,10 +789,12 @@ impl Story {
         let new = words::told(set, self);
         // The great moments are short.
         let great = !matches!(set.why, "fight" | "fish" | "armor" | "dig" | "jump") && !set.why.starts_with("a ");
-        let read = if great { READ / 3.0 } else { READ };
+        // Nor does what was said stand for long once a goal is reached: it was about the way there.
+        let brief = |since: f64| great || self.reached.iter().any(|(_, at)| *at > since);
+        let read = |since: f64| if brief(since) { READ / 3.0 } else { READ };
         if self
             .said
-            .is_none_or(|(said, since)| said.0 != new.0 && self.now - since > read)
+            .is_none_or(|(said, since)| said.0 != new.0 && self.now - since > read(since))
         {
             self.said = Some((new, self.now));
         }

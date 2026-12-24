@@ -160,6 +160,7 @@ pub fn window(c: &mut Canvas, area: Area, story: &Story, copy: &Copy, number: us
     let place = story.place(copy.stand.depth, copy.stand.level);
     let titles = [
         format!(" copy {number}: {} ", place.full),
+        format!(" {number}: {} ", place.full),
         format!(" copy {number}: {} ", place.short),
         format!(" {} ", place.within(w - 4)),
     ];

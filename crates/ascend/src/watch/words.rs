@@ -184,7 +184,8 @@ pub fn plain(name: &str) -> String {
         "partly",
     ];
     let words = name.split(' ').skip_while(|w| matches!(*w, "a" | "an" | "the"));
-    words.filter(|w| !NOISE.contains(w)).collect::<Vec<_>>().join(" ")
+    let words = words.filter(|w| !NOISE.contains(w)).collect::<Vec<_>>().join(" ");
+    words.replace("pair of ", "").replace("piece of ", "")
 }
 
 /// What all of it is for, and how it is done, each to be read at once.

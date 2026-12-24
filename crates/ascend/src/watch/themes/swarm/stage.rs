@@ -93,7 +93,7 @@ impl Stage {
             c.frame(x, y, FRAMED_W, FRAMED_H, LIVE.toward(GROUND, pulse));
             c.bold(x + 2, y, " ● COPIES AT PLAY ", LIVE);
             let place = story.place(story.game.depth, story.game.level).full;
-            let text = format!(" ★ your game waits on {place} ");
+            let text = format!(" ★ the game waits on {place} ");
             c.text(x + FRAMED_W - 2 - text.chars().count(), y, &text, GAME);
         }
         self.several(c, inner, set, story);
@@ -155,7 +155,7 @@ fn real_frame(c: &mut Canvas, x: usize, y: usize, story: &Story) {
         FRAMED_H,
         GAME.toward(LINE, if story.kept > 0 { flash } else { 1.0 }),
     );
-    let at = c.bold(x + 2, y, " ★ YOUR GAME ", GAME);
+    let at = c.bold(x + 2, y, " ★ THE GAME ", GAME);
     let place = story.place(story.game.depth, story.game.level).full;
     c.text(at, y, &format!("{place} "), SOFT);
     let (here, left): (Vec<bool>, Vec<bool>) = story.at_play().partition(|here| *here);

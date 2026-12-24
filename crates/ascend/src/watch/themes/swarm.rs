@@ -12,7 +12,7 @@ use crate::watch::canvas::{Area, Canvas, Colours, Rgb, Shades, ease};
 use crate::watch::ink::{DEAD, FAINT, GAME, GROUND, LINE, LIVE, SOFT, TEXT};
 use crate::watch::parts::{count, heading, large, route, wide, window};
 use crate::watch::story::{Copy, Fate, ROWS, Story};
-use crate::watch::words::{ALONE, WHOLE};
+use crate::watch::words::{self, ALONE, WHOLE};
 
 /// The least that the panel beside the game takes, and the one under it.
 const SIDE: usize = 36;
@@ -228,10 +228,7 @@ impl Look {
         }
         // Nobody knows yet what this is.
         let says = if story.now < 4.0 {
-            match whole(story, WHOLE[2].len()) {
-                ALONE => ALONE.to_owned(),
-                whole => format!("It {whole}"),
-            }
+            words::telling(story).0.to_owned()
         } else {
             story.said.map_or(String::new(), |((what, _), _)| what.to_owned())
         };
@@ -241,17 +238,15 @@ impl Look {
         let at = c.bold(at + 2, y, &says, GAME);
         if spare > 1 {
             tally(c, 1, y + 1, story);
-        } else if at + 3 < c.w && story.hero.rules.copies {
+        } else if story.hero.rules.copies {
             let text = match story.won {
                 Some(_) => format!("{} copies made", count(story.made)),
                 None => format!("● {} copies playing", story.at_play().count()),
             };
-            c.text(
-                (c.w - 1).saturating_sub(text.chars().count()).max(at + 2),
-                y,
-                &text,
-                LIVE,
-            );
+            let x = c.w.saturating_sub(1 + text.chars().count());
+            if x > at + 1 {
+                c.text(x, y, &text, LIVE);
+            }
         }
     }
 
