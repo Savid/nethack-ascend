@@ -290,7 +290,8 @@ fn serve(pid: i32, play: PathBuf, held: Sender<Result<()>>, asks: Receiver<Ask>)
             }
             Ask::Become(copy, keys, tell) => {
                 let gone = || Error::other("the game plays on by itself");
-                let _ = tell.send(origin.take().ok_or_else(gone).and_then(|o| o.becomes(copy, &keys)));
+                let done = origin.as_mut().ok_or_else(gone).and_then(|o| o.becomes(copy, &keys));
+                let _ = tell.send(done);
             }
         }
     }
@@ -431,19 +432,51 @@ impl Attached {
         Game::over(made, dir, ends, wires)
     }
 
-    /// Makes the game what `copy` is now, with the files it wrote, and hands it `keys` to play on with in its own terminal.
+    /// Makes the game what `copy` is now, with the files it wrote, and hands it `keys` to play on with in its own terminal. Where that
+    /// fails, as on a full disk, the game has its own files again and is held as before.
     pub fn becomes(&self, copy: &Game, keys: &[u8]) -> Result<()> {
         let from = copy.play();
-        for old in locks(&self.play, self.pid)? {
-            std::fs::remove_file(self.play.join(old))?;
+        let (old, new) = (locks(&self.play, self.pid)?, locks(&from, self.pid)?);
+        // Names that no game reads.
+        let aside = |name: &OsString, end: &str| {
+            let mut name = name.clone();
+            name.push(end);
+            self.play.join(name)
+        };
+        let (kept, came) = (".kept", ".won");
+        let becomes = || {
+            for name in &new {
+                std::fs::copy(from.join(name), aside(name, came))?;
+            }
+            for name in &old {
+                std::fs::rename(self.play.join(name), aside(name, kept))?;
+            }
+            for name in &new {
+                std::fs::rename(aside(name, came), self.play.join(name))?;
+            }
+            let (tell, told) = channel();
+            self.ask(Ask::Become(copy.pid(), keys.to_vec(), tell))?;
+            told.recv().map_err(Error::other)?
+        };
+        let done = becomes();
+        for name in &new {
+            let _ = std::fs::remove_file(aside(name, came));
+            // A level that only the winner has been on.
+            if done.is_err() && !old.contains(name) {
+                let _ = std::fs::remove_file(self.play.join(name));
+            }
         }
-        for new in locks(&from, self.pid)? {
-            std::fs::copy(from.join(&new), self.play.join(&new))?;
+        for name in &old {
+            let _ = match done {
+                Ok(()) => std::fs::remove_file(aside(name, kept)),
+                Err(_) => std::fs::rename(aside(name, kept), self.play.join(name)),
+            };
         }
-        let (tell, told) = channel();
-        let ask = Ask::Become(copy.pid(), keys.to_vec(), tell);
-        self.ask(ask)?;
-        told.recv().map_err(Error::other)?
+        done.map_err(|e: Error| {
+            Error::other(format!(
+                "it was won, and your game could not be made the winner: {e}. It goes on as it was"
+            ))
+        })
     }
 
     /// Draws on its terminal.

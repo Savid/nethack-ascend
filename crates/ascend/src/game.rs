@@ -139,11 +139,13 @@ fn failed(e: std::io::Error) -> LinkError {
     LinkError::Closed(e.to_string())
 }
 
-/// Where games are kept: in memory, or on the disk where that place is small. A container's has 64 megabytes, which a game fills.
+const MEMORY: &str = "/dev/shm";
+
+/// Where games are kept: in memory, or on the disk where that place is small. A container's has 64 megabytes, which a game fills. Ask
+/// only once what others left there is gone.
 fn place() -> &'static Path {
     static PLACE: OnceLock<PathBuf> = OnceLock::new();
     PLACE.get_or_init(|| {
-        const MEMORY: &str = "/dev/shm";
         const ROOM: u64 = 512 << 20;
         if free(MEMORY).is_some_and(|free| free >= ROOM) {
             MEMORY.into()
@@ -175,7 +177,9 @@ pub struct Games;
 impl Games {
     pub fn open() -> Result<Games> {
         // One that was killed left its own behind, half a gigabyte of memory each.
-        for old in std::fs::read_dir(place()).into_iter().flatten().flatten() {
+        let places = [MEMORY.into(), std::env::temp_dir()];
+        let all = places.iter().filter_map(|place| std::fs::read_dir(place).ok());
+        for old in all.flatten().flatten() {
             let name = old.file_name();
             let pid = name
                 .to_str()

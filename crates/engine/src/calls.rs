@@ -186,7 +186,7 @@ impl<R: Rules> Run<R> {
         let Some(unit) = unit else { return };
         let p = &line.progress;
         // A game may write no feed to tell it by.
-        if p.turn != unit.turn {
+        if p.turn > unit.turn {
             (unit.turn, unit.moved) = (p.turn, Instant::now());
         }
         let mut row = json!({"turn": p.turn, "number": unit.number, "rank": p.rank, "summary": p.summary, "facts": p.facts,
