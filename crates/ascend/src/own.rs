@@ -6,6 +6,7 @@ use std::io::{Error, IsTerminal, Result, Write};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 use std::time::Duration;
 
 use crate::attach::{begun, erase, fits, parent, running};
@@ -95,6 +96,7 @@ impl Child {
     pub fn play(self, options: &[String], finish: bool) -> Result<()> {
         let deaf = [libc::SIGINT, libc::SIGQUIT, libc::SIGTSTP];
         deaf.iter().for_each(|s| handle(*s, libc::SIG_IGN));
+        heed(self.pid);
         self.resume();
         if self.adopted {
             ptrace::lets_in(self.pid, std::process::id().into())?;
@@ -137,6 +139,7 @@ impl Child {
         if self.adopted {
             // The terminal is left with the shell it had.
             deaf.iter().for_each(|s| handle(*s, libc::SIG_DFL));
+            ends(libc::SIG_UNBLOCK);
             let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/sh".into());
             return Err(Command::new(shell).exec());
         }
@@ -262,6 +265,43 @@ fn stop() {
     unsafe { libc::raise(libc::SIGSTOP) };
 }
 
+/// The process that wins the game, while there is one.
+static WINNER: AtomicI32 = AtomicI32::new(0);
+
+/// Blocks the signals that end a process whose terminal is closed or that is told to end, or no longer does. Gives them back.
+#[allow(unsafe_code)]
+fn ends(how: i32) -> libc::sigset_t {
+    // SAFETY: the set is a plain struct that the first call fills.
+    unsafe {
+        let mut ends = std::mem::zeroed();
+        libc::sigemptyset(&mut ends);
+        libc::sigaddset(&mut ends, libc::SIGTERM);
+        libc::sigaddset(&mut ends, libc::SIGHUP);
+        libc::pthread_sigmask(how, &ends, std::ptr::null_mut());
+        ends
+    }
+}
+
+/// From now on passes what would end this process on to who plays, the winner or else the game `child`. This process ends after them, as
+/// it always does, and leaves the terminal as it was.
+fn heed(child: i32) {
+    let ends = ends(libc::SIG_BLOCK);
+    std::thread::spawn(move || {
+        loop {
+            let mut signal = 0;
+            // SAFETY: the calls take plain values, and the signal outlives the call that fills it.
+            #[allow(unsafe_code)]
+            unsafe {
+                libc::sigwait(&ends, &mut signal);
+                match WINNER.load(Relaxed) {
+                    0 => libc::kill(-libc::getpgid(child), signal),
+                    winner => libc::kill(winner, libc::SIGINT),
+                };
+            }
+        }
+    });
+}
+
 /// Has another process of this program win the game. Gives back what it said, and whether it won. It ends by Ctrl-C, and the game goes
 /// on.
 fn win(game: i32, options: &[String]) -> Result<(Vec<u8>, bool)> {
@@ -272,15 +312,20 @@ fn win(game: i32, options: &[String]) -> Result<(Vec<u8>, bool)> {
     unsafe {
         winner.pre_exec(|| {
             handle(libc::SIGINT, libc::SIG_DFL);
+            ends(libc::SIG_UNBLOCK);
             Ok(())
         });
     }
-    let done = winner
+    let playing = winner
         .stdin(Stdio::null())
         .envs((!std::io::stderr().is_terminal()).then_some(("NO_COLOR", "1")))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .output()?;
+        .spawn()?;
+    WINNER.store(playing.id() as i32, Relaxed);
+    let done = playing.wait_with_output();
+    WINNER.store(0, Relaxed);
+    let done = done?;
     // However it ended, the terminal is as it was.
     File::options()
         .write(true)
