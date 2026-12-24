@@ -4,10 +4,11 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use nethack::data::{Class, Kind, Slot, Species};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 /// A thing as its line tells it.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Thing {
     /// A number of our own, which it keeps as long as the hero can follow it.
     pub id: u32,

@@ -26,6 +26,7 @@ use screen::link::{LinkError, Term, Terminal, Wire};
 use screen::play::Play;
 use screen::screen::{Phase, View};
 use screen::types::{MAP_SQUARES, Pos, Reply};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use around::{Around, Since};
@@ -193,9 +194,50 @@ fn line(body: Row) -> Vec<u8> {
     format!("{{\"k\":\"view\",{}\n", &body[1..]).into_bytes()
 }
 
+/// What it knows that another look at the game does not tell.
+#[derive(Default, Serialize, Deserialize)]
+pub struct Memory {
+    place: Place,
+    depth: i16,
+    location: String,
+    first: BTreeMap<Branch, i16>,
+    levels: Vec<Arc<Ground>>,
+    pack: Pack,
+    deeds: Deeds,
+    heard: VecDeque<(i64, Arc<str>)>,
+    robbed: bool,
+}
+
 impl Eyes {
-    pub fn new() -> Eyes {
-        Eyes::default()
+    /// Those of a game that is looked at for the first time, by whoever remembers this of it.
+    pub fn new(memory: Memory) -> Eyes {
+        let levels = memory.levels.into_iter().map(|g| (g.place, g)).collect();
+        Eyes {
+            place: memory.place,
+            depth: memory.depth,
+            location: memory.location,
+            first: memory.first,
+            levels,
+            pack: memory.pack.unread(),
+            deeds: memory.deeds,
+            heard: memory.heard,
+            robbed: memory.robbed,
+            ..Eyes::default()
+        }
+    }
+
+    pub fn memory(&self) -> Memory {
+        Memory {
+            place: self.place,
+            depth: self.depth,
+            location: self.location.clone(),
+            first: self.first.clone(),
+            levels: self.levels.values().cloned().collect(),
+            pack: self.pack.clone(),
+            deeds: self.deeds.clone(),
+            heard: self.heard.clone(),
+            robbed: self.robbed,
+        }
     }
 
     /// Where the hero stands, as last seen.
@@ -634,7 +676,7 @@ impl Eyes {
         let Some(location) = peek.view().status.location.clone() else {
             return false;
         };
-        if self.open && location == self.location {
+        if location == self.location {
             return false;
         }
         let (was, depth) = (self.place, self.depth);
@@ -882,4 +924,55 @@ fn idle(message: &str) -> bool {
         .filter(|s| !s.is_empty());
     let mut all = all.filter(|s| s.contains(char::is_alphabetic));
     all.all(quiet)
+}
+
+#[cfg(test)]
+mod tests {
+    use nethack::state::State;
+
+    use super::*;
+
+    /// What the program knew of a saved game comes back from its record. Three games played on without that were all lost.
+    #[test]
+    fn a_saved_moment_loads_with_what_was_known() {
+        let place = Place::new(Branch::Gehennom, 3);
+        let (mut eyes, mut state) = (Eyes::new(Memory::default()), State::default());
+        (eyes.place, eyes.depth, eyes.location, eyes.robbed) = (place, 28, "Dlvl:28".to_owned(), true);
+        eyes.first.insert(Branch::Gehennom, 26);
+        eyes.heard.push_back((7, "You hear a door open.".into()));
+        eyes.deeds.answered("For what do you wish?", "blessed bag of holding");
+        let at = Square::new(12, 8);
+        let mut ground = Ground::new(place);
+        ground.name_trap(&mut News::default(), at, ground::PORTAL);
+        eyes.levels.insert(place, Arc::new(ground));
+        let mut bag = Thing::read(Some('a'), "a bag containing 1 item", None, false);
+        (bag.id, bag.contents) = (
+            41,
+            vec![Thing::read(None, "a cursed potion of gain level", None, false)],
+        );
+        eyes.pack.items.push(bag);
+        state.hero.place = place;
+        state.saved_life = 1;
+
+        let text = serde_json::to_string(&(&state, eyes.memory())).expect("a text");
+        let (known, memory): (State, Memory) = serde_json::from_str(&text).expect("the same");
+        let loaded = Eyes::new(memory);
+        assert_eq!((known.hero.place, known.saved_life), (place, 1));
+        assert_eq!(
+            (loaded.place, loaded.depth, &*loaded.location, loaded.robbed),
+            (place, 28, "Dlvl:28", true)
+        );
+        assert_eq!((&loaded.first, &loaded.heard), (&eyes.first, &eyes.heard));
+        let traps: Vec<_> = loaded.levels[&place].traps.iter().map(|t| (t.at, t.kind)).collect();
+        assert_eq!(traps, [(at, ground::PORTAL)]);
+        assert_eq!(loaded.pack.items, eyes.pack.items);
+        let told = |deeds: &Deeds| {
+            let mut row = Row::new();
+            deeds.clone().tell(true, &mut row);
+            row
+        };
+        assert_eq!(told(&loaded.deeds), told(&eyes.deeds));
+        // It is looked at anew all the same.
+        assert!(!loaded.open && !loaded.pack.read);
+    }
 }

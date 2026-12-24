@@ -223,12 +223,11 @@ impl Move {
     }
 }
 
-/// Plays one ask, and says what to play after it. The call's text comes last, from what happened.
-pub async fn play(game: rules::Game<State>, ask: Ask) -> Turn<State> {
+/// Plays one ask of a game, `new` or not, and says what to play after it. The call's text comes last, from what happened.
+pub async fn play(game: rules::Game<State>, ask: Ask, new: bool) -> Turn<State> {
     let mut g = Game::new(game.machine, game.clock, game.state);
     // A game new, restored or made from a record has shown nothing yet.
     if g.state.view.text.is_empty() {
-        let new = g.state.hero.turn == 0;
         let mut looked = g.play(Request::Look).await;
         if let Err(Halt::Lost(_)) = looked {
             looked = again(&mut g).await;

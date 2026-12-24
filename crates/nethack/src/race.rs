@@ -23,8 +23,8 @@ use crate::rules::{
 use crate::ruleset::Ruleset;
 use crate::state::State;
 
-/// The largest save, in bytes of base64, that goes into the record.
-const SAVE: usize = 2 << 20;
+/// The largest save, in digits, that goes into the record.
+const SAVE: usize = 8 << 20;
 
 pub struct Race {
     pub image: Image,
@@ -34,6 +34,8 @@ pub struct Race {
     /// Whether the run's NetHack is the [`PROVED`] one.
     proved: AtomicBool,
     ruleset: &'static Ruleset,
+    /// What was known of the run's game, where it is one that was played before and saved.
+    pub from: Option<State>,
 }
 
 /// The NetHack that jump was proved on, and that "wet" in a wish only moves the dice ([`crate::kit::Wish::asks`]). A later one may
@@ -49,6 +51,7 @@ impl Race {
             jumps: jumps.into(),
             proved: true.into(),
             ruleset,
+            from: None,
         }
     }
 }
@@ -100,24 +103,29 @@ impl Rules for Race {
         if text.is_empty() {
             return Ok(None);
         }
-        let [name, version, bytes] = text.lines().collect::<Vec<_>>()[..] else {
-            return Err("the save is not three lines".to_owned());
+        let [name, version, bytes, seen] = text.lines().collect::<Vec<_>>()[..] else {
+            return Err("the save is not four lines".to_owned());
         };
         if bytes.len() > SAVE {
-            return Err(format!("the save is {} bytes of base64", bytes.len()));
+            return Err(format!("the save is {} digits", bytes.len()));
         }
         let build = version.split(',').next();
-        let row = json!({"point": point, "build": build, "version": version, "name": name, "bytes": bytes});
+        let row = json!({"point": point, "build": build, "version": version, "name": name, "bytes": bytes,
+            "seen": seen});
         to_raw_value(&row).map(Some).map_err(|e| e.to_string())
     }
 
     fn play(&self, mut game: Game<State>, ask: Ask) -> BoxFuture<'_, Turn<State>> {
+        let new = game.state.hero.turn == 0;
+        if let Some(from) = self.from.as_ref().filter(|_| new) {
+            game.state = ground::again(from, game.clock.now());
+        }
         game.state.ruleset = self.ruleset;
         game.state.legs.climb.jumps = self.jumps.load(Relaxed);
         game.state.wishes.rerolls = self.proved.load(Relaxed);
-        let (new, hero) = (game.state.hero.turn == 0, Role::named(&self.hero.role));
+        let hero = Role::named(&self.hero.role);
         let playing = async move {
-            let turn = call::play(game, ask).await;
+            let turn = call::play(game, ask, new).await;
             let reads = turn.state.hero.role;
             if new && turn.state.hero.turn > 0 && hero != Some(reads) {
                 tracing::error!(?hero, ?reads, "a hero takes itself for another than the race's");

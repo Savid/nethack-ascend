@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""scripts/play-on RECORD [KEY] [N] [ascend's options...]: plays on N times (10) from the moment KEY of a game that was recorded with
+`--record`, each time on fresh dice, and says how often it was won. Without a KEY it lists the moments. ASCEND names another program.
+
+It hands ascend a file with what was known of the game, by an option that is for nothing else: `--from FILE`. Of all that a moment holds only
+NetHack's save has the player's name in it."""
+import fcntl, json, os, pathlib, pty, re, shutil, struct, sys, tempfile, termios, time
+
+root = pathlib.Path(__file__).resolve().parent.parent
+program = os.environ.get("ASCEND") or str(root / "target/release/ascend")
+data = pathlib.Path(os.environ.get("XDG_DATA_HOME") or pathlib.Path.home() / ".local/share") / "ascend"
+memos, saves = {}, {}
+for line in open(pathlib.Path(sys.argv[1]) / "events.jsonl"):
+    event = json.loads(line)
+    if event["kind"] == "point" and "memo" in (row := json.loads(event["row"])):
+        memos[row["key"]] = row["memo"]
+    elif event["kind"] == "save":
+        row = json.loads(event["row"])
+        saves[row["key"]] = row["data"]
+if len(sys.argv) < 3:
+    print("\n".join(key for key in memos if key in saves))
+    sys.exit()
+key, count = sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 10
+save, won = saves[key], 0
+for i in range(count):
+    with tempfile.TemporaryDirectory(prefix="play-on-") as top:
+        # A NetHack of its own, so that no save or score of the player's is touched.
+        play = pathlib.Path(top) / "nethack"
+        (play / "save").mkdir(parents=True)
+        for name in ("nethack", "nhdat", "symbols", "sysconf", "license"):
+            shutil.copy(data / "nethack-5.0.1" / name, play / name)
+        for name in ("perm", "record", "logfile", "xlogfile", "livelog"):
+            (play / name).touch()
+        (play / "save" / save["name"]).write_bytes(bytes.fromhex(save["bytes"]))
+        known = pathlib.Path(top) / "known.json"
+        known.write_text(f"[{memos[key]},{save['seen']}]")
+        player = re.sub(r"^\d+|\.\w+$", "", save["name"])
+        env = dict(os.environ, TERM="xterm", NETHACKDIR=str(play), HACKDIR=str(play), NETHACKOPTIONS="!legacy,!tutorial", MAIL=str(play / "mail"))
+        pid, tty = pty.fork()
+        if pid == 0:
+            os.chdir(play)
+            time.sleep(0.2)
+            game = [str(play / "nethack"), f"--nethackrc={data / 'options'}", "-u", player]
+            os.execve(program, [program, *sys.argv[4:], "--from", str(known), "--finish", *game], env)
+        fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+        began, last = time.time(), b""
+        while True:
+            try:
+                last = (last + os.read(tty, 65536))[-4000:]
+            except OSError:
+                break
+        os.waitpid(pid, 0)
+        os.close(tty)
+        # NetHack's own log says how it ended.
+        log = (play / "xlogfile").read_text()
+        ended = dict(part.split("=", 1) for part in log.strip().split("\t")) if log.count("\n") == 1 else {}
+        well = ended.get("death") == "ascended"
+        won += well
+        text = re.sub(r"\x1b\[[\d;?]*\w", "", last.decode(errors="replace"))
+        said = re.search(r"(not )?won in [^\r\n]*", text)
+        print(f"{i + 1:>3}  {time.time() - began:6.1f} s  {'won ' if well else 'lost'}  {said[0] if said else text[-200:]!r}", flush=True)
+print(f"{won} of {count} won from {key}")

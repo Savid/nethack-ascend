@@ -26,10 +26,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use attach::{Attached, Theirs};
+use eyes::Memory;
 use farm::Shown;
 use game::Games;
 use nethack::data::role::Role;
 use nethack::ruleset::{ANY, Ruleset};
+use nethack::state::State;
 use note::Note;
 use own::Child;
 use race::{Race, play};
@@ -57,7 +59,8 @@ ascend --open COMMAND.. starts a NetHack as you would, which `ascend --attach`
   --threads N           how many copies play at once (this machine's threads)
   --copies N            how many copies may stand by at once (199)
   --minutes N           how long it tries (5)
-  --record DIR          keeps what happened there
+  --record DIR          keeps what happened there, and of ascend's own NetHack
+                        saves too, which hold the player's name
   --version             says which ascend this is";
 
 /// How many keys are left for the questions after a game's end: more than it asks, and with the offering's few no more than it reads
@@ -78,7 +81,7 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<()> {
-    let (mut pid, mut record) = (None, None);
+    let (mut pid, mut record, mut from) = (None, None, None::<(State, Memory)>);
     let (mut attach, mut pick, mut finish, mut plain) = (false, false, false, false);
     let (mut front, mut command) = (None, None);
     let threads = std::thread::available_parallelism()?.get();
@@ -112,6 +115,8 @@ fn run() -> Result<()> {
                     args.next();
                 }
             }
+            // What was known of a game that is played on from a record. For `scripts/play-on`.
+            "--from" => from = Some(serde_json::from_slice(&std::fs::read(value()?)?)?),
             // What this program starts itself as, to win its own child.
             "--front" => front = Some(count(value()?)? as u32),
             "--rules" => {
@@ -137,7 +142,7 @@ fn run() -> Result<()> {
         give_up_rights()?;
         let mut game = Command::new(&all[at]);
         game.args(&all[at + 1..]);
-        return Child::start(game, libc::SIGHUP)?.play(&all[..at], finish, false);
+        return Child::start(game, libc::SIGHUP)?.play(&all[..at], finish, from.is_some());
     }
     if !attach {
         give_up_rights()?;
@@ -180,7 +185,10 @@ fn run() -> Result<()> {
     if front.is_some() {
         own::take_front();
     }
-    let game = Arc::new(Theirs::new(&attached)?);
+    // A copy of a player's own NetHack might write its save beside the player's.
+    let saves = record.is_some() && (from.is_some() || fetch::keeps(&system::folder(theirs)?));
+    let (from, memory) = from.map_or_else(Default::default, |(state, memory)| (Some(state), memory));
+    let game = Arc::new(Theirs::new(&attached, memory)?);
     let hero = &game.hero;
     let who = [&hero.align, &hero.gender, &hero.race, &hero.role]
         .map(String::as_str)
@@ -209,6 +217,8 @@ fn run() -> Result<()> {
         theirs: game,
         ruleset,
         shown,
+        saves,
+        from,
         note: note.clone(),
     });
     let took = began.elapsed().as_secs_f64();

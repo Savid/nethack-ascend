@@ -68,7 +68,8 @@ pub struct Image {
     pub app: Vec<String>,
     /// Runs in each fork and each restore before it plays.
     pub after_fork: Vec<String>,
-    /// Prints what [`Rules::save`] reads, with the game as it was kept.
+    /// Prints what [`Rules::save`] reads, with the game as it was kept: its file's name, its version, its bytes in digits, and what
+    /// the player's eyes remember.
     pub save: Vec<String>,
     /// Ends the game, so that its feed holds its last rows.
     pub stop: Vec<String>,

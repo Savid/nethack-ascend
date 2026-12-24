@@ -70,6 +70,13 @@ pub fn home() -> Result<PathBuf> {
     Ok(data.ok_or_else(|| Error::other("HOME is not set"))?.join("ascend"))
 }
 
+/// Whether the game that plays in this folder is one of those.
+pub fn keeps(play: &Path) -> bool {
+    home()
+        .and_then(|home| home.canonicalize())
+        .is_ok_and(|home| play.starts_with(home))
+}
+
 /// Names that NetHack takes for no player's, and asks for another.
 const NOBODY: [&str; 7] = ["", "play", "player", "game", "games", "nethack", "nethacker"];
 

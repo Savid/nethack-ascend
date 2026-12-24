@@ -8,6 +8,7 @@ use nethack::geom::{Branch, CELLS, COLS, Place, Square};
 use screen::glyphs::{BLIND, Base, Shade, is_item, is_monster, is_warning};
 use screen::screen::View;
 use screen::types::Pos;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::Row;
@@ -104,14 +105,14 @@ pub fn shown(s: Square) -> Pos {
     Pos::new(s.y + 1, s.x - 1)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Trap {
     pub at: Square,
     /// 0 until a look names it.
     pub kind: u8,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stair {
     pub at: Square,
     pub up: bool,
@@ -120,7 +121,7 @@ pub struct Stair {
     pub to: Option<Place>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Ground {
     pub place: Place,
     /// The game's number for each cell's terrain, and its flags: a door's state, or whose an altar is.
@@ -129,6 +130,7 @@ pub struct Ground {
     pub stairs: Vec<Stair>,
     boulders: Vec<Square>,
     /// Letters that a look found to be statues.
+    #[serde(skip)]
     pub statues: Vec<(Pos, char, Shade)>,
 }
 
