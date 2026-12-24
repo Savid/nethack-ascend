@@ -1,0 +1,12 @@
+g ffc44d
+r ff4a5c
+
+\      /
+ \    /
+  \()/
+   \/
+---
+g      g
+ g    g
+  grrg
+   gg

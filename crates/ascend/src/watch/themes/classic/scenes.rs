@@ -245,7 +245,10 @@ fn keys(c: &mut Canvas, area: Area, story: &Story) {
             Some(t) => {
                 c.put(left, y, '✓', GAME);
                 c.text(left + 2, y, name, TEXT.toward(GAME, 1.0 - (story.now - t)));
-                c.text(left + 19, y, &format!("{t:.1} s"), SOFT);
+                // The list of what it takes has the times too.
+                if w >= 45 {
+                    c.text(left + 19, y, &format!("{:.1} s", story.clock(t)), SOFT);
+                }
             }
             None => {
                 let (mark, name_ink, ink) = if row == next {
@@ -346,7 +349,7 @@ fn gods(c: &mut Canvas, area: Area, story: &Story) {
 }
 
 /// A row for each set, the newest last, and in it a sign for each copy.
-pub fn rows(c: &mut Canvas, area: Area, story: &Story) {
+fn rows(c: &mut Canvas, area: Area, story: &Story) {
     let Area { x, y, w, h } = area;
     let mut row = h;
     for set in story.sets.iter().rev().filter(|s| s.why != "count" && !s.aside) {

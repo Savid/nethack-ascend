@@ -716,10 +716,13 @@ impl Story {
     }
 
     /// The copies that play, or did a moment ago: most sets are over before anybody could read their number. With each comes whether
-    /// it is on the game's own map.
+    /// it is on the game's own map. After a win none does.
     pub fn at_play(&self) -> impl Iterator<Item = bool> {
         let short = |s: &Set| s.ended.is_some_and(|t| self.now - t < 0.3);
-        let sets = self.sets.iter().filter(move |s| s.ended.is_none() || short(s));
+        let sets = self
+            .sets
+            .iter()
+            .filter(move |s| self.won.is_none() && (s.ended.is_none() || short(s)));
         sets.flat_map(move |s| {
             let plays = move |c: &&Copy| c.fate == Fate::Playing || short(s) && c.screen.is_some();
             let here = |c: &Copy| !s.aside && c.stayed && c.stand.level == self.game.level;
