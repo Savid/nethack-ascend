@@ -979,7 +979,7 @@ impl Level {
     /// The ways it may lie by NetHack's own maps, as far as was seen. A blank square tells nothing: see [`Level::fill`].
     fn fits(&self) -> Vec<published::Laid> {
         let seen = |s: Square| self.saw(s.cell()) && self.terrain(s) != Terrain::Rock;
-        published::fitting(&self.special, |s| seen(s).then(|| self.terrain(s)))
+        published::fitting(&self.special, self.entry, |s| seen(s).then(|| self.terrain(s)))
     }
 
     /// The squares a thing of a special level may be at, such as its "boss", by NetHack's own maps and what was seen.

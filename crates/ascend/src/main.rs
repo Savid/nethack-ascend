@@ -5,6 +5,7 @@ mod eyes;
 mod farm;
 mod fetch;
 mod game;
+mod note;
 mod own;
 mod ptrace;
 mod queue;
@@ -25,6 +26,7 @@ use farm::Shown;
 use game::Games;
 use nethack::data::role::Role;
 use nethack::ruleset::{ANY, Ruleset};
+use note::Note;
 use own::Child;
 use race::{Race, play};
 use screen::vt::Vt;
@@ -130,7 +132,7 @@ fn run() -> Result<()> {
         give_up_rights()?;
         let mut game = Command::new(&all[at]);
         game.args(&all[at + 1..]);
-        return Child::start(game, libc::SIGHUP)?.play(&all[..at], finish);
+        return Child::start(game, libc::SIGHUP)?.play(&all[..at], finish, false);
     }
     if !attach {
         give_up_rights()?;
@@ -138,7 +140,7 @@ fn run() -> Result<()> {
         // Nobody but this program has played it: there is nothing to save.
         let game = Child::start(fetch::game(pick)?, libc::SIGKILL)?;
         let newer = fetch::newer();
-        game.play(&[&all[..], &["--finish".to_owned()]].concat(), true)?;
+        game.play(&[&all[..], &["--finish".to_owned()]].concat(), true, true)?;
         newer.try_iter().for_each(|told| eprintln!("ascend: {told}"));
         return Ok(());
     }
@@ -156,7 +158,7 @@ fn run() -> Result<()> {
         let options = all
             .into_iter()
             .filter(|a| a != "--attach" && pid.is_none_or(|p| *a != p.to_string()));
-        return child.play(&options.collect::<Vec<_>>(), false);
+        return child.play(&options.collect::<Vec<_>>(), false, false);
     }
     become_player(theirs)?;
     ptrace::goes_first(std::process::id() as i32);
@@ -188,7 +190,7 @@ fn run() -> Result<()> {
         };
         Shown::Watch(watch.insert(Watch::open(&attached.tty, hero)?).teller.clone())
     };
-    let began = Instant::now();
+    let (note, began) = (Arc::new(Note::default()), Instant::now());
     let won = play(Race {
         dir: record.clone(),
         minutes,
@@ -197,6 +199,7 @@ fn run() -> Result<()> {
         theirs: game,
         ruleset,
         shown,
+        note: note.clone(),
     });
     let took = began.elapsed().as_secs_f64();
     let card = watch.map(|watch| watch.close(won.is_ok().then_some(took)));
@@ -214,7 +217,9 @@ fn run() -> Result<()> {
         attached.draw(own.as_deref().unwrap_or(WAITS))?;
     }
     let (mut eve, keys) = won.map_err(|why| {
-        let kept = record.map_or(String::new(), |dir| format!(". See {}", dir.display()));
+        let text = note.text(&who, took, threads, &why.to_string());
+        let kept = note::keep(record.as_deref(), &text);
+        let kept = kept.map_or(String::new(), |at| format!(". What happened is in {}", at.display()));
         Error::other(format!("not won in {took:.1} s: {why}{kept}"))
     })?;
     let mut keys = eve.game().typed_as(&keys);

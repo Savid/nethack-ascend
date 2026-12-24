@@ -317,7 +317,6 @@ impl<R: Rules> Run<R> {
         newest.or_else(start).map(|(id, point)| Restore {
             point: *id,
             state: (*point.state).clone(),
-            told: None,
             short: None,
         })
     }

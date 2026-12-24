@@ -227,7 +227,7 @@ fn keys(request: &str) -> String {
 }
 
 /// What killed a hero, out of the game's own words.
-fn cause(end: &str) -> String {
+pub fn cause(end: &str) -> String {
     // Some drown in water, die of starvation or are turned to stone by what they fought.
     let from = [" by ", " in ", " of "].iter().find_map(|word| end.split_once(word));
     let words = from.map_or(end, |(_, words)| words);

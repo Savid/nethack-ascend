@@ -57,7 +57,7 @@ pub struct Trail {
     first: bool,
 }
 
-type Others = Arc<Mutex<BTreeSet<Square>>>;
+type Others = Arc<Mutex<BTreeSet<(i16, Square)>>>;
 
 /// A moment a copy may be played up to.
 #[derive(Clone, Copy)]
@@ -254,7 +254,7 @@ where
     let leg = Arc::new(leg);
     let (mut began, mut best, mut tried) = (g.clock.now(), None, 0);
     let mut first = None;
-    let others = Others::new(Mutex::new(g.state.course.others.clone()));
+    let others = Others::new(Mutex::new(g.state.course.ruled_out.clone()));
     let most = TRIES.max(2 * n);
     while tried < most && first.is_none_or(|first| !g.past(first, LONGEST)) {
         let room = g.machine().room(why);
@@ -276,7 +276,7 @@ where
         let n = n.min(room);
         first.get_or_insert(g.clock.now());
         let landed = best_of(g, n, tried, why, leg.clone(), &others, &mut best).await;
-        (g.state.course.others).clone_from(&others.lock().unwrap_or_else(PoisonError::into_inner));
+        (g.state.course.ruled_out).clone_from(&others.lock().unwrap_or_else(PoisonError::into_inner));
         if landed {
             (began, tried) = (g.clock.now(), tried + n);
             if matches!(&best, Some(Ok((ran, _))) if ran.settles()) {

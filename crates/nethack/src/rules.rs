@@ -15,8 +15,6 @@ use crate::machine::{Clock, Machine, Reply};
 
 pub trait Rules: Send + Sync + 'static {
     type State: Clone + Default + Serialize + Send + Sync + 'static;
-    /// Copies' work done ahead for an ask that has not come.
-    type Ready: Send + 'static;
 
     fn image(&self) -> &Image;
     /// Whether a run may play in copies and go back to a save at all.
@@ -27,11 +25,9 @@ pub trait Rules: Send + Sync + 'static {
     fn save(&self, point: &str, printed: &Reply) -> Result<Option<Box<RawValue>>, String>;
 
     /// Plays one ask.
-    fn play(&self, game: Game<Self::State>, ask: Ask, ready: Option<Self::Ready>) -> BoxFuture<'_, Turn<Self::State>>;
+    fn play(&self, game: Game<Self::State>, ask: Ask) -> BoxFuture<'_, Turn<Self::State>>;
     /// The ask that plays a game on by the rules alone: what each game begins with.
     fn lead(&self) -> Ask;
-    /// Works ahead, in copies only, on the ask a turn expects next. Dropped unless that ask comes.
-    fn prepare(&self, game: Game<Self::State>, ask: Ask) -> BoxFuture<'_, Self::Ready>;
 
     /// The state a fork starts with, of a game that stands at `state`: the round's `nth`, from 1. All of them, and the game,
     /// go on from the same dice.
@@ -238,10 +234,7 @@ pub enum End {
 }
 
 pub enum Next {
-    /// Plain: there is nothing to choose.
     Play(Ask),
-    /// The rules' own choice, where another might do as well.
-    Likely(Ask),
     /// The rules have run out of good ideas. This is the best thing left to try.
     Stuck(Ask, Stuck),
 }
@@ -272,8 +265,6 @@ pub struct Offer {
 pub struct Keep {
     pub keep: bool,
     pub release: Vec<Release>,
-    /// Something to say of it.
-    pub line: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -288,8 +279,6 @@ pub struct Restore<S> {
     pub point: PointId,
     /// What the new game starts with.
     pub state: S,
-    /// What is known of the point, for the log; none for one that is as good as a new game.
-    pub told: Option<String>,
     /// For the record alone.
     pub short: Option<Short>,
 }

@@ -427,7 +427,7 @@ impl<R: Rules> Unit<R> {
                 continue;
             }
             ask = match ended.next {
-                Some(Next::Play(next) | Next::Likely(next) | Next::Stuck(next, _)) => next,
+                Some(Next::Play(next) | Next::Stuck(next, _)) => next,
                 None => self.cx.rules.lead(),
             };
             if ended.idle {
@@ -503,7 +503,7 @@ impl<R: Rules> Unit<R> {
     }
 
     async fn turn(&self, id: u64, ask: &Ask) -> Turn<R::State> {
-        let played = AssertUnwindSafe(self.cx.rules.play(self.found(id, &ask.tool), ask.clone(), None));
+        let played = AssertUnwindSafe(self.cx.rules.play(self.found(id, &ask.tool), ask.clone()));
         played.catch_unwind().await.unwrap_or_else(|_| {
             // What was played is lost with its state, so the game cannot go on.
             tracing::error!(

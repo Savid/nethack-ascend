@@ -188,8 +188,6 @@ impl Default for Count {
 
 impl Rules for Counting {
     type State = Count;
-    /// The number its copies stood at.
-    type Ready = u64;
 
     fn image(&self) -> &Image {
         &self.image
@@ -208,16 +206,12 @@ impl Rules for Counting {
         )))
     }
 
-    fn play(&self, game: Game<Count>, ask: Ask, ready: Option<u64>) -> BoxFuture<'_, Turn<Count>> {
+    fn play(&self, game: Game<Count>, ask: Ask) -> BoxFuture<'_, Turn<Count>> {
         async move {
             let Count(from) = game.state;
             let pace = self.fake.state().pace;
             if let Some(pace) = pace {
                 tokio::time::sleep(pace).await;
-            }
-            if ready.is_some_and(|ready| ready != from) {
-                self.fake
-                    .wrong(format!("copies made ready at {ready:?} are played at {from}"));
             }
             let _plays = Plays::new(&self.fake, game.seat.0);
             let by = ask.input["by"].as_u64().unwrap();
@@ -282,7 +276,7 @@ impl Rules for Counting {
                     turn.next = Some(Next::Play(play("walk")));
                 }
                 "long" => turn.next = Some(Next::Play(play("keep"))),
-                "wait" => turn.next = Some(Next::Likely(play("search"))),
+                "wait" => turn.next = Some(Next::Play(play("search"))),
                 "stick" => {
                     let stuck = Stuck {
                         why: "it lost its place".into(),
@@ -294,7 +288,7 @@ impl Rules for Counting {
                 "die" if turn.end.is_none() => turn.end = Some(End::Died("it lost count".into())),
                 "restore" if turn.end.is_none() => turn.end = Some(End::Restore("it went the wrong way".into())),
                 _ => {
-                    turn.next = Some(Next::Likely(Ask {
+                    turn.next = Some(Next::Play(Ask {
                         tool: "play".into(),
                         input: self::play(&mut self.fake.state().dice.0),
                     }));
@@ -330,14 +324,6 @@ impl Rules for Counting {
         }
     }
 
-    fn prepare(&self, game: Game<Count>, _: Ask) -> BoxFuture<'_, u64> {
-        async move {
-            self.search(&*game.machine, game.state.0, 1, "sanctum").await;
-            game.state.0
-        }
-        .boxed()
-    }
-
     fn forked(&self, state: &Count, _: &str, _: usize) -> Count {
         self.fake.slip();
         state.clone()
@@ -355,7 +341,6 @@ impl Rules for Counting {
         Keep {
             keep: true,
             release: old.collect(),
-            line: Some("kept".into()),
         }
     }
     fn evict(&self, _: &Archive<Count>) -> Vec<Release> {
@@ -368,7 +353,6 @@ impl Rules for Counting {
         let restore = |(id, p): (&PointId, &Point<Count>)| Restore {
             point: *id,
             state: (*p.state).clone(),
-            told: Some(p.key.clone()),
             short: None,
         };
         ready.next().map(restore)
@@ -378,7 +362,6 @@ impl Rules for Counting {
         Restore {
             point: start,
             state: (*run.points[&start].state).clone(),
-            told: None,
             short: None,
         }
     }

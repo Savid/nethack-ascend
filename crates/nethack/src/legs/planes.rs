@@ -8,21 +8,21 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use std::sync::{Arc, PoisonError};
 
-use crate::data::{Class, Kind, Slot};
+use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, CELLS, Dir, Square};
 use crate::guard::prayer_heard;
 use crate::legs::climb::{self, by_stairs, drink_one, to_top};
 use crate::look::{self, find_traps};
 use crate::machine::Step;
-use crate::map::route::{Reach, Way};
+use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Terrain, TrapKind};
-use crate::moves::{land, take_out};
+use crate::moves::{land, pick_up, take_out};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::push::{
-    advance, care, dulled, letter, lift_curses, lifts, regain, rings, sharpen, step, strike, swim, uncurse, vanish,
-    ward,
+    advance, after, at_thief, bide, care, dulled, letter, lift_curses, lifts, regain, rings, sharpen, step, strike,
+    swim, uncurse, vanish, ward,
 };
 use crate::scout::{TRIES, Trail, scout};
 use crate::state::foes::RAY;
@@ -58,12 +58,17 @@ pub async fn cross(g: &mut Game) -> Result<(), Halt> {
         came
     } else if blank(&g.state) {
         let plane = g.state.depth();
+        // Open ground alone holds a portal (`mkmaze.c` `bad_location`), and a map shows what is open in Earth's rock.
+        let hides = |l: &Level| (0..CELLS).map(Square::of_cell).any(|s| solid(l, s) && l.traps_may(s));
+        if plane == EARTH && g.state.level().is_some_and(hides) {
+            look::map_told(g).await;
+        }
         let came = scout(g, TRIES, "a look for the portal", |g, t| {
             Box::pin(sweep(g, t, Vec::new()))
         })
         .await;
         if g.state.depth() != plane {
-            g.state.course.others.clear();
+            g.state.course.ruled_out.clear();
         }
         came
     } else {
@@ -226,15 +231,16 @@ async fn to_portal(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     if marks.len() > 1 && !known(&g.state) {
         return sweep(g, t, marks).await;
     }
-    over(g, t, marks).await
+    over(g, t, marks, Vec::new()).await
 }
 
-/// Walks over a copy's share of the squares the portal of a plane may be on, those marked if any are, till it steps into it. Those
-/// where a copy of an earlier set found none are left out: far ones took a line on Earth 130 s, few copies coming so far through
-/// the crowd.
+/// Walks over a copy's share of the squares the portal of a plane may be on, those marked if any are, and then over what the others
+/// have left of theirs, till it steps into it. Those where a copy of an earlier set found none are left out: far ones took a line on
+/// Earth 130 s, few copies coming so far through the crowd.
 async fn sweep(g: &mut Game, t: &mut Trail, marks: Vec<Square>) -> Result<(), Halt> {
     let level = g.state.level().ok_or_else(|| Stop::NoWay("a plane".to_owned()))?;
-    let far = |s: &Square| match g.state.depth() {
+    let plane = g.state.depth();
+    let far = |s: &Square| match plane {
         // Air's is in the third across from where the hero comes in, off the edge.
         AIR if level.entry.x < 40 => (56..79).contains(&s.x) && (1..21).contains(&s.y),
         AIR => s.x <= 24 && (1..21).contains(&s.y),
@@ -242,7 +248,7 @@ async fn sweep(g: &mut Game, t: &mut Trail, marks: Vec<Square>) -> Result<(), Ha
     };
     let mut squares: Vec<Square> = (0..CELLS)
         .map(Square::of_cell)
-        .filter(|s| far(s) && level.traps_may(*s) && !g.state.course.others.contains(s))
+        .filter(|s| far(s) && level.traps_may(*s) && !g.state.course.ruled_out.contains(&(plane, *s)))
         .collect();
     // Three columns abreast, for a tunnel shows what lies on both sides of it.
     squares.sort_unstable_by_key(|s| (s.x / 3, s.y, s.x));
@@ -252,32 +258,38 @@ async fn sweep(g: &mut Game, t: &mut Trail, marks: Vec<Square>) -> Result<(), Ha
     // Where few squares are left, several copies go to each.
     let shares = if marks.is_empty() { TRIES } else { COPIES };
     let (mut end, copy, share) = (0, g.copy, t.index % shares);
-    squares.retain(|s| {
+    let (own, rest) = squares.into_iter().partition(|s| {
         let from = end;
         end += worth(s);
         !copy || from * shares < (share + 1) * all && end * shares > share * all
     });
     uncurse(g).await?;
-    over(g, t, squares).await
+    over(g, t, own, rest).await
 }
 
-/// Over a plane to its portal, or as long as nobody has seen that to the nearest of the squares it may be on.
-async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>) -> Result<(), Halt> {
+/// Over a plane to its portal, or as long as nobody has seen that to the nearest of the squares it may be on, the `rest` last.
+async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec<Square>) -> Result<(), Halt> {
     let plane = g.state.depth();
     // Afloat no trap of Fire's burns the hero, and no lava shuts it in.
     let ring = match plane {
         EARTH => Kind::RIN_FREE_ACTION,
         _ => Kind::RIN_LEVITATION,
     };
-    let mut dressed = 0;
+    let (mut dressed, mut bare) = (0, Vec::new());
     while g.state.depth() == plane {
         let at = g.state.hero.at;
         let level = g.state.level();
-        if marks.len() > 1 {
+        if marks.len() + rest.len() > 1 {
             // What has swallowed the hero carries it over a portal.
             let inside = g.state.view.engulfed;
             let mut others = t.others.lock().unwrap_or_else(PoisonError::into_inner);
-            others.extend(marks.extract_if(.., |m| *m == at && !inside || !level.is_some_and(|l| l.traps_may(*m))));
+            let none = marks.extract_if(.., |m| *m == at && !inside || !level.is_some_and(|l| l.traps_may(*m)));
+            others.extend(none.map(|m| (plane, m)));
+            marks.retain(|m| !others.contains(&(plane, *m)));
+            if marks.is_empty() {
+                rest.retain(|m| !others.contains(&(plane, *m)));
+                marks.append(&mut rest);
+            }
         }
         let side = |m: &Square| m.x % 3 != 1 && level.is_some_and(|l| solid(l, *m));
         let mark = marks.iter().copied().min_by_key(|m| (side(m), at.dist(*m), m.x, m.y));
@@ -297,12 +309,90 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>) -> Result<(),
             continue;
         }
         vanish(g).await?;
+        // Every other copy goes for a wand, and all do that have nothing else, but for one whose tunnel is open: its wand may be dust.
+        let digs = |i: &Item| [Kind::PICK_AXE, Kind::WAN_DIGGING].contains(&i.kind);
+        let way = g.state.way(&[]);
+        let open = || {
+            g.state
+                .level()
+                .is_some_and(|l| route(l, g.state.hero.at, to, &way).is_some())
+        };
+        let bent = t.index.is_multiple_of(2) || !g.state.pack.all().any(digs);
+        if plane == EARTH && bent && !open() && arm(g, &mut bare, t.idle).await? {
+            continue;
+        }
         if plane == EARTH && tunnel(g, to).await? {
             continue;
         }
         advance(g, to, g.state.way(&[]), t.idle).await?;
     }
     Ok(())
+}
+
+/// One move toward something to dig with, for a hero whose wand of digging is spent. In every game an Elvenking with a pick-axe and a
+/// minotaur with a wand of digging stand where the hero comes in to Earth, by NetHack's own `earth.lua` ("making sure a pick axe and at
+/// least one wand of digging are available"). One with a pick goes only for the wand, and only to what is near. Says whether there was
+/// cause to: on the `bare` squares it found nothing, or found no way to them.
+async fn arm(g: &mut Game, bare: &mut Vec<Square>, idle: u16) -> Result<bool, Halt> {
+    const TOOLS: [&str; 2] = ["wand", "pick-axe"];
+    const HAVE: [Species; 2] = [Species::MINOTAUR, Species::ELVEN_MONARCH];
+    const NEAR: u8 = 6;
+    const FRESH: i64 = 30;
+    let s = &g.state;
+    if s.pack.charges(Kind::WAN_DIGGING) > 0 {
+        return Ok(false);
+    }
+    let (kinds, reach) = if s.pack.holds(Kind::PICK_AXE) {
+        (1, NEAR)
+    } else {
+        (2, u8::MAX)
+    };
+    let (tools, have) = (&TOOLS[..kinds], &HAVE[..kinds]);
+    let at = s.hero.at;
+    let next = |q: &Square| at.dist(*q) <= reach && !bare.contains(q);
+    let seen = s
+        .view
+        .items
+        .iter()
+        .filter(|i| tools.iter().any(|t| i.label.contains(t)))
+        .map(|i| i.at);
+    let fell = have
+        .iter()
+        .filter_map(|h| s.killed(*h))
+        .filter(|k| k.at.place == s.hero.place && s.hero.turn - k.turn < FRESH)
+        .map(|k| k.at.at);
+    let lies = seen.chain(fell).filter(next).min_by_key(|q| at.dist(*q));
+    // The Elvenking is an elf's friend.
+    let holds = s
+        .view
+        .monsters
+        .iter()
+        .filter(|m| m.is(have) && m.hostile())
+        .map(|m| m.at);
+    let holds = holds.filter(next).min_by_key(|q| at.dist(*q));
+    let Some(to) = lies.or(holds) else {
+        // An empty wand has a last charge.
+        return if kinds == 1 || s.pack.holds(Kind::WAN_DIGGING) {
+            Ok(false)
+        } else {
+            bide(g).await.map(|()| true)
+        };
+    };
+    let went = match lies {
+        Some(q) if q == at => {
+            bare.push(q);
+            pick_up(g, tools).await
+        }
+        Some(q) => after(g, q, idle).await,
+        // Pestilence and Famine take the last two rays.
+        None => at_thief(g, to, idle, 2).await,
+    };
+    match went {
+        // The rock is between them.
+        Err(Halt::Stopped(Stop::NoWay(_))) if kinds == 1 => bare.push(to),
+        went => went?,
+    }
+    Ok(true)
 }
 
 /// Opens the rock ahead on the way through Earth. Says whether it dug: open ground is the walk's.
@@ -615,14 +705,19 @@ fn altars(s: &State, t: &Trail) -> Vec<Square> {
         Alignment::Lawful => 1,
     };
     let Some(level) = s.level() else { return Vec::new() };
-    let altars: Vec<Square> = level.squares(Terrain::Altar).collect();
+    let (plane, altars): (i16, Vec<Square>) = (s.depth(), level.squares(Terrain::Altar).collect());
     let mut others = t.others.lock().unwrap_or_else(PoisonError::into_inner);
     for known in &altars {
         if let Some(whose) = level.cell(*known).altar() {
-            others.extend(altars.iter().filter(|a| (*a == known) != (whose == own)));
+            others.extend(
+                altars
+                    .iter()
+                    .filter(|a| (*a == known) != (whose == own))
+                    .map(|a| (plane, *a)),
+            );
         }
     }
-    altars.into_iter().filter(|a| !others.contains(a)).collect()
+    altars.into_iter().filter(|a| !others.contains(&(plane, *a))).collect()
 }
 
 /// Finds out whose altar the hero stands beside or on, where the map does not say: all three are drawn alike. The game names the god

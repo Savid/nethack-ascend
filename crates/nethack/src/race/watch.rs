@@ -64,8 +64,10 @@ pub struct Course {
     pub short: bool,
     /// How many sets it made so on the Astral Plane that found no way over.
     pub failed: u8,
-    /// The altars there that a copy found to be another god's, or the squares of an earlier plane where one found no portal.
-    pub others: BTreeSet<Square>,
+    /// The altars there that a copy found to be another god's, and the squares of an earlier plane where one found no portal, each with
+    /// its plane: a hero stood on the Astral Plane with no way to her altar, which had the square of such a one.
+    #[serde(default)]
+    pub ruled_out: BTreeSet<(i16, Square)>,
     /// The most HP it could hold: Death's touch takes it for good, and a hero is hurt by what it had. And its highest XL.
     strongest: i32,
     highest: u8,
@@ -94,7 +96,7 @@ impl Course {
             idle: 0,
             short: false,
             failed: 0,
-            others: state.course.others.clone(),
+            ruled_out: state.course.ruled_out.clone(),
             strongest: state.course.strongest.max(state.hero.hp_max),
             highest: state.course.highest.max(state.hero.xl),
             trouble: None,

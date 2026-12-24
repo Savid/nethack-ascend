@@ -60,7 +60,6 @@ pub fn keep(run: &Archive<State>, game: GameId) -> Keep {
         release: old
             .map(|id| release(*id, "newer points of its game stand on its level"))
             .collect(),
-        line: None,
     }
 }
 

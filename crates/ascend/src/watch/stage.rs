@@ -3,7 +3,7 @@
 use super::canvas::{Area, Canvas, Rgb};
 use super::ink::{DEAD, FAINT, GAME, GROUND, INKS, LINE, LIVE, SOFT, TEXT, sign};
 use super::story::{COLS, Copy, Fate, ROWS, Screen, Set, Story, Who};
-use super::words::level;
+use super::words::{level, place};
 
 pub const FRAMED_W: usize = COLS + 2;
 pub const FRAMED_H: usize = ROWS + 2;
@@ -269,13 +269,15 @@ pub fn window(c: &mut Canvas, area: Area, copy: &Copy, number: usize, age: f64) 
         c.bold(at.0, at.1, "@", if copy.fate == Fate::Died { DEAD } else { LIVE });
         c.at(at.0, at.1).into_iter().for_each(|cell| cell.filled = true);
     }
-    let title = if w > 20 {
-        let level = level(copy.stand.depth);
-        format!(" copy {number}: {} ", level.trim_start_matches("the "))
-    } else {
-        format!(" {} ", level(copy.stand.depth).trim_start_matches("the world of "))
-    };
-    c.text(x + 1, y, &title, ink);
+    // As much as fits between the corners.
+    let (level, place) = (level(copy.stand.depth), place(copy.stand.depth));
+    let titles = [
+        format!(" copy {number}: {} ", level.trim_start_matches("the ")),
+        format!(" copy {number}: {place} "),
+        format!(" {place} "),
+    ];
+    let title = titles.iter().find(|title| title.chars().count() <= w - 2);
+    c.text(x + 1, y, title.map_or("", String::as_str), ink);
     match copy.fate {
         Fate::Died => {
             let cause: String = if copy.cause.is_empty() || w < 20 {

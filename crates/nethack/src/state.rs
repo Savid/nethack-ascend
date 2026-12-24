@@ -190,10 +190,14 @@ impl State {
         // heads by it, and by it again once it had poisoned them. So does Pestilence's touch, which NetHack always tells of.
         let cured = self.used.iter().find(|u| matches!(u.how, Use::Cure)).map(|u| u.id);
         let touched = || self.view.messages.iter().any(|m| m.contains("fever and chills"));
-        // It makes ill one time in seven. The others blind, confuse, stun or bring visions, as much else does: a Knight whose things
+        // It makes ill one time in seven. Others blind, confuse or stun, as much else does: a Knight whose things
         // Ixoth had cursed cleared his head with it for 200 s.
         let new = self.hero.conditions.beyond(before);
-        let ails = new.has(Conditions::SICK) || self.hero.cursed_turn.is_some() && new.has(Conditions::CURABLE);
+        // Deafness and visions tell too: on the Plane of Earth one blew it to clear her head, again and again, till she died.
+        let tells = [Conditions::SICK, Conditions::DEAF, Conditions::HALLUCINATING]
+            .iter()
+            .any(|c| new.has(*c));
+        let ails = tells || self.hero.cursed_turn.is_some() && new.has(Conditions::CURABLE);
         if ails && cured.is_some() && !touched() {
             self.pack.learn(|i| {
                 if Some(i.id) == cured {

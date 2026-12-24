@@ -16,6 +16,7 @@ use tokio::signal::unix::{SignalKind, signal};
 
 use crate::attach::Theirs;
 use crate::farm::{Farm, Shown, image};
+use crate::note::Note;
 use crate::session::Session;
 use crate::{game, own};
 
@@ -32,16 +33,20 @@ pub struct Race {
     pub ruleset: &'static Ruleset,
     /// Who is shown it.
     pub shown: Shown,
+    /// What is to be told of it if it is not won.
+    pub note: Arc<Note>,
 }
 
-/// The record of the attempt: a file of its events, in `dir`.
+/// The record of the attempt: a file of its events, in `dir`, and the note.
 struct Record {
+    note: Arc<Note>,
     events: Option<Mutex<File>>,
 }
 
 #[async_trait]
 impl Sink for Record {
     async fn ship(&self, rows: &[Row]) -> std::result::Result<(), String> {
+        self.note.hears(rows);
         if let Some(file) = &self.events {
             let [_, events] = lines(rows);
             let mut file = file.lock().unwrap_or_else(PoisonError::into_inner);
@@ -97,6 +102,7 @@ async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
     }
     let rules = nethack::race::Race::new(image(), race.theirs.hero.clone(), false, race.ruleset);
     let record = Arc::new(Record {
+        note: race.note.clone(),
         events: file("events.jsonl")?.map(Mutex::new),
     });
     let config = race.config()?;
@@ -113,7 +119,7 @@ async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
             Some(to)
         }
     };
-    let farm = Farm::new(race.theirs, race.places, race.shown);
+    let farm = Farm::new(race.theirs, race.places, race.shown, race.note);
     let world = World {
         vms: Arc::new(farm.clone()),
         sink: record,

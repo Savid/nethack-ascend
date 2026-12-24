@@ -8,7 +8,7 @@ pub mod watch;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use futures::FutureExt;
-use futures::future::{BoxFuture, ready};
+use futures::future::BoxFuture;
 use serde_json::value::{RawValue, to_raw_value};
 use serde_json::{Value, json};
 
@@ -55,7 +55,6 @@ impl Race {
 
 impl Rules for Race {
     type State = State;
-    type Ready = ();
 
     fn image(&self) -> &Image {
         &self.image
@@ -112,7 +111,7 @@ impl Rules for Race {
         to_raw_value(&row).map(Some).map_err(|e| e.to_string())
     }
 
-    fn play(&self, mut game: Game<State>, ask: Ask, _ready: Option<()>) -> BoxFuture<'_, Turn<State>> {
+    fn play(&self, mut game: Game<State>, ask: Ask) -> BoxFuture<'_, Turn<State>> {
         game.state.ruleset = self.ruleset;
         game.state.legs.climb.jumps = self.jumps.load(Relaxed);
         game.state.wishes.rerolls = self.proved.load(Relaxed);
@@ -130,10 +129,6 @@ impl Rules for Race {
 
     fn lead(&self) -> Ask {
         call::Move::Steady.ask()
-    }
-
-    fn prepare(&self, _game: Game<State>, _ask: Ask) -> BoxFuture<'_, ()> {
-        ready(()).boxed()
     }
 
     fn forked(&self, state: &State, _plan: &str, nth: usize) -> State {
