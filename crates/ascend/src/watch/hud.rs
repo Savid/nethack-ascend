@@ -44,7 +44,7 @@ pub fn draw(c: &mut Canvas, story: &Story, shades: Shades, gauge: Option<f32>) {
     if gone >= 1.0 {
         return;
     }
-    let seconds = story.won.unwrap_or(story.now);
+    let seconds = story.time();
     let dim = |ink: Rgb| ink.toward(GROUND, gone);
     // Of large digits only blocks can be read.
     let roomy = h >= 34 && shades.unicode;

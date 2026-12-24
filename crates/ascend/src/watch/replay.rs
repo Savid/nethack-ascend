@@ -1,7 +1,7 @@
 //! Draws a win again that was played before, to see how a theme looks without playing a new one.
 
 use std::fs::File;
-use std::io::{Error, Result};
+use std::io::{Error, ErrorKind, Result};
 use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -36,7 +36,7 @@ impl Film {
                 story.take(at, event);
             }
             story.tick(now);
-            let stood = story.won.map_or(told.peek().is_none(), |won| now > won + stands);
+            let stood = story.over().map_or(told.peek().is_none(), |won| now > won + stands);
             if !see(&story) || stood {
                 break;
             }
@@ -66,19 +66,27 @@ pub fn play(file: &Path, theme: &Named, speed: f64, at: Option<f64>) -> Result<(
     let was = sys::keys_raw(tty.as_raw_fd())?;
     own::hold(libc::SIG_BLOCK);
     let watch = Watch::open(Path::new(TTY), film.hero, theme, None)?;
-    let (began, mut won) = (Instant::now(), None);
+    let began = Instant::now();
+    let (mut took, mut lost) = (0.0, Some(Error::other("the record ends here")));
     for (at, event) in film.told {
         while began.elapsed().as_secs_f64() < at && !sys::told_to_end() {
             std::thread::sleep(Duration::from_secs_f64(at).saturating_sub(began.elapsed()).min(FRAME));
         }
         if sys::told_to_end() {
+            lost = Some(ErrorKind::Interrupted.into());
             break;
         }
-        if matches!(event, Event::Won) {
-            won = Some(at);
+        took = at;
+        match event {
+            // The last thing that is told of a run is how it ended.
+            Event::Over(why) => lost = Some(Error::other(why)),
+            Event::Won => lost = None,
+            event => watch.teller.repeat(at, event),
         }
-        watch.teller.repeat(at, event);
+        if lost.is_none() {
+            break;
+        }
     }
-    print!("{}", watch.close(won));
+    print!("{}", watch.close(took, lost.as_ref()));
     sys::keys_as(tty.as_raw_fd(), &was)
 }

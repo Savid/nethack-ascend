@@ -68,7 +68,7 @@ fn line(c: &mut Canvas, story: &Story, now: usize, grown: f64) {
 
 /// That it is won, as it stands so many seconds after.
 fn title(c: &mut Canvas, shades: Shades, y: usize, story: &Story, after: f64) {
-    let title = format!("WON IN {:.1} SECONDS", story.won.unwrap_or(story.now));
+    let title = format!("WON IN {:.1} SECONDS", story.time());
     large(c, shades, (c.w / 2, y), 1, &title, GAME, eased(after, 0.2, 0.6));
     middle(
         c,
@@ -106,7 +106,7 @@ fn again(story: &Story, shades: Shades, c: &mut Canvas, since: f64) {
         // One goes into the dark as the next comes out of it.
         let goes = if n < last { eased(AGAIN - since, 0.0, 0.2) } else { 1.0 };
         let copy = map(c, area, shown, comes.min(goes));
-        let mut tag = format!("replay {:.1} s", shown.now);
+        let mut tag = format!("replay {:.1} s", story.clock(shown.now));
         if let Some(place) = copy.filter(|_| c.w > 110) {
             let depth = shown.shown().followed().map_or(0, |copy| copy.stand.depth);
             tag += &format!(", {}: {}", down("a copy", depth), place.full);
@@ -150,7 +150,7 @@ impl Theme for Look {
             c.text(3, c.h - 1, &copies, SOFT);
         }
         line(c, story, leg, comes(story.began()));
-        let clock = format!("{:.1} s", story.now);
+        let clock = format!("{:.1} s", story.time());
         c.bold(c.w - 1 - clock.len(), c.h - 1, &clock, TEXT);
     }
 

@@ -79,7 +79,7 @@ fn page(story: &Story, shades: Shades, (w, h): (usize, usize), after: f64) -> Ca
     let mut c = Canvas::new(w, h, TEXT, GROUND);
     let (plan, tight) = (Plan::of(story, w, h + 3), h < 28);
     let comes = |ink: Rgb, at: f64| GROUND.toward(ink, eased(after, at, 0.3));
-    let title = format!("WON IN {:.1} SECONDS", story.won.unwrap_or(story.now));
+    let title = format!("WON IN {:.1} SECONDS", story.time());
     let mut y = if wide(&title, 1) <= w {
         let shown = eased(after, 0.3, 0.5);
         large(&mut c, shades, (w / 2, 0), 1, &title, GAME, shown);
@@ -158,7 +158,7 @@ impl Theme for Look {
             return;
         }
         c.text(1, 0, GOAL, SOFT);
-        let clock = format!("{:.1} s", story.now);
+        let clock = format!("{:.1} s", story.time());
         c.bold(c.w - 1 - clock.len(), 0, &clock, TEXT);
         if let Some(place) = copy {
             let depth = story.shown().followed().map_or(0, |copy| copy.stand.depth);

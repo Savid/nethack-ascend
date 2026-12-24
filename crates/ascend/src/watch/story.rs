@@ -119,7 +119,11 @@ pub enum Event {
     },
     /// The game was granted a wish for this.
     Wished(String),
+    /// The game that is shown is over, and how, in NetHack's own words. It may be gone back to.
+    Fell(String),
     Won,
+    /// All is over and not won, and why.
+    Over(String),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -289,7 +293,7 @@ pub struct Story {
     pub reached: Vec<(String, f64)>,
     goals: BTreeMap<u32, Vec<String>>,
     /// The games among those that are over.
-    lost: Vec<u32>,
+    ended: Vec<u32>,
     /// When each goal was last reached, by whichever game.
     when: BTreeMap<String, f64>,
     pub hero: Hero,
@@ -316,6 +320,12 @@ pub struct Story {
     /// What killed the last one that the game named a killer of.
     pub killer: Option<(String, f64)>,
     pub won: Option<f64>,
+    /// How the hero died, till another one plays on.
+    pub fell: Option<String>,
+    /// When all was over without a win, and why.
+    pub lost: Option<(f64, String)>,
+    /// Where it is shown more slowly than it was played: when what was shown, and when that was in the game's own time.
+    slowed: Vec<(f64, f64)>,
     /// Each time that a game was gone back to.
     pub restored: Vec<f64>,
     /// The copy that is furthest up while the game waits for those on other levels, and since when that one is followed.
@@ -427,7 +437,39 @@ impl Story {
         let ended = self.ended(leg)?;
         let ends = (0..self.legs().len()).filter_map(|i| Some((self.ended(i)?, i)));
         let before = ends.filter(|end| *end < (ended, leg)).map(|(at, _)| at);
-        Some(ended - before.fold(0.0, f64::max))
+        Some(self.clock(ended) - self.clock(before.fold(0.0, f64::max)))
+    }
+
+    /// How late a time of the story was for the game itself. Themes move by the story's time, and this is what they write.
+    pub fn clock(&self, at: f64) -> f64 {
+        let shown = self.slowed.partition_point(|(shown, _)| *shown <= at);
+        match self.slowed.get(shown.saturating_sub(1)) {
+            Some((_, own)) => *own,
+            None => at,
+        }
+    }
+
+    /// The game's own time now or, once all is over, what it took.
+    pub fn time(&self) -> f64 {
+        self.clock(self.over().unwrap_or(self.now))
+    }
+
+    /// When all was over, won or not.
+    pub fn over(&self) -> Option<f64> {
+        self.won.or(self.lost.as_ref().map(|(at, _)| *at))
+    }
+
+    /// The deepest level that the game itself was on.
+    pub fn deepest(&self) -> Place {
+        self.place_at(self.trail.iter().map(|(_, depth)| *depth).max().unwrap_or(1))
+    }
+
+    /// Takes what happened at one of the game's own times, and is shown only now.
+    pub fn take_late(&mut self, now: f64, own: f64, event: Event) {
+        if self.over().is_none() {
+            self.slowed.push((now, own));
+            self.take(now, event);
+        }
     }
 
     /// When the leg that goes on began: with the end of the last before it.
@@ -744,22 +786,31 @@ impl Story {
     }
 
     pub fn take(&mut self, at: f64, event: Event) {
-        if self.won.is_some() {
+        if self.over().is_some() {
+            // It stops at what is said at last to have been the time.
+            if self.won.is_some() && matches!(event, Event::Won) {
+                self.won = Some(at);
+            }
             return;
         }
         self.now = self.now.max(at);
         match event {
             Event::Goals { game, reached } => {
                 // The goals of a game that is over stand till the next one tells of its own.
-                for lost in std::mem::take(&mut self.lost) {
+                for lost in std::mem::take(&mut self.ended) {
                     self.goals.remove(&lost);
                 }
                 // A game that comes with goals has them from the one it was copied of.
                 let copied = self.goals.insert(game, reached).is_none();
                 self.count_goals(at, copied);
             }
-            Event::Restored => self.restored.push(at),
-            Event::Lost(game) => self.lost.push(game),
+            Event::Restored => {
+                self.restored.push(at);
+                self.fell = None;
+            }
+            Event::Fell(how) => self.fell = Some(how),
+            Event::Over(why) => self.lost = Some((at, why)),
+            Event::Lost(game) => self.ended.push(game),
             Event::Set { set, why, count, line } => self.begin(at, set, why, count, line),
             Event::Beside { line, stand } => {
                 self.learn(&stand);
@@ -795,6 +846,11 @@ impl Story {
                     self.crowd = vec![Trace::default(); COLS * ROWS];
                     self.way.0.clear();
                 }
+                if !self.hero.rules.copies && walked.len() > 1 && stand.level == self.game.level {
+                    // With no copies that lead the way, it is the hero's own that is lit.
+                    self.way = (walked, at);
+                }
+                self.fell = None;
                 // A menu over the map comes and goes too fast to be read, and hides where it is.
                 if stand.at.is_some() || self.screen.is_none() {
                     self.screen = Some(screen);

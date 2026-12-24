@@ -1,6 +1,6 @@
 //! What the story makes of events, and what is drawn of it by whichever theme.
 
-use nethack::ruleset::{ANY, Ruleset};
+use nethack::ruleset::{ANY, ONE_LIFE, Ruleset};
 
 use super::canvas::{Colours, Rgb};
 use super::story::{COLS, Fate, Glyph, ROWS, Stand};
@@ -147,6 +147,54 @@ fn legs_may_end_in_another_order() {
     assert_eq!((story.leg(), story.took(3)), (4, Some(1.0)));
     story.take(9.0, Event::Won);
     assert_eq!((story.leg(), story.took(4)), (5, Some(2.0)));
+}
+
+/// A game without copies is over long before it was shown. Each turn of it is, in order and for long enough, and the clock is its own.
+#[test]
+fn a_fast_game_is_shown_slowly() {
+    let game = |speed: u32, turns: i32| {
+        let (mut pace, mut story) = (Pace::default(), story(&ONE_LIFE));
+        // Four things are told of each turn, a thousandth of a second apart.
+        for i in 0..4 * turns {
+            let on = Stand {
+                turn: i64::from(i / 4 + 2),
+                hp: i,
+                ..stand(9, 9, (1, 1))
+            };
+            pace.add(f64::from(i) / 1000.0, plays(None, on, &[]));
+        }
+        let end = f64::from(turns) / 250.0;
+        pace.add(end, Event::Fell("killed by a newt".to_owned()));
+        pace.add(end, Event::Over("its game ended".to_owned()));
+        let (mut now, mut seen, mut clocks) = (0.0, Vec::new(), Vec::new());
+        while story.over().is_none() {
+            while let Some((own, event)) = pace.next(now, speed) {
+                story.take_late(now, own, event);
+            }
+            now += 0.01;
+            story.tick(now);
+            if seen.last() != Some(&(story.game.turn, story.game.hp)) {
+                seen.push((story.game.turn, story.game.hp));
+            }
+            clocks.push(story.time());
+        }
+        // What stands of a turn is how it ended.
+        let ends: Vec<(i64, i32)> = (0..turns).map(|i| (i64::from(i) + 2, 4 * i + 3)).collect();
+        if speed == 1 && turns == 100 {
+            assert_eq!(seen, ends);
+        }
+        assert!(clocks.is_sorted());
+        story.tick(now + 9.0);
+        assert!((story.time() - end).abs() < 1e-9 && story.fell.as_deref() == Some("killed by a newt"));
+        now
+    };
+    let [easy, faster, at_once, long] =
+        [(1, 100), (4, 100), (0, 100), (1, 3000)].map(|(speed, turns)| game(speed, turns));
+    assert!(easy > 5.0 && easy < 15.0, "{easy}");
+    assert!(faster > easy / 5.0 && faster < easy / 3.0, "{faster}");
+    assert!(at_once < 0.1, "{at_once}");
+    // Whoever starves for thousands of turns does so in a minute.
+    assert!(long > 50.0 && long < 70.0, "{long}");
 }
 
 /// Levels of every kind: their branch's number, their own there, and their depth.

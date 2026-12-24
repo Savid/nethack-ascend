@@ -31,7 +31,7 @@ pub struct Look {
 
 /// The time in large digits, three rows high. Of letters none could be made that anybody reads.
 fn clock(c: &mut Canvas, x: usize, y: usize, story: &Story, ascii: bool) {
-    let seconds = story.won.unwrap_or(story.now);
+    let seconds = story.time();
     let ink = if story.won.is_some() { GAME } else { TEXT };
     if ascii {
         c.bold(x, y + 1, &format!("{seconds:.1} seconds"), ink);
@@ -191,7 +191,11 @@ impl Look {
         let spare = c.h.saturating_sub(ROWS);
         let y = if spare == 0 { 0 } else { ROWS };
         (0..c.w).for_each(|x| c.put(x, y, ' ', TEXT));
-        let at = c.bold(1, y, &format!("{:.1} s", story.won.unwrap_or(story.now)), TEXT);
+        let at = c.bold(1, y, &format!("{:.1} s", story.time()), TEXT);
+        if let Some((_, why)) = &story.lost {
+            c.bold(at + 2, y, story.fell.as_ref().unwrap_or(why), DEAD);
+            return;
+        }
         // Nobody knows yet what this is.
         let says = if story.now < 4.0 {
             match whole(story, WHOLE[2].len()) {
@@ -304,9 +308,14 @@ fn stages(c: &mut Canvas, area: Area, story: &Story) {
             Some(at) => {
                 let new = 1.0 - ease((story.now - at) / 1.5);
                 let ink = |ink: Rgb, dim: f64| ink.toward(GROUND, dim).toward(Rgb(255, 255, 255), new);
-                ('✓', ink(GAME, 0.25), ink(TEXT, 0.2), Some((*at, SOFT)))
+                ('✓', ink(GAME, 0.25), ink(TEXT, 0.2), Some((story.clock(*at), SOFT)))
             }
-            None if i == next => ('▶', LIVE, TEXT, Some((story.now - last, LIVE))),
+            None if i == next => (
+                '▶',
+                LIVE,
+                TEXT,
+                Some((story.clock(story.now) - story.clock(last), LIVE)),
+            ),
             None => ('·', FAINT, FAINT, None),
         };
         c.put(x, y, sign, ink);
