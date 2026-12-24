@@ -55,6 +55,10 @@ win. If it needs a fact that isn't there, the fact goes there and not into the t
 - **The game never waits for it.** Drawing takes less time than a picture stands.
 - **It works at 80 by 24 and any larger size**, without colors and with letters only.
 - **It can be followed in a win of 6 seconds.** On each leg it says in words what goes on.
+- **A run that isn't won ends on a page of its own**, with the hero, what killed it and how far it came. The base draws that, and a theme may have
+  its own, as `lost`.
+- **A time that is written is `story.time()`**, or `story.clock(at)`. A game without copies is shown more slowly than it was played, and
+  `story.now` is the time of the show.
 - **The win is seen** for 2 to 12 seconds, or till a key is pressed, and the last page fits the terminal.
 
 `scripts/test` tries all of that for every theme in the list. The terminal, its size, the keys and the end are not a theme's to handle.

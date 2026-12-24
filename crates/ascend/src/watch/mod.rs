@@ -12,6 +12,7 @@ mod ink;
 mod light;
 mod moments;
 mod motion;
+mod pace;
 mod parts;
 mod record;
 pub mod replay;
@@ -23,21 +24,24 @@ pub mod themes;
 mod words;
 
 use std::fs::{File, OpenOptions};
-use std::io::{ErrorKind, Read, Result, Write};
+use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::mpsc::{Receiver, sync_channel};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use canvas::{Canvas, Shades};
+use pace::Pace;
 use record::Record;
 use story::{Event, Story};
 pub use story::{Hero, Who};
 pub use tell::{Teller, cause};
 use themes::{Named, Painter};
+
+use crate::sys::told_to_end;
 
 /// How long a picture stands: two of a common screen's own, for all to be as long.
 const FRAME: Duration = Duration::from_micros(33_333);
@@ -54,6 +58,9 @@ pub struct Watch {
     pub teller: Teller,
     story: Arc<Mutex<Story>>,
     over: Arc<AtomicBool>,
+    /// How many times as fast as is easy to follow a game without copies is shown. At 0 all of it is shown at once.
+    speed: Arc<AtomicU32>,
+    gathers: Option<JoinHandle<()>>,
     /// It ends with who drew, and on how large a terminal.
     draws: Option<JoinHandle<(Painter, [usize; 2])>>,
 }
@@ -75,37 +82,49 @@ impl Watch {
         let (to, told) = sync_channel(ROOM);
         let began = Instant::now();
         let (story, over) = (Arc::new(Mutex::new(Story::new(hero))), Arc::new(AtomicBool::new(false)));
-        let gathers = story.clone();
-        std::thread::Builder::new().name("watch".to_owned()).spawn(move || {
+        let speed = Arc::new(AtomicU32::new(1));
+        let (gathers, pace) = (story.clone(), speed.clone());
+        let gathers = std::thread::Builder::new().name("watch".to_owned()).spawn(move || {
             crate::sys::come_last();
-            gather(&told, &gathers, &mut record);
+            gather(&told, &gathers, &mut record, began, &pace);
         })?;
         let (shown, ends, painter) = (story.clone(), over.clone(), Painter::new(theme, shades()));
+        let faster = speed.clone();
         let draws = std::thread::Builder::new().name("draw".to_owned()).spawn(move || {
             // The copies come before the picture of them.
             crate::sys::come_last();
-            draw(tty, &shown, &ends, began, painter)
+            draw(tty, &shown, &ends, &faster, began, painter)
         })?;
         Ok(Watch {
             teller: Teller::new(to, began),
             story,
             over,
+            speed,
+            gathers: Some(gathers),
             draws: Some(draws),
         })
     }
 
-    /// The last page, once the terminal is given back: of a win that took so many seconds, or of none.
-    pub fn close(mut self, won: Option<f64>) -> String {
-        // The clock stops at what is said to have been the time.
-        held(&self.story).won = won;
-        // The picture of a win ends by itself.
-        self.over.store(won.is_none(), Relaxed);
+    /// The last page, once the terminal is given back: of a win that took so many seconds or, with why, of none.
+    pub fn close(mut self, took: f64, lost: Option<&Error>) -> String {
+        let last = match lost {
+            Some(why) => Event::Over(why.to_string()),
+            None => Event::Won,
+        };
+        if lost.is_some_and(|why| why.kind() == ErrorKind::Interrupted) {
+            // Whoever ended it wants to see no more of it.
+            self.over.store(true, Relaxed);
+        }
+        self.teller.last(took, last);
+        // The picture of the end goes by itself. If somebody had enough of it before, what was yet to be shown is over now.
         let drawn = self.draws.take().and_then(|draws| draws.join().ok());
+        self.speed.store(0, Relaxed);
+        let _ = self.gathers.take().map(JoinHandle::join);
         let story = held(&self.story);
-        match (won, drawn) {
-            (Some(_), Some((mut painter, [w, h]))) => painter.leaves(&story, w, h).lines(painter.shades),
-            (Some(_), None) => card::won(&story, story::ROWS).lines(shades()),
-            (None, _) => card::lost(&story).lines(shades()),
+        match (lost, drawn) {
+            (None, Some((mut painter, [w, h]))) => painter.leaves(&story, w, h).lines(painter.shades),
+            (None, None) => card::won(&story, story::ROWS).lines(shades()),
+            (Some(_), _) => card::lost(&story).lines(shades()),
         }
     }
 }
@@ -117,30 +136,57 @@ impl Drop for Watch {
     }
 }
 
-fn gather(told: &Receiver<(f64, Event)>, story: &Mutex<Story>, record: &mut Option<Record>) {
-    while let Ok((at, event)) = told.recv() {
-        // A disk that is full ends the record, and not the game.
-        if record.as_mut().is_some_and(|record| record.note(at, &event).is_err()) {
-            *record = None;
+/// Makes a story of what is told, till all of it is to be shown at once and is.
+fn gather(
+    told: &Receiver<(f64, Event)>,
+    story: &Mutex<Story>,
+    record: &mut Option<Record>,
+    began: Instant,
+    speed: &AtomicU32,
+) {
+    let slow = !held(story).hero.rules.copies;
+    let mut pace = Pace::default();
+    loop {
+        match told.recv_timeout(FRAME / 2) {
+            Ok((at, event)) => {
+                // A disk that is full ends the record, and not the game.
+                if record.as_mut().is_some_and(|record| record.note(at, &event).is_err()) {
+                    *record = None;
+                }
+                if slow {
+                    pace.add(at, event);
+                } else {
+                    held(story).take(at, event);
+                }
+            }
+            Err(RecvTimeoutError::Timeout) if speed.load(Relaxed) == 0 && pace.is_empty() => return,
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
         }
-        held(story).take(at, event);
+        while let Some((own, event)) = pace.next(began.elapsed().as_secs_f64(), speed.load(Relaxed)) {
+            held(story).take_late(began.elapsed().as_secs_f64(), own, event);
+        }
     }
 }
 
-/// Draws till it is over: when it is told so, or once a win has stood for as long as its theme says or till a key is pressed. Enter goes on
-/// to the next theme at any time.
+/// Draws till it is over: when it is told so, or once the picture of the end has stood for a while or till a key is pressed. Enter goes on
+/// to the next theme at any time, and Space shows a game faster that is shown slowly.
 fn draw(
     mut tty: File,
     story: &Mutex<Story>,
     over: &AtomicBool,
+    speed: &AtomicU32,
     began: Instant,
     mut painter: Painter,
 ) -> (Painter, [usize; 2]) {
+    /// Whoever pressed a key on the way there did not see the end yet.
+    const SEEN: f64 = 0.5;
+    const FASTEST: u32 = 32;
     let (mut shown, mut since, mut at) = (None::<Canvas>, None::<Instant>, [story::COLS, story::ROWS]);
     // It gives up a while after all is over.
-    let waits = |naps| naps < 20 || !over.load(Relaxed);
+    let waits = |naps| naps < 20 || !over.load(Relaxed) && !told_to_end();
     let _ = write(&mut tty, HIDE, waits);
-    while !over.load(Relaxed) {
+    while !over.load(Relaxed) && !told_to_end() {
         let next = Instant::now() + FRAME;
         let Ok(size) = crate::attach::size(&tty, None) else {
             break;
@@ -149,35 +195,45 @@ fn draw(
         let mut keys = [0; 64];
         let keys = tty.read(&mut keys).map_or(&[][..], |n| &keys[..n]);
         let another = keys.iter().any(|key| matches!(key, b'\r' | b'\n'));
-        let (mut canvas, won) = {
+        let (mut canvas, stands) = {
             let mut story = held(story);
             story.tick(began.elapsed().as_secs_f64());
+            if keys.contains(&b' ') && !story.hero.rules.copies && story.over().is_none() {
+                let faster = (speed.load(Relaxed) * 2).min(FASTEST);
+                speed.store(faster, Relaxed);
+                painter.faster(faster, story.now);
+            }
             if let Some(shown) = shown.clone().filter(|_| another) {
                 painter.next(shown, story.now);
+            } else if let Some(shown) = shown.clone().filter(|_| story.lost.is_some() && since.is_none()) {
+                painter.fades(shown, story.now);
             }
             let mut canvas = painter.draw(&story, at[0], at[1]);
             painter.hint(&story, &mut canvas);
-            (canvas, story.won.is_some())
+            let stands = match (&story.won, &story.lost) {
+                (_, Some(_)) => Some(moments::STANDS),
+                (won, None) => won.map(|_| painter.stands()),
+            };
+            (canvas, stands)
         };
         let changed = canvas.change(shown.as_mut(), painter.shades);
         if !changed.is_empty() && write(&mut tty, &format!("{BEGIN}{changed}{END}"), waits).is_err() {
             break;
         }
         shown = Some(canvas);
-        match since {
-            None if won => {
+        match (since, stands) {
+            (None, Some(_)) => {
                 // Those typed before are no answer to it.
                 crate::sys::forget_keys(&tty);
                 since = Some(Instant::now());
             }
             // This one is to be seen as long.
-            Some(_) if another => since = Some(Instant::now()),
-            Some(since)
-                if !keys.is_empty()
-                    || crate::sys::told_to_end()
-                    || since.elapsed().as_secs_f64() > painter.stands() =>
-            {
-                break;
+            (Some(_), _) if another => since = Some(Instant::now()),
+            (Some(since), Some(stands)) => {
+                let stood = since.elapsed().as_secs_f64();
+                if stood > stands || !keys.is_empty() && stood > SEEN {
+                    break;
+                }
             }
             _ => {}
         }

@@ -27,7 +27,8 @@ it's won, the end is yours to read. If you press Ctrl-C, your game goes on from 
 
 ## One life
 
-`./ascend --rules one-life` plays without copies, saves or fishing for wishes. No hero has won that way yet.
+`./ascend --rules one-life` plays without copies, saves or fishing for wishes. No hero has won that way yet. Most die within seconds, so
+you see it slowed down, in a minute at most, and Space shows it faster. The time on the screen is the real one.
 
 ## When a game gets stuck
 

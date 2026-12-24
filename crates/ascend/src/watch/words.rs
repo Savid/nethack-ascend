@@ -269,7 +269,7 @@ pub fn came(story: &Story, leg: usize) -> String {
 
 /// Who won, and how fast, for who reads no large letters.
 pub fn who(story: &Story) -> String {
-    let took = story.won.unwrap_or(story.now);
+    let took = story.time();
     format!("A {} carried the Amulet to the gods in {took:.1} s.", story.hero.is)
 }
 

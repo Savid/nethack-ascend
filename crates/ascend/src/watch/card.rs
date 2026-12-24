@@ -14,7 +14,7 @@ const TELLS: usize = 16;
 
 /// The card of a win, in no more than so many rows.
 pub fn won(story: &Story, h: usize) -> Canvas {
-    let took = story.won.unwrap_or(story.now);
+    let took = story.time();
     let names = |name: &'static str, lines: Vec<String>| {
         let line = move |(i, line)| (if i == 0 { name } else { "" }, line);
         lines.into_iter().enumerate().map(line)
@@ -59,39 +59,34 @@ pub fn won(story: &Story, h: usize) -> Canvas {
 
 /// The card of a run that did not win.
 pub fn lost(story: &Story) -> Canvas {
-    let mut c = Canvas::new(W, 6, TEXT, GROUND);
-    c.frame(0, 0, W, 6, DEAD.toward(GROUND, 0.45));
-    let at = c.bold(2, 0, " NOT WON ", DEAD);
-    c.text(at, 0, &format!("in {:.1} seconds ", story.now), SOFT);
     let legs = story.legs();
     let done = (0..legs.len()).filter(|i| story.ended(*i).is_some()).count();
     let next = legs.get(story.leg()).map_or("the end", |leg| leg.name);
-    let deepest = story.trail.iter().map(|(_, d)| *d).max().unwrap_or(1);
-    let deepest = story.place_at(deepest).full;
-    c.text(
-        2,
-        1,
-        &format!(
-            "{done} of {} legs done, down to {deepest}. It ended on {next}",
-            legs.len()
-        ),
-        TEXT,
-    );
-    c.text(
-        2,
-        2,
-        &if story.hero.rules.copies {
-            format!("{} copies made, {} died", count(story.made), count(story.died))
-        } else {
-            how(story)
-        },
-        TEXT,
-    );
+    let turns = count(story.game.turn as usize);
+    let mut lines = vec![
+        format!("{}, {turns} turns, down to {}", story.hero.is, story.deepest().full),
+        format!("{done} of {} steps finished. The next was {next}", legs.len()),
+    ];
+    if let Some(how) = &story.fell {
+        lines.insert(1, how.clone());
+    }
+    if story.hero.rules.copies {
+        lines.push(format!("{} copies made, {} died", count(story.made), count(story.died)));
+    } else {
+        lines.push(how(story));
+    }
     if let Some((cause, n)) = story.causes.iter().max_by_key(|(_, n)| *n) {
         let what = if story.died == 1 { "it was" } else { "most of them were" };
-        c.text(2, 3, &format!("{what} killed by {cause} ({n})"), TEXT);
+        lines.push(format!("{what} killed by {cause} ({n})"));
     }
-    c.text(2, 4, "No two runs go the same way: call it again for another.", SOFT);
+    let mut c = Canvas::new(W, lines.len() + 2, TEXT, GROUND);
+    c.frame(0, 0, W, lines.len() + 2, DEAD.toward(GROUND, 0.45));
+    let what = if story.fell.is_some() { " DIED " } else { " NOT WON " };
+    let at = c.bold(2, 0, what, DEAD);
+    c.text(at, 0, &format!("in {:.1} seconds ", story.time()), SOFT);
+    for (y, line) in (1..).zip(lines) {
+        c.text(2, y, &line.chars().take(W - 4).collect::<String>(), TEXT);
+    }
     c
 }
 

@@ -105,13 +105,13 @@ impl Teller {
     /// The game that is shown, or a copy, has played a request.
     pub fn played(&self, vm: &str, who: Option<Who>, session: &mut Session, request: &str, answer: &Answer) {
         if answer.code == ExitCode::Over as i32 {
-            if let Some(who) = who {
-                self.tell(if String::from_utf8_lossy(&answer.out).contains(WINS) {
-                    Event::Back(who)
-                } else {
-                    let cause = cause(answer.end.as_deref().unwrap_or_default());
-                    Event::Died { who, cause }
-                });
+            let how = answer.end.as_deref().unwrap_or_default();
+            let won = String::from_utf8_lossy(&answer.out).contains(WINS);
+            match who {
+                Some(who) if won => self.tell(Event::Back(who)),
+                Some(who) => self.tell(Event::Died { who, cause: cause(how) }),
+                None if won => {}
+                None => self.tell(Event::Fell(how.to_owned())),
             }
             return;
         }
@@ -170,6 +170,11 @@ impl Teller {
 
     pub fn won(&self) {
         self.tell(Event::Won);
+    }
+
+    /// The last thing there is to tell, which is not to be lost: it waits till there is room for that.
+    pub fn last(&self, at: f64, event: Event) {
+        let _ = self.to.send((at, event));
     }
 
     /// What the engine says of its games' goals.

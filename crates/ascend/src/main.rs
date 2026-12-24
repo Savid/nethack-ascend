@@ -262,7 +262,7 @@ fn run() -> Result<()> {
     let took = began.elapsed().as_secs_f64();
     // The picture of a win may stand for long: what is to end this process ends that.
     own::hold(libc::SIG_BLOCK);
-    let card = watch.map(|watch| watch.close(won.is_ok().then_some(took)));
+    let card = watch.map(|watch| watch.close(took, won.as_ref().err()));
     let _ = write!(std::io::stdout(), "{}", card.as_deref().unwrap_or_default());
     if front.is_some_and(|parent| parent_id() != parent) {
         // Nobody is left to do it.

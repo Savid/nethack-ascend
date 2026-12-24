@@ -11,7 +11,7 @@ use rand::seq::IndexedRandom;
 
 use super::canvas::{Canvas, Shades};
 use super::story::{COLS, ROWS, Story};
-use super::{card, ink};
+use super::{card, ink, moments};
 
 pub trait Theme: Send {
     /// Draws how the story stands on an empty canvas, never smaller than 80 by 24. A theme may keep what it drew before, but a window
@@ -21,6 +21,11 @@ pub trait Theme: Send {
     /// How many seconds the picture of a win stands, over which it is still drawn. Any key ends it.
     fn stands(&self) -> f64 {
         2.5
+    }
+
+    /// Draws how it ended where it was not won, for as long as `lost` is told in the story: the hero died, or the time was up.
+    fn lost(&mut self, story: &Story, shades: Shades, c: &mut Canvas) {
+        moments::lost(c, story, shades);
     }
 
     /// What stays in the terminal after a win, no larger than so many columns and rows.
@@ -82,6 +87,8 @@ pub struct Painter {
     pub shades: Shades,
     /// The last picture before this theme took over, and when it did.
     before: Option<(Canvas, f64)>,
+    /// How many times faster a slow game is shown than at first, and since when.
+    speed: (u32, f64),
 }
 
 impl Painter {
@@ -92,6 +99,7 @@ impl Painter {
             small: classic::Look::default(),
             shades,
             before: None,
+            speed: (1, 0.0),
         }
     }
 
@@ -102,9 +110,21 @@ impl Painter {
         (self.name, self.theme, self.before) = (next.name, (next.new)(), Some((shown, now)));
     }
 
+    /// Goes over from the picture that is shown to one that is another altogether.
+    pub fn fades(&mut self, shown: Canvas, now: f64) {
+        self.before = Some((shown, now));
+    }
+
+    /// Says that a slow game is shown so many times faster.
+    pub fn faster(&mut self, times: u32, now: f64) {
+        self.speed = (times, now);
+    }
+
     pub fn draw(&mut self, story: &Story, w: usize, h: usize) -> Canvas {
         let mut canvas = Canvas::new(w, h, ink::TEXT, ink::GROUND);
-        if fits(w, h) {
+        if fits(w, h) && story.lost.is_some() {
+            self.theme.lost(story, self.shades, &mut canvas);
+        } else if fits(w, h) {
             self.theme.draw(story, self.shades, &mut canvas);
         } else {
             self.small.small(story, &mut canvas);
@@ -116,22 +136,32 @@ impl Painter {
         canvas
     }
 
-    /// Says for a while which theme this is, and the key for the next.
+    /// Says for a while which theme this is, and the keys for the next and, where it is shown slowly, to show it faster.
     pub fn hint(&self, story: &Story, c: &mut Canvas) {
         const STANDS: f64 = 3.0;
-        let since = self.before.as_ref().map_or(0.0, |(_, since)| *since);
-        if story.now - since < STANDS && fits(c.w, c.h) {
-            // In a small window it is over what the theme has there.
-            let (name, key) = if c.w < 120 {
-                (" Enter: ".to_owned(), "next ")
-            } else {
-                (format!(" {} ", self.name), "Enter: next theme ")
-            };
-            let x = c.w - 1 - name.len() - key.len();
-            let at = c.bold(x, c.h - 1, &name, ink::TEXT);
-            c.text(at, c.h - 1, key, ink::SOFT);
-            (x..c.w - 1).for_each(|x| c.at(x, c.h - 1).into_iter().for_each(|cell| cell.ground = ink::LINE));
+        let slow = !story.hero.rules.copies && story.over().is_none();
+        let since = self.before.as_ref().map_or(0.0, |(_, since)| *since).max(self.speed.1);
+        // How to be faster is said for longer, for who begins to be bored.
+        let stands = if slow { 3.0 * STANDS } else { STANDS };
+        if story.now - since > stands || !fits(c.w, c.h) {
+            return;
         }
+        // In a small window it is over what the theme has there.
+        let (name, mut keys) = if c.w < 120 {
+            (" Enter: ".to_owned(), "next ".to_owned())
+        } else {
+            (format!(" {} ", self.name), "Enter: next theme ".to_owned())
+        };
+        if slow {
+            keys += " Space: faster ";
+            if self.speed.0 > 1 {
+                keys += &format!("(now {}x) ", self.speed.0);
+            }
+        }
+        let x = c.w - 1 - name.len() - keys.len();
+        let at = c.bold(x, c.h - 1, &name, ink::TEXT);
+        c.text(at, c.h - 1, &keys, ink::SOFT);
+        (x..c.w - 1).for_each(|x| c.at(x, c.h - 1).into_iter().for_each(|cell| cell.ground = ink::LINE));
     }
 
     pub fn stands(&self) -> f64 {

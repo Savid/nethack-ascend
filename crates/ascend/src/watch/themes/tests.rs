@@ -407,6 +407,53 @@ fn it_ends_on_what_happened() {
     }
 }
 
+/// A run that was not won ends on a page of its own, whatever the theme and the ruleset: how the hero died, or why else it was over, and
+/// how far it came. No number on it is made up.
+#[test]
+fn it_says_how_it_was_lost() {
+    let all = ALL.iter().flat_map(|theme| RULES.map(|rules| (theme, rules)));
+    for ((theme, rules), died) in all.flat_map(|of| [true, false].map(|died| (of, died))) {
+        let mut story = on(rules, 1);
+        story.hero.is = "neutral female human Valkyrie".to_owned();
+        if died {
+            story.take(TOOK, Event::Fell("killed by a soldier ant".to_owned()));
+        }
+        story.take(TOOK, Event::Over("the time was up".to_owned()));
+        // Nothing that is told after that is of it.
+        story.take(TOOK + 0.1, plays(None, stand(30, 30, (1, 1)), &[]));
+        story.tick(TOOK + 5.0);
+        let facts = facts(&story);
+        for (w, h) in [(80, 24), (100, 30), (142, 42), (200, 50)] {
+            for shades in [BEST, LEAST] {
+                let shown = Painter::new(theme, shades).draw(&story, w, h);
+                let said = shown.lines(self::shades(Colours::None, shades.unicode));
+                let how = if died {
+                    "killed by a soldier ant"
+                } else {
+                    "the time was up"
+                };
+                let steps = format!("1 of {}", rules.legs.len());
+                for words in ["Valkyrie", how, "Dungeon 9", &steps, "6.0"] {
+                    assert!(
+                        said.contains(words),
+                        "{} at {w}x{h} says no {words}:\n{said}",
+                        theme.name
+                    );
+                }
+                // The portrait is made of characters, digits among them. What is said stands beside it.
+                let column = |line: &str| Some(line[..line.find("got down to")?].chars().count());
+                let from = said.lines().find_map(column).unwrap();
+                let words = said
+                    .lines()
+                    .map(|line| line.chars().skip(from).collect::<String>() + "\n");
+                for number in numbers(&words.collect::<String>()) {
+                    assert!(facts.contains(&number), "{} says {number}:\n{said}", theme.name);
+                }
+            }
+        }
+    }
+}
+
 /// The numbers in a text, as they are written.
 fn numbers(text: &str) -> BTreeSet<String> {
     let number = |c: char| c.is_ascii_digit() || c == '.' || c == ',';
@@ -463,6 +510,8 @@ fn facts(story: &Story) -> BTreeSet<String> {
         .chain([0.0])
         .collect();
     times.extend(story.trail.iter().map(|(at, _)| *at));
+    times.extend(story.over());
+    facts.insert(story.legs().len().to_string());
     for (a, b) in times.iter().flat_map(|a| times.iter().map(move |b| (a, b))) {
         facts.insert(format!("{:.1}", (a - b).abs()));
     }

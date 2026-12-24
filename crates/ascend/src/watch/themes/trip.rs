@@ -515,7 +515,7 @@ fn page(story: &Story, shades: Shades, w: usize, h: usize, after: f64) -> Canvas
     cut.draw(&mut c, story, (shown > 0.0).then_some(word));
     if shown > 0.0 {
         large(&mut c, shades, (w / 2, y), scale, "WON", GAME, shown);
-        let took = format!("in {:.1} seconds", story.won.unwrap_or(story.now));
+        let took = format!("in {:.1} seconds", story.time());
         let y = y + tall(scale) + usize::from(!tight);
         middle(&mut c, y, &took, EARTH.toward(TEXT, eased(after, 0.6, 0.3)), true);
     }
@@ -577,7 +577,7 @@ impl Theme for Look {
             window: area,
         } = Plan::of(story, c.w, c.h);
         c.text(1, 0, GOAL, SOFT);
-        let clock = format!("{:.1} s", story.now);
+        let clock = format!("{:.1} s", story.time());
         c.bold(c.w - 1 - clock.len(), 0, &clock, TEXT);
         cut.draw(c, story, None);
 

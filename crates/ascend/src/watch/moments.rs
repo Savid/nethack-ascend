@@ -1,13 +1,13 @@
-//! What themes may show of the great moments: the title at the start, a picture as each of them comes, and the hero when all is won.
+//! What themes may show of the great moments: the title at the start, a picture as each of them comes, and the hero when all is over, won or not.
 
 use std::sync::OnceLock;
 
 use super::art::{self, GOLD, Heroes, Piece, STEEL, lettering, lit, put};
-use super::canvas::{Canvas, Rgb};
+use super::canvas::{Canvas, Rgb, Shades, ease};
 use super::hud::over;
-use super::ink::{GAME, GROUND, LIVE, SOFT};
+use super::ink::{DEAD, FAINT, GAME, GROUND, LIVE, SOFT, TEXT};
 use super::motion::glide;
-use super::parts::count;
+use super::parts::{count, large, middle, tall, wide};
 use super::story::{Fate, Story};
 
 /// Which pictures a theme shows of the great moments, and where: where nothing goes on.
@@ -236,7 +236,7 @@ pub fn win(c: &mut Canvas, story: &Story, since: f64, at: &Win) {
     // From left to right, and the time after it.
     let comes = |after: f64, col: usize| glide((since - after) * 4.5 - col as f64 * 0.02);
     won.draw(c, x, y, |col, _, ink| lit(ink, comes(0.45, col)));
-    let took = lettering(&format!("{:.1}s", story.won.unwrap_or(story.now)), across, STEEL);
+    let took = lettering(&format!("{:.1}s", story.time()), across, STEEL);
     let (left, top) = if at.beside { (x + won.w + 2, y) } else { (x, y + 8) };
     took.draw(c, left, top, |col, _, ink| lit(ink, comes(0.7, col)));
     let top = top + 8 + usize::from(across > 1);
@@ -258,5 +258,78 @@ pub fn win(c: &mut Canvas, story: &Story, since: f64, at: &Win) {
         if part > 0.0 {
             over(c, x, top + i, &text, GROUND.toward(ink, part), bold);
         }
+    }
+}
+
+/// How many seconds the picture of a run that was not won stands. Any key ends it, but for Enter.
+pub const STANDS: f64 = 12.0;
+
+/// The hero whose colours go, how it died or why else it was over, and how far it came.
+pub fn lost(c: &mut Canvas, story: &Story, shades: Shades) {
+    /// What the words take, and the names of the numbers in them.
+    const WORDS: usize = 46;
+    const NAMES: usize = 15;
+    let Some((at, why)) = &story.lost else { return };
+    let since = story.now - at;
+    let large_one = c.w >= 46 + 4 + WORDS + 4 && c.h >= 36;
+    let heroes = if large_one { &art::HEROES_46 } else { &art::HEROES_24 };
+    let portrait = art::hero(story, heroes);
+    let (across, high) = portrait.map_or((0, 0), |hero| (hero.w, hero.h));
+    let left = c.w.saturating_sub(across + 4 + WORDS) / 2;
+    if let Some(hero) = portrait {
+        // They go from the top down.
+        let gone = |y: usize| ease((since - 0.6 - 1.2 * y as f64 / high as f64) / 0.8);
+        let grey = |Rgb(r, g, b): Rgb| {
+            let light = ((u32::from(r) * 3 + u32::from(g) * 6 + u32::from(b)) / 10) as u8;
+            Rgb(light, light, light).toward(GROUND, 0.45)
+        };
+        hero.draw(c, left, (c.h - high) / 2, |_, y, ink| {
+            Some(ink.toward(grey(ink), gone(y)))
+        });
+    }
+
+    let (what, how) = match &story.fell {
+        Some(how) if !how.is_empty() => ("DIED", how),
+        Some(_) => ("DIED", why),
+        None => ("NOT WON", why),
+    };
+    let legs = story.legs();
+    let done = (0..legs.len()).filter(|i| story.ended(*i).is_some()).count();
+    let mut numbers = vec![
+        ("got down to", story.deepest().full),
+        ("turns played", count(story.game.turn as usize)),
+        ("steps finished", format!("{done} of {}", legs.len())),
+        (
+            "the next was",
+            legs.get(story.leg()).map_or("", |leg| leg.name).to_owned(),
+        ),
+        ("in real time", format!("{:.1} seconds", story.time())),
+    ];
+    if story.hero.rules.copies {
+        let copies = format!("{} made, {} died", count(story.made), count(story.died));
+        numbers.push(("copies", copies));
+        let killer = story.causes.iter().max_by_key(|(_, n)| *n);
+        numbers.extend(killer.map(|(killer, n)| ("killed most", format!("{killer} ({n})"))));
+    }
+    let x = left + across + 4;
+    let scale = if large_one { 2 } else { 1 };
+    let mut y = c.h.saturating_sub(tall(scale) + 7 + numbers.len()) / 2;
+    let written = ease((since - 0.2) / 0.6);
+    large(c, shades, (x + wide(what, scale) / 2, y), scale, what, DEAD, written);
+    y += tall(scale) + 1;
+    c.bold(x, y, &story.hero.is, TEXT);
+    c.wrap(x, y + 1, WORDS, 2, how, GAME);
+    y += 4;
+    // One after the other, for each to be read.
+    for (i, (name, text)) in numbers.into_iter().enumerate() {
+        let comes = ease((since - 0.5 - 0.15 * i as f64) / 0.5);
+        if comes > 0.0 {
+            c.text(x, y + i, name, GROUND.toward(FAINT, comes));
+            let text: String = text.chars().take(WORDS - NAMES).collect();
+            c.text(x + NAMES, y + i, &text, GROUND.toward(TEXT, comes));
+        }
+    }
+    if since > 1.5 {
+        middle(c, c.h - 1, "any other key ends", FAINT, false);
     }
 }
