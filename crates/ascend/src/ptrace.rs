@@ -521,10 +521,18 @@ impl Origin {
         made?.pop().ok_or_else(|| Error::other("the game was not copied"))
     }
 
-    /// Makes the held game what `copy`, made of it, is now: its memory, its registers and how far it has read in its files. Then hands it
-    /// `keys`, as if they had been typed at it, and lets it play on in its own terminal.
-    pub fn becomes(mut self, copy: i32, keys: &[u8]) -> Result<()> {
+    /// Makes the held game what `copy`, made of it, is now, hands it `keys`, as if they had been typed at it, and lets it play on in its
+    /// own terminal. Where that fails it is held as before.
+    pub fn becomes(&mut self, copy: i32, keys: &[u8]) -> Result<()> {
+        let at = self.takes(copy, keys)?;
+        self.game.take().map_or(Ok(()), |game| Stopped { at, ..game }.go())
+    }
+
+    /// Gives the held game the memory of `copy`, with `keys` in it, and how far it has read in its files: the registers it is to run on
+    /// from. What may well fail comes before anything of the game's own is changed.
+    fn takes(&self, copy: i32, keys: &[u8]) -> Result<Regs> {
         let winner = settled(copy)?;
+        let at = typed(copy, winner.at, keys)?;
         let game = self.game();
         let pid = game.pid;
         let (new, old) = (ranges(copy)?, ranges(pid)?);
@@ -538,12 +546,6 @@ impl Origin {
         }
         // What malloc mapped apart from the heap since, or let go of.
         let within = |r: &Range, of: &[Range]| of.iter().any(|o| o.from <= r.from && r.to <= o.to);
-        for gone in old
-            .iter()
-            .filter(|r| r.bare && !new.iter().any(|n| n.from < r.to && r.from < n.to))
-        {
-            game.call(libc::SYS_munmap, [gone.from, gone.to - gone.from, 0, 0])?;
-        }
         for more in new.iter().filter(|r| r.bare && !within(r, &old)) {
             // The parts it has are written over below.
             let flags = (libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED) as u64;
@@ -564,14 +566,19 @@ impl Origin {
             // One it has not open is one the game opens anew each time.
             let _ = game.call(libc::SYS_lseek, [file.fd as u64, file.pos, 0, 0]);
         }
-        let at = typed(pid, winner.at, keys)?;
+        for gone in old
+            .iter()
+            .filter(|r| r.bare && !new.iter().any(|n| n.from < r.to && r.from < n.to))
+        {
+            let _ = game.call(libc::SYS_munmap, [gone.from, gone.to - gone.from, 0, 0]);
+        }
         winner.go()?;
-        self.game.take().map_or(Ok(()), |game| Stopped { at, ..game }.go())
+        Ok(at)
     }
 
     /// Lets the game play on in its own terminal, with `keys` as if they had been typed at it.
     pub fn leaves(mut self, keys: &[u8]) -> Result<()> {
-        let game = self.game();
+        let Some(game) = &self.game else { return Ok(()) };
         // What its copies sent it goes with that.
         game.call(libc::SYS_getpid, [0; 4])?;
         let at = typed(game.pid, game.at, keys)?;
