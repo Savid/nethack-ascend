@@ -487,6 +487,13 @@ impl Drop for Made {
     }
 }
 
+/// Has Linux end the process `pid` before others where memory runs out: a player's own game is a little bigger than each of its copies,
+/// and would go first.
+pub fn goes_first(pid: i32) {
+    // Without it the game is won all the same.
+    let _ = std::fs::write(format!("/proc/{pid}/oom_score_adj"), "1000");
+}
+
 /// A game somebody else started, held still at its wait for a key as long as this lives. Only the thread that holds a process may ask
 /// anything of it.
 pub struct Origin {
@@ -518,7 +525,10 @@ impl Origin {
         let none = || Error::other("the game was not copied");
         let between = made.first().ok_or_else(none)?;
         let made = settled(between.0)?.fork(own.dir, std::slice::from_ref(own), 0);
-        made?.pop().ok_or_else(|| Error::other("the game was not copied"))
+        let made = made?.pop().ok_or_else(none)?;
+        // All later ones are made of this one, and take that from it.
+        goes_first(made.0);
+        Ok(made)
     }
 
     /// Makes the held game what `copy`, made of it, is now, hands it `keys`, as if they had been typed at it, and lets it play on in its

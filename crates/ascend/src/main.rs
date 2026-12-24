@@ -159,6 +159,7 @@ fn run() -> Result<()> {
         return child.play(&options.collect::<Vec<_>>(), false);
     }
     become_player(theirs)?;
+    ptrace::goes_first(std::process::id() as i32);
     let _games = Games::open()?;
     // From here on the terminal is not as it was. What ends this process waits till it is told in time to put that right.
     own::hold(libc::SIG_BLOCK);

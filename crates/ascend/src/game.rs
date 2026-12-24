@@ -176,7 +176,12 @@ pub struct Games;
 
 impl Games {
     pub fn open() -> Result<Games> {
-        // One that was killed left its own behind, half a gigabyte of memory each.
+        Games::sweep();
+        std::fs::create_dir_all(root()).map(|()| Games)
+    }
+
+    /// Removes what processes that were killed left behind, half a gigabyte of memory each.
+    pub fn sweep() {
         let places = [MEMORY.into(), std::env::temp_dir()];
         let all = places.iter().filter_map(|place| std::fs::read_dir(place).ok());
         for old in all.flatten().flatten() {
@@ -188,7 +193,6 @@ impl Games {
                 let _ = std::fs::remove_dir_all(old.path());
             }
         }
-        std::fs::create_dir_all(root()).map(|()| Games)
     }
 }
 

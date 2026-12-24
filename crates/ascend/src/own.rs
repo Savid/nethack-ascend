@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
 use std::time::Duration;
 
 use crate::attach::{begun, erase, fits, parent, processes};
+use crate::game::Games;
 use crate::{ptrace, sys, watch};
 
 /// Has the terminal's keys and its Ctrl-C go to the processes of `group`.
@@ -122,7 +123,12 @@ impl Child {
                         std::io::stderr().write_all(&told)?;
                         return Err(Error::other("that game is gone. Call it again for another"));
                     }
+                    // What ended the winner was meant for the game too, which was not in front.
+                    let told = TOLD.load(Relaxed);
                     self.resume();
+                    if told {
+                        hang_up(self.pid);
+                    }
                     break self.ended()?;
                 }
                 None => std::thread::sleep(POLL),
@@ -312,6 +318,22 @@ fn ends(how: i32) -> libc::sigset_t {
     }
 }
 
+/// Whether the game was told that its player is gone.
+static HUNG_UP: AtomicBool = AtomicBool::new(false);
+
+/// Tells the game `child` that its player is gone, on which it saves and ends. Told a second time it would begin to save within its save,
+/// and never end.
+fn hang_up(child: i32) {
+    // SAFETY: the calls take plain values.
+    #[allow(unsafe_code)]
+    unsafe {
+        let group = libc::getpgid(child);
+        if group > 1 && !HUNG_UP.swap(true, Relaxed) {
+            libc::kill(-group, libc::SIGHUP);
+        }
+    }
+}
+
 /// From now on passes what would end this process on to who plays, the winner or else the game `child`. This process ends after them, as
 /// it always does, and leaves the terminal as it was.
 fn heed(child: i32) {
@@ -324,13 +346,15 @@ fn heed(child: i32) {
             unsafe {
                 libc::sigwait(&ends, &mut signal);
                 TOLD.store(true, Relaxed);
-                match (WINNER.load(Relaxed), libc::getpgid(child)) {
-                    (0, group) if group > 1 => libc::kill(-group, signal),
-                    (0, _) => 0,
-                    (winner, _) => libc::kill(winner, libc::SIGINT),
-                };
-                // Told twice, it waits for nobody: a terminal that takes nothing more holds it for good.
-                if time > 1 && WINNER.load(Relaxed) == 0 {
+                match WINNER.load(Relaxed) {
+                    // Of a closed terminal Linux tells the game itself, which is in front, once the shell has ended. Without a shell
+                    // this process is the one that would have to end.
+                    0 if signal == libc::SIGHUP && libc::getsid(0) != libc::getpid() => {}
+                    0 => hang_up(child),
+                    winner => drop(libc::kill(winner, libc::SIGINT)),
+                }
+                // Told twice, it waits for nobody but the game: a terminal that takes nothing more holds it for good.
+                if time > 1 && WINNER.load(Relaxed) == 0 && libc::getpgid(child) < 0 {
                     std::process::exit(128 + signal);
                 }
             }
@@ -384,6 +408,10 @@ fn win(game: i32, options: &[String]) -> Result<(Vec<u8>, bool)> {
     // It may not have come to hear Ctrl-C itself.
     if done.status.signal() == Some(libc::SIGINT) {
         told.extend(b"ascend: stopped\n");
+    }
+    if done.status.signal() == Some(libc::SIGKILL) {
+        Games::sweep();
+        told.extend(b"ascend: something killed it, as Linux does where memory runs out\n");
     }
     Ok((told, done.status.success()))
 }
