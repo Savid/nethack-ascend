@@ -524,8 +524,14 @@ impl Origin {
         )?;
         let none = || Error::other("the game was not copied");
         let between = made.first().ok_or_else(none)?;
-        let made = settled(between.0)?.fork(own.dir, std::slice::from_ref(own), 0);
-        let made = made?.pop().ok_or_else(none)?;
+        let (between, copies) = (
+            between.0,
+            settled(between.0)?.fork(own.dir, std::slice::from_ref(own), 0),
+        );
+        // The game made it, and would come upon its end where it waits for a child of its own, such as a shell.
+        drop(made);
+        let _ = self.game().call(libc::SYS_wait4, [between as u64, 0, 0, 0]);
+        let made = copies?.pop().ok_or_else(none)?;
         // All later ones are made of this one, and take that from it.
         goes_first(made.0);
         Ok(made)
