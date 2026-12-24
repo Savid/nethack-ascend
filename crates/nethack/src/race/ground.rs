@@ -389,7 +389,7 @@ fn kit(s: &State) -> [(&'static str, u32); 8] {
 /// Why ending this game for a restore would cost its seat more than it mends.
 pub fn loses(run: &Run, state: &State) -> Option<String> {
     // The relics of a hero past saving, or of a game that gets nowhere, are as good as lost.
-    if state.dying().is_some() || state.stalled(run.now) {
+    if state.past_saving().is_some() || state.stalled(run.now) {
         return None;
     }
     let record = Record::of(run);

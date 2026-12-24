@@ -496,6 +496,11 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         if g.state.hero.place != from {
             return Ok(());
         }
+        // A Knight who did not know the Wizard's levels by name dug on at each for 20 turns.
+        let hard = |m: &String| Said::read(m).any(|s| s == Said::HardFloor);
+        if g.state.view.messages.iter().any(hard) {
+            return Err(Stop::NoWay("a floor to dig".to_owned()).into());
+        }
         steady(g).await?;
     }
     Err(Stop::Stuck("a dig down".to_owned()).into())

@@ -788,10 +788,11 @@ fn behind_portal(s: &State, to: Square) -> bool {
     })
 }
 
-/// Whether the hero can come to a square: by the wand, on foot or afloat.
+/// Whether the hero can come to a square: by the wand, on foot or afloat. Only the Rogue's last level is in parts: the gaps in the
+/// rings round the Samurai's nemesis are not seen till she stands before them.
 fn comes_to(s: &State, at: Square) -> bool {
     let leads = |l: &Level| afloat(s, l, s.hero.at).cost(at).is_some();
-    !s.barred.contains(&s.hero.place) || s.level().is_some_and(leads)
+    s.hero.role != Role::Rogue || !s.barred.contains(&s.hero.place) || s.level().is_some_and(leads)
 }
 
 /// Every way from a square of a level, over water where the hero has the ring for it.

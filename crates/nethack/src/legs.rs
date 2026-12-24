@@ -245,43 +245,74 @@ impl State {
         died.count() <= self.legs.book.doubles
     }
 
-    /// Takes up the hunt for a relic, unless it is on already.
+    /// Takes up the hunt for a relic, unless it is on already. One that went on for too long starts anew: no point holds what the
+    /// hero does, and the line goes on.
     fn hunts(&mut self, relic: Kind) {
-        let since = self.hero.turn;
-        let new = Hunt {
-            relic,
-            since,
-            lost: false,
-            scrolled: None,
-        };
-        if self.legs.hunt.is_none_or(|h| h.relic != relic) {
-            self.legs.hunt = Some(new);
+        if self.legs.hunt.is_none_or(|h| h.relic != relic) || self.eluded() {
+            self.legs.hunt = Some(Hunt {
+                relic,
+                since: self.hero.turn,
+                lost: false,
+                scrolled: None,
+            });
         }
     }
 
-    /// Whether the hunt for a relic goes nowhere: it is lost, or whoever has it kept away for too long. Vlad blinks off after each
-    /// blow and heals: one hero followed him for 3,400 turns. Of 407 hunts that won the Candelabrum the longest took 836, and half
-    /// under 220. The Bell and the Book take less.
-    pub fn eluded(&self) -> bool {
-        const LONGEST: i64 = 900;
-        /// Turns for one that read a scroll to be seen again. Confused, it went to any level at all: a line looked for Vlad on the
-        /// four of his tower for 1,400 turns more. Else he was back in a turn or two, 18 times of 20.
-        const AWAY: i64 = 60;
-        // One hunt ran out as the holder died a step away: where he fell is looked at first.
+    /// The hunt that is on for a relic the hero does not hold, nor saw fall lately. One ran out as the holder died a step away: where
+    /// he fell is looked at first.
+    fn hunt(&self) -> Option<Hunt> {
         const FRESH: i64 = 300;
         let fell = |relic: Kind| self.dropped_by(relic).is_some_and(|k| self.hero.turn < k.turn + FRESH);
-        let late = |h: Hunt| self.hero.turn > h.since + LONGEST && !fell(h.relic);
-        let seen = self.sighting(Species::VLAD_THE_IMPALER).map_or(0, |s| s.turn);
-        let gone = |h: Hunt| h.scrolled.is_some_and(|t| self.hero.turn > t + AWAY && seen <= t) && !fell(h.relic);
-        let over = |h: Hunt| !self.pack.holds(h.relic) && (h.lost || late(h) || gone(h));
-        !self.invoked() && self.legs.hunt.is_some_and(over)
+        let on = |h: &Hunt| !self.invoked() && !self.pack.holds(h.relic) && (h.lost || !fell(h.relic));
+        self.legs.hunt.filter(on)
     }
+
+    /// Whether whoever has the relic it hunts kept away for too long. Vlad blinks off after each blow and heals: one hero followed him
+    /// for 3,400 turns. Of 407 hunts that won the Candelabrum the longest took 836, and half under 220. The Bell takes less. Of 80
+    /// for the Book 77 were over 125 turns after the drum: two of the others ended in her death and one took 33 s, and from before
+    /// Vlad's Tower a new line has it in 7. While the Wizard is about, it goes on.
+    fn late(&self) -> bool {
+        const LONGEST: i64 = 900;
+        const BOOK: i64 = 300;
+        /// Turns for Vlad to be seen again once he read a scroll of teleportation. Of 27 times he was back in 2 at the most 24 times.
+        /// Confused, it took him to any level at all the others: lines looked for him on the four of his tower for 1,400 turns more.
+        const AWAY: i64 = 30;
+        let now = self.hero.turn;
+        let seen = |who| self.sighting(who).map_or(i64::MIN, |s| s.turn);
+        let short = |h: &Hunt| h.relic == Kind::SPE_BOOK_OF_THE_DEAD && !self.sees_wizard();
+        let long = |h: &Hunt| now > h.since + if short(h) { BOOK } else { LONGEST };
+        let gone = |t: i64| now > t + AWAY && seen(Species::VLAD_THE_IMPALER) <= t;
+        self.hunt().is_some_and(|h| long(&h) || h.scrolled.is_some_and(gone))
+    }
+
+    /// Whether the Wizard was seen in the last turns.
+    fn sees_wizard(&self) -> bool {
+        const ABOUT: i64 = 20;
+        self.sighting(Species::WIZARD_OF_YENDOR)
+            .is_some_and(|w| self.hero.turn <= w.turn + ABOUT)
+    }
+
+    /// Whether the relic it hunts is lost: it is not where its holder died.
+    pub fn lost_relic(&self) -> bool {
+        self.hunt().is_some_and(|h| h.lost)
+    }
+
+    /// Whether the hunt for a relic goes nowhere.
+    pub fn eluded(&self) -> bool {
+        self.lost_relic() || self.late()
+    }
+}
+
+/// Takes up the hunt for a relic that somebody took.
+pub async fn chase(g: &mut Game, relic: Kind) -> Result<(), Halt> {
+    g.state.hunts(relic);
+    pursue(g, relic).await
 }
 
 /// Takes a relic from whoever has it, as the messages told: a thief, the Wizard, or a lich that picked it up. The Wizard blinks
 /// off, and is back for the next one in a few turns. Hurt, he and the liches heal on the stairs, each always on those up or on
 /// those down (`wizard.c`), and may leave by them: one hero stood in a pocket amid lava for 500 turns for him.
-pub async fn chase(g: &mut Game, relic: Kind) -> Result<(), Halt> {
+async fn pursue(g: &mut Game, relic: Kind) -> Result<(), Halt> {
     /// Death rays kept for the high priest.
     const RAYS: u32 = 2;
     const WIZARD: Species = Species::WIZARD_OF_YENDOR;
@@ -289,7 +320,6 @@ pub async fn chase(g: &mut Game, relic: Kind) -> Result<(), Halt> {
     let had = g.state.legs.holders.iter().map(|h| h.relic.info());
     let names: Vec<&str> = had.flat_map(|i| [i.name, i.look]).collect();
     let glyph = if relic == Kind::SPE_BOOK_OF_THE_DEAD { '+' } else { '(' };
-    g.state.hunts(relic);
     // Where a Wizard died with no relic in sight, and how often in a row the living one was not met: where he was seen, at the
     // stairs, on the level above and on the one below.
     let (mut looked, mut missed) = (None::<Spot>, 0);
@@ -428,9 +458,11 @@ async fn to_stairs(g: &mut Game, holder: Species) -> Result<bool, Halt> {
     Ok(false)
 }
 
-/// Gives up a relic that no search found. Its seat goes on from a point.
+/// Gives up a relic that no search found. Its seat goes on from a point. One whose hunt took too long may yet be found, and only a
+/// line that no point can replace goes on for it.
 fn lose(g: &mut Game, relic: Kind) -> Halt {
-    if let Some(h) = &mut g.state.legs.hunt {
+    let late = g.state.eluded();
+    if let Some(h) = g.state.legs.hunt.as_mut().filter(|_| !late) {
         h.lost = true;
     }
     Stop::Stuck(format!("the search for {relic}")).into()
@@ -536,7 +568,7 @@ pub struct Hunt {
     pub since: i64,
     /// The relic is not where its holder died, and nobody was seen with it.
     pub lost: bool,
-    /// The turn Vlad read a scroll of teleportation in his tower, where no one teleports.
+    /// The turn Vlad read a scroll of teleportation.
     #[serde(default)]
     pub scrolled: Option<i64>,
 }

@@ -18,9 +18,7 @@ use crate::state::{Bless, Item, State};
 use crate::text::Conditions;
 
 /// Potions drunk in one request: few enough that frost or a thief takes little of what is out of the bag.
-const RISES: u32 = 8;
-/// The same above Gehennom, where no force turns a rise down.
-const FREE_RISES: u32 = 16;
+const RISES: u32 = 16;
 const COPIES: usize = 32;
 /// The share of HP a copy drinks under.
 const LOW: i32 = 40;
@@ -54,7 +52,7 @@ pub async fn rise(g: &mut Game) -> Result<(), Halt> {
     } else {
         held
     };
-    let n = spare.min(left).min(batch(&g.state));
+    let n = spare.min(left).min(RISES);
     if n > 0 {
         match scout(g, COPIES, "rise", move |g, t| Box::pin(drink_up(g, t, n))).await {
             // No copy rose: what is left is to walk.
@@ -66,11 +64,6 @@ pub async fn rise(g: &mut Game) -> Result<(), Halt> {
     look_about(g, "the stairs up", |s| s.level().and_then(Level::up).is_some()).await?;
     scout(g, COPIES, "stairs up", |g, t| Box::pin(walk_up(g, t))).await?;
     Ok(())
-}
-
-/// The potions to drink in one request.
-fn batch(s: &State) -> u32 {
-    if s.in_branch(Branch::Doom) { FREE_RISES } else { RISES }
 }
 
 /// All the way to Dlvl 1 in one copy: by its potions as long as they last, then by the stairs.
@@ -86,7 +79,7 @@ pub async fn to_top(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         }
         let n = (g.state.depth() - 1) as u32;
         if !care(g, LOW).await? && !regain(g, t.idle).await? {
-            drink(g, n.min(batch(&g.state)), t.index).await?;
+            drink(g, n.min(RISES), t.index).await?;
         }
     }
     Ok(())

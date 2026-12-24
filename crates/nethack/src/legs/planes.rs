@@ -55,6 +55,7 @@ pub async fn cross(g: &mut Game) -> Result<(), Halt> {
         // A win ends the game: whoever is still here has found no way over.
         let course = &mut g.state.course;
         course.failed = course.failed.saturating_add(course.short.into());
+        course.tried = course.tried.saturating_add(1);
         came
     } else if blank(&g.state) {
         // Open ground alone holds a portal (`mkmaze.c` `bad_location`), and a map shows what is open in Earth's rock.

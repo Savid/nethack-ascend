@@ -25,7 +25,7 @@ use crate::geom::{Branch, Place, Spot, Square};
 use crate::guard::kept;
 use crate::guard::keys::{self, Aim, Command, Verb};
 use crate::kit::Goal;
-use crate::legs::Legs;
+use crate::legs::{Hunt, Legs};
 use crate::map::{Dungeon, Level, Terrain, TrapKind};
 use crate::proto::seen::{Monster, Thing};
 use crate::proto::{Answer, View};
@@ -77,6 +77,9 @@ pub struct State {
     pub robbed: Vec<Item>,
     /// Those of them that fell beside the hero.
     pub dropped: Vec<(Spot, Item)>,
+    /// What it put down on this level. The game gives a thing picked up again a new number, and nothing says that it is cursed.
+    #[serde(default)]
+    pub laid: Vec<(Spot, Item)>,
     /// What the words said somebody took, and who, till one of the kind dies.
     #[serde(default)]
     pub taken: Vec<(Species, Item)>,
@@ -109,6 +112,7 @@ enum Use {
     },
     /// A unicorn horn.
     Cure,
+    Drop,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -287,6 +291,7 @@ impl State {
                 Verb::Zap => Use::Zap,
                 Verb::Apply if charged => Use::Apply,
                 Verb::Apply if i.kind == Kind::UNICORN_HORN => Use::Cure,
+                Verb::Drop => Use::Drop,
                 Verb::Read if i.kind == Kind::SCR_REMOVE_CURSE => Use::Lift {
                     all: i.bless == Bless::Blessed,
                 },
@@ -299,7 +304,7 @@ impl State {
             let least = match u.how {
                 Use::Zap => 1,
                 Use::Apply => 0,
-                Use::Lift { .. } | Use::Cure => continue,
+                Use::Lift { .. } | Use::Cure | Use::Drop => continue,
             };
             self.pack.learn(|i| {
                 if i.id == u.id {
@@ -363,13 +368,20 @@ impl State {
 
     /// Takes in a new pack, and which of what the line keeps is no longer in it.
     fn repack(&mut self, items: Vec<Thing>) {
-        let new = self
-            .pack
-            .next(items, &self.robbed, &mut self.wished, &self.dungeon.looks);
+        let here = self.spot();
+        self.laid.retain(|(at, _)| at.place == here.place);
+        let laid = self.laid.iter().filter(|(at, _)| *at == here).map(|(_, i)| i);
+        let had: Vec<Item> = self.robbed.iter().chain(laid).cloned().collect();
+        let new = self.pack.next(items, &had, &mut self.wished, &self.dungeon.looks);
         // The Amulet and its imitations look the same, but the game says when the hero takes the one.
         let new = new.with_amulet(self.hero.deeds.contains(&Deed::Amulet), &self.pack, &self.robbed);
         let old = std::mem::replace(&mut self.pack, new);
         self.learn_looks();
+        let gone = |i: &Item| self.pack.all().all(|n| n.id != i.id);
+        self.laid.retain(|(_, i)| gone(i));
+        let down = |i: &&Item| self.used.iter().any(|u| u.id == i.id && matches!(u.how, Use::Drop));
+        let down = old.items.iter().filter(down).filter(|i| gone(i));
+        self.laid.extend(down.map(|i| (here, i.clone())));
         let gone = |i: &&Item| i.count == 1 && self.pack.all().all(|n| n.id != i.id) && kept(self, i);
         let gone: Vec<Item> = old.all().filter(gone).cloned().collect();
         self.robbed.extend(gone);
@@ -480,6 +492,18 @@ impl State {
                 // Heard late, it may be of a level she has left.
                 Said::NoTeleport if self.shown.unsure => {}
                 Said::NoTeleport => drop(self.barred.insert(self.hero.place)),
+                // In Gehennom only the Valley, the three levels of the Wizard and the vibrating square's have such a floor, and his end on
+                // 18 at the lowest (`dungeon.lua`). A Knight with no scroll of teleportation left dug at that one in five places, and was
+                // given up.
+                Said::HardFloor
+                    if self.in_branch(Branch::Gehennom)
+                        && self.hero.place.level > 18
+                        && !self.invoked()
+                        && !self.shown.unsure =>
+                {
+                    let here = self.hero.place;
+                    Arc::make_mut(&mut self.dungeon).deepest(here);
+                }
                 Said::Infidel => self.legs.sanctum.entered = true,
                 Said::PickedUp { what, by: Some(by) } => {
                     let at = self.spot();
@@ -516,11 +540,19 @@ impl State {
                 }
                 Said::Rose(Some(species)) => self.moves_to(species, true, turn),
                 Said::Sank(Some(species)) => self.moves_to(species, false, turn),
-                Said::Scrolled(Some(Species::VLAD_THE_IMPALER)) if self.in_branch(Branch::Vlad) => {
-                    self.legs.hunt.iter_mut().for_each(|h| h.scrolled = Some(turn))
+                Said::Scrolled(Some(Species::VLAD_THE_IMPALER)) => {
+                    let his = |h: &&mut Hunt| h.relic == Kind::CANDELABRUM_OF_INVOCATION;
+                    self.legs
+                        .hunt
+                        .iter_mut()
+                        .filter(his)
+                        .for_each(|h| h.scrolled = Some(turn))
                 }
                 Said::Doubled => self.legs.book.doubles += 1,
-                Said::Stayed => self.legs.hunt.iter_mut().for_each(|h| h.scrolled = None),
+                // Of himself: a quantum mechanic that touched the hero there took a line's search for him on for 800 turns.
+                Said::Stayed(Some(Species::VLAD_THE_IMPALER)) => {
+                    self.legs.hunt.iter_mut().for_each(|h| h.scrolled = None)
+                }
                 _ => {}
             }
         }

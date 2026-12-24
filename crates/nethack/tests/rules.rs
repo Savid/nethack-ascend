@@ -301,6 +301,17 @@ fn the_hero_knows_its_things_by_the_words_of_its_wishes() {
     s.does(&Request::keys("m.").json());
     s.take(holds(&s, &[(1, gain, 4)]));
     assert_eq!(counts(&s).0, 4);
+    // Put down and picked up again it has a new number, all of it or some, and an older wish may still be open. A Monk played what a
+    // copy had done so with 56, and was given up for want of them.
+    s.view.prompt = None;
+    for (n, left) in [(3, 4), (4, 2)] {
+        let letter = s.pack.all().next().and_then(|i| i.letter).expect("potions");
+        s.does(&Request::keys(format!("d{letter}")).json());
+        s.take(holds(&s, &[]));
+        s.does(&Request::keys(",").json());
+        s.take(holds(&s, &[(n, gain, left)]));
+        assert_eq!(counts(&s).0, left);
+    }
 }
 
 /// The symbols the view draws the ground with. A door is shut, or there is none in its doorway.

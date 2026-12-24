@@ -404,8 +404,13 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
                 (_, Some(pick)) if !kicks => format!("a{pick}{}", dir.key()),
                 _ => format!(r"\x04{}", dir.key()),
             }),
+            // A kick breaks open what is hidden 3 times in 5, whatever the Luck. A Rogue whose Luck was -4 searched for the way to her
+            // leader for 200 turns, where no pick breaks through.
+            _ if hidden(first) && kicks && !afloat && (idle > 1 || s.unlucky()) => {
+                Request::keys(format!(r"\x04{}", dir.key()))
+            }
             // A rest would end at once for a foe behind the wall.
-            (_, Terrain::SecretDoor | Terrain::SecretCorridor) => Request::search(5),
+            _ if hidden(first) => Request::search(5),
             // It opens as the hero walks at it, which is a turn without a step.
             (Some(_), _) => Request::keys(dir.key()),
             _ => {
@@ -1308,9 +1313,10 @@ pub async fn seek(
 /// Goes to a level of Gehennom with no scroll left to jump by: down through holes it digs, else by the stairs. One line walked
 /// 900 turns through a maze to its stairs, and was all but dead at them.
 pub async fn walk_to(g: &mut Game, to: i16) -> Result<(), Halt> {
+    let last = |s: &State| s.dungeon.vibrating() == Some(s.hero.place);
     while g.state.depth() != to {
         // No way leads on from the vibrating square before the invocation.
-        if to > g.state.depth() && g.state.dungeon.vibrating() == Some(g.state.hero.place) {
+        if to > g.state.depth() && last(&g.state) {
             break;
         }
         let up = to < g.state.depth();
@@ -1319,6 +1325,7 @@ pub async fn walk_to(g: &mut Game, to: i16) -> Result<(), Halt> {
             land(g).await?;
             fit_down(g).await?;
             match dig(g).await {
+                Err(Halt::Stopped(_)) if last(&g.state) => break,
                 Err(Halt::Stopped(_)) => {}
                 done => {
                     done?;

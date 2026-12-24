@@ -300,7 +300,7 @@ async fn corner(g: &mut Game, i: usize, foe: Species) -> Result<bool, Halt> {
         if s.kills_of(foe) > dead || !s.on_level(here) {
             return Ok(true);
         }
-        let Some(&hold) = holds.first() else {
+        let Some(&hold) = holds.first().filter(|_| !s.eluded()) else {
             return Ok(false);
         };
         let him = s.view.monsters.iter().find(|m| m.is(&[foe]));

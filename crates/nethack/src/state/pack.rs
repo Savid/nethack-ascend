@@ -273,6 +273,11 @@ impl Wished {
         }
     }
 
+    /// Whether the step that is played now asked for it.
+    pub fn now(&self) -> bool {
+        self.now
+    }
+
     /// Another step is played, and what comes with that may be something else.
     pub fn waits(&mut self) {
         self.now = false;

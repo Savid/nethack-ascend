@@ -31,8 +31,10 @@ const CORNERED: u8 = 3;
 const STALL: Duration = Duration::from_secs(300);
 const DRY: Duration = Duration::from_secs(180);
 /// The same on the Astral Plane. Of 326 plays of these rules from the arrival there three ran for longer, and none of them won: one
-/// stood in a crowd for 240 sets of copies.
+/// stood in a crowd for 240 sets of copies. A set has to be made that often first: on 8 cores the games of a race waited 30 s and more
+/// for their first, and the seats of those given up made more.
 const ASTRAL: Duration = Duration::from_secs(30);
+const SETS: u8 = 3;
 /// The same while one hero stocks up for every seat, which all wait for it. In 9 races none went 4 s without a gain.
 const ALONE: Duration = Duration::from_secs(30);
 
@@ -64,6 +66,12 @@ pub struct Course {
     pub short: bool,
     /// How many sets it made so on the Astral Plane that found no way over.
     pub failed: u8,
+    /// How many times it tried the way over that plane in copies, whatever their number.
+    #[serde(default)]
+    pub tried: u8,
+    /// The calls in which every copy of a fight died, since it last had half its HP.
+    #[serde(default)]
+    pub beaten: u8,
     #[serde(default)]
     pub bare: Bare,
     /// The most HP it could hold: Death's touch takes it for good, and a hero is hurt by what it had. And its highest XL.
@@ -122,6 +130,8 @@ impl Course {
             idle: 0,
             short: false,
             failed: 0,
+            tried: 0,
+            beaten: 0,
             bare: state.course.bare.clone(),
             strongest: state.course.strongest.max(state.hero.hp_max),
             highest: state.course.highest.max(state.hero.xl),
@@ -220,7 +230,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
     };
     // Kept all the same while no point holds the Amulet.
     let crowded = || {
-        (after.at_special("astral") && now.saturating_sub(after.course.gained) > ASTRAL)
+        (after.course.tried >= SETS && now.saturating_sub(after.course.gained) > ASTRAL)
             .then(|| "it found no way over the Astral Plane".to_owned())
     };
     let failed = || {
@@ -292,8 +302,22 @@ impl State {
         self.course.armed && !self.has_sword()
     }
 
-    /// Why the hero is as good as dead: what ends it has no cure at hand, or nothing it can do passes a turn alive.
+    /// Why the line had better go on from a point, if one holds what the hero does.
     pub fn dying(&self) -> Option<String> {
+        /// Few lines in which every copy of a fight died in two calls were won, and the others took up to 30 s more to be lost.
+        const BEATEN: u8 = 2;
+        self.past_saving().or_else(|| {
+            let why = match self.course.beaten {
+                BEATEN.. => "every copy of its fights dies",
+                _ if self.eluded() => "the relic it hunts is out of its reach",
+                _ => return None,
+            };
+            Some(why.to_owned())
+        })
+    }
+
+    /// Why the hero is as good as dead: what ends it has no cure at hand, or nothing it can do passes a turn alive.
+    pub fn past_saving(&self) -> Option<String> {
         let h = &self.hero;
         let holds = |kinds: &[Kind]| self.pack.all().any(|i| kinds.contains(&i.kind));
         if self.drained() && !self.in_branch(Branch::Planes) {
@@ -323,8 +347,8 @@ impl State {
         if deep && self.pack.count(Kind::SCR_TELEPORTATION) == 0 && !wishes() {
             return Some("no scroll to leave the Quest by, with no wish at hand".to_owned());
         }
-        if self.eluded() {
-            return Some("the relic it hunts is out of its reach".to_owned());
+        if self.lost_relic() {
+            return Some("the relic it hunts is lost".to_owned());
         }
         // A lich's curse doubles what the bag weighs. The hero then takes no step, and applies neither horn nor bag.
         if h.load == Load::Overloaded && !self.overborne() {
@@ -337,8 +361,15 @@ impl State {
         // up Gehennom for four minutes, past points that had theirs.
         const WALKS: u32 = 5;
         let short = || {
-            let rises = self.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
-            u32::from(self.hero.place.level) > 2 * rises + WALKS
+            // Nothing lifts a curse in the bag, nor from what lies at her feet. A Monk took 56 out of a cursed one and back in, no longer
+            // took them for cursed, and was given up as he had the Amulet.
+            let bagged = self.pack.bag().into_iter().flat_map(|b| &b.contents);
+            let laid = self.laid.iter().filter(|(at, _)| at.place == self.hero.place);
+            let safe = bagged.chain(laid.map(|(_, i)| i));
+            let safe = safe.filter(|i| i.bless != Bless::Blessed);
+            let open = self.pack.items.iter().filter(|i| i.cursed());
+            let rises = safe.chain(open).filter(|i| i.kind == Kind::POT_GAIN_LEVEL);
+            u32::from(self.hero.place.level) > 2 * rises.map(|i| i.count).sum::<u32>() + WALKS
         };
         // Not while a thief has them in sight or let them fall here, nor before the game has told what is in the bag.
         let theirs = || self.foes().any(|m| self.took(m).is_some());

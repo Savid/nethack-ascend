@@ -5,7 +5,7 @@ use crate::data::{Kind, Species};
 use crate::fight::duel;
 use crate::geom::{Branch, Place, Spot, Square};
 use crate::legs::vlad::{DEEPEST, at_stairs, leave_tower};
-use crate::legs::{Holder, chase, sought};
+use crate::legs::{Holder, pursue, sought};
 use crate::look;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain, published};
@@ -91,7 +91,7 @@ pub async fn book(g: &mut Game) -> Result<(), Halt> {
             dead: fell.is_some(),
         });
     }
-    chase(g, BOOK).await
+    pursue(g, BOOK).await
 }
 
 /// Kills the demon lord that keeps the Wizard from coming, where the hero saw one on this level. Says whether it did. Yeenoghu was, and
