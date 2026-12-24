@@ -230,8 +230,10 @@ pub struct Berth {
     copies: Slots,
     /// How many of them the forks of its game hold.
     forked: AtomicUsize,
-    /// Places for the forks of its sets.
+    /// Places for the forks of its sets, and two more for the sets that the seat's win waits for: in 17 races such a set of the game
+    /// furthest on waited 0.2 s behind those of its seat's other games.
     forks: Arc<Semaphore>,
+    first: Arc<Semaphore>,
     /// When its host last had no room for a copy: of any of its games, and of the one that holds the seat.
     any: Mutex<Refused>,
     own: Mutex<Refused>,
@@ -280,6 +282,7 @@ impl Berth {
             copies: Slots::new(copies),
             forked: AtomicUsize::new(0),
             forks: Arc::new(Semaphore::new(forks)),
+            first: Arc::new(Semaphore::new(2)),
             any: Mutex::default(),
             own: Mutex::default(),
             lead: Lead::default(),
@@ -833,10 +836,21 @@ impl Handle {
 
     /// Makes one fork of a set once its seat has a place for it, and says how many copies it asked for and got. A fork nobody
     /// waits for any more is never made, nor one of a game that has played on since the set was asked for.
-    async fn land(self, source: Source, set: Arc<Set>, mut copies: Vec<Copy>, slots: Vec<Slot>) -> (usize, usize) {
+    async fn land(
+        self,
+        source: Source,
+        set: Arc<Set>,
+        mut copies: Vec<Copy>,
+        slots: Vec<Slot>,
+        first: bool,
+    ) -> (usize, usize) {
         let (vm, n) = (&source.vm, copies.len());
         let ready = async {
-            let place = vm.berth.forks.clone().acquire_owned().await.ok();
+            let kept = first.then(|| vm.berth.first.clone().try_acquire_owned().ok());
+            let place = match kept.flatten() {
+                Some(place) => Some(place),
+                None => vm.berth.forks.clone().acquire_owned().await.ok(),
+            };
             (place, source.stands().await)
         };
         let (place, stands) = tokio::select! {
@@ -999,7 +1013,8 @@ impl Machine for Handle {
             tries.lost(nth, short, Fate::Refused);
         }
         let began = Instant::now();
-        let land = |(source, copies, slots)| self.clone().land(source, set.clone(), copies, slots);
+        let first = matches!(&self.part, Part::Own { doing, .. } if self.vm.berth.lead.first(doing, why));
+        let land = |(source, copies, slots)| self.clone().land(source, set.clone(), copies, slots, first);
         let batches: Vec<_> = parts.into_iter().map(land).collect();
         // On its own, holding its source: a VM is deleted only once the forks made of it have answered, and copies nobody
         // waits for any more are let go as they land.
@@ -1280,6 +1295,19 @@ mod tests {
             sleep(Duration::from_secs(2)).await;
             assert_eq!(berth.held(), 0);
         }
+    }
+
+    /// With every place taken by forks that never land.
+    #[tokio::test(start_paused = true)]
+    async fn the_set_of_the_game_furthest_on_waits_for_no_other() {
+        let (_, own, other) = seat(Arc::new(Slow(Some(Semaphore::new(0)))));
+        let under_way = join_all(other.fork(8, "fish"));
+        assert_eq!(under_way.await.iter().filter(|copy| copy.is_ok()).count(), 8);
+        let waits = other.fork(4, "fish");
+        assert!(own.room("sanctum") > 0);
+        let first = timeout(Duration::from_secs(1), join_all(own.fork(8, "sanctum"))).await;
+        assert!(first.is_ok_and(|all| all.iter().all(Result::is_ok)));
+        assert!(timeout(Duration::from_secs(1), join_all(waits)).await.is_err());
     }
 
     /// A fork that won stood for 45 s on the Plane of Water, where it was offered 8 copies.

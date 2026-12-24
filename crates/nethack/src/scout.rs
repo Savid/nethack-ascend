@@ -12,7 +12,7 @@ use crate::copies::{Harm, harms_between};
 use crate::data::{Class, Kind, Slot};
 use crate::geom::{Place, Square};
 use crate::guard::Refusal;
-use crate::legs::planes::{EARTH, WATER};
+use crate::legs::planes::{EARTH, WATER, readings};
 use crate::machine::Step;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -203,6 +203,15 @@ fn toll(before: &State, now: &State) -> Option<i64> {
     Some(cost + short * short / 5 + 10 * drunk.max(0))
 }
 
+/// Whether water blanked its scrolls on the way up. With nothing to read for the portals it has the least to do and is the first to
+/// end its way: two seats played such a copy, and searched the Plane of Earth for 40 s and more. It has not come through, and is
+/// played only where nothing better is left. One that read its last on Earth has no more of them blank.
+fn blanked(before: &State, now: &State) -> bool {
+    let blank = |s: &State| s.pack.sum(|i| i.kind == Kind::SCR_BLANK_PAPER);
+    let spent = readings(now) == 0 && readings(before) > 0;
+    before.depth() > 0 && now.depth() >= EARTH && spent && blank(now) > blank(before)
+}
+
 /// The hero's HP in hundredths of the most it had: Death's touch takes the most HP too.
 fn share(before: &State, now: &State) -> i64 {
     let most = before.hero.hp_max.max(now.hero.hp_max).max(1);
@@ -339,7 +348,13 @@ where
             };
             let ran = match &end {
                 Ok(()) | Err(Halt::Refused(Refusal::Fishes)) => {
-                    toll(&trail.before, &c.state).map(|cost| through(THROUGH - cost))
+                    toll(&trail.before, &c.state).map(|cost| match blanked(&trail.before, &c.state) {
+                        true => Ran {
+                            through: false,
+                            ..through(0)
+                        },
+                        false => through(THROUGH - cost),
+                    })
                 }
                 Err(Halt::Over(Death::Ascended)) => Some(through(ASCENDED + left)),
                 Err(Halt::Over(_)) => trail.best(Some(c.state.hero.turn)),

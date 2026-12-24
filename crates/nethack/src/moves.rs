@@ -15,7 +15,7 @@ use crate::guard::{self, Refusal, prayer_heard};
 use crate::kit::{Phase, Wish};
 use crate::legs::book::by_water;
 use crate::legs::fit::{Chore, dress};
-use crate::legs::stock::{Buy, answer, asked, dig, gamble};
+use crate::legs::stock::{Buy, answer, asked, dig, gamble, round};
 use crate::look::{self, look_about, toward};
 use crate::map::route::{Reach, Way, drowns, route};
 use crate::map::{Door, Dungeon, Stairs, Terrain, TrapKind};
@@ -160,7 +160,7 @@ impl State {
     }
 
     /// The nearest floor with nothing on it that hurts.
-    fn ground(&self) -> Option<Square> {
+    pub fn ground(&self) -> Option<Square> {
         let level = self.level()?;
         let boulders = self.boulders();
         let ways = Reach::new(level, self.hero.at, &self.way(&boulders));
@@ -1149,10 +1149,16 @@ async fn stow(g: &mut Game) -> Result<(), Halt> {
 pub async fn obtain(g: &mut Game, wish: Wish) -> Result<(), Halt> {
     let had = g.state.pack.count_of(wish.kind, wish.bless);
     for _ in 0..6 {
-        let Some(Buy::Here(from)) = g.state.buy().filter(|_| g.state.phase() != Phase::Stock && !g.copy) else {
+        if g.state.phase() == Phase::Stock || g.copy {
             break;
-        };
-        gamble(g, from, wish, |_, _| true).await?;
+        }
+        if let Some(Buy::Here(from)) = g.state.buy() {
+            gamble(g, from, wish, |_, _| true).await?;
+        } else if let Some(from) = g.state.last_smoky() {
+            round(g, from, wish).await?;
+        } else {
+            break;
+        }
         if g.state.pack.count_of(wish.kind, wish.bless) > had {
             break;
         }

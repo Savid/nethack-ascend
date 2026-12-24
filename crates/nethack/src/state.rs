@@ -456,6 +456,7 @@ impl State {
                 Said::Vanished(Some(species)) => {
                     if species == self.hero.role.info().nemesis {
                         self.legs.quest.blinked = Some(turn);
+                        self.legs.quest.blinked_from = Some(self.spot());
                     }
                     if self.sighting(species).is_none_or(|s| s.at.place != self.hero.place) {
                         self.comes(species, turn);
@@ -481,8 +482,8 @@ impl State {
                     let at = self.spot();
                     self.legs.taken(&what, by, at, false);
                 }
-                // Heard late, it lies on the level she has left.
-                Said::Disarmed { .. } if self.shown.unsure => {}
+                // Heard late, it may lie on the level she has left: she looks once. A balrog had a Rogue's on the turn he came, and he
+                // left it.
                 Said::Disarmed { under } => {
                     let to = self.hero.at;
                     let at = under.map_or(Some(to), |s| self.around.nearest(s, to).filter(|q| q.beside(to)));

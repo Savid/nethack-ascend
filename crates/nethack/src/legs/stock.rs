@@ -12,7 +12,7 @@ use crate::dice;
 use crate::fight::fight;
 use crate::geom::{Branch, Dir, Place, Spot, Square};
 use crate::guard::{kept, refuse};
-use crate::kit::Wish;
+use crate::kit::{Phase, Wish};
 use crate::look::{self, Onward};
 use crate::machine::Step;
 use crate::map::route::{Reach, route};
@@ -94,6 +94,16 @@ impl State {
             .or_else(|| (self.unsought(self.first_levels()) && !self.equipped()).then_some(Buy::Down))
             // One that may leave with what it has does that sooner than climb.
             .or_else(|| self.well().filter(|_| !(self.equipped() && self.rises())).map(Buy::Up))
+    }
+
+    /// The smoky potion that is left once the stock-up is over, for a wish that a leg cannot do without. [`State::buy`] keeps it.
+    pub fn last_smoky(&self) -> Option<Source> {
+        let smoky = self
+            .pack
+            .items
+            .iter()
+            .filter(|i| i.djinni() && self.phase() != Phase::Stock);
+        smoky.max_by_key(|i| i.bless)?.letter.map(Source::Smoky)
     }
 
     /// Whether a fountain or a throne may still grant a wish. One given up is no hope of a meal either: a Healer stood at a dry
@@ -546,10 +556,10 @@ pub async fn gamble(g: &mut Game, from: Source, wish: Wish, wants: fn(&State, Wi
 
 /// One set of copies, and the play of the one it comes to. Says how many of the wish came, 0 when no copy was granted any:
 /// the game has then used up the dice those copies tried, so the next round has others.
-async fn round(g: &mut Game, from: Source, wish: Wish) -> Result<u32, Halt> {
+pub async fn round(g: &mut Game, from: Source, wish: Wish) -> Result<u32, Halt> {
     // The copies wait their turns beside whatever is there, and it reads as bad luck.
     meet(g).await?;
-    if g.state.buy() != Some(Buy::Here(from)) {
+    if g.state.buy() != Some(Buy::Here(from)) && g.state.last_smoky() != Some(from) {
         return Ok(0);
     }
     if from == Source::Throne && !g.state.lying().is_empty() {

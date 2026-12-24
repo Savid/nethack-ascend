@@ -105,7 +105,7 @@ fn clears(s: &State) -> bool {
 
 /// How many more times it can read for a portal. A scroll that stays cursed leaves one mark, the portal, but on Fire, where forty
 /// traps have theirs too. It is read for this plane alone, so it counts as enough.
-fn readings(s: &State) -> u32 {
+pub fn readings(s: &State) -> u32 {
     const ENOUGH: u32 = 2;
     let gold = |i: &Item| i.kind == Kind::SCR_GOLD_DETECTION;
     let sound = s.pack.sum(|i| gold(i) && (!i.cursed() || clears(s)));
@@ -314,12 +314,20 @@ async fn tunnel(g: &mut Game, to: Square) -> Result<bool, Halt> {
         Some(l) => Some(l),
         None => take_out(g, digs, 1).await?,
     };
+    // An empty wand gives a last charge one time in 121 that it is zapped (`zappable` in zap.c), and is dust after it.
+    let empty = |i: &Item| i.kind == Kind::WAN_DIGGING && i.spe <= 0;
+    let bare = wand.is_none() && !g.state.pack.all().any(picks);
+    let dry = match letter(&g.state, empty) {
+        None if bare => take_out(g, empty, 1).await?,
+        l => l.filter(|_| bare),
+    };
     let s = &g.state;
     let level = s.level().ok_or_else(|| Stop::NoWay("Earth".to_owned()))?;
     // Neither gives way for certain, and a boulder at the end of a tunnel seldom does.
     let boulders = s.boulders();
     let held: Vec<Square> = s.view.monsters.iter().map(|m| m.at).chain(boulders.clone()).collect();
-    let mut tunnels = Tunnels::new(level, to, &held, wand.is_some());
+    let zap = wand.map(|_| ZAP).or(bare.then_some(WREST));
+    let mut tunnels = Tunnels::new(level, to, &held, zap);
     let dir = tunnels.first(s.hero.at);
     let dir = dir.ok_or_else(|| Stop::NoWay("the portal through the rock".to_owned()))?;
     let ahead = s.hero.at.step(dir, 1);
@@ -327,10 +335,11 @@ async fn tunnel(g: &mut Game, to: Square) -> Result<bool, Halt> {
         strike(g, dir, 4).await?;
         return Ok(true);
     }
-    let boulder = ahead.is_some_and(|sq| boulders.contains(&sq));
+    // With nothing to break one it is pushed.
+    let boulder = ahead.is_some_and(|sq| boulders.contains(&sq)) && s.pack.all().any(picks);
     if boulder || ahead.is_some_and(|sq| solid(level, sq)) {
         // A zap goes over a boulder, which a pick breaks.
-        let tool = match wand.filter(|_| !boulder) {
+        let tool = match wand.filter(|_| !boulder).or(dry) {
             Some(w) => format!("z{w}"),
             None => match letter(s, picks) {
                 Some(p) => format!("a{p}"),
@@ -344,8 +353,8 @@ async fn tunnel(g: &mut Game, to: Square) -> Result<bool, Halt> {
         return Ok(true);
     }
     // Straight on over what is open.
-    if wand.is_none() {
-        tunnels = Tunnels::new(level, to, &held, true);
+    if zap.is_none() {
+        tunnels = Tunnels::new(level, to, &held, Some(ZAP));
     }
     let mut run = 0;
     while let Some(sq) = s.hero.at.step(dir, run + 1)
@@ -363,6 +372,10 @@ async fn tunnel(g: &mut Game, to: Square) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// What a zap costs beside the squares it opens, in tenths of a step, and one that an empty wand has to be tried a hundred times for.
+const ZAP: u32 = 12;
+const WREST: u32 = 1000;
+
 fn solid(level: &Level, at: Square) -> bool {
     matches!(level.terrain(at), Terrain::Unseen | Terrain::Rock | Terrain::Wall)
 }
@@ -371,7 +384,8 @@ fn solid(level: &Level, at: Square) -> bool {
 /// rock costs a new one, and no hero with a full pack squeezes between two corners of it.
 struct Tunnels {
     to: Square,
-    wand: bool,
+    /// What a zap costs that opens rock, in tenths of a step. A pick takes as long for every square.
+    zap: Option<u32>,
     solid: Vec<bool>,
     held: Vec<bool>,
     /// What the way on costs from every [`Tunnels::state`], in tenths of a step, as far as the search has come. From rock in
@@ -382,14 +396,14 @@ struct Tunnels {
 }
 
 impl Tunnels {
-    fn new(level: &Level, to: Square, held: &[Square], wand: bool) -> Tunnels {
+    fn new(level: &Level, to: Square, held: &[Square], zap: Option<u32>) -> Tunnels {
         let mut squares = vec![false; CELLS];
         for sq in held {
             squares[sq.cell()] = true;
         }
         let mut tunnels = Tunnels {
             to,
-            wand,
+            zap,
             solid: (0..CELLS).map(|i| solid(level, Square::of_cell(i))).collect(),
             held: squares,
             cost: vec![u32::MAX; CELLS * 5],
@@ -416,11 +430,11 @@ impl Tunnels {
         if dir.diagonal() && (rock || shut(sq.x, at.y) && shut(at.x, sq.y)) {
             return None;
         }
-        let step = match (rock, self.wand, digging == Some(dir)) {
+        let step = match (rock, self.zap, digging == Some(dir)) {
             (false, ..) => 10,
-            (true, false, _) => 60,
-            (true, true, true) => 14,
-            (true, true, false) => 26,
+            (true, None, _) => 60,
+            (true, Some(_), true) => 14,
+            (true, Some(zap), false) => 14 + zap,
         };
         Some((step + if self.held[sq.cell()] { 80 } else { 0 }, rock.then_some(dir)))
     }
