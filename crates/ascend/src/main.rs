@@ -58,7 +58,9 @@ ascend --open COMMAND.. starts a NetHack as you would, which `ascend --attach`
   --themes              lists them
   --finish              with a COMMAND: ends the game too once it is won
   --rules NAME          what is allowed: any% (copies, saves and fishing for
-                        wishes) or one-life (none of it, and no win yet)
+                        wishes), no-wishscum (copies and saves, but no wish
+                        fished for, and no win yet) or one-life (none of it,
+                        and no win yet)
   --threads N           how many copies play at once (this machine's threads)
   --copies N            how many copies may stand by at once (199)
   --minutes N           how long it tries (5)

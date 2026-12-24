@@ -30,6 +30,12 @@ it's won, the end is yours to read. If you press Ctrl-C, your game goes on from 
 `./ascend --rules one-life` plays without copies, saves or fishing for wishes. No hero has won that way yet. Most die within seconds, so
 you see it slowed down, in a minute at most, and Space shows it faster. The time on the screen is the real one.
 
+## No wishscum
+
+`./ascend --rules no-wishscum` plays with copies and saves, but no copy may try for a wish or pick the best of many new levels. The hero has
+to live off what the dungeon holds. No hero has won that way yet: the rules end at the Castle, with its wand of wishing in hand, and even
+that takes most of half an hour. Give it time with `--minutes 30`.
+
 ## When a game gets stuck
 
 It gives up after 5 minutes, or when you press Ctrl-C. Then it tells you where to find `not-won.txt`, a short file that says

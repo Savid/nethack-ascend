@@ -67,6 +67,9 @@ const WELLS: i16 = 4;
 impl State {
     /// How it comes to its next wish, `None` when none is worth its price any more.
     pub fn buy(&self) -> Option<Buy> {
+        if self.ruleset.finds_gear {
+            return None;
+        }
         let smoky = self.pack.items.iter().filter(|i| i.djinni()).max_by_key(|i| i.bless);
         let stack = smoky.and_then(|i| i.letter).map(|l| Buy::Here(Source::Smoky(l)));
         // The guard keeps some: a potion that is the climb's, or one it could not drink.
@@ -848,7 +851,12 @@ fn count(s: &State, wish: Wish) -> u32 {
 /// Answers the open wish: in copies first, each in other words, and then in the game as the one that brought most.
 pub async fn answer(g: &mut Game, wish: Wish) -> Result<u32, Halt> {
     let had = count(&g.state, wish);
-    let asks = Arc::new(wish.asks(false));
+    // Where no copy may try the words out, one way of putting it is all.
+    let mut asks = wish.asks(false);
+    if !g.state.ruleset.wish_fishing {
+        asks.truncate(1);
+    }
+    let asks = Arc::new(asks);
     let mut best = 0;
     if asks.len() > 1 {
         let words = asks.clone();

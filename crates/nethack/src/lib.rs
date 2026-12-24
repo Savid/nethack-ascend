@@ -40,6 +40,7 @@ pub mod look;
 pub mod machine;
 pub mod map;
 pub mod moves;
+pub mod no_wishscum;
 pub mod one_life;
 pub mod play;
 pub mod proto;

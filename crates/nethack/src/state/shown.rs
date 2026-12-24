@@ -367,6 +367,9 @@ impl State {
             });
             stairs.collect()
         });
+        if self.ruleset.finds_gear {
+            self.found.lies(place, row.whole != 0, &g.bare, &row.top);
+        }
         let h = &self.hero;
         let id = format!(
             "{}/{place:?}/T{}/{}/{},{}",

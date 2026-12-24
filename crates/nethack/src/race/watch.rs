@@ -385,7 +385,7 @@ impl State {
             "turning to stone with no cure at hand"
         } else if h.is(Conditions::SLIMED) && !holds(&[Kind::WAN_FIRE, Kind::SCR_FIRE]) && self.to_fire().is_none() {
             "turning to slime with no fire at hand"
-        } else if h.hunger >= Hunger::Fainting && !self.feeds() {
+        } else if h.hunger >= Hunger::Fainting && !self.feeds() && !self.ruleset.finds_gear {
             "fainting with no food"
         } else if self.course.idle >= CORNERED && self.hurt() && self.pressed(3) {
             return Some(format!(

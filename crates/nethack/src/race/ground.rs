@@ -22,6 +22,8 @@ const DOOMED: usize = 3;
 /// Bad ends of games from one point, with no goal gained by any, after which every other point is better, whatever relic it
 /// holds: a relic comes before all else, and a seat went back to one such point for ever.
 const VAIN: usize = 5;
+/// Bad ends of games from one point that make it count as a goal less, for a hero that finds its gear.
+const SPENT: usize = 6;
 /// What [`State::rank`] counts a want met in full.
 const WANT: i64 = 100;
 /// Dlvls of the climb worth a move, each being some 15 s of it.
@@ -189,6 +191,22 @@ impl<'a> Record<'a> {
         let lost = self.lost(point);
         let spent = self.spent.get(&id).copied().unwrap_or(0);
         let rank = p.rank();
+        if p.ruleset.finds_gear {
+            // What a hero grew into is not given up for the deaths on the level it stands on: they count for less the farther on it is.
+            return Worth {
+                vain: Reverse(false),
+                keeps: 0,
+                fit: p.fit(),
+                won: (false, false),
+                goals: rank[0] - (spent / SPENT) as i64,
+                armed: true,
+                stock: rank[1] - (4 * spent * spent + 3 * lost) as i64,
+                lost: Reverse((lost, spent)),
+                way: rank[1..].to_vec(),
+                live: Reverse(0),
+                turn: p.hero.turn,
+            };
+        }
         Worth {
             vain: Reverse(self.vain(id)),
             keeps: p.pack.relics().of(due),

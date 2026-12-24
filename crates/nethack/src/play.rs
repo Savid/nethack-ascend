@@ -133,7 +133,9 @@ impl Game {
         if let Request::Fight { direction, count, .. } = &mut r {
             *count = (*count).min(self.state.blows(*direction));
         }
-        let borne = |why: &Refusal| self.copy && why.borne_by_copies();
+        // A copy of a hero that finds its gear may ask a god that may not hear: the game prays only as one that was heard.
+        let begs = self.copy && self.state.ruleset.finds_gear;
+        let borne = |why: &Refusal| self.copy && why.borne_by_copies() || begs && *why == Refusal::PrayerUnheard;
         if let Some(why) = guard::refuse(&self.state, &r).filter(|why| !borne(why)) {
             return Err(Halt::Refused(why));
         }

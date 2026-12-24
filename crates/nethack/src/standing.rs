@@ -5,6 +5,7 @@ use serde::Serialize;
 use crate::data::Species;
 use crate::geom::{Branch, Place};
 use crate::kit::{AC, Goal, HP, Phase, Want, XL};
+use crate::no_wishscum;
 use crate::rules::Progress;
 use crate::state::{Deed, State};
 use crate::text::Hunger;
@@ -47,6 +48,7 @@ impl Goal {
             Goal::Invocation => "the invocation",
             Goal::Amulet => "the Amulet",
             Goal::Ascension => "ascension",
+            Goal::Wand => "the Castle's wand",
         }
     }
 }
@@ -93,6 +95,9 @@ struct Facts<'a> {
 impl State {
     /// Compared in order, higher first: the goals reached, how near the next is, then what is held for it.
     pub fn rank(&self) -> Vec<i64> {
+        if self.ruleset.finds_gear {
+            return no_wishscum::rank(self);
+        }
         let way = self.along();
         let held = self.ready();
         let first = if self.phase() == Phase::Stock {
@@ -145,12 +150,12 @@ impl State {
             name: key.name(),
             reached: self.reached.contains(&key),
             open: key == goal,
-            priority: Goal::ALL.len() - n,
+            priority: self.ruleset.goals.len() - n,
             decayed: false,
         };
         let row = Row {
             standing: self.rank(),
-            goals: Goal::ALL.into_iter().enumerate().map(entry).collect(),
+            goals: self.ruleset.goals.iter().copied().enumerate().map(entry).collect(),
             goal,
             goal_since: self.course.gained_turn,
             goal_decay_turns: DECAY,

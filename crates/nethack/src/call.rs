@@ -14,6 +14,7 @@ use crate::legs::stock::{Buy, Source};
 use crate::machine::Step;
 use crate::map::Terrain;
 use crate::moves::{heal, sit_out, steady};
+use crate::no_wishscum;
 use crate::one_life;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -64,6 +65,8 @@ pub enum Move {
     Heal,
     /// Over what is left to see of this level, and then down.
     Delve,
+    /// The next stretch of a hero that finds its gear.
+    Forage,
 }
 
 /// Why the rules have no good move.
@@ -184,7 +187,7 @@ impl Move {
         let tool = match self {
             Move::Steady | Move::Fit | Move::Wait | Move::Gamble(..) | Move::Seek(_) => "play",
             Move::Valley | Move::Vlad | Move::Regain(_) | Move::Book | Move::Invoke => "play",
-            Move::Sanctum | Move::Climb | Move::Planes | Move::Delve => "play",
+            Move::Sanctum | Move::Climb | Move::Planes | Move::Delve | Move::Forage => "play",
             Move::Quest | Move::Bell => "quest",
             Move::Away => "away",
             Move::Flee => "flee",
@@ -217,6 +220,7 @@ impl Move {
             Move::Flee => stuck::flee(g).await,
             Move::Heal => heal(g).await,
             Move::Delve => one_life::delve(g).await,
+            Move::Forage => no_wishscum::play(g).await,
             // Luck comes back as the turn passes a multiple of 600.
             Move::Wait => sit_out(g, 601 - g.state.hero.turn % 600).await,
         }

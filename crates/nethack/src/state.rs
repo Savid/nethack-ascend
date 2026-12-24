@@ -27,6 +27,7 @@ use crate::guard::keys::{self, Aim, Command, Verb};
 use crate::kit::Goal;
 use crate::legs::{Hunt, Legs};
 use crate::map::{Dungeon, Level, Terrain, TrapKind};
+use crate::no_wishscum::Notes;
 use crate::proto::seen::{Monster, Thing};
 use crate::proto::{Answer, View};
 use crate::race::watch::Course;
@@ -38,6 +39,9 @@ pub struct State {
     /// What the hero may do, and what she does next.
     #[serde(serialize_with = "ruleset::write", deserialize_with = "ruleset::read")]
     pub ruleset: &'static Ruleset,
+    /// What a hero that finds its gear notes.
+    #[serde(default)]
+    pub found: Notes,
     /// What the last reply showed. A state read back from JSON has none until its game's first look.
     #[serde(skip)]
     pub view: View,
@@ -459,6 +463,7 @@ impl State {
                 }
                 Said::Moon(by) => self.hero.favor.born_under(by),
                 Said::Killed(who) => {
+                    self.found.earns(who);
                     self.regrets(who);
                     if who.is_some_and(|s| self.mends(s)) {
                         self.hero.slain.push(turn);

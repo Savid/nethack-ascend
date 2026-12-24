@@ -60,7 +60,7 @@ impl State {
     }
 
     /// The most HP a god heals (`critically_low_hp` in pray.c). It counts no more HP than 15 a level.
-    fn prayer_line(&self) -> i32 {
+    pub fn prayer_line(&self) -> i32 {
         let xl = i32::from(self.hero.xl);
         let part = match xl {
             ..=5 => 5,
@@ -171,8 +171,10 @@ impl State {
 
     /// The most of any weapon it may throw: one it holds many of, and not in its hand.
     pub fn missile(&self) -> Option<char> {
+        // A hero that finds its gear throws what there is.
+        let few = self.ruleset.finds_gear;
         let spare = |i: &&Item| i.kind.class() == Class::Weapon && !i.worn.has(Worn::WIELDED) && i.artifact.is_none();
-        let all = self.pack.items.iter().filter(spare).filter(|i| i.count > 1);
+        let all = self.pack.items.iter().filter(spare).filter(|i| few || i.count > 1);
         all.max_by_key(|i| i.count)?.letter
     }
 

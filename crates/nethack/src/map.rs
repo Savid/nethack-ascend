@@ -1114,7 +1114,12 @@ impl Level {
     /// Whether rock, a wall or a tree there is known to stop a dig: at the level's edge, and where NetHack's own maps say so
     /// (`dat/*.lua`). Of the levels that have only some such walls the game says it when it is tried.
     pub fn undiggable(&self, s: Square) -> bool {
-        const HARD: [&str; 4] = ["valley", "sanctum", "castle", "astral"];
+        const HARD: [&str; 3] = ["valley", "sanctum", "astral"];
+        /// The Castle's own map, out of which there is a maze like any other.
+        const CASTLE: Room = Room {
+            low: Square::new(9, 3),
+            high: Square::new(71, 19),
+        };
         /// The Wizard's Tower stands in the middle of its three levels, whichever way they are flipped.
         const TOWER: Room = Room {
             low: Square::new(25, 5),
@@ -1131,6 +1136,7 @@ impl Level {
             || quest
             || branch
             || HARD.contains(&n)
+            || n == "castle" && CASTLE.holds(s)
             || n.starts_with("wizard") && TOWER.holds(s)
     }
 

@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use nethack::kit::Goal;
-use nethack::ruleset::{ANY, Art, Ends, Leg, ONE_LIFE, Ruleset};
+use nethack::ruleset::{ANY, Art, Ends, Leg, NO_WISHSCUM, ONE_LIFE, Ruleset};
 use screen::vt::Vt;
 
 use super::*;
@@ -88,7 +88,7 @@ const FEW: Ruleset = Ruleset {
     ],
     ..ANY
 };
-static RULES: [&Ruleset; 4] = [&ANY, &ONE_LIFE, &MANY, &FEW];
+static RULES: [&Ruleset; 5] = [&ANY, &ONE_LIFE, &NO_WISHSCUM, &MANY, &FEW];
 
 const fn leg(name: &'static str, says: &'static str, goals: &'static [Goal], art: Option<Art>) -> Leg {
     let ends = Ends::With(goals);
