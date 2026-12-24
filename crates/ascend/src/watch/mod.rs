@@ -183,6 +183,8 @@ fn draw(
     const SEEN: f64 = 0.5;
     const FASTEST: u32 = 32;
     let (mut shown, mut since, mut at) = (None::<Canvas>, None::<Instant>, [story::COLS, story::ROWS]);
+    // The last picture as it was drawn, which may differ by a shade from what is shown of it.
+    let mut before = None::<Canvas>;
     // It gives up a while after all is over.
     let waits = |naps| naps < 20 || !over.load(Relaxed) && !told_to_end();
     let _ = write(&mut tty, HIDE, waits);
@@ -216,7 +218,9 @@ fn draw(
             };
             (canvas, stands)
         };
-        let changed = canvas.change(shown.as_mut(), painter.shades);
+        let picture = canvas.clone();
+        let changed = canvas.change(shown.as_mut(), before.as_ref(), painter.shades);
+        before = Some(picture);
         if !changed.is_empty() && write(&mut tty, &format!("{BEGIN}{changed}{END}"), waits).is_err() {
             break;
         }

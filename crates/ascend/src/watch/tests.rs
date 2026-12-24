@@ -304,6 +304,22 @@ fn a_level_is_called_what_it_is_known_to_be() {
     assert_eq!(called(&story, (8, 2, 3)).0, "level 3");
 }
 
+/// Shades that nobody tells apart while a picture moves are not left standing once it rests.
+#[test]
+fn a_picture_at_rest_is_exact() {
+    let ground = |shade: u8| Canvas::new(40, 20, ink::TEXT, Rgb(11, 13, shade));
+    let shades = Shades {
+        colours: Colours::All,
+        unicode: true,
+    };
+    let mut shown = ground(23);
+    let mut moves = ground(20);
+    assert_eq!(moves.change(Some(&mut shown), Some(&ground(26)), shades), "");
+    let mut rests = ground(20);
+    assert!(!rests.change(Some(&mut moves), Some(&ground(20)), shades).is_empty());
+    assert!(rests == ground(20));
+}
+
 #[test]
 fn colours_are_as_the_player_asked() {
     let of = |vars: &'static [(&str, &str)]| {
