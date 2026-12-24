@@ -5,9 +5,10 @@ use std::io::{Error, Result};
 use nethack::geom::Place;
 use nethack::image::Character;
 use nethack::machine::Seen;
-use screen::link::{LinkError, Term, Wire};
+use screen::link::{LinkError, Term, Terminal, Wire};
 use screen::play::Play;
 use screen::request::{handle, parse_request};
+use screen::screen::View;
 use screen::types::{ExitCode, Reply};
 use serde::Deserialize;
 
@@ -24,6 +25,8 @@ pub struct Answer {
     pub out: Vec<u8>,
     /// What the player saw while it was played, a row a line.
     pub rows: Vec<u8>,
+    /// How the game ended, in its own words.
+    pub end: Option<String>,
 }
 
 impl Answer {
@@ -120,11 +123,38 @@ impl Session {
         self.eyes.place()
     }
 
+    /// How far that is below the surface.
+    pub fn depth(&self) -> i16 {
+        self.eyes.depth()
+    }
+
+    /// The screen as it was read last.
+    pub fn view(&mut self) -> &View {
+        self.play.term_mut().view()
+    }
+
+    /// The squares the hero was seen on in the last request, by column and row of the screen.
+    pub fn walked(&mut self) -> Vec<(u8, u8)> {
+        let walked = std::mem::take(&mut self.play.term_mut().walked);
+        walked.into_iter().map(|at| (at.x, at.y)).collect()
+    }
+
+    /// The name of each thing the hero carries, and the game's bits for where it is worn.
+    pub fn pack(&self) -> impl Iterator<Item = (&str, u32)> {
+        self.eyes.pack()
+    }
+
+    /// The god who is to have the Amulet from this hero.
+    pub fn god(&self) -> Option<&str> {
+        self.eyes.god()
+    }
+
     /// Plays one request.
     pub fn call(&mut self, request: &str) -> Answer {
         if request.contains(OFFERS) {
             self.eve = self.before(request);
         }
+        self.play.term_mut().walked.clear();
         let reply = match parse_request(request.as_bytes()) {
             Ok(request) => handle(&mut self.play, &request).0,
             Err(why) => Reply::message(ExitCode::Usage, why),
@@ -134,6 +164,7 @@ impl Session {
             code: reply.code as i32,
             out: serde_json::to_vec(&reply).unwrap_or_default(),
             rows: told.rows,
+            end: reply.facts.end.and_then(|end| end.death),
         }
     }
 

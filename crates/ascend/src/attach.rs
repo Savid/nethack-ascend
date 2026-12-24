@@ -1,7 +1,7 @@
 //! An ordinary NetHack that somebody started: held still at its wait for a key while copies of it play, and made the one that won.
 
 use std::ffi::OsString;
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::io::{Error, Result, Write};
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
@@ -134,6 +134,12 @@ impl Theirs {
         format!("{header}\n{}\n", json!({"k": "symbols"}))
     }
 
+    /// Whom the hero plays for.
+    pub fn god(&self) -> Option<String> {
+        let game = self.game.lock().unwrap_or_else(PoisonError::into_inner);
+        game.god().map(str::to_owned)
+    }
+
     /// A copy of it as it was when it was taken hold of.
     pub fn copy(&self) -> Result<Session> {
         let mut game = self.game.lock().unwrap_or_else(PoisonError::into_inner);
@@ -153,9 +159,8 @@ const COLUMNS: u16 = 80;
 
 /// How big the terminal `tty` is said to be, and with `new` what it is said to be from now on, which its game is told of.
 #[allow(unsafe_code)]
-fn size(tty: &Path, new: Option<libc::winsize>) -> Result<libc::winsize> {
+pub fn size(tty: &File, new: Option<libc::winsize>) -> Result<libc::winsize> {
     use std::os::fd::AsRawFd;
-    let tty = OpenOptions::new().read(true).open(tty)?;
     // SAFETY: a size is a plain struct, which the first call fills and the second reads.
     unsafe {
         let mut size: libc::winsize = std::mem::zeroed();
@@ -173,7 +178,7 @@ fn size(tty: &Path, new: Option<libc::winsize>) -> Result<libc::winsize> {
 
 /// How big a terminal is, which must be no smaller than a game is read on.
 pub fn fits(tty: &Path) -> Result<libc::winsize> {
-    let is = size(tty, None)?;
+    let is = size(&File::open(tty)?, None)?;
     if is.ws_row < ROWS || is.ws_col < COLUMNS {
         return Err(Error::other(format!(
             "NetHack's terminal is {}x{}: make it {COLUMNS}x{ROWS} at least, and start NetHack anew",
@@ -219,7 +224,7 @@ pub struct Attached {
 impl Drop for Attached {
     /// Lets the game go before this process may end.
     fn drop(&mut self) {
-        let _ = self.was.map(|was| size(&self.tty, Some(was)));
+        let _ = self.widen();
         self.asks = None;
         let _ = self.holds.take().map(JoinHandle::join);
     }
@@ -343,7 +348,7 @@ impl Attached {
                 ws_xpixel: 0,
                 ws_ypixel: 0,
             };
-            size(&tty, Some(new))?;
+            size(&File::open(&tty)?, Some(new))?;
             // The game hears of it before it is held.
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -369,14 +374,15 @@ impl Attached {
         })
     }
 
+    /// Gives the terminal its own size again. The game hears of it once it plays on, and its copies have theirs from the first.
+    pub fn widen(&mut self) -> Result<()> {
+        let Some(was) = self.was.take() else { return Ok(()) };
+        size(&File::open(&self.tty)?, Some(was)).map(drop)
+    }
+
     fn ask(&self, ask: Ask) -> Result<()> {
         let asks = self.asks.as_ref().ok_or_else(|| Error::other("the game is not held"))?;
         asks.send(ask).map_err(|_| Error::other("the game is not held"))
-    }
-
-    /// How many rows its terminal has, whatever the game is told.
-    pub fn rows(&self) -> u16 {
-        self.was.map_or(ROWS, |was| was.ws_row)
     }
 
     /// The first copy of it, which the others are made of.

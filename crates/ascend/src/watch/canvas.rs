@@ -1,0 +1,380 @@
+//! A screen of cells, and the bytes that take a terminal from one screen to the next.
+
+use std::fmt::Write;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rgb(pub u8, pub u8, pub u8);
+
+impl Rgb {
+    /// This colour with `part` of the way gone to `other`, from 0 to 1.
+    pub fn toward(self, other: Rgb, part: f64) -> Rgb {
+        let part = part.clamp(0.0, 1.0);
+        let mix = |a: u8, b: u8| (f64::from(a) + (f64::from(b) - f64::from(a)) * part) as u8;
+        Rgb(mix(self.0, other.0), mix(self.1, other.1), mix(self.2, other.2))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cell {
+    pub ch: char,
+    pub ink: Rgb,
+    pub ground: Rgb,
+    pub bold: bool,
+    /// Its ink and its ground change places, as for the hero.
+    pub filled: bool,
+}
+
+/// A part of the screen: where it begins, and how large it is.
+#[derive(Clone, Copy, Debug)]
+pub struct Area {
+    pub x: usize,
+    pub y: usize,
+    pub w: usize,
+    pub h: usize,
+}
+
+impl Area {
+    pub fn new(x: usize, y: usize, w: usize, h: usize) -> Area {
+        Area { x, y, w, h }
+    }
+
+    /// What is left of it under its first `rows`.
+    pub fn below(self, rows: usize) -> Area {
+        Area {
+            y: self.y + rows,
+            h: self.h.saturating_sub(rows),
+            ..self
+        }
+    }
+}
+
+/// What the terminal can show.
+#[derive(Clone, Copy, Debug)]
+pub struct Shades {
+    pub colours: Colours,
+    pub unicode: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Colours {
+    None,
+    Sixteen,
+    Many,
+    All,
+}
+
+impl Shades {
+    /// As the environment tells it: `NO_COLOR`, `COLORTERM`, `TERM` and the locale.
+    pub fn of(var: impl Fn(&str) -> Option<String>) -> Shades {
+        let set = |name| var(name).filter(|v| !v.is_empty());
+        let term = set("TERM").unwrap_or_default();
+        let colours = match set("COLORTERM").as_deref() {
+            _ if set("NO_COLOR").is_some() || term == "dumb" => Colours::None,
+            Some("truecolor" | "24bit") => Colours::All,
+            _ if term.contains("256") => Colours::Many,
+            _ => Colours::Sixteen,
+        };
+        let locale = ["LC_ALL", "LC_CTYPE", "LANG"]
+            .into_iter()
+            .find_map(set)
+            .unwrap_or_default()
+            .to_lowercase();
+        let unicode = (locale.contains("utf-8") || locale.contains("utf8")) && term != "linux";
+        Shades { colours, unicode }
+    }
+}
+
+#[derive(Clone)]
+pub struct Canvas {
+    pub w: usize,
+    pub h: usize,
+    cells: Vec<Cell>,
+    ground: Rgb,
+}
+
+impl Canvas {
+    pub fn new(w: usize, h: usize, ink: Rgb, ground: Rgb) -> Canvas {
+        let blank = Cell {
+            ch: ' ',
+            ink,
+            ground,
+            bold: false,
+            filled: false,
+        };
+        Canvas {
+            w,
+            h,
+            cells: vec![blank; w * h],
+            ground,
+        }
+    }
+
+    /// The cell at a place, none off the screen: what is drawn there is cut off.
+    pub fn at(&mut self, x: usize, y: usize) -> Option<&mut Cell> {
+        (x < self.w && y < self.h).then(|| &mut self.cells[y * self.w + x])
+    }
+
+    pub fn put(&mut self, x: usize, y: usize, ch: char, ink: Rgb) {
+        if x < self.w && y < self.h {
+            let cell = &mut self.cells[y * self.w + x];
+            *cell = Cell {
+                ch,
+                ink,
+                ground: self.ground,
+                bold: false,
+                filled: false,
+            };
+        }
+    }
+
+    /// Writes `text`, and says where it ended.
+    pub fn text(&mut self, x: usize, y: usize, text: &str, ink: Rgb) -> usize {
+        text.chars().zip(x..).for_each(|(ch, x)| self.put(x, y, ch, ink));
+        x + text.chars().count()
+    }
+
+    pub fn bold(&mut self, x: usize, y: usize, text: &str, ink: Rgb) -> usize {
+        let end = self.text(x, y, text, ink);
+        (x..end).for_each(|x| self.at(x, y).into_iter().for_each(|c| c.bold = true));
+        end
+    }
+
+    /// Writes `text` in lines of `w`, no more than `h` of them.
+    pub fn wrap(&mut self, x: usize, y: usize, w: usize, h: usize, text: &str, ink: Rgb) {
+        let (mut line, mut at) = (0, 0);
+        for word in text.split(' ') {
+            let len = word.chars().count();
+            if at > 0 && at + 1 + len > w {
+                (line, at) = (line + 1, 0);
+            }
+            if line == h {
+                return;
+            }
+            at += usize::from(at > 0);
+            at = self.text(x + at, y + line, word, ink) - x;
+        }
+    }
+
+    /// An empty box, over whatever was there.
+    pub fn frame(&mut self, x: usize, y: usize, w: usize, h: usize, ink: Rgb) {
+        for row in 0..h {
+            let [left, mid, right] = match row {
+                0 => ['╭', '─', '╮'],
+                _ if row + 1 == h => ['╰', '─', '╯'],
+                _ => ['│', ' ', '│'],
+            };
+            for col in 0..w {
+                let ch = if col == 0 {
+                    left
+                } else if col + 1 == w {
+                    right
+                } else {
+                    mid
+                };
+                self.put(x + col, y + row, ch, ink);
+            }
+        }
+    }
+
+    /// Two dots of `ink`s in one cell, one over the other. One that is `None` shows the ground.
+    pub fn halves(&mut self, x: usize, y: usize, upper: Option<Rgb>, lower: Option<Rgb>) {
+        match (upper, lower) {
+            (None, None) => {}
+            (None, Some(ink)) => self.put(x, y, '▄', ink),
+            (Some(ink), _) => {
+                self.put(x, y, '▀', ink);
+                self.at(x, y)
+                    .into_iter()
+                    .for_each(|c| c.ground = lower.unwrap_or(c.ground));
+            }
+        }
+    }
+
+    /// It as lines, for a terminal that scrolls.
+    pub fn lines(&self, shades: Shades) -> String {
+        let mut out = String::new();
+        for row in self.cells.chunks(self.w) {
+            let end = row.iter().rposition(|c| c.ch != ' ').map_or(0, |i| i + 1);
+            let mut pen = None;
+            for cell in &row[..end] {
+                let look = Cell { ch: ' ', ..*cell };
+                if shades.colours != Colours::None && pen != Some(look) {
+                    pick(look, shades.colours, &mut out);
+                    pen = Some(look);
+                }
+                out.push(self.sign(cell, shades));
+            }
+            out.push_str(if pen.is_some() { "\x1b[0m\n" } else { "\n" });
+        }
+        out
+    }
+
+    /// The character that a cell is on such a terminal.
+    fn sign(&self, cell: &Cell, shades: Shades) -> char {
+        let shows = |Rgb(r, g, b): Rgb| r.max(g).max(b) > 70;
+        let ch = match (cell.ch, shades.colours) {
+            (ch, Colours::All | Colours::Many) => ch,
+            // With one ink for both of its halves, those that would hardly show are left out.
+            ('▀', _) => match (shows(cell.ink), cell.ground != self.ground && shows(cell.ground)) {
+                (true, true) => '█',
+                (true, false) => '▀',
+                (false, true) => '▄',
+                (false, false) => ' ',
+            },
+            ('▄', _) if !shows(cell.ink) => ' ',
+            (ch, _) => ch,
+        };
+        if shades.unicode { ch } else { ascii(ch) }
+    }
+
+    /// The bytes that make a terminal that shows `from`, or who knows what, show this.
+    pub fn draw(&self, from: Option<&Canvas>, shades: Shades) -> String {
+        let from = from.filter(|f| f.w == self.w && f.h == self.h);
+        let mut out = from.map_or("\x1b[0m\x1b[2J", |_| "").to_owned();
+        let (mut at, mut pen) = (usize::MAX, None);
+        // Something in the last corner would scroll some terminals.
+        for (i, cell) in self.cells.iter().enumerate().take((self.w * self.h).saturating_sub(1)) {
+            if from.is_some_and(|f| f.cells[i] == *cell) {
+                continue;
+            }
+            if at != i || i % self.w == 0 {
+                let _ = write!(out, "\x1b[{};{}H", i / self.w + 1, i % self.w + 1);
+            }
+            // A blank looks the same in any ink.
+            let look = Cell { ch: ' ', ..*cell };
+            let same = |p: Cell| cell.ch == ' ' && !cell.filled && !p.filled && p.ground == cell.ground;
+            if pen != Some(look) && !pen.is_some_and(same) {
+                pick(look, shades.colours, &mut out);
+                pen = Some(look);
+            }
+            out.push(self.sign(cell, shades));
+            at = i + 1;
+        }
+        out
+    }
+}
+
+fn pick(look: Cell, colours: Colours, out: &mut String) {
+    out.push_str(if look.bold { "\x1b[0;1" } else { "\x1b[0" });
+    let (ink, ground) = if look.filled {
+        (look.ground, look.ink)
+    } else {
+        (look.ink, look.ground)
+    };
+    let reversed = if look.filled { ";7" } else { "" };
+    let _ = match colours {
+        Colours::All => {
+            let (Rgb(r, g, b), Rgb(x, y, z)) = (ink, ground);
+            write!(out, ";38;2;{r};{g};{b};48;2;{x};{y};{z}m")
+        }
+        Colours::Many => write!(out, ";38;5;{};48;5;{}m", of_many(ink), of_many(ground)),
+        // The ground stays the player's own.
+        Colours::Sixteen => write!(out, ";{}{reversed}m", of_sixteen(look.ink)),
+        Colours::None => write!(out, "{reversed}m"),
+    };
+}
+
+/// The nearest of 256 colours: one of a cube of 6 by 6 by 6, or a grey.
+fn of_many(Rgb(r, g, b): Rgb) -> u8 {
+    const STEPS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+    let near = |v: u8| (0..6).min_by_key(|i| STEPS[*i].abs_diff(v)).unwrap_or(0);
+    let off = |x: u8, y: u8, z: u8| {
+        [(x, r), (y, g), (z, b)]
+            .map(|(p, q)| u32::from(p.abs_diff(q)).pow(2))
+            .iter()
+            .sum::<u32>()
+    };
+    let (x, y, z) = (near(r), near(g), near(b));
+    let grey = ((u16::from(r) + u16::from(g) + u16::from(b)) / 3)
+        .saturating_sub(3)
+        .div_euclid(10)
+        .min(23) as u8;
+    let level = 8 + 10 * grey;
+    if off(level, level, level) < off(STEPS[x], STEPS[y], STEPS[z]) {
+        232 + grey
+    } else {
+        (16 + 36 * x + 6 * y + z) as u8
+    }
+}
+
+/// One of the sixteen that players choose for their terminal.
+fn of_sixteen(Rgb(r, g, b): Rgb) -> u8 {
+    let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+    let bright = if most > 190 { 90 } else { 30 };
+    if most < 120 {
+        90
+    } else if most - least < 50 {
+        bright + 7
+    } else {
+        let on = |v: u8| u8::from(v >= least / 2 + most / 2);
+        bright + (on(r) | on(g) << 1 | on(b) << 2)
+    }
+}
+
+fn ascii(ch: char) -> char {
+    match ch {
+        ' '..='~' => ch,
+        '─' | '╌' => '-',
+        '│' => '|',
+        '╭' | '╮' | '╰' | '╯' => '+',
+        '●' => 'o',
+        '○' | '·' | '…' => '.',
+        '✕' => 'x',
+        '★' => '*',
+        '✓' => '+',
+        '▶' => '>',
+        '▀' => '"',
+        '▄' => '_',
+        '■' | '█' | '▇' | '▆' | '▅' => '#',
+        '□' | '▃' | '▂' | '▁' | '━' => '-',
+        '\u{2800}'..='\u{28ff}' => ':',
+        _ => '?',
+    }
+}
+
+/// Dots finer than cells: two across and four down in each.
+pub struct Dots {
+    w: usize,
+    h: usize,
+    bits: Vec<u8>,
+    /// The ink of each cell, and how much it matters.
+    inks: Vec<(u8, Rgb)>,
+}
+
+impl Dots {
+    pub fn new(w: usize, h: usize) -> Dots {
+        Dots {
+            w,
+            h,
+            bits: vec![0; w * h],
+            inks: vec![(0, Rgb(0, 0, 0)); w * h],
+        }
+    }
+
+    fn dot(&mut self, x: usize, y: usize, ink: Rgb, weight: u8) {
+        const BITS: [[u8; 2]; 4] = [[1, 8], [2, 16], [4, 32], [64, 128]];
+        if x < 2 * self.w && y < 4 * self.h {
+            let i = y / 4 * self.w + x / 2;
+            self.bits[i] |= BITS[y % 4][x % 2];
+            if weight >= self.inks[i].0 {
+                self.inks[i] = (weight, ink);
+            }
+        }
+    }
+
+    pub fn line(&mut self, (x, y): (f64, f64), (to_x, to_y): (f64, f64), ink: Rgb, weight: u8) {
+        let steps = (to_x - x).abs().max((to_y - y).abs()).ceil().max(1.0);
+        for i in 0..=steps as usize {
+            let part = i as f64 / steps;
+            let (x, y) = (x + (to_x - x) * part, y + (to_y - y) * part);
+            self.dot(x.round() as usize, y.round() as usize, ink, weight);
+        }
+    }
+
+    pub fn show(&self, canvas: &mut Canvas, x: usize, y: usize) {
+        for (i, bits) in self.bits.iter().enumerate().filter(|(_, bits)| **bits != 0) {
+            let ch = char::from_u32(0x2800 + u32::from(*bits)).unwrap_or(' ');
+            canvas.put(x + i % self.w, y + i / self.w, ch, self.inks[i].1);
+        }
+    }
+}

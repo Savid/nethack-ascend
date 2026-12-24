@@ -15,10 +15,10 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::time::Instant;
 
-use crate::attach::Theirs;
+use crate::attach::{Attached, Theirs};
 use crate::queue::{Queue, Rank};
 use crate::session::{Answer, Session};
-use crate::show::Show;
+use crate::watch::{Teller, Who};
 
 /// A place's game; none before it is started.
 type Slot = Arc<Mutex<Option<Session>>>;
@@ -31,6 +31,8 @@ struct Vm {
     past: Arc<Mutex<Past>>,
     /// Its turn on this machine's cores: the first line before the forks made of it, and a game before its copies.
     rank: Rank,
+    /// Which copy it is, for who watches.
+    who: Option<Who>,
     /// How many copies were made of it since it moved.
     forked: u32,
     /// Copies of the game as it stands that nobody plays any more. The game may yet be asked for what one of them played.
@@ -110,19 +112,21 @@ struct Shared {
     cores: Arc<Queue>,
     /// The game somebody started that is to be won.
     theirs: Arc<Theirs>,
-    stage: Option<Arc<Show>>,
+    shown: Shown,
     /// The game that won, as it stood before its last keys, and those keys.
     won: Mutex<Option<(Session, Vec<u8>)>>,
-    /// When the last picture of the first line was taken.
+    /// When the last picture was taken.
     drawn: Mutex<Instant>,
-    /// The copy that is shown while that stands still, and when it was last.
-    watched: Mutex<(Id, Instant)>,
 }
 
+/// Who is shown the first line's game.
+pub enum Shown {
+    /// The game's own terminal, which takes its picture when it has come on.
+    Plain(Arc<Attached>),
+    Watch(Teller),
+}
 /// How long a picture stands at least.
 const STANDS: Duration = Duration::from_millis(50);
-/// How long the first line's game may stand still before a copy is shown in its place.
-const STILL: Duration = Duration::from_secs(1);
 
 /// What a game's place is asked to play.
 #[derive(Deserialize)]
@@ -150,7 +154,7 @@ fn step(session: &mut Session, step: &Step) -> (Answer, bool) {
 
 impl Farm {
     /// Copies of `theirs`, `places` of which play at once.
-    pub fn new(theirs: Arc<Theirs>, places: usize, stage: Option<Arc<Show>>) -> Farm {
+    pub fn new(theirs: Arc<Theirs>, places: usize, shown: Shown) -> Farm {
         Farm(Arc::new(Shared {
             image: image(),
             vms: Mutex::default(),
@@ -158,10 +162,9 @@ impl Farm {
             made: AtomicU64::new(0),
             cores: Queue::new(places),
             theirs,
-            stage,
+            shown,
             won: Mutex::default(),
             drawn: Mutex::new(Instant::now()),
-            watched: Mutex::new((Id::new(), Instant::now())),
         }))
     }
 
@@ -170,36 +173,36 @@ impl Farm {
         held(&self.0.won).take()
     }
 
-    /// Shows the first line's game, where somebody watches.
+    /// Whether a game is the first line's, which is the one shown.
+    fn is_first(&self, vm: &str) -> bool {
+        let vms = held(&self.0.vms);
+        let lines = vms.iter().filter(|(_, vm)| vm.rank.len() == 1);
+        lines.min_by_key(|(_, vm)| &vm.rank).is_some_and(|(id, _)| id == vm)
+    }
+
+    /// Shows the first line's game.
     fn shows(&self, vm: &str, session: &mut Session) {
-        let Some(stage) = &self.0.stage else { return };
-        let first = {
-            let vms = held(&self.0.vms);
-            let lines = vms.iter().filter(|(_, vm)| vm.rank.len() == 1);
-            lines.min_by_key(|(_, vm)| &vm.rank).map(|(id, _)| id.clone())
-        };
-        let mut drawn = held(&self.0.drawn);
-        if first.as_deref() == Some(vm) && drawn.elapsed() >= STANDS {
-            *drawn = Instant::now();
-            if let Ok(Some(picture)) = session.game().picture() {
-                stage.picture(&picture, false);
+        if !self.is_first(vm) {
+            return;
+        }
+        match &self.0.shown {
+            Shown::Watch(teller) => teller.stands(session),
+            Shown::Plain(terminal) => {
+                let mut drawn = held(&self.0.drawn);
+                if drawn.elapsed() >= STANDS {
+                    *drawn = Instant::now();
+                    if let Ok(Some(picture)) = session.game().picture() {
+                        let _ = terminal.draw(&picture);
+                    }
+                }
             }
         }
     }
 
-    /// Shows a copy while the first line's game stands still: the same one as long as it plays on.
-    fn peeks(&self, vm: &str, session: &mut Session) {
-        let Some(stage) = &self.0.stage else { return };
-        if held(&self.0.drawn).elapsed() < STILL {
-            return;
-        }
-        let mut watched = held(&self.0.watched);
-        let stands = if watched.0 == vm { 2 * STANDS } else { STILL / 2 };
-        if watched.1.elapsed() >= stands {
-            *watched = (vm.to_owned(), Instant::now());
-            if let Ok(Some(picture)) = session.game().picture() {
-                stage.picture(&picture, true);
-            }
+    fn teller(&self) -> Option<&Teller> {
+        match &self.0.shown {
+            Shown::Watch(teller) => Some(teller),
+            Shown::Plain(_) => None,
         }
     }
 
@@ -213,7 +216,7 @@ impl Farm {
         Ok(vm.game.clone())
     }
 
-    fn add(&self, labels: Labels, game: Option<Session>, past: Past, rank: Rank) -> Id {
+    fn add(&self, labels: Labels, game: Option<Session>, past: Past, rank: Rank, who: Option<Who>) -> Id {
         let id = self.id("vm");
         let vm = Vm {
             labels,
@@ -221,6 +224,7 @@ impl Farm {
             last: Arc::default(),
             past: Arc::new(Mutex::new(past)),
             rank,
+            who,
             forked: 0,
             spare: Vec::new(),
         };
@@ -238,7 +242,7 @@ impl Farm {
     }
 
     /// The copy of a game as it stands that has played the first of `steps`, and how many of them.
-    fn stand_in(&self, id: &str, steps: &[Step]) -> Option<(Session, Vec<Answer>)> {
+    fn stand_in(&self, id: &str, steps: &[Step]) -> Option<(Session, Vec<Answer>, Option<Who>)> {
         let vms = held(&self.0.vms);
         let vm = vms.get(id)?;
         let now = (id.to_owned(), held(&vm.past).asked);
@@ -259,7 +263,7 @@ impl Farm {
             None => game.take()?,
         };
         let played = past.played.iter().map(|(_, a)| a).filter(|a| !a.refused());
-        Some((session, played.take(same).cloned().collect()))
+        Some((session, played.take(same).cloned().collect(), copy.who))
     }
 
     /// Works on a thread that may wait.
@@ -297,7 +301,18 @@ impl Farm {
     /// Plays `steps` in the game `id`, or takes the copy of it that has played them. Copies keep what they played.
     fn play(&self, id: &str, past: &Mutex<Past>, session: &mut Session, mut steps: Vec<Step>) -> Vec<Answer> {
         let mut played = Vec::new();
-        if let Some((copy, answers)) = self.stand_in(id, &steps) {
+        let teller = self.teller();
+        let who = teller.and_then(|_| held(&self.0.vms).get(id)?.who);
+        // Of the lines beside the first only what becomes of their copies is told.
+        let shown = teller.filter(|_| who.is_some() || self.is_first(id));
+        if let Some(teller) = shown.filter(|_| who.is_none()) {
+            steps.iter().for_each(|step| teller.asked(&step.request));
+        }
+        if let Some((copy, answers, kept)) = self.stand_in(id, &steps) {
+            teller
+                .zip(kept)
+                .into_iter()
+                .for_each(|(teller, kept)| teller.kept(kept));
             tracing::debug!(
                 vm = id,
                 steps = answers.len(),
@@ -325,14 +340,14 @@ impl Farm {
         for one in &steps {
             let place = session.place();
             let (answer, on) = step(session, one);
+            if let Some(teller) = shown {
+                teller.played(who, session, &one.request, &answer);
+            }
             if is_copy {
                 // Not held while it plays: whoever looks for a copy to go on as asks every one of them.
                 held(past).played.push((one.request.clone(), answer.clone()));
             }
             played.push(answer);
-            if is_copy {
-                self.peeks(id, session);
-            }
             if is_copy
                 && session.place() != place
                 && let Some(stands) = session.fork(1).ok().and_then(|mut one| one.pop())
@@ -376,7 +391,7 @@ impl Vms for Farm {
             let kept = kept.ok_or_else(|| VmError::Gone(format!("{} is deleted", vm.snapshot)))?;
             self.work(move |farm| farm.copies(&kept, 1)).await?.pop()
         };
-        let id = self.add(vm.labels, game, Past::default(), vec![0]);
+        let id = self.add(vm.labels, game, Past::default(), vec![0], None);
         Ok((id, "here".to_owned()))
     }
 
@@ -400,6 +415,8 @@ impl Vms for Farm {
             Ok((games, held(&source).asked))
         });
         let (games, asked) = games.await?;
+        let part = self.teller().zip(fork.share.as_ref());
+        let first = part.map(|(teller, share)| teller.made(&fork.vm, share, !self.is_first(&fork.vm)));
         let add = |(i, game)| {
             let nth = before + i as u32 + 1;
             // A fork that plays on beside its line does so behind it.
@@ -412,7 +429,8 @@ impl Vms for Farm {
                 of: (!after).then(|| (fork.vm.clone(), asked)),
                 ..Past::default()
             };
-            self.add(fork.labels.clone(), Some(game), past, rank)
+            let who = first.map(|(set, from)| (set, from + i));
+            self.add(fork.labels.clone(), Some(game), past, rank, who)
         };
         Ok(Forked {
             ids: games.into_iter().enumerate().map(add).collect(),
@@ -428,6 +446,13 @@ impl Vms for Farm {
         let gone = {
             let mut vms = held(&self.0.vms);
             let gone = vms.remove(vm);
+            if let (Some(teller), Some(copy)) = (self.teller(), &gone)
+                && let Some(who) = copy.who
+            {
+                // One still at it is held by who plays it.
+                let done = copy.game.try_lock().is_ok() && !held(&copy.past).played.is_empty();
+                teller.gone(who, done);
+            }
             // A copy whose source still stands where it was made may be asked for again.
             let of = gone.as_ref().and_then(|copy| held(&copy.past).of.clone());
             match of.and_then(|(of, asked)| vms.get_mut(&of).filter(|source| held(&source.past).asked == asked)) {
@@ -518,7 +543,11 @@ impl Vms for Farm {
             if !asked.copy {
                 match played.last() {
                     Some(last) if last.code == ExitCode::Over as i32 => {
-                        if let Some(eve) = session.eve() {
+                        if let Some(mut eve) = session.eve() {
+                            if let Some(teller) = farm.teller() {
+                                teller.stands(&mut eve.0);
+                                teller.won();
+                            }
                             held(&farm.0.won).get_or_insert(eve);
                         }
                     }

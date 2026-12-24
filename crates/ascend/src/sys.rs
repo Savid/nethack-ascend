@@ -57,6 +57,11 @@ pub fn poll(fds: &mut [libc::pollfd], timeout: Option<std::time::Duration>) -> R
     check(unsafe { libc::ppoll(fds.as_mut_ptr(), fds.len() as _, ts, std::ptr::null()) }).map(|n| n as usize)
 }
 
+/// Forgets the keys that were typed at a terminal and nobody has read.
+pub fn forget_keys(tty: &impl AsRawFd) {
+    unsafe { libc::tcflush(tty.as_raw_fd(), libc::TCIFLUSH) };
+}
+
 pub fn give_way() {
     unsafe { libc::sched_yield() };
 }

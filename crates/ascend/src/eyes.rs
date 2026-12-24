@@ -212,6 +212,22 @@ impl Eyes {
         self.place
     }
 
+    /// How far that is below the surface: the planes over it count from -1.
+    pub fn depth(&self) -> i16 {
+        self.depth
+    }
+
+    /// The name of each thing in the open pack, and the game's bits for where it is worn.
+    pub fn pack(&self) -> impl Iterator<Item = (&str, u32)> {
+        self.pack.items.iter().map(|t| (t.name.as_str(), t.worn))
+    }
+
+    /// The god of the hero's own side.
+    pub fn god(&self) -> Option<&str> {
+        let own = |(_, side): &&(String, &str)| *side == self.hero.character.align;
+        self.hero.gods.iter().find(own).map(|(god, _)| god.as_str())
+    }
+
     /// Who the hero is, known once [`Eyes::open`] has succeeded.
     pub fn hero(&self) -> &Character {
         &self.hero.character

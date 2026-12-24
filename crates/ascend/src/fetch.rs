@@ -2,16 +2,15 @@
 //! any other fetches it from its makers and builds it there.
 
 use std::fs::File;
-use std::io::{Error, ErrorKind, Read, Result, Write};
+use std::io::{Error, ErrorKind, IsTerminal, Read, Result, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
 use crate::attach::erase;
-use crate::show::busy;
 
 /// It won 20 random heroes here before it was written in. The sum is the one its makers list (`v501/md5sums.txt`, which are SHA-256).
 const VERSION: [u32; 3] = [5, 0, 1];
@@ -282,6 +281,30 @@ fn fetch(url: &str, within: Duration) -> Result<Vec<u8>> {
     Err(Error::other(format!(
         "{url} is fetched with curl or wget, and this machine has neither"
     )))
+}
+
+/// Does `work`, and counts the seconds it takes behind `what`, for whoever would take it for stuck.
+fn busy<T>(what: &str, work: impl FnOnce() -> T + Send) -> T
+where
+    T: Send,
+{
+    let began = Instant::now();
+    if !std::io::stdout().is_terminal() {
+        println!("{what}");
+        return work();
+    }
+    std::thread::scope(|scope| {
+        let work = scope.spawn(work);
+        loop {
+            print!("\r{what}: {:.1} s", began.elapsed().as_secs_f64());
+            let _ = std::io::stdout().flush();
+            if work.is_finished() {
+                println!();
+                break work.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    })
 }
 
 /// Asks beside the game whether its makers have a newer one out, which is told of once that is known.

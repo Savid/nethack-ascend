@@ -27,11 +27,20 @@ copy that came out best. One win takes thousands of copies. It is save-scumming,
 The hero knows only what a player could: what the screen showed her, and what her copies saw. Nothing reads the game's memory to learn from
 it, nothing predicts its dice, and NetHack itself isn't changed. What to do is decided by plain rules. There is no AI model.
 
+## What you see
+
+NetHack, with the copies on its map: where they went, where they died, and the way of the one the game went on as. While the game waits for
+copies that play on elsewhere, you see six of those. Nothing of it is made up. The game never waits for the picture.
+
+A bigger terminal shows more. At 80 by 24 a line in place of NetHack's messages says what is tried. From 118 columns a panel tells it in plain
+words, from 33 rows the stages and the route stand below, and from 170 columns there is a wall of copies.
+
 ## More ways to run it
 
 | | |
 | --- | --- |
 | `ascend` | A random hero, from the first turn to the end |
+| `ascend --plain` | NetHack is all you see |
 | `ascend --pick` | You choose who she is |
 | `ascend nethack` | Your own NetHack 5.0, with your options |
 | `ascend --attach` | Takes over a game you just started in another terminal, and hands it back won |

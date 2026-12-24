@@ -1,14 +1,15 @@
 //! A NetHack in this process's own terminal: one it starts, or one that the shell it took the place of had started. Linux lets a process
 //! look into its children without asking for more, so nobody needs any rights of root's here.
 
-use std::io::{Error, Result, Write};
+use std::fs::File;
+use std::io::{Error, IsTerminal, Result, Write};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::Duration;
 
 use crate::attach::{begun, erase, fits, parent, running};
-use crate::ptrace;
+use crate::{ptrace, watch};
 
 /// Has the terminal's keys and its Ctrl-C go to the processes of `group`.
 #[allow(unsafe_code)]
@@ -99,7 +100,7 @@ impl Child {
             ptrace::lets_in(self.pid, std::process::id().into())?;
         }
         fits(Path::new(TTY))?;
-        let mut told = Vec::new();
+        let (mut told, mut log) = (Vec::new(), None);
         let ended = loop {
             if let Some(status) = self.waited(libc::WNOHANG)? {
                 break status;
@@ -110,6 +111,7 @@ impl Child {
             };
             match begun(game) {
                 Ok(true) => {
+                    log = Log::of(game).ok();
                     let won;
                     (told, won) = win(game, options)?;
                     if !won && finish {
@@ -129,6 +131,9 @@ impl Child {
         };
         take_front();
         std::io::stderr().write_all(&told)?;
+        if let Some(said) = log.and_then(|log| log.said()) {
+            eprintln!("{said}");
+        }
         if self.adopted {
             // The terminal is left with the shell it had.
             deaf.iter().for_each(|s| handle(*s, libc::SIG_DFL));
@@ -204,6 +209,32 @@ impl Child {
     }
 }
 
+/// What NetHack itself writes down of each game that ends, a line each, in its `xlogfile`.
+struct Log {
+    at: PathBuf,
+    /// How long it was before the game's own end.
+    was: usize,
+}
+
+impl Log {
+    fn of(game: i32) -> Result<Log> {
+        let at = std::fs::read_link(format!("/proc/{game}/cwd"))?.join("xlogfile");
+        let was = std::fs::read(&at)?.len();
+        Ok(Log { at, was })
+    }
+
+    /// What it says of the game, in its own words.
+    fn said(&self) -> Option<String> {
+        let all = String::from_utf8(std::fs::read(&self.at).ok()?).ok()?;
+        let line = all.get(self.was..)?.lines().next()?;
+        let fields = || line.split('\t').filter_map(|field| field.split_once('='));
+        let told = ["death", "points", "turns", "wish_cnt"];
+        let told = told.iter().filter_map(|name| fields().find(|(key, _)| key == name));
+        let told: Vec<String> = told.map(|(key, value)| format!("{key}={value}")).collect();
+        Some(format!("NetHack's own log: {}", told.join(" ")))
+    }
+}
+
 /// This process's own terminal.
 const TTY: &str = "/dev/tty";
 const POLL: Duration = Duration::from_millis(100);
@@ -246,9 +277,15 @@ fn win(game: i32, options: &[String]) -> Result<(Vec<u8>, bool)> {
     }
     let done = winner
         .stdin(Stdio::null())
+        .envs((!std::io::stderr().is_terminal()).then_some(("NO_COLOR", "1")))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()?;
+    // However it ended, the terminal is as it was.
+    File::options()
+        .write(true)
+        .open(TTY)?
+        .write_all(watch::RESET.as_bytes())?;
     let mut told = done.stdout;
     told.extend(done.stderr);
     if done.status.signal() == Some(libc::SIGINT) {

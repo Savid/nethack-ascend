@@ -1,0 +1,134 @@
+//! What goes on, in words for somebody who never saw NetHack.
+
+use super::story::{Set, Story};
+
+/// The goals of the route by the rules' names, and what a list of them says.
+pub const ROUTE: [(&str, &str); 13] = [
+    ("wish", "First wish"),
+    ("xl", "Grow strong"),
+    ("kit", "Armor"),
+    ("gear", "Supplies"),
+    ("bell", "The bell"),
+    ("castle", "The castle"),
+    ("valley", "Into hell"),
+    ("candelabrum", "The candles"),
+    ("book", "The book"),
+    ("square", "Secret spot"),
+    ("invocation", "Open the way"),
+    ("amulet", "The Amulet"),
+    ("ascension", "Back up"),
+];
+
+pub const WHOLE: &str = "copies the running game, tries things in the copies, and goes on as the copy that worked";
+
+/// What is tried or came about, and what that is good for.
+type Said = (&'static str, &'static str);
+
+pub const WON: Said = ("Won", "The Amulet goes to the right god, and the hero lives forever.");
+pub const RESTORED: Said = (
+    "Back to a saved moment",
+    "That went wrong. The game goes on from a copy that was put aside earlier.",
+);
+
+/// What the copies of a set try, and how that helps.
+pub fn told(set: &Set, story: &Story) -> Said {
+    match set.why {
+        "fish" if set.keys.contains("#sit") => (
+            "Sitting on a throne for a wish",
+            "A throne grants one about once in 59 sits. So many copies sit down, and the game goes on as one that got it.",
+        ),
+        "fish" if set.keys.ends_with("qy") => (
+            "Asking a fountain for a wish",
+            "Once in a great while a drink brings one. So many copies drink, and the game goes on as one that got it.",
+        ),
+        "fish" => (
+            "Opening a bottle for a djinni",
+            "Now and then one comes out and grants a wish. So many copies open it, and the game goes on as one that got it.",
+        ),
+        "armor" => (
+            "Making the armor stronger",
+            "The same scroll does more for some. Many copies read it, and the game goes on as the luckiest.",
+        ),
+        "dig" => (
+            "Digging down",
+            "Copies dig first, and the game goes on as one that landed well.",
+        ),
+        "fight" => (
+            "Fighting what is in the way",
+            "Each copy fights with other luck. The game goes on as the one that came off best.",
+        ),
+        "duel" if story.next() == Some("book") => (
+            "Killing the Wizard of Yendor",
+            "He has the book that opens the way to the Amulet. The game goes on as a copy that killed him.",
+        ),
+        "duel" => (
+            "Fighting a boss",
+            "Each copy fights with other luck. The game goes on as one that won.",
+        ),
+        "Vlad" => (
+            "Killing Vlad the Impaler",
+            "He has the candles that open the way to the Amulet. The game goes on as a copy that killed him.",
+        ),
+        "jump" | "amulet jump" => (
+            "Teleporting to another level",
+            "Each copy lands somewhere else. The game goes on as the one that landed best.",
+        ),
+        "invocation" => (
+            "Opening the way to the last level",
+            "The bell, the candles and the book, used on one secret spot, break the floor open.",
+        ),
+        "sanctum" => (
+            "Stealing the Amulet",
+            "This is what it is all for. Each copy plays the whole raid on the temple that holds it.",
+        ),
+        "climb" | "rise" | "stairs up" => (
+            "Climbing out with the Amulet",
+            "Everything down here wants it back. Each copy plays the whole way up, and the game goes on as one that made it.",
+        ),
+        "planes" | "a look for the portal" => (
+            "Crossing earth, air, fire and water",
+            "Four worlds lie between the surface and the gods. Each copy looks for the way through.",
+        ),
+        "astral" => (
+            "Running for the right altar",
+            "There are three, and one god is the right one. The copies run for all of them.",
+        ),
+        _ => (
+            "Scouting ahead",
+            "Copies look around first. The game goes only where one of them came through.",
+        ),
+    }
+}
+
+/// A level in a word or two.
+pub fn level(depth: i16) -> String {
+    match depth {
+        0 => "earth".to_owned(),
+        -1 => "air".to_owned(),
+        -2 => "fire".to_owned(),
+        -3 => "water".to_owned(),
+        ..=-4 => "the astral plane".to_owned(),
+        _ => format!("level {depth}"),
+    }
+}
+
+/// What a wish asks for or a thing is, without the words that only players need.
+pub fn plain(name: &str) -> String {
+    const NOISE: [&str; 13] = [
+        "blessed",
+        "uncursed",
+        "cursed",
+        "fixed",
+        "wet",
+        "rustproof",
+        "fireproof",
+        "corrodeproof",
+        "rotproof",
+        "burnproof",
+        "thoroughly",
+        "very",
+        "partly",
+    ];
+    let words = name.split(' ').skip_while(|w| matches!(*w, "a" | "an" | "the"));
+    words.filter(|w| !NOISE.contains(w)).collect::<Vec<_>>().join(" ")
+}

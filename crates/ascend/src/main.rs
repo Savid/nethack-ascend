@@ -10,8 +10,8 @@ mod ptrace;
 mod queue;
 mod race;
 mod session;
-mod show;
 mod sys;
+mod watch;
 
 use std::io::{Error, Result};
 use std::path::PathBuf;
@@ -20,11 +20,13 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use attach::{Attached, Theirs, become_player, give_up_rights, running};
+use farm::Shown;
 use game::Games;
+use nethack::data::role::Role;
 use nethack::ruleset::{ANY, ONE_LIFE, Ruleset};
 use own::Child;
 use race::{Race, play};
-use show::Show;
+use watch::{Hero, Watch};
 
 const USAGE: &str = "\
 ascend                  starts NetHack with a random hero in this terminal, wins it, and ends it. You press nothing. The first time
@@ -34,6 +36,7 @@ ascend COMMAND...       the same with a NetHack of yours, as `ascend nethack`
 ascend --attach [PID]   takes over a NetHack that runs in another terminal, wins it, and hands it back there
 ascend --open COMMAND.. starts a NetHack as you would, which `ascend --attach` may take over later from another terminal
 
+  --plain               shows NetHack alone, without its copies and what goes on beside it
   --finish              with a COMMAND: ends the game too once it is won, where it else leaves you to read its end
   --rules NAME          what she may do: any% (copies, saves and fishing for wishes) or one-life (none of it, and no win yet)
   --threads N           how many copies play at once (this machine's threads)
@@ -57,7 +60,8 @@ fn main() -> ExitCode {
 
 fn run() -> Result<()> {
     let (mut pid, mut record) = (None, None);
-    let (mut attach, mut front, mut pick, mut finish, mut command) = (false, false, false, false, None);
+    let (mut attach, mut front, mut pick, mut finish, mut plain, mut command) =
+        (false, false, false, false, false, None);
     let threads = std::thread::available_parallelism()?.get();
     let (mut places, mut copies, mut minutes) = (threads, 199, 15);
     let mut ruleset: &'static Ruleset = &ANY;
@@ -81,6 +85,7 @@ fn run() -> Result<()> {
         match arg.as_str() {
             "--pick" => pick = true,
             "--finish" => finish = true,
+            "--plain" => plain = true,
             "--attach" => {
                 attach = true;
                 pid = all.get(at).and_then(|a| a.parse::<i32>().ok());
@@ -138,7 +143,7 @@ fn run() -> Result<()> {
     }
     become_player(theirs)?;
     let _games = Games::open()?;
-    let attached = Arc::new(Attached::new(theirs)?);
+    let mut attached = Attached::new(theirs)?;
     if front {
         own::take_front();
     }
@@ -147,24 +152,34 @@ fn run() -> Result<()> {
     let who = [&hero.align, &hero.gender, &hero.race, &hero.role]
         .map(String::as_str)
         .join(" ");
-    let draws = attached.clone();
-    let stage = Show::new(attached.rows(), move |picture| drop(draws.draw(picture)));
+    // The copies are made of one that has the size it is to be read at.
+    attached.widen()?;
+    let attached = Arc::new(attached);
+    let mut watch = None;
+    let shown = if plain {
+        Shown::Plain(attached.clone())
+    } else {
+        let hero = Hero {
+            is: who.clone(),
+            god: game.god(),
+            nemesis: Role::named(&hero.role).map_or("", |role| role.info().nemesis.info().names[0]),
+        };
+        Shown::Watch(watch.insert(Watch::open(&attached.tty, hero)?).teller.clone())
+    };
     let began = Instant::now();
-    let mut won = play(Race {
+    let won = play(Race {
         dir: record.clone(),
         minutes,
         copies,
         places,
         theirs: game,
         ruleset,
-        stage: Some(stage.clone()),
-    });
+        shown,
+    })?;
     let took = began.elapsed().as_secs_f64();
-    // The game goes on from the winner's picture.
-    let last = won.as_mut().ok().and_then(Option::as_mut);
-    let last = last.and_then(|(eve, _)| eve.game().picture().ok()?);
-    stage.over(last.as_deref());
-    let Some((mut eve, keys)) = won? else {
+    let card = watch.map(|watch| watch.close(won.as_ref().map(|_| took)));
+    print!("{}", card.as_deref().unwrap_or_default());
+    let Some((mut eve, keys)) = won else {
         let kept = record.map_or(String::new(), |dir| format!(": see {}", dir.display()));
         return Err(Error::other(format!("not won in {took:.1} s{kept}")));
     };
@@ -172,6 +187,10 @@ fn run() -> Result<()> {
     if finish {
         // To each question after the end that is its own answer, which leaves it.
         keys.extend(eve.game().typed_as(&[b'\r'; LAST]));
+    }
+    // The game goes on from the winner's picture.
+    if let Some(picture) = eve.game().picture()? {
+        attached.draw(&picture)?;
     }
     attached.becomes(eve.game(), &keys)?;
     // In the game's own terminal this is read once it has ended.

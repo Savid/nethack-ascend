@@ -14,10 +14,9 @@ use nethack::ruleset::Ruleset;
 use serde_json::json;
 
 use crate::attach::Theirs;
-use crate::farm::{Farm, image};
+use crate::farm::{Farm, Shown, image};
 use crate::game;
 use crate::session::Session;
-use crate::show::Show;
 
 pub struct Race {
     /// Where the record goes, if anywhere.
@@ -30,14 +29,13 @@ pub struct Race {
     /// The game that is to be won.
     pub theirs: Arc<Theirs>,
     pub ruleset: &'static Ruleset,
-    /// Who watches it.
-    pub stage: Option<Arc<Show>>,
+    /// Who is shown it.
+    pub shown: Shown,
 }
 
 /// The record of the attempt: a file of its events, in `dir`.
 struct Record {
     events: Option<Mutex<File>>,
-    stage: Option<Arc<Show>>,
     won: tokio::sync::Notify,
 }
 
@@ -48,11 +46,6 @@ impl Sink for Record {
             let [_, events] = lines(rows);
             let mut file = file.lock().unwrap_or_else(PoisonError::into_inner);
             file.write_all(events.as_bytes()).map_err(|e| e.to_string())?;
-        }
-        for row in rows {
-            if let (Some(stage), Body::Event { kind, row, .. }) = (&self.stage, &row.body) {
-                stage.hears(kind, &serde_json::from_str(row).unwrap_or_default());
-            }
         }
         let won = |row: &Row| matches!(&row.body, Body::Event { row, .. } if row.contains("\"won: "));
         if rows.iter().any(won) {
@@ -109,17 +102,30 @@ async fn run(race: Race) -> Result<Option<(Session, Vec<u8>)>> {
     let rules = nethack::race::Race::new(image(), race.theirs.hero.clone(), false, race.ruleset);
     let record = Arc::new(Record {
         events: file("events.jsonl")?.map(Mutex::new),
-        stage: race.stage.clone(),
         won: tokio::sync::Notify::new(),
     });
-    let farm = Farm::new(race.theirs.clone(), race.places, race.stage.clone());
+    let config = race.config()?;
+    let watch = match &race.shown {
+        Shown::Plain(_) => None,
+        Shown::Watch(teller) => {
+            const ROOM: usize = 1024;
+            let (teller, (to, mut told)) = (teller.clone(), tokio::sync::mpsc::channel(ROOM));
+            tokio::spawn(async move {
+                while let Some(event) = told.recv().await {
+                    teller.engine(event);
+                }
+            });
+            Some(to)
+        }
+    };
+    let farm = Farm::new(race.theirs, race.places, race.shown);
     let world = World {
         vms: Arc::new(farm.clone()),
         sink: record.clone(),
-        watch: None,
+        watch,
     };
     let engine = Engine::open(world, "ascend").await.map_err(Error::other)?;
-    let (run, mut done) = engine.start(race.config()?, rules).map_err(Error::other)?;
+    let (run, mut done) = engine.start(config, rules).map_err(Error::other)?;
     tokio::select! {
         ended = &mut done => return ended.map(|()| farm.won()).map_err(Error::other),
         () = record.won.notified() => run.stop("a win"),
