@@ -115,10 +115,38 @@ pub fn place() -> Result<PathBuf> {
     lock.lock()?;
     if !BUILT.is_empty() {
         unpack(&play).map_err(at)?;
-    } else if !play.join("nethack").exists() {
-        build(&home, &play)?;
+    } else {
+        if !play.join("nethack").exists() {
+            build(&home, &play)?;
+        }
+        #[cfg(target_os = "macos")]
+        library(&play)?;
     }
     Ok(play)
+}
+
+/// Makes the library that a game copies itself with, unless the one that is there was made of the same source, which lies beside it.
+#[cfg(target_os = "macos")]
+fn library(play: &Path) -> Result<()> {
+    const SOURCE: &[u8] = include_bytes!("system/copies.c");
+    let (at, made_of, new) = (play.join(COPIES), play.join("copies.c"), play.join("new"));
+    if at.exists() && std::fs::read(&made_of).is_ok_and(|was| was == SOURCE) {
+        return Ok(());
+    }
+    let mut cc = Command::new("cc")
+        .args(["-O2", "-dynamiclib", "-x", "c", "-", "-o"])
+        .arg(&new)
+        .stdin(Stdio::piped())
+        .spawn()?;
+    if let Some(mut to) = cc.stdin.take() {
+        to.write_all(SOURCE)?;
+    }
+    if !cc.wait()?.success() {
+        return Err(Error::other(format!("{COPIES} did not build")));
+    }
+    // A game that runs keeps the one it was started with.
+    std::fs::rename(&new, &at)?;
+    std::fs::write(made_of, SOURCE)
 }
 
 /// How the game is started, which is put in its place where it is not yet. Who the hero is is the player's to `pick`, or else the
@@ -195,6 +223,8 @@ fn unpack(play: &Path) -> Result<()> {
             PermissionsExt::from_mode(if *name == "nethack" { 0o755 } else { 0o644 }),
         )?;
         std::fs::rename(&new, &at)?;
+        // The library may no longer be the one that was made of this.
+        let _ = std::fs::remove_file(play.join("copies.c"));
     }
     Ok(())
 }
@@ -262,12 +292,6 @@ fn build(home: &Path, play: &Path) -> Result<()> {
         }
         let place = format!("HACKDIR={}", made.display());
         run("make", &[&[&*place, "install"], TOLD].concat(), &tree, None)?;
-        #[cfg(target_os = "macos")]
-        {
-            let copies = made.join(COPIES).display().to_string();
-            let args = ["-O2", "-dynamiclib", "-x", "c", "-", "-o", &copies];
-            run("cc", &args, &work, Some(include_bytes!("system/copies.c")))?;
-        }
         Ok::<_, Error>(())
     })?;
     std::fs::rename(&made, play)?;
