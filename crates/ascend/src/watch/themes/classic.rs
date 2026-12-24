@@ -4,13 +4,14 @@
 mod pictures;
 mod stage;
 
+use nethack::ruleset::Art;
 use stage::{FRAMED_H, FRAMED_W, Stage};
 
 use crate::watch::canvas::{Area, Canvas, Shades};
 use crate::watch::ink::{FAINT, GAME, GROUND, LIVE, SOFT, TEXT};
-use crate::watch::parts::{count, route};
-use crate::watch::story::{ROWS, Step, Story};
-use crate::watch::words::{GOAL, STEPS, TRICK};
+use crate::watch::parts::{count, route, span};
+use crate::watch::story::{ROWS, Story};
+use crate::watch::words::{GOAL, trick};
 
 /// The least that the panel beside the game takes, and the way under it.
 const SIDE: usize = 36;
@@ -30,7 +31,11 @@ pub struct Look {
 fn clock(c: &mut Canvas, x: usize, y: usize, story: &Story, ascii: bool) {
     let seconds = story.won.unwrap_or(story.now);
     let ink = if story.won.is_some() { GAME } else { TEXT };
-    let made = format!("seconds, {} copies", count(story.made));
+    let made = if story.hero.rules.copies {
+        format!("seconds, {} copies", count(story.made))
+    } else {
+        "seconds".to_owned()
+    };
     if ascii {
         let at = c.bold(x, y + 1, &format!("{seconds:.1}"), ink);
         c.text(at + 1, y + 1, &made, FAINT);
@@ -75,8 +80,8 @@ impl super::Theme for Look {
         // A line on top where there is one to spare.
         if h > FRAMED_H && (!under || h > FRAMED_H + UNDER + 4) {
             let at = c.text(x + 1, y, GOAL, TEXT);
-            if at + 3 + TRICK.len() < x + w {
-                c.text(at + 3, y, TRICK, SOFT);
+            if at + 3 + trick(story).len() < x + w {
+                c.text(at + 3, y, trick(story), SOFT);
             }
             y += 1;
         }
@@ -90,7 +95,7 @@ impl super::Theme for Look {
         } else {
             clock(c, x + 1, below, story, !shades.unicode);
             say(c, Area::new(x + 40, below, w - 41, 3), story);
-            steps(c, Area::new(x + 1, below + 3, w - 2, 1), story);
+            legs(c, Area::new(x + 1, below + 3, w - 2, 1), story);
         }
         if under {
             // The panel says the rest.
@@ -116,23 +121,28 @@ fn say(c: &mut Canvas, area: Area, story: &Story) {
     c.wrap(x, y + 1, w, h - 1, how, SOFT);
 }
 
-/// The five steps, one under the other or, in a single row, beside each other.
-fn steps(c: &mut Canvas, area: Area, story: &Story) {
-    let now = story.done();
-    let (mut x, mut y) = (area.x, area.y);
-    for (i, (name, _)) in STEPS.iter().enumerate() {
-        let (sign, ink, name_ink) = match i.cmp(&now) {
-            std::cmp::Ordering::Less => ('✓', GAME, GAME.toward(GROUND, 0.25)),
-            std::cmp::Ordering::Equal => ('▶', LIVE, TEXT),
-            std::cmp::Ordering::Greater => ('·', FAINT, FAINT),
-        };
-        c.put(x, y, sign, ink);
-        let end = if i == now {
-            c.bold(x + 2, y, name, name_ink)
+/// The legs, one under the other or, in a single row, as many beside each other as there is room for.
+fn legs(c: &mut Canvas, area: Area, story: &Story) {
+    /// What a name takes with its sign.
+    const WIDE: usize = 16;
+    let row = area.h == 1;
+    for (n, i) in span(story, if row { area.w / WIDE } else { area.h }).enumerate() {
+        let (x, y) = if row {
+            (area.x + n * WIDE, area.y)
         } else {
-            c.text(x + 2, y, name, name_ink)
+            (area.x, area.y + n)
         };
-        if area.h >= STEPS.len() { y += 1 } else { x = end + 3 }
+        let name = story.legs()[i].name;
+        if story.ended(i).is_some() {
+            c.put(x, y, '✓', GAME);
+            c.text(x + 2, y, name, GAME.toward(GROUND, 0.25));
+        } else if i == story.leg() {
+            c.put(x, y, '▶', LIVE);
+            c.bold(x + 2, y, name, TEXT);
+        } else {
+            c.put(x, y, '·', FAINT);
+            c.text(x + 2, y, name, FAINT);
+        }
     }
 }
 
@@ -142,12 +152,22 @@ fn panel(c: &mut Canvas, area: Area, story: &Story, with_route: bool, ascii: boo
     clock(c, x, y, story, ascii);
     let how = if w < 45 { 4 } else { 3 };
     say(c, Area::new(x, y + 4, w, how), story);
-    steps(c, area.below(5 + how), story);
-    let rest = area.below(11 + how);
-    if with_route && story.step() > Step::Keys {
+    // As many as leave room for the picture.
+    let listed = story.legs().len().min(area.h.saturating_sub(6 + how + pictures::HIGH));
+    legs(
+        c,
+        Area {
+            h: listed,
+            ..area.below(5 + how)
+        },
+        story,
+    );
+    let rest = area.below(6 + how + listed);
+    let picture = story.legs().get(story.leg()).map_or(Some(Art::Amulet), |leg| leg.art);
+    if with_route && !matches!(picture, Some(Art::Hero | Art::Relics)) {
         route(c, rest, story);
     } else if rest.h >= pictures::HIGH {
-        pictures::draw(c, rest, story);
+        pictures::draw(c, rest, story, picture);
     }
 }
 
@@ -166,12 +186,12 @@ impl Look {
             return;
         }
         if spare > 1 {
-            steps(c, Area::new(1, y + 1, 0, 1), story);
+            legs(c, Area::new(1, y + 1, c.w, 1), story);
         }
         let step = if spare > 1 || story.won.is_some() {
             ""
         } else {
-            STEPS[story.step() as usize].0
+            story.legs()[story.leg()].name
         };
         let at = c.text(at, y, step, SOFT) + if step.is_empty() { 0 } else { 2 };
         let at = c.bold(at, y, story.said.map_or("", |((what, _), _)| what), GAME);

@@ -217,9 +217,14 @@ pub fn win(c: &mut Canvas, story: &Story, since: f64, at: &Win) {
     took.draw(c, left, top, |_, _, ink| lit(ink, (since - 0.15) * 6.0));
     let top = top + 8 + usize::from(across > 1);
     let more = across > 1;
+    let (made, this) = if story.hero.rules.copies {
+        (format!("{} copies made.", count(story.made)), "This one made it.")
+    } else {
+        ("No copies, no saves.".to_owned(), "This one made it.")
+    };
     let lines = [
-        (format!("{} copies made.", count(story.made)), SOFT, false, true),
-        ("This one made it.".to_owned(), GAME, true, true),
+        (made, SOFT, false, true),
+        (this.to_owned(), GAME, true, true),
         (String::new(), SOFT, false, more),
         (story.hero.is.clone(), SOFT, false, more),
         ("ascend, playing real NetHack".to_owned(), SOFT, false, more),

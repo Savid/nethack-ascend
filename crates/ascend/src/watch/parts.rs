@@ -1,9 +1,11 @@
 //! What themes may share: words large and small, the live map with its copies, whole or cut to a window, a copy's own small screen, and the way down and back up.
 
+use std::ops::Range;
+
 use super::canvas::{Area, Canvas, Dots, Rgb, Shades};
 use super::ink::{DEAD, FAINT, GAME, GRASS, GROUND, INKS, LINE, LIVE, SKY, SOFT, TEXT, sign};
 use super::story::{COLS, Copy, Fate, ROWS, Screen, Set, Story, Trail};
-use super::words::{Place, STEPS};
+use super::words::Place;
 
 /// How deep the dungeon is drawn, and how high the planes over it.
 const DEEPEST: f64 = 51.0;
@@ -312,21 +314,38 @@ pub fn paragraph(c: &mut Canvas, x: usize, y: usize, w: usize, text: &str, ink: 
     row + 1
 }
 
-/// The names of the five steps, each round a column: those that are done, the one that goes on and those to come.
-pub fn steps(c: &mut Canvas, columns: [usize; 5], y: usize, story: &Story) {
-    let now = story.done();
-    for (i, (x, (name, _))) in columns.into_iter().zip(STEPS).enumerate() {
-        if i < now {
+/// Which legs have room beside each other: all of them or, where no more than `most` have, those round the one that goes on.
+pub fn span(story: &Story, most: usize) -> Range<usize> {
+    let (all, most) = (story.legs().len(), most.max(1));
+    let from = story.leg().saturating_sub(most / 2).min(all.saturating_sub(most));
+    from..all.min(from + most)
+}
+
+/// The names of some legs, each round a column: those that are done, the one that goes on and those to come.
+pub fn names(c: &mut Canvas, columns: &[(usize, usize)], y: usize, story: &Story) {
+    for (i, x) in columns.iter().copied() {
+        let name = story.legs()[i].name;
+        if story.ended(i).is_some() {
             centred(c, x, y, &format!("✓ {name}"), GAME.toward(GROUND, 0.2), false);
-        } else if i > now {
-            centred(c, x, y, name, FAINT, false);
-        } else {
+        } else if i == story.leg() {
             let label = format!(" {name} ");
             centred(c, x, y, &label, TEXT, true);
             let from = x.saturating_sub(label.len() / 2);
             (from..from + label.len()).for_each(|x| c.at(x, y).into_iter().for_each(|cell| cell.filled = true));
+        } else {
+            centred(c, x, y, name, FAINT, false);
         }
     }
+}
+
+/// How many copies there are and what they do, for a legend. Nothing where the ruleset makes none.
+pub fn trying(story: &Story, does: &str) -> String {
+    let n = match story.at_play().count() {
+        _ if !story.hero.rules.copies => return String::new(),
+        0 => String::new(),
+        n => count(n),
+    };
+    format!("{n:>3} copies{does}")
 }
 
 /// A letter of five rows of dots.

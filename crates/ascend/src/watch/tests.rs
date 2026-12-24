@@ -1,5 +1,7 @@
 //! What the story makes of events, and what is drawn of it by whichever theme.
 
+use nethack::ruleset::{ANY, Ruleset};
+
 use super::canvas::{Colours, Rgb};
 use super::story::{COLS, Fate, Glyph, ROWS, Stand};
 use super::*;
@@ -33,10 +35,16 @@ pub fn plays(who: Option<Who>, stand: Stand, walked: &[(u8, u8)]) -> Event {
     }
 }
 
-/// A game on level 9, and of its copies one on the same level, one that left it and one that died.
-pub fn story() -> Story {
-    let mut story = Story::new(Hero::default());
+/// A game on level 9, and of its copies, where its ruleset makes any, one on the same level, one that left it and one that died.
+pub fn story(rules: &'static Ruleset) -> Story {
+    let mut story = Story::new(Hero {
+        rules,
+        ..Hero::default()
+    });
     story.take(0.1, plays(None, stand(9, 9, (10, 10)), &[]));
+    if !rules.copies {
+        return story;
+    }
     story.take(
         0.2,
         Event::Set {
@@ -63,7 +71,7 @@ pub fn story() -> Story {
 /// Only a copy that never left the game's level has the same map.
 #[test]
 fn a_copy_that_left_the_level_is_not_drawn_on_its_map() {
-    let mut story = story();
+    let mut story = story(&ANY);
     story.tick(0.5);
     let crossed: Vec<usize> = (0..COLS * ROWS).filter(|i| story.crowd[*i].steps > 0).collect();
     assert_eq!(crossed, [11, 12, 14].map(|x| 10 * COLS + x));
@@ -78,7 +86,7 @@ fn a_copy_that_left_the_level_is_not_drawn_on_its_map() {
 /// Another line plays beside the game's own, and one takes over from one that was lost.
 #[test]
 fn what_is_told_is_the_games_own() {
-    let mut story = story();
+    let mut story = story(&ANY);
     story.take(
         0.6,
         Event::Set {
@@ -112,11 +120,33 @@ fn what_is_told_is_the_games_own() {
     story.take(1.0, goals(1, &["wish"]));
     story.take(2.0, goals(1, &["wish", "xl"]));
     story.take(3.0, Event::Lost(1));
-    assert_eq!(story.next(), Some("kit"));
+    assert_eq!(story.when("xl"), Some(2.0));
     // It is one that was saved, from before the last goal, which it has yet to reach.
     story.take(4.0, goals(2, &["wish"]));
     story.take(5.0, goals(2, &["wish", "xl"]));
     assert_eq!(story.reached, [("wish".to_owned(), 1.0), ("xl".to_owned(), 5.0)]);
+}
+
+/// A leg ends with its own goals, whichever leg stands before it.
+#[test]
+fn legs_may_end_in_another_order() {
+    let mut story = story(&ANY);
+    let reach = |story: &mut Story, at: f64, all: &[&str]| {
+        let reached = all.iter().map(|goal| (*goal).to_owned()).collect();
+        story.take(at, Event::Goals { game: 1, reached });
+    };
+    reach(&mut story, 1.0, &[]);
+    reach(&mut story, 2.0, &["bell", "candelabrum"]);
+    assert_eq!((story.leg(), story.ended(1)), (0, None));
+    reach(&mut story, 3.0, &["bell", "candelabrum", "book"]);
+    assert_eq!((story.leg(), story.ended(1), story.took(1)), (0, Some(3.0), Some(3.0)));
+    reach(&mut story, 5.0, &["bell", "candelabrum", "book", "gear"]);
+    assert_eq!((story.leg(), story.took(0), story.took(1)), (2, Some(2.0), Some(3.0)));
+    reach(&mut story, 6.0, &["bell", "candelabrum", "book", "gear", "amulet"]);
+    story.take(7.0, plays(None, stand(0, 7 << 8 | 5, (1, 1)), &[]));
+    assert_eq!((story.leg(), story.took(3)), (4, Some(1.0)));
+    story.take(9.0, Event::Won);
+    assert_eq!((story.leg(), story.took(4)), (5, Some(2.0)));
 }
 
 /// Levels of every kind: their branch's number, their own there, and their depth.
@@ -142,7 +172,7 @@ pub const LEVELS: [(u32, u32, i16); 15] = [
 #[test]
 fn a_label_ends_before_its_tile_does() {
     const LEFT: usize = 3;
-    let story = story();
+    let story = story(&ANY);
     let mut copy = story.sets[0].copies[1].clone();
     copy.cause = "a killer whose name is far too long for any of them".to_owned();
     let fates = [
@@ -179,7 +209,7 @@ fn a_label_ends_before_its_tile_does() {
 /// The Castle and the Sanctum are called so once it is known which levels they are, and not before.
 #[test]
 fn a_level_is_called_what_it_is_known_to_be() {
-    let mut story = story();
+    let mut story = story(&ANY);
     let called = |story: &Story, (branch, number, depth): (u32, u32, i16)| {
         let place = story.place(depth, branch << 8 | number);
         assert!(place.short.len() <= 10 && place.short.len() <= place.full.len());

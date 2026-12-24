@@ -1,8 +1,10 @@
 //! What the hero has: its gear, the three relics and the Amulet, each lit once it is won.
 
+use nethack::ruleset::Art;
+
 use crate::watch::canvas::{Area, Canvas, Rgb};
 use crate::watch::ink::{DEAD, FAINT, GAME, SOFT, TEXT};
-use crate::watch::story::{Slot, Step, Story};
+use crate::watch::story::{Slot, Story};
 use crate::watch::words::plain;
 
 /// How many rows the highest of them takes, with its words.
@@ -94,10 +96,11 @@ fn lit(ink: Rgb, since: Option<f64>, story: &Story) -> Rgb {
     })
 }
 
-pub fn draw(c: &mut Canvas, area: Area, story: &Story) {
-    match story.step() {
-        Step::Gear => gear(c, area, story),
-        Step::Keys => {
+/// What the hero wears stands where nobody drew more of a leg.
+pub fn draw(c: &mut Canvas, area: Area, story: &Story, art: Option<Art>) {
+    match art {
+        None | Some(Art::Hero) => gear(c, area, story),
+        Some(Art::Relics) => {
             let all = [
                 ("bell", BELL, "bell"),
                 ("candelabrum", CANDLES, "candles"),
@@ -110,7 +113,7 @@ pub fn draw(c: &mut Canvas, area: Area, story: &Story) {
                 c.text(x + (10 - name.len()) / 2, area.y + 6, name, ink);
             }
         }
-        Step::Amulet | Step::Climb | Step::Gods => {
+        Some(Art::Amulet | Art::Climb | Art::Gods) => {
             let has = story.when("amulet");
             thing(c, area.x, area.y, &AMULET, has, story);
             let (what, ink) = if has.is_some() {

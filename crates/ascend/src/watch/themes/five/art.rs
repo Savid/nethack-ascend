@@ -1,7 +1,10 @@
-//! A picture for each of the five steps, lit by what this run has done.
+//! The pictures that legs may have, lit by what this run has done.
 
-use crate::watch::canvas::{Canvas, Colours, Rgb};
+use nethack::ruleset::Art;
+
+use crate::watch::canvas::{Canvas, Colours, Rgb, Shades};
 use crate::watch::ink::{DEAD, FAINT, GAME, GRASS, LIVE, TEXT};
+use crate::watch::parts::{large, tall};
 use crate::watch::story::{Fate, Slot, Story};
 
 pub const W: usize = 14;
@@ -155,11 +158,12 @@ fn highest(story: &Story) -> i16 {
         .unwrap_or(1)
 }
 
-/// Draws the picture of a step, from 0.
-pub fn draw(c: &mut Canvas, x: usize, y: usize, scale: usize, i: usize, story: &Story, colours: Colours) {
-    let now = story.done();
-    let begun = now >= i;
-    let bare = Dot::Bare(if now == i || i == 0 {
+/// Draws the picture of a leg, or its number where there is none.
+pub fn draw(c: &mut Canvas, x: usize, y: usize, scale: usize, i: usize, story: &Story, shades: Shades) {
+    let colours = shades.colours;
+    let (now, ended) = (story.leg() == i, story.ended(i));
+    let begun = now || ended.is_some();
+    let bare = Dot::Bare(if now || i == 0 {
         Rgb(66, 76, 106)
     } else {
         Rgb(42, 49, 70)
@@ -177,8 +181,18 @@ pub fn draw(c: &mut Canvas, x: usize, y: usize, scale: usize, i: usize, story: &
         story.when("book"),
         story.when("amulet"),
     );
-    match i {
-        0 => dots(c, at, scale, colours, &HERO, |ch, _| {
+    let Some(art) = story.legs()[i].art else {
+        let ink = match ended {
+            Some(_) => GAME,
+            None if now => LIVE,
+            None => FAINT,
+        };
+        let number = (i + 1).to_string();
+        let middle = (x + W * scale / 2, y + (H * scale - tall(2 * scale)) / 2);
+        return large(c, shades, middle, 2 * scale, &number, ink);
+    };
+    match art {
+        Art::Hero => dots(c, at, scale, colours, &HERO, |ch, _| {
             let (slot, ink) = match ch {
                 b'.' => return None,
                 // The nearest of sixteen to skin is red.
@@ -197,7 +211,7 @@ pub fn draw(c: &mut Canvas, x: usize, y: usize, scale: usize, i: usize, story: &
             let worn = story.worn.iter().rev().find(|(t, _)| t.slot == slot);
             Some(lit(ink, worn.map(|(_, since)| *since)))
         }),
-        1 => dots(c, at, scale, colours, &RELICS, |ch, _| {
+        Art::Relics => dots(c, at, scale, colours, &RELICS, |ch, _| {
             Some(match ch {
                 b'a' => lit(Rgb(214, 158, 62), bell),
                 b'A' => lit(Rgb(255, 214, 120), bell),
@@ -212,7 +226,7 @@ pub fn draw(c: &mut Canvas, x: usize, y: usize, scale: usize, i: usize, story: &
                 _ => return None,
             })
         }),
-        2 => dots(c, at, scale, colours, &AMULET, |ch, _| {
+        Art::Amulet => dots(c, at, scale, colours, &AMULET, |ch, _| {
             Some(match ch {
                 b'o' => lit(Rgb(214, 158, 62), amulet),
                 b'O' => lit(Rgb(255, 214, 120), amulet),
@@ -221,18 +235,18 @@ pub fn draw(c: &mut Canvas, x: usize, y: usize, scale: usize, i: usize, story: &
                 _ => return None,
             })
         }),
-        3 => {
+        Art::Climb => {
             // As high as the copy is that came furthest, and gold once the game is there.
             let from = f64::from(story.trail.iter().map(|(_, d)| *d).max().unwrap_or(50).max(2));
-            let up = match now {
-                3 => 1.0 - (f64::from(highest(story)).max(0.0) / from),
-                4.. => 1.0,
-                _ => 0.0,
+            let up = match ended {
+                Some(_) => 1.0,
+                None if now => 1.0 - (f64::from(highest(story)).max(0.0) / from),
+                None => 0.0,
             };
             let full = (16.0 * (1.0 - up)).floor().min(15.0);
             dots(c, at, scale, colours, &CLIMB, |ch, row| {
                 Some(match ch {
-                    b'#' if begun && row as f64 >= full => Dot::Done(if now > 3 { GAME } else { LIVE }),
+                    b'#' if begun && row as f64 >= full => Dot::Done(if ended.is_some() { GAME } else { LIVE }),
                     b'#' => bare,
                     b'g' if begun => Dot::Done(GRASS),
                     b'g' => bare,
@@ -242,12 +256,12 @@ pub fn draw(c: &mut Canvas, x: usize, y: usize, scale: usize, i: usize, story: &
                 })
             });
         }
-        _ => dots(c, at, scale, colours, &GODS, |ch, _| {
-            Some(match (ch, now) {
-                (b'.', _) => return None,
-                (b'S', 5) => lit(Rgb(255, 232, 150), story.won),
-                (b's', 5) => lit(GAME, story.won),
-                (b't', 4..) => Dot::Done(TEXT),
+        Art::Gods => dots(c, at, scale, colours, &GODS, |ch, _| {
+            Some(match ch {
+                b'.' => return None,
+                b'S' if ended.is_some() => lit(Rgb(255, 232, 150), ended),
+                b's' if ended.is_some() => lit(GAME, ended),
+                b't' if begun => Dot::Done(TEXT),
                 _ => bare,
             })
         }),
