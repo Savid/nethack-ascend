@@ -167,13 +167,14 @@ pub fn give_up_rights() -> Result<()> {
 pub fn running() -> Vec<i32> {
     let named = |pid: &i32| {
         let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
-        // Of one that plays as another group its player may not even see the terminal: `Attached::new` says so.
+        // Into one that plays as another group its player may not look: `Attached::new` says so. Nor into one that ends, which has no
+        // memory any more.
         // SAFETY: it takes nothing and cannot fail.
         let me = unsafe { libc::getuid() }.to_string();
         let mine = || status(*pid, "Uid:").is_some_and(|ids| ids.split_whitespace().next() == Some(&me));
         let there = match terminal(*pid) {
             Ok(at) => at.starts_with("/dev"),
-            Err(e) => e.kind() == ErrorKind::PermissionDenied && mine(),
+            Err(e) => e.kind() == ErrorKind::PermissionDenied && mine() && status(*pid, "VmSize:").is_some(),
         };
         name.starts_with("nethack") && there
     };
