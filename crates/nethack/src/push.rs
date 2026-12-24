@@ -518,7 +518,7 @@ pub async fn swim(g: &mut Game, to: Square, held: u16) -> Result<(), Halt> {
 }
 
 /// One move toward a thief or what he let fall.
-async fn after(g: &mut Game, at: Square, idle: u16) -> Result<(), Halt> {
+pub async fn after(g: &mut Game, at: Square, idle: u16) -> Result<(), Halt> {
     if g.state.at_special("water") {
         return swim(g, at, idle).await;
     }
@@ -558,7 +558,7 @@ pub async fn regain(g: &mut Game, idle: u16) -> Result<bool, Halt> {
     match (there, holder(s).map(|m| m.at)) {
         (Some(at), _) if at == s.hero.at => lift(g).await?,
         (Some(at), _) => after(g, at, idle).await?,
-        (None, Some(at)) => at_thief(g, at, idle).await?,
+        (None, Some(at)) => at_thief(g, at, idle, 0).await?,
         (None, None) => bide(g).await?,
     }
     Ok(true)
@@ -576,11 +576,11 @@ pub async fn bide(g: &mut Game) -> Result<(), Halt> {
     }
 }
 
-/// A death ray at the Amulet's thief, a blow, or a move to him.
-async fn at_thief(g: &mut Game, at: Square, idle: u16) -> Result<(), Halt> {
+/// A death ray at whoever has what the hero is after, if more than `keep` are left, a blow, or a move to him.
+pub async fn at_thief(g: &mut Game, at: Square, idle: u16, keep: u32) -> Result<(), Halt> {
     let s = &g.state;
     match s.hero.at.toward(at).filter(|_| at.beside(s.hero.at)) {
-        _ if let Some(ray) = s.death_ray(at, 0) => g.keys(ray).await,
+        _ if let Some(ray) = s.death_ray(at, keep) => g.keys(ray).await,
         Some(dir) => strike(g, dir, 4).await,
         None => after(g, at, idle).await,
     }
@@ -595,7 +595,7 @@ pub async fn ward(g: &mut Game, fights: bool) -> Result<bool, Halt> {
     if s.death_ray(at, 0).is_none() && !(fights && at.beside(s.hero.at)) {
         return Ok(false);
     }
-    at_thief(g, at, 0).await?;
+    at_thief(g, at, 0, 0).await?;
     Ok(true)
 }
 

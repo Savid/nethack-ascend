@@ -182,7 +182,7 @@ fn dry_ground(s: &State) -> Option<Square> {
 fn drum_square(s: &State, wet_too: bool) -> Option<Square> {
     let level = s.level().filter(|l| l.special == "wizard1")?;
     // Until enough was seen to tell which way the tower lies, he may be at one of four squares two apart.
-    let fits = published::fitting(&level.special, |q| {
+    let fits = published::fitting(&level.special, level.entry, |q| {
         Some(level.terrain(q)).filter(|t| *t != Terrain::Unseen)
     });
     let around = published::places(&fits, "board");

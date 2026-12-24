@@ -113,14 +113,15 @@ fn against(drawn: Terrain, seen: Terrain) -> u32 {
     }
 }
 
-/// The ways the level of this name may lie, by what was seen of it: more than one until something seen tells them apart. None is
-/// ruled out for squares that differ by chance. Several maps go by one name, such as Medusa's.
-pub fn fitting(name: &str, seen: impl Fn(Square) -> Option<Terrain>) -> Vec<Laid> {
-    fit(name, seen).0
+/// The ways the level of this name may lie, by where the hero came in, if the map says where that is, and by what was seen of it:
+/// more than one until something seen tells them apart. None is ruled out for squares that differ by chance. Several maps go by one
+/// name, such as Medusa's.
+pub fn fitting(name: &str, entry: Square, seen: impl Fn(Square) -> Option<Terrain>) -> Vec<Laid> {
+    fit(name, Some(entry), seen).0
 }
 
 /// Those, and how much of what was seen tells against the best.
-fn fit(name: &str, seen: impl Fn(Square) -> Option<Terrain>) -> (Vec<Laid>, u32) {
+fn fit(name: &str, entry: Option<Square>, seen: impl Fn(Square) -> Option<Terrain>) -> (Vec<Laid>, u32) {
     let of = |m: &&Map| {
         m.name
             .strip_prefix(name)
@@ -130,11 +131,19 @@ fn fit(name: &str, seen: impl Fn(Square) -> Option<Terrain>) -> (Vec<Laid>, u32)
     let laid = MAPS.iter().filter(of).flat_map(|map| {
         ways(&map.sums[0]).flat_map(move |across| ways(&map.sums[1]).map(move |down| Laid { map, across, down }))
     });
+    let mut laid: Vec<Laid> = laid.collect();
+    // Earth's open squares are few and one in twenty of its rock is open too: by those alone copies took it for turned the wrong way,
+    // and ended walking at rock. She may be a step or two off by the time she looks.
+    let comes = |l: &Laid| l.places("arrival").any(|q| entry.is_some_and(|e| e.dist(q) <= 2));
+    if laid.iter().any(comes) {
+        laid.retain(comes);
+    }
     let seen: Vec<(Square, Terrain)> = (0..CELLS)
         .map(Square::of_cell)
         .filter_map(|s| Some((s, seen(s)?)))
         .collect();
     let told: Vec<(Laid, u32)> = laid
+        .into_iter()
         .map(|l| (l, seen.iter().map(|(s, t)| l.against(*s, *t)).sum()))
         .collect();
     let least = told.iter().map(|t| t.1).min().unwrap_or(0);
@@ -154,7 +163,7 @@ const SURE: usize = 40;
 
 /// How much was seen of what the map of a name draws, but for rock, and how much of all that was seen tells against it.
 fn told(name: &str, seen: impl Fn(Square) -> Option<Terrain>) -> Option<(usize, u32)> {
-    let (fits, least) = fit(name, &seen);
+    let (fits, least) = fit(name, None, &seen);
     let first = fits.first()?;
     let drawn = |s: &Square| seen(*s).is_some() && first.terrain(*s).is_some_and(|t| t != Terrain::Rock);
     Some(((0..CELLS).map(Square::of_cell).filter(drawn).count(), least))
