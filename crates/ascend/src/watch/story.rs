@@ -1026,6 +1026,10 @@ impl Story {
                 lowest: std::mem::replace(&mut self.lowest, way.lowest),
             };
             self.beside.insert(self.line, old);
+            // No more than eight games play at once, and those with the lowest numbers were lost longest ago.
+            while self.beside.len() > 8 {
+                self.beside.pop_first();
+            }
         }
         self.line = line;
         self.sets.iter_mut().for_each(|s| s.aside = s.line != line);
