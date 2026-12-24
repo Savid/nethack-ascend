@@ -19,19 +19,12 @@ pub const ROUTE: [(&str, &str); 12] = [
     ("ascension", "Back up"),
 ];
 
-/// What all of it is, the longest first.
-pub const WHOLE: [&str; 3] = [
-    "wins NetHack by taking the Amulet up to the gods. It tries everything in copies of the game, and goes on as one that worked",
-    "wins NetHack: it tries everything in copies of the game, and goes on as one that worked",
-    "tries things in copies, keeps one that worked",
-];
-
 /// What is tried or came about, and what that is good for.
 pub type Said = (&'static str, &'static str);
 
 pub const WON: Said = (
     "Won: the right god has the Amulet",
-    "The hero is made immortal for it. That is how NetHack is won.",
+    "The hero is made immortal for it, and NetHack is won.",
 );
 pub const RESTORED: Said = (
     "That went wrong: back to a save",
@@ -43,67 +36,59 @@ pub fn told(set: &Set, story: &Story) -> Said {
     match set.why {
         "fish" if set.keys.contains("#sit") => (
             "Sitting on a throne for a wish",
-            "A throne grants one about once in 39 sits. So many copies sit down, and the game goes on as one that got it.",
+            "It rarely grants one, so many copies sit down at once.",
         ),
         "fish" if set.keys.ends_with("qy") => (
             "Asking a fountain for a wish",
-            "Once in a great while a drink brings one. So many copies drink, and the game goes on as one that got it.",
+            "A drink rarely brings one, so many copies drink at once.",
         ),
         "fish" => (
             "Opening a bottle for a djinni",
-            "Now and then one comes out and grants a wish. So many copies open it, and the game goes on as one that got it.",
+            "One that comes out may grant a wish, so many copies open it at once.",
         ),
         "armor" => (
             "Making the armor stronger",
-            "The same scroll does more for some. Many copies read it, and the game goes on as the luckiest.",
+            "The same scroll does more for some copies than for others.",
         ),
-        "dig" => (
-            "Digging down",
-            "Copies dig first, and the game goes on as one that landed well.",
-        ),
-        "fight" => (
-            "Fighting what is in the way",
-            "Each copy fights with other luck. The game goes on as the one that came off best.",
-        ),
+        "dig" => ("Digging down", "Copies go first, to see where they land."),
+        "fight" => ("Fighting what is in the way", "Each copy fights with other luck."),
         "duel" if story.next() == Some("book") => (
             "Killing the Wizard of Yendor",
-            "He has the book that opens the way to the Amulet. The game goes on as a copy that killed him.",
+            "He has the book that opens the way to the Amulet.",
         ),
-        "duel" => (
+        "duel" if story.next() == Some("bell") => (
             "Fighting a boss",
-            "Each copy fights with other luck. The game goes on as one that won.",
+            "This one has the bell that opens the way to the Amulet.",
         ),
+        "duel" => ("Fighting a boss", "Each copy fights with other luck."),
         "Vlad" => (
             "Killing Vlad the Impaler",
-            "He has the candle holder that opens the way to the Amulet. The game goes on as a copy that killed him.",
+            "He has the candle holder that opens the way to the Amulet.",
         ),
-        "jump" | "amulet jump" => (
-            "Teleporting to another level",
-            "Each copy lands somewhere else. The game goes on as the one that landed best.",
-        ),
+        "jump" | "amulet jump" => ("Teleporting to another level", "Each copy lands somewhere else."),
         "invocation" => (
             "Opening the way to the last level",
             "The bell, the candles and the book, used on one secret spot, break the floor open.",
         ),
         "sanctum" => (
             "Stealing the Amulet",
-            "This is what it is all for. Each copy plays the whole raid on the temple that holds it.",
+            "Each copy plays the whole raid on the temple that holds it.",
         ),
         "climb" | "rise" | "stairs up" => (
             "Climbing out with the Amulet",
-            "Everything wants it back. Each copy plays the whole way up, then through four more worlds to the gods.",
+            "Each copy plays the whole way up, and everything there wants it back.",
         ),
         "planes" | "a look for the portal" => (
             "Crossing four more worlds",
-            "Earth, air, fire and water lie between the surface and the gods. Each copy looks for the way through.",
+            "Earth, air, fire and water lie between the surface and the gods.",
         ),
         "astral" => (
             "Running for the right altar",
-            "There are three, and one god is the right one. The copies run for all of them.",
+            "There are three, and only one is the right god's.",
         ),
         _ => (
             "Scouting ahead",
-            "Copies look around first. The game goes only where one of them came through.",
+            "Copies go first, and the game only where one came through.",
         ),
     }
 }
