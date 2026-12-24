@@ -148,7 +148,7 @@ fn draw(
         let mut keys = [0; 64];
         let keys = tty.read(&mut keys).map_or(&[][..], |n| &keys[..n]);
         let another = keys.iter().any(|key| matches!(key, b'\r' | b'\n'));
-        let (canvas, won) = {
+        let (mut canvas, won) = {
             let mut story = held(story);
             story.tick(began.elapsed().as_secs_f64());
             if let Some(shown) = shown.clone().filter(|_| another) {
@@ -158,7 +158,7 @@ fn draw(
             painter.hint(&story, &mut canvas);
             (canvas, story.won.is_some())
         };
-        let changed = canvas.draw(shown.as_ref(), painter.shades);
+        let changed = canvas.change(shown.as_mut(), painter.shades);
         if !changed.is_empty() && write(&mut tty, &format!("{BEGIN}{changed}{END}"), waits).is_err() {
             break;
         }
