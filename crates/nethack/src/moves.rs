@@ -283,7 +283,9 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         }
         let idle = tried.iter().filter(|t| **t == holds).count();
         tried.push(holds);
-        let slow = pit || caught || holds.2 == Terrain::Door(Door::Locked);
+        // A ghost that nobody saw broke off each stroke of a Knight's dig, which went on all the same.
+        let digs_on = g.state.view.messages.iter().any(|m| m.contains("You continue digging"));
+        let slow = pit || caught || digs_on || holds.2 == Terrain::Door(Door::Locked);
         if idle > if slow { 60 } else { 8 } {
             return Err(Stop::Stuck(format!("the walk to {what}")).into());
         }

@@ -63,6 +63,8 @@ pub struct Since<'a> {
     pub held: bool,
     /// Whether the hero lost HP.
     pub struck: bool,
+    /// Where the hands saw ground go blank within the request, as under a ghost.
+    pub blanks: &'a [Pos],
     /// Whether somebody was angered.
     pub anger: bool,
     /// The three gods of the hero's faith, each with its side.
@@ -239,7 +241,8 @@ impl Around {
                 let glyph = view.ch(at);
                 let shade = view.shade(at);
                 // A ghost and a shade are drawn as nothing at all.
-                let blank = glyph == ' ' && sighted && at.x + 1 < COLS as u8 && ground.open(square(at));
+                let ground_was = || ground.open(square(at)) || since.blanks.contains(&at);
+                let blank = glyph == ' ' && sighted && at.x + 1 < COLS as u8 && ground_was();
                 let is = (is_monster(glyph) && glyph != '~' || blank) && Some(at) != view.hero;
                 (is && !ground.statues.contains(&(at, glyph, shade))).then_some(Shown { at, glyph, shade })
             })

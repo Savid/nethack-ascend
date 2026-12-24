@@ -110,6 +110,7 @@ struct Late {
     fell: Vec<Species>,
     messages: Vec<String>,
     keys: String,
+    blanks: Vec<Pos>,
 }
 
 impl Late {
@@ -300,6 +301,14 @@ impl Eyes {
         self.late.bags |= pairs().any(|(verb, l)| "rqPWz".contains(verb) && self.pack.alike_in_bag(l));
         // Water or fire gets at what is in a bag, and a thief at the bag.
         self.late.bags |= reply.facts.msgs.iter().any(|m| m.contains("bag"));
+        let blank = |m: &&screen::types::Monster| m.glyph == ' ';
+        self.late.blanks = reply
+            .facts
+            .monsters
+            .iter()
+            .filter(blank)
+            .map(|m| Pos::new(m.y, m.x))
+            .collect();
         let view = term.view();
         let shows = view.phase() == Phase::Play && view.hero.is_some() && view.status.turn.is_some();
         self.late.pack |= touched || uses(&keys);
@@ -512,6 +521,7 @@ impl Eyes {
             fell: &late.fell,
             held,
             struck: self.now.hp < before.hp,
+            blanks: &late.blanks,
             anger: late.messages.iter().any(|m| ANGER.iter().any(|w| m.contains(w))),
             gods: &self.hero.gods,
         };
