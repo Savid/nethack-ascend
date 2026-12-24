@@ -52,6 +52,7 @@ themes! {
     classic,
     five,
     trip,
+    word,
 }
 
 /// The theme of that name.
