@@ -4,15 +4,12 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use async_trait::async_trait;
-use engine::vms::{Forked, Heard, Id, Labels, NewFork, NewSnapshot, NewVm, Output, Snapshot, VmError, Vms};
-use nethack::machine::{Seen, Step};
-use nethack::rules::Image;
+use engine::vms::{Fork, Id, VmError, Vms};
+use nethack::machine::{Reply, Step};
 use screen::types::ExitCode;
-use serde::Deserialize;
-use serde_json::json;
 use tokio::time::Instant;
 
 use crate::attach::{Attached, Theirs};
@@ -21,14 +18,11 @@ use crate::queue::{Queue, Rank};
 use crate::session::{Answer, Session};
 use crate::watch::{Teller, Who};
 
-/// A place's game; none before it is started.
+/// A place's game; none once another place has taken it.
 type Slot = Arc<Mutex<Option<Session>>>;
 
 struct Vm {
-    labels: Labels,
     game: Slot,
-    /// The last thing it was asked, and what it answered, which it says again when it is asked again.
-    last: Arc<Mutex<(String, Vec<u8>)>>,
     past: Arc<Mutex<Past>>,
     /// Its turn on this machine's cores: the first line before the forks made of it, and a game before its copies.
     rank: Rank,
@@ -87,26 +81,14 @@ fn refused(e: impl std::fmt::Display) -> VmError {
     VmError::Refused(e.to_string())
 }
 
-/// What the engine runs in a game's place. Here they are only words that [`Farm::exec`] knows.
-pub fn image() -> Image {
-    let word = |w: &str| vec![w.to_owned()];
-    Image {
-        snapshot: "new".to_owned(),
-        app: word("app"),
-        start: word("start"),
-        after_fork: word("tell-all"),
-        save: word("save"),
-        stop: word("stop"),
-        feed: "feed".to_owned(),
-        port: 0,
-    }
+fn gone(what: &str) -> VmError {
+    VmError::Gone(format!("{what} is deleted"))
 }
 
 #[derive(Clone)]
 pub struct Farm(Arc<Shared>);
 
 struct Shared {
-    image: Image,
     vms: Mutex<BTreeMap<Id, Vm>>,
     snapshots: Mutex<BTreeMap<Id, Slot>>,
     made: AtomicU64,
@@ -132,20 +114,6 @@ pub enum Shown {
 /// How long a picture stands at least.
 const STANDS: Duration = Duration::from_millis(50);
 
-/// What a game's place is asked to play.
-#[derive(Deserialize)]
-struct Asked {
-    id: String,
-    copy: bool,
-    steps: Vec<Requested>,
-}
-
-#[derive(Deserialize)]
-struct Requested {
-    request: String,
-    expect: Option<Seen>,
-}
-
 /// Plays one step, and says whether the run goes on: it ended as its copy saw it end or, where none did, whole.
 fn step(session: &mut Session, step: &Step) -> (Answer, bool) {
     let answer = session.call(&step.request);
@@ -160,7 +128,6 @@ impl Farm {
     /// Copies of `theirs`, `places` of which play at once.
     pub fn new(theirs: Arc<Theirs>, places: usize, shown: Shown, note: Arc<Note>, saves: bool) -> Farm {
         Farm(Arc::new(Shared {
-            image: image(),
             vms: Mutex::default(),
             snapshots: Mutex::default(),
             made: AtomicU64::new(0),
@@ -222,16 +189,18 @@ impl Farm {
 
     fn slot(&self, vm: &str) -> Result<Slot, VmError> {
         let vms = held(&self.0.vms);
-        let vm = vms.get(vm).ok_or_else(|| VmError::Gone(format!("{vm} is deleted")))?;
-        Ok(vm.game.clone())
+        Ok(vms.get(vm).ok_or_else(|| gone(vm))?.game.clone())
     }
 
-    fn add(&self, labels: Labels, game: Option<Session>, past: Past, rank: Rank, who: Option<Who>) -> Id {
+    fn kept(&self, snapshot: &str) -> Result<Slot, VmError> {
+        let kept = held(&self.0.snapshots).get(snapshot).cloned();
+        kept.ok_or_else(|| gone(snapshot))
+    }
+
+    fn add(&self, game: Session, past: Past, rank: Rank, who: Option<Who>) -> Id {
         let id = self.id("vm");
         let vm = Vm {
-            labels,
-            game: Arc::new(Mutex::new(game)),
-            last: Arc::default(),
+            game: Arc::new(Mutex::new(Some(game))),
             past: Arc::new(Mutex::new(past)),
             rank,
             who,
@@ -297,15 +266,20 @@ impl Farm {
         let place = self.0.cores.place(rank).await;
         self.work(move |_| {
             let _place = place;
-            work(held(&slot).as_mut().ok_or_else(|| refused("no game is started"))?)
+            work(held(&slot).as_mut().ok_or_else(|| refused("another took its game"))?)
         })
         .await
     }
 
     fn copies(&self, slot: &Slot, count: usize) -> Result<Vec<Session>, VmError> {
         let mut source = held(slot);
-        let source = source.as_mut().ok_or_else(|| refused("no game is started"))?;
+        let source = source.as_mut().ok_or_else(|| refused("another took its game"))?;
         source.fork(count).map_err(refused)
+    }
+
+    fn copy(&self, slot: &Slot) -> Result<Session, VmError> {
+        let copy = self.copies(slot, 1)?.pop();
+        copy.ok_or_else(|| refused("no copy was made"))
     }
 
     /// Plays `steps` in the game `id`, or takes the copy of it that has played them. Copies keep what they played.
@@ -380,82 +354,75 @@ impl Farm {
     }
 }
 
-/// The answers to a run in one: a line that tells how long each is, then their bytes.
-fn together(played: &[Answer]) -> Vec<u8> {
-    let head = played
-        .iter()
-        .map(|a| json!({"code": a.code, "stdout": a.out.len(), "stderr": 0, "rows": 0, "view": a.rows.len()}));
-    let mut all = json!({"steps": head.collect::<Vec<_>>()}).to_string().into_bytes();
-    all.push(b'\n');
-    for a in played {
-        all.extend_from_slice(&a.out);
-        all.extend_from_slice(&a.rows);
+impl From<Answer> for Reply {
+    fn from(answer: Answer) -> Reply {
+        Reply {
+            code: answer.code,
+            stdout: answer.out,
+            stderr: Vec::new(),
+            rows: answer.rows,
+        }
     }
-    all
 }
 
 #[async_trait]
 impl Vms for Farm {
-    async fn create(&self, vm: NewVm) -> Result<(Id, String), VmError> {
-        let game = if vm.snapshot == self.0.image.snapshot {
-            None
-        } else {
-            let kept = held(&self.0.snapshots).get(&vm.snapshot).cloned();
-            let kept = kept.ok_or_else(|| VmError::Gone(format!("{} is deleted", vm.snapshot)))?;
-            self.work(move |farm| farm.copies(&kept, 1)).await?.pop()
+    async fn begin(&self) -> Result<(Id, Vec<u8>), VmError> {
+        let game = self.work(|farm| farm.0.theirs.copy().map_err(refused)).await?;
+        let id = self.add(game, Past::default(), vec![0], None);
+        // A request that is refused, and plays nothing: its answer brings the view alone.
+        let (farm, vm) = (self.clone(), id.clone());
+        let view = move |session: &mut Session| {
+            let view = session.call("{}").rows;
+            farm.shows(&vm, session);
+            Ok(view)
         };
-        let id = self.add(vm.labels, game, Past::default(), vec![0], None);
-        Ok((id, "here".to_owned()))
+        let view = self.within(&id, view).await?;
+        Ok((id, view))
     }
 
-    async fn fork(&self, fork: NewFork) -> Result<Forked, VmError> {
-        let slot = self.slot(&fork.vm)?;
-        // One that is told all plays on as a line of its own. The others are copies.
-        let after = !fork.after.is_empty();
+    async fn restore(&self, snapshot: &str) -> Result<Id, VmError> {
+        let kept = self.kept(snapshot)?;
+        let mut game = self.work(move |farm| farm.copy(&kept)).await?;
+        game.tell_all();
+        Ok(self.add(game, Past::default(), vec![0], None))
+    }
+
+    async fn fork(&self, vm: &str, count: usize, what: Fork) -> Result<Vec<Id>, VmError> {
+        let slot = self.slot(vm)?;
         let (source, rank, before) = {
             let mut vms = held(&self.0.vms);
-            let vm = vms.get_mut(&fork.vm);
-            let vm = vm.ok_or_else(|| VmError::Gone(format!("{} is deleted", fork.vm)))?;
+            let vm = vms.get_mut(vm).ok_or_else(|| gone(vm))?;
             let before = vm.forked;
-            vm.forked += fork.count as u32;
+            vm.forked += count as u32;
             (vm.past.clone(), vm.rank.clone(), before)
         };
         let games = self.work(move |farm| {
-            let mut games = farm.copies(&slot, fork.count)?;
-            if after {
+            let mut games = farm.copies(&slot, count)?;
+            if matches!(what, Fork::Games) {
                 games.iter_mut().for_each(Session::tell_all);
             }
             Ok((games, held(&source).asked))
         });
         let (games, asked) = games.await?;
-        let part = self.teller().zip(fork.share.as_ref());
-        let first = part.map(|(teller, share)| teller.made(&fork.vm, share));
+        let first = match what {
+            Fork::Copies(Some(share)) => self.teller().map(|teller| teller.made(vm, &share)),
+            _ => None,
+        };
         let add = |(i, game)| {
             let nth = before + i as u32 + 1;
             // A fork that plays on beside its line does so behind it.
-            let rank = if after {
-                vec![rank[0] + nth]
-            } else {
-                [&rank[..], &[nth]].concat()
+            let (rank, of) = match what {
+                Fork::Games => (vec![rank[0] + nth], None),
+                Fork::Copies(_) => ([&rank[..], &[nth]].concat(), Some((vm.to_owned(), asked))),
             };
-            let past = Past {
-                of: (!after).then(|| (fork.vm.clone(), asked)),
-                ..Past::default()
-            };
-            let who = first.map(|(set, from)| (set, from + i));
-            self.add(fork.labels.clone(), Some(game), past, rank, who)
+            let past = Past { of, ..Past::default() };
+            self.add(game, past, rank, first.map(|(set, from)| (set, from + i)))
         };
-        Ok(Forked {
-            ids: games.into_iter().enumerate().map(add).collect(),
-            operation: String::new(),
-        })
+        Ok(games.into_iter().enumerate().map(add).collect())
     }
 
-    async fn landed(&self, _: &Forked) -> Result<(), VmError> {
-        Ok(())
-    }
-
-    async fn delete(&self, vm: &str) -> Result<(), VmError> {
+    async fn delete(&self, vm: &str) {
         let gone = {
             let mut vms = held(&self.0.vms);
             let gone = vms.remove(vm);
@@ -477,87 +444,18 @@ impl Vms for Farm {
             }
         };
         // The game's process ends with it.
-        self.work(move |_| {
-            drop(gone);
-            Ok(())
-        })
-        .await
+        let _ = tokio::task::spawn_blocking(|| drop(gone)).await;
     }
 
-    async fn extend(&self, _: &str, _: &str, _: SystemTime) -> Result<(), VmError> {
-        Ok(())
-    }
-
-    async fn list(&self, labels: &Labels) -> Result<Vec<(Id, String)>, VmError> {
-        let vms = held(&self.0.vms);
-        let ours = |has: &Labels| labels.iter().all(|(k, v)| has.get(k) == Some(v));
-        Ok(vms
-            .iter()
-            .filter(|(_, vm)| ours(&vm.labels))
-            .map(|(id, vm)| (id.clone(), vm.labels.get("owner").cloned().unwrap_or_default()))
-            .collect())
-    }
-
-    async fn exec(&self, vm: &str, _: &str, argv: &[String]) -> Result<Output, VmError> {
-        let image = &self.0.image;
-        let said = |stdout: String| Output {
-            stdout: stdout.into_bytes(),
-            ..Output::default()
-        };
-        if *argv == image.app {
-            return Ok(said(self.0.theirs.app()));
-        }
-        let slot = self.slot(vm)?;
-        if *argv == image.start {
-            let start = move |farm: &Farm| {
-                *held(&slot) = Some(farm.0.theirs.copy().map_err(refused)?);
-                Ok(Output::default())
-            };
-            return self.work(start).await;
-        }
-        if *argv == image.after_fork || *argv == image.stop {
-            let gone = self.moves(vm);
-            tokio::task::spawn_blocking(|| drop(gone));
-        }
-        if *argv == image.after_fork {
-            let tell = |session: &mut Session| {
-                session.tell_all();
-                Ok(Output::default())
-            };
-            return self.within(vm, tell).await;
-        }
-        if *argv == image.save && self.0.saves {
-            let save = move |session: &mut Session| session.save().map(said).map_err(refused);
-            return self.within(vm, save).await;
-        }
-        if argv.last() == Some(&image.feed) {
-            // Nothing here writes one.
-            return Ok(said("0000000001.ndjson\n0\n".to_owned()));
-        }
-        // What is left waits for the game's place, or tidies up in it.
-        Ok(Output::default())
-    }
-
-    async fn ask(&self, vm: &str, _: u16, request: &[u8]) -> Result<(Vec<u8>, Heard), VmError> {
-        let asked: Asked = serde_json::from_slice(request).map_err(refused)?;
-        let began = Instant::now();
-        let (last, past) = {
+    async fn run(&self, vm: &str, steps: Vec<Step>) -> Result<Vec<Reply>, VmError> {
+        let past = {
             let vms = held(&self.0.vms);
-            let vm = vms.get(vm).ok_or_else(|| VmError::Gone(format!("{vm} is deleted")))?;
-            (vm.last.clone(), vm.past.clone())
+            vms.get(vm).ok_or_else(|| gone(vm))?.past.clone()
         };
         let (farm, id) = (self.clone(), vm.to_owned());
-        let answer = self.within(vm, move |session| {
-            let mut last = held(&last);
-            if last.0 == asked.id {
-                return Ok(last.1.clone());
-            }
-            let steps = asked.steps.into_iter().map(|r| Step {
-                request: r.request,
-                expect: r.expect,
-            });
-            let played = farm.play(&id, &past, session, steps.collect());
-            if !asked.copy {
+        let played = self.within(vm, move |session| {
+            let played = farm.play(&id, &past, session, steps);
+            if held(&past).of.is_none() {
                 match played.last() {
                     Some(last) if last.code == ExitCode::Over as i32 => {
                         if let Some(mut eve) = session.eve() {
@@ -571,43 +469,36 @@ impl Vms for Farm {
                     _ => farm.shows(&id, session),
                 }
             }
-            let answer = together(&played);
-            *last = (asked.id, answer.clone());
-            Ok(answer)
+            Ok(played)
         });
-        let answer = answer.await?;
-        let heard = Heard {
-            first: began.elapsed(),
-            ..Heard::default()
-        };
-        Ok((answer, heard))
+        Ok(played.await?.into_iter().map(Reply::from).collect())
     }
 
-    async fn read(&self, _: &str, _: &str, _: u64) -> Result<Option<Vec<u8>>, VmError> {
-        Ok(None)
-    }
-
-    async fn snapshot(&self, new: NewSnapshot) -> Result<Snapshot, VmError> {
-        let slot = self.slot(&new.vm)?;
-        let game = self.work(move |farm| farm.copies(&slot, 1)).await?.pop();
+    async fn snapshot(&self, vm: &str) -> Result<Id, VmError> {
+        let slot = self.slot(vm)?;
+        let game = self.work(move |farm| farm.copy(&slot)).await?;
         let id = self.id("snapshot");
-        held(&self.0.snapshots).insert(id.clone(), Arc::new(Mutex::new(game)));
-        Ok(Snapshot {
-            operation: id.clone(),
-            id,
+        held(&self.0.snapshots).insert(id.clone(), Arc::new(Mutex::new(Some(game))));
+        Ok(id)
+    }
+
+    async fn save(&self, snapshot: &str) -> Result<Reply, VmError> {
+        if !self.0.saves {
+            return Ok(Reply::default());
+        }
+        let kept = self.kept(snapshot)?;
+        let save = move |_: &Farm| match held(&kept).as_mut() {
+            Some(game) => game.save().map_err(refused),
+            None => Err(gone("its game")),
+        };
+        Ok(Reply {
+            stdout: self.work(save).await?.into_bytes(),
+            ..Reply::default()
         })
     }
 
-    async fn stored(&self, _: &Snapshot) -> Result<(), VmError> {
-        Ok(())
-    }
-
-    async fn drop_snapshot(&self, id: &str) -> Result<(), VmError> {
-        let gone = held(&self.0.snapshots).remove(id);
-        self.work(move |_| {
-            drop(gone);
-            Ok(())
-        })
-        .await
+    async fn forget(&self, snapshot: &str) {
+        let gone = held(&self.0.snapshots).remove(snapshot);
+        let _ = tokio::task::spawn_blocking(|| drop(gone)).await;
     }
 }

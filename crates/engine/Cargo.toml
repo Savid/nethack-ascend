@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 async-trait.workspace = true
 futures.workspace = true
-jiff.workspace = true
 nethack.workspace = true
 rand.workspace = true
 serde.workspace = true

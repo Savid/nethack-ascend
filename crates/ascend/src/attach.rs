@@ -9,7 +9,6 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use nethack::image::Character;
-use serde_json::json;
 
 use crate::eyes::Memory;
 use crate::game::{Dir, Game, Kept, Wires, lay_out};
@@ -46,12 +45,6 @@ impl Theirs {
             game: Mutex::new(game),
             hero,
         })
-    }
-
-    /// Who the hero is, as the rules read it.
-    pub fn app(&self) -> String {
-        let header = json!({"k": "hdr", "character": self.hero});
-        format!("{header}\n{}\n", json!({"k": "symbols"}))
     }
 
     /// Whom the hero plays for.

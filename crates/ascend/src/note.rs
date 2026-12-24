@@ -6,8 +6,9 @@ use std::fmt::Write;
 use std::io::Result;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
-use engine::log::{Body, Row};
+use engine::log::Row;
 use serde::Deserialize;
 
 use crate::fetch::home;
@@ -23,8 +24,8 @@ struct Stood {
     last: Standing,
     /// The furthest it came, and when.
     best: Standing,
-    since: i64,
-    now: i64,
+    since: Duration,
+    now: Duration,
     /// How many sets of copies were made, by what for, and how many copies those were.
     sets: BTreeMap<String, usize>,
     made: usize,
@@ -74,14 +75,10 @@ impl Note {
     }
 
     /// Takes in what the engine tells of the attempt.
-    pub fn hears(&self, rows: &[Row]) {
+    pub fn hears(&self, row: &Row) {
         let mut s = self.stood();
-        for one in rows {
-            if let Body::Event { kind, row, .. } = &one.body {
-                s.now = one.at.as_millisecond();
-                s.hears(&one.unit, kind, row);
-            }
-        }
+        s.now = row.at;
+        s.hears(&row.unit, row.kind, &row.row);
     }
 
     /// A copy's hero died, by these words of the game.
@@ -104,7 +101,7 @@ impl Note {
         line("hero", hero.to_owned());
         line("stands at", s.last.summary.clone());
         line("furthest", s.best.summary.clone());
-        line("no further", format!("for {} s", (s.now - s.since) / 1000));
+        line("no further", format!("for {} s", (s.now - s.since).as_secs()));
         line("copies", format!("{} since then, in sets{}", s.made, counted(&s.sets)));
         line(
             "died",
