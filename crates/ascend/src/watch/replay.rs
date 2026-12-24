@@ -23,6 +23,10 @@ impl Film {
     pub fn new(text: String, speed: f64) -> Result<Film> {
         let (hero, mut told) = record::read(text)?;
         told.iter_mut().for_each(|(at, _)| *at /= speed);
+        // The last that is told of a win is what it took.
+        let won = told.iter().rev().find(|(_, event)| matches!(event, Event::Won));
+        let won = won.map(|(at, _)| (*at, Event::Won));
+        told.extend(won);
         Ok(Film { hero, told })
     }
 
@@ -80,11 +84,12 @@ pub fn play(file: &Path, theme: &Named, speed: f64, at: Option<f64>) -> Result<(
         match event {
             // The last thing that is told of a run is how it ended.
             Event::Over(why) => lost = Some(Error::other(why)),
-            Event::Won => lost = None,
-            event => watch.teller.repeat(at, event),
-        }
-        if lost.is_none() {
-            break;
+            event => {
+                if matches!(event, Event::Won) {
+                    lost = None;
+                }
+                watch.teller.repeat(at, event);
+            }
         }
     }
     print!("{}", watch.close(took, lost.as_ref()));

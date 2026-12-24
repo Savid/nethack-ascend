@@ -9,7 +9,11 @@ case $machine in
 	exit 1
 	;;
 esac
-curl -fL --progress-bar "https://github.com/Savid/nethack-ascend/releases/latest/download/$file" -o ascend.part
+if ! curl -fL --progress-bar "https://github.com/Savid/nethack-ascend/releases/latest/download/$file" -o ascend.part; then
+	rm -f ascend.part
+	if [ -e ascend ]; then echo "The newest ascend could not be fetched. The one that is here is still $(./ascend --version)" >&2; fi
+	exit 1
+fi
 chmod +x ascend.part
 mv ascend.part ascend
-echo "Here it is. Start it with ./ascend"
+echo "Here is $(./ascend --version). Start it with ./ascend"

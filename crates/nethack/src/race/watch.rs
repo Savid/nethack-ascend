@@ -78,9 +78,6 @@ pub struct Course {
     strongest: i32,
     highest: u8,
     pub trouble: Option<Trouble>,
-    /// Whether it put its bag down and could not lift it again.
-    #[serde(default)]
-    pub bagless: bool,
     /// Whether other seats keep its hero too.
     #[serde(default)]
     pub shared: bool,
@@ -136,7 +133,6 @@ impl Course {
             strongest: state.course.strongest.max(state.hero.hp_max),
             highest: state.course.highest.max(state.hero.xl),
             trouble: None,
-            bagless: false,
             shared: false,
             armed: false,
         }
@@ -354,7 +350,7 @@ impl State {
         if h.load == Load::Overloaded && !self.overborne() {
             return Some("a load it cannot move under".to_owned());
         }
-        if self.course.bagless && self.pack.bag().is_none() {
+        if self.pack.bag().is_none() && self.laid.iter().any(|(_, i)| i.kind == Kind::BAG_OF_HOLDING) {
             return Some("its bag was too heavy to lift again".to_owned());
         }
         // A Barbarian's 59 potions broke on the hot ground of the Sanctum as she laid them down. Two seats went on from there, and walked

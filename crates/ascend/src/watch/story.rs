@@ -319,7 +319,10 @@ pub struct Story {
     pub kept: usize,
     /// What killed the last one that the game named a killer of.
     pub killer: Option<(String, f64)>,
+    /// When it was won. All that moves at the end counts from then.
     pub won: Option<f64>,
+    /// What the win took, which is told a moment after it.
+    took: Option<f64>,
     /// How the hero died, till another one plays on.
     pub fell: Option<String>,
     /// When all was over without a win, and why.
@@ -440,8 +443,14 @@ impl Story {
         Some(self.clock(ended) - self.clock(before.fold(0.0, f64::max)))
     }
 
-    /// How late a time of the story was for the game itself. Themes move by the story's time, and this is what they write.
+    /// How late a time of the story was for the game itself. Themes move by the story's time, and this is what they write. After a win
+    /// it runs on till it is told what that took.
     pub fn clock(&self, at: f64) -> f64 {
+        let at = match self.took {
+            _ if self.won != Some(at) => at,
+            Some(took) => return took,
+            None => self.now,
+        };
         let shown = self.slowed.partition_point(|(shown, _)| *shown <= at);
         match self.slowed.get(shown.saturating_sub(1)) {
             Some((_, own)) => *own,
@@ -466,10 +475,11 @@ impl Story {
 
     /// Takes what happened at one of the game's own times, and is shown only now.
     pub fn take_late(&mut self, now: f64, own: f64, event: Event) {
-        if self.over().is_none() {
-            self.slowed.push((now, own));
-            self.take(now, event);
+        if self.over().is_some() {
+            return self.take(own, event);
         }
+        self.slowed.push((now, own));
+        self.take(now, event);
     }
 
     /// When the leg that goes on began: with the end of the last before it.
@@ -716,10 +726,13 @@ impl Story {
     }
 
     /// The copies that play, or did a moment ago: most sets are over before anybody could read their number. With each comes whether
-    /// it is on the game's own map.
+    /// it is on the game's own map. After a win none does.
     pub fn at_play(&self) -> impl Iterator<Item = bool> {
         let short = |s: &Set| s.ended.is_some_and(|t| self.now - t < 0.3);
-        let sets = self.sets.iter().filter(move |s| s.ended.is_none() || short(s));
+        let sets = self
+            .sets
+            .iter()
+            .filter(move |s| self.won.is_none() && (s.ended.is_none() || short(s)));
         sets.flat_map(move |s| {
             let plays = move |c: &&Copy| c.fate == Fate::Playing || short(s) && c.screen.is_some();
             let here = |c: &Copy| !s.aside && c.stayed && c.stand.level == self.game.level;
@@ -787,9 +800,8 @@ impl Story {
 
     pub fn take(&mut self, at: f64, event: Event) {
         if self.over().is_some() {
-            // It stops at what is said at last to have been the time.
             if self.won.is_some() && matches!(event, Event::Won) {
-                self.won = Some(at);
+                self.took = Some(at);
             }
             return;
         }

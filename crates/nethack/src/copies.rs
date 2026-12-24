@@ -67,6 +67,15 @@ impl Game {
         T: Send + 'static,
         F: for<'g> Fn(usize, &'g mut Game) -> BoxFuture<'g, Result<T, Halt>> + Send + Sync + 'static,
     {
+        self.copies_from(0, n, why, leg)
+    }
+
+    /// The same for the part of a set that begins with its copy `from`.
+    pub fn copies_from<T, F>(&self, from: usize, n: usize, why: &'static str, leg: F) -> Copies<T>
+    where
+        T: Send + 'static,
+        F: for<'g> Fn(usize, &'g mut Game) -> BoxFuture<'g, Result<T, Halt>> + Send + Sync + 'static,
+    {
         let (leg, stands) = (Arc::new(leg), Arc::new(self.state.clone()));
         let forks = self.machine().fork(n.min(self.machine().room(why)), why);
         let mut coming = Vec::with_capacity(forks.len());
@@ -93,7 +102,7 @@ impl Game {
                 came.await.ok()
             }) as BoxFuture<'static, _>
         };
-        let playing: FuturesUnordered<_> = forks.into_iter().enumerate().map(play).collect();
+        let playing: FuturesUnordered<_> = (from..).zip(forks).map(play).collect();
         Copies {
             forked: playing.len(),
             came: 0,
@@ -147,7 +156,9 @@ impl<T> Copies<T> {
     fn landed(&mut self, came: bool) {
         self.came += usize::from(came);
         self.forked -= usize::from(!came);
-        if self.came > 0 && 4 * self.came >= 3 * self.forked && self.took.is_none() {
+        // Of three or five one that never answers is less than a quarter.
+        let enough = 4 * self.came >= 3 * self.forked || self.forked >= 3 && self.came + 1 >= self.forked;
+        if self.came > 0 && enough && self.took.is_none() {
             self.took = Some(self.clock.now().saturating_sub(self.began));
             self.pace();
         }
@@ -194,27 +205,40 @@ impl<T> Copies<T> {
 
     /// The copy to play. It is known as soon as one is good enough, not when the slowest lands. On a tie the lowest index
     /// stands, so the order they land in changes nothing.
-    pub async fn best(mut self, mut judge: impl FnMut(&Tried<T>) -> Verdict) -> Option<Tried<T>> {
-        let mut best: Option<(i64, Tried<T>)> = None;
+    pub async fn best(self, judge: impl FnMut(&Tried<T>) -> Verdict) -> Option<Tried<T>> {
+        let mut best = None;
+        self.better(&mut best, judge).await;
+        best.map(|(_, t)| t)
+    }
+
+    /// Puts it in `best`, where a part of the set before this one may have left one. Says whether it is good enough.
+    pub async fn better(
+        mut self,
+        best: &mut Option<(i64, Tried<T>)>,
+        mut judge: impl FnMut(&Tried<T>) -> Verdict,
+    ) -> bool {
         let n = self.len();
         while let Some(t) = self.next().await {
             // One that never answers held a Tourist over a scroll for 45 s, none of the others being worth playing.
-            if 8 * self.len() <= n {
+            if 8 * self.len() <= n || n >= 3 && self.len() <= 1 {
                 self.hurry();
             }
             match judge(&t) {
-                Verdict::Take => return Some(t),
+                Verdict::Take => {
+                    *best = Some((i64::MAX, t));
+                    return true;
+                }
                 Verdict::Never => {}
                 Verdict::Worth(score) => {
                     let beats = |(s, b): &(i64, Tried<T>)| score > *s || score == *s && t.index < b.index;
                     if best.as_ref().is_none_or(beats) {
-                        best = Some((score, t));
+                        *best = Some((score, t));
                     }
                     self.hurry();
                 }
             }
         }
-        best.map(|(_, t)| t)
+        false
     }
 }
 

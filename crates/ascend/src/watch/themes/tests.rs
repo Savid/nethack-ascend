@@ -410,6 +410,24 @@ fn it_ends_on_what_happened() {
     }
 }
 
+/// An end is told of twice, as it comes and with the time that all of it took. Nothing on the screen starts anew by the second.
+#[test]
+fn it_ends_only_once() {
+    let ends = [|| Event::Won, || Event::Over("the time was up".to_owned())];
+    for (theme, end) in ALL.iter().flat_map(|theme| ends.map(|end| (theme, end))) {
+        for (w, h) in [(80, 24), (100, 40), (142, 42), (200, 50)] {
+            let (mut story, mut painter) = (on(&ANY, ANY.legs.len() - 1), Painter::new(theme, BEST));
+            let later = TOOK + 0.4;
+            let [once, twice] = [TOOK, later].map(|at| {
+                story.take(at, end());
+                story.tick(later);
+                painter.draw(&story, w, h).lines(BEST)
+            });
+            assert!(once == twice, "{} at {w}x{h}", theme.name);
+        }
+    }
+}
+
 /// A run that was not won ends on a page of its own, whatever the theme and the ruleset: how the hero died, or why else it was over, and
 /// how far it came. No number on it is made up.
 #[test]

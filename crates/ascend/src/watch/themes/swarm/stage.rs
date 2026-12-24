@@ -18,6 +18,42 @@ pub struct Stage {
     before: Option<(Canvas, f64)>,
 }
 
+/// How the screens of the copies stand: where they begin, how many in how many rows, and how large each is.
+struct Tiles {
+    left: usize,
+    across: usize,
+    down: usize,
+    w: usize,
+    h: usize,
+}
+
+impl Tiles {
+    fn places(&self) -> usize {
+        self.across * self.down
+    }
+}
+
+/// Of many copies twelve are seen, and of few the more of each.
+fn tiles(set: &Set) -> Tiles {
+    if set.copies.len() > 6 {
+        Tiles {
+            left: 0,
+            across: 4,
+            down: 3,
+            w: 20,
+            h: 7,
+        }
+    } else {
+        Tiles {
+            left: 1,
+            across: 3,
+            down: 2,
+            w: 26,
+            h: 11,
+        }
+    }
+}
+
 impl Stage {
     /// The game, or the copies that it waits for. One goes over into the other.
     pub fn draw(&mut self, c: &mut Canvas, x: usize, y: usize, framed: bool, story: &Story) {
@@ -66,7 +102,7 @@ impl Stage {
     /// Who is on screen: those that play, the furthest first. One that ended stays for a moment, for its end to be seen.
     fn casting(&mut self, set: &Set, story: &Story) {
         const LEAVES: f64 = 1.1;
-        const PLACES: usize = 6;
+        let places = tiles(set).places();
         let copy = |who: &Who| set.copies.get(who.1).filter(|_| who.0 == set.id);
         self.cast
             .retain(|(who, _)| copy(who).is_some_and(|k| k.fate == Fate::Playing || story.now - k.since < LEAVES));
@@ -75,15 +111,13 @@ impl Stage {
             .collect();
         waiting.retain(|i| !self.cast.iter().any(|(who, _)| who.1 == *i));
         waiting.sort_by_key(|i| (set.copies[*i].stand.depth, *i));
-        for i in waiting.into_iter().take(PLACES.saturating_sub(self.cast.len())) {
+        for i in waiting.into_iter().take(places.saturating_sub(self.cast.len())) {
             self.cast.push(((set.id, i), story.now));
         }
     }
 
     fn several(&self, c: &mut Canvas, (x, y): (usize, usize), set: &Set, story: &Story) {
-        const ACROSS: usize = 3;
-        const W: usize = 26;
-        const H: usize = 11;
+        let tiles = tiles(set);
         let line = format!(
             "{} of {} copies play now, {} have died, {} still to go",
             set.count(Fate::Playing),
@@ -95,8 +129,18 @@ impl Stage {
         c.text(x + 1, y + 1, "The game goes on as the first that makes it.", FAINT);
         for (place, ((_, i), since)) in self.cast.iter().enumerate() {
             let copy = &set.copies[*i];
-            let (x, y) = (x + 1 + place % ACROSS * W, y + 2 + place / ACROSS * H);
-            window(c, Area::new(x, y, W, H), story, copy, *i + 1, story.now - since);
+            let (x, y) = (
+                x + tiles.left + place % tiles.across * tiles.w,
+                y + 2 + place / tiles.across * tiles.h,
+            );
+            window(
+                c,
+                Area::new(x, y, tiles.w, tiles.h),
+                story,
+                copy,
+                *i + 1,
+                story.now - since,
+            );
         }
     }
 }

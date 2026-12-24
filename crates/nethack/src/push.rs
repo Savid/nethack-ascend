@@ -264,7 +264,7 @@ pub fn held(s: &State) -> bool {
     s.pack.items.iter().any(grips) || rings.len() == 2 && rings.iter().all(|i| i.cursed())
 }
 
-const HANDS: Worn = Worn(Worn::LEFT_RING.0 | Worn::RIGHT_RING.0);
+pub const HANDS: Worn = Worn(Worn::LEFT_RING.0 | Worn::RIGHT_RING.0);
 
 pub fn gloves(i: &Item) -> bool {
     i.on() && i.kind.info().slot == Some(Slot::Gloves)
@@ -315,7 +315,6 @@ impl State {
     /// quarter. Nothing else makes a hero Overtaxed. It then has to put the bag down and open it, which takes a hand, a clear
     /// head and firm ground. Nobody beside it takes the bag, which lies under it.
     pub fn overborne(&self) -> bool {
-        let lifts = |i: &Item| i.is(Kind::SCR_REMOVE_CURSE, Bless::Blessed);
         let hexed = match self.hero.load {
             Load::Overtaxed | Load::Overloaded => {
                 let sinks = self.hero.floats() && drowns(self.underfoot());
@@ -342,12 +341,23 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
         return Ok(());
     };
     let relieved = relieve(g, &bag).await;
-    g.state.course.bagless = g.state.pack.bag().is_none();
-    if g.state.course.bagless {
+    if g.state.pack.bag().is_none() {
         relieved?;
         return Err(Stop::Stuck("lifting its bag again".to_owned()).into());
     }
-    lift_curses(g).await?;
+    // One that is not blessed lifts the curse only of what she wears or wields. The blessed ones had gone with the cursed bag, a Monk
+    // read such a one, and was borne down again as his potions went back in.
+    let scroll = g.state.pack.items.iter().find(|i| lifts(i)).map(|i| i.bless);
+    let bag = g.state.pack.bag().and_then(|b| b.letter);
+    if let Some(l) = bag.filter(|_| scroll == Some(Bless::Uncursed)) {
+        let weapon = g.state.pack.wielded().and_then(|w| w.letter);
+        g.keys(format!("w{l}")).await?;
+        let lifted = lift_curses(g).await;
+        g.keys(format!("w{}", weapon.unwrap_or('-'))).await?;
+        lifted?;
+    } else {
+        lift_curses(g).await?;
+    }
     pick_up(g, &["potion", "scroll"]).await?;
     bear(g).await?;
     shelter(g).await?;

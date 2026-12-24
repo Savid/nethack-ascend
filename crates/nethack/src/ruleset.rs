@@ -41,6 +41,17 @@ pub struct Leg {
     pub art: Option<Art>,
 }
 
+impl Leg {
+    /// All that is reached on the way through it.
+    pub fn goals(&self) -> impl Iterator<Item = Goal> {
+        let ends = match self.ends {
+            Ends::With(goals) => goals,
+            Ends::Out => &[],
+        };
+        self.steps.iter().map(|(goal, _)| *goal).chain(ends.iter().copied())
+    }
+}
+
 /// What ends a [`Leg`]. A win ends all of them.
 pub enum Ends {
     /// All of these are reached.
