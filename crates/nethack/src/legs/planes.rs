@@ -5,7 +5,7 @@
 //! walked unseen with the ring of conflict on. The last is not begun with it: the guardian Angel would turn on the hero.
 
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use std::collections::{BTreeSet, BinaryHeap};
 use std::sync::{Arc, PoisonError};
 
 use crate::data::{Class, Kind, Slot, Species};
@@ -57,20 +57,17 @@ pub async fn cross(g: &mut Game) -> Result<(), Halt> {
         course.failed = course.failed.saturating_add(course.short.into());
         came
     } else if blank(&g.state) {
-        let plane = g.state.depth();
         // Open ground alone holds a portal (`mkmaze.c` `bad_location`), and a map shows what is open in Earth's rock.
-        let hides = |l: &Level| (0..CELLS).map(Square::of_cell).any(|s| solid(l, s) && l.traps_may(s));
-        if plane == EARTH && g.state.level().is_some_and(hides) {
-            look::map_told(g).await;
+        let mut open = Vec::new();
+        if g.state.depth() == EARTH && look::map_told(g).await {
+            let may = |l: &Level, s: Square| !solid(l, s) && l.traps_may(s);
+            let all = (0..CELLS).map(Square::of_cell);
+            open = all.filter(|s| g.state.level().is_some_and(|l| may(l, *s))).collect();
         }
-        let came = scout(g, TRIES, "a look for the portal", |g, t| {
-            Box::pin(sweep(g, t, Vec::new()))
+        scout(g, TRIES, "a look for the portal", move |g, t| {
+            Box::pin(sweep(g, t, open.clone()))
         })
-        .await;
-        if g.state.depth() != plane {
-            g.state.course.ruled_out.clear();
-        }
-        came
+        .await
     } else {
         if g.state.depth() < 0 && g.state.depth() != WATER && short(&g.state) {
             clear(g).await?;
@@ -239,8 +236,7 @@ async fn to_portal(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
 /// Earth 130 s, few copies coming so far through the crowd.
 async fn sweep(g: &mut Game, t: &mut Trail, marks: Vec<Square>) -> Result<(), Halt> {
     let level = g.state.level().ok_or_else(|| Stop::NoWay("a plane".to_owned()))?;
-    let plane = g.state.depth();
-    let far = |s: &Square| match plane {
+    let far = |s: &Square| match g.state.depth() {
         // Air's is in the third across from where the hero comes in, off the edge.
         AIR if level.entry.x < 40 => (56..79).contains(&s.x) && (1..21).contains(&s.y),
         AIR => s.x <= 24 && (1..21).contains(&s.y),
@@ -248,8 +244,11 @@ async fn sweep(g: &mut Game, t: &mut Trail, marks: Vec<Square>) -> Result<(), Ha
     };
     let mut squares: Vec<Square> = (0..CELLS)
         .map(Square::of_cell)
-        .filter(|s| far(s) && level.traps_may(*s) && !g.state.course.ruled_out.contains(&(plane, *s)))
+        .filter(|s| far(s) && level.traps_may(*s))
         .collect();
+    if let Some(bare) = t.bare.lock().unwrap_or_else(PoisonError::into_inner).of(&g.state) {
+        squares.retain(|s| !bare.contains(s));
+    }
     // Three columns abreast, for a tunnel shows what lies on both sides of it.
     squares.sort_unstable_by_key(|s| (s.x / 3, s.y, s.x));
     // One square in twenty of Earth's rock is open.
@@ -275,19 +274,21 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         EARTH => Kind::RIN_FREE_ACTION,
         _ => Kind::RIN_LEVITATION,
     };
-    let (mut dressed, mut bare) = (0, Vec::new());
+    let (mut dressed, mut toolless) = (0, Vec::new());
     while g.state.depth() == plane {
         let at = g.state.hero.at;
         let level = g.state.level();
         if marks.len() + rest.len() > 1 {
             // What has swallowed the hero carries it over a portal.
             let inside = g.state.view.engulfed;
-            let mut others = t.others.lock().unwrap_or_else(PoisonError::into_inner);
-            let none = marks.extract_if(.., |m| *m == at && !inside || !level.is_some_and(|l| l.traps_may(*m)));
-            others.extend(none.map(|m| (plane, m)));
-            marks.retain(|m| !others.contains(&(plane, *m)));
+            let none = |m: &mut Square| *m == at && !inside || !level.is_some_and(|l| l.traps_may(*m));
+            let found: Vec<Square> = marks.extract_if(.., none).collect();
+            if let Some(bare) = t.bare.lock().unwrap_or_else(PoisonError::into_inner).of(&g.state) {
+                bare.extend(found);
+                marks.retain(|m| !bare.contains(m));
+                rest.retain(|m| !bare.contains(m));
+            }
             if marks.is_empty() {
-                rest.retain(|m| !others.contains(&(plane, *m)));
                 marks.append(&mut rest);
             }
         }
@@ -318,7 +319,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
                 .is_some_and(|l| route(l, g.state.hero.at, to, &way).is_some())
         };
         let bent = t.index.is_multiple_of(2) || !g.state.pack.all().any(digs);
-        if plane == EARTH && bent && !open() && arm(g, &mut bare, t.idle).await? {
+        if plane == EARTH && bent && !open() && arm(g, &mut toolless, t.idle).await? {
             continue;
         }
         if plane == EARTH && tunnel(g, to).await? {
@@ -705,19 +706,16 @@ fn altars(s: &State, t: &Trail) -> Vec<Square> {
         Alignment::Lawful => 1,
     };
     let Some(level) = s.level() else { return Vec::new() };
-    let (plane, altars): (i16, Vec<Square>) = (s.depth(), level.squares(Terrain::Altar).collect());
-    let mut others = t.others.lock().unwrap_or_else(PoisonError::into_inner);
+    let altars: Vec<Square> = level.squares(Terrain::Altar).collect();
+    let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut unshared = BTreeSet::new();
+    let others = shared.of(s).unwrap_or(&mut unshared);
     for known in &altars {
         if let Some(whose) = level.cell(*known).altar() {
-            others.extend(
-                altars
-                    .iter()
-                    .filter(|a| (*a == known) != (whose == own))
-                    .map(|a| (plane, *a)),
-            );
+            others.extend(altars.iter().filter(|a| (*a == known) != (whose == own)));
         }
     }
-    altars.into_iter().filter(|a| !others.contains(&(plane, *a))).collect()
+    altars.into_iter().filter(|a| !others.contains(a)).collect()
 }
 
 /// Finds out whose altar the hero stands beside or on, where the map does not say: all three are drawn alike. The game names the god

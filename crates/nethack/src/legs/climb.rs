@@ -5,7 +5,6 @@
 
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Square};
-use crate::legs::jump;
 use crate::legs::planes::to_astral;
 use crate::look::{look_about, map};
 use crate::map::route::Way;
@@ -40,13 +39,6 @@ pub fn lifts(i: &Item) -> bool {
 
 /// Goes up as far as one set of copies takes it: to the Astral Plane where there are potions for the whole climb.
 pub async fn rise(g: &mut Game) -> Result<(), Halt> {
-    if jump::can(&g.state) {
-        match jump::jump(g).await {
-            Ok(true) => return Ok(()),
-            Ok(false) | Err(Halt::Stopped(_)) => {}
-            Err(halt) => return Err(halt),
-        }
-    }
     let held = g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
     let left = (g.state.depth() - 1) as u32;
     if held >= left {

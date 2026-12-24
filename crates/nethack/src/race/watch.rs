@@ -14,7 +14,7 @@ use crate::legs::book::DRUMMER;
 use crate::legs::stock::Buy;
 use crate::push::gloves;
 use crate::rules::Offer;
-use crate::state::{Deed, Prop, State};
+use crate::state::{Bless, Deed, Prop, State};
 use crate::stuck::Trouble;
 use crate::text::{Conditions, Hunger, Load};
 
@@ -64,10 +64,8 @@ pub struct Course {
     pub short: bool,
     /// How many sets it made so on the Astral Plane that found no way over.
     pub failed: u8,
-    /// The altars there that a copy found to be another god's, and the squares of an earlier plane where one found no portal, each with
-    /// its plane: a hero stood on the Astral Plane with no way to her altar, which had the square of such a one.
     #[serde(default)]
-    pub ruled_out: BTreeSet<(i16, Square)>,
+    pub bare: Bare,
     /// The most HP it could hold: Death's touch takes it for good, and a hero is hurt by what it had. And its highest XL.
     strongest: i32,
     highest: u8,
@@ -83,6 +81,34 @@ pub struct Course {
     pub armed: bool,
 }
 
+/// The squares of one level where a copy found no portal, or on the Astral Plane the altars it found to be another god's. Every copy that
+/// comes up to a plane makes it anew, so what it finds there says nothing of the plane another copy or the game stands on, nor of the
+/// next: a hero stood on the Astral Plane with no way to her altar, which had the square of a mark on Fire.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Bare {
+    level: String,
+    squares: BTreeSet<Square>,
+}
+
+impl Bare {
+    /// Begun anew where the hero is on another level.
+    pub fn from(mut self, s: &State) -> Bare {
+        if self.of(s).is_none() {
+            self = Bare {
+                level: s.level().map_or(String::new(), |l| l.id.clone()),
+                squares: BTreeSet::new(),
+            };
+        }
+        self
+    }
+
+    /// Those of the level the hero is on, if it is this one.
+    pub fn of(&mut self, s: &State) -> Option<&mut BTreeSet<Square>> {
+        let here = s.level().is_some_and(|l| l.id == self.level);
+        here.then_some(&mut self.squares)
+    }
+}
+
 impl Course {
     /// Of a game that begins at `state`.
     pub fn begun(state: &State, now: Duration, vary: u16) -> Course {
@@ -96,7 +122,7 @@ impl Course {
             idle: 0,
             short: false,
             failed: 0,
-            ruled_out: state.course.ruled_out.clone(),
+            bare: state.course.bare.clone(),
             strongest: state.course.strongest.max(state.hero.hp_max),
             highest: state.course.highest.max(state.hero.xl),
             trouble: None,
@@ -306,6 +332,20 @@ impl State {
         }
         if self.course.bagless && self.pack.bag().is_none() {
             return Some("its bag was too heavy to lift again".to_owned());
+        }
+        // A Barbarian's 59 potions broke on the hot ground of the Sanctum as she laid them down. Two seats went on from there, and walked
+        // up Gehennom for four minutes, past points that had theirs.
+        const WALKS: u32 = 5;
+        let short = || {
+            let rises = self.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
+            u32::from(self.hero.place.level) > 2 * rises + WALKS
+        };
+        // Not while a thief has them in sight or let them fall here, nor before the game has told what is in the bag.
+        let theirs = || self.foes().any(|m| self.took(m).is_some());
+        let fell = || self.dropped.iter().any(|(at, _)| at.place == self.hero.place);
+        let told = || self.pack.bag().is_none_or(|b| !b.contents.is_empty());
+        if self.in_branch(Branch::Gehennom) && self.invoked() && short() && told() && !theirs() && !fell() {
+            return Some("too few potions are left to rise out of Gehennom by".to_owned());
         }
         if self.spurned() {
             return Some("its Quest's leader is angry, and lets it no further".to_owned());

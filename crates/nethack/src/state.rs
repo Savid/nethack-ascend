@@ -135,9 +135,6 @@ pub struct Wishes {
     pub tries: Vec<Tries>,
     /// A throne under more than the hero can lift, which a wand of teleportation clears.
     pub covered: Option<Spot>,
-    /// Whether a wish may be asked again on other dice: a word that only moves them in the NetHack this was proved on may spoil
-    /// the wish in another.
-    pub rerolls: bool,
     /// Whether a wish for the hero's own weapon brought a plain one, as copies found: there is one in the dungeon. A race had 22,500
     /// copies ask for the sword a thief had taken, for 190 s, and threw away each plain one they were given.
     #[serde(default)]
@@ -187,9 +184,11 @@ impl State {
         }
         self.see(a.view);
         // A cursed horn does this. The Wizard curses what is in the pack untold: 25 copies on the Plane of Earth cleared their
-        // heads by it, and by it again once it had poisoned them. So does Pestilence's touch, which NetHack always tells of.
+        // heads by it, and by it again once it had poisoned them. So does Pestilence's touch, and a black light's end
+        // brings visions: NetHack always tells of both.
         let cured = self.used.iter().find(|u| matches!(u.how, Use::Cure)).map(|u| u.id);
-        let touched = || self.view.messages.iter().any(|m| m.contains("fever and chills"));
+        const TOLD: [&str; 2] = ["fever and chills", "kaleidoscopic light"];
+        let touched = || TOLD.iter().any(|t| self.view.messages.iter().any(|m| m.contains(t)));
         // It makes ill one time in seven. Others blind, confuse or stun, as much else does: a Knight whose things
         // Ixoth had cursed cleared his head with it for 200 s.
         let new = self.hero.conditions.beyond(before);
@@ -692,7 +691,7 @@ impl State {
     fn watches(&self, species: Species) -> bool {
         let quest = self.hero.role.info();
         let robs = self.legs.holders.iter().any(|h| !h.dead && h.species == species);
-        robs || WATCHED.contains(&species) || [quest.leader, quest.nemesis].contains(&species)
+        robs || species.wards() || WATCHED.contains(&species) || [quest.leader, quest.nemesis].contains(&species)
     }
 
     fn see(&mut self, mut view: View) {

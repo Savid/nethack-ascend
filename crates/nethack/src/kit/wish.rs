@@ -1,7 +1,6 @@
 //! A wish, and its words.
 
 use std::fmt;
-use std::ops::Range;
 
 use serde::Serialize;
 
@@ -86,13 +85,8 @@ impl Wish {
     /// same roll, where a 4 comes on five and six and a 5 on six alone. The prompt takes 80 letters, which is eleven at the most.
     /// Asked for all of both, 40 heroes on the rig had their gear with 3.6 wishes fewer than when 14 copies asked, for 1% more
     /// copies. The 4 in every way and the 5 in two saved none: most stacks were then a 4.
-    /// Without `rerolls` each count is asked once, in plain words.
-    pub fn asks(self, throne: bool, rerolls: bool) -> Vec<String> {
-        let stack: &[(u32, Range<usize>)] = if rerolls {
-            &[(5, 0..12), (4, 0..12)]
-        } else {
-            &[(5, 0..1), (4, 0..1), (3, 0..1), (2, 0..1), (1, 0..1)]
-        };
+    pub fn asks(self, throne: bool) -> Vec<String> {
+        const WAYS: usize = 12;
         let words = |count: u32, wet: usize| {
             let wish = Wish { count, ..self }.to_string();
             let (n, rest) = match wish.split_once(' ') {
@@ -102,15 +96,11 @@ impl Wish {
             format!("{n}{}{rest}", "wet ".repeat(wet))
         };
         match self.most() {
-            5 => {
-                let of = |(count, rolls): &(u32, Range<usize>)| {
-                    rolls.clone().map(|wet| words(*count, wet)).collect::<Vec<_>>()
-                };
-                stack.iter().flat_map(of).collect()
-            }
-            most => (0..if throne && rerolls { 5 } else { 1 })
-                .map(|wet| words(most, wet))
+            5 => [5, 4]
+                .into_iter()
+                .flat_map(|count| (0..WAYS).map(move |wet| words(count, wet)))
                 .collect(),
+            most => (0..if throne { 5 } else { 1 }).map(|wet| words(most, wet)).collect(),
         }
     }
 }

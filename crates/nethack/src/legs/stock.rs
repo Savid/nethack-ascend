@@ -672,7 +672,7 @@ async fn fish(g: &Game, from: Source, wish: Wish, had: u32) -> Fished {
         Source::Fountain => (key.clone(), gambles),
         _ => (key.repeat(gambles), 1),
     };
-    let mut asks = wish.asks(from == Source::Throne, g.state.wishes.rerolls);
+    let mut asks = wish.asks(from == Source::Throne);
     let more = asks.split_off(1);
     let most: Arc<str> = asks.remove(0).into();
     // The later gambles of a copy come on dice that others have too.
@@ -843,7 +843,7 @@ fn count(s: &State, wish: Wish) -> u32 {
 /// Answers the open wish: in copies first, each in other words, and then in the game as the one that brought most.
 pub async fn answer(g: &mut Game, wish: Wish) -> Result<u32, Halt> {
     let had = count(&g.state, wish);
-    let asks = Arc::new(wish.asks(false, g.state.wishes.rerolls));
+    let asks = Arc::new(wish.asks(false));
     let mut best = 0;
     if asks.len() > 1 {
         let words = asks.clone();

@@ -166,14 +166,16 @@ impl State {
             self.told_of(m, row.t);
         }
         Arc::make_mut(&mut self.around).change(&row.mon, &row.gone);
-        // Each altar of the Astral Plane is drawn like the others, and its high priest often covers it. He stays by it.
+        // Each altar of the Astral Plane is drawn like the others, and its high priest often covers it. He stays by it till he is
+        // angry, and one that comes after her tells nothing of the altar he passes.
+        const BY: u8 = 2;
         for m in row.mon.iter().filter(|m| m.mnum == Some(Species::HIGH_CLERIC)) {
             let at = m.at();
             let Some(side) = m.god.and_then(Side::number) else {
                 continue;
             };
             let level = self.level().filter(|_| place == Place::new(Branch::Planes, 1));
-            let altar = level.and_then(|l| l.squares(Terrain::Altar).min_by_key(|a| a.dist(at)));
+            let altar = level.and_then(|l| l.squares(Terrain::Altar).find(|a| a.dist(at) <= BY));
             if let Some(altar) = altar {
                 Arc::make_mut(&mut self.dungeon).altar(place, altar, side);
             }

@@ -23,7 +23,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::proto::request::{STEPS, WAIT};
-use crate::push::{gloves, held, lift_curses, lifts, unburden, uncurse};
+use crate::push::{gloves, held, lift_curses, lifts, step, unburden, uncurse};
 use crate::state::foes::RAY;
 use crate::state::{Artifact, Bless, Item, Prop, State, Worn};
 use crate::text::{Conditions, Hunger, Load, Said};
@@ -694,6 +694,10 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
 /// no level of Gehennom without it. The sword is walked back to.
 fn regain(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
     async move {
+        // Within a step of her sword she takes it up all the same, and fights with it.
+        if g.fetching && g.state.disarmed().is_none() {
+            return Ok(false);
+        }
         let hero = g.state.spot();
         let from = hero.at;
         let near = |(q, _): &&(Spot, Item)| q.place == hero.place && q.at.dist(from) <= RAY;
@@ -717,44 +721,60 @@ fn regain(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
                 return Ok(false);
             }
         }
-        let here = Spot { at, ..hero };
-        let far = at.dist(from) > 1;
-        let fell: Vec<_> = g.state.dropped.extract_if(.., |(q, _)| *q == here).collect();
-        if far {
-            match walk(g, at, "what was stolen").await {
-                Err(Halt::Stopped(_)) => return Ok(false),
-                came => came?,
-            }
-        } else if let Some(dir) = from.toward(at) {
-            let turn = g.state.hero.turn;
-            g.keys(dir.key()).await?;
-            // Held in a pit or a grip, it tries again.
-            if sword && g.state.hero.at == from && g.state.hero.turn > turn {
-                g.state.dropped.extend(fell);
-                return Ok(true);
-            }
+        let was = std::mem::replace(&mut g.fetching, true);
+        let came = fetch(g, at, sword).await;
+        g.fetching = was;
+        // Till it was looked for there it counts as had: a line is given up for a sword that is gone. Two were, a step from theirs.
+        if !matches!(came, Ok(None)) {
+            let here = Spot { at, ..hero };
+            g.state.dropped.retain(|(q, _)| *q != here);
         }
-        if g.state.hero.at == at {
-            // Each search turns the marks it finds: "bag" took back what "bag of holding" had marked. An artifact the hero knows
-            // goes by its own name alone.
-            let mut names = Vec::new();
-            // The list names a thing by its look until the game has told what it is, and looks are dealt out anew in each game.
-            for (_, item) in &fell {
-                if let Some(own) = item.artifact.and_then(Artifact::name) {
-                    names.push(own);
-                    continue;
-                }
-                match (item.kind.info().name, &*item.look) {
-                    (name, "") => names.push(name),
-                    (name, look) if name.contains(look) => names.push(look),
-                    (name, look) => names.extend([look, name]),
-                }
-            }
-            pick_up(g, &names).await?;
-        }
-        Ok(true)
+        Ok(came?.unwrap_or(true))
     }
     .boxed()
+}
+
+/// Goes to what fell on a square and picks it up. Says whether the hero came, and nothing where she is to try again.
+async fn fetch(g: &mut Game, at: Square, sword: bool) -> Result<Option<bool>, Halt> {
+    let (here, from, turn) = (Spot { at, ..g.state.spot() }, g.state.hero.at, g.state.hero.turn);
+    if let Some(dir) = from.toward(at).filter(|_| at.dist(from) == 1) {
+        step(g, dir.key().to_string()).await?;
+        // Held in a pit or a grip, it tries again.
+        if sword && g.state.hero.at == from && g.state.hero.turn > turn {
+            return Ok(None);
+        }
+    } else if at != from {
+        match walk(g, at, "what was stolen").await {
+            Err(Halt::Stopped(_)) => return Ok(Some(false)),
+            came => came?,
+        }
+    }
+    if g.state.hero.at == at {
+        // Each search turns the marks it finds: "bag" took back what "bag of holding" had marked. An artifact the hero knows goes by
+        // its own name alone.
+        let mut names = Vec::new();
+        // The list names a thing by its look until the game has told what it is, and looks are dealt out anew in each game.
+        let fell: Vec<Item> = (g
+            .state
+            .dropped
+            .iter()
+            .filter(|(q, _)| *q == here)
+            .map(|(_, i)| i.clone()))
+        .collect();
+        for item in &fell {
+            if let Some(own) = item.artifact.and_then(Artifact::name) {
+                names.push(own);
+                continue;
+            }
+            match (item.kind.info().name, &*item.look) {
+                (name, "") => names.push(name),
+                (name, look) if name.contains(look) => names.push(look),
+                (name, look) => names.extend([look, name]),
+            }
+        }
+        pick_up(g, &names).await?;
+    }
+    Ok(Some(true))
 }
 
 impl State {
@@ -1056,6 +1076,19 @@ fn free_hands(g: &mut Game) -> BoxFuture<'_, Result<(), Halt>> {
 
 /// Puts a ring on, out of the bag if need be, in place of the worn one the hero needs least. Answers that one's letter.
 pub async fn ring_on(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
+    let free = !held(&g.state);
+    let slipped = slip_on(g, kind).await;
+    // The last wish is not for a ring she can do without.
+    let worth = kind == Kind::RIN_TELEPORT_CONTROL || g.state.pack.all().any(lifts);
+    match slipped {
+        // A curse cast unseen shows only when the game refuses the ring. Three lines were given up there, each with four or five
+        // scrolls of remove curse in the bag.
+        Err(Halt::Stopped(Stop::Stuck(_))) if free && worth && held(&g.state) => slip_on(g, kind).await,
+        done => done,
+    }
+}
+
+async fn slip_on(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
     if g.state.pack.wearing(kind) {
         return Ok(None);
     }

@@ -71,8 +71,6 @@ pub struct View {
     /// Nearest first.
     pub monsters: Vec<Monster>,
     pub items: Vec<Thing>,
-    /// Doors, stairs, altars and other features.
-    pub features: Vec<Thing>,
     /// The prompts the keys passed, each with the key that answered it.
     pub answered: Vec<(String, String)>,
     pub report: Option<Report>,
@@ -153,7 +151,6 @@ struct Facts {
     msgs: Vec<String>,
     monsters: Vec<RawMonster>,
     items: Vec<RawThing>,
-    seen: Vec<RawThing>,
     answered: Vec<RawAnswered>,
     report: Option<RawReport>,
     end: Option<RawEnd>,
@@ -279,7 +276,6 @@ impl View {
             messages: f.msgs,
             monsters,
             items: f.items.into_iter().map(thing).collect(),
-            features: f.seen.into_iter().map(thing).collect(),
             answered: f.answered.into_iter().map(|a| (a.prompt, a.key)).collect(),
             report: f.report.map(|r| Report {
                 done: r.done,

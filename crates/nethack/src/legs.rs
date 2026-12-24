@@ -4,7 +4,6 @@ pub mod book;
 pub mod climb;
 pub mod fit;
 pub mod invoke;
-pub mod jump;
 pub mod planes;
 pub mod quest;
 pub mod sanctum;
@@ -65,7 +64,6 @@ pub struct Legs {
     pub vlad: Vlad,
     pub book: Book,
     pub sanctum: Sanctum,
-    pub climb: Climb,
 }
 
 /// Looks on this level for a relic under any of `names`: where its holder fell, then on what shows a thing of its kind, the
@@ -375,7 +373,8 @@ pub async fn chase(g: &mut Game, relic: Kind) -> Result<(), Halt> {
                 at: next.unwrap_or(his.at),
                 ..his
             });
-        } else if duel(g, his.species, (!wizard).then_some(his.at.at), RAYS).await? {
+        } else if wizard && book::unward(g).await? || duel(g, his.species, (!wizard).then_some(his.at.at), RAYS).await?
+        {
             missed = 0;
         } else if let Some(last) = looked.filter(|_| missed == 3 || !g.state.doubled()) {
             // No other of him comes: the one that died had it.
@@ -559,12 +558,4 @@ pub struct Holder {
 pub struct Sanctum {
     /// The high priest greeted the hero as an infidel: he is hostile from then on.
     pub entered: bool,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct Climb {
-    /// Whether the run may leave Gehennom by a level teleporter.
-    pub jumps: bool,
-    /// Sets of copies that found no way to.
-    pub missed: u8,
 }

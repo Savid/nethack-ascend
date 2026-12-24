@@ -277,7 +277,6 @@ pub fn again(was: &State, now: Duration) -> State {
         course: Course::begun(was, now, 0),
         ..was.clone()
     };
-    state.legs.climb.missed = 0;
     state.legs.hunt = None;
     state
 }
