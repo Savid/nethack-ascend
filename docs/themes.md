@@ -1,0 +1,56 @@
+# Themes
+
+A theme is how a win looks. `./ascend` takes any of them, `./ascend --theme classic` that one, and `./ascend --themes` lists them.
+
+## Try one without playing
+
+A recorded win lies in the repository, so nobody has to wait for a new one:
+
+```sh
+cargo run -- --replay crates/ascend/win.jsonl --theme classic
+```
+
+| | |
+| --- | --- |
+| `--speed 3` | As fast as it goes on a fast machine: this win then takes 5 seconds |
+| `--at 9` | Prints how it stood after 9 seconds, and no more |
+| `LANG=C` in front | With letters only, as some terminals have them |
+| `NO_COLOR=1` in front | Without colors |
+
+`./ascend --record DIR` keeps a win of your own as `DIR/watch.jsonl`.
+
+## Add one, or take one away
+
+1. Write `crates/ascend/src/watch/themes/NAME.rs`. It has `SAYS`, a line for `--themes`, and `Look`, which is a `Theme`.
+2. Add `NAME` to the list in [`themes/mod.rs`](../crates/ascend/src/watch/themes/mod.rs).
+
+To take one away, undo both. `classic` has to stay, because a window that is made smaller than 80 by 24 is drawn by it whatever the theme.
+
+```rust
+pub const SAYS: &str = "the time, and nothing else";
+
+#[derive(Default)]
+pub struct Look;
+
+impl super::Theme for Look {
+    fn draw(&mut self, story: &Story, _: Shades, c: &mut Canvas) {
+        c.bold(1, 1, &format!("{:.1} s", story.won.unwrap_or(story.now)), GAME);
+    }
+}
+```
+
+The tests turn this one down, since it doesn't say what goes on.
+
+A theme draws the [`Story`](../crates/ascend/src/watch/story.rs): the step, the hero, the copies, the depth, what goes on in words, and the
+win. If it needs a fact that isn't there, the fact goes there and not into the theme. What two themes draw alike goes to
+[`parts.rs`](../crates/ascend/src/watch/parts.rs).
+
+## What holds for each of them
+
+- **Nothing is made up.** A theme has no clock, no dice and no other source than the story, and every number on its last page is a fact.
+- **The game never waits for it.** Drawing takes less time than a picture stands.
+- **It works at 80 by 24 and any larger size**, without colors and with letters only.
+- **It can be followed in a win of 6 seconds.** On each step it says in words what goes on.
+- **The win is seen** for 2 to 12 seconds, or till a key is pressed, and the last page fits the terminal.
+
+`scripts/test` tries all of that for every theme in the list. The terminal, its size, the keys and the end are not a theme's to handle.

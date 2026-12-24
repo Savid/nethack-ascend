@@ -1,48 +1,26 @@
 //! What each leg of the run has of its own to show, in the panel beside the game.
 
-use super::canvas::{Area, Canvas, Dots, Rgb};
-use super::ink::{DEAD, FAINT, GAME, GRASS, GROUND, LINE, LIVE, SKY, SOFT, TEXT, sign};
-use super::story::{COLS, Copy, Fate, Set, Slot, Story};
-use super::words::plain;
+use crate::watch::canvas::{Area, Canvas, Dots, Rgb};
+use crate::watch::ink::{DEAD, FAINT, GAME, GRASS, GROUND, LINE, LIVE, SKY, SOFT, TEXT, sign};
+use crate::watch::story::{COLS, Copy, Fate, Set, Slot, Step, Story};
+use crate::watch::words::plain;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Scene {
-    Gear,
-    Keys,
-    Amulet,
-    Climb,
-    Gods,
+pub fn title(story: &Story) -> &'static str {
+    match story.step() {
+        Step::Gear => "1 of 5: gear up by wishing",
+        Step::Keys => "2 of 5: win the three keys",
+        Step::Amulet => "3 of 5: take the Amulet from its temple",
+        Step::Climb => "4 of 5: carry it up, out of the dungeon",
+        Step::Gods => "5 of 5: bring it to the gods",
+    }
 }
 
-impl Scene {
-    pub fn of(story: &Story) -> Scene {
-        let has = |goal: &str| story.reached.iter().any(|(r, _)| r == goal);
-        match () {
-            () if has("amulet") && story.game.depth <= 0 => Scene::Gods,
-            () if has("amulet") => Scene::Climb,
-            () if has("invocation") || has("square") => Scene::Amulet,
-            () if has("gear") => Scene::Keys,
-            () => Scene::Gear,
-        }
-    }
-
-    pub fn title(self) -> &'static str {
-        match self {
-            Scene::Gear => "1 of 5: gear up by wishing",
-            Scene::Keys => "2 of 5: win the three keys",
-            Scene::Amulet => "3 of 5: take the Amulet from its temple",
-            Scene::Climb => "4 of 5: carry it up, out of the dungeon",
-            Scene::Gods => "5 of 5: bring it to the gods",
-        }
-    }
-
-    pub fn draw(self, c: &mut Canvas, area: Area, story: &Story) {
-        match self {
-            Scene::Gear => gear(c, area, story),
-            Scene::Keys | Scene::Amulet => keys(c, area, story),
-            Scene::Climb => race(c, area, story),
-            Scene::Gods => gods(c, area, story),
-        }
+pub fn draw(c: &mut Canvas, area: Area, story: &Story) {
+    match story.step() {
+        Step::Gear => gear(c, area, story),
+        Step::Keys | Step::Amulet => keys(c, area, story),
+        Step::Climb => race(c, area, story),
+        Step::Gods => gods(c, area, story),
     }
 }
 
@@ -229,7 +207,7 @@ const AMULET: [&str; 10] = [
 /// The things that open the way to the Amulet, and then it: who has the next, and how the fight for it goes.
 fn keys(c: &mut Canvas, area: Area, story: &Story) {
     let Area { x, y, w, h } = area;
-    let has = |goal: &str| story.reached.iter().find(|(r, _)| r == goal).map(|(_, t)| *t);
+    let has = |goal: &str| story.when(goal);
     let all = [
         ("bell", BELL, "the Bell", format!("with {}", story.hero.nemesis)),
         (
