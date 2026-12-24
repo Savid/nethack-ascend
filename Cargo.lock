@@ -17,8 +17,6 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "engine",
- "futures",
- "jiff",
  "libc",
  "nethack",
  "rand 0.9.5",
