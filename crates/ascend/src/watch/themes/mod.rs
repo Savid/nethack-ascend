@@ -53,6 +53,7 @@ themes! {
     five,
     trip,
     word,
+    drop,
 }
 
 /// The theme of that name.
