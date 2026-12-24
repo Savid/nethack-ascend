@@ -3,71 +3,122 @@
 mod art;
 
 use super::Theme;
-use crate::watch::canvas::{Area, Canvas, Shades};
+use crate::watch::canvas::{Area, Canvas, Rgb, Shades};
 use crate::watch::ink::{GAME, GROUND, LINE, LIVE, SOFT, TEXT};
-use crate::watch::parts::{centred, large, live, middle, names, paragraph, span, tall, trying, wide};
+use crate::watch::parts::{centred, dim, eased, large, live, middle, names, paragraph, span, tall, trying, wide};
 use crate::watch::story::{COLS, Story};
-use crate::watch::words::{GOAL, came, how, passing, who};
+use crate::watch::words::{GOAL, came, down, how, passing, who};
 
 pub const SAYS: &str = "five pictures of what it takes, each lit once it is done";
 
-/// How long each picture has to itself once all is won.
-const TELLS: f64 = 0.4;
+/// When the first picture says what came of it once all is won, and how long after that all have.
+const TELLS: f64 = 0.7;
+const ALL: f64 = 1.75;
 
 #[derive(Default)]
 pub struct Look;
 
-/// How large the pictures are drawn, by what room there is beside so many rows.
-fn scale(c: &Canvas, story: &Story, rest: usize) -> usize {
-    let room = c.w >= story.legs().len() * (2 * art::W + 2) && c.h >= rest + 2 * art::H;
-    if room { 2 } else { 1 }
+/// Where all is while the game goes on.
+struct Plan {
+    /// Whether there is room for large letters and for more than names.
+    roomy: bool,
+    map: Area,
+    /// How large the pictures are drawn, and the row they begin on.
+    scale: usize,
+    pictures: usize,
+    /// Where the row of them is seen, and how wide each is.
+    left: usize,
+    wide: usize,
+    each: usize,
+    /// How far that row has gone to the left, where there isn't room for all of it.
+    gone: usize,
 }
 
-/// Draws the pictures side by side, as many as there is room for, and says which legs they are and where the middle of each is.
-fn pictures(c: &mut Canvas, y: usize, scale: usize, story: &Story, shades: Shades) -> Vec<(usize, usize)> {
-    let legs = span(story, c.w / (art::W * scale + 2));
-    let each = (c.w / legs.len()).min(art::W * scale + 12);
-    let left = (c.w - legs.len() * each) / 2 + each / 2;
-    let at = legs.enumerate().map(|(n, leg)| (leg, left + n * each));
-    at.inspect(|(leg, x)| art::draw(c, x - art::W * scale / 2, y, scale, *leg, story, shades))
-        .collect()
+impl Plan {
+    fn of(story: &Story, w: usize, h: usize) -> Plan {
+        let (roomy, legs) = (h >= 34, story.legs().len());
+        let double = h >= 23 + 2 * art::H && w >= legs * (2 * art::W + 2);
+        let scale = if double { 2 } else { 1 };
+        let words = if roomy { 6 } else { 2 };
+        // Under the pictures are their names, the times where there is room, and the signs.
+        let under = art::H * scale + 2 + usize::from(roomy);
+        let map = Area::new(0, 1, w, (h - 1 - words - under).min(21));
+        let most = w / (art::W * scale + 2);
+        let seen = legs.min(most);
+        let each = (w / seen).min(art::W * scale + 12);
+        // The row moves on with the legs.
+        let [was, is] = [story.before(), story.leg()].map(|leg| (span(legs, leg, most).start * each) as f64);
+        let gone = was + (is - was) * eased(story.now, story.began(), 0.5);
+        Plan {
+            roomy,
+            map,
+            scale,
+            pictures: map.y + map.h + words,
+            left: (w - seen * each) / 2,
+            wide: seen * each,
+            each,
+            gone: gone.round() as usize,
+        }
+    }
+
+    /// The row of all legs, as high as that, for [`Plan::show`]. With it comes the middle of each.
+    fn row(&self, story: &Story, h: usize) -> (Canvas, Vec<(usize, usize)>) {
+        let legs = 0..story.legs().len();
+        let row = Canvas::new(self.each * legs.len(), h, TEXT, GROUND);
+        (row, legs.map(|leg| (leg, leg * self.each + self.each / 2)).collect())
+    }
+
+    /// Lays as much of the row on the screen as is seen.
+    fn show(&self, c: &mut Canvas, y: usize, row: &Canvas) {
+        c.lay(self.left, y, row, Area::new(self.gone, 0, self.wide, row.h));
+    }
 }
 
-/// All of them with what came of the first `told` of them.
-fn page(story: &Story, shades: Shades, (w, h): (usize, usize), told: usize) -> Canvas {
+/// All of them with what came of each, as that stands some seconds after the win. The pictures come from where they were.
+fn page(story: &Story, shades: Shades, (w, h): (usize, usize), after: f64) -> Canvas {
     let mut c = Canvas::new(w, h, TEXT, GROUND);
-    let (scale, tight) = (scale(&c, story, 15), h < 28);
+    let (plan, tight) = (Plan::of(story, w, h + 3), h < 28);
+    let comes = |ink: Rgb, at: f64| GROUND.toward(ink, eased(after, at, 0.3));
     let title = format!("WON IN {:.1} SECONDS", story.won.unwrap_or(story.now));
     let mut y = if wide(&title, 1) <= w {
-        large(&mut c, shades, (w / 2, 0), 1, &title, GAME);
+        let shown = eased(after, 0.3, 0.5);
+        large(&mut c, shades, (w / 2, 0), 1, &title, GAME, shown);
         tall(1) + usize::from(!tight)
     } else {
         middle(&mut c, 0, &title, GAME, true);
         2
     };
-    middle(&mut c, y, &who(story), TEXT, false);
+    middle(&mut c, y, &who(story), comes(TEXT, 0.5), false);
     y += 2;
-    let columns = pictures(&mut c, y, scale, story, shades);
-    y += art::H * scale;
-    let room = (w / columns.len() - 2).min(24);
+    let was = plan.pictures as f64;
+    let now = (was + (y as f64 - was) * eased(after, 0.0, 0.5)).round() as usize;
+
+    let high = art::H * plan.scale;
+    let (mut row, columns) = plan.row(story, high + 1);
+    let (mut told, _) = plan.row(story, h);
+    let room = (plan.each - 2).min(24);
+    let first = plan.gone / plan.each;
     let mut most = 0;
-    for (n, (leg, x)) in columns.into_iter().enumerate() {
-        centred(&mut c, x, y, story.legs()[leg].name, GAME, true);
-        let mut unseen = Canvas::new(w, h, TEXT, GROUND);
-        let on = if n < told { &mut c } else { &mut unseen };
-        centred(
-            on,
-            x,
-            y + 1,
-            &format!("{:.1} s", story.took(leg).unwrap_or_default()),
-            SOFT,
-            false,
-        );
-        most = most.max(paragraph(on, x, y + 2, room, &came(story, leg), TEXT));
+    for (leg, x) in columns {
+        let left = x - art::W * plan.scale / 2;
+        art::draw(&mut row, left, 0, plan.scale, leg, story, shades);
+        centred(&mut row, x, high, story.legs()[leg].name, GAME, true);
+        // One after the other, for each to be read.
+        let at = TELLS + ALL * leg.saturating_sub(first) as f64 * plan.each as f64 / plan.wide as f64;
+        let mut unseen = Canvas::new(row.w, h, TEXT, GROUND);
+        let on = if after > at { &mut told } else { &mut unseen };
+        let took = format!("{:.1} s", story.took(leg).unwrap_or_default());
+        centred(on, x, 0, &took, comes(SOFT, at), false);
+        most = most.max(paragraph(on, x, 1, room, &came(story, leg), comes(TEXT, at)));
     }
-    y += 2 + most + usize::from(!tight || most < 4);
-    middle(&mut c, y, &how(story), LIVE, false);
-    c.cut(y + 1)
+    let y = y + high + 1;
+    plan.show(&mut c, y, &told.cut(most + 1));
+    plan.show(&mut c, now, &row);
+    let y = y + 1 + most + usize::from(!tight || most < 4);
+    if after > TELLS {
+        middle(&mut c, y, &how(story), comes(LIVE, TELLS + ALL), false);
+    }
+    c.cut(h.min((now + high).max(y) + 1))
 }
 
 /// What the signs on the map are.
@@ -89,53 +140,69 @@ fn legend(c: &mut Canvas, story: &Story) {
 
 impl Theme for Look {
     fn draw(&mut self, story: &Story, shades: Shades, c: &mut Canvas) {
+        let plan = Plan::of(story, c.w, c.h);
+        let copy = live(c, plan.map, story, 0.35);
         if let Some(won) = story.won {
-            // One after the other, for each to be read. It stands where it will stay.
-            let told = 1 + ((story.now - won) / TELLS) as usize;
-            let page = page(story, shades, (c.w, c.h - 3), told);
-            c.lay(0, 0, &page, Area::new(0, 0, page.w, page.h));
+            const FADES: f64 = 0.25;
+            let after = story.now - won;
+            dim(c, (1.0 - after / FADES).max(0.0));
+            let mut page = page(story, shades, (c.w, c.h - 3), after);
+            // Where nothing is on it yet, the map is still seen to go.
+            let (w, h) = (page.w, page.h);
+            for (x, y) in (0..h).flat_map(|y| (0..w).map(move |x| (x, y))) {
+                let drawn = page.at(x, y).copied().filter(|cell| cell.ch != ' ');
+                if let (Some(from), Some(to)) = (drawn, c.at(x, y)) {
+                    *to = from;
+                }
+            }
             return;
         }
-        let roomy = c.h >= 34;
-        let scale = if roomy { scale(c, story, 23) } else { 1 };
         c.text(1, 0, GOAL, SOFT);
         let clock = format!("{:.1} s", story.now);
         c.bold(c.w - 1 - clock.len(), 0, &clock, TEXT);
-
-        let words = if roomy { 6 } else { 2 };
-        // Under the pictures are their names, the times where there is room, and the signs.
-        let under = art::H * scale + 2 + usize::from(roomy);
-        let map = Area::new(0, 1, c.w, (c.h - 1 - words - under).min(21));
-        if let Some(place) = live(c, map, story, 0.35) {
-            let tag = format!(" one of the copies: {} ", place.full);
+        if let Some(place) = copy {
+            let depth = story.shown().followed().map_or(0, |copy| copy.stand.depth);
+            let tag = format!(" {}: {} ", down("one of the copies", depth), place.full);
             c.bold((c.w - COLS) / 2 + 1, 1, &tag, LIVE);
         }
-        let y = map.y + map.h;
-        if roomy {
-            large(c, shades, (c.w / 2, y + 1), 1, story.legs()[story.leg()].name, TEXT);
-            middle(c, y + 4, passing(story), SOFT, false);
+        let y = plan.map.y + plan.map.h;
+        // The words of a step come as it does.
+        let (says, since) = passing(story);
+        let comes = |since: f64| eased(story.now, since, 0.35);
+        if plan.roomy {
+            large(
+                c,
+                shades,
+                (c.w / 2, y + 1),
+                1,
+                story.legs()[story.leg()].name,
+                TEXT,
+                comes(story.began()),
+            );
+            middle(c, y + 4, says, GROUND.toward(SOFT, comes(since)), false);
         } else {
             (0..c.w).for_each(|x| c.put(x, y, '─', LINE));
-            middle(c, y + 1, passing(story), TEXT, true);
+            middle(c, y + 1, says, GROUND.toward(TEXT, comes(since)), true);
         }
-        let y = y + words;
-        let columns = pictures(c, y, scale, story, shades);
-        let y = y + art::H * scale;
-        names(c, &columns, y, story);
-        if roomy {
-            for (leg, x) in columns {
-                let took = story.took(leg).map_or(String::new(), |took| format!("{took:.1} s"));
-                centred(c, x, y + 1, &took, SOFT, false);
+        let high = art::H * plan.scale;
+        let (mut row, columns) = plan.row(story, high + 2);
+        for (leg, x) in columns.iter().copied() {
+            let left = x - art::W * plan.scale / 2;
+            art::draw(&mut row, left, 0, plan.scale, leg, story, shades);
+            if let Some(took) = story.took(leg).filter(|_| plan.roomy) {
+                centred(&mut row, x, high + 1, &format!("{took:.1} s"), SOFT, false);
             }
         }
+        names(&mut row, &columns, high, story);
+        plan.show(c, plan.pictures, &row.cut(high + 1 + usize::from(plan.roomy)));
         legend(c, story);
     }
 
     fn stands(&self) -> f64 {
-        3.0
+        TELLS + ALL + 1.5
     }
 
     fn leaves(&mut self, story: &Story, shades: Shades, w: usize, h: usize) -> Canvas {
-        page(story, shades, (w, h), usize::MAX)
+        page(story, shades, (w, h), f64::INFINITY)
     }
 }

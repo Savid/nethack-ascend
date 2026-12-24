@@ -123,6 +123,15 @@ pub fn place(branch: Branch, number: u32, depth: i16) -> Place {
     }
 }
 
+/// Something on a level, with how far down that is: no name tells that to somebody new.
+pub fn down(what: &str, depth: i16) -> String {
+    match depth {
+        ..=0 => what.to_owned(),
+        1 => format!("{what}, 1 level down"),
+        _ => format!("{what}, {depth} levels down"),
+    }
+}
+
 /// The two whose names no branch tells.
 pub fn castle() -> Place {
     Place {
@@ -170,13 +179,27 @@ pub fn trick(story: &Story) -> &'static str {
     if story.hero.rules.copies { TRICK } else { ALONE }
 }
 
-/// What goes on, in a sentence for each leg.
-pub fn passing(story: &Story) -> &'static str {
+/// What goes on, in a sentence for each leg, and since when that is said.
+pub fn passing(story: &Story) -> (&'static str, f64) {
     const FAILED: f64 = 1.5;
-    if story.restored.last().is_some_and(|at| story.now - at < FAILED) {
-        "That went wrong, so the game goes back to a saved moment"
+    let back = story.restored.last().copied().unwrap_or(f64::NEG_INFINITY);
+    if story.now - back < FAILED {
+        ("That went wrong, so the game goes back to a saved moment", back)
     } else {
-        story.legs().get(story.leg()).map_or(WON.0, |leg| leg.says)
+        let says = story.legs().get(story.leg()).map_or(WON.0, |leg| leg.says);
+        (says, story.began().max(back + FAILED))
+    }
+}
+
+/// The same for a theme that has no other place for what all of it is: it begins with that.
+pub fn telling(story: &Story) -> (&'static str, f64) {
+    match story.now {
+        ..2.0 if story.leg() == 0 => (GOAL, 0.0),
+        ..4.0 if story.leg() == 0 => (trick(story), 2.0),
+        _ => {
+            let (says, since) = passing(story);
+            (says, if story.leg() == 0 { since.max(4.0) } else { since })
+        }
     }
 }
 
@@ -204,7 +227,7 @@ pub fn came(story: &Story, leg: usize) -> String {
         }
         Some(Art::Amulet) if story.when("amulet").is_some() => {
             let bottom = story.when("amulet").map_or(0, |at| story.depth(at));
-            format!("taken from its temple on level {bottom}")
+            down(&format!("taken from {}", story.place_at(bottom).full), bottom)
         }
         Some(Art::Climb) => {
             let mut sets = story.sets.iter().rev();

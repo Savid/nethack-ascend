@@ -441,6 +441,10 @@ fn facts(story: &Story) -> BTreeSet<String> {
         fact(set.copies.len());
         fact(set.count(Fate::Died));
     }
+    // A leg may be told by its number.
+    for leg in 1..=story.legs().len() {
+        fact(leg);
+    }
     // Those of the first step alone.
     let geared = story.when("gear").unwrap_or_default();
     fact(story.wishes.iter().filter(|(_, at)| *at <= geared).count());
