@@ -8,7 +8,8 @@ chmod +x ascend && ./ascend
 ```
 
 You press nothing. A random hero starts on the first level, wishes for her gear, fetches the Amulet of Yendor and offers it on the Astral
-Plane. Now and then a game gets stuck: press Ctrl-C and run it again.
+Plane. Now and then a game gets stuck: press Ctrl-C and run it again. It then names a short text file that says what went wrong. Nothing
+in it is about you, and of your machine only how many CPUs it has. If you open an issue, please paste it there.
 
 The file holds everything, NetHack 5.0.1 too, and the release lists its checksum. Its one call home asks nethack.org whether a newer
 NetHack is out.

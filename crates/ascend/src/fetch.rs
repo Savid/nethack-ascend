@@ -45,7 +45,7 @@ fn named(version: [u32; 3]) -> String {
 }
 
 /// Where all of it lies.
-fn home() -> Result<PathBuf> {
+pub fn home() -> Result<PathBuf> {
     let set = |name| std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
     let data = set("XDG_DATA_HOME").or_else(|| Some(set("HOME")?.join(".local/share")));
     Ok(data.ok_or_else(|| Error::other("HOME is not set"))?.join("ascend"))

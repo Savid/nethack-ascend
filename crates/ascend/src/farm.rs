@@ -16,6 +16,7 @@ use serde_json::json;
 use tokio::time::Instant;
 
 use crate::attach::{Attached, Theirs};
+use crate::note::Note;
 use crate::queue::{Queue, Rank};
 use crate::session::{Answer, Session};
 use crate::watch::{Teller, Who};
@@ -113,6 +114,7 @@ struct Shared {
     /// The game somebody started that is to be won.
     theirs: Arc<Theirs>,
     shown: Shown,
+    note: Arc<Note>,
     /// The game that won, as it stood before its last keys, and those keys.
     won: Mutex<Option<(Session, Vec<u8>)>>,
     /// When the last picture was taken.
@@ -154,7 +156,7 @@ fn step(session: &mut Session, step: &Step) -> (Answer, bool) {
 
 impl Farm {
     /// Copies of `theirs`, `places` of which play at once.
-    pub fn new(theirs: Arc<Theirs>, places: usize, shown: Shown) -> Farm {
+    pub fn new(theirs: Arc<Theirs>, places: usize, shown: Shown, note: Arc<Note>) -> Farm {
         Farm(Arc::new(Shared {
             image: image(),
             vms: Mutex::default(),
@@ -163,6 +165,7 @@ impl Farm {
             cores: Queue::new(places),
             theirs,
             shown,
+            note,
             won: Mutex::default(),
             drawn: Mutex::new(Instant::now()),
         }))
@@ -346,6 +349,9 @@ impl Farm {
             let (answer, on) = step(session, one);
             if let Some(teller) = shown {
                 teller.played(id, who, session, &one.request, &answer);
+            }
+            if is_copy && answer.code == ExitCode::Over as i32 {
+                self.0.note.died(answer.end.as_deref().unwrap_or_default());
             }
             if is_copy {
                 // Not held while it plays: whoever looks for a copy to go on as asks every one of them.

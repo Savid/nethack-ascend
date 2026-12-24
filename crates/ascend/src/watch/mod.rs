@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use canvas::{Canvas, Shades};
 use story::{Event, Story};
 pub use story::{Hero, Who};
-pub use tell::Teller;
+pub use tell::{Teller, cause};
 use view::View;
 
 /// How long a picture stands.
