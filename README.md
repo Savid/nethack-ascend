@@ -18,7 +18,7 @@ NetHack gives you one life. `ascend` gives its hero thousands.
 1. **Copy.** It copies the whole running game, up to 199 times at once.
 2. **Try.** Each copy tries something different: a fight, a step, a sip from a fountain.
 3. **Keep.** The game goes on as the copy that did best. The others are thrown away.
-4. **Repeat,** a few thousand times, until she has ascended.
+4. **Repeat** until she has ascended. One win takes thousands of copies.
 
 **This is not a fair way to play.** It is save-scumming, done very fast, and even her gear is wished for that way. The game is a plain,
 unchanged NetHack 5.0.1, though. She knows only what the screen shows her and her copies, nothing reads or predicts the dice, and plain
