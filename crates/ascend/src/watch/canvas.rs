@@ -2,6 +2,13 @@
 
 use std::fmt::Write;
 
+use super::ink::LIVE;
+
+/// How far a thing has come that sets off fast and arrives slowly, `part` of the time it takes gone by.
+pub fn ease(part: f64) -> f64 {
+    1.0 - (1.0 - part.clamp(0.0, 1.0)).powi(3)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
 
@@ -207,6 +214,35 @@ impl Canvas {
                 *cell = from.cells[from_y * from.w + from_x];
             }
         }
+    }
+
+    /// As it is `part` of the way from another screen of its size to this: from left to right one cell after another goes over, though not in
+    /// a line, and glows as it does.
+    pub fn after(&mut self, from: &Canvas, part: f64) {
+        const RAGGED: f64 = 0.45;
+        const GLOWS: f64 = 0.12;
+        if (from.w, from.h) != (self.w, self.h) {
+            return;
+        }
+        let part = ease(part) * (1.0 + GLOWS);
+        for (i, (cell, old)) in self.cells.iter_mut().zip(&from.cells).enumerate() {
+            // It looks like chance, and is the same each time.
+            let ragged = (i * 7919 % 1009) as f64 / 1009.0;
+            let turn = (i % self.w) as f64 / self.w as f64 * (1.0 - RAGGED) + ragged * RAGGED;
+            if part <= turn {
+                *cell = *old;
+            } else {
+                let glow = 0.6 * (1.0 - (part - turn) / GLOWS).max(0.0);
+                (cell.ink, cell.ground) = (cell.ink.toward(LIVE, glow), cell.ground.toward(LIVE, glow * 0.6));
+            }
+        }
+    }
+
+    /// How much of it is another than in a screen of its size.
+    #[cfg(test)]
+    pub fn apart(&self, other: &Canvas) -> f64 {
+        let other = self.cells.iter().zip(&other.cells).filter(|(a, b)| a != b).count();
+        other as f64 / self.cells.len() as f64
     }
 
     /// It without what is under its first `rows`.

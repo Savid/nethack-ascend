@@ -1,6 +1,6 @@
 # Themes
 
-A theme is how a win looks. `./ascend` takes any of them, `./ascend --theme classic` that one, and `./ascend --themes` lists them.
+A theme is how a win looks. `./ascend` takes any of them, `./ascend --theme classic` that one, and `./ascend --themes` lists them. Enter changes to the next one while it runs.
 
 ## Try one without playing
 
@@ -43,11 +43,13 @@ The tests turn this one down, since it doesn't say what goes on.
 
 A theme draws the [`Story`](../crates/ascend/src/watch/story.rs): the step, the hero, the copies, the depth, what goes on in words, and the
 win. If it needs a fact that isn't there, the fact goes there and not into the theme. What two themes draw alike goes to
-[`parts.rs`](../crates/ascend/src/watch/parts.rs).
+[`parts.rs`](../crates/ascend/src/watch/parts.rs), and a picture for any of them to `watch/art`. No theme uses a file of another.
 
 ## What holds for each of them
 
 - **Nothing is made up.** A theme has no clock, no dice and no other source than the story, and every number on its last page is a fact.
+- **It can begin at any moment.** Enter may bring it on in the middle, and 2 seconds later it shows what it would have shown had it been on from
+  the start. What it needs of the past is in the story, and it keeps no more itself than where its eye was.
 - **The game never waits for it.** Drawing takes less time than a picture stands.
 - **It works at 80 by 24 and any larger size**, without colors and with letters only.
 - **It can be followed in a win of 6 seconds.** On each step it says in words what goes on.

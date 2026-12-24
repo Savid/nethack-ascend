@@ -68,20 +68,33 @@ pub fn any() -> &'static Named {
     ALL.choose(&mut rand::rng()).unwrap_or(&ALL[0])
 }
 
-/// Draws a story by a theme. A window that somebody made smaller than NetHack's own is the same in all of them.
+/// Draws a story by a theme, which may give way to the next one at any time. A window that somebody made smaller than NetHack's own is the
+/// same in all of them.
 pub struct Painter {
+    name: &'static str,
     theme: Box<dyn Theme>,
     small: classic::Look,
     pub shades: Shades,
+    /// The last picture before this theme took over, and when it did.
+    before: Option<(Canvas, f64)>,
 }
 
 impl Painter {
     pub fn new(theme: &Named, shades: Shades) -> Painter {
         Painter {
+            name: theme.name,
             theme: (theme.new)(),
             small: classic::Look::default(),
             shades,
+            before: None,
         }
+    }
+
+    /// Goes on with the next theme of the list, from the picture that is shown.
+    pub fn next(&mut self, shown: Canvas, now: f64) {
+        let at = ALL.iter().position(|theme| theme.name == self.name);
+        let next = &ALL[at.map_or(0, |at| (at + 1) % ALL.len())];
+        (self.name, self.theme, self.before) = (next.name, (next.new)(), Some((shown, now)));
     }
 
     pub fn draw(&mut self, story: &Story, w: usize, h: usize) -> Canvas {
@@ -91,7 +104,24 @@ impl Painter {
         } else {
             self.small.small(story, &mut canvas);
         }
+        if let Some((before, since)) = &self.before {
+            const TAKES: f64 = 0.45;
+            canvas.after(before, (story.now - since) / TAKES);
+        }
         canvas
+    }
+
+    /// Says for a while which theme this is, and the key for the next.
+    pub fn hint(&self, story: &Story, c: &mut Canvas) {
+        const STANDS: f64 = 3.0;
+        let since = self.before.as_ref().map_or(0.0, |(_, since)| *since);
+        if story.now - since < STANDS && fits(c.w, c.h) {
+            let (name, key) = (format!(" {} ", self.name), "Enter: next theme ");
+            let x = c.w - 1 - name.len() - key.len();
+            let at = c.bold(x, c.h - 1, &name, ink::TEXT);
+            c.text(at, c.h - 1, key, ink::SOFT);
+            (x..c.w - 1).for_each(|x| c.at(x, c.h - 1).into_iter().for_each(|cell| cell.ground = ink::LINE));
+        }
     }
 
     pub fn stands(&self) -> f64 {
