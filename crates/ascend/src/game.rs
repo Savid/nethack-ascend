@@ -2,7 +2,8 @@
 #![allow(unsafe_code)]
 
 use std::ffi::OsString;
-use std::io::Result;
+use std::fs::File;
+use std::io::{Error, Result};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -92,15 +93,29 @@ pub fn root() -> PathBuf {
     place().join(format!("ascend-{}", std::process::id()))
 }
 
-/// This process's games, all gone when it ends.
-pub struct Games;
+/// This process's games, all gone when it ends. It locks their folder, since its number may be another's in a container that has the same
+/// memory.
+pub struct Games {
+    _lock: File,
+}
 
 impl Games {
     pub fn open() -> Result<Games> {
         Games::sweep();
         // An earlier process of this number may have left one. It is made anew, and is the player's alone.
-        let _ = std::fs::remove_dir_all(root());
-        std::fs::DirBuilder::new().mode(0o700).create(root()).map(|()| Games)
+        Games::clear(&root());
+        let made = std::fs::DirBuilder::new().mode(0o700).create(root());
+        made.map_err(|e| Error::new(e.kind(), format!("{}: {e}", root().display())))?;
+        let lock = File::open(root())?;
+        lock.try_lock()?;
+        Ok(Games { _lock: lock })
+    }
+
+    /// Removes a folder of games that nobody holds.
+    fn clear(old: &Path) {
+        if File::open(old).is_ok_and(|old| old.try_lock().is_ok()) {
+            let _ = std::fs::remove_dir_all(old);
+        }
     }
 
     /// Removes what processes that were killed left behind, half a gigabyte of memory each.
@@ -113,7 +128,7 @@ impl Games {
                 .to_str()
                 .and_then(|n| n.strip_prefix("ascend-")?.parse::<i32>().ok());
             if pid.is_some_and(|pid| !system::lives(pid)) {
-                let _ = std::fs::remove_dir_all(old.path());
+                Games::clear(&old.path());
             }
         }
     }
@@ -343,6 +358,8 @@ mod tests {
         lay_out(&[("record".into(), Kept::File(b"ours".to_vec()))], &play)?;
         let mode = std::fs::metadata(root())?.permissions().mode();
         let left = std::fs::read(&others)?;
+        // Not even one of the same number takes them away.
+        assert!(Games::open().is_err() && root().exists());
         drop(games);
         std::fs::remove_file(&others)?;
         assert_eq!((left.as_slice(), mode & 0o777), (&b"theirs"[..], 0o700));

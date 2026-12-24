@@ -28,9 +28,14 @@ fn front(group: i32) {
 
 /// Takes the terminal's Ctrl-C from the game, which is held, for whoever plays on.
 pub fn take_front() {
-    // SAFETY: it takes nothing and cannot fail.
+    // SAFETY: the calls take plain values. In a sandbox its group may be one from outside, which has no number and cannot be in front.
     #[allow(unsafe_code)]
-    front(unsafe { libc::getpgrp() });
+    front(unsafe {
+        if libc::getpgrp() == 0 {
+            libc::setpgid(0, 0);
+        }
+        libc::getpgrp()
+    });
 }
 
 /// Whether this process has a terminal of its own that a game fits in.
