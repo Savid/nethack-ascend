@@ -12,6 +12,7 @@ use nethack::image::Character;
 use nethack::kit::{Goal, Wish};
 use nethack::map::Dungeon;
 use nethack::map::route::{Way, route};
+use nethack::proto::reply::Thing;
 use nethack::proto::{Request, Row, View};
 use nethack::race::Race;
 use nethack::race::watch::Course;
@@ -574,6 +575,32 @@ fn due(s: &State) -> Relics {
 fn stood() -> impl Strategy<Value = State> {
     let drained = prop::bool::weighted(0.2);
     (0usize..=4, any::<[bool; 4]>(), 1u8..=12, 0u8..3, 1i32..=100, drained).prop_map(state)
+}
+
+/// A hero at a fountain steps aside to write. A trap that has gone off hides under what lies on it, and the game asks before a step onto
+/// that, which the keys answer with no: nothing would be written.
+#[test]
+fn a_hero_steps_aside_to_write_where_nothing_lies() {
+    let at = Square::new(30, 10);
+    let mut s = State::default();
+    let land: Vec<_> = at.around().map(|(_, q)| format!("[{},19]", q.cell())).collect();
+    let hero = r#"{"x":30,"y":10,"dn":0,"dl":2,"dep":2}"#;
+    let land = format!("{},[{},37]", land.join(","), at.cell());
+    s.take(view(5, &format!(r#""whole":1,"hero":{hero},"land":[{land}]"#)));
+    let west = s.scrawl(3).expect("floor to write on");
+    assert!(west.starts_with(r"h\eE"), "{west}");
+    let lies = |at| Thing {
+        glyph: '%',
+        label: "orc corpse".to_owned(),
+        at,
+        steps: Some(1),
+    };
+    s.view.items = vec![lies(Square::new(29, 10))];
+    let south = s.scrawl(3).expect("floor to write on");
+    assert!(south.starts_with(r"j\eE") && south.ends_with(r"k\e"), "{south}");
+    // Where something lies all around, that is no reason not to try.
+    s.view.items = at.around().map(|(_, q)| lies(q)).collect();
+    assert_eq!(s.scrawl(3), Some(west));
 }
 
 /// A potion broke on a hero as it wrote in the dust, and the question what to call it took the next line: its potions of gain level
