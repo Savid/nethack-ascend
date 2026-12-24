@@ -27,7 +27,7 @@ impl Stage {
             if framed {
                 real_frame(c, x, y, story);
             }
-            return real(c, inner.0, inner.1, story);
+            return real(c, inner.0, inner.1, story, 0.0);
         };
         self.casting(set, story);
         if framed {

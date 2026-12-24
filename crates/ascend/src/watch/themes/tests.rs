@@ -12,7 +12,7 @@ use super::*;
 use crate::watch::FRAME;
 use crate::watch::canvas::Colours;
 use crate::watch::replay::Film;
-use crate::watch::story::Event;
+use crate::watch::story::{Event, Fate};
 use crate::watch::tests::{plays, stand, story};
 
 /// How long the win takes here, in seconds.
@@ -103,19 +103,12 @@ fn a_terminal_shows_each_picture_whole() {
                 let canvas = painter.draw(story, COLS, ROWS);
                 let changed = canvas.draw(shown.as_ref(), shades);
                 vt.feed(changed.as_bytes());
-                for (y, row) in canvas
-                    .lines(self::shades(Colours::None, shades.unicode))
-                    .lines()
-                    .enumerate()
-                {
-                    let on: String = vt.grid().cells[y].iter().map(|c| c.ch).collect();
-                    assert_eq!(
-                        on.trim_end(),
-                        row.trim_end(),
-                        "{}, row {y} at {}",
-                        theme.name,
-                        story.now
-                    );
+                // Drawn all at once, on a terminal that shows nothing yet.
+                let mut whole = Vt::new();
+                whole.feed(canvas.draw(None, shades).as_bytes());
+                for (y, (on, all)) in vt.grid().cells.iter().zip(&whole.grid().cells).enumerate() {
+                    let [on, all] = [on, all].map(|row| row.iter().map(|c| c.ch).collect::<String>());
+                    assert_eq!(on, all, "{}, row {y} at {}", theme.name, story.now);
                 }
                 if shades == LEAST {
                     assert!(changed.is_ascii() && !changed.contains("38;"), "{}", theme.name);
@@ -277,7 +270,11 @@ fn facts(story: &Story) -> BTreeSet<String> {
     }
     for set in &story.sets {
         fact(set.copies.len());
+        fact(set.count(Fate::Died));
     }
+    // Those of the first step alone.
+    let geared = story.when("gear").unwrap_or_default();
+    fact(story.wishes.iter().filter(|(_, at)| *at <= geared).count());
     let mut times: Vec<f64> = story
         .reached
         .iter()

@@ -1,6 +1,7 @@
 //! What goes on, in words for somebody who never saw NetHack.
 
-use super::story::{Set, Story};
+use super::parts::count;
+use super::story::{Fate, Set, Story};
 
 /// The goals of the route by the rules' names, and what a list of them says.
 pub const ROUTE: [(&str, &str); 12] = [
@@ -147,4 +148,74 @@ pub fn plain(name: &str) -> String {
     ];
     let words = name.split(' ').skip_while(|w| matches!(*w, "a" | "an" | "the"));
     words.filter(|w| !NOISE.contains(w)).collect::<Vec<_>>().join(" ")
+}
+
+/// What all of it is for, and how it is done, each to be read at once.
+pub const GOAL: &str = "NetHack: fetch the Amulet and take it up to the gods";
+pub const TRICK: &str = "It copies the game, tries everything, keeps the best";
+
+/// The five steps as somebody new reads them in passing: a name for each, and what goes on.
+pub const STEPS: [Said; 5] = [
+    ("GEAR UP", "Copies try for wishes: armor, weapons, magic"),
+    ("3 RELICS", "Each relic is held by a boss"),
+    ("THE AMULET", "It lies in a temple at the bottom"),
+    ("CLIMB OUT", "Copies race the Amulet up to the surface"),
+    ("THE GODS", "Three altars, and one is the right god's"),
+];
+
+/// What goes on, in a sentence for each step.
+pub fn passing(story: &Story) -> &'static str {
+    const FAILED: f64 = 1.5;
+    if story.restored.last().is_some_and(|at| story.now - at < FAILED) {
+        "That went wrong, so the game goes back to a saved moment"
+    } else {
+        STEPS[story.step() as usize].1
+    }
+}
+
+/// What came of each step, in this run's own numbers and names.
+pub fn came(story: &Story) -> [String; 5] {
+    let geared = story.when("gear").unwrap_or(story.now);
+    let wishes = story.wishes.iter().filter(|(_, at)| *at <= geared).count();
+    let bottom = story.when("amulet").map_or(0, |at| story.depth(at));
+    let mut sets = story.sets.iter().rev();
+    let climb = sets.find(|s| !s.aside && s.why == "climb" && s.count(Fate::Kept) > 0);
+    let climbed = climb.map_or_else(
+        || "all the way up, through every level".to_owned(),
+        |s| match s.count(Fate::Died) {
+            0 => format!("{} copies raced, one went on", s.copies.len()),
+            died => format!("{} copies raced, {died} died, one went on", s.copies.len()),
+        },
+    );
+    // Some have no name, and are called by what they are.
+    const UNNAMED: [&str; 5] = [
+        "Dark One",
+        "Chromatic Dragon",
+        "Cyclops",
+        "Minion of Huhetotl",
+        "Master Assassin",
+    ];
+    let boss = story.hero.nemesis;
+    let the = if UNNAMED.contains(&boss) { "the " } else { "" };
+    let god = story.hero.god.as_deref().unwrap_or("The right god");
+    [
+        format!("{wishes} wishes: armor, weapons and magic"),
+        format!("won from {the}{boss}, Vlad and the Wizard"),
+        format!("taken from its temple on level {bottom}"),
+        climbed,
+        format!("{god} makes the hero immortal"),
+    ]
+}
+
+/// Who won, and how fast, for who reads no large letters.
+pub fn who(story: &Story) -> String {
+    let took = story.won.unwrap_or(story.now);
+    format!("A {} carried the Amulet to the gods in {took:.1} s.", story.hero.is)
+}
+
+pub fn how(story: &Story) -> String {
+    format!(
+        "{} copies of the game tried everything, and the best one always went on.",
+        count(story.made)
+    )
 }
