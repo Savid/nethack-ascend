@@ -53,7 +53,7 @@ ascend --open COMMAND.. starts a NetHack as you would, which `ascend --attach`
 
   --plain               shows NetHack alone, without its copies and what goes on
                         beside it
-  --theme NAME          how it looks (classic). `random` takes any theme, and
+  --theme NAME          how it looks (swarm). `random` takes any theme, and
                         Enter goes on to the next one while it runs
   --themes              lists them
   --finish              with a COMMAND: ends the game too once it is won

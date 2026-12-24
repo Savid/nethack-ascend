@@ -54,7 +54,7 @@ macro_rules! themes {
 }
 
 themes! {
-    classic,
+    swarm,
     five,
     trip,
     word,
@@ -65,9 +65,12 @@ themes! {
 
 /// The theme of that name, or for `random` any of them.
 pub fn named(name: &str) -> Option<&'static Named> {
-    if name == RANDOM {
-        return ALL.choose(&mut rand::rng());
-    }
+    let name = match name {
+        RANDOM => return ALL.choose(&mut rand::rng()),
+        // What `swarm` was called at first.
+        "classic" => "swarm",
+        name => name,
+    };
     ALL.iter().find(|theme| theme.name == name)
 }
 
@@ -83,7 +86,7 @@ pub const RANDOM: &str = "random";
 pub struct Painter {
     name: &'static str,
     theme: Box<dyn Theme>,
-    small: classic::Look,
+    small: swarm::Look,
     pub shades: Shades,
     /// The last picture before this theme took over, and when it did.
     before: Option<(Canvas, f64)>,
@@ -96,7 +99,7 @@ impl Painter {
         Painter {
             name: theme.name,
             theme: (theme.new)(),
-            small: classic::Look::default(),
+            small: swarm::Look::default(),
             shades,
             before: None,
             speed: (1, 0.0),
