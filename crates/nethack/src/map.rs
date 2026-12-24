@@ -1,0 +1,1255 @@
+//! The dungeon as far as it was seen: where its levels are, and each level's terrain, traps and stairs.
+
+pub mod published;
+pub mod route;
+mod sight;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::ops::RangeInclusive;
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+
+use self::sight::Sight;
+use crate::data::Kind;
+use crate::geom::{Branch, CELLS, Place, Spot, Square};
+use crate::state::shown::Ground;
+
+/// One fresh game's dungeon, as far as its games have been in it. Every game descended from it has the same, and may share its
+/// levels. No player knows where all of it lies: here is what the levels show that this game, another of its race or a copy stood
+/// on, and what NetHack's own rules (`dungeon.lua`) say of the rest.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Dungeon {
+    /// Names the fresh game.
+    pub root: String,
+    /// The first depth of each branch someone was in.
+    first: Vec<(Branch, i16)>,
+    /// Every level someone stood on, and what was seen of it.
+    met: Vec<Met>,
+    #[serde(with = "as_list")]
+    levels: BTreeMap<Place, Arc<Level>>,
+    /// What things that look alike are, as the hero has learned it, by their class and look: "Potion smoky".
+    #[serde(default)]
+    pub looks: BTreeMap<String, Kind>,
+}
+
+/// What is the same of a level in every game of a dungeon, however its rooms and mazes came out.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Met {
+    place: Place,
+    special: String,
+    /// Where its stairs and portals into other branches lead.
+    into: Vec<Place>,
+    /// Whether it has the vibrating square.
+    vibrates: bool,
+    /// What was seen there of the Wizard's Tower, and against it, by the level's id. A level is made anew for each game, and each saw
+    /// a little of it, but the tower is on all of them or on none.
+    #[serde(default)]
+    outlines: BTreeMap<String, (u32, u32)>,
+}
+
+impl Met {
+    /// Whether it is one of the three with the Wizard's Tower, by all that the games saw of it.
+    fn tower(&self) -> Option<bool> {
+        let all = self.outlines.values();
+        published::is_tower(all.fold((0, 0), |sum, seen| (sum.0 + seen.0, sum.1 + seen.1)))
+    }
+}
+
+/// JSON has no keys but text.
+mod as_list {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::Level;
+    use crate::geom::Place;
+
+    pub fn serialize<S: Serializer>(levels: &BTreeMap<Place, Arc<Level>>, s: S) -> Result<S::Ok, S::Error> {
+        let all: Vec<&Level> = levels.values().map(Arc::as_ref).collect();
+        all.serialize(s)
+    }
+
+    pub fn deserialize<'d, D: Deserializer<'d>>(d: D) -> Result<BTreeMap<Place, Arc<Level>>, D::Error> {
+        let all = Vec::<Level>::deserialize(d)?;
+        Ok(all.into_iter().map(|l| (l.place, Arc::new(l))).collect())
+    }
+}
+
+impl Dungeon {
+    pub fn new(root: String) -> Dungeon {
+        Dungeon {
+            root,
+            ..Dungeon::default()
+        }
+    }
+
+    /// The Dlvl the status line shows there. The Planes' are below 0.
+    pub fn depth(&self, p: Place) -> i16 {
+        let first = |b: Branch| self.first.iter().find(|f| f.0 == b).map(|f| f.1);
+        // Vlad's Tower stands three levels high on the one that leads into it.
+        let tower = || Some(self.depth(self.way_into(Branch::Vlad).filter(|_| p.branch == Branch::Vlad)?.0) - 3);
+        first(p.branch).or_else(tower).unwrap_or(1) + i16::from(p.level) - 1
+    }
+
+    /// Where a special level is, by the game's own name: "castle", "wizard1", "fakewiz2", "sanctum".
+    pub fn special(&self, name: &str) -> Option<Place> {
+        self.met.iter().find(|m| m.special == name).map(|m| m.place)
+    }
+
+    /// The last level of a branch: Gehennom's is the Sanctum, the Quest's its nemesis's.
+    pub fn bottom(&self, branch: Branch) -> Option<Place> {
+        let goal = |m: &&Met| m.special.ends_with("-goal");
+        match branch {
+            Branch::Doom => {
+                let valley = || {
+                    Some(Place::new(
+                        branch,
+                        u8::try_from(self.depth(self.special("valley")?) - 1).ok()?,
+                    ))
+                };
+                self.special("castle").or_else(valley)
+            }
+            Branch::Gehennom => {
+                let above = self.met.iter().find(|m| m.vibrates);
+                let above = above.map(|m| Place::new(branch, m.place.level + 1));
+                above.or_else(|| self.special("sanctum"))
+            }
+            Branch::Quest => self.met.iter().find(goal).map(|m| m.place),
+            Branch::Vlad => Some(Place::new(branch, 3)),
+            _ => None,
+        }
+    }
+
+    /// Where the invocation is made: the level above the Sanctum.
+    pub fn vibrating(&self) -> Option<Place> {
+        let last = self.bottom(Branch::Gehennom)?;
+        Some(Place::new(last.branch, last.level - 1))
+    }
+
+    /// The level outside `branch` that leads into it, and the level it leads to.
+    pub fn way_into(&self, branch: Branch) -> Option<(Place, Place)> {
+        let leads = |m: &Met| Some((m.place, *m.into.iter().find(|to| to.branch == branch)?));
+        let out = |m: &Met| Some((*m.into.iter().find(|_| m.place.branch == branch)?, m.place));
+        let met = self.met.iter();
+        met.clone().find_map(leads).or_else(|| met.clone().find_map(out))
+    }
+
+    /// Takes in that the Quest's leader called to the hero on a level: its portal stands there, and he calls on every arrival.
+    pub fn calls(&mut self, place: Place) {
+        let home = Place::new(Branch::Quest, 1);
+        if let Some(m) = self
+            .met
+            .iter_mut()
+            .find(|m| m.place == place && !m.into.contains(&home))
+        {
+            m.into.push(home);
+        }
+    }
+
+    /// The levels of a branch nobody stood on yet, of the `levels` that something may be on.
+    pub fn unmet(&self, branch: Branch, levels: RangeInclusive<u8>) -> Vec<Place> {
+        let all = levels.map(|l| Place::new(branch, l));
+        all.filter(|p| self.met.iter().all(|m| m.place != *p)).collect()
+    }
+
+    /// Takes in what a copy of the game saw, and says whether it met or could name a level that this game could not. The rooms of
+    /// one this game never stood on may come out otherwise for it.
+    pub fn hear(&mut self, told: &Dungeon) -> bool {
+        if told.root != self.root {
+            return false;
+        }
+        for (look, kind) in &told.looks {
+            self.looks.entry(look.clone()).or_insert(*kind);
+        }
+        for (place, depth) in told.met.iter().map(|m| (m.place, told.depth(m.place))) {
+            self.enter(place, depth);
+        }
+        let mut any = false;
+        for m in &told.met {
+            let mut m = m.clone();
+            // By all that was seen each game names the three levels for itself. What one took for the first by its own sight alone
+            // was passed on, and two lines looked for the Wizard on levels that are not his.
+            if m.special.starts_with("wizard") {
+                m.special.clear();
+            }
+            any |= self.meet(m);
+        }
+        let mut news = Vec::new();
+        for (place, level) in &mut self.levels {
+            let of = told.levels.get(place);
+            if let Some(told) = of.filter(|t| !Arc::ptr_eq(t, level) && t.id == level.id && level.lacks(t)) {
+                Arc::make_mut(level).hear(told);
+                news.push(*place);
+            }
+        }
+        news.into_iter().for_each(|place| self.look(place, |_| {}));
+        self.names_towers();
+        any
+    }
+
+    /// Takes in that no jump goes deeper than a level: it has the vibrating square.
+    pub fn deepest(&mut self, place: Place) {
+        self.meet(Met {
+            place,
+            special: String::new(),
+            into: Vec::new(),
+            vibrates: true,
+            outlines: BTreeMap::new(),
+        });
+    }
+
+    /// Takes in what is known of a level beside what was, and says whether that is more.
+    fn meet(&mut self, m: Met) -> bool {
+        let Some(k) = self.met.iter_mut().find(|k| k.place == m.place) else {
+            self.met.push(m);
+            return true;
+        };
+        let mut more = m.vibrates && !k.vibrates || k.special.is_empty() && !m.special.is_empty();
+        k.vibrates |= m.vibrates;
+        for (id, seen) in m.outlines {
+            let known = k.outlines.entry(id).or_default();
+            more |= seen.0 + seen.1 > known.0 + known.1;
+            *known = (*known).max(seen);
+        }
+        if k.special.is_empty() {
+            k.special = m.special;
+        }
+        for to in m.into {
+            if !k.into.contains(&to) {
+                k.into.push(to);
+                more = true;
+            }
+        }
+        more
+    }
+
+    /// Where stairs up or down from a level may lead: within its branch, and into another. NetHack draws all alike, and
+    /// `dungeon.lua` says on which levels a second branch may begin.
+    fn beside(&self, place: Place, up: bool) -> [Option<Place>; 2] {
+        let Place { branch, level } = place;
+        let doom = |depth: i16| u8::try_from(depth).ok().map(|l| Place::new(Branch::Doom, l));
+        let depth = self.depth(place);
+        let next = if up {
+            level.checked_sub(1).filter(|l| *l > 0)
+        } else {
+            Some(level + 1)
+        };
+        let own = next.map(|l| Place::new(branch, l));
+        let oracle = self.special("oracle").map(|p| p.level + 1);
+        let (levels, other) = match (branch, level, up) {
+            (Branch::Gehennom | Branch::Mines, 1, true) => return [None, doom(depth - 1)],
+            (Branch::Sokoban, 4, false) => return [None, doom(depth + 1)],
+            (Branch::Vlad, 3, false) => {
+                let below = u8::try_from(depth + 2 - self.depth(Place::new(Branch::Gehennom, 1)));
+                return [None, below.ok().map(|l| Place::new(Branch::Gehennom, l))];
+            }
+            (Branch::Doom, _, false) => (2..=4, Place::new(Branch::Mines, 1)),
+            (Branch::Doom, _, true) => (oracle.map_or(6..=10, |l| l..=l), Place::new(Branch::Sokoban, 4)),
+            (Branch::Gehennom, _, true) => (9..=13, Place::new(Branch::Vlad, 3)),
+            _ => return [own, None],
+        };
+        let may = match self.way_into(other.branch) {
+            Some((from, _)) => from == place,
+            None => levels.contains(&level),
+        };
+        [own, may.then_some(other)]
+    }
+
+    /// Where a magic portal of a level leads, if that is known: the Quest's stands on Dlvl 11 to 16, Fort Ludios' on 18 or below.
+    fn beyond(&self, place: Place) -> Option<Place> {
+        match place {
+            Place {
+                branch: Branch::Doom,
+                level: ..=16,
+            } => Some(Place::new(Branch::Quest, 1)),
+            Place {
+                branch: Branch::Doom,
+                level: 18..,
+            } => Some(Place::new(Branch::Ludios, 1)),
+            Place {
+                branch: Branch::Quest, ..
+            } => self.way_into(Branch::Quest).map(|(from, _)| from),
+            Place {
+                branch: Branch::Planes,
+                level: 2..,
+            } => Some(Place::new(Branch::Planes, place.level - 1)),
+            _ => None,
+        }
+    }
+
+    /// Takes in that the hero went by stairs or a portal: where they lead is known at both ends.
+    pub fn passes(&mut self, from: Spot, to: Spot) {
+        for (here, there) in [(from, to), (to, from)] {
+            self.look(here.place, |level| level.leads(here.at, there.place));
+        }
+    }
+
+    /// Takes in what the hero sees of a level, by `change`.
+    fn look(&mut self, place: Place, change: impl FnOnce(&mut Level)) {
+        let ways = [true, false].map(|up| self.beside(place, up));
+        let portal = self.beyond(place);
+        let special = self.met.iter().find(|m| m.place == place).map(|m| m.special.clone());
+        let Some(level) = self.levels.get_mut(&place) else {
+            return;
+        };
+        let level = Arc::make_mut(level);
+        change(level);
+        level.tell_ways(ways, portal);
+        // Another game's level there is made anew, and is the same special one.
+        if let Some(name) = special.filter(|n| level.special.is_empty() && !n.is_empty()) {
+            level.special = name;
+            level.draw();
+        }
+        // Of two stairs up or down one leads into another branch, though none may know yet which.
+        let two = |up: bool| level.stairs.iter().filter(|s| s.up == up && !s.ladder).count() > 1;
+        let other = [true, false].into_iter().zip(ways).filter(|(up, _)| two(*up));
+        let other: Vec<Place> = other.filter_map(|(_, [_, other])| other).collect();
+        let ways = level.stairs.iter().filter_map(|s| s.to);
+        let ways = ways.chain(level.traps.iter().filter_map(|t| t.to)).chain(other);
+        let met = Met {
+            place,
+            special: level.special.clone(),
+            into: ways.filter(|to| to.branch != place.branch).collect(),
+            vibrates: level.trap_of(TrapKind::VibratingSquare).is_some(),
+            outlines: Some((level.id.clone(), level.outline))
+                .into_iter()
+                .filter(|o| o.1 != (0, 0))
+                .collect(),
+        };
+        if self.meet(met) {
+            self.names_towers();
+        }
+    }
+
+    /// Whether the Wizard's Tower stands on a level, once enough was seen to tell.
+    pub fn tower(&self, place: Place) -> Option<bool> {
+        self.met.iter().find(|m| m.place == place)?.tower()
+    }
+
+    /// The levels of Gehennom that may be the first of the Wizard's Tower. It lies on 11 to 16 (`dungeon.lua`), two more follow it,
+    /// and no other level looks like them.
+    pub fn first_towers(&self) -> impl Iterator<Item = u8> {
+        let known = |tower: bool| {
+            let of = self.met.iter().filter(move |m| m.place.branch == Branch::Gehennom);
+            of.filter(move |m| m.tower() == Some(tower)).map(|m| m.place.level)
+        };
+        (11..=16).filter(move |l| {
+            let three = *l..l + 3;
+            known(true).all(|k| three.contains(&k)) && !known(false).any(|k| three.contains(&k))
+        })
+    }
+
+    /// The levels to look on for the first of them: that one once it is known, else those not told yet that would rule out one or
+    /// another. On one start 15 had the tower, 14 showed too little of itself, and only a look at 17 told which is the first.
+    pub fn tells_towers(&self) -> Vec<u8> {
+        let firsts: Vec<u8> = self.first_towers().collect();
+        let (Some(least), Some(most)) = (firsts.first(), firsts.last()) else {
+            return Vec::new();
+        };
+        let told = |l: &u8| self.tower(Place::new(Branch::Gehennom, *l)).is_some();
+        let every = |l: &u8| firsts.iter().all(|f| (*f..f + 3).contains(l));
+        let left: Vec<u8> = (*least..=most + 2).filter(|l| !told(l) && !every(l)).collect();
+        if left.is_empty() { firsts } else { left }
+    }
+
+    /// Tells the levels of the Wizard's Tower apart by their order, once one alone can be the first.
+    fn names_towers(&mut self) {
+        let place = |l: u8| Place::new(Branch::Gehennom, l);
+        let firsts: Vec<u8> = self.first_towers().collect();
+        if let Some(named) = self.special("wizard1") {
+            if firsts.contains(&named.level) {
+                return;
+            }
+            // More was seen since, and it is not that one.
+            self.met
+                .iter_mut()
+                .filter(|m| m.special.starts_with("wizard"))
+                .for_each(|m| m.special.clear());
+            for level in self.levels.values_mut().filter(|l| l.special.starts_with("wizard")) {
+                let level = Arc::make_mut(level);
+                level.unname();
+            }
+        }
+        let [first] = firsts[..] else {
+            return;
+        };
+        for (l, name) in (first..).zip(["wizard1", "wizard2", "wizard3"]) {
+            self.meet(Met {
+                place: place(l),
+                special: name.to_owned(),
+                into: Vec::new(),
+                vibrates: false,
+                outlines: BTreeMap::new(),
+            });
+            self.look(place(l), |_| {});
+        }
+    }
+
+    /// Takes in that stairs down opened under the hero, which a blind one does not see.
+    pub fn opens(&mut self, at: Spot) {
+        self.look(at.place, |level| level.opens(at.at));
+    }
+
+    fn enter(&mut self, place: Place, depth: i16) {
+        if self.first.iter().all(|f| f.0 != place.branch) {
+            self.first.push((place.branch, depth - i16::from(place.level) + 1));
+        }
+    }
+
+    pub fn level(&self, p: Place) -> Option<&Arc<Level>> {
+        self.levels.get(&p)
+    }
+
+    pub fn levels(&self) -> impl Iterator<Item = &Arc<Level>> {
+        self.levels.values()
+    }
+
+    /// Takes in where a shop's keeper stands.
+    pub fn keeps(&mut self, place: Place, keeper: Square) {
+        if let Some(shop) = self.level(place).and_then(|l| l.shop_of(keeper)) {
+            self.look(place, |level| {
+                level.shops.retain(|r| !r.holds(keeper));
+                level.shops.push(shop);
+            });
+        }
+    }
+
+    /// Takes in what a special level is called.
+    pub(crate) fn names(&mut self, place: Place, name: &str) {
+        if self.level(place).is_some_and(|l| l.special != name) {
+            self.look(place, |level| {
+                name.clone_into(&mut level.special);
+                level.draw();
+            });
+        } else if self.special(name).is_none() && self.first.iter().any(|f| f.0 == place.branch) {
+            self.meet(Met {
+                place,
+                special: name.to_owned(),
+                into: Vec::new(),
+                vibrates: false,
+                outlines: BTreeMap::new(),
+            });
+        }
+    }
+
+    /// Names a level by NetHack's own maps, once what was seen of it fits one that may be there. `code` is the role's, by which
+    /// the Quest's go.
+    pub(crate) fn fits(&mut self, place: Place, code: &str) {
+        let goal = format!("{code}-goal");
+        let may: &[&str] = match (place.branch, place.level) {
+            (Branch::Doom, 21..) => &["medusa", "castle"],
+            (Branch::Gehennom, 9..) => &["wizard1", "wizard2", "wizard3", "fakewiz1", "fakewiz2"],
+            (Branch::Quest, 5..) => &[&goal],
+            _ => return,
+        };
+        let Some(level) = self.level(place).filter(|l| l.special.is_empty() && l.sight.news) else {
+            return;
+        };
+        let seen = |s: Square| level.saw(s.cell()).then(|| level.terrain(s));
+        let free = |n: &&&str| self.special(n).is_none();
+        let is = may
+            .iter()
+            .filter(free)
+            .filter(|n| !n.starts_with("wizard") || self.tower(place) != Some(false))
+            .find(|n| published::known(n, seen) == Some(true));
+        let is = is.map(|n| (*n).to_owned());
+        self.look(place, |level| level.sight.news = false);
+        if let Some(name) = is {
+            self.names(place, &name);
+        }
+    }
+
+    /// Takes in where a map showed the portal of a level that fades.
+    pub fn portal(&mut self, place: Place, at: Square) {
+        self.look(place, |level| {
+            if level.trap_of(TrapKind::MagicPortal).is_none() {
+                level.heard.push(Trap {
+                    at,
+                    kind: TrapKind::MagicPortal,
+                    to: None,
+                });
+                level.shows([]);
+            }
+        });
+    }
+
+    /// Takes in whose an altar is, as a look from beside it says: -1 for chaotic, 0 for neutral, 1 for lawful.
+    pub fn altar(&mut self, place: Place, at: Square, whose: i8) {
+        if let Some(level) = self.levels.get_mut(&place) {
+            Arc::make_mut(level).belongs(at, whose);
+        }
+    }
+
+    /// Takes in that a door would not open.
+    pub fn locked(&mut self, place: Place, at: Square) {
+        let shut = |l: &Level| l.terrain(at) == Terrain::Door(Door::Closed);
+        if let Some(level) = self.levels.get_mut(&place).filter(|l| shut(l)) {
+            Arc::make_mut(level).cells[at.cell()].flags = Cell::LOCKED;
+        }
+    }
+
+    /// Takes in that the game let no one dig through a square.
+    pub fn holds(&mut self, place: Place, at: Square) {
+        if let Some(level) = self.levels.get_mut(&place).filter(|l| l.cell(at).solid()) {
+            let level = Arc::make_mut(level);
+            level.cells[at.cell()].flags = Cell::HELD;
+            level.ends(at);
+        }
+    }
+
+    /// Takes in the player's view of a level: that the hero came to it, for one nobody was on.
+    pub(crate) fn comes(&mut self, to: Spot, depth: i16, id: String) {
+        let place = to.place;
+        self.enter(place, depth);
+        self.levels
+            .entry(place)
+            .or_insert_with(|| Arc::new(Level::blank(to, depth, id)));
+    }
+
+    /// Takes in what the ground shows. `finds` says that the hero found a hidden way.
+    pub(crate) fn shows(&mut self, place: Place, g: Ground, finds: bool) {
+        self.look(place, |level| level.ground(g, finds));
+    }
+
+    /// Takes in that the hero came from one level to another: by a portal, or by stairs, which are at both ends.
+    pub(crate) fn came(&mut self, from: Spot, to: Spot) {
+        let portal = |t: Trap| t.kind == TrapKind::MagicPortal;
+        let by_portal = self.level(from.place).and_then(|l| l.trap(from.at)).is_some_and(portal);
+        let stairs = |s: Spot| self.level(s.place)?.stairs.iter().find(|w| w.at == s.at).copied();
+        let climbed = matches!((stairs(from), stairs(to)), (Some(a), Some(b)) if a.up != b.up);
+        if climbed || by_portal && from.place.branch != to.place.branch {
+            self.passes(from, to);
+        }
+    }
+
+    /// Ends the id of a level by what the hero saw of it first.
+    pub(crate) fn met(&mut self, place: Place) {
+        self.look(place, Level::met);
+    }
+}
+
+/// A level, as far as the hero has seen it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Level {
+    /// The same in every game that holds this very level: its place, the turn, the HP and the square its hero came to it with, and
+    /// a hash of what was in sight then. Games that make it anew come otherwise or to something else.
+    pub id: String,
+    sight: Sight,
+    /// Whether the hero has looked about on it, which ends its id.
+    looked: bool,
+    /// The square the hero came to it on.
+    pub entry: Square,
+    pub place: Place,
+    pub depth: i16,
+    /// The game's name for a special level, once the hero can tell it, else empty.
+    pub special: String,
+    /// How much of the Wizard's Tower was seen on it, and how much against that.
+    outline: (u32, u32),
+    /// The first and last columns and rows a dig may open.
+    inner: Room,
+    #[serde(with = "as_text")]
+    cells: Vec<Cell>,
+    /// Those of them that nobody has seen, and that NetHack's own map of it tells.
+    drawn: BTreeSet<u16>,
+    pub traps: Vec<Trap>,
+    /// Those only copies found.
+    heard: Vec<Trap>,
+    /// By the game's number.
+    pub boulders: Vec<(u32, Square)>,
+    pub stairs: Vec<Stairs>,
+    /// Where those that someone has taken lead, and the portals.
+    ways: Vec<(Square, Place)>,
+    /// Its shops, each by the floor round its keeper that was seen.
+    shops: Vec<Room>,
+}
+
+/// Terrain as two letters a cell.
+mod as_text {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    use super::Cell;
+
+    pub fn serialize<S: Serializer>(cells: &[Cell], s: S) -> Result<S::Ok, S::Error> {
+        let text: String = cells
+            .iter()
+            .flat_map(|c| [(b'A' + c.typ) as char, (b'A' + c.flags) as char])
+            .collect();
+        s.serialize_str(&text)
+    }
+
+    pub fn deserialize<'d, D: Deserializer<'d>>(d: D) -> Result<Vec<Cell>, D::Error> {
+        let text = String::deserialize(d)?;
+        let cell = |c: &[u8; 2]| Cell {
+            typ: c[0].wrapping_sub(b'A'),
+            flags: c[1].wrapping_sub(b'A'),
+        };
+        Ok(text.as_bytes().as_chunks::<2>().0.iter().map(cell).collect())
+    }
+}
+
+/// A cell's terrain, by the game's numbers (`rm.h`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Cell {
+    typ: u8,
+    flags: u8,
+}
+
+/// What a cell is to a hero crossing it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Terrain {
+    /// Nobody has seen it yet.
+    Unseen,
+    Rock,
+    Wall,
+    Tree,
+    /// A door or corridor that a copy found, and the hero has yet to.
+    SecretDoor,
+    SecretCorridor,
+    Water,
+    /// The Plane's walls of water.
+    WaterWall,
+    Lava,
+    Bars,
+    Door(Door),
+    Floor,
+    Stairs,
+    Fountain,
+    Throne,
+    Sink,
+    Altar,
+    Grave,
+    Ice,
+    /// A drawbridge raised, with what lies under it, or lowered.
+    Raised,
+    Air,
+    Cloud,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Door {
+    None,
+    Broken,
+    Open,
+    Closed,
+    Locked,
+}
+
+impl Cell {
+    /// Of rock, a wall or a tree that a dig was tried on.
+    const HELD: u8 = 8;
+    /// Of a door.
+    const LOCKED: u8 = 8;
+    /// No number of the game's.
+    const UNSEEN: Cell = Cell { typ: 40, flags: 0 };
+
+    /// Its flags say more than a map shows: whether rock, a wall or a tree can be dug through, a door is trapped, or a fountain was
+    /// looted. Only what a door and an altar look like is kept.
+    pub fn new(typ: u8, flags: u8) -> Cell {
+        let shown = match typ {
+            23 => 15,
+            32 => 7,
+            _ => 0,
+        };
+        Cell {
+            typ,
+            flags: flags & shown,
+        }
+    }
+
+    /// What a map draws there, by the first of the game's numbers for it. A door may be in any state, and an altar anyone's.
+    fn drawn(as_what: Option<Terrain>) -> Cell {
+        let typ = match as_what {
+            None => return Cell::UNSEEN,
+            Some(t) => (0..40).find(|typ| Cell { typ: *typ, flags: 4 }.terrain() == t),
+        };
+        let locked = as_what == Some(Terrain::Door(Door::Locked));
+        Cell {
+            typ: if locked { 23 } else { typ.unwrap_or(25) },
+            flags: match as_what {
+                Some(Terrain::Door(_)) if locked => Cell::LOCKED,
+                Some(Terrain::Door(_)) => 4,
+                _ => 0,
+            },
+        }
+    }
+
+    /// Whether a hero can come through only by digging, as far as anybody has seen.
+    fn solid(self) -> bool {
+        self.typ <= 13 || self.typ == Cell::UNSEEN.typ
+    }
+
+    pub fn terrain(self) -> Terrain {
+        match self.typ {
+            40 => Terrain::Unseen,
+            0 => Terrain::Rock,
+            1..=12 => Terrain::Wall,
+            13 => Terrain::Tree,
+            14 => Terrain::SecretDoor,
+            15 => Terrain::SecretCorridor,
+            16 | 17 => Terrain::Water,
+            18 => Terrain::WaterWall,
+            19 => Terrain::Raised,
+            20 | 21 => Terrain::Lava,
+            22 => Terrain::Bars,
+            23 => Terrain::Door(match self.flags {
+                f if f & Cell::LOCKED != 0 => Door::Locked,
+                f if f & 4 != 0 => Door::Closed,
+                f if f & 2 != 0 => Door::Open,
+                f if f & 1 != 0 => Door::Broken,
+                _ => Door::None,
+            }),
+            26 | 27 => Terrain::Stairs,
+            28 => Terrain::Fountain,
+            29 => Terrain::Throne,
+            30 => Terrain::Sink,
+            31 => Terrain::Grave,
+            32 => Terrain::Altar,
+            33 => Terrain::Ice,
+            35 => Terrain::Air,
+            36 => Terrain::Cloud,
+            _ => Terrain::Floor,
+        }
+    }
+
+    /// An altar's alignment: chaotic -1, neutral 0, lawful 1, and none for Moloch's.
+    pub fn altar(self) -> Option<i8> {
+        match (self.typ, self.flags & 7) {
+            (32, 1) => Some(-1),
+            (32, 2) => Some(0),
+            (32, 4) => Some(1),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Trap {
+    pub at: Square,
+    pub kind: TrapKind,
+    /// Where a portal leads.
+    pub to: Option<Place>,
+}
+
+/// The game's kinds of trap (`trap.h`), from 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TrapKind {
+    Arrow,
+    Dart,
+    FallingRock,
+    SqueakyBoard,
+    Bear,
+    LandMine,
+    RollingBoulder,
+    SleepingGas,
+    Rust,
+    Fire,
+    Pit,
+    SpikedPit,
+    Hole,
+    TrapDoor,
+    Teleport,
+    LevelTeleport,
+    MagicPortal,
+    Web,
+    Statue,
+    Magic,
+    AntiMagic,
+    Polymorph,
+    VibratingSquare,
+    Other,
+}
+
+impl TrapKind {
+    pub(crate) fn of(ttyp: u8) -> TrapKind {
+        use TrapKind::*;
+        const ALL: [TrapKind; 23] = [
+            Arrow,
+            Dart,
+            FallingRock,
+            SqueakyBoard,
+            Bear,
+            LandMine,
+            RollingBoulder,
+            SleepingGas,
+            Rust,
+            Fire,
+            Pit,
+            SpikedPit,
+            Hole,
+            TrapDoor,
+            Teleport,
+            LevelTeleport,
+            MagicPortal,
+            Web,
+            Statue,
+            Magic,
+            AntiMagic,
+            Polymorph,
+            VibratingSquare,
+        ];
+        ALL.get(usize::from(ttyp).wrapping_sub(1)).copied().unwrap_or(Other)
+    }
+
+    /// Whether only a foot on the ground springs it.
+    pub fn on_ground(self) -> bool {
+        !matches!(
+            self,
+            TrapKind::MagicPortal
+                | TrapKind::Teleport
+                | TrapKind::LevelTeleport
+                | TrapKind::AntiMagic
+                | TrapKind::Magic
+                | TrapKind::Polymorph
+                | TrapKind::Web
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stairs {
+    pub at: Square,
+    pub up: bool,
+    pub ladder: bool,
+    /// Where they lead. The first level's up stairs lead out of the dungeon.
+    pub to: Option<Place>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Room {
+    pub low: Square,
+    pub high: Square,
+}
+
+impl Room {
+    pub fn middle(self) -> Square {
+        Square::new((self.low.x + self.high.x) / 2, (self.low.y + self.high.y) / 2)
+    }
+
+    pub fn holds(&self, s: Square) -> bool {
+        (self.low.x..=self.high.x).contains(&s.x) && (self.low.y..=self.high.y).contains(&s.y)
+    }
+}
+
+/// The corners of all terrain that `is`.
+fn ends(cells: &[Cell], is: fn(Terrain) -> bool) -> Option<Room> {
+    let laid = cells.iter().enumerate().filter(|(_, c)| is(c.terrain()));
+    laid.map(|(i, _)| Square::of_cell(i)).fold(None, |e: Option<Room>, s| {
+        let (low, high) = e.map_or((s, s), |e| (e.low, e.high));
+        Some(Room {
+            low: Square::new(low.x.min(s.x), low.y.min(s.y)),
+            high: Square::new(high.x.max(s.x), high.y.max(s.y)),
+        })
+    })
+}
+
+impl Level {
+    /// One nobody has seen anything of yet.
+    fn blank(Spot { place, at }: Spot, depth: i16, id: String) -> Level {
+        Level {
+            id,
+            entry: at,
+            looked: false,
+            place,
+            depth,
+            special: String::new(),
+            outline: (0, 0),
+            cells: vec![Cell::UNSEEN; CELLS],
+            drawn: BTreeSet::new(),
+            traps: Vec::new(),
+            heard: Vec::new(),
+            boulders: Vec::new(),
+            stairs: Vec::new(),
+            ways: Vec::new(),
+            shops: Vec::new(),
+            inner: Room {
+                low: Square::new(2, 1),
+                high: Square::new(77, 19),
+            },
+            sight: Sight::blank(),
+        }
+    }
+
+    /// Whether another game saw something on it that was not seen in this one.
+    fn lacks(&self, told: &Level) -> bool {
+        let more = |i: usize| {
+            !self.saw(i) && told.saw(i) && told.untouched(i)
+                || self.hides(told, i)
+                || told.resists(i) && !self.resists(i)
+        };
+        (0..CELLS).any(more)
+            || told.found().any(|t| self.trap(t.at).is_none())
+            || told.ways.iter().any(|w| !self.ways.contains(w))
+            || self.special.is_empty() && !told.special.is_empty() && !told.special.starts_with("wizard")
+    }
+
+    /// Takes in what another game saw on it that was not seen in this one.
+    fn hear(&mut self, told: &Level) {
+        for (i, &seen) in told.cells.iter().enumerate() {
+            let new = !self.saw(i) && told.saw(i) && told.untouched(i);
+            if self.hides(told, i) {
+                // It is still hidden from this one, which searches where it is.
+                self.cells[i] = sight::HIDDEN;
+            } else if new || told.resists(i) && self.cells[i].terrain() == Terrain::Door(Door::Closed) {
+                self.cells[i] = seen;
+            } else {
+                continue;
+            }
+            self.drawn.remove(&(i as u16));
+        }
+        let new = told.found().filter(|t| self.traps.iter().all(|k| k.at != t.at));
+        self.heard.extend(new.copied().collect::<Vec<_>>());
+        let new = told.stairs.iter().filter(|w| self.stairs.iter().all(|k| k.at != w.at));
+        let new: Vec<_> = new.copied().collect();
+        self.stairs.extend(new);
+        told.ways.iter().for_each(|(at, to)| self.leads(*at, *to));
+        let new = told.shops.iter().filter(|r| !self.shops.contains(r));
+        let new: Vec<_> = new.copied().collect();
+        self.shops.extend(new);
+        if self.special.is_empty() && !told.special.starts_with("wizard") {
+            self.special.clone_from(&told.special);
+        }
+        self.shows([]);
+        self.draw();
+    }
+
+    /// Takes in where the stairs or the portal of a square lead.
+    fn leads(&mut self, at: Square, to: Place) {
+        let portal = self.trap(at).is_some_and(|t| t.kind == TrapKind::MagicPortal);
+        if (portal || self.stairs.iter().any(|s| s.at == at)) && self.ways.iter().all(|w| w.0 != at) {
+            self.ways.push((at, to));
+        }
+    }
+
+    /// Says where the stairs lead, up and down, and the portal, as far as that is known: they were taken, no others may be there,
+    /// or those beside them were taken.
+    fn tell_ways(&mut self, [up, down]: [[Option<Place>; 2]; 2], portal: Option<Place>) {
+        let taken = |at: Square| self.ways.iter().find(|w| w.0 == at).map(|w| w.1);
+        for t in self.traps.iter_mut().filter(|t| t.kind == TrapKind::MagicPortal) {
+            t.to = taken(t.at).or(portal);
+        }
+        for s in &mut self.stairs {
+            s.to = taken(s.at);
+        }
+        for (is_up, [own, other]) in [(true, up), (false, down)] {
+            let is = |s: &&mut Stairs| s.up == is_up;
+            let has = |to: Option<Place>| {
+                to.is_some() && self.stairs.iter().any(|s| s.up == is_up && !s.ladder && s.to == to)
+            };
+            let left = match (own, other) {
+                (Some(_), Some(_)) if has(other) => own,
+                (Some(_), Some(_)) if has(own) => other,
+                (Some(_), Some(_)) => None,
+                _ => own.or(other),
+            };
+            for s in self.stairs.iter_mut().filter(is).filter(|s| s.to.is_none()) {
+                s.to = if s.ladder { own.or(other) } else { left };
+            }
+        }
+    }
+
+    /// Whether a door there is known to be locked, by somebody who tried it.
+    fn resists(&self, i: usize) -> bool {
+        self.saw(i) && self.cells[i].terrain() == Terrain::Door(Door::Locked)
+    }
+
+    /// Whether the hero remembers nothing of it that is out of sight, as of Air and Water.
+    pub fn fades(&self) -> bool {
+        self.place.branch == Branch::Planes && [2, 4].contains(&self.place.level)
+    }
+
+    /// Whether somebody saw a cell.
+    fn saw(&self, i: usize) -> bool {
+        self.cells[i].terrain() != Terrain::Unseen && !self.drawn.contains(&(i as u16))
+    }
+
+    /// Whether a trap that nobody has seen may be on a square: on open ground, or where NetHack's own map draws rock and nobody has
+    /// looked yet.
+    pub fn traps_may(&self, at: Square) -> bool {
+        match self.terrain(at) {
+            // Clouds drift over the Plane of Air, and its portal.
+            Terrain::Floor | Terrain::Air | Terrain::Cloud => true,
+            Terrain::Rock | Terrain::Unseen => !self.saw(at.cell()),
+            _ => false,
+        }
+    }
+
+    /// The ways it may lie by NetHack's own maps, as far as was seen.
+    fn fits(&self) -> Vec<published::Laid> {
+        published::fitting(&self.special, |s| self.saw(s.cell()).then(|| self.terrain(s)))
+    }
+
+    /// The squares a thing of a special level may be at, such as its "boss", by NetHack's own maps and what was seen.
+    pub fn places(&self, thing: &str) -> Vec<Square> {
+        published::places(&self.fits(), thing)
+    }
+
+    /// The level as it is if a thing of it is at a square.
+    pub fn supposing(&self, thing: &str, at: Square) -> Level {
+        let mut level = self.clone();
+        let holds = |l: &published::Laid| l.places(thing).any(|q| q == at);
+        level.fill(&self.fits().into_iter().filter(holds).collect::<Vec<_>>());
+        level
+    }
+
+    /// Fills in what nobody has seen by NetHack's own map of it, as far as all the ways it may still lie agree.
+    fn draw(&mut self) {
+        if !self.special.is_empty() {
+            self.fill(&self.fits());
+        }
+    }
+
+    /// Takes back the name of a level, with all that its map told: hidden doors too, which are wall or rock again.
+    fn unname(&mut self) {
+        let fits = self.fits();
+        for i in 0..CELLS {
+            let is = self.cells[i].terrain();
+            let typ = match is {
+                _ if !self.saw(i) => continue,
+                Terrain::SecretDoor => 1,
+                Terrain::SecretCorridor => 0,
+                _ => continue,
+            };
+            if published::agreed(&fits, Square::of_cell(i)) == Some(is) {
+                self.cells[i] = Cell { typ, flags: 0 };
+            }
+        }
+        self.special.clear();
+        self.fill(&[]);
+    }
+
+    fn fill(&mut self, fits: &[published::Laid]) {
+        let told: Vec<Option<Terrain>> = (0..CELLS)
+            .map(|i| published::agreed(fits, Square::of_cell(i)))
+            .collect();
+        self.stairs.retain(|w| !self.drawn.contains(&(w.at.cell() as u16)));
+        for (i, told) in told.into_iter().enumerate() {
+            let hides = matches!(told, Some(Terrain::SecretDoor | Terrain::SecretCorridor));
+            if self.saw(i) {
+                // It passes for wall or rock until it is found.
+                if hides && self.cells[i].solid() {
+                    self.cells[i] = Cell::drawn(told);
+                }
+                continue;
+            }
+            self.cells[i] = Cell::drawn(told);
+            if told.is_some() {
+                self.drawn.insert(i as u16);
+            } else {
+                self.drawn.remove(&(i as u16));
+            }
+        }
+        for (thing, up) in [("up", true), ("down", false)] {
+            if let [at] = published::places(fits, thing)[..]
+                && self.drawn.contains(&(at.cell() as u16))
+                && self.way(up).is_none()
+            {
+                let level = if up { self.place.level - 1 } else { self.place.level + 1 };
+                let to = (self.place.branch == Branch::Quest).then(|| Place::new(Branch::Quest, level));
+                self.stairs.push(Stairs {
+                    at,
+                    up,
+                    ladder: false,
+                    to,
+                });
+            }
+        }
+    }
+
+    /// Takes the floor round a shop's keeper, who stands inside by its door, for the shop. None if that is what it was.
+    fn shop_of(&self, keeper: Square) -> Option<Room> {
+        let floor = |s: Square| self.saw(s.cell()) && self.terrain(s) == Terrain::Floor;
+        let (mut inside, mut next) = (BTreeSet::new(), vec![keeper]);
+        while let Some(s) = next.pop() {
+            if inside.insert(s) {
+                next.extend(s.around().map(|(_, q)| q).filter(|q| floor(*q)));
+            }
+        }
+        let shop = Room {
+            low: Square::new(inside.iter().map(|s| s.x).min()?, inside.iter().map(|s| s.y).min()?),
+            high: Square::new(inside.iter().map(|s| s.x).max()?, inside.iter().map(|s| s.y).max()?),
+        };
+        (!self.shops.contains(&shop)).then_some(shop)
+    }
+
+    /// Ends its id by what the hero saw of it first.
+    fn met(&mut self) {
+        if !self.looked {
+            self.looked = true;
+            let mut hash = DefaultHasher::new();
+            let seen = |i: usize| if self.saw(i) { self.cells[i] } else { Cell::UNSEEN };
+            (0..CELLS).for_each(|i| seen(i).hash(&mut hash));
+            self.id += &format!("/{:x}", hash.finish());
+        }
+    }
+
+    /// Takes in that a wall no one can dig through is the level's outermost, where nothing but rock is known beyond it: then none of
+    /// its row or column gives way. A line tried one after another, and gave up the Book.
+    fn ends(&mut self, at: Square) {
+        const NEAR: u8 = 4;
+        let free = |s: Square| !self.cell(s).solid();
+        let all = || (0..CELLS).map(Square::of_cell);
+        let Room { mut low, mut high } = self.inner;
+        if at.x <= NEAR && !all().any(|s| s.x < at.x && free(s)) {
+            low.x = low.x.max(at.x + 1);
+        }
+        if at.x >= 79 - NEAR && !all().any(|s| s.x > at.x && free(s)) {
+            high.x = high.x.min(at.x - 1);
+        }
+        if at.y <= NEAR && !all().any(|s| s.y < at.y && free(s)) {
+            low.y = low.y.max(at.y + 1);
+        }
+        if at.y >= 20 - NEAR && !all().any(|s| s.y > at.y && free(s)) {
+            high.y = high.y.min(at.y - 1);
+        }
+        self.inner = Room { low, high };
+    }
+
+    /// Whether rock, a wall or a tree there is known to stop a dig: at the level's edge, and where NetHack's own maps say so
+    /// (`dat/*.lua`). Of the levels that have only some such walls the game says it when it is tried.
+    pub fn undiggable(&self, s: Square) -> bool {
+        const HARD: [&str; 4] = ["valley", "sanctum", "castle", "astral"];
+        /// The Wizard's Tower stands in the middle of its three levels, whichever way they are flipped.
+        const TOWER: Room = Room {
+            low: Square::new(25, 5),
+            high: Square::new(54, 17),
+        };
+        let n = self.special.as_str();
+        // Trees grow at random in the open woods before Orion's, and one before the only gap shut out three Rangers. Those that no
+        // wand fells say so.
+        let quest = ["-strt", "-loca", "-goal"].iter().any(|l| n.ends_with(l)) && self.terrain(s) != Terrain::Tree;
+        let branch = matches!(self.place.branch, Branch::Vlad | Branch::Sokoban);
+        let tried = self.cell(s).solid() && self.cell(s).flags == Cell::HELD;
+        tried
+            || !self.inner.holds(s) && self.place.branch != Branch::Planes
+            || quest
+            || branch
+            || HARD.contains(&n)
+            || n.starts_with("wizard") && TOWER.holds(s)
+    }
+
+    /// Whether a dig down goes through its floor, by the special levels that have a hard one and by where a branch ends.
+    pub fn digs_down(&self) -> bool {
+        const HARD: [&str; 3] = ["valley", "sanctum", "castle"];
+        let n = self.special.as_str();
+        let quest =
+            ["-strt", "-loca", "-goal"].iter().any(|l| n.ends_with(l)) && !["Mon-loca", "Rog-loca"].contains(&n);
+        let tower = n.starts_with("wizard") || self.place.branch == Branch::Vlad;
+        let aloft = matches!(self.place.branch, Branch::Planes | Branch::Sokoban);
+        let last = self.trap_of(TrapKind::VibratingSquare).is_some();
+        !(quest || tower || aloft || last || HARD.contains(&n))
+    }
+
+    pub fn cell(&self, s: Square) -> Cell {
+        self.cells.get(s.cell()).copied().unwrap_or_default()
+    }
+
+    pub fn terrain(&self, s: Square) -> Terrain {
+        self.cell(s).terrain()
+    }
+
+    /// The squares someone has seen that are no rock or wall.
+    pub fn known(&self) -> impl Iterator<Item = Square> {
+        let open = self.cells.iter().enumerate().filter(|(_, c)| !c.solid());
+        open.map(|(i, _)| Square::of_cell(i))
+    }
+
+    /// The squares of a terrain.
+    pub fn squares(&self, of: Terrain) -> impl Iterator<Item = Square> {
+        self.cells
+            .iter()
+            .enumerate()
+            .filter(move |(_, c)| c.terrain() == of)
+            .map(|(i, _)| Square::of_cell(i))
+    }
+
+    /// Whether nothing solid stands on the straight line between two squares.
+    pub fn clear(&self, from: Square, to: Square) -> bool {
+        let far = i16::from(from.dist(to));
+        // The nearest square to the line, `n` steps along it.
+        let on =
+            |a: u8, b: u8, n: i16| i16::from(a) + ((i16::from(b) - i16::from(a)) * n * 2 + far).div_euclid(far * 2);
+        (1..far).all(|n| Square::on_map(on(from.x, to.x, n), on(from.y, to.y, n)).is_some_and(|s| self.open(s)))
+    }
+
+    /// Whether a missile or a ray flies over the square.
+    pub fn open(&self, s: Square) -> bool {
+        !matches!(
+            self.terrain(s),
+            Terrain::Unseen
+                | Terrain::Rock
+                | Terrain::Wall
+                | Terrain::Tree
+                | Terrain::SecretDoor
+                | Terrain::SecretCorridor
+                | Terrain::Raised
+                | Terrain::Door(Door::Closed | Door::Locked)
+        )
+    }
+
+    /// The square in the middle of its walls, or, with none, of all that was seen and is not rock.
+    pub fn middle(&self) -> Option<Square> {
+        let walls = ends(&self.cells, |t| t == Terrain::Wall);
+        walls
+            .or_else(|| ends(&self.cells, |t| !matches!(t, Terrain::Unseen | Terrain::Rock)))
+            .map(Room::middle)
+    }
+
+    pub fn trap(&self, s: Square) -> Option<Trap> {
+        self.traps.iter().copied().find(|t| t.at == s)
+    }
+
+    /// The first trap of a kind: each level has one portal, and one level the vibrating square.
+    pub fn trap_of(&self, kind: TrapKind) -> Option<Trap> {
+        self.traps.iter().copied().find(|t| t.kind == kind)
+    }
+
+    /// This branch's own stairs or ladder up or down, not another's that leaves it. The Wizard's Tower has ladders inside,
+    /// which no way outside leads to.
+    pub fn way(&self, up: bool) -> Option<Stairs> {
+        self.stairs
+            .iter()
+            .copied()
+            .filter(|s| s.up == up && s.to.is_none_or(|p| p.branch == self.place.branch))
+            .min_by_key(|s| s.ladder)
+    }
+
+    /// The stairs up on the way out of the dungeon. The Valley's and Dlvl 1's lead into another branch. Those to Sokoban are no way
+    /// out: copies of the climb that had seen no others went up them.
+    pub fn up(&self) -> Option<Square> {
+        self.ups().first().copied()
+    }
+
+    /// Those that may be, as nobody has taken them yet, the ladders last.
+    pub fn ups(&self) -> Vec<Square> {
+        let aside = |p: Place| p.branch != self.place.branch && matches!(p.branch, Branch::Sokoban | Branch::Vlad);
+        let out = self.stairs.iter().filter(|s| s.up && !s.to.is_some_and(aside));
+        let mut out: Vec<&Stairs> = out.collect();
+        // Those known to be come before all others.
+        out.sort_by_key(|s| (s.ladder, s.to.is_none()));
+        let known = out.iter().take_while(|s| s.to.is_some() && !s.ladder).count();
+        out.truncate(if known > 0 { known } else { out.len() });
+        out.into_iter().map(|s| s.at).collect()
+    }
+
+    /// The stairs, ladder or portal into another branch.
+    pub fn way_into(&self, branch: Branch) -> Option<Square> {
+        let stairs = self.stairs.iter().map(|s| (s.at, s.to));
+        let portals = self
+            .traps
+            .iter()
+            .filter(|t| t.kind == TrapKind::MagicPortal)
+            .map(|t| (t.at, t.to));
+        stairs
+            .chain(portals)
+            .find(|(_, to)| to.is_some_and(|p| p.branch == branch))
+            .map(|(at, _)| at)
+    }
+
+    /// Whether the square is in a shop.
+    pub fn shop(&self, s: Square) -> bool {
+        self.shops.iter().any(|r| r.holds(s))
+    }
+}

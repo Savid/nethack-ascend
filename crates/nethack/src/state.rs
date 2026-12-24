@@ -1,0 +1,836 @@
+//! Everything the rules know of a game: one struct with a part per concern. It lives in memory as long as the game does,
+//! and a copy of the game starts with a clone of it. JSON is made of it only for a point, a fork and the record.
+//!
+//! Only [`State::read`] changes it, but for a leg's own part, which that leg may write. What can be worked out from the
+//! view, the pack or a level is a method, never a field.
+
+pub mod around;
+pub mod favor;
+pub mod foes;
+pub mod hero;
+pub mod pack;
+pub mod shown;
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+
+pub use hero::{Alignment, Deed, Hero, Prop};
+pub use pack::{Artifact, Bless, Item, Pack, Relics, Wished, Worn};
+
+use crate::data::role::Role;
+use crate::data::{Kind, Species};
+use crate::geom::{Branch, Place, Spot, Square};
+use crate::guard::kept;
+use crate::guard::keys::{self, Aim, Command, Verb};
+use crate::kit::Goal;
+use crate::legs::Legs;
+use crate::map::{Dungeon, Level, Terrain, TrapKind};
+use crate::proto::seen::{Monster, Thing};
+use crate::proto::{Answer, View};
+use crate::race::watch::Course;
+use crate::ruleset::{self, Ruleset};
+use crate::text::{Conditions, Said};
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct State {
+    /// What the hero may do, and what she does next.
+    #[serde(serialize_with = "ruleset::write", deserialize_with = "ruleset::read")]
+    pub ruleset: &'static Ruleset,
+    /// What the last reply showed. A state read back from JSON has none until its game's first look.
+    #[serde(skip)]
+    pub view: View,
+    /// Filled by the next row, as the view is by the next look.
+    #[serde(skip)]
+    pub around: Arc<around::Around>,
+    /// What the player's view adds up to, whole again as a restored game is told all of it.
+    #[serde(skip)]
+    pub shown: shown::Shown,
+    pub hero: Hero,
+    pub pack: Pack,
+    /// What the last wish asked for, until it comes.
+    #[serde(default)]
+    pub wished: Option<Wished>,
+    /// What the step being answered uses up.
+    #[serde(skip)]
+    pub used: Vec<Used>,
+    /// The square it digs at.
+    #[serde(skip)]
+    pub digs: Option<Square>,
+    /// Whether the Quest's leader called to it in the last answer, as he does on every arrival at his portal's level.
+    #[serde(skip)]
+    pub called: bool,
+    /// Shared with the other seats of its dungeon until one learns something.
+    pub dungeon: Arc<Dungeon>,
+    /// The levels the game has let the hero teleport nowhere on.
+    pub barred: BTreeSet<Place>,
+    /// Every death the game told the hero of, oldest first.
+    pub kills: Vec<Kill>,
+    /// Where the monsters worth finding again were last seen, each once.
+    pub sighted: Vec<Sighting>,
+    /// Those of them that a death ray hit and did not kill. Master Kaen puts on a cloak of magic resistance he finds, and a Monk
+    /// zapped him six times in it, to her death.
+    #[serde(default)]
+    pub ray_proof: BTreeSet<Species>,
+    /// What the line keeps that is no longer in the pack, by its number: a thief may have it.
+    pub robbed: Vec<Item>,
+    /// Those of them that fell beside the hero.
+    pub dropped: Vec<(Spot, Item)>,
+    pub wishes: Wishes,
+    /// The goals reached, which what they were reached with may be spent on: none is ever worked toward twice.
+    pub reached: BTreeSet<Goal>,
+    /// The turn it took the Amulet at. Games with the same turn are taken for one line, whose thief comes at the same turn in
+    /// each.
+    pub amulet_at: Option<i64>,
+    /// How often an amulet has saved the hero's life.
+    pub saved_life: u32,
+    pub course: Course,
+    pub legs: Legs,
+}
+
+/// An item a step uses, by its number.
+#[derive(Clone, Copy, Debug)]
+pub struct Used {
+    id: u32,
+    how: Use,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Use {
+    Zap,
+    Apply,
+    /// A scroll of remove curse, for all that is in the open pack when blessed.
+    Lift {
+        all: bool,
+    },
+    /// A unicorn horn.
+    Cure,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kill {
+    pub species: Species,
+    pub turn: i64,
+    pub at: Spot,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sighting {
+    pub species: Species,
+    pub turn: i64,
+    pub at: Spot,
+    pub peaceful: bool,
+}
+
+/// What the game's wishes came from and may come from again. How many were granted is [`Hero::wishes`].
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Wishes {
+    /// Djinn met, wish or none: each makes the next one rarer (`potion.c`: 1 in 13 + 2 a djinni).
+    pub djinn: u32,
+    /// Gambles that gave no wish, by the fountain or throne they were made at.
+    pub tries: Vec<Tries>,
+    /// A throne under more than the hero can lift, which a wand of teleportation clears.
+    pub covered: Option<Spot>,
+    /// Whether a wish may be asked again on other dice: a word that only moves them in the NetHack this was proved on may spoil
+    /// the wish in another.
+    pub rerolls: bool,
+    /// Whether a wish for the hero's own weapon brought a plain one, as copies found: there is one in the dungeon. A race had 22,500
+    /// copies ask for the sword a thief had taken, for 190 s, and threw away each plain one they were given.
+    #[serde(default)]
+    pub vain: BTreeSet<Artifact>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tries {
+    pub at: Spot,
+    /// The copies that found nothing.
+    pub count: u16,
+    pub turn: i64,
+}
+
+/// The monsters whose last place a rule asks for.
+const WATCHED: [Species; 6] = [
+    Species::WIZARD_OF_YENDOR,
+    Species::VLAD_THE_IMPALER,
+    Species::HIGH_CLERIC,
+    Species::ORACLE,
+    Species::MASTER_LICH,
+    Species::ARCH_LICH,
+];
+
+impl State {
+    /// Takes in what a step answered. A view with a menu drawn over the map shows no status line and no monsters: what was
+    /// last known of them stands.
+    pub fn read(&mut self, mut a: Answer) {
+        self.called = false;
+        let well = !self.hero.is(Conditions::SICK);
+        for row in a.rows {
+            self.take(row);
+        }
+        // The screen has no word for being inside a monster, and its bottom line may have no room for them all.
+        a.view.engulfed = self.shown.swallowed;
+        if let Some(status) = &mut a.view.status {
+            status.conditions = self.hero.conditions;
+        }
+        self.name_level();
+        if self.called {
+            Arc::make_mut(&mut self.dungeon).calls(self.hero.place);
+        }
+        // Past the leader, he has let the hero in.
+        let Place { branch, level } = self.hero.place;
+        if branch == Branch::Quest && !self.legs.quest.admitted {
+            self.legs.quest.admitted = level > 1;
+        }
+        self.see(a.view);
+        // A cursed horn does this. The Wizard curses what is in the pack untold: 25 copies on the Plane of Earth cleared their
+        // heads by it, and by it again once it had poisoned them. So does Pestilence's touch, which NetHack always tells of.
+        let cured = self.used.iter().find(|u| matches!(u.how, Use::Cure)).map(|u| u.id);
+        let touched = || self.view.messages.iter().any(|m| m.contains("fever and chills"));
+        if well && self.hero.is(Conditions::SICK) && cured.is_some() && !touched() {
+            self.pack.learn(|i| {
+                if Some(i.id) == cured {
+                    i.bless = Bless::Cursed;
+                }
+            });
+        }
+        // A Knight killed "it", was told of Ixoth's end, and looked for him for 870 turns.
+        let quest = self.hero.role.info();
+        if self.killed(quest.nemesis).is_none() && self.view.messages.join(" ").contains(quest.dies) {
+            self.comes(quest.nemesis, self.hero.turn);
+            self.falls(quest.nemesis, self.hero.turn);
+        }
+        self.reach();
+    }
+
+    /// What a replay compares with the copy it replays, `None` when a menu or a prompt hides the hero's HP.
+    pub fn shows(&self) -> Option<crate::machine::Seen> {
+        let status = self.view.status.as_ref()?;
+        Some(crate::machine::Seen {
+            turn: self.hero.turn,
+            hp: status.hp,
+            x: self.hero.at.x.into(),
+            y: self.hero.at.y.into(),
+        })
+    }
+
+    /// Notes a step whose answer was lost. It was asked what it answers, as far as anyone can tell: a gamble and the wish it was
+    /// granted go out in one run.
+    pub fn may_have_done(&mut self, request: &str) {
+        #[derive(Deserialize)]
+        struct At {
+            at: Vec<String>,
+        }
+        if let Ok(At { mut at }) = serde_json::from_str(request) {
+            self.view.prompt = at.pop();
+        }
+        self.does(request);
+    }
+
+    /// Notes what a step is about to use, by its keys: the words of a wish, a charge, a scroll that lifts curses.
+    pub fn does(&mut self, request: &str) {
+        self.used.clear();
+        self.digs = None;
+        if let Some(w) = &mut self.wished {
+            w.waits();
+        }
+        #[derive(Deserialize)]
+        struct Keys {
+            #[serde(default)]
+            cmd: String,
+            #[serde(default)]
+            keys: String,
+        }
+        let Some(step) = serde_json::from_str::<Keys>(request).ok().filter(|k| k.cmd == "send") else {
+            return;
+        };
+        if self
+            .view
+            .prompt
+            .as_deref()
+            .is_some_and(|p| p.contains("For what do you wish"))
+        {
+            let words: String = keys::decode(&step.keys)
+                .into_iter()
+                .take_while(|k| !k.is_control())
+                .collect();
+            self.wished = (!words.is_empty()).then(|| Wished::new(&words, self.luck()));
+            return;
+        }
+        for c in keys::commands(self, &step.keys) {
+            let Command::Use {
+                verb,
+                item: Some(l),
+                aim,
+            } = c
+            else {
+                continue;
+            };
+            let Some(i) = self.pack.letter(l) else { continue };
+            if let Some(Aim::At(dir)) = aim
+                && (i.kind.digs() || i.kind == Kind::WAN_DIGGING)
+            {
+                self.digs = self.hero.at.step(dir, 1);
+            }
+            let charged = matches!(i.kind, Kind::BELL_OF_OPENING | Kind::DRUM_OF_EARTHQUAKE);
+            let how = match verb {
+                Verb::Zap => Use::Zap,
+                Verb::Apply if charged => Use::Apply,
+                Verb::Apply if i.kind == Kind::UNICORN_HORN => Use::Cure,
+                Verb::Read if i.kind == Kind::SCR_REMOVE_CURSE => Use::Lift {
+                    all: i.bless == Bless::Blessed,
+                },
+                _ => continue,
+            };
+            self.used.push(Used { id: i.id, how });
+        }
+        for u in &self.used {
+            // A wand is not empty until the game says so.
+            let least = match u.how {
+                Use::Zap => 1,
+                Use::Apply => 0,
+                Use::Lift { .. } | Use::Cure => continue,
+            };
+            self.pack.learn(|i| {
+                if i.id == u.id {
+                    i.spe = (i.spe - 1).max(least.min(i.spe));
+                }
+            });
+        }
+    }
+
+    /// What was used last was empty.
+    fn spent_out(&mut self) {
+        let last = self.used.iter().rev().find(|u| matches!(u.how, Use::Zap | Use::Apply));
+        if let Some(id) = last.map(|u| u.id) {
+            self.pack.learn(|i| {
+                if i.id == id {
+                    i.spe = 0;
+                }
+            });
+        }
+    }
+
+    /// A scroll lifted the curses of the open pack, or, not blessed, of what is worn and wielded.
+    fn uncursed(&mut self) {
+        let Some(all) = self.used.iter().find_map(|u| match u.how {
+            Use::Lift { all } => Some(all),
+            _ => None,
+        }) else {
+            return;
+        };
+        self.hero.cursed_turn = self.hero.cursed_turn.filter(|_| !all);
+        self.pack.learn(|i| {
+            if i.cursed() && (all || i.worn != Worn::default() || i.kind == Kind::LOADSTONE) {
+                i.bless = Bless::Uncursed;
+            }
+        });
+    }
+
+    /// Counts Luck and the wait for a prayer on to a turn.
+    fn count(&mut self, turn: i64) {
+        let amulet = self.pack.relics().amulet;
+        self.hero.favor.pass(turn, amulet, self.fated());
+    }
+
+    /// The blessing of the Quest artifact in the open pack, of a role whose moves Luck: the Tsurugi, the Orb of Fate or the Heart of
+    /// Ahriman.
+    fn fated(&self) -> Option<Bless> {
+        let quest = |i: &&Item| i.artifact == Some(Artifact::Quest);
+        let lucky = matches!(self.hero.role, Role::Samurai | Role::Valkyrie | Role::Barbarian);
+        self.pack.items.iter().find(quest).filter(|_| lucky).map(|i| i.bless)
+    }
+
+    /// The hero's Luck, by its own count.
+    pub fn luck(&self) -> i8 {
+        self.hero.favor.luck
+            + match self.fated() {
+                Some(Bless::Cursed) => -3,
+                Some(_) => 3,
+                None => 0,
+            }
+    }
+
+    /// Takes in a new pack, and which of what the line keeps is no longer in it.
+    fn repack(&mut self, items: Vec<Thing>) {
+        let new = self
+            .pack
+            .next(items, &self.robbed, &mut self.wished, &self.dungeon.looks);
+        // The Amulet and its imitations look the same, but the game says when the hero takes the one.
+        let new = new.with_amulet(self.hero.deeds.contains(&Deed::Amulet), &self.pack, &self.robbed);
+        let old = std::mem::replace(&mut self.pack, new);
+        self.learn_looks();
+        let gone = |i: &&Item| i.count == 1 && self.pack.all().all(|n| n.id != i.id) && kept(self, i);
+        let gone: Vec<Item> = old.all().filter(gone).cloned().collect();
+        self.robbed.extend(gone);
+        let back = &self.pack;
+        self.robbed.retain(|r| back.all().all(|i| i.id != r.id));
+        self.dropped.retain(|(_, d)| back.all().all(|i| i.id != d.id));
+        self.legs.holders.retain(|h| !back.holds(h.relic));
+    }
+
+    /// Takes in how the kinds look that the hero holds and knows: the next that looks so is one of them.
+    pub fn learn_looks(&mut self) {
+        let known = |i: &&Item| i.kind.shuffled() && !i.look.is_empty();
+        let new = |i: &&Item| self.dungeon.looks.get(&i.known_by()) != Some(&i.kind);
+        let learned = self.pack.all().filter(known).filter(new);
+        let learned: Vec<_> = learned.map(|i| (i.known_by(), i.kind)).collect();
+        if !learned.is_empty() {
+            Arc::make_mut(&mut self.dungeon).looks.extend(learned);
+        }
+    }
+
+    /// Whether the hero has a property, of its own or by its gear.
+    pub fn has(&self, p: Prop) -> bool {
+        self.hero.own.contains(&p) || self.pack.gives(p)
+    }
+
+    fn hear(&mut self, turn: i64, message: &str) {
+        for said in Said::read(message) {
+            match said {
+                Said::Gained(p) => drop(self.hero.own.insert(p)),
+                Said::Djinni => self.wishes.djinn += 1,
+                Said::LifeSaved => self.saved_life += 1,
+                Said::CursedItems => self.hero.cursed_turn = Some(turn),
+                Said::CursesLifted => self.uncursed(),
+                Said::Scrambled => self.pack.learn(|i| {
+                    if i.kind == Kind::SPE_BOOK_OF_THE_DEAD {
+                        i.bless = Bless::Cursed;
+                    }
+                }),
+                Said::NothingHappens | Said::Deafening => self.spent_out(),
+                Said::HardWall => {
+                    if let Some(at) = self.digs {
+                        Arc::make_mut(&mut self.dungeon).holds(self.hero.place, at);
+                    }
+                }
+                Said::Prayed => {
+                    self.hero.prayed = Some(turn);
+                    // A blind hero sees no light.
+                    self.hero.favor.prays(self.hero.is(Conditions::BLIND));
+                }
+                Said::Heard => self.hero.favor.lit(),
+                Said::PrayerOver => {
+                    let hunted = self.killed(Species::WIZARD_OF_YENDOR).is_some();
+                    self.hero.favor.prayed(hunted);
+                }
+                Said::Luck(by) => self.hero.favor.fell(-by),
+                // For its leader's death `regrets` counts the rest.
+                Said::Betrayal => {
+                    self.hero.favor.fell(4);
+                    self.hero.favor.angry = true;
+                }
+                Said::Moon(by) => self.hero.favor.born_under(by),
+                Said::Killed(who) => {
+                    self.regrets(who);
+                    if who.is_some_and(|s| self.mends(s)) {
+                        self.hero.slain.push(turn);
+                    }
+                    self.dies(who, turn);
+                }
+                Said::Died(who) => self.dies(who, turn),
+                Said::Came(Some(species)) => self.comes(species, turn),
+                // An Archeologist climbed after the Minion of Huhetotl, read there that he vanished, and went back down for him.
+                Said::Vanished(Some(species)) => {
+                    if species == self.hero.role.info().nemesis {
+                        self.legs.quest.blinked = Some(turn);
+                    }
+                    if self.sighting(species).is_none_or(|s| s.at.place != self.hero.place) {
+                        self.comes(species, turn);
+                    }
+                }
+                // Of the Wizard's doubles one may wear such a cloak, and the others die.
+                Said::Withstood(Some(species)) if species == self.hero.role.info().nemesis => {
+                    self.ray_proof.insert(species);
+                }
+                Said::Spared(Some(species)) => self.lives(species),
+                Said::QuestCalled => self.called = true,
+                Said::AmuletTaken => drop(self.hero.deeds.insert(Deed::Amulet)),
+                Said::Stairwell => {
+                    let at = self.spot();
+                    Arc::make_mut(&mut self.dungeon).opens(at);
+                }
+                Said::Were(is) => self.hero.lycanthrope = is,
+                // Heard late, it may be of a level she has left.
+                Said::NoTeleport if self.shown.unsure => {}
+                Said::NoTeleport => drop(self.barred.insert(self.hero.place)),
+                Said::Infidel => self.legs.sanctum.entered = true,
+                Said::PickedUp { what, by: Some(by) } => {
+                    let at = self.spot();
+                    self.legs.taken(&what, by, at, false);
+                }
+                Said::Stole { what, by: Some(by) } => {
+                    let at = self.spot();
+                    self.legs.taken(&what, by, at, true);
+                }
+                Said::Wielded { what, by: Some(by) } if what.contains("Tsurugi of Muramasa") => {
+                    self.legs.blade = Some(by)
+                }
+                Said::Rose(Some(species)) => self.moves_to(species, true, turn),
+                Said::Sank(Some(species)) => self.moves_to(species, false, turn),
+                Said::Scrolled(Some(Species::VLAD_THE_IMPALER)) if self.in_branch(Branch::Vlad) => {
+                    self.legs.hunt.iter_mut().for_each(|h| h.scrolled = Some(turn))
+                }
+                Said::Doubled => self.legs.book.doubles += 1,
+                Said::Stayed => self.legs.hunt.iter_mut().for_each(|h| h.scrolled = None),
+                _ => {}
+            }
+        }
+    }
+
+    /// Whether the kill of a hostile one of a kind mends the hero's alignment.
+    pub fn mends(&self, species: Species) -> bool {
+        species.earns(self.hero.alignment.number())
+    }
+
+    /// Counts what killing one of a kind costs in Luck (`mon.c` `xkilled`), but for a pet's, which the game
+    /// tells by itself. A peaceful one's costs a point half the time.
+    fn regrets(&mut self, who: Option<Species>) {
+        let Some(species) = who.filter(|_| !self.hero.is(Conditions::HALLUCINATING)) else {
+            return;
+        };
+        let info = self.hero.role.info();
+        let own = species == self.hero.alignment.unicorn();
+        let cost = match species {
+            s if s == info.leader => 20,
+            _ if own => 5,
+            _ if self.around.peaceful(species, self.hero.at) => 1,
+            _ => 0,
+        };
+        self.hero.favor.fell(cost);
+    }
+
+    /// Notes a death the game told of, about where it was last made out. A hallucinating hero is told any name.
+    fn dies(&mut self, who: Option<Species>, turn: i64) {
+        let Some(species) = who.filter(|_| !self.hero.is(Conditions::HALLUCINATING)) else {
+            return;
+        };
+        self.falls(species, turn);
+    }
+
+    fn falls(&mut self, species: Species, turn: i64) {
+        const FRESH: i64 = 20;
+        let place = self.hero.place;
+        let last = || self.sighting(species).filter(|s| s.at.place == place).map(|s| s.at.at);
+        let at = self.around.nearest(species, self.hero.at).or_else(last);
+        let mut at = Spot {
+            place,
+            at: at.unwrap_or(self.hero.at),
+        };
+        // Told late, of this level or one she has left: where he was just seen is the better guess.
+        if self.shown.unsure
+            && let Some(seen) = self.sighting(species).filter(|s| s.turn + FRESH >= turn)
+        {
+            at = seen.at;
+        }
+        self.legs.felled(species, at);
+        self.kills.push(Kill { species, turn, at });
+    }
+
+    /// Takes back a death that an amulet of life saving undid. Lord Surtur's Bell was looked for on the floor while he fought on.
+    fn lives(&mut self, species: Species) {
+        if let Some(i) = self.kills.iter().rposition(|k| k.species == species) {
+            self.kills.remove(i);
+        }
+        let his = self.legs.holders.iter_mut().filter(|h| h.species == species);
+        his.for_each(|h| h.dead = false);
+    }
+
+    /// Notes one that the game says is beside the hero, whom it may not see, or that it followed to this level.
+    pub fn comes(&mut self, species: Species, turn: i64) {
+        if self.watches(species) && !self.hero.is(Conditions::HALLUCINATING) {
+            let Spot { place, at } = self.spot();
+            // Unseen he is on one of the squares around: on the hero's own he would have left by its stairs.
+            let beside = || at.around().map(|(_, at)| at).next();
+            let at = self.around.nearest(species, at).or_else(beside).unwrap_or(at);
+            self.sight(Sighting {
+                species,
+                turn,
+                at: Spot { place, at },
+                peaceful: false,
+            });
+        }
+    }
+
+    /// Notes where one that left through the ceiling or by the stairs is now. The Wizard rose in the turn he came, and a hero
+    /// waited for him where he had been for 1,500 turns.
+    fn moves_to(&mut self, species: Species, up: bool, turn: i64) {
+        let Place { branch, level } = self.hero.place;
+        let sighted = self.sighting(species).filter(|s| s.at.place == self.hero.place);
+        let last = sighted.map_or(self.hero.at, |s| s.at.at);
+        let next = if up { level.saturating_sub(1) } else { level + 1 };
+        // The hero came into Vlad's Tower by its stairs, so it knows those.
+        let tower = self.level().and_then(|l| l.way_into(Branch::Vlad));
+        // One seen in that turn or the one before left from there, by stairs that it stood on and the screen does not show. Two hunts
+        // went up the tower after a Vlad who had left the level below it by its own stairs, and waited there for 700 turns.
+        let fresh = sighted.is_some_and(|s| s.turn + 1 >= turn);
+        let from_tower = tower.is_some_and(|t| {
+            let off = t.dist(last);
+            let mut others = self.stairs(up).into_iter().map(|w| w.at).filter(|at| *at != t);
+            off == 0 || others.all(|at| off < at.dist(last)) && (!fresh || off == 1)
+        });
+        let place = match self.dungeon.way_into(Branch::Vlad) {
+            Some((below, first)) if !up && self.hero.place == first => below,
+            Some((below, first)) if up && self.hero.place == below && from_tower => first,
+            _ => Place::new(branch, next),
+        };
+        if place.level > 0 && self.watches(species) {
+            let at = Spot {
+                place,
+                at: self.hero.at,
+            };
+            self.sight(Sighting {
+                species,
+                turn,
+                at,
+                peaceful: false,
+            });
+        }
+    }
+
+    /// Notes a monster on show. A reply shows only where all stand at its end: Nalzok came to the stairs and
+    /// climbed them within one, and was looked for where the screen last had him.
+    fn told_of(&mut self, m: &Monster, turn: i64) {
+        let Some(species) = m.mnum else { return };
+        let sane = !self.hero.is(Conditions::HALLUCINATING);
+        // Its last row may come after the words that it left. A Caveman's Chromatic Dragon escaped downstairs, and he looked for it
+        // where he stood, and then on the levels above, for 1,500 turns.
+        let left = |s: &Sighting| s.turn >= turn && s.at.place != self.hero.place;
+        if sane && self.watches(species) && !self.sighting(species).is_some_and(left) {
+            self.sight(Sighting {
+                species,
+                turn,
+                at: Spot {
+                    place: self.hero.place,
+                    at: m.at(),
+                },
+                peaceful: m.peace != 0,
+            });
+        }
+    }
+
+    fn sight(&mut self, seen: Sighting) {
+        self.legs.follow(seen.species, seen.at);
+        self.sighted.retain(|s| s.species != seen.species);
+        self.sighted.push(seen);
+    }
+
+    /// Whether a rule asks for its last place.
+    fn watches(&self, species: Species) -> bool {
+        let quest = self.hero.role.info();
+        let robs = self.legs.holders.iter().any(|h| !h.dead && h.species == species);
+        robs || WATCHED.contains(&species) || [quest.leader, quest.nemesis].contains(&species)
+    }
+
+    fn see(&mut self, mut view: View) {
+        let Some(status) = view.status else {
+            // The menu's or the prompt's text is still what the next keys answer.
+            let View {
+                text,
+                prompt,
+                messages,
+                answered,
+                report,
+                ..
+            } = view;
+            // A request refused for the prompt that is open does not say which.
+            let open = text
+                .contains("a prompt is open")
+                .then(|| self.view.prompt.take())
+                .flatten();
+            let prompt = prompt.or(open);
+            self.view = View {
+                text,
+                prompt,
+                messages,
+                answered,
+                report,
+                // Whoever types next knows that a screen hides the game.
+                status: None,
+                ..std::mem::take(&mut self.view)
+            };
+            return;
+        };
+        self.hero.show(&status);
+        // A hallucinating hero sees any monster as any other, and is told any name.
+        let sane = !self.hero.is(Conditions::HALLUCINATING);
+        if sane {
+            view.monsters.retain_mut(|m| self.around.name(m));
+        }
+        if let (Some(at), false) = (view.at, view.engulfed) {
+            self.hero.at = at;
+        }
+        let wizards = view
+            .monsters
+            .iter()
+            .filter(|m| m.is(&[Species::WIZARD_OF_YENDOR]))
+            .count();
+        if wizards > 0 {
+            let died = self
+                .kills
+                .iter()
+                .filter(|k| k.species == Species::WIZARD_OF_YENDOR)
+                .count();
+            self.legs.book.doubles = self.legs.book.doubles.max(died + wizards - 1);
+        }
+        for m in view.monsters.iter().filter(|_| sane) {
+            let Some(species) = m.species.filter(|s| self.watches(*s)) else {
+                continue;
+            };
+            let seen = Sighting {
+                species,
+                turn: status.turn,
+                at: Spot {
+                    place: self.hero.place,
+                    at: m.at,
+                },
+                peaceful: !m.hostile(),
+            };
+            self.sight(seen);
+        }
+        if sane {
+            let place = self.hero.place;
+            if let Some(keeper) = self.around.nearest(Species::SHOPKEEPER, self.hero.at) {
+                Arc::make_mut(&mut self.dungeon).keeps(place, keeper);
+            }
+        }
+        self.view = view;
+    }
+
+    /// Names the level the hero is on, by the branch, by the Oracle, and by NetHack's own maps: never by the game's word.
+    fn name_level(&mut self) {
+        let Place { branch, level } = self.hero.place;
+        let code = self.hero.role.code();
+        // A hallucinating hero sees any monster as any other.
+        let sane = !self.hero.is(Conditions::HALLUCINATING);
+        // Not by her fountains: two games shopped where three stood, and looked for the Quest's portal on the wrong levels.
+        let oracle = || sane && self.around.nearest(Species::ORACLE, self.hero.at).is_some();
+        let fixed = match (branch, level) {
+            (Branch::Quest, 1) => Some(format!("{code}-strt")),
+            (Branch::Quest, 3) => Some(format!("{code}-loca")),
+            (Branch::Vlad, n) => Some(format!("tower{n}")),
+            (Branch::Gehennom, 1) => Some("valley".to_owned()),
+            (Branch::Planes, n @ 1..=5) => {
+                Some(["astral", "water", "fire", "air", "earth"][usize::from(n) - 1].to_owned())
+            }
+            (Branch::Doom, 5..=9) if oracle() => Some("oracle".to_owned()),
+            // Below the vibrating square.
+            (Branch::Gehennom, _) if self.dungeon.bottom(Branch::Gehennom) == Some(self.hero.place) => {
+                Some("sanctum".to_owned())
+            }
+            _ => None,
+        };
+        let place = self.hero.place;
+        let dungeon = Arc::make_mut(&mut self.dungeon);
+        match fixed {
+            Some(name) => dungeon.names(place, &name),
+            None => dungeon.fits(place, code),
+        }
+    }
+
+    /// The level the hero stands on, once it was seen.
+    pub fn level(&self) -> Option<&Level> {
+        self.dungeon.level(self.hero.place).map(Arc::as_ref)
+    }
+
+    pub fn spot(&self) -> Spot {
+        Spot {
+            place: self.hero.place,
+            at: self.hero.at,
+        }
+    }
+
+    pub fn in_branch(&self, b: Branch) -> bool {
+        self.hero.place.branch == b
+    }
+
+    pub fn depth(&self) -> i16 {
+        self.dungeon.depth(self.hero.place)
+    }
+
+    /// What is underfoot by the level's own map.
+    pub fn underfoot(&self) -> Terrain {
+        self.level().map_or(Terrain::Floor, |l| l.terrain(self.hero.at))
+    }
+
+    pub fn on_portal(&self) -> bool {
+        let trap = self.level().and_then(|l| l.trap(self.hero.at));
+        trap.is_some_and(|t| t.kind == TrapKind::MagicPortal)
+    }
+
+    /// Whether the game asks of a fountain or a sink underfoot before a potion. One that levitates reaches neither.
+    pub fn over_source(&self) -> bool {
+        matches!(self.underfoot(), Terrain::Fountain | Terrain::Sink) && !self.hero.is(Conditions::LEVITATING)
+    }
+
+    /// Whether the game names `what` among the things underfoot.
+    pub fn here(&self, what: &str) -> bool {
+        self.view.here.as_deref().is_some_and(|h| h.contains(what))
+    }
+
+    pub fn in_shop(&self) -> bool {
+        self.level().is_some_and(|l| l.shop(self.hero.at))
+    }
+
+    pub fn killed(&self, species: Species) -> Option<&Kill> {
+        self.kills.iter().rev().find(|k| k.species == species)
+    }
+
+    /// Who has a relic by the game's rules until it is won from him.
+    fn keeper(&self, relic: Kind) -> Option<Species> {
+        Some(match relic {
+            Kind::BELL_OF_OPENING => self.hero.role.info().nemesis,
+            Kind::CANDELABRUM_OF_INVOCATION => Species::VLAD_THE_IMPALER,
+            Kind::SPE_BOOK_OF_THE_DEAD => Species::WIZARD_OF_YENDOR,
+            Kind::AMULET_OF_YENDOR if self.amulet_at.is_none() => Species::HIGH_CLERIC,
+            _ => return None,
+        })
+    }
+
+    /// Who has a relic that the hero has not, as far as it was told.
+    pub fn has_it(&self, relic: Kind) -> Option<Species> {
+        match self.legs.holder(relic) {
+            Some(h) => (!h.dead).then_some(h.species),
+            // Nobody but the Wizard comes for the Amulet, and a blind hero is told that "it" stole.
+            None if relic == Kind::AMULET_OF_YENDOR && self.hero.did(Deed::Amulet) => Some(Species::WIZARD_OF_YENDOR),
+            None => self.keeper(relic).filter(|k| self.killed(*k).is_none()),
+        }
+    }
+
+    /// The death of whoever had a relic.
+    pub fn dropped_by(&self, relic: Kind) -> Option<&Kill> {
+        let who = match self.legs.holder(relic) {
+            Some(h) => h.species,
+            None => self.keeper(relic)?,
+        };
+        self.killed(who)
+            .filter(|_| self.legs.holder(relic).is_none_or(|h| h.dead))
+    }
+
+    pub fn sighting(&self, species: Species) -> Option<&Sighting> {
+        self.sighted.iter().find(|s| s.species == species)
+    }
+
+    pub fn in_gehennom(&self) -> bool {
+        // Vlad's Tower stands in it, and no god hears a prayer from either.
+        matches!(self.hero.place.branch, Branch::Gehennom | Branch::Vlad)
+    }
+
+    /// Whether the hero stands at a special level, by the game's name for it.
+    pub fn at_special(&self, name: &str) -> bool {
+        self.dungeon.special(name) == Some(self.hero.place)
+    }
+
+    pub fn invoked(&self) -> bool {
+        self.hero.did(Deed::Invoked)
+    }
+
+    /// How many copies gambled at a fountain or throne for nothing.
+    pub fn tries(&self, at: Spot) -> u16 {
+        self.wishes.tries.iter().find(|t| t.at == at).map_or(0, |t| t.count)
+    }
+
+    pub fn on_level(&self, place: Place) -> bool {
+        self.hero.place == place
+    }
+}

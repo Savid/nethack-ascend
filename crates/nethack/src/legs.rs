@@ -1,0 +1,519 @@
+//! The legs of the route, a file each. A leg's own notes are its part of [`Legs`], which no other rule writes.
+
+pub mod book;
+pub mod climb;
+pub mod fit;
+pub mod invoke;
+pub mod jump;
+pub mod planes;
+pub mod quest;
+pub mod sanctum;
+pub mod stock;
+pub mod vlad;
+
+use serde::{Deserialize, Serialize};
+
+use crate::data::{Kind, Species};
+use crate::fight::{duel, fight};
+use crate::geom::{Branch, Place, Spot, Square};
+use crate::legs::vlad::leave_tower;
+use crate::map::Terrain;
+use crate::map::route::{Reach, Way};
+use crate::moves::{clear, float_to, jump, land, pick_up, walk_until};
+use crate::play::{Game, Halt, Stop};
+use crate::state::{Kill, State};
+use crate::text::Conditions;
+
+/// What the invocation takes, in the order it is done in.
+pub const RELICS: [Kind; 3] = [
+    Kind::CANDELABRUM_OF_INVOCATION,
+    Kind::BELL_OF_OPENING,
+    Kind::SPE_BOOK_OF_THE_DEAD,
+];
+
+/// What a double of the Wizard passes for until it is struck (`wizard.c` `wizapp`). In eight games of 90 it took the Book from
+/// beside his body so, and the hero waited for a troll or a floating eye that never came.
+const DISGUISES: [&str; 12] = [
+    "human",
+    "water demon",
+    "vampire",
+    "red dragon",
+    "troll",
+    "umber hulk",
+    "xorn",
+    "xan",
+    "cockatrice",
+    "floating eye",
+    "guardian naga",
+    "trapper",
+];
+
+/// What is followed to whoever takes it.
+const FOLLOWED: [Kind; 4] = [RELICS[0], RELICS[1], RELICS[2], Kind::AMULET_OF_YENDOR];
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Legs {
+    pub holders: Vec<Holder>,
+    /// Who was last told to have the blade of the Samurai's nemesis.
+    #[serde(default)]
+    pub blade: Option<Species>,
+    /// The relic the line is after.
+    #[serde(default)]
+    pub hunt: Option<Hunt>,
+    pub quest: Quest,
+    pub vlad: Vlad,
+    pub book: Book,
+    pub sanctum: Sanctum,
+    pub climb: Climb,
+}
+
+/// Looks on this level for a relic under any of `names`: where its holder fell, then on what shows a thing of its kind, the
+/// nearest to there first. With `whole` also under anything else and in what the hero has not seen yet. A nemesis died out
+/// of its sight, for which the game tells no square, and another fell a square beside the one told, with a corpse on the Bell.
+/// Says whether the hero has it, or sees who does.
+///
+/// It looks no further than [`NEAR`] and no longer than [`SEARCH`]: a line walked a whole maze for the Book for 2,850 turns, and
+/// on past the Wizard, who had come back.
+async fn recover(
+    g: &mut Game,
+    relic: Kind,
+    names: &[&str],
+    fell: Square,
+    glyph: char,
+    whole: bool,
+) -> Result<bool, Halt> {
+    /// Turns of a search. The Bell of the nemesis who died out of sight took 139.
+    const SEARCH: i64 = 300;
+    /// Times it picks from one square.
+    const PICKS: usize = 3;
+    let (place, turn) = (g.state.hero.place, g.state.hero.turn);
+    let lies = |s: &State| names.iter().any(|n| s.here(n));
+    // Squares it looked on or has no way to, squares it picked from, once for each time, and one that a walk came short of.
+    let (mut been, mut picked, mut missed) = (Vec::new(), Vec::new(), None);
+    let spent = |picked: &[Square], at: Square| picked.iter().filter(|q| **q == at).count() >= PICKS;
+    let mut next = Some(fell);
+    while let Some(to) = next {
+        // It may lie on the way there, and a square not seen yet need only be seen.
+        let dark = |s: &State| s.unseen().contains(&to);
+        // Where its holder fell it is looked for underfoot. A hero swallowed as he died saw no square, and never went to that one.
+        let was = to != fell && dark(&g.state);
+        // What it took, or could not lift, is still said to lie there: a line picked from one square 64 times on one turn.
+        let done = |s: &State| lies(s) && !spent(&picked, s.hero.at) || was && !dark(s);
+        // Surtur died in his castle after a giant had blown its bridge apart, and the hero went round it on foot.
+        float_to(g, to).await?;
+        let began = g.state.hero.turn;
+        match walk_until(g, to, names[0], done).await {
+            // A trap may have held it: it tries once more.
+            Err(Halt::Stopped(Stop::Stuck(_))) if missed != Some(to) && g.state.hero.turn > began => missed = Some(to),
+            Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => been.push(to),
+            Err(halt) => return Err(halt),
+            Ok(()) => {
+                // Swallowed over it, it picks nothing up.
+                if g.state.view.engulfed {
+                    fight(g).await?;
+                }
+                // Blind, it feels "a spellbook", and picks nothing by the Book's own name.
+                if g.state.hero.is(Conditions::BLIND) {
+                    clear(g, Conditions::BLIND).await?;
+                    g.keys(":").await?;
+                }
+                // Another thing that lies alone is left: a hero took a large box, and could not climb Vlad's stairs with it. A
+                // pile may not be read as one: a long name in it pushes the first letters of the list off the screen.
+                let at = g.state.hero.at;
+                if lies(&g.state) || !g.state.here("You see here") {
+                    picked.push(at);
+                    // Afloat, it reaches nothing. Still blind, it is told no more of a Book it never saw than its class.
+                    land(g).await?;
+                    let unread = relic == Kind::SPE_BOOK_OF_THE_DEAD && g.state.hero.is(Conditions::BLIND);
+                    pick_up(g, if unread { &["spellbook"] } else { names }).await?;
+                    // Juiblex swallowed one hero as it bent for the Candelabrum, and a succubus asked another for its clothes: each
+                    // took the square for done with, and one stood on the thing again.
+                    if lies(&g.state) && !g.state.pack.holds(relic) && !spent(&picked, at) {
+                        fight(g).await?;
+                        continue;
+                    }
+                }
+                been.push(at);
+            }
+        }
+        if g.state.pack.holds(relic) || g.state.legs.holder(relic).is_some() {
+            return Ok(true);
+        }
+        if !g.state.on_level(place) || g.state.hero.turn > turn + SEARCH {
+            break;
+        }
+        if been.contains(&to) || was && !dark(&g.state) {
+            next = unlooked(&g.state, &been, fell, glyph, whole);
+        }
+    }
+    Ok(false)
+}
+
+/// How far from where its holder fell a relic is looked for.
+const NEAR: u8 = 12;
+
+/// The next square to look on.
+fn unlooked(s: &State, been: &[Square], fell: Square, glyph: char, whole: bool) -> Option<Square> {
+    let nearest = |all: Vec<Square>| {
+        let new = all.into_iter().filter(|q| !been.contains(q));
+        new.min_by_key(|q| q.dist(fell))
+    };
+    if let Some(kin) = nearest(s.shown(glyph)) {
+        return Some(kin);
+    }
+    let level = s.level().filter(|_| whole)?;
+    let boulders = s.boulders();
+    let ways = Reach::new(
+        level,
+        s.hero.at,
+        &Way {
+            secrets: true,
+            ..s.way(&boulders)
+        },
+    );
+    let mut rest = s.unseen();
+    rest.retain(|q| level.terrain(*q) == Terrain::Floor);
+    // Anything may lie on it.
+    rest.extend(r#"%)[(*!?+/=$"#.chars().flat_map(|class| s.shown(class)));
+    rest.retain(|q| q.dist(fell) <= NEAR && ways.cost(*q).is_some());
+    nearest(rest)
+}
+
+impl State {
+    /// The first relic that is still with who stole it from the hero.
+    pub fn robbed(&self) -> Option<Holder> {
+        let gone = |h: &&Holder| h.stolen && RELICS.contains(&h.relic) && !self.pack.holds(h.relic);
+        self.legs.holders.iter().find(gone).copied().filter(|_| !self.invoked())
+    }
+
+    /// Where a Wizard fell that was not looked at yet.
+    fn unsearched(&self) -> Option<Spot> {
+        let wizard = |k: &&Kill| k.species == Species::WIZARD_OF_YENDOR;
+        let mut fell = self.kills.iter().rev().filter(wizard).map(|k| k.at);
+        fell.find(|at| !self.legs.book.searched.contains(at))
+    }
+
+    /// Whether another Wizard is left, by the doubles the game told of or showed and those that died.
+    fn doubled(&self) -> bool {
+        let died = self.kills.iter().filter(|k| k.species == Species::WIZARD_OF_YENDOR);
+        died.count() <= self.legs.book.doubles
+    }
+
+    /// Takes up the hunt for a relic, unless it is on already.
+    fn hunts(&mut self, relic: Kind) {
+        let since = self.hero.turn;
+        let new = Hunt {
+            relic,
+            since,
+            lost: false,
+            scrolled: None,
+        };
+        if self.legs.hunt.is_none_or(|h| h.relic != relic) {
+            self.legs.hunt = Some(new);
+        }
+    }
+
+    /// Whether the hunt for a relic goes nowhere: it is lost, or whoever has it kept away for too long. Vlad blinks off after each
+    /// blow and heals: one hero followed him for 3,400 turns. Of 407 hunts that won the Candelabrum the longest took 836, and half
+    /// under 220. The Bell and the Book take less.
+    pub fn eluded(&self) -> bool {
+        const LONGEST: i64 = 900;
+        /// Turns for one that read a scroll to be seen again. Confused, it went to any level at all: a line looked for Vlad on the
+        /// four of his tower for 1,400 turns more. Else he was back in a turn or two, 18 times of 20.
+        const AWAY: i64 = 60;
+        // One hunt ran out as the holder died a step away: where he fell is looked at first.
+        const FRESH: i64 = 300;
+        let fell = |relic: Kind| self.dropped_by(relic).is_some_and(|k| self.hero.turn < k.turn + FRESH);
+        let late = |h: Hunt| self.hero.turn > h.since + LONGEST && !fell(h.relic);
+        let seen = self.sighting(Species::VLAD_THE_IMPALER).map_or(0, |s| s.turn);
+        let gone = |h: Hunt| h.scrolled.is_some_and(|t| self.hero.turn > t + AWAY && seen <= t) && !fell(h.relic);
+        let over = |h: Hunt| !self.pack.holds(h.relic) && (h.lost || late(h) || gone(h));
+        !self.invoked() && self.legs.hunt.is_some_and(over)
+    }
+}
+
+/// Takes a relic from whoever has it, as the messages told: a thief, the Wizard, or a lich that picked it up. The Wizard blinks
+/// off, and is back for the next one in a few turns. Hurt, he and the liches heal on the stairs, each always on those up or on
+/// those down (`wizard.c`), and may leave by them: one hero stood in a pocket amid lava for 500 turns for him.
+pub async fn chase(g: &mut Game, relic: Kind) -> Result<(), Halt> {
+    /// Death rays kept for the high priest.
+    const RAYS: u32 = 2;
+    const WIZARD: Species = Species::WIZARD_OF_YENDOR;
+    // One Wizard took the Bell, and 200 turns later the Candelabrum: what else he has is taken from the same body.
+    let had = g.state.legs.holders.iter().map(|h| h.relic.info());
+    let names: Vec<&str> = had.flat_map(|i| [i.name, i.look]).collect();
+    let glyph = if relic == Kind::SPE_BOOK_OF_THE_DEAD { '+' } else { '(' };
+    g.state.hunts(relic);
+    // Where a Wizard died with no relic in sight, and how often in a row the living one was not met: where he was seen, at the
+    // stairs, on the level above and on the one below.
+    let (mut looked, mut missed) = (None::<Spot>, 0);
+    // The turn he was last seen, as of the last miss. Seen since, on the way to a stair, he is fought there: one hero walked by
+    // him at three squares, up and down three levels, for 970 turns.
+    let last_seen = |s: &State, who: Species| s.sighting(who).map_or(0, |s| s.turn);
+    let (mut seen, mut combed, mut bottom) = (0, false, None);
+    // The times he was missed at every one of these places. Of 130 hunts that won none took longer than 14 s, about one round, and
+    // three that lost went on for 900 turns.
+    let mut rounds = 0;
+    const ROUNDS: u8 = 2;
+    // They want the Book as he does, and teleport to the stairs to heal. Orcus was given up for dead while he did.
+    const COVETOUS: [Species; 3] = [Species::ORCUS, Species::MASTER_LICH, Species::ARCH_LICH];
+    for _ in 0..40 {
+        let Some(his) = g.state.legs.holder(relic) else {
+            g.state.legs.hunt = None;
+            g.state.legs.book.searched.clear();
+            return Ok(());
+        };
+        if g.state.eluded() || rounds == ROUNDS {
+            break;
+        }
+        let wizard = his.species == WIZARD;
+        if last_seen(&g.state, his.species) > seen {
+            (missed, rounds) = (0, 0);
+        }
+        let Place { branch, level } = his.at.place;
+        let next = if missed == 2 {
+            level.saturating_sub(1)
+        } else {
+            level + 1
+        };
+        let next = Place::new(branch, next);
+        let beside = !his.dead && missed >= 2 && next.level > 0 && bottom != Some(next) && branch != Branch::Vlad;
+        let there = if beside { next } else { his.at.place };
+        if !g.state.on_level(there) {
+            leave_tower(g, g.state.dungeon.depth(there)).await?;
+            let went = jump(g, g.state.dungeon.depth(there)).await;
+            match went {
+                // Below the last level but the Sanctum's no jump goes.
+                Ok(()) | Err(Halt::Stopped(_)) if beside && missed == 3 && !g.state.on_level(there) => {
+                    bottom = Some(next)
+                }
+                went => went?,
+            }
+        } else if his.dead {
+            // He makes doubles of himself, and one of them may be who died. Another that died had it.
+            g.state.legs.forget(relic);
+            g.state.legs.book.searched.push(his.at);
+            let died = g.state.killed(his.species).map_or(g.state.hero.turn, |k| k.turn);
+            recover(g, relic, &names, his.at.at, glyph, !wizard).await?;
+            if g.state.pack.holds(relic) || g.state.legs.holder(relic).is_some() {
+                continue;
+            }
+            // Two liches of a kind came for one Book, and the one that died did not have it. One not seen since it was last hunted is no
+            // news: a hunt went round for 700 turns.
+            let other = (g.state.sighting(his.species)).filter(|s| !wizard && s.turn > died.max(seen));
+            if let Some(other) = other.map(|s| s.at) {
+                g.state.legs.holders.push(Holder {
+                    dead: false,
+                    at: other,
+                    ..his
+                });
+                missed = 0;
+                continue;
+            }
+            if !wizard {
+                if combed || !COVETOUS.contains(&his.species) {
+                    break;
+                }
+                // The one that has it left hurt: a master lich healed a level up while two more of its kind fought and died here.
+                (combed, missed, seen) = (true, 2, last_seen(&g.state, his.species));
+                g.state.legs.holders.push(Holder { dead: false, ..his });
+                continue;
+            }
+            (looked, missed) = (Some(his.at), 0);
+            // Another of him may have died in that turn or since, and that one had it.
+            let next = g.state.unsearched();
+            g.state.legs.holders.push(Holder {
+                dead: next.is_some(),
+                at: next.unwrap_or(his.at),
+                ..his
+            });
+        } else if duel(g, his.species, (!wizard).then_some(his.at.at), RAYS).await? {
+            missed = 0;
+        } else if let Some(last) = looked.filter(|_| missed == 3 || !g.state.doubled()) {
+            // No other of him comes: the one that died had it.
+            if !g.state.on_level(last.place) {
+                jump(g, g.state.dungeon.depth(last.place)).await?;
+            }
+            g.state.legs.forget(relic);
+            if !recover(g, relic, &names, last.at, glyph, true).await? {
+                if combed {
+                    break;
+                }
+                // It is not on the floor, so there is one more of him: he left unseen, and is looked for on the levels beside.
+                (combed, looked, missed) = (true, None, 2);
+                seen = last_seen(&g.state, WIZARD);
+                g.state.legs.book.doubles += 1;
+                g.state.legs.holders.push(Holder { at: last, ..his });
+            }
+        } else if missed == 0 {
+            seen = last_seen(&g.state, his.species);
+            missed = if to_stairs(g, his.species).await? { 0 } else { 2 };
+        } else if !wizard && (rounds > 0 || !COVETOUS.contains(&his.species)) {
+            // Something else killed it where it was seen.
+            g.state.legs.felled(his.species, his.at);
+        } else {
+            (missed, seen) = ((missed + 1) % 4, last_seen(&g.state, his.species));
+            rounds += u8::from(missed == 0);
+        }
+    }
+    Err(lose(g, relic))
+}
+
+/// Walks to the stairs that are known, up and then down, where one that teleports after a relic heals while it is hurt. Says whether
+/// the hero came beside it.
+async fn to_stairs(g: &mut Game, holder: Species) -> Result<bool, Halt> {
+    /// How near one is stopped for. It then comes to the hero.
+    const SIGHT: u8 = 8;
+    let place = g.state.hero.place;
+    let ways = [true, false].map(|up| g.state.stairs(up));
+    for way in ways.concat() {
+        if !g.state.on_level(place) {
+            break;
+        }
+        match walk_until(g, way.at, "the thief's stairs", |s| s.sees(holder, SIGHT)).await {
+            Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => {}
+            done => done?,
+        }
+        if g.state.sees(holder, SIGHT) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Gives up a relic that no search found. Its seat goes on from a point.
+fn lose(g: &mut Game, relic: Kind) -> Halt {
+    if let Some(h) = &mut g.state.legs.hunt {
+        h.lost = true;
+    }
+    Stop::Stuck(format!("the search for {relic}")).into()
+}
+
+/// Gives up a relic whose level was `sought` in vain: its seat finds that sooner from another point.
+fn sought(g: &mut Game, relic: Kind, sought: Result<(), Halt>) -> Result<(), Halt> {
+    match sought {
+        Err(Halt::Stopped(Stop::NoWay(_))) => {
+            g.state.hunts(relic);
+            Err(lose(g, relic))
+        }
+        sought => sought,
+    }
+}
+
+impl Legs {
+    pub fn holder(&self, relic: Kind) -> Option<Holder> {
+        self.holders.iter().copied().find(|h| h.relic == relic)
+    }
+
+    pub fn forget(&mut self, relic: Kind) {
+        self.holders.retain(|h| h.relic != relic);
+    }
+
+    /// Takes in where one was seen that has a relic.
+    pub fn follow(&mut self, species: Species, at: Spot) {
+        let his = |h: &&mut Holder| !h.dead && h.species == species;
+        self.holders.iter_mut().filter(his).for_each(|h| h.at = at);
+    }
+
+    /// Takes in that a monster picked up or stole what the words name. A lich took the Book from beside the Wizard's
+    /// body and was gone, and the line that looked for it there gave it up for lost.
+    pub fn taken(&mut self, what: &str, species: Species, at: Spot, stolen: bool) {
+        let named = |r: &Kind| what.contains(r.info().look) || what.contains(r.info().name);
+        // No real one of these takes a relic, but for a red dragon now and then.
+        let double = DISGUISES.contains(&species.info().names[0]);
+        let species = if double { Species::WIZARD_OF_YENDOR } else { species };
+        // What the Wizard's doubles drop before the hero is in the Sanctum are plastic ones, by the same name. The high priest was
+        // spared the last death rays for one.
+        let real = |r: &Kind| *r != Kind::AMULET_OF_YENDOR || self.sanctum.entered;
+        let taken: Vec<Kind> = FOLLOWED.into_iter().filter(|r| named(r) && real(r)).collect();
+        for relic in taken {
+            self.forget(relic);
+            self.holders.push(Holder {
+                relic,
+                species,
+                at,
+                stolen,
+                dead: false,
+            });
+        }
+    }
+
+    /// Takes in a death at a square.
+    pub fn felled(&mut self, species: Species, at: Spot) {
+        for h in self.holders.iter_mut().filter(|h| h.species == species) {
+            (h.dead, h.at) = (true, at);
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Quest {
+    /// The leader sent the hero after the Bell. Never read from the want of a refusal.
+    pub admitted: bool,
+    /// Squares the leader or the nemesis was looked for from, on his level, and not seen.
+    pub searched: Vec<Square>,
+    /// The kills made when the leader last sent the hero away: he asks for an alignment no player is shown, and kills of the
+    /// siege earn it.
+    pub refused: Option<usize>,
+    /// When the nemesis last blinked off, to other stairs of his level and not by those he stood on.
+    #[serde(default)]
+    pub blinked: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Vlad {
+    /// The levels he was looked for on and not met since he was last seen.
+    pub missed: Vec<Place>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Book {
+    /// The level the drum of earthquake was last played on. On the Wizard's first it wakes him for good.
+    pub drummed: Option<Place>,
+    /// Where the Wizard or a double of his fell, and what he had was looked for.
+    #[serde(default)]
+    pub searched: Vec<Spot>,
+    /// How many doubles of himself the Wizard has made: the game says so, or shows two of him.
+    #[serde(default)]
+    pub doubles: usize,
+}
+
+/// A leg's work for one relic, from the nemesis, Vlad or the Wizard.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Hunt {
+    pub relic: Kind,
+    /// The turn it began.
+    pub since: i64,
+    /// The relic is not where its holder died, and nobody was seen with it.
+    pub lost: bool,
+    /// The turn Vlad read a scroll of teleportation in his tower, where no one teleports.
+    #[serde(default)]
+    pub scrolled: Option<i64>,
+}
+
+/// Whom the game told to have taken a relic, once it fell or from the hero: a lich, a nymph, the Wizard.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Holder {
+    pub relic: Kind,
+    pub species: Species,
+    pub at: Spot,
+    /// It took the relic from the hero.
+    #[serde(default)]
+    pub stolen: bool,
+    /// It fell there, and the relic with it.
+    pub dead: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Sanctum {
+    /// The high priest greeted the hero as an infidel: he is hostile from then on.
+    pub entered: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Climb {
+    /// Whether the run may leave Gehennom by a level teleporter.
+    pub jumps: bool,
+    /// Sets of copies that found no way to.
+    pub missed: u8,
+}

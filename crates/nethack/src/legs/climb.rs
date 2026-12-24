@@ -1,0 +1,248 @@
+//! Up with the Amulet to Dlvl 1: by cursed potions of gain level, many levels a request, and by the stairs without them.
+//!
+//! In Gehennom one rise in four meets a force that throws the hero back down instead, so of many copies one is spared it
+//! all the way. A copy the Amulet was stolen from is never played.
+
+use crate::data::{Kind, Species};
+use crate::geom::{Branch, Square};
+use crate::legs::jump;
+use crate::legs::planes::to_astral;
+use crate::look::{look_about, map};
+use crate::map::route::Way;
+use crate::map::{Level, Terrain};
+use crate::moves::{back, take_out};
+use crate::play::{Game, Halt, Stop};
+use crate::proto::Request;
+use crate::push::{advance, care, letter, regain, rings};
+use crate::scout::{Trail, scout};
+use crate::state::{Bless, Item, State};
+use crate::text::Conditions;
+
+/// Potions drunk in one request: few enough that frost or a thief takes little of what is out of the bag.
+const RISES: u32 = 8;
+/// The same above Gehennom, where no force turns a rise down.
+const FREE_RISES: u32 = 16;
+const COPIES: usize = 32;
+/// The share of HP a copy drinks under.
+const LOW: i32 = 40;
+/// What a level is worth in steps, and all that lies above Dlvl 1.
+const LEVEL: u32 = 12;
+const TOP: u32 = 500;
+/// Potions kept back for the levels the stairs are no way out of, where there are too few to leave Gehennom with.
+const KEPT: u32 = 5;
+/// The demon lords come straight to whoever holds the Amulet. Asmodeus' frost took 100 HP a turn from heroes in cloak and
+/// shield, and killed six in one race.
+const LORDS: [Species; 4] = [Species::JUIBLEX, Species::ORCUS, Species::ASMODEUS, Species::BAALZEBUB];
+
+pub fn lifts(i: &Item) -> bool {
+    i.is(Kind::POT_GAIN_LEVEL, Bless::Cursed)
+}
+
+/// Goes up as far as one set of copies takes it: to the Astral Plane where there are potions for the whole climb.
+pub async fn rise(g: &mut Game) -> Result<(), Halt> {
+    if jump::can(&g.state) {
+        match jump::jump(g).await {
+            Ok(true) => return Ok(()),
+            Ok(false) | Err(Halt::Stopped(_)) => {}
+            Err(halt) => return Err(halt),
+        }
+    }
+    let held = g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
+    let left = (g.state.depth() - 1) as u32;
+    if held >= left {
+        return scout(g, COPIES, "climb", |g, t| Box::pin(to_astral(g, t)))
+            .await
+            .map(|_| ());
+    }
+    let above = g.state.dungeon.bottom(Branch::Doom);
+    let out = above.map_or(0, |p| g.state.depth() - g.state.dungeon.depth(p));
+    // Too few to leave Gehennom with: some are kept for where the stairs are no way.
+    let spare = if i32::from(out) > held as i32 {
+        held.saturating_sub(KEPT)
+    } else {
+        held
+    };
+    let n = spare.min(left).min(batch(&g.state));
+    if n > 0 {
+        match scout(g, COPIES, "rise", move |g, t| Box::pin(drink_up(g, t, n))).await {
+            // No copy rose: what is left is to walk.
+            Err(Halt::Stopped(_)) => {}
+            done => return done.map(|_| ()),
+        }
+    }
+    // She came down by holes and jumps, and has seen few stairs.
+    look_about(g, "the stairs up", |s| s.level().and_then(Level::up).is_some()).await?;
+    scout(g, COPIES, "stairs up", |g, t| Box::pin(walk_up(g, t))).await?;
+    Ok(())
+}
+
+/// The potions to drink in one request.
+fn batch(s: &State) -> u32 {
+    if s.in_branch(Branch::Doom) { FREE_RISES } else { RISES }
+}
+
+/// All the way to Dlvl 1 in one copy: by its potions as long as they last, then by the stairs.
+pub async fn to_top(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
+    while g.state.depth() > 1 {
+        t.mark(g, TOP + g.state.depth() as u32 * LEVEL).await?;
+        // The force that throws a hero back cost it the last of them, or its hands are both cursed to what they hold and open
+        // no bag.
+        let pack = &g.state.pack;
+        if !pack.items.iter().any(lifts) && !(pack.free_hand() && pack.all().any(lifts)) {
+            walk_up(g, t).await?;
+            continue;
+        }
+        let n = (g.state.depth() - 1) as u32;
+        if !care(g, LOW).await? && !regain(g, t.idle).await? {
+            drink(g, n.min(batch(&g.state)), t.index).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn drink_up(g: &mut Game, t: &mut Trail, n: u32) -> Result<(), Halt> {
+    let goal = g.state.depth() - n as i16;
+    care(g, LOW).await?;
+    drink(g, n, t.index).await?;
+    if g.state.depth() <= goal {
+        return Ok(());
+    }
+    t.mark(g, g.state.depth() as u32 * LEVEL).await?;
+    Err(Stop::Stuck("the rise".to_owned()).into())
+}
+
+/// Drinks `n` potions in one request, `shift` letters in the dust later.
+async fn drink(g: &mut Game, n: u32, shift: usize) -> Result<(), Halt> {
+    let out: u32 = g.state.pack.items.iter().filter(|i| lifts(i)).map(|i| i.count).sum();
+    if out < n {
+        take_out(g, lifts, n - out).await?;
+    }
+    let potion = letter(&g.state, lifts).ok_or_else(|| Stop::Lacks(Kind::POT_GAIN_LEVEL.to_string()))?;
+    // The Escape closes whatever a level asks on arrival, and the sight of the level that the Amulet opens on some turns.
+    let drinks = format!(r"\eq{potion}").repeat(n as usize) + r"\e";
+    g.play(g.state.shifted(shift, &drinks)).await
+}
+
+/// Whether the hero had better leave this level by a potion than cross it: a demon lord's at once, another one hale.
+fn flees(s: &State) -> bool {
+    let crowd = s.foes_in(1).count();
+    LORDS.iter().any(|l| s.around.nearest(*l, s.hero.at).is_some())
+        || !s.hero.below(LOW) && (crowd > 2 || crowd > 0 && s.hero.below(60))
+}
+
+/// Rises by one potion, if one is left.
+pub async fn drink_one(g: &mut Game) -> Result<bool, Halt> {
+    let potion = match letter(&g.state, lifts) {
+        Some(l) => Some(l),
+        None => take_out(g, lifts, KEPT).await?,
+    };
+    if let Some(l) = potion {
+        g.keys(format!(r"\eq{l}\e")).await?;
+    }
+    Ok(potion.is_some())
+}
+
+/// Whether it is in a branch that is no way out.
+fn aside(s: &State) -> bool {
+    s.in_branch(Branch::Sokoban) || s.in_branch(Branch::Vlad)
+}
+
+/// The stairs up. Where two are seen, and nobody knows which are the way out, every other copy takes the others.
+fn way_up(s: &State, index: usize) -> Option<Square> {
+    let ups = s.level()?.ups();
+    ups.get(index % ups.len().max(1)).copied()
+}
+
+/// To the way up and up it, teleporting there where the level and the kit allow.
+async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
+    let from = g.state.depth();
+    while g.state.depth() >= from || aside(&g.state) {
+        // By stairs that nobody had taken.
+        if aside(&g.state) {
+            back(g).await?;
+            continue;
+        }
+        if g.state.depth() > from {
+            return Err(Stop::Stuck("the climb".to_owned()).into());
+        }
+        let up = way_up(&g.state, t.index);
+        let left = up.map_or(100, |at| u32::from(g.state.hero.at.dist(at)));
+        t.mark(g, TOP + left + from as u32 * LEVEL).await?;
+        let asked = g.state.view.prompt.is_some() || g.state.view.engulfed;
+        if g.state.pack.relics().amulet && !asked && flees(&g.state) && drink_one(g).await? {
+            continue;
+        }
+        if care(g, LOW).await? {
+            continue;
+        }
+        if regain(g, t.idle).await? {
+            continue;
+        }
+        by_stairs(g, t).await?;
+    }
+    Ok(())
+}
+
+/// One move to the stairs up, or up them, or in search of them.
+pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
+    let up = way_up(&g.state, t.index);
+    if up == Some(g.state.hero.at) {
+        g.keys("<").await?;
+        // Asked on Dlvl 1.
+        return g.answer("no return", "y").await.map(|_| ());
+    }
+    // Thrown back too often, a copy with 48 potions for 47 levels ends a few short, on levels the hero fell through. The map she
+    // kept for her copies has no other use by now.
+    if up.is_none()
+        && t.idle == 0
+        && g.state.pack.holds(Kind::SCR_MAGIC_MAPPING)
+        && !g.state.hero.is(Conditions::ASTRAY)
+    {
+        return map(g).await;
+    }
+    // Every other copy looks on another side first.
+    let side = Square::new(if t.index.is_multiple_of(2) { 8 } else { 72 }, 10);
+    let Some(up) = up.or_else(|| g.state.brink(side, 1)) else {
+        return g.play(Request::search(5)).await;
+    };
+    if hop(g).await? {
+        return Ok(());
+    }
+    let way = g.state.way(&[]);
+    let Err(halt) = advance(g, up, Way { secrets: true, ..way }, t.idle).await else {
+        return Ok(());
+    };
+    if !matches!(halt, Halt::Stopped(Stop::NoWay(_))) {
+        return Err(halt);
+    }
+    // Rivers of lava cross the mazes, and water lies round some stairs. A hero that floats takes the stairs as well.
+    if t.idle < 2 && !g.state.hero.floats() && g.state.pack.ring(Kind::RIN_LEVITATION) {
+        return rings(g, &[Kind::RIN_LEVITATION, Kind::RIN_FREE_ACTION]).await;
+    }
+    if drink_one(g).await? || take_out(g, |i| i.kind.digs(), 1).await?.is_some() {
+        return Ok(());
+    }
+    Err(halt)
+}
+
+/// Teleports onto the stairs up with a wand and a ring of teleport control. Says whether it zapped: one in three, with the
+/// Amulet, only makes the hero's head spin.
+async fn hop(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let near = |s: &State| s.level().and_then(Level::up).is_none_or(|at| at.dist(s.hero.at) < 8);
+    let wand = letter(s, |i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0);
+    let Some(wand) = wand.filter(|_| !s.barred.contains(&s.hero.place) && !near(s) && s.underfoot() != Terrain::Stairs)
+    else {
+        return Ok(false);
+    };
+    if !s.pack.ring(Kind::RIN_TELEPORT_CONTROL) {
+        return Ok(false);
+    }
+    if !s.pack.wearing(Kind::RIN_TELEPORT_CONTROL) {
+        rings(g, &[Kind::RIN_TELEPORT_CONTROL, Kind::RIN_FREE_ACTION]).await?;
+    }
+    g.keys(format!("z{wand}.")).await?;
+    // The cursor starts from the hero, and `<` moves it to the stairs up.
+    g.answer("Where do you want to be teleported", "@<.").await?;
+    Ok(true)
+}

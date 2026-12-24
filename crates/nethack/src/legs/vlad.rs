@@ -1,0 +1,403 @@
+//! Past the Dungeons' bottom by one jump, and on to Vlad's Tower: up its ladders, the fight with him, the Candelabrum and its
+//! candles.
+
+use std::ops::RangeInclusive;
+
+use crate::copies::{Tried, Verdict};
+use crate::data::{Kind, Species};
+use crate::fight::duel;
+use crate::geom::{Branch, Dir, Place, Square};
+use crate::kit::Wish;
+use crate::legs::{lose, quest, recover, sought};
+use crate::look;
+use crate::map::route::route;
+use crate::map::{Stairs, Terrain};
+use crate::moves::{jump, mend, obtain, rest, see, steady, take_out, take_stairs, walk_to, walk_until};
+use crate::play::{Game, Halt, Stop};
+use crate::proto::Request;
+use crate::proto::request::WAIT;
+use crate::state::{Bless, Prop, State};
+
+/// A jump from the Dungeons that asks for a level past their last lands in the Valley, and one from Gehennom above the Sanctum.
+pub const DEEPEST: i16 = 60;
+
+/// With the Bell to the Valley, from the Quest or above.
+pub async fn valley(g: &mut Game) -> Result<(), Halt> {
+    if g.state.in_branch(Branch::Quest) {
+        quest::leave(g).await?;
+    }
+    jump(g, DEEPEST).await
+}
+
+/// The levels of Gehennom Vlad's Tower may rise from (`dungeon.lua`).
+const BELOW: RangeInclusive<u8> = 9..=13;
+
+/// The stairs of this level that lead up to it, or the two that may.
+fn ways_up(s: &State) -> Vec<Square> {
+    let below = s
+        .dungeon
+        .way_into(Branch::Vlad)
+        .is_some_and(|(below, _)| s.on_level(below));
+    let Some(level) = s.level().filter(|_| below) else {
+        return Vec::new();
+    };
+    if let Some(known) = level.way_into(Branch::Vlad) {
+        return vec![known];
+    }
+    let mut ups: Vec<Square> = (level.stairs.iter().filter(|w| w.up && !w.ladder && w.to.is_none()))
+        .map(|w| w.at)
+        .collect();
+    ups.sort_unstable();
+    if ups.len() > 1 { ups } else { Vec::new() }
+}
+
+fn rises(s: &State) -> bool {
+    !ways_up(s).is_empty()
+}
+
+/// Goes up into it. Of the level's two stairs up NetHack shows no difference, so copies go up both, and the hero up those that led
+/// there.
+async fn go_up(g: &mut Game) -> Result<(), Halt> {
+    let ways = ways_up(&g.state);
+    let first = *ways.first().ok_or_else(|| Stop::NoWay("Vlad's Tower".to_owned()))?;
+    if ways.len() > 1 {
+        const EACH: usize = 2;
+        let set = g.copies(EACH * ways.len(), "a look up the stairs", move |i, c| {
+            let way = ways[i % ways.len()];
+            Box::pin(async move {
+                c.copy = true;
+                take_stairs(c, way, true).await
+            })
+        });
+        let there = |t: &Tried<()>| match t.out {
+            Ok(()) if t.state.in_branch(Branch::Vlad) => Verdict::Take,
+            _ => Verdict::Never,
+        };
+        let best = set.best(there).await;
+        g.hear();
+        if let Some(best) = best {
+            return g.replay(best.log).await.map(|_| ());
+        }
+    }
+    take_stairs(g, first, true).await
+}
+
+/// Takes the Candelabrum from Vlad, from anywhere in Gehennom: from where he fell, or from whoever took it up there.
+pub async fn candelabrum(g: &mut Game) -> Result<(), Halt> {
+    g.state.hunts(CANDELABRUM);
+    if g.state.dungeon.way_into(Branch::Vlad).is_none() {
+        let levels = |s: &State| {
+            BELOW
+                .map(|l| s.dungeon.depth(Place::new(Branch::Gehennom, l)))
+                .collect()
+        };
+        let found = look::seek_out(g, "Vlad's Tower", levels, None, rises, |_| false, look::SEEKS).await;
+        sought(g, CANDELABRUM, found)?;
+    }
+    for _ in 0..40 {
+        if g.state.pack.relics().candelabrum {
+            g.state.legs.hunt = None;
+            return Ok(());
+        }
+        if g.state.eluded() {
+            break;
+        }
+        let holder = g.state.legs.holder(CANDELABRUM);
+        let fell = match holder {
+            Some(h) => h.dead.then_some(h.at),
+            None => g.state.fell(VLAD),
+        };
+        if let Some(fell) = fell {
+            travel(g, fell.place).await?;
+            g.state.legs.forget(CANDELABRUM);
+            if !recover(g, CANDELABRUM, &["candelabrum"], fell.at, '(', true).await? {
+                return Err(lose(g, CANDELABRUM));
+            }
+        } else if let Some(h) = holder.filter(|h| h.species != VLAD) {
+            travel(g, h.at.place).await?;
+            if !duel(g, h.species, Some(h.at.at), u32::MAX).await? {
+                g.state.legs.felled(h.species, h.at);
+            }
+        } else if let Some(there) = whereabouts(&g.state) {
+            travel(g, there).await?;
+            // Out of his tower he leaves by stairs the hero may not have seen: lines went up and down in it for 900 turns.
+            if !g.state.in_branch(Branch::Vlad) {
+                look::more_stairs(g).await;
+            }
+            mend(g, 80).await?;
+            // He may have died in that already. A line then waited for him 200 turns, and something took what he left.
+            if g.state.fell(VLAD).is_none() {
+                vlad(g).await?;
+            }
+        } else {
+            g.state.legs.vlad.missed.clear();
+        }
+    }
+    Err(Stop::Stuck("the search for Vlad".to_owned()).into())
+}
+
+impl State {
+    /// Whether it can jump, and holds a scroll for that beside those for the Wizard's level and the square's. A hunt for Vlad
+    /// read six, and the line died on its way down to the square without one. A jump out of the tower takes another after it: to
+    /// where he is.
+    fn spares_jump(&self) -> bool {
+        let relics = self.pack.relics();
+        let hunts = !relics.candelabrum && self.in_branch(Branch::Vlad);
+        let kept = 1 + u32::from(!relics.book) + u32::from(hunts);
+        self.steers() && self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > kept
+    }
+}
+
+/// Goes to a level of his tower or of Gehennom.
+async fn travel(g: &mut Game, to: Place) -> Result<(), Halt> {
+    let no_way = || Stop::NoWay("Vlad's Tower".to_owned());
+    let (below, _) = g.state.dungeon.way_into(Branch::Vlad).ok_or_else(no_way)?;
+    while !g.state.on_level(to) {
+        let level = g.state.level();
+        if g.state.in_branch(Branch::Vlad) && to.branch == Branch::Vlad {
+            let up = to.level < g.state.hero.place.level;
+            let ladder = look::way(g, up).await?;
+            take_stairs(g, ladder, up).await?;
+        } else if g.state.in_branch(Branch::Vlad) {
+            leave_tower(g, g.state.dungeon.depth(to)).await?;
+        } else if to.branch == Branch::Vlad && g.state.on_level(below) {
+            look::look_about(g, "the stairs to Vlad's Tower", rises).await?;
+            go_up(g).await?;
+        } else if let Some(way) = level.and_then(|l| l.stairs.iter().copied().find(|w| w.to == Some(to))) {
+            take_stairs(g, way.at, way.up).await?;
+        } else {
+            let next = if to.branch == Branch::Vlad { below } else { to };
+            let depth = g.state.dungeon.depth(next);
+            // The way to him from afar is worth one all the same.
+            if g.state.spares_jump() || g.state.depth().abs_diff(depth) > 2 {
+                jump(g, depth).await?;
+            } else {
+                walk_to(g, depth).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Leaves his tower for the way to a level of Gehennom. A jump from it goes no deeper than its last level, but one to above its
+/// top lands in Gehennom.
+pub async fn leave_tower(g: &mut Game, to: i16) -> Result<(), Halt> {
+    while g.state.in_branch(Branch::Vlad) {
+        let above = g.state.dungeon.depth(Place::new(Branch::Vlad, 1)) - 1;
+        let level = g.state.level();
+        let down = level.and_then(|l| l.way(false).map(|s| s.at).or_else(|| l.way_into(Branch::Gehennom)));
+        match down {
+            _ if g.state.spares_jump() && level.is_none_or(|l| l.way_into(Branch::Gehennom).is_none()) => {
+                jump(g, above.min(to)).await?
+            }
+            Some(at) => take_stairs(g, at, false).await?,
+            None => return Err(Stop::NoWay("the way out of Vlad's Tower".to_owned()).into()),
+        }
+    }
+    Ok(())
+}
+
+const VLAD: Species = Species::VLAD_THE_IMPALER;
+const CANDELABRUM: Kind = Kind::CANDELABRUM_OF_INVOCATION;
+
+/// The level to look for him on: where he was last seen, else at the top, on his throne. Hurt he leaves by a stair to heal, out
+/// of his tower too, so where the stairs of that level lead is next, the nearest to him first. `None` once he was missed on all.
+fn whereabouts(s: &State) -> Option<Place> {
+    let floor = |l: u8| Place::new(Branch::Vlad, l);
+    let tower = (1..=s.dungeon.bottom(Branch::Vlad)?.level).map(floor);
+    let (below, _) = s.dungeon.way_into(Branch::Vlad)?;
+    let last = s.sighting(VLAD).map(|v| v.at);
+    let ways = last.map_or(Vec::new(), |v| stairs(s, v.place, v.at));
+    let led = ways.into_iter().filter_map(|w| w.to);
+    let mut order = last.map(|v| v.place).into_iter().chain(led).chain(tower).chain([below]);
+    order.find(|l| !s.legs.vlad.missed.contains(l))
+}
+
+/// The stairs and ladders of a level, the nearest to a square first.
+fn stairs(s: &State, place: Place, at: Square) -> Vec<Stairs> {
+    let mut all = s.dungeon.level(place).map_or(Vec::new(), |l| l.stairs.clone());
+    all.sort_by_key(|w| w.at.dist(at));
+    all
+}
+
+/// Fights him on this level. Struck, he is at his own stairs the next turn, one set on each level, and leaves by them when he is
+/// all but dead. From on top of them he is struck again and again, for he then comes beside the hero.
+async fn vlad(g: &mut Game) -> Result<(), Halt> {
+    const FIGHTS: usize = 6;
+    /// What his death counts, and that he is gone, in hundredths of HP.
+    const KILL: i64 = 300;
+    const GONE: i64 = 50;
+    let here = g.state.hero.place;
+    let before = g.state.sighting(VLAD).map(|s| s.turn);
+    for _ in 0..FIGHTS {
+        let gain = |t: &Tried<bool>| match t.out {
+            _ if t.state.fell(VLAD).is_some() => KILL,
+            Ok(false) => -GONE,
+            _ => 0,
+        };
+        let met = g
+            .rehearse(16, "Vlad", KILL, gain, |i, c| Box::pin(corner(c, i)))
+            .await?;
+        if g.state.fell(VLAD).is_some() {
+            return Ok(());
+        }
+        if met == Some(false) {
+            // Seen since, he is still about, just off this level.
+            if g.state.sighting(VLAD).map(|s| s.turn) != before {
+                g.state.legs.vlad.missed.clear();
+            }
+            g.state.legs.vlad.missed.push(here);
+            return Ok(());
+        }
+    }
+    Err(Stop::Stuck("the fight with Vlad".to_owned()).into())
+}
+
+/// One try at him: wakes him, takes his stairs and strikes him from there. Every other copy goes to them without a blow, for he
+/// leaves by them all but dead, and stands beside them till then. Says whether he is on the level.
+async fn corner(g: &mut Game, i: usize) -> Result<bool, Halt> {
+    const ROUNDS: usize = 60;
+    /// How long it stands in one place on its way to them, in turns that pass and moves that pass none.
+    const STANDS: usize = 12;
+    let here = g.state.hero.place;
+    let throne = g.state.level().and_then(|l| l.squares(Terrain::Throne).next());
+    let mut holds = holds(&g.state);
+    // He sits on his throne till he sees the hero.
+    let mut woken = throne.is_none() || g.state.sighting(VLAD).is_some_and(|v| Some(v.at.at) != throne);
+    // Whether the first of them is known for his, a blow from there was the last thing done, and how often he then stayed away.
+    let (mut known, mut struck, mut strayed) = (false, false, 0);
+    let (mut rests, mut stood, mut stands) = (0, (g.state.hero.at, 0), 0);
+    for _ in 0..ROUNDS {
+        let s = &g.state;
+        if s.fell(VLAD).is_some() || !s.on_level(here) {
+            return Ok(true);
+        }
+        let Some(&hold) = holds.first() else {
+            return Ok(false);
+        };
+        let him = s.view.monsters.iter().find(|m| m.is(&[VLAD]));
+        woken |= him.is_some_and(|m| !m.still);
+        let (at, me) = (him.map(|m| m.at), s.hero.at);
+        let beside = at.filter(|at| at.beside(me)).and_then(|at| me.toward(at));
+        // By other stairs than those the hero is on, he shows which are his.
+        let his = at.and_then(|at| {
+            stairs(s, here, at)
+                .first()
+                .map(|w| w.at)
+                .filter(|w| w.dist(at) <= 1 && *w != me)
+        });
+        if let Some(w) = his.filter(|_| woken) {
+            holds.retain(|h| *h != w);
+            holds.insert(0, w);
+            known = true;
+            struck = false;
+            if w != hold {
+                continue;
+            }
+        }
+        strayed += usize::from(std::mem::take(&mut struck) && at.is_none_or(|at| at.dist(me) > 2));
+        if strayed > 1 {
+            (strayed, rests, known) = (0, 0, false);
+            holds.remove(0);
+            continue;
+        }
+        let fit = s.view.prompt.is_none() && s.view.status.is_some() && (!s.hurt() || s.spent());
+        let now = (me, s.hero.turn);
+        stands += match (now.0 == stood.0, now.1 == stood.1) {
+            (true, true) => STANDS / 4,
+            (true, false) => 1,
+            _ => 0,
+        };
+        stood = now;
+        if woken && fit && me != hold && i.is_multiple_of(2) && stands < STANDS {
+            let keys = way_past(s, hold);
+            let request = keys.map_or_else(|| Request::keys(WAIT), |keys| Request::Steps { keys, near: None });
+            g.play(request).await?;
+        } else if let Some(direction) = beside.filter(|_| fit) {
+            (struck, rests) = (me == hold, 0);
+            let hp = s.floor();
+            g.play(Request::Fight {
+                direction,
+                count: 4,
+                hp,
+            })
+            .await?;
+        } else if !fit || s.pressed(1) {
+            steady(g).await?;
+        } else if !woken {
+            let to = at.or(throne).unwrap_or(hold);
+            let near = |s: &State| s.hero.at.dist(me) > 2 || s.sees(VLAD, 1);
+            walk_until(g, to, "Vlad", near).await?;
+            // Not to be seen on it: he is up, and an invisible one is met like any other.
+            woken = g.state.hero.at == to;
+        } else if me != hold {
+            // Below his tower some are shut in by water and walls.
+            match walk_until(g, hold, "Vlad's stairs", |s| s.hero.at.dist(me) > 2).await {
+                Err(Halt::Stopped(Stop::NoWay(_))) => drop(holds.remove(0)),
+                done => done?,
+            }
+        } else {
+            // Hurt, he is beside the hero at once, and unhurt he comes in a few turns. By stairs of his that he is not at he left.
+            let most = match (known, holds.len()) {
+                (true, _) => 2,
+                (false, 1) => 6,
+                _ => 3,
+            };
+            // Or he is there, invisible by a wand or a potion. Heroes took his level for empty, and looked for him for 900 turns.
+            if !s.has(Prop::SeeInvisible) && see(g).await? {
+                continue;
+            }
+            rests += 1;
+            if rests > most {
+                if known {
+                    return Ok(false);
+                }
+                (rests, strayed) = (0, 0);
+                holds.remove(0);
+                continue;
+            }
+            rest(g, 5, 1).await?;
+        }
+    }
+    Ok(true)
+}
+
+/// The next few steps to a square that lead past every monster, where there is a way.
+fn way_past(s: &State, to: Square) -> Option<Vec<Dir>> {
+    const STRIDE: usize = 3;
+    let mut held = s.boulders();
+    held.extend(s.view.monsters.iter().map(|m| m.at));
+    let path = route(s.level()?, s.hero.at, to, &s.way(&held))?;
+    let free = path.iter().take(STRIDE).take_while(|(_, q)| !held.contains(q));
+    Some(free.map(|(d, _)| *d).collect()).filter(|keys: &Vec<Dir>| !keys.is_empty())
+}
+
+/// The stairs he may keep to, the likeliest first: the nearest to where he was last seen here, else the ladder down, or under
+/// his tower the stairs the hero came by.
+fn holds(s: &State) -> Vec<Square> {
+    let here = s.hero.place;
+    let ladder = s.level().and_then(|l| l.way(false)).map(|w| w.at);
+    let ladder = ladder.filter(|_| s.in_branch(Branch::Vlad));
+    let seen = s.sighting(VLAD).filter(|v| v.at.place == here).map(|v| v.at.at);
+    let near = seen.or(ladder).unwrap_or(s.hero.at);
+    stairs(s, here, near).into_iter().map(|w| w.at).collect()
+}
+
+/// Puts the seven candles on the Candelabrum, just before its ritual. A flame lights it with candles on, and they burned out
+/// on the way to the square.
+pub async fn candles(g: &mut Game) -> Result<(), Halt> {
+    const CANDLES: [Kind; 2] = [Kind::WAX_CANDLE, Kind::TALLOW_CANDLE];
+    let candle = |i: &crate::state::Item| CANDLES.contains(&i.kind);
+    if !g.state.pack.all().any(candle) {
+        obtain(g, Wish::stack(7, Bless::Blessed, Kind::WAX_CANDLE)).await?;
+    }
+    let letter = match g.state.pack.find(candle).and_then(|i| i.letter) {
+        Some(l) => Some(l),
+        None => take_out(g, candle, 7).await?,
+    };
+    let Some(l) = letter else {
+        return Err(Stop::Lacks(Kind::WAX_CANDLE.to_string()).into());
+    };
+    g.keys(format!("a{l}")).await?;
+    g.answer("Attach", "y").await.map(|_| ())
+}

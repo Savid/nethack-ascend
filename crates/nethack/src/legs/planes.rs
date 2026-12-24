@@ -1,0 +1,769 @@
+//! The Planes: up from Dlvl 1, through Earth, Air, Fire and Water by each one's portal, and over the
+//! Astral one to the hero's own altar. Each is crossed whole in copies, and the game plays the one that came out best.
+//!
+//! What cannot see the hero walks at random and what stands by it in conflict fights the rest, so the first four are
+//! walked unseen with the ring of conflict on. The last is not begun with it: the guardian Angel would turn on the hero.
+
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+use std::sync::{Arc, PoisonError};
+
+use crate::data::{Class, Kind, Slot};
+use crate::geom::{Branch, CELLS, Dir, Square};
+use crate::guard::prayer_heard;
+use crate::legs::climb::{self, by_stairs, drink_one, to_top};
+use crate::look::{self, find_traps};
+use crate::machine::Step;
+use crate::map::route::{Reach, Way};
+use crate::map::{Level, Terrain, TrapKind};
+use crate::moves::{land, take_out};
+use crate::play::{Game, Halt, Stop};
+use crate::proto::Request;
+use crate::proto::reply::Monster;
+use crate::push::{
+    advance, care, dulled, letter, lift_curses, lifts, regain, rings, sharpen, step, strike, swim, uncurse, vanish,
+    ward,
+};
+use crate::scout::{TRIES, Trail, scout};
+use crate::state::foes::RAY;
+use crate::state::{Alignment, Artifact, Bless, Item, State};
+use crate::text::{Conditions, Load};
+
+const COPIES: usize = 32;
+/// On the Astral Plane, where a third of them goes to each altar: 64 there took 0.3 ± 0.1 s off 59 pairs of plays from the Amulet.
+const ALTARS: usize = 64;
+/// The share of HP a copy drinks under.
+const LOW: i32 = 40;
+/// Squares kept between the hero and a Rider, who moves as fast as most and strikes twice a turn.
+const RING: u8 = 2;
+
+/// How far from Water's portal the ring of conflict comes off.
+const NEAR: u8 = 4;
+
+/// The planes that are left by a portal.
+pub const PLANES: u32 = 4;
+
+pub const EARTH: i16 = -1;
+const AIR: i16 = -2;
+const FIRE: i16 = -3;
+pub const WATER: i16 = -4;
+
+/// From Dlvl 1 or a plane to the Astral Plane, or over that to the offering.
+pub async fn cross(g: &mut Game) -> Result<(), Halt> {
+    let done = if g.state.at_special("astral") {
+        let came = scout(g, ALTARS, "astral", |g, t| Box::pin(astral(g, t))).await;
+        // A win ends the game: whoever is still here has found no way over.
+        let course = &mut g.state.course;
+        course.failed = course.failed.saturating_add(course.short.into());
+        came
+    } else if blank(&g.state) {
+        let plane = g.state.depth();
+        let came = scout(g, TRIES, "a look for the portal", |g, t| {
+            Box::pin(sweep(g, t, Vec::new()))
+        })
+        .await;
+        if g.state.depth() != plane {
+            g.state.course.others.clear();
+        }
+        came
+    } else {
+        if g.state.depth() < 0 && g.state.depth() != WATER && short(&g.state) {
+            clear(g).await?;
+            look::trap(g, TrapKind::MagicPortal, "the plane's portal").await?;
+        }
+        scout(g, COPIES, "planes", |g, t| Box::pin(to_astral(g, t))).await
+    };
+    done.map(|_| ())
+}
+
+/// All the way to the Astral Plane in one copy. Of 32 most come through each plane, and a set of its own for each cost a
+/// quarter of the time of one race, its forks landing.
+pub async fn to_astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
+    if g.state.depth() > 0 {
+        to_top(g, t).await?;
+        leave(g, t).await?;
+    }
+    while !g.state.at_special("astral") {
+        // What a copy reads on its way the hero reads after it, and so she has one the fewer. The last is for copies to read: this
+        // one's way ends here. On Water nothing is left to keep it for.
+        if g.copy && g.state.depth() != WATER && short(&g.state) {
+            return Ok(());
+        }
+        uncurse(g).await?;
+        match g.state.depth() {
+            WATER => water(g, t).await?,
+            _ => to_portal(g, t).await?,
+        }
+    }
+    Ok(())
+}
+
+/// Whether it holds a potion for a scroll that it can lift a curse from. Read cursed, a scroll needs none.
+fn clears(s: &State) -> bool {
+    s.pack.holds(Kind::POT_CONFUSION) && s.pack.all().any(lifts)
+}
+
+/// How many more times it can read for a portal. A scroll that stays cursed leaves one mark, the portal, but on Fire, where forty
+/// traps have theirs too. It is read for this plane alone, so it counts as enough.
+fn readings(s: &State) -> u32 {
+    const ENOUGH: u32 = 2;
+    let gold = |i: &Item| i.kind == Kind::SCR_GOLD_DETECTION;
+    let sound = s.pack.sum(|i| gold(i) && (!i.cursed() || clears(s)));
+    if sound == 0 && s.depth() != FIRE && s.pack.all().any(gold) {
+        return ENOUGH;
+    }
+    sound.min(s.pack.count(Kind::POT_CONFUSION))
+}
+
+/// Whether copies have to read for the hero: she is down to her last scroll or potion.
+fn short(s: &State) -> bool {
+    !known(s) && readings(s) < 2
+}
+
+/// Whether it stands on a plane whose portal it does not know, with nothing to find it by. A line lost all its potions of confusion
+/// in the Sanctum, and six seats came back to the Plane of Earth for two minutes, to read a scroll without one.
+fn blank(s: &State) -> bool {
+    (FIRE..=EARTH).contains(&s.depth()) && !known(s) && readings(s) == 0
+}
+
+/// Reads for the portal of this plane, once a curse on the scrolls is lifted.
+async fn read(g: &mut Game) -> Result<Vec<Square>, Halt> {
+    clear(g).await?;
+    find_traps(g).await
+}
+
+/// Lifts a curse on the scrolls, where that leaves the hero with more to read.
+async fn clear(g: &mut Game) -> Result<(), Halt> {
+    let cursed = |i: &Item| i.kind == Kind::SCR_GOLD_DETECTION && i.cursed();
+    if clears(&g.state) && g.state.pack.items.iter().any(cursed) {
+        lift_curses(g).await?;
+    }
+    Ok(())
+}
+
+/// Whether the plane's portal has been seen.
+fn known(s: &State) -> bool {
+    portal(s).is_some()
+}
+
+/// What the planes after this one are worth in steps, to a copy that did not come through them all.
+fn ahead(plane: i16) -> u32 {
+    100 * (plane - WATER) as u32
+}
+
+/// From Dlvl 1 to Earth, by a potion from any square or by the stairs.
+async fn leave(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
+    vanish(g).await?;
+    // The Wizard's theft takes an artifact of the Quest before the Amulet.
+    take_out(g, |i| i.artifact == Some(Artifact::Quest), 1).await?;
+    // What finds the portals, all at once: to open the bag takes two requests.
+    for kind in [Kind::SCR_GOLD_DETECTION, Kind::POT_CONFUSION] {
+        take_out(g, |i| i.kind == kind, PLANES).await?;
+    }
+    while !g.state.in_branch(Branch::Planes) {
+        let up = g.state.level().and_then(Level::up);
+        let left = up.map_or(100, |at| u32::from(g.state.hero.at.dist(at)));
+        t.mark(g, 400 + left).await?;
+        if care(g, 80).await? {
+            continue;
+        }
+        if g.state.hero.load > Load::Free && lighten(g).await? {
+            continue;
+        }
+        if !drink_one(g).await? {
+            by_stairs(g, t).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Drops what a jump left over of the climb's potions, but two. Says whether there was more.
+async fn lighten(g: &mut Game) -> Result<bool, Halt> {
+    const LEFT: u32 = 2;
+    let over = g
+        .state
+        .pack
+        .count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed)
+        .saturating_sub(LEFT);
+    if over == 0 {
+        return Ok(false);
+    }
+    let out: u32 = g
+        .state
+        .pack
+        .items
+        .iter()
+        .filter(|i| climb::lifts(i))
+        .map(|i| i.count)
+        .sum();
+    if out < over {
+        take_out(g, climb::lifts, over - out).await?;
+        // So many are more than it can bear for the turn until they lie.
+        g.answer("trouble removing", "y").await?;
+    }
+    // Hands that are both cursed to what they hold open no bag, and the hero goes on as laden as it is.
+    let Some((potion, count)) = g.state.pack.find(climb::lifts).and_then(|i| Some((i.letter?, i.count))) else {
+        return Ok(false);
+    };
+    // Past the guard, which keeps them for the climb.
+    let request = Request::keys(format!(r"\ed{}{potion}\e", count.min(over))).json();
+    g.replay(vec![Step { request, expect: None }]).await?;
+    Ok(true)
+}
+
+/// The portal, once the hero has seen where it is.
+fn portal(s: &State) -> Option<Square> {
+    Some(s.level()?.trap_of(TrapKind::MagicPortal)?.at)
+}
+
+/// How often a copy tries its rings on.
+const DRESSED: u8 = 4;
+
+/// Earth, Air and Fire.
+async fn to_portal(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
+    let marks = if known(&g.state) { Vec::new() } else { read(g).await? };
+    // Of a scroll that a monster cursed there is one mark, but on Fire, where forty traps have theirs too.
+    if marks.len() > 1 && !known(&g.state) {
+        return sweep(g, t, marks).await;
+    }
+    over(g, t, marks).await
+}
+
+/// Walks over a copy's share of the squares the portal of a plane may be on, those marked if any are, till it steps into it. Those
+/// where a copy of an earlier set found none are left out: far ones took a line on Earth 130 s, few copies coming so far through
+/// the crowd.
+async fn sweep(g: &mut Game, t: &mut Trail, marks: Vec<Square>) -> Result<(), Halt> {
+    let level = g.state.level().ok_or_else(|| Stop::NoWay("a plane".to_owned()))?;
+    let far = |s: &Square| match g.state.depth() {
+        // Air's is in the third across from where the hero comes in, off the edge.
+        AIR if level.entry.x < 40 => (56..79).contains(&s.x) && (1..21).contains(&s.y),
+        AIR => s.x <= 24 && (1..21).contains(&s.y),
+        _ => marks.is_empty() || marks.contains(s),
+    };
+    let mut squares: Vec<Square> = (0..CELLS)
+        .map(Square::of_cell)
+        .filter(|s| far(s) && level.traps_may(*s) && !g.state.course.others.contains(s))
+        .collect();
+    // Three columns abreast, for a tunnel shows what lies on both sides of it.
+    squares.sort_unstable_by_key(|s| (s.x / 3, s.y, s.x));
+    // One square in twenty of Earth's rock is open.
+    let worth = |s: &Square| if solid(level, *s) { 1 } else { 20 };
+    let all: usize = squares.iter().map(worth).sum();
+    // Where few squares are left, several copies go to each.
+    let shares = if marks.is_empty() { TRIES } else { COPIES };
+    let (mut end, copy, share) = (0, g.copy, t.index % shares);
+    squares.retain(|s| {
+        let from = end;
+        end += worth(s);
+        !copy || from * shares < (share + 1) * all && end * shares > share * all
+    });
+    uncurse(g).await?;
+    over(g, t, squares).await
+}
+
+/// Over a plane to its portal, or as long as nobody has seen that to the nearest of the squares it may be on.
+async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>) -> Result<(), Halt> {
+    let plane = g.state.depth();
+    // Afloat no trap of Fire's burns the hero, and no lava shuts it in.
+    let ring = match plane {
+        EARTH => Kind::RIN_FREE_ACTION,
+        _ => Kind::RIN_LEVITATION,
+    };
+    let mut dressed = 0;
+    while g.state.depth() == plane {
+        let at = g.state.hero.at;
+        let level = g.state.level();
+        if marks.len() > 1 {
+            // What has swallowed the hero carries it over a portal.
+            let inside = g.state.view.engulfed;
+            let mut others = t.others.lock().unwrap_or_else(PoisonError::into_inner);
+            others.extend(marks.extract_if(.., |m| *m == at && !inside || !level.is_some_and(|l| l.traps_may(*m))));
+        }
+        let side = |m: &Square| m.x % 3 != 1 && level.is_some_and(|l| solid(l, *m));
+        let mark = marks.iter().copied().min_by_key(|m| (side(m), at.dist(*m), m.x, m.y));
+        let to = portal(&g.state).or(mark);
+        let to = to.ok_or_else(|| Stop::NoWay("the plane's portal".to_owned()))?;
+        t.mark(g, ahead(plane) + u32::from(at.dist(to)) + marks.len() as u32)
+            .await?;
+        if care(g, LOW).await? {
+            continue;
+        }
+        if regain(g, t.idle).await? || ward(g, t.index.is_multiple_of(2)).await? {
+            continue;
+        }
+        if dressed < DRESSED && [Kind::RIN_CONFLICT, ring].iter().any(|r| !g.state.pack.wearing(*r)) {
+            dressed += 1;
+            rings(g, &[ring, Kind::RIN_CONFLICT]).await?;
+            continue;
+        }
+        vanish(g).await?;
+        if plane == EARTH && tunnel(g, to).await? {
+            continue;
+        }
+        advance(g, to, g.state.way(&[]), t.idle).await?;
+    }
+    Ok(())
+}
+
+/// Opens the rock ahead on the way through Earth. Says whether it dug: open ground is the walk's.
+async fn tunnel(g: &mut Game, to: Square) -> Result<bool, Halt> {
+    let s = &g.state;
+    let digs = |i: &Item| i.kind == Kind::WAN_DIGGING && i.spe > 0;
+    let picks = |i: &Item| i.kind == Kind::PICK_AXE;
+    let wand = match letter(s, digs) {
+        Some(l) => Some(l),
+        None => take_out(g, digs, 1).await?,
+    };
+    let s = &g.state;
+    let level = s.level().ok_or_else(|| Stop::NoWay("Earth".to_owned()))?;
+    // Neither gives way for certain, and a boulder at the end of a tunnel seldom does.
+    let boulders = s.boulders();
+    let held: Vec<Square> = s.view.monsters.iter().map(|m| m.at).chain(boulders.clone()).collect();
+    let mut tunnels = Tunnels::new(level, to, &held, wand.is_some());
+    let dir = tunnels.first(s.hero.at);
+    let dir = dir.ok_or_else(|| Stop::NoWay("the portal through the rock".to_owned()))?;
+    let ahead = s.hero.at.step(dir, 1);
+    if ahead.is_some_and(|sq| s.monster_at(sq).is_some_and(|m| m.hostile())) {
+        strike(g, dir, 4).await?;
+        return Ok(true);
+    }
+    let boulder = ahead.is_some_and(|sq| boulders.contains(&sq));
+    if boulder || ahead.is_some_and(|sq| solid(level, sq)) {
+        // A zap goes over a boulder, which a pick breaks.
+        let tool = match wand.filter(|_| !boulder) {
+            Some(w) => format!("z{w}"),
+            None => match letter(s, picks) {
+                Some(p) => format!("a{p}"),
+                None => {
+                    let pick = take_out(g, picks, 1).await?;
+                    format!("a{}", pick.ok_or_else(|| Stop::Lacks("wand of digging".to_owned()))?)
+                }
+            },
+        };
+        g.keys(format!(r"{tool}{}\e", dir.key())).await?;
+        return Ok(true);
+    }
+    // Straight on over what is open.
+    if wand.is_none() {
+        tunnels = Tunnels::new(level, to, &held, true);
+    }
+    let mut run = 0;
+    while let Some(sq) = s.hero.at.step(dir, run + 1)
+        && run < 8
+        && !solid(level, sq)
+        && !held.contains(&sq)
+        && s.hero
+            .at
+            .step(dir, run)
+            .is_some_and(|on| tunnels.first(on) == Some(dir))
+    {
+        run += 1;
+    }
+    step(g, dir.key().to_string().repeat(run.max(1) as usize)).await?;
+    Ok(true)
+}
+
+fn solid(level: &Level, at: Square) -> bool {
+    matches!(level.terrain(at), Terrain::Unseen | Terrain::Rock | Terrain::Wall)
+}
+
+/// The cheapest ways through Earth to a square, from any other. A zap opens some eight squares in a line, so a turn in the
+/// rock costs a new one, and no hero with a full pack squeezes between two corners of it.
+struct Tunnels {
+    to: Square,
+    wand: bool,
+    solid: Vec<bool>,
+    held: Vec<bool>,
+    /// What the way on costs from every [`Tunnels::state`], in tenths of a step, as far as the search has come. From rock in
+    /// no direction, it is that of a turn.
+    cost: Vec<u32>,
+    /// The search goes back from `to`, only as far as it is asked, and goes on from there when asked again.
+    open: BinaryHeap<Reverse<(u32, Square, Option<Dir>)>>,
+}
+
+impl Tunnels {
+    fn new(level: &Level, to: Square, held: &[Square], wand: bool) -> Tunnels {
+        let mut squares = vec![false; CELLS];
+        for sq in held {
+            squares[sq.cell()] = true;
+        }
+        let mut tunnels = Tunnels {
+            to,
+            wand,
+            solid: (0..CELLS).map(|i| solid(level, Square::of_cell(i))).collect(),
+            held: squares,
+            cost: vec![u32::MAX; CELLS * 5],
+            open: BinaryHeap::from([Reverse((0, to, None))]),
+        };
+        tunnels.cost[Tunnels::state(to, None)] = 0;
+        tunnels
+    }
+
+    /// A square with the rock just opened in a direction, a straight one, or in none.
+    fn state(s: Square, digging: Option<Dir>) -> usize {
+        s.cell() * 5 + digging.map_or(4, |d| d as usize)
+    }
+
+    fn rock(&self, s: Square) -> bool {
+        self.solid[s.cell()] && s != self.to
+    }
+
+    /// What a step costs, and the direction it then digs in. `None` for one the hero cannot take.
+    fn step(&self, at: Square, digging: Option<Dir>, dir: Dir, sq: Square) -> Option<(u32, Option<Dir>)> {
+        let rock = self.rock(sq);
+        // The two squares a diagonal step passes between.
+        let shut = |x, y| self.solid[Square::new(x, y).cell()];
+        if dir.diagonal() && (rock || shut(sq.x, at.y) && shut(at.x, sq.y)) {
+            return None;
+        }
+        let step = match (rock, self.wand, digging == Some(dir)) {
+            (false, ..) => 10,
+            (true, false, _) => 60,
+            (true, true, true) => 14,
+            (true, true, false) => 26,
+        };
+        Some((step + if self.held[sq.cell()] { 80 } else { 0 }, rock.then_some(dir)))
+    }
+
+    /// The first step of the cheapest way from a square. Of ways that cost the same, the one whose first step comes first.
+    fn first(&mut self, from: Square) -> Option<Dir> {
+        if from == self.to {
+            return None;
+        }
+        let mut best = self.least(from);
+        while let Some(&Reverse((cost, sq, digging))) = self.open.peek()
+            && best.is_none_or(|(least, _)| cost < least)
+        {
+            self.open.pop();
+            if self.cost[Tunnels::state(sq, digging)] == cost {
+                self.back(cost, sq, digging);
+                if sq.beside(from) {
+                    best = self.least(from);
+                }
+            }
+        }
+        best.map(|(_, dir)| dir)
+    }
+
+    /// The cheapest first step by what the search knows so far.
+    fn least(&self, from: Square) -> Option<(u32, Dir)> {
+        let ways = from.around().filter_map(|(dir, sq)| {
+            let (step, digging) = self.step(from, None, dir, sq)?;
+            Some((self.cost[Tunnels::state(sq, digging)].checked_add(step)?, dir))
+        });
+        ways.min()
+    }
+
+    /// Takes the search a step back from a square, to those it is reached from.
+    fn back(&mut self, cost: u32, sq: Square, digging: Option<Dir>) {
+        if digging.is_none() && self.rock(sq) {
+            // What is no dearer by a turn, whichever way the rock was opened.
+            for dug in [Dir::H, Dir::J, Dir::K, Dir::L] {
+                let known = &mut self.cost[Tunnels::state(sq, Some(dug))];
+                if cost < *known {
+                    *known = cost;
+                    self.back(cost, sq, Some(dug));
+                }
+            }
+            return;
+        }
+        for dir in Dir::ALL.into_iter().filter(|d| digging.is_none_or(|dug| dug == *d)) {
+            let Some(at) = sq.step(dir, -1) else { continue };
+            // On through rock in one line, and by a turn.
+            for dug in [digging.filter(|_| self.rock(at)), None] {
+                let Some((step, _)) = self.step(at, dug, dir, sq) else {
+                    break;
+                };
+                let known = &mut self.cost[Tunnels::state(at, dug)];
+                if cost + step < *known {
+                    *known = cost + step;
+                    self.open.push(Reverse((*known, at, dug)));
+                }
+            }
+        }
+    }
+}
+
+/// Through Water, whose portal drifts with its bubble: aimed anew at every step or two. A step into the water is taken only
+/// after `m`, and drowns a hero that cannot breathe it: that one goes as far as its bubble does, and waits for another.
+async fn water(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
+    let mut tried = false;
+    let (mut last, mut held, mut sticks) = (g.state.hero.at, 0, false);
+    // The portal's bubble floats in the third across from where the hero comes in.
+    let entry = g.state.level().map_or(g.state.hero.at, |l| l.entry);
+    let across = if entry.x < 40 { 50 } else { 3 };
+    let (mut to, mut looked) = (Square::new(across + 14, 10), 0);
+    if !known(&g.state) {
+        // Before the first step into the water, which blanks scrolls. A game that parted from its copy may have none left.
+        match read(g).await {
+            Ok(traps) => to = traps.first().copied().unwrap_or(to),
+            Err(Halt::Stopped(_)) => {}
+            Err(halt) => return Err(halt),
+        }
+    }
+    drink_healing(g).await?;
+    while g.state.depth() == WATER {
+        let at = g.state.hero.at;
+        // It drifts out of sight, and is seen again from inside its bubble: the plane's one trap, whether or not she knows its kind.
+        if let Some(near) = g.state.shown('^').first().copied() {
+            to = near;
+        } else if at.dist(to) <= 1 {
+            // The hero looks here and there for it.
+            looked += t.index + 1;
+            to = Square::new(across + (looked * 11 % 28) as u8, 2 + (looked * 7 % 18) as u8);
+        }
+        t.mark(g, at.dist(to).into()).await?;
+        // With its head spinning it can read no scroll for an amulet that is stuck.
+        let stuck = |i: &Item| i.on() && i.cursed() && i.kind.class() == Class::Amulet;
+        let waits = dulled(&g.state) && g.state.pack.items.iter().any(stuck);
+        if !tried && !waits && !g.state.pack.wearing(Kind::AMULET_OF_MAGICAL_BREATHING) {
+            tried = true;
+            breathe(g).await?;
+            continue;
+        }
+        if care(g, LOW).await? {
+            continue;
+        }
+        if regain(g, t.idle).await? {
+            continue;
+        }
+        // Every other copy crosses in conflict, but none comes so to its guardian Angel.
+        let on = letter(&g.state, |i| i.on() && i.kind == Kind::RIN_CONFLICT && !i.cursed());
+        if at.dist(to) > NEAR && t.index.is_multiple_of(2) {
+            rings(g, &[Kind::RIN_CONFLICT, Kind::RIN_FREE_ACTION]).await?;
+        } else if let Some(on) = on.filter(|_| !sticks) {
+            g.keys(format!(r"R{on}\e")).await?;
+            // Cursed gloves or a cursed weapon hold a ring on, and the hero goes on with it.
+            sticks = g.state.pack.wearing(Kind::RIN_CONFLICT);
+        }
+        held = if at == last { held + 1 } else { 0 };
+        last = at;
+        swim(g, to, held).await?;
+    }
+    Ok(())
+}
+
+/// Drinks the potions of full healing, but for two, before the Plane of Water turns them to water. Each raises the most HP by 8, and
+/// winners of races came here with a dozen, to cross the Astral Plane with none and 60% of their HP.
+async fn drink_healing(g: &mut Game) -> Result<(), Halt> {
+    const LEFT: u32 = 2;
+    let is = |i: &Item| i.kind == Kind::POT_FULL_HEALING && !i.cursed();
+    // Hands that are both cursed to what they hold open no bag.
+    match take_out(g, is, u32::MAX).await {
+        Ok(_) | Err(Halt::Stopped(_)) => {}
+        Err(halt) => return Err(halt),
+    }
+    if let Some((letter, count)) = g.state.pack.find(is).and_then(|i| Some((i.letter?, i.count)))
+        && count > LEFT
+    {
+        g.keys(format!(r"q{letter}\e").repeat((count - LEFT) as usize)).await?;
+    }
+    Ok(())
+}
+
+/// Puts on the amulet of magical breathing, lifting the curse that holds the one worn.
+async fn breathe(g: &mut Game) -> Result<(), Halt> {
+    land(g).await?;
+    uncurse(g).await?;
+    wear_amulet(g, Kind::AMULET_OF_MAGICAL_BREATHING).await?;
+    if !g.state.pack.wearing(Kind::AMULET_OF_MAGICAL_BREATHING) && prayer_heard(&g.state) {
+        // A curse holds the other one on, and a prayer lifts it.
+        g.keys(r"#pray\ry").await?;
+        wear_amulet(g, Kind::AMULET_OF_MAGICAL_BREATHING).await?;
+    }
+    Ok(())
+}
+
+/// Puts an amulet on in place of the one worn, out of the bag if need be.
+async fn wear_amulet(g: &mut Game, kind: Kind) -> Result<(), Halt> {
+    if g.state.pack.wearing(kind) || !g.state.pack.holds(kind) {
+        return Ok(());
+    }
+    // Cursed, it works as well.
+    let is = |i: &Item| i.kind == kind;
+    let new = match letter(&g.state, is) {
+        Some(l) => Some(l),
+        None => take_out(g, is, 1).await?,
+    };
+    let Some(new) = new else { return Ok(()) };
+    let off = g.state.pack.find(|i| i.on() && i.kind.class() == Class::Amulet);
+    match off.map(|i| (i.cursed(), i.letter)) {
+        Some((true, _)) => Ok(()),
+        Some((_, Some(o))) => g.keys(format!(r"R{o}P{new}\e")).await,
+        _ => g.keys(format!(r"P{new}\e")).await,
+    }
+}
+
+/// The altars that may be the hero's own. Whose one is shows only from beside it, and what one copy found there all the others go
+/// by.
+fn altars(s: &State, t: &Trail) -> Vec<Square> {
+    let own = match s.hero.alignment {
+        Alignment::Chaotic => -1,
+        Alignment::Neutral => 0,
+        Alignment::Lawful => 1,
+    };
+    let Some(level) = s.level() else { return Vec::new() };
+    let altars: Vec<Square> = level.squares(Terrain::Altar).collect();
+    let mut others = t.others.lock().unwrap_or_else(PoisonError::into_inner);
+    for known in &altars {
+        if let Some(whose) = level.cell(*known).altar() {
+            others.extend(altars.iter().filter(|a| (*a == known) != (whose == own)));
+        }
+    }
+    altars.into_iter().filter(|a| !others.contains(a)).collect()
+}
+
+/// Finds out whose altar the hero stands beside or on, where the map does not say: all three are drawn alike. The game names the god
+/// of one she stands on by itself, but for the words that crowd it out, and that of one beside her to a look.
+async fn whose(g: &mut Game) -> Result<(), Halt> {
+    let at = g.state.hero.at;
+    let unknown = |s: &State, a: Square| {
+        s.level()
+            .is_some_and(|l| l.terrain(a) == Terrain::Altar && l.cell(a).altar().is_none())
+    };
+    // "high altar to Anhur (chaotic)".
+    if unknown(&g.state, at) {
+        belongs(g, at, |god| format!("({god})"));
+    }
+    // An open question would take the look's keys for its answer.
+    if g.state.view.prompt.is_some() {
+        return Ok(());
+    }
+    if unknown(&g.state, at) {
+        // Blind she feels for it, and for a cockatrice's corpse with bare hands too.
+        if !g.state.hero.is(Conditions::BLIND) || g.state.pack.armor(Slot::Gloves).is_some() {
+            g.keys(r":\e").await?;
+            belongs(g, at, |god| format!("({god})"));
+        }
+        return Ok(());
+    }
+    let beside = |(dir, a): (Dir, Square)| {
+        let looks = unknown(&g.state, a) && g.state.monster_at(a).is_none();
+        looks.then_some((dir, a))
+    };
+    let Some((dir, a)) = at.around().find_map(beside) else {
+        return Ok(());
+    };
+    g.keys(format!(r";{}.\e", dir.key())).await?;
+    belongs(g, a, |god| format!("{god} high altar"));
+    Ok(())
+}
+
+/// Takes in whose an altar is, where the game's last words on it name the god's side as `words` has it.
+fn belongs(g: &mut Game, at: Square, words: impl Fn(&str) -> String) {
+    const SIDES: [(&str, i8); 3] = [("chaotic", -1), ("neutral", 0), ("lawful", 1)];
+    let view = &g.state.view;
+    let says = |side: &str| {
+        let mut told = view.messages.iter().chain(&view.here);
+        told.any(|m| m.contains("altar") && m.contains(&words(side)))
+    };
+    if let Some((_, side)) = SIDES.into_iter().find(|(side, _)| says(side)) {
+        let place = g.state.hero.place;
+        Arc::make_mut(&mut g.state.dungeon).altar(place, at, side);
+    }
+}
+
+/// To the hero's own altar, and the offering.
+async fn astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
+    let mut saved = false;
+    // Three copies in four trade the guardian Angel for a crowd that fights itself: of 2,000 in the winning lines of five races 2.6%
+    // came to the altar so, and 0.1% without.
+    let mut defies = !t.index.is_multiple_of(4) && !g.state.pack.wearing(Kind::RIN_CONFLICT);
+    let mut aim: Option<Square> = None;
+    loop {
+        whose(g).await?;
+        // As many copies make for one as for another, two and two, so that those in conflict do not all make for the same.
+        let altars = altars(&g.state, t);
+        // Blind from its arrival on, it knows nothing of the way the level lies.
+        if altars.is_empty() && g.state.hero.is(Conditions::BLIND) {
+            t.mark(g, 300).await?;
+            sharpen(g).await?;
+            continue;
+        }
+        let next = altars.get(t.index / 2 % altars.len().max(1)).copied();
+        let altar = *aim.insert(
+            aim.filter(|a| altars.contains(a))
+                .or(next)
+                .ok_or_else(|| Stop::NoWay("your own altar".to_owned()))?,
+        );
+        let riders: Vec<Square> = g
+            .state
+            .view
+            .monsters
+            .iter()
+            .filter(|m| m.rider())
+            .map(|m| m.at)
+            .collect();
+        let ring: Vec<Square> = (0..CELLS)
+            .map(Square::of_cell)
+            .filter(|s| riders.iter().any(|r| r.dist(*s) <= RING))
+            .collect();
+        let at = g.state.hero.at;
+        // As far as to the hero's own altar, or, while that may be any of them, to all on the average: a game that came only a
+        // part of the way must not have gone off to one side.
+        let far = |avoid: &[Square]| {
+            let reach = Reach::new(g.state.level()?, at, &g.state.way(avoid));
+            let costs = altars.iter().map(|a| reach.cost(*a));
+            Some(costs.sum::<Option<u32>>()? / altars.len() as u32)
+        };
+        let round = far(&ring);
+        let near = riders.iter().any(|r| r.dist(at) <= RING);
+        let left = round.or(far(&[]).map(|c| c + 20)).unwrap_or(300) + if near { 20 } else { 0 };
+        t.mark(g, left).await?;
+        if regain(g, t.idle).await? {
+            continue;
+        }
+        if at == altar && g.state.view.prompt.is_none() && !g.state.hero.is(Conditions::ASTRAY) {
+            let amulet = letter(&g.state, |i| i.kind == Kind::AMULET_OF_YENDOR);
+            let amulet = amulet.ok_or_else(|| Stop::Lacks("Amulet".to_owned()))?;
+            // `m` passes over what lies on the altar.
+            g.keys(format!(r"m#offer\r{amulet}")).await?;
+            continue;
+        }
+        if care(g, LOW).await? {
+            continue;
+        }
+        // The hero is helpless for five turns meanwhile, so one copy in four goes without: in conflict 60% came to the altar with
+        // it, and 40% without. Once all 32 did it first, beside a tourist it could not see, and died of his Frost Brand
+        // alike.
+        if !saved && t.index % 8 < 6 && !g.state.pressed(1) {
+            saved = true;
+            wear_amulet(g, Kind::AMULET_OF_LIFE_SAVING).await?;
+            continue;
+        }
+        if defies {
+            defies = false;
+            rings(g, &[Kind::RIN_FREE_ACTION, Kind::RIN_CONFLICT]).await?;
+            continue;
+        }
+        let avoid = if round.is_some() { &ring[..] } else { &[] };
+        let way = Way {
+            floats: g.state.hero.floats(),
+            avoid,
+            ..Way::default()
+        };
+        if let Some(ray) = strikes_rider(&g.state) {
+            g.keys(ray).await?;
+            continue;
+        }
+        advance(g, altar, way, t.idle).await?;
+    }
+}
+
+/// The keys of a death ray at Pestilence or Famine, through whoever stands before them. They take 40 HP a turn from whom they reach,
+/// and struck dead they lie for twelve turns at the least. From seven bad arrivals 41 plays of 52 won at their first moment with it,
+/// and 34 without.
+fn strikes_rider(s: &State) -> Option<String> {
+    const NEAR: u8 = 4;
+    let at = s.hero.at;
+    let wand = letter(s, |i| i.kind == Kind::WAN_DEATH && i.spe > 0)?;
+    let due = |m: &&Monster| m.rider() && !m.death_proof() && at.dist(m.at) <= NEAR && s.clear_to(m.at);
+    let mut dirs = s.view.monsters.iter().filter(due).filter_map(|m| at.toward(m.at));
+    // The guard refuses a ray at what it does nothing to, and Death would be healed by it.
+    let proof = |d: Dir| {
+        let on = |m: &Monster| m.death_proof() && at.toward(m.at) == Some(d) && at.dist(m.at) <= RAY;
+        s.view.monsters.iter().any(on)
+    };
+    let dir = dirs.find(|d| !s.in_line(*d, RAY).1 && !proof(*d))?;
+    Some(format!("z{wand}{}", dir.key()))
+}

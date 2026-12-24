@@ -1,0 +1,313 @@
+//! What each turn means for the run: the moments worth keeping, and the ends that are no death.
+
+use std::collections::BTreeSet;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use crate::data::{Class, Kind};
+use crate::geom::{Branch, Square};
+use crate::guard::prayer_heard;
+use crate::kit::{Goal, Phase};
+use crate::legs::book::DRUMMER;
+use crate::legs::stock::Buy;
+use crate::push::gloves;
+use crate::rules::Offer;
+use crate::state::{Deed, Prop, State};
+use crate::stuck::Trouble;
+use crate::text::{Conditions, Hunger, Load};
+
+/// A game stands still while it is copied for a point, so a level left at once gives none, and one stayed on gives one
+/// this often.
+const HURRIED: Duration = Duration::from_secs(5);
+const EVERY: Duration = Duration::from_secs(20);
+/// Moves in a row that pass no turn and change nothing in view beside a foe, with HP low. Both, since a fast hero strikes more
+/// than once a turn, and the blows of a fight it was winning once read as moves that came to nothing.
+const CORNERED: u8 = 3;
+/// How long a game may stand no further on, and how long while it stocks up. The longest a winning line stood on one
+/// plane was 241 s. By the points of five races a line stocking up went 138 s without a gain at most, on the slowest of
+/// them, and 29 s in the newest.
+const STALL: Duration = Duration::from_secs(300);
+const DRY: Duration = Duration::from_secs(180);
+/// The same on the Astral Plane. Of 326 plays of these rules from the arrival there three ran for longer, and none of them won: one
+/// stood in a crowd for 240 sets of copies.
+const ASTRAL: Duration = Duration::from_secs(30);
+/// The same while one hero stocks up for every seat, which all wait for it. In 9 races none went 4 s without a gain.
+const ALONE: Duration = Duration::from_secs(30);
+
+/// A game in which no turn passes for so long and so many moves is caught in something no rule sees to: a blind
+/// hero read one scroll 1,500 times.
+const STILL: Duration = Duration::from_secs(60);
+/// Sets of few copies that may find no way over the Astral Plane before the line is given up. In trials, with 1 to 8 copies a
+/// set, 23 of 36 lines still won after one such set, 7 of 20 after two and 3 of 16 after three, minutes later, while lines from
+/// the Amulet won 88 of 89 in half a minute. With sets of 32 each of 487 won, however many it took.
+const TRIED: u8 = 2;
+const MOVES: u8 = 8;
+
+/// What the run's rules note of a game. Times are since the run began.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Course {
+    /// How often it slips before it plays. A restored or forked game has the dice of the moment it was copied, and would
+    /// play it out the same: 13 of 17 games restored from one point lost the Amulet on the same turn.
+    pub vary: u16,
+    /// The furthest it stood, and when it got there, by the clock and by the game's turns.
+    best: Vec<i64>,
+    gained: Duration,
+    pub gained_turn: i64,
+    /// When it last offered a moment.
+    offered: Duration,
+    /// When a turn last passed, and the moves since that changed nothing.
+    passed: Duration,
+    pub idle: u8,
+    /// Whether its seat had room for few copies when it last made a set, for all that it waited.
+    pub short: bool,
+    /// How many sets it made so on the Astral Plane that found no way over.
+    pub failed: u8,
+    /// The altars there that a copy found to be another god's, or the squares of an earlier plane where one found no portal.
+    pub others: BTreeSet<Square>,
+    /// The most HP it could hold: Death's touch takes it for good, and a hero is hurt by what it had. And its highest XL.
+    strongest: i32,
+    highest: u8,
+    pub trouble: Option<Trouble>,
+    /// Whether it put its bag down and could not lift it again.
+    #[serde(default)]
+    pub bagless: bool,
+    /// Whether other seats keep its hero too.
+    #[serde(default)]
+    pub shared: bool,
+}
+
+impl Course {
+    /// Of a game that begins at `state`.
+    pub fn begun(state: &State, now: Duration, vary: u16) -> Course {
+        Course {
+            vary,
+            best: state.rank(),
+            gained: now,
+            gained_turn: state.hero.turn,
+            offered: now,
+            passed: now,
+            idle: 0,
+            short: false,
+            failed: 0,
+            others: state.course.others.clone(),
+            strongest: state.course.strongest.max(state.hero.hp_max),
+            highest: state.course.highest.max(state.hero.xl),
+            trouble: None,
+            bagless: false,
+            shared: false,
+        }
+    }
+}
+
+/// Takes in a turn that came out as `after`: the moment to keep, if it is one.
+pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
+    let rank = after.rank();
+    if rank > after.course.best {
+        after.course.best = rank;
+        (after.course.gained, after.course.gained_turn) = (now, after.hero.turn);
+    }
+    after.course.strongest = after.course.strongest.max(after.hero.hp_max);
+    after.course.highest = after.course.highest.max(after.hero.xl);
+    let passed = after.hero.turn != before.hero.turn;
+    if passed {
+        after.course.passed = now;
+    }
+    if passed || after.view.text != before.view.text {
+        after.course.idle = 0;
+    } else {
+        after.course.idle = after.course.idle.saturating_add(1);
+    }
+
+    let goal = after.reached.difference(&before.reached).max().copied();
+    let relic = matches!(
+        goal,
+        Some(Goal::Bell | Goal::Candelabrum | Goal::Book | Goal::Invocation | Goal::Amulet)
+    );
+    let arrived = after.hero.place != before.hero.place;
+    let since = now.saturating_sub(after.course.offered);
+    // Where the other seats would begin if its hero is given up is no place it stood still at.
+    let stood = after.course.shared && after.course.gained <= after.course.offered;
+    // One that stands on the Astral Plane may be stuck in the crowd there, and its seat would come back into that.
+    let again = since >= EVERY && !after.at_special("astral");
+    let due = goal.is_some() || !stood && (arrived && since >= HURRIED || again);
+    // A foe near makes a point no worse: it did as well as others in 14 races. A relic is kept in any
+    // state but one past saving.
+    if !(due && passed) || !(after.fit() || relic && after.dying().is_none()) {
+        if goal.is_some() {
+            // The first fit moment after it.
+            after.course.offered = Duration::ZERO;
+        }
+        return None;
+    }
+    after.course.offered = now;
+    Some(Offer {
+        fork: goal.is_some() || arrived && after.pack.relics().amulet,
+        ..moment(after, if goal.is_some() { "leg" } else { "cell" })
+    })
+}
+
+/// The game as it stands, as a point of `kind`, one of those readers know.
+pub fn moment(s: &State, kind: &str) -> Offer {
+    let (depth, turn, goal) = (s.depth(), s.hero.turn, s.goal());
+    let data = json!({"kind": kind, "turn": turn, "dlvl": depth, "goal": goal});
+    Offer {
+        key: format!("{goal:?}-{depth}-T{turn}"),
+        data: serde_json::value::to_raw_value(&data).unwrap_or_default(),
+        start: false,
+        fork: false,
+    }
+}
+
+/// Why the seat had better go on from a point, though the hero lives. The engine keeps a game that is `seated` for as long as no
+/// point holds the relics it does, and no other.
+pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Option<String> {
+    // A restored game knows nothing of itself before its first look.
+    if after.hero.turn == 0 {
+        return None;
+    }
+    let lost = || {
+        let (had, has) = (before.pack.relics(), after.pack.relics());
+        // One that lies there still is picked up again.
+        let has_sword = |s: &State| s.armed() || s.fallen_sword().is_some();
+        // The invocation spends its three, and what a thief has is taken back.
+        let due = !after.invoked() && after.robbed().is_none();
+        let lost = [
+            ("Bell of Opening", due && had.bell && !has.bell),
+            ("Candelabrum of Invocation", due && had.candelabrum && !has.candelabrum),
+            ("Book of the Dead", due && had.book && !has.book),
+            ("Amulet of Yendor", had.amulet && !has.amulet),
+            ("weapon", has_sword(before) && !has_sword(after)),
+        ];
+        let (what, _) = lost.into_iter().find(|(_, lost)| *lost)?;
+        Some(format!("your {what} was lost at T{}", after.hero.turn))
+    };
+    let stalled = || {
+        after
+            .stalled(now)
+            .then(|| "it stood no further on for minutes".to_owned())
+    };
+    // Kept all the same while no point holds the Amulet.
+    let crowded = || {
+        (after.at_special("astral") && now.saturating_sub(after.course.gained) > ASTRAL)
+            .then(|| "it found no way over the Astral Plane".to_owned())
+    };
+    let failed = || {
+        (seated && after.course.failed >= TRIED)
+            .then(|| "too few copies found no way over the Astral Plane, twice".to_owned())
+    };
+    after
+        .dying()
+        .or_else(lost)
+        .or_else(stalled)
+        .or_else(crowded)
+        .or_else(failed)
+}
+
+impl State {
+    /// Whether the hero may be restored to as it is.
+    pub fn fit(&self) -> bool {
+        let h = &self.hero;
+        let hale = 2 * h.hp >= h.hp_max.max(self.course.strongest);
+        let feeds = h.hunger < Hunger::Hungry || self.feeds();
+        hale && !self.drained()
+            && feeds
+            && h.hunger < Hunger::Weak
+            && !h.is(Conditions::DEADLY)
+            && !h.is(Conditions::ASTRAY)
+    }
+
+    /// Whether the game has got nowhere for so long that its seat had better go on from a point.
+    pub fn stalled(&self, now: Duration) -> bool {
+        let c = &self.course;
+        let stands = c.idle >= MOVES && now.saturating_sub(c.passed) > STILL;
+        let most = match self.phase() {
+            Phase::Stock if c.shared => ALONE,
+            Phase::Stock => DRY,
+            _ => STALL,
+        };
+        stands || now.saturating_sub(c.gained) > most
+    }
+
+    /// Whether it lost more than half its levels, or too many to wake the Wizard by the drum. Vampires on the climb took heroes from XL 14 to XL 1: of 13
+    /// under XL 7 none rose a Dlvl further, and a seat went on as one of them, with six forks, until all had died.
+    fn drained(&self) -> bool {
+        let gains = || (self.pack.all()).any(|i| i.kind == Kind::POT_GAIN_LEVEL && !i.cursed());
+        let done = self.drummed() || self.pack.relics().book || self.pack.relics().amulet || self.invoked();
+        let drums = done || self.hero.xl >= DRUMMER || !self.hero.did(Deed::Gehennom) || gains();
+        2 * self.hero.xl < self.course.highest || !drums
+    }
+
+    /// Whether it has something to eat, or a wish for it.
+    fn feeds(&self) -> bool {
+        self.pack.all().any(|i| i.kind.class() == Class::Food) || matches!(self.buy(), Some(Buy::Here(_)))
+    }
+
+    /// Whether it holds the sword the route is fought with, or no longer needs one. No line of 17 races that lost it to a
+    /// bullwhip or a thief on the way to the Candelabrum or the Book got there; past the invocation they fared as others.
+    pub fn armed(&self) -> bool {
+        self.invoked() || self.pack.sum(|i| self.is_weapon(i)) > 0
+    }
+
+    /// Why the hero is as good as dead: what ends it has no cure at hand, or nothing it can do passes a turn alive.
+    pub fn dying(&self) -> Option<String> {
+        let h = &self.hero;
+        let holds = |kinds: &[Kind]| self.pack.all().any(|i| kinds.contains(&i.kind));
+        if self.drained() && !self.in_branch(Branch::Planes) {
+            return Some(format!("drained to XL {} of {}", h.xl, self.course.highest));
+        }
+        // Its seat is at the invocation from another point in seconds. In 14 races no line ever went back up to wish. The Bell's
+        // last ring holds for five turns more, and a line that could read again in them is given up all the same: it is rare,
+        // as the ritual is played in copies whole. A stack counts beside a throne too, which `buy` names first.
+        let wishes = || matches!(self.buy(), Some(Buy::Here(_))) || self.pack.smoky().next().is_some();
+        if self.unready().is_some() && !wishes() {
+            return Some("it lacks what the invocation takes, with no wish at hand".to_owned());
+        }
+        // Every leg from the Quest on jumps. A seat went back to such a point 12 times of 12.
+        let gloved = self.pack.items.iter().any(|i| i.cursed() && gloves(i));
+        let steered = self.has(Prop::TeleportControl) || self.invoked();
+        if gloved
+            && !steered
+            && self.phase() == Phase::Below
+            && !self.in_branch(Branch::Doom)
+            && !wishes()
+            && !self.pack.all().any(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed())
+        {
+            return Some("its gauntlets are cursed, with nothing at hand to lift it".to_owned());
+        }
+        // One asked for a scroll there 120 times in 900 turns.
+        let deep = self.in_branch(Branch::Quest) && self.hero.place.level > 1;
+        if deep && self.pack.count(Kind::SCR_TELEPORTATION) == 0 && !wishes() {
+            return Some("no scroll to leave the Quest by, with no wish at hand".to_owned());
+        }
+        if self.eluded() {
+            return Some("the relic it hunts is out of its reach".to_owned());
+        }
+        // A lich's curse doubles what the bag weighs. The hero then takes no step, and applies neither horn nor bag.
+        if h.load == Load::Overloaded && !self.overborne() {
+            return Some("a load it cannot move under".to_owned());
+        }
+        if self.course.bagless && self.pack.bag().is_none() {
+            return Some("its bag was too heavy to lift again".to_owned());
+        }
+        if self.spurned() {
+            return Some("its Quest's leader is angry, and lets it no further".to_owned());
+        }
+        let why = if h.is(Conditions::STONING) && !self.holds_lizard() {
+            "turning to stone with no cure at hand"
+        } else if h.is(Conditions::SLIMED) && !holds(&[Kind::WAN_FIRE, Kind::SCR_FIRE]) {
+            "turning to slime with no fire at hand"
+        } else if h.hunger >= Hunger::Fainting && !self.feeds() {
+            "fainting with no food"
+        } else if self.course.idle >= CORNERED && self.hurt() && self.pressed(3) {
+            return Some(format!(
+                "cornered at HP {} of {}, and no move changes anything",
+                h.hp, h.hp_max
+            ));
+        } else {
+            return None;
+        };
+        (!prayer_heard(self)).then(|| why.to_owned())
+    }
+}

@@ -1,0 +1,529 @@
+//! The map of a level as the screen has shown it: its terrain by the game's numbers (`rm.h`), traps, stairs and boulders. It is told by
+//! the symbols the game draws it with (`defsym.h`).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use nethack::data::Kind;
+use nethack::geom::{Branch, CELLS, COLS, Place, Square};
+use screen::glyphs::{BLIND, Base, Shade, is_item, is_monster, is_warning};
+use screen::screen::View;
+use screen::types::Pos;
+use serde_json::{Value, json};
+
+use super::Row;
+
+/// Terrain by the game's numbers, 40 for a square nobody has seen.
+pub const UNSEEN: u8 = 40;
+const ROCK: u8 = 0;
+const UPRIGHT: u8 = 1;
+const LEVEL: u8 = 2;
+/// The gate of a drawbridge, which spans the water before it.
+const GATE: u8 = 12;
+const TREE: u8 = 13;
+const POOL: u8 = 16;
+const WATER: u8 = 18;
+const LAVA: u8 = 20;
+const LAVA_WALL: u8 = 21;
+const BARS: u8 = 22;
+const DOOR: u8 = 23;
+const CORRIDOR: u8 = 24;
+const ROOM: u8 = 25;
+const STAIRS: u8 = 26;
+const LADDER: u8 = 27;
+const FOUNTAIN: u8 = 28;
+const THRONE: u8 = 29;
+const SINK: u8 = 30;
+const GRAVE: u8 = 31;
+const ALTAR: u8 = 32;
+const ICE: u8 = 33;
+const LOWERED: u8 = 34;
+const AIR: u8 = 35;
+const CLOUD: u8 = 36;
+
+/// A door's state, 0 for an empty doorway.
+const OPEN: u8 = 2;
+const CLOSED: u8 = 4;
+
+/// The marks of the first altar, which is nobody's, and of the first kind of trap.
+const ALTARS: i32 = 200;
+const TRAP: i32 = 49;
+
+pub const VIBRATING: u8 = 23;
+pub const PORTAL: u8 = 17;
+pub const HOLE: u8 = 13;
+
+/// The game's kinds of trap by its numbers, from 1, as a look names them.
+const TRAPS: [&str; 23] = [
+    "arrow trap",
+    "dart trap",
+    "falling rock trap",
+    "squeaky board",
+    "bear trap",
+    "land mine",
+    "rolling boulder trap",
+    "sleeping gas trap",
+    "rust trap",
+    "fire trap",
+    "pit",
+    "spiked pit",
+    "hole",
+    "trap door",
+    "teleportation trap",
+    "level teleporter",
+    "magic portal",
+    "web",
+    "statue trap",
+    "magic trap",
+    "anti-magic field",
+    "polymorph trap",
+    "vibrating square",
+];
+
+pub fn trap_named(name: &str) -> Option<u8> {
+    let exact = TRAPS.iter().position(|t| *t == name);
+    let within = || TRAPS.iter().rposition(|t| name.contains(t));
+    exact.or_else(within).map(|i| i as u8 + 1)
+}
+
+/// The game's square of one on the screen, and back.
+pub fn square(p: Pos) -> Square {
+    Square::new(p.x + 1, p.y - 1)
+}
+
+pub fn shown(s: Square) -> Pos {
+    Pos::new(s.y + 1, s.x - 1)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Trap {
+    pub at: Square,
+    /// 0 until a look names it.
+    pub kind: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stair {
+    pub at: Square,
+    pub up: bool,
+    pub ladder: bool,
+    /// Where they lead, once the hero took them.
+    pub to: Option<Place>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Ground {
+    pub place: Place,
+    /// The game's number for each cell's terrain, and its flags: a door's state, or whose an altar is.
+    cells: Vec<(u8, u8)>,
+    pub traps: Vec<Trap>,
+    pub stairs: Vec<Stair>,
+    boulders: Vec<Square>,
+    /// Letters that a look found to be statues.
+    pub statues: Vec<(Pos, char, Shade)>,
+}
+
+/// What came of a screen: only what changed.
+#[derive(Clone, Debug, Default)]
+pub struct News {
+    /// The cells whose ground is another.
+    land: BTreeSet<u16>,
+    /// Those a boulder came to or left.
+    top: BTreeSet<u16>,
+    ways: bool,
+    /// Things that a look told of, by their cells.
+    lies: BTreeMap<u16, i32>,
+}
+
+impl News {
+    /// Notes the thing on a square.
+    pub fn lies(&mut self, at: Square, thing: Option<i32>) {
+        if let Some(thing) = thing {
+            self.lies.insert(at.cell() as u16, thing);
+        }
+    }
+}
+
+impl Ground {
+    pub fn new(place: Place) -> Ground {
+        Ground {
+            place,
+            cells: vec![(UNSEEN, 0); CELLS],
+            traps: Vec::new(),
+            stairs: Vec::new(),
+            boulders: Vec::new(),
+            statues: Vec::new(),
+        }
+    }
+
+    pub fn typ(&self, s: Square) -> u8 {
+        self.cells[s.cell()].0
+    }
+
+    /// Whether the screen would show something on a square with nothing on it.
+    pub fn open(&self, s: Square) -> bool {
+        self.typ(s) >= DOOR && self.typ(s) != UNSEEN
+    }
+
+    pub fn stair(&self, s: Square) -> Option<Stair> {
+        self.stairs.iter().copied().find(|w| w.at == s)
+    }
+
+    fn set(&mut self, news: &mut News, s: Square, typ: u8, flags: u8) {
+        if std::mem::replace(&mut self.cells[s.cell()], (typ, flags)) != (typ, flags) {
+            news.land.insert(s.cell() as u16);
+        }
+    }
+
+    /// Takes in a screen with the map on it.
+    pub fn observe(&mut self, view: &View, news: &mut News) {
+        let planes = self.place.branch == Branch::Planes;
+        let blind = view.cond.contains(BLIND);
+        let hero = view.hero;
+        let mut boulders = Vec::new();
+        for i in 0..CELLS {
+            let s = Square::of_cell(i);
+            if s.x == 0 {
+                continue;
+            }
+            let p = shown(s);
+            let cell = view.grid.cell(p);
+            let ch = cell.ch;
+            if ch == ' ' && !planes {
+                // Nothing is there now of what lay here, but for what blind hands find.
+                if !self.traps.is_empty() || !self.boulders.is_empty() {
+                    self.lift(news, s);
+                }
+                continue;
+            }
+            if Some(p) == hero {
+                continue;
+            }
+            let shade = view.shade(p);
+            let old = self.cells[i].0;
+            let (base, bright) = (shade.base, shade.bright);
+            let look: (u8, u8) = match ch {
+                ' ' if base == Base::Cyan => (AIR, 0),
+                ' ' => continue,
+                '|' | '-' if base == Base::Brown && !bright => (DOOR, OPEN),
+                '|' if base == Base::White => (GRAVE, 0),
+                '|' => (UPRIGHT, 0),
+                '-' => (LEVEL, 0),
+                '+' if base == Base::Brown && !bright && self.doorway(view, p) => (DOOR, CLOSED),
+                '.' => match base {
+                    Base::Cyan => (ICE, 0),
+                    Base::Brown => (LOWERED, 0),
+                    // An empty doorway is walked as any floor.
+                    _ if matches!(old, DOOR) && self.cells[i].1 != 0 => (DOOR, 0),
+                    _ if matches!(old, DOOR) => continue,
+                    _ => (ROOM, 0),
+                },
+                '#' => match base {
+                    Base::Green if bright => continue,
+                    Base::Green => (TREE, 0),
+                    Base::Cyan => (BARS, 0),
+                    Base::Brown => (GATE, 0),
+                    _ if planes => (CLOUD, 0),
+                    // A cloud over what is known.
+                    _ if !matches!(old, UNSEEN | ROCK | CORRIDOR) && !(1..=15).contains(&old) => continue,
+                    _ => (CORRIDOR, 0),
+                },
+                '<' | '>' => {
+                    let ladder = base == Base::Brown && !bright;
+                    self.steps(news, s, ch == '<', ladder);
+                    (if ladder { LADDER } else { STAIRS }, 0)
+                }
+                '_' => (ALTAR, whose(shade)),
+                '\\' => (THRONE, 0),
+                '{' if base == Base::Blue => (FOUNTAIN, 0),
+                '{' => (SINK, 0),
+                '}' => match (base, bright) {
+                    (Base::Blue, true) => (WATER, 0),
+                    (Base::Red, false) => (LAVA, 0),
+                    (Base::Red, true) => (LAVA_WALL, 0),
+                    _ => (POOL, 0),
+                },
+                '^' => {
+                    self.springs(news, s, if base == Base::Magenta && bright { PORTAL } else { 0 });
+                    (self.under(old), self.flags(i))
+                }
+                '~' if base == Base::Magenta => {
+                    self.springs(news, s, VIBRATING);
+                    (self.under(old), self.flags(i))
+                }
+                '"' if base == Base::Gray => {
+                    self.springs(news, s, 18);
+                    (self.under(old), self.flags(i))
+                }
+                '`' if base == Base::Blue && bright => (ROOM, 0),
+                '`' | '0' if !is_warning(ch, shade) => {
+                    boulders.push(s);
+                    (self.under(old), self.flags(i))
+                }
+                'I' => continue,
+                _ if is_warning(ch, shade) => continue,
+                // Nothing lies in a door that is shut.
+                _ if is_item(ch) && self.shut(s) => (DOOR, OPEN),
+                _ if is_item(ch) || ch == '+' => (self.under(old), self.flags(i)),
+                // One in sight stands on ground that is; one felt from afar tells nothing.
+                _ if is_monster(ch) => {
+                    let near = hero.is_some_and(|h| h.chebyshev(p) <= 1);
+                    // An earth elemental, a xorn or a ghost stands in rock too.
+                    if old != UNSEEN || blind || "EX ".contains(ch) || !near && !self.lit_beside(view, p) {
+                        continue;
+                    }
+                    (ROOM, 0)
+                }
+                _ => continue,
+            };
+            self.set(news, s, look.0, look.1);
+            if !matches!(ch, '^' | '~' | '"') && !is_item(ch) && !is_monster(ch) && ch != '`' && ch != '0' {
+                self.lift(news, s);
+            }
+        }
+        // Of what blocks the way beside it the hero is sure.
+        let airy = planes && matches!(self.place.level, 2 | 4);
+        if let Some(h) = hero.filter(|_| !blind && !view.engulfed && !airy) {
+            for (_, p) in h.neighbours().filter(|(_, p)| view.ch(*p) == ' ') {
+                if self.cells[square(p).cell()].0 == UNSEEN {
+                    self.set(news, square(p), ROCK, 0);
+                }
+            }
+            let at = square(h);
+            if self.typ(at) == UNSEEN {
+                let near = |ch: char| h.neighbours().filter(|(_, p)| view.ch(*p) == ch).count();
+                let hall = near('#') > 0 && near('.') == 0;
+                self.set(news, at, if hall { CORRIDOR } else { ROOM }, 0);
+            } else if matches!(self.typ(at), ROCK | 1..=12) {
+                // The hero dug its way here.
+                self.set(news, at, CORRIDOR, 0);
+            }
+        }
+        // A blind hero feels only what is beside it, and one that hallucinates sees no thing as it is.
+        let old: Vec<Square> = self.boulders.clone();
+        for b in old.iter().filter(|b| !boulders.contains(b)) {
+            let ch = view.ch(shown(*b));
+            // A monster may stand on it, or a thing hide it, for all the hero knows.
+            if ch != ' ' && !is_monster(ch) || Some(shown(*b)) == hero {
+                self.boulders.retain(|k| k != b);
+                news.top.insert(b.cell() as u16);
+            }
+        }
+        for b in boulders.into_iter().filter(|b| !old.contains(b)) {
+            self.boulders.push(b);
+            news.top.insert(b.cell() as u16);
+        }
+    }
+
+    /// Whether a `+` is a door: one has walls or doors on two opposite sides.
+    fn doorway(&self, view: &View, p: Pos) -> bool {
+        let wall = |dy, dx| {
+            p.step(dy, dx).is_some_and(|q| {
+                q.on_map() && (matches!(view.ch(q), '|' | '-' | '+') || (1..=12).contains(&self.typ(square(q))))
+            })
+        };
+        // From the corridor that leads to it, the walls beside it are not seen.
+        let corridor = || {
+            p.neighbours()
+                .any(|(_, q)| view.ch(q) == '#' || self.typ(square(q)) == CORRIDOR)
+        };
+        let dark = |dy, dx| {
+            p.step(dy, dx)
+                .is_none_or(|q| !q.on_map() || view.ch(q) == ' ' && self.typ(square(q)) == UNSEEN)
+        };
+        let shut_in = |dy, dx| (wall(dy, dx) || dark(dy, dx)) && (wall(-dy, -dx) || dark(-dy, -dx));
+        wall(0, -1) && wall(0, 1)
+            || wall(-1, 0) && wall(1, 0)
+            || self.typ(square(p)) == DOOR
+            || corridor() && (shut_in(0, 1) || shut_in(1, 0))
+    }
+
+    /// Whether the ground beside a square is seen.
+    fn lit_beside(&self, view: &View, p: Pos) -> bool {
+        let seen = |q: Pos| q.x + 1 < COLS as u8 && (matches!(view.ch(q), '.' | '#') || self.typ(square(q)) == ROOM);
+        p.neighbours().any(|(_, q)| seen(q))
+    }
+
+    /// The ground under a thing: what was seen there before, or floor.
+    fn under(&self, old: u8) -> u8 {
+        if matches!(old, UNSEEN | ROCK | 1..=15) {
+            ROOM
+        } else {
+            old
+        }
+    }
+
+    fn flags(&self, i: usize) -> u8 {
+        let (typ, flags) = self.cells[i];
+        if self.under(typ) == typ { flags } else { 0 }
+    }
+
+    fn springs(&mut self, news: &mut News, at: Square, kind: u8) {
+        match self.traps.iter_mut().find(|t| t.at == at) {
+            Some(t) if kind == 0 || t.kind == kind => return,
+            Some(t) => t.kind = kind,
+            None => self.traps.push(Trap { at, kind }),
+        }
+        news.land.insert(at.cell() as u16);
+    }
+
+    /// Takes away a trap or stairs that the screen no longer shows.
+    fn lift(&mut self, news: &mut News, at: Square) {
+        let before = self.traps.len();
+        self.traps.retain(|t| t.at != at);
+        if self.traps.len() != before {
+            news.land.insert(at.cell() as u16);
+        }
+        let before = self.stairs.len();
+        self.stairs
+            .retain(|w| w.at != at || matches!(self.cells[at.cell()].0, STAIRS | LADDER));
+        news.ways |= self.stairs.len() != before;
+    }
+
+    fn steps(&mut self, news: &mut News, at: Square, up: bool, ladder: bool) {
+        if self.stair(at).is_none_or(|w| (w.up, w.ladder) != (up, ladder)) {
+            self.came_by(news, at, up, ladder, None);
+        }
+    }
+
+    /// Notes the stairs on a square, as those the hero came to the level by, and where they lead.
+    pub fn came_by(&mut self, news: &mut News, at: Square, up: bool, ladder: bool, to: Option<Place>) {
+        self.set(news, at, if ladder { LADDER } else { STAIRS }, 0);
+        self.stairs.retain(|w| w.at != at);
+        self.stairs.push(Stair { at, up, ladder, to });
+        news.land.insert(at.cell() as u16);
+        news.ways = true;
+    }
+
+    /// Notes where the stairs lead that the hero left the level by, up or down. Those it stood on, or the only ones it knows: it may
+    /// have walked there and climbed them in one request.
+    pub fn leads(&mut self, from: Square, up: bool, to: Place) {
+        let mut all = self.stairs.iter().filter(|w| w.up == up);
+        let only = all.next().filter(|_| all.next().is_none()).map(|w| w.at);
+        let at = self.stair(from).filter(|w| w.up == up).map(|w| w.at).or(only);
+        if let Some(w) = self.stairs.iter_mut().find(|w| Some(w.at) == at) {
+            w.to = Some(to);
+        }
+    }
+
+    /// Names a trap: after a look, by what the game said of it, or one the hero dug.
+    pub fn name_trap(&mut self, news: &mut News, at: Square, kind: u8) {
+        self.springs(news, at, kind);
+    }
+
+    /// Notes rock where the screen shows nothing.
+    pub fn rock(&mut self, news: &mut News, at: Square) {
+        self.set(news, at, ROCK, 0);
+    }
+
+    /// Notes the throne the hero is on.
+    pub fn throne(&mut self, news: &mut News, at: Square) {
+        self.set(news, at, THRONE, 0);
+    }
+
+    /// Notes that a fountain or a throne is no more.
+    pub fn vanish(&mut self, news: &mut News, at: Square) {
+        if matches!(self.typ(at), FOUNTAIN | THRONE) {
+            self.set(news, at, ROOM, 0);
+        }
+    }
+
+    /// Whether there is a shut door.
+    fn shut(&self, at: Square) -> bool {
+        self.cells[at.cell()] == (DOOR, CLOSED)
+    }
+
+    /// The symbol of a cell's ground, or of the trap there. None for one not seen yet.
+    fn mark(&self, i: u16) -> Option<i32> {
+        let at = Square::of_cell(i.into());
+        if let Some(t) = self.traps.iter().find(|t| t.at == at && t.kind > 0) {
+            return Some(TRAP + i32::from(t.kind) - 1);
+        }
+        let (typ, flags) = self.cells[usize::from(i)];
+        let down = || i32::from(!self.stair(at).is_some_and(|w| w.up));
+        Some(match typ {
+            ROCK => 0,
+            UPRIGHT => 1,
+            LEVEL => 2,
+            GATE => 45,
+            TREE => 18,
+            POOL => 38,
+            WATER => 48,
+            LAVA => 40,
+            LAVA_WALL => 41,
+            BARS => 17,
+            DOOR => match flags {
+                OPEN => 13,
+                CLOSED => 15,
+                _ => 12,
+            },
+            CORRIDOR => 22,
+            ROOM => 19,
+            STAIRS => 25 + down(),
+            LADDER => 27 + down(),
+            FOUNTAIN => 37,
+            THRONE => 35,
+            SINK => 36,
+            GRAVE => 34,
+            ALTAR => ALTARS + i32::from(flags),
+            ICE => 39,
+            LOWERED => 42,
+            AIR => 46,
+            CLOUD => 47,
+            _ => return None,
+        })
+    }
+
+    /// Tells what is new, or `all` that is known of it.
+    pub fn tell(&self, news: &News, all: bool, row: &mut Row) {
+        let land: Vec<_> = if all {
+            (0..CELLS as u16).filter_map(|i| Some((i, self.mark(i)?))).collect()
+        } else {
+            news.land.iter().filter_map(|i| Some((*i, self.mark(*i)?))).collect()
+        };
+        let mut top = news.top.clone();
+        top.extend(news.lies.keys());
+        if all {
+            top.extend(self.boulders.iter().map(|b| b.cell() as u16));
+        }
+        let boulder = |i: u16| self.boulders.iter().any(|b| b.cell() == usize::from(i));
+        let lies = |i: u16| match news.lies.get(&i) {
+            _ if boulder(i) => Kind::BOULDER.0.into(),
+            thing => thing.copied().unwrap_or(0),
+        };
+        for (name, cells) in [("land", land), ("top", top.into_iter().map(|i| (i, lies(i))).collect())] {
+            if !cells.is_empty() {
+                row.insert(name.to_owned(), runs(&cells));
+            }
+        }
+        if news.ways || all {
+            let way = |w: &Stair| {
+                let to = w.to.map(|p| (u8::from(p.branch), p.level));
+                json!({"i": w.at.cell(), "up": u8::from(w.up), "ladder": u8::from(w.ladder), "to": to})
+            };
+            row.insert("ways".to_owned(), self.stairs.iter().map(way).collect());
+        }
+    }
+}
+
+/// Cells of one mark side by side in a row of the map are told as one: the first, the mark and how many.
+fn runs(cells: &[(u16, i32)]) -> Value {
+    let mut runs: Vec<(u16, i32, u16)> = Vec::new();
+    for &(i, mark) in cells {
+        match runs.last_mut() {
+            Some((first, m, n)) if *first + *n == i && *m == mark && !usize::from(i).is_multiple_of(COLS) => *n += 1,
+            _ => runs.push((i, mark, 1)),
+        }
+    }
+    json!(runs)
+}
+
+/// Whose an altar is by its colour: nobody's, a chaotic, a neutral or a lawful god's, or one of the Astral Plane, which are all alike.
+fn whose(shade: Shade) -> u8 {
+    match shade.base {
+        Base::Red => 0,
+        Base::Black | Base::Blue => 1,
+        Base::White => 3,
+        Base::Magenta => 4,
+        _ => 2,
+    }
+}

@@ -1,0 +1,410 @@
+//! The game's words as values: the status line's, and the messages the rules act on.
+
+use serde::{Deserialize, Serialize};
+
+use crate::data::Species;
+use crate::state::Prop;
+
+/// The line of a view that shows HP and the turn.
+pub fn status_line(text: &str) -> Option<&str> {
+    text.lines().take(3).find(|l| l.contains(" HP:") && l.contains(" T:"))
+}
+
+/// The words after the turn: hunger, load and conditions.
+fn words(line: &str) -> impl Iterator<Item = &str> {
+    line.split_once(" T:")
+        .map_or("", |(_, after)| after)
+        .split_whitespace()
+        .skip(1)
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Hunger {
+    Satiated,
+    #[default]
+    Fed,
+    Hungry,
+    Weak,
+    Fainting,
+}
+
+impl Hunger {
+    pub fn of_words(line: &str) -> Hunger {
+        words(line)
+            .find_map(|w| match w {
+                "Satiated" => Some(Hunger::Satiated),
+                "Hungry" => Some(Hunger::Hungry),
+                "Weak" => Some(Hunger::Weak),
+                _ if w.starts_with("Faint") => Some(Hunger::Fainting),
+                _ => None,
+            })
+            .unwrap_or_default()
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Load {
+    #[default]
+    Free,
+    Burdened,
+    Stressed,
+    Strained,
+    Overtaxed,
+    Overloaded,
+}
+
+impl Load {
+    pub fn of_words(line: &str) -> Load {
+        const WORDS: [(&str, Load); 5] = [
+            ("Burdened", Load::Burdened),
+            ("Stressed", Load::Stressed),
+            ("Strained", Load::Strained),
+            ("Overtaxed", Load::Overtaxed),
+            ("Overloaded", Load::Overloaded),
+        ];
+        words(line)
+            .find_map(|w| Some(WORDS.iter().find(|(n, _)| *n == w)?.1))
+            .unwrap_or_default()
+    }
+}
+
+/// The status line's conditions, by the bits the game gives them (`botl.h`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Conditions(pub u32);
+
+impl Conditions {
+    pub const BLIND: Conditions = Conditions(0x2);
+    pub const CONFUSED: Conditions = Conditions(0x8);
+    pub const DEAF: Conditions = Conditions(0x10);
+    pub const FLYING: Conditions = Conditions(0x40);
+    pub const FOOD_POISONED: Conditions = Conditions(0x80);
+    /// An eel or a kraken has the hero, and drowns it.
+    pub const GRABBED: Conditions = Conditions(0x200);
+    pub const HALLUCINATING: Conditions = Conditions(0x400);
+    pub const HELD: Conditions = Conditions(0x800);
+    pub const IN_LAVA: Conditions = Conditions(0x2000);
+    pub const LEVITATING: Conditions = Conditions(0x4000);
+    pub const SLIMED: Conditions = Conditions(0x4_0000);
+    pub const STONING: Conditions = Conditions(0x10_0000);
+    pub const STRANGLED: Conditions = Conditions(0x20_0000);
+    pub const STUNNED: Conditions = Conditions(0x40_0000);
+    pub const ILL: Conditions = Conditions(0x100_0000);
+    pub const TRAPPED: Conditions = Conditions(0x400_0000);
+    pub const WOUNDED_LEGS: Conditions = Conditions(0x1000_0000);
+
+    /// Those that kill the hero if left.
+    pub const DEADLY: Conditions = Conditions(
+        Self::FOOD_POISONED.0
+            | Self::GRABBED.0
+            | Self::IN_LAVA.0
+            | Self::SLIMED.0
+            | Self::STONING.0
+            | Self::STRANGLED.0
+            | Self::ILL.0,
+    );
+    /// Those that full healing ends, and only it or a horn.
+    pub const SICK: Conditions = Conditions(Self::ILL.0 | Self::FOOD_POISONED.0);
+    /// Those a unicorn horn cures, and are worth its turns beside a monster.
+    pub const CURABLE: Conditions = Conditions(Self::BLIND.0 | Self::ASTRAY.0 | Self::HALLUCINATING.0 | Self::SICK.0);
+    /// Those that turn a step or a spell astray.
+    pub const ASTRAY: Conditions = Conditions(Self::CONFUSED.0 | Self::STUNNED.0);
+
+    /// Whether any of `these` shows.
+    pub fn has(self, these: Conditions) -> bool {
+        self.0 & these.0 != 0
+    }
+
+    /// Those of `self` that `o` does not have.
+    pub fn beyond(self, o: Conditions) -> Conditions {
+        Conditions(self.0 & !o.0)
+    }
+
+    /// Reads the status line's words, long or as the terminal shortens them.
+    pub fn of_words(line: &str) -> Conditions {
+        let bit = |w: &str| match w {
+            "Stone" | "Ston" => Self::STONING,
+            "Slime" | "Slim" => Self::SLIMED,
+            "Strngl" | "Stngl" => Self::STRANGLED,
+            "FoodPois" | "Fpois" | "FPois" => Self::FOOD_POISONED,
+            "TermIll" | "Ill" => Self::ILL,
+            "Blind" | "Blnd" => Self::BLIND,
+            "Deaf" | "Def" => Self::DEAF,
+            "Conf" | "Cnf" => Self::CONFUSED,
+            "Stun" => Self::STUNNED,
+            "Hallu" | "Hal" => Self::HALLUCINATING,
+            "Lev" => Self::LEVITATING,
+            "Fly" => Self::FLYING,
+            "InLava" => Self::IN_LAVA,
+            "Grab" => Self::GRABBED,
+            "Held" => Self::HELD,
+            _ => Conditions(0),
+        };
+        Conditions(words(line).fold(0, |b, w| b | bit(w).0))
+    }
+}
+
+/// What a message says, for those a rule acts on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Said {
+    /// A monster cursed what the hero carries.
+    CursedItems,
+    /// A scroll of remove curse did its work.
+    CursesLifted,
+    /// The Book of the Dead is cursed: nothing of it can be read on the vibrating square.
+    Scrambled,
+    /// A drum of earthquake shook the ground.
+    Rumbled,
+    /// Or only made a noise, with no charge left.
+    Deafening,
+    /// The hero has it for good.
+    Gained(Prop),
+    /// An amulet of life saving went: the hero had died.
+    LifeSaved,
+    /// The hero killed it.
+    Killed(Option<Species>),
+    /// It died of something else in the hero's sight.
+    Died(Option<Species>),
+    /// It went off by itself, and is somewhere on the hero's level.
+    Vanished(Option<Species>),
+    /// It came to the hero, seen or not.
+    Came(Option<Species>),
+    /// A death ray hit it, and it lives.
+    Withstood(Option<Species>),
+    /// Its amulet of life saving went: it had died, and lives.
+    Spared(Option<Species>),
+    /// It drank a cursed potion of gain level or fled up the stairs, and is on the level above.
+    Rose(Option<Species>),
+    /// It fled down the stairs, and is on the level below.
+    Sank(Option<Species>),
+    /// The Wizard made another of himself.
+    Doubled,
+    /// It read a scroll of teleportation.
+    Scrolled(Option<Species>),
+    /// It read one, and is still there.
+    Stayed,
+    /// A monster picked up what the words name.
+    PickedUp {
+        what: String,
+        by: Option<Species>,
+    },
+    /// It struck with what the words name.
+    Wielded {
+        what: String,
+        by: Option<Species>,
+    },
+    /// Someone took what the words name.
+    Stole {
+        what: String,
+        by: Option<Species>,
+    },
+    /// The hero may wish.
+    Wish,
+    /// A djinni came out of a potion or a lamp.
+    Djinni,
+    /// It gave no wish.
+    DjinniNoWish,
+    /// A throne vanished, or a fountain dried up.
+    SourceGone,
+    /// The hero sat on a throne.
+    Enthroned,
+    /// It sat on something else, as what lies on a throne.
+    SatOnThing,
+    QuestCalled,
+    /// The Amulet grants the wish it has for whoever takes it first.
+    AmuletTaken,
+    /// The leader will not have the hero yet.
+    QuestRefused,
+    /// Inside the Sanctum's temple, whose priest is hostile from now.
+    Infidel,
+    /// The ritual opened the stairs to the Sanctum under the hero. A blind one does not see them: it stood on them for eight seconds,
+    /// looking for a way there.
+    Stairwell,
+    Vibration,
+    /// The level lets nobody teleport within it.
+    NoTeleport,
+    /// The Amulet's holder was thrown back down.
+    MysteriousForce,
+    /// A level teleport or a dig the level does not allow.
+    LevelForbids,
+    HardFloor,
+    /// Rock, a wall or a tree that nothing digs through.
+    HardWall,
+    /// The wand is empty, or the thing does nothing.
+    NothingHappens,
+    ThinAir,
+    DoorLocked,
+    DoorOpened,
+    Engulfed,
+    Prayed,
+    /// Its god hears it.
+    Heard,
+    PrayerOver,
+    /// A deed changed the hero's Luck by so much.
+    Luck(i8),
+    /// It killed its Quest's leader or one of his guardians, and its god is angry.
+    Betrayal,
+    /// So did the day the game was begun on, for good.
+    Moon(i8),
+    StairsGone,
+    /// The hero caught lycanthropy, or was cured of it.
+    Were(bool),
+}
+
+/// Each message is searched for these in order. The first stands.
+const WORDS: &[(&str, Said)] = &[
+    ("You feel as if you need some help", Said::CursedItems),
+    ("malignant aura surround", Said::CursedItems),
+    ("black glow surround", Said::CursedItems),
+    ("You feel like someone is helping you", Said::CursesLifted),
+    ("You feel in touch with the Universal Oneness", Said::CursesLifted),
+    ("runes appear scrambled", Said::Scrambled),
+    ("Book seems to be ignoring you", Said::Scrambled),
+    ("thunderous rolling", Said::Rumbled),
+    ("You beat a deafening row", Said::Deafening),
+    ("You feel a strange mental acuity", Said::Gained(Prop::Telepathy)),
+    ("You feel in control of yourself", Said::Gained(Prop::TeleportControl)),
+    ("You feel controlled", Said::Gained(Prop::TeleportControl)),
+    ("You feel healthy", Said::Gained(Prop::PoisonResistance)),
+    ("You feel especially healthy", Said::Gained(Prop::PoisonResistance)),
+    ("You feel wide awake", Said::Gained(Prop::SleepResistance)),
+    ("Your medallion begins to glow", Said::LifeSaved),
+    ("Your medallion feels warm", Said::LifeSaved),
+    ("You may wish for an object", Said::Wish),
+    ("grants you a wish", Said::Wish),
+    ("a djinni emerges", Said::Djinni),
+    ("a djinni rises", Said::Djinni),
+    ("It is about time", Said::DjinniNoWish),
+    ("You freed me", Said::DjinniNoWish),
+    ("disturbed me", Said::DjinniNoWish),
+    ("grateful for its release", Said::DjinniNoWish),
+    ("The throne vanishes in a puff of logic", Said::SourceGone),
+    ("The fountain dries up", Said::SourceGone),
+    ("You sit on the opulent throne", Said::Enthroned),
+    ("You sit on the ", Said::SatOnThing),
+    ("You receive a faint telepathic message", Said::QuestCalled),
+    ("You again sense", Said::QuestCalled),
+    ("The Amulet is bestowing a wish upon you", Said::AmuletTaken),
+    ("you are not yet", Said::QuestRefused),
+    ("you have entered Moloch's Sanctum", Said::Infidel),
+    ("You feel a strange vibration", Said::Vibration),
+    ("at the top of a stairwell leading down", Said::Stairwell),
+    ("mysterious force prevents you from teleporting", Said::NoTeleport),
+    ("Double Trouble...", Said::Doubled),
+    ("mysterious force", Said::MysteriousForce),
+    ("You feel very disoriented for a moment", Said::LevelForbids),
+    ("You shudder for a moment", Said::LevelForbids),
+    ("here is too hard to dig in", Said::HardFloor),
+    ("the wall here is too hard", Said::HardFloor),
+    ("This wall is too hard", Said::HardWall),
+    ("This tree seems to be petrified", Said::HardWall),
+    ("glows then fades", Said::HardWall),
+    ("The tree shudders but is unharmed", Said::HardWall),
+    ("Nothing happens", Said::NothingHappens),
+    ("You attack thin air", Said::ThinAir),
+    ("This door is locked", Said::DoorLocked),
+    ("The door opens", Said::DoorOpened),
+    ("crashes open", Said::DoorOpened),
+    ("engulfs you", Said::Engulfed),
+    ("swallows you whole", Said::Engulfed),
+    ("You begin praying", Said::Prayed),
+    ("You are surrounded by a shimmering light", Said::Heard),
+    ("You finish your prayer", Said::PrayerOver),
+    ("You murderer", Said::Luck(-2)),
+    // It killed its pet, the second in a hallucination.
+    ("the rumble of distant thunder", Said::Luck(-1)),
+    ("the studio audience applaud", Said::Luck(-1)),
+    ("That was a bad idea", Said::Betrayal),
+    ("That was probably a bad idea", Said::Betrayal),
+    ("Whoopsie-daisy", Said::Betrayal),
+    ("That's bad luck", Said::Luck(-2)),
+    // Two to five.
+    ("You cannibal", Said::Luck(-5)),
+    ("You feel your luck is changing", Said::Luck(1)),
+    ("Full moon tonight", Said::Moon(1)),
+    ("Bad things can happen on Friday the 13th", Said::Moon(-1)),
+    ("The stairs are gone", Said::StairsGone),
+    ("You feel feverish", Said::Were(true)),
+    ("You feel purified", Said::Were(false)),
+];
+
+impl Said {
+    /// What `message` says, sentence by sentence.
+    pub fn read(message: &str) -> impl Iterator<Item = Said> {
+        message.split_inclusive(['!', '.']).filter_map(Said::sentence)
+    }
+
+    fn sentence(s: &str) -> Option<Said> {
+        let s = s.trim();
+        let word = |w: &str| s.strip_prefix(w);
+        if let Some(who) = word("You kill ").or_else(|| word("You destroy ")) {
+            return Some(Said::Killed(species(who)));
+        }
+        for dies in [" is killed", " is destroyed", " is disintegrated"] {
+            if let Some((who, _)) = s.split_once(dies) {
+                return Some(Said::Died(species(who)));
+            }
+        }
+        for comes in [
+            " suddenly appears next to you",
+            " appears next to you",
+            " appears close by",
+            " vanishes and reappears",
+        ] {
+            if let Some((who, _)) = s.split_once(comes) {
+                return Some(Said::Came(species(who)));
+            }
+        }
+        if let Some(who) = s.strip_suffix(" vanishes!") {
+            return Some(Said::Vanished(species(who)));
+        }
+        if let Some(who) = word("The death ray hits ") {
+            return Some(Said::Withstood(species(who)));
+        }
+        if let Some((who, _)) = s.split_once("'s medallion begins to glow") {
+            return Some(Said::Spared(species(who)));
+        }
+        let up = s.split_once(" rises up, through the ");
+        if let Some((who, _)) = up.or_else(|| s.split_once(" escapes upstairs")) {
+            return Some(Said::Rose(species(who)));
+        }
+        if let Some((who, _)) = s.split_once(" escapes downstairs") {
+            return Some(Said::Sank(species(who)));
+        }
+        if let Some((who, _)) = s.split_once(" reads a scroll of teleportation") {
+            return Some(Said::Scrolled(species(who)));
+        }
+        if s.ends_with(" shudders for a moment.") || s.ends_with(" from teleporting!") {
+            return Some(Said::Stayed);
+        }
+        if let Some((by, what)) = s.split_once(" picks up ") {
+            return Some(Said::PickedUp {
+                what: what.to_owned(),
+                by: species(by),
+            });
+        }
+        if let Some((by, what)) = s.split_once(" swings ") {
+            return Some(Said::Wielded {
+                what: what.to_owned(),
+                by: species(by),
+            });
+        }
+        for steals in [" steals ", " snatches ", " stole "] {
+            if let Some((by, what)) = s.split_once(steals) {
+                return Some(Said::Stole {
+                    what: what.trim_end_matches(['!', '.']).to_owned(),
+                    by: species(by),
+                });
+            }
+        }
+        WORDS.iter().find(|(w, _)| s.contains(w)).map(|(_, said)| said.clone())
+    }
+}
+
+/// The monster `words` name: "the invisible Wizard of Yendor!".
+fn species(words: &str) -> Option<Species> {
+    let mut w = words.trim_end_matches(['!', '.']);
+    for lead in ["The ", "the ", "poor ", "invisible ", "peaceful ", "saddled "] {
+        w = w.strip_prefix(lead).unwrap_or(w);
+    }
+    Species::named(w).or_else(|| Species::named(w.split(" of ").next()?))
+}
