@@ -142,7 +142,7 @@ fn run() -> Result<()> {
         give_up_rights()?;
         let mut game = Command::new(&all[at]);
         game.args(&all[at + 1..]);
-        return Child::start(game, libc::SIGHUP)?.play(&all[..at], finish, false);
+        return Child::start(game, libc::SIGHUP)?.play(&all[..at], finish, from.is_some());
     }
     if !attach {
         give_up_rights()?;
