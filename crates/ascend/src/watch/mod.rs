@@ -61,11 +61,7 @@ impl Watch {
     /// Takes over the terminal `tty`, on which nothing else may write till this is closed.
     pub fn open(tty: &Path, hero: Hero) -> Result<Watch> {
         // Someone at the other end of a slow line must not keep this from its end.
-        let tty = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .custom_flags(libc::O_NONBLOCK)
-            .open(tty)?;
+        let tty = nonblocking(tty)?;
         let (to, told) = sync_channel(ROOM);
         let began = Instant::now();
         let (story, over) = (Arc::new(Mutex::new(Story::new(hero))), Arc::new(AtomicBool::new(false)));
@@ -122,7 +118,9 @@ fn gather(told: &Receiver<(f64, Event)>, story: &Mutex<Story>) {
 fn draw(mut tty: File, story: &Mutex<Story>, over: &AtomicBool, began: Instant) {
     let (shades, mut view, mut shown) = (shades(), View::default(), None::<Canvas>);
     view.ascii = !shades.unicode;
-    let _ = write(&mut tty, HIDE, over);
+    // It gives up a while after all is over.
+    let waits = |naps| naps < 20 || !over.load(Relaxed);
+    let _ = write(&mut tty, HIDE, waits);
     while !over.load(Relaxed) {
         let next = Instant::now() + FRAME;
         let Ok(size) = crate::attach::size(&tty, None) else {
@@ -135,7 +133,7 @@ fn draw(mut tty: File, story: &Mutex<Story>, over: &AtomicBool, began: Instant) 
             view.draw(&story, &mut canvas);
         }
         let changed = canvas.draw(shown.as_ref(), shades);
-        if !changed.is_empty() && write(&mut tty, &format!("{BEGIN}{changed}{END}"), over).is_err() {
+        if !changed.is_empty() && write(&mut tty, &format!("{BEGIN}{changed}{END}"), waits).is_err() {
             break;
         }
         shown = Some(canvas);
@@ -143,19 +141,34 @@ fn draw(mut tty: File, story: &Mutex<Story>, over: &AtomicBool, began: Instant) 
     }
     // Keys typed at the picture are none of the game's.
     crate::sys::forget_keys(&tty);
-    // Whatever was cut short, this much a terminal takes.
-    let _ = write(&mut tty, &format!("{RESET}\x1b[2J\x1b[H"), &AtomicBool::new(false));
+    let _ = write(&mut tty, &format!("{RESET}\x1b[2J\x1b[H"), LAST);
 }
 
-/// Writes all of `text` as fast as the terminal takes it, and gives up a while after it is `over`.
-fn write(tty: &mut File, text: &str, over: &AtomicBool) -> Result<()> {
+/// So long a terminal has to take what gives it back. One that takes nothing till then is read by nobody.
+const LAST: fn(u32) -> bool = |naps| naps < 400;
+
+/// Writes the `last` of all to a terminal, however full of pictures it is.
+pub fn give_back(tty: &Path, last: &str) -> Result<()> {
+    write(&mut nonblocking(tty)?, last, LAST)
+}
+
+fn nonblocking(tty: &Path) -> Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(tty)
+}
+
+/// Writes all of `text` as fast as the terminal takes it, for as many naps of 5 ms as it `waits`.
+fn write(tty: &mut File, text: &str, waits: impl Fn(u32) -> bool) -> Result<()> {
     const NAP: Duration = Duration::from_millis(5);
     let (mut left, mut naps) = (text.as_bytes(), 0);
     while !left.is_empty() {
         match tty.write(left) {
             Ok(n) => left = &left[n..],
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Err(e) if e.kind() == ErrorKind::WouldBlock && (naps < 20 || !over.load(Relaxed)) => {
+            Err(e) if e.kind() == ErrorKind::WouldBlock && waits(naps) => {
                 naps += 1;
                 std::thread::sleep(NAP);
             }
@@ -205,6 +218,7 @@ mod tests {
         let walked = walked.to_vec();
         Event::Played {
             who,
+            line: 1,
             stand,
             screen,
             keys: String::new(),
@@ -222,7 +236,7 @@ mod tests {
                 set: 1,
                 why: "climb",
                 count: 5,
-                aside: false,
+                line: 1,
             },
         );
         story.take(0.3, plays(Some((1, 0)), stand(9, 9, (12, 10)), &[(11, 10), (12, 10)]));
@@ -264,11 +278,26 @@ mod tests {
                 set: 2,
                 why: "sanctum",
                 count: 9,
-                aside: true,
+                line: 2,
             },
         );
         story.take(0.6, plays(Some((2, 0)), stand(40, 40, (1, 1)), &[]));
         assert_eq!(story.focus().map(|s| s.why), Some("climb"));
+        // It comes further, and is shown from then on with the way it went.
+        story.take(
+            0.7,
+            Event::Beside {
+                line: 2,
+                stand: stand(30, 30, (1, 1)),
+            },
+        );
+        let mut ahead = plays(None, stand(31, 31, (1, 1)), &[]);
+        if let Event::Played { line, .. } = &mut ahead {
+            *line = 2;
+        }
+        story.take(0.8, ahead);
+        assert_eq!(story.focus().map(|s| s.why), Some("sanctum"));
+        assert_eq!(story.trail, [(0.1, 9), (0.7, 30), (0.8, 31)]);
         let goals = |game, all: &[&str]| Event::Goals {
             game,
             reached: all.iter().map(|g| (*g).to_owned()).collect(),
@@ -305,27 +334,33 @@ mod tests {
         }
     }
 
-    /// A window may be dragged to any size while it is drawn.
+    /// A window may be dragged to any size while it is drawn, on any leg.
     #[test]
     fn every_size_is_drawn() {
+        let widths = [
+            0, 1, 7, 10, 11, 12, 40, 79, 80, 81, 118, 119, 120, 121, 132, 133, 169, 170, 300,
+        ];
+        let heights = [0, 1, 10, 11, 12, 13, 23, 24, 25, 26, 27, 32, 33, 34, 37, 38, 39, 90];
         let mut story = story();
-        for won in [false, true] {
-            if won {
+        for (leg, reached) in ["wish", "gear", "square", "amulet", "ascension"]
+            .into_iter()
+            .enumerate()
+        {
+            let mut goals: Vec<String> = story.reached.iter().map(|(goal, _)| goal.clone()).collect();
+            goals.push(reached.to_owned());
+            story.take(
+                6.0,
+                Event::Goals {
+                    game: 1,
+                    reached: goals,
+                },
+            );
+            if leg == 4 {
+                story.take(6.0, plays(None, stand(-4, 900, (10, 10)), &[]));
                 story.take(6.0, Event::Won);
             }
             story.tick(7.0);
-            for (w, h) in [
-                (0, 0),
-                (1, 1),
-                (79, 23),
-                (80, 24),
-                (80, 60),
-                (117, 33),
-                (118, 33),
-                (140, 34),
-                (170, 34),
-                (300, 90),
-            ] {
+            for (w, h) in widths.iter().flat_map(|w| heights.map(|h| (*w, h))) {
                 let mut canvas = Canvas::new(w, h, ink::TEXT, ink::GROUND);
                 View::default().draw(&story, &mut canvas);
                 canvas.draw(None, SHADES);

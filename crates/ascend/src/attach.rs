@@ -384,7 +384,13 @@ impl Attached {
     /// Gives the terminal its own size again. The game hears of it once it plays on, and its copies have theirs from the first.
     pub fn widen(&mut self) -> Result<()> {
         let Some(was) = self.was.take() else { return Ok(()) };
-        size(&File::open(&self.tty)?, Some(was)).map(drop)
+        let tty = File::open(&self.tty)?;
+        let is = size(&tty, None)?;
+        // One whose window was dragged meanwhile has its own already.
+        if (is.ws_row, is.ws_col) == (ROWS, COLUMNS) {
+            size(&tty, Some(was))?;
+        }
+        Ok(())
     }
 
     fn ask(&self, ask: Ask) -> Result<()> {

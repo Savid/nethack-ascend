@@ -1019,10 +1019,16 @@ impl Machine for Handle {
         let began = Instant::now();
         // Those a copy asks for are none of the game's.
         let own = matches!(self.part, Part::Own { .. });
-        let nth = set.tries().filter(|_| own).map(|(_, nth)| nth);
+        let nth = set.tries().filter(|_| own).map(|(tries, nth)| (tries.game, nth));
         let first = matches!(&self.part, Part::Own { doing, .. } if self.vm.berth.lead.first(doing, why));
         let land = |(source, copies, slots, from)| {
-            let share = nth.map(|set| Share { set, why, of: n, from });
+            let share = nth.map(|(game, set)| Share {
+                game,
+                set,
+                why,
+                of: n,
+                from,
+            });
             self.clone().land(source, set.clone(), copies, slots, share, first)
         };
         let batches: Vec<_> = parts.into_iter().map(land).collect();

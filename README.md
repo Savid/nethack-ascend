@@ -39,10 +39,10 @@ it, nothing predicts its dice, and NetHack itself isn't changed. What to do is d
 ## What you see
 
 NetHack, with the copies on its map: where they went, where they died, and the way of the one the game went on as. While the game waits for
-copies that play on elsewhere, you see six of those. Nothing of it is made up. The game never waits for the picture.
+copies that play on elsewhere, you see six of those. Nothing of it is made up, and the game never waits for the picture.
 
-A bigger terminal shows more. At 80 by 24 a line in place of NetHack's messages says what is tried. From 118 columns a panel tells it in plain
-words, from 33 rows the stages and the route stand below, and from 170 columns there is a wall of copies.
+A bigger terminal shows more. At 80 by 24 a line in place of NetHack's messages says what is tried. From 120 columns a panel tells it in plain
+words, from 33 rows the stages and the route stand below, and from 170 columns there is a wall of copies. `./ascend --plain` shows NetHack alone.
 
 ## More ways to run it
 

@@ -12,11 +12,12 @@ use engine::log::{Row, Sink, Unfinished, lines};
 use engine::{Engine, Phase, World};
 use nethack::ruleset::Ruleset;
 use serde_json::json;
+use tokio::signal::unix::{SignalKind, signal};
 
 use crate::attach::Theirs;
 use crate::farm::{Farm, Shown, image};
-use crate::game;
 use crate::session::Session;
+use crate::{game, own};
 
 pub struct Race {
     /// Where the record goes, if anywhere.
@@ -120,13 +121,22 @@ async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
     };
     let engine = Engine::open(world, "ascend").await.map_err(Error::other)?;
     let (run, mut done) = engine.start(config, rules).map_err(Error::other)?;
-    tokio::select! {
-        ended = &mut done => ended.map_err(Error::other)?,
-        _ = tokio::signal::ctrl_c() => {
-            run.stop("Ctrl-C");
-            let ended = tokio::time::timeout(Duration::from_secs(60), done);
-            ended.await.map_err(Error::other)?.map_err(Error::other)?;
+    let (mut told, mut closed) = (signal(SignalKind::terminate())?, signal(SignalKind::hangup())?);
+    let mut keys = signal(SignalKind::interrupt())?;
+    own::hold(libc::SIG_UNBLOCK);
+    let why = tokio::select! {
+        ended = &mut done => {
+            ended.map_err(Error::other)?;
+            None
         }
+        _ = keys.recv() => Some("Ctrl-C"),
+        _ = told.recv() => Some("told to end"),
+        _ = closed.recv() => Some("its terminal is closed"),
+    };
+    if let Some(why) = why {
+        run.stop(why);
+        let ended = tokio::time::timeout(Duration::from_secs(60), done);
+        ended.await.map_err(Error::other)?.map_err(Error::other)?;
     }
     farm.won().ok_or_else(|| {
         Error::other(match run.phase() {

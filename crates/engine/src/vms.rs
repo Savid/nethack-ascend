@@ -77,9 +77,10 @@ pub struct NewFork {
     pub share: Option<Share>,
 }
 
-/// A share of a set of copies: its number among its game's, what it is for and how many it has, and which of them the first of these is.
+/// A share of a set of copies: the number of its game and its own among that one's, what it is for and how many it has, and which of them the first of these is.
 #[derive(Clone, Copy, Debug)]
 pub struct Share {
+    pub game: u32,
     pub set: u64,
     pub why: &'static str,
     pub of: usize,

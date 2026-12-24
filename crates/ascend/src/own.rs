@@ -1,12 +1,11 @@
 //! A NetHack in this process's own terminal: one it starts, or one that the shell it took the place of had started. Linux lets a process
 //! look into its children without asking for more, so nobody needs any rights of root's here.
 
-use std::fs::File;
 use std::io::{Error, ErrorKind, IsTerminal, Result, Write};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
 use std::time::Duration;
 
 use crate::attach::{begun, erase, fits, parent, processes};
@@ -59,9 +58,9 @@ pub struct Child {
 }
 
 impl Child {
-    /// Starts `game` in this terminal.
+    /// Starts `game` in this terminal. Where this process is killed the game ends by the signal `end`, for the shell has the terminal then.
     #[allow(unsafe_code)]
-    pub fn start(mut game: Command) -> Result<Child> {
+    pub fn start(mut game: Command, end: i32) -> Result<Child> {
         room()?;
         let was = settings();
         let me = std::process::id();
@@ -70,13 +69,16 @@ impl Child {
         unsafe {
             game.pre_exec(move || {
                 front(libc::getpid());
+                libc::prctl(libc::PR_SET_PDEATHSIG, end);
                 ptrace::let_in(me.into())
             });
         }
         let name = game.get_program().to_string_lossy().into_owned();
         let game = game.spawn().map_err(|e| failed(&name, &e))?;
+        let pid = game.id() as i32;
+        heed(pid);
         Ok(Child {
-            pid: game.id() as i32,
+            pid,
             adopted: false,
             was,
         })
@@ -96,9 +98,9 @@ impl Child {
     pub fn play(self, options: &[String], finish: bool) -> Result<()> {
         let deaf = [libc::SIGINT, libc::SIGQUIT, libc::SIGTSTP];
         deaf.iter().for_each(|s| handle(*s, libc::SIG_IGN));
-        heed(self.pid);
         self.resume();
         if self.adopted {
+            heed(self.pid);
             ptrace::lets_in(self.pid, std::process::id().into())?;
         }
         fits(Path::new(TTY))?;
@@ -127,13 +129,17 @@ impl Child {
                 }
             }
         };
+        if TOLD.load(Relaxed) || ended.signal().is_some() {
+            // It had no time to tidy up.
+            self.tidy()?;
+        }
         take_front();
         if finish {
             sys::forget_keys(&std::io::stdin());
         }
         std::io::stderr().write_all(&told)?;
         if let Some(said) = log.and_then(|log| log.said()) {
-            eprintln!("{said}");
+            let _ = writeln!(std::io::stderr(), "{said}");
         }
         if self.adopted {
             // The terminal is left with the shell it had.
@@ -157,14 +163,17 @@ impl Child {
         self.waited(0)?;
         // One that has ended by itself has no folder any more, and the next game removes what it left.
         let _ = play.and_then(|play| erase(&play, |pid| pid == game));
+        self.tidy()
+    }
+
+    /// Leaves the terminal as it was before the game.
+    #[allow(unsafe_code)]
+    fn tidy(&self) -> Result<()> {
         take_front();
         // SAFETY: the settings are those the terminal had.
         unsafe { libc::tcsetattr(0, libc::TCSANOW, &self.was) };
         sys::forget_keys(&std::io::stdin());
-        // Its own screen, colors and hidden cursor go with it.
-        let mut out = std::io::stdout();
-        out.write_all(b"\x1b[H\x1b[2J\x1b[?1049l\x1b[0m\x1b[?25h")?;
-        out.flush()
+        watch::give_back(Path::new(TTY), LEAVES)
     }
 
     /// The game's process, whatever its name is, once it has begun. That may be one that its wrapper started.
@@ -254,6 +263,8 @@ impl Log {
     }
 }
 
+/// Ends the game's own screen, its colors and its hidden cursor.
+pub const LEAVES: &str = "\x1b[H\x1b[2J\x1b[?1049l\x1b[0m\x1b[?25h";
 /// This process's own terminal.
 const TTY: &str = "/dev/tty";
 const POLL: Duration = Duration::from_millis(100);
@@ -284,7 +295,10 @@ fn stop() {
 /// The process that wins the game, while there is one.
 static WINNER: AtomicI32 = AtomicI32::new(0);
 
-/// Blocks the signals that end a process whose terminal is closed or that is told to end, or no longer does. Gives them back.
+/// Whether this process was told to end.
+static TOLD: AtomicBool = AtomicBool::new(false);
+
+/// Blocks the signals that end a process, by a closed terminal or because it is told to, or no longer does. Gives them back.
 #[allow(unsafe_code)]
 fn ends(how: i32) -> libc::sigset_t {
     // SAFETY: the set is a plain struct that the first call fills.
@@ -309,6 +323,7 @@ fn heed(child: i32) {
             #[allow(unsafe_code)]
             unsafe {
                 libc::sigwait(&ends, &mut signal);
+                TOLD.store(true, Relaxed);
                 match (WINNER.load(Relaxed), libc::getpgid(child)) {
                     (0, group) if group > 1 => libc::kill(-group, signal),
                     (0, _) => 0,
@@ -321,6 +336,19 @@ fn heed(child: i32) {
             }
         }
     });
+}
+
+/// Holds back what would end this process, or no longer does, and then lets come what came.
+#[allow(unsafe_code)]
+pub fn hold(how: i32) {
+    ends(how);
+    // SAFETY: the set is a plain struct that the first call fills.
+    unsafe {
+        let mut keys = std::mem::zeroed();
+        libc::sigemptyset(&mut keys);
+        libc::sigaddset(&mut keys, libc::SIGINT);
+        libc::pthread_sigmask(how, &keys, std::ptr::null_mut());
+    }
 }
 
 /// Has another process of this program win the game. Gives back what it said, and whether it won. It ends by Ctrl-C, and the game goes
@@ -350,10 +378,7 @@ fn win(game: i32, options: &[String]) -> Result<(Vec<u8>, bool)> {
     WINNER.store(0, Relaxed);
     let done = done?;
     // However it ended, the terminal is as it was.
-    File::options()
-        .write(true)
-        .open(TTY)?
-        .write_all(watch::RESET.as_bytes())?;
+    let _ = watch::give_back(Path::new(TTY), watch::RESET);
     let mut told = done.stdout;
     told.extend(done.stderr);
     // It may not have come to hear Ctrl-C itself.

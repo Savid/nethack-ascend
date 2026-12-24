@@ -1,7 +1,9 @@
 //! What the games' threads say as they play. It is taken from what they have at hand: the screen as it was read, and what was made of
 //! it.
 
+use std::collections::BTreeMap;
 use std::sync::mpsc::SyncSender;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use engine::vms::Share;
@@ -21,17 +23,50 @@ const WINS: &str = "You ascend to the status of";
 pub struct Teller {
     to: SyncSender<(f64, Event)>,
     began: Instant,
+    lead: Arc<Mutex<Lead>>,
 }
 
-/// The number that a set has among all of a run: its game's own, and its number there.
-fn number(game: &str, set: u64) -> u64 {
-    let game = game.trim_start_matches(|c: char| !c.is_ascii_digit()).parse::<u64>();
-    game.unwrap_or(0) << 32 | set
+/// Which of the lines that play beside one another is shown.
+#[derive(Default)]
+struct Lead {
+    /// The engine's number of the game on a machine, once it made copies there.
+    games: BTreeMap<u64, u32>,
+    /// How many goals each game has reached.
+    reached: BTreeMap<u32, usize>,
+    /// The machine of the line that is shown. Till one is known to be ahead of another that is for others to say.
+    line: Option<u64>,
+}
+
+impl Lead {
+    /// Shows another line once it is ahead of the one shown.
+    fn follow(&mut self) {
+        let reached = |line: &u64| self.games.get(line).and_then(|game| self.reached.get(game)).copied();
+        let now = self.line.as_ref().and_then(reached);
+        let best = self
+            .games
+            .keys()
+            .filter_map(|line| Some((reached(line)?, std::cmp::Reverse(*line))))
+            .max();
+        if let Some((goals, line)) = best.filter(|(goals, _)| now.is_none_or(|now| *goals > now)) {
+            tracing::debug!(goals, line = line.0, "shown");
+            self.line = Some(line.0);
+        }
+    }
+}
+
+/// The number in a machine's name.
+fn line(vm: &str) -> u64 {
+    let digits = vm.trim_start_matches(|c: char| !c.is_ascii_digit());
+    digits.parse().unwrap_or(0)
 }
 
 impl Teller {
     pub fn new(to: SyncSender<(f64, Event)>, began: Instant) -> Teller {
-        Teller { to, began }
+        Teller {
+            to,
+            began,
+            lead: Arc::default(),
+        }
     }
 
     /// Nobody waits: with no room for it, it is lost.
@@ -39,20 +74,31 @@ impl Teller {
         let _ = self.to.try_send((self.began.elapsed().as_secs_f64(), event));
     }
 
-    /// Copies are made of `game`, and with `aside` that is not the one shown. The first of them is given back.
-    pub fn made(&self, game: &str, share: &Share, aside: bool) -> Who {
-        let set = number(game, share.set);
+    fn lead(&self) -> MutexGuard<'_, Lead> {
+        self.lead.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the game of a machine is the one shown, where that is known.
+    pub fn leads(&self, vm: &str) -> Option<bool> {
+        self.lead().line.map(|shown| shown == line(vm))
+    }
+
+    /// Copies are made of the game of a machine. The first of them is given back.
+    pub fn made(&self, vm: &str, share: &Share) -> Who {
+        let line = line(vm);
+        let set = line << 32 | share.set;
+        self.lead().games.insert(line, share.game);
         self.tell(Event::Set {
             set,
             why: share.why,
             count: share.of,
-            aside,
+            line,
         });
         (set, share.from)
     }
 
     /// The game that is shown, or a copy, has played a request.
-    pub fn played(&self, who: Option<Who>, session: &mut Session, request: &str, answer: &Answer) {
+    pub fn played(&self, vm: &str, who: Option<Who>, session: &mut Session, request: &str, answer: &Answer) {
         if answer.code == ExitCode::Over as i32 {
             if let Some(who) = who {
                 self.tell(if String::from_utf8_lossy(&answer.out).contains(WINS) {
@@ -70,6 +116,7 @@ impl Teller {
         let keys = keys(request);
         self.tell(Event::Played {
             who,
+            line: line(vm),
             stand,
             screen,
             keys,
@@ -78,15 +125,24 @@ impl Teller {
     }
 
     /// The game that is shown stands so, with nothing played.
-    pub fn stands(&self, session: &mut Session) {
+    pub fn stands(&self, vm: &str, session: &mut Session) {
         self.tell(Event::Played {
             who: None,
+            line: line(vm),
             stand: stand(session),
             screen: shown(&session.view().grid.cells),
             keys: String::new(),
             walked: Vec::new(),
         });
         self.tell(Event::Worn(worn(session)));
+    }
+
+    /// The game of a line that is not shown stands so.
+    pub fn beside(&self, vm: &str, session: &mut Session) {
+        self.tell(Event::Beside {
+            line: line(vm),
+            stand: stand(session),
+        });
     }
 
     /// The game that is shown was asked for this. Whoever plays it may have been a copy.
@@ -129,14 +185,30 @@ impl Teller {
                 let Ok(facts) = serde_json::from_str::<Facts>(facts.get()) else {
                     return;
                 };
-                let reached = facts.goals.into_iter().filter(|g| g.reached).map(|g| g.key).collect();
+                let reached: Vec<String> = facts.goals.into_iter().filter(|g| g.reached).map(|g| g.key).collect();
+                {
+                    let mut lead = self.lead();
+                    lead.reached.insert(game, reached.len());
+                    lead.follow();
+                }
                 self.tell(Event::Goals { game, reached });
                 self.tell(Event::Wants {
                     next: facts.wish.unwrap_or_default(),
                     list: facts.wants,
                 });
             }
-            engine::watch::Event::Ended { game, .. } => self.tell(Event::Lost(game)),
+            engine::watch::Event::Ended { game, .. } => {
+                {
+                    let mut lead = self.lead();
+                    lead.reached.remove(&game);
+                    let over = lead.line.and_then(|line| lead.games.get(&line)) == Some(&game);
+                    if over {
+                        lead.line = None;
+                        lead.follow();
+                    }
+                }
+                self.tell(Event::Lost(game));
+            }
             engine::watch::Event::Restored { .. } => self.tell(Event::Restored),
             _ => {}
         }
@@ -156,7 +228,9 @@ fn keys(request: &str) -> String {
 
 /// What killed a hero, out of the game's own words.
 fn cause(end: &str) -> String {
-    let words = end.split_once("illed by ").map_or("", |(_, words)| words);
+    // Some drown in water, die of starvation or are turned to stone by what they fought.
+    let from = [" by ", " in ", " of "].iter().find_map(|word| end.split_once(word));
+    let words = from.map_or(end, |(_, words)| words);
     let words = words.split(',').next().unwrap_or_default().trim_end_matches('.');
     let words = words.split(" called ").next().unwrap_or_default();
     words.replace(" (with the Amulet)", "").trim().to_owned()

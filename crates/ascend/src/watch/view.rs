@@ -4,7 +4,7 @@ use super::canvas::{Area, Canvas, Dots, Rgb};
 use super::ink::{DEAD, FAINT, GAME, GRASS, GROUND, LINE, LIVE, SKY, SOFT, TEXT};
 use super::scenes::{Scene, rows};
 use super::stage::{FRAMED_H, FRAMED_W, Stage, window};
-use super::story::{Copy, Fate, ROWS, Story, Trail};
+use super::story::{COLS, Copy, Fate, ROWS, Story, Trail};
 use super::words::{self, ROUTE, WHOLE, told};
 
 /// The least that the panel beside the game takes, and the one under it.
@@ -83,7 +83,8 @@ impl View {
         self.listen(story);
         let beside = c.w >= FRAMED_W + 2 + SIDE;
         let under = c.h >= FRAMED_H + UNDER;
-        if !beside && !under {
+        // Someone may drag a window to less than the game takes.
+        if c.w < COLS || c.h < ROWS || !beside && !under {
             return self.small(story, c);
         }
         let framed = c.w >= FRAMED_W && c.h >= FRAMED_H;
@@ -153,6 +154,10 @@ impl View {
             return;
         }
         let Some(set) = story.focus() else { return };
+        // Only its first keys tell a fountain from a throne.
+        if set.why == "fish" && set.keys.is_empty() {
+            return;
+        }
         let new = told(set, story);
         // The great moments are short.
         let great = !matches!(set.why, "fight" | "fish" | "armor" | "dig" | "jump") && !set.why.starts_with("a ");

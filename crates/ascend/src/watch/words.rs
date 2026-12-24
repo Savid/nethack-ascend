@@ -3,15 +3,14 @@
 use super::story::{Set, Story};
 
 /// The goals of the route by the rules' names, and what a list of them says.
-pub const ROUTE: [(&str, &str); 13] = [
+pub const ROUTE: [(&str, &str); 12] = [
     ("wish", "First wish"),
     ("xl", "Grow strong"),
     ("kit", "Armor"),
     ("gear", "Supplies"),
     ("bell", "The bell"),
-    ("castle", "The castle"),
     ("valley", "Into hell"),
-    ("candelabrum", "The candles"),
+    ("candelabrum", "Candelabrum"),
     ("book", "The book"),
     ("square", "Secret spot"),
     ("invocation", "Open the way"),
@@ -43,7 +42,7 @@ pub fn told(set: &Set, story: &Story) -> Said {
     match set.why {
         "fish" if set.keys.contains("#sit") => (
             "Sitting on a throne for a wish",
-            "A throne grants one about once in 59 sits. So many copies sit down, and the game goes on as one that got it.",
+            "A throne grants one about once in 39 sits. So many copies sit down, and the game goes on as one that got it.",
         ),
         "fish" if set.keys.ends_with("qy") => (
             "Asking a fountain for a wish",
@@ -75,7 +74,7 @@ pub fn told(set: &Set, story: &Story) -> Said {
         ),
         "Vlad" => (
             "Killing Vlad the Impaler",
-            "He has the candles that open the way to the Amulet. The game goes on as a copy that killed him.",
+            "He has the candle holder that opens the way to the Amulet. The game goes on as a copy that killed him.",
         ),
         "jump" | "amulet jump" => (
             "Teleporting to another level",

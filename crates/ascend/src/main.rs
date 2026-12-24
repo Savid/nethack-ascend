@@ -13,7 +13,8 @@ mod session;
 mod sys;
 mod watch;
 
-use std::io::{Error, Result};
+use std::io::{Error, Result, Write};
+use std::os::unix::process::parent_id;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
 use std::sync::Arc;
@@ -129,13 +130,14 @@ fn run() -> Result<()> {
         give_up_rights()?;
         let mut game = Command::new(&all[at]);
         game.args(&all[at + 1..]);
-        return Child::start(game)?.play(&all[..at], finish);
+        return Child::start(game, libc::SIGHUP)?.play(&all[..at], finish);
     }
     if !attach {
         give_up_rights()?;
         own::room()?;
+        // Nobody but this program has played it: there is nothing to save.
+        let game = Child::start(fetch::game(pick)?, libc::SIGKILL)?;
         let newer = fetch::newer();
-        let game = Child::start(fetch::game(pick)?)?;
         game.play(&[&all[..], &["--finish".to_owned()]].concat(), true)?;
         newer.try_iter().for_each(|told| eprintln!("ascend: {told}"));
         return Ok(());
@@ -158,6 +160,9 @@ fn run() -> Result<()> {
     }
     become_player(theirs)?;
     let _games = Games::open()?;
+    // From here on the terminal is not as it was. What ends this process waits till it is told in time to put that right.
+    own::hold(libc::SIG_BLOCK);
+    let parent = parent_id();
     let mut attached = Attached::new(theirs)?;
     if front {
         own::take_front();
@@ -194,8 +199,11 @@ fn run() -> Result<()> {
     });
     let took = began.elapsed().as_secs_f64();
     let card = watch.map(|watch| watch.close(won.is_ok().then_some(took)));
-    print!("{}", card.as_deref().unwrap_or_default());
-    if won.is_err() {
+    let _ = write!(std::io::stdout(), "{}", card.as_deref().unwrap_or_default());
+    if front && parent_id() != parent {
+        // Nobody is left to do it.
+        attached.draw(own::LEAVES.as_bytes())?;
+    } else if won.is_err() {
         // The player goes on where the game was taken over. At a --More-- it draws nothing anew.
         let own = attached.copy()?.picture()?.filter(|picture| {
             let mut screen = Vt::new();

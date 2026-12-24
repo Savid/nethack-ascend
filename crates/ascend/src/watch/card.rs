@@ -91,7 +91,8 @@ pub fn lost(story: &Story) -> Canvas {
         TEXT,
     );
     if let Some((cause, n)) = story.causes.iter().max_by_key(|(_, n)| *n) {
-        c.text(2, 3, &format!("most of them were killed by {cause} ({n})"), TEXT);
+        let what = if story.died == 1 { "it was" } else { "most of them were" };
+        c.text(2, 3, &format!("{what} killed by {cause} ({n})"), TEXT);
     }
     c.text(2, 4, "No two runs go the same way: call it again for another.", SOFT);
     c

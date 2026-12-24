@@ -141,7 +141,7 @@ impl Watch {
 /// The copies made of a game since it last played.
 pub(crate) struct Tries {
     watch: Watch,
-    game: u32,
+    pub game: u32,
     sets: AtomicU64,
     /// Those not yet lost or picked, and whether the game is over.
     open: Mutex<(Vec<Arc<Mutex<Try>>>, bool)>,

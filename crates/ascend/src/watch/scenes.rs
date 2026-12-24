@@ -235,11 +235,11 @@ fn keys(c: &mut Canvas, area: Area, story: &Story) {
         (
             "candelabrum",
             CANDLES,
-            "the Candles",
+            "the Candelabrum",
             "with Vlad the Impaler".to_owned(),
         ),
         ("book", BOOK, "the Book", "with the Wizard of Yendor".to_owned()),
-        ("amulet", AMULET, "the Amulet", "in a high priest's temple".to_owned()),
+        ("amulet", AMULET, "the Amulet", "in a hidden temple".to_owned()),
     ];
     let next = all.iter().position(|(goal, ..)| has(goal).is_none()).unwrap_or(3);
     let ink = |letter: u8| match letter {
@@ -265,7 +265,7 @@ fn keys(c: &mut Canvas, area: Area, story: &Story) {
             Some(t) => {
                 c.put(left, y, '✓', GAME);
                 c.text(left + 2, y, name, TEXT.toward(GAME, 1.0 - (story.now - t)));
-                c.text(left + 15, y, &format!("{t:.1} s"), SOFT);
+                c.text(left + 19, y, &format!("{t:.1} s"), SOFT);
             }
             None => {
                 let (mark, name_ink, ink) = if row == next {
@@ -276,7 +276,7 @@ fn keys(c: &mut Canvas, area: Area, story: &Story) {
                 c.put(left, y, mark, LIVE.toward(FAINT, f64::from(u8::from(row != next))));
                 c.text(left + 2, y, name, name_ink);
                 if w >= 45 {
-                    c.text(left + 15, y, &cut(&holder, w - 29), ink);
+                    c.text(left + 19, y, &cut(&holder, w - 33), ink);
                 }
             }
         }

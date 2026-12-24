@@ -65,17 +65,23 @@ pub enum Event {
     Lost(u32),
     /// A game goes on from a moment that was saved, in place of one that came to nothing.
     Restored,
-    /// Copies are made of the game, or with `aside` of another line played beside it.
+    /// Copies are made of the game of a line. Lines play beside one another, and one of them is shown.
     Set {
         set: u64,
         why: &'static str,
         count: usize,
-        aside: bool,
+        line: u64,
+    },
+    /// The game of a line that is not shown stands so.
+    Beside {
+        line: u64,
+        stand: Stand,
     },
     /// The game, or a copy, has played what it was asked.
     /// With it come the squares the hero was seen on since the last.
     Played {
         who: Option<Who>,
+        line: u64,
         stand: Stand,
         screen: Screen,
         keys: String,
@@ -152,6 +158,8 @@ pub struct Trace {
 pub struct Set {
     pub id: u64,
     pub why: &'static str,
+    line: u64,
+    /// Whether that is not the one shown.
     pub aside: bool,
     /// The keys its copies began with: they tell a fountain from a throne.
     pub keys: String,
@@ -181,6 +189,9 @@ const SETS: usize = 80;
 pub struct Story {
     pub now: f64,
     pub game: Stand,
+    /// The line that is shown, and of each other the way it went and the nearest it came to death.
+    line: u64,
+    beside: BTreeMap<u64, (Trail, Low)>,
     pub screen: Option<Screen>,
     /// When the game itself last played.
     pub moved: f64,
@@ -313,13 +324,21 @@ impl Story {
             }
             Event::Restored => self.restored = Some(at),
             Event::Lost(game) => self.lost.push(game),
-            Event::Set { set, why, count, aside } => self.begin(at, set, why, count, aside),
+            Event::Set { set, why, count, line } => self.begin(at, set, why, count, line),
+            Event::Beside { line, stand } => {
+                let low = Some((stand.hp, stand.hp_max, stand.depth)).filter(|l| l.1 > 0);
+                let (trail, lowest) = self.other(line);
+                step(trail, at, stand.depth);
+                *lowest = lower(*lowest, low);
+            }
             Event::Played {
                 who: None,
+                line,
                 stand,
                 screen,
                 ..
             } => {
+                self.follow(line);
                 step(&mut self.trail, at, stand.depth);
                 self.lowest = lower(
                     self.lowest,
@@ -337,6 +356,7 @@ impl Story {
                 screen,
                 keys,
                 walked,
+                ..
             } => {
                 if let Some(set) = self.set(who.0).filter(|s| s.keys.is_empty()) {
                     set.keys = keys;
@@ -391,8 +411,15 @@ impl Story {
             Event::Back(who) => drop(self.end(at, who, Fate::Back)),
             Event::Dropped(who) => drop(self.end(at, who, Fate::Dropped)),
             Event::Kept(who) => {
-                self.kept += 1;
+                self.kept += usize::from(self.set(who.0).is_some_and(|s| !s.aside));
                 self.end(at, who, Fate::Kept);
+                let kept = self
+                    .set(who.0)
+                    .map(|s| (s.aside, s.line, s.copies.get(who.1).and_then(|c| c.lowest)));
+                if let Some((true, line, low)) = kept {
+                    let (_, lowest) = self.other(line);
+                    *lowest = lower(*lowest, low);
+                }
                 if let Some(copy) = self.set(who.0).filter(|s| !s.aside).and_then(|s| s.copies.get(who.1)) {
                     let (low, stayed) = (copy.lowest, copy.stayed);
                     let walked = if stayed { copy.walked.clone() } else { Vec::new() };
@@ -415,7 +442,31 @@ impl Story {
         }
     }
 
-    fn begin(&mut self, at: f64, id: u64, why: &'static str, count: usize, aside: bool) {
+    /// What is known of a line that is not shown. A new one is a copy of the one that is.
+    fn other(&mut self, line: u64) -> &mut (Trail, Low) {
+        let same = || (self.trail.clone(), self.lowest);
+        self.beside.entry(line).or_insert_with(same)
+    }
+
+    /// Goes over to another line, with the way it went itself.
+    fn follow(&mut self, line: u64) {
+        if line == self.line {
+            return;
+        }
+        if self.line > 0 {
+            let (trail, lowest) = self.other(line).clone();
+            self.beside.remove(&line);
+            let old = (
+                std::mem::replace(&mut self.trail, trail),
+                std::mem::replace(&mut self.lowest, lowest),
+            );
+            self.beside.insert(self.line, old);
+        }
+        self.line = line;
+        self.sets.iter_mut().for_each(|s| s.aside = s.line != line);
+    }
+
+    fn begin(&mut self, at: f64, id: u64, why: &'static str, count: usize, line: u64) {
         // Its copies are made in parts, and each says it.
         if count == 0 || self.set(id).is_some() {
             return;
@@ -437,7 +488,8 @@ impl Story {
         self.sets.push_back(Set {
             id,
             why,
-            aside,
+            line,
+            aside: self.line > 0 && line != self.line,
             keys: String::new(),
             ended: None,
             copies,

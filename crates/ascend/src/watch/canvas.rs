@@ -70,7 +70,8 @@ impl Shades {
         let term = set("TERM").unwrap_or_default();
         let colours = match set("COLORTERM").as_deref() {
             _ if set("NO_COLOR").is_some() || term == "dumb" => Colours::None,
-            Some("truecolor" | "24bit") => Colours::All,
+            // GNU screen hands on what the terminal round it says, and knows 256 colours itself.
+            Some("truecolor" | "24bit") if !term.starts_with("screen") => Colours::All,
             _ if term.contains("256") => Colours::Many,
             _ => Colours::Sixteen,
         };
@@ -297,17 +298,21 @@ fn of_many(Rgb(r, g, b): Rgb) -> u8 {
     }
 }
 
-/// One of the sixteen that players choose for their terminal.
+/// One of the sixteen that players choose for their terminal. What is white here is in the terminal's own ink, whose ground may be white.
 fn of_sixteen(Rgb(r, g, b): Rgb) -> u8 {
     let (most, least) = (r.max(g).max(b), r.min(g).min(b));
     let bright = if most > 190 { 90 } else { 30 };
     if most < 120 {
         90
     } else if most - least < 50 {
-        bright + 7
+        39
     } else {
         let on = |v: u8| u8::from(v >= least / 2 + most / 2);
-        bright + (on(r) | on(g) << 1 | on(b) << 2)
+        // Bright yellow is nothing to see on white.
+        match on(r) | on(g) << 1 | on(b) << 2 {
+            3 => 33,
+            ink => bright + ink,
+        }
     }
 }
 

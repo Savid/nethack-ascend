@@ -173,20 +173,24 @@ impl Farm {
         held(&self.0.won).take()
     }
 
-    /// Whether a game is the first line's, which is the one shown.
-    fn is_first(&self, vm: &str) -> bool {
+    /// Whether a game is the one shown: that of the line which came furthest where that is known, and else of the first.
+    fn is_shown(&self, vm: &str) -> bool {
+        if let Some(leads) = self.teller().and_then(|teller| teller.leads(vm)) {
+            return leads;
+        }
         let vms = held(&self.0.vms);
         let lines = vms.iter().filter(|(_, vm)| vm.rank.len() == 1);
         lines.min_by_key(|(_, vm)| &vm.rank).is_some_and(|(id, _)| id == vm)
     }
 
-    /// Shows the first line's game.
+    /// Shows the game of a line, if that is the one.
     fn shows(&self, vm: &str, session: &mut Session) {
-        if !self.is_first(vm) {
+        if !self.is_shown(vm) {
+            self.teller().into_iter().for_each(|teller| teller.beside(vm, session));
             return;
         }
         match &self.0.shown {
-            Shown::Watch(teller) => teller.stands(session),
+            Shown::Watch(teller) => teller.stands(vm, session),
             Shown::Plain(terminal) => {
                 let mut drawn = held(&self.0.drawn);
                 if drawn.elapsed() >= STANDS {
@@ -304,7 +308,7 @@ impl Farm {
         let teller = self.teller();
         let who = teller.and_then(|_| held(&self.0.vms).get(id)?.who);
         // Of the lines beside the first only what becomes of their copies is told.
-        let shown = teller.filter(|_| who.is_some() || self.is_first(id));
+        let shown = teller.filter(|_| who.is_some() || self.is_shown(id));
         if let Some(teller) = shown.filter(|_| who.is_none()) {
             steps.iter().for_each(|step| teller.asked(&step.request));
         }
@@ -341,7 +345,7 @@ impl Farm {
             let place = session.place();
             let (answer, on) = step(session, one);
             if let Some(teller) = shown {
-                teller.played(who, session, &one.request, &answer);
+                teller.played(id, who, session, &one.request, &answer);
             }
             if is_copy {
                 // Not held while it plays: whoever looks for a copy to go on as asks every one of them.
@@ -416,7 +420,7 @@ impl Vms for Farm {
         });
         let (games, asked) = games.await?;
         let part = self.teller().zip(fork.share.as_ref());
-        let first = part.map(|(teller, share)| teller.made(&fork.vm, share, !self.is_first(&fork.vm)));
+        let first = part.map(|(teller, share)| teller.made(&fork.vm, share));
         let add = |(i, game)| {
             let nth = before + i as u32 + 1;
             // A fork that plays on beside its line does so behind it.
@@ -545,7 +549,7 @@ impl Vms for Farm {
                     Some(last) if last.code == ExitCode::Over as i32 => {
                         if let Some(mut eve) = session.eve() {
                             if let Some(teller) = farm.teller() {
-                                teller.stands(&mut eve.0);
+                                teller.stands(&id, &mut eve.0);
                                 teller.won();
                             }
                             held(&farm.0.won).get_or_insert(eve);
