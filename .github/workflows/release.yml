@@ -13,7 +13,11 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        machine: [ubuntu-24.04, ubuntu-24.04-arm]
+    name: build (${{ matrix.machine }})
+    runs-on: ${{ matrix.machine }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -23,27 +27,36 @@ jobs:
       - run: scripts/release
       - uses: actions/upload-artifact@v7
         with:
-          name: dist
-          path: dist
+          name: ascend-${{ matrix.machine }}
+          path: dist/ascend-*
+      # The source is the same for every machine.
+      - uses: actions/upload-artifact@v7
+        if: matrix.machine == 'ubuntu-24.04'
+        with:
+          name: source
+          path: |
+            dist
+            !dist/ascend-*
 
   clean:
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ${{ matrix.machine }}
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
+        machine: [ubuntu-24.04, ubuntu-24.04-arm]
         # Ubuntu 22.04 and 24.04 and Debian 12 are here with curl and nothing else.
         image: ['buildpack-deps:jammy-curl', 'buildpack-deps:noble-curl', 'buildpack-deps:bookworm-curl', 'fedora:43', 'alpine:3.23']
-    name: ${{ matrix.image }}
+    name: ${{ matrix.image }} (${{ matrix.machine }})
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: dist
+          name: ascend-${{ matrix.machine }}
           path: dist
       # A game may be lost, or be a long one. Two in a row are no luck.
-      - run: scripts/clean ${{ matrix.image }} dist/ascend-linux-x86_64 || scripts/clean ${{ matrix.image }} dist/ascend-linux-x86_64
+      - run: scripts/clean ${{ matrix.image }} dist/ascend-* || scripts/clean ${{ matrix.image }} dist/ascend-*
 
   publish:
     if: github.ref_type == 'tag'
@@ -55,8 +68,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: dist
           path: dist
+          merge-multiple: true
       - run: |
           cd dist
           sha256sum * >SHA256SUMS
