@@ -32,7 +32,7 @@ seen = b""
 
 def until(what, seconds):
     """Reads on until the terminal says `what`."""
-    global seen
+    global before, seen
     end = time.time() + seconds
     while not (found := re.search(what, seen)):
         try:
@@ -43,7 +43,7 @@ def until(what, seconds):
             break
     if not found:
         sys.exit(f"{image}: no {what} came. The last of it:\n{seen[-3000:].decode(errors='replace')}")
-    seen = seen[found.end():]
+    before, seen = seen[:found.start()], seen[found.end():]
     return found[0].decode()
 
 
@@ -59,6 +59,10 @@ types("./ascend")
 said = until(rb"(not )?won in [^\r\n]*|ascend: [^\r\n]*", 600)
 print(f"{image}: {said}, {time.time() - began:.0f} s in all", flush=True)
 if not said.startswith("won"):
+    # Where it got stuck, for whoever reads this log. The shell says a word that the line it was asked in does not hold.
+    types("cat ~/.local/share/ascend/not-won.txt; echo to''ld")
+    until(rb"told", 10)
+    print(re.sub(rb"\x1b\[[\d;?]*\w", b"", before).decode(errors="replace"))
     sys.exit(1)
 types("echo status $? size $(stty size)")
 until(rb"status 0 size %d %d" % (ROWS, COLUMNS), 10)
