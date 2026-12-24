@@ -3,7 +3,7 @@
 
     scripts/win target/release/ascend DIR/watch.jsonl docs/win.svg
 
-It is a window with `ascend` in its classic theme, a camera that goes to what matters, and words for somebody who never heard of NetHack. All
+It is a window with `ascend` in its theme swarm, a camera that goes to what matters, and words for somebody who never heard of NetHack. All
 that is in the window is what ascend itself draws of that win at a moment, which --at prints. Only the small games of the copies that fight
 are drawn here, out of the record, because they last some thousandths of a second. The window says how much the win is slowed or sped up.
 
@@ -32,7 +32,7 @@ def draw(*args):
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', ROWS, COLS, 0, 0))
         os.environ.pop('NO_COLOR', None)
         os.environ.update(COLORTERM='truecolor', TERM='xterm-256color', LANG='C.UTF-8')
-        os.execv(ASCEND, [ASCEND, '--replay', RECORD, '--theme', 'classic', *args])
+        os.execv(ASCEND, [ASCEND, '--replay', RECORD, '--theme', 'swarm', *args])
     text = b''
     try:
         while got := os.read(tty, 65536):

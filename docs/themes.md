@@ -1,13 +1,13 @@
 # Themes
 
-A theme is how a win looks. `./ascend` takes `classic`, `./ascend --theme trip` that one, `./ascend --theme random` any of them, and `./ascend --themes` lists them. Enter changes to the next one while it runs.
+A theme is how a win looks. `./ascend` takes `swarm`, `./ascend --theme trip` that one, `./ascend --theme random` any of them, and `./ascend --themes` lists them. Enter changes to the next one while it runs.
 
 ## Try one without playing
 
 A recorded win lies in the repository, so nobody has to wait for a new one:
 
 ```sh
-cargo run -- --replay crates/ascend/win.jsonl --theme classic
+cargo run -- --replay crates/ascend/win.jsonl --theme swarm
 ```
 
 | | |
@@ -24,7 +24,7 @@ cargo run -- --replay crates/ascend/win.jsonl --theme classic
 1. Write `crates/ascend/src/watch/themes/NAME.rs`. It has `SAYS`, a line for `--themes`, and `Look`, which is a `Theme`.
 2. Add `NAME` to the list in [`themes/mod.rs`](../crates/ascend/src/watch/themes/mod.rs).
 
-To take one away, undo both. `classic` has to stay, because a window that is made smaller than 80 by 24 is drawn by it whatever the theme.
+To take one away, undo both. `swarm` has to stay, because a window that is made smaller than 80 by 24 is drawn by it whatever the theme.
 
 ```rust
 pub const SAYS: &str = "the time, and nothing else";
