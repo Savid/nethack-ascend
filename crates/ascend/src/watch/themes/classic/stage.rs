@@ -1,10 +1,9 @@
 //! The large screen: the real game with its copies over the same map or, while they are elsewhere, the copies themselves.
 
 use crate::watch::canvas::{Area, Canvas};
-use crate::watch::ink::{FAINT, GAME, GROUND, LINE, LIVE, SOFT};
+use crate::watch::ink::{DEAD, GAME, GROUND, LINE, LIVE, SOFT, sign};
 use crate::watch::parts::{gone, real, window};
 use crate::watch::story::{COLS, Fate, ROWS, Set, Story, Who};
-use crate::watch::words::level;
 
 pub const FRAMED_W: usize = COLS + 2;
 pub const FRAMED_H: usize = ROWS + 2;
@@ -33,9 +32,9 @@ impl Stage {
         if framed {
             let pulse = 0.25 + 0.25 * (story.now * 4.0).sin();
             c.frame(x, y, FRAMED_W, FRAMED_H, LIVE.toward(GROUND, pulse));
-            c.bold(x + 2, y, " ● COPIES AT PLAY ", LIVE);
-            let text = format!(" ★ your game waits on {} ", level(story.game.depth));
-            c.text(x + FRAMED_W - 2 - text.chars().count(), y, &text, GAME);
+            c.bold(x + 2, y, " ● COPIES ", LIVE);
+            let text = " ★ your game waits for one of them ";
+            c.text(x + FRAMED_W - 2 - text.chars().count(), y, text, GAME);
         }
         self.several(c, inner, set, story);
     }
@@ -61,20 +60,16 @@ impl Stage {
         const ACROSS: usize = 3;
         const W: usize = 26;
         const H: usize = 11;
-        let playing = set.count(Fate::Playing);
-        let line = format!(
-            "{} of {} copies play now, {} have died, {} still to go",
-            playing,
-            set.copies.len(),
-            set.count(Fate::Died),
-            set.count(Fate::Waiting)
-        );
-        c.text(x + 1, y, &line, SOFT);
-        c.text(x + 1, y + 1, "The game goes on as the first that makes it.", FAINT);
+        c.text(x + 1, y, "The first that makes it becomes the game.", SOFT);
+        // One sign for each, as many as fit.
+        for (i, copy) in set.copies.iter().enumerate().take(COLS - 2) {
+            let (ch, ink) = sign(copy.fate);
+            c.put(x + 1 + i, y + 1, ch, ink);
+        }
         for (place, ((_, i), since)) in self.cast.iter().enumerate() {
             let copy = &set.copies[*i];
             let (x, y) = (x + 1 + place % ACROSS * W, y + 2 + place / ACROSS * H);
-            window(c, Area::new(x, y, W, H), copy, *i + 1, story.now - since);
+            window(c, Area::new(x, y, W, H), copy, story.now - since);
         }
     }
 }
@@ -89,16 +84,23 @@ fn real_frame(c: &mut Canvas, x: usize, y: usize, story: &Story) {
         GAME.toward(LINE, if story.kept > 0 { flash } else { 1.0 }),
     );
     c.bold(x + 2, y, " ★ YOUR GAME ", GAME);
-    let (here, left): (Vec<bool>, Vec<bool>) = story.at_play().partition(|here| *here);
-    let (here, left) = (here.len(), left.len());
-    if here + left > 0 && story.won.is_none() {
-        let copies = if here + left == 1 { "copy" } else { "copies" };
-        let told = match (here, left) {
-            (_, 0) => format!("{here} {copies} on this map"),
-            (0, _) => format!("{left} {copies} elsewhere"),
-            _ => format!("{here} {copies} on this map, {left} elsewhere"),
-        };
-        let text = format!(" ● {told} ");
+    let copies = story.at_play().count();
+    if copies > 0 && story.won.is_none() {
+        let text = format!(" ● {copies} {} ", if copies == 1 { "copy tries" } else { "copies try" });
         c.text(x + FRAMED_W - 2 - text.chars().count(), y, &text, LIVE);
+    }
+    // What the signs on the map are.
+    let y = y + FRAMED_H - 1;
+    let mut at = x + 2;
+    for (sign, ink, what) in [
+        ('@', GAME, "the hero"),
+        ('@', LIVE, "a copy"),
+        ('✕', DEAD, "a copy died"),
+    ] {
+        at = c.bold(at, y, &format!(" {sign}"), ink);
+        c.at(at - 1, y)
+            .into_iter()
+            .for_each(|cell| cell.filled = sign == '@' && ink == GAME);
+        at = c.text(at, y, &format!(" {what} "), SOFT);
     }
 }

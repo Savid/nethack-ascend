@@ -2,9 +2,8 @@
 
 ## What you see
 
-NetHack, with the copies drawn on its map: where they went, where they died, and the path of the one that was kept. Your terminal has to be
-at least 80 by 24, and a bigger one shows more. From 120 columns a panel explains what's going on, from 33 rows you see the stages and the
-route, and from 170 columns a wall of copies.
+NetHack as it's played, its copies, and how far there is to go. Every run looks different, because `ascend` picks one of its themes. Your
+terminal has to be at least 80 by 24, and a bigger one shows more.
 
 | | |
 | --- | --- |

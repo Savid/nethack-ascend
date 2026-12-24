@@ -4,7 +4,7 @@ use super::canvas::{Area, Canvas};
 use super::ink::{DEAD, FAINT, GAME, GROUND, SOFT, TEXT};
 use super::parts::{count, route};
 use super::story::Story;
-use super::words::{ROUTE, level, plain};
+use super::words::{ROUTE, level, plain, who};
 
 const W: usize = 80;
 /// Where what each line tells begins.
@@ -20,13 +20,7 @@ pub fn won(story: &Story, h: usize) -> Canvas {
     c.frame(0, 0, W, c.h, GAME.toward(GROUND, 0.45));
     let at = c.bold(x, 0, " ★ WON ", GAME);
     c.bold(at, 0, &format!("in {took:.1} seconds "), TEXT);
-    let god = story
-        .hero
-        .god
-        .as_ref()
-        .map(|god| format!(", for {god}"))
-        .unwrap_or_default();
-    c.bold(x, 1, &format!("{}{god}", story.hero.is), TEXT);
+    c.bold(x, 1, &who(story), TEXT);
     route(&mut c, Area::new(x, 2, w, 8), story);
 
     let mut lines: Vec<(&str, String)> = vec![("the time", legs(story, took))];
@@ -104,7 +98,7 @@ pub fn lost(story: &Story) -> Canvas {
 fn legs(story: &Story, took: f64) -> String {
     let ends = [
         ("gear", story.when("gear")),
-        ("three keys", story.when("book")),
+        ("relics", story.when("book")),
         ("Amulet", story.when("amulet")),
         ("way up", Some(took)),
     ];

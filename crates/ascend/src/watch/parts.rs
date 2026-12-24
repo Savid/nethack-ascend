@@ -3,7 +3,7 @@
 use super::canvas::{Area, Canvas, Dots, Rgb, Shades};
 use super::ink::{DEAD, FAINT, GAME, GRASS, GROUND, INKS, LINE, LIVE, SKY, SOFT, TEXT, sign};
 use super::story::{COLS, Copy, Fate, ROWS, Screen, Set, Story, Trail};
-use super::words::{STEPS, level, place};
+use super::words::{STEPS, place};
 
 /// How deep the dungeon is drawn, and how high the planes over it.
 const DEEPEST: f64 = 51.0;
@@ -103,7 +103,7 @@ fn whole(c: &mut Canvas, x: usize, y: usize, screen: &Screen, shade: impl Fn(Rgb
 }
 
 /// A copy's own screen, as much of its map as fits round its hero.
-pub fn window(c: &mut Canvas, area: Area, copy: &Copy, number: usize, age: f64) {
+pub fn window(c: &mut Canvas, area: Area, copy: &Copy, age: f64) {
     let Area { x, y, w, h } = area;
     let (_, ink) = sign(copy.fate);
     let ink = if matches!(copy.fate, Fate::Waiting | Fate::Dropped) {
@@ -124,6 +124,12 @@ pub fn window(c: &mut Canvas, area: Area, copy: &Copy, number: usize, age: f64) 
         let from_y = usize::from(hero_y).saturating_sub(mid_y).clamp(1, 22 - (h - 2));
         for (row, col) in (0..h - 2).flat_map(|row| (0..w - 2).map(move |col| (row, col))) {
             let glyph = screen[from_y + row][from_x + col];
+            // Water and clouds fill whole worlds, and nobody is to look at them.
+            let dim = if copy.stand.depth <= 0 && matches!(glyph.ch, '}' | '#') {
+                0.6
+            } else {
+                dim
+            };
             let own = INKS[usize::from(glyph.ink.min(16))].toward(GROUND, dim);
             c.put(
                 x + 1 + col,
@@ -143,15 +149,7 @@ pub fn window(c: &mut Canvas, area: Area, copy: &Copy, number: usize, age: f64) 
         c.bold(at.0, at.1, "@", if copy.fate == Fate::Died { DEAD } else { LIVE });
         c.at(at.0, at.1).into_iter().for_each(|cell| cell.filled = true);
     }
-    // As much as fits between the corners.
-    let (level, place) = (level(copy.stand.depth), place(copy.stand.depth));
-    let titles = [
-        format!(" copy {number}: {} ", level.trim_start_matches("the ")),
-        format!(" copy {number}: {place} "),
-        format!(" {place} "),
-    ];
-    let title = titles.iter().find(|title| title.chars().count() <= w - 2);
-    c.text(x + 1, y, title.map_or("", String::as_str), ink);
+    c.text(x + 1, y, &format!(" {} ", place(copy.stand.depth)), ink);
     match copy.fate {
         Fate::Died => {
             let cause: String = if copy.cause.is_empty() || w < 20 {
@@ -177,7 +175,7 @@ pub fn route(c: &mut Canvas, area: Area, story: &Story) {
     let Area { x, y, w, h } = area;
     heading(c, x, y, w, "the way down, and back up");
     let (y, h) = (y + 1, h - 1);
-    let (left, w) = (x + 9, w - 9);
+    let (left, w) = (x + 12, w - 12);
     let now = story.won.unwrap_or(story.now);
     let across = now.max(20.0) * 1.02;
     let col = |t: f64| t / across * (2 * w - 1) as f64;
@@ -185,13 +183,11 @@ pub fn route(c: &mut Canvas, area: Area, story: &Story) {
     let cell = |t: f64, d: i16| (left + col(t) as usize / 2, y + row(d) as usize / 4);
     let surface = cell(0.0, 1).1;
     (left..left + w).for_each(|x| c.put(x, surface, '╌', GRASS.toward(GROUND, 0.55)));
-    for depth in [20, 40] {
-        c.text(x, cell(0.0, depth).1, &format!("level {depth}"), FAINT);
-    }
     if surface > y {
         c.text(x, y, "the gods", SKY.toward(GROUND, 0.25));
     }
-    c.text(x, surface, "surface", GRASS);
+    c.text(x, surface, "the surface", GRASS);
+    c.text(x, y + h - 1, "the Amulet", GAME.toward(GROUND, 0.45));
 
     let mut dots = Dots::new(w, h);
     let mut way = |trail: &Trail, end: f64, ink: Rgb, weight: u8| {
@@ -235,14 +231,6 @@ pub fn route(c: &mut Canvas, area: Area, story: &Story) {
     way(&story.trail, now, GAME, 5);
     dots.show(c, left, y);
     deaths.into_iter().for_each(|(x, y)| c.put(x, y, '✕', DEAD));
-    if let Some(t) = story.when("amulet") {
-        let depth = story.trail.iter().rev().find(|(at, _)| *at <= t).map_or(1, |(_, d)| *d);
-        let (at, row) = cell(t, depth);
-        let text = "the Amulet ";
-        if at > left + text.len() {
-            c.text(at - text.len(), row, text, GAME.toward(GROUND, 0.2));
-        }
-    }
     let (x, y) = cell(now, story.game.depth);
     c.put(x, y, '★', GAME);
 }
