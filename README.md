@@ -11,7 +11,7 @@ curl -fsSL https://raw.githubusercontent.com/Savid/nethack-ascend/master/get.sh 
 ./ascend
 ```
 
-You press nothing. It runs on Linux, on x86-64 and ARM.
+You press nothing. It runs on Linux and on Macs.
 
 ## How it works
 
