@@ -5,13 +5,14 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use nethack::data::{Class, Kind};
 use screen::link::Wire;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::Row;
 use super::item::{Thing, heading, look_of, many};
 use super::peek::Peek;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Pack {
     pub items: Vec<Thing>,
     /// The number given last. What was gone and comes back has a new one.
@@ -29,6 +30,11 @@ pub struct Pack {
 }
 
 impl Pack {
+    /// The same, to be looked at anew.
+    pub fn unread(self) -> Pack {
+        Pack { read: false, ..self }
+    }
+
     /// Lists it, and what is in each bag that may hold something else than it did: any, once the hero `opened` one or what they hold
     /// may have `changed`.
     pub fn look<W: Wire>(&mut self, peek: &mut Peek<W>, changed: bool, opened: bool, priest: bool) {

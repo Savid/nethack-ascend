@@ -1,5 +1,6 @@
 //! A game and the hands and eyes that play it: what a request to it comes to, in the words the rules read.
 
+use std::fmt::Write;
 use std::io::{Error, Result};
 
 use nethack::geom::Place;
@@ -12,7 +13,7 @@ use screen::screen::View;
 use screen::types::{ExitCode, Reply};
 use serde::Deserialize;
 
-use crate::eyes::Eyes;
+use crate::eyes::{Eyes, Memory};
 use crate::game::Game;
 
 /// The command that wins.
@@ -58,11 +59,12 @@ pub struct Session {
 }
 
 impl Session {
-    /// A copy of a game somebody started. It is looked at with [`open`](Self::open) before its first request.
-    pub fn of(game: Game) -> Session {
+    /// A copy of a game somebody started, with what is remembered of it. It is looked at with [`open`](Self::open) before its first
+    /// request.
+    pub fn of(game: Game, memory: Memory) -> Session {
         Session {
             play: Play::new(Term::over(game)),
-            eyes: Eyes::new(),
+            eyes: Eyes::new(memory),
             eve: None,
         }
     }
@@ -105,6 +107,30 @@ impl Session {
             eve: None,
         };
         Ok(games.into_iter().map(copy).collect())
+    }
+
+    /// The game's own save, which a copy makes in its own folder: its file's name and bytes, and what is remembered of the game.
+    pub fn save(&mut self) -> Result<String> {
+        let failed = |e: LinkError| Error::other(e.to_string());
+        let mut copy = self
+            .game()
+            .fork(1)?
+            .pop()
+            .ok_or_else(|| Error::other("no copy was made"))?;
+        copy.exchange(b"S", 1000).map_err(failed)?;
+        copy.exchange(b"y", 5000).map_err(failed)?;
+        // It says goodbye, and waits for a key.
+        while !copy.exited {
+            copy.exchange(b"\r", 1000).map_err(failed)?;
+        }
+        let file = std::fs::read_dir(copy.play().join("save"))?.next();
+        let file = file.ok_or_else(|| Error::other("the game left no save"))??;
+        let bytes = std::fs::read(file.path())?.iter().fold(String::new(), |mut hex, b| {
+            let _ = write!(hex, "{b:02x}");
+            hex
+        });
+        let memory = serde_json::to_string(&self.eyes.memory())?;
+        Ok(format!("{}\n5.0.1\n{bytes}\n{memory}\n", file.file_name().display()))
     }
 
     /// Where it stands, as last seen.

@@ -115,6 +115,8 @@ struct Shared {
     theirs: Arc<Theirs>,
     shown: Shown,
     note: Arc<Note>,
+    /// Whether each moment that is kept is saved for the record.
+    saves: bool,
     /// The game that won, as it stood before its last keys, and those keys.
     won: Mutex<Option<(Session, Vec<u8>)>>,
     /// When the last picture was taken.
@@ -156,7 +158,7 @@ fn step(session: &mut Session, step: &Step) -> (Answer, bool) {
 
 impl Farm {
     /// Copies of `theirs`, `places` of which play at once.
-    pub fn new(theirs: Arc<Theirs>, places: usize, shown: Shown, note: Arc<Note>) -> Farm {
+    pub fn new(theirs: Arc<Theirs>, places: usize, shown: Shown, note: Arc<Note>, saves: bool) -> Farm {
         Farm(Arc::new(Shared {
             image: image(),
             vms: Mutex::default(),
@@ -166,6 +168,7 @@ impl Farm {
             theirs,
             shown,
             note,
+            saves,
             won: Mutex::default(),
             drawn: Mutex::new(Instant::now()),
         }))
@@ -522,6 +525,10 @@ impl Vms for Farm {
                 Ok(Output::default())
             };
             return self.within(vm, tell).await;
+        }
+        if *argv == image.save && self.0.saves {
+            let save = move |session: &mut Session| session.save().map(said).map_err(refused);
+            return self.within(vm, save).await;
         }
         if argv.last() == Some(&image.feed) {
             // Nothing here writes one.

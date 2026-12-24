@@ -12,6 +12,7 @@ use nethack::image::Character;
 use nethack::race::PROVED;
 use serde_json::json;
 
+use crate::eyes::Memory;
 use crate::game::{Dir, Game, Kept, Wires, lay_out};
 use crate::own;
 use crate::session::Session;
@@ -38,8 +39,8 @@ pub struct Theirs {
 }
 
 impl Theirs {
-    pub fn new(game: &Attached) -> Result<Theirs> {
-        let mut game = Session::of(game.copy()?);
+    pub fn new(game: &Attached, memory: Memory) -> Result<Theirs> {
+        let mut game = Session::of(game.copy()?, memory);
         game.open()?;
         let hero = game.hero().clone();
         Ok(Theirs {

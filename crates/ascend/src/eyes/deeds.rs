@@ -5,6 +5,7 @@ use nethack::data::{Class, Kind, Species};
 use nethack::geom::{Branch, Place};
 use nethack::image::Character;
 use screen::link::Wire;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use super::Row;
@@ -22,7 +23,7 @@ const AMULET: i8 = 6;
 const PLANES: i8 = 7;
 const ASTRAL: i8 = 8;
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Deeds {
     wishes: u32,
     done: Vec<i8>,

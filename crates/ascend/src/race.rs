@@ -11,6 +11,7 @@ use engine::config::Config;
 use engine::log::{Row, Sink, Unfinished, lines};
 use engine::{Engine, Phase, World};
 use nethack::ruleset::Ruleset;
+use nethack::state::State;
 use serde_json::json;
 use tokio::signal::unix::{SignalKind, signal};
 
@@ -33,6 +34,8 @@ pub struct Race {
     pub ruleset: &'static Ruleset,
     /// Who is shown it.
     pub shown: Shown,
+    /// What the rules knew of the game where it is one played on from a record.
+    pub from: Option<State>,
     /// What is to be told of it if it is not won.
     pub note: Arc<Note>,
 }
@@ -100,12 +103,13 @@ async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
             .with_env_filter("info,engine=debug,ascend=debug")
             .init();
     }
-    let rules = nethack::race::Race::new(image(), race.theirs.hero.clone(), false, race.ruleset);
+    let config = race.config()?;
+    let mut rules = nethack::race::Race::new(image(), race.theirs.hero.clone(), false, race.ruleset);
+    rules.from = race.from;
     let record = Arc::new(Record {
         note: race.note.clone(),
         events: file("events.jsonl")?.map(Mutex::new),
     });
-    let config = race.config()?;
     let watch = match &race.shown {
         Shown::Plain(_) => None,
         Shown::Watch(teller) => {
@@ -119,7 +123,7 @@ async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
             Some(to)
         }
     };
-    let farm = Farm::new(race.theirs, race.places, race.shown, race.note);
+    let farm = Farm::new(race.theirs, race.places, race.shown, race.note, race.dir.is_some());
     let world = World {
         vms: Arc::new(farm.clone()),
         sink: record,
