@@ -53,13 +53,13 @@ the hero got stuck and what the copies tried. There's nothing about you in it. I
 
 Run `wsl --install -d Ubuntu-24.04` once, and then the two lines inside it.
 
-## What it keeps and what it asks
+## What it keeps
 
 `get.sh` only downloads the file for your machine. You can also take it from
 [the releases](https://github.com/Savid/nethack-ascend/releases) yourself. The checksums are in `SHA256SUMS` there.
 
-NetHack 5.0.1 is inside the file. `ascend` keeps it in `~/.local/share/ascend`, apart from any other you have. The only thing it looks up
-online is whether nethack.org has a newer NetHack. To remove it all, delete `ascend` and that folder.
+NetHack 5.0.1 is inside the file. `ascend` keeps it in `~/.local/share/ascend`, apart from any other you have, and looks nothing up online.
+To remove it all, delete `ascend` and that folder.
 
 `cargo build --release` builds it from source. That one fetches and builds NetHack when it first starts, which takes `make`, a C compiler and
 the headers of ncurses. `scripts/release` shows how to put a NetHack inside.

@@ -5,7 +5,6 @@ use std::fs::File;
 use std::io::{Error, ErrorKind, IsTerminal, Read, Result, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
@@ -29,7 +28,6 @@ const TOLD: &[&str] = if MAC {
 } else {
     &[]
 };
-const HOME_PAGE: &str = "https://www.nethack.org/";
 
 /// The built game's folder, file by file, in a program that `scripts/release` made.
 #[cfg(feature = "whole")]
@@ -370,30 +368,6 @@ where
     })
 }
 
-/// Asks beside the game whether its makers have a newer one out, which is told of once that is known.
-pub fn newer() -> Receiver<String> {
-    let (tell, told) = channel();
-    std::thread::spawn(move || {
-        let page = fetch(HOME_PAGE, Duration::from_secs(20)).unwrap_or_default();
-        if let Some(out) = newer_than(VERSION, &String::from_utf8_lossy(&page)) {
-            let _ = tell.send(format!(
-                "NetHack {} is out. This ascend was tried on none newer than {}, so that is what it plays. A newer ascend may know it",
-                named(out),
-                named(VERSION)
-            ));
-        }
-    });
-    told
-}
-
-/// The version that NetHack's home page is titled with, if it is newer: `<title>NetHack 5.0.1: NetHack Home Page</title>`.
-fn newer_than(this: [u32; 3], page: &str) -> Option<[u32; 3]> {
-    let (_, title) = page.split_once("<title>NetHack ")?;
-    let numbers = title.split_once(':')?.0.split('.').map(|n| n.trim().parse().ok());
-    let out: [u32; 3] = numbers.collect::<Option<Vec<u32>>>()?.try_into().ok()?;
-    (out > this).then_some(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -401,14 +375,5 @@ mod tests {
     #[test]
     fn another_archive_is_not_unpacked() {
         assert!(genuine(b"another").is_err());
-    }
-
-    #[test]
-    fn only_a_newer_nethack_is_told_of() {
-        let page = "<html><title>NetHack 5.1.0: NetHack Home Page</title>";
-        assert_eq!(newer_than([5, 0, 1], page), Some([5, 1, 0]));
-        assert_eq!(newer_than([5, 1, 0], page), None);
-        assert_eq!(newer_than([5, 10, 0], page), None);
-        assert_eq!(newer_than([5, 0, 1], "<title>Not found</title>"), None);
     }
 }

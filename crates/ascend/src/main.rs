@@ -194,10 +194,7 @@ fn run() -> Result<bool> {
         own::room()?;
         // Nobody but this program has played it: there is nothing to save.
         let game = Child::start(fetch::game(pick)?, libc::SIGKILL)?;
-        let newer = fetch::newer();
-        let won = game.play(&[&all[..], &["--finish".to_owned()]].concat(), true, true)?;
-        newer.try_iter().for_each(|told| eprintln!("ascend: {told}"));
-        return Ok(won);
+        return game.play(&[&all[..], &["--finish".to_owned()]].concat(), true, true);
     }
     let theirs = match (pid, &running()[..]) {
         (Some(pid), _) => pid,
