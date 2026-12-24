@@ -444,8 +444,6 @@ fn vectors(pid: i32, write: Option<&mut Vec<u8>>) -> Result<Vec<u8>> {
     Ok(buf[..len].to_vec())
 }
 
-/// A game somebody else started, held still at its wait for a key as long as this lives. Only the thread that holds a process may ask
-/// anything of it.
 /// A copy's process, which ends with this: also where making it, or another of its set, failed halfway.
 pub struct Made(pub i32);
 
@@ -461,6 +459,8 @@ impl Drop for Made {
     }
 }
 
+/// A game somebody else started, held still at its wait for a key as long as this lives. Only the thread that holds a process may ask
+/// anything of it.
 pub struct Origin {
     game: Option<Stopped>,
 }

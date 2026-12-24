@@ -695,9 +695,11 @@ impl<T: Terminal> Play<T> {
             }
             Stop::Completed => report.done = true,
             Stop::Refused { from, to } => {
+                report.refused = true;
                 stopped.push(format!("step {from}->{to} refused; routing around it"));
             }
             Stop::WetRefused { from, to } => {
+                report.refused = true;
                 stopped.push(format!("wet step {from}->{to} refused"));
             }
             Stop::Changed if !outcome.changed.is_empty() => {
@@ -2060,6 +2062,7 @@ mod tests {
                 "go >: 1 step, 0 turns, now at 3,2; stopped: step 3,2->4,3 refused; routing around it"
             )
         );
+        assert!(reply.facts.report.is_some_and(|report| report.refused));
         assert_eq!(reply.code, ExitCode::Short);
         let reply = play.go(">", Ground::Dry, None, &SquareSet::new());
         assert_eq!(sent(&play), ["mn", ":", "mj", "ml"]);

@@ -7,7 +7,7 @@ use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 
 /// What the copies of a race's end are made for, stage by stage. From the climb on, the seat's game that is furthest on keeps its
-/// computer to itself, and the others then make none of these.
+/// computer to itself, and the others then make none of these. They are the words that the legs ask for their copies by.
 pub const LAST: [&[&str]; 4] = [&["sanctum"], &["climb", "rise", "stairs up"], &["planes"], &["astral"]];
 
 /// A game running somewhere, which plays one run at a time. A copy is one too, and is deleted once its last user drops it.

@@ -21,7 +21,7 @@ use crate::map::route::{Reach, Way, drowns, route};
 use crate::map::{Door, Dungeon, Stairs, Terrain, TrapKind};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::proto::reply::{self, Monster};
+use crate::proto::reply::Monster;
 use crate::proto::request::{STEPS, WAIT};
 use crate::push::{gloves, held, lift_curses, lifts, unburden, uncurse};
 use crate::state::foes::RAY;
@@ -445,7 +445,7 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         }
         // A step that a trap held back is no wall. A line fell into a pit in the one passage to its Quest leader, and saw no way.
         let held = pit || caught;
-        if g.state.hero.at == at && !held && g.state.view.stopped(&reply::Stop::Refused) {
+        if g.state.hero.at == at && !held && g.state.view.refused() {
             refused.push((at, dir));
         }
         // One that will not move a second time is stuck. A hero with a pick digs through it.

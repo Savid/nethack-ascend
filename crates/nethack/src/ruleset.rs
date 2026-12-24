@@ -15,7 +15,8 @@ pub struct Ruleset {
     pub copies: bool,
     /// May copies be used to try for a wish, or to pick the best of many new levels?
     pub wish_fishing: bool,
-    /// What she does next.
+    /// What she does next. It is asked again before the move is played, without how the last one went: the move has to follow from the
+    /// state alone, and how the last one went may only lead to [`Decision::Stuck`].
     pub next: fn(&State, Option<&Result<(), Halt>>) -> Decision,
 }
 

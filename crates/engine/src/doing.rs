@@ -120,7 +120,8 @@ impl Lead {
         let Some(stage) = LAST.iter().position(|stage| stage.contains(&why)) else {
             return false;
         };
-        if matches!(why, "planes" | "astral") {
+        // On the Planes and after.
+        if stage >= 2 {
             game.state().out.get_or_insert_with(Instant::now);
         }
         if game.state().lingers() {

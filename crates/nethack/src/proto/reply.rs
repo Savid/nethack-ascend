@@ -14,8 +14,6 @@ use crate::text::{Conditions, Hunger, Load};
 #[derive(Clone, Debug)]
 pub struct Answer {
     pub outcome: Outcome,
-    /// The reader's version.
-    pub reader: String,
     pub view: View,
     pub rows: Vec<Row>,
 }
@@ -129,78 +127,8 @@ pub struct Report {
     pub done: bool,
     pub steps: u32,
     pub turns: Option<i64>,
-    pub stops: Vec<Stop>,
-}
-
-/// Why a command stopped short.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Stop {
-    Message,
-    Condition,
-    Status,
-    /// HP came to its most.
-    Healed,
-    Monster,
-    Prompt,
-    /// It passed no game time.
-    NoTime,
-    NoEffect,
-    Terrain,
-    StairsDown,
-    StepLimit,
-    Refused,
-    Blocked,
-    /// The hero is not where the route put it.
-    OffRoute,
-    NoRoute,
-    NoFrontier,
-    NoTarget,
-    Engulfed,
-    Released,
-    LowHp,
-    /// Keys were left unsent, for a guarded prompt or for want of the prompt they belong to.
-    Unsent,
-    Other(String),
-}
-
-impl Stop {
-    fn read(why: String) -> Stop {
-        const WORDS: [(&str, Stop); 28] = [
-            ("a message appeared", Stop::Message),
-            ("a condition changed", Stop::Condition),
-            ("the status line changed", Stop::Status),
-            ("HP became full", Stop::Healed),
-            ("HP is full", Stop::Healed),
-            ("a monster came", Stop::Monster),
-            ("a prompt opened", Stop::Prompt),
-            ("no time passed", Stop::NoTime),
-            ("nothing changed", Stop::NoEffect),
-            ("new terrain", Stop::Terrain),
-            ("the corridor", Stop::Terrain),
-            ("down stairs came", Stop::StairsDown),
-            ("it reached its step limit", Stop::StepLimit),
-            ("a leg took no step", Stop::NoEffect),
-            ("step ", Stop::Refused),
-            ("wet step ", Stop::Refused),
-            ("the known route to", Stop::Blocked),
-            ("the hero left the route", Stop::OffRoute),
-            ("the hero did not arrive", Stop::OffRoute),
-            ("no known route", Stop::NoRoute),
-            ("no route", Stop::NoRoute),
-            ("every known route", Stop::NoRoute),
-            ("no frontier", Stop::NoFrontier),
-            ("no monster is shown", Stop::NoTarget),
-            ("another monster", Stop::NoTarget),
-            ("the hero was engulfed", Stop::Engulfed),
-            ("the hero was released", Stop::Released),
-            ("HP ", Stop::LowHp),
-        ];
-        match WORDS.iter().find(|(w, _)| why.starts_with(w)) {
-            Some((_, stop)) => stop.clone(),
-            None if why.contains("unsent") || why.contains("not sent") => Stop::Unsent,
-            None => Stop::Other(why),
-        }
-    }
+    /// Whether the game would not let the hero take a step.
+    pub refused: bool,
 }
 
 #[derive(Deserialize)]
@@ -214,7 +142,6 @@ struct Raw {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Facts {
-    reader: String,
     turn: Option<i64>,
     hp: Option<i32>,
     hpmax: Option<i32>,
@@ -261,7 +188,8 @@ struct RawAnswered {
 #[derive(Deserialize)]
 struct RawReport {
     done: bool,
-    stopped: Vec<String>,
+    #[serde(default)]
+    refused: bool,
     steps: u32,
     turns: Option<i64>,
 }
@@ -278,7 +206,7 @@ const READER: &str = "screen: ";
 impl Answer {
     /// Reads a step's answer: the reader's JSON, and the rows of the player's view.
     pub fn read(r: &machine::Reply) -> Result<Answer, Unread> {
-        let mut raw: Raw = serde_json::from_slice(&r.stdout).map_err(|e| {
+        let raw: Raw = serde_json::from_slice(&r.stdout).map_err(|e| {
             Unread::Silent(format!(
                 "code {}, {e}: {}",
                 r.code,
@@ -296,10 +224,8 @@ impl Answer {
             64 => return Err(Unread::Malformed(raw.text)),
             _ => Outcome::Failed,
         };
-        let reader = std::mem::take(&mut raw.facts.reader);
         Ok(Answer {
             outcome,
-            reader,
             view: View::read(raw.text, raw.facts),
             rows: seen::rows(&r.rows).collect(),
         })
@@ -359,7 +285,7 @@ impl View {
                 done: r.done,
                 steps: r.steps,
                 turns: r.turns,
-                stops: r.stopped.into_iter().map(Stop::read).collect(),
+                refused: r.refused,
             }),
             engulfed: false,
             text,
@@ -372,8 +298,9 @@ impl View {
         self.answered.iter().any(|(p, _)| p.contains(prompt))
     }
 
-    pub fn stopped(&self, by: &Stop) -> bool {
-        self.report.as_ref().is_some_and(|r| r.stops.contains(by))
+    /// Whether the game would not let the hero take a step.
+    pub fn refused(&self) -> bool {
+        self.report.as_ref().is_some_and(|r| r.refused)
     }
 
     /// The lines of the menu drawn over the map, each with the key that picks it.
