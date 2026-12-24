@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use screen::link::{Exchange, LinkError, Wire};
 use screen::types::Tracked;
 
-use crate::{ptrace, sys};
+use crate::{ptrace, sys, system};
 
 pub struct Game {
     /// Its process, which ends before its directory goes.
@@ -188,8 +188,8 @@ impl Games {
             let name = old.file_name();
             let pid = name
                 .to_str()
-                .and_then(|n| n.strip_prefix("ascend-")?.parse::<u32>().ok());
-            if pid.is_some_and(|pid| !std::path::Path::new(&format!("/proc/{pid}")).exists()) {
+                .and_then(|n| n.strip_prefix("ascend-")?.parse::<i32>().ok());
+            if pid.is_some_and(|pid| !system::lives(pid)) {
                 let _ = std::fs::remove_dir_all(old.path());
             }
         }

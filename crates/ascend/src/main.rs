@@ -12,6 +12,8 @@ mod queue;
 mod race;
 mod session;
 mod sys;
+#[path = "system/linux.rs"]
+mod system;
 mod watch;
 
 use std::io::{Error, Result, Write};
@@ -21,7 +23,7 @@ use std::process::{Command, ExitCode};
 use std::sync::Arc;
 use std::time::Instant;
 
-use attach::{Attached, Theirs, become_player, give_up_rights, running};
+use attach::{Attached, Theirs, become_player, give_up_rights};
 use farm::Shown;
 use game::Games;
 use nethack::data::role::Role;
@@ -30,6 +32,7 @@ use note::Note;
 use own::Child;
 use race::{Race, play};
 use screen::vt::Vt;
+use system::running;
 use watch::{Hero, Watch};
 
 const USAGE: &str = "\

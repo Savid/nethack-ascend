@@ -18,6 +18,7 @@ use serde_json::json;
 use crate::game::{Dir, Ends, Game, Kept, NAMED, Wires, lay_out};
 use crate::ptrace::{Made, Origin};
 use crate::session::Session;
+use crate::system::{folder, lives, status, terminal};
 
 /// Files every game of a playground writes to. A copy has its own, empty, so that no score of a copy's ever counts.
 const KEPT: [&str; 7] = [
@@ -70,18 +71,6 @@ fn keep_rights(rights: u32) -> Result<()> {
     }
 }
 
-/// A line of what Linux tells of a process, after its name.
-fn status(pid: i32, what: &str) -> Option<String> {
-    let all = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
-    let line = all.lines().find_map(|l| l.strip_prefix(what))?;
-    Some(line.trim().to_owned())
-}
-
-/// The process that started `pid`.
-pub fn parent(pid: i32) -> Option<i32> {
-    status(pid, "PPid:")?.parse().ok()
-}
-
 /// Whether this program's file was given a right of root's (`setcap`), which it uses once, to take hold of its player's own game.
 fn lent() -> bool {
     let rights = status(std::process::id() as i32, "CapPrm:");
@@ -104,7 +93,7 @@ pub fn give_up_rights() -> Result<()> {
 
 /// Whether the game `pid` has begun: it writes how it stands beside its process's number then, past the questions who the hero is.
 pub fn begun(pid: i32) -> Result<bool> {
-    let play = std::fs::read_link(format!("/proc/{pid}/cwd"))?;
+    let play = folder(pid)?;
     let own = locks(&play, pid)?;
     let size = |name: &OsString| std::fs::metadata(play.join(name)).map_or(0, |m| m.len());
     Ok(own.iter().any(|name| size(name) > 64))
@@ -230,22 +219,6 @@ impl Drop for Attached {
     }
 }
 
-/// The processes of this machine that play NetHack.
-pub fn running() -> Vec<i32> {
-    let named = |pid: &i32| {
-        let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
-        let at = std::fs::read_link(format!("/proc/{pid}/fd/0")).unwrap_or_default();
-        name.starts_with("nethack") && at.starts_with("/dev")
-    };
-    processes().filter(named).collect()
-}
-
-/// All processes of this machine.
-pub fn processes() -> impl Iterator<Item = i32> {
-    let all = std::fs::read_dir("/proc").into_iter().flatten().flatten();
-    all.filter_map(|e| e.file_name().to_str()?.parse().ok())
-}
-
 /// The level files and locks in `play` of the game `pid`: a name's file 0 begins with its game's process.
 fn locks(play: &Path, pid: i32) -> Result<Vec<OsString>> {
     let mut stems = Vec::new();
@@ -302,10 +275,9 @@ fn serve(pid: i32, play: PathBuf, held: Sender<Result<()>>, asks: Receiver<Ask>)
 impl Attached {
     /// Takes hold of a game that waits for a key. It stands still until this is dropped, or becomes a copy of it.
     pub fn new(pid: i32) -> Result<Attached> {
-        if !Path::new(&format!("/proc/{pid}")).exists() {
+        if !lives(pid) {
             return Err(Error::other(format!("there is no process {pid}")));
         }
-        let link = |what: &str| std::fs::read_link(format!("/proc/{pid}/{what}"));
         let apart = |e: Error| {
             Error::other(format!(
                 "process {pid} plays as another user or group than you ({e}): only root may take it over"
@@ -324,7 +296,7 @@ impl Attached {
             }
             _ => e,
         };
-        let (play, tty) = (link("cwd").map_err(apart)?, link("fd/0").map_err(apart)?);
+        let (play, tty) = (folder(pid).map_err(apart)?, terminal(pid).map_err(apart)?);
         let lent = lent();
         if lent {
             // Linux asks no more of who holds that right, so this does: it is for games that the player started and could take over

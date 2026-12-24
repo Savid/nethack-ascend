@@ -8,8 +8,9 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
-use crate::attach::{begun, erase, fits, parent, processes};
+use crate::attach::{begun, erase, fits};
 use crate::game::Games;
+use crate::system::{folder, parent, processes};
 use crate::{ptrace, sys, watch};
 
 /// Has the terminal's keys and its Ctrl-C go to the processes of `group`.
@@ -162,7 +163,7 @@ impl Child {
     /// Ends the game, whose process is `game`, where it stands, with nothing saved, and leaves the terminal as it was before.
     #[allow(unsafe_code)]
     fn quit(&self, game: i32) -> Result<()> {
-        let play = std::fs::read_link(format!("/proc/{game}/cwd"));
+        let play = folder(game);
         // SAFETY: the calls take plain values. Its wrapper, if it has one, is in its group.
         unsafe { libc::kill(-libc::getpgid(self.pid), libc::SIGKILL) };
         self.waited(0)?;
@@ -251,7 +252,7 @@ struct Log {
 
 impl Log {
     fn of(game: i32) -> Result<Log> {
-        let at = std::fs::read_link(format!("/proc/{game}/cwd"))?.join("xlogfile");
+        let at = folder(game)?.join("xlogfile");
         let was = std::fs::read(&at)?.len();
         Ok(Log { at, was })
     }

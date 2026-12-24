@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use sha2::{Digest, Sha256};
 
 use crate::attach::erase;
+use crate::system::lives;
 
 /// It won 20 random heroes here before it was written in. The sum is the one its makers list (`v501/md5sums.txt`, which are SHA-256).
 const VERSION: [u32; 3] = [5, 0, 1];
@@ -69,7 +70,7 @@ pub fn game(pick: bool) -> Result<Command> {
         build(&home, &play)?;
     }
     drop(lock);
-    erase(&play, |pid| !Path::new(&format!("/proc/{pid}")).exists())?;
+    erase(&play, |pid| !lives(pid))?;
     let options = home.join("options");
     if !options.exists() {
         std::fs::write(&options, OPTIONS)?;
