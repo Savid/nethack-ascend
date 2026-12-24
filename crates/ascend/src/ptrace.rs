@@ -176,8 +176,9 @@ fn held(pid: i32) -> Result<Vec<Held>> {
         let e = e?;
         let fd: i32 = e.file_name().to_string_lossy().parse().unwrap_or(-1);
         let path = std::fs::read_link(e.path())?;
-        // A pipe or a socket of the shell's, which the game knows nothing of, stays shared.
-        if fd < GIVEN || !path.is_absolute() {
+        // What it was handed by whoever started it, such as a terminal, a pipe or a file that is deleted since, stays shared. The game
+        // knows nothing of it, and it cannot be opened again.
+        if fd < GIVEN || !std::fs::metadata(e.path())?.is_file() || !path.exists() {
             continue;
         }
         let info = std::fs::read_to_string(format!("/proc/{pid}/fdinfo/{fd}"))?;
