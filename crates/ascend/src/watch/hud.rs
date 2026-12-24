@@ -5,7 +5,6 @@ use super::ink::{FAINT, GAME, GRASS, GROUND, LIVE, SKY, SOFT, TEXT};
 use super::light::{letters, width};
 use super::parts::count;
 use super::story::{Fate, Story};
-use super::words::place;
 
 /// Writes over a picture, on what it shows there made dark.
 pub fn over(c: &mut Canvas, x: usize, y: usize, text: &str, ink: Rgb, bold: bool) -> usize {
@@ -131,6 +130,6 @@ fn deep(c: &mut Canvas, story: &Story) {
     }
     let y = row(f64::from(story.game.depth));
     over(c, x, y, "★", GAME, true);
-    let name = place(story.game.depth);
+    let name = story.place(story.game.depth, story.game.level).full;
     over(c, x - 1 - name.chars().count(), y, &name, GAME, true);
 }

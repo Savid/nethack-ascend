@@ -8,7 +8,6 @@ use super::hud::over;
 use super::ink::{GAME, GROUND, LIVE, SOFT};
 use super::parts::count;
 use super::story::{Fate, Story};
-use super::words::place;
 
 /// Which pictures a theme shows of the great moments, and where: where nothing goes on.
 pub struct Places {
@@ -115,7 +114,10 @@ pub fn moment(story: &Story) -> Option<(Moment, f64, [String; 2])> {
         (
             Moment::Dive,
             t,
-            ["The dive".to_owned(), format!("from {} to {}", place(from), place(to))],
+            [
+                "The dive".to_owned(),
+                format!("from {} to {}", story.place_at(from).full, story.place_at(to).full),
+            ],
         )
     })
 }

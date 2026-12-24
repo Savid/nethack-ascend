@@ -7,7 +7,7 @@ use crate::watch::canvas::{Area, Canvas, Dots, Rgb, Shades};
 use crate::watch::ink::{DEAD, FAINT, GAME, GRASS, GROUND, LIVE, SKY, SOFT, TEXT};
 use crate::watch::parts::{centred, count, large, live, middle, paragraph, steps, tall};
 use crate::watch::story::{Fate, Set, Step, Story};
-use crate::watch::words::{GOAL, STEPS, TRICK, came, how, level, passing, who};
+use crate::watch::words::{GOAL, STEPS, TRICK, came, how, passing, who};
 
 pub const SAYS: &str = "the way down to the Amulet and up to the gods, as one line";
 
@@ -370,7 +370,8 @@ impl Theme for Look {
         let x = (c.w - w) / 2;
         c.frame(x, y, w, h, GAME);
         let copy = live(c, Area::new(x + 1, y + 1, w - 2, h - 2), story, 0.35);
-        let (ink, whose, depth) = copy.map_or((GAME, "live", story.game.depth), |depth| (LIVE, "a copy", depth));
+        let own = || (GAME, "live", story.place(story.game.depth, story.game.level));
+        let (ink, whose, place) = copy.map_or_else(own, |place| (LIVE, "a copy", place));
         for (row, col) in (y..y + h).flat_map(|row| (x..x + w).map(move |col| (row, col))) {
             if row == y || row == y + h - 1 || col == x || col == x + w - 1 {
                 c.at(col, row)
@@ -378,7 +379,7 @@ impl Theme for Look {
                     .for_each(|cell| cell.ink = ink.toward(GROUND, 0.35));
             }
         }
-        let title = format!(" {whose}: {} ", level(depth).trim_start_matches("the "));
+        let title = format!(" {whose}: {} ", place.within(w - whose.len() - 8));
         c.text(x + 2, y, &title, ink);
         let n = match story.at_play().count() {
             0 => String::new(),

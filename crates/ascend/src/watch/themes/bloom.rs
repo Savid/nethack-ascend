@@ -4,7 +4,6 @@ use crate::watch::canvas::{Area, Canvas, Rgb, Shades};
 use crate::watch::ink::{DEAD, FAINT, GAME, GROUND, INKS, LIVE};
 use crate::watch::light::{Light, Ray, ray};
 use crate::watch::story::{COLS, Fate, Story};
-use crate::watch::words::place;
 use crate::watch::{art, hud, moments};
 
 pub const SAYS: &str = "a dot for every copy, the newest in the middle: a flower of thousands";
@@ -174,7 +173,7 @@ fn near(c: &mut Canvas, area: Area, story: &Story) {
     let (hx, hy) = (left + usize::from(x) - from_x, top + usize::from(y) - from_y);
     c.bold(hx, hy, "@", GAME);
     c.at(hx, hy).into_iter().for_each(|k| k.filled = true);
-    let name = format!(" {} ", place(story.game.depth));
+    let name = format!(" {} ", story.place(story.game.depth, story.game.level).full);
     c.text(left, top + h, &format!("{:─<w$}", ""), FAINT.toward(GROUND, 0.6));
     c.text(left + w - name.len() - 1, top + h, &name, GAME);
 }

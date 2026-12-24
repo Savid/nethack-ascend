@@ -12,8 +12,8 @@ use super::*;
 use crate::watch::FRAME;
 use crate::watch::canvas::Colours;
 use crate::watch::replay::Film;
-use crate::watch::story::{Event, Fate};
-use crate::watch::tests::{plays, stand, story};
+use crate::watch::story::{Event, Fate, Hero};
+use crate::watch::tests::{LEVELS, plays, stand, story};
 
 /// How long the win takes here, in seconds.
 const TOOK: f64 = 6.0;
@@ -193,6 +193,37 @@ fn it_is_drawn_at_every_size() {
     }
 }
 
+/// A theme that names the level where the game stands has room for the name of each.
+#[test]
+fn a_name_fits_where_a_level_is_named() {
+    /// Whatever a theme begins with is over.
+    const LATER: f64 = 20.0;
+    for theme in ALL {
+        for (w, h) in [(80, 24), (120, 34), (200, 50)] {
+            let named = LEVELS.map(|(branch, number, depth)| {
+                let mut story = Story::new(Hero::default());
+                story.take(LATER, plays(None, stand(depth, branch << 8 | number, (10, 10)), &[]));
+                story.tick(LATER);
+                let place = story.place(depth, story.game.level);
+                let text = text(&Painter::new(theme, BEST).draw(&story, w, h));
+                // What follows it is no more of a word.
+                let whole = |name: &str| {
+                    let mut after = text
+                        .match_indices(name)
+                        .map(|(at, _)| text[at + name.len()..].chars().next());
+                    after.any(|ch| !ch.is_some_and(char::is_alphanumeric))
+                };
+                whole(&place.full) || whole(&place.short)
+            });
+            assert!(
+                named == [named[0]; LEVELS.len()],
+                "{} at {w}x{h}: {named:?}",
+                theme.name
+            );
+        }
+    }
+}
+
 /// The win is seen, and what stays of it fits the terminal, in the plainest one too, and says nothing but what happened.
 #[test]
 fn it_ends_on_what_happened() {
@@ -264,7 +295,7 @@ fn facts(story: &Story) -> BTreeSet<String> {
     for (_, depth) in &story.trail {
         fact(depth.unsigned_abs().into());
     }
-    if let Some((hp, most, _)) = story.lowest {
+    if let Some((hp, most, ..)) = story.lowest {
         fact(hp as usize);
         fact(most as usize);
     }

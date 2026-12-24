@@ -6,7 +6,7 @@ use crate::watch::canvas::{Area, Canvas, Rgb, Shades};
 use crate::watch::ink::{FAINT, GAME, GROUND, LIVE, SOFT, TEXT};
 use crate::watch::parts::{count, large, live, middle, tall};
 use crate::watch::story::{COLS, Story};
-use crate::watch::words::{GOAL, STEPS, TRICK, came, how, passing, place, who};
+use crate::watch::words::{GOAL, STEPS, TRICK, came, how, passing, who};
 
 pub const SAYS: &str = "one word at a time, and the great moments again at the end";
 
@@ -65,8 +65,8 @@ fn again(story: &Story, shades: Shades, c: &mut Canvas, since: f64) {
         let shown = moments.iter().rev().find(|m| m.now <= at).unwrap_or(first);
         let copy = live(c, map, shown, PLAIN);
         let mut tag = format!("replay {:.1} s", shown.now);
-        if let Some(depth) = copy.filter(|_| c.w > 110) {
-            tag += &format!(", a copy: {}", place(depth));
+        if let Some(place) = copy.filter(|_| c.w > 110) {
+            tag += &format!(", a copy: {}", place.full);
         }
         c.text(1, c.h - 1, &tag, SOFT);
     }

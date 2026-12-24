@@ -1,5 +1,7 @@
 //! What goes on, in words for somebody who never saw NetHack.
 
+use nethack::geom::Branch;
+
 use super::parts::count;
 use super::story::{Fate, Set, Story};
 
@@ -93,24 +95,61 @@ pub fn told(set: &Set, story: &Story) -> Said {
     }
 }
 
-/// A level in a few words.
-pub fn level(depth: i16) -> String {
-    match depth {
-        ..=-4 => "the astral plane".to_owned(),
-        -3..=0 => format!("the world of {}", place(depth)),
-        _ => place(depth),
+/// What a level is called, and the same for where there is hardly any room.
+pub struct Place {
+    pub full: String,
+    pub short: String,
+}
+
+impl Place {
+    /// The name that fits into so many columns.
+    pub fn within(&self, w: usize) -> &str {
+        if self.full.len() <= w { &self.full } else { &self.short }
     }
 }
 
-/// The same where there is hardly any room.
-pub fn place(depth: i16) -> String {
-    match depth {
-        0 => "earth".to_owned(),
-        -1 => "air".to_owned(),
-        -2 => "fire".to_owned(),
-        -3 => "water".to_owned(),
-        ..=-4 => "astral".to_owned(),
-        _ => format!("level {depth}"),
+/// The name of a level, by its branch, its number there and its depth. One that is in no list here is told by its depth.
+pub fn place(branch: Branch, number: u32, depth: i16) -> Place {
+    let is = |full: &str, short: &str| Place {
+        full: full.to_owned(),
+        short: short.to_owned(),
+    };
+    let nth = |full: &str, short: &str, n: i64| Place {
+        full: format!("{full} {n}"),
+        short: format!("{short} {n}"),
+    };
+    let deep = i64::from(depth);
+    match (branch, depth) {
+        (_, ..=-4) => is("Astral Plane", "Astral"),
+        (_, -3) => is("Plane of Water", "Water"),
+        (_, -2) => is("Plane of Fire", "Fire"),
+        (_, -1) => is("Plane of Air", "Air"),
+        (_, 0) => is("Plane of Earth", "Earth"),
+        (Branch::Doom, _) => nth("Dungeon", "Dun", deep),
+        (Branch::Mines, _) => nth("Gnomish Mines", "Mines", deep),
+        (Branch::Sokoban, _) => nth("Sokoban", "Soko", deep),
+        (Branch::Ludios, _) => is("Fort Ludios", "Ludios"),
+        // NetHack counts its levels from its own first, and not by their depth.
+        (Branch::Quest, _) => nth("Quest", "Quest", number.into()),
+        (Branch::Gehennom, _) if number == 1 => is("Valley of the Dead", "Valley"),
+        (Branch::Gehennom, _) => nth("Gehennom", "Geh", deep),
+        (Branch::Vlad, _) => nth("Vlad's Tower", "Vlad", deep),
+        _ => nth("level", "lvl", deep),
+    }
+}
+
+/// The two whose names no branch tells.
+pub fn castle() -> Place {
+    Place {
+        full: "The Castle".to_owned(),
+        short: "Castle".to_owned(),
+    }
+}
+
+pub fn sanctum() -> Place {
+    Place {
+        full: "Moloch's Sanctum".to_owned(),
+        short: "Sanctum".to_owned(),
     }
 }
 

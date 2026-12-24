@@ -3,7 +3,7 @@
 use super::canvas::{Area, Canvas, Dots, Rgb, Shades};
 use super::ink::{DEAD, FAINT, GAME, GRASS, GROUND, INKS, LINE, LIVE, SKY, SOFT, TEXT, sign};
 use super::story::{COLS, Copy, Fate, ROWS, Screen, Set, Story, Trail};
-use super::words::{STEPS, place};
+use super::words::{Place, STEPS};
 
 /// How deep the dungeon is drawn, and how high the planes over it.
 const DEEPEST: f64 = 51.0;
@@ -103,7 +103,7 @@ fn whole(c: &mut Canvas, x: usize, y: usize, screen: &Screen, shade: impl Fn(Rgb
 }
 
 /// A copy's own screen, as much of its map as fits round its hero.
-pub fn window(c: &mut Canvas, area: Area, copy: &Copy, age: f64) {
+pub fn window(c: &mut Canvas, area: Area, story: &Story, copy: &Copy, age: f64) {
     let Area { x, y, w, h } = area;
     let (_, ink) = sign(copy.fate);
     let ink = if matches!(copy.fate, Fate::Waiting | Fate::Dropped) {
@@ -149,7 +149,12 @@ pub fn window(c: &mut Canvas, area: Area, copy: &Copy, age: f64) {
         c.bold(at.0, at.1, "@", if copy.fate == Fate::Died { DEAD } else { LIVE });
         c.at(at.0, at.1).into_iter().for_each(|cell| cell.filled = true);
     }
-    c.text(x + 1, y, &format!(" {} ", place(copy.stand.depth)), ink);
+    c.text(
+        x + 1,
+        y,
+        &format!(" {} ", story.place(copy.stand.depth, copy.stand.level).within(w - 4)),
+        ink,
+    );
     match copy.fate {
         Fate::Died => {
             let cause: String = if copy.cause.is_empty() || w < 20 {
@@ -236,8 +241,8 @@ pub fn route(c: &mut Canvas, area: Area, story: &Story) {
 }
 
 /// Draws the live game in a window that may be smaller than its map: with its copies or, while it waits for those on other levels, the one
-/// of them that came furthest. Then it says how deep that is.
-pub fn live(c: &mut Canvas, area: Area, story: &Story, plain: f64) -> Option<i16> {
+/// of them that came furthest. Then it says what the level of that is called.
+pub fn live(c: &mut Canvas, area: Area, story: &Story, plain: f64) -> Option<Place> {
     /// The rows of the map on NetHack's screen, from the second on.
     const MAP: usize = 21;
     let mut screen = Canvas::new(COLS, ROWS, TEXT, GROUND);
@@ -272,7 +277,7 @@ pub fn live(c: &mut Canvas, area: Area, story: &Story, plain: f64) -> Option<i16
     let left = x.saturating_sub(w / 2).min(COLS - w);
     let part = Area::new(left, top.min(MAP + 1 - h), w, h);
     c.lay(area.x + (area.w - w) / 2, area.y + (area.h - h) / 2, &screen, part);
-    copy.map(|copy| copy.stand.depth)
+    copy.map(|copy| story.place(copy.stand.depth, copy.stand.level))
 }
 
 /// Writes in the middle of the screen.

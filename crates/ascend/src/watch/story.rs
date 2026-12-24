@@ -3,9 +3,10 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use nethack::geom::Branch;
 use serde::{Deserialize, Serialize};
 
-use super::words::{self, ROUTE, Said};
+use super::words::{self, Place, ROUTE, Said};
 
 pub const COLS: usize = 80;
 pub const ROWS: usize = 24;
@@ -182,11 +183,11 @@ pub struct Copy {
     pub cause: String,
 }
 
-/// The nearest a hero came to death: health, the most it could be, and the depth.
-pub type Low = Option<(i32, i32, i16)>;
+/// The nearest a hero came to death: health, the most it could be, and the depth and the level.
+pub type Low = Option<(i32, i32, i16, u32)>;
 
 fn lower(a: Low, b: Low) -> Low {
-    let part = |l: &(i32, i32, i16)| f64::from(l.0) / f64::from(l.1.max(1));
+    let part = |l: &(i32, i32, i16, u32)| f64::from(l.0) / f64::from(l.1.max(1));
     a.into_iter().chain(b).min_by(|a, b| part(a).total_cmp(&part(b)))
 }
 
@@ -270,6 +271,8 @@ pub struct Story {
     pub track: Track,
     /// Every copy that was made, in that order.
     pub lives: Vec<Life>,
+    /// The depth of Gehennom's first level, and the deepest that anybody came to in it before the way to the last was opened.
+    hell: (Option<i16>, u32),
     /// The levels that were seen, by their depth.
     pub floors: BTreeMap<i16, Floor>,
     /// The ways of copies that left their level, and what became of them.
@@ -337,6 +340,12 @@ impl Life {
     }
 }
 
+/// The branch of a [`Stand::level`], and its number there.
+fn apart(level: u32) -> (Branch, u32) {
+    let branch = u8::try_from(level >> 8).unwrap_or(u8::MAX);
+    (branch.into(), level & 255)
+}
+
 /// Notes a depth. One that stays is kept as it was first and last seen.
 fn step(trail: &mut Trail, at: f64, depth: i16) {
     match trail[..] {
@@ -401,6 +410,35 @@ impl Story {
     pub fn depth(&self, at: f64) -> i16 {
         let before = self.trail.iter().rev().find(|(since, _)| *since <= at);
         before.or(self.trail.first()).map_or(1, |(_, depth)| *depth)
+    }
+
+    /// What a level is called, by its depth and [`Stand::level`]. The Castle is the one over the Valley, and what lies under the deepest
+    /// level that anybody came to before the way down was opened is the Sanctum: till these are known, both are levels like others.
+    pub fn place(&self, depth: i16, level: u32) -> Place {
+        let (branch, number) = apart(level);
+        let opened = self.when("invocation").is_some();
+        match branch {
+            Branch::Doom if self.hell.0.is_some_and(|valley| depth == valley - 1) => words::castle(),
+            Branch::Gehennom if opened && number > self.hell.1 && depth > 0 => words::sanctum(),
+            _ => words::place(branch, number, depth),
+        }
+    }
+
+    /// What the level is called that the game last was on at a depth.
+    pub fn place_at(&self, depth: i16) -> Place {
+        let level = self.floors.get(&depth).map_or(u32::MAX, |floor| floor.level);
+        self.place(depth, level)
+    }
+
+    /// Learns of Gehennom from any level of it that is seen.
+    fn learn(&mut self, stand: &Stand) {
+        let (branch, number) = apart(stand.level);
+        if branch == Branch::Gehennom && number > 0 {
+            self.hell.0 = Some(stand.depth + 1 - number as i16);
+            if self.when("invocation").is_none() {
+                self.hell.1 = self.hell.1.max(number);
+            }
+        }
     }
 
     /// The set of the game's own whose copies are on other levels, where any are: those that climb before all others.
@@ -478,6 +516,8 @@ impl Story {
             way: self.way.clone(),
             sets: sets.collect(),
             ahead: self.ahead,
+            hell: self.hell,
+            reached: self.reached.clone(),
             ..Story::default()
         };
         let step = self.step() as usize;
@@ -599,7 +639,8 @@ impl Story {
             Event::Lost(game) => self.lost.push(game),
             Event::Set { set, why, count, line } => self.begin(at, set, why, count, line),
             Event::Beside { line, stand } => {
-                let low = Some((stand.hp, stand.hp_max, stand.depth)).filter(|l| l.1 > 0);
+                self.learn(&stand);
+                let low = Some((stand.hp, stand.hp_max, stand.depth, stand.level)).filter(|l| l.1 > 0);
                 let way = self.other(line);
                 step(&mut way.trail, at, stand.depth);
                 way.track.extend(stand.at.map(|(x, y)| (at, stand.depth, x, y)));
@@ -613,11 +654,12 @@ impl Story {
                 walked,
                 ..
             } => {
+                self.learn(&stand);
                 self.follow(line);
                 step(&mut self.trail, at, stand.depth);
                 self.lowest = lower(
                     self.lowest,
-                    Some((stand.hp, stand.hp_max, stand.depth)).filter(|l| l.1 > 0),
+                    Some((stand.hp, stand.hp_max, stand.depth, stand.level)).filter(|l| l.1 > 0),
                 );
                 if let Some((x, y)) = stand.at {
                     if self.game.level == stand.level {
@@ -640,6 +682,7 @@ impl Story {
                 walked,
                 ..
             } => {
+                self.learn(&stand);
                 if let Some(set) = self.set(who.0).filter(|s| s.keys.is_empty()) {
                     set.keys = keys;
                 }
@@ -655,7 +698,7 @@ impl Story {
                 copy.track.extend(stand.at.map(|(x, y)| (at, stand.depth, x, y)));
                 copy.lowest = lower(
                     copy.lowest,
-                    Some((stand.hp, stand.hp_max, stand.depth)).filter(|l| l.1 > 0),
+                    Some((stand.hp, stand.hp_max, stand.depth, stand.level)).filter(|l| l.1 > 0),
                 );
                 copy.stayed &= stand.level == copy.stand.level;
                 let fresh = if copy.stayed { &walked[..] } else { &[] };
