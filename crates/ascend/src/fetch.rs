@@ -1,4 +1,5 @@
-//! The newest NetHack that this program was tried on, fetched from its makers and built in the player's home, apart from any other.
+//! The newest NetHack that this program was tried on, in the player's home, apart from any other. A released program holds it built, and
+//! any other fetches it from its makers and builds it there.
 
 use std::fs::File;
 use std::io::{Error, ErrorKind, Read, Result, Write};
@@ -21,6 +22,20 @@ const TREE: &str = "NetHack-5.0.1";
 const HINTS: &str = "hints/linux.501";
 const HOME_PAGE: &str = "https://www.nethack.org/";
 
+/// The built game's folder, file by file, in a program that `scripts/release` made. The last ones are empty: the game writes them.
+#[cfg(feature = "whole")]
+const BUILT: &[(&str, &[u8])] = {
+    macro_rules! files {
+        ($($name:literal)*) => { &[$(($name, include_bytes!(concat!(env!("ASCEND_NETHACK"), "/", $name)))),*] };
+    }
+    files!("nethack" "nhdat" "symbols" "sysconf" "license" "NOTICE" "terminfo/x/xterm-256color" "perm" "record" "logfile" "xlogfile" "livelog")
+};
+#[cfg(not(feature = "whole"))]
+const BUILT: &[(&str, &[u8])] = &[];
+/// What the game takes the terminal for where its folder tells of terminals: every one of today knows what it draws for this one.
+const TERMINALS: &str = "terminfo";
+const TERMINAL: &str = "xterm-256color";
+
 const OPTIONS: &str = "\
 # The options of the NetHack that ascend plays, in place of those in ~/.nethackrc, which it does not read.
 # One a line, as OPTIONS=name:Croesus
@@ -34,41 +49,39 @@ fn named(version: [u32; 3]) -> String {
 fn home() -> Result<PathBuf> {
     let set = |name| std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
     let data = set("XDG_DATA_HOME").or_else(|| Some(set("HOME")?.join(".local/share")));
-    let home = data.ok_or_else(|| Error::other("HOME is not set"))?.join("ascend");
-    // The makefiles take a path in words, and remove what is there before they install.
-    let odd = |c: char| !c.is_ascii_alphanumeric() && !"/._-+@".contains(c);
-    match home.to_str() {
-        Some(path) if !path.contains(odd) => Ok(home),
-        _ => Err(Error::other(format!(
-            "NetHack cannot be built in {}: set XDG_DATA_HOME to a folder without spaces in its name",
-            home.display()
-        ))),
-    }
+    Ok(data.ok_or_else(|| Error::other("HOME is not set"))?.join("ascend"))
 }
 
 /// Names that NetHack takes for no player's, and asks for another.
 const NOBODY: [&str; 7] = ["", "play", "player", "game", "games", "nethack", "nethacker"];
 
-/// How the game is started, which is fetched and built where it is not yet. Who the hero is is the player's to `pick`, or else the
+/// How the game is started, which is put in its place where it is not yet. Who the hero is is the player's to `pick`, or else the
 /// game's own dice's, and it then asks nothing.
 pub fn game(pick: bool) -> Result<Command> {
     let home = home()?;
     let play = home.join(format!("nethack-{}", named(VERSION)));
     std::fs::create_dir_all(&home)?;
-    if !play.join("nethack").exists() {
-        // Another may be at it in another terminal.
-        let lock = File::create(home.join("lock"))?;
-        lock.lock()?;
-        if !play.join("nethack").exists() {
-            build(&home, &play)?;
-        }
+    // Another may be at it in another terminal.
+    let lock = File::create(home.join("lock"))?;
+    lock.lock()?;
+    if !BUILT.is_empty() {
+        unpack(&play)?;
+    } else if !play.join("nethack").exists() {
+        build(&home, &play)?;
     }
+    drop(lock);
     erase(&play, |pid| !Path::new(&format!("/proc/{pid}")).exists())?;
     let options = home.join("options");
     if !options.exists() {
         std::fs::write(&options, OPTIONS)?;
     }
     let mut game = Command::new(play.join("nethack"));
+    // One that was built elsewhere takes the folder it is started in for its own.
+    game.current_dir(&play);
+    let terminals = play.join(TERMINALS);
+    if terminals.exists() {
+        game.env("TERMINFO", terminals).env("TERM", TERMINAL);
+    }
     let mut file = std::ffi::OsString::from("--nethackrc=");
     file.push(&options);
     game.arg(file).env("NETHACKOPTIONS", "!legacy,!tutorial");
@@ -76,6 +89,10 @@ pub fn game(pick: bool) -> Result<Command> {
     let name = name.unwrap_or_default();
     if NOBODY.contains(&&*name) || !pick && saved(&play, &name) {
         game.env("USER", "ascend");
+    }
+    if std::env::var_os("MAIL").is_none() {
+        // It looks for its player's own else, and dies where the system's list of users is not a plain file.
+        game.env("MAIL", play.join("mail"));
     }
     if !pick {
         game.arg("-@");
@@ -94,8 +111,39 @@ fn saved(play: &Path, name: &str) -> bool {
     saves.any(|e| e.file_name().to_string_lossy().starts_with(&own))
 }
 
+/// Puts the built game that this program holds in the folder `play`, or what of it is not there or is another's.
+fn unpack(play: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(play.join("save"))?;
+    for (name, held) in BUILT {
+        let at = play.join(name);
+        // What it holds nothing for the game writes itself.
+        if at.exists() && (held.is_empty() || std::fs::read(&at)? == *held) {
+            continue;
+        }
+        at.parent().map_or(Ok(()), std::fs::create_dir_all)?;
+        // One that runs keeps the file it was started from.
+        let new = play.join("new");
+        std::fs::write(&new, held)?;
+        std::fs::set_permissions(
+            &new,
+            PermissionsExt::from_mode(if *name == "nethack" { 0o755 } else { 0o644 }),
+        )?;
+        std::fs::rename(&new, &at)?;
+    }
+    Ok(())
+}
+
 /// Builds the game for the folder `play` and puts it there whole, or not at all.
 fn build(home: &Path, play: &Path) -> Result<()> {
+    // The makefiles take a path in words, and remove what is there before they install.
+    let odd = |c: char| !c.is_ascii_alphanumeric() && !"/._-+@".contains(c);
+    if play.to_str().is_none_or(|path| path.contains(odd)) {
+        return Err(Error::other(format!(
+            "NetHack cannot be built in {}: set XDG_DATA_HOME to a folder without spaces in its name",
+            home.display()
+        )));
+    }
     needs()?;
     let version = named(VERSION);
     let work = home.join("build");

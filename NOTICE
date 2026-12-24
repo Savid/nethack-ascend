@@ -1,0 +1,52 @@
+ascend, as released in one file, holds a NetHack 5.0.1 that was built from the source its makers released, with nothing changed in it.
+
+NetHack is copyright 1985 to 2026 by Stichting Mathematisch Centrum and M. Stephenson. It and ascend may be passed on under NetHack's
+General Public License, which the file `license` or `LICENSE` beside this one holds. There is no warranty.
+
+Where the source is:
+
+  ascend       https://github.com/Savid/nethack-ascend, at the tag of the release. `scripts/release` there makes the file
+  NetHack      nethack-src.tgz in sources.tar, which every release has beside the program:
+               https://github.com/Savid/nethack-ascend/releases. It is https://www.nethack.org/download/5.0.1/nethack-501-src.tgz
+  GNU C        ascend is linked with it, and may be linked with another by `scripts/release`. Its source is in sources.tar too, and its
+  Library      license, the GNU Lesser General Public License 2.1, is below
+
+NetHack is linked with these three.
+
+====================================================================================================
+Lua: copyright 1994-2026 Lua.org, PUC-Rio
+musl: copyright 2005-2020 Rich Felker, et al.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+====================================================================================================
+ncurses: copyright 2018-2025 Thomas E. Dickey, copyright 1998-2017 Free Software Foundation, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish,
+distribute, distribute with modifications, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE ABOVE COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Except as contained in this notice, the name(s) of the above copyright holders shall not be used in advertising or otherwise to promote
+the sale, use or other dealings in this Software without prior written authorization.
+
+====================================================================================================
+ascend is linked with Rust's standard library, copyright The Rust Project Developers (https://thanks.rust-lang.org), by the license of Lua
+and musl above, and with the libraries below.

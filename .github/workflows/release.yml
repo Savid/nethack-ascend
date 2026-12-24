@@ -1,0 +1,63 @@
+name: release
+# A tag publishes what it builds, once that has won a game on clean systems. A push to the branch `release` does all but publish.
+on:
+  push:
+    tags: ['v*']
+    branches: [release]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update -qq
+      - run: scripts/release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist
+
+  clean:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ['ubuntu:22.04', 'ubuntu:24.04']
+    name: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - run: scripts/clean ${{ matrix.image }} dist/ascend-linux-x86_64
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: clean
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - run: |
+          cd dist
+          sha256sum * >SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "ascend $GITHUB_REF_NAME" --generate-notes *
+        env:
+          GH_TOKEN: ${{ github.token }}
