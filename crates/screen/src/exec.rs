@@ -8,9 +8,7 @@ use crate::level::{Level, Paths};
 use crate::link::{LinkError, Terminal};
 use crate::observe::{Entity, EntityKind, LookSource, Memory, sentences};
 use crate::screen::{MenuEntry, POSITION_PROMPTS, Phase, Status, View, strip_more};
-use crate::types::{
-    Answered, MAP_BOTTOM, MAP_SQUARES, MAP_TOP, NoTime, NoTimeWhy, Pos, SquareSet, escape_key,
-};
+use crate::types::{Answered, MAP_BOTTOM, MAP_SQUARES, MAP_TOP, Pos, SquareSet, escape_key};
 
 /// Most `--More--` pages or text windows dismissed in one go.
 pub const PAGES: u32 = 32;
@@ -19,16 +17,14 @@ pub const PAGES: u32 = 32;
 pub const REPORTED: usize = 32;
 /// Repeated searches that leave the screen unchanged before a search stops.
 pub const IDLE_SEARCHES: u32 = 3;
-/// Most distinct answers kept for the searches that took no time; searches with further answers are only counted.
-pub const NO_TIME_ANSWERS: usize = 8;
 
 const ESCAPE: u8 = 0x1b;
 const REDRAW: u8 = 0x12;
 
 /// What an action does: send the caller's keys, one byte at a time so each prompt is seen before the key that
 /// answers it; walk a known route; walk to a corridor end and follow the corridor beyond it; search in place
-/// repeatedly; farlook a square (`;`, then the cursor keys in `keys`); look underfoot (`:`); attack once in a
-/// direction (`F` and the direction key in `keys`); or read the inventory (`i`, its pages, then Escape).
+/// repeatedly; farlook a square (`;`, then the cursor keys in `keys`); look underfoot (`:`); or attack once
+/// in a direction (`F` and the direction key in `keys`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Keys,
@@ -38,7 +34,6 @@ pub enum Kind {
     Farlook,
     LookHere,
     Fight,
-    Inventory,
 }
 
 /// A bounded action: the keys of one step (or a farlook's cursor keys), the most steps to take, the square it is
@@ -107,39 +102,15 @@ pub enum Stop {
     BranchDiscovered,
     CorridorEnds,
     Changed,
-    Refused {
-        from: Pos,
-        to: Pos,
-    },
-    WetRefused {
-        from: Pos,
-        to: Pos,
-    },
+    Refused,
     GameOver,
     Link(LinkError),
     /// The game kept showing pages past the bound.
     Failed(String),
-    /// A prompt holding one of the caller's guard texts opened with keys still to send: its text, and how many
-    /// keys were left unsent.
-    Guarded {
-        prompt: String,
-        unsent: u32,
-    },
-    /// The game waited somewhere none of the caller's `at` texts names, so no key was sent: where it waited, what
-    /// the keys expected, and how many were left unsent.
-    Elsewhere {
-        waiting: String,
-        expected: String,
-        unsent: u32,
-    },
-}
-
-/// A monster that ended a rest or walk by arriving, and its distance from the hero then.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Arrival {
-    pub glyph: char,
-    pub pos: Pos,
-    pub dist: u8,
+    /// A prompt holding one of the caller's guard texts opened with keys still to send.
+    Guarded,
+    /// The game waited somewhere none of the caller's `at` texts names, so no key was sent.
+    Elsewhere,
 }
 
 /// What an action did.
@@ -148,26 +119,15 @@ pub struct Outcome {
     pub stop: Stop,
     /// For `Stop::Changed`, what changed.
     pub changed: Changed,
-    /// For a `Changed::ENTITIES` stop, the monster that arrived.
-    pub arrival: Option<Arrival>,
     /// Steps taken: route steps, searches, or caller keys sent.
     pub steps: u32,
-    /// Route steps sent into remembered water.
-    pub wet: u32,
     /// Game turns that passed, when the status line showed them before and after.
     pub turns: Option<i64>,
-    /// For a search, the searches after which the turn counter read as before, and what the screen showed with
-    /// them, by distinct answer, at most `NO_TIME_ANSWERS`.
-    pub no_time: u32,
-    pub no_time_why: Vec<NoTime>,
     /// Message lines the game wrote meanwhile, text-window lines after the first indented by two spaces. Screens
     /// that ask a question are left out: the question is in `answered` or still open.
     pub messages: Vec<String>,
     /// Prompts the keys passed and the key that answered each.
     pub answered: Vec<Answered>,
-    /// Earlier lines and prompts left out of `messages` and `answered`.
-    pub messages_left_out: u32,
-    pub answered_left_out: u32,
 }
 
 impl Outcome {
@@ -175,57 +135,32 @@ impl Outcome {
     pub fn absorb(&mut self, next: Outcome) {
         self.stop = next.stop;
         self.changed = next.changed;
-        self.arrival = next.arrival;
         self.steps += next.steps;
-        self.wet += next.wet;
         self.turns = match (self.turns, next.turns) {
             (Some(a), Some(b)) => Some(a + b),
             (a, b) => a.or(b),
         };
-        self.messages_left_out += next.messages_left_out;
         for text in next.messages {
             self.message(text);
         }
-        self.answered_left_out += next.answered_left_out;
         for answered in next.answered {
             self.answer(answered);
         }
     }
 
     fn message(&mut self, text: String) {
-        capped(&mut self.messages, &mut self.messages_left_out, text);
+        capped(&mut self.messages, text);
     }
 
     fn answer(&mut self, answered: Answered) {
-        capped(&mut self.answered, &mut self.answered_left_out, answered);
-    }
-
-    /// Message lines written so far, counting those left out.
-    fn written(&self) -> usize {
-        self.messages.len() + self.messages_left_out as usize
-    }
-
-    /// Records a search that took no time with what the screen showed.
-    fn no_time(&mut self, why: NoTimeWhy, text: Option<String>) {
-        self.no_time += 1;
-        let answers = &mut self.no_time_why;
-        if let Some(answer) = answers.iter_mut().find(|a| a.why == why && a.text == text) {
-            answer.searches += 1;
-        } else if answers.len() < NO_TIME_ANSWERS {
-            answers.push(NoTime {
-                searches: 1,
-                why,
-                text,
-            });
-        }
+        capped(&mut self.answered, answered);
     }
 }
 
-/// Adds `item` to `list`, leaving out (and counting) the earliest beyond `REPORTED`.
-fn capped<T>(list: &mut Vec<T>, left_out: &mut u32, item: T) {
+/// Adds `item` to `list`, leaving out the earliest beyond `REPORTED`.
+fn capped<T>(list: &mut Vec<T>, item: T) {
     if list.len() >= REPORTED {
         list.remove(0);
-        *left_out += 1;
     }
     list.push(item);
 }
@@ -278,10 +213,7 @@ impl Executor {
             memory,
             outcome: Outcome::default(),
         };
-        let aside = matches!(
-            action.kind,
-            Kind::Farlook | Kind::LookHere | Kind::Inventory
-        );
+        let aside = matches!(action.kind, Kind::Farlook | Kind::LookHere);
         io.memory.set_aside(aside);
         let view = io.term.view();
         let (turn, ended_before) = (view.status.turn, view.ended);
@@ -295,7 +227,6 @@ impl Executor {
                 Kind::Farlook => self.farlook(&mut io, action),
                 Kind::LookHere => self.look_here(&mut io, action),
                 Kind::Fight => self.swing(&mut io, action),
-                Kind::Inventory => self.inventory(&mut io),
                 Kind::Travel | Kind::Explore | Kind::Search => self.walk(&mut io, action),
             }
             .unwrap_or_else(|stop| stop)
@@ -429,13 +360,7 @@ impl Executor {
             let open = phase != Phase::Play && !text.is_empty();
             let here = |want: &String| want == phase.name() || open && text.contains(want.as_str());
             if !at.iter().any(here) {
-                let waiting = waiting_at(view);
-                let quoted: Vec<String> = at.iter().map(|text| format!("\"{text}\"")).collect();
-                return Ok(Stop::Elsewhere {
-                    waiting,
-                    expected: quoted.join(" or "),
-                    unsent: keys.len() as u32,
-                });
+                return Ok(Stop::Elsewhere);
             }
         }
         let after_run = self.after_run;
@@ -476,10 +401,7 @@ impl Executor {
                 // prompt left open by the guard could never be closed again.
                 let declines = phase == Phase::Choice && matches!(keys[i], b'n' | ESCAPE);
                 if !declines && guard.iter().any(|text| prompt.contains(text.as_str())) {
-                    return Ok(Stop::Guarded {
-                        prompt: prompt.to_owned(),
-                        unsent: (keys.len() - i) as u32,
-                    });
+                    return Ok(Stop::Guarded);
                 }
             }
             // A question or a `--More--` takes the keys sent to it as its answer; a menu's keys select entries.
@@ -561,14 +483,9 @@ impl Executor {
         // The position prompt still the last thing on the message line, though the screen reads as something else:
         // with the hero near the top of the map, its row can read as the message's and the view after the pick as a
         // text prompt. Left open, it would take the caller's next keys, and every action's look would open it
-        // again. It is closed here, and the reply says so.
-        if let Some(prompt) = left_open(io.term.view()) {
+        // again.
+        if left_open(io.term.view()) {
             self.send(io, &[ESCAPE])?;
-            io.outcome.answered.push(Answered {
-                prompt,
-                key: "\\e (the farlook closed the position prompt its `;` left open)".to_owned(),
-                text_entry: false,
-            });
             return Ok(Stop::Prompt);
         }
         Ok(settled(io.term.view()))
@@ -597,26 +514,6 @@ impl Executor {
         Ok(settled(io.term.view()))
     }
 
-    /// Reads the inventory: `i`, `>` for each further page of its menu, then Escape to close it. Memory keeps the
-    /// menu once every page has been shown; it takes no game time.
-    fn inventory(&mut self, io: &mut Io) -> Result<Stop, Stop> {
-        self.send(io, b"i")?;
-        io.outcome.steps = 1;
-        for _ in 0..PAGES {
-            let view = io.term.view();
-            match view.menu_page() {
-                Some((page, pages)) if view.phase() == Phase::Menu && page < pages => {
-                    self.send(io, b">")?;
-                }
-                _ => break,
-            }
-        }
-        if matches!(io.term.view().phase(), Phase::Menu | Phase::More) {
-            self.send(io, &[ESCAPE])?;
-        }
-        Ok(settled(io.term.view()))
-    }
-
     /// Keeps `view` as the screen an information command was asked from, reusing the buffer it last held.
     fn keep_before(&mut self, view: &View) {
         match &mut self.before {
@@ -641,7 +538,6 @@ impl Executor {
             let origin = view.hero;
             let (prior, prior_turn) = (view.fingerprint(), view.status.turn);
             let (prior_hp, prior_pw) = (view.status.hp, view.status.pw);
-            let written = io.outcome.written();
             let buf;
             // The step's keys and, when moving, where it goes: from, to and the direction key.
             let (keys, target): (&[u8], _) = if moving {
@@ -673,7 +569,6 @@ impl Executor {
             let mut news = self.send(io, keys)?;
             io.outcome.steps += 1;
             let wet = target.is_some_and(|(.., wet)| wet);
-            io.outcome.wet += u32::from(wet);
             if needs_redraw(keys, after_run, io.term.view()) {
                 news |= self.send(io, &[REDRAW])?;
             }
@@ -703,9 +598,6 @@ impl Executor {
                 tumbles += 1;
                 news |= self.page(io)?;
             }
-            if repeat {
-                untimed(io, prior, prior_turn, written);
-            }
             let view = io.term.view();
             match settled(view) {
                 Stop::Completed => {}
@@ -715,7 +607,7 @@ impl Executor {
                 && view.hero != Some(to)
             {
                 if wet && view.hero == Some(from) {
-                    return Ok(Stop::WetRefused { from, to });
+                    return Ok(Stop::Refused);
                 }
                 let refused = view.hero == Some(from)
                     && view.status.turn.is_some()
@@ -725,7 +617,7 @@ impl Executor {
                     if let Some(level) = io.memory.current_mut() {
                         level.refuse(from, key);
                     }
-                    return Ok(Stop::Refused { from, to });
+                    return Ok(Stop::Refused);
                 }
                 return Ok(if view.fingerprint() == prior {
                     Stop::NoEffect
@@ -773,7 +665,7 @@ impl Executor {
                     (Changed::ENGULFED, view.engulfed != engulfed),
                     (Changed::TERRAIN, terrain),
                     (Changed::HP_FULL, healed),
-                    (Changed::ENTITIES, arrived.is_some()),
+                    (Changed::ENTITIES, arrived),
                     (Changed::MESSAGE, news),
                 ] {
                     if hit {
@@ -782,7 +674,6 @@ impl Executor {
                 }
                 if !changed.is_empty() {
                     io.outcome.changed = changed;
-                    io.outcome.arrival = arrived;
                     return Ok(Stop::Changed);
                 }
             }
@@ -905,17 +796,6 @@ impl Executor {
     }
 }
 
-/// Where the game waits on `view`, as the caller's `at` texts name it: the text of the prompt or page on screen,
-/// else the name of what it waits for, such as `play` for the map or `menu` for a menu.
-fn waiting_at(view: &View) -> String {
-    let text = strip_more(&view.msg).trim();
-    let phase = view.phase();
-    if text.is_empty() || phase == Phase::Play {
-        return phase.name().to_owned();
-    }
-    format!("{text} ({})", phase.name())
-}
-
 /// Whether `view` asks a question: a choice, free text, a direction, an object, a spell or a position.
 fn question(view: &View) -> bool {
     match view.phase() {
@@ -944,7 +824,6 @@ fn record(view: &View, phase: Phase, open: Option<Phase>, keys: &[u8], outcome: 
         outcome.answer(Answered {
             prompt: prompt.to_owned(),
             key: String::new(),
-            text_entry: phase == Phase::Text,
         });
     }
     if let Some(last) = outcome.answered.last_mut() {
@@ -954,53 +833,13 @@ fn record(view: &View, phase: Phase, open: Option<Phase>, keys: &[u8], outcome: 
     }
 }
 
-/// Records a search after which the turn counter reads as it did before (`prior_turn`) as taking no time, with what
-/// the screen shows: the prompt that opened, the messages written since `written` lines had been, nothing changed
-/// from the `prior` fingerprint, or other changes only. A counter not shown before or after records nothing.
-fn untimed(io: &mut Io, prior: u64, prior_turn: Option<u32>, written: usize) {
-    let view = io.term.view();
-    if view.ended || prior_turn.is_none() || view.status.turn != prior_turn {
-        return;
-    }
-    let outcome = &mut io.outcome;
-    let lines = outcome.written().saturating_sub(written);
-    let said = &outcome.messages[outcome.messages.len().saturating_sub(lines)..];
-    let (why, text) = if view.phase() != Phase::Play {
-        let text = strip_more(&view.msg).trim();
-        let text = if text.is_empty() {
-            view.phase().name()
-        } else {
-            text
-        };
-        (NoTimeWhy::Prompt, Some(text.to_owned()))
-    } else if !said.is_empty() {
-        let mut text = String::new();
-        for line in said {
-            if !text.is_empty() {
-                text.push(' ');
-            }
-            text.push_str(line.trim());
-        }
-        (NoTimeWhy::Message, Some(text))
-    } else if view.fingerprint() == prior {
-        (NoTimeWhy::Screen, None)
-    } else {
-        (NoTimeWhy::Turn, None)
-    };
-    outcome.no_time(why, text);
-}
-
-/// The position prompt `view`'s message line ends on, a farlook's `;` left open: a `Pick a ...` or the like with no
-/// later message after it, as a description printed after the pick would be; `None` otherwise or past a page or menu.
-fn left_open(view: &View) -> Option<String> {
-    if !view.getpos || view.more || view.menu {
-        return None;
-    }
+/// Whether `view`'s message line ends on the position prompt a farlook's `;` left open: a `Pick a ...` or the like
+/// with no later message after it, as a description printed after the pick would be.
+fn left_open(view: &View) -> bool {
     let msg = strip_more(&view.msg).trim();
-    let at = POSITION_PROMPTS.iter().filter_map(|p| msg.rfind(p)).max()?;
-    let rest = &msg[at..];
+    let at = POSITION_PROMPTS.iter().filter_map(|p| msg.rfind(p)).max();
     // A message the game wrote after the prompt shares its line two spaces on.
-    (!rest.contains("  ")).then(|| rest.to_owned())
+    view.getpos && !view.more && !view.menu && at.is_some_and(|at| !msg[at..].contains("  "))
 }
 
 /// How an action ends on `view` once its keys are done: the game ended, a prompt is open, or it completed.
@@ -1027,7 +866,7 @@ fn monsters(memory: &Memory, view: &View, out: &mut Vec<Entity>) {
     out.retain(|e| e.kind == EntityKind::Monster && !e.pet);
 }
 
-/// The monster in `now`, nearest the hero, with no monster of its glyph and colour at or beside its square in
+/// Whether `now` holds a monster with no monster of its glyph and colour at or beside its square in
 /// `previous`: one that came into view rather than moved a square. `previous` and `now` each come with the hero's
 /// square at that step. With `near`, only a monster within `near` squares of the hero counts, and it counts as well
 /// when it moved there from beyond `near` squares of the hero's square at the step before, so a monster that comes
@@ -1036,25 +875,18 @@ fn arrival(
     (previous, origin): (&[Entity], Option<Pos>),
     (now, hero): (&[Entity], Option<Pos>),
     near: Option<u8>,
-) -> Option<Arrival> {
+) -> bool {
     let within =
         |p: Pos, hero: Option<Pos>| near.is_none_or(|n| hero.is_some_and(|h| h.chebyshev(p) <= n));
-    now.iter()
-        .filter(|e| {
-            within(e.pos, hero)
-                && !previous.iter().any(|p| {
-                    p.glyph == e.glyph
-                        && p.shade == e.shade
-                        && p.pos.chebyshev(e.pos) <= 1
-                        && within(p.pos, origin)
-                })
-        })
-        .min_by_key(|e| (hero.map_or(0, |h| h.chebyshev(e.pos)), e.pos))
-        .map(|e| Arrival {
-            glyph: e.glyph,
-            pos: e.pos,
-            dist: hero.map_or(0, |h| h.chebyshev(e.pos)),
-        })
+    now.iter().any(|e| {
+        within(e.pos, hero)
+            && !previous.iter().any(|p| {
+                p.glyph == e.glyph
+                    && p.shade == e.shade
+                    && p.pos.chebyshev(e.pos) <= 1
+                    && within(p.pos, origin)
+            })
+    })
 }
 
 fn dropped(before: Option<i32>, after: Option<i32>) -> bool {
@@ -1215,11 +1047,6 @@ pub fn swing(direction: u8) -> Action {
     action(Kind::Fight, &[b'F', direction], 1, None)
 }
 
-/// A read of the inventory.
-pub fn inventory() -> Action {
-    action(Kind::Inventory, b"i", 1, None)
-}
-
 /// The farlook cursor keys from `start` to `target`: `@` to the hero, the fewest moves, then `.` to pick. The
 /// moves go diagonally while both coordinates differ, then straight; each run of 8 or more takes the capital key,
 /// which moves the cursor 8 squares.
@@ -1376,11 +1203,10 @@ mod tests {
         walk(Kind::Travel, steps, (2, 3 + steps as u8), &route)
     }
 
-    fn answer(prompt: &str, key: &str, text_entry: bool) -> Answered {
+    fn answer(prompt: &str, key: &str) -> Answered {
         Answered {
             prompt: prompt.to_owned(),
             key: key.to_owned(),
-            text_entry,
         }
     }
 
@@ -1447,149 +1273,6 @@ mod tests {
     }
 
     #[test]
-    fn a_wet_walk_steps_into_water_with_the_prefix_and_counts_it() {
-        let screens = || {
-            vec![
-                moat(3, 400, ""),
-                moat(4, 401, ""),
-                moat(5, 402, ""),
-                moat(6, 403, ""),
-                moat(7, 404, ""),
-            ]
-        };
-        let (mut term, mut memory) = start(screens());
-        assert!(memory.current().is_some_and(|l| l.water(Pos::new(2, 5))));
-        let outcome = Executor::default().run(&mut term, &mut memory, &across_the_moat(true));
-        assert_eq!(sent(&term), ["ml", "ml", "ml", "ml"]);
-        assert_eq!(outcome.stop, Stop::Completed);
-        assert_eq!((outcome.steps, outcome.wet), (4, 2));
-        // A dry walk sends a step into water bare, so the game's own check applies, and counts none wet.
-        let (mut term, mut memory) = start(screens());
-        let outcome = Executor::default().run(&mut term, &mut memory, &across_the_moat(false));
-        assert_eq!(sent(&term), ["ml", "l", "l", "ml"]);
-        assert_eq!(outcome.wet, 0);
-    }
-
-    #[test]
-    fn a_lava_walk_steps_into_lava_with_the_prefix_and_a_wet_walk_does_not() {
-        let screens = || {
-            (3..=7)
-                .map(|col| liquid(col, 397 + u32::from(col), "", Colour::Red))
-                .collect::<Vec<_>>()
-        };
-        let (mut term, mut memory) = start(screens());
-        assert!(memory.current().is_some_and(|l| l.lava(Pos::new(2, 5))));
-        let lava = Action {
-            lava: true,
-            ..across_the_moat(true)
-        };
-        let outcome = Executor::default().run(&mut term, &mut memory, &lava);
-        assert_eq!(sent(&term), ["ml", "ml", "ml", "ml"]);
-        assert_eq!((outcome.stop, outcome.wet), (Stop::Completed, 2));
-        // A wet walk sends a step into lava bare, so the game's own check applies.
-        let (mut term, mut memory) = start(screens());
-        let outcome = Executor::default().run(&mut term, &mut memory, &across_the_moat(true));
-        assert_eq!(sent(&term), ["ml", "l", "l", "ml"]);
-        assert_eq!(outcome.wet, 0);
-    }
-
-    #[test]
-    fn a_refused_wet_step_stops_at_once_and_names_the_square() {
-        let refusals = [
-            moat(4, 401, "You avoid stepping into the water."),
-            // The game took a turn and the hero stayed: still refused, and never tried again.
-            moat(4, 402, "Pardon me, kitten."),
-        ];
-        for refused in refusals {
-            let (mut term, mut memory) = start(vec![
-                moat(3, 400, ""),
-                moat(4, 401, ""),
-                refused,
-                moat(5, 403, ""),
-            ]);
-            let outcome = Executor::default().run(&mut term, &mut memory, &across_the_moat(true));
-            assert_eq!(sent(&term), ["ml", "ml"]);
-            let expected = Stop::WetRefused {
-                from: Pos::new(2, 4),
-                to: Pos::new(2, 5),
-            };
-            assert_eq!(outcome.stop, expected);
-            assert_eq!((outcome.steps, outcome.wet), (2, 1));
-            assert!(!outcome.messages.is_empty());
-            // The refusal is reported, not remembered: the next wet route takes the same step.
-            let level = memory.current().expect("a level");
-            let mut paths = Paths::default();
-            level.paths(Pos::new(2, 4), &SquareSet::new(), Ground::Wet, &mut paths);
-            let mut route = Vec::new();
-            assert!(paths.route(Pos::new(2, 7), &mut route));
-            assert_eq!(route.first(), Some(&Pos::new(2, 5)));
-            assert_eq!(paths.distance(Pos::new(2, 7)), Some(3));
-        }
-    }
-
-    #[test]
-    fn a_failed_step_is_refused_unchanged_or_interrupted() {
-        for kind in [Kind::Travel, Kind::Explore] {
-            let cases = [
-                (
-                    at(3, 400),
-                    Stop::Refused {
-                        from: Pos::new(2, 3),
-                        to: Pos::new(2, 4),
-                    },
-                ),
-                (
-                    room(3, 12, 401, "You cannot pass.", None),
-                    Stop::MovementInterrupted,
-                ),
-            ];
-            for (after, stop) in cases {
-                let (mut term, mut memory) = start(vec![at(3, 400), after, at(4, 402)]);
-                let action = walk(kind, 8, (2, 4), &[(2, 4)]);
-                let outcome = Executor::default().run(&mut term, &mut memory, &action);
-                assert_eq!(sent(&term), ["ml"], "{kind:?}");
-                assert_eq!((outcome.stop, outcome.steps), (stop, 1), "{kind:?}");
-            }
-        }
-        // A monster standing in the way leaves the screen as it was: no effect, and no refusal.
-        let blocked = room(3, 12, 400, "", Some(4));
-        let (mut term, mut memory) = start(vec![blocked.clone(), blocked]);
-        let outcome = Executor::default().run(&mut term, &mut memory, &east(1));
-        assert_eq!(outcome.stop, Stop::NoEffect);
-    }
-
-    #[test]
-    fn a_refused_step_is_kept_out_of_later_routes() {
-        let cases = [
-            (hall((2, 2), 400, "You cannot get through.", None), true),
-            (hall((2, 2), 401, "You cannot get through.", None), false),
-            (hall((2, 2), 400, "", Some((3, 3))), false),
-        ];
-        for (after, refused) in cases {
-            let (mut term, mut memory) = start(vec![hall((2, 2), 400, "", None), after]);
-            let action = walk(Kind::Travel, 1, (3, 3), &[(3, 3)]);
-            let outcome = Executor::default().run(&mut term, &mut memory, &action);
-            assert_eq!(sent(&term), ["mn"]);
-            let expected = Stop::Refused {
-                from: Pos::new(2, 2),
-                to: Pos::new(3, 3),
-            };
-            assert_eq!(outcome.stop == expected, refused, "{:?}", outcome.stop);
-            let level = memory.current().expect("a level");
-            let mut paths = Paths::default();
-            level.paths(Pos::new(2, 2), &SquareSet::new(), Ground::Dry, &mut paths);
-            let length = if refused { 2 } else { 1 };
-            assert_eq!(paths.distance(Pos::new(3, 3)), Some(length));
-            // Where no route avoids it, a route still takes the refused step.
-            let mut occupied = SquareSet::new();
-            occupied.insert(Pos::new(2, 3));
-            occupied.insert(Pos::new(3, 2));
-            level.paths(Pos::new(2, 2), &occupied, Ground::Dry, &mut paths);
-            assert_eq!(paths.distance(Pos::new(3, 3)), Some(1));
-        }
-    }
-
-    #[test]
     fn pet_messages_do_not_end_travel_and_a_pet_in_the_way_is_stepped_past() {
         let (mut term, mut memory) = start(vec![
             at(3, 400),
@@ -1618,33 +1301,6 @@ mod tests {
         assert_eq!((outcome.stop, outcome.steps), (Stop::Completed, 4));
     }
 
-    #[test]
-    fn changes_between_steps_end_travel() {
-        let cases = [
-            (room(4, 10, 401, "", None), Changed::STATUS),
-            (room(4, 12, 401, "", Some(7)), Changed::ENTITIES),
-            (
-                room(4, 12, 401, "You hear a sound.", None),
-                Changed::MESSAGE,
-            ),
-        ];
-        for (after, field) in cases {
-            let (mut term, mut memory) = start(vec![at(3, 400), after, at(5, 402)]);
-            let outcome = Executor::default().run(&mut term, &mut memory, &east(2));
-            assert_eq!(sent(&term), ["ml"]);
-            assert_eq!(outcome.stop, Stop::Changed);
-            assert_eq!(outcome.changed, field);
-        }
-        let (mut term, mut memory) = start(vec![at(3, 400), room(4, 12, 401, "", Some(7))]);
-        let outcome = Executor::default().run(&mut term, &mut memory, &east(2));
-        let arrival = Arrival {
-            glyph: 'd',
-            pos: Pos::new(2, 7),
-            dist: 3,
-        };
-        assert_eq!(outcome.arrival, Some(arrival));
-    }
-
     fn dog(y: u8, x: u8) -> Entity {
         Entity {
             pos: Pos::new(y, x),
@@ -1654,44 +1310,6 @@ mod tests {
             pet: false,
             statue: false,
         }
-    }
-
-    #[test]
-    fn a_near_radius_lets_only_monsters_within_it_stop_an_action() {
-        let hero = Some(Pos::new(10, 40));
-        let none: [Entity; 0] = [];
-        let far = [dog(10, 50)];
-        // Without a radius a monster coming into view anywhere stops the action; within 3, only one that close.
-        let anywhere = arrival((&none, hero), (&far, hero), None);
-        assert_eq!(anywhere.map(|a| a.dist), Some(10));
-        assert_eq!(arrival((&none, hero), (&far, hero), Some(3)), None);
-        let close = [dog(12, 43)];
-        let expected = Arrival {
-            glyph: 'd',
-            pos: Pos::new(12, 43),
-            dist: 3,
-        };
-        assert_eq!(
-            arrival((&none, hero), (&close, hero), Some(3)),
-            Some(expected)
-        );
-        // A monster inside the radius that moves a square stays quiet; one that moves into it stops the action,
-        // though without a radius the same move is no arrival.
-        assert_eq!(
-            arrival((&close, hero), (&[dog(11, 42)], hero), Some(3)),
-            None
-        );
-        let entering = arrival((&[dog(10, 44)], hero), (&[dog(10, 43)], hero), Some(3));
-        assert_eq!(entering.map(|a| a.pos), Some(Pos::new(10, 43)));
-        assert_eq!(
-            arrival((&[dog(10, 44)], hero), (&[dog(10, 43)], hero), None),
-            None
-        );
-        // The radius is measured from the hero at each step: a monster standing still that the hero walks up to.
-        let still = [dog(10, 45)];
-        let walked = arrival((&still, hero), (&still, Some(Pos::new(10, 42))), Some(3));
-        assert_eq!(walked.map(|a| a.dist), Some(3));
-        assert_eq!(arrival((&still, hero), (&still, hero), Some(3)), None);
     }
 
     #[test]
@@ -1705,41 +1323,6 @@ mod tests {
         let outcome = Executor::default().run(&mut term, &mut memory, &east(3));
         assert_eq!(outcome.stop, Stop::Completed);
         assert_eq!(sent(&term), ["ml", "ml", "ml"]);
-    }
-
-    #[test]
-    fn a_monster_where_none_stood_ends_travel_even_beside_one_already_seen() {
-        let (mut term, mut memory) = start(vec![
-            room(3, 12, 400, "", Some(9)),
-            room(4, 12, 401, "", Some(5)),
-            at(5, 402),
-        ]);
-        let outcome = Executor::default().run(&mut term, &mut memory, &east(2));
-        assert_eq!(
-            (outcome.stop, outcome.changed),
-            (Stop::Changed, Changed::ENTITIES)
-        );
-        assert_eq!(outcome.arrival.map(|a| a.pos), Some(Pos::new(2, 5)));
-        assert_eq!(sent(&term), ["ml"]);
-    }
-
-    #[test]
-    fn sensed_monsters_never_end_a_walk_or_rest() {
-        let mut sensed = room_lines(4, 12, 401, "", None);
-        put(&mut sensed, (2, 7), 'I');
-        let mut warned = room_lines(5, 12, 402, "", None);
-        put(&mut warned, (2, 7), 'I');
-        put(&mut warned, (2, 9), '3');
-        let views = vec![
-            at(3, 400),
-            view(&sensed, 2, 4),
-            view(&warned, 2, 5),
-            at(6, 403),
-        ];
-        let (mut term, mut memory) = start(views);
-        let outcome = Executor::default().run(&mut term, &mut memory, &east(3));
-        assert_eq!(outcome.stop, Stop::Completed);
-        assert_eq!(outcome.arrival, None);
     }
 
     #[test]
@@ -1798,61 +1381,6 @@ mod tests {
             assert_eq!(sent(&term), ["ms"]);
             assert_eq!((outcome.stop, outcome.changed), (Stop::Changed, field));
         }
-    }
-
-    #[test]
-    fn searches_that_leave_the_turn_counter_are_kept_with_what_the_screen_showed() {
-        let said = "You already found a monster.  Use 'm' prefix to force another search.";
-        let views = vec![
-            room(3, 12, 400, "", Some(9)),
-            room(3, 12, 401, "", Some(8)),
-            // The jackal moved; the turn counter did not.
-            room(3, 12, 401, "", Some(9)),
-            room(3, 12, 402, "", Some(9)),
-            // Nothing changed.
-            room(3, 12, 402, "", Some(9)),
-            room(3, 12, 402, said, Some(9)),
-        ];
-        let mut memory = Memory::default();
-        // The floor the jackal paces over was seen before it stood there.
-        memory.ingest(&at(3, 399));
-        memory.ingest(&views[0]);
-        let mut term = ScriptedTerm::new(views);
-        let outcome = Executor::default().run(&mut term, &mut memory, &search(8));
-        assert_eq!(
-            (outcome.stop, outcome.steps, outcome.turns),
-            (Stop::Changed, 5, Some(2))
-        );
-        assert_eq!(outcome.no_time, 3);
-        let answers: Vec<_> = outcome
-            .no_time_why
-            .iter()
-            .map(|a| (a.searches, a.why, a.text.as_deref()))
-            .collect();
-        assert_eq!(
-            answers,
-            [
-                (1, NoTimeWhy::Turn, None),
-                (1, NoTimeWhy::Screen, None),
-                (1, NoTimeWhy::Message, Some(said))
-            ]
-        );
-    }
-
-    #[test]
-    fn a_prompt_a_search_opens_without_a_turn_is_its_answer() {
-        let prompt = "Really attack the gnome? [yn] (n)";
-        let (mut term, mut memory) = start(vec![at(3, 400), asking(prompt)]);
-        let outcome = Executor::default().run(&mut term, &mut memory, &search(8));
-        assert_eq!(outcome.stop, Stop::Prompt);
-        assert_eq!(
-            outcome.no_time_why,
-            [NoTime {
-                searches: 1,
-                why: NoTimeWhy::Prompt,
-                text: Some(prompt.to_owned())
-            }]
-        );
     }
 
     #[test]
@@ -2025,7 +1553,7 @@ mod tests {
         let outcome = Executor::default().run(&mut term, &mut memory, &keys(b"y"));
         assert_eq!(sent(&term), ["y"]);
         let prompt = "Do you want your possessions identified? [ynq] (n)";
-        assert_eq!(outcome.answered, [answer(prompt, "y", false)]);
+        assert_eq!(outcome.answered, [answer(prompt, "y")]);
     }
 
     #[test]
@@ -2040,7 +1568,7 @@ mod tests {
         let outcome = Executor::default().run(&mut term, &mut memory, &keys(b"Fl"));
         assert_eq!(sent(&term), ["F", "l", " ", " "]);
         assert_eq!(outcome.stop, Stop::Completed);
-        assert_eq!(outcome.answered, [answer("In what direction?", "l", false)]);
+        assert_eq!(outcome.answered, [answer("In what direction?", "l")]);
         assert_eq!(
             outcome.messages,
             [
@@ -2050,68 +1578,6 @@ mod tests {
             ]
         );
         assert_eq!((outcome.steps, outcome.turns), (2, Some(1)));
-    }
-
-    #[test]
-    fn keys_record_every_prompt_they_pass_and_flag_text_typed_into_one() {
-        let (mut term, mut memory) = start(vec![
-            at(3, 400),
-            asking("What do you want to write with? [- a or ?*]"),
-            asking("You write in the dust with your fingertip.--More--"),
-            asking("What do you want to write in the dust here?"),
-            room(3, 12, 401, "", None),
-        ]);
-        let outcome = Executor::default().run(&mut term, &mut memory, &keys(b"E-Elbereth\r"));
-        assert_eq!(sent(&term), ["E", "-", " ", "Elbereth\r"]);
-        assert_eq!(
-            outcome.answered,
-            [
-                answer("What do you want to write with? [- a or ?*]", "-", false),
-                answer(
-                    "What do you want to write in the dust here?",
-                    "Elbereth\\r",
-                    true
-                ),
-            ]
-        );
-        assert_eq!(
-            outcome.messages,
-            ["You write in the dust with your fingertip."]
-        );
-        assert_eq!((outcome.stop, outcome.steps), (Stop::Completed, 11));
-    }
-
-    /// A `--More--` drops every key but space, return and escape, so the keys behind one wait for its page to
-    /// be dismissed instead of being typed into it: `7 blessed wax candles` reached a game as `wax candles`
-    /// because the pages before the wish's question took `7 ` and `blessed `.
-    #[test]
-    fn keys_wait_for_a_page_instead_of_being_typed_into_it() {
-        let (mut term, mut memory) = start(vec![
-            at(3, 400),
-            asking("You feel a strange vibration beneath you.--More--"),
-            asking("You may wish for an object.--More--"),
-            asking("For what do you wish?"),
-            room(3, 12, 401, "", None),
-        ]);
-        let outcome =
-            Executor::default().run(&mut term, &mut memory, &keys(b"q7 blessed wax candles\r"));
-        assert_eq!(sent(&term), ["q", " ", " ", "7 blessed wax candles\r"]);
-        assert_eq!(
-            outcome.answered,
-            [answer(
-                "For what do you wish?",
-                "7 blessed wax candles\\r",
-                true
-            )]
-        );
-        assert_eq!(
-            outcome.messages,
-            [
-                "You feel a strange vibration beneath you.",
-                "You may wish for an object."
-            ]
-        );
-        assert_eq!((outcome.stop, outcome.steps), (Stop::Completed, 23));
     }
 
     /// A caller's space is the page's own key and still dismisses it.
@@ -2144,39 +1610,6 @@ mod tests {
         assert_eq!(outcome.stop, Stop::Completed);
     }
 
-    /// Keys written for a prompt run as commands where that prompt never opened, so `at` says where they belong
-    /// and nothing is sent anywhere else: `z<wand><direction>` walked the hero two squares when the wand was
-    /// gone, and a `>` meant as a direction is the stairs.
-    #[test]
-    fn keys_are_sent_only_where_at_says_they_belong() {
-        let elsewhere = |want: &[&str], keys: &[u8]| {
-            let want: Vec<String> = want.iter().map(|t| (*t).to_string()).collect();
-            let (mut term, mut memory) = start(vec![
-                at(3, 400),
-                asking("For what do you wish?"),
-                room(3, 12, 401, "", None),
-            ]);
-            let action = guarded_keys(keys, None, &[], &want);
-            let outcome = Executor::default().run(&mut term, &mut memory, &action);
-            (sent(&term), outcome.stop)
-        };
-        // The game waits for a command, not at the wish prompt: nothing is sent.
-        let (sent, stop) = elsewhere(&["For what do you wish"], b"wax candles\r");
-        assert!(sent.is_empty());
-        assert_eq!(
-            stop,
-            Stop::Elsewhere {
-                waiting: "play".to_owned(),
-                expected: "\"For what do you wish\"".to_owned(),
-                unsent: 12
-            }
-        );
-        // The map is where "play" expects them, so they go; the script's next screen is a prompt.
-        let (sent, stop) = elsewhere(&["play"], b"s");
-        assert_eq!(sent, ["s"]);
-        assert_eq!(stop, Stop::Prompt);
-    }
-
     /// A repeat's keys go in writes of up to its unit where the game waits at play, an Escape only at the start
     /// of one, so a `--More--` the search raised is paged before the Escape as it is for keys sent one by one.
     #[test]
@@ -2192,28 +1625,6 @@ mod tests {
         let action = guarded_keys(b"q", Some((b"ms\x1b", 2)), &[], &[]);
         Executor::default().run(&mut term, &mut memory, &action);
         assert_eq!(sent(&term), ["ms", " ", "\u{1b}ms", "\u{1b}", "q"]);
-    }
-
-    /// At the prompt it names, `at` sends the keys as any other send does.
-    #[test]
-    fn at_the_prompt_it_names_the_keys_are_typed() {
-        let (mut term, mut memory) = start(vec![
-            asking("For what do you wish?"),
-            room(3, 12, 401, "", None),
-        ]);
-        let want = ["For what do you wish".to_owned()];
-        let action = guarded_keys(b"7 blessed wax candles\r", None, &[], &want);
-        let outcome = Executor::default().run(&mut term, &mut memory, &action);
-        // The keys start with a digit, so a redraw follows the count they might have been.
-        assert_eq!(sent(&term), ["7 blessed wax candles\r", "\u{12}"]);
-        assert_eq!(
-            outcome.answered,
-            [answer(
-                "For what do you wish?",
-                "7 blessed wax candles\\r",
-                true
-            )]
-        );
     }
 
     /// A prompt the escape did close takes no second one.
@@ -2243,7 +1654,7 @@ mod tests {
         assert_eq!(sent(&term), [";", "@", "l", "."]);
         assert_eq!(
             outcome.answered,
-            [answer("Pick a monster, object or location.", "@l.", false)]
+            [answer("Pick a monster, object or location.", "@l.")]
         );
         assert_eq!(outcome.messages, ["d  a jackal (jackal)"]);
     }
@@ -2391,52 +1802,6 @@ mod tests {
     }
 
     #[test]
-    fn a_farlook_whose_prompt_reads_as_text_after_its_pick_is_closed_and_says_so() {
-        // After the cursor keys the position prompt is still the message line's last word, the screen reading as a
-        // text prompt: it is closed with an Escape and answered for, where it was left open for the next action.
-        let before = room(3, 12, 400, "", Some(4));
-        let misread = view(
-            &room_lines(3, 12, 400, "Pick a monster, object or location.", Some(4)),
-            0,
-            36,
-        );
-        assert_ne!(misread.phase(), Phase::Position);
-        let (mut term, mut memory) = start(vec![
-            before.clone(),
-            misread.clone(),
-            misread,
-            before.clone(),
-        ]);
-        let outcome =
-            Executor::default().run(&mut term, &mut memory, &farlook(&before, Pos::new(2, 4)));
-        assert_eq!(sent(&term), [";", "@l.", "\u{1b}"]);
-        assert_eq!(outcome.stop, Stop::Prompt);
-        assert_eq!(outcome.answered.len(), 1);
-        assert_eq!(
-            outcome.answered[0].prompt,
-            "Pick a monster, object or location."
-        );
-        assert!(
-            outcome.answered[0]
-                .key
-                .contains("closed the position prompt")
-        );
-        // A description the pick printed after the prompt on the same line is no open prompt.
-        let described = view(
-            &room_lines(
-                3,
-                12,
-                400,
-                "Pick a monster, object or location.  d  a jackal (jackal)",
-                Some(4),
-            ),
-            0,
-            36,
-        );
-        assert_eq!(left_open(&described), None);
-    }
-
-    #[test]
     fn a_farlook_left_at_its_position_prompt_is_cancelled() {
         let before = room(3, 12, 400, "", Some(4));
         let picking = room(3, 12, 400, "Pick a monster, object or location.", Some(4));
@@ -2513,44 +1878,6 @@ mod tests {
     }
 
     #[test]
-    fn the_end_of_the_game_is_paged_to_the_score_list_declining_disclosure() {
-        let (mut term, mut memory) = start(vec![
-            at(3, 400),
-            asking("You die...--More--"),
-            asking("Do you want your possessions identified? [ynq] (n)"),
-            asking("Do you want to see your attributes? [ynq] (n)"),
-            tombstone(),
-            blank_page(),
-            score_list(),
-        ]);
-        let outcome = Executor::default().run(&mut term, &mut memory, &search(5));
-        assert_eq!(sent(&term), ["ms", " ", "n", "n", " ", " "]);
-        assert_eq!(outcome.stop, Stop::GameOver);
-        assert_eq!(
-            outcome.answered,
-            [
-                answer(
-                    "Do you want your possessions identified? [ynq] (n)",
-                    "n",
-                    false
-                ),
-                answer("Do you want to see your attributes? [ynq] (n)", "n", false),
-            ]
-        );
-        assert_eq!(
-            outcome.messages.first().map(String::as_str),
-            Some("You die...")
-        );
-        assert_eq!(
-            memory.end().and_then(|end| end.death.as_deref()),
-            Some("killed by a jackal")
-        );
-        // On the last screen, paging again sends nothing.
-        let again = Executor::default().finish_game(&mut term, &mut memory);
-        assert_eq!((again.stop, term.sent.len()), (Stop::GameOver, 6));
-    }
-
-    #[test]
     fn keys_left_when_the_game_ends_are_not_sent_to_its_end() {
         let (mut term, mut memory) = start(vec![
             at(3, 400),
@@ -2597,5 +1924,387 @@ mod tests {
                 "  7 apples"
             ]
         );
+    }
+
+    /// Keys written for a prompt run as commands where that prompt never opened, so `at` says where they belong
+    /// and nothing is sent anywhere else: `z<wand><direction>` walked the hero two squares when the wand was
+    /// gone, and a `>` meant as a direction is the stairs.
+    #[test]
+    fn keys_are_sent_only_where_at_says_they_belong() {
+        let elsewhere = |want: &[&str], keys: &[u8]| {
+            let want: Vec<String> = want.iter().map(|t| (*t).to_string()).collect();
+            let (mut term, mut memory) = start(vec![
+                at(3, 400),
+                asking("For what do you wish?"),
+                room(3, 12, 401, "", None),
+            ]);
+            let action = guarded_keys(keys, None, &[], &want);
+            let outcome = Executor::default().run(&mut term, &mut memory, &action);
+            (sent(&term), outcome.stop)
+        };
+        // The game waits for a command, not at the wish prompt: nothing is sent.
+        let (sent, stop) = elsewhere(&["For what do you wish"], b"wax candles\r");
+        assert!(sent.is_empty());
+        assert_eq!(stop, Stop::Elsewhere);
+        // The map is where "play" expects them, so they go; the script's next screen is a prompt.
+        let (sent, stop) = elsewhere(&["play"], b"s");
+        assert_eq!(sent, ["s"]);
+        assert_eq!(stop, Stop::Prompt);
+    }
+
+    #[test]
+    fn sensed_monsters_never_end_a_walk_or_rest() {
+        let mut sensed = room_lines(4, 12, 401, "", None);
+        put(&mut sensed, (2, 7), 'I');
+        let mut warned = room_lines(5, 12, 402, "", None);
+        put(&mut warned, (2, 7), 'I');
+        put(&mut warned, (2, 9), '3');
+        let views = vec![
+            at(3, 400),
+            view(&sensed, 2, 4),
+            view(&warned, 2, 5),
+            at(6, 403),
+        ];
+        let (mut term, mut memory) = start(views);
+        let outcome = Executor::default().run(&mut term, &mut memory, &east(3));
+        assert_eq!(outcome.stop, Stop::Completed);
+    }
+
+    #[test]
+    fn a_monster_where_none_stood_ends_travel_even_beside_one_already_seen() {
+        let (mut term, mut memory) = start(vec![
+            room(3, 12, 400, "", Some(9)),
+            room(4, 12, 401, "", Some(5)),
+            at(5, 402),
+        ]);
+        let outcome = Executor::default().run(&mut term, &mut memory, &east(2));
+        assert_eq!(
+            (outcome.stop, outcome.changed),
+            (Stop::Changed, Changed::ENTITIES)
+        );
+        assert_eq!(sent(&term), ["ml"]);
+    }
+
+    #[test]
+    fn a_near_radius_lets_only_monsters_within_it_stop_an_action() {
+        let hero = Some(Pos::new(10, 40));
+        let none: [Entity; 0] = [];
+        let far = [dog(10, 50)];
+        // Without a radius a monster coming into view anywhere stops the action; within 3, only one that close.
+        assert!(arrival((&none, hero), (&far, hero), None));
+        assert!(!arrival((&none, hero), (&far, hero), Some(3)));
+        let close = [dog(12, 43)];
+        assert!(arrival((&none, hero), (&close, hero), Some(3)));
+        // A monster inside the radius that moves a square stays quiet; one that moves into it stops the action,
+        // though without a radius the same move is no arrival.
+        assert!(!arrival((&close, hero), (&[dog(11, 42)], hero), Some(3)));
+        assert!(arrival(
+            (&[dog(10, 44)], hero),
+            (&[dog(10, 43)], hero),
+            Some(3)
+        ));
+        assert!(!arrival(
+            (&[dog(10, 44)], hero),
+            (&[dog(10, 43)], hero),
+            None
+        ));
+        // The radius is measured from the hero at each step: a monster standing still that the hero walks up to.
+        let still = [dog(10, 45)];
+        assert!(arrival(
+            (&still, hero),
+            (&still, Some(Pos::new(10, 42))),
+            Some(3)
+        ));
+        assert!(!arrival((&still, hero), (&still, hero), Some(3)));
+    }
+
+    #[test]
+    fn changes_between_steps_end_travel() {
+        let cases = [
+            (room(4, 10, 401, "", None), Changed::STATUS),
+            (room(4, 12, 401, "", Some(7)), Changed::ENTITIES),
+            (
+                room(4, 12, 401, "You hear a sound.", None),
+                Changed::MESSAGE,
+            ),
+        ];
+        for (after, field) in cases {
+            let (mut term, mut memory) = start(vec![at(3, 400), after, at(5, 402)]);
+            let outcome = Executor::default().run(&mut term, &mut memory, &east(2));
+            assert_eq!(sent(&term), ["ml"]);
+            assert_eq!(outcome.stop, Stop::Changed);
+            assert_eq!(outcome.changed, field);
+        }
+    }
+
+    #[test]
+    fn a_refused_step_is_kept_out_of_later_routes() {
+        let cases = [
+            (hall((2, 2), 400, "You cannot get through.", None), true),
+            (hall((2, 2), 401, "You cannot get through.", None), false),
+            (hall((2, 2), 400, "", Some((3, 3))), false),
+        ];
+        for (after, refused) in cases {
+            let (mut term, mut memory) = start(vec![hall((2, 2), 400, "", None), after]);
+            let action = walk(Kind::Travel, 1, (3, 3), &[(3, 3)]);
+            let outcome = Executor::default().run(&mut term, &mut memory, &action);
+            assert_eq!(sent(&term), ["mn"]);
+            let expected = Stop::Refused;
+            assert_eq!(outcome.stop == expected, refused, "{:?}", outcome.stop);
+            let level = memory.current().expect("a level");
+            let mut paths = Paths::default();
+            level.paths(Pos::new(2, 2), &SquareSet::new(), Ground::Dry, &mut paths);
+            let length = if refused { 2 } else { 1 };
+            assert_eq!(paths.distance(Pos::new(3, 3)), Some(length));
+            // Where no route avoids it, a route still takes the refused step.
+            let mut occupied = SquareSet::new();
+            occupied.insert(Pos::new(2, 3));
+            occupied.insert(Pos::new(3, 2));
+            level.paths(Pos::new(2, 2), &occupied, Ground::Dry, &mut paths);
+            assert_eq!(paths.distance(Pos::new(3, 3)), Some(1));
+        }
+    }
+
+    #[test]
+    fn a_failed_step_is_refused_unchanged_or_interrupted() {
+        for kind in [Kind::Travel, Kind::Explore] {
+            let cases = [
+                (at(3, 400), Stop::Refused),
+                (
+                    room(3, 12, 401, "You cannot pass.", None),
+                    Stop::MovementInterrupted,
+                ),
+            ];
+            for (after, stop) in cases {
+                let (mut term, mut memory) = start(vec![at(3, 400), after, at(4, 402)]);
+                let action = walk(kind, 8, (2, 4), &[(2, 4)]);
+                let outcome = Executor::default().run(&mut term, &mut memory, &action);
+                assert_eq!(sent(&term), ["ml"], "{kind:?}");
+                assert_eq!((outcome.stop, outcome.steps), (stop, 1), "{kind:?}");
+            }
+        }
+        // A monster standing in the way leaves the screen as it was: no effect, and no refusal.
+        let blocked = room(3, 12, 400, "", Some(4));
+        let (mut term, mut memory) = start(vec![blocked.clone(), blocked]);
+        let outcome = Executor::default().run(&mut term, &mut memory, &east(1));
+        assert_eq!(outcome.stop, Stop::NoEffect);
+    }
+
+    #[test]
+    fn a_refused_wet_step_stops_at_once() {
+        let refusals = [
+            moat(4, 401, "You avoid stepping into the water."),
+            // The game took a turn and the hero stayed: still refused, and never tried again.
+            moat(4, 402, "Pardon me, kitten."),
+        ];
+        for refused in refusals {
+            let (mut term, mut memory) = start(vec![
+                moat(3, 400, ""),
+                moat(4, 401, ""),
+                refused,
+                moat(5, 403, ""),
+            ]);
+            let outcome = Executor::default().run(&mut term, &mut memory, &across_the_moat(true));
+            assert_eq!(sent(&term), ["ml", "ml"]);
+            let expected = Stop::Refused;
+            assert_eq!(outcome.stop, expected);
+            assert_eq!(outcome.steps, 2);
+            assert!(!outcome.messages.is_empty());
+            // The refusal is reported, not remembered: the next wet route takes the same step.
+            let level = memory.current().expect("a level");
+            let mut paths = Paths::default();
+            level.paths(Pos::new(2, 4), &SquareSet::new(), Ground::Wet, &mut paths);
+            let mut route = Vec::new();
+            assert!(paths.route(Pos::new(2, 7), &mut route));
+            assert_eq!(route.first(), Some(&Pos::new(2, 5)));
+            assert_eq!(paths.distance(Pos::new(2, 7)), Some(3));
+        }
+    }
+
+    #[test]
+    fn a_lava_walk_steps_into_lava_with_the_prefix_and_a_wet_walk_does_not() {
+        let screens = || {
+            (3..=7)
+                .map(|col| liquid(col, 397 + u32::from(col), "", Colour::Red))
+                .collect::<Vec<_>>()
+        };
+        let (mut term, mut memory) = start(screens());
+        assert!(memory.current().is_some_and(|l| l.lava(Pos::new(2, 5))));
+        let lava = Action {
+            lava: true,
+            ..across_the_moat(true)
+        };
+        let outcome = Executor::default().run(&mut term, &mut memory, &lava);
+        assert_eq!(sent(&term), ["ml", "ml", "ml", "ml"]);
+        assert_eq!(outcome.stop, Stop::Completed);
+        // A wet walk sends a step into lava bare, so the game's own check applies.
+        let (mut term, mut memory) = start(screens());
+        Executor::default().run(&mut term, &mut memory, &across_the_moat(true));
+        assert_eq!(sent(&term), ["ml", "l", "l", "ml"]);
+    }
+
+    #[test]
+    fn a_wet_walk_steps_into_water_with_the_prefix() {
+        let screens = || {
+            vec![
+                moat(3, 400, ""),
+                moat(4, 401, ""),
+                moat(5, 402, ""),
+                moat(6, 403, ""),
+                moat(7, 404, ""),
+            ]
+        };
+        let (mut term, mut memory) = start(screens());
+        assert!(memory.current().is_some_and(|l| l.water(Pos::new(2, 5))));
+        let outcome = Executor::default().run(&mut term, &mut memory, &across_the_moat(true));
+        assert_eq!(sent(&term), ["ml", "ml", "ml", "ml"]);
+        assert_eq!(outcome.stop, Stop::Completed);
+        assert_eq!(outcome.steps, 4);
+        // A dry walk sends a step into water bare, so the game's own check applies.
+        let (mut term, mut memory) = start(screens());
+        Executor::default().run(&mut term, &mut memory, &across_the_moat(false));
+        assert_eq!(sent(&term), ["ml", "l", "l", "ml"]);
+    }
+
+    #[test]
+    fn a_farlook_whose_prompt_reads_as_text_after_its_pick_is_closed() {
+        // After the cursor keys the position prompt is still the message line's last word, the screen reading as a
+        // text prompt: it is closed with an Escape, where it was left open for the next action.
+        let before = room(3, 12, 400, "", Some(4));
+        let misread = view(
+            &room_lines(3, 12, 400, "Pick a monster, object or location.", Some(4)),
+            0,
+            36,
+        );
+        assert_ne!(misread.phase(), Phase::Position);
+        let (mut term, mut memory) = start(vec![
+            before.clone(),
+            misread.clone(),
+            misread,
+            before.clone(),
+        ]);
+        let outcome =
+            Executor::default().run(&mut term, &mut memory, &farlook(&before, Pos::new(2, 4)));
+        assert_eq!(sent(&term), [";", "@l.", "\u{1b}"]);
+        assert_eq!(outcome.stop, Stop::Prompt);
+        // A description the pick printed after the prompt on the same line is no open prompt.
+        let described = view(
+            &room_lines(
+                3,
+                12,
+                400,
+                "Pick a monster, object or location.  d  a jackal (jackal)",
+                Some(4),
+            ),
+            0,
+            36,
+        );
+        assert!(!left_open(&described));
+    }
+
+    #[test]
+    fn the_end_of_the_game_is_paged_to_the_score_list_declining_disclosure() {
+        let (mut term, mut memory) = start(vec![
+            at(3, 400),
+            asking("You die...--More--"),
+            asking("Do you want your possessions identified? [ynq] (n)"),
+            asking("Do you want to see your attributes? [ynq] (n)"),
+            tombstone(),
+            blank_page(),
+            score_list(),
+        ]);
+        let outcome = Executor::default().run(&mut term, &mut memory, &search(5));
+        assert_eq!(sent(&term), ["ms", " ", "n", "n", " ", " "]);
+        assert_eq!(outcome.stop, Stop::GameOver);
+        assert_eq!(
+            outcome.answered,
+            [
+                answer("Do you want your possessions identified? [ynq] (n)", "n"),
+                answer("Do you want to see your attributes? [ynq] (n)", "n"),
+            ]
+        );
+        assert_eq!(
+            outcome.messages.first().map(String::as_str),
+            Some("You die...")
+        );
+        assert_eq!(
+            memory.end().and_then(|end| end.death.as_deref()),
+            Some("killed by a jackal")
+        );
+        // On the last screen, paging again sends nothing.
+        let again = Executor::default().finish_game(&mut term, &mut memory);
+        assert_eq!((again.stop, term.sent.len()), (Stop::GameOver, 6));
+    }
+
+    /// At the prompt it names, `at` sends the keys as any other send does.
+    #[test]
+    fn at_the_prompt_it_names_the_keys_are_typed() {
+        let (mut term, mut memory) = start(vec![
+            asking("For what do you wish?"),
+            room(3, 12, 401, "", None),
+        ]);
+        let want = ["For what do you wish".to_owned()];
+        let action = guarded_keys(b"7 blessed wax candles\r", None, &[], &want);
+        let outcome = Executor::default().run(&mut term, &mut memory, &action);
+        // The keys start with a digit, so a redraw follows the count they might have been.
+        assert_eq!(sent(&term), ["7 blessed wax candles\r", "\u{12}"]);
+        assert_eq!(
+            outcome.answered,
+            [answer("For what do you wish?", "7 blessed wax candles\\r")]
+        );
+    }
+
+    /// A `--More--` drops every key but space, return and escape, so the keys behind one wait for its page to
+    /// be dismissed instead of being typed into it: `7 blessed wax candles` reached a game as `wax candles`
+    /// because the pages before the wish's question took `7 ` and `blessed `.
+    #[test]
+    fn keys_wait_for_a_page_instead_of_being_typed_into_it() {
+        let (mut term, mut memory) = start(vec![
+            at(3, 400),
+            asking("You feel a strange vibration beneath you.--More--"),
+            asking("You may wish for an object.--More--"),
+            asking("For what do you wish?"),
+            room(3, 12, 401, "", None),
+        ]);
+        let outcome =
+            Executor::default().run(&mut term, &mut memory, &keys(b"q7 blessed wax candles\r"));
+        assert_eq!(sent(&term), ["q", " ", " ", "7 blessed wax candles\r"]);
+        assert_eq!(
+            outcome.answered,
+            [answer("For what do you wish?", "7 blessed wax candles\\r")]
+        );
+        assert_eq!(
+            outcome.messages,
+            [
+                "You feel a strange vibration beneath you.",
+                "You may wish for an object."
+            ]
+        );
+        assert_eq!((outcome.stop, outcome.steps), (Stop::Completed, 23));
+    }
+
+    #[test]
+    fn keys_record_every_prompt_they_pass() {
+        let (mut term, mut memory) = start(vec![
+            at(3, 400),
+            asking("What do you want to write with? [- a or ?*]"),
+            asking("You write in the dust with your fingertip.--More--"),
+            asking("What do you want to write in the dust here?"),
+            room(3, 12, 401, "", None),
+        ]);
+        let outcome = Executor::default().run(&mut term, &mut memory, &keys(b"E-Elbereth\r"));
+        assert_eq!(sent(&term), ["E", "-", " ", "Elbereth\r"]);
+        assert_eq!(
+            outcome.answered,
+            [
+                answer("What do you want to write with? [- a or ?*]", "-"),
+                answer("What do you want to write in the dust here?", "Elbereth\\r"),
+            ]
+        );
+        assert_eq!(
+            outcome.messages,
+            ["You write in the dust with your fingertip."]
+        );
+        assert_eq!((outcome.stop, outcome.steps), (Stop::Completed, 11));
     }
 }

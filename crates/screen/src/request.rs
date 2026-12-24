@@ -4,7 +4,7 @@
 //! - `send`: types `keys`, in the escape syntax `\e \r \n \t \\ \xHH`, after those of
 //!   `repeat` `{"keys": str, "times": n}`. They stop before a prompt that holds a text of `guard`, and none is typed
 //!   where the game waits at none of `at`.
-//! - `go`: walks to `target`: `x,y`, a map glyph, a feature such as `altar`, or `frontier`. `ground` is what the
+//! - `go`: walks to `target`, `x,y`. `ground` is what the
 //!   route may enter: `dry`, `wet`, `lava` or `inland`; `avoid` lists squares it keeps out of.
 //! - `steps`: walks the direction `keys` one by one, seen or not.
 //! - `rest`: searches up to `count` times.
@@ -24,12 +24,10 @@ use crate::link::{Term, Wire};
 use crate::play::{
     KEYS_MAX, LEGS_MAX, Play, REPEAT_KEYS_MAX, REPEAT_MAX, REST_MAX, STEPS_MAX, SWINGS_MAX,
 };
-use crate::types::{ExitCode, MAP_SQUARES, Pos, Reply, SquareSet, unescape};
+use crate::types::{ExitCode, Pos, Reply, SquareSet, unescape};
 
 /// Longest request line accepted, in bytes: room for a `go` that avoids every square of the map.
 const REQUEST_MAX: usize = 32768;
-/// Longest `go` target, in bytes.
-pub const TARGET_MAX: usize = 64;
 /// Most guard texts one `send` takes, and the longest one, in bytes.
 pub const GUARDS_MAX: usize = 16;
 pub const GUARD_MAX: usize = 80;
@@ -39,9 +37,6 @@ pub const HP_MAX: u32 = 9999;
 pub const DIRECTIONS: &str = "hjklyubn";
 /// Largest `near` radius, in squares: the map's width.
 pub const NEAR_MAX: u8 = 80;
-/// Most squares one `go` may be told to avoid: every square of the map, since a caller may name every square of a
-/// level's lava.
-pub const AVOID_MAX: usize = MAP_SQUARES;
 /// Longest one command keeps sending to the game; past it the command stops short.
 pub const COMMAND_TIME: Duration = Duration::from_secs(60);
 
@@ -84,23 +79,19 @@ impl Cmd {
     }
 }
 
-/// The squares `avoid` names, each `x,y` on the map, as a set. An empty list is an empty set; a square off the
-/// map or a word that is no `x,y` is refused, since a caller that meant to keep the hero out of somewhere should
-/// hear that it did not.
+/// A square written `x,y`.
+fn square(s: &str) -> Result<Pos, String> {
+    s.split_once(',')
+        .and_then(|(x, y)| Some(Pos::new(y.parse().ok()?, x.parse().ok()?)))
+        .filter(|p| p.on_map())
+        .ok_or_else(|| format!("{s:?} is no square x,y on the map"))
+}
+
+/// The squares `avoid` names.
 fn avoided(squares: &[String]) -> Result<SquareSet, String> {
-    if squares.len() > AVOID_MAX {
-        return Err(format!("avoid takes at most {AVOID_MAX} squares"));
-    }
     let mut out = SquareSet::new();
-    for square in squares {
-        let bad = || format!("avoid takes squares as x,y on the map; {square:?} is not one");
-        let (x, y) = square.split_once(',').ok_or_else(bad)?;
-        let number = |s: &str| s.trim().parse::<u8>().ok();
-        let pos = Pos::new(number(y).ok_or_else(bad)?, number(x).ok_or_else(bad)?);
-        if !pos.on_map() {
-            return Err(bad());
-        }
-        out.insert(pos);
+    for s in squares {
+        out.insert(square(s)?);
     }
     Ok(out)
 }
@@ -156,7 +147,7 @@ pub enum Checked<'a> {
         at: &'a [String],
     },
     Go {
-        target: &'a str,
+        target: Pos,
         ground: Ground,
         near: Option<u8>,
         avoid: SquareSet,
@@ -257,17 +248,12 @@ pub fn check(request: &Request) -> Result<Checked<'_>, String> {
                 at,
             })
         }
-        Cmd::Go => match request.target.as_deref().map(str::trim) {
-            Some(target) if (1..=TARGET_MAX).contains(&target.len()) => Ok(Checked::Go {
-                target,
-                ground: request.ground.unwrap_or_default(),
-                near,
-                avoid: avoided(request.avoid.as_deref().unwrap_or_default())?,
-            }),
-            _ => Err(format!(
-                "go takes a target of 1 to {TARGET_MAX} bytes: x,y, a map glyph, a feature or frontier"
-            )),
-        },
+        Cmd::Go => Ok(Checked::Go {
+            target: square(request.target.as_deref().unwrap_or_default())?,
+            ground: request.ground.unwrap_or_default(),
+            near,
+            avoid: avoided(request.avoid.as_deref().unwrap_or_default())?,
+        }),
         Cmd::Steps => match request.keys.as_deref() {
             Some(keys)
                 if (1..=STEPS_MAX as usize).contains(&keys.len())
@@ -367,7 +353,6 @@ pub fn parse_request(line: &[u8]) -> Result<Request, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::{COLS, MAP_ROWS};
 
     fn read(text: &str) -> Result<Request, String> {
         parse_request(text.as_bytes())
@@ -395,49 +380,6 @@ mod tests {
             (Some(">"), Some(Ground::Inland))
         );
         assert!(read("{\"cmd\":\"go\",\"target\":\">\",\"ground\":\"deep\"}").is_err());
-    }
-
-    /// A `go` may avoid every square of the map in one request: a caller names a whole level's lava. With 200 of
-    /// them, all far from the room but the square straight between the hero and its target, the walk still routes,
-    /// around that square.
-    #[test]
-    fn a_go_avoids_as_many_squares_as_the_map_has() {
-        let line = |squares: &[String]| {
-            format!(
-                "{{\"cmd\":\"go\",\"target\":\"1,3\",\"ground\":\"lava\",\"avoid\":{}}}\n",
-                serde_json::to_string(squares).unwrap()
-            )
-        };
-        let mut wall: Vec<String> = (10..20)
-            .flat_map(|y| (0..20).map(move |x| format!("{x},{y}")))
-            .take(199)
-            .collect();
-        wall.push("2,3".to_owned());
-        let go = read(&line(&wall)).unwrap();
-        let Ok(Checked::Go { avoid, .. }) = check(&go) else {
-            panic!("200 squares refused: {:?}", check(&go).err());
-        };
-        assert_eq!(avoid.len(), 200);
-        let room = crate::testkit::map("", &["", " .......", " ..@....", " ......."], 3, 3);
-        let mut play = Play::new(crate::testkit::ScriptedTerm::new(vec![room]));
-        let reply = play.go("1,3", Ground::Lava, None, &avoid);
-        let first = play.term_mut().sent.first().cloned().unwrap_or_default();
-        assert!(
-            first == b"my" || first == b"mb",
-            "first step {:?}; want round 2,3: {}",
-            String::from_utf8_lossy(&first),
-            reply.text
-        );
-        // Every square of the map fits one request line, and one more is refused.
-        let mut map: Vec<String> = (1..=MAP_ROWS)
-            .flat_map(|y| (0..COLS).map(move |x| format!("{x},{y}")))
-            .collect();
-        assert_eq!(map.len(), MAP_SQUARES);
-        let go = read(&line(&map)).unwrap();
-        assert!(matches!(check(&go), Ok(Checked::Go { avoid, .. }) if avoid.len() == MAP_SQUARES));
-        map.push("1,1".to_owned());
-        let go = read(&line(&map)).unwrap();
-        assert!(check(&go).unwrap_err().contains("at most 1680 squares"));
     }
 
     #[test]
@@ -589,7 +531,7 @@ mod tests {
         assert!(matches!(
             check(&go),
             Ok(Checked::Go {
-                target: "23,3",
+                target: Pos { y: 3, x: 23 },
                 ground: Ground::Dry,
                 near: None,
                 ..
@@ -601,8 +543,9 @@ mod tests {
         }
         go.target = None;
         assert!(check(&go).is_err());
-        go.target = Some("x".repeat(TARGET_MAX + 1));
+        go.target = Some("99,1".to_owned());
         assert!(check(&go).is_err());
+        go.target = Some("1,1".to_owned());
         go.count = Some(1);
         assert_eq!(
             check(&go).unwrap_err(),

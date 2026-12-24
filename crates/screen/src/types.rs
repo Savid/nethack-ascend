@@ -300,8 +300,6 @@ impl Reply {
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Facts {
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub dlvl: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub turn: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hp: Option<i32>,
@@ -312,8 +310,6 @@ pub struct Facts {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ac: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub hunger: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub pos: Option<Pos>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub here: Option<String>,
@@ -322,14 +318,6 @@ pub struct Facts {
     pub msgs: Vec<String>,
     pub monsters: Vec<Monster>,
     pub items: Vec<Place>,
-    pub seen: Vec<Place>,
-    pub frontier: Vec<Frontier>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub stairs_down: Option<Pos>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub stairs_up: Option<Pos>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub inventory: Option<Inventory>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub report: Option<Report>,
     pub answered: Vec<Answered>,
@@ -346,48 +334,21 @@ pub struct Monster {
     pub glyph: char,
     pub x: u8,
     pub y: u8,
-    /// King-move distance from the hero.
-    pub dist: u8,
-    /// The turn the name was looked up, when that was an earlier turn.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub looked_turn: Option<u32>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pet: bool,
 }
 
-/// A remembered feature, door or item and how a route reaches it.
+/// An item and how a route reaches it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Place {
     pub glyph: char,
-    /// What it is, such as `down stairs` or `door`; empty for a plain item.
-    pub label: String,
+    /// `statue`, or empty.
+    pub label: &'static str,
     pub x: u8,
     pub y: u8,
     /// Route length in steps; `None` when no route avoids monsters.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub steps: Option<u32>,
-    /// A route exists over terrain but monsters block it.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub blocked: bool,
-    /// With no route, the closed door it lies behind: the nearest on the edge of the area routes from it reach.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub behind: Option<Pos>,
-}
-
-/// A frontier square: reachable known ground beside unexplored squares.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Frontier {
-    pub x: u8,
-    pub y: u8,
-    pub steps: u32,
-}
-
-/// An inventory menu as the game last showed it, and the turn it showed it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
-pub struct Inventory {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub turn: Option<u32>,
-    pub lines: Vec<String>,
 }
 
 /// The end-of-game text: the tombstone or final line naming how the game ended, and every end-of-game line.
@@ -398,62 +359,17 @@ pub struct End {
     pub lines: Vec<String>,
 }
 
-/// How a `send`, `go` or `rest` went.
+/// How a command went.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Report {
-    /// The command as labelled in the text, such as `go >` or `rest 20`.
-    pub verb: String,
     pub done: bool,
-    /// Why it stopped short, one phrase per reason.
-    pub stopped: Vec<String>,
     /// Whether the game would not let the hero take a step.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub refused: bool,
     /// Steps, searches, attacks or keys executed.
     pub steps: u32,
-    /// For `explore`, the legs walked.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub legs: Option<u32>,
-    /// For a `go` over `wet` ground, the steps sent into water.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub wet: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turns: Option<i64>,
-    /// For `rest`, when the turn counter was shown before and after it: the searches after which it read as before.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub no_time: Option<u32>,
-    /// What the screen showed with those searches, one entry per distinct answer in the order first seen.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub no_time_why: Vec<NoTime>,
-    /// A failure that ended the command, such as a closed terminal.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-}
-
-/// What the screen showed with a search after which the turn counter read as before.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-pub enum NoTimeWhy {
-    /// The game wrote a message.
-    #[serde(rename = "message")]
-    Message,
-    /// A prompt opened.
-    #[serde(rename = "prompt")]
-    Prompt,
-    /// Nothing on the screen changed.
-    #[serde(rename = "screen unchanged")]
-    Screen,
-    /// The screen changed, with no message or prompt, but the turn counter did not.
-    #[serde(rename = "turn counter unchanged")]
-    Turn,
-}
-
-/// Searches of a rest that took no game time with one answer on screen, and the message or prompt text.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct NoTime {
-    pub searches: u32,
-    pub why: NoTimeWhy,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
 }
 
 /// A prompt that sent keys passed, and the key that answered it in escape syntax.
@@ -461,9 +377,6 @@ pub struct NoTime {
 pub struct Answered {
     pub prompt: String,
     pub key: String,
-    /// The prompt takes free text, so the keys after it were typed into it.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub text_entry: bool,
 }
 
 /// The named key escapes: `\e \r \n \t \\`, with the byte each stands for.

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BinaryHeap};
 use serde::Deserialize;
 
 use crate::glyphs::{
-    BLIND, Base, HALLU, Shade, feature_name, find_word, is_corridor_engraving, is_engraving_text,
+    BLIND, Base, Shade, feature_name, find_word, is_corridor_engraving, is_engraving_text,
     is_floor_engraving, is_item, is_monster, is_warning, is_word, liquid_name, shade, trap_kind,
 };
 use crate::screen::View;
@@ -31,17 +31,6 @@ pub enum Ground {
     Wet,
     Lava,
     Inland,
-}
-
-/// Sea-monster sightings remembered per level; the oldest is forgotten beyond this.
-pub const SIGHTINGS: usize = 6;
-
-/// A sea monster (`;`) the screen showed: its square, colour and the turn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Sighting {
-    pub pos: Pos,
-    pub shade: Shade,
-    pub turn: Option<u32>,
 }
 
 /// What a `+` is: a closed door and a spellbook are both drawn `+`.
@@ -212,8 +201,6 @@ pub struct Level {
     /// Monster glyphs a farlook named as statues, with the colour shown.
     pub statues: BTreeMap<Pos, (char, Shade)>,
     pub underfoot: BTreeMap<Pos, Underfoot>,
-    /// The last `SIGHTINGS` sea monsters seen, one per square, oldest first.
-    pub sightings: Vec<Sighting>,
     /// Refused steps as (square, direction key), oldest first, and the squares they start from.
     refused: Vec<(Pos, u8)>,
     refused_from: SquareSet,
@@ -239,7 +226,6 @@ impl Level {
             trap_kinds: BTreeMap::new(),
             statues: BTreeMap::new(),
             underfoot: BTreeMap::new(),
-            sightings: Vec::with_capacity(SIGHTINGS + 1),
             refused: Vec::with_capacity(REFUSED_STEPS + 1),
             refused_from: SquareSet::new(),
         }
@@ -275,11 +261,9 @@ impl Level {
 
     /// Takes in every map square of a screen in normal play: terrain, objects, doors, engravings and the hero's
     /// square. A remembered trap whose square the screen shows with other terrain is forgotten, with its name and
-    /// the notes underfoot that describe it: the game draws every trap it has seen. A sea monster
-    /// shown while the hero is neither blind nor hallucinating is a sighting.
+    /// the notes underfoot that describe it: the game draws every trap it has seen.
     pub fn observe(&mut self, view: &View) {
         let blind = view.cond.contains(BLIND);
-        let sighted = !blind && !view.cond.contains(HALLU);
         self.monsters.clear();
         for i in 0..MAP_SQUARES {
             let p = Pos::from_index(i);
@@ -302,18 +286,6 @@ impl Level {
                 // A monster sensed while blind does not show its square.
                 if !blind {
                     self.seen.insert(p);
-                }
-                if ch == ';' && sighted {
-                    self.sightings.retain(|s| s.pos != p);
-                    let turn = view.status.turn;
-                    self.sightings.push(Sighting {
-                        pos: p,
-                        shade: colour,
-                        turn,
-                    });
-                    if self.sightings.len() > SIGHTINGS {
-                        self.sightings.remove(0);
-                    }
                 }
                 continue;
             }
@@ -643,23 +615,6 @@ impl Level {
         }
     }
 
-    /// The closed door nearest `hero` on the edge of the area that routes over remembered terrain reach from
-    /// `goal`, searched into `paths`: the door a square no route reaches lies behind. `None` when no closed door
-    /// edges that area.
-    pub fn behind(&self, goal: Pos, hero: Pos, paths: &mut Paths) -> Option<Pos> {
-        self.paths(goal, &SquareSet::new(), Ground::Dry, paths);
-        let mut door: Option<Pos> = None;
-        for p in paths.reached().iter() {
-            for (key, q) in p.neighbours() {
-                let nearer = door.is_none_or(|d| q.chebyshev(hero) < d.chebyshev(hero));
-                if cardinal(key) && self.terrain(q) == Some('+') && nearer {
-                    door = Some(q);
-                }
-            }
-        }
-        door
-    }
-
     /// A square that never showed a glyph and that the hero never stood beside.
     ///
     /// Standing on a square shows all of its neighbours; one still blank afterwards is solid rock.
@@ -693,34 +648,10 @@ impl Level {
         self.frontier_in(p, false)
     }
 
-    /// `frontier`, or one beside a square that showed only a monster: the frontier `frontier_targets` falls back
-    /// on.
-    pub fn frontier_sensed(&self, p: Pos) -> bool {
-        self.frontier_in(p, true)
-    }
-
     fn frontier_in(&self, p: Pos, sensed: bool) -> bool {
         !self.visits.contains_key(&p)
             && p.neighbours()
                 .any(|(key, q)| cardinal(key) && self.unknown_in(q, sensed))
-    }
-
-    /// The unexplored squares beside remembered ground, nearest `from` first, at most `most`, written into `out`,
-    /// each with whether only a monster showed there: what an exploration that found no frontier to reach still
-    /// counts as unexplored.
-    pub fn unexplored(&self, from: Pos, most: usize, out: &mut Vec<(Pos, bool)>) {
-        out.clear();
-        for i in 0..MAP_SQUARES {
-            let q = Pos::from_index(i);
-            if self.unknown_in(q, true)
-                && q.neighbours()
-                    .any(|(key, n)| cardinal(key) && self.passable(n))
-            {
-                out.push((q, self.sensed(q)));
-            }
-        }
-        out.sort_unstable_by_key(|&(q, _)| (q.chebyshev(from), q));
-        out.truncate(most);
     }
 
     /// For each connected group of reachable frontier squares, its target and route length, nearest group first,
@@ -872,7 +803,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
-    use crate::glyphs::conditions;
+
     use crate::screen::Status;
     use crate::testkit::{STATUS1, STATUS2, grid, screen};
     use crate::types::{Cell, Colour, Grid};
@@ -1054,28 +985,6 @@ mod tests {
     }
 
     #[test]
-    fn a_square_only_a_monster_showed_on_falls_back_into_the_frontier() {
-        // A walled passage whose ground shows to 2,6; a telepathic hero sees a monster at 2,7, past the ground it
-        // has seen. While it stands there, the square is no way on.
-        let mut level = observed(&map(&["  -------", "  |@...d", "  -------"]), 2, 3);
-        assert!(level.seen.contains(at(2, 7)) && level.terrain(at(2, 7)).is_none());
-        assert_eq!(frontier(&level, at(2, 3)), []);
-        // It moves on and the screen shows the square blank again: it never showed its ground, so the passage
-        // goes on there.
-        level.observe(&view_at(
-            &map(&["  -------", "  |@...", "  -------"]),
-            2,
-            3,
-            401,
-        ));
-        assert!(level.sensed(at(2, 7)) && !level.unknown(at(2, 7)));
-        assert_eq!(frontier(&level, at(2, 3)), [(at(2, 6), 3)]);
-        let mut left = Vec::new();
-        level.unexplored(at(2, 3), 4, &mut left);
-        assert_eq!(left, [(at(2, 7), true)]);
-    }
-
-    #[test]
     fn frontier_picks_each_groups_farthest_square_nearest_group_first() {
         let level = observed(&map(&["", "   @#####"]), 2, 3);
         assert_eq!(frontier(&level, at(2, 3)), [(at(2, 8), 5)]);
@@ -1215,36 +1124,6 @@ mod tests {
         let level = observed(&g, 2, 2);
         let inland = route_on(Ground::Inland, &level, at(2, 2), at(5, 7), &[]).unwrap_or_default();
         assert_eq!(inland.len(), 5);
-    }
-
-    #[test]
-    fn sea_monsters_shown_are_remembered_one_per_square_newest_last() {
-        let mut level = Level::new(1, "Dlvl:3");
-        let mut seen = |x: u8, turn: u32, cond: &str| {
-            let mut g = map(&[" -------------- ", " |@...........| ", " -------------- "]);
-            g.cells[2][usize::from(x)].ch = ';';
-            paint(&mut g, 2, usize::from(x), Colour::Blue, false);
-            let mut view = view_at(&g, 2, 2, turn);
-            view.cond = conditions(cond);
-            level.observe(&view);
-            level
-                .sightings
-                .iter()
-                .map(|s| (s.pos.x, s.turn))
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(seen(5, 400, ""), [(5, Some(400))]);
-        assert_eq!(seen(6, 401, ""), [(5, Some(400)), (6, Some(401))]);
-        assert_eq!(seen(5, 402, ""), [(6, Some(401)), (5, Some(402))]);
-        // Hallucination and blindness show no sighting.
-        assert_eq!(seen(7, 403, "Hallu").len(), 2);
-        assert_eq!(seen(7, 404, "Blind").len(), 2);
-        for x in 7..=12 {
-            seen(x, 400 + u32::from(x), "");
-        }
-        let kept: Vec<u8> = level.sightings.iter().map(|s| s.pos.x).collect();
-        assert_eq!(kept, [7, 8, 9, 10, 11, 12]);
-        assert_eq!(level.sightings[0].shade, shade(Colour::Blue, false));
     }
 
     #[test]
@@ -1684,5 +1563,24 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_square_only_a_monster_showed_on_falls_back_into_the_frontier() {
+        // A walled passage whose ground shows to 2,6; a telepathic hero sees a monster at 2,7, past the ground it
+        // has seen. While it stands there, the square is no way on.
+        let mut level = observed(&map(&["  -------", "  |@...d", "  -------"]), 2, 3);
+        assert!(level.seen.contains(at(2, 7)) && level.terrain(at(2, 7)).is_none());
+        assert_eq!(frontier(&level, at(2, 3)), []);
+        // It moves on and the screen shows the square blank again: it never showed its ground, so the passage
+        // goes on there.
+        level.observe(&view_at(
+            &map(&["  -------", "  |@...", "  -------"]),
+            2,
+            3,
+            401,
+        ));
+        assert!(level.sensed(at(2, 7)) && !level.unknown(at(2, 7)));
+        assert_eq!(frontier(&level, at(2, 3)), [(at(2, 6), 3)]);
     }
 }

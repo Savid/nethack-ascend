@@ -282,7 +282,7 @@ pub async fn play(game: rules::Game<State>, ask: Ask, new: bool) -> Turn<State> 
     let mut decided = (after.ruleset.next)(&after, Some(&came));
     // A move that passed no time and shows nothing new would do the same again.
     let waited = silent || came == Err(Stop::Alone.into());
-    if !waited && passed == 0 && after.view.text == before.view.text && matches!(decided, Decision::Play(_)) {
+    if !waited && passed == 0 && after.view.same(&before.view) && matches!(decided, Decision::Play(_)) {
         decided = Decision::Stuck(Why::NoProgress);
     }
     let end = match &came {
@@ -432,7 +432,13 @@ async fn slip(g: &mut Game, times: u16) -> Result<bool, Halt> {
     let (open, named) = (format!("Ci{letter}"), format!(r"{name}\r\e\e"));
     g.replay(vec![typed(open.clone())]).await?;
     // In the whole reply: a question that fills the terminal's line is told of as a message, and not as the prompt.
-    let asked = g.state.view.text.replace('\n', "").contains("want to name this");
+    let view = &g.state.view;
+    let said = [
+        view.text.replace('\n', ""),
+        view.messages.concat(),
+        view.prompt.clone().unwrap_or_default(),
+    ];
+    let asked = said.iter().any(|s| s.contains("want to name this"));
     if !asked {
         g.replay(vec![typed(r"\e\e".to_owned())]).await?;
         return Ok(false);

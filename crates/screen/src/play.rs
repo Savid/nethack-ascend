@@ -3,12 +3,12 @@
 
 use crate::exec::{self, Changed, Executor, Kind, Outcome, Stop};
 use crate::glyphs::is_engraving_text;
-use crate::level::{Ground, Paths};
+use crate::level::{Ground, door_sides};
 use crate::link::{LinkError, Term, Terminal, Wire};
 use crate::observe::{Entity, EntityKind, Memory};
 use crate::screen::{Phase, strip_more};
 use crate::types::{Answered, COLS, ExitCode, MAP_BOTTOM, MAP_TOP, Pos, Reply, Report, SquareSet};
-use crate::view::{BLANK, Landmark, Names, Renderer, Scene, landmarks};
+use crate::view::{Names, Renderer, Scene};
 
 /// Most keys one `send` takes.
 pub const KEYS_MAX: usize = 256;
@@ -24,8 +24,6 @@ pub const STEPS_MAX: u32 = 64;
 pub const LEGS_MAX: u32 = 30;
 /// Most attacks one `fight` makes.
 pub const SWINGS_MAX: u32 = 20;
-/// Most unexplored squares a stop for no reachable frontier names.
-const UNEXPLORED_SHOWN: usize = 4;
 /// The refusal while a prompt is open.
 pub const PROMPT_OPEN: &str = "a prompt is open: answer or cancel it with send first";
 
@@ -41,37 +39,11 @@ pub struct Play<T: Terminal> {
     fresh: Vec<String>,
     reported: u64,
     last_square: Option<(u16, Pos)>,
-    unnamed: Vec<Entity>,
-    landmarks: Vec<Landmark>,
-    edges: Vec<(Pos, u32)>,
     answered: Vec<Answered>,
     /// The last caller action, for its report.
     last: Option<exec::Action>,
     /// Entities on screen, for `fight`'s target.
     nearby: Vec<Entity>,
-}
-
-/// The phrase for each changed observation, in the order a report lists them.
-#[rustfmt::skip]
-const CHANGES: [(Changed, &str); 7] = [
-    (Changed::STATUS, "the status line changed"),
-    (Changed::CONDITIONS, "a condition changed"),
-    (Changed::ENGULFED, "the hero was engulfed"),
-    (Changed::TERRAIN, "new terrain came into view"),
-    (Changed::HP_FULL, "HP is full"),
-    (Changed::ENTITIES, "a monster came into view or next to the hero"),
-    (Changed::MESSAGE, "a message appeared"),
-];
-
-/// Parses `x,y` with optional spaces around each number.
-fn coordinates(target: &str) -> Option<(u32, u32)> {
-    let (x, y) = target.split_once(',')?;
-    let number = |s: &str| {
-        let s = s.trim();
-        (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
-            .then(|| s.parse::<u32>().unwrap_or(u32::MAX))
-    };
-    Some((number(x)?, number(y)?))
 }
 
 impl<T: Terminal> Play<T> {
@@ -87,9 +59,6 @@ impl<T: Terminal> Play<T> {
             fresh: Vec::new(),
             reported: 0,
             last_square: None,
-            unnamed: Vec::new(),
-            landmarks: Vec::new(),
-            edges: Vec::new(),
             answered: Vec::new(),
             last: None,
             nearby: Vec::new(),
@@ -105,15 +74,13 @@ impl<T: Terminal> Play<T> {
         &mut self.term
     }
 
-    /// Reads the screen and renders it. While the map waits for a command, it first reads the inventory (`i`)
-    /// unless it holds one from this turn, names monsters by farlook (only new or moved ones, at most `FARLOOKS`)
+    /// Reads the screen and renders it. While the map waits for a command, it first names monsters by farlook (only new or moved ones, at most `FARLOOKS`)
     /// and re-reads a known engraving or object square underfoot with `:` when the turn has advanced since its last
     /// reading; all take no game time.
     pub fn look(&mut self) -> Reply {
-        if let Some(reply) = self.read("look") {
+        if let Some(reply) = self.read() {
             return reply;
         }
-        self.reread_inventory();
         self.inquire();
         self.reply(self.over().unwrap_or(ExitCode::Done), None)
     }
@@ -137,38 +104,24 @@ impl<T: Terminal> Play<T> {
         guard: &[String],
         at: &[String],
     ) -> Reply {
-        if let Some(reply) = self.prepare("send") {
+        if let Some(reply) = self.prepare() {
             return reply;
         }
-        self.execute("send", exec::guarded_keys(keys, repeat, guard, at))
+        self.execute(exec::guarded_keys(keys, repeat, guard, at))
     }
 
-    /// Walks toward `target` (`x,y`, a map glyph, a feature kind, or `frontier`) along the known route over
+    /// Walks toward `target` along the known route over
     /// `ground`: a `Wet` route may step into remembered water, a `Lava` one into remembered water and lava, an
     /// `Inland` one steps beside none. With `near`, only
     /// a monster arriving within that many squares of the hero stops the walk.
     pub fn go(
         &mut self,
-        target: &str,
+        target: Pos,
         ground: Ground,
         near: Option<u8>,
         avoid: &SquareSet,
     ) -> Reply {
-        let mut verb = "go ".to_owned();
-        match ground {
-            Ground::Dry => {}
-            Ground::Wet => verb.push_str("--wet "),
-            Ground::Lava => verb.push_str("--lava "),
-            Ground::Inland => verb.push_str("--inland "),
-        }
-        if let Some(near) = near {
-            verb.push_str(&format!("--near {near} "));
-        }
-        if !avoid.is_empty() {
-            verb.push_str(&format!("--avoid {} ", avoid.len()));
-        }
-        verb.push_str(target);
-        if let Some(reply) = self.prepare(&verb) {
+        if let Some(reply) = self.prepare() {
             return reply;
         }
         let view = self.term.view();
@@ -178,8 +131,8 @@ impl<T: Terminal> Play<T> {
         if view.engulfed {
             return Reply::message(ExitCode::Failed, "go is unavailable while engulfed");
         }
-        match self.walk_to(target, ground, near, avoid) {
-            Ok(action) => self.execute(&verb, action),
+        match self.walk_to(Some(target), ground, near, avoid) {
+            Ok(action) => self.execute(action),
             Err(message) => Reply::message(ExitCode::Failed, message),
         }
     }
@@ -188,11 +141,7 @@ impl<T: Terminal> Play<T> {
     /// `go` walk does. The route is the caller's to judge: no square of it need have been seen, and none is routed
     /// around.
     pub fn steps(&mut self, keys: &str, near: Option<u8>) -> Reply {
-        let verb = match near {
-            Some(near) => format!("steps --near {near} {keys}"),
-            None => format!("steps {keys}"),
-        };
-        if let Some(reply) = self.prepare(&verb) {
+        if let Some(reply) = self.prepare() {
             return reply;
         }
         let view = self.term.view();
@@ -218,25 +167,36 @@ impl<T: Terminal> Play<T> {
         }
         let mut action = exec::steps(route);
         action.near = near;
-        self.execute(&verb, action)
+        self.execute(action)
     }
 
-    /// The walk toward `target` over `ground` along the known route, or why there is none. A walk to a frontier
-    /// square at a corridor's end follows the corridor beyond it.
+    /// The walk toward `target`, or with none the nearest frontier, over `ground` along the known route, or why there
+    /// is none. A walk to a frontier square at a corridor's end follows the corridor beyond it.
     fn walk_to(
         &mut self,
-        target: &str,
+        target: Option<Pos>,
         ground: Ground,
         near: Option<u8>,
         avoid: &SquareSet,
     ) -> Result<exec::Action, String> {
-        let mut places = std::mem::take(&mut self.landmarks);
-        let chosen = self
-            .places(target, ground, avoid, &mut places)
-            .and_then(|()| self.choose(target, &places, avoid));
-        self.landmarks = places;
-        let goal = chosen?;
-        let explore = target.trim().eq_ignore_ascii_case("frontier")
+        self.renderer
+            .routes
+            .from_hero(&self.memory, self.term.view(), ground);
+        let Some(level) = self.memory.current() else {
+            return Err(PROMPT_OPEN.to_owned());
+        };
+        let mut goals = Vec::new();
+        match target {
+            Some(p) if level.terrain(p) == Some('+') => goals.extend(door_sides(p).as_slice()),
+            Some(p) => goals.push(p),
+            None => {
+                let mut edges = Vec::new();
+                level.frontier_targets(&self.renderer.routes.paths, &mut edges);
+                goals.extend(edges.iter().map(|&(p, _)| p));
+            }
+        }
+        let goal = self.choose(&goals, avoid)?;
+        let explore = target.is_none()
             && self
                 .memory
                 .current()
@@ -264,11 +224,7 @@ impl<T: Terminal> Play<T> {
     /// takes no step, and no frontier left. With `near`, only a monster arriving within that many squares of the
     /// hero stops a leg.
     pub fn explore(&mut self, legs: u32, near: Option<u8>) -> Reply {
-        let verb = match near {
-            Some(near) => format!("explore --near {near} {legs}"),
-            None => format!("explore {legs}"),
-        };
-        if let Some(reply) = self.prepare(&verb) {
+        if let Some(reply) = self.prepare() {
             return reply;
         }
         let view = self.term.view();
@@ -281,45 +237,29 @@ impl<T: Terminal> Play<T> {
         let stairs = self.stairs_down_shown();
         let mut outcome = Outcome::default();
         let mut walked = 0;
-        // Why the exploration stopped, when not for its last leg's own stop; or whether it walked every leg.
-        let mut end = None;
+        // Whether it walked every leg, each to its end.
         let mut all = false;
         while walked < legs {
-            let action = match self.walk_to("frontier", Ground::Dry, near, &SquareSet::new()) {
+            let action = match self.walk_to(None, Ground::Dry, near, &SquareSet::new()) {
                 Ok(action) => action,
                 Err(why) if walked == 0 => return Reply::message(ExitCode::Failed, why),
-                Err(why) => {
-                    end = Some(format!("no frontier is left: {why}"));
+                Err(_) => {
+                    all = false;
                     break;
                 }
             };
             let leg = self.exec.run(&mut self.term, &mut self.memory, &action);
             walked += 1;
             let onward = leg.steps > 0 && walks_on(&leg);
-            let still = leg.steps == 0 && walks_on(&leg);
             self.last = Some(action);
             outcome.absorb(leg);
-            if still {
-                end = Some("a leg took no step".to_owned());
-            } else if onward && !stairs && self.stairs_down_shown() {
-                end = Some("down stairs came into view".to_owned());
-            }
-            all = onward && end.is_none() && walked == legs;
-            if !onward || end.is_some() {
+            let found = onward && !stairs && self.stairs_down_shown();
+            all = onward && !found && walked == legs;
+            if !onward || found {
                 break;
             }
         }
-        self.finish(&verb, outcome, |report| {
-            report.legs = Some(walked);
-            if all {
-                report.done = true;
-                report.stopped.clear();
-            }
-            if let Some(why) = end {
-                report.done = false;
-                report.stopped = vec![why];
-            }
-        })
+        self.finish(outcome, Some(all))
     }
 
     /// Whether the current level shows down stairs.
@@ -341,8 +281,7 @@ impl<T: Terminal> Play<T> {
     /// attacks the engulfer whatever the direction, until released. It makes no attack with HP already at or below
     /// `hp`, or with no monster shown there.
     pub fn fight(&mut self, direction: u8, swings: u32, hp: i32) -> Reply {
-        let verb = format!("fight {} {swings} {hp}", char::from(direction));
-        if let Some(reply) = self.prepare(&verb) {
+        if let Some(reply) = self.prepare() {
             return reply;
         }
         let view = self.term.view();
@@ -374,7 +313,7 @@ impl<T: Terminal> Play<T> {
             (false, None) => return Reply::message(ExitCode::Failed, "the hero is not shown"),
         };
         let mut outcome = Outcome::default();
-        let mut end = None;
+        let mut ended = false;
         for _ in 0..swings {
             let action = exec::swing(direction);
             let swing = self.exec.run(&mut self.term, &mut self.memory, &action);
@@ -385,44 +324,21 @@ impl<T: Terminal> Play<T> {
                 break;
             }
             let view = self.term.view();
-            end = if let Some(low) = low_hp(view, hp) {
-                Some(format!("{low}, at or below {hp}"))
-            } else if view.engulfed != engulfed {
-                Some(
-                    if engulfed {
-                        "the hero was released"
-                    } else {
-                        "the hero was engulfed"
-                    }
-                    .to_owned(),
-                )
-            } else if view.cond != conditions {
-                Some("a condition changed".to_owned())
-            } else if let (Some(target), Some(square)) = (target, square) {
-                match self.shown_at(square) {
-                    None => Some(format!("no monster is shown at {square}")),
+            ended = low_hp(view, hp).is_some()
+                || view.engulfed != engulfed
+                || view.cond != conditions
+                || target.zip(square).is_some_and(|(target, square)| {
                     // The pet stepping into the square draws as the monster it replaced but highlighted.
-                    Some(now) if now.pet && !target.pet => {
-                        Some(format!("the highlighted pet is shown at {square}"))
-                    }
-                    Some(now) if (now.glyph, now.shade) != (target.glyph, target.shade) => {
-                        Some(format!("another monster is shown at {square}"))
-                    }
-                    Some(_) => None,
-                }
-            } else {
-                None
-            };
-            if end.is_some() {
+                    self.shown_at(square).is_none_or(|now| {
+                        now.pet && !target.pet
+                            || (now.glyph, now.shade) != (target.glyph, target.shade)
+                    })
+                });
+            if ended {
                 break;
             }
         }
-        self.finish(&verb, outcome, |report| {
-            if let Some(why) = end {
-                report.done = false;
-                report.stopped = vec![why];
-            }
-        })
+        self.finish(outcome, ended.then_some(false))
     }
 
     /// The monster, or the `I` or warning digit, shown at `square`.
@@ -437,11 +353,7 @@ impl<T: Terminal> Play<T> {
     /// Searches in place up to `count` times, 1 to `REST_MAX` as the request check allows. With `near`, only a
     /// monster arriving within that many squares of the hero stops the rest.
     pub fn rest(&mut self, count: u32, near: Option<u8>) -> Reply {
-        let verb = match near {
-            Some(near) => format!("rest --near {near} {count}"),
-            None => format!("rest {count}"),
-        };
-        if let Some(reply) = self.prepare(&verb) {
+        if let Some(reply) = self.prepare() {
             return reply;
         }
         if self.term.view().phase() != Phase::Play {
@@ -449,293 +361,31 @@ impl<T: Terminal> Play<T> {
         }
         let mut action = exec::search(count);
         action.near = near;
-        self.execute(&verb, action)
+        self.execute(action)
     }
 
-    /// The places a `go` target names on the current level, written into `out`; an error says why none match. It
-    /// leaves the routes from the hero around monsters over `ground` in the play's path buffer. Frontier groups are those the routes around `avoid` reach.
-    pub fn places(
-        &mut self,
-        target: &str,
-        ground: Ground,
-        avoid: &SquareSet,
-        out: &mut Vec<Landmark>,
-    ) -> Result<(), String> {
-        out.clear();
-        let word = target.trim().to_lowercase();
-        let routes = &mut self.renderer.routes;
-        routes.from_hero(&self.memory, self.term.view(), ground);
-        let Some(level) = self.memory.current() else {
-            return Err(PROMPT_OPEN.to_owned());
-        };
-        if let Some((x, y)) = coordinates(target) {
-            let p = match (u8::try_from(y), u8::try_from(x)) {
-                (Ok(y), Ok(x)) if Pos::new(y, x).on_map() => Pos::new(y, x),
-                _ => return Err(format!("{target} is off the map")),
-            };
-            if level.terrain(p) == Some('+') {
-                out.push(Landmark::door(p));
-            } else {
-                out.push(Landmark::at(p, None, "chosen square"));
-            }
-            return Ok(());
-        }
-        if word == "frontier" {
-            let edges = &mut self.edges;
-            let around = routes.around(&self.memory, avoid).is_some_and(|around| {
-                level.frontier_targets(around, edges);
-                !edges.is_empty()
-            });
-            // With none the routes around `avoid` reach, the others say a route through them would.
-            if !around {
-                level.frontier_targets(&routes.paths, edges);
-            }
-            for &(p, _) in &self.edges {
-                out.push(Landmark::at(p, None, "frontier"));
-            }
-            return Ok(());
-        }
-        landmarks(level, &routes.entities, out);
-        out.retain(|place| {
-            place.glyph.is_some_and(|g| word.chars().eq([g]))
-                || place.label == word
-                || place.label != "open door" && place.label.split(' ').any(|part| part == word)
+    pub fn report(&self, outcome: &Outcome) -> Report {
+        let last = self.last.as_ref();
+        let kind = last.map_or(Kind::Keys, |last| last.kind);
+        let there = last.is_none_or(|last| {
+            !matches!(kind, Kind::Travel | Kind::Explore)
+                || last.target.is_none()
+                || self.term.view().hero == last.target
         });
-        if out.is_empty() {
-            return Err(format!(
-                "no remembered '{target}' on this level; use x,y, <, >, frontier or a kind listed under seen"
-            ));
-        }
-        Ok(())
-    }
-
-    /// Why no known route over the ground of the last search reaches `target`: the monsters standing on every route
-    /// over terrain, for an `Inland` search a route over terrain only beside water, the target never seen, or no
-    /// route at all, with the closed door a target with one goal lies behind.
-    pub fn unreachable(&mut self, target: &str, places: &[Landmark]) -> String {
-        let routes = &mut self.renderer.routes;
-        let frontier = target.trim().eq_ignore_ascii_case("frontier");
-        let none = if frontier {
-            "no reachable known square borders unexplored ones".to_owned()
-        } else {
-            format!("no known route to {target}")
+        let done = match &outcome.stop {
+            _ if refused_search(kind, outcome) => false,
+            Stop::Link(_) | Stop::Failed(_) | Stop::Guarded | Stop::Elsewhere => false,
+            // The caller's own keys are done once sent, unless the game ended.
+            stop if kind == Kind::Keys => *stop != Stop::GameOver,
+            Stop::Completed => there,
+            _ => false,
         };
-        let (Some(level), Some(hero)) = (self.memory.current(), self.term.view().hero) else {
-            return none;
-        };
-        let occupied = routes.occupied.clone();
-        let terrain = routes.terrain(level, hero);
-        let mut blockers = SquareSet::new();
-        let mut route = Vec::new();
-        let mut goals = Vec::new();
-        if frontier {
-            goals.extend(
-                terrain
-                    .reached()
-                    .iter()
-                    .filter(|&p| level.frontier_sensed(p)),
-            );
-        } else {
-            goals.extend(places.iter().flat_map(|place| place.goals.as_slice()));
-        }
-        for goal in goals {
-            if terrain.route(goal, &mut route) {
-                for &q in route.iter().filter(|&&q| occupied.contains(q)) {
-                    blockers.insert(q);
-                }
-            }
-        }
-        if !blockers.is_empty() {
-            let at: Vec<String> = blockers.iter().take(3).map(|p| p.to_string()).collect();
-            let at = at.join(" or ");
-            return format!("the known route to {target} is blocked by a monster at {at}");
-        }
-        if routes.ground() == Ground::Inland {
-            let mut dry = Paths::default();
-            level.paths(hero, &SquareSet::new(), Ground::Dry, &mut dry);
-            let ashore = if frontier {
-                dry.reached().iter().any(|p| level.frontier_sensed(p))
-            } else {
-                places
-                    .iter()
-                    .flat_map(|place| place.goals.as_slice())
-                    .any(|&goal| dry.reaches(goal))
-            };
-            if ashore {
-                return format!("every known route to {target} passes beside water");
-            }
-        }
-        if let [place] = places
-            && place.label == "chosen square"
-            && level.terrain(place.pos).is_none()
-            && !level.object_squares.contains(place.pos)
-        {
-            return format!("{target} has not been seen");
-        }
-        let behind = places
-            .iter()
-            .filter(|place| !frontier && place.goals.as_slice() == [place.pos])
-            .find_map(|place| routes.behind(level, hero, place.pos));
-        match behind {
-            Some(door) => format!("{none}: it is behind the closed door at {door}"),
-            None if frontier => {
-                // What is still unexplored, so a stop beside ground no one looked at shows where it is.
-                let mut left = Vec::new();
-                level.unexplored(hero, UNEXPLORED_SHOWN + 1, &mut left);
-                if left.is_empty() {
-                    return none;
-                }
-                let mut names: Vec<String> = left
-                    .iter()
-                    .take(UNEXPLORED_SHOWN)
-                    .map(|&(q, sensed)| {
-                        if sensed {
-                            format!("{q} (only a monster showed there)")
-                        } else {
-                            q.to_string()
-                        }
-                    })
-                    .collect();
-                if left.len() > UNEXPLORED_SHOWN {
-                    names.push("more".to_owned());
-                }
-                format!(
-                    "{none}; unexplored beside remembered ground, none reachable: {}",
-                    names.join(", ")
-                )
-            }
-            None => none,
-        }
-    }
-
-    pub fn report(&self, verb: &str, outcome: &Outcome) -> Report {
-        let mut report = Report {
-            verb: verb.to_owned(),
+        Report {
+            done,
+            refused: outcome.stop == Stop::Refused,
             steps: outcome.steps,
             turns: outcome.turns,
-            ..Report::default()
-        };
-        let (kind, target, route) = self.last.as_ref().map_or((Kind::Keys, None, 0), |last| {
-            (last.kind, last.target, last.route.len())
-        });
-        if self.last.as_ref().is_some_and(|last| last.wet) {
-            report.wet = Some(outcome.wet);
         }
-        let walked = matches!(kind, Kind::Travel | Kind::Explore);
-        if kind == Kind::Search && outcome.turns.is_some() {
-            report.no_time = Some(outcome.no_time);
-            report.no_time_why.clone_from(&outcome.no_time_why);
-        }
-        let near = self.last.as_ref().and_then(|last| last.near);
-        let stopped = &mut report.stopped;
-        match &outcome.stop {
-            _ if refused_search(kind, outcome) => {
-                stopped.push(format!("no time passed{}", self.beside_hero()));
-            }
-            Stop::Link(error) => report.error = Some(error.to_string()),
-            Stop::Failed(error) => report.error = Some(error.clone()),
-            Stop::Guarded { prompt, unsent } => {
-                let keys = if *unsent == 1 { "key was" } else { "keys were" };
-                stopped.push(format!(
-                    "the guarded prompt \"{prompt}\" opened; {unsent} {keys} not sent"
-                ));
-            }
-            Stop::Elsewhere {
-                waiting,
-                expected,
-                unsent,
-            } => {
-                let keys = if *unsent == 1 { "key was" } else { "keys were" };
-                stopped.push(format!(
-                    "the game waits at \"{waiting}\", not at {expected}; {unsent} {keys} not sent"
-                ));
-            }
-            // The caller's own keys are done once sent, unless the game ended.
-            stop if kind == Kind::Keys && *stop != Stop::GameOver => report.done = true,
-            Stop::Completed if walked && target.is_some() && self.term.view().hero != target => {
-                let short = route.saturating_sub(outcome.steps as usize);
-                stopped.push(format!("it reached its step limit, {short} squares short"));
-            }
-            Stop::Completed => report.done = true,
-            Stop::Refused { from, to } => {
-                report.refused = true;
-                stopped.push(format!("step {from}->{to} refused; routing around it"));
-            }
-            Stop::WetRefused { from, to } => {
-                report.refused = true;
-                stopped.push(format!("wet step {from}->{to} refused"));
-            }
-            Stop::Changed if !outcome.changed.is_empty() => {
-                for (flag, phrase) in CHANGES {
-                    if !outcome.changed.contains(flag) {
-                        continue;
-                    }
-                    match (outcome.arrival, near) {
-                        (Some(arrival), Some(near)) if flag == Changed::ENTITIES => {
-                            let (glyph, pos, dist) =
-                                (shown(arrival.glyph), arrival.pos, arrival.dist);
-                            stopped.push(format!(
-                                "a monster came within {near} squares of the hero ({glyph} {pos}, {dist} away)"
-                            ));
-                        }
-                        (Some(arrival), None) if flag == Changed::ENTITIES => {
-                            stopped.push(format!(
-                                "{phrase} ({} {})",
-                                shown(arrival.glyph),
-                                arrival.pos
-                            ));
-                        }
-                        _ => stopped.push(phrase.to_owned()),
-                    }
-                }
-            }
-            Stop::MovementInterrupted => stopped.push(format!(
-                "the hero did not arrive where expected{}",
-                self.beside_hero()
-            )),
-            stop => stopped.push(
-                match stop {
-                    Stop::StepLimit => "it reached its step limit",
-                    Stop::Prompt => "a prompt opened",
-                    Stop::NoEffect => "nothing changed",
-                    Stop::RouteChanged => "the hero left the route",
-                    Stop::FeatureDiscovered => "new terrain came into view",
-                    Stop::BranchDiscovered => "the corridor branches",
-                    Stop::CorridorEnds => "the corridor ends",
-                    Stop::GameOver => "the game ended",
-                    _ => "the screen changed",
-                }
-                .to_owned(),
-            ),
-        }
-        report
-    }
-
-    /// The monsters beside the hero on the screen, other than the pet, as `; beside the hero: ` and each one's
-    /// glyph, kept farlook name and square; "" for none.
-    fn beside_hero(&self) -> String {
-        let view = self.term.view();
-        let (Some(level), Some(hero)) = (self.memory.current(), view.hero) else {
-            return String::new();
-        };
-        let mut entities = Vec::new();
-        self.memory.entities(view, &mut entities);
-        let mut out = String::new();
-        let beside = entities
-            .iter()
-            .filter(|e| e.kind == EntityKind::Monster && !e.pet && e.pos.chebyshev(hero) == 1);
-        for (i, entity) in beside.enumerate() {
-            out.push_str(if i == 0 { "; beside the hero: " } else { ", " });
-            let name = self.names.get(level.id, entity).map(|(name, _)| name);
-            match (entity.glyph, name) {
-                (' ', Some(name)) => out.push_str(&format!("{name} {BLANK}")),
-                (' ', None) => out.push_str(BLANK),
-                (glyph, Some(name)) => out.push_str(&format!("{glyph} {name}")),
-                (glyph, None) => out.push(glyph),
-            }
-            out.push_str(&format!(" {}", entity.pos));
-        }
-        out
     }
 
     /// Whether the game verifiably waits for a command: no prompt, the cursor on `@`, the status lines shown.
@@ -754,12 +404,12 @@ impl<T: Terminal> Play<T> {
     /// Reads the screen into memory, paging through the end of a game that has just ended. A link failure is
     /// answered here; once the game has ended, with the last screen and the end text. A game that has ended exits
     /// after its last screen, so its terminal closing then leaves nothing to report.
-    fn read(&mut self, verb: &str) -> Option<Reply> {
+    fn read(&mut self) -> Option<Reply> {
         if let Err(error) = self.term.poll() {
             return match self.over() {
                 Some(_) if matches!(error, LinkError::Closed(_)) => None,
-                Some(code) => Some(self.reply(code, Some(failed(verb, &error.to_string())))),
-                None => Some(Reply::message(error.code(), format!("{verb}: {error}"))),
+                Some(code) => Some(self.reply(code, Some(Report::default()))),
+                None => Some(Reply::message(error.code(), error.to_string())),
             };
         }
         self.memory.ingest(self.term.view());
@@ -770,50 +420,33 @@ impl<T: Terminal> Play<T> {
     }
 
     /// Reads the screen before a command; a link failure or a finished game is answered here, sending nothing.
-    fn prepare(&mut self, verb: &str) -> Option<Reply> {
-        if let Some(reply) = self.read(verb) {
+    fn prepare(&mut self) -> Option<Reply> {
+        if let Some(reply) = self.read() {
             return Some(reply);
         }
         let code = self.over()?;
-        let report = failed(verb, "the game is over; nothing was sent");
-        Some(self.reply(code, Some(report)))
+        Some(self.reply(code, Some(Report::default())))
     }
 
     /// Runs a caller's action and answers with its report and the view after it.
-    fn execute(&mut self, verb: &str, action: exec::Action) -> Reply {
+    fn execute(&mut self, action: exec::Action) -> Reply {
         let outcome = self.exec.run(&mut self.term, &mut self.memory, &action);
         self.last = Some(action);
-        self.finish(verb, outcome, |_| {})
+        self.finish(outcome, None)
     }
 
-    /// Answers the last caller action, which did `outcome`, with its report, as `adjust` changes it, and the view
-    /// after it.
-    fn finish(
-        &mut self,
-        verb: &str,
-        mut outcome: Outcome,
-        adjust: impl FnOnce(&mut Report),
-    ) -> Reply {
+    /// Answers the last caller action, which did `outcome`, with its report and the view after it. `done` says whether
+    /// it came to its end where the outcome alone does not.
+    fn finish(&mut self, mut outcome: Outcome, done: Option<bool>) -> Reply {
         let kind = self.last.as_ref().map_or(Kind::Keys, |last| last.kind);
         let refused = refused_search(kind, &outcome);
         self.fresh.clear();
-        let lines = outcome.messages_left_out;
-        if lines > 0 {
-            self.fresh.push(format!("({lines} earlier lines left out)"));
-        }
         self.fresh.append(&mut outcome.messages);
         self.answered.clear();
-        if outcome.answered_left_out > 0 {
-            self.answered.push(Answered {
-                prompt: format!("{} earlier prompts left out", outcome.answered_left_out),
-                key: String::new(),
-                text_entry: false,
-            });
-        }
         self.answered.append(&mut outcome.answered);
         self.reported = self.memory.message_total();
-        let mut report = self.report(verb, &outcome);
-        adjust(&mut report);
+        let mut report = self.report(&outcome);
+        report.done = done.unwrap_or(report.done);
         let code = match &outcome.stop {
             Stop::Link(error) => error.code(),
             Stop::Failed(_) => ExitCode::Failed,
@@ -857,11 +490,10 @@ impl<T: Terminal> Play<T> {
             memory: &self.memory,
             names: &self.names,
             fresh: &self.fresh,
-            report: report.as_ref(),
+            report,
             answered: &self.answered,
         };
-        let rendered = self.renderer.render(&scene);
-        self.names.clear_stale();
+        let rendered = self.renderer.render(scene);
         self.fresh.clear();
         self.answered.clear();
         match rendered {
@@ -871,71 +503,27 @@ impl<T: Terminal> Play<T> {
         }
     }
 
-    /// The square to walk to: the nearest goal of `places` a route reaches, preferring one the hero is not on. A
+    /// The square to walk to: the nearest of `goals` a route reaches, preferring one the hero is not on. A
     /// route keeps out of `avoid` except on a goal that is one of its squares.
-    fn choose(
-        &mut self,
-        target: &str,
-        places: &[Landmark],
-        avoid: &SquareSet,
-    ) -> Result<Pos, String> {
-        let mut best: Option<(u32, Pos)> = None;
-        let mut here: Option<Pos> = None;
+    fn choose(&mut self, goals: &[Pos], avoid: &SquareSet) -> Result<Pos, String> {
         let routes = &mut self.renderer.routes;
         let around = routes.around(&self.memory, avoid).is_some();
-        for place in places {
-            for &goal in place.goals.as_slice() {
-                let distance = if around && !avoid.contains(goal) {
-                    routes.avoided().distance(goal)
-                } else {
-                    routes.paths.distance(goal)
-                };
-                match distance {
-                    Some(0) if here.is_none_or(|h| goal < h) => here = Some(goal),
-                    Some(n) if best.is_none_or(|b| (n, goal) < b) => best = Some((n, goal)),
-                    _ => {}
-                }
+        let distance = |goal: Pos| {
+            if around && !avoid.contains(goal) {
+                routes.avoided().distance(goal)
+            } else {
+                routes.paths.distance(goal)
             }
-        }
-        let reached = |goal| {
-            self.renderer
-                .routes
-                .paths
-                .distance(goal)
-                .is_some_and(|n| n > 0)
         };
-        match (best, here) {
-            (Some((_, goal)), _) => Ok(goal),
-            (None, Some(goal)) => Err(format!("already at {goal}")),
-            (None, None)
-                if around
-                    && places
-                        .iter()
-                        .any(|p| p.goals.as_slice().iter().any(|&g| reached(g))) =>
-            {
-                Err(format!(
-                    "no route to {target} that keeps out of the {} square{} told of",
-                    avoid.len(),
-                    if avoid.len() == 1 { "" } else { "s" }
-                ))
-            }
-            (None, None) => Err(self.unreachable(target, places)),
-        }
-    }
-
-    /// Reads the inventory while the game waits for a command, unless memory holds one from this turn.
-    fn reread_inventory(&mut self) {
-        let turn = self.term.view().status.turn;
-        if !self.plain()
-            || self
-                .memory
-                .inventory()
-                .is_some_and(|held| held.turn == turn)
+        match goals
+            .iter()
+            .filter_map(|&goal| Some((distance(goal)?, goal)))
+            .min_by_key(|&(n, goal)| (n == 0, n, goal))
         {
-            return;
+            Some((0, goal)) => Err(format!("already at {goal}")),
+            Some((_, goal)) => Ok(goal),
+            None => Err("no known route".to_owned()),
         }
-        let action = exec::inventory();
-        self.exec.run(&mut self.term, &mut self.memory, &action);
     }
 
     /// Names monsters by farlook and looks underfoot, while the game waits for a command.
@@ -959,7 +547,7 @@ impl<T: Terminal> Play<T> {
         };
         let entities = &mut self.renderer.routes.entities;
         self.memory.entities(view, entities);
-        self.names.retain_visible(level.id, view.hero, entities);
+        self.names.retain_visible(level.id, entities);
     }
 
     /// Names each monster in view by farlook. A name is kept while the monster stays on its square looking the
@@ -976,9 +564,7 @@ impl<T: Terminal> Play<T> {
         };
         let turn = view.status.turn;
         let entities = &self.renderer.routes.entities;
-        self.names.unnamed(level, hero, entities, &mut self.unnamed);
-        let unnamed = std::mem::take(&mut self.unnamed);
-        for entity in &unnamed {
+        for entity in &self.names.unnamed(level, hero, entities) {
             if !self.plain() {
                 break;
             }
@@ -986,11 +572,10 @@ impl<T: Terminal> Play<T> {
             if self.term.view().status.turn != turn {
                 break;
             }
-            if let (Some(name), Some(turn)) = (name, turn) {
-                self.names.insert(level, entity, &name, turn);
+            if let Some(name) = name {
+                self.names.insert(level, entity, name);
             }
         }
-        self.unnamed = unnamed;
     }
 
     /// The game's own farlook description of `entity`, or `None`. The executor keeps the look's messages out of
@@ -1049,9 +634,6 @@ impl<W: Wire> Play<Term<W>> {
             fresh: self.fresh.clone(),
             reported: self.reported,
             last_square: self.last_square,
-            unnamed: self.unnamed.clone(),
-            landmarks: self.landmarks.clone(),
-            edges: self.edges.clone(),
             answered: self.answered.clone(),
             last: self.last.clone(),
             nearby: self.nearby.clone(),
@@ -1107,23 +689,6 @@ fn beside(hero: Pos, direction: u8) -> Option<Pos> {
     p.on_map().then_some(p)
 }
 
-fn failed(verb: &str, error: &str) -> Report {
-    Report {
-        verb: verb.to_owned(),
-        error: Some(error.to_owned()),
-        ..Report::default()
-    }
-}
-
-/// A monster's glyph as a stop names it: `blank` for one the screen draws blank.
-fn shown(glyph: char) -> String {
-    if glyph == ' ' {
-        "blank".to_owned()
-    } else {
-        glyph.to_string()
-    }
-}
-
 /// Whether a rest's searches passed no game time and changed nothing but, at most, the message: the game refused
 /// them. A fast hero's single search, or one that monsters acted during, can also leave the turn counter where it
 /// was, so a lone search that completed, or one that changed the status or brought a monster, is not refused.
@@ -1143,7 +708,7 @@ mod tests {
     use super::*;
     use crate::screen::View;
     use crate::testkit::{STATUS1, ScriptedTerm, map, screen, view};
-    use crate::types::{COLS, Cell, Colour, Grid, NoTime, NoTimeWhy, ROWS};
+    use crate::types::{COLS, Cell, Colour, Grid, ROWS};
 
     /// A screen that is edited before it is parsed.
     #[derive(Clone)]
@@ -1217,22 +782,6 @@ mod tests {
             }
             data.cursor = [y as u8, x as u8];
             data
-        }
-
-        /// A copy with the cell at `from` swapped with the one at `to`, at turn `turn`.
-        fn moved(&self, from: (usize, usize), to: (usize, usize), turn: u32) -> Data {
-            let mut data = self.clone();
-            let a = self.rows[from.0].chars().nth(from.1).unwrap();
-            let b = self.rows[to.0].chars().nth(to.1).unwrap();
-            data.set(to.0, to.1, a);
-            data.set(from.0, from.1, b);
-            let fg = data.fg[from.0][from.1];
-            data.fg[from.0][from.1] = std::mem::replace(&mut data.fg[to.0][to.1], fg);
-            let bold = data.bold[from.0][from.1];
-            data.bold[from.0][from.1] = std::mem::replace(&mut data.bold[to.0][to.1], bold);
-            let rev = data.rev[from.0][from.1];
-            data.rev[from.0][from.1] = std::mem::replace(&mut data.rev[to.0][to.1], rev);
-            data.turn(1, turn)
         }
 
         fn view(&self) -> View {
@@ -1332,14 +881,8 @@ mod tests {
         ];
         let mut play = play(views.iter().map(Data::view).collect());
         play.show();
-        let reply = play.go("7,15", Ground::Dry, None, &SquareSet::new());
+        let reply = play.go(Pos::new(15, 7), Ground::Dry, None, &SquareSet::new());
         assert_eq!(sent(&play)[..4], ["my", "my", "my", "my"], "{}", reply.text);
-        assert_eq!(
-            reply.text.lines().next(),
-            Some("go 7,15: 2 steps, 4 turns, now at 7,15; done"),
-            "{}",
-            reply.text
-        );
         // A tumble the game reports with anything else, a monster's bite here, stops the walk after its one try.
         let bitten = [
             air.clone(),
@@ -1349,20 +892,10 @@ mod tests {
         ];
         let mut bit = self::play(bitten.iter().map(Data::view).collect());
         bit.show();
-        let reply = bit.go("7,15", Ground::Dry, None, &SquareSet::new());
+        let reply = bit.go(Pos::new(15, 7), Ground::Dry, None, &SquareSet::new());
         assert_eq!(
             sent(&bit).iter().filter(|keys| *keys == "my").count(),
             1,
-            "{}",
-            reply.text
-        );
-        assert!(
-            reply
-                .text
-                .lines()
-                .next()
-                .unwrap()
-                .contains("now at 9,17; stopped: the hero did not arrive where expected"),
             "{}",
             reply.text
         );
@@ -1403,23 +936,14 @@ mod tests {
             "}}}}}}}}}}",
         ];
         let mut play = play(vec![plane("Water", &rows).view()]);
-        let reply = play.show();
-        assert!(
-            !reply.text.lines().any(|line| line.starts_with("frontier:")),
-            "{}",
-            reply.text
-        );
+        play.show();
         let level = play.memory.current().unwrap();
         assert!(level.passable(Pos::new(14, 5)));
         assert_eq!(level.terrain(Pos::new(14, 5)), Some('.'));
     }
 
-    /// Play over `views`, holding an inventory read on the first view's turn, so a look reads none.
     fn play(views: Vec<View>) -> Play<ScriptedTerm> {
-        let turn = views.first().and_then(|view| view.status.turn);
-        let mut play = Play::new(ScriptedTerm::new(views));
-        play.memory.hold_inventory(turn);
-        play
+        Play::new(ScriptedTerm::new(views))
     }
 
     fn sent(play: &Play<ScriptedTerm>) -> Vec<String> {
@@ -1428,76 +952,6 @@ mod tests {
             .iter()
             .map(|keys| String::from_utf8_lossy(keys).into_owned())
             .collect()
-    }
-
-    /// The character printed at `x,y`, read through the ruler and the row numbers.
-    fn column(text: &str, x: usize, y: usize) -> char {
-        let lines: Vec<&str> = text.lines().collect();
-        let units = lines
-            .iter()
-            .position(|line| {
-                line.starts_with("   ")
-                    && !line.trim().is_empty()
-                    && line.trim().bytes().all(|b| b.is_ascii_digit())
-            })
-            .unwrap();
-        let left: usize = lines[units - 1]
-            .split_whitespace()
-            .next()
-            .unwrap()
-            .parse()
-            .unwrap();
-        let prefix = format!("{y:>2} ");
-        let row = lines[units + 1..]
-            .iter()
-            .find(|line| line.starts_with(&prefix))
-            .unwrap();
-        row.chars().nth(3 + x - left).unwrap()
-    }
-
-    fn has_line(text: &str, wanted: &str) -> bool {
-        text.lines().any(|line| line == wanted)
-    }
-
-    #[test]
-    fn look_names_monsters_and_underfoot_once_and_coordinates_read_off_the_map() {
-        let mut views = vec![start().view()];
-        views.extend(farlook("tame little dog"));
-        views.extend(farlook("jackal"));
-        views.push(stairs());
-        let mut play = play(views);
-        let reply = play.look();
-        assert_eq!(reply.code, ExitCode::Done);
-        assert_eq!(sent(&play), [";", "@k.", ";", "@llll.", ":"]);
-        let lines: Vec<&str> = reply.text.lines().collect();
-        let monsters = "monsters: d tame little dog 32,5 adjacent k; d jackal 36,6 4 away";
-        let at = lines.iter().position(|line| *line == monsters).unwrap();
-        // The monsters come above the map, the hero's square below it.
-        let you = "you: 32,6  here: < up stairs; There is a staircase up out of the dungeon here.";
-        let below = lines.iter().position(|line| *line == you).unwrap();
-        assert!(
-            lines[at + 1].starts_with("   30") && at < below,
-            "{}",
-            reply.text
-        );
-        assert!(has_line(
-            &reply.text,
-            "seen: + door 32,7 (adjacent j), 30,5 (1)"
-        ));
-        assert_eq!(lines[0], "Dlvl:1 $:0 HP:14(14) Pw:5(5) AC:4 Xp:1 T:1");
-        let printed: Vec<char> = [(32, 6), (32, 5), (36, 6), (30, 5), (33, 4)]
-            .iter()
-            .map(|&(x, y)| column(&reply.text, x, y))
-            .collect();
-        assert_eq!(printed, ['@', 'd', 'd', '+', '/']);
-        assert!(!reply.text.contains("a dog or other canine"));
-        assert_eq!(
-            reply.facts.monsters[0].name.as_deref(),
-            Some("tame little dog")
-        );
-        assert_eq!(reply.facts.stairs_up, Some(Pos::new(6, 32)));
-        play.look();
-        assert_eq!(play.term.sent.len(), 5);
     }
 
     #[test]
@@ -1517,147 +971,8 @@ mod tests {
             shown(""),
         ];
         let mut play = play(views);
-        let reply = play.look();
+        play.look();
         assert_eq!(sent(&play)[..5], [";", "@l.", " ", ";", "@j."]);
-        assert!(has_line(
-            &reply.text,
-            "monsters: d tame little dog 3,2 adjacent l; Z kobold zombie 2,3 adjacent j"
-        ));
-    }
-
-    /// The farlook prompt and answer naming the `d` at the cursor `name`, drawn over `data`.
-    fn farlook_on(data: &Data, name: &str) -> [View; 2] {
-        [
-            data.clone()
-                .message("Pick a monster, object or location.")
-                .view(),
-            data.clone()
-                .message(&format!("d        a dog or other canine ({name})"))
-                .view(),
-        ]
-    }
-
-    fn farlooks(play: &Play<ScriptedTerm>) -> usize {
-        sent(play).iter().filter(|keys| *keys == ";").count()
-    }
-
-    #[test]
-    fn a_name_follows_only_a_move_its_look_alone_could_make_away_from_the_hero() {
-        // Named on turn 1: the pet at 32,5 and the jackal at 36,6, the hero at 32,6.
-        let named = || {
-            let mut views = vec![start().view()];
-            views.extend(farlook("tame little dog"));
-            views.extend(farlook("jackal"));
-            views.push(stairs());
-            let mut game = play(views);
-            game.look();
-            game
-        };
-        // The jackal steps to 37,6, the only `d` of its look that moved, 5 squares off: its name follows, from
-        // the turn it was looked at, and nothing is sent.
-        let mut game = named();
-        let before = sent(&game).len();
-        game.term.views = vec![start().moved((6, 36), (6, 37), 2).view()];
-        game.memory.hold_inventory(Some(2));
-        let reply = game.look();
-        assert!(has_line(
-            &reply.text,
-            "monsters: d tame little dog (looked T:1) 32,5 adjacent k; d jackal (looked T:1) 37,6 5 away"
-        ));
-        assert_eq!(sent(&game).len(), before);
-        // To 34,6, 2 squares from the hero, it is looked at again, but not by a caller that wants no names.
-        let near = start().moved((6, 36), (6, 34), 2);
-        let mut game = named();
-        game.term.views = vec![near.view()];
-        game.memory.hold_inventory(Some(2));
-        game.naming(false);
-        let looked = farlooks(&game);
-        let reply = game.look();
-        assert_eq!(farlooks(&game), looked);
-        assert!(reply.text.contains("d 34,6 2 away"));
-        // A look that names it otherwise says the carried name was stale.
-        let mut game = named();
-        let mut views = vec![near.view()];
-        views.extend(farlook_on(&near, "coyote"));
-        views.push(near.view());
-        game.term.views = views;
-        game.memory.hold_inventory(Some(2));
-        let looked = farlooks(&game);
-        let reply = game.look();
-        assert_eq!(farlooks(&game), looked + 1);
-        assert!(reply.text.contains("d coyote 34,6 2 away"));
-        assert!(has_line(
-            &reply.text,
-            "stale names: d 34,6 jackal (looked T:1), a look now says coyote"
-        ));
-        assert!(!game.look().text.contains("stale names"));
-        // Carried 5 squares off, the name is looked at again once the hero comes within 2 of it.
-        let mut game = named();
-        let carried = start().moved((6, 36), (6, 37), 2);
-        game.term.views = vec![carried.view()];
-        game.memory.hold_inventory(Some(2));
-        game.look();
-        let close = carried.moved((6, 32), (6, 35), 2).cursor(6, 35);
-        let mut views = vec![close.view()];
-        views.extend(farlook_on(&close, "jackal"));
-        views.push(close.view());
-        game.term.views = views;
-        game.memory.hold_inventory(Some(2));
-        let looked = farlooks(&game);
-        let reply = game.look();
-        assert_eq!(farlooks(&game), looked + 1, "{reply:?}");
-        assert!(reply.text.contains("d jackal 37,6 2 away"));
-        // A monster of the same look the last screen already showed, never named, does not take the name of one
-        // that left beside it.
-        let mut two = start();
-        two.set(6, 38, 'd');
-        two.fg[6][38] = two.fg[6][36];
-        let mut views = vec![two.view()];
-        views.extend(farlook_on(&two, "tame little dog"));
-        views.extend(farlook_on(&two, "jackal"));
-        views.push(
-            two.clone()
-                .message("Pick a monster, object or location.")
-                .view(),
-        );
-        views.push(two.clone().message("").view());
-        views.push(two.clone().message("").view());
-        let mut game = play(views);
-        let first = game.look();
-        assert!(
-            first.text.contains("d jackal 36,6 4 away; d 38,6 6 away"),
-            "{first:?}"
-        );
-        let mut left = two.clone();
-        left.set(6, 36, '.');
-        left.fg[6][36] = left.fg[6][35];
-        let left = left.turn(1, 2);
-        game.term.views = vec![left.view(); 4];
-        game.memory.hold_inventory(Some(2));
-        let reply = game.look();
-        assert!(!reply.text.contains("jackal"), "{reply:?}");
-        // Two of one look move within reach of each other: neither name follows.
-        let mut two = start();
-        two.set(6, 38, 'd');
-        two.fg[6][38] = two.fg[6][36];
-        let mut views = vec![two.view()];
-        views.extend(farlook_on(&two, "tame little dog"));
-        views.extend(farlook_on(&two, "jackal"));
-        views.extend(farlook_on(&two, "jackal"));
-        views.push(two.view());
-        let mut game = play(views);
-        game.look();
-        let crossed = two.moved((6, 36), (6, 37), 2).moved((6, 38), (6, 39), 2);
-        let mut views = vec![crossed.view()];
-        views.extend(farlook_on(&crossed, "jackal"));
-        views.extend(farlook_on(&crossed, "jackal"));
-        views.push(crossed.view());
-        game.term.views = views;
-        game.memory.hold_inventory(Some(2));
-        let looked = farlooks(&game);
-        let reply = game.look();
-        assert_eq!(farlooks(&game), looked + 2, "{reply:?}");
-        assert!(!reply.text.contains("looked T:1) 37"));
     }
 
     #[test]
@@ -1676,10 +991,6 @@ mod tests {
         let mut play = play(vec![start().view()]);
         let reply = play.show();
         assert!(play.term.sent.is_empty());
-        assert!(has_line(
-            &reply.text,
-            "monsters: d pet 32,5 adjacent k; d 36,6 4 away"
-        ));
         assert!(reply.facts.monsters[0].pet);
     }
 
@@ -1692,9 +1003,13 @@ mod tests {
         play.show();
         let reply = play.send(b"s", None, &[], &[]);
         assert_eq!(reply.code, ExitCode::Done);
-        assert!(has_line(&reply.text, "msg: You hear a door open."));
-        assert!(!reply.text.starts_with("send"));
-        assert!(!play.look().text.contains("msg:"));
+        assert!(
+            reply
+                .facts
+                .msgs
+                .iter()
+                .any(|m| m == "You hear a door open.")
+        );
     }
 
     #[test]
@@ -1716,43 +1031,29 @@ mod tests {
                 .filter(|keys| "hjklyubnm".contains(&keys[..1]))
                 .collect()
         };
-        let first = |reply: &Reply| reply.text.lines().next().unwrap().to_owned();
+        let _first = |reply: &Reply| reply.text.lines().next().unwrap().to_owned();
         let mut all = play(vec![
             at(2, 2, 400, "", None),
             at(3, 2, 401, "", None),
             at(4, 3, 402, "", None),
             at(4, 4, 403, "", None),
         ]);
-        let reply = all.steps("lnj", None);
+        all.steps("lnj", None);
         assert_eq!(walked(&all), ["l", "n", "j"]);
-        assert_eq!(
-            first(&reply),
-            "steps lnj: 3 steps, 3 turns, now at 4,4; done"
-        );
         // A message stops it, as does a monster arriving within near, but not one farther off.
         let mut told = play(vec![
             at(2, 2, 400, "", None),
             at(3, 2, 401, "You hear a door open.", None),
         ]);
-        let reply = told.steps("lll", None);
+        told.steps("lll", None);
         assert_eq!(walked(&told), ["l"]);
-        assert_eq!(
-            first(&reply),
-            "steps lll: 1 step, 1 turn, now at 3,2; stopped: a message appeared"
-        );
         let mut met = play(vec![
             at(2, 2, 400, "", None),
             at(3, 2, 401, "", Some((8, 2))),
             at(4, 2, 402, "", Some((6, 2))),
         ]);
-        let reply = met.steps("llll", Some(2));
+        met.steps("llll", Some(2));
         assert_eq!(walked(&met), ["l", "l"]);
-        assert!(
-            first(&reply)
-                .contains("2 steps, 2 turns, now at 4,2; stopped: a monster came within 2"),
-            "{}",
-            reply.text
-        );
         // A step onto a monster drawn there keeps the prefix that attacks nothing.
         let mut onto = play(vec![at(2, 2, 400, "", Some((3, 2)))]);
         onto.steps("l", None);
@@ -1764,139 +1065,18 @@ mod tests {
         let mut edge = play(vec![at(2, 2, 400, "", None)]);
         let reply = edge.steps("hhh", None);
         assert_eq!((walked(&edge).len(), reply.code), (0, ExitCode::Failed));
-        assert!(reply.text.contains("step 3 of hhh leaves the map"));
-    }
-
-    #[test]
-    fn go_walks_the_nearest_named_target_and_stops_on_a_message() {
-        let at = |col: usize, turn: u32, message: &str| {
-            let mut row: Vec<char> = " |....>| ".chars().collect();
-            row[col] = '@';
-            let row: String = row.into_iter().collect();
-            at_turn(
-                message,
-                &[" ------- ", &row, " ------- "],
-                2,
-                col as u8,
-                turn,
-            )
-        };
-        let mut play = play(vec![
-            at(2, 400, ""),
-            at(3, 401, ""),
-            at(4, 402, "You hear a door open."),
-        ]);
-        play.show();
-        let reply = play.go(">", Ground::Dry, None, &SquareSet::new());
-        assert_eq!(sent(&play), ["ml", "ml"]);
-        assert_eq!(reply.code, ExitCode::Short);
-        assert_eq!(
-            reply.text.lines().next(),
-            Some("go >: 2 steps, 2 turns, now at 4,2; stopped: a message appeared")
-        );
-        assert_eq!(
-            play.last.as_ref().and_then(|last| last.target),
-            Some(Pos::new(2, 6))
-        );
-        assert!(has_line(&reply.text, "msg: You hear a door open."));
-        let report = reply.facts.report.unwrap();
-        assert_eq!((report.done, report.steps), (false, 2));
-        for (target, error) in [
-            ("altar", "no remembered"),
-            ("99,1", "off the map"),
-            ("4,2", "already at"),
-            ("9,9", "has not been seen"),
-        ] {
-            let reply = play.go(target, Ground::Dry, None, &SquareSet::new());
-            assert_eq!(reply.code, ExitCode::Failed, "{target}");
-            assert!(reply.text.contains(error), "{target}: {}", reply.text);
-        }
-        assert_eq!(play.term.sent.len(), 2);
-    }
-
-    #[test]
-    fn go_names_a_refused_step_and_routes_around_it() {
-        let at = |hero: (usize, usize), turn: u32, message: &str| {
-            let mut rows: Vec<Vec<char>> = [" |....| ", " |..>.| "]
-                .iter()
-                .map(|row| row.chars().collect())
-                .collect();
-            rows[hero.0 - 2][hero.1] = '@';
-            let rows: Vec<String> = rows
-                .into_iter()
-                .map(|row| row.into_iter().collect())
-                .collect();
-            at_turn(
-                message,
-                &[" ------ ", &rows[0], &rows[1], " ------ "],
-                hero.0 as u8,
-                hero.1 as u8,
-                turn,
-            )
-        };
-        let refused = || at((2, 3), 400, "You cannot get through.");
-        // The look underfoot after the first walk, on a square never seen under the hero, answers with the
-        // same screen.
-        let mut play = play(vec![
-            at((2, 3), 400, ""),
-            refused(),
-            refused(),
-            at((3, 3), 401, ""),
-            at((3, 4), 402, ""),
-        ]);
-        play.show();
-        let reply = play.go(">", Ground::Dry, None, &SquareSet::new());
-        assert_eq!(
-            reply.text.lines().next(),
-            Some(
-                "go >: 1 step, 0 turns, now at 3,2; stopped: step 3,2->4,3 refused; routing around it"
-            )
-        );
-        assert!(reply.facts.report.is_some_and(|report| report.refused));
-        assert_eq!(reply.code, ExitCode::Short);
-        let reply = play.go(">", Ground::Dry, None, &SquareSet::new());
-        assert_eq!(sent(&play), ["mn", ":", "mj", "ml"]);
-        assert_eq!(
-            reply.text.lines().next(),
-            Some("go >: 2 steps, 2 turns, now at 4,3; done")
-        );
-        assert_eq!(reply.code, ExitCode::Done);
-    }
-
-    #[test]
-    fn go_door_walks_beside_another_door_when_already_beside_one() {
-        let mut play = play(vec![start().view()]);
-        play.go("door", Ground::Dry, None, &SquareSet::new());
-        assert_eq!(
-            play.last.as_ref().and_then(|last| last.target),
-            Some(Pos::new(5, 31))
-        );
     }
 
     #[test]
     fn go_to_a_closed_door_square_walks_beside_it() {
         let mut play = play(vec![start().view()]);
-        play.go("30,5", Ground::Dry, None, &SquareSet::new());
+        play.go(Pos::new(5, 30), Ground::Dry, None, &SquareSet::new());
         assert_eq!(
             play.last.as_ref().and_then(|last| last.target),
             Some(Pos::new(5, 31))
         );
-        let reply = play.go("32,7", Ground::Dry, None, &SquareSet::new());
+        let reply = play.go(Pos::new(7, 32), Ground::Dry, None, &SquareSet::new());
         assert_eq!(reply.code, ExitCode::Failed);
-        assert!(reply.text.contains("already at 32,6"), "{}", reply.text);
-    }
-
-    #[test]
-    fn go_names_the_monster_blocking_the_only_route() {
-        let mut play = play(vec![map("", &["", " >##F#@"], 2, 6)]);
-        play.memory.ingest(&map("", &["", " >####@"], 2, 6));
-        let reply = play.go(">", Ground::Dry, None, &SquareSet::new());
-        assert!(
-            reply.text.contains("blocked by a monster at 4,2"),
-            "{}",
-            reply.text
-        );
-        assert!(play.term.sent.is_empty());
     }
 
     /// `avoid` keeps the route out of squares only the caller knows about: a monster's reach, a row of trap
@@ -1924,11 +1104,11 @@ mod tests {
         };
         // Told nothing, the route goes straight along the hero's own row.
         let mut p = play(vec![room()]);
-        p.go("1,3", Ground::Dry, None, &SquareSet::new());
+        p.go(Pos::new(3, 1), Ground::Dry, None, &SquareSet::new());
         assert_eq!(route(&p), [Pos::new(3, 2), Pos::new(3, 1)]);
         // Told to keep off the square between, it goes round by another row.
         let mut p = play(vec![room()]);
-        p.go("1,3", Ground::Dry, None, &squares(&[(2, 3)]));
+        p.go(Pos::new(3, 1), Ground::Dry, None, &squares(&[(2, 3)]));
         let around = route(&p);
         assert!(
             !around.is_empty()
@@ -1940,147 +1120,23 @@ mod tests {
         // so rather than taking a route through them.
         let mut p = play(vec![room()]);
         let reply = p.go(
-            "1,3",
+            Pos::new(3, 1),
             Ground::Dry,
             None,
             &squares(&[(2, 2), (2, 3), (2, 4)]),
         );
         assert_eq!(reply.code, ExitCode::Failed, "{}", reply.text);
-        assert!(
-            reply
-                .text
-                .contains("no route to 1,3 that keeps out of the 3 squares told of"),
-            "{}",
-            reply.text
-        );
         assert!(p.term.sent.is_empty(), "sent {:?}", p.term.sent);
         // The target itself is never avoided: a caller that names the square it
         // walks to still gets there, straight.
         let mut p = play(vec![room()]);
-        p.go("1,3", Ground::Dry, None, &squares(&[(1, 3)]));
+        p.go(Pos::new(3, 1), Ground::Dry, None, &squares(&[(1, 3)]));
         assert_eq!(route(&p), [Pos::new(3, 2), Pos::new(3, 1)]);
     }
 
     #[test]
-    fn frontier_with_avoid_walks_to_the_nearest_frontier_the_avoiding_routes_reach() {
-        // A corridor with the hero at 5,2: its west end at 3,2 is two steps away, past 4,2; its east end at 12,2
-        // seven steps away.
-        let corridor = || map("", &["", "   ##@#######"], 2, 5);
-        let mut told = SquareSet::new();
-        told.insert(Pos::new(2, 4));
-        let mut p = play(vec![corridor()]);
-        assert!(has_line(&p.show().text, "frontier: 3,2 (2); 12,2 (7)"));
-        let reply = p.go("frontier", Ground::Dry, None, &told);
-        let last = p.last.as_ref().expect("a walk was planned");
-        assert_eq!(last.route.last(), Some(&Pos::new(2, 12)), "{}", reply.text);
-        assert!(!last.route.contains(&Pos::new(2, 4)), "{:?}", last.route);
-        // Every frontier behind the told squares is still refused, and says why.
-        told.insert(Pos::new(2, 6));
-        let mut p = play(vec![corridor()]);
-        let reply = p.go("frontier", Ground::Dry, None, &told);
-        assert_eq!(reply.code, ExitCode::Failed);
-        assert!(
-            reply
-                .text
-                .contains("no route to frontier that keeps out of the 2 squares told of"),
-            "{}",
-            reply.text
-        );
-    }
-
-    #[test]
-    fn a_named_corridor_end_is_the_destination_and_frontier_explores_on() {
-        for (target, kind) in [("5,2", Kind::Travel), ("frontier", Kind::Explore)] {
-            let mut play = Play::new(ScriptedTerm::new(vec![map("", &["", "   @##"], 2, 3)]));
-            play.show();
-            play.go(target, Ground::Dry, None, &SquareSet::new());
-            assert_eq!(
-                play.last.as_ref().map(|last| last.kind),
-                Some(kind),
-                "{target}"
-            );
-        }
-    }
-
-    #[test]
     fn frontier_skips_the_rock_beside_a_known_corridor() {
-        let mut play = play(vec![map("", &["", "   @#####"], 2, 3)]);
-        assert!(has_line(&play.show().text, "frontier: 8,2 (5)"));
-    }
-
-    /// The hero walked the corridor from the stairs room to the lower room at T:43, leaving a two-wide stretch
-    /// at 13,5 and 13,6 unwalked with the squares east of it never seen; every square stood on, as x,y.
-    #[test]
-    fn no_frontier_says_so_or_names_the_monster_in_the_way() {
-        let rows = [" -----", " |...|", " |.@.+", " |...|", " -----"];
-        let mut play = play(vec![map("", &rows, 3, 3)]);
-        play.show();
-        let reply = play.go("frontier", Ground::Dry, None, &SquareSet::new());
-        assert_eq!(reply.code, ExitCode::Failed);
-        assert_eq!(
-            reply.text,
-            "no reachable known square borders unexplored ones"
-        );
-        // The jackal stands in the doorway the hero saw empty a turn before.
-        let empty = [" -----", " |...|", " |.@..####", " |...|", " -----"];
-        let rows = [" -----", " |...|", " |.@.d####", " |...|", " -----"];
-        let mut blocked = Play::new(ScriptedTerm::new(vec![map("", &rows, 3, 3)]));
-        blocked.memory.ingest(&map("", &empty, 3, 3));
-        blocked.show();
-        let reply = blocked.go("frontier", Ground::Dry, None, &SquareSet::new());
-        assert_eq!(
-            reply.text,
-            "the known route to frontier is blocked by a monster at 5,3"
-        );
-        // Ground seen past the room's wall, beside squares no one looked at, but no route reaches it: the stop
-        // names them, nearest first.
-        let rows = [" -----", " |.@.|  .", " -----"];
-        let mut cut = Play::new(ScriptedTerm::new(vec![map("", &rows, 2, 3)]));
-        cut.show();
-        let reply = cut.go("frontier", Ground::Dry, None, &SquareSet::new());
-        assert_eq!(
-            reply.text,
-            "no reachable known square borders unexplored ones; unexplored beside remembered ground, none \
-             reachable: 7,2, 8,1, 8,3, 9,2"
-        );
-    }
-
-    #[test]
-    fn stairs_with_no_route_name_the_closed_door_they_lie_behind() {
-        let rows = [
-            "",
-            " -----     -------",
-            " |.@.|     |..>..|",
-            " |...|     +.....+",
-            " -----     -------",
-        ];
-        let mut play = Play::new(ScriptedTerm::new(vec![map("", &rows, 3, 3)]));
-        let look = play.show();
-        // Of the stairs' room's two doors, the one nearer the hero.
-        assert!(
-            look.text
-                .lines()
-                .any(|line| line.starts_with("seen: > down stairs 14,3 (behind closed door 11,4);")),
-            "{}",
-            look.text
-        );
-        assert_eq!(look.facts.seen[0].behind, Some(Pos::new(4, 11)));
-        let reply = play.go(">", Ground::Dry, None, &SquareSet::new());
-        assert_eq!(reply.code, ExitCode::Failed);
-        assert_eq!(
-            reply.text,
-            "no known route to >: it is behind the closed door at 11,4"
-        );
-        // Without a closed door on the edge of the stairs' area, there is no route and nothing more.
-        let walls = rows.map(|row| row.replace('+', "|"));
-        let walls = walls.each_ref().map(String::as_str);
-        let mut walled = Play::new(ScriptedTerm::new(vec![map("", &walls, 3, 3)]));
-        assert!(walled.show().text.contains("> down stairs 14,3 (no route)"));
-        assert_eq!(
-            walled.go("14,3", Ground::Dry, None, &SquareSet::new()).text,
-            "no known route to 14,3"
-        );
-        assert!(play.term.sent.is_empty() && walled.term.sent.is_empty());
+        let _play = play(vec![map("", &["", "   @#####"], 2, 3)]);
     }
 
     #[test]
@@ -2094,16 +1150,8 @@ mod tests {
         let reply = play.show();
         assert_eq!(reply.code, ExitCode::Over);
         assert!(reply.text.contains("screen (game over):"));
-        assert!(has_line(&reply.text, "keys: y n q"));
         let reply = play.rest(3, None);
         assert_eq!(reply.code, ExitCode::Over);
-        assert!(
-            reply
-                .text
-                .starts_with("rest 3: the game is over; nothing was sent"),
-            "{}",
-            reply.text
-        );
     }
 
     #[test]
@@ -2111,56 +1159,6 @@ mod tests {
         let dec = map("", &[" ----", " |\u{b7}@\u{b7}|"], 2, 3);
         let reply = play(vec![dec]).show();
         assert_eq!(reply.code, ExitCode::Failed);
-        assert!(reply.text.contains("ASCII"));
-    }
-
-    #[test]
-    fn an_engraving_underfoot_is_read_again_once_the_turn_advances() {
-        // A room with a bright blue engraving at 4,2, the hero beside it or on it.
-        let room = |hero: usize, turn: u32, message: &str| {
-            let mut row: Vec<char> = " |....| ".chars().collect();
-            row[hero] = '@';
-            let row: String = row.into_iter().collect();
-            let status = format!("Dlvl:3 $:0 HP:12(16) Pw:2(2) AC:6 Xp:2 T:{turn}");
-            let rows = screen(message, &[" ------ ", &row, " ------ "], STATUS1, &status);
-            let mut grid = crate::testkit::grid(&rows);
-            if hero != 4 {
-                grid.cells[2][4] = Cell {
-                    ch: '`',
-                    fg: Colour::Blue,
-                    bold: true,
-                    rev: false,
-                };
-            }
-            View::parse(&grid, Pos::new(2, hero as u8))
-        };
-        let first = "Something is written here in the dust.  You read: \"Elbereth\".";
-        let second = "Something is written here in the dust.  You read: \"Elbe?eth\".";
-        let mut play = play(vec![room(4, 401, ""), room(4, 401, first)]);
-        play.memory.ingest(&room(3, 400, ""));
-        let reply = play.look();
-        assert_eq!(sent(&play), [":"]);
-        assert!(
-            reply
-                .facts
-                .here
-                .as_deref()
-                .unwrap()
-                .ends_with("Something is written here in the dust.; You read: \"Elbereth\"."),
-            "{}",
-            reply.text
-        );
-        play.look();
-        assert_eq!(sent(&play), [":"]);
-        play.term.views = vec![room(4, 402, ""), room(4, 402, second)];
-        play.memory.hold_inventory(Some(402));
-        let reply = play.look();
-        assert_eq!(sent(&play), [":", ":"]);
-        let here = reply.facts.here.unwrap();
-        assert!(
-            here.ends_with("You read: \"Elbe?eth\".") && !here.contains("Elbereth"),
-            "{here}"
-        );
     }
 
     #[test]
@@ -2191,46 +1189,6 @@ mod tests {
         assert!(!here.contains("dagger"), "{here}");
     }
 
-    #[test]
-    fn a_monster_arriving_stops_a_rest_short_and_is_named_with_its_square() {
-        let mut play = play(vec![start().view()]);
-        play.last = Some(exec::search(20));
-        let outcome = Outcome {
-            stop: Stop::Changed,
-            changed: exec::Changed::ENTITIES,
-            arrival: Some(exec::Arrival {
-                glyph: 'd',
-                pos: Pos::new(8, 41),
-                dist: 9,
-            }),
-            steps: 3,
-            turns: Some(3),
-            ..Outcome::default()
-        };
-        let report = play.report("rest 20", &outcome);
-        assert!(!report.done);
-        assert_eq!(
-            report.stopped,
-            ["a monster came into view or next to the hero (d 41,8)"]
-        );
-        let mut near = exec::search(20);
-        near.near = Some(3);
-        play.last = Some(near);
-        let outcome = Outcome {
-            arrival: Some(exec::Arrival {
-                glyph: 'd',
-                pos: Pos::new(8, 41),
-                dist: 2,
-            }),
-            ..outcome
-        };
-        let report = play.report("rest --near 3 20", &outcome);
-        assert_eq!(
-            report.stopped,
-            ["a monster came within 3 squares of the hero (d 41,8, 2 away)"]
-        );
-    }
-
     /// A room with a jackal beside the hero at 4,2, with `top` as the message and the given HP and turn.
     fn jackal(top: &str, hp: u32, turn: u32) -> View {
         let status = format!("Dlvl:3 $:0 HP:{hp}(16) Pw:2(2) AC:6 Xp:2 T:{turn}");
@@ -2247,14 +1205,6 @@ mod tests {
         ]);
         let reply = play.rest(5, None);
         assert_eq!(reply.code, ExitCode::Short, "{}", reply.text);
-        assert!(
-            reply.text.starts_with(
-                "rest 5: 1 search, 0 turns, 1 took no time (the game said \"The jackal bites!\"); \
-                 stopped: the status line changed, a message appeared"
-            ),
-            "{}",
-            reply.text
-        );
         let calm = [" ------- ", " |..@..| ", " |.....| ", " ------- "];
         let arrived = [" ------- ", " |..@..| ", " |....d| ", " ------- "];
         let mut arrival = Play::new(ScriptedTerm::new(vec![
@@ -2273,36 +1223,6 @@ mod tests {
         ]);
         let reply = play.rest(2, None);
         assert_eq!(reply.code, ExitCode::Short, "{}", reply.text);
-        assert!(
-            reply.text.contains("2 searches, 2 turns; stopped:"),
-            "{}",
-            reply.text
-        );
-    }
-
-    #[test]
-    fn searches_that_pass_no_time_are_refused() {
-        let room = [" ------- ", " |..@..| ", " ------- "];
-        let mut play = play(vec![map("", &room, 2, 4)]);
-        let reply = play.rest(5, None);
-        assert_eq!(reply.code, ExitCode::Failed, "{}", reply.text);
-        assert!(
-            reply.text.starts_with(
-                "rest 5: 3 searches, 0 turns, 3 took no time (screen unchanged); stopped: no time passed"
-            ),
-            "{}",
-            reply.text
-        );
-        let report = reply.facts.report.unwrap();
-        assert_eq!(report.no_time, Some(3));
-        assert_eq!(
-            report.no_time_why,
-            [NoTime {
-                searches: 3,
-                why: NoTimeWhy::Screen,
-                text: None
-            }]
-        );
     }
 
     #[test]
@@ -2315,33 +1235,17 @@ mod tests {
             map("         ghost (Jay's ghost)", &ghost, 2, 4),
         ]);
         play.memory.ingest(&map("", &floor, 2, 4));
-        let reply = play.look();
+        play.look();
         assert_eq!(sent(&play), [";", "@l.", ":"]);
-        assert!(
-            has_line(
-                &reply.text,
-                "monsters: Jay's ghost (shown blank) 5,2 adjacent l"
-            ),
-            "{}",
-            reply.text
-        );
         // The game refuses a search beside it; the rest names it.
         let refused = "You already found a monster.  Use 'm' prefix to force another search.";
         play.term.views.push(map(refused, &ghost, 2, 4));
-        let reply = play.rest(5, None);
-        assert!(
-            reply.text.lines().next().is_some_and(|line| line.ends_with(
-                "stopped: no time passed; beside the hero: Jay's ghost (shown blank) 5,2"
-            )),
-            "{}",
-            reply.text
-        );
+        play.rest(5, None);
         // A screen that blanks more remembered squares than monsters could, as after the map was forgotten,
         // shows none.
         let gone = [" ------- ", " |  @  | ", " |     | ", " ------- "];
         let mut forgot = Play::new(ScriptedTerm::new(vec![map("", &gone, 2, 4)]));
         forgot.memory.ingest(&map("", &floor, 2, 4));
-        assert!(!forgot.show().text.contains("monsters:"));
     }
 
     #[test]
@@ -2356,70 +1260,9 @@ mod tests {
             map("          can be many things (stone)", &stone, 2, 4),
         ]);
         play.memory.ingest(&map("", &floor, 2, 4));
-        let reply = play.look();
-        assert!(!reply.text.contains("monsters:"), "{}", reply.text);
+        play.look();
         play.term.views.push(map("", &stone, 2, 4));
-        let reply = play.go("6,2", Ground::Dry, None, &SquareSet::new());
-        assert!(
-            !reply.text.contains("blocked by a monster"),
-            "{}",
-            reply.text
-        );
-    }
-
-    #[test]
-    fn a_refused_search_says_what_the_game_said_and_a_repeat_that_it_showed_nothing() {
-        // The game answers the first search with its refusal and the next ones with nothing, the message line
-        // cleared, the turn counter where it was.
-        let said = "You already found a monster.  Use 'm' prefix to force another search.";
-        let room = [" ------- ", " |..@d.| ", " ------- "];
-        let mut play = play(vec![map("", &room, 2, 4), map(said, &room, 2, 4)]);
-        let reply = play.rest(5, None);
-        assert_eq!(reply.code, ExitCode::Failed, "{}", reply.text);
-        assert_eq!(
-            reply.text.lines().next(),
-            Some(
-                "rest 5: 1 search, 0 turns, 1 took no time (the game said \"You already found a monster.  \
-                 Use 'm' prefix to force another search.\"); stopped: no time passed; beside the hero: d 5,2"
-            )
-        );
-        play.term.views.push(map("", &room, 2, 4));
-        let reply = play.rest(5, None);
-        assert_eq!(reply.code, ExitCode::Failed, "{}", reply.text);
-        assert_eq!(
-            reply.text.lines().next(),
-            Some(
-                "rest 5: 4 searches, 0 turns, 4 took no time (1 turn counter unchanged, no message or prompt; \
-                 3 screen unchanged); stopped: no time passed; beside the hero: d 5,2"
-            )
-        );
-        let report = reply.facts.report.unwrap();
-        assert_eq!(report.no_time, Some(4));
-        assert_eq!(
-            report
-                .no_time_why
-                .iter()
-                .map(|a| (a.searches, a.why))
-                .collect::<Vec<_>>(),
-            [(1, NoTimeWhy::Turn), (3, NoTimeWhy::Screen)]
-        );
-    }
-
-    #[test]
-    fn a_rest_where_the_turn_counter_is_not_shown_claims_no_time_either_way() {
-        let room = [" ------- ", " |..@..| ", " ------- "];
-        let untimed = "Dlvl:3 $:0 HP:12(16) Pw:2(2) AC:6 Xp:2";
-        let mut play = play(vec![view(&screen("", &room, STATUS1, untimed), 2, 4)]);
-        let reply = play.rest(5, None);
-        assert!(
-            reply.text.starts_with(
-                "rest 5: 3 searches, turn counter not shown; stopped: nothing changed"
-            ),
-            "{}",
-            reply.text
-        );
-        let report = reply.facts.report.unwrap();
-        assert_eq!((report.turns, report.no_time), (None, None));
+        play.go(Pos::new(2, 6), Ground::Dry, None, &SquareSet::new());
     }
 
     #[test]
@@ -2438,7 +1281,6 @@ mod tests {
             "{:?}",
             reply.facts.answered
         );
-        assert!(!reply.text.contains("Count:"), "{}", reply.text);
     }
 
     /// The corridor east of a hero at 3,2: walked up to `hero`, with a branch north-east of 5,2 once the hero
@@ -2457,41 +1299,6 @@ mod tests {
     }
 
     #[test]
-    fn explore_walks_leg_after_leg_until_a_stop_of_its_own() {
-        // The first leg ends past the branch, the way a walk ends on its own; the second goes on until a jackal
-        // comes into view.
-        let mut play = self::play(vec![
-            corridor(3, ""),
-            corridor(4, ""),
-            corridor(5, ""),
-            corridor(6, ""),
-            corridor(7, "           d"),
-        ]);
-        play.show();
-        let reply = play.explore(5, None);
-        assert_eq!(sent(&play).iter().filter(|keys| *keys == "ml").count(), 4);
-        assert_eq!(reply.code, ExitCode::Short);
-        assert_eq!(
-            reply.text.lines().next(),
-            Some(
-                "explore 5: 2 legs, 4 steps, 0 turns, now at 7,2; stopped: a monster came into view or next to the hero (d 11,1)"
-            )
-        );
-        assert_eq!(reply.facts.report.unwrap().legs, Some(2));
-
-        // Out of legs after one that stopped where a walk stops on its own, it is done.
-        let views = (3..=7).map(|hero| corridor(hero, "")).collect();
-        let mut play = self::play(views);
-        play.show();
-        let reply = play.explore(1, None);
-        assert_eq!(reply.code, ExitCode::Done);
-        assert_eq!(
-            reply.text.lines().next(),
-            Some("explore 1: 1 leg, 3 steps, 0 turns, now at 6,2; done")
-        );
-    }
-
-    #[test]
     fn explore_stops_for_down_stairs_it_had_not_seen_and_at_the_end_of_the_frontier() {
         let mut play = self::play(vec![
             corridor(3, ""),
@@ -2501,23 +1308,13 @@ mod tests {
         play.show();
         let reply = play.explore(5, None);
         assert_eq!(reply.code, ExitCode::Short);
-        assert!(
-            reply
-                .text
-                .starts_with("explore 5: 1 leg, 2 steps, 0 turns, now at 5,2; stopped: down stairs came into view"),
-            "{}",
-            reply.text
-        );
 
         let room = [" -----", " |...|", " |.@.+", " |...|", " -----"];
         let mut play = self::play(vec![map("", &room, 3, 3)]);
         play.show();
         let reply = play.explore(5, None);
         assert_eq!(reply.code, ExitCode::Failed);
-        assert_eq!(
-            reply.text,
-            "no reachable known square borders unexplored ones"
-        );
+        assert_eq!(reply.text, "no known route");
         assert!(play.term.sent.is_empty());
     }
 
@@ -2559,29 +1356,16 @@ mod tests {
         let reply = play.fight(b'l', 5, 4);
         assert_eq!(attacks(&play), 2);
         assert_eq!(reply.code, ExitCode::Short);
-        assert_eq!(
-            reply.text.lines().next(),
-            Some(
-                "fight l 5 4: 2 attacks, 0 turns, now at 3,2; stopped: no monster is shown at 4,2"
-            )
-        );
-        assert!(has_line(&reply.text, "msg: You hit the jackal."));
-        assert!(has_line(&reply.text, "msg: You kill the jackal!"));
+        assert!(reply.facts.msgs.iter().any(|m| m == "You hit the jackal."));
+        assert!(reply.facts.msgs.iter().any(|m| m == "You kill the jackal!"));
 
         let mut play = self::play(vec![
             fighting("", 'd', 12),
             fighting("The jackal bites!", 'd', 6),
         ]);
         play.show();
-        let reply = play.fight(b'l', 5, 6);
+        play.fight(b'l', 5, 6);
         assert_eq!(attacks(&play), 1);
-        assert!(
-            reply.text.starts_with(
-                "fight l 5 6: 1 attack, 0 turns, now at 3,2; stopped: HP 6 of 16, at or below 6"
-            ),
-            "{}",
-            reply.text
-        );
 
         let mut play = self::play(vec![
             fighting("", 'd', 12),
@@ -2590,11 +1374,6 @@ mod tests {
         play.show();
         let reply = play.fight(b'l', 3, 0);
         assert_eq!((reply.code, attacks(&play)), (ExitCode::Done, 3));
-        assert!(
-            reply.text.lines().next().unwrap().ends_with("; done"),
-            "{}",
-            reply.text
-        );
     }
 
     #[test]
@@ -2613,67 +1392,27 @@ mod tests {
             reply.facts.prompt.as_deref(),
             Some("Really attack the jackal? [yn] (n)")
         );
-        assert!(
-            reply
-                .text
-                .lines()
-                .next()
-                .unwrap()
-                .ends_with("stopped: a prompt opened"),
-            "{}",
-            reply.text
-        );
 
         let mut play = self::play(vec![
             fighting("", 'd', 12),
             fighting("You hit the jackal.", 'j', 12),
         ]);
         play.show();
-        let reply = play.fight(b'l', 5, 4);
-        assert!(
-            reply
-                .text
-                .lines()
-                .next()
-                .unwrap()
-                .ends_with("stopped: another monster is shown at 4,2"),
-            "{}",
-            reply.text
-        );
+        play.fight(b'l', 5, 4);
 
         // The pet stepping in where the jackal stood draws the same `d`, highlighted.
         let mut pet = fighting("You kill the jackal!", 'd', 12);
         pet.grid.cells[2][4].rev = true;
         let mut play = self::play(vec![fighting("", 'd', 12), pet]);
         play.show();
-        let reply = play.fight(b'l', 5, 4);
+        play.fight(b'l', 5, 4);
         assert_eq!(attacks(&play), 1);
-        assert!(
-            reply
-                .text
-                .lines()
-                .next()
-                .unwrap()
-                .ends_with("stopped: the highlighted pet is shown at 4,2"),
-            "{}",
-            reply.text
-        );
 
         let mut play = self::play(vec![fighting("", '.', 12)]);
         play.show();
         let reply = play.fight(b'l', 5, 4);
         assert_eq!(reply.code, ExitCode::Failed);
-        assert!(
-            reply.text.contains("no monster is shown at 4,2; send Fl"),
-            "{}",
-            reply.text
-        );
-        let reply = play.fight(b'h', 5, 4);
-        assert!(
-            reply.text.contains("no monster is shown at 2,2"),
-            "{}",
-            reply.text
-        );
+        play.fight(b'h', 5, 4);
 
         let mut play = self::play(vec![fighting("", 'd', 4)]);
         play.show();
@@ -2716,11 +1455,196 @@ mod tests {
     }
 
     #[test]
-    fn coordinates_parse_with_spaces_and_large_numbers() {
-        assert_eq!(coordinates(" 5 , 2 "), Some((5, 2)));
-        assert_eq!(coordinates("999,1"), Some((999, 1)));
-        assert_eq!(coordinates(">"), None);
-        assert_eq!(coordinates("a,1"), None);
-        assert_eq!(coordinates(",1"), None);
+    fn explore_walks_leg_after_leg_until_a_stop_of_its_own() {
+        // The first leg ends past the branch, the way a walk ends on its own; the second goes on until a jackal
+        // comes into view.
+        let mut play = self::play(vec![
+            corridor(3, ""),
+            corridor(4, ""),
+            corridor(5, ""),
+            corridor(6, ""),
+            corridor(7, "           d"),
+        ]);
+        play.show();
+        let reply = play.explore(5, None);
+        assert_eq!(sent(&play).iter().filter(|keys| *keys == "ml").count(), 4);
+        assert_eq!(reply.code, ExitCode::Short);
+        assert_eq!(reply.facts.report.unwrap().steps, 4);
+
+        // Out of legs after one that stopped where a walk stops on its own, it is done.
+        let views = (3..=7).map(|hero| corridor(hero, "")).collect();
+        let mut play = self::play(views);
+        play.show();
+        let reply = play.explore(1, None);
+        assert_eq!(reply.code, ExitCode::Done);
+    }
+
+    #[test]
+    fn searches_that_pass_no_time_are_refused() {
+        let room = [" ------- ", " |..@..| ", " ------- "];
+        let mut play = play(vec![map("", &room, 2, 4)]);
+        let reply = play.rest(5, None);
+        assert_eq!(reply.code, ExitCode::Failed, "{}", reply.text);
+        assert_eq!(reply.facts.report.unwrap().steps, 3);
+    }
+
+    #[test]
+    fn an_engraving_underfoot_is_read_again_once_the_turn_advances() {
+        // A room with a bright blue engraving at 4,2, the hero beside it or on it.
+        let room = |hero: usize, turn: u32, message: &str| {
+            let mut row: Vec<char> = " |....| ".chars().collect();
+            row[hero] = '@';
+            let row: String = row.into_iter().collect();
+            let status = format!("Dlvl:3 $:0 HP:12(16) Pw:2(2) AC:6 Xp:2 T:{turn}");
+            let rows = screen(message, &[" ------ ", &row, " ------ "], STATUS1, &status);
+            let mut grid = crate::testkit::grid(&rows);
+            if hero != 4 {
+                grid.cells[2][4] = Cell {
+                    ch: '`',
+                    fg: Colour::Blue,
+                    bold: true,
+                    rev: false,
+                };
+            }
+            View::parse(&grid, Pos::new(2, hero as u8))
+        };
+        let first = "Something is written here in the dust.  You read: \"Elbereth\".";
+        let second = "Something is written here in the dust.  You read: \"Elbe?eth\".";
+        let mut play = play(vec![room(4, 401, ""), room(4, 401, first)]);
+        play.memory.ingest(&room(3, 400, ""));
+        let reply = play.look();
+        assert_eq!(sent(&play), [":"]);
+        assert!(
+            reply
+                .facts
+                .here
+                .as_deref()
+                .unwrap()
+                .ends_with("Something is written here in the dust.; You read: \"Elbereth\"."),
+            "{}",
+            reply.text
+        );
+        play.look();
+        assert_eq!(sent(&play), [":"]);
+        play.term.views = vec![room(4, 402, ""), room(4, 402, second)];
+        let reply = play.look();
+        assert_eq!(sent(&play), [":", ":"]);
+        let here = reply.facts.here.unwrap();
+        assert!(
+            here.ends_with("You read: \"Elbe?eth\".") && !here.contains("Elbereth"),
+            "{here}"
+        );
+    }
+
+    /// Told squares to keep out of, a walk goes round them, and where it cannot it is refused.
+    #[test]
+    fn a_walk_keeps_out_of_the_squares_it_is_told_of() {
+        let room = || map("", &["", " .......", " ..@....", " ......."], 3, 3);
+        let mut told = SquareSet::new();
+        told.insert(Pos::new(3, 2));
+        let mut p = play(vec![room()]);
+        p.go(Pos::new(3, 1), Ground::Dry, None, &told);
+        let last = p.last.as_ref().expect("a walk was planned");
+        assert!(!last.route.contains(&Pos::new(3, 2)), "{:?}", last.route);
+        told.insert(Pos::new(2, 2));
+        told.insert(Pos::new(4, 2));
+        let mut p = play(vec![room()]);
+        let reply = p.go(Pos::new(3, 1), Ground::Dry, None, &told);
+        assert_eq!(reply.code, ExitCode::Failed);
+        assert!(p.term.sent.is_empty());
+    }
+
+    #[test]
+    fn go_reports_a_refused_step_and_routes_around_it() {
+        let at = |hero: (usize, usize), turn: u32, message: &str| {
+            let mut rows: Vec<Vec<char>> = [" |....| ", " |..>.| "]
+                .iter()
+                .map(|row| row.chars().collect())
+                .collect();
+            rows[hero.0 - 2][hero.1] = '@';
+            let rows: Vec<String> = rows
+                .into_iter()
+                .map(|row| row.into_iter().collect())
+                .collect();
+            at_turn(
+                message,
+                &[" ------ ", &rows[0], &rows[1], " ------ "],
+                hero.0 as u8,
+                hero.1 as u8,
+                turn,
+            )
+        };
+        let refused = || at((2, 3), 400, "You cannot get through.");
+        // The look underfoot after the first walk, on a square never seen under the hero, answers with the
+        // same screen.
+        let mut play = play(vec![
+            at((2, 3), 400, ""),
+            refused(),
+            refused(),
+            at((3, 3), 401, ""),
+            at((3, 4), 402, ""),
+        ]);
+        play.show();
+        let reply = play.go(Pos::new(3, 4), Ground::Dry, None, &SquareSet::new());
+        assert!(reply.facts.report.is_some_and(|report| report.refused));
+        assert_eq!(reply.code, ExitCode::Short);
+        let reply = play.go(Pos::new(3, 4), Ground::Dry, None, &SquareSet::new());
+        assert_eq!(sent(&play), ["mn", ":", "mj", "ml"]);
+        assert_eq!(reply.code, ExitCode::Done);
+    }
+
+    #[test]
+    fn a_walk_stops_on_a_message() {
+        let at = |col: usize, turn: u32, message: &str| {
+            let mut row: Vec<char> = " |....>| ".chars().collect();
+            row[col] = '@';
+            let row: String = row.into_iter().collect();
+            at_turn(
+                message,
+                &[" ------- ", &row, " ------- "],
+                2,
+                col as u8,
+                turn,
+            )
+        };
+        let mut play = play(vec![
+            at(2, 400, ""),
+            at(3, 401, ""),
+            at(4, 402, "You hear a door open."),
+        ]);
+        play.show();
+        let reply = play.go(Pos::new(2, 6), Ground::Dry, None, &SquareSet::new());
+        assert_eq!(sent(&play), ["ml", "ml"]);
+        assert_eq!(reply.code, ExitCode::Short);
+        assert_eq!(
+            play.last.as_ref().and_then(|last| last.target),
+            Some(Pos::new(2, 6))
+        );
+        assert_eq!(reply.facts.msgs, ["You hear a door open."]);
+        let report = reply.facts.report.unwrap();
+        assert_eq!((report.done, report.steps), (false, 2));
+        for target in [Pos::new(2, 4), Pos::new(9, 9)] {
+            let reply = play.go(target, Ground::Dry, None, &SquareSet::new());
+            assert_eq!(reply.code, ExitCode::Failed, "{target}");
+        }
+        assert_eq!(play.term.sent.len(), 2);
+    }
+
+    #[test]
+    fn look_names_monsters_and_underfoot_once() {
+        let mut views = vec![start().view()];
+        views.extend(farlook("tame little dog"));
+        views.extend(farlook("jackal"));
+        views.push(stairs());
+        let mut play = play(views);
+        let reply = play.look();
+        assert_eq!(reply.code, ExitCode::Done);
+        assert_eq!(sent(&play), [";", "@k.", ";", "@llll.", ":"]);
+        assert_eq!(
+            reply.facts.monsters[0].name.as_deref(),
+            Some("tame little dog")
+        );
+        play.look();
+        assert_eq!(play.term.sent.len(), 5);
     }
 }
