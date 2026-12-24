@@ -1,8 +1,11 @@
-//! What the run has told of itself so far.
+//! What the run has told of itself so far: the one place where its events become facts. A theme draws from nothing else, and what two
+//! themes have to work out belongs here.
 
 use std::collections::{BTreeMap, VecDeque};
 
-use super::words::ROUTE;
+use serde::{Deserialize, Serialize};
+
+use super::words::{self, ROUTE, Said};
 
 pub const COLS: usize = 80;
 pub const ROWS: usize = 24;
@@ -18,8 +21,12 @@ pub struct Glyph {
 
 pub type Screen = Box<[[Glyph; COLS]; ROWS]>;
 
+pub fn blank() -> Screen {
+    Box::new([[Glyph::default(); COLS]; ROWS])
+}
+
 /// How a game stands.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stand {
     /// Levels below the surface: 1 is the first, and the five planes above it are 0 to -4.
     pub depth: i16,
@@ -33,7 +40,7 @@ pub struct Stand {
 }
 
 /// Where on the hero a thing is worn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Slot {
     Head,
     Neck,
@@ -46,7 +53,7 @@ pub enum Slot {
     Weapon,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Thing {
     pub name: String,
     pub slot: Slot,
@@ -55,6 +62,7 @@ pub struct Thing {
 /// A copy, by its set and its number there.
 pub type Who = (u64, usize);
 
+#[derive(Serialize, Deserialize)]
 pub enum Event {
     /// The goals a game has reached.
     Goals {
@@ -83,6 +91,8 @@ pub enum Event {
         who: Option<Who>,
         line: u64,
         stand: Stand,
+        /// A record tells it apart from the rest.
+        #[serde(skip, default = "blank")]
         screen: Screen,
         keys: String,
         walked: Vec<(u8, u8)>,
@@ -174,8 +184,23 @@ impl Set {
     }
 }
 
+/// The five steps of a win.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Step {
+    /// The hero wishes for what it needs.
+    Gear,
+    /// It wins the bell, the candelabrum and the book from those who have them.
+    Keys,
+    /// It takes the Amulet from the lowest level.
+    Amulet,
+    /// It climbs to the surface with that.
+    Climb,
+    /// It brings it to its god, through four worlds.
+    Gods,
+}
+
 /// Who plays: the hero in words, the god it plays for, and who has the Bell.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct Hero {
     pub is: String,
     pub god: Option<String>,
@@ -187,7 +212,10 @@ const SETS: usize = 80;
 
 #[derive(Default)]
 pub struct Story {
+    /// The time, which goes on when all is won.
     pub now: f64,
+    /// What goes on in words, and since when: it stands long enough to be read.
+    pub said: Option<(Said, f64)>,
     pub game: Stand,
     /// The line that is shown, and of each other the way it went and the nearest it came to death.
     line: u64,
@@ -249,6 +277,25 @@ impl Story {
         }
     }
 
+    /// When a goal of [`ROUTE`] was reached by a game that still plays.
+    pub fn when(&self, goal: &str) -> Option<f64> {
+        self.reached
+            .iter()
+            .find(|(reached, _)| reached == goal)
+            .map(|(_, at)| *at)
+    }
+
+    /// The step that goes on.
+    pub fn step(&self) -> Step {
+        match () {
+            () if self.when("amulet").is_some() && self.game.depth <= 0 => Step::Gods,
+            () if self.when("amulet").is_some() => Step::Climb,
+            () if self.when("book").is_some() => Step::Amulet,
+            () if self.when("gear").is_some() => Step::Keys,
+            () => Step::Gear,
+        }
+    }
+
     /// The goal that comes next.
     pub fn next(&self) -> Option<&'static str> {
         let reached = |goal: &str| self.reached.iter().any(|(r, _)| r == goal);
@@ -301,9 +348,39 @@ impl Story {
     pub fn tick(&mut self, now: f64) {
         const READ: f64 = 0.6;
         self.now = now;
+        self.listen();
         if now - self.told.2 > READ && self.told.0 != self.wish {
             let got = self.wishes.last().map(|(w, _)| w.clone()).unwrap_or_default();
             self.told = (self.wish.clone(), got, now);
+        }
+    }
+
+    /// Follows what is tried. A new thing is said once the last was read, however fast the sets come.
+    fn listen(&mut self) {
+        const READ: f64 = 1.3;
+        const FAILED: f64 = 2.0;
+        if let Some(won) = self.won {
+            self.said = Some((words::WON, won));
+            return;
+        }
+        if let Some(at) = self.restored.filter(|at| self.now - at < FAILED) {
+            self.said = Some((words::RESTORED, at));
+            return;
+        }
+        let Some(set) = self.focus() else { return };
+        // Only its first keys tell a fountain from a throne.
+        if set.why == "fish" && set.keys.is_empty() {
+            return;
+        }
+        let new = words::told(set, self);
+        // The great moments are short.
+        let great = !matches!(set.why, "fight" | "fish" | "armor" | "dig" | "jump") && !set.why.starts_with("a ");
+        let read = if great { READ / 3.0 } else { READ };
+        if self
+            .said
+            .is_none_or(|(said, since)| said.0 != new.0 && self.now - since > read)
+        {
+            self.said = Some((new, self.now));
         }
     }
 

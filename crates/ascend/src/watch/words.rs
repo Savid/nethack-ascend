@@ -26,7 +26,7 @@ pub const WHOLE: [&str; 3] = [
 ];
 
 /// What is tried or came about, and what that is good for.
-type Said = (&'static str, &'static str);
+pub type Said = (&'static str, &'static str);
 
 pub const WON: Said = (
     "Won: the right god has the Amulet",

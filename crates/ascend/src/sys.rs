@@ -81,6 +81,31 @@ pub fn forget_keys(tty: &impl AsRawFd) {
     unsafe { libc::tcflush(tty.as_raw_fd(), libc::TCIFLUSH) };
 }
 
+/// Has a terminal hand on each key at once and unseen, but for those that end or stop who reads it. Gives back how it was.
+pub fn keys_raw(tty: RawFd) -> Result<libc::termios> {
+    let mut was = unsafe { std::mem::zeroed() };
+    check(unsafe { libc::tcgetattr(tty, &mut was) })?;
+    let mut raw = was;
+    raw.c_lflag &= !(libc::ICANON | libc::ECHO);
+    keys_as(tty, &raw)?;
+    Ok(was)
+}
+
+pub fn keys_as(tty: RawFd, how: &libc::termios) -> Result<()> {
+    check(unsafe { libc::tcsetattr(tty, libc::TCSANOW, how) }).map(drop)
+}
+
+/// Whether a signal waits that would end this process, where those are held back.
+pub fn told_to_end() -> bool {
+    unsafe {
+        let mut wait = std::mem::zeroed();
+        libc::sigpending(&mut wait);
+        [libc::SIGINT, libc::SIGTERM, libc::SIGHUP]
+            .iter()
+            .any(|s| libc::sigismember(&wait, *s) == 1)
+    }
+}
+
 /// Has the thread that calls this run only on what cores the others leave.
 pub fn come_last() {
     #[cfg(target_os = "linux")]

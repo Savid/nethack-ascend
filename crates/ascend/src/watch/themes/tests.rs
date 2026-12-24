@@ -1,0 +1,316 @@
+//! What each theme in the list has to keep, whoever wrote it. They are tried on a win that was really played, as fast as the fastest
+//! machines win, and on every step of a made-up one.
+
+#![allow(clippy::unwrap_used)]
+
+use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
+
+use screen::vt::Vt;
+
+use super::*;
+use crate::watch::FRAME;
+use crate::watch::canvas::Colours;
+use crate::watch::replay::Film;
+use crate::watch::story::Event;
+use crate::watch::tests::{plays, stand, story};
+
+/// How long the win takes here, in seconds.
+const TOOK: f64 = 6.0;
+/// When the made-up story stands: a theme may begin with what all of it is.
+const NOW: f64 = 5.0;
+
+const fn shades(colours: Colours, unicode: bool) -> Shades {
+    Shades { colours, unicode }
+}
+const BEST: Shades = shades(Colours::All, true);
+/// The least that a terminal can.
+const LEAST: Shades = shades(Colours::None, false);
+
+/// A win that was recorded, which took 6 seconds.
+fn film() -> Film {
+    let text = include_str!("../../../win.jsonl");
+    let won = text.lines().find(|line| line.contains(r#""Won""#)).unwrap();
+    let ends: f64 = won.split([':', ',']).nth(1).unwrap().parse().unwrap();
+    Film::new(text.to_owned(), ends / TOOK).unwrap()
+}
+
+/// The made-up story at each of its steps, with what the copies of that do.
+fn steps() -> impl Iterator<Item = Story> {
+    const GOALS: [&[&str]; 5] = [
+        &["wish"],
+        &["wish", "gear"],
+        &["wish", "gear", "bell", "candelabrum", "book"],
+        &["wish", "gear", "bell", "candelabrum", "book", "amulet"],
+        &["wish", "gear", "bell", "candelabrum", "book", "amulet"],
+    ];
+    const WHY: [&str; 5] = ["fish", "Vlad", "sanctum", "climb", "astral"];
+    GOALS.iter().enumerate().map(|(step, goals)| {
+        let mut story = story();
+        let reached = goals.iter().map(|goal| (*goal).to_owned()).collect();
+        story.take(NOW, Event::Goals { game: 1, reached });
+        if step == 4 {
+            story.take(NOW, plays(None, stand(-4, 900, (10, 10)), &[]));
+        }
+        story.take(
+            NOW,
+            Event::Set {
+                set: 2,
+                why: WHY[step],
+                count: 30,
+                line: 1,
+            },
+        );
+        let mut copy = plays(Some((2, 0)), stand(9, 9, (12, 10)), &[(11, 10)]);
+        if let Event::Played { keys, .. } = &mut copy {
+            keys.push_str("#sit");
+        }
+        story.take(NOW, copy);
+        story.tick(NOW);
+        story
+    })
+}
+
+fn text(canvas: &Canvas) -> String {
+    canvas.lines(shades(Colours::None, true))
+}
+
+/// It draws by nothing but the story: twice the same, however long that takes.
+#[test]
+fn it_shows_the_same_of_the_same_story() {
+    for theme in ALL {
+        let (mut one, mut two, mut frames) = (Painter::new(theme, BEST), Painter::new(theme, BEST), 0);
+        film().run(one.stands(), |story| {
+            frames += 1;
+            assert!(
+                one.draw(story, 120, 34) == two.draw(story, 120, 34),
+                "{} at {}",
+                theme.name,
+                story.now
+            );
+            frames < 60
+        });
+    }
+}
+
+/// What a terminal of the common size shows after each change is the picture, in the plainest one too.
+#[test]
+fn a_terminal_shows_each_picture_whole() {
+    for theme in ALL {
+        for shades in [BEST, LEAST] {
+            let (mut painter, mut vt, mut shown) = (Painter::new(theme, shades), Vt::new(), None);
+            film().run(painter.stands(), |story| {
+                let canvas = painter.draw(story, COLS, ROWS);
+                let changed = canvas.draw(shown.as_ref(), shades);
+                vt.feed(changed.as_bytes());
+                for (y, row) in canvas
+                    .lines(self::shades(Colours::None, shades.unicode))
+                    .lines()
+                    .enumerate()
+                {
+                    let on: String = vt.grid().cells[y].iter().map(|c| c.ch).collect();
+                    assert_eq!(
+                        on.trim_end(),
+                        row.trim_end(),
+                        "{}, row {y} at {}",
+                        theme.name,
+                        story.now
+                    );
+                }
+                if shades == LEAST {
+                    assert!(changed.is_ascii() && !changed.contains("38;"), "{}", theme.name);
+                }
+                shown = Some(canvas);
+                true
+            });
+        }
+    }
+}
+
+/// Whoever comes in on any step of a fast win finds words for that step, which stand long enough to be read.
+#[test]
+fn it_says_what_goes_on() {
+    /// What the shortest step of a fast win leaves.
+    const STANDS: f64 = 0.4;
+    for theme in ALL {
+        for shades in [BEST, LEAST] {
+            let mut said = BTreeSet::new();
+            for (step, mut story) in steps().enumerate() {
+                let mut painter = Painter::new(theme, shades);
+                let mut stood: Option<BTreeSet<String>> = None;
+                for frame in 0..(STANDS / FRAME.as_secs_f64()) as u32 {
+                    story.tick(NOW + f64::from(frame) * FRAME.as_secs_f64());
+                    let canvas = painter.draw(&story, COLS, ROWS);
+                    // No word of that is in the game's screen, which is empty but for the hero.
+                    let words: BTreeSet<String> = text(&canvas)
+                        .split(|c: char| !c.is_alphabetic())
+                        .filter(|word| word.len() > 2)
+                        .map(str::to_owned)
+                        .collect();
+                    stood = Some(stood.map_or_else(|| words.clone(), |stood| &stood & &words));
+                }
+                let stood = stood.unwrap_or_default();
+                assert!(stood.len() >= 3, "{} says {stood:?} on step {step}", theme.name);
+                assert!(
+                    said.insert(stood),
+                    "{} says on step {step} what it said before",
+                    theme.name
+                );
+            }
+        }
+    }
+}
+
+/// A window may be dragged to any size while it is drawn, on any step.
+#[test]
+fn it_is_drawn_at_every_size() {
+    const SIZES: [(usize, usize); 22] = [
+        (80, 24),
+        (81, 25),
+        (80, 90),
+        (300, 24),
+        (118, 33),
+        (119, 26),
+        (120, 27),
+        (121, 34),
+        (132, 24),
+        (133, 38),
+        (140, 42),
+        (169, 39),
+        (170, 34),
+        (300, 90),
+        (0, 0),
+        (1, 1),
+        (11, 33),
+        (10, 40),
+        (120, 12),
+        (160, 11),
+        (79, 24),
+        (80, 23),
+    ];
+    for theme in ALL {
+        let mut dragged = Painter::new(theme, BEST);
+        for story in steps() {
+            for (w, h) in SIZES {
+                for painter in [&mut dragged, &mut Painter::new(theme, LEAST)] {
+                    painter.draw(&story, w, h).draw(None, BEST);
+                }
+            }
+        }
+    }
+}
+
+/// The win is seen, and what stays of it fits the terminal, in the plainest one too, and says nothing but what happened.
+#[test]
+fn it_ends_on_what_happened() {
+    let story = film().run(0.0, |_| true);
+    assert!(story.won.is_some());
+    let facts = facts(&story);
+    for theme in ALL {
+        for (w, h) in [(80, 24), (100, 30), (142, 42), (200, 50)] {
+            for shades in [BEST, LEAST] {
+                let mut painter = Painter::new(theme, shades);
+                assert!((2.0..=12.0).contains(&painter.stands()), "{}", theme.name);
+                painter.draw(&story, w, h);
+                let page = painter.leaves(&story, w, h);
+                let said = page.lines(self::shades(Colours::None, shades.unicode));
+                assert!(
+                    page.w <= w && page.h + 3 <= h,
+                    "{} leaves {}x{}",
+                    theme.name,
+                    page.w,
+                    page.h
+                );
+                assert!(
+                    said.contains(&format!("{TOOK:.1}")),
+                    "{} says no time:\n{said}",
+                    theme.name
+                );
+                for number in numbers(&said) {
+                    assert!(
+                        facts.contains(&number),
+                        "{} says {number}, which is no fact:\n{said}",
+                        theme.name
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// The numbers in a text, as they are written.
+fn numbers(text: &str) -> BTreeSet<String> {
+    let number = |c: char| c.is_ascii_digit() || c == '.' || c == ',';
+    let all = text
+        .split(|c| !number(c))
+        .map(|n| n.trim_matches(['.', ',']).replace(',', ""));
+    all.filter(|n| !n.is_empty()).collect()
+}
+
+/// Every number that is true of a win, and those of the game that never change.
+fn facts(story: &Story) -> BTreeSet<String> {
+    let mut facts: BTreeSet<String> = (0..=7)
+        .chain([10, 20, 30, 40, 50])
+        .map(|n: usize| n.to_string())
+        .collect();
+    let mut fact = |n: usize| facts.insert(n.to_string());
+    for n in [
+        story.made,
+        story.died,
+        story.kept,
+        story.turns as usize,
+        story.game.turn as usize,
+        story.wishes.len(),
+    ] {
+        fact(n);
+    }
+    for (_, n) in &story.causes {
+        fact(*n);
+        fact(story.died.saturating_sub(*n));
+    }
+    for (_, depth) in &story.trail {
+        fact(depth.unsigned_abs().into());
+    }
+    if let Some((hp, most, _)) = story.lowest {
+        fact(hp as usize);
+        fact(most as usize);
+    }
+    for set in &story.sets {
+        fact(set.copies.len());
+    }
+    let mut times: Vec<f64> = story
+        .reached
+        .iter()
+        .map(|(_, at)| *at)
+        .chain(story.won)
+        .chain([0.0])
+        .collect();
+    times.extend(story.trail.iter().map(|(at, _)| *at));
+    for (a, b) in times.iter().flat_map(|a| times.iter().map(move |b| (a, b))) {
+        facts.insert(format!("{:.1}", (a - b).abs()));
+    }
+    for (thing, _) in &story.worn {
+        facts.extend(numbers(&thing.name));
+    }
+    facts
+}
+
+/// Drawing takes less of a core than there is, even as it is compiled here.
+#[test]
+fn it_draws_faster_than_pictures_change() {
+    for theme in ALL {
+        let (mut painter, mut took, mut frames) = (Painter::new(theme, BEST), Duration::ZERO, 0);
+        film().run(painter.stands(), |story| {
+            let began = Instant::now();
+            painter.draw(story, 142, 42);
+            (took, frames) = (took + began.elapsed(), frames + 1);
+            true
+        });
+        assert!(
+            took / frames < FRAME,
+            "{} takes {:?} a picture",
+            theme.name,
+            took / frames
+        );
+    }
+}

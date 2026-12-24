@@ -1,11 +1,16 @@
-//! How it is laid out beside NetHack, by what room there is.
+//! NetHack with its copies over the map, and beside it what goes on: the more of it, the more room there is.
 
-use super::canvas::{Area, Canvas, Dots, Rgb};
-use super::ink::{DEAD, FAINT, GAME, GRASS, GROUND, LINE, LIVE, SKY, SOFT, TEXT};
-use super::scenes::{Scene, rows};
-use super::stage::{FRAMED_H, FRAMED_W, Stage, window};
-use super::story::{COLS, Copy, Fate, ROWS, Story, Trail};
-use super::words::{self, ROUTE, WHOLE, told};
+mod scenes;
+mod stage;
+
+use scenes::rows;
+use stage::{FRAMED_H, FRAMED_W, Stage};
+
+use crate::watch::canvas::{Area, Canvas, Shades};
+use crate::watch::ink::{DEAD, FAINT, GAME, GROUND, LINE, LIVE, SOFT, TEXT};
+use crate::watch::parts::{count, heading, route, window};
+use crate::watch::story::{Copy, Fate, ROWS, Step, Story};
+use crate::watch::words::{ROUTE, WHOLE};
 
 /// The least that the panel beside the game takes, and the one under it.
 const SIDE: usize = 36;
@@ -13,34 +18,13 @@ const UNDER: usize = 7;
 /// A copy's own small screen.
 const TILE_W: usize = 14;
 const TILE_H: usize = 6;
-/// How deep the dungeon is drawn, and how high the planes over it.
-const DEEPEST: f64 = 51.0;
-const HIGHEST: f64 = -4.0;
+pub const SAYS: &str = "the map with its copies, and beside it all there is to know";
 
 #[derive(Default)]
-pub struct View {
-    /// Whether the terminal has no more than letters and the like.
-    pub ascii: bool,
-    /// What is said, and since when: it stands long enough to be read.
-    said: Option<(&'static str, &'static str)>,
-    since: f64,
+pub struct Look {
     /// The set whose copies the wall shows, and since when.
     wall: (u64, f64),
-    pub stage: Stage,
-}
-
-pub fn count(n: usize) -> String {
-    if n < 1000 {
-        n.to_string()
-    } else {
-        format!("{},{:03}", n / 1000, n % 1000)
-    }
-}
-
-/// A heading in a line across.
-fn heading(c: &mut Canvas, x: usize, y: usize, w: usize, text: &str) {
-    (x..x + w).for_each(|x| c.put(x, y, '─', LINE));
-    c.text(x + 1, y, &format!(" {text} "), SOFT);
+    stage: Stage,
 }
 
 /// The time in large digits, three rows high. Of letters none could be made that anybody reads.
@@ -78,13 +62,12 @@ fn clock(c: &mut Canvas, x: usize, y: usize, story: &Story, ascii: bool) {
     c.text(at, y + 2, "seconds", FAINT);
 }
 
-impl View {
-    pub fn draw(&mut self, story: &Story, c: &mut Canvas) {
-        self.listen(story);
+impl super::Theme for Look {
+    fn draw(&mut self, story: &Story, shades: Shades, c: &mut Canvas) {
+        let ascii = !shades.unicode;
         let beside = c.w >= FRAMED_W + 2 + SIDE;
         let under = c.h >= FRAMED_H + UNDER;
-        // Someone may drag a window to less than the game takes.
-        if c.w < COLS || c.h < ROWS || !beside && !under {
+        if !beside && !under {
             return self.small(story, c);
         }
         let framed = c.w >= FRAMED_W && c.h >= FRAMED_H;
@@ -106,7 +89,7 @@ impl View {
         if beside {
             let (x, w) = (FRAMED_W + 2, w - FRAMED_W - 3);
             let h = if under { below } else { c.h } - top;
-            self.panel(c, Area::new(x, top, w, h), story, !under);
+            self.panel(c, Area::new(x, top, w, h), story, !under, ascii);
         }
         if under {
             let h = c.h - below;
@@ -116,7 +99,7 @@ impl View {
                 stages(c, Area::new(1, below + 1, list - 1, h - 1), story);
                 (below + 1..c.h).for_each(|y| c.put(list + 1, y, '│', LINE));
                 let (x, w) = (list + 4, w - list - 5);
-                if Scene::of(story) == Scene::Gear {
+                if story.step() == Step::Gear {
                     // The way is a flat line yet.
                     heading(
                         c,
@@ -130,8 +113,8 @@ impl View {
                     route(c, Area::new(x, below, w, h), story);
                 }
             } else {
-                clock(c, 1, below + 1, story, self.ascii);
-                self.say(c, Area::new(30, below + 1, w - 31, 2), story);
+                clock(c, 1, below + 1, story, ascii);
+                Self::say(c, Area::new(30, below + 1, w - 31, 2), story);
                 tally(c, 30, below + 4, story);
                 route(c, Area::new(1, below + 5, w - 2, h - 5), story);
             }
@@ -140,43 +123,16 @@ impl View {
             self.wall(c, w + 1, wall, story);
         }
     }
+}
 
-    /// Follows what is tried. A new thing is said once the last was read, however fast the sets come.
-    fn listen(&mut self, story: &Story) {
-        const READ: f64 = 1.3;
-        const FAILED: f64 = 2.0;
-        if story.won.is_some() {
-            self.said = Some(words::WON);
-            return;
-        }
-        if let Some(at) = story.restored.filter(|at| story.now - at < FAILED) {
-            (self.said, self.since) = (Some(words::RESTORED), at);
-            return;
-        }
-        let Some(set) = story.focus() else { return };
-        // Only its first keys tell a fountain from a throne.
-        if set.why == "fish" && set.keys.is_empty() {
-            return;
-        }
-        let new = told(set, story);
-        // The great moments are short.
-        let great = !matches!(set.why, "fight" | "fish" | "armor" | "dig" | "jump") && !set.why.starts_with("a ");
-        let read = if great { READ / 3.0 } else { READ };
-        if self
-            .said
-            .is_none_or(|said| said.0 != new.0 && story.now - self.since > read)
-        {
-            (self.said, self.since) = (Some(new), story.now);
-        }
-    }
-
-    fn say(&self, c: &mut Canvas, area: Area, story: &Story) {
+impl Look {
+    fn say(c: &mut Canvas, area: Area, story: &Story) {
         let Area { x, y, w, h } = area;
-        let Some((what, how)) = self.said else {
+        let Some(((what, how), since)) = story.said else {
             c.bold(x, y, "Looking at the game", TEXT);
             return;
         };
-        let fresh = 1.0 - (story.now - self.since) * 2.0;
+        let fresh = 1.0 - (story.now - since) * 2.0;
         let ink = if story.won.is_some() {
             GAME
         } else {
@@ -187,11 +143,11 @@ impl View {
     }
 
     /// What goes on, beside the game: always in the same words and places, but for the scene of the leg below them.
-    fn panel(&mut self, c: &mut Canvas, area: Area, story: &Story, with_route: bool) {
+    fn panel(&mut self, c: &mut Canvas, area: Area, story: &Story, with_route: bool, ascii: bool) {
         let Area { x, y, w, h } = area;
-        clock(c, x, y, story, self.ascii);
+        clock(c, x, y, story, ascii);
         let how = if w < 48 { 4 } else { 3 };
-        self.say(c, Area::new(x, y + 4, w, how), story);
+        Self::say(c, Area::new(x, y + 4, w, how), story);
         let (y, h) = (y + 5 + how, h - 5 - how);
         tally(c, x, y, story);
         if let Some((killer, at)) = &story.killer {
@@ -204,17 +160,16 @@ impl View {
             );
         }
         let (y, h) = (y + 2, h - 2);
-        let scene = Scene::of(story);
-        if with_route && !matches!(scene, Scene::Gear | Scene::Keys) {
+        if with_route && story.step() > Step::Keys {
             return route(c, Area { x, y, w, h }, story);
         }
-        heading(c, x, y, w, scene.title());
-        scene.draw(c, Area { x, y, w, h }.below(2), story);
+        heading(c, x, y, w, scenes::title(story));
+        scenes::draw(c, Area { x, y, w, h }.below(2), story);
     }
 
     /// NetHack alone, and what goes on in the rows that it leaves. Where it leaves none, that takes the place of its messages,
     /// which come faster than anybody reads.
-    fn small(&mut self, story: &Story, c: &mut Canvas) {
+    pub fn small(&mut self, story: &Story, c: &mut Canvas) {
         self.stage.draw(c, 0, 0, false, story);
         let spare = c.h.saturating_sub(ROWS);
         let y = if spare == 0 { 0 } else { ROWS };
@@ -224,7 +179,7 @@ impl View {
         let says = if story.now < 4.0 {
             format!("It {}", WHOLE[2])
         } else {
-            self.said.map_or(String::new(), |s| s.0.to_owned())
+            story.said.map_or(String::new(), |((what, _), _)| what.to_owned())
         };
         let at = c.bold(at + 2, y, &says, GAME);
         if spare > 1 {
@@ -290,7 +245,7 @@ fn stages(c: &mut Canvas, area: Area, story: &Story) {
     let Area { x, y, w, h } = area;
     let when = |goal: &str| {
         let won = story.won.filter(|_| goal == "ascension");
-        story.reached.iter().find(|(r, _)| r == goal).map(|(_, t)| *t).or(won)
+        story.when(goal).or(won)
     };
     let next = ROUTE
         .iter()
@@ -317,79 +272,4 @@ fn stages(c: &mut Canvas, area: Area, story: &Story) {
             c.text(x + w - 1 - time.len(), y, &time, ink);
         }
     }
-}
-
-/// The whole run from left to right, its depth from top to bottom: the game's way, and that of each copy that left its level.
-pub fn route(c: &mut Canvas, area: Area, story: &Story) {
-    let Area { x, y, w, h } = area;
-    heading(c, x, y, w, "the way down, and back up");
-    let (y, h) = (y + 1, h - 1);
-    let (left, w) = (x + 9, w - 9);
-    let now = story.won.unwrap_or(story.now);
-    let across = now.max(20.0) * 1.02;
-    let col = |t: f64| t / across * (2 * w - 1) as f64;
-    let row = |d: i16| (f64::from(d) - HIGHEST) / (DEEPEST - HIGHEST) * (4 * h - 1) as f64;
-    let cell = |t: f64, d: i16| (left + col(t) as usize / 2, y + row(d) as usize / 4);
-    let surface = cell(0.0, 1).1;
-    (left..left + w).for_each(|x| c.put(x, surface, '╌', GRASS.toward(GROUND, 0.55)));
-    for depth in [20, 40] {
-        c.text(x, cell(0.0, depth).1, &format!("level {depth}"), FAINT);
-    }
-    if surface > y {
-        c.text(x, y, "the gods", SKY.toward(GROUND, 0.25));
-    }
-    c.text(x, surface, "surface", GRASS);
-
-    let mut dots = Dots::new(w, h);
-    let mut way = |trail: &Trail, end: f64, ink: Rgb, weight: u8| {
-        let ends = trail.last().map(|(_, d)| (end, *d));
-        let points: Vec<(f64, i16)> = trail.iter().copied().chain(ends).collect();
-        for two in points.windows(2) {
-            let [from, to] = [two[0], two[1]].map(|(t, d)| (col(t), row(d)));
-            dots.line(from, to, ink, weight);
-        }
-    };
-    let left_level = |k: &&Copy| k.trail.iter().any(|(_, d)| *d != k.trail[0].1);
-    let copies = story
-        .sets
-        .iter()
-        .flat_map(|s| s.copies.iter().filter(left_level).map(move |k| (s, k)));
-    let copies = copies.map(|(s, k)| {
-        (
-            &k.trail,
-            k.since,
-            if s.aside && k.fate == Fate::Kept {
-                Fate::Back
-            } else {
-                k.fate
-            },
-        )
-    });
-    let old = story.paths.iter().map(|(trail, since, fate)| (trail, *since, *fate));
-    let mut deaths = Vec::new();
-    for (trail, since, fate) in old.chain(copies) {
-        let (end, ink, weight) = match fate {
-            Fate::Waiting | Fate::Playing => (now, LIVE, 3),
-            Fate::Kept => (since, GAME, 4),
-            Fate::Died => (since, DEAD.toward(GROUND, 0.55), 2),
-            Fate::Back | Fate::Dropped => (since, LIVE.toward(GROUND, 0.6), 1),
-        };
-        way(trail, end, ink, weight);
-        if let Some((_, depth)) = trail.last().filter(|_| fate == Fate::Died) {
-            deaths.push(cell(since, *depth));
-        }
-    }
-    way(&story.trail, now, GAME, 5);
-    dots.show(c, left, y);
-    deaths.into_iter().for_each(|(x, y)| c.put(x, y, '✕', DEAD));
-    if let Some((_, t)) = story.reached.iter().find(|(goal, _)| goal == "amulet") {
-        let depth = story.trail.iter().rev().find(|(at, _)| at <= t).map_or(1, |(_, d)| *d);
-        let (at, row) = cell(*t, depth);
-        let text = "the Amulet ";
-        if at > left + text.len() {
-            c.text(at - text.len(), row, text, GAME.toward(GROUND, 0.2));
-        }
-    }
-    let (x, y) = cell(now, story.game.depth);
-    c.put(x, y, '★', GAME);
 }

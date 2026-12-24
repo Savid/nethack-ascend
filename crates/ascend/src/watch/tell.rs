@@ -71,7 +71,12 @@ impl Teller {
 
     /// Nobody waits: with no room for it, it is lost.
     fn tell(&self, event: Event) {
-        let _ = self.to.try_send((self.began.elapsed().as_secs_f64(), event));
+        self.repeat(self.began.elapsed().as_secs_f64(), event);
+    }
+
+    /// Tells what was told before, as of then.
+    pub fn repeat(&self, at: f64, event: Event) {
+        let _ = self.to.try_send((at, event));
     }
 
     fn lead(&self) -> MutexGuard<'_, Lead> {

@@ -9,6 +9,7 @@ route, and from 170 columns a wall of copies.
 | | |
 | --- | --- |
 | `./ascend --plain` | NetHack alone, without the copies on its map |
+| `./ascend --theme NAME` | How it looks. `./ascend --themes` lists what there is, and [themes](themes.md) says how to make one |
 | `./ascend --pick` | You choose the hero |
 | `./ascend --help` | All options |
 
