@@ -8,6 +8,7 @@ use crate::data::{Kind, Species};
 use crate::fight::duel;
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::kit::Wish;
+use crate::legs::invoke::hop;
 use crate::legs::{lose, quest, recover, sought};
 use crate::look;
 use crate::map::route::route;
@@ -235,9 +236,15 @@ async fn vlad(g: &mut Game) -> Result<(), Halt> {
     let here = g.state.hero.place;
     let seen = |s: &State| s.sighting(VLAD).map(|s| s.turn);
     loop {
-        let before = seen(&g.state);
+        let (before, turn) = (seen(&g.state), g.state.hero.turn);
         if at_stairs(g, VLAD, 6).await? {
             return Ok(());
+        }
+        // He was beside her a moment ago. A Healer took the stairs all the same, and fought what was below for 340 turns.
+        let now = g.state.hero.turn;
+        let about = (g.state.sighting(VLAD)).is_some_and(|v| v.turn >= now - 5 && v.at.place == here);
+        if now > turn && about && g.state.on_level(here) && !g.state.eluded() {
+            continue;
         }
         // Seen since, he is still about: at stairs of this level that the hero has not seen, or just off it. A Healer who knew two of
         // three left him on such a level, and looked for him for 700 turns.
@@ -267,7 +274,7 @@ pub async fn at_stairs(g: &mut Game, foe: Species, fights: usize) -> Result<bool
             _ => 0,
         };
         let met = g
-            .rehearse(16, "a fight at its stairs", KILL, gain, move |i, c| {
+            .rehearse((16, 16), "a fight at its stairs", KILL, gain, move |i, c| {
                 Box::pin(corner(c, i, foe))
             })
             .await?;
@@ -295,6 +302,7 @@ async fn corner(g: &mut Game, i: usize, foe: Species) -> Result<bool, Halt> {
     // Whether the first of them is known for his, a blow from there was the last thing done, and how often he then stayed away.
     let (mut known, mut struck, mut strayed) = (false, false, 0);
     let (mut rests, mut stood, mut stands) = (0, (g.state.hero.at, 0), 0);
+    let mut hopped = false;
     for _ in 0..ROUNDS {
         let s = &g.state;
         if s.kills_of(foe) > dead || !s.on_level(here) {
@@ -337,7 +345,13 @@ async fn corner(g: &mut Game, i: usize, foe: Species) -> Result<bool, Halt> {
             _ => 0,
         };
         stood = now;
-        if woken && fit && me != hold && i.is_multiple_of(2) && stands < STANDS {
+        // No one teleports in his tower, nor where a demon lord is.
+        let hops = foe == VLAD && !s.in_branch(Branch::Vlad);
+        if fit && hops && !hopped && i % 4 < 2 && me.dist(hold) > 2 {
+            // In a maze he had 40 turns of free blows as a Valkyrie dug her way to them, and drank her from XL 14 to 6.
+            hopped = true;
+            hop(g, hold).await?;
+        } else if woken && fit && me != hold && i.is_multiple_of(2) && stands < STANDS {
             let keys = way_past(s, hold);
             let request = keys.map_or_else(|| Request::keys(WAIT), |keys| Request::Steps { keys, near: None });
             g.play(request).await?;

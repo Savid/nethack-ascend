@@ -23,7 +23,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::proto::request::{STEPS, WAIT};
-use crate::push::{gloves, held, lift_curses, lifts, step, unburden, uncurse};
+use crate::push::{HANDS, gloves, held, lift_curses, lifts, step, unburden, uncurse};
 use crate::state::foes::RAY;
 use crate::state::{Artifact, Bless, Item, Prop, State, Worn};
 use crate::text::{Conditions, Hunger, Load, Said};
@@ -638,7 +638,7 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
             }
             continue;
         }
-        if let Some(keys) = g.state.thief_ray() {
+        if let Some(keys) = g.state.first_ray() {
             g.keys(keys).await?;
             continue;
         }
@@ -1089,6 +1089,12 @@ pub async fn ring_on(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
         // A curse cast unseen shows only when the game refuses the ring. Three lines were given up there, each with four or five
         // scrolls of remove curse in the bag.
         Err(Halt::Stopped(Stop::Stuck(_))) if free && worth && held(&g.state) => slip_on(g, kind).await,
+        // The other hand's was the ring of free action, which stays on beside monsters down there. A Wizard with the Book was given up
+        // with five such scrolls.
+        Err(Halt::Refused(_)) if worth && g.state.pack.items.iter().any(|i| i.cursed() && i.worn.has(HANDS)) => {
+            free_hands(g).await?;
+            slip_on(g, kind).await
+        }
         done => done,
     }
 }
@@ -1253,9 +1259,11 @@ pub async fn jump(g: &mut Game, depth: i16) -> Result<(), Halt> {
     fit_down(g).await?;
     const LANDINGS: usize = 6;
     let calm = |t: &Tried<()>| -10 * t.state.foes_in(4).count() as i64;
-    g.rehearse(LANDINGS, "jump", 0, calm, move |_, c| Box::pin(leap(c, depth)))
-        .await
-        .map(|_| ())
+    g.rehearse((LANDINGS, LANDINGS), "jump", 0, calm, move |_, c| {
+        Box::pin(leap(c, depth))
+    })
+    .await
+    .map(|_| ())
 }
 
 /// Sees that the hero, and so each of its copies, which make no wish, can jump where it wants to. Says whether it can.

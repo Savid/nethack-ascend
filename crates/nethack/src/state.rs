@@ -77,7 +77,7 @@ pub struct State {
     pub robbed: Vec<Item>,
     /// Those of them that fell beside the hero.
     pub dropped: Vec<(Spot, Item)>,
-    /// What it put down on this level. The game gives a thing picked up again a new number, and nothing says that it is cursed.
+    /// What it put down, and where. The game gives a thing picked up again a new number, and nothing says that it is cursed.
     #[serde(default)]
     pub laid: Vec<(Spot, Item)>,
     /// What the words said somebody took, and who, till one of the kind dies.
@@ -369,7 +369,6 @@ impl State {
     /// Takes in a new pack, and which of what the line keeps is no longer in it.
     fn repack(&mut self, items: Vec<Thing>) {
         let here = self.spot();
-        self.laid.retain(|(at, _)| at.place == here.place);
         let laid = self.laid.iter().filter(|(at, _)| *at == here).map(|(_, i)| i);
         let had: Vec<Item> = self.robbed.iter().chain(laid).cloned().collect();
         let new = self.pack.next(items, &had, &mut self.wished, &self.dungeon.looks);
