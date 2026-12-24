@@ -74,17 +74,27 @@ fn fits(sizes: &[&'static Piece], h: usize) -> Option<&'static Piece> {
     sizes.iter().copied().find(|piece| piece.h <= h)
 }
 
-/// What the words beside the game tell of, for as long as they do.
-pub fn trying(c: &mut Canvas, area: Area, story: &Story) {
+/// What is asked for wishes. `shown` is that and since when: it stays while the copies do something else in between.
+pub fn wishing(c: &mut Canvas, area: Area, story: &Story, shown: &mut (&'static str, f64)) {
+    const ALL: [&str; 3] = ["throne", "fountain", "bottle"];
     let Area { x, y, w, h } = area;
-    heading(c, x, y, w, "tried now");
-    let Some(((what, _), since)) = story.said else { return };
-    let sizes: [&'static Piece; 2] = match () {
-        () if what.contains("throne") => [&art::THRONE_24, &art::THRONE_16],
-        () if what.contains("fountain") => [&art::FOUNTAIN_24, &art::FOUNTAIN_16],
-        () if what.contains("bottle") => [&art::BOTTLE_24, &art::BOTTLE_16],
-        () => return,
+    let said = story.said.map_or("", |((what, _), _)| what);
+    let mut new = ALL.into_iter().find(|one| said.contains(one));
+    if new.is_none() && shown.0.is_empty() {
+        // The words have not come to it yet.
+        new = story.sets.iter().rev().map(tried).find(|one| ALL.contains(one));
+    }
+    if let Some(new) = new.filter(|new| *new != shown.0) {
+        *shown = (new, story.now);
+    }
+    let (what, since) = *shown;
+    let sizes: [&'static Piece; 2] = match what {
+        "throne" => [&art::THRONE_24, &art::THRONE_16],
+        "fountain" => [&art::FOUNTAIN_24, &art::FOUNTAIN_16],
+        "bottle" => [&art::BOTTLE_24, &art::BOTTLE_16],
+        _ => return,
     };
+    heading(c, x, y, w, "where wishes come from");
     if let Some(piece) = fits(&sizes, h - 1) {
         let (left, top) = (x + (w - piece.w) / 2, y + 1 + (h - 1 - piece.h) / 2);
         let comes = |row: usize| (story.now - since) * 3.0 - row as f64 * 0.06;

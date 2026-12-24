@@ -26,6 +26,8 @@ pub const SAYS: &str = "the map with its copies, and beside it all there is to k
 pub struct Look {
     /// The set whose copies the wall shows, and since when.
     wall: (u64, f64),
+    /// What is asked for wishes, and since when.
+    wishing: (&'static str, f64),
     stage: Stage,
 }
 
@@ -129,7 +131,7 @@ impl super::Theme for Look {
                     heading(c, area.x, below, area.w, if area.w > text.len() { text } else { short });
                     pictures::tries(c, area.below(1), story);
                     if aside > 0 {
-                        pictures::trying(c, picture, story);
+                        pictures::wishing(c, picture, story, &mut self.wishing);
                     }
                 } else {
                     route(c, area, story);
