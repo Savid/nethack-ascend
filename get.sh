@@ -16,7 +16,7 @@ fetch() {
 	trap 'rm -rf "$new"' EXIT
 	trap 'exit 1' HUP INT TERM
 	if curl -fL --progress-bar "https://github.com/Savid/nethack-ascend/releases/latest/download/$file" -o "$new/ascend" &&
-		chmod +x "$new/ascend" && version=$("$new/ascend" --version) && mv "$new/ascend" .; then
+		chmod +x "$new/ascend" && version=$("$new/ascend" --version) && [ -n "$version" ] && mv "$new/ascend" .; then
 		echo "Here is $version. Start it with ./ascend"
 		return
 	fi

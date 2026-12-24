@@ -89,6 +89,9 @@ const NOBODY: [&str; 8] = [
     "ec2-user",
 ];
 
+/// Who plays where the player's own name can't.
+const OWN_NAME: &str = "ascend";
+
 /// The library that has a game copy itself, where the system lets nobody else do that.
 #[cfg(target_os = "macos")]
 pub const COPIES: &str = "copies.dylib";
@@ -97,10 +100,18 @@ pub const COPIES: &str = "copies.dylib";
 pub fn place() -> Result<PathBuf> {
     let home = home()?;
     let play = home.join(format!("nethack-{}", named(VERSION)));
-    let at = |e: Error| Error::new(e.kind(), format!("NetHack is kept in {}: {e}", home.display()));
+    let at = |e: Error| {
+        Error::new(
+            e.kind(),
+            format!(
+                "NetHack is kept in {}: {e}. XDG_DATA_HOME may name another folder",
+                home.display()
+            ),
+        )
+    };
     std::fs::create_dir_all(&home).map_err(at)?;
     // Another may be at it in another terminal.
-    let lock = File::create(home.join("lock"))?;
+    let lock = File::create(home.join("lock")).map_err(at)?;
     lock.lock()?;
     if !BUILT.is_empty() {
         unpack(&play).map_err(at)?;
@@ -134,8 +145,14 @@ pub fn game(pick: bool) -> Result<Command> {
         .env("NETHACKOPTIONS", "!legacy,!tutorial");
     let name = ["USER", "LOGNAME"].iter().find_map(|n| std::env::var(n).ok());
     let name = name.unwrap_or_default();
-    if NOBODY.contains(&&*name) || !pick && saved(&play, &name) {
-        game.env("USER", "ascend");
+    if NOBODY.contains(&&*name) || !pick && !saves(&play, &name).is_empty() {
+        game.env("USER", OWN_NAME);
+    }
+    if !pick {
+        // A terminal that is closed as a game begins leaves a save, which may be cut short. NetHack would ask about that for ever.
+        for save in saves(&play, OWN_NAME) {
+            std::fs::remove_file(save)?;
+        }
     }
     if std::env::var_os("MAIL").is_none() {
         // It looks for its player's own else, and dies where the system's list of users is not a plain file.
@@ -149,13 +166,14 @@ pub fn game(pick: bool) -> Result<Command> {
     Ok(game)
 }
 
-/// Whether a game of `name`'s is saved there, which NetHack would go on with in place of a new one.
-fn saved(play: &Path, name: &str) -> bool {
+/// The saved games of `name`'s there, which NetHack would go on with in place of a new one.
+fn saves(play: &Path, name: &str) -> Vec<PathBuf> {
     // SAFETY: it takes nothing and cannot fail.
     #[allow(unsafe_code)]
     let own = format!("{}{name}", unsafe { libc::getuid() });
-    let mut saves = std::fs::read_dir(play.join("save")).into_iter().flatten().flatten();
-    saves.any(|e| e.file_name().to_string_lossy().starts_with(&own))
+    let saves = std::fs::read_dir(play.join("save")).into_iter().flatten().flatten();
+    let its = saves.filter(|e| e.file_name().to_string_lossy().starts_with(&own));
+    its.map(|e| e.path()).collect()
 }
 
 /// Puts the built game that this program holds in the folder `play`, or what of it is not there or is another's.

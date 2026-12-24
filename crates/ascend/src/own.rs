@@ -92,7 +92,6 @@ impl Child {
         let game = game.spawn().map_err(|e| failed(&name, &e))?;
         let pid = game.id() as i32;
         heed(pid);
-        system::buries(pid);
         Ok(Child {
             pid,
             adopted: false,
@@ -128,6 +127,7 @@ impl Child {
             match self.game() {
                 Ok(Some(game)) => {
                     log = Log::of(game).ok();
+                    system::buries(game, self.pid);
                     let won;
                     (told, won) = win(game, options)?;
                     if !won && keeps {
@@ -158,7 +158,7 @@ impl Child {
                     return Err(Error::other(
                         "this NetHack plays as another user or group than you, as those of most Linux systems do, and only root may \
                          look into it. `ascend` alone wins the same game. Or start yours without ascend, and in another terminal: \
-                         sudo ascend --attach",
+                         sudo ascend --attach. That is for NetHack 5.0, and many systems still have 3.6",
                     ));
                 }
             }
@@ -329,8 +329,11 @@ fn handle(signal: i32, how: libc::sighandler_t) {
 
 #[allow(unsafe_code)]
 fn stop() {
+    // Linux lets nobody be stopped by this one who has no shell to go on by, as after `xterm -e`.
+    handle(libc::SIGTSTP, libc::SIG_DFL);
     // SAFETY: it only stops this process until its shell lets it go on.
-    unsafe { libc::raise(libc::SIGSTOP) };
+    unsafe { libc::raise(libc::SIGTSTP) };
+    handle(libc::SIGTSTP, libc::SIG_IGN);
 }
 
 /// The process that wins the game, while there is one.

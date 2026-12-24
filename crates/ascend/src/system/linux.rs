@@ -60,8 +60,9 @@ pub fn ends_with(_: u32) {
 }
 
 /// Has the copies that end come to this process, which started the game they are made of, and waits for them. The first process of a
-/// container may wait for nobody: they would pile up there by the thousand, till no more could be made.
-pub fn buries(game: i32) {
+/// container may wait for nobody: they would pile up there by the thousand, till no more could be made. The game may be one that the
+/// process `started` started in its turn.
+pub fn buries(game: i32, started: i32) {
     let me = std::process::id() as i32;
     // SAFETY: it takes plain values.
     unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) };
@@ -69,6 +70,7 @@ pub fn buries(game: i32) {
         loop {
             let ended = |pid: &i32| {
                 *pid != game
+                    && *pid != started
                     && parent(*pid) == Some(me)
                     && status(*pid, "State:").is_some_and(|s| s.starts_with('Z'))
                     && status(*pid, "Name:") == status(game, "Name:")
@@ -166,8 +168,13 @@ pub fn running() -> Vec<i32> {
     let named = |pid: &i32| {
         let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
         // Of one that plays as another group its player may not even see the terminal: `Attached::new` says so.
-        let there =
-            terminal(*pid).map_or_else(|e| e.kind() == ErrorKind::PermissionDenied, |at| at.starts_with("/dev"));
+        // SAFETY: it takes nothing and cannot fail.
+        let me = unsafe { libc::getuid() }.to_string();
+        let mine = || status(*pid, "Uid:").is_some_and(|ids| ids.split_whitespace().next() == Some(&me));
+        let there = match terminal(*pid) {
+            Ok(at) => at.starts_with("/dev"),
+            Err(e) => e.kind() == ErrorKind::PermissionDenied && mine(),
+        };
         name.starts_with("nethack") && there
     };
     processes().filter(named).collect()

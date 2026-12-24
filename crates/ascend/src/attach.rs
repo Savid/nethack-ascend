@@ -176,7 +176,7 @@ impl Attached {
         // A client of a game on another machine has none: its copies would all type into the one game there.
         if locks(&play, pid)?.is_empty() {
             return Err(Error::other(format!(
-                "process {pid} is no NetHack with a game begun on this machine"
+                "process {pid} is no NetHack 5.0 with a game begun on this machine"
             )));
         }
         if !std::fs::metadata(&tty)?.file_type().is_char_device() {

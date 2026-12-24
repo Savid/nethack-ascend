@@ -291,12 +291,12 @@ fn run() -> Result<bool> {
         attached.draw(own.as_deref().unwrap_or(WAITS));
     }
     let (mut eve, keys) = won.map_err(|why| {
-        let text = note.text(&who, took, threads, &why.to_string());
-        let kept = note::keep(record.as_deref(), &text);
         if why.kind() == ErrorKind::Interrupted {
             // Whoever did that knows why.
             return Error::other(format!("stopped after {took:.1} s"));
         }
+        let text = note.text(&who, took, threads, &why.to_string());
+        let kept = note::keep(record.as_deref(), &text);
         let refused = note
             .refused()
             .map_or(String::new(), |e| format!(". It could not copy the game: {e}"));
