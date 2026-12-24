@@ -426,6 +426,16 @@ fn a_quiet_race_keeps_its_vms() {
     assert_eq!(fake.vms(), 0, "a VM was left");
 }
 
+/// A game that writes no feed is known to go on by what its rules say of it. By the feed alone each was ended after a minute or three.
+#[test]
+fn a_game_without_a_feed_plays_on() {
+    let fake = Fake::new(2, 0);
+    (fake.state().solo, fake.state().mute, fake.state().pace) = (true, true, Some(Duration::from_secs(2)));
+    race(&fake, MINUTE * 10, false, Duration::ZERO);
+    let (dungeons, seats) = begun(&fake);
+    assert_eq!((dungeons, &seats[&1][..]), (1, &["request".to_owned()][..]));
+}
+
 /// Every race plays the first dungeon it is given, unless nothing of it can be stored, and every seat goes on.
 #[test]
 fn a_race_keeps_to_its_first_dungeon() {
