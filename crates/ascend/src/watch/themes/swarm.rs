@@ -1,16 +1,16 @@
 //! NetHack with its copies over the map, and beside it what goes on: the more of it, the more room there is.
 
+mod pictures;
 mod scenes;
 mod stage;
 
-use scenes::rows;
 use stage::{FRAMED_H, FRAMED_W, Stage};
 
 use nethack::ruleset::Art;
 
-use crate::watch::canvas::{Area, Canvas, Rgb, Shades, ease};
+use crate::watch::canvas::{Area, Canvas, Colours, Rgb, Shades, ease};
 use crate::watch::ink::{DEAD, FAINT, GAME, GROUND, LINE, LIVE, SOFT, TEXT};
-use crate::watch::parts::{count, heading, route, window};
+use crate::watch::parts::{count, heading, large, route, wide, window};
 use crate::watch::story::{Copy, Fate, ROWS, Story};
 use crate::watch::words::{ALONE, WHOLE};
 
@@ -26,6 +26,8 @@ pub const SAYS: &str = "the map with its copies, and beside it all there is to k
 pub struct Look {
     /// The set whose copies the wall shows, and since when.
     wall: (u64, f64),
+    /// What is asked for wishes, and since when.
+    wishing: (&'static str, f64),
     stage: Stage,
 }
 
@@ -76,6 +78,11 @@ fn whole(story: &Story, w: usize) -> &'static str {
 }
 
 impl super::Theme for Look {
+    /// There is a hero to look at, and what it took to read.
+    fn stands(&self) -> f64 {
+        4.0
+    }
+
     fn draw(&mut self, story: &Story, shades: Shades, c: &mut Canvas) {
         let ascii = !shades.unicode;
         let beside = c.w >= FRAMED_W + 2 + SIDE;
@@ -111,18 +118,26 @@ impl super::Theme for Look {
                 stages(c, Area::new(1, below + 1, list - 1, h - 1), story);
                 (below + 1..c.h).for_each(|y| c.put(list + 1, y, '│', LINE));
                 let (x, w) = (list + 4, w - list - 5);
+                // The picture has its own place at the right, however fast the way fills the rest.
+                let aside = if h >= pictures::LEAST { pictures::WIDE + 2 } else { 0 };
+                let (area, picture) = (
+                    Area::new(x, below, w - aside, h),
+                    Area::new(x + w - aside + 2, below, pictures::WIDE, h),
+                );
                 if art(story) == Some(Art::Hero) && story.hero.rules.copies {
                     // The way is a flat line yet.
-                    heading(
-                        c,
-                        x,
-                        below,
-                        w,
-                        "the copies: a row for each try, ★ is the one the game went on as, the rest are let go",
-                    );
-                    rows(c, Area::new(x, below + 1, w, h - 1), story);
+                    let text = "every try, the newest first: ★ is the copy that the game went on as";
+                    let short = "every try, the newest first";
+                    heading(c, area.x, below, area.w, if area.w > text.len() { text } else { short });
+                    pictures::tries(c, area.below(1), story);
+                    if aside > 0 {
+                        pictures::wishing(c, picture, story, &mut self.wishing);
+                    }
                 } else {
-                    route(c, Area::new(x, below, w, h), story);
+                    route(c, area, story);
+                    if aside > 0 {
+                        pictures::prizes(c, picture, story);
+                    }
                 }
             } else {
                 clock(c, 1, below + 1, story, ascii);
@@ -166,6 +181,21 @@ impl Look {
         let how = if w < 48 { 4 } else { 3 };
         Self::say(c, Area::new(x, y + 4, w, how), story);
         let (y, h) = (y + 5 + how, h - 5 - how);
+        if let Some(won) = story.won.filter(|_| h > 11) {
+            /// What the time takes beside it.
+            const TIME: usize = 24;
+            let since = story.now - won;
+            let word = wide("WON", 1);
+            if w >= TIME + word {
+                let shades = Shades {
+                    colours: Colours::All,
+                    unicode: !ascii,
+                };
+                let middle = x + w - word / 2 - 1;
+                large(c, shades, (middle, area.y), 1, "WON", GAME, ease(since / 0.5));
+            }
+            return pictures::winner(c, Area { x, y, w, h }, story, since);
+        }
         tally(c, x, y, story);
         if let Some((killer, at)) = &story.killer {
             let line: String = format!("killed by {killer}").chars().take(w - 2).collect();
@@ -212,7 +242,10 @@ impl Look {
         if spare > 1 {
             tally(c, 1, y + 1, story);
         } else if at + 3 < c.w && story.hero.rules.copies {
-            let text = format!("● {} copies playing", story.at_play().count());
+            let text = match story.won {
+                Some(_) => format!("{} copies made", count(story.made)),
+                None => format!("● {} copies playing", story.at_play().count()),
+            };
             c.text(
                 (c.w - 1).saturating_sub(text.chars().count()).max(at + 2),
                 y,

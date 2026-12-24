@@ -29,6 +29,10 @@ for i in range(count):
         won.append(float(said[1]))
     told = said and said[0] or " / ".join(re.sub(r"\x1b\[[\d;?]*\w", "", text).split("\r\n")[-3:]).strip()
     print(f"{i + 1:>3}  {time.time() - began:6.1f} s  {told}", flush=True)
+    # Where it got stuck, for whoever reads this log.
+    note = not said and re.search(r"[\w./-]+/not-won\.txt", text)
+    if note and os.path.exists(note[0]):
+        print(open(note[0]).read(), flush=True)
 if won:
     print(f"{len(won)} of {count} won: mean {statistics.mean(won):.1f} s, median {statistics.median(won):.1f}, {min(won):.1f} to {max(won):.1f}")
 sys.exit(len(won) < count)

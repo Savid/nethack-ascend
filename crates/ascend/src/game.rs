@@ -4,6 +4,7 @@
 use std::ffi::OsString;
 use std::io::Result;
 use std::os::fd::AsRawFd;
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -98,7 +99,9 @@ pub struct Games;
 impl Games {
     pub fn open() -> Result<Games> {
         Games::sweep();
-        std::fs::create_dir_all(root()).map(|()| Games)
+        // An earlier process of this number may have left one. It is made anew, and is the player's alone.
+        let _ = std::fs::remove_dir_all(root());
+        std::fs::DirBuilder::new().mode(0o700).create(root()).map(|()| Games)
     }
 
     /// Removes what processes that were killed left behind, half a gigabyte of memory each.
@@ -317,5 +320,31 @@ pub fn open_files() -> Result<()> {
         Ok(())
     } else {
         Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// What lies where the games are to be kept, a link in it too, is not written through or kept, and nobody else gets in.
+    #[test]
+    fn the_games_have_a_folder_of_their_own() -> Result<()> {
+        let others = std::env::temp_dir().join(format!("ascend-others-{}", std::process::id()));
+        std::fs::write(&others, "theirs")?;
+        let play = root().join("1/play");
+        std::fs::create_dir_all(&play)?;
+        std::os::unix::fs::symlink(&others, play.join("record"))?;
+
+        let games = Games::open()?;
+        lay_out(&[("record".into(), Kept::File(b"ours".to_vec()))], &play)?;
+        let mode = std::fs::metadata(root())?.permissions().mode();
+        let left = std::fs::read(&others)?;
+        drop(games);
+        std::fs::remove_file(&others)?;
+        assert_eq!((left.as_slice(), mode & 0o777), (&b"theirs"[..], 0o700));
+        assert!(!root().exists());
+        Ok(())
     }
 }

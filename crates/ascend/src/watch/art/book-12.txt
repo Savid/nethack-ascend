@@ -1,0 +1,16 @@
+v a884ff
+w e8ecf8
+
+  ___  ___
+ /   \/   \
+| == || == |
+| == || == |
+|    ||    |
+ \___/\___/
+---
+  vvv  vvv
+ v   vv   v
+v ww vv ww v
+v ww vv ww v
+v    vv    v
+ vvvvvvvvvv
