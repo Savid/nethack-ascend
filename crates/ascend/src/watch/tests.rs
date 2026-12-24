@@ -1,0 +1,261 @@
+//! What the story makes of events, and what is drawn of it by whichever theme.
+
+use super::canvas::{Colours, Rgb};
+use super::story::{COLS, Fate, Glyph, ROWS, Stand};
+use super::*;
+
+pub fn stand(depth: i16, level: u32, at: (u8, u8)) -> Stand {
+    Stand {
+        depth,
+        level,
+        turn: 1,
+        hp: 9,
+        hp_max: 10,
+        at: Some(at),
+    }
+}
+
+/// The game, or a copy, comes to a level, on squares it crossed.
+pub fn plays(who: Option<Who>, stand: Stand, walked: &[(u8, u8)]) -> Event {
+    let mut screen = story::blank();
+    stand
+        .at
+        .into_iter()
+        .for_each(|(x, y)| screen[usize::from(y)][usize::from(x)].ch = '@');
+    let walked = walked.to_vec();
+    Event::Played {
+        who,
+        line: 1,
+        stand,
+        screen,
+        keys: String::new(),
+        walked,
+    }
+}
+
+/// A game on level 9, and of its copies one on the same level, one that left it and one that died.
+pub fn story() -> Story {
+    let mut story = Story::new(Hero::default());
+    story.take(0.1, plays(None, stand(9, 9, (10, 10)), &[]));
+    story.take(
+        0.2,
+        Event::Set {
+            set: 1,
+            why: "climb",
+            count: 5,
+            line: 1,
+        },
+    );
+    story.take(0.3, plays(Some((1, 0)), stand(9, 9, (12, 10)), &[(11, 10), (12, 10)]));
+    story.take(0.3, plays(Some((1, 1)), stand(8, 8, (30, 5)), &[(30, 5)]));
+    story.take(0.4, plays(Some((1, 1)), stand(9, 109, (31, 5)), &[(31, 5)]));
+    story.take(0.4, plays(Some((1, 2)), stand(9, 9, (14, 10)), &[(14, 10)]));
+    story.take(
+        0.5,
+        Event::Died {
+            who: (1, 2),
+            cause: "a newt".to_owned(),
+        },
+    );
+    story
+}
+
+/// Only a copy that never left the game's level has the same map.
+#[test]
+fn a_copy_that_left_the_level_is_not_drawn_on_its_map() {
+    let mut story = story();
+    story.tick(0.5);
+    let crossed: Vec<usize> = (0..COLS * ROWS).filter(|i| story.crowd[*i].steps > 0).collect();
+    assert_eq!(crossed, [11, 12, 14].map(|x| 10 * COLS + x));
+    assert_eq!((story.at_play().count(), story.died), (2, 1));
+    // Let go of, it stays dead and is counted once.
+    story.take(0.6, Event::Dropped((1, 2)));
+    story.take(0.6, Event::Kept((1, 0)));
+    story.tick(1.0);
+    assert_eq!((story.at_play().count(), story.died, story.kept), (0, 1, 1));
+}
+
+/// Another line plays beside the game's own, and one takes over from one that was lost.
+#[test]
+fn what_is_told_is_the_games_own() {
+    let mut story = story();
+    story.take(
+        0.6,
+        Event::Set {
+            set: 2,
+            why: "sanctum",
+            count: 9,
+            line: 2,
+        },
+    );
+    story.take(0.6, plays(Some((2, 0)), stand(40, 40, (1, 1)), &[]));
+    assert_eq!(story.focus().map(|s| s.why), Some("climb"));
+    // It comes further, and is shown from then on with the way it went.
+    story.take(
+        0.7,
+        Event::Beside {
+            line: 2,
+            stand: stand(30, 30, (1, 1)),
+        },
+    );
+    let mut ahead = plays(None, stand(31, 31, (1, 1)), &[]);
+    if let Event::Played { line, .. } = &mut ahead {
+        *line = 2;
+    }
+    story.take(0.8, ahead);
+    assert_eq!(story.focus().map(|s| s.why), Some("sanctum"));
+    assert_eq!(story.trail, [(0.1, 9), (0.7, 30), (0.8, 31)]);
+    let goals = |game, all: &[&str]| Event::Goals {
+        game,
+        reached: all.iter().map(|g| (*g).to_owned()).collect(),
+    };
+    story.take(1.0, goals(1, &["wish"]));
+    story.take(2.0, goals(1, &["wish", "xl"]));
+    story.take(3.0, Event::Lost(1));
+    assert_eq!(story.next(), Some("kit"));
+    // It is one that was saved, from before the last goal, which it has yet to reach.
+    story.take(4.0, goals(2, &["wish"]));
+    story.take(5.0, goals(2, &["wish", "xl"]));
+    assert_eq!(story.reached, [("wish".to_owned(), 1.0), ("xl".to_owned(), 5.0)]);
+}
+
+/// What a copy's own small screen says of it stays between its corners, however long, and always says where it is.
+#[test]
+fn a_label_ends_before_its_tile_does() {
+    const LEFT: usize = 3;
+    let mut copy = story().sets[0].copies[1].clone();
+    copy.cause = "a killer whose name is far too long for any of them".to_owned();
+    let fates = [
+        Fate::Waiting,
+        Fate::Playing,
+        Fate::Back,
+        Fate::Died,
+        Fate::Dropped,
+        Fate::Kept,
+    ];
+    for (depth, w) in [-4, -3, -2, -1, 0, 1, 52]
+        .into_iter()
+        .flat_map(|depth| (13..=40).map(move |w| (depth, w)))
+    {
+        copy.stand.depth = depth;
+        for (number, fate) in [1, 64, 199, 99_999]
+            .into_iter()
+            .flat_map(|n| fates.map(|fate| (n, fate)))
+        {
+            copy.fate = fate;
+            let area = canvas::Area::new(LEFT, 0, w, 6);
+            let (mut bare, mut c) = (
+                Canvas::new(50, 6, ink::TEXT, ink::GROUND),
+                Canvas::new(50, 6, ink::TEXT, ink::GROUND),
+            );
+            bare.frame(LEFT, 0, w, 6, ink::TEXT);
+            parts::window(&mut c, area, &copy, number, 9.0);
+            let mut at = |x, y| (c.at(x, y).map(|k| k.ch), bare.at(x, y).map(|k| k.ch));
+            for (x, y) in (0..=LEFT).chain(LEFT + w - 1..50).flat_map(|x| [(x, 0), (x, 5)]) {
+                let (drawn, frame) = at(x, y);
+                assert_eq!(drawn, frame, "depth {depth}, copy {number}, {w} wide, column {x}");
+            }
+            let title: String = (LEFT + 1..LEFT + w - 1).filter_map(|x| at(x, 0).0).collect();
+            assert!(title.contains(&format!("{} ", words::place(depth))), "{title}");
+        }
+    }
+}
+
+#[test]
+fn colours_are_as_the_player_asked() {
+    let of = |vars: &'static [(&str, &str)]| {
+        let shades = Shades::of(|name| vars.iter().find(|(n, _)| *n == name).map(|(_, v)| (*v).to_owned()));
+        (shades.colours, shades.unicode)
+    };
+    assert_eq!(
+        of(&[("TERM", "tmux-256color"), ("LANG", "C.UTF-8")]),
+        (Colours::Many, true)
+    );
+    assert_eq!(
+        of(&[("TERM", "xterm"), ("COLORTERM", "truecolor")]),
+        (Colours::All, false)
+    );
+    assert_eq!(
+        of(&[("COLORTERM", "truecolor"), ("NO_COLOR", "1")]),
+        (Colours::None, false)
+    );
+    assert_eq!(
+        of(&[("TERM", "linux"), ("LANG", "en_US.UTF-8")]),
+        (Colours::Sixteen, false)
+    );
+    // Nothing of a picture without colours needs one.
+    let mut canvas = Canvas::new(3, 1, Rgb(255, 0, 0), ink::GROUND);
+    canvas.text(0, 0, "ab", Rgb(0, 255, 0));
+    let plain = Shades {
+        colours: Colours::None,
+        unicode: true,
+    };
+    assert!(!canvas.draw(None, plain).contains("38;"));
+}
+
+/// Nobody waits for the picture: with nobody to hear it and no room left, what is told is lost.
+#[test]
+fn a_game_never_waits_for_who_watches() {
+    let (to, told) = sync_channel(1);
+    let teller = Teller::new(to, Instant::now());
+    (0..9).for_each(|_| teller.kept((1, 1)));
+    assert_eq!(told.try_iter().count(), 1);
+}
+
+/// A name in a game may hold anything.
+#[test]
+fn nothing_drawn_steers_the_terminal() {
+    let mut canvas = Canvas::new(9, 1, ink::TEXT, ink::GROUND);
+    canvas.text(0, 0, "a\x1b[2J\n\u{9b}b", ink::GAME);
+    let plain = Shades {
+        colours: Colours::None,
+        unicode: true,
+    };
+    assert_eq!(canvas.lines(plain), "a [2J  b\n");
+}
+
+/// What a record tells is what was told.
+#[test]
+fn a_record_gives_back_what_was_told() -> Result<()> {
+    let at = std::env::temp_dir().join(format!("ascend-record-{}", std::process::id()));
+    let told = || {
+        let mut copy = plays(Some((1, 0)), stand(9, 9, (12, 10)), &[(11, 10)]);
+        if let Event::Played { screen, .. } = &mut copy {
+            screen[3][7] = Glyph {
+                ch: '1',
+                ink: 16,
+                reversed: true,
+            };
+        }
+        let game = |at| plays(None, stand(9, 9, at), &[]);
+        [
+            game((10, 10)),
+            copy,
+            game((11, 10)),
+            Event::Back((1, 0)),
+            game((11, 10)),
+            Event::Won,
+        ]
+    };
+    let hero = Hero {
+        is: "neutral human Valkyrie".to_owned(),
+        ..Hero::default()
+    };
+    let mut record = Record::create(&at, &hero)?;
+    told().iter().try_for_each(|event| record.note(1.5, event))?;
+    drop(record);
+    let text = std::fs::read_to_string(&at)?;
+    std::fs::remove_file(&at)?;
+    let (read, events) = record::read(text)?;
+    assert_eq!(read.is, hero.is);
+    assert_eq!(events.len(), 6);
+    for ((at, read), told) in events.iter().zip(&told()) {
+        let same = match (read, told) {
+            (Event::Played { screen: a, .. }, Event::Played { screen: b, .. }) => a == b,
+            _ => true,
+        };
+        assert!(same && *at == 1.5);
+        assert_eq!(serde_json::to_string(read)?, serde_json::to_string(told)?);
+    }
+    Ok(())
+}

@@ -37,7 +37,7 @@ use own::Child;
 use race::{Race, play};
 use screen::vt::Vt;
 use system::{become_player, give_up_rights, running};
-use watch::{Hero, Watch};
+use watch::{Hero, Watch, replay, themes};
 
 const USAGE: &str = "\
 ascend                  starts NetHack with a random hero in this terminal,
@@ -53,6 +53,9 @@ ascend --open COMMAND.. starts a NetHack as you would, which `ascend --attach`
 
   --plain               shows NetHack alone, without its copies and what goes on
                         beside it
+  --theme NAME          how it looks: one of those that --themes lists, where it
+                        else takes any of them
+  --themes              lists them
   --finish              with a COMMAND: ends the game too once it is won
   --rules NAME          what is allowed: any% (copies, saves and fishing for
                         wishes) or one-life (none of it, and no win yet)
@@ -61,6 +64,9 @@ ascend --open COMMAND.. starts a NetHack as you would, which `ascend --attach`
   --minutes N           how long it tries (5)
   --record DIR          keeps what happened there, and of ascend's own NetHack
                         saves too, which hold the player's name
+  --replay FILE         shows a win again from its record's watch.jsonl
+  --speed N             with --replay: so many times as fast (1)
+  --at SECONDS          with --replay: prints how it stood then, and no more
   --version             says which ascend this is";
 
 /// How many keys are left for the questions after a game's end: more than it asks, and with the offering's few no more than it reads
@@ -84,6 +90,7 @@ fn run() -> Result<()> {
     let (mut pid, mut record, mut from) = (None, None, None::<(State, Memory)>);
     let (mut attach, mut pick, mut finish, mut plain) = (false, false, false, false);
     let (mut front, mut command) = (None, None);
+    let (mut theme, mut again, mut speed, mut moment) = (None, None, 1.0, None);
     let threads = std::thread::available_parallelism()?.get();
     let (mut places, mut copies, mut minutes) = (threads, 199, 5);
     let mut ruleset: &'static Ruleset = &ANY;
@@ -104,6 +111,7 @@ fn run() -> Result<()> {
             v.parse::<usize>()
                 .map_err(|_| Error::other(format!("{v} is no number")))
         };
+        let number = |v: String| v.parse::<f64>().map_err(|_| Error::other(format!("{v} is no number")));
         match arg.as_str() {
             "--pick" => pick = true,
             "--finish" => finish = true,
@@ -127,6 +135,22 @@ fn run() -> Result<()> {
             "--copies" => copies = count(value()?)?.max(1),
             "--minutes" => minutes = count(value()?)?.max(1),
             "--record" => record = Some(PathBuf::from(value()?)),
+            "--theme" => {
+                let name = value()?;
+                theme = Some(themes::named(&name).ok_or_else(|| {
+                    let all: Vec<&str> = themes::ALL.iter().map(|theme| theme.name).collect();
+                    Error::other(format!("no theme is called {name}. There are: {}", all.join(", ")))
+                })?);
+            }
+            "--themes" => {
+                themes::ALL
+                    .iter()
+                    .for_each(|theme| println!("{:<10} {}", theme.name, theme.says));
+                return Ok(());
+            }
+            "--replay" => again = Some(PathBuf::from(value()?)),
+            "--speed" => speed = number(value()?)?,
+            "--at" => moment = Some(number(value()?)?),
             "--version" => {
                 println!("ascend {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
@@ -137,6 +161,10 @@ fn run() -> Result<()> {
             }
             _ => return Err(Error::other(format!("there is no option {arg}: see `ascend --help`"))),
         }
+    }
+    let theme = theme.unwrap_or_else(themes::any);
+    if let Some(file) = again {
+        return replay::play(&file, theme, speed, moment);
     }
     if let Some(at) = command {
         give_up_rights()?;
@@ -197,6 +225,10 @@ fn run() -> Result<()> {
     attached.widen()?;
     let attached = Arc::new(attached);
     let mut watch = None;
+    if let Some(dir) = &record {
+        std::fs::create_dir_all(dir)?;
+    }
+    let told = record.as_ref().map(|dir| dir.join("watch.jsonl"));
     // Without copies there is nothing beside the game to show.
     let shown = if plain || !ruleset.copies {
         Shown::Plain(attached.clone())
@@ -206,7 +238,12 @@ fn run() -> Result<()> {
             god: game.god(),
             nemesis: Role::named(&hero.role).map_or("", |role| role.info().nemesis.info().names[0]),
         };
-        Shown::Watch(watch.insert(Watch::open(&attached.tty, hero)?).teller.clone())
+        Shown::Watch(
+            watch
+                .insert(Watch::open(&attached.tty, hero, theme, told.as_deref())?)
+                .teller
+                .clone(),
+        )
     };
     let (note, began) = (Arc::new(Note::default()), Instant::now());
     let won = play(Race {
@@ -222,6 +259,8 @@ fn run() -> Result<()> {
         note: note.clone(),
     });
     let took = began.elapsed().as_secs_f64();
+    // The picture of a win may stand for long: what is to end this process ends that.
+    own::hold(libc::SIG_BLOCK);
     let card = watch.map(|watch| watch.close(won.is_ok().then_some(took)));
     let _ = write!(std::io::stdout(), "{}", card.as_deref().unwrap_or_default());
     if front.is_some_and(|parent| parent_id() != parent) {

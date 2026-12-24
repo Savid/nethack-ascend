@@ -49,7 +49,7 @@ impl Area {
 }
 
 /// What the terminal can show.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shades {
     pub colours: Colours,
     pub unicode: bool,
@@ -85,7 +85,7 @@ impl Shades {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct Canvas {
     pub w: usize,
     pub h: usize,
@@ -225,7 +225,11 @@ impl Canvas {
             ('▄', _) if !shows(cell.ink) => ' ',
             (ch, _) => ch,
         };
-        if shades.unicode { ch } else { ascii(ch) }
+        match ch {
+            _ if ch.is_control() => ' ',
+            _ if shades.unicode => ch,
+            _ => ascii(ch),
+        }
     }
 
     /// The bytes that make a terminal that shows `from`, or who knows what, show this.

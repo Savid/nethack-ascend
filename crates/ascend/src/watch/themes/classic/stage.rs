@@ -1,0 +1,104 @@
+//! The large screen: the real game with its copies over the same map or, while they are elsewhere, the copies themselves.
+
+use crate::watch::canvas::{Area, Canvas};
+use crate::watch::ink::{FAINT, GAME, GROUND, LINE, LIVE, SOFT};
+use crate::watch::parts::{gone, real, window};
+use crate::watch::story::{COLS, Fate, ROWS, Set, Story, Who};
+use crate::watch::words::level;
+
+pub const FRAMED_W: usize = COLS + 2;
+pub const FRAMED_H: usize = ROWS + 2;
+
+#[derive(Default)]
+pub struct Stage {
+    /// The copies on screen, and since when each is.
+    cast: Vec<(Who, f64)>,
+}
+
+impl Stage {
+    pub fn draw(&mut self, c: &mut Canvas, x: usize, y: usize, framed: bool, story: &Story) {
+        let away = story
+            .focus()
+            .filter(|s| s.ended.is_none_or(|t| story.now - t < 1.0))
+            .filter(|s| story.waits() && gone(s) > 0);
+        let inner = if framed { (x + 1, y + 1) } else { (x, y) };
+        let Some(set) = away else {
+            self.cast.clear();
+            if framed {
+                real_frame(c, x, y, story);
+            }
+            return real(c, inner.0, inner.1, story);
+        };
+        self.casting(set, story);
+        if framed {
+            let pulse = 0.25 + 0.25 * (story.now * 4.0).sin();
+            c.frame(x, y, FRAMED_W, FRAMED_H, LIVE.toward(GROUND, pulse));
+            c.bold(x + 2, y, " ● COPIES AT PLAY ", LIVE);
+            let text = format!(" ★ your game waits on {} ", level(story.game.depth));
+            c.text(x + FRAMED_W - 2 - text.chars().count(), y, &text, GAME);
+        }
+        self.several(c, inner, set, story);
+    }
+
+    /// Who is on screen: those that play, the furthest first. One that ended stays for a moment, for its end to be seen.
+    fn casting(&mut self, set: &Set, story: &Story) {
+        const LEAVES: f64 = 1.1;
+        const PLACES: usize = 6;
+        let copy = |who: &Who| set.copies.get(who.1).filter(|_| who.0 == set.id);
+        self.cast
+            .retain(|(who, _)| copy(who).is_some_and(|k| k.fate == Fate::Playing || story.now - k.since < LEAVES));
+        let mut waiting: Vec<usize> = (0..set.copies.len())
+            .filter(|i| set.copies[*i].fate == Fate::Playing)
+            .collect();
+        waiting.retain(|i| !self.cast.iter().any(|(who, _)| who.1 == *i));
+        waiting.sort_by_key(|i| (set.copies[*i].stand.depth, *i));
+        for i in waiting.into_iter().take(PLACES.saturating_sub(self.cast.len())) {
+            self.cast.push(((set.id, i), story.now));
+        }
+    }
+
+    fn several(&self, c: &mut Canvas, (x, y): (usize, usize), set: &Set, story: &Story) {
+        const ACROSS: usize = 3;
+        const W: usize = 26;
+        const H: usize = 11;
+        let playing = set.count(Fate::Playing);
+        let line = format!(
+            "{} of {} copies play now, {} have died, {} still to go",
+            playing,
+            set.copies.len(),
+            set.count(Fate::Died),
+            set.count(Fate::Waiting)
+        );
+        c.text(x + 1, y, &line, SOFT);
+        c.text(x + 1, y + 1, "The game goes on as the first that makes it.", FAINT);
+        for (place, ((_, i), since)) in self.cast.iter().enumerate() {
+            let copy = &set.copies[*i];
+            let (x, y) = (x + 1 + place % ACROSS * W, y + 2 + place / ACROSS * H);
+            window(c, Area::new(x, y, W, H), copy, *i + 1, story.now - since);
+        }
+    }
+}
+
+fn real_frame(c: &mut Canvas, x: usize, y: usize, story: &Story) {
+    let flash = (story.now - story.way.1) * 2.5;
+    c.frame(
+        x,
+        y,
+        FRAMED_W,
+        FRAMED_H,
+        GAME.toward(LINE, if story.kept > 0 { flash } else { 1.0 }),
+    );
+    c.bold(x + 2, y, " ★ YOUR GAME ", GAME);
+    let (here, left): (Vec<bool>, Vec<bool>) = story.at_play().partition(|here| *here);
+    let (here, left) = (here.len(), left.len());
+    if here + left > 0 && story.won.is_none() {
+        let copies = if here + left == 1 { "copy" } else { "copies" };
+        let told = match (here, left) {
+            (_, 0) => format!("{here} {copies} on this map"),
+            (0, _) => format!("{left} {copies} elsewhere"),
+            _ => format!("{here} {copies} on this map, {left} elsewhere"),
+        };
+        let text = format!(" ● {told} ");
+        c.text(x + FRAMED_W - 2 - text.chars().count(), y, &text, LIVE);
+    }
+}

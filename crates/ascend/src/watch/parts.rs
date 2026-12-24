@@ -1,162 +1,36 @@
-//! The large screen: the real game with its copies over the same map or, while they are elsewhere, the copies themselves.
+//! What themes may share: the live map with its copies, a copy's own small screen, and the way down and back up.
 
-use super::canvas::{Area, Canvas, Rgb};
-use super::ink::{DEAD, FAINT, GAME, GROUND, INKS, LINE, LIVE, SOFT, TEXT, sign};
-use super::story::{COLS, Copy, Fate, ROWS, Screen, Set, Story, Who};
+use super::canvas::{Area, Canvas, Dots, Rgb};
+use super::ink::{DEAD, FAINT, GAME, GRASS, GROUND, INKS, LINE, LIVE, SKY, SOFT, TEXT, sign};
+use super::story::{COLS, Copy, Fate, Screen, Set, Story, Trail};
 use super::words::{level, place};
 
-pub const FRAMED_W: usize = COLS + 2;
-pub const FRAMED_H: usize = ROWS + 2;
+/// How deep the dungeon is drawn, and how high the planes over it.
+const DEEPEST: f64 = 51.0;
+const HIGHEST: f64 = -4.0;
 
-/// How the copies are shown while the game waits for them on levels it is not on.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Cut {
-    /// The real screen stays.
-    Never,
-    /// To the one that is furthest.
-    One,
-    #[default]
-    Several,
+pub fn count(n: usize) -> String {
+    if n < 1000 {
+        n.to_string()
+    } else {
+        format!("{},{:03}", n / 1000, n % 1000)
+    }
 }
 
-#[derive(Default)]
-pub struct Stage {
-    pub cut: Cut,
-    /// The copies on screen, and since when each is.
-    cast: Vec<(Who, f64)>,
-}
-
-impl Stage {
-    pub fn draw(&mut self, c: &mut Canvas, x: usize, y: usize, framed: bool, story: &Story) {
-        let away = story
-            .focus()
-            .filter(|s| s.ended.is_none_or(|t| story.now - t < 1.0))
-            .filter(|s| story.waits() && self.cut != Cut::Never && gone(s) > 0);
-        let inner = if framed { (x + 1, y + 1) } else { (x, y) };
-        let Some(set) = away else {
-            self.cast.clear();
-            if framed {
-                real_frame(c, x, y, story);
-            }
-            return real(c, inner.0, inner.1, story);
-        };
-        self.casting(set, story);
-        if framed {
-            let pulse = 0.25 + 0.25 * (story.now * 4.0).sin();
-            c.frame(x, y, FRAMED_W, FRAMED_H, LIVE.toward(GROUND, pulse));
-            c.bold(x + 2, y, " ● COPIES AT PLAY ", LIVE);
-            let text = format!(" ★ your game waits on {} ", level(story.game.depth));
-            c.text(x + FRAMED_W - 2 - text.chars().count(), y, &text, GAME);
-        }
-        match self.cut {
-            Cut::One => self.one(c, inner, set, framed),
-            _ => self.several(c, inner, set, story),
-        }
-    }
-
-    /// Who is on screen: those that play, the furthest first. One that ended stays for a moment, for its end to be seen.
-    fn casting(&mut self, set: &Set, story: &Story) {
-        const LEAVES: f64 = 1.1;
-        let places = if self.cut == Cut::One { 1 } else { 6 };
-        let copy = |who: &Who| set.copies.get(who.1).filter(|_| who.0 == set.id);
-        self.cast
-            .retain(|(who, _)| copy(who).is_some_and(|k| k.fate == Fate::Playing || story.now - k.since < LEAVES));
-        let mut waiting: Vec<usize> = (0..set.copies.len())
-            .filter(|i| set.copies[*i].fate == Fate::Playing)
-            .collect();
-        waiting.retain(|i| !self.cast.iter().any(|(who, _)| who.1 == *i));
-        waiting.sort_by_key(|i| (set.copies[*i].stand.depth, *i));
-        for i in waiting.into_iter().take(places - self.cast.len().min(places)) {
-            self.cast.push(((set.id, i), story.now));
-        }
-    }
-
-    fn one(&self, c: &mut Canvas, (x, y): (usize, usize), set: &Set, framed: bool) {
-        let Some(((_, i), _)) = self.cast.first() else { return };
-        let copy = &set.copies[*i];
-        if let Some(screen) = &copy.screen {
-            whole(c, x, y, screen, |ink| {
-                if copy.fate == Fate::Died {
-                    ink.toward(DEAD, 0.6)
-                } else {
-                    ink
-                }
-            });
-        }
-        if let Some((col, row)) = copy.stand.at {
-            c.bold(x + usize::from(col), y + usize::from(row), "@", LIVE);
-            c.at(x + usize::from(col), y + usize::from(row))
-                .into_iter()
-                .for_each(|k| k.filled = true);
-        }
-        let title = format!(
-            " copy {} of {}, on {} ",
-            i + 1,
-            set.copies.len(),
-            level(copy.stand.depth)
-        );
-        if framed {
-            c.bold(x + 1, y + ROWS, &title, LIVE);
-        }
-        if copy.fate == Fate::Died {
-            c.bold(x + 30, y + 10, &format!(" ✕ killed by {} ", copy.cause), DEAD);
-        }
-    }
-
-    fn several(&self, c: &mut Canvas, (x, y): (usize, usize), set: &Set, story: &Story) {
-        const ACROSS: usize = 3;
-        const W: usize = 26;
-        const H: usize = 11;
-        let playing = set.count(Fate::Playing);
-        let line = format!(
-            "{} of {} copies play now, {} have died, {} still to go",
-            playing,
-            set.copies.len(),
-            set.count(Fate::Died),
-            set.count(Fate::Waiting)
-        );
-        c.text(x + 1, y, &line, SOFT);
-        c.text(x + 1, y + 1, "The game goes on as the first that makes it.", FAINT);
-        for (place, ((_, i), since)) in self.cast.iter().enumerate() {
-            let copy = &set.copies[*i];
-            let (x, y) = (x + 1 + place % ACROSS * W, y + 2 + place / ACROSS * H);
-            window(c, Area::new(x, y, W, H), copy, *i + 1, story.now - since);
-        }
-    }
+/// A heading in a line across.
+pub fn heading(c: &mut Canvas, x: usize, y: usize, w: usize, text: &str) {
+    (x..x + w).for_each(|x| c.put(x, y, '─', LINE));
+    c.text(x + 1, y, &format!(" {text} "), SOFT);
 }
 
 /// How many copies of a set have left the game's level.
-fn gone(set: &Set) -> usize {
+pub fn gone(set: &Set) -> usize {
     set.copies.iter().filter(|k| !k.stayed).count()
-}
-
-fn real_frame(c: &mut Canvas, x: usize, y: usize, story: &Story) {
-    let flash = (story.now - story.way.1) * 2.5;
-    c.frame(
-        x,
-        y,
-        FRAMED_W,
-        FRAMED_H,
-        GAME.toward(LINE, if story.kept > 0 { flash } else { 1.0 }),
-    );
-    c.bold(x + 2, y, " ★ YOUR GAME ", GAME);
-    let (here, left): (Vec<bool>, Vec<bool>) = story.at_play().partition(|here| *here);
-    let (here, left) = (here.len(), left.len());
-    if here + left > 0 && story.won.is_none() {
-        let copies = if here + left == 1 { "copy" } else { "copies" };
-        let told = match (here, left) {
-            (_, 0) => format!("{here} {copies} on this map"),
-            (0, _) => format!("{left} {copies} elsewhere"),
-            _ => format!("{here} {copies} on this map, {left} elsewhere"),
-        };
-        let text = format!(" ● {told} ");
-        c.text(x + FRAMED_W - 2 - text.chars().count(), y, &text, LIVE);
-    }
 }
 
 /// NetHack's own screen, and over its map every copy that is still on this very level. One that came to another level is left
 /// out, even where that is as deep: it has a map of its own.
-fn real(c: &mut Canvas, x: usize, y: usize, story: &Story) {
+pub fn real(c: &mut Canvas, x: usize, y: usize, story: &Story) {
     let Some(screen) = &story.screen else { return };
     let dim = if story.waits() { 0.3 } else { 0.0 };
     whole(c, x, y, screen, |ink| ink.toward(GROUND, dim));
@@ -296,4 +170,79 @@ pub fn window(c: &mut Canvas, area: Area, copy: &Copy, number: usize, age: f64) 
         }
         _ => {}
     }
+}
+
+/// The whole run from left to right, its depth from top to bottom: the game's way, and that of each copy that left its level.
+pub fn route(c: &mut Canvas, area: Area, story: &Story) {
+    let Area { x, y, w, h } = area;
+    heading(c, x, y, w, "the way down, and back up");
+    let (y, h) = (y + 1, h - 1);
+    let (left, w) = (x + 9, w - 9);
+    let now = story.won.unwrap_or(story.now);
+    let across = now.max(20.0) * 1.02;
+    let col = |t: f64| t / across * (2 * w - 1) as f64;
+    let row = |d: i16| (f64::from(d) - HIGHEST) / (DEEPEST - HIGHEST) * (4 * h - 1) as f64;
+    let cell = |t: f64, d: i16| (left + col(t) as usize / 2, y + row(d) as usize / 4);
+    let surface = cell(0.0, 1).1;
+    (left..left + w).for_each(|x| c.put(x, surface, '╌', GRASS.toward(GROUND, 0.55)));
+    for depth in [20, 40] {
+        c.text(x, cell(0.0, depth).1, &format!("level {depth}"), FAINT);
+    }
+    if surface > y {
+        c.text(x, y, "the gods", SKY.toward(GROUND, 0.25));
+    }
+    c.text(x, surface, "surface", GRASS);
+
+    let mut dots = Dots::new(w, h);
+    let mut way = |trail: &Trail, end: f64, ink: Rgb, weight: u8| {
+        let ends = trail.last().map(|(_, d)| (end, *d));
+        let points: Vec<(f64, i16)> = trail.iter().copied().chain(ends).collect();
+        for two in points.windows(2) {
+            let [from, to] = [two[0], two[1]].map(|(t, d)| (col(t), row(d)));
+            dots.line(from, to, ink, weight);
+        }
+    };
+    let left_level = |k: &&Copy| k.trail.iter().any(|(_, d)| *d != k.trail[0].1);
+    let copies = story
+        .sets
+        .iter()
+        .flat_map(|s| s.copies.iter().filter(left_level).map(move |k| (s, k)));
+    let copies = copies.map(|(s, k)| {
+        (
+            &k.trail,
+            k.since,
+            if s.aside && k.fate == Fate::Kept {
+                Fate::Back
+            } else {
+                k.fate
+            },
+        )
+    });
+    let old = story.paths.iter().map(|(trail, since, fate)| (trail, *since, *fate));
+    let mut deaths = Vec::new();
+    for (trail, since, fate) in old.chain(copies) {
+        let (end, ink, weight) = match fate {
+            Fate::Waiting | Fate::Playing => (now, LIVE, 3),
+            Fate::Kept => (since, GAME, 4),
+            Fate::Died => (since, DEAD.toward(GROUND, 0.55), 2),
+            Fate::Back | Fate::Dropped => (since, LIVE.toward(GROUND, 0.6), 1),
+        };
+        way(trail, end, ink, weight);
+        if let Some((_, depth)) = trail.last().filter(|_| fate == Fate::Died) {
+            deaths.push(cell(since, *depth));
+        }
+    }
+    way(&story.trail, now, GAME, 5);
+    dots.show(c, left, y);
+    deaths.into_iter().for_each(|(x, y)| c.put(x, y, '✕', DEAD));
+    if let Some(t) = story.when("amulet") {
+        let depth = story.trail.iter().rev().find(|(at, _)| *at <= t).map_or(1, |(_, d)| *d);
+        let (at, row) = cell(t, depth);
+        let text = "the Amulet ";
+        if at > left + text.len() {
+            c.text(at - text.len(), row, text, GAME.toward(GROUND, 0.2));
+        }
+    }
+    let (x, y) = cell(now, story.game.depth);
+    c.put(x, y, '★', GAME);
 }

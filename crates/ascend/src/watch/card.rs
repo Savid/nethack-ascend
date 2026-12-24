@@ -2,17 +2,19 @@
 
 use super::canvas::{Area, Canvas};
 use super::ink::{DEAD, FAINT, GAME, GROUND, SOFT, TEXT};
+use super::parts::{count, route};
 use super::story::Story;
-use super::view::{count, route};
 use super::words::{ROUTE, level, plain};
 
 const W: usize = 80;
 /// Where what each line tells begins.
 const TELLS: usize = 16;
 
-/// The card of a win that took so many seconds.
-pub fn won(story: &Story, took: f64) -> Canvas {
-    let gear = gear(story);
+/// The card of a win, in no more than so many rows.
+pub fn won(story: &Story, h: usize) -> Canvas {
+    let took = story.won.unwrap_or(story.now);
+    let mut gear = gear(story);
+    gear.truncate(h.saturating_sub(16).max(1));
     let mut c = Canvas::new(W, 16 + gear.len(), TEXT, GROUND);
     let (x, w) = (2, W - 4);
     c.frame(0, 0, W, c.h, GAME.toward(GROUND, 0.45));
@@ -100,11 +102,10 @@ pub fn lost(story: &Story) -> Canvas {
 
 /// How long each leg took.
 fn legs(story: &Story, took: f64) -> String {
-    let when = |goal: &str| story.reached.iter().find(|(r, _)| r == goal).map(|(_, t)| *t);
     let ends = [
-        ("gear", when("gear")),
-        ("three keys", when("book")),
-        ("Amulet", when("amulet")),
+        ("gear", story.when("gear")),
+        ("three keys", story.when("book")),
+        ("Amulet", story.when("amulet")),
         ("way up", Some(took)),
     ];
     let (mut last, mut told) = (0.0, Vec::new());
