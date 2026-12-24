@@ -376,7 +376,7 @@ impl<R: Rules> Run<R> {
             }
             Msg::Read { game, rows, at } => {
                 if let Some(unit) = self.units.get_mut(&game) {
-                    if let Some(turn) = rows.last().and_then(|row| turn(row)).filter(|turn| *turn != unit.turn) {
+                    if let Some(turn) = rows.last().and_then(|row| turn(row)).filter(|turn| *turn > unit.turn) {
                         (unit.turn, unit.moved) = (turn, Instant::now());
                     }
                     let first = at.n + 1 - rows.len() as u64;

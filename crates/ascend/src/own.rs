@@ -106,13 +106,16 @@ impl Child {
             ptrace::lets_in(self.pid, std::process::id().into())?;
         }
         fits(Path::new(TTY))?;
-        let mut told = Vec::new();
+        let (mut told, mut kept_out) = (Vec::new(), None);
         let ended = loop {
             if let Some(status) = self.waited(libc::WNOHANG)? {
+                if let Some(e) = kept_out {
+                    told = format!("ascend: the game keeps others out ({e}), so nobody helped you\n").into();
+                }
                 break status;
             }
-            match self.game() {
-                Ok(Some(game)) => {
+            match self.game(&mut kept_out) {
+                Some(game) => {
                     let won;
                     (told, won) = win(game, options)?;
                     if !won && finish {
@@ -123,11 +126,7 @@ impl Child {
                     self.resume();
                     break self.ended()?;
                 }
-                Ok(None) => std::thread::sleep(POLL),
-                Err(e) => {
-                    told = format!("ascend: the game keeps others out ({e}), so nobody helped you\n").into();
-                    break self.ended()?;
-                }
+                None => std::thread::sleep(POLL),
             }
         };
         take_front();
@@ -166,18 +165,19 @@ impl Child {
         out.flush()
     }
 
-    /// The game's process, whatever its name is, once it has begun. That may be one that its wrapper started.
-    fn game(&self) -> Result<Option<i32>> {
-        let mut out = None;
-        for pid in processes().filter(|pid| self.leads_to(*pid)) {
-            match begun(pid) {
-                Ok(true) => return Ok(Some(pid)),
-                Err(e) if e.kind() == ErrorKind::PermissionDenied => out = Some(e),
-                // It has ended since, or has yet to begin.
-                Ok(false) | Err(_) => {}
-            }
-        }
-        out.map_or(Ok(None), Err)
+    /// The game's process, whatever its name is, once it has begun. That may be one that its wrapper started, and so may others that
+    /// may not be looked into, which `kept_out` tells of.
+    fn game(&self, kept_out: &mut Option<Error>) -> Option<i32> {
+        let mut own = processes().filter(|pid| self.leads_to(*pid));
+        own.find(|pid| {
+            begun(*pid).unwrap_or_else(|e| {
+                // Any other has ended since, or has yet to begin.
+                if e.kind() == ErrorKind::PermissionDenied {
+                    *kept_out = Some(e);
+                }
+                false
+            })
+        })
     }
 
     /// Whether `pid` is the game, or one its wrapper started.

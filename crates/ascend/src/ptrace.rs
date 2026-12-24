@@ -303,7 +303,7 @@ impl Stopped {
         let mut out = Vec::new();
         for own in owns {
             let (_, child) = self.call(libc::SYS_clone, [(flags | libc::SIGCHLD) as u64, 0, 0, 0])?;
-            let made = Made::new(child)?;
+            let made = Made::new(child);
             stopped(child)?;
             // The setup's system calls as a table below the stack, which a stub over the child's own copy of the code at
             // its wait runs in one go; stack and code are put back after.
@@ -457,21 +457,15 @@ fn vectors(pid: i32, write: Option<&mut Vec<u8>>) -> Result<Vec<u8>> {
 }
 
 /// A copy's process, which ends with this: also where making it, or another of its set, failed halfway.
-pub struct Made(pub i32, OwnedFd);
+pub struct Made(pub i32, Option<OwnedFd>);
 
 impl Made {
     /// The process `pid`, which cannot have ended yet.
-    fn new(pid: i32) -> Result<Made> {
-        // SAFETY: the calls take plain values, and the descriptor is nobody else's.
+    fn new(pid: i32) -> Made {
+        // SAFETY: the calls take plain values, and the descriptor is nobody else's. Linux has it since 5.3.
         unsafe {
-            match libc::syscall(libc::SYS_pidfd_open, pid, 0) {
-                -1 => {
-                    let e = Error::last_os_error();
-                    libc::kill(pid, libc::SIGKILL);
-                    Err(e)
-                }
-                fd => Ok(Made(pid, OwnedFd::from_raw_fd(fd as i32))),
-            }
+            let fd = libc::syscall(libc::SYS_pidfd_open, pid, 0) as i32;
+            Made(pid, (fd >= 0).then(|| OwnedFd::from_raw_fd(fd)))
         }
     }
 }
@@ -483,7 +477,10 @@ impl Drop for Made {
         unsafe {
             // By its number another might be meant, which has got it since this one ended.
             let none = std::ptr::null::<libc::siginfo_t>();
-            libc::syscall(libc::SYS_pidfd_send_signal, self.1.as_raw_fd(), libc::SIGKILL, none, 0);
+            match &self.1 {
+                Some(fd) => libc::syscall(libc::SYS_pidfd_send_signal, fd.as_raw_fd(), libc::SIGKILL, none, 0),
+                None => libc::kill(self.0, libc::SIGKILL).into(),
+            };
             // One that is held tells of its stop first.
             while libc::waitpid(self.0, &mut status, libc::__WALL) == self.0 && libc::WIFSTOPPED(status) {}
         }
