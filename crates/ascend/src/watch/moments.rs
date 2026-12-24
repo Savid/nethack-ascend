@@ -6,6 +6,7 @@ use super::art::{self, GOLD, Heroes, Piece, STEEL, lettering, lit, put};
 use super::canvas::{Canvas, Rgb};
 use super::hud::over;
 use super::ink::{GAME, GROUND, LIVE, SOFT};
+use super::motion::glide;
 use super::parts::count;
 use super::story::{Fate, Story};
 
@@ -33,6 +34,13 @@ fn title(c: &mut Canvas, story: &Story, places: &Places) {
     static TITLES: [OnceLock<Piece>; 2] = [const { OnceLock::new() }; 2];
     let across = places.across;
     let piece = TITLES[across - 1].get_or_init(|| lettering("ASCEND", across, GOLD));
+    if !story.hero.rules.copies {
+        // It comes by itself where nobody makes it.
+        let (left, top) = places.title;
+        let far = |x: usize| 0.4 * x as f64 / piece.w as f64;
+        let shown = |x: usize| glide((story.now - 0.1 - far(x)) * 5.0).min(glide((1.6 + far(x) - story.now) * 4.0));
+        return piece.draw(c, left, top, |x, _, ink| lit(ink, shown(x)));
+    }
     let mut parts: Vec<usize> = (0..piece.cells.len()).filter(|i| piece.cells[*i].is_some()).collect();
     // In an order of no order, and always the same.
     parts.sort_by_key(|i| (i * 7919) % 1009);
@@ -124,26 +132,32 @@ pub fn moment(story: &Story) -> Option<(Moment, f64, [String; 2])> {
 
 /// All of it but for a win's.
 pub fn show(c: &mut Canvas, story: &Story, places: &Places) {
-    if story.won.is_some() {
+    let out = story.won.map_or(1.0, |won| 1.0 - (story.now - won) * 4.0);
+    if out <= 0.0 {
         return;
     }
-    title(c, story, places);
+    if story.won.is_none() {
+        title(c, story, places);
+    }
     let comes = |t: f64, row: usize| ((story.now - t) * 9.0 - row as f64 * 0.09).min(1.0);
     let taken = story.when("amulet");
     let first = taken.map(|t| worlds(story, t));
     let there = first.is_some_and(|f| f[0].is_some());
-    if let Some((which, t, [what, how])) = moment(story).filter(|_| !there) {
+    // What comes next takes its place, and does not cut it off.
+    let next = first.and_then(|f| f[0]).map_or(1.0, |t| 1.0 - (story.now - t) * 5.0);
+    if let Some((which, t, [what, how])) = moment(story).filter(|_| next > 0.0) {
         let piece = match which {
             Moment::Amulet => places.amulet,
             Moment::Dive => places.dive,
         };
         let (x, y) = places.moment;
-        let goes = ((MOMENT - (story.now - t)) * 5.0).min(1.0);
+        let goes = ((MOMENT - (story.now - t)) * 4.0).min(1.0).min(next);
         piece.draw(c, x, y, |_, row, ink| lit(ink, comes(t, row).min(goes)));
         if c.h >= 34 {
             let mid = |text: &str| x + (piece.w.saturating_sub(text.chars().count())) / 2;
-            over(c, mid(&what), y + piece.h, &what, GAME, true);
-            over(c, mid(&how), y + piece.h + 1, &how, SOFT, false);
+            let shown = comes(t, piece.h).min(goes).max(0.0);
+            over(c, mid(&what), y + piece.h, &what, GROUND.toward(GAME, shown), true);
+            over(c, mid(&how), y + piece.h + 1, &how, GROUND.toward(SOFT, shown), false);
         }
     }
     let Some(first) = first.filter(|_| there) else { return };
@@ -155,31 +169,36 @@ pub fn show(c: &mut Canvas, story: &Story, places: &Places) {
         ("water", &art::WATER_20),
     ];
     for (i, (name, piece)) in worlds.into_iter().enumerate() {
-        let Some(t) = first[i].filter(|_| !places.instead || newest < 4) else {
+        let stays = match first[4].filter(|_| places.instead) {
+            Some(t) => 1.0 - (story.now - t) * 5.0,
+            None => 1.0,
+        };
+        let Some(t) = first[i].filter(|_| stays > 0.0) else {
             continue;
         };
         let (x, y) = match places.worlds {
             // The first is the lowest, as it is over the dungeon.
             Some(((x, y), across)) => (x + i % across * 21, y + (3 - i) / across * 8),
-            None if i == newest => places.moment,
+            None if i == newest.min(3) => places.moment,
             None => continue,
         };
         let still = if newest == i || newest == 4 { 1.0 } else { 0.72 };
-        piece.draw(c, x, y, |_, row, ink| lit(ink, comes(t, row) * still));
+        piece.draw(c, x, y, |_, row, ink| lit(ink, comes(t, row) * still * stays * out));
         let n = story.focus().map_or(0, |s| {
             s.copies
                 .iter()
                 .filter(|k| k.fate == Fate::Playing && k.stand.depth == -(i as i16))
                 .count()
         });
-        let at = over(c, x + 1, y + piece.h - 1, name, GAME, true);
-        if n > 0 {
+        let at = over(c, x + 1, y + piece.h - 1, name, GROUND.toward(GAME, stays * out), true);
+        if n > 0 && stays * out > 0.9 {
             over(c, at + 1, y + piece.h - 1, &format!("@{n}"), LIVE, true);
         }
     }
     if let Some(t) = first[4] {
         let ((x, y), piece) = places.altar;
-        piece.draw(c, x, y, |_, row, ink| lit(ink, comes(t, row)));
+        let after = if places.instead { 0.15 } else { 0.0 };
+        piece.draw(c, x, y, |_, row, ink| lit(ink, comes(t + after, row) * out));
     }
 }
 
@@ -206,15 +225,20 @@ pub fn win(c: &mut Canvas, story: &Story, since: f64, at: &Win) {
             })
         };
         hero.draw(c, px, py, |x, y, ink| {
-            lit(ink, since * 5.0 - y as f64 / hero.h as f64).filter(|_| seen(x, y))
+            // Then its light goes over it once, from the crown to the breast.
+            let glint = 1.0 - (y as f64 - 1.5 - (since - 1.3) * 34.0 + x as f64 * 0.25).abs() / 2.5;
+            let ink = ink.toward(Rgb(255, 255, 255), glint.max(0.0) * 0.55);
+            lit(ink, glide((since - 0.25) * 2.4 - 0.9 * y as f64 / hero.h as f64)).filter(|_| seen(x, y))
         });
     }
     let ((x, y), across) = (at.words, at.across);
     let won = lettering("WON", across, GOLD);
-    won.draw(c, x, y, |_, _, ink| Some(ink));
+    // From left to right, and the time after it.
+    let comes = |after: f64, col: usize| glide((since - after) * 4.5 - col as f64 * 0.02);
+    won.draw(c, x, y, |col, _, ink| lit(ink, comes(0.45, col)));
     let took = lettering(&format!("{:.1}s", story.won.unwrap_or(story.now)), across, STEEL);
     let (left, top) = if at.beside { (x + won.w + 2, y) } else { (x, y + 8) };
-    took.draw(c, left, top, |_, _, ink| lit(ink, (since - 0.15) * 6.0));
+    took.draw(c, left, top, |col, _, ink| lit(ink, comes(0.7, col)));
     let top = top + 8 + usize::from(across > 1);
     let more = across > 1;
     let (made, this) = if story.hero.rules.copies {
@@ -230,8 +254,9 @@ pub fn win(c: &mut Canvas, story: &Story, since: f64, at: &Win) {
         ("ascend, playing real NetHack".to_owned(), SOFT, false, more),
     ];
     for (i, (text, ink, bold, _)) in lines.into_iter().filter(|l| l.3).enumerate() {
-        if since > 0.35 + 0.12 * i as f64 {
-            over(c, x, top + i, &text, ink, bold);
+        let part = glide((since - 1.05 - 0.10 * i as f64) * 4.0);
+        if part > 0.0 {
+            over(c, x, top + i, &text, GROUND.toward(ink, part), bold);
         }
     }
 }

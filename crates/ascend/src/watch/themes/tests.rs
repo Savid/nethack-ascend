@@ -232,8 +232,8 @@ fn a_terminal_shows_each_picture_whole() {
         for shades in [BEST, LEAST] {
             let (mut painter, mut vt, mut shown) = (Painter::new(theme, shades), Vt::new(), None);
             film().run(painter.stands(), |story| {
-                let canvas = painter.draw(story, COLS, ROWS);
-                let changed = canvas.draw(shown.as_ref(), shades);
+                let mut canvas = painter.draw(story, COLS, ROWS);
+                let changed = canvas.change(shown.as_mut(), shades);
                 vt.feed(changed.as_bytes());
                 // Drawn all at once, on a terminal that shows nothing yet.
                 let mut whole = Vt::new();

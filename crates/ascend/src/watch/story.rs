@@ -163,6 +163,8 @@ pub struct Floor {
     pub cells: Box<[Glyph; COLS * MAP]>,
     /// Whether the game itself was there, and not only copies.
     pub own: bool,
+    /// When it was first seen.
+    pub since: f64,
     level: u32,
 }
 
@@ -787,7 +789,7 @@ impl Story {
                         self.track.extend(walked.iter().map(|(x, y)| (at, stand.depth, *x, *y)));
                     }
                     self.track.push((at, stand.depth, x, y));
-                    self.floor(true, &stand, &screen);
+                    self.floor(at, true, &stand, &screen);
                 }
                 if stand.level != self.game.level || self.crowd.is_empty() {
                     self.crowd = vec![Trace::default(); COLS * ROWS];
@@ -843,7 +845,7 @@ impl Story {
                         life.played(at, begins, &copy.trail);
                     }
                     if let Some((stand, screen)) = map.filter(|_| !set.aside) {
-                        self.floor(false, &stand, &screen);
+                        self.floor(at, false, &stand, &screen);
                     }
                 }
                 let shared = self.set(who.0).is_some_and(|s| !s.aside) && self.stayed(who);
@@ -910,7 +912,7 @@ impl Story {
     }
 
     /// Remembers the map of a level. What the game itself saw of one stands, however many copies come by.
-    fn floor(&mut self, own: bool, stand: &Stand, screen: &Screen) {
+    fn floor(&mut self, at: f64, own: bool, stand: &Stand, screen: &Screen) {
         let known = self.floors.get(&stand.depth);
         if known.is_some_and(|f| f.own && !own && (f.level != stand.level || f.level == self.game.level)) {
             return;
@@ -920,7 +922,16 @@ impl Story {
         cells.iter_mut().zip(map).for_each(|(to, glyph)| *to = *glyph);
         let own = own || known.is_some_and(|f| f.own);
         let level = stand.level;
-        self.floors.insert(stand.depth, Floor { cells, own, level });
+        let since = known.filter(|f| f.level == level).map_or(at, |f| f.since);
+        self.floors.insert(
+            stand.depth,
+            Floor {
+                cells,
+                own,
+                since,
+                level,
+            },
+        );
     }
 
     /// What is known of a line that is not shown. A new one is a copy of the one that is.

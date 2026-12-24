@@ -3,7 +3,9 @@
 use crate::watch::canvas::{Canvas, Dots, Rgb, Shades};
 use crate::watch::ink::{DEAD, FAINT, GAME, GRASS, GROUND, LIVE};
 use crate::watch::light::{Light, ray};
-use crate::watch::story::{Fate, Story};
+use crate::watch::moments::Moment;
+use crate::watch::motion::{Clock, LATE, Spring, along, glide};
+use crate::watch::story::{Fate, Life, Story};
 use crate::watch::{art, hud, moments};
 
 pub const SAYS: &str = "the run as one line of gold, and every copy a thread that leaves it";
@@ -13,14 +15,16 @@ const COLD: Rgb = Rgb(70, 96, 220);
 
 #[derive(Default)]
 pub struct Look {
-    /// The depths at the top and at the bottom, and the seconds from left to right.
-    high: f32,
-    low: f32,
-    wide: f32,
-    last: f64,
+    clock: Clock,
+    /// The depths at the top and at the bottom.
+    high: Spring,
+    low: Spring,
     /// The picture of a win, once it stands still.
     rest: Option<Canvas>,
 }
+
+/// How many seconds lie between the left edge and the head of the line.
+const SHOWS: f64 = 5.0;
 
 impl super::Theme for Look {
     fn stands(&self) -> f64 {
@@ -28,49 +32,44 @@ impl super::Theme for Look {
     }
 
     fn draw(&mut self, story: &Story, shades: Shades, c: &mut Canvas) {
-        let now = story.won.unwrap_or(story.now);
-        let dt = if self.last > 0.0 {
-            (story.now - self.last).clamp(0.0, 0.2) as f32
-        } else {
-            9.0
-        };
-        self.last = story.now;
+        let dt = self.clock.next(story.now);
+        // It is shown a moment late, for the line to be seen on its way.
+        let now = story.won.unwrap_or(f64::INFINITY).min(story.now - LATE).max(0.0);
         let mut light = Light::new(c.w, c.h);
         let (w, h) = (light.cols as f32, light.h as f32);
         let since = story.won.map(|at| story.now - at);
         if let Some(rest) = self
             .rest
             .as_ref()
-            .filter(|r| since.is_some_and(|s| s > 2.6) && (r.w, r.h) == (c.w, c.h))
+            .filter(|r| since.is_some_and(|s| s > 3.1) && (r.w, r.h) == (c.w, c.h))
         {
             *c = rest.clone();
             return;
         }
         // What is seen grows with what there is.
-        let shown = story.lives.iter().rev().take(400);
-        let (mut high, mut low) = (0.0f32, 4.0f32);
-        for (_, d) in &story.trail {
-            (high, low) = (high.min(f32::from(*d)), low.max(f32::from(*d)));
+        // What only looks round for a moment moves nothing.
+        let stays = |life: &&Life| life.end.min(now) - life.born > 0.4 && now - life.end < 2.0;
+        let (mut high, mut low) = (0, 4);
+        for depth in story.trail.iter().map(|(_, depth)| *depth) {
+            (high, low) = (high.min(depth), low.max(depth));
         }
-        for life in shown {
-            (high, low) = (high.min(f32::from(life.to())), low.max(f32::from(life.to())));
+        for life in story.lives.iter().rev().take(400).filter(stays) {
+            (high, low) = (high.min(life.to()), low.max(life.to()));
         }
-        let part = 1.0 - (-dt * 5.0).exp();
-        self.high += (high - 1.0 - self.high) * part;
-        self.low += (low + 2.0 - self.low) * part;
-        let wide = if since.is_some() { now as f32 } else { 3.6 };
-        self.wide += (wide - self.wide) * if since.is_some() { 1.0 - (-dt * 2.5).exp() } else { part };
-        let right = w * 0.86;
-        let right = if since.is_some() {
-            right + (w * 0.97 - right) * (since.unwrap_or(0.0) as f32).min(1.0)
-        } else {
-            right
-        };
-        // After a win there is room for the names of the depths at the left.
-        let left = 11.0 * since.map_or(0.0, |s| (s as f32).min(1.0));
-        let x = |t: f64| right - (now - t) as f32 / self.wide * (right - left);
+        let [high, low] = [high, low].map(f32::from);
+        let pace = if since.is_some() { 4.5 } else { 7.0 };
+        let high = self.high.go(high - 1.0, pace, dt);
+        let low = self.low.go(low + 2.0, pace, dt);
+        // After a win it draws back till all of the run is in sight, with room for the names of the depths at the left.
+        let back = glide(since.unwrap_or(0.0) / 1.3) as f32;
+        let wide = (SHOWS as f32) * (now.max(SHOWS) as f32 / SHOWS as f32).powf(back);
+        let (left, right) = (11.0 * back, w * (0.86 + 0.11 * back));
+        // While it runs it moves by whole columns: what is drawn once stays as it is, does not shimmer, and is not written again.
+        let rate = (right - left) / wide;
+        let whole = |x: f32| if since.is_none() { x.round() } else { x };
+        let x = |t: f64| right + whole(-(now as f32) * rate) + t as f32 * rate;
         let (top, foot) = if c.h >= 34 { (10.0, 10.0) } else { (4.0, 6.0) };
-        let y = |d: f32| top + (d - self.high) / (self.low - self.high) * (h - top - foot);
+        let y = |d: f32| top + (d - high) / (low - high) * (h - top - foot);
         // The ground, and what lies over it.
         let line = y(0.5);
         for col in 0..light.w {
@@ -80,7 +79,7 @@ impl super::Theme for Look {
         }
         let (gold, red) = (ray(GAME), ray(DEAD));
         // How far apart threads lie.
-        let open = (h * 0.30).min(26.0) * if since.is_some() { 0.45 } else { 1.0 };
+        let open = (h * 0.30).min(26.0) * (1.0 - 0.55 * back);
         let mut dots = Dots::new(c.w, c.h);
         let at = |(x, y): (f32, f32)| (f64::from(x * 2.0), f64::from(y * 2.0));
         // Of more than there are dots, most lie under others.
@@ -89,12 +88,12 @@ impl super::Theme for Look {
             // Nobody says what became of one that was only put aside.
             let still = matches!(life.fate, Fate::Playing | Fate::Waiting);
             let over = !still || since.is_some() || story.now - life.end > 2.0;
-            let end = (if over { life.end } else { now }).max(life.born + 0.10);
+            let end = (if over { life.end } else { now }).max(life.born + 0.10).min(now);
             let hidden = i % every > 0 && life.trail.is_empty() && matches!(life.fate, Fate::Back | Fate::Dropped);
-            if x(end) < 0.0 || !life.played || hidden && since.is_some() {
+            if x(end) < 0.0 || !life.played || life.born >= now || hidden && since.is_some() {
                 continue;
             }
-            let ago = (story.now - end).max(0.0) as f32;
+            let ago = (now - end).max(0.0) as f32;
             let side = (life.i as f32 + 0.5) / life.of as f32 * 2.0 - 1.0;
             let fresh = f64::from((1.0 - ago * 2.5).max(0.0));
             let (ink, weight) = match life.fate {
@@ -110,7 +109,7 @@ impl super::Theme for Look {
                 Fate::Died => (ray(DEAD), 0.9),
                 _ => (
                     ray(LIVE.toward(COLD, 0.75 * (1.0 - fresh))),
-                    ((0.24 + 0.36 * fresh) * turn) as f32,
+                    ((0.17 + 0.40 * fresh) * turn) as f32,
                 ),
             };
             let spread = side * open * (0.35 + 0.65 * (life.of as f32 / 60.0).min(1.0));
@@ -129,7 +128,7 @@ impl super::Theme for Look {
                 let gone = (t - life.born).max(0.0) as f32;
                 // It leaves the line steeply, and then runs beside it. The one it goes on as comes back.
                 let away = 1.0 - (-gone * 9.0).exp();
-                let part = (gone / (end - life.born) as f32).min(1.0);
+                let part = (gone / (end - life.born).max(0.01) as f32).min(1.0);
                 let back = if life.fate == Fate::Kept {
                     1.0 - part.powi(3)
                 } else {
@@ -154,11 +153,14 @@ impl super::Theme for Look {
             }
         }
         // The game itself, over all of them.
-        let mut trail: Vec<(f64, i16)> = story.trail.clone();
-        trail.extend(story.trail.last().map(|(_, d)| (now, *d)));
-        for two in trail.windows(2) {
+        let known = story.trail.partition_point(|(t, _)| *t <= now);
+        let here = along(&story.track, now).map_or(1.0, |[depth, ..]| depth);
+        let mut way: Vec<(f64, f32)> = story.trail[..known].iter().map(|(t, d)| (*t, f32::from(*d))).collect();
+        way.push((now, way.last().map_or(here, |(_, depth)| *depth)));
+        way.push((now, here));
+        for two in way.windows(2) {
             let ((t0, d0), (t1, d1)) = (two[0], two[1]);
-            let (a, b, z) = ((x(t0), y(f32::from(d0))), (x(t1), y(f32::from(d0))), y(f32::from(d1)));
+            let (a, b, z) = ((x(t0), y(d0)), (x(t1), y(d0)), y(d1));
             if b.0 < -2.0 {
                 continue;
             }
@@ -167,36 +169,37 @@ impl super::Theme for Look {
                 light.line((b.0 + off / 2.0, b.1), (b.0 + off / 2.0, z), gold, 0.95);
             }
         }
-        let head = (x(now), y(f32::from(story.game.depth)));
+        let head = (x(now), y(here));
         light.glow(head.0, head.1, 5.0, gold, 0.35);
         light.glow(head.0, head.1, 1.1, [1.0; 3], 0.6);
         light.show(c, GROUND, shades);
         dots.over(c);
         // The depths, at the left edge where nothing goes on any more.
+        let shown = since.map_or(1.0, |s| if s < 0.4 { 1.0 - s * 2.5 } else { (s - 1.0) * 3.0 });
         for d in [-4i16, 1, 10, 20, 30, 40, 50] {
             let row = y(f32::from(d)) as usize / 2;
             // On a small screen the words of a win stand there.
-            if since.is_some() && c.w < 120 && d > 10 {
+            let after = since.is_some_and(|s| s > 0.4);
+            if after && c.w < 120 && d > 10 {
                 break;
             }
-            if (since.is_none() || d < 10)
-                && f32::from(d) < self.low - 1.0
-                && f32::from(d) > self.high
-                && row + 3 < c.h
-                && since.is_none_or(|s| s > 0.6)
-            {
+            if (!after || d < 10) && f32::from(d) < low - 1.0 && f32::from(d) > high && row + 3 < c.h && shown > 0.0 {
                 let name = match d {
                     -4 => "the gods".to_owned(),
                     1 => "surface".to_owned(),
-                    _ => format!("level {d}"),
+                    _ => story.place_at(d).within(12).to_owned(),
                 };
-                let x = if since.is_some() { 1 } else { c.w - 1 - name.len() };
-                hud::over(c, x, row, &name, FAINT, false);
+                let x = if after { 1 } else { c.w - 1 - name.len() };
+                hud::over(c, x, row, &name, GROUND.toward(FAINT, shown), false);
             }
         }
-        hud::draw(c, story, shades, false);
+        hud::draw(c, story, shades, None);
         let large = c.w >= 120 && c.h >= 34;
-        let low = head.1 / 2.0 > c.h as f32 / 2.0;
+        // Pictures stand where the line is not: over it, or under it while it was high not long ago.
+        let taken = story.when("amulet").unwrap_or(now);
+        let under = story.depth(taken - 0.7 * SHOWS) * 2 < story.trail.iter().map(|(_, d)| *d).max().unwrap_or(1);
+        let tall = if large { 13 } else { 8 };
+        let top = if under { c.h - 21 } else { 3 };
         moments::show(
             c,
             story,
@@ -206,26 +209,20 @@ impl super::Theme for Look {
                 across: if large { 2 } else { 1 },
                 amulet: if large { &art::AMULET_30 } else { &art::AMULET_20 },
                 dive: if large { &art::DIVE_30 } else { &art::DIVE_20 },
-                // Over the line where it lies low, else under it.
-                moment: (
-                    if large { 30 } else { 4 },
-                    if low && !moments::moment(story).is_some_and(|m| m.0 == moments::Moment::Dive) {
-                        if large { 5 } else { 2 }
-                    } else {
-                        let i = story.trail.len().saturating_sub(1);
-                        let old = story.trail[..i]
-                            .iter()
-                            .rev()
-                            .find(|(t, _)| now - t > 0.9)
-                            .map_or(1.0, |(_, d)| f32::from(*d));
-                        (y(old) as usize / 2 + 4).min(c.h - if large { 18 } else { 11 })
-                    },
-                ),
-                worlds: large.then_some(((24, 3), 2)),
+                moment: match (moments::moment(story), large) {
+                    // The dive is under where it came from.
+                    (Some((Moment::Dive, t, _)), _) => {
+                        let from = y(f32::from(story.depth(t - 0.05))) as usize / 2;
+                        (if large { 30 } else { 4 }, (from + 4).min(c.h - tall - 5))
+                    }
+                    (_, true) => (30, if under { c.h - tall - 5 } else { 5 }),
+                    (_, false) => (4, if under { c.h - tall - 3 } else { 2 }),
+                },
+                worlds: large.then_some(((6, top), 2)),
                 altar: if large {
-                    ((24, 3), &art::ALTAR_40)
+                    ((6, top), &art::ALTAR_40)
                 } else {
-                    ((4, 2), &art::ALTAR_20)
+                    ((4, if under { c.h - 11 } else { 2 }), &art::ALTAR_20)
                 },
                 instead: true,
             },
@@ -236,16 +233,20 @@ impl super::Theme for Look {
                 story,
                 since,
                 &moments::Win {
-                    hero: if large { (3, c.h - 25) } else { (1, c.h - 12) },
+                    hero: if large { (3, c.h - 24) } else { (1, c.h - 12) },
                     heroes: if large { &art::HEROES_34 } else { &art::HEROES_16 },
                     ring: None,
-                    words: if large { (40, c.h - 23) } else { (18, c.h - 11) },
+                    words: if large {
+                        (40, (c.h - 23).max(15))
+                    } else {
+                        (18, c.h - 11)
+                    },
                     across: if large { 2 } else { 1 },
                     beside: !large,
                 },
             );
         }
-        if since.is_some_and(|s| s > 2.5) {
+        if since.is_some_and(|s| s > 3.0) {
             self.rest = Some(c.clone());
         }
     }

@@ -122,7 +122,11 @@ impl Light {
         for row in 0..self.h / 2 {
             for col in 0..self.cols {
                 let at = row * 2 * self.w + col * 2;
-                let four = [at, at + 1, at + self.w, at + self.w + 1].map(|i| tone(self.dots[i]));
+                let four = [at, at + 1, at + self.w, at + self.w + 1].map(|i| self.dots[i]);
+                if four == [[0.0; 3]; 4] {
+                    continue;
+                }
+                let four = four.map(tone);
                 if four.iter().all(|d| clear(*d)) {
                     continue;
                 }
