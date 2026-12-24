@@ -168,6 +168,8 @@ impl Look {
         // Where nothing is tried, the leg itself is all there is to say.
         let (what, how) = match story.legs().get(story.leg()) {
             Some(leg) if how.is_empty() => (leg.name, what),
+            // From the second leg on what is tried changes faster than a sentence is read.
+            Some(leg) if story.leg() > 0 && (what, how) != words::RESTORED => (what, leg.says),
             _ => (what, how),
         };
         c.bold(x, y, what, ink);
@@ -241,7 +243,7 @@ impl Look {
         } else if story.hero.rules.copies {
             let text = match story.won {
                 Some(_) => format!("{} copies made", count(story.made)),
-                None => format!("● {} copies playing", story.at_play().count()),
+                None => format!("● {:>3} copies playing", story.busy),
             };
             let x = c.w.saturating_sub(1 + text.chars().count());
             if x > at + 1 {
@@ -281,13 +283,14 @@ fn tally(c: &mut Canvas, x: usize, y: usize, story: &Story) {
     if !story.hero.rules.copies {
         return;
     }
+    // This one goes up and down, and is to shove nothing.
+    let playing = format!("{:>3}", if story.won.is_some() { 0 } else { story.busy });
     let all = [
-        ('●', LIVE, story.at_play().count(), "playing"),
-        ('✕', DEAD, story.died, "died"),
-        ('★', GAME, story.kept, "kept"),
-        (' ', SOFT, story.made, "made"),
+        ('●', LIVE, playing, "playing"),
+        ('✕', DEAD, count(story.died), "died"),
+        ('★', GAME, count(story.kept), "kept"),
+        (' ', SOFT, count(story.made), "made"),
     ];
-    let all = all.map(|(sign, ink, n, what)| (sign, ink, format!("{:>2}", count(n)), what));
     let wide =
         |(sign, _, n, what): &(char, Rgb, String, &str)| 2 * usize::from(*sign != ' ') + n.len() + 1 + what.len();
     // They stand closer where they would not fit, and what still has no room is left out.

@@ -30,7 +30,7 @@ pub fn told(set: &Set, story: &Story) -> Said {
     match set.why {
         "fish" if set.keys.contains("#sit") => (
             "Sitting on a throne for a wish",
-            "A throne grants one about once in 39 sits. So many copies sit down, and the game goes on as one that got it.",
+            "A throne grants one about once in 39 sits. The game goes on as a copy that got it.",
         ),
         "fish" if set.keys.ends_with("qy") => (
             "Asking a fountain for a wish",

@@ -37,8 +37,8 @@ struct Plan {
 impl Plan {
     fn of(story: &Story, w: usize, h: usize) -> Plan {
         let (roomy, legs) = (h >= 34, story.legs().len());
-        let double = h >= 23 + 2 * art::H && w >= legs * (2 * art::W + 2);
-        let scale = if double { 2 } else { 1 };
+        let has_room = |scale: &usize| h >= 23 + scale * art::H && w >= legs * (scale * art::W + 2);
+        let scale = (2..=4).rev().find(has_room).unwrap_or(1);
         let words = if roomy { 6 } else { 2 };
         // Under the pictures are their names, the times where there is room, and the signs.
         let under = art::H * scale + 2 + usize::from(roomy);

@@ -201,6 +201,12 @@ fn draw(
         let (mut canvas, stands) = {
             let mut story = held(story);
             story.tick(began.elapsed().as_secs_f64());
+            if story.screen.is_none() && story.over().is_none() {
+                // There is nothing to show yet.
+                drop(story);
+                std::thread::sleep(FRAME / 4);
+                continue;
+            }
             if keys.contains(&b' ') && !story.hero.rules.copies && story.over().is_none() {
                 let faster = (speed.load(Relaxed) * 2).min(FASTEST);
                 speed.store(faster, Relaxed);

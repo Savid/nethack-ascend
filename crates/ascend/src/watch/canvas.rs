@@ -227,7 +227,8 @@ impl Canvas {
         let part = ease(part) * (1.0 + GLOWS);
         for (i, (cell, old)) in self.cells.iter_mut().zip(&from.cells).enumerate() {
             // It looks like chance, and is the same each time.
-            let ragged = (i * 7919 % 1009) as f64 / 1009.0;
+            let mixed = (i as u32).wrapping_mul(2_654_435_761);
+            let ragged = f64::from((mixed ^ mixed >> 15).wrapping_mul(0x2C1B_3C6D) >> 16) / 65536.0;
             let turn = (i % self.w) as f64 / self.w as f64 * (1.0 - RAGGED) + ragged * RAGGED;
             if part <= turn {
                 *cell = *old;
@@ -353,7 +354,7 @@ impl Canvas {
                 (false, false) => ' ',
             },
             ('▄', _) if !shows(cell.ink) => ' ',
-            (ch, _) if QUARTERS.contains(&ch) => match (shows(cell.ink), shows(cell.ground)) {
+            (ch, _) if ch != ' ' && QUARTERS.contains(&ch) => match (shows(cell.ink), shows(cell.ground)) {
                 (true, true) => '█',
                 (true, false) => ch,
                 _ => ' ',
@@ -483,9 +484,9 @@ fn of_sixteen(Rgb(r, g, b): Rgb) -> u8 {
         39
     } else {
         let on = |v: u8| u8::from(v >= least / 2 + most / 2);
-        // Bright yellow is nothing to see on white.
         match on(r) | on(g) << 1 | on(b) << 2 {
-            3 => 33,
+            // Bright yellow and bright cyan are nothing to see on white.
+            ink @ (3 | 6) => 30 + ink,
             ink => bright + ink,
         }
     }

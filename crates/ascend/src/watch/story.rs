@@ -274,7 +274,7 @@ pub struct Story {
     pub said: Option<(Said, f64)>,
     pub game: Stand,
     /// The line that is shown, and of each other the way it went and the nearest it came to death.
-    line: u64,
+    line: Option<u64>,
     beside: BTreeMap<u64, Way>,
     pub screen: Option<Screen>,
     /// When the game itself last played.
@@ -1016,10 +1016,10 @@ impl Story {
 
     /// Goes over to another line, with the way it went itself.
     fn follow(&mut self, line: u64) {
-        if line == self.line {
+        if self.line == Some(line) {
             return;
         }
-        if self.line > 0 {
+        if let Some(was) = self.line {
             let way = self.other(line).clone();
             self.beside.remove(&line);
             let old = Way {
@@ -1027,13 +1027,13 @@ impl Story {
                 track: std::mem::replace(&mut self.track, way.track),
                 lowest: std::mem::replace(&mut self.lowest, way.lowest),
             };
-            self.beside.insert(self.line, old);
+            self.beside.insert(was, old);
             // No more than eight games play at once, and those with the lowest numbers were lost longest ago.
             while self.beside.len() > 8 {
                 self.beside.pop_first();
             }
         }
-        self.line = line;
+        self.line = Some(line);
         self.sets.iter_mut().for_each(|s| s.aside = s.line != line);
     }
 
@@ -1078,7 +1078,7 @@ impl Story {
             id,
             why,
             line,
-            aside: self.line > 0 && line != self.line,
+            aside: self.line.is_some_and(|own| own != line),
             keys: String::new(),
             ended: None,
             copies,

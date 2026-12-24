@@ -134,7 +134,7 @@ fn on(rules: &'static Ruleset, leg: usize) -> Story {
             set: 2,
             why,
             count: 30,
-            line: 1,
+            line: 0,
         };
         story.take(NOW + 0.01, set);
         let mut copy = plays(Some((2, 0)), stand(9, 9, (12, 10)), &[(11, 10)]);

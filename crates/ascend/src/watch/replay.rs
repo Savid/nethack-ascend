@@ -78,6 +78,9 @@ pub fn play(file: &Path, theme: &Named, speed: f64, at: Option<f64>) -> Result<(
     }
     let tty = File::open(TTY)?;
     own::hold(libc::SIG_BLOCK);
+    // What was on the screen comes back at the end.
+    print!("\x1b[?1049h");
+    std::io::Write::flush(&mut std::io::stdout())?;
     let watch = Watch::open(Path::new(TTY), film.hero, theme, None)?;
     let was = sys::keys_raw(tty.as_raw_fd())?;
     let began = Instant::now();
@@ -102,6 +105,7 @@ pub fn play(file: &Path, theme: &Named, speed: f64, at: Option<f64>) -> Result<(
             }
         }
     }
-    print!("{}", watch.close(took, lost.as_ref()));
+    let card = watch.close(took, lost.as_ref());
+    print!("\x1b[?1049l{card}");
     sys::keys_as(tty.as_raw_fd(), &was)
 }
