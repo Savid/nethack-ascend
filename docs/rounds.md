@@ -12,6 +12,7 @@ CPUs. The cost is what the models would have cost at their list price.
 | Round | Date | What was tried | Old | New | Replay wins | Fresh games won | Time | Cost | Kept |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-24 | a hero at a fountain steps aside to write only where nothing lies: a trap under it made all copies play the same dice | f3814ff | f3814ff and the fix | 3, 19 | 256, 260 of 260 | 24.0 s, 22.5 s | | yes |
+| 2 | 2026-12-24 | looking for what keeps heroes on the Plane of Water | e45764e | | | | | | |
 
 Before the first round, 528 recorded games of many older versions were searched for two places where heroes got stuck. The magic portal out of
 the Quest failed in 10 of them. In 32 there was no way to the Quest's leader, and 7 of those were lost.
