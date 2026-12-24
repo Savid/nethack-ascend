@@ -5,7 +5,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 
 use super::hero::Skill;
-use super::{Alignment, Item, State};
+use super::{Alignment, Item, State, Wished};
 use crate::data::role::{Gender, Race, Role};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Place, Spot, Square};
@@ -71,7 +71,9 @@ fn ground(symbol: i32) -> Option<Cell> {
         40 => (20, 0),
         41 => (21, 0),
         42 | 43 => (34, 0),
-        44 | 45 => (19, 0),
+        // The gate of a drawbridge that is up. The bridge's own square shows what lies under it. A Valkyrie took the gate for that, and
+        // floated against it for 110 turns.
+        44 | 45 => (12, 0),
         46 => (35, 0),
         47 => (36, 0),
         48 => (18, 0),
@@ -166,14 +168,16 @@ impl State {
             self.told_of(m, row.t);
         }
         Arc::make_mut(&mut self.around).change(&row.mon, &row.gone);
-        // Each altar of the Astral Plane is drawn like the others, and its high priest often covers it. He stays by it.
+        // Each altar of the Astral Plane is drawn like the others, and its high priest often covers it. He stays by it till he is
+        // angry, and one that comes after her tells nothing of the altar he passes.
+        const BY: u8 = 2;
         for m in row.mon.iter().filter(|m| m.mnum == Some(Species::HIGH_CLERIC)) {
             let at = m.at();
             let Some(side) = m.god.and_then(Side::number) else {
                 continue;
             };
             let level = self.level().filter(|_| place == Place::new(Branch::Planes, 1));
-            let altar = level.and_then(|l| l.squares(Terrain::Altar).min_by_key(|a| a.dist(at)));
+            let altar = level.and_then(|l| l.squares(Terrain::Altar).find(|a| a.dist(at) <= BY));
             if let Some(altar) = altar {
                 Arc::make_mut(&mut self.dungeon).altar(place, altar, side);
             }
@@ -186,9 +190,14 @@ impl State {
             // What she drinks, reads or eats is lost too, and the next is no more that one: a scroll was taken for the cursed one read
             // before it.
             let spent = |i: &&Item| matches!(i.kind.class(), Class::Potion | Class::Scroll | Class::Food);
-            let lost = self.robbed.iter().filter(|i| self.wished.is_none() && !spent(i));
+            let wishes = self.wished.as_ref().is_some_and(Wished::now);
+            let lost = self.robbed.iter().filter(|i| !spent(i));
+            let here = self.spot();
+            let laid = self.laid.iter().filter(|(at, _)| *at == here).map(|(_, i)| i);
             let mut lost: Vec<Item> = lost
                 .flat_map(|i| std::iter::once(i).chain(&i.contents))
+                .chain(laid)
+                .filter(|_| !wishes)
                 .cloned()
                 .collect();
             if row.whole != 0 {
@@ -292,14 +301,17 @@ impl State {
         self.shown.unsure = false;
     }
 
-    /// Gives a thing its old number, if it looks to be one that a thief had: the view counts what is picked up again as new, and the
-    /// hero would neither know the Amulet from its imitations nor what is blessed.
+    /// Gives a thing its old number, if it looks to be one that a thief had, or that the hero put down here: the view counts what is
+    /// picked up again as new, and the hero would neither know the Amulet from its imitations nor what is blessed.
     fn knows_again(&mut self, thing: &mut Thing, lost: &mut Vec<Item>) {
         if let Some(old) = self.shown.again.get(&thing.n) {
             thing.n = *old;
         } else if self.pack.all().all(|i| i.id != thing.n) {
             let is = |i: &&Item| i.same(thing) && i.count == thing.quan && i.artifact.is_some() == thing.art.is_some();
-            if let Some(id) = lost.iter().find(is).map(|i| i.id) {
+            // Some of a stack she put down, where the rest broke or was too heavy.
+            let laid = |i: &Item| self.laid.iter().any(|(_, l)| l.id == i.id);
+            let part = |i: &&Item| i.same(thing) && i.count > thing.quan && laid(i);
+            if let Some(id) = lost.iter().find(is).or_else(|| lost.iter().find(part)).map(|i| i.id) {
                 self.shown.again.insert(thing.n, id);
                 thing.n = id;
                 lost.retain(|i| i.id != id);

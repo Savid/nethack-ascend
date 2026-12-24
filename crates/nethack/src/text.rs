@@ -183,7 +183,7 @@ pub enum Said {
     /// It read a scroll of teleportation, or one that may be.
     Scrolled(Option<Species>),
     /// It read one, and is still there.
-    Stayed,
+    Stayed(Option<Species>),
     /// A monster picked up what the words name.
     PickedUp {
         what: String,
@@ -385,8 +385,13 @@ impl Said {
             let other = what.contains("scroll of ") && !what.contains("teleportation");
             return (!other).then(|| Said::Scrolled(species(who)));
         }
-        if s.ends_with(" shudders for a moment.") || s.ends_with(" from teleporting!") {
-            return Some(Said::Stayed);
+        let held = s
+            .split_once(" prevents ")
+            .and_then(|(_, who)| who.strip_suffix(" from teleporting!"));
+        // Of the hero herself it tells of the level.
+        let held = held.filter(|who| *who != "you");
+        if let Some(who) = s.strip_suffix(" shudders for a moment.").or(held) {
+            return Some(Said::Stayed(species(who)));
         }
         if let Some((by, what)) = s.split_once(" picks up ") {
             return Some(Said::PickedUp {

@@ -18,8 +18,6 @@ pub struct Row {
     #[serde(skip)]
     pub id: u64,
     pub t: i64,
-    /// Why the game waits, when it is not at the command prompt.
-    pub at: Option<String>,
     #[serde(default)]
     pub whole: u8,
     #[serde(default)]
@@ -176,10 +174,6 @@ pub struct Monster {
     pub stuck: u8,
     pub asleep: u8,
     pub waits: u8,
-    /// It holds the hero.
-    pub holds: u8,
-    /// The number the hero is warned by, of one it does not see.
-    pub warn: Option<u8>,
     /// Whose a priest or an Angel is, once the name tells it. A high priest's does on the Astral Plane only beside the hero.
     pub god: Option<Side>,
 }

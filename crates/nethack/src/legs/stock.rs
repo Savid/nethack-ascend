@@ -496,6 +496,11 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         if g.state.hero.place != from {
             return Ok(());
         }
+        // A Knight who did not know the Wizard's levels by name dug on at each for 20 turns.
+        let hard = |m: &String| Said::read(m).any(|s| s == Said::HardFloor);
+        if g.state.view.messages.iter().any(hard) {
+            return Err(Stop::NoWay("a floor to dig".to_owned()).into());
+        }
         steady(g).await?;
     }
     Err(Stop::Stuck("a dig down".to_owned()).into())
@@ -672,7 +677,7 @@ async fn fish(g: &Game, from: Source, wish: Wish, had: u32) -> Fished {
         Source::Fountain => (key.clone(), gambles),
         _ => (key.repeat(gambles), 1),
     };
-    let mut asks = wish.asks(from == Source::Throne, g.state.wishes.rerolls);
+    let mut asks = wish.asks(from == Source::Throne);
     let more = asks.split_off(1);
     let most: Arc<str> = asks.remove(0).into();
     // The later gambles of a copy come on dice that others have too.
@@ -843,7 +848,7 @@ fn count(s: &State, wish: Wish) -> u32 {
 /// Answers the open wish: in copies first, each in other words, and then in the game as the one that brought most.
 pub async fn answer(g: &mut Game, wish: Wish) -> Result<u32, Halt> {
     let had = count(&g.state, wish);
-    let asks = Arc::new(wish.asks(false, g.state.wishes.rerolls));
+    let asks = Arc::new(wish.asks(false));
     let mut best = 0;
     if asks.len() > 1 {
         let words = asks.clone();

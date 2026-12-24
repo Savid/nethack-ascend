@@ -319,7 +319,10 @@ impl State {
         let hexed = match self.hero.load {
             Load::Overtaxed | Load::Overloaded => {
                 let sinks = self.hero.floats() && drowns(self.underfoot());
-                self.pack.free_hand() && !self.hero.is(Conditions::ASTRAY) && !sinks
+                // A Knight's ring of levitation did not come off under his cursed gauntlets.
+                let aloft = self.pack.wearing(Kind::RIN_LEVITATION)
+                    && (self.pack.items.iter()).any(|i| i.cursed() && gloves(i));
+                self.pack.free_hand() && !self.hero.is(Conditions::ASTRAY) && !sinks && !aloft
             }
             load => load >= Load::Stressed && self.hero.cursed_turn.is_some(),
         };
@@ -338,28 +341,15 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
     let Some(bag) = g.state.pack.bag().cloned() else {
         return Ok(());
     };
-    let mut laid = Vec::new();
-    let relieved = relieve(g, &bag, &mut laid).await;
+    let relieved = relieve(g, &bag).await;
     g.state.course.bagless = g.state.pack.bag().is_none();
     if g.state.course.bagless {
         relieved?;
         return Err(Stop::Stuck("lifting its bag again".to_owned()).into());
     }
     lift_curses(g).await?;
-    let held: Vec<u32> = g.state.pack.all().map(|i| i.id).collect();
     pick_up(g, &["potion", "scroll"]).await?;
     bear(g).await?;
-    // They are the ones it laid down, and it knows them for cursed. By the player's view a thing picked up again has a new number.
-    // Her sword may lie there too: a giant with a Valkyrie's died a step from her, and she forgot it over her load.
-    g.state.dropped.retain(|(_, d)| laid.iter().all(|was| was.id != d.id));
-    g.state.pack.learn(|i| {
-        let alike = |was: &&Item| (was.kind, &was.look, was.count) == (i.kind, &i.look, i.count);
-        let new = !held.contains(&i.id);
-        let was = laid.iter().find(|was| was.id == i.id);
-        if let Some(was) = was.or_else(|| laid.iter().filter(|_| new).find(alike)) {
-            i.bless = was.bless;
-        }
-    });
     shelter(g).await?;
     relieved
 }
@@ -367,7 +357,7 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
 /// Takes the potions out of the bag and lifts it again, light enough to read a scroll with. Overtaxed, the hero can neither read
 /// nor open what it carries, but it can put the bag down and open it there. On the floor stays only what the scroll would spoil:
 /// one stack in two breaks on Gehennom's hot ground.
-async fn relieve(g: &mut Game, bag: &Item, laid: &mut Vec<Item>) -> Result<(), Halt> {
+async fn relieve(g: &mut Game, bag: &Item) -> Result<(), Halt> {
     let Some(l) = bag.letter else { return Ok(()) };
     // Afloat it reaches nothing it has dropped.
     let ring = |i: &Item| i.kind == Kind::RIN_LEVITATION && i.on();
@@ -396,7 +386,7 @@ async fn relieve(g: &mut Game, bag: &Item, laid: &mut Vec<Item>) -> Result<(), H
         }
     }
     for i in g.state.pack.items.clone().into_iter().filter(spoils) {
-        lay_down(g, i, laid).await?;
+        lay_down(g, i).await?;
     }
     pick_up(g, &["bag"]).await?;
     bear(g).await?;
@@ -411,17 +401,16 @@ async fn relieve(g: &mut Game, bag: &Item, laid: &mut Vec<Item>) -> Result<(), H
         let Some(most) = stacks.max_by_key(|i| i.count).filter(|_| heavy).cloned() else {
             break;
         };
-        lay_down(g, most, laid).await?;
+        lay_down(g, most).await?;
     }
     Ok(())
 }
 
-async fn lay_down(g: &mut Game, i: Item, laid: &mut Vec<Item>) -> Result<(), Halt> {
-    if let Some(l) = i.letter {
-        g.keys(format!("d{l}")).await?;
-        laid.push(i);
+async fn lay_down(g: &mut Game, i: Item) -> Result<(), Halt> {
+    match i.letter {
+        Some(l) => g.keys(format!("d{l}")).await,
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// Lifts all the same what the game calls heavy: it asks about each stack that makes the load worse.

@@ -5,8 +5,6 @@ pub mod ground;
 pub mod points;
 pub mod watch;
 
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-
 use futures::FutureExt;
 use futures::future::BoxFuture;
 use serde_json::value::{RawValue, to_raw_value};
@@ -29,27 +27,17 @@ const SAVE: usize = 8 << 20;
 pub struct Race {
     pub image: Image,
     hero: Character,
-    /// Whether its lines may jump out of Gehennom with the Amulet.
-    jumps: AtomicBool,
-    /// Whether the run's NetHack is the [`PROVED`] one.
-    proved: AtomicBool,
     ruleset: &'static Ruleset,
     /// What was known of the run's game, where it is one that was played before and saved.
     pub from: Option<State>,
 }
 
-/// The NetHack that jump was proved on, and that "wet" in a wish only moves the dice ([`crate::kit::Wish::asks`]). A later one may
-/// close the way, or refuse the wish.
-pub const PROVED: &str = "04e961ae276bade026106db9c81690d60c629a8f";
-
 impl Race {
     /// The rules for games of `hero`, whose machines run `image`'s commands.
-    pub fn new(image: Image, hero: Character, jumps: bool, ruleset: &'static Ruleset) -> Race {
+    pub fn new(image: Image, hero: Character, ruleset: &'static Ruleset) -> Race {
         Race {
             image,
             hero,
-            jumps: jumps.into(),
-            proved: true.into(),
             ruleset,
             from: None,
         }
@@ -76,9 +64,6 @@ impl Rules for Race {
         };
         row("symbols")?;
         let header = row("hdr")?;
-        let proved = header["build"] == PROVED;
-        self.proved.store(proved, Relaxed);
-        let jumps = self.jumps.fetch_and(proved, Relaxed) && proved;
         let hero = &header["character"];
         // NetHack draws a facet it does not know at random, and says nothing.
         let Character {
@@ -95,7 +80,7 @@ impl Rules for Race {
                 return Err(format!("the run's {facet} is {want}, and the game's hero has {got}"));
             }
         }
-        to_raw_value(&json!({ "dump": dump, "amuletJump": jumps })).map_err(|e| e.to_string())
+        to_raw_value(&json!({ "dump": dump })).map_err(|e| e.to_string())
     }
 
     fn save(&self, point: &str, printed: &Reply) -> Result<Option<Box<RawValue>>, String> {
@@ -121,8 +106,6 @@ impl Rules for Race {
             game.state = ground::again(from, game.clock.now());
         }
         game.state.ruleset = self.ruleset;
-        game.state.legs.climb.jumps = self.jumps.load(Relaxed);
-        game.state.wishes.rerolls = self.proved.load(Relaxed);
         let hero = Role::named(&self.hero.role);
         let playing = async move {
             let turn = call::play(game, ask, new).await;

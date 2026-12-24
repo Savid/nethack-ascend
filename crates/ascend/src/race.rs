@@ -106,7 +106,7 @@ async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
             .init();
     }
     let config = race.config()?;
-    let mut rules = nethack::race::Race::new(image(), race.theirs.hero.clone(), false, race.ruleset);
+    let mut rules = nethack::race::Race::new(image(), race.theirs.hero.clone(), race.ruleset);
     rules.from = race.from;
     let record = Arc::new(Record {
         note: race.note.clone(),

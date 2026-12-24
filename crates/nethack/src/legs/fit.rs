@@ -118,39 +118,41 @@ impl State {
     }
 
     /// The armor to put on, or to take off for it.
-    pub fn armor_chore(&self) -> Option<Chore> {
-        const SLOTS: [Slot; 6] = [
-            Slot::Suit,
-            Slot::Cloak,
-            Slot::Shield,
-            Slot::Helm,
-            Slot::Gloves,
-            Slot::Boots,
-        ];
-        let better = |slot: Slot| {
-            let fits = |i: &&Item| i.kind.info().slot == Some(slot) && !i.cursed() && kept(self, i) && !self.sears(i);
-            let new = self.pack.items.iter().filter(|i| !i.on()).find(fits)?;
-            // No shield goes on beside a weapon that takes both hands.
-            if slot == Slot::Shield && self.pack.wielded().is_some_and(|w| w.kind.two_handed()) {
-                return None;
-            }
-            // Under one that clings to the hand no gloves come off or go on. The scroll that frees it is read after all armor is on.
-            if slot == Slot::Gloves && self.pack.wielded().is_some_and(|w| w.cursed()) {
-                return None;
-            }
-            let old = self.pack.armor(slot);
-            if old.is_some_and(|o| o.cursed() || kept(self, o)) {
-                return None;
-            }
-            // A cloak covers the suit.
-            let cloak = self.pack.armor(Slot::Cloak).filter(|_| slot == Slot::Suit);
-            match cloak.or(old) {
-                Some(o) if o.cursed() => None,
-                Some(o) => Some(Chore::TakeOff(o.letter?)),
-                None => Some(Chore::Wear(new.letter?)),
-            }
-        };
-        SLOTS.into_iter().filter(|s| self.wears(*s)).find_map(better)
+    fn armor_chore(&self) -> Option<Chore> {
+        self.puts_on(Slot::Suit).or_else(|| self.quick_chore())
+    }
+
+    /// The same for what goes on in a turn or two. A dragon's mail takes five.
+    fn quick_chore(&self) -> Option<Chore> {
+        const QUICK: [Slot; 5] = [Slot::Cloak, Slot::Shield, Slot::Helm, Slot::Gloves, Slot::Boots];
+        QUICK.into_iter().find_map(|slot| self.puts_on(slot))
+    }
+
+    fn puts_on(&self, slot: Slot) -> Option<Chore> {
+        if !self.wears(slot) {
+            return None;
+        }
+        let fits = |i: &&Item| i.kind.info().slot == Some(slot) && !i.cursed() && kept(self, i) && !self.sears(i);
+        let new = self.pack.items.iter().filter(|i| !i.on()).find(fits)?;
+        // No shield goes on beside a weapon that takes both hands.
+        if slot == Slot::Shield && self.pack.wielded().is_some_and(|w| w.kind.two_handed()) {
+            return None;
+        }
+        // Under one that clings to the hand no gloves come off or go on. The scroll that frees it is read after all armor is on.
+        if slot == Slot::Gloves && self.pack.wielded().is_some_and(|w| w.cursed()) {
+            return None;
+        }
+        let old = self.pack.armor(slot);
+        if old.is_some_and(|o| o.cursed() || kept(self, o)) {
+            return None;
+        }
+        // A cloak covers the suit.
+        let cloak = self.pack.armor(Slot::Cloak).filter(|_| slot == Slot::Suit);
+        match cloak.or(old) {
+            Some(o) if o.cursed() => None,
+            Some(o) => Some(Chore::TakeOff(o.letter?)),
+            None => Some(Chore::Wear(new.letter?)),
+        }
     }
 
     fn dress(&self) -> Option<Chore> {
@@ -313,17 +315,22 @@ pub async fn fit(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
-/// Puts armor back on that a foe took off, with nothing near. Says whether it did. A succubus undressed a hero, and one call of
-/// a leg went on for 400 turns without his armor, to his death.
+/// Puts armor back on that a foe took off, its mail with nothing near. Says whether it did. A succubus undressed a hero, and one
+/// call of a leg went on for 400 turns without his armor, to his death. In Gehennom something is always near: a Priest fought on
+/// for 60 turns so and a Caveman for 100, both to their deaths.
 pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let bare = |slot| s.pack.armor(slot).is_none();
     let back = |c: &Chore| matches!(c, Chore::Wear(_)) || matches!(c, Chore::TakeOff(_)) && bare(Slot::Suit);
-    let chore = s.armor_chore().filter(|c| back(c) && s.lets(c));
+    let calm = !s.met(3);
+    // Beside a succubus it would come off again.
+    let able = calm || !s.met(1) || !s.hero.below(50) && !s.sees(Species::AMOROUS_DEMON, 1);
+    let chore = if calm { s.armor_chore() } else { s.quick_chore() };
+    let chore = chore.filter(|c| able && back(c) && s.lets(c));
     let Some(keys) = chore
         .and_then(|c| c.keys(s))
         // A jackal's body wears nothing.
-        .filter(|_| s.phase() != Phase::Stock && !s.met(3) && !s.hero.polymorphed)
+        .filter(|_| s.phase() != Phase::Stock && !s.hero.polymorphed)
     else {
         return Ok(false);
     };

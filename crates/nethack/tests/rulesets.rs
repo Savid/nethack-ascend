@@ -201,7 +201,7 @@ fn race(ruleset: &'static Ruleset) -> Race {
         feed: String::new(),
         port: 0,
     };
-    Race::new(image, Character::default(), false, ruleset)
+    Race::new(image, Character::default(), ruleset)
 }
 
 /// A game played on from a save begins with what was known of it, and is kept before anything is played: a line that fails at once goes

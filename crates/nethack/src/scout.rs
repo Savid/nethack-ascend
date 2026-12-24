@@ -1,7 +1,6 @@
 //! A stretch of a leg played whole in copies first, each from other dice. The game then plays what the first to come
 //! through played, or, when none did, the best of them up to the best moment it had.
 
-use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -10,7 +9,7 @@ use futures::future::{BoxFuture, Either, select};
 
 use crate::copies::{Harm, harms_between};
 use crate::data::{Class, Kind, Slot};
-use crate::geom::{Place, Square};
+use crate::geom::Place;
 use crate::guard::Refusal;
 use crate::legs::planes::{EARTH, WATER, readings};
 use crate::machine::Step;
@@ -18,6 +17,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Death;
 use crate::proto::request::WAIT;
+use crate::race::watch::Bare;
 use crate::state::State;
 
 /// The most requests a copy plays on a level, and the most time it has from when its set was begun. Each blow stops the digging on
@@ -50,14 +50,13 @@ pub struct Trail {
     began: Duration,
     /// The moments it may be played up to, by their turns.
     marks: Vec<(i64, Ran)>,
-    /// The Astral Plane's altars that a copy of this moment, or of one before it, found to be another god's, or the squares of an
-    /// earlier plane where one found no portal.
-    pub others: Others,
+    /// What a copy of this moment, or of one before it, found bare of the level they were made on.
+    pub bare: Shared,
     /// Whether the game goes by itself, where no copy may go first: only to the next level.
     first: bool,
 }
 
-type Others = Arc<Mutex<BTreeSet<(i16, Square)>>>;
+type Shared = Arc<Mutex<Bare>>;
 
 /// A moment a copy may be played up to.
 #[derive(Clone, Copy)]
@@ -94,7 +93,7 @@ const THROUGH: i64 = 300;
 const ASCENDED: i64 = 1 << 20;
 
 impl Trail {
-    fn new(index: usize, before: Arc<State>, began: Duration, others: Others) -> Trail {
+    fn new(index: usize, before: Arc<State>, began: Duration, bare: Shared) -> Trail {
         Trail {
             level: (before.hero.place, 0),
             before,
@@ -106,7 +105,7 @@ impl Trail {
             idle: 0,
             began,
             marks: Vec::new(),
-            others,
+            bare,
             first: false,
         }
     }
@@ -255,7 +254,7 @@ where
     let leg = Arc::new(leg);
     let (mut began, mut best, mut tried) = (g.clock.now(), None, 0);
     let mut first = None;
-    let others = Others::new(Mutex::new(g.state.course.ruled_out.clone()));
+    let bare = Shared::new(Mutex::new(g.state.course.bare.clone().from(&g.state)));
     let most = TRIES.max(2 * n);
     while tried < most && first.is_none_or(|first| !g.past(first, LONGEST)) {
         let room = g.machine().room(why);
@@ -276,8 +275,8 @@ where
         }
         let n = n.min(room);
         first.get_or_insert(g.clock.now());
-        let landed = best_of(g, n, tried, why, leg.clone(), &others, &mut best).await;
-        (g.state.course.ruled_out).clone_from(&others.lock().unwrap_or_else(PoisonError::into_inner));
+        let landed = best_of(g, n, tried, why, leg.clone(), &bare, &mut best).await;
+        (g.state.course.bare).clone_from(&bare.lock().unwrap_or_else(PoisonError::into_inner));
         if landed {
             (began, tried) = (g.clock.now(), tried + n);
             if matches!(&best, Some(Ok((ran, _))) if ran.settles()) {
@@ -303,7 +302,7 @@ where
         None => {}
     }
     // With no room for a copy still it is played as it comes.
-    let mut trail = Trail::new(0, Arc::new(g.state.clone()), g.clock.now(), others);
+    let mut trail = Trail::new(0, Arc::new(g.state.clone()), g.clock.now(), bare);
     trail.first = first;
     match leg(g, &mut trail).await {
         Err(Halt::Refused(Refusal::Fishes)) => Ok(false),
@@ -322,21 +321,21 @@ async fn best_of<F>(
     first: usize,
     why: &'static str,
     leg: Arc<F>,
-    others: &Others,
+    bare: &Shared,
     best: &mut Best,
 ) -> bool
 where
     F: for<'g> Fn(&'g mut Game, &'g mut Trail) -> BoxFuture<'g, Result<(), Halt>> + Send + Sync + 'static,
 {
     let (before, began) = (Arc::new(g.state.clone()), g.clock.now());
-    let others = others.clone();
+    let bare = bare.clone();
     let set = g.copies(n, why, move |i, c| {
-        let (leg, before, others) = (leg.clone(), before.clone(), others.clone());
+        let (leg, before, bare) = (leg.clone(), before.clone(), bare.clone());
         Box::pin(async move {
             c.copy = true;
             // What came to nothing in the game says nothing of the copy.
             c.state.course.idle = 0;
-            let mut trail = Trail::new(first + i, before, began, others);
+            let mut trail = Trail::new(first + i, before, began, bare);
             let end = leg(c, &mut trail).await;
             let left = share(&trail.before, &c.state);
             let through = |worth| Ran {

@@ -94,6 +94,15 @@ impl State {
     /// Whether one within `r` squares is soon beside the hero, and not shut off by walls or boulders: a hero wished for 500 turns
     /// behind a row of them, a crowd on the other side, and drank and wore nothing it was granted.
     pub fn met(&self, r: u8) -> bool {
+        self.view.engulfed || self.comes_near(r, |_| true)
+    }
+
+    /// Whether one of a kind is.
+    pub fn reached_by(&self, kind: Species, r: u8) -> bool {
+        self.comes_near(r, |m| m.is(&[kind]))
+    }
+
+    fn comes_near(&self, r: u8, of: impl Fn(&Monster) -> bool) -> bool {
         let boulders = self.boulders();
         let way = Way {
             avoid: &boulders,
@@ -104,7 +113,7 @@ impl State {
             near.as_ref()
                 .is_none_or(|n| n.cost(m.at).is_some_and(|c| c <= 3 * u32::from(r)))
         };
-        self.view.engulfed || self.foes_in(r).any(comes)
+        self.foes_in(r).any(|m| of(m) && comes(m))
     }
 
     /// Whether what stands beside the hero can cost it more than HP: a level, an item, its life in the water.

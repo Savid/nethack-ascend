@@ -4,14 +4,14 @@
 use crate::data::{Kind, Species};
 use crate::fight::duel;
 use crate::geom::{Branch, Place, Spot, Square};
-use crate::legs::vlad::{DEEPEST, leave_tower};
-use crate::legs::{Holder, chase, sought};
+use crate::legs::vlad::{DEEPEST, at_stairs, leave_tower};
+use crate::legs::{Holder, pursue, sought};
 use crate::look;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain, published};
 use crate::moves::{clear_head, cross, drink_to, land, mend, pick_up, put_on, see, take_out, walk_until};
 use crate::play::{Game, Halt, Stop};
-use crate::state::{Item, State};
+use crate::state::{Item, Sighting, State};
 use crate::text::Said;
 
 const WIZARD: Species = Species::WIZARD_OF_YENDOR;
@@ -68,6 +68,7 @@ pub async fn book(g: &mut Game) -> Result<(), Halt> {
         if g.state.sighting(WIZARD).is_some() || fell.is_some() || taken {
             break;
         }
+        unward(g).await?;
         let drums = g.state.pack.charges(Kind::DRUM_OF_EARTHQUAKE) > 0;
         if !duel(g, WIZARD, None, RAYS_KEPT).await? && drums {
             wake(g).await?;
@@ -90,7 +91,29 @@ pub async fn book(g: &mut Game) -> Result<(), Halt> {
             dead: fell.is_some(),
         });
     }
-    chase(g, BOOK).await
+    pursue(g, BOOK).await
+}
+
+/// Kills the demon lord that keeps the Wizard from coming, where the hero saw one on this level. Says whether it did. Yeenoghu was, and
+/// a hero who had woken the Wizard with four drums stood in Yeenoghu's blows for 900 turns.
+pub async fn unward(g: &mut Game) -> Result<bool, Halt> {
+    let here = g.state.hero.place;
+    let hostile = |s: &&Sighting| s.species.wards() && s.at.place == here && !s.peaceful;
+    let mut lords = g.state.sighted.iter().filter(hostile).map(|s| s.species);
+    let lord = lords.find(|l| g.state.killed(*l).is_none());
+    // A Wizard she can walk to is fought first. One in sight may be shut in his tower: he stood so for 700 turns.
+    let Some(lord) = lord.filter(|_| !g.state.reached_by(WIZARD, 8)) else {
+        return Ok(false);
+    };
+    match at_stairs(g, lord, 1).await {
+        Err(Halt::Stopped(_)) => Ok(false),
+        Ok(false) => {
+            // It is off the level, till it is seen again.
+            g.state.sighted.retain(|s| s.species != lord);
+            Ok(false)
+        }
+        died => died,
+    }
 }
 
 /// The depths to look for his first level at.
