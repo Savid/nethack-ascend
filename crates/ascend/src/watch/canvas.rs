@@ -85,6 +85,11 @@ impl Shades {
     }
 }
 
+/// A cell of four dots, by which of them are lit: the first is the left one above, and the last the right one below.
+pub const QUARTERS: [char; 16] = [
+    ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
+];
+
 #[derive(Clone, PartialEq)]
 pub struct Canvas {
     pub w: usize,
@@ -248,6 +253,11 @@ impl Canvas {
                 (false, false) => ' ',
             },
             ('▄', _) if !shows(cell.ink) => ' ',
+            (ch, _) if QUARTERS.contains(&ch) => match (shows(cell.ink), shows(cell.ground)) {
+                (true, true) => '█',
+                (true, false) => ch,
+                _ => ' ',
+            },
             (ch, _) => ch,
         };
         match ch {
@@ -351,7 +361,12 @@ fn ascii(ch: char) -> char {
         '─' | '╌' | '▔' => '-',
         '│' => '|',
         '╭' | '╮' | '╰' | '╯' => '+',
-        '●' => 'o',
+        '●' | '•' => 'o',
+        '┼' => '+',
+        '▘' | '▝' => '\'',
+        '▖' | '▗' => '.',
+        '▌' | '▐' | '▞' | '▚' => ':',
+        '▛' | '▜' | '▙' | '▟' => '#',
         '○' | '·' | '…' => '.',
         '✕' => 'x',
         '★' | '◆' => '*',

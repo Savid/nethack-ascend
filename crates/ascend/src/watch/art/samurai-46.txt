@@ -1,0 +1,90 @@
+a c9d4ed
+b fecca2
+c ffd27d
+d f2a27d
+e fec44d
+f fbb83d
+g fc7b69
+h 8a97b5
+i e69248
+j e0665a
+k b2825e
+l ed4f4e
+m c9574c
+n 656c83
+o bd4746
+p a93f3c
+q b12835
+r 46526f
+s 765a31
+t 913134
+u 8f1d2b
+v 84262d
+w 74292a
+x 711522
+
+
+
+  __          p                q
+  @@_         @p              q@
+  $@p         8@b            q@|
+   @@,         W@@_qq|||||=_8@@
+   S@|          W@@_^88||'_@@@`
+    @|,       ,| W@@p __`q@@P !
+    |||       !!!_'W|=MM!J8' '''
+    '|q       '''''________''
+     |q;   ____,q@@@@@@@@@@@@|____
+     !8|   88|||___"""@@""'__`|||||
+      8p  |||||! "  `%WWP`  ' !|||!!
+      8p  |||!!' @@@@@=J@@W@8 !!!!''
+      8|  ''''  qW@@@P|=@@@88=   ''
+      ||'       ,_ `'""""'`
+      J|!        !!__||!!__''
+       |!         ''TTMMTT''
+       |!           ''''''
+    qqqqqqq=      __8pqJp!__
+       = ____,_q8@@@pppppp@@@@p,_____
+   ,_qp88888||'@@W@@@@@@@@@@@W@`|||||||==_,
+   |88||||pppd=@@@W@@@@@@@@@W@@=qqqq___||!!
+   dMMTT|!|||| __''M@|""7SP''__ ||!!''TTT==
+   |||||||____pJ@@M@P"__"WW@@@pJ_____''''''
+   q==MTTT' ''' _|_'dMTT"b'"S|`''  'TT"^==+
+   '!!''''''''  @@|J[|MM|J||88 '''
+   ''______q____""" Tp___P ""'__________
+     |||''=8888888MMp____qMq||||||!=''!''
+     ||||||=____'''==P==T==''''___==''''
+     !!!!''!!||||||||||=!!!!!!!'''''
+          `    '`````````
+---
+
+
+  nn          c                f
+  aan         cc              ff
+  aaa         ccc            eff
+   aah         cccshhhhhnnnseff
+   aah          eeeehhhhhneeffk
+    ahn       nn eeee adnffff r
+    ahh       rnnnfffdbdlfff rrr
+    hha       rrrrrndkddkisrr
+     haa   wgllobbbbbbbbbbbbddllll
+     haa   ggllokbbbbbbbbbbbdsllllo
+      aa  lglllq b  dbbbbk  d ooloqq
+      aa  llloqu bbbbbkbbbbdd qqqqqu
+      ah  qqqu  bbbbbbskbbdddk   ux
+      ahr       qo dbbbbddk
+      ahr        qqioqqqqpiuu
+       hr         qjeeeeeemu
+       hr           uuuuux
+    eeeeeeei      wwbbbdkkww
+       l wogggggeggggggggggggegjlllww
+   mggggggggjjgggeggggggggggegggllllmmmooot
+   gggjgieeeeeegggeggggggggegggeeeeefimpppp
+   eeeeeijmmoo ggggeedggceegggg ppppmifeeee
+   mmoooomjifeegggccgccecgcggggeefimpvvvvvw
+   eeeeeeei ptv gddgbbbceegdddpvv  ifeeeeee
+   ttttvvvvxxx  gggecdbglffggg xxx
+   vvtpojgggggjgdcd efiiff ddgmommooptwx
+     jjjjggggggggggcgdiidjccjjmmmooppttvv
+     ommmmmmmmjjjjjjjcjjdmmmooopttttvvwx
+     pppppooooooooooooppppppptttvvvw
+          w    tttwwtwtvw
