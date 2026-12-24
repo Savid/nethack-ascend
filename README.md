@@ -3,13 +3,14 @@
 **Wins a game of NetHack in your terminal, in about 15 seconds, while you watch.**
 
 ```sh
-curl -fL https://github.com/Savid/nethack-ascend/releases/latest/download/ascend-linux-x86_64 -o ascend
+curl -fL https://github.com/Savid/nethack-ascend/releases/latest/download/ascend-linux-$(uname -m) -o ascend
 chmod +x ascend && ./ascend
 ```
 
 You press nothing. A random hero starts on the first level, gets her gear, fetches the Amulet of Yendor and offers it on the Astral Plane.
 
-It runs on x86-64 Linux, and has won on Ubuntu 22.04 and 24.04, Debian 12, Fedora 43 and Alpine 3.23. It needs a terminal of 80 by 24 or more. It keeps its game in `~/.local/share/ascend`.
+It runs on Linux, on x86-64 and 64-bit ARM. On both it has won on Ubuntu 22.04 and 24.04, Debian 12, Fedora 43 and Alpine 3.23. It needs a
+terminal of 80 by 24 or more. It keeps its game in `~/.local/share/ascend`.
 
 | `nproc` says | Random heroes who won | Time, on average | Slowest |
 | --- | --- | --- | --- |
