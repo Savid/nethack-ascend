@@ -2,6 +2,8 @@
 
 **A random hero wins NetHack in your terminal, in about 20 seconds, while you watch.**
 
+<p align="center"><img src="docs/win.svg" width="100%" alt="A real game of NetHack, won in 16.6 seconds: copies of the game try everything, and the one that worked goes on"></p>
+
 ## Run it
 
 ```sh
