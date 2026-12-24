@@ -255,14 +255,27 @@ fn tally(c: &mut Canvas, x: usize, y: usize, story: &Story) {
         ('★', GAME, story.kept, "kept"),
         (' ', SOFT, story.made, "made"),
     ];
+    let all = all.map(|(sign, ink, n, what)| (sign, ink, format!("{:>2}", count(n)), what));
+    let wide =
+        |(sign, _, n, what): &(char, Rgb, String, &str)| 2 * usize::from(*sign != ' ') + n.len() + 1 + what.len();
+    // They stand closer where they would not fit, and what still has no room is left out.
+    let gap = if x + all.iter().map(wide).sum::<usize>() + 2 * 3 <= c.w {
+        2
+    } else {
+        1
+    };
     let mut at = x;
-    for (sign, ink, n, what) in all {
-        if sign != ' ' {
-            c.put(at, y, sign, ink);
+    for one in &all {
+        if at + wide(one) > c.w {
+            break;
+        }
+        let (sign, ink, n, what) = one;
+        if *sign != ' ' {
+            c.put(at, y, *sign, *ink);
             at += 2;
         }
-        at = c.bold(at, y, &format!("{:>2}", count(n)), TEXT);
-        at = c.text(at + 1, y, what, SOFT) + 2;
+        at = c.bold(at, y, n, TEXT);
+        at = c.text(at + 1, y, what, SOFT) + gap;
     }
 }
 
