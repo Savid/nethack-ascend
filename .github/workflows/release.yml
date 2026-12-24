@@ -58,6 +58,38 @@ jobs:
       # A game may be lost, or be a long one. Two in a row are no luck.
       - run: scripts/clean ${{ matrix.image }} dist/ascend-* || scripts/clean ${{ matrix.image }} dist/ascend-*
 
+  # Windows and a Mac run the file for Linux in a Linux of their own: WSL2 and a virtual machine. No release waits for these two.
+  windows:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ascend-ubuntu-24.04
+          path: dist
+      - run: |
+          wsl --install -d Ubuntu-24.04 --no-launch
+          wsl -d Ubuntu-24.04 -u root -- useradd -m player
+          wsl --list --verbose
+          wsl -d Ubuntu-24.04 -u player -- sh -c 'uname -r; cp dist/ascend-* ~/ascend && chmod +x ~/ascend && ASCEND=~/ascend python3 scripts/games 3'
+
+  mac:
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ascend-ubuntu-24.04
+          path: dist
+      - run: |
+          curl -fsSL https://github.com/lima-vm/lima/releases/download/v2.3.1/lima-2.3.1-Darwin-x86_64.tar.gz | sudo tar xz -C /usr/local
+          limactl start --tty=false --cpus 4 --memory 6 --name default template:ubuntu-24.04
+          lima sh -c 'uname -r; cp dist/ascend-* /tmp/ascend && chmod +x /tmp/ascend && ASCEND=/tmp/ascend python3 scripts/games 3'
+
   publish:
     if: github.ref_type == 'tag'
     needs: clean

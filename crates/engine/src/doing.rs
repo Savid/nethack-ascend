@@ -102,8 +102,8 @@ pub const LONGEST: Duration = Duration::from_secs(6);
 /// seat's own game waited for 8 s behind a fork that stood on the Plane of Fire, and then won in 5 s.
 pub const LINGERS: Duration = Duration::from_secs(3);
 
-/// The one of a seat's games that is furthest on, at the climb or later: the others, whose copies share its host, wait with their
-/// [`LAST`] sets. In eleven pairs of races from the same starts the first win came 1.7 s sooner after the first Amulet with this.
+/// The one of a seat's games that is furthest on, from the Sanctum on. Once it climbs the others, whose copies share its host, wait with
+/// their [`LAST`] sets. In eleven pairs of races from the same starts the first win came 1.7 s sooner after the first Amulet with this.
 #[derive(Default)]
 pub struct Lead(Mutex<Option<First>>);
 
@@ -120,7 +120,8 @@ impl Lead {
         let Some(stage) = LAST.iter().position(|stage| stage.contains(&why)) else {
             return false;
         };
-        if matches!(why, "planes" | "astral") {
+        // On the Planes and after.
+        if stage >= 2 {
             game.state().out.get_or_insert_with(Instant::now);
         }
         if game.state().lingers() {
@@ -136,15 +137,23 @@ impl Lead {
                 return false;
             }
             if stage <= first.stage {
-                return game.waits_for(&ahead);
+                return first.stage > 0 && game.waits_for(&ahead);
             }
         }
-        *lead = (stage > 0).then(|| First {
+        *lead = Some(First {
             game: Arc::downgrade(game),
             stage,
             since: Instant::now(),
         });
         false
+    }
+
+    /// Whether a set for `why` is one of the two that the seat's win waits for, of the game that is furthest on: through the Sanctum and
+    /// up from it.
+    pub fn first(&self, game: &Arc<Doing>, why: &str) -> bool {
+        let lead = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let is = |first: &First| first.game.as_ptr() == Arc::as_ptr(game);
+        LAST[..2].iter().any(|stage| stage.contains(&why)) && lead.as_ref().is_some_and(is)
     }
 }
 

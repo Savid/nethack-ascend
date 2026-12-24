@@ -382,18 +382,28 @@ async fn nemesis(g: &mut Game) -> Result<(), Halt> {
     }
     // Hurt, he goes to the stairs, heals there and leaves by them: four games of one Knight followed Ixoth up and down for 1,000
     // turns. With the hero on them he comes to its side (`wizard.c` `tactics`). One that a ray kills is dead before.
-    // On a level above it is the same, once he blinked off from those she came by: he heals at the others, and an Archeologist fought
-    // him at the wrong ones for 300 turns, whole again each time.
+    // On a level above it is the same at one of the two, the same each time (`choose_stairs`): from beside her on those he goes
+    // nowhere, so it is the others once he blinked off from her there. Two Archeologists fought him at the wrong ones for 300 and 200
+    // turns, whole again each time.
     let bottom = g.state.dungeon.bottom(Branch::Quest) == Some(place);
-    let blinked = g.state.legs.quest.blinked.is_some() && g.state.sighting(who).is_some_and(|s| s.at.place == place);
-    let stands = death_proof(who) && (bottom || blinked);
-    if stands && !bottom && stairs_up(&g.state).is_none() {
-        match look::way(g, true).await {
+    let here = g.state.sighting(who).is_some_and(|s| s.at.place == place);
+    let from = g.state.legs.quest.blinked_from.filter(|f| here && f.place == place);
+    let stands = death_proof(who) && (bottom || from.is_some());
+    let down = !bottom && from.is_some_and(|f| stairs_up(&g.state) == Some(f.at));
+    if stands && !bottom && g.state.level().is_some_and(|l| l.way(!down).is_none()) {
+        match look::way(g, !down).await {
             Err(Halt::Stopped(_)) => {}
             found => drop(found?),
         }
     }
-    let stand = stairs_up(&g.state).filter(|_| stands);
+    let his = |s: &State| match down {
+        true => s.level()?.way(false).map(|w| w.at),
+        false => stairs_up(s),
+    };
+    // Whether he has gone from her to heal since, above the bottom, which tells where he does.
+    let since = g.state.legs.quest.blinked;
+    let tells = |s: &State| !bottom && death_proof(who) && s.legs.quest.blinked > since && s.on_level(place);
+    let stand = his(&g.state).filter(|_| stands);
     let mut comes = true;
     if let Some(up) = stand
         && g.state.hero.at != up
@@ -407,7 +417,7 @@ async fn nemesis(g: &mut Game) -> Result<(), Halt> {
         hop(g, up).await?;
     }
     // The published map may leave two squares for them, and now she sees which.
-    let stand = stand.and_then(|_| stairs_up(&g.state));
+    let stand = stand.and_then(|_| his(&g.state));
     // Invisible, he is neither found nor zapped, and he cut a hero in two.
     if seen(&g.state).is_none() {
         see(g).await?;
@@ -422,6 +432,9 @@ async fn nemesis(g: &mut Game) -> Result<(), Halt> {
             let left = g.state.sighting(who).is_none_or(|s| s.at.place != place);
             if done(&g.state) || left || !comes {
                 break;
+            }
+            if tells(&g.state) && g.state.legs.quest.blinked_from.is_some_and(|f| f.at == up) {
+                return Ok(());
             }
             match g
                 .rehearse(TRIES, "duel", KILL, gain, move |_, c| Box::pin(hold(c, up, who)))
@@ -440,7 +453,7 @@ async fn nemesis(g: &mut Game) -> Result<(), Halt> {
             return Ok(());
         }
         // Hurt below a third he flees up them. Six seats of a Knight's race searched a level he had left, through 29 games.
-        if g.state.sighting(who).is_some_and(|s| s.at.place != place) {
+        if g.state.sighting(who).is_some_and(|s| s.at.place != place) || tells(&g.state) {
             return Ok(());
         }
         let last = g.state.sighting(who).filter(|s| s.at.place == place);
@@ -470,7 +483,7 @@ async fn nemesis(g: &mut Game) -> Result<(), Halt> {
         // Neither there nor where he was last, he is looked for all over: one that heals comes back to them.
         let to = seen(&g.state)
             .filter(|at| comes_to(&g.state, *at))
-            .or(known.filter(new))
+            .or(known.filter(|at| waits || new(at)))
             .or(last.filter(new));
         let to = to.or_else(|| unsearched(&g.state));
         // He is not here: he took the stairs, and comes to a hero on his own level. One was looked for here for 14,000 turns,

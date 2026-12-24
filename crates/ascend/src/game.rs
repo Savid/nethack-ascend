@@ -8,6 +8,7 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
@@ -138,9 +139,34 @@ fn failed(e: std::io::Error) -> LinkError {
     LinkError::Closed(e.to_string())
 }
 
+/// Where games are kept: in memory, or on the disk where that place is small. A container's has 64 megabytes, which a game fills.
+fn place() -> &'static Path {
+    static PLACE: OnceLock<PathBuf> = OnceLock::new();
+    PLACE.get_or_init(|| {
+        const MEMORY: &str = "/dev/shm";
+        const ROOM: u64 = 512 << 20;
+        if free(MEMORY).is_some_and(|free| free >= ROOM) {
+            MEMORY.into()
+        } else {
+            std::env::temp_dir()
+        }
+    })
+}
+
+/// How many bytes `dir` has room for.
+#[allow(unsafe_code)]
+fn free(dir: &str) -> Option<u64> {
+    let dir = std::ffi::CString::new(dir).ok()?;
+    // SAFETY: the name lasts through the call, which fills a plain struct.
+    unsafe {
+        let mut is: libc::statvfs = std::mem::zeroed();
+        (libc::statvfs(dir.as_ptr(), &mut is) == 0).then(|| is.f_bavail as u64 * is.f_frsize as u64)
+    }
+}
+
 /// Where this process keeps its games.
 pub fn root() -> PathBuf {
-    PathBuf::from(format!("/dev/shm/ascend-{}", std::process::id()))
+    place().join(format!("ascend-{}", std::process::id()))
 }
 
 /// This process's games, all gone when it ends.
@@ -149,7 +175,7 @@ pub struct Games;
 impl Games {
     pub fn open() -> Result<Games> {
         // One that was killed left its own behind, half a gigabyte of memory each.
-        for old in std::fs::read_dir("/dev/shm").into_iter().flatten().flatten() {
+        for old in std::fs::read_dir(place()).into_iter().flatten().flatten() {
             let name = old.file_name();
             let pid = name
                 .to_str()

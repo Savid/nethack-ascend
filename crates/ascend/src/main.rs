@@ -23,30 +23,41 @@ use attach::{Attached, Theirs, become_player, give_up_rights, running};
 use farm::Shown;
 use game::Games;
 use nethack::data::role::Role;
-use nethack::ruleset::{ANY, ONE_LIFE, Ruleset};
+use nethack::ruleset::{ANY, Ruleset};
 use own::Child;
 use race::{Race, play};
+use screen::vt::Vt;
 use watch::{Hero, Watch};
 
 const USAGE: &str = "\
-ascend                  starts NetHack with a random hero in this terminal, wins it, and ends it. You press nothing. The first time
-                        it puts it in ~/.local/share/ascend, apart from any other you have
+ascend                  starts NetHack with a random hero in this terminal,
+                        wins it, and ends it. You press nothing. It keeps its
+                        NetHack in ~/.local/share/ascend, apart from yours
 ascend --pick           the same, once you have chosen who you are
-ascend COMMAND...       the same with a NetHack of yours, as `ascend nethack`
-ascend --attach [PID]   takes over a NetHack that runs in another terminal, wins it, and hands it back there
-ascend --open COMMAND.. starts a NetHack as you would, which `ascend --attach` may take over later from another terminal
+ascend COMMAND...       the same with a NetHack of yours, as `ascend nethack`,
+                        and at its end you read on by yourself
+ascend --attach [PID]   takes over a NetHack that runs in another terminal,
+                        wins it, and hands it back there
+ascend --open COMMAND.. starts a NetHack as you would, which `ascend --attach`
+                        may take over later from another terminal
 
-  --plain               shows NetHack alone, without its copies and what goes on beside it
-  --finish              with a COMMAND: ends the game too once it is won, where it else leaves you to read its end
-  --rules NAME          what she may do: any% (copies, saves and fishing for wishes) or one-life (none of it, and no win yet)
+  --plain               shows NetHack alone, without its copies and what goes on
+                        beside it
+  --finish              with a COMMAND: ends the game too once it is won
+  --rules NAME          what she may do: any% (copies, saves and fishing for
+                        wishes) or one-life (none of it, and no win yet)
   --threads N           how many copies play at once (this machine's threads)
   --copies N            how many copies may stand by at once (199)
-  --minutes N           how long it tries (15)
-  --record DIR          keeps what happened there";
+  --minutes N           how long it tries (5)
+  --record DIR          keeps what happened there
+  --version             says which ascend this is";
 
 /// How many keys are left for the questions after a game's end: more than it asks, and with the offering's few no more than it reads
 /// at once.
 const LAST: usize = 100;
+
+/// What stands in a game's terminal where that is handed back at a question or a --More--.
+const WAITS: &[u8] = b"NetHack waits for a key: press Enter, and then Ctrl-R to see all of the map.";
 
 fn main() -> ExitCode {
     match run() {
@@ -63,7 +74,7 @@ fn run() -> Result<()> {
     let (mut attach, mut front, mut pick, mut finish, mut plain, mut command) =
         (false, false, false, false, false, None);
     let threads = std::thread::available_parallelism()?.get();
-    let (mut places, mut copies, mut minutes) = (threads, 199, 15);
+    let (mut places, mut copies, mut minutes) = (threads, 199, 5);
     let mut ruleset: &'static Ruleset = &ANY;
     let all: Vec<String> = std::env::args().skip(1).collect();
     let mut args = all.iter().cloned();
@@ -97,17 +108,21 @@ fn run() -> Result<()> {
             "--front" => front = true,
             "--rules" => {
                 let name = value()?;
-                let named = [&ANY, &ONE_LIFE].into_iter().find(|r| r.name == name);
-                ruleset = named.ok_or_else(|| Error::other(format!("no rules are called {name}")))?;
+                ruleset = Ruleset::named(&name).ok_or_else(|| Error::other(format!("no rules are called {name}")))?;
             }
             "--threads" => places = count(value()?)?.max(1),
             "--copies" => copies = count(value()?)?.max(1),
             "--minutes" => minutes = count(value()?)?.max(1),
             "--record" => record = Some(PathBuf::from(value()?)),
-            _ => {
+            "--version" => {
+                println!("ascend {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
+            "--help" | "-h" => {
                 println!("{USAGE}");
                 return Ok(());
             }
+            _ => return Err(Error::other(format!("there is no option {arg}: see `ascend --help`"))),
         }
     }
     if let Some(at) = command {
@@ -156,7 +171,8 @@ fn run() -> Result<()> {
     attached.widen()?;
     let attached = Arc::new(attached);
     let mut watch = None;
-    let shown = if plain {
+    // Without copies there is nothing beside the game to show.
+    let shown = if plain || !ruleset.copies {
         Shown::Plain(attached.clone())
     } else {
         let hero = Hero {
@@ -175,14 +191,23 @@ fn run() -> Result<()> {
         theirs: game,
         ruleset,
         shown,
-    })?;
+    });
     let took = began.elapsed().as_secs_f64();
-    let card = watch.map(|watch| watch.close(won.as_ref().map(|_| took)));
+    let card = watch.map(|watch| watch.close(won.is_ok().then_some(took)));
     print!("{}", card.as_deref().unwrap_or_default());
-    let Some((mut eve, keys)) = won else {
-        let kept = record.map_or(String::new(), |dir| format!(": see {}", dir.display()));
-        return Err(Error::other(format!("not won in {took:.1} s{kept}")));
-    };
+    if won.is_err() {
+        // The player goes on where the game was taken over. At a --More-- it draws nothing anew.
+        let own = attached.copy()?.picture()?.filter(|picture| {
+            let mut screen = Vt::new();
+            screen.feed(picture);
+            screen.grid().cells.iter().flatten().any(|cell| cell.ch != ' ')
+        });
+        attached.draw(own.as_deref().unwrap_or(WAITS))?;
+    }
+    let (mut eve, keys) = won.map_err(|why| {
+        let kept = record.map_or(String::new(), |dir| format!(". See {}", dir.display()));
+        Error::other(format!("not won in {took:.1} s: {why}{kept}"))
+    })?;
     let mut keys = eve.game().typed_as(&keys);
     if finish {
         // To each question after the end that is its own answer, which leaves it.

@@ -181,7 +181,7 @@ pub fn fits(tty: &Path) -> Result<libc::winsize> {
     let is = size(&File::open(tty)?, None)?;
     if is.ws_row < ROWS || is.ws_col < COLUMNS {
         return Err(Error::other(format!(
-            "NetHack's terminal is {}x{}: make it {COLUMNS}x{ROWS} at least, and start NetHack anew",
+            "this terminal is {}x{}: make it {COLUMNS}x{ROWS} at least, and start again",
             is.ws_col, is.ws_row
         )));
     }
@@ -235,14 +235,18 @@ pub fn running() -> Vec<i32> {
     let named = |pid: &i32| {
         let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
         let at = std::fs::read_link(format!("/proc/{pid}/fd/0")).unwrap_or_default();
-        name.trim() == "nethack" && at.starts_with("/dev")
+        name.starts_with("nethack") && at.starts_with("/dev")
     };
-    let all = std::fs::read_dir("/proc").into_iter().flatten().flatten();
-    let pids = all.filter_map(|e| e.file_name().to_str()?.parse().ok());
-    pids.filter(named).collect()
+    processes().filter(named).collect()
 }
 
-/// Whether the level file or lock `name` in `play` is of the game `pid`: a name's file 0 begins with its game's process.
+/// All processes of this machine.
+pub fn processes() -> impl Iterator<Item = i32> {
+    let all = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+    all.filter_map(|e| e.file_name().to_str()?.parse().ok())
+}
+
+/// The level files and locks in `play` of the game `pid`: a name's file 0 begins with its game's process.
 fn locks(play: &Path, pid: i32) -> Result<Vec<OsString>> {
     let mut stems = Vec::new();
     let names: Vec<String> = std::fs::read_dir(play)?
@@ -297,6 +301,9 @@ fn serve(pid: i32, play: PathBuf, held: Sender<Result<()>>, asks: Receiver<Ask>)
 impl Attached {
     /// Takes hold of a game that waits for a key. It stands still until this is dropped, or becomes a copy of it.
     pub fn new(pid: i32) -> Result<Attached> {
+        if !Path::new(&format!("/proc/{pid}")).exists() {
+            return Err(Error::other(format!("there is no process {pid}")));
+        }
         let link = |what: &str| std::fs::read_link(format!("/proc/{pid}/{what}"));
         let apart = |e: Error| {
             Error::other(format!(

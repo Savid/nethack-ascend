@@ -46,11 +46,11 @@ def forbidden(word):
 def wrong(text):
     text = text.replace(HOME, "")
     yield from IDS.findall(text)
-    for word in set(WORD.findall(text.lower().replace("_", " "))):
+    for word in set(WORD.findall(text.lower().replace("_", "-"))):
         parts = re.split(r"[-.]", word)
         pairs = {f"{a}-{b}" for a, b in zip(parts, parts[1:])}
         yield from (w for w in {word, *parts, *pairs} if forbidden(w))
-        yield from (word for p in parts if forbidden(p.rstrip("0123456789")) and not forbidden(p))
+        yield from (word for p in parts if forbidden(p.rstrip("0123456789s")) and not forbidden(p))
 
 
 def git(*args):

@@ -2,15 +2,15 @@
 //! look into its children without asking for more, so nobody needs any rights of root's here.
 
 use std::fs::File;
-use std::io::{Error, IsTerminal, Result, Write};
+use std::io::{Error, ErrorKind, IsTerminal, Result, Write};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 use std::time::Duration;
 
-use crate::attach::{begun, erase, fits, parent, running};
-use crate::{ptrace, watch};
+use crate::attach::{begun, erase, fits, parent, processes};
+use crate::{ptrace, sys, watch};
 
 /// Has the terminal's keys and its Ctrl-C go to the processes of `group`.
 #[allow(unsafe_code)]
@@ -107,24 +107,20 @@ impl Child {
             if let Some(status) = self.waited(libc::WNOHANG)? {
                 break status;
             }
-            let Some(game) = running().into_iter().find(|pid| self.leads_to(*pid)) else {
-                std::thread::sleep(POLL);
-                continue;
-            };
-            match begun(game) {
-                Ok(true) => {
+            match self.game() {
+                Ok(Some(game)) => {
                     log = Log::of(game).ok();
                     let won;
                     (told, won) = win(game, options)?;
                     if !won && finish {
                         self.quit(game)?;
                         std::io::stderr().write_all(&told)?;
-                        return Err(Error::other("the game was left there. Call it again for another"));
+                        return Err(Error::other("that game is gone. Call it again for another"));
                     }
                     self.resume();
                     break self.ended()?;
                 }
-                Ok(false) => std::thread::sleep(POLL),
+                Ok(None) => std::thread::sleep(POLL),
                 Err(e) => {
                     told = format!("ascend: the game keeps others out ({e}), so nobody helped you\n").into();
                     break self.ended()?;
@@ -132,6 +128,9 @@ impl Child {
             }
         };
         take_front();
+        if finish {
+            sys::forget_keys(&std::io::stdin());
+        }
         std::io::stderr().write_all(&told)?;
         if let Some(said) = log.and_then(|log| log.said()) {
             eprintln!("{said}");
@@ -152,18 +151,34 @@ impl Child {
     /// Ends the game, whose process is `game`, where it stands, with nothing saved, and leaves the terminal as it was before.
     #[allow(unsafe_code)]
     fn quit(&self, game: i32) -> Result<()> {
-        let play = std::fs::read_link(format!("/proc/{game}/cwd"))?;
+        let play = std::fs::read_link(format!("/proc/{game}/cwd"));
         // SAFETY: the calls take plain values. Its wrapper, if it has one, is in its group.
         unsafe { libc::kill(-libc::getpgid(self.pid), libc::SIGKILL) };
         self.waited(0)?;
-        erase(&play, |pid| pid == game)?;
+        // One that has ended by itself has no folder any more, and the next game removes what it left.
+        let _ = play.and_then(|play| erase(&play, |pid| pid == game));
         take_front();
         // SAFETY: the settings are those the terminal had.
         unsafe { libc::tcsetattr(0, libc::TCSANOW, &self.was) };
+        sys::forget_keys(&std::io::stdin());
         // Its own screen, colors and hidden cursor go with it.
         let mut out = std::io::stdout();
         out.write_all(b"\x1b[H\x1b[2J\x1b[?1049l\x1b[0m\x1b[?25h")?;
         out.flush()
+    }
+
+    /// The game's process, whatever its name is, once it has begun. That may be one that its wrapper started.
+    fn game(&self) -> Result<Option<i32>> {
+        let mut out = None;
+        for pid in processes().filter(|pid| self.leads_to(*pid)) {
+            match begun(pid) {
+                Ok(true) => return Ok(Some(pid)),
+                Err(e) if e.kind() == ErrorKind::PermissionDenied => out = Some(e),
+                // It has ended since, or has yet to begin.
+                Ok(false) | Err(_) => {}
+            }
+        }
+        out.map_or(Ok(None), Err)
     }
 
     /// Whether `pid` is the game, or one its wrapper started.
@@ -309,16 +324,18 @@ fn heed(child: i32) {
 }
 
 /// Has another process of this program win the game. Gives back what it said, and whether it won. It ends by Ctrl-C, and the game goes
-/// on.
+/// on from where it was.
 fn win(game: i32, options: &[String]) -> Result<(Vec<u8>, bool)> {
     let mut winner = Command::new(std::env::current_exe()?);
     winner.args(options).args(["--front", "--attach", &game.to_string()]);
-    // SAFETY: between the fork and the exec only a system call is made.
+    // SAFETY: between the fork and the exec only system calls are made.
     #[allow(unsafe_code)]
     unsafe {
         winner.pre_exec(|| {
             handle(libc::SIGINT, libc::SIG_DFL);
             ends(libc::SIG_UNBLOCK);
+            // Where this process is killed, nobody is left to end that one.
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGINT);
             Ok(())
         });
     }
@@ -339,8 +356,9 @@ fn win(game: i32, options: &[String]) -> Result<(Vec<u8>, bool)> {
         .write_all(watch::RESET.as_bytes())?;
     let mut told = done.stdout;
     told.extend(done.stderr);
+    // It may not have come to hear Ctrl-C itself.
     if done.status.signal() == Some(libc::SIGINT) {
-        told.extend(b"ascend: stopped, and the game was yours again\n");
+        told.extend(b"ascend: stopped\n");
     }
     Ok((told, done.status.success()))
 }

@@ -15,13 +15,13 @@ use crate::guard::{self, Refusal, prayer_heard};
 use crate::kit::{Phase, Wish};
 use crate::legs::book::by_water;
 use crate::legs::fit::{Chore, dress};
-use crate::legs::stock::{Buy, answer, asked, dig, gamble};
+use crate::legs::stock::{Buy, answer, asked, dig, gamble, round};
 use crate::look::{self, look_about, toward};
 use crate::map::route::{Reach, Way, drowns, route};
 use crate::map::{Door, Dungeon, Stairs, Terrain, TrapKind};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::proto::reply::{self, Monster};
+use crate::proto::reply::Monster;
 use crate::proto::request::{STEPS, WAIT};
 use crate::push::{gloves, held, lift_curses, lifts, unburden, uncurse};
 use crate::state::foes::RAY;
@@ -160,7 +160,7 @@ impl State {
     }
 
     /// The nearest floor with nothing on it that hurts.
-    fn ground(&self) -> Option<Square> {
+    pub fn ground(&self) -> Option<Square> {
         let level = self.level()?;
         let boulders = self.boulders();
         let ways = Reach::new(level, self.hero.at, &self.way(&boulders));
@@ -445,7 +445,7 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         }
         // A step that a trap held back is no wall. A line fell into a pit in the one passage to its Quest leader, and saw no way.
         let held = pit || caught;
-        if g.state.hero.at == at && !held && g.state.view.stopped(&reply::Stop::Refused) {
+        if g.state.hero.at == at && !held && g.state.view.refused() {
             refused.push((at, dir));
         }
         // One that will not move a second time is stuck. A hero with a pick digs through it.
@@ -1149,10 +1149,16 @@ async fn stow(g: &mut Game) -> Result<(), Halt> {
 pub async fn obtain(g: &mut Game, wish: Wish) -> Result<(), Halt> {
     let had = g.state.pack.count_of(wish.kind, wish.bless);
     for _ in 0..6 {
-        let Some(Buy::Here(from)) = g.state.buy().filter(|_| g.state.phase() != Phase::Stock && !g.copy) else {
+        if g.state.phase() == Phase::Stock || g.copy {
             break;
-        };
-        gamble(g, from, wish, |_, _| true).await?;
+        }
+        if let Some(Buy::Here(from)) = g.state.buy() {
+            gamble(g, from, wish, |_, _| true).await?;
+        } else if let Some(from) = g.state.last_smoky() {
+            round(g, from, wish).await?;
+        } else {
+            break;
+        }
         if g.state.pack.count_of(wish.kind, wish.bless) > had {
             break;
         }

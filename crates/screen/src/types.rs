@@ -423,6 +423,9 @@ pub struct Report {
     pub done: bool,
     /// Why it stopped short, one phrase per reason.
     pub stopped: Vec<String>,
+    /// Whether the game would not let the hero take a step.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub refused: bool,
     /// Steps, searches, attacks or keys executed.
     pub steps: u32,
     /// For `explore`, the legs walked.

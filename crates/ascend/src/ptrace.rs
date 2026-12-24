@@ -5,6 +5,7 @@
 
 use std::ffi::CString;
 use std::io::{Error, Result};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 use libc::{c_long, c_void};
@@ -105,34 +106,49 @@ struct Stopped {
 }
 
 impl Stopped {
-    /// Has it run one instruction.
-    fn step(&self) -> Result<()> {
-        pt(libc::PTRACE_SINGLESTEP, self.pid, 0, 0).map(drop)
+    /// Has it make the system call that its registers are set for, and holds it behind that, before it runs anything of its own: what
+    /// it answered, and the child it made. Should this process die, the kernel lets the game run on from `at`, which a step of one
+    /// instruction does not: its trap outlives whoever asked for it, and kills the game.
+    fn makes(&self) -> Result<(u64, i32)> {
+        const CALLS: i32 = libc::SIGTRAP | 0x80;
+        let (mut within, mut child, mut signals) = (false, 0, Vec::new());
+        loop {
+            pt(libc::PTRACE_SYSCALL, self.pid, 0, 0)?;
+            let st = stopped(self.pid)?;
+            match (st >> 16, libc::WSTOPSIG(st)) {
+                (libc::PTRACE_EVENT_FORK | libc::PTRACE_EVENT_CLONE, _) => {
+                    let mut id: libc::c_ulong = 0;
+                    pt(libc::PTRACE_GETEVENTMSG, self.pid, 0, &mut id as *mut _ as usize)?;
+                    child = id as i32;
+                }
+                (0, CALLS) if within => break,
+                (0, CALLS) => within = true,
+                // These come of its copies: of one that ended, and of one that gave up, which knows itself by the number of the game it was
+                // made of.
+                (0, libc::SIGCHLD | libc::SIGABRT) => {}
+                (0, signal) => signals.push(signal),
+                _ => {}
+            }
+        }
+        let answer = machine::answer(&regs(self.pid)?);
+        set(self.pid, &self.at)?;
+        // Out of the call too, where not every register can be set.
+        pt(libc::PTRACE_INTERRUPT, self.pid, 0, 0)?;
+        pt(libc::PTRACE_CONT, self.pid, 0, 0)?;
+        let st = stopped(self.pid)?;
+        if st >> 16 != libc::PTRACE_EVENT_STOP {
+            return Err(Error::other(format!("the game was stopped by {st:x}")));
+        }
+        for signal in signals {
+            // SAFETY: it takes plain values. The game gets it once it runs on.
+            unsafe { libc::kill(self.pid, signal) };
+        }
+        Ok((answer, child))
     }
     /// Runs one system call in it.
     fn call(&self, nr: c_long, a: [u64; 4]) -> Result<(u64, i32)> {
         set(self.pid, &machine::calls(&self.at, nr, [a[0], a[1], a[2], a[3], 0, 0]))?;
-        self.step()?;
-        let mut st = stopped(self.pid)?;
-        // A trap may be left from a process that died while it held this one: nothing was run yet.
-        if st >> 16 == 0 && machine::place(&regs(self.pid)?) == machine::place(&self.at) {
-            self.step()?;
-            st = stopped(self.pid)?;
-        }
-        let mut child = 0;
-        if st >> 16 == libc::PTRACE_EVENT_FORK || st >> 16 == libc::PTRACE_EVENT_CLONE {
-            let mut id: libc::c_ulong = 0;
-            pt(libc::PTRACE_GETEVENTMSG, self.pid, 0, &mut id as *mut _ as usize)?;
-            child = id as i32;
-            self.step()?;
-            st = stopped(self.pid)?;
-        }
-        if libc::WSTOPSIG(st) != libc::SIGTRAP {
-            return Err(Error::other(format!("stopped by {st:x} in system call {nr}")));
-        }
-        let answer = machine::answer(&regs(self.pid)?);
-        // Should this process die, the kernel lets the game run on from here.
-        set(self.pid, &self.at)?;
+        let (answer, child) = self.makes()?;
         if (answer as i64) < 0 && (answer as i64) > -4096 {
             return Err(Error::from_raw_os_error(-(answer as i64) as i32));
         }
@@ -140,13 +156,9 @@ impl Stopped {
     }
     /// Maps memory of nobody's at a place: mmap has six arguments, the last two left as none.
     fn map(&self, a: [u64; 4]) -> Result<()> {
-        let a = [a[0], a[1], a[2], a[3], u64::MAX, 0];
-        set(self.pid, &machine::calls(&self.at, libc::SYS_mmap, a))?;
-        pt(libc::PTRACE_SINGLESTEP, self.pid, 0, 0)?;
-        stopped(self.pid)?;
-        let came = machine::answer(&regs(self.pid)?);
-        set(self.pid, &self.at)?;
-        if came == a[0] {
+        let nobodys = [a[0], a[1], a[2], a[3], u64::MAX, 0];
+        set(self.pid, &machine::calls(&self.at, libc::SYS_mmap, nobodys))?;
+        if self.makes()?.0 == a[0] {
             Ok(())
         } else {
             Err(Error::other("the game's memory does not grow"))
@@ -235,7 +247,7 @@ pub fn lets_in(pid: i32, who: u64) -> Result<()> {
 
 /// Stops `pid`, which waits for a key. Run on, it waits again.
 fn hold(pid: i32) -> Result<Stopped> {
-    let opts = libc::PTRACE_O_TRACEFORK | libc::PTRACE_O_TRACECLONE;
+    let opts = libc::PTRACE_O_TRACEFORK | libc::PTRACE_O_TRACECLONE | libc::PTRACE_O_TRACESYSGOOD;
     pt(libc::PTRACE_SEIZE, pid, 0, opts as usize)?;
     pt(libc::PTRACE_INTERRUPT, pid, 0, 0)?;
     // A signal may stop it first, as when its terminal's size has just changed. That goes on to the game, and its own stop follows.
@@ -291,7 +303,7 @@ impl Stopped {
         let mut out = Vec::new();
         for own in owns {
             let (_, child) = self.call(libc::SYS_clone, [(flags | libc::SIGCHLD) as u64, 0, 0, 0])?;
-            let made = Made(child);
+            let made = Made::new(child)?;
             stopped(child)?;
             // The setup's system calls as a table below the stack, which a stub over the child's own copy of the code at
             // its wait runs in one go; stack and code are put back after.
@@ -444,23 +456,42 @@ fn vectors(pid: i32, write: Option<&mut Vec<u8>>) -> Result<Vec<u8>> {
     Ok(buf[..len].to_vec())
 }
 
-/// A game somebody else started, held still at its wait for a key as long as this lives. Only the thread that holds a process may ask
-/// anything of it.
 /// A copy's process, which ends with this: also where making it, or another of its set, failed halfway.
-pub struct Made(pub i32);
+pub struct Made(pub i32, OwnedFd);
+
+impl Made {
+    /// The process `pid`, which cannot have ended yet.
+    fn new(pid: i32) -> Result<Made> {
+        // SAFETY: the calls take plain values, and the descriptor is nobody else's.
+        unsafe {
+            match libc::syscall(libc::SYS_pidfd_open, pid, 0) {
+                -1 => {
+                    let e = Error::last_os_error();
+                    libc::kill(pid, libc::SIGKILL);
+                    Err(e)
+                }
+                fd => Ok(Made(pid, OwnedFd::from_raw_fd(fd as i32))),
+            }
+        }
+    }
+}
 
 impl Drop for Made {
     fn drop(&mut self) {
         let mut status = 0;
         // SAFETY: the calls take plain values, and the status outlives the one that fills it.
         unsafe {
-            libc::kill(self.0, libc::SIGKILL);
+            // By its number another might be meant, which has got it since this one ended.
+            let none = std::ptr::null::<libc::siginfo_t>();
+            libc::syscall(libc::SYS_pidfd_send_signal, self.1.as_raw_fd(), libc::SIGKILL, none, 0);
             // One that is held tells of its stop first.
             while libc::waitpid(self.0, &mut status, libc::__WALL) == self.0 && libc::WIFSTOPPED(status) {}
         }
     }
 }
 
+/// A game somebody else started, held still at its wait for a key as long as this lives. Only the thread that holds a process may ask
+/// anything of it.
 pub struct Origin {
     game: Option<Stopped>,
 }
@@ -544,6 +575,8 @@ impl Origin {
     /// Lets the game play on in its own terminal, with `keys` as if they had been typed at it.
     pub fn leaves(mut self, keys: &[u8]) -> Result<()> {
         let game = self.game();
+        // What its copies sent it goes with that.
+        game.call(libc::SYS_getpid, [0; 4])?;
         let at = typed(game.pid, game.at, keys)?;
         self.game.take().map_or(Ok(()), |game| Stopped { at, ..game }.go())
     }
@@ -572,6 +605,7 @@ fn typed(pid: i32, at: Regs, keys: &[u8]) -> Result<Regs> {
 impl Drop for Origin {
     fn drop(&mut self) {
         if let Some(game) = self.game.take() {
+            let _ = game.call(libc::SYS_getpid, [0; 4]);
             let _ = game.go();
         }
     }

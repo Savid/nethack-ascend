@@ -16,12 +16,13 @@ use serde::{Deserialize, Serialize};
 use crate::data::{Kind, Species};
 use crate::fight::{duel, fight};
 use crate::geom::{Branch, Place, Spot, Square};
+use crate::kit::Wish;
 use crate::legs::vlad::leave_tower;
 use crate::map::Terrain;
-use crate::map::route::{Reach, Way};
-use crate::moves::{clear, float_to, jump, land, pick_up, walk_until};
+use crate::map::route::{Reach, Way, drowns};
+use crate::moves::{clear, float_to, jump, land, obtain, pick_up, take_out, walk_until};
 use crate::play::{Game, Halt, Stop};
-use crate::state::{Kill, State};
+use crate::state::{Item, Kill, State};
 use crate::text::Conditions;
 
 /// What the invocation takes, in the order it is done in.
@@ -108,6 +109,9 @@ async fn recover(
             Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => been.push(to),
             Err(halt) => return Err(halt),
             Ok(()) => {
+                if g.state.hero.at == fell && freeze(g).await? {
+                    continue;
+                }
                 // Swallowed over it, it picks nothing up.
                 if g.state.view.engulfed {
                     fight(g).await?;
@@ -124,6 +128,11 @@ async fn recover(
                     picked.push(at);
                     // Afloat, it reaches nothing. Still blind, it is told no more of a Book it never saw than its class.
                     land(g).await?;
+                    // A giant knocked a Valkyrie off as she came down on the Bell, and she looked for it where that left her.
+                    if g.state.hero.at != at && g.state.on_level(place) && !spent(&picked, at) {
+                        fight(g).await?;
+                        continue;
+                    }
                     let unread = relic == Kind::SPE_BOOK_OF_THE_DEAD && g.state.hero.is(Conditions::BLIND);
                     pick_up(g, if unread { &["spellbook"] } else { names }).await?;
                     // Juiblex swallowed one hero as it bent for the Candelabrum, and a succubus asked another for its clothes: each
@@ -147,6 +156,45 @@ async fn recover(
         }
     }
     Ok(false)
+}
+
+/// Freezes the lava or water the hero floats over, for nobody picks up what sank in it. Says whether that is done. Nalzok came to a
+/// Priest across his lava and died over it, and in half her games she looked for the Bell all around.
+async fn freeze(g: &mut Game) -> Result<bool, Halt> {
+    let (at, place) = (g.state.hero.at, g.state.hero.place);
+    let sunk = |s: &State| s.on_level(place) && s.level().is_some_and(|l| drowns(l.terrain(at)));
+    let cold = |i: &Item| i.kind == Kind::WAN_COLD && i.spe > 0;
+    if !sunk(&g.state) || g.state.in_branch(Branch::Planes) {
+        return Ok(false);
+    }
+    if !g.state.pack.all().any(cold) {
+        obtain(g, Wish::blessed(Kind::WAN_COLD)).await?;
+    }
+    for _ in 0..4 {
+        let held = g.state.pack.find(cold).and_then(|i| i.letter);
+        let wand = match held {
+            None => take_out(g, cold, 1).await?,
+            held => held,
+        };
+        let Some(wand) = wand.filter(|_| sunk(&g.state)) else {
+            break;
+        };
+        let to = if g.state.hero.at == at {
+            g.state.ground().unwrap_or(at)
+        } else {
+            at
+        };
+        match walk_until(g, to, "what sank", |s| s.hero.at.beside(at)).await {
+            Err(Halt::Stopped(_)) => break,
+            came => came?,
+        }
+        let Some(dir) = g.state.hero.at.toward(at) else { break };
+        match g.keys(format!("z{wand}{}", dir.key())).await {
+            Err(Halt::Refused(_)) => break,
+            zapped => zapped?,
+        }
+    }
+    Ok(!sunk(&g.state))
 }
 
 /// How far from where its holder fell a relic is looked for.
@@ -458,6 +506,9 @@ pub struct Quest {
     /// When the nemesis last blinked off, to other stairs of his level and not by those he stood on.
     #[serde(default)]
     pub blinked: Option<i64>,
+    /// Where the hero stood then.
+    #[serde(default)]
+    pub blinked_from: Option<Spot>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

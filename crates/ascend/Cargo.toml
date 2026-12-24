@@ -14,8 +14,6 @@ whole = []
 [dependencies]
 async-trait.workspace = true
 engine.workspace = true
-futures.workspace = true
-jiff.workspace = true
 libc.workspace = true
 nethack.workspace = true
 rand.workspace = true
