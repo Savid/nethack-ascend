@@ -213,7 +213,13 @@ impl super::Theme for Look {
         }
         self.sparks(&mut light, &view, story, won);
         light.show(c, GROUND, shades);
-        hud::draw(c, story, shades, Some(mark), "Gold is the game, each green light a copy of it");
+        hud::draw(
+            c,
+            story,
+            shades,
+            Some(mark),
+            "Gold is the game, each green light a copy of it",
+        );
         let heart = story.game.at.and_then(|(x, y)| {
             view.sees([
                 f32::from(x) + 0.5,

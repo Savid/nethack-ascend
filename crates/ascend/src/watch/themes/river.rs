@@ -193,7 +193,13 @@ impl super::Theme for Look {
                 hud::over(c, x, row, &name, GROUND.toward(FAINT, shown), false);
             }
         }
-        hud::draw(c, story, shades, None, "Gold is the game, each thread a copy that left it");
+        hud::draw(
+            c,
+            story,
+            shades,
+            None,
+            "Gold is the game, each thread a copy that left it",
+        );
         let large = c.w >= 120 && c.h >= 34;
         // Pictures stand where the line is not: over it, or under it while it was high not long ago.
         let taken = story.when("amulet").unwrap_or(now);
