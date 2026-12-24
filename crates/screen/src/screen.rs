@@ -442,6 +442,9 @@ impl View {
         let Some((rows, col)) = footer else {
             return false;
         };
+        // One as wide as the screen has its lines from the first column on, and its footer in the second. A bag with 21 things in it
+        // opens such a one: read without the first letter of "Contents of the bag:" it seemed to be empty.
+        let col = if col == 1 { 0 } else { col };
         let lines = self.rows[..rows]
             .iter()
             .map(|line| line[byte_at(line, col)..].trim_end());
@@ -1177,6 +1180,10 @@ mod tests {
         let mut lines = Vec::new();
         assert!(v.more_window(&mut lines));
         assert_eq!(lines, ["Things that are here:", "a dagger"]);
+        let wide = scr("Contents of the bag:", &["", "  a dagger", " --More--"]);
+        lines.clear();
+        assert!(testkit::view(&wide, 3, 9).more_window(&mut lines));
+        assert_eq!(lines, ["Contents of the bag:", "", "  a dagger"]);
         let message = testkit::view(&scr("You hit the jackal.--More--", &[]), 0, 27);
         lines.clear();
         assert!(!message.more_window(&mut lines));
