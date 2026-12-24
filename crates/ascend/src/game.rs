@@ -436,7 +436,7 @@ fn reads_key(line: &str) -> bool {
     }
     let arg = |i: usize| u64::from_str_radix(fields[1 + i].trim_start_matches("0x"), 16).unwrap_or(u64::MAX);
     match fields[0].parse::<i64>() {
-        Ok(nr) if nr == libc::SYS_poll || nr == libc::SYS_ppoll => arg(1) == 1,
+        Ok(nr) if ptrace::POLLS.contains(&nr) => arg(1) == 1,
         Ok(nr) if nr == libc::SYS_read => arg(0) == 0,
         _ => false,
     }

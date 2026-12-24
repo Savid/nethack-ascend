@@ -28,7 +28,7 @@ use show::Show;
 
 const USAGE: &str = "\
 ascend                  starts NetHack with a random hero in this terminal, wins it, and ends it. You press nothing. The first time
-                        it fetches it from nethack.org and builds it in ~/.local/share/ascend, apart from any other you have
+                        it puts it in ~/.local/share/ascend, apart from any other you have
 ascend --pick           the same, once you have chosen who you are
 ascend COMMAND...       the same with a NetHack of yours, as `ascend nethack`
 ascend --attach [PID]   takes over a NetHack that runs in another terminal, wins it, and hands it back there

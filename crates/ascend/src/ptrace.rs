@@ -7,7 +7,14 @@ use std::ffi::CString;
 use std::io::{Error, Result};
 use std::path::{Path, PathBuf};
 
-use libc::{c_long, c_void, user_regs_struct as Regs};
+use libc::{c_long, c_void};
+
+#[cfg_attr(target_arch = "x86_64", path = "ptrace/x86_64.rs")]
+#[cfg_attr(target_arch = "aarch64", path = "ptrace/aarch64.rs")]
+mod machine;
+
+pub use machine::POLLS;
+use machine::{CALL, Regs, STUB, VECTORS, WAITS};
 
 fn pt(req: libc::c_uint, pid: i32, addr: usize, data: usize) -> Result<c_long> {
     let n = unsafe { libc::ptrace(req, pid, addr as *mut c_void, data as *mut c_void) };
@@ -34,13 +41,39 @@ fn stopped(pid: i32) -> Result<i32> {
         Err(Error::other(format!("the game ended: {st:x}")))
     }
 }
+/// The set of a process's general registers.
+const GENERAL: usize = 1;
+
+/// Has the kernel fill `len` bytes at `to` with a stopped process's registers of a set, or take them from there: how many it did.
+fn registers(way: libc::c_uint, pid: i32, set: usize, to: *mut c_void, len: usize) -> Result<usize> {
+    let mut at = libc::iovec {
+        iov_base: to,
+        iov_len: len,
+    };
+    pt(way, pid, set, &mut at as *mut _ as usize)?;
+    Ok(at.iov_len)
+}
 fn regs(pid: i32) -> Result<Regs> {
     let mut r: Regs = unsafe { std::mem::zeroed() };
-    pt(libc::PTRACE_GETREGS, pid, 0, &mut r as *mut _ as usize)?;
+    registers(
+        libc::PTRACE_GETREGSET,
+        pid,
+        GENERAL,
+        (&raw mut r).cast(),
+        size_of::<Regs>(),
+    )?;
     Ok(r)
 }
 fn set(pid: i32, r: &Regs) -> Result<()> {
-    pt(libc::PTRACE_SETREGS, pid, 0, r as *const _ as usize).map(drop)
+    let mut r = *r;
+    registers(
+        libc::PTRACE_SETREGSET,
+        pid,
+        GENERAL,
+        (&raw mut r).cast(),
+        size_of::<Regs>(),
+    )
+    .map(drop)
 }
 fn mem(pid: i32, at: u64, buf: &mut [u8], write: bool) -> Result<()> {
     let l = libc::iovec {
@@ -65,7 +98,7 @@ fn mem(pid: i32, at: u64, buf: &mut [u8], write: bool) -> Result<()> {
     }
 }
 
-/// A process stopped at its `syscall` instruction, whose registers `at` are those it is to run on from.
+/// A process stopped at the instruction of a system call, whose registers `at` are those it is to run on from.
 struct Stopped {
     pid: i32,
     at: Regs,
@@ -78,15 +111,11 @@ impl Stopped {
     }
     /// Runs one system call in it.
     fn call(&self, nr: c_long, a: [u64; 4]) -> Result<(u64, i32)> {
-        let mut r = self.at;
-        (r.rax, r.rdi, r.rsi, r.rdx, r.r10, r.orig_rax) = (nr as u64, a[0], a[1], a[2], a[3], u64::MAX);
-        r.r8 = 0;
-        r.r9 = 0;
-        set(self.pid, &r)?;
+        set(self.pid, &machine::calls(&self.at, nr, [a[0], a[1], a[2], a[3], 0, 0]))?;
         self.step()?;
         let mut st = stopped(self.pid)?;
         // A trap may be left from a process that died while it held this one: nothing was run yet.
-        if st >> 16 == 0 && regs(self.pid)?.rip == self.at.rip {
+        if st >> 16 == 0 && machine::place(&regs(self.pid)?) == machine::place(&self.at) {
             self.step()?;
             st = stopped(self.pid)?;
         }
@@ -101,23 +130,21 @@ impl Stopped {
         if libc::WSTOPSIG(st) != libc::SIGTRAP {
             return Err(Error::other(format!("stopped by {st:x} in system call {nr}")));
         }
-        let r = regs(self.pid)?;
+        let answer = machine::answer(&regs(self.pid)?);
         // Should this process die, the kernel lets the game run on from here.
         set(self.pid, &self.at)?;
-        if (r.rax as i64) < 0 && (r.rax as i64) > -4096 {
-            return Err(Error::from_raw_os_error(-(r.rax as i64) as i32));
+        if (answer as i64) < 0 && (answer as i64) > -4096 {
+            return Err(Error::from_raw_os_error(-(answer as i64) as i32));
         }
-        Ok((r.rax, child))
+        Ok((answer, child))
     }
     /// Maps memory of nobody's at a place: mmap has six arguments, the last two left as none.
     fn map(&self, a: [u64; 4]) -> Result<()> {
-        let mut r = self.at;
-        (r.rax, r.rdi, r.rsi, r.rdx, r.r10, r.orig_rax) = (libc::SYS_mmap as u64, a[0], a[1], a[2], a[3], u64::MAX);
-        (r.r8, r.r9) = (u64::MAX, 0);
-        set(self.pid, &r)?;
+        let a = [a[0], a[1], a[2], a[3], u64::MAX, 0];
+        set(self.pid, &machine::calls(&self.at, libc::SYS_mmap, a))?;
         pt(libc::PTRACE_SINGLESTEP, self.pid, 0, 0)?;
         stopped(self.pid)?;
-        let came = regs(self.pid)?.rax;
+        let came = machine::answer(&regs(self.pid)?);
         set(self.pid, &self.at)?;
         if came == a[0] {
             Ok(())
@@ -179,15 +206,6 @@ pub struct Own<'a> {
     pub dir: &'a Path,
 }
 
-/// The system calls a game may wait for a key in.
-const WAITS: [c_long; 5] = [
-    libc::SYS_ppoll,
-    libc::SYS_poll,
-    libc::SYS_read,
-    libc::SYS_select,
-    libc::SYS_pselect6,
-];
-
 /// Whoever is of the same user, for [`let_in`].
 pub const ANYONE: u64 = u64::MAX;
 /// The name of what [`let_in`] asks for: to be looked into by a process that did not start this one (`kernel.yama.ptrace_scope`).
@@ -225,25 +243,25 @@ fn hold(pid: i32) -> Result<Stopped> {
         pt(libc::PTRACE_CONT, pid, 0, libc::WSTOPSIG(st) as usize)?;
         st = stopped(pid)?;
     }
-    let mut at = regs(pid)?;
     // The wait starts over in the parent and in each child, as after any interrupted call. A call that was answered must not run again:
-    // a game that starts reads its own files too.
-    let keys = |nr: u64| WAITS.iter().any(|w| *w as u64 == nr) && (nr != libc::SYS_read as u64 || at.rdi == 0);
-    let cut = (512..=516).contains(&(at.rax as i64).wrapping_neg());
-    // A game stopped again before it ran on from the last fork is in that form already. One at work may have such a number there too.
-    let again = || {
-        let mut code = [0; 2];
-        mem(pid, at.rip, &mut code, false).is_ok() && code == [0x0f, 0x05]
+    // a game that starts reads its own files too. A game stopped again before it ran on from the last fork is about to wait already. One
+    // at work may have such a number there too.
+    let waits = |at: &Regs| {
+        let (nr, [first, ..]) = machine::asks(at);
+        let mut code = [0; CALL.len()];
+        WAITS.iter().any(|w| *w as u64 == nr)
+            && (nr != libc::SYS_read as u64 || first == 0)
+            && mem(pid, machine::place(at), &mut code, false).is_ok()
+            && code == CALL
     };
-    if keys(at.orig_rax) && cut {
-        (at.rip, at.rax, at.orig_rax) = (at.rip - 2, at.orig_rax, u64::MAX);
-    } else if at.orig_rax != u64::MAX || !keys(at.rax) || !again() {
+    let was = regs(pid)?;
+    let Some(at) = machine::starts_over(was).filter(waits) else {
         pt(libc::PTRACE_DETACH, pid, 0, 0)?;
         return Err(Error::other(format!(
-            "the game is not at a key wait: system call {}",
-            at.orig_rax as i64
+            "the game is not at a key wait: it is at {:x}",
+            machine::place(&was)
         )));
-    }
+    };
     Ok(Stopped { pid, at })
 }
 
@@ -293,7 +311,7 @@ impl Stopped {
             let mut gives = |file: &Path, flags: i32, fds: &[u64]| {
                 call(libc::SYS_openat, [cwd, PATH + path(file), flags as u64, 0]);
                 for fd in fds {
-                    call(libc::SYS_dup2, [free, *fd, 0, 0]);
+                    call(libc::SYS_dup3, [free, *fd, 0, 0]);
                 }
                 call(libc::SYS_close, [free, 0, 0, 0]);
             };
@@ -312,7 +330,7 @@ impl Stopped {
             }
             let table = calls.len() * 48;
             let size = table + paths.len();
-            let scratch = (at.rsp - 1024 - size as u64) & !15;
+            let scratch = (machine::stack(&at) - 1024 - size as u64) & !15;
             let mut data: Vec<u8> = Vec::with_capacity(size);
             for c in &calls {
                 for v in c {
@@ -333,11 +351,9 @@ impl Stopped {
                 .write(true)
                 .open(format!("/proc/{child}/mem"))?;
             let mut code = [0u8; STUB.len()];
-            text.read_exact_at(&mut code, at.rip)?;
-            text.write_all_at(&STUB, at.rip)?;
-            let mut r = at;
-            (r.rbx, r.r12) = (scratch, calls.len() as u64);
-            set(child, &r)?;
+            text.read_exact_at(&mut code, machine::place(&at))?;
+            text.write_all_at(&STUB, machine::place(&at))?;
+            set(child, &machine::runs(&at, scratch, calls.len() as u64))?;
             pt(libc::PTRACE_CONT, child, 0, 0)?;
             let st = stopped(child)?;
             if libc::WSTOPSIG(st) != libc::SIGTRAP {
@@ -354,7 +370,7 @@ impl Stopped {
                     )));
                 }
             }
-            text.write_all_at(&code, at.rip)?;
+            text.write_all_at(&code, machine::place(&at))?;
             mem(child, scratch, &mut kept, true)?;
             Stopped { pid: child, at }.go()?;
             out.push(made);
@@ -362,12 +378,6 @@ impl Stopped {
         Ok(out)
     }
 }
-
-/// The system calls of a table at rbx, r12 of them, each entry its number, four arguments and answer; then a trap.
-const STUB: [u8; 35] = [
-    0x48, 0x8b, 0x03, 0x48, 0x8b, 0x7b, 0x08, 0x48, 0x8b, 0x73, 0x10, 0x48, 0x8b, 0x53, 0x18, 0x4c, 0x8b, 0x53, 0x20,
-    0x0f, 0x05, 0x48, 0x89, 0x43, 0x28, 0x48, 0x83, 0xc3, 0x30, 0x49, 0xff, 0xcc, 0x75, 0xde, 0xcc,
-];
 
 /// A range of a process's memory of its own that it writes, whether it is its heap, and what it is named.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -422,23 +432,15 @@ fn carry(from: i32, to: i32, range: &Range) -> Result<()> {
 
 /// The state of a stopped process's floating point and vector registers.
 fn vectors(pid: i32, write: Option<&mut Vec<u8>>) -> Result<Vec<u8>> {
-    const XSTATE: usize = 0x202;
-    let set = write.is_some();
-    let mut own = vec![0u8; 1 << 14];
-    let buf = write.unwrap_or(&mut own);
-    let mut at = libc::iovec {
-        iov_base: buf.as_mut_ptr().cast(),
-        iov_len: buf.len(),
-    };
-    let way = if set {
+    let way = if write.is_some() {
         libc::PTRACE_SETREGSET
     } else {
         libc::PTRACE_GETREGSET
     };
-    pt(way, pid, XSTATE, &mut at as *mut _ as usize)?;
-    let mut buf = buf.clone();
-    buf.truncate(at.iov_len);
-    Ok(buf)
+    let mut own = vec![0u8; 1 << 14];
+    let buf = write.unwrap_or(&mut own);
+    let len = registers(way, pid, VECTORS, buf.as_mut_ptr().cast(), buf.len())?;
+    Ok(buf[..len].to_vec())
 }
 
 /// A game somebody else started, held still at its wait for a key as long as this lives. Only the thread that holds a process may ask
@@ -554,15 +556,16 @@ impl Origin {
 }
 
 /// The registers `pid` runs on from as if the read it waits in at `at` had just answered with `keys`.
-fn typed(pid: i32, mut at: Regs, keys: &[u8]) -> Result<Regs> {
-    if !keys.is_empty() {
-        if at.rax != libc::SYS_read as u64 || keys.len() as u64 > at.rdx {
-            return Err(Error::other("the game takes no keys this way"));
-        }
-        mem(pid, at.rsi, &mut keys.to_vec(), true)?;
-        (at.rip, at.rax) = (at.rip + 2, keys.len() as u64);
+fn typed(pid: i32, at: Regs, keys: &[u8]) -> Result<Regs> {
+    if keys.is_empty() {
+        return Ok(at);
     }
-    Ok(at)
+    let (nr, [_, to, room]) = machine::asks(&at);
+    if nr != libc::SYS_read as u64 || keys.len() as u64 > room {
+        return Err(Error::other("the game takes no keys this way"));
+    }
+    mem(pid, to, &mut keys.to_vec(), true)?;
+    Ok(machine::answered(&at, keys.len() as u64))
 }
 
 impl Drop for Origin {
