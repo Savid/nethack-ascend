@@ -250,13 +250,8 @@ impl<'a> Record<'a> {
         if p.state.in_branch(Branch::Planes) {
             *self.crowd.entry(level(&p.state)).or_default() += 1;
         }
-        let mut state = State {
-            course: Course::begun(&p.state, self.run.now, vary),
-            ..(*p.state).clone()
-        };
-        // With other dice, it may find now what it did not then.
-        state.legs.climb.missed = 0;
-        state.legs.hunt = None;
+        let mut state = again(&p.state, self.run.now);
+        state.course.vary = vary;
         if let Some(taken) = p.state.amulet_at {
             *self.lines.entry(taken).or_default() += 1;
         }
@@ -274,6 +269,17 @@ impl<'a> Record<'a> {
 /// more, and 3 of 728 others.
 pub fn slips(nth: u16) -> u16 {
     nth.saturating_mul(4)
+}
+
+/// What was known of a game that is played on, on other dice, with which it may find now what it did not then.
+pub fn again(was: &State, now: Duration) -> State {
+    let mut state = State {
+        course: Course::begun(was, now, 0),
+        ..was.clone()
+    };
+    state.legs.climb.missed = 0;
+    state.legs.hunt = None;
+    state
 }
 
 /// What the seat of a game that ended plays on from.

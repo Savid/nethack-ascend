@@ -11,6 +11,7 @@ use nethack::data::{Kind, Species};
 use nethack::geom::{COLS, Square};
 use nethack::guard::Refusal;
 use nethack::image::Character;
+use nethack::kit::Goal;
 use nethack::machine::{Clock, Lost, Machine, Reply, Step};
 use nethack::play::{Game, Halt};
 use nethack::proto::Request;
@@ -189,14 +190,7 @@ impl Machine for Fake {
     }
 }
 
-/// With one life she fights, rests and goes down, for hundreds of turns, and asks for no copy.
-#[test]
-fn one_life_is_played_without_a_copy() {
-    let machine = Arc::new(Fake {
-        world: Mutex::new(World::new(DOWN, Square::new(12, 8))),
-        copies: None,
-        copy: false,
-    });
+fn race(ruleset: &'static Ruleset) -> Race {
     let image = Image {
         snapshot: String::new(),
         start: Vec::new(),
@@ -207,7 +201,47 @@ fn one_life_is_played_without_a_copy() {
         feed: String::new(),
         port: 0,
     };
-    let race = Race::new(image, Character::default(), false, &ONE_LIFE);
+    Race::new(image, Character::default(), false, ruleset)
+}
+
+/// A game played on from a save begins with what was known of it, and is kept before anything is played: a line that fails at once goes
+/// back to that moment, on other dice.
+#[test]
+fn a_saved_game_goes_on_from_what_was_known() {
+    let machine = Arc::new(Fake {
+        world: Mutex::new(World::new(DOWN, Square::new(12, 8))),
+        copies: Some(Arc::default()),
+        copy: false,
+    });
+    let mut known = State::default();
+    known.hero.turn = 1;
+    known.reached.insert(Goal::Bell);
+    known.saved_life = 1;
+    let mut race = race(&ANY);
+    race.from = Some(known);
+    let game = rules::Game {
+        machine: machine.clone(),
+        clock: Arc::new(Time::default()),
+        state: State::default(),
+        seat: Seat(1),
+        seated: true,
+        call: 0,
+    };
+    let turn = block_on(race.play(game, race.lead()));
+    assert!(turn.state.reached.contains(&Goal::Bell) && turn.state.saved_life == 1);
+    assert!(turn.keep.is_some_and(|offer| offer.start));
+    assert_eq!(machine.world.lock().expect("the world").turn, 1);
+}
+
+/// With one life she fights, rests and goes down, for hundreds of turns, and asks for no copy.
+#[test]
+fn one_life_is_played_without_a_copy() {
+    let machine = Arc::new(Fake {
+        world: Mutex::new(World::new(DOWN, Square::new(12, 8))),
+        copies: None,
+        copy: false,
+    });
+    let race = race(&ONE_LIFE);
     assert!(!race.copies());
     let clock = Arc::new(Time::default());
     let (mut state, mut ask) = (State::default(), race.lead());
