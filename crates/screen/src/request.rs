@@ -4,14 +4,12 @@
 //! - `send`: types `keys`, in the escape syntax `\e \r \n \t \\ \xHH`, after those of
 //!   `repeat` `{"keys": str, "times": n}`. They stop before a prompt that holds a text of `guard`, and none is typed
 //!   where the game waits at none of `at`.
-//! - `go`: walks to `target`: `x,y`, a map glyph, a feature such as `altar`, or `frontier`. `ground` is what the
+//! - `go`: walks to `target`, `x,y`. `ground` is what the
 //!   route may enter: `dry`, `wet`, `lava` or `inland`; `avoid` lists squares it keeps out of.
 //! - `steps`: walks the direction `keys` one by one, seen or not.
 //! - `rest`: searches up to `count` times.
 //! - `explore`: walks up to `count` legs, each to the nearest frontier.
 //! - `fight`: attacks toward `direction` up to `count` times, while HP is above `hp`.
-//! - `learn`: takes in squares the screen has not shown: the map's `rows` and the `colours` under them.
-//! - `stop`: says that no more requests come.
 //!
 //! With `near`, only a monster arriving within that many squares stops a `go`, `steps`, `rest` or `explore`, and
 //! `names: false` leaves out the farlooks that name monsters after a command. The answer is a `Reply`:
@@ -26,12 +24,10 @@ use crate::link::{Term, Wire};
 use crate::play::{
     KEYS_MAX, LEGS_MAX, Play, REPEAT_KEYS_MAX, REPEAT_MAX, REST_MAX, STEPS_MAX, SWINGS_MAX,
 };
-use crate::types::{COLS, ExitCode, MAP_ROWS, MAP_SQUARES, Pos, Reply, SquareSet, unescape};
+use crate::types::{ExitCode, Pos, Reply, SquareSet, unescape};
 
 /// Longest request line accepted, in bytes: room for a `go` that avoids every square of the map.
 const REQUEST_MAX: usize = 32768;
-/// Longest `go` target, in bytes.
-pub const TARGET_MAX: usize = 64;
 /// Most guard texts one `send` takes, and the longest one, in bytes.
 pub const GUARDS_MAX: usize = 16;
 pub const GUARD_MAX: usize = 80;
@@ -41,9 +37,6 @@ pub const HP_MAX: u32 = 9999;
 pub const DIRECTIONS: &str = "hjklyubn";
 /// Largest `near` radius, in squares: the map's width.
 pub const NEAR_MAX: u8 = 80;
-/// Most squares one `go` may be told to avoid: every square of the map, since a caller may name every square of a
-/// level's lava.
-pub const AVOID_MAX: usize = MAP_SQUARES;
 /// Longest one command keeps sending to the game; past it the command stops short.
 pub const COMMAND_TIME: Duration = Duration::from_secs(60);
 
@@ -58,8 +51,6 @@ pub enum Cmd {
     Rest,
     Explore,
     Fight,
-    Learn,
-    Stop,
 }
 
 impl Cmd {
@@ -72,43 +63,35 @@ impl Cmd {
             Cmd::Rest => "rest",
             Cmd::Explore => "explore",
             Cmd::Fight => "fight",
-            Cmd::Learn => "learn",
-            Cmd::Stop => "stop",
         }
     }
 
     /// The request fields the command takes.
     pub fn takes(self) -> &'static [&'static str] {
         match self {
-            Cmd::Stop => &[],
             Cmd::Look => &["names"],
             Cmd::Send => &["keys", "repeat", "guard", "at", "names"],
             Cmd::Go => &["target", "ground", "near", "avoid", "names"],
             Cmd::Steps => &["keys", "near", "names"],
             Cmd::Rest | Cmd::Explore => &["count", "near", "names"],
             Cmd::Fight => &["direction", "count", "hp", "names"],
-            Cmd::Learn => &["rows", "colours"],
         }
     }
 }
 
-/// The squares `avoid` names, each `x,y` on the map, as a set. An empty list is an empty set; a square off the
-/// map or a word that is no `x,y` is refused, since a caller that meant to keep the hero out of somewhere should
-/// hear that it did not.
+/// A square written `x,y`.
+fn square(s: &str) -> Result<Pos, String> {
+    s.split_once(',')
+        .and_then(|(x, y)| Some(Pos::new(y.parse().ok()?, x.parse().ok()?)))
+        .filter(|p| p.on_map())
+        .ok_or_else(|| format!("{s:?} is no square x,y on the map"))
+}
+
+/// The squares `avoid` names.
 fn avoided(squares: &[String]) -> Result<SquareSet, String> {
-    if squares.len() > AVOID_MAX {
-        return Err(format!("avoid takes at most {AVOID_MAX} squares"));
-    }
     let mut out = SquareSet::new();
-    for square in squares {
-        let bad = || format!("avoid takes squares as x,y on the map; {square:?} is not one");
-        let (x, y) = square.split_once(',').ok_or_else(bad)?;
-        let number = |s: &str| s.trim().parse::<u8>().ok();
-        let pos = Pos::new(number(y).ok_or_else(bad)?, number(x).ok_or_else(bad)?);
-        if !pos.on_map() {
-            return Err(bad());
-        }
-        out.insert(pos);
+    for s in squares {
+        out.insert(square(s)?);
     }
     Ok(out)
 }
@@ -143,10 +126,6 @@ pub struct Request {
     /// Whether farlook names the monsters in view after the command, which it does when this is left out.
     #[serde(default)]
     pub names: Option<bool>,
-    #[serde(default)]
-    pub rows: Option<Vec<String>>,
-    #[serde(default)]
-    pub colours: Option<Vec<String>>,
 }
 
 /// Keys a `send` types `times` times before its own keys.
@@ -168,7 +147,7 @@ pub enum Checked<'a> {
         at: &'a [String],
     },
     Go {
-        target: &'a str,
+        target: Pos,
         ground: Ground,
         near: Option<u8>,
         avoid: SquareSet,
@@ -190,11 +169,6 @@ pub enum Checked<'a> {
         swings: u32,
         hp: i32,
     },
-    Learn {
-        rows: &'a [String],
-        colours: &'a [String],
-    },
-    Stop,
 }
 
 /// Checks that a request carries exactly the arguments its command takes, within their limits; the error is the
@@ -213,8 +187,6 @@ pub fn check(request: &Request) -> Result<Checked<'_>, String> {
         ("near", request.near.is_some()),
         ("avoid", request.avoid.is_some()),
         ("names", request.names.is_some()),
-        ("rows", request.rows.is_some()),
-        ("colours", request.colours.is_some()),
     ];
     let (name, takes) = (request.cmd.name(), request.cmd.takes());
     if present
@@ -233,7 +205,6 @@ pub fn check(request: &Request) -> Result<Checked<'_>, String> {
     }
     match request.cmd {
         Cmd::Look => Ok(Checked::Look),
-        Cmd::Stop => Ok(Checked::Stop),
         Cmd::Send => {
             let keys = match unescape(request.keys.as_deref().unwrap_or(""))? {
                 keys if (1..=KEYS_MAX).contains(&keys.len()) => keys,
@@ -277,17 +248,12 @@ pub fn check(request: &Request) -> Result<Checked<'_>, String> {
                 at,
             })
         }
-        Cmd::Go => match request.target.as_deref().map(str::trim) {
-            Some(target) if (1..=TARGET_MAX).contains(&target.len()) => Ok(Checked::Go {
-                target,
-                ground: request.ground.unwrap_or_default(),
-                near,
-                avoid: avoided(request.avoid.as_deref().unwrap_or_default())?,
-            }),
-            _ => Err(format!(
-                "go takes a target of 1 to {TARGET_MAX} bytes: x,y, a map glyph, a feature or frontier"
-            )),
-        },
+        Cmd::Go => Ok(Checked::Go {
+            target: square(request.target.as_deref().unwrap_or_default())?,
+            ground: request.ground.unwrap_or_default(),
+            near,
+            avoid: avoided(request.avoid.as_deref().unwrap_or_default())?,
+        }),
         Cmd::Steps => match request.keys.as_deref() {
             Some(keys)
                 if (1..=STEPS_MAX as usize).contains(&keys.len())
@@ -323,44 +289,18 @@ pub fn check(request: &Request) -> Result<Checked<'_>, String> {
                 _ => Err(format!("fight takes the hp it stops at, 0 to {HP_MAX}")),
             }
         }
-        Cmd::Learn => {
-            let rows = request.rows.as_deref().unwrap_or_default();
-            let colours = request.colours.as_deref().unwrap_or_default();
-            let sized = |lines: &[String]| {
-                let printable = |line: &String| line.bytes().all(|b| matches!(b, b' '..=b'~'));
-                lines.len() == MAP_ROWS
-                    && lines
-                        .iter()
-                        .all(|line| line.len() == COLS && printable(line))
-            };
-            if !sized(rows) || !sized(colours) {
-                return Err(format!(
-                    "learn takes {MAP_ROWS} rows and {MAP_ROWS} colours, each of {COLS} printable ASCII characters"
-                ));
-            }
-            let hex = |(ch, colour)| ch == b' ' || matches!(colour, b'0'..=b'9' | b'a'..=b'f');
-            let coloured =
-                |(row, colours): (&String, &String)| row.bytes().zip(colours.bytes()).all(hex);
-            if !rows.iter().zip(colours).all(coloured) {
-                return Err(
-                    "learn takes a colour digit, 0 to f, under each square of rows".to_owned(),
-                );
-            }
-            Ok(Checked::Learn { rows, colours })
-        }
     }
 }
 
-/// Answers one request; true when no request can follow it: after a `stop`, or when the terminal has closed.
-pub fn handle<W: Wire>(play: &mut Play<Term<W>>, request: &Request) -> (Reply, bool) {
+/// Answers one request.
+pub fn handle<W: Wire>(play: &mut Play<Term<W>>, request: &Request) -> Reply {
     let command = match check(request) {
-        Ok(Checked::Stop) => return (Reply::message(ExitCode::Done, "stopped"), true),
         Ok(command) => command,
-        Err(why) => return (Reply::message(ExitCode::Usage, why), false),
+        Err(why) => return Reply::message(ExitCode::Usage, why),
     };
     play.term_mut().deadline(Instant::now() + COMMAND_TIME);
     play.naming(request.names.unwrap_or(true));
-    let reply = match (play.sync(), command) {
+    match (play.sync(), command) {
         (Err(e), _) => Reply::message(e.code(), e.to_string()),
         (Ok(()), Checked::Look) => play.look(),
         (
@@ -397,11 +337,7 @@ pub fn handle<W: Wire>(play: &mut Play<Term<W>>, request: &Request) -> (Reply, b
                 hp,
             },
         ) => play.fight(direction, swings, hp),
-        (Ok(()), Checked::Learn { rows, colours }) => play.learn(rows, colours),
-        (Ok(()), Checked::Stop) => Reply::message(ExitCode::Done, "stopped"),
-    };
-    let exit = reply.code == ExitCode::Closed;
-    (reply, exit)
+    }
 }
 
 /// Decodes one request line; the error is the message a malformed request is answered with, under code 64.
@@ -446,49 +382,6 @@ mod tests {
         assert!(read("{\"cmd\":\"go\",\"target\":\">\",\"ground\":\"deep\"}").is_err());
     }
 
-    /// A `go` may avoid every square of the map in one request: a caller names a whole level's lava. With 200 of
-    /// them, all far from the room but the square straight between the hero and its target, the walk still routes,
-    /// around that square.
-    #[test]
-    fn a_go_avoids_as_many_squares_as_the_map_has() {
-        let line = |squares: &[String]| {
-            format!(
-                "{{\"cmd\":\"go\",\"target\":\"1,3\",\"ground\":\"lava\",\"avoid\":{}}}\n",
-                serde_json::to_string(squares).unwrap()
-            )
-        };
-        let mut wall: Vec<String> = (10..20)
-            .flat_map(|y| (0..20).map(move |x| format!("{x},{y}")))
-            .take(199)
-            .collect();
-        wall.push("2,3".to_owned());
-        let go = read(&line(&wall)).unwrap();
-        let Ok(Checked::Go { avoid, .. }) = check(&go) else {
-            panic!("200 squares refused: {:?}", check(&go).err());
-        };
-        assert_eq!(avoid.len(), 200);
-        let room = crate::testkit::map("", &["", " .......", " ..@....", " ......."], 3, 3);
-        let mut play = Play::new(crate::testkit::ScriptedTerm::new(vec![room]));
-        let reply = play.go("1,3", Ground::Lava, None, &avoid);
-        let first = play.term_mut().sent.first().cloned().unwrap_or_default();
-        assert!(
-            first == b"my" || first == b"mb",
-            "first step {:?}; want round 2,3: {}",
-            String::from_utf8_lossy(&first),
-            reply.text
-        );
-        // Every square of the map fits one request line, and one more is refused.
-        let mut map: Vec<String> = (1..=MAP_ROWS)
-            .flat_map(|y| (0..COLS).map(move |x| format!("{x},{y}")))
-            .collect();
-        assert_eq!(map.len(), MAP_SQUARES);
-        let go = read(&line(&map)).unwrap();
-        assert!(matches!(check(&go), Ok(Checked::Go { avoid, .. }) if avoid.len() == MAP_SQUARES));
-        map.push("1,1".to_owned());
-        let go = read(&line(&map)).unwrap();
-        assert!(check(&go).unwrap_err().contains("at most 1680 squares"));
-    }
-
     #[test]
     fn malformed_requests_are_refused() {
         assert!(read("").unwrap_err().contains("invalid request"));
@@ -509,61 +402,6 @@ mod tests {
             "x".repeat(REQUEST_MAX)
         );
         assert!(read(&long).unwrap_err().contains("at most"));
-    }
-
-    #[test]
-    fn learn_takes_the_whole_map_and_a_colour_under_each_square_told() {
-        let rows = |row: &str, count: usize| Some(vec![format!("{row:<80}"); count]);
-        let mut learn = request(Cmd::Learn);
-        assert!(check(&learn).is_err());
-        learn.rows = rows(" |..>", MAP_ROWS);
-        learn.colours = Some(vec!["7".repeat(COLS); MAP_ROWS]);
-        assert!(matches!(
-            check(&learn),
-            Ok(Checked::Learn { rows, colours }) if rows.len() == MAP_ROWS && colours.len() == MAP_ROWS
-        ));
-        // A request that tells of every square fits a request line.
-        learn.rows = rows(&"\\".repeat(COLS), MAP_ROWS);
-        let line =
-            serde_json::json!({"cmd": "learn", "rows": learn.rows, "colours": learn.colours});
-        let line = line.to_string();
-        assert_eq!(parse_request(line.as_bytes()).unwrap(), learn);
-        // The colour under a square that tells nothing is not read.
-        learn.rows = rows(" |..>", MAP_ROWS);
-        learn.colours = rows("x3bf0", MAP_ROWS);
-        assert!(check(&learn).is_ok());
-        for colours in [" g777", " F777", " 7"] {
-            learn.colours = rows(colours, MAP_ROWS);
-            let refused = check(&learn).unwrap_err();
-            assert!(refused.contains("colour digit"), "{colours}: {refused}");
-        }
-        for (told, colours) in [
-            (rows(" |..>", MAP_ROWS - 1), rows("77777", MAP_ROWS)),
-            (rows(" |..>", MAP_ROWS), rows("77777", MAP_ROWS + 1)),
-            (rows(" |..>", MAP_ROWS), None),
-            (
-                Some(vec![" |..>".to_owned(); MAP_ROWS]),
-                rows("77777", MAP_ROWS),
-            ),
-            (rows(" |.\u{b7}>", MAP_ROWS), rows("77777", MAP_ROWS)),
-        ] {
-            learn.rows = told;
-            learn.colours = colours;
-            let refused = check(&learn).unwrap_err();
-            assert!(refused.contains("21 rows and 21 colours"), "{refused}");
-        }
-        learn.near = Some(3);
-        assert_eq!(
-            check(&learn).unwrap_err(),
-            "learn takes only rows and colours"
-        );
-        let mut go = request(Cmd::Go);
-        go.target = Some(">".to_owned());
-        go.rows = rows("", MAP_ROWS);
-        assert_eq!(
-            check(&go).unwrap_err(),
-            "go takes only target, ground, near, avoid and names"
-        );
     }
 
     #[test]
@@ -693,7 +531,7 @@ mod tests {
         assert!(matches!(
             check(&go),
             Ok(Checked::Go {
-                target: "23,3",
+                target: Pos { y: 3, x: 23 },
                 ground: Ground::Dry,
                 near: None,
                 ..
@@ -705,8 +543,9 @@ mod tests {
         }
         go.target = None;
         assert!(check(&go).is_err());
-        go.target = Some("x".repeat(TARGET_MAX + 1));
+        go.target = Some("99,1".to_owned());
         assert!(check(&go).is_err());
+        go.target = Some("1,1".to_owned());
         go.count = Some(1);
         assert_eq!(
             check(&go).unwrap_err(),

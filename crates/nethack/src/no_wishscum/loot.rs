@@ -274,6 +274,9 @@ impl State {
         if self.hero.load > Load::Burdened {
             return None;
         }
+        // A better weapon, armor, an instrument or something to dig with.
+        const DEAR: u32 = 40;
+        let choosy = self.choosy();
         // What a keeper watches over is not free.
         let keeper = self.around.nearest(Species::SHOPKEEPER, self.hero.at);
         let kept = |at: Square| level.shop(at) || keeper.is_some_and(|k| k.dist(at) <= 10);
@@ -284,11 +287,12 @@ impl State {
             .found
             .things
             .iter()
-            .filter(|(cell, _)| !self.found.left.contains(cell));
+            .filter(|(cell, _)| !self.found.left.contains(cell) && !self.found.dropped.contains(cell));
         let worth = new.filter_map(|(cell, what)| {
             let at = Square::of_cell((*cell).into());
             let kind = of(*what).filter(|k| !kept(at) || buys(*k));
             let worth = kind.map_or(0, |k| self.wants_kind(k));
+            let worth = if choosy && worth < DEAR { 0 } else { worth };
             let cost = ways
                 .cost(at)
                 .filter(|_| worth > 0 && level.terrain(at) != Terrain::Water)?;
@@ -340,7 +344,8 @@ impl State {
         if has("corpse") || has("statue") || has("boulder") || has("ring mail") && !has(" ring ") {
             return told(name).is_some_and(|k| k.class() == Class::Armor && self.wants_kind(k) > 0);
         }
-        WORDS.iter().any(|w| has(w)) || told(name).is_some_and(|k| self.wants_kind(k) > 0)
+        let any = WORDS.iter().any(|w| has(w)) && (!self.choosy() || has(" wand") || has(" ring") || has("amulet"));
+        any || told(name).is_some_and(|k| self.wants_kind(k) > 0)
     }
 }
 
@@ -831,6 +836,87 @@ async fn tip(c: &mut Game, at: Square) -> Result<(), Halt> {
         }
     }
     Ok(())
+}
+
+impl State {
+    /// Whether its pack has few letters left. One has 52, and a hero stood on the wand of wishing for a quarter of an hour with all of
+    /// them taken.
+    pub fn crowded(&self) -> bool {
+        const MOST: usize = 47;
+        self.letters() > MOST
+    }
+
+    fn letters(&self) -> usize {
+        let lettered = |i: &&Item| i.letter.is_some_and(char::is_alphabetic);
+        self.pack.items.iter().filter(lettered).count()
+    }
+
+    /// Whether it takes up only what it needs most, so that it does not take up again what it dropped to make room.
+    fn choosy(&self) -> bool {
+        const FEW: usize = 42;
+        self.letters() > FEW
+    }
+
+    /// How well it would do without a thing, 0 for one that it had better keep.
+    fn junk(&self, i: &Item) -> i64 {
+        let held = i.on() || i.worn.has(Worn::WIELDED) || kept(self, i) || i.smoky() || i.artifact.is_some();
+        let mine = self.granter().is_some_and(|w| w.id == i.id) || self.weapon().is_some_and(|w| w.id == i.id);
+        if held || mine || self.shoots(i.kind) || i.kind.digs() || plays(i) || i.candle() {
+            return 0;
+        }
+        const IDLE: [&str; 8] = [
+            "light",
+            "nothing",
+            "enlightenment",
+            "probing",
+            "make invisible",
+            "undead turning",
+            "speed monster",
+            "secret door detection",
+        ];
+        let twin = self
+            .pack
+            .items
+            .iter()
+            .any(|o| o.id < i.id && o.kind == i.kind && o.look == i.look);
+        match i.kind.class() {
+            Class::Gem | Class::Other => 9,
+            Class::Weapon | Class::Armor | Class::Spellbook => 8,
+            Class::Tool if self.wants_kind(i.kind) == 0 && i.contents.is_empty() => 8,
+            Class::Wand if i.kind == Kind::WAN_DIGGING => 0,
+            Class::Wand if i.spe <= 0 || IDLE.iter().any(|w| i.name.contains(w)) => 7,
+            Class::Potion | Class::Scroll if self.found.tried.contains(&i.id) => 6,
+            Class::Ring | Class::Amulet => 5,
+            Class::Potion | Class::Scroll if i.kind.is_unknown() => 4,
+            Class::Food if i.kind.info().weight <= 5 => 3,
+            _ if twin => 2,
+            _ => 0,
+        }
+    }
+}
+
+/// Drops what it can best do without, where its pack has few letters left. Says whether it did.
+pub async fn thin(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    if !s.crowded() || s.pressed(1) || s.in_shop() || s.hero.polymorphed || s.view.prompt.is_some() {
+        return Ok(false);
+    }
+    let junk = s.pack.items.iter().filter(|i| i.letter.is_some() && s.junk(i) > 0);
+    let Some(i) = junk.max_by_key(|i| (s.junk(i), i.weight())) else {
+        return Ok(false);
+    };
+    let Some(l) = i.letter else { return Ok(false) };
+    tracing::info!(name = %i.name, "it makes room in its pack");
+    let turn = s.hero.turn;
+    let at = s.hero.at.cell() as u16;
+    g.keys(if i.count > 1 {
+        format!(r"d{}{l}\e", i.count)
+    } else {
+        format!(r"d{l}\e")
+    })
+    .await?;
+    g.state.found.dropped.insert(at);
+    Ok(g.state.hero.turn > turn)
 }
 
 /// Drops what only weighs it down, once it goes slower for it. Says whether it did.

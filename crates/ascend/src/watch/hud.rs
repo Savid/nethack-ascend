@@ -37,7 +37,8 @@ fn big(c: &mut Canvas, x: usize, y: usize, text: &str, ink: Rgb) -> usize {
     x + width(text)
 }
 
-pub fn draw(c: &mut Canvas, story: &Story, shades: Shades, gauge: Option<f32>) {
+/// `signs` says in a line what is what in the picture.
+pub fn draw(c: &mut Canvas, story: &Story, shades: Shades, gauge: Option<f32>, signs: &str) {
     let (w, h) = (c.w, c.h);
     // Once all is won it goes, for the picture of that to come.
     let gone = story.won.map_or(0.0, |won| (story.now - won) * 4.0);
@@ -62,7 +63,7 @@ pub fn draw(c: &mut Canvas, story: &Story, shades: Shades, gauge: Option<f32>) {
         let new = |ink: Rgb| GROUND.toward(ink, 0.3 + (story.now - since) * 4.0);
         let tries = match said {
             words::RESTORED => "The game goes on from a copy put aside earlier",
-            _ if story.hero.rules.copies => "Many copies try it at once, the best one goes on",
+            _ if story.hero.rules.copies => signs,
             _ => "One hero, one life",
         };
         over(c, 2, h - 2, said.0, new(GAME), true);

@@ -28,9 +28,14 @@ fn front(group: i32) {
 
 /// Takes the terminal's Ctrl-C from the game, which is held, for whoever plays on.
 pub fn take_front() {
-    // SAFETY: it takes nothing and cannot fail.
+    // SAFETY: the calls take plain values. In a sandbox its group may be one from outside, which has no number and cannot be in front.
     #[allow(unsafe_code)]
-    front(unsafe { libc::getpgrp() });
+    front(unsafe {
+        if libc::getpgrp() == 0 {
+            libc::setpgid(0, 0);
+        }
+        libc::getpgrp()
+    });
 }
 
 /// Whether this process has a terminal of its own that a game fits in.
@@ -49,7 +54,14 @@ pub fn open(command: &[String]) -> Error {
 }
 
 fn failed(name: &str, e: &Error) -> Error {
-    Error::new(e.kind(), format!("{name} does not start: {e}"))
+    Error::other(match e.kind() {
+        ErrorKind::NotFound => {
+            format!(
+                "there is no program {name}. `ascend` alone plays its own NetHack, and `ascend --help` lists the options"
+            )
+        }
+        _ => format!("{name} does not start: {e}"),
+    })
 }
 
 /// A game that is a child of this process, in a group of its own.
@@ -97,8 +109,8 @@ impl Child {
     }
 
     /// Lets the game begin, has another process of this program win it with `options`, and stays until it is left: by the player, or
-    /// with `finish` by itself once it is won. One that ascend itself keeps, which `keeps` says, ends if it is not won too.
-    pub fn play(self, options: &[String], finish: bool, keeps: bool) -> Result<()> {
+    /// with `finish` by itself once it is won. One that ascend itself keeps, which `keeps` says, ends if it is not won too: false then.
+    pub fn play(self, options: &[String], finish: bool, keeps: bool) -> Result<bool> {
         let deaf = [libc::SIGINT, libc::SIGQUIT, libc::SIGTSTP];
         deaf.iter().for_each(|s| handle(*s, libc::SIG_IGN));
         self.resume();
@@ -107,23 +119,27 @@ impl Child {
             system::lets_in(self.pid, std::process::id().into())?;
         }
         fits(Path::new(TTY))?;
-        let (mut told, mut log, mut kept_out) = (Vec::new(), None, None);
+        let (mut told, mut log) = (Vec::new(), None);
         let ended = loop {
             if let Some(status) = self.waited(libc::WNOHANG)? {
-                if let Some(e) = kept_out {
-                    told = format!("ascend: the game keeps others out ({e}), so nobody helped you\n").into();
-                }
                 break status;
             }
-            match self.game(&mut kept_out) {
-                Some(game) => {
+            match self.game() {
+                Ok(Some(game)) => {
                     log = Log::of(game).ok();
+                    system::buries(game, self.pid);
                     let won;
                     (told, won) = win(game, options)?;
                     if !won && keeps {
                         self.quit(game)?;
                         std::io::stderr().write_all(&told)?;
-                        return Err(Error::other("that game is gone. Call it again for another"));
+                        return Ok(false);
+                    }
+                    if !won {
+                        // It is read again once the game has ended, but nobody should have to guess till then.
+                        let why = String::from_utf8_lossy(&told);
+                        let why: String = why.lines().last().unwrap_or_default().chars().take(79).collect();
+                        let _ = watch::give_back(Path::new(TTY), format!("\x1b7\x1b[H\x1b[K{why}\x1b8").as_bytes());
                     }
                     // What ended the winner was meant for the game too, which was not in front.
                     let told = TOLD.load(Relaxed);
@@ -133,7 +149,18 @@ impl Child {
                     }
                     break self.ended()?;
                 }
-                None => std::thread::sleep(POLL),
+                Ok(None) => std::thread::sleep(POLL),
+                Err(_) => {
+                    // It saves what it may have restored.
+                    hang_up(self.pid);
+                    self.ended()?;
+                    self.tidy()?;
+                    return Err(Error::other(
+                        "this NetHack plays as another user or group than you, as those of most Linux systems do, and only root may \
+                         look into it. `ascend` alone wins the same game. Or start yours without ascend, and in another terminal: \
+                         sudo ascend --attach. That is for NetHack 5.0, and many systems still have 3.6",
+                    ));
+                }
             }
         };
         if TOLD.load(Relaxed) || ended.signal().is_some() {
@@ -158,15 +185,20 @@ impl Child {
         if told.is_empty() && !ended.success() {
             return Err(Error::other(format!("the game ended: {ended}")));
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Ends the game, whose process is `game`, where it stands, with nothing saved, and leaves the terminal as it was before.
     #[allow(unsafe_code)]
     fn quit(&self, game: i32) -> Result<()> {
         let play = folder(game);
-        // SAFETY: the calls take plain values. Its wrapper, if it has one, is in its group.
-        unsafe { libc::kill(-libc::getpgid(self.pid), libc::SIGKILL) };
+        // SAFETY: the calls take plain values. Its wrapper, if it has one, is in its group. One that has ended may have none.
+        unsafe {
+            let group = libc::getpgid(self.pid);
+            if group > 1 {
+                libc::kill(-group, libc::SIGKILL);
+            }
+        }
         self.waited(0)?;
         // One that has ended by itself has no folder any more, and the next game removes what it left.
         let _ = play.and_then(|play| erase(&play, |pid| pid == game));
@@ -180,22 +212,21 @@ impl Child {
         // SAFETY: the settings are those the terminal had.
         unsafe { libc::tcsetattr(0, libc::TCSANOW, &self.was) };
         sys::forget_keys(&std::io::stdin());
-        watch::give_back(Path::new(TTY), LEAVES)
+        watch::give_back(Path::new(TTY), LEAVES.as_bytes())
     }
 
-    /// The game's process, whatever its name is, once it has begun. That may be one that its wrapper started, and so may others that
-    /// may not be looked into, which `kept_out` tells of.
-    fn game(&self, kept_out: &mut Option<Error>) -> Option<i32> {
-        let mut own = processes().filter(|pid| self.leads_to(*pid));
-        own.find(|pid| {
-            begun(*pid).unwrap_or_else(|e| {
+    /// The game's process, whatever its name is, once it has begun. That may be one that its wrapper started. An error if it may not be
+    /// looked into.
+    fn game(&self) -> Result<Option<i32>> {
+        for pid in processes().filter(|pid| self.leads_to(*pid)) {
+            match begun(pid) {
+                Ok(true) => return Ok(Some(pid)),
+                Err(e) if e.kind() == ErrorKind::PermissionDenied => return Err(e),
                 // Any other has ended since, or has yet to begin.
-                if e.kind() == ErrorKind::PermissionDenied {
-                    *kept_out = Some(e);
-                }
-                false
-            })
-        })
+                _ => {}
+            }
+        }
+        Ok(None)
     }
 
     /// Whether `pid` is the game, or one its wrapper started.
@@ -264,10 +295,12 @@ impl Log {
         // The game wrote it as it ended. Others may have ended in other terminals before.
         let line = all.get(self.was..)?.lines().next_back()?;
         let fields = || line.split('\t').filter_map(|field| field.split_once('='));
-        let told = ["death", "points", "turns", "wish_cnt"];
-        let told = told.iter().filter_map(|name| fields().find(|(key, _)| key == name));
-        let told: Vec<String> = told.map(|(key, value)| format!("{key}={value}")).collect();
-        Some(format!("NetHack's own log: {}", told.join(" ")))
+        let is = |name| fields().find(|(key, _)| *key == name).map(|(_, value)| value);
+        let (points, turns, wishes) = (is("points")?, is("turns")?, is("wish_cnt")?);
+        Some(format!(
+            "NetHack's own log: {}, {points} points, {turns} turns, {wishes} wishes",
+            is("death")?
+        ))
     }
 }
 
@@ -296,8 +329,11 @@ fn handle(signal: i32, how: libc::sighandler_t) {
 
 #[allow(unsafe_code)]
 fn stop() {
+    // Linux lets nobody be stopped by this one who has no shell to go on by, as after `xterm -e`.
+    handle(libc::SIGTSTP, libc::SIG_DFL);
     // SAFETY: it only stops this process until its shell lets it go on.
-    unsafe { libc::raise(libc::SIGSTOP) };
+    unsafe { libc::raise(libc::SIGTSTP) };
+    handle(libc::SIGTSTP, libc::SIG_IGN);
 }
 
 /// The process that wins the game, while there is one.
@@ -407,11 +443,19 @@ fn win(game: i32, options: &[String]) -> Result<(Vec<u8>, bool)> {
         .stderr(Stdio::piped())
         .spawn()?;
     WINNER.store(playing.id() as i32, Relaxed);
+    if TOLD.load(Relaxed) {
+        // It came as nobody played yet.
+        // SAFETY: it takes plain values.
+        #[allow(unsafe_code)]
+        unsafe {
+            libc::kill(playing.id() as i32, libc::SIGINT)
+        };
+    }
     let done = playing.wait_with_output();
     WINNER.store(0, Relaxed);
     let done = done?;
     // However it ended, the terminal is as it was.
-    let _ = watch::give_back(Path::new(TTY), watch::RESET);
+    let _ = watch::give_back(Path::new(TTY), watch::RESET.as_bytes());
     let mut told = done.stdout;
     told.extend(done.stderr);
     // It may not have come to hear Ctrl-C itself.
@@ -420,7 +464,7 @@ fn win(game: i32, options: &[String]) -> Result<(Vec<u8>, bool)> {
     }
     if done.status.signal() == Some(libc::SIGKILL) {
         Games::sweep();
-        told.extend(b"ascend: something killed it, as Linux does where memory runs out\n");
+        told.extend(b"ascend: something killed it, as Linux does where memory runs out: it needs up to 1 GB\n");
     }
     Ok((told, done.status.success()))
 }

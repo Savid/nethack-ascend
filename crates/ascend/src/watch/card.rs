@@ -6,7 +6,7 @@ use super::canvas::{Area, Canvas};
 use super::ink::{DEAD, FAINT, GAME, GROUND, SOFT, TEXT};
 use super::parts::{count, route};
 use super::story::Story;
-use super::words::{how, plain, who};
+use super::words::{how, plain};
 
 const W: usize = 80;
 /// Where what each line tells begins.
@@ -47,7 +47,13 @@ pub fn won(story: &Story, h: usize) -> Canvas {
     c.frame(0, 0, W, c.h, GAME.toward(GROUND, 0.45));
     let at = c.bold(x, 0, " ★ WON ", GAME);
     c.bold(at, 0, &format!("in {took:.1} seconds "), TEXT);
-    c.bold(x, 1, &who(story), TEXT);
+    // How long it took stands above.
+    c.bold(
+        x,
+        1,
+        &format!("A {} carried the Amulet to the gods.", story.hero.is),
+        TEXT,
+    );
     route(&mut c, Area::new(x, 2, w, 8), story);
 
     for (y, (name, text)) in (10..).zip(lines) {
@@ -75,7 +81,8 @@ pub fn lost(story: &Story) -> Canvas {
     } else {
         lines.push(how(story));
     }
-    if let Some((cause, n)) = story.causes.iter().max_by_key(|(_, n)| *n) {
+    let cause = story.causes.iter().max_by_key(|(_, n)| *n);
+    if let Some((cause, n)) = cause.filter(|(_, n)| 2 * *n > story.died) {
         let what = if story.died == 1 { "it was" } else { "most of them were" };
         lines.push(format!("{what} killed by {cause} ({n})"));
     }

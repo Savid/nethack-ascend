@@ -18,9 +18,13 @@ for i in range(count):
     began, last = time.time(), b""
     while True:
         try:
-            last = (last + os.read(tty, 65536))[-4000:]
+            read = os.read(tty, 65536)
         except OSError:
             break
+        if not read:
+            # The end, as a Mac tells of it.
+            break
+        last = (last + read)[-4000:]
     os.waitpid(pid, 0)
     os.close(tty)
     text = last.decode(errors="replace")

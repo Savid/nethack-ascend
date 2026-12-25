@@ -7,12 +7,14 @@ use super::pack::entry;
 use super::peek::Peek;
 
 /// Those that are on or off.
-const SWITCHES: [(&str, bool); 11] = [
+const SWITCHES: [(&str, bool); 13] = [
     // Without the turn on the status line nothing can be followed.
     ("time", true),
     ("color", true),
     ("hilite_pet", true),
     ("fixinv", true),
+    ("sortpack", true),
+    ("force_invmenu", false),
     ("autodescribe", false),
     ("autopickup", false),
     ("tips", false),
@@ -28,6 +30,27 @@ const CONDITIONS: [&str; 4] = ["cond_held", "cond_paralyzed", "cond_trap", "cond
 const FIELDS: &str = "status condition fields";
 /// More pages than either menu has.
 const PAGES: usize = 12;
+
+/// The option, as a file of options has it, that keeps the screen or the keys from being those the rules know. It takes the player to change it.
+pub fn unfit<W: Wire>(peek: &mut Peek<W>) -> Option<String> {
+    let menu = peek.read(b"mO");
+    let mut all = menu.iter().filter_map(|line| entry(line.trim())?.1.split_once('['));
+    let odd = all.find(|(name, value)| match name.trim() {
+        "number_pad" => !value.starts_with("0="),
+        "menustyle" => !value.starts_with("full"),
+        "statuslines" => !value.starts_with('2'),
+        "symset" => !value.starts_with("default"),
+        "pickup_burden" => value.starts_with("unencumbered"),
+        _ => false,
+    });
+    odd.map(|(name, value)| {
+        format!(
+            "{}:{}",
+            name.trim(),
+            value.split([',', '=', ']']).next().unwrap_or(value)
+        )
+    })
+}
 
 /// Sets what is not as it must be.
 pub fn set<W: Wire>(peek: &mut Peek<W>) {

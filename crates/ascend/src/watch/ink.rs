@@ -6,7 +6,7 @@ use super::story::Fate;
 pub const GROUND: Rgb = Rgb(11, 13, 20);
 pub const TEXT: Rgb = Rgb(214, 220, 234);
 pub const SOFT: Rgb = Rgb(132, 141, 168);
-pub const FAINT: Rgb = Rgb(82, 91, 118);
+pub const FAINT: Rgb = Rgb(104, 114, 144);
 pub const LINE: Rgb = Rgb(48, 55, 76);
 /// The game itself, and any copy it went on as.
 pub const GAME: Rgb = Rgb(255, 196, 77);

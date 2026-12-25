@@ -19,7 +19,7 @@ use crate::moves::{heal, mend, walk, walk_to, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::{Item, State};
+use crate::state::{Item, State, Worn};
 use crate::text::Conditions;
 
 /// What it did about the drawbridge.
@@ -919,6 +919,39 @@ async fn rush(c: &mut Game, castle: Castle, to: Square) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Drops what it can best do without till the pack has a letter for the wand and for what that grants. A real hero stood over the wand for
+/// a quarter of an hour, with something at each of its 52 letters.
+async fn make_room(g: &mut Game) -> Result<(), Halt> {
+    const FULL: usize = 52;
+    const FREE: usize = 3;
+    for _ in 0..FREE {
+        let s = &g.state;
+        let lettered = |i: &&Item| i.letter.is_some_and(|l| l.is_ascii_alphabetic());
+        if s.pack.items.iter().filter(lettered).count() + FREE <= FULL {
+            break;
+        }
+        let best = s.weapon().map(|w| w.id);
+        let spare = |i: &&Item| {
+            let kept = i.on() || i.worn.has(Worn::WIELDED) || i.kind.digs() || loot::plays(i) || Some(i.id) == best;
+            !kept && i.kind.class() != Class::Food && i.contents.is_empty() && i.kind != Kind::UNICORN_HORN
+        };
+        let rank = |i: &&Item| match i.kind.class() {
+            Class::Gem => 0,
+            Class::Weapon | Class::Armor | Class::Spellbook => 1,
+            Class::Scroll | Class::Potion if i.kind.is_unknown() => 2,
+            Class::Wand if i.spe == 0 => 3,
+            Class::Scroll | Class::Potion | Class::Tool => 4,
+            _ => 5,
+        };
+        let all = s.pack.items.iter().filter(lettered).filter(spare);
+        let Some(l) = all.min_by_key(rank).and_then(|i| i.letter) else {
+            break;
+        };
+        g.keys(format!(r"d{l}\e")).await?;
+    }
+    Ok(())
+}
+
 /// Forces the chest underfoot and takes the wand out of it, or off the floor where the chest broke. Its look is new to the hero,
 /// but there is no other in there.
 async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
@@ -939,6 +972,9 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
                 g.state.found.bridge.empty.push(tower);
             }
             return Ok(());
+        }
+        if lies {
+            make_room(g).await?;
         }
         // Tipped over it gives up what it holds to one whose hands are not free too.
         g.keys(if lies { "," } else { r"#tip\r" }).await?;

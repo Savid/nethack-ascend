@@ -11,24 +11,38 @@ NetHack as it's played, its copies, and how far there is to go. Your terminal ha
 | `./ascend --pick` | You choose the hero |
 | `./ascend --help` | All options |
 
-Enter changes to the next theme at any moment, and Ctrl-C stops it.
+Enter changes to the next theme at any moment, and Ctrl-C stops it. A win takes up to 1 GB of memory while it lasts, and longer than 20
+seconds on fewer than 4 cores.
+
+If the picture is torn, your terminal draws some signs two cells wide. `LC_ALL=C ./ascend` does without them.
 
 ## A game of your own
 
 `./ascend nethack` starts your own NetHack 5.0 and wins it. `./ascend --attach` takes over one that already runs in another terminal. Once
 it's won, the end is yours to read. If you press Ctrl-C, your game goes on from where it was taken over.
 
-- It needs NetHack 5.0. Many systems still have 3.6.
-- It can't play with these options: `number_pad`, drawn symbols such as DECgraphics, `menustyle:traditional` or `partial`,
-  `statuslines:3`, `force_invmenu` and `!sortpack`.
+- It needs NetHack 5.0, one you built or Homebrew's. Many systems still have 3.6.
+- Linux packages of 5.0 run as a group of their own, and only root may look into them. On Arch, start `nethack` by itself, and then
+  `sudo ./ascend --attach` in another terminal. Those of Fedora and Alpine can't be taken over.
+- It can't play with every option, `number_pad` and DECgraphics among them, and says so. It can't tell when your own `SYMBOLS` or `BIND`
+  lines are in its way.
+- A hero who is already in Gehennom is often not won.
+- NetHack writes the win into its record like any other. It's `ascend`'s win, so please don't enter it anywhere.
 - `--finish` ends the game for you once it's won.
 - On a Mac, `--attach` only takes over a game that was started with `./ascend --open nethack`.
 - It can't play on a public server, because the game runs on another machine there.
 
+## Why the hero scribbles in the dust
+
+NetHack takes its dice from one long row, and copies of one moment all stand at the same place in it. So each copy first uses up a few: it
+writes in the dust, or it wishes for "5 wet wet wet blessed smoky potions". Speedrunners call that luck manipulation. No copy sees the dice,
+only what comes of them.
+
 ## One life
 
 `./ascend --rules one-life` plays without copies, saves or fishing for wishes. No hero has won that way yet. Most die within seconds, so
-you see it slowed down, in a minute at most, and Space shows it faster. The time on the screen is the real one.
+you see it slowed down, in about a minute, and Space shows it faster. The time on the screen is the real one.
+With a game of your own it plays a copy: when the hero dies, your game still stands where it was.
 
 ## No wishscum
 
@@ -38,17 +52,20 @@ that takes most of half an hour. Give it time with `--minutes 30`.
 
 ## When a game gets stuck
 
-It gives up after 5 minutes, or when you press Ctrl-C. Then it tells you where to find `not-won.txt`, a short file that says
-where the hero got stuck and what the copies tried. There's nothing about you in it. If you open an issue, please paste it there.
+It gives up after 5 minutes, or sooner if the hero gets nowhere, and tells you where to find `not-won.txt`. That's a short file about where
+the hero got stuck and what the copies tried. There's nothing about you in it. If you open an issue, please paste it there.
 
 ## Windows
 
 Run `wsl --install -d Ubuntu-24.04` once, and then the two lines inside it.
 
-## What it keeps and what it asks
+## What it keeps
 
 `get.sh` only downloads the file for your machine. You can also take it from
 [the releases](https://github.com/Savid/nethack-ascend/releases) yourself. The checksums are in `SHA256SUMS` there.
 
-NetHack 5.0.1 is inside the file. `ascend` keeps it in `~/.local/share/ascend`, apart from any other you have. The only thing it looks up
-online is whether nethack.org has a newer NetHack.
+NetHack 5.0.1 is inside the file. `ascend` keeps it in `~/.local/share/ascend`, apart from any other you have, and looks nothing up online.
+To remove it all, delete `ascend` and that folder.
+
+`cargo build --release` builds it from source. That one fetches and builds NetHack when it first starts, which takes `make`, a C compiler and
+the headers of ncurses. `scripts/release` shows how to put a NetHack inside.

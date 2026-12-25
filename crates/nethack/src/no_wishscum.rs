@@ -110,6 +110,9 @@ pub struct Notes {
     /// How many turns the ground about each square was searched in vain, in the game and its copies.
     #[serde(skip)]
     pub searched: Vec<u8>,
+    /// Where it dropped what it had no room for.
+    #[serde(skip)]
+    pub dropped: BTreeSet<u16>,
     /// Where it has been to see whether what lies there hides stairs.
     #[serde(skip)]
     pub lifted: BTreeSet<u16>,
@@ -177,6 +180,7 @@ impl Notes {
     pub fn lies(&mut self, place: Place, whole: bool, bare: &[Square], top: &[Run]) {
         if self.at != place {
             self.lifted.clear();
+            self.dropped.clear();
             self.changes = None;
         }
         if self.at != place || whole {
