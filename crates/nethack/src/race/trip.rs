@@ -19,7 +19,7 @@ use crate::state::State;
 type Run = Archive<State>;
 
 /// How long a trip may get no further, and how long it may stand 20 floors down without what the next walls ask for.
-const PATIENCE: Duration = Duration::from_secs(240);
+const PATIENCE: Duration = Duration::from_secs(120);
 const LACKING: Duration = Duration::from_secs(60);
 /// The level that a hero comes to with all it needs from there to the Castle.
 const GATE: u8 = 20;
@@ -32,6 +32,10 @@ pub struct Trip {
     pub nth: u16,
     /// The point it began from.
     start: u32,
+    /// Whether it comes to the Castle no more before the level that the Quest asks for: the line before it had what opens the Castle, and
+    /// did not get in. From that level on 16 of 19 did, and 33 of 50 on the tenth or eleventh.
+    #[serde(default)]
+    pub grows: bool,
 }
 
 /// Whether a point is one that a game on `trip` may go on from.
@@ -97,7 +101,13 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     } else {
         "it gets no further"
     };
-    Some((start, Trip { nth, start: start.0 }, format!("trip {nth}: {why}")))
+    let wand = g.state.reached.contains(&Goal::Wand);
+    let to = Trip {
+        nth,
+        start: start.0,
+        grows: !wand && !g.state.reached.contains(&Goal::Xl) && g.state.at_castle() && g.state.plays(),
+    };
+    Some((start, to, format!("trip {nth}: {why}")))
 }
 
 /// The best save to begin the `nth` trip from.
@@ -112,12 +122,13 @@ fn begin(run: &Run, nth: u16, lacks: bool) -> Option<PointId> {
         .filter(|(_, p)| p.stage == Kept::Ready && p.state.fit() && p.state.dying().is_none());
     let ready: Vec<(PointId, &State)> = ready.map(|(id, p)| (*id, &*p.state)).collect();
     // What a line won it may win again: it goes back to before its last goal first, twice, then to before the one that came ahead of that.
+    // Without the Castle's wand it does not: heroes went back into the Quest, which they had not got out of with the Bell.
     let most = run.points.values().map(|p| p.state.reached.len()).max().unwrap_or(0);
     let first = run.points.values().filter(|p| p.state.reached.len() == most);
     let since = nth.saturating_sub(first.map(|p| p.state.found.trip.nth).min().unwrap_or(0));
     let goals = most
         .checked_sub(usize::from(since).div_ceil(2))
-        .filter(|_| !lacks && most > 0);
+        .filter(|_| !lacks && most > 0 && run.points.values().any(|p| p.state.reached.contains(&Goal::Wand)));
     let before = ready
         .iter()
         .filter(|(_, s)| goals.is_some_and(|most| s.reached.len() <= most));

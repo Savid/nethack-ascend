@@ -364,6 +364,8 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
         {
             let mut restore = record.begin(point, &run.points[&point], None);
             restore.state.found.trip = to;
+            // Who stood in the Quest without the Castle's wand goes for that first.
+            restore.state.found.quits |= g.state.found.quested.is_some() && !g.state.reached.contains(&Goal::Wand);
             out.push(Move {
                 seat: g.seat,
                 why,
