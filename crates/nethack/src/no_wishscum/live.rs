@@ -215,7 +215,8 @@ impl State {
     /// from the Castle for the Bell dug itself all the way down again.
     fn fetches(&self) -> bool {
         let portal = self.dungeon.way_into(Branch::Quest).map(|(from, _)| from.level);
-        let below = portal.is_none_or(|p| self.hero.place.level >= p);
+        // Its leader calls on the portal's level, which is the 16th at the most (`dungeon.lua`).
+        let below = self.hero.place.level >= portal.unwrap_or(16);
         self.reached.contains(&Goal::Wand) && self.quests() && !self.strands() && below
     }
 
@@ -266,7 +267,9 @@ impl State {
         const VAIN: u8 = 12;
         let way = self.dungeon.way_into(Branch::Mines).map(|(from, _)| from);
         let barred = way.is_some_and(|from| self.been(from).dry > VAIN && !self.shut(from));
-        friends && self.digs() && clad || barred || self.found.levels.iter().any(far)
+        // Nor does one that has the Castle's wand look for gear there: a Tourist stood in them for 13,000 turns on his way to the Quest.
+        let past = self.reached.contains(&Goal::Wand);
+        past || friends && self.digs() && clad || barred || self.found.levels.iter().any(far)
     }
 
     /// Whether it is up to a depth: by its level, for which good armor stands in a little where it has the HP.
@@ -1011,6 +1014,11 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
         return g.play(Request::search(3)).await;
     };
     let (worth, steps) = best.out.unwrap_or_default();
+    // On the way up it is a body for no charge, of the kind that it asks for.
+    if changes.is_some() && before.pack.relics().amulet && before.chooses() && !before.hero.polymorphed {
+        g.state.found.changes = changes;
+        return Ok(());
+    }
     // A trap that changes a hero bursts what it wears.
     if let Some(at) = changes.filter(|at| !before.found.left.contains(&(at.cell() as u16))) {
         if loot::undressed(g, at).await? {

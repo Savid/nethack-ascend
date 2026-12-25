@@ -243,6 +243,10 @@ fn toll(before: &State, now: &State) -> Option<i64> {
         };
         let bodies = |s: &State| i64::from(s.pack.charges(Kind::WAN_POLYMORPH));
         cost += 8 * (bodies(before) - bodies(now)).max(0);
+        // Who stands beside it on the stairs comes along: a lich of Dlvl 29 killed heroes in the Valley.
+        if now.depth() < before.depth() {
+            cost += 25 * now.foes_in(1).count() as i64;
+        }
         let hops = |s: &State| i64::from(s.pack.charges(Kind::WAN_TELEPORTATION));
         cost += 4 * (hops(before) - hops(now)).max(0);
     }

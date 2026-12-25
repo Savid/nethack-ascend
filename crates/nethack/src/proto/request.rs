@@ -104,12 +104,15 @@ pub const WAIT: &str = r"m.\e";
 /// A wait of one turn that finds what is hidden beside the hero.
 const SEARCH: &str = r"ms\e";
 
+/// What a demon lord asks who came for his price. No keys written for something else reach it: an Escape is a refusal, and then he fights.
+pub const PRICE: &str = "How much will you offer?";
+
 impl Request {
     pub fn keys(keys: impl Into<String>) -> Request {
         Request::Send {
             keys: keys.into(),
             repeat: None,
-            guard: Vec::new(),
+            guard: vec![PRICE.to_owned()],
             at: Vec::new(),
         }
     }
@@ -133,7 +136,7 @@ impl Request {
         Request::Send {
             keys: keys.into(),
             repeat,
-            guard: Vec::new(),
+            guard: vec![PRICE.to_owned()],
             at: Vec::new(),
         }
     }
@@ -146,7 +149,7 @@ impl Request {
                 keys: SEARCH.to_owned(),
                 times: turns - 1,
             }),
-            guard: Vec::new(),
+            guard: vec![PRICE.to_owned()],
             at: Vec::new(),
         }
     }

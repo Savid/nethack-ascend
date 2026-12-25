@@ -477,8 +477,12 @@ fn zaps(s: &State, i: &Item, aim: Option<Aim>) -> Option<Refusal> {
     let down = matches!(aim, Some(Aim::Down));
     match (i.kind, aim) {
         (K::WAN_WISHING, _) => None,
-        // The Castle's bridge is worth the turns it takes to wrest one more from these.
-        (K::WAN_STRIKING | K::WAN_OPENING | K::WAN_POLYMORPH, _) if i.spe == 0 && s.ruleset.finds_gear => None,
+        // The Castle's bridge is worth the turns it takes to wrest one more from these, and so is the way out of a maze's closed part.
+        (K::WAN_STRIKING | K::WAN_OPENING | K::WAN_POLYMORPH | K::WAN_TELEPORTATION, _)
+            if i.spe == 0 && s.ruleset.finds_gear =>
+        {
+            None
+        }
         (kind, _) if i.spe <= 0 && kind != K::WAN_DIGGING => Some(Refusal::EmptyWand(i.name.clone())),
         // The ray goes on past each to whoever has the Amulet.
         (K::WAN_DEATH, Some(Aim::At(d))) if s.ruleset.finds_gear && beyond(s, d) => None,

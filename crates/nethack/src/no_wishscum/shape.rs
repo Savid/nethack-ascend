@@ -7,6 +7,7 @@ use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Square};
 use crate::kit::{Goal, XL};
+use crate::legs::climb;
 use crate::legs::vlad::DEEPEST;
 use crate::map::Terrain;
 use crate::map::route::{Reach, Way};
@@ -42,7 +43,9 @@ impl State {
         let l = self.pack.find(empty)?.letter?;
         // Few cross the Valley on foot.
         let valley = || self.dungeon.special("valley") == Some(self.hero.place) && self.chooses();
-        let due = || self.in_gehennom() && (self.wants_wings() || valley());
+        // Out of charges with the Amulet nothing else opens the closed parts of a maze: forty of a Valkyrie's games ended in one on Dlvl 30.
+        let climbs = || self.pack.relics().amulet && self.chooses();
+        let due = || self.in_gehennom() && (self.wants_wings() || valley() || climbs());
         (self.shifter().is_none() && !self.pressed(1) && !self.charges() && due()).then_some(l)
     }
 
@@ -514,6 +517,8 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
     }
     let form = match s.hero.form {
         Some(form @ (Form::Xorn | Form::Air)) => form,
+        // Wings do not get out of a maze's closed part, and rock is no wall to a xorn.
+        _ if s.pack.relics().amulet && s.in_gehennom() && !climb::open(s, Some(Form::Air)) => Form::Xorn,
         _ if s.pack.relics().amulet && s.in_gehennom() => Form::Air,
         _ => Form::Lich,
     };

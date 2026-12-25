@@ -5,5 +5,5 @@ pub mod request;
 pub mod seen;
 
 pub use reply::{Answer, Outcome, Unread, View};
-pub use request::{Ground, Request};
+pub use request::{Ground, PRICE, Request};
 pub use seen::Row;
