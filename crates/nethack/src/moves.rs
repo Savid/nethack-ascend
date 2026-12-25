@@ -19,6 +19,7 @@ use crate::legs::stock::{Buy, answer, asked, dig, gamble, round};
 use crate::look::{self, look_about, toward};
 use crate::map::route::{Reach, Way, drowns, route};
 use crate::map::{Door, Dungeon, Stairs, Terrain, TrapKind};
+use crate::no_wishscum::trek;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -1330,6 +1331,9 @@ pub async fn seek(
 /// 900 turns through a maze to its stairs, and was all but dead at them.
 pub async fn walk_to(g: &mut Game, to: i16) -> Result<(), Halt> {
     let last = |s: &State| s.dungeon.vibrating() == Some(s.hero.place);
+    if g.state.ruleset.finds_gear && g.state.in_branch(Branch::Gehennom) && !g.copy {
+        return Box::pin(trek::to(g, to)).await;
+    }
     while g.state.depth() != to {
         // No way leads on from the vibrating square before the invocation.
         if to > g.state.depth() && last(&g.state) {
@@ -1523,6 +1527,9 @@ fn aslant(s: &State) -> Option<Dir> {
 /// Walks to a square, afloat where only that leads there. Water and walls shut in the stairs to Vlad's Tower on one level, and
 /// a hero that would either float or dig stood before them for 300 turns.
 pub async fn cross(g: &mut Game, to: Square, what: &str) -> Result<(), Halt> {
+    if g.state.ruleset.finds_gear && g.state.in_gehennom() && !g.copy {
+        return Box::pin(trek::over(g, to)).await;
+    }
     float_to(g, to).await?;
     walk(g, to, what).await
 }

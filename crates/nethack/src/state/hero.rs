@@ -32,6 +32,9 @@ pub struct Hero {
     pub favor: Favor,
     /// Whether it wears another monster's form.
     pub polymorphed: bool,
+    /// Whether that form is one it chose, whose hands do all that its own do. It does not count as `polymorphed` then.
+    #[serde(default)]
+    pub lich: bool,
     /// Whether it has caught lycanthropy, which a prayer or holy water lifts.
     pub lycanthrope: bool,
     pub alignment: Alignment,
@@ -169,6 +172,7 @@ impl Default for Hero {
             conditions: Conditions::default(),
             favor: Favor::default(),
             polymorphed: false,
+            lich: false,
             lycanthrope: false,
             alignment: Alignment::Lawful,
             prayed: None,
@@ -215,11 +219,16 @@ impl Hero {
         self.feel(s.hp);
         self.hp_max = s.hp_max;
         self.ac = s.ac;
-        self.polymorphed = s.xl.is_none();
+        self.takes_form(s.xl.is_none());
         self.xl = s.xl.unwrap_or(self.xl);
         self.hunger = s.hunger;
         self.load = s.load;
         self.conditions = s.conditions;
+    }
+
+    pub(super) fn takes_form(&mut self, another: bool) {
+        self.lich &= another;
+        self.polymorphed = another && !self.lich;
     }
 
     pub(super) fn feel(&mut self, hp: i32) {

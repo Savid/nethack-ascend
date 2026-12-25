@@ -1,0 +1,375 @@
+//! From one level of Gehennom to the next with found gear alone. Each level is crossed in copies first: a hero that beats all that comes
+//! dies there, and one that is seen to be cut off goes another way.
+
+use std::time::Duration;
+
+use super::{brawl, flee, loot, shape};
+use crate::data::{Class, Kind};
+use crate::geom::{Place, Square};
+use crate::legs::stock::dig;
+use crate::look;
+use crate::map::route::{Reach, Way};
+use crate::map::{Level, Terrain};
+use crate::moves::{beside, mend};
+use crate::play::{Game, Halt, Stop};
+use crate::proto::Request;
+use crate::push::{advance, care, strike};
+use crate::scout::{Trail, scout};
+use crate::state::{Item, State};
+use crate::text::{Conditions, Load};
+
+const COPIES: usize = 32;
+/// The share of HP a copy drinks under.
+const LOW: i32 = 40;
+/// The moves a copy makes before the best of them is played.
+const MOVES: usize = 40;
+/// What a level counts in steps on which no way on was seen.
+const UNSEEN: u32 = 160;
+/// What each that stands about the hero does: where they fill the way, to beat one is a step on it.
+const CROWD: u32 = 5;
+/// What a dig counts in steps.
+const DIG: u32 = 8;
+
+/// Where a crossing leads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Aim {
+    Down,
+    Up,
+    /// A square of the level.
+    At(Square),
+}
+
+/// Goes to a level of this branch by its depth.
+pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
+    while g.state.depth() != depth {
+        let aim = if depth < g.state.depth() { Aim::Up } else { Aim::Down };
+        if aim == Aim::Down && g.state.dungeon.vibrating() == Some(g.state.hero.place) {
+            break;
+        }
+        cross(g, aim).await?;
+        // Each level it comes to is a moment to come back to, once the leg ends there.
+        if g.state.depth() != depth && g.state.dungeon.vibrating() != Some(g.state.hero.place) {
+            return Err(Stop::Alone.into());
+        }
+    }
+    Ok(())
+}
+
+/// Goes to a square of this level.
+pub async fn over(g: &mut Game, at: Square) -> Result<(), Halt> {
+    cross(g, Aim::At(at)).await
+}
+
+async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
+    let place = g.state.hero.place;
+    let mut stood = 0;
+    while !there(&g.state, place, aim) {
+        rest(g, stood > 0).await?;
+        if ways(&g.state, aim).is_empty() && !(aim == Aim::Down && digs(&g.state)) {
+            // The copies tell what they saw of it.
+            let _ = look::look_about(g, "the way on", move |s| !ways(s, aim).is_empty()).await;
+        }
+        if stood == 0 && stroll(g, place, aim).await? {
+            continue;
+        }
+        let from = (g.state.hero.place, g.state.hero.at);
+        let went = scout(g, COPIES, "a crossing", move |g, t| Box::pin(leave(g, t, aim))).await;
+        // What they saw of the level counts for the next of them: a way that is shut looks the nearest till somebody stood before it.
+        g.hear();
+        let left = ways(&g.state, aim).first().map(|w| far(&g.state, *w));
+        tracing::info!(?aim, ?went, at = ?g.state.hero.at, ?left, foes = %g.state.about(), text = %g.state.progress().summary, "a crossing");
+        match went {
+            Ok(_) => {}
+            // A river of lava parts many a maze. The stairs up from the level below end on its other side, or a fall there does.
+            Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && digs(&g.state) => {
+                tracing::info!("round by the level below");
+                rest(g, true).await?;
+                dig(g).await?;
+                return Err(Stop::Alone.into());
+            }
+            Err(Halt::Stopped(why)) if stood < 3 => {
+                g.play(Request::Look).await?;
+                tracing::info!(%why, view = %g.state.view.text, "no crossing");
+            }
+            Err(halt) => return Err(halt),
+        }
+        stood = if from == (g.state.hero.place, g.state.hero.at) {
+            stood + 1
+        } else {
+            0
+        };
+        if stood > 4 {
+            return Err(Stop::Stuck("a crossing".to_owned()).into());
+        }
+    }
+    Ok(())
+}
+
+impl State {
+    /// Whether nothing is near a hero that is hale enough to go on alone, or it is a lich, which little hurts. Copies cost many times what they save it there.
+    fn calm(&self) -> bool {
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let bold = self.hero.lich && !self.hero.below(60);
+        shown
+            && (bold || !self.hero.below(70) && !self.pressed(2))
+            && !self.hero.is(Conditions::ASTRAY)
+            && !self.weary()
+    }
+}
+
+/// Goes on by itself for as long as it is calm. Says whether it got anywhere.
+async fn stroll(g: &mut Game, place: Place, aim: Aim) -> Result<bool, Halt> {
+    let (at, turn) = (g.state.hero.at, g.state.hero.turn);
+    let mut idle = 0;
+    while g.state.calm() && idle < 2 && !there(&g.state, place, aim) {
+        let (here, now) = (g.state.hero.at, g.state.hero.turn);
+        let bores = aim == Aim::Down && digs(&g.state);
+        let went = match ways(&g.state, aim).first().copied() {
+            Some(way) if way == here => step_off(g, aim).await,
+            _ if bores => dig(g).await,
+            Some(way) => {
+                let on_foot = Way {
+                    secrets: true,
+                    ..g.state.way(&[])
+                };
+                match advance(g, way, on_foot, idle).await {
+                    // Known, with no way to it known yet.
+                    Err(Halt::Stopped(Stop::NoWay(_))) => {
+                        let goes = move |s: &State| far(s, way) < UNSEEN;
+                        explore(g, goes).await.map(|_| ())
+                    }
+                    went => went,
+                }
+            }
+            None => {
+                explore(g, |s| !ways(s, aim).is_empty()).await?;
+                Ok(())
+            }
+        };
+        match went {
+            Err(halt @ Halt::Stopped(Stop::Alone)) => return Err(halt),
+            Err(Halt::Stopped(_) | Halt::Refused(_)) => break,
+            went => went?,
+        }
+        idle = if (here, now) == (g.state.hero.at, g.state.hero.turn) {
+            idle + 1
+        } else {
+            0
+        };
+    }
+    Ok(there(&g.state, place, aim)
+        || (at, turn) != (g.state.hero.at, g.state.hero.turn) && g.state.hero.turn > turn + 5)
+}
+
+/// Looks the level over alone till something is `found`. What comes beside it is fought in copies. Says whether it was found.
+pub async fn explore(g: &mut Game, found: impl Fn(&State) -> bool) -> Result<bool, Halt> {
+    const ROUNDS: usize = 60;
+    const LONG: Duration = Duration::from_secs(10);
+    let (place, began) = (g.state.hero.place, g.clock.now());
+    let mut dry = 0;
+    for _ in 0..ROUNDS {
+        if g.past(began, LONG) {
+            return Err(Stop::Alone.into());
+        }
+        let s = &g.state;
+        let shown = s.view.prompt.is_none() && s.view.status.is_some();
+        if found(s) || !shown || s.hero.place != place || dry > 1 || s.hero.below(50) || s.hero.is(Conditions::ASTRAY) {
+            break;
+        }
+        if s.view.engulfed || s.foes_in(1).any(|m| !s.spare(m)) {
+            match brawl::out(g).await {
+                Err(Halt::Stopped(_)) => break,
+                fought => fought?,
+            }
+            continue;
+        }
+        let (at, turn) = (s.hero.at, s.hero.turn);
+        g.play(Request::Explore {
+            count: 30,
+            near: Some(1),
+        })
+        .await?;
+        dry = if (at, turn) == (g.state.hero.at, g.state.hero.turn) {
+            dry + 1
+        } else {
+            0
+        };
+    }
+    Ok(found(&g.state))
+}
+
+/// Takes the way on that it stands on.
+async fn step_off(g: &mut Game, aim: Aim) -> Result<(), Halt> {
+    g.keys(if aim == Aim::Up { "<" } else { ">" }).await?;
+    // The gate out of the Valley asks.
+    g.answer("sure you want to enter", "y").await.map(|_| ())
+}
+
+/// Whether the hero is where it went from `place` for.
+fn there(s: &State, place: Place, aim: Aim) -> bool {
+    s.hero.place != place || aim == Aim::At(s.hero.at)
+}
+
+/// Sees to the hero before it goes on: beats what has it cornered, and rests where nothing comes.
+async fn rest(g: &mut Game, barred: bool) -> Result<(), Halt> {
+    if !g.state.view.menu().is_empty() {
+        g.keys(r"\e").await?;
+    }
+    if shape::shift(g).await? {
+        return Ok(());
+    }
+    // Stressed, it climbs no stairs, and a lich is not strong.
+    while g.state.hero.load > Load::Free && loot::shed(g).await? {}
+    if g.state.hero.below(60) && !g.state.pressed(3) {
+        match mend(g, 85).await {
+            Err(Halt::Stopped(_)) => {}
+            done => done?,
+        }
+    }
+    let beside = g.state.foes_in(1).filter(|m| !g.state.spare(m)).count();
+    if beside > 0 && (barred || g.state.hero.below(40)) || beside > 2 {
+        match brawl::out(g).await {
+            Err(Halt::Stopped(_)) => {}
+            done => done?,
+        }
+    }
+    Ok(())
+}
+
+fn digs(s: &State) -> bool {
+    let tool = s
+        .pack
+        .all()
+        .any(|i| i.kind.digs() && !i.cursed() || i.kind == Kind::WAN_DIGGING && i.spe > 0);
+    tool && s.level().is_some_and(Level::digs_down)
+}
+
+/// The squares that lead on, by what was seen or by the maps of the levels that always look alike.
+fn ways(s: &State, aim: Aim) -> Vec<Square> {
+    let Some(level) = s.level() else { return Vec::new() };
+    match aim {
+        Aim::At(at) => vec![at],
+        Aim::Up => level.ups(),
+        Aim::Down => level
+            .way(false)
+            .map_or_else(|| level.places("down"), |way| vec![way.at]),
+    }
+}
+
+/// Drinks a potion it does not know, the `nth` of them: one in seven heals. A copy that fares ill by it is not played.
+async fn quaff(g: &mut Game, nth: usize) -> Result<bool, Halt> {
+    let new = |i: &&Item| i.kind.class() == Class::Potion && i.kind.is_unknown();
+    let all: Vec<char> = g.state.pack.items.iter().filter(new).filter_map(|i| i.letter).collect();
+    let Some(l) = all.get(nth % all.len().max(1)).filter(|_| !g.state.view.engulfed) else {
+        return Ok(false);
+    };
+    g.keys(format!(r"q{l}\e")).await.map(|()| true)
+}
+
+/// The steps to a square by the way there is.
+fn far(s: &State, to: Square) -> u32 {
+    let way = Way {
+        secrets: true,
+        ..s.way(&[])
+    };
+    let cost = s.level().and_then(|l| Reach::new(l, s.hero.at, &way).cost(to));
+    cost.unwrap_or(UNSEEN)
+}
+
+/// A copy's whole way.
+async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
+    let from = g.state.hero.place;
+    let (mut zaps, mut moves) = (0, 0);
+    while !there(&g.state, from, aim) {
+        // The sooner the hero chooses again, the more often the dice are with it.
+        moves += 1;
+        if moves > MOVES && g.copy {
+            return Err(Stop::Stuck("the whole way".to_owned()).into());
+        }
+        let all = ways(&g.state, aim);
+        let way = all.get(t.index % all.len().max(1)).copied();
+        let bores = aim == Aim::Down && digs(&g.state) && t.idle < 4;
+        let at = g.state.hero.at;
+        let steps = |to: Square| u32::from(at.dist(to));
+        let left = if bores {
+            DIG
+        } else {
+            way.map_or(UNSEEN, |to| far(&g.state, to))
+        };
+        // Its lost HP in hundredths: a step is worth one of them.
+        let gone = (100 - 100 * g.state.hero.hp / g.state.hero.hp_max.max(1)).max(0) as u32;
+        let crowd = g.state.foes_in(3).count() as u32;
+        // The more of the level a copy has seen, the nearer it is to a way on.
+        let seen = g.state.level().map_or(0, |l| l.known().count()) as u32;
+        let left = if way.is_none() && !bores {
+            (UNSEEN + 100).saturating_sub(seen / 10)
+        } else {
+            left
+        };
+        t.mark(g, 2 * left + CROWD * crowd + gone).await?;
+        if g.state.hero.below(50) && shape::shift(g).await? || care(g, LOW).await? {
+            continue;
+        }
+        if t.index % 4 == 2 && g.state.hero.below(45) && quaff(g, t.index / 4 + moves).await? {
+            continue;
+        }
+        // One in four beats what stands beside it while it is hale, and another zaps what it knows not at a crowd.
+        if t.index % 4 == 1
+            && !g.state.hero.below(50)
+            && let Some(dir) = beside(&g.state)
+        {
+            strike(g, dir, 2).await?;
+            continue;
+        }
+        if t.index % 4 == 3 && zaps < 4 && g.state.pressed(2) {
+            zaps += 1;
+            if flee::zap(g, t.index / 4 + zaps).await? {
+                continue;
+            }
+        }
+        if bores && (way.is_none_or(|w| steps(w) > DIG) || g.state.underfoot() != Terrain::Stairs) {
+            match dig(g).await {
+                Err(Halt::Stopped(_)) => {}
+                dug => dug?,
+            }
+            continue;
+        }
+        if way == Some(at) {
+            step_off(g, aim).await?;
+            continue;
+        }
+        let side = Square::new(if t.index.is_multiple_of(2) { 8 } else { 72 }, 10);
+        let Some(to) = way.or_else(|| g.state.brink(side, 1)) else {
+            return Err(Stop::NoWay("a way on".to_owned()).into());
+        };
+        let on_foot = Way {
+            secrets: true,
+            ..g.state.way(&[])
+        };
+        match advance(g, to, on_foot, t.idle).await {
+            Err(Halt::Stopped(Stop::NoWay(_))) if way.is_some() => {
+                let Some(next) = g.state.brink(to, 1).filter(|q| *q != at) else {
+                    return Err(Stop::NoWay("a way on".to_owned()).into());
+                };
+                let on_foot = Way {
+                    secrets: true,
+                    ..g.state.way(&[])
+                };
+                advance(g, next, on_foot, t.idle).await?;
+            }
+            went => went?,
+        }
+    }
+    // A trap may have sent it anywhere.
+    let depth = g.state.depth();
+    let came = match aim {
+        Aim::Down => depth > t.before.depth(),
+        Aim::Up => depth < t.before.depth() && depth + 2 > t.before.depth(),
+        Aim::At(at) => g.state.hero.at == at && g.state.hero.place == from,
+    };
+    if came {
+        Ok(())
+    } else {
+        Err(Stop::Stuck("the way on".to_owned()).into())
+    }
+}

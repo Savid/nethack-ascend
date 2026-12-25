@@ -280,7 +280,16 @@ impl State {
         let now = self.hero.turn;
         let seen = |who| self.sighting(who).map_or(i64::MIN, |s| s.turn);
         let short = |h: &Hunt| h.relic == Kind::SPE_BOOK_OF_THE_DEAD && !self.sees_wizard();
-        let long = |h: &Hunt| now > h.since + if short(h) { BOOK } else { LONGEST };
+        // On foot each level takes hundreds.
+        const ON_FOOT: i64 = 6000;
+        let long = |h: &Hunt| {
+            let most = match () {
+                _ if self.ruleset.finds_gear => ON_FOOT,
+                _ if short(h) => BOOK,
+                _ => LONGEST,
+            };
+            now > h.since + most
+        };
         let gone = |t: i64| now > t + AWAY && seen(Species::VLAD_THE_IMPALER) <= t;
         self.hunt().is_some_and(|h| long(&h) || h.scrolled.is_some_and(gone))
     }
@@ -471,7 +480,7 @@ fn lose(g: &mut Game, relic: Kind) -> Halt {
 /// Gives up a relic whose level was `sought` in vain: its seat finds that sooner from another point.
 fn sought(g: &mut Game, relic: Kind, sought: Result<(), Halt>) -> Result<(), Halt> {
     match sought {
-        Err(Halt::Stopped(Stop::NoWay(_))) => {
+        Err(Halt::Stopped(Stop::NoWay(_))) if !g.state.ruleset.finds_gear => {
             g.state.hunts(relic);
             Err(lose(g, relic))
         }

@@ -7,7 +7,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use super::live::{search, shifted, stretch};
-use super::{brawl, flee, loot};
+use super::{brawl, castle, flee, loot, shape, tower};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
 use crate::geom::{Branch, Place, Square};
@@ -59,18 +59,30 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let Some(to) = g.state.errand().or(past.then_some(place)) else {
         return Ok(false);
     };
-    if loot::tidy(g).await? {
+    if loot::tidy(g).await? || past && shape::shift(g).await? {
         return Ok(true);
     }
     mend(g, 80).await?;
     let went = match () {
+        _ if past && g.state.at_castle() && !g.state.pack.relics().amulet => castle::fall(g).await,
+        _ if past && g.state.pack.relics().candelabrum && g.state.wants_candles() => tower::candles(g).await,
+        // Down there each leg tries its own ways in copies.
+        _ if past => match call::next(&g.state, None) {
+            Decision::Play(m) => {
+                tracing::info!(?m, text = %g.state.progress().summary, "a leg");
+                played(m, g).await
+            }
+            Decision::Stuck(why) => Err(Stop::Stuck(why.text()).into()),
+        },
         _ if !past && place == to && g.state.portal_here().is_none() => portal(g).await,
-        _ if past || place == to || place.branch == Branch::Quest => leg(g).await,
+        _ if place == to || place.branch == Branch::Quest => leg(g).await,
         _ if place.branch != to.branch => back(g).await,
         _ if place.level < to.level => return Ok(false),
         _ => up(g).await,
     };
     match went {
+        // It goes on from here.
+        Err(Halt::Stopped(Stop::Alone)) if past => Ok(true),
         // It may be that something stands in the way, or that the way is hidden.
         Err(Halt::Stopped(why)) => {
             tracing::info!(%why, text = %g.state.progress().summary, "a leg that ends");

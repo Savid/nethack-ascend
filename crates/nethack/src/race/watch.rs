@@ -319,6 +319,14 @@ impl State {
     pub fn past_saving(&self) -> Option<String> {
         let h = &self.hero;
         let holds = |kinds: &[Kind]| self.pack.all().any(|i| kinds.contains(&i.kind));
+        // A trap that throws it out of Gehennom leaves it all of the way there to go again.
+        let out = self.ruleset.finds_gear && self.reached.contains(&Goal::Valley) && !self.pack.relics().amulet;
+        if out
+            && self.in_branch(Branch::Doom)
+            && self.dungeon.special("castle").is_some_and(|c| c.level > h.place.level)
+        {
+            return Some("thrown out of Gehennom".to_owned());
+        }
         if self.drained() && !self.in_branch(Branch::Planes) {
             return Some(format!("drained to XL {} of {}", h.xl, self.course.highest));
         }
