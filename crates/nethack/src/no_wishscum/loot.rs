@@ -1085,10 +1085,20 @@ pub async fn beg(g: &mut Game) -> Result<bool, Halt> {
     let hungry = s.hero.hunger >= Hunger::Weak && s.meal_here().is_none();
     // Another body's HP are few, and it leaves the hero's own when they are gone.
     let dying = s.hero.hp <= s.prayer_line() && !s.hero.polymorphed;
+    // What kills it in a few turns whatever its HP: a cockatrice's hiss turned more heroes to stone than its touch.
+    const DOOM: Conditions = Conditions(
+        Conditions::STONING.0
+            | Conditions::SLIMED.0
+            | Conditions::STRANGLED.0
+            | Conditions::ILL.0
+            | Conditions::FOOD_POISONED.0,
+    );
+    let doomed = s.hero.is(DOOM);
     // The beast it turns into cannot bear its load, and is weak.
     let beast = s.hero.lycanthrope;
-    let asks = (hungry || dying || beast) && !s.in_gehennom() && !s.view.engulfed;
-    if !asks || s.view.prompt.is_some() || s.hero.turn < s.found.begged + AGAIN {
+    let asks = (hungry || dying || beast || doomed) && !s.in_gehennom() && !s.view.engulfed;
+    let wait = if doomed { 1 } else { AGAIN };
+    if !asks || s.view.prompt.is_some() || s.hero.turn < s.found.begged + wait {
         return Ok(false);
     }
     let turn = s.hero.turn;
@@ -1102,6 +1112,7 @@ pub async fn beg(g: &mut Game) -> Result<bool, Halt> {
     let judge = |t: &Tried<()>| {
         let h = &t.state.hero;
         let helped = match () {
+            _ if doomed => !h.is(DOOM),
             _ if hungry => h.hunger < Hunger::Hungry,
             _ if dying => !h.below(90),
             _ => !h.lycanthrope,
@@ -1113,7 +1124,7 @@ pub async fn beg(g: &mut Game) -> Result<bool, Halt> {
         }
     };
     let heard = set.within(Duration::from_secs(3)).best(judge).await;
-    tracing::info!(turn, hungry, heard = heard.is_some(), "a prayer");
+    tracing::info!(turn, hungry, doomed, heard = heard.is_some(), "a prayer");
     let Some(heard) = heard else {
         g.state.found.begged = turn;
         return Ok(false);
