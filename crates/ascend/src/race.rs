@@ -3,23 +3,28 @@
 use std::fs::File;
 use std::io::{Error, ErrorKind, Result, Write};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use async_trait::async_trait;
-use engine::config::Config;
-use engine::log::{Row, Sink, Unfinished, lines};
-use engine::{Engine, Phase, World};
+use engine::World;
+use engine::config::{Config, Forks};
+use engine::log::Row;
+use nethack::rules::Image;
 use nethack::ruleset::Ruleset;
 use nethack::state::State;
 use serde_json::json;
 use tokio::signal::unix::{SignalKind, signal};
+use tokio::sync::mpsc::UnboundedReceiver;
+use tracing::Level;
+use tracing_subscriber::filter::Targets;
+use tracing_subscriber::prelude::*;
 
 use crate::attach::Theirs;
-use crate::farm::{Farm, Shown, image};
+use crate::farm::{Farm, Shown};
+use crate::game::Games;
 use crate::note::Note;
+use crate::own;
 use crate::session::Session;
-use crate::{game, own};
 
 pub struct Race {
     /// Where the record goes, if anywhere.
@@ -42,50 +47,22 @@ pub struct Race {
     pub note: Arc<Note>,
 }
 
-/// The record of the attempt: a file of its events, in `dir`, and the note.
-struct Record {
-    note: Arc<Note>,
-    events: Option<Mutex<File>>,
-}
-
-#[async_trait]
-impl Sink for Record {
-    async fn ship(&self, rows: &[Row]) -> std::result::Result<(), String> {
-        self.note.hears(rows);
-        if let Some(file) = &self.events {
-            let [_, events] = lines(rows);
-            let mut file = file.lock().unwrap_or_else(PoisonError::into_inner);
-            file.write_all(events.as_bytes()).map_err(|e| e.to_string())?;
+/// Keeps the record of the attempt till it is over: the note, and a file of its events where there is one.
+async fn keeps(mut rows: UnboundedReceiver<Row>, note: Arc<Note>, mut events: Option<File>) {
+    while let Some(row) = rows.recv().await {
+        note.hears(&row);
+        let Some(file) = &mut events else { continue };
+        let line = json!({"at": row.at.as_secs_f64(), "kind": row.kind, "unit": row.unit, "seated": row.seated, "row": row.row});
+        // A disk that is full ends the record, and not the game.
+        if let Err(e) = writeln!(file, "{line}") {
+            tracing::error!(error = %e, "the record ends here");
+            events = None;
         }
-        Ok(())
-    }
-
-    async fn knows(&self, _: &str) -> std::result::Result<bool, String> {
-        Ok(true)
-    }
-
-    async fn unfinished(&self, _: &str) -> std::result::Result<Vec<Unfinished>, String> {
-        Ok(Vec::new())
-    }
-}
-
-impl Race {
-    fn config(&self) -> Result<Config> {
-        let copies = self.copies;
-        let config = json!({
-            "app": "nethack",
-            "players": ["player"],
-            "deadline": format!("{}m", self.minutes),
-            "pools": {"run": {"vms": 32, "copies": copies}, "seat": {"vms": 8, "copies": copies}},
-            "forks": {"turns": 400, "play": "20m", "beam": 3, "calls": 20},
-        });
-        Config::parse(&config.to_string()).map_err(Error::other)
     }
 }
 
 /// Plays it, and gives back the game that won as it stood before its last keys, with those keys. Else says why none did.
 pub fn play(race: Race) -> Result<(Session, Vec<u8>)> {
-    game::open_files()?;
     // The games share this machine's cores, and so many threads and no more serve them.
     let threads = 2 * std::thread::available_parallelism()?.get();
     let mut runtime = tokio::runtime::Builder::new_multi_thread();
@@ -93,25 +70,30 @@ pub fn play(race: Race) -> Result<(Session, Vec<u8>)> {
     runtime.block_on(run(race))
 }
 
+/// Waits until somebody deletes the games' files, without which none can be copied or win.
+async fn emptied() -> Error {
+    loop {
+        if let Err(why) = Games::stand() {
+            return why;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+}
+
 async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
     let file = |name: &str| race.dir.as_ref().map(|dir| File::create(dir.join(name))).transpose();
-    if let Some(dir) = &race.dir {
-        std::fs::create_dir_all(dir)?;
-    }
     if let Some(log) = file("engine.log")? {
-        tracing_subscriber::fmt()
+        let most = Targets::new().with_default(Level::INFO);
+        let most = most.with_targets([("engine", Level::DEBUG), ("ascend", Level::DEBUG)]);
+        let lines = tracing_subscriber::fmt::layer()
             .with_writer(Mutex::new(log))
-            .with_ansi(false)
-            .with_env_filter("info,engine=debug,ascend=debug")
-            .init();
+            .with_ansi(false);
+        tracing_subscriber::registry().with(lines).with(most).init();
     }
-    let config = race.config()?;
-    let mut rules = nethack::race::Race::new(image(), race.theirs.hero.clone(), race.ruleset);
+    let mut rules = nethack::race::Race::new(no_image(), race.theirs.hero.clone(), race.ruleset);
     rules.from = race.from;
-    let record = Arc::new(Record {
-        note: race.note.clone(),
-        events: file("events.jsonl")?.map(Mutex::new),
-    });
+    let (log, rows) = tokio::sync::mpsc::unbounded_channel();
+    let record = tokio::spawn(keeps(rows, race.note.clone(), file("events.jsonl")?));
     let watch = match &race.shown {
         Shown::Plain(_) => None,
         Shown::Watch(teller) => {
@@ -125,39 +107,58 @@ async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
             Some(to)
         }
     };
+    let note = race.note.clone();
     let farm = Farm::new(race.theirs, race.places, race.shown, race.note, race.saves);
     let world = World {
         vms: Arc::new(farm.clone()),
-        sink: record,
+        log,
         watch,
     };
-    let engine = Engine::open(world, "ascend").await.map_err(Error::other)?;
-    let (run, mut done) = engine.start(config, rules).map_err(Error::other)?;
+    let config = Config {
+        deadline: Duration::from_secs(60 * race.minutes as u64),
+        games: 8,
+        copies: race.copies,
+        forks: Forks {
+            beam: 3,
+            turns: 400,
+            calls: 20,
+            play: Duration::from_secs(20 * 60),
+        },
+    };
+    let mut run = engine::start(world, config, rules);
     let (mut told, mut closed) = (signal(SignalKind::terminate())?, signal(SignalKind::hangup())?);
     let mut keys = signal(SignalKind::interrupt())?;
     own::hold(libc::SIG_UNBLOCK);
     let why = tokio::select! {
-        ended = &mut done => {
-            ended.map_err(Error::other)?;
-            None
-        }
-        _ = keys.recv() => Some("Ctrl-C"),
-        _ = told.recv() => Some("told to end"),
-        _ = closed.recv() => Some("its terminal is closed"),
+        by = run.over() => Error::other(match by.map_err(Error::other)?.as_str() {
+            "deadline" if note.refused().is_some() => "its time was up",
+            "deadline" => "its time was up, and another try may well win",
+            by => by,
+        }),
+        _ = keys.recv() => Error::new(ErrorKind::Interrupted, "Ctrl-C"),
+        _ = told.recv() => Error::new(ErrorKind::Interrupted, "told to end"),
+        _ = closed.recv() => Error::new(ErrorKind::Interrupted, "its terminal is closed"),
+        why = emptied() => why,
     };
-    if let Some(why) = why {
-        run.stop(why);
-        let ended = tokio::time::timeout(Duration::from_secs(60), done);
+    if why.kind() != ErrorKind::Other {
+        run.stop(&why.to_string());
+        let ended = tokio::time::timeout(Duration::from_secs(60), run.over());
         ended.await.map_err(Error::other)?.map_err(Error::other)?;
     }
-    farm.won().ok_or_else(|| {
-        // Whoever ended it knows why.
-        let kind = why.map_or(ErrorKind::Other, |_| ErrorKind::Interrupted);
-        let why = match run.phase() {
-            Phase::Stopped(by) if by == "deadline" => "its time was up, and another try may well win".to_owned(),
-            Phase::Stopped(by) => by,
-            _ => "the run did not end".to_owned(),
-        };
-        Error::new(kind, why)
-    })
+    record.await.map_err(Error::other)?;
+    farm.won().ok_or(why)
+}
+
+/// The rules ask for what starts a game elsewhere. Here all are copies of one that somebody started.
+fn no_image() -> Image {
+    Image {
+        snapshot: String::new(),
+        start: Vec::new(),
+        app: Vec::new(),
+        after_fork: Vec::new(),
+        save: Vec::new(),
+        stop: Vec::new(),
+        feed: String::new(),
+        port: 0,
+    }
 }

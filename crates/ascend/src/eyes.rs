@@ -31,10 +31,11 @@ use serde_json::{Value, json};
 
 use around::{Around, Since};
 use deeds::Deeds;
+pub use deeds::called;
 use ground::{Ground, News, beside, shown, square};
 use item::Thing;
 use pack::{Pack, takes_out};
-use peek::{Cost, Peek, page};
+use peek::{Peek, page};
 use place::{Label, Overview, label};
 
 /// A row of the player's view, or a part of one.
@@ -84,8 +85,6 @@ pub struct Eyes {
     /// What a request with a window or a question left open keeps for later.
     late: Late,
     again: bool,
-    /// What its looks cost.
-    pub cost: Cost,
 }
 
 /// Who the hero is.
@@ -284,8 +283,7 @@ impl Eyes {
     /// be drawn with, and tells all of it. Do this before its first request, whose reply lacks the turn otherwise. The game must wait for a command, not for an answer to a question.
     pub fn open<W: Wire>(&mut self, play: &mut Play<Term<W>>) -> Result<Told, LinkError> {
         play.sync()?;
-        let mut cost = self.cost;
-        let mut peek = Peek::new(play.term_mut(), &mut cost);
+        let mut peek = Peek::new(play.term_mut());
         let version = peek.read(b"v").join(" ");
         peek.close();
         // The rules are those of 5.0, which its makers called 3.7 while they worked on it.
@@ -296,7 +294,16 @@ impl Eyes {
                 "this is NetHack {number}, and only 5.0 is known here"
             )));
         }
-        self.cost = cost;
+        if play.term_mut().view().phase() == Phase::Play {
+            let mut peek = Peek::new(play.term_mut());
+            let unfit = options::unfit(&mut peek);
+            peek.close();
+            if let Some(option) = unfit {
+                return Err(LinkError::Protocol(format!(
+                    "can't play with {option}. Change it with O, then retry"
+                )));
+            }
+        }
         let reply = play.show();
         let told = self.after(play, "", &reply);
         if self.open {
@@ -321,11 +328,12 @@ impl Eyes {
         let term = play.term_mut();
         let keys = keys_of(request, reply);
         self.late.keys.push_str(&keys);
-        let mut cost = self.cost;
         if !self.open && term.view().phase() == Phase::Play {
-            let mut peek = Peek::new(term, &mut cost);
+            let mut peek = Peek::new(term);
             options::set(&mut peek);
             self.meet(&mut peek);
+            self.deeds.recall(&mut peek);
+            peek.close();
         }
         let turn = term.view().status.turn.map_or(self.now.turn, i64::from);
         let mut touched = false;
@@ -362,12 +370,11 @@ impl Eyes {
         if !shows {
             let lists = |view: &View| view.menu && page(view).iter().any(|l| takes_out(l).is_some());
             if self.open && lists(term.view()) {
-                let lines = Peek::new(term, &mut cost).listed();
+                let lines = Peek::new(term).listed();
                 if self.pack.listed(&lines, self.hero.role == Role::Priest) {
                     self.pack.tell(false, &mut row);
                 }
             }
-            self.cost = cost;
             if !self.open {
                 // The first row holds all that was said before it.
                 return Told::default();
@@ -376,7 +383,7 @@ impl Eyes {
             return self.told(turn, row);
         }
         let late = std::mem::take(&mut self.late);
-        let mut peek = Peek::new(term, &mut cost);
+        let mut peek = Peek::new(term);
         let whole = std::mem::take(&mut self.again) || !self.open;
         if whole {
             let opening = self.hero.opening.iter().map(|text| json!([turn, text]));
@@ -391,7 +398,6 @@ impl Eyes {
         }
         self.look(&mut peek, late, whole, &mut row);
         peek.close();
-        self.cost = cost;
         self.open = true;
         self.told(turn, row)
     }
@@ -459,24 +465,12 @@ impl Eyes {
         let lines = peek.read(b"\x18");
         peek.close();
         let character = deeds::character(&lines);
-        let adjective = match character.race.as_str() {
-            "elf" => "elven",
-            "dwarf" => "dwarven",
-            "gnome" => "gnomish",
-            "orc" => "orcish",
-            _ => "human",
-        };
-        let Character {
-            role, gender, align, ..
-        } = &character;
-        let mut opening = vec![format!(
-            "Hello, welcome to NetHack!  You are a {align} {gender} {adjective} {role}."
-        )];
+        let mut opening = vec![format!("Hello, welcome to NetHack!  You are a {}.", called(&character))];
         let days = DAYS.iter().filter(|(words, _)| lines.iter().any(|l| l.contains(words)));
         opening.extend(days.map(|(_, says)| (*says).to_owned()));
         self.hero = Arc::new(Hero {
-            role: Role::named(role).unwrap_or_default(),
-            gods: deeds::gods(&lines, align),
+            role: Role::named(&character.role).unwrap_or_default(),
+            gods: deeds::gods(&lines, &character.align),
             character,
             opening,
         });

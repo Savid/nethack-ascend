@@ -113,8 +113,12 @@ mod tests {
             came.extend(told.recv().await);
         }
         assert_eq!(came, [vec![1, 1], vec![1, 2], vec![2]]);
-        while queue.state().free < 1 {
-            tokio::task::yield_now().await;
-        }
+        let back = async {
+            while queue.state().free < 1 {
+                tokio::task::yield_now().await;
+            }
+        };
+        let back = tokio::time::timeout(std::time::Duration::from_secs(5), back);
+        assert!(back.await.is_ok(), "a place is lost");
     }
 }

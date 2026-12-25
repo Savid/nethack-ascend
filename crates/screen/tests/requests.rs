@@ -2,10 +2,10 @@
 #![allow(clippy::unwrap_used)]
 
 use proptest::prelude::*;
-use screen::link::{Exchange, LinkError, Term, Wire, listed};
+use screen::link::{LinkError, Term, Wire};
 use screen::play::Play;
 use screen::request::{handle, parse_request};
-use screen::types::{ExitCode, Pos, Reply, Tracked};
+use screen::types::{ExitCode, Pos, Reply};
 use serde_json::json;
 
 /// What the game waits for.
@@ -37,7 +37,7 @@ struct Game {
     prefixed: bool,
     message: &'static str,
     /// What the next exchanges answer in place of the game.
-    faults: Vec<Result<Exchange, LinkError>>,
+    faults: Vec<Result<bool, LinkError>>,
     typed: Vec<String>,
     drawn: bool,
     out: Vec<u8>,
@@ -243,7 +243,7 @@ impl Game {
 }
 
 impl Wire for Game {
-    fn exchange(&mut self, input: &[u8], _wait_ms: u32) -> Result<Exchange, LinkError> {
+    fn exchange(&mut self, input: &[u8], _wait_ms: u32) -> Result<bool, LinkError> {
         self.out.clear();
         if !input.is_empty() {
             self.typed.push(String::from_utf8_lossy(input).into_owned());
@@ -257,18 +257,11 @@ impl Wire for Game {
         if !input.is_empty() || !std::mem::replace(&mut self.drawn, true) {
             self.out = self.draw().into_bytes();
         }
-        Ok(Exchange {
-            reset: false,
-            waiting: true,
-        })
+        Ok(true)
     }
 
     fn output(&self) -> &[u8] {
         &self.out
-    }
-
-    fn monsters(&mut self) -> Option<Vec<Tracked>> {
-        None
     }
 }
 
@@ -278,13 +271,9 @@ fn play(game: Game) -> Play<Term<Game>> {
 
 fn ask<W: Wire>(play: &mut Play<Term<W>>, request: &str) -> Reply {
     match parse_request(request.as_bytes()) {
-        Ok(request) => handle(play, &request).0,
+        Ok(request) => handle(play, &request),
         Err(why) => Reply::message(ExitCode::Usage, why),
     }
-}
-
-fn first(reply: &Reply) -> &str {
-    reply.text.lines().next().unwrap_or_default()
 }
 
 /// How often the game was typed `keys` in one write.
@@ -307,37 +296,24 @@ fn a_look_tells_the_screen_as_text_and_as_facts() {
     let text = "\
 Dlvl:1 $:0 HP:12(16) Pw:2(2) AC:6 Xp:1 T:10
 Hero the Stripling St:16 Dx:12 Co:14 In:9 Wi:10 Ch:8 Lawful
-monsters: d jackal 25,3 3 away
    20
    0123456789
  2 ----------
  3 |....d...|
  4 |.@....>.|
  5 |........|
- 6 ----------
-you: 22,4  here: unknown
-seen: > down stairs 27,4 (5)
-inventory: (T:10) a - a +1 long sword (weapon in hand)";
+ 6 ----------";
     assert_eq!(reply.text, text);
     let reply = serde_json::to_value(&reply).unwrap();
     assert_eq!(
         reply["facts"],
         json!({
-            "reader": env!("CARGO_PKG_VERSION"),
-            "dlvl": 1, "turn": 10, "hp": 12, "hpmax": 16, "xl": 1, "ac": 6,
+            "turn": 10, "hp": 12, "hpmax": 16, "xl": 1, "ac": 6,
             "pos": [22, 4], "here": "unknown", "msgs": [],
-            "monsters": [{"name": "jackal", "glyph": "d", "x": 25, "y": 3, "dist": 3}],
-            "items": [],
-            "seen": [{"glyph": ">", "label": "down stairs", "x": 27, "y": 4, "steps": 5}],
-            "frontier": [], "stairs_down": [27, 4],
-            "inventory": {"turn": 10, "lines": ["a - a +1 long sword (weapon in hand)"]},
-            "answered": [],
+            "monsters": [{"name": "jackal", "glyph": "d", "x": 25, "y": 3}],
+            "items": [], "answered": [],
         })
     );
-    // Asked again on the same turn, it reads nothing anew.
-    let before = play.term_mut().wire().typed.len();
-    ask(&mut play, r#"{"cmd":"look"}"#);
-    assert_eq!(play.term_mut().wire().typed.len(), before);
 }
 
 #[test]
@@ -346,18 +322,15 @@ fn a_go_crosses_water_only_when_it_may() {
         moat: true,
         ..Game::new()
     });
-    let dry = ask(&mut play, r#"{"cmd":"go","target":">"}"#);
+    let dry = ask(&mut play, r#"{"cmd":"go","target":"27,4"}"#);
     assert_eq!(
         (dry.code, dry.text.as_str()),
-        (ExitCode::Failed, "no known route to >")
+        (ExitCode::Failed, "no known route")
     );
     assert_eq!(play.term_mut().wire().turn, 10);
-    let wet = ask(&mut play, r#"{"cmd":"go","target":">","ground":"wet"}"#);
+    let wet = ask(&mut play, r#"{"cmd":"go","target":"27,4","ground":"wet"}"#);
     assert_eq!(wet.code, ExitCode::Done);
-    assert_eq!(
-        first(&wet),
-        "go --wet >: 5 steps, 2 wet, 5 turns, now at 27,4; done"
-    );
+    assert_eq!(wet.facts.pos, Some(Pos::new(4, 27)));
     assert_eq!(typed(&mut play, "ml"), 5);
 }
 
@@ -369,18 +342,10 @@ fn a_rest_stops_for_a_monster_and_with_a_radius_only_for_a_near_one() {
     };
     let mut near = play(game.clone());
     let reply = ask(&mut near, r#"{"cmd":"rest","count":20,"near":3}"#);
-    assert_eq!(
-        (reply.code, first(&reply)),
-        (
-            ExitCode::Done,
-            "rest --near 3 20: 20 searches, 20 turns; done"
-        )
-    );
+    assert_eq!((reply.code, typed(&mut near, "ms")), (ExitCode::Done, 20));
     let mut any = play(game);
     let reply = ask(&mut any, r#"{"cmd":"rest","count":20}"#);
     assert_eq!(reply.code, ExitCode::Short);
-    let stopped = "rest 20: 3 searches, 3 turns; stopped: a monster came into view or next to the hero (d 27,3)";
-    assert_eq!(first(&reply), stopped);
     assert_eq!(typed(&mut any, "ms"), 3);
 }
 
@@ -393,10 +358,6 @@ fn a_fight_ends_with_its_monster_and_starts_with_none() {
     let fight = r#"{"cmd":"fight","direction":"l","count":6,"hp":4}"#;
     let fought = ask(&mut play, fight);
     assert_eq!(fought.code, ExitCode::Short);
-    assert_eq!(
-        first(&fought),
-        "fight l 6 4: 2 attacks, 2 turns, now at 22,4; stopped: no monster is shown at 23,4"
-    );
     assert_eq!(
         fought.facts.msgs,
         ["You hit the jackal.", "You kill the jackal!"]
@@ -454,10 +415,7 @@ fn a_death_is_paged_to_its_end_and_nothing_is_typed_after_it() {
     );
     let before = play.term_mut().wire().typed.len();
     let after = ask(&mut play, r#"{"cmd":"send","keys":"s"}"#);
-    assert_eq!(
-        (after.code, first(&after)),
-        (ExitCode::Over, "send: the game is over; nothing was sent")
-    );
+    assert_eq!(after.code, ExitCode::Over);
     assert_eq!(play.term_mut().wire().typed.len(), before);
 }
 
@@ -473,7 +431,7 @@ fn a_bad_request_is_refused_with_its_reason_and_types_nothing() {
         ),
         (
             r#"{"cmd":"go","target":"3,3","avoid":["3"]}"#,
-            "avoid takes squares as x,y",
+            "\"3\" is no square x,y",
         ),
     ] {
         let reply = ask(&mut play, request);
@@ -485,34 +443,16 @@ fn a_bad_request_is_refused_with_its_reason_and_types_nothing() {
 
 #[test]
 fn a_wire_that_fails_is_told_by_its_code() {
-    for (fault, code, text) in [
-        (
-            LinkError::Held("later".to_owned()),
-            ExitCode::Held,
-            "send: the game has not started yet: later",
-        ),
-        (
-            LinkError::Closed("gone".to_owned()),
-            ExitCode::Closed,
-            "send: the terminal is closed: gone",
-        ),
-        (
-            LinkError::Unavailable("no game".to_owned()),
-            ExitCode::Closed,
-            "send: no game",
-        ),
-        (
-            LinkError::Protocol("cut off".to_owned()),
-            ExitCode::Failed,
-            "send: cut off",
-        ),
+    for (fault, code) in [
+        (LinkError::Closed("gone".to_owned()), ExitCode::Closed),
+        (LinkError::Protocol("cut off".to_owned()), ExitCode::Failed),
     ] {
         let mut play = play(Game {
             faults: vec![Err(fault)],
             ..Game::new()
         });
         let reply = ask(&mut play, r#"{"cmd":"send","keys":"ab"}"#);
-        assert_eq!((reply.code, first(&reply)), (code, text));
+        assert_eq!(reply.code, code);
         assert_eq!(play.term_mut().wire().typed, ["a"]);
     }
 }
@@ -521,23 +461,16 @@ fn a_wire_that_fails_is_told_by_its_code() {
 struct Same {
     out: Vec<u8>,
     waiting: bool,
-    reset: bool,
     typed: usize,
 }
 
 impl Wire for Same {
-    fn exchange(&mut self, input: &[u8], _wait_ms: u32) -> Result<Exchange, LinkError> {
+    fn exchange(&mut self, input: &[u8], _wait_ms: u32) -> Result<bool, LinkError> {
         self.typed += input.len();
-        Ok(Exchange {
-            reset: self.reset,
-            waiting: self.waiting,
-        })
+        Ok(self.waiting)
     }
     fn output(&self) -> &[u8] {
         &self.out
-    }
-    fn monsters(&mut self) -> Option<Vec<Tracked>> {
-        None
     }
 }
 
@@ -547,16 +480,10 @@ fn a_game_that_stays_busy_gets_no_further_keys() {
     let mut play = Play::new(Term::over(Same {
         out,
         waiting: false,
-        reset: false,
         typed: 0,
     }));
     let reply = ask(&mut play, r#"{"cmd":"send","keys":"abc"}"#);
     assert_eq!(reply.code, ExitCode::Short);
-    assert!(
-        reply.text.contains("still busy after 5 reads"),
-        "{}",
-        reply.text
-    );
     assert_eq!(play.term_mut().wire().typed, 1);
 }
 
@@ -565,14 +492,13 @@ fn a_screen_never_drawn_whole_is_asked_for_and_not_believed() {
     let mut play = Play::new(Term::over(Same {
         out: b"part".to_vec(),
         waiting: true,
-        reset: false,
         typed: 0,
     }));
     let reply = ask(&mut play, r#"{"cmd":"look"}"#);
     assert_eq!(reply.code, ExitCode::Failed);
     assert_eq!(
         reply.text,
-        "the terminal has not supplied a complete screen"
+        "the game draws no whole screen, as with windowtype:curses"
     );
     assert_eq!(play.term_mut().wire().typed, 1);
 }
@@ -584,21 +510,10 @@ fn a_fork_plays_on_without_its_source() {
     let game = source.term_mut().wire().clone();
     let mut copy = source.fork(game);
     assert_eq!(
-        ask(&mut copy, r#"{"cmd":"go","target":">"}"#).facts.pos,
+        ask(&mut copy, r#"{"cmd":"go","target":"27,4"}"#).facts.pos,
         Some(Pos::new(4, 27))
     );
     assert_eq!(source.show().facts.pos, Some(Pos::new(4, 22)));
-}
-
-#[test]
-fn listed_monsters_stand_on_their_squares_of_the_screen() {
-    let body =
-        br#"{"mons":[{"id":7,"x":24,"y":3,"name":"jackal"},{"x":1,"y":1},{"id":9,"x":0,"y":3}]}"#;
-    let mons = listed(body).unwrap();
-    assert_eq!(mons.len(), 1);
-    assert_eq!((mons[0].id, mons[0].pos), (7, Pos::new(4, 23)));
-    assert_eq!(json!(mons[0].state), json!({"name": "jackal"}));
-    assert!(listed(b"none").is_none());
 }
 
 proptest! {
@@ -619,13 +534,12 @@ proptest! {
             ],
             0..40,
         ),
-        reset in any::<bool>(),
     ) {
         let out = ("\x1b[H\x1b[2J".to_owned() + &pieces.concat()).into_bytes();
-        let mut play = Play::new(Term::over(Same { out, waiting: true, reset, typed: 0 }));
+        let mut play = Play::new(Term::over(Same { out, waiting: true, typed: 0 }));
         for request in [
             r#"{"cmd":"look"}"#,
-            r#"{"cmd":"go","target":"frontier","ground":"lava"}"#,
+            r#"{"cmd":"go","target":"5,5","ground":"lava"}"#,
             r#"{"cmd":"send","keys":"a\\e"}"#,
             r#"{"cmd":"rest","count":2}"#,
         ] {

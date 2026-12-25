@@ -1,5 +1,5 @@
-//! The rules' opinions: what they answer on the run's own task, where a panic would end the race of every seat. A rule that
-//! panics is taken to have none.
+//! The rules' opinions: what they answer on the run's own task, where a panic would end the run. A rule that panics
+//! is taken to have none.
 
 use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};

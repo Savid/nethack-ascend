@@ -4,9 +4,11 @@
 
    Its answers are one kind: how many keys it has taken, each time it waits for the next. */
 #include <copyfile.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <malloc/malloc.h>
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -78,10 +80,15 @@ static void watches_starter(void) {
         raise(ends_by);
 }
 
+/* What the game itself starts, such as what unpacks its save, is to be without this. Its wrapper hands it on. */
+__attribute__((constructor)) static void keeps_apart(void) {
+    if (dlsym(RTLD_MAIN_ONLY, "gf"))
+        unsetenv("DYLD_INSERT_LIBRARIES");
+}
+
 static void open_door(void) {
     struct sockaddr_un at = {.sun_family = AF_UNIX};
     const char *games = getenv("ASCEND_GAMES");
-    unsetenv("DYLD_INSERT_LIBRARIES");
     if (!games || snprintf(at.sun_path, sizeof at.sun_path, "%s/%d", games, getpid()) >= (int)sizeof at.sun_path)
         return;
     unlink(at.sun_path);
@@ -137,8 +144,26 @@ static int moves(const char *from, const char *to) {
     return !chdir(to);
 }
 
+/* A NetHack built with VAR_PLAYGROUND puts the folder it writes in before a file's name: where it has that, what it is, and where the game
+   itself stands. A copy is to write where it stands. */
+static char *writes, wrote[PATH_MAX], stands[PATH_MAX];
+static void writes_here(const char *folder) {
+    size_t n = strlen(folder);
+    char **at = dlsym(RTLD_MAIN_ONLY, "gf"), **end = dlsym(RTLD_MAIN_ONLY, "gg");
+    for (; !writes && at && at < end; at++)
+        if (malloc_size(*at) >= n + 2 && !strncmp(*at, folder, n) && !strcmp(*at + n, "/"))
+            writes = *at;
+    if (!writes)
+        return;
+    getcwd(stands, sizeof stands);
+    strcpy(wrote, writes);
+    strcpy(writes, "./");
+}
+
 /* Becomes a copy that plays in the folder `to`, made here of `from`, and is asked and draws by way of `with`. */
 static void begins(const char *from, const char *to, const int with[2]) {
+    if (!copy)
+        writes_here(from);
     copy = 1;
     /* What tells of its starter is not copied. */
     ended = -1;
@@ -172,8 +197,10 @@ static void begins(const char *from, const char *to, const int with[2]) {
 /* Has a copy of itself made. It is no child of the game that its player started, which would come upon its end some day. */
 static void copies(const char *from, const char *to, const int with[2]) {
     pid_t between = copy ? 0 : fork();
-    if (between > 0) {
-        waitpid(between, 0, 0);
+    if (between) {
+        /* None where no more processes may be made: the game must stand all the same. */
+        if (between > 0)
+            waitpid(between, 0, 0);
         return;
     }
     pid_t made = fork();
@@ -227,6 +254,10 @@ static void serves(void) {
             dup2(terminal[fd], fd);
         setpgid(0, group);
         moves(words, to);
+        if (writes) {
+            strcpy(writes, wrote);
+            chdir(stands);
+        }
         copy = 0;
         signal(SIGIO, SIG_DFL);
         watches_starter();

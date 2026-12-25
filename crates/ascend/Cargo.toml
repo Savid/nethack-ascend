@@ -2,10 +2,11 @@
 name = "ascend"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license-file.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Wins a game of NetHack on one Linux machine"
+description = "Wins NetHack in a terminal, on Linux and Macs"
 
 [features]
 # A program that holds the built game, which `scripts/release` makes.

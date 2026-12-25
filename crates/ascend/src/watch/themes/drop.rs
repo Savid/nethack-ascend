@@ -145,7 +145,8 @@ impl super::Theme for Look {
         let (s, k) = (turn.sin(), turn.cos());
         let (q, p) = (pitch.sin(), pitch.cos());
         let tall = span * gap * p + 44.0 * q + 12.0 + 26.0 * far;
-        let wide = 84.0;
+        // Once it is won it stands beside the words, and leaves them room in a narrow window too.
+        let wide = 84.0 + 150.0 * glide(won.unwrap_or(0.0) as f32);
         let scale = (w / wide).min(h * 0.94 / tall);
         let away = 190.0 + 2.0 * tall * far;
         let ahead = [s * p, -k * p, -q];
@@ -212,7 +213,13 @@ impl super::Theme for Look {
         }
         self.sparks(&mut light, &view, story, won);
         light.show(c, GROUND, shades);
-        hud::draw(c, story, shades, Some(mark));
+        hud::draw(
+            c,
+            story,
+            shades,
+            Some(mark),
+            "Gold is the game, each green light a copy of it",
+        );
         let heart = story.game.at.and_then(|(x, y)| {
             view.sees([
                 f32::from(x) + 0.5,

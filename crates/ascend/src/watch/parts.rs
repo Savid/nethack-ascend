@@ -15,7 +15,7 @@ pub fn count(n: usize) -> String {
     if n < 1000 {
         n.to_string()
     } else {
-        format!("{},{:03}", n / 1000, n % 1000)
+        format!("{},{:03}", count(n / 1000), n % 1000)
     }
 }
 
@@ -160,6 +160,7 @@ pub fn window(c: &mut Canvas, area: Area, story: &Story, copy: &Copy, number: us
     let place = story.place(copy.stand.depth, copy.stand.level);
     let titles = [
         format!(" copy {number}: {} ", place.full),
+        format!(" {number}: {} ", place.full),
         format!(" copy {number}: {} ", place.short),
         format!(" {} ", place.within(w - 4)),
     ];
@@ -262,7 +263,7 @@ pub fn route(c: &mut Canvas, area: Area, story: &Story) {
             c.text(at - text.len(), row, text, GAME.toward(GROUND, 0.2));
         }
     }
-    for (goal, name) in [("bell", "bell "), ("candelabrum", "candles "), ("book", "book ")] {
+    for (goal, name) in [("bell", "bell "), ("candelabrum", "candelabrum "), ("book", "book ")] {
         let Some(at) = story.when(goal) else { continue };
         let (at, row) = cell(at, story.depth(at));
         c.put(at, row, '◆', TEXT);
