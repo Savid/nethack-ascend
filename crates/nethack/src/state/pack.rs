@@ -190,7 +190,16 @@ impl Item {
     pub fn weight(&self) -> u32 {
         // A gray stone whose kind is not told, as flint is not, weighs 10 where it is no loadstone.
         let gray = self.kind.info().name == "generic gem" && self.name.contains(" stone");
-        let each = if gray { 10 } else { u32::from(self.kind.info().weight) };
+        // All of one of these classes weigh the same, or nearly.
+        let each = match self.kind.class() {
+            _ if gray => 10,
+            Class::Potion | Class::Amulet if self.kind.is_unknown() => 20,
+            Class::Spellbook if self.kind.is_unknown() => 50,
+            Class::Wand if self.kind.is_unknown() => 7,
+            Class::Scroll if self.kind.is_unknown() => 5,
+            Class::Ring if self.kind.is_unknown() => 3,
+            _ => u32::from(self.kind.info().weight),
+        };
         let held: u32 = self.contents.iter().map(Item::weight).sum();
         let held = match (self.kind, self.bless) {
             (Kind::BAG_OF_HOLDING, Bless::Blessed) => held.div_ceil(4),

@@ -16,7 +16,7 @@ use crate::proto::Request;
 use crate::state::{Bless, Form, Item, State};
 use crate::text::Conditions;
 
-/// The blank scrolls it keeps to write on, or a third of them where they are few, and the fewest that are worth a charge.
+/// The blank scrolls it keeps to write on, or half of them where they are few, and the fewest that are worth a charge.
 const PAPER: u32 = 5;
 const LEAST: u32 = 3;
 /// Sets of copies in vain, after which it goes on without.
@@ -43,6 +43,49 @@ impl State {
     }
 }
 
+impl State {
+    /// Whether it has less to write on than two leaps past the mazes take.
+    fn lacks_paper(&self) -> bool {
+        const LEAPS: u32 = 4;
+        self.blanks() < LEAPS && self.pack.holds(Kind::MAGIC_MARKER) && !self.pack.relics().amulet
+    }
+}
+
+/// Dips scrolls that are of no use to it here into plain water, which leaves them blank (`potion.c` `dip_potion_ok`, `trap.c` `water_damage`).
+/// Says whether it has more to write on.
+pub async fn wash(g: &mut Game) -> Result<bool, Halt> {
+    const USED: [Kind; 7] = [
+        Kind::SCR_BLANK_PAPER,
+        Kind::SCR_CHARGING,
+        Kind::SCR_TELEPORTATION,
+        Kind::SCR_CONFUSE_MONSTER,
+        Kind::SCR_MAGIC_MAPPING,
+        Kind::SCR_REMOVE_CURSE,
+        Kind::SCR_GOLD_DETECTION,
+    ];
+    let s = &g.state;
+    let spare = |i: &&Item| i.kind.class() == Class::Scroll && !USED.contains(&i.kind) && !i.name.contains("unpaid");
+    let most = s.pack.items.iter().filter(spare).max_by_key(|i| i.count);
+    let (scroll, water) = (
+        most.and_then(|i| i.letter),
+        s.pack.find(Item::water).and_then(|i| i.letter),
+    );
+    let (Some(scroll), Some(water)) = (scroll, water) else {
+        return Ok(false);
+    };
+    let blanks = s.blanks();
+    g.keys(r"#dip\r").await?;
+    g.answer("want to dip?", scroll).await?;
+    // A fountain or a pool underfoot is asked about first.
+    g.answer(" into the ", "n").await?;
+    g.answer("into?", water).await?;
+    if g.state.view.prompt.is_some() {
+        g.keys(r"\e").await?;
+    }
+    tracing::info!(blanks, now = g.state.blanks(), said = ?g.state.view.messages, "washed a scroll");
+    Ok(g.state.blanks() > blanks)
+}
+
 /// Makes what it goes up with, a thing at a time. Says whether it did something.
 pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     // Nobody lingers where Juiblex may come: what he has swallowed is deadly ill.
@@ -51,11 +94,15 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     }
     // What takes it past the mazes comes before all else, and then the minotaurs: a Caveman whose last paper told him the portals of the
     // Planes died of four of them.
-    let leap = g.state.pack.relics().candelabrum && !g.state.invoked();
+    let last = g.state.dungeon.vibrating() == Some(g.state.hero.place);
+    let leap = g.state.pack.relics().candelabrum && !g.state.invoked() && !last;
+    if g.state.lacks_paper() && wash(g).await? {
+        return Ok(true);
+    }
     let pair = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER];
     if let Some(kind) = pair
         .into_iter()
-        .find(|k| leap && !g.state.pack.holds(*k) && g.state.writes(*k))
+        .find(|k| leap && !g.state.bears_up() && !g.state.pack.holds(*k) && g.state.writes(*k))
     {
         return ink::write(g, kind).await;
     }
@@ -67,7 +114,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
     let (water, lifts) = (sum(Item::water), sum(Item::lifts));
     let paper = s.blanks();
-    let keeps = PAPER.min(paper / 3);
+    let keeps = PAPER.min(paper / 2);
     // The last charge too: each of those scrolls gives it more.
     if bodies > 0 && paper >= keeps + LEAST && s.pack.count(Kind::SCR_CHARGING) < 2 && s.found.scribed < VAIN {
         return change(g, Kind::SCR_BLANK_PAPER, paper - keeps, Kind::SCR_CHARGING).await;
@@ -88,7 +135,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER).and_then(|i| i.letter);
     // Full again it writes three such scrolls for the one it takes, and a map tells the way to Vlad's stairs at once, where a look for
     // them took minutes.
-    let kept = u32::from(paper < 3 && (bodies < 3 || paper == 0));
+    let kept = u32::from(if leap { paper < 2 } else { bodies < 3 || paper == 0 });
     let refills = s.pack.count(Kind::SCR_CHARGING) > kept;
     if let Some(l) = pen.filter(|_| s.found.dry.is_some() && !s.found.inked && refills) {
         shape::charge(g, l).await?;
@@ -103,7 +150,10 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     let lifts = lifts > 0;
     // The last paper is for a charge. Gold detection shows a confused reader the portals of the Planes.
     let spare = !leap || paper > 1 || s.charger().is_some();
+    let booked = s.pack.relics().book;
     let wants = [
+        // The liches and the Wizard curse the relics, and the ritual fails.
+        (Kind::SCR_REMOVE_CURSE, 1, booked && !s.invoked()),
         (Kind::SCR_MAGIC_MAPPING, 1, spare),
         (Kind::SCR_REMOVE_CURSE, 1, up && lifts),
         (Kind::SCR_CONFUSE_MONSTER, 2, up && lifts),

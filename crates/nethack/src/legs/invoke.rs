@@ -4,6 +4,7 @@
 //! fought all that stood beside them drank fourteen potions where they had landed, or fought a hundred turns one step from the
 //! square.
 
+use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::geom::Square;
 use crate::guard::hurt_down;
@@ -14,6 +15,7 @@ use crate::look;
 use crate::map::TrapKind;
 use crate::map::route::{Reach, Way};
 use crate::moves::{CONTROL, clear_head, fit_down, jump, land, obtain, put_on, steady, take_out};
+use crate::no_wishscum::{ink, scribe};
 use crate::play::{Game, Halt, Stop};
 use crate::push::{advance, care, rings, shelter};
 use crate::scout::{Trail, scout};
@@ -64,6 +66,9 @@ pub async fn invoke(g: &mut Game) -> Result<(), Halt> {
     }
     if square(&g.state) == Some(g.state.hero.at) {
         ready(g).await?;
+        if g.state.ruleset.finds_gear && !cursed(&g.state) && probe(g).await? {
+            clean(g).await?;
+        }
     }
     scout(g, COPIES, "invocation", |g, t| Box::pin(open(g, t))).await?;
     Ok(())
@@ -204,6 +209,40 @@ fn cursor(from: Square, to: Square) -> String {
     along(from.x, to.x, "h", "l") + &along(from.y, to.y, "k", "j")
 }
 
+/// Whether a curse spoils the ritual, by copies that try it. A Ranger with all it takes rang her Bell empty over a Candelabrum whose candles
+/// went out as she lit them.
+async fn probe(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 16;
+    let set = g.copies(COPIES, "the ritual tried", |_, c| {
+        Box::pin(async move {
+            c.copy = true;
+            ritual(c).await
+        })
+    });
+    let mut told = false;
+    let mut dark = false;
+    let judge = |t: &Tried<()>| {
+        told |= cursed(&t.state);
+        dark |= t.state.pack.items.iter().any(|i| i.kind == RELICS[0] && i.cursed());
+        if t.state.invoked() {
+            Verdict::Take
+        } else {
+            Verdict::Never
+        }
+    };
+    if set.best(judge).await.is_some() || !told {
+        return Ok(false);
+    }
+    tracing::info!(dark, "a relic is cursed");
+    g.state.hero.cursed_turn = Some(g.state.hero.turn);
+    g.state.pack.learn(|i| {
+        if dark && i.kind == RELICS[0] {
+            i.bless = Bless::Cursed;
+        }
+    });
+    Ok(true)
+}
+
 /// Whether a relic is cursed, or may be since something cursed what the hero carries.
 fn cursed(s: &State) -> bool {
     let hexed = s.hero.cursed_turn.is_some();
@@ -217,6 +256,22 @@ fn cursed(s: &State) -> bool {
 async fn clean(g: &mut Game) -> Result<(), Halt> {
     for _ in 0..4 {
         if !cursed(&g.state) {
+            return Ok(());
+        }
+        if g.state.ruleset.finds_gear {
+            if lift(g).await? {
+                continue;
+            }
+            // Only maybe cursed: the ritual shows it.
+            let known = g
+                .state
+                .pack
+                .items
+                .iter()
+                .any(|i| i.cursed() && RELICS.contains(&i.kind));
+            if known {
+                break;
+            }
             return Ok(());
         }
         let lift = |i: &Item| i.is(Kind::SCR_REMOVE_CURSE, Bless::Blessed);
@@ -241,6 +296,42 @@ async fn clean(g: &mut Game) -> Result<(), Halt> {
         }
     }
     Err(Stop::Lacks(Kind::SCR_REMOVE_CURSE.to_string()).into())
+}
+
+/// Reads a scroll of remove curse that it holds or writes. One that is not blessed frees what is worn or wielded alone (`read.c`
+/// `seffect_remove_curse`), so it takes a relic in hand. Says whether it read.
+async fn lift(g: &mut Game) -> Result<bool, Halt> {
+    let scroll = |s: &State| {
+        s.pack
+            .find(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed())
+            .cloned()
+    };
+    if scroll(&g.state).is_none() && !g.copy {
+        if g.state.blanks() == 0 {
+            scribe::wash(g).await?;
+        }
+        ink::write(g, Kind::SCR_REMOVE_CURSE).await?;
+    }
+    clear_head(g).await?;
+    let Some((l, blessed)) = scroll(&g.state).and_then(|i| Some((i.letter?, i.bless == Bless::Blessed))) else {
+        return Ok(false);
+    };
+    let relic = |i: &Item| RELICS.contains(&i.kind);
+    let bound = g
+        .state
+        .pack
+        .find(|i| relic(i) && i.cursed())
+        .or_else(|| g.state.pack.find(relic));
+    if let Some(r) = bound.and_then(|i| i.letter).filter(|_| !blessed) {
+        g.keys(format!("w{r}")).await?;
+    }
+    g.keys(format!("r{l}")).await?;
+    tracing::info!(blessed, said = ?g.state.view.messages, "lifted the curse of the relics");
+    // Nothing tells which of them it was: with one scroll for all of them it goes on.
+    if !blessed {
+        g.state.hero.cursed_turn = None;
+    }
+    Ok(true)
 }
 
 /// Charges a Bell that has none left, by a wished scroll. Each ring at the square spends one of three.
