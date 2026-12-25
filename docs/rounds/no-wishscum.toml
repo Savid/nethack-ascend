@@ -138,8 +138,8 @@ date = 2026-12-25
 short = "a jump to the Quest"
 changed = """A hero with the wand jumps up to the Quest's own level, keeps its last wish through hunger and stays above Medusa till it has the Bell. \
 Any hero goes for the Bell once it can choose its body. A line goes on from what it won, hungry or not."""
-heroes = 8
-reached = [7, 5, 7, 6, 6, 4, 0, 1, 0, 0]
+heroes = 18
+reached = [17, 11, 17, 14, 14, 8, 2, 3, 0, 0]
 playing = true
 
 [[version]]
@@ -148,7 +148,17 @@ date = 2026-12-25
 short = "a magic marker"
 changed = """The first wish is for a magic marker. With it a hero writes scrolls of charging, of genocide against the minotaurs, and the two for the jump \
 up to its Quest. Every hero goes to the end of the Mines first, and straight down to the Castle with an instrument alone. \
-From here on a machine makes 82% more copies a second."""
+From here on a machine makes 82% more copies a second, and a game may take 18 minutes where it took 30."""
+heroes = 11
+reached = [11, 5, 11, 10, 10, 7, 1, 0, 0, 0]
+playing = true
+
+[[version]]
+name = "2873a46"
+date = 2026-12-25
+short = "out of the Castle first"
+changed = """A hero leaves the Castle as soon as it has its two wishes, and wrests the last one above Medusa. Blank scrolls become scrolls of charging. \
+One that starves makes a new body of itself, and one with the Bell finds its way out of the Quest."""
 playing = true
 
 [[stretch]]
