@@ -112,6 +112,9 @@ pub struct Course {
     /// Whether its wand of polymorph had a charge when it last held it.
     #[serde(default)]
     shifted: bool,
+    /// Whether its wand of wishing had a wish left when it last held it.
+    #[serde(default)]
+    wishing: bool,
     pub trouble: Option<Trouble>,
     /// Whether other seats keep its hero too.
     #[serde(default)]
@@ -187,6 +190,7 @@ impl Course {
             clad: state.clad(),
             ringed: state.chooses(),
             shifted: state.shifter().is_some(),
+            wishing: state.grants(),
             highest: state.course.highest.max(state.hero.xl),
             trouble: None,
             shared: false,
@@ -213,6 +217,9 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     let dust = after.view.messages.iter().any(|m| m.contains("turns to dust"));
     if dust || after.pack.holds(Kind::WAN_POLYMORPH) {
         after.course.shifted = after.shifter().is_some();
+    }
+    if dust || after.granter().is_some() {
+        after.course.wishing = after.grants();
     }
     after.course.highest = after.course.highest.max(after.hero.xl);
     let passed = after.hero.turn != before.hero.turn;
@@ -496,6 +503,10 @@ impl State {
         let bound = self.reached.contains(&Goal::Wand) && !self.pack.relics().amulet;
         if self.course.shifted && bound && !self.pack.holds(Kind::WAN_POLYMORPH) && !self.pack.items.is_empty() {
             return Some("robbed of the wand for its other bodies".to_owned());
+        }
+        // A captain's lightning burst a Knight's with the wish in it that takes the hero up to the Quest, and he went down without the Bell.
+        if self.course.wishing && bound && self.granter().is_none() && !self.pack.items.is_empty() {
+            return Some("robbed of its last wish".to_owned());
         }
         // In the Sanctum only another body gets anywhere.
         let below = self.invoked() && self.dungeon.bottom(Branch::Gehennom) == Some(h.place);
