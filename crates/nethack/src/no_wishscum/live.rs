@@ -598,6 +598,24 @@ async fn bore(c: &mut Game, nth: usize) -> Result<char, Halt> {
     Err(none().into())
 }
 
+/// Zaps an empty wand of digging till its last charge comes, one time in 121 (`zap.c`), and stops at the question which way.
+async fn wrest(c: &mut Game) -> Result<(), Halt> {
+    const ZAPS: usize = 100;
+    let none = || Stop::NoWay("a charge to wrest".to_owned());
+    let empty = |i: &crate::state::Item| i.kind == Kind::WAN_DIGGING && i.spe <= 0 && !i.cursed();
+    let l = c.state.pack.find(empty).and_then(|i| i.letter).ok_or_else(none)?;
+    for _ in 0..ZAPS {
+        c.keys(format!("z{l}")).await?;
+        if c.state.view.prompt.as_deref().is_some_and(|p| p.contains("direction")) {
+            return Ok(());
+        }
+        if c.state.pressed(3) || c.state.hero.hunger >= Hunger::Weak {
+            break;
+        }
+    }
+    Err(none().into())
+}
+
 /// How a copy's look about went.
 enum Looked {
     /// It found more of the level, or by a zap a way through the floor.
@@ -631,6 +649,9 @@ pub async fn search(g: &mut Game) -> Result<(), Halt> {
     }
     let (before, known) = (g.state.clone(), g.state.mapped());
     let tried = usize::from(g.state.been(before.hero.place).dry);
+    // Nor does one that is on its way up, or will be, want to fall.
+    let stays = before.hero.polymorphed || before.errand().is_some() || before.returns();
+    let digs = !stays && before.level().is_some_and(crate::map::Level::digs_down);
     let vain = g.state.found.searched.clone();
     let set = g.copies(COPIES, "a search", move |i, c| {
         let vain = vain.clone();
@@ -640,6 +661,9 @@ pub async fn search(g: &mut Game) -> Result<(), Halt> {
             if i % 8 == 7
                 && let Ok(_) = bore(c, i / 8).await
             {
+                return Ok(Looked::Bored);
+            }
+            if i % 8 == 5 && digs && wrest(c).await.is_ok() {
                 return Ok(Looked::Bored);
             }
             if i % 8 == 6 {
