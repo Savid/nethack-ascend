@@ -34,6 +34,9 @@ use crate::text::{Conditions, Hunger, Load, Said};
 const KEPT: u32 = 4;
 const DRINKS: [Kind; 3] = [Kind::POT_FULL_HEALING, Kind::POT_EXTRA_HEALING, Kind::POT_HEALING];
 
+/// The most a pack weighs that squeezes between two corners of rock.
+pub const SLIM: u32 = 600;
+
 impl State {
     /// The HP under which the hero heals or leaves before it does anything else. The potions left in Gehennom must last to
     /// the Sanctum; with the Amulet there is nothing to save them for.
@@ -122,6 +125,7 @@ impl State {
             resists: self.has(Prop::MagicResistance),
             mazes: self.ruleset.finds_gear,
             shy: self.ruleset.finds_gear,
+            slim: self.ruleset.finds_gear && self.pack.weight() <= SLIM,
             avoid,
             ..Way::default()
         }

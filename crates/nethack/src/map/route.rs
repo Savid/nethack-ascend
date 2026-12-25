@@ -9,6 +9,8 @@ use crate::map::{Door, Level, Terrain, Trap, TrapKind};
 /// What a hero can cross, and what it keeps off.
 #[derive(Clone, Copy, Default)]
 pub struct Way<'a> {
+    /// Its pack is light enough to squeeze between two corners of rock (`hack.c` `cant_squeeze_thru`).
+    pub slim: bool,
     /// It levitates or flies: water, lava and ground traps are nothing to it.
     pub floats: bool,
     /// It walks through water, and carries nothing that water spoils.
@@ -165,7 +167,7 @@ impl Reach {
                     Some(step) => step,
                 };
                 let next = cost + step;
-                let barred = || doorway || entry.doorway || tight(level, at, dir);
+                let barred = || doorway || entry.doorway || !way.slim && tight(level, at, dir);
                 if next < r.cost[to.cell()] && !(dir.diagonal() && barred() || way.refused.contains(&(at, dir))) {
                     r.cost[to.cell()] = next;
                     r.by[to.cell()] = Some(dir);
