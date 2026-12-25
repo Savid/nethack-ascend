@@ -44,7 +44,8 @@ impl State {
     }
 
     fn loses(&self) -> bool {
-        self.hero.below(45) && self.pressed(2) && !self.view.engulfed
+        // One that takes a fifth of its HP a turn is left while there is HP to get away with.
+        (self.hero.below(45) || self.risk() >= 40) && self.pressed(2) && !self.view.engulfed
     }
 
     /// Whether what is near keeps off that name (`monmove.c` `onscary`).

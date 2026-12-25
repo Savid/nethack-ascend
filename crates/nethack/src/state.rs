@@ -191,6 +191,9 @@ impl State {
             self.legs.quest.admitted = level > 1;
         }
         self.see(a.view);
+        if self.ruleset.finds_gear && self.view.messages.iter().any(|m| m.contains("a polymorph trap!")) {
+            self.found.changes = Some(self.hero.at);
+        }
         // A cursed horn does this. The Wizard curses what is in the pack untold: 25 copies on the Plane of Earth cleared their
         // heads by it, and by it again once it had poisoned them. So does Pestilence's touch, and a black light's end
         // brings visions: NetHack always tells of both.

@@ -508,7 +508,12 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         if g.state.view.messages.iter().any(hard) {
             return Err(Stop::NoWay("a floor to dig".to_owned()).into());
         }
-        steady(g).await?;
+        // One in found gear fought a troll here with its pick, from 94 HP to none.
+        if g.state.ruleset.finds_gear {
+            fight(g).await?;
+        } else {
+            steady(g).await?;
+        }
     }
     Err(Stop::Stuck("a dig down".to_owned()).into())
 }
