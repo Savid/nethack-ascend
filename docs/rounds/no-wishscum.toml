@@ -165,8 +165,8 @@ name = "5489cba"
 date = 2026-12-25
 changed = """A line that stands at a wall goes back to an early save for what the wall asks for, on other dice and through other levels. \
 The minotaurs are written out of the world first, and candles that a flame lit are put out."""
-heroes = 35
-reached = [35, 29, 32, 26, 25, 22, 19, 13, 3, 0]
+heroes = 36
+reached = [36, 29, 33, 27, 26, 23, 19, 13, 3, 0]
 stopped = """The Quest's portal. Copies had put it on the wrong level, and of 21 heroes with the wand 9 looked for it for more than 4 minutes."""
 
 [[version]]
@@ -204,30 +204,70 @@ changed = """Heroes write maps for the mazes of Gehennom, and copies read one on
 and copies swallow the Quest's nemesis wherever they meet him."""
 heroes = 17
 reached = [17, 14, 16, 14, 14, 12, 9, 9, 2, 0]
-playing = true
+stopped = "Eight of 17 never came to the Valley."
 
 [[version]]
 name = "3b12325"
 date = 2026-12-25
 changed = """The priests of the Sanctum are tamed: a scroll of taming, read in confusion, comes out of a pile of old scrolls and wands that one zap changes. \
 A save on which line after line dies at once is left alone."""
-heroes = 4
-reached = [4, 4, 4, 3, 3, 2, 3, 2, 0, 0]
-playing = true
+heroes = 6
+reached = [6, 6, 6, 5, 5, 4, 4, 4, 0, 0]
+stopped = "It had only six games, as the next version came soon."
 
 [[version]]
 name = "16dcf9b"
 date = 2026-12-25
 changed = """Heroes fly over the middle of the Quest where they can, and leave its relic lying. The Castle's tower is searched to its end, and a level \
 drawn in letters no longer holds anyone."""
-heroes = 11
-reached = [10, 7, 11, 8, 8, 7, 4, 4, 2, 0]
-playing = true
+heroes = 30
+reached = [29, 24, 30, 25, 25, 22, 17, 14, 3, 0]
+stopped = "Of 14 heroes in the Valley 3 got the Candelabrum in time."
 
 [[version]]
 name = "b9aadd7"
 date = 2026-12-25
 changed = """The hero follows the Quest's enemy upstairs, and finds the Bell where he fell: 20 of 22 came out with it, 16 before."""
+heroes = 30
+reached = [30, 20, 27, 20, 20, 19, 18, 15, 2, 0]
+stopped = "Ten of 30 never came to the Castle."
+
+[[version]]
+name = "2f064f4"
+date = 2026-12-25
+changed = """Blank and old scrolls become scrolls of charging right after the Castle, and copies read a scroll of genocide before the hero does."""
+heroes = 16
+reached = [16, 12, 15, 14, 13, 12, 10, 7, 2, 0]
+stopped = "Nine of 16 never came to the Valley."
+
+[[version]]
+name = "d46bf20"
+date = 2026-12-25
+changed = """A line that stands 20 floors down without an instrument goes back at once. Heroes pay Asmodeus what he asks."""
+heroes = 10
+reached = [10, 10, 10, 10, 10, 9, 9, 8, 3, 0]
+stopped = "It had only ten games, as the next version came soon."
+
+[[version]]
+name = "a7f222d"
+date = 2026-12-25
+changed = """Heroes keep a save on each plane they come to, and five standstills in the Quest are gone."""
+heroes = 9
+reached = [9, 7, 9, 9, 9, 7, 7, 7, 2, 0]
+stopped = "It had only nine games, as the next version came soon."
+
+[[version]]
+name = "41da165"
+date = 2026-12-25
+changed = """A hero in the Valley leaps straight to the levels that may have Vlad's Tower."""
+heroes = 30
+reached = [30, 27, 30, 26, 25, 23, 21, 18, 9, 0]
+stopped = "Of 18 heroes in the Valley 9 got the Candelabrum in time."
+
+[[version]]
+name = "bfbf6ca"
+date = 2026-12-25
+changed = """Vlad's Tower and the Wizard cost fewer charges, and heroes cross the Plane of Water by leaps from bubble to bubble."""
 playing = true
 
 [[stretch]]
