@@ -18,7 +18,7 @@ use crate::text::Conditions;
 
 /// The blank scrolls it keeps to write on, or half of them where they are few, and the fewest that are worth a charge.
 const PAPER: u32 = 5;
-const LEAST: u32 = 3;
+const LEAST: u32 = 2;
 /// Sets of copies in vain, after which it goes on without.
 const VAIN: u8 = 3;
 const SETS: usize = 3;
