@@ -512,7 +512,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         && !g.state.hero.below(READY)
     {
         let went = take_stairs(g, at, false).await;
-        if g.state.hero.place == place && g.state.hero.at == at {
+        if g.state.hero.place == place && g.state.hero.at == at && !g.state.hero.is(Conditions::LEVITATING) {
             g.state.found.sham.push(Spot { place, at });
         }
         return went;
@@ -554,6 +554,12 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     // 8,000 turns, till it starved.
     if aim == Aim::Bell && g.state.found.slow >= SLOW && !g.state.pressed(3) {
         return quest::bell(g).await;
+    }
+    // It may have been wrong about the stairs that it did not get down by.
+    if matches!(aim, Aim::Look(_)) && g.state.found.slow >= 2 && g.state.found.sham.iter().any(|s| s.place == place) {
+        g.state.found.sham.retain(|s| s.place != place);
+        g.state.found.slow = 0;
+        return Ok(());
     }
     // Its copies look for a way where they walk. A hidden one takes the search that finds the stairs elsewhere: an Archeologist with the
     // Bell walked about below the stairs for 20,000 turns.
@@ -653,9 +659,14 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     match left {
         Left::Nothing => Ok(()),
         Left::Down => {
-            g.keys(">").await?;
-            if g.state.hero.place == place {
-                let at = g.state.hero.at;
+            let at = g.state.hero.at;
+            // Afloat it goes down no stairs, and a Healer that had tried took them for a thing that only looks like some. It looked for others
+            // for 3,000 turns.
+            match take_stairs(g, at, false).await {
+                Err(Halt::Stopped(_)) => {}
+                went => went?,
+            }
+            if g.state.hero.place == place && !g.state.hero.is(Conditions::LEVITATING) {
                 g.state.found.sham.push(Spot { place, at });
             }
             Ok(())
