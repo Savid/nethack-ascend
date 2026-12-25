@@ -15,7 +15,7 @@ use crate::look;
 use crate::map::TrapKind;
 use crate::map::route::{Reach, Way};
 use crate::moves::{CONTROL, clear_head, fit_down, jump, land, obtain, put_on, steady, take_out};
-use crate::no_wishscum::{ink, scribe};
+use crate::no_wishscum::{ink, scribe, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::push::{advance, care, rings, shelter};
 use crate::scout::{Trail, scout};
@@ -63,6 +63,10 @@ pub async fn invoke(g: &mut Game) -> Result<(), Halt> {
             }
         }
         found?;
+    }
+    // Copies that played the ritual whole went a step in four seconds from the far side of the maze.
+    if let Some(to) = square(&g.state).filter(|q| g.state.ruleset.finds_gear && *q != g.state.hero.at) {
+        Box::pin(trek::over(g, to)).await?;
     }
     if square(&g.state) == Some(g.state.hero.at) {
         ready(g).await?;
