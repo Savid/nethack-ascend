@@ -590,7 +590,9 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         .filter(|t| !before.found.bridge.empty.contains(t))
         .collect();
     if towers.is_empty() {
-        return Err(Stop::NoWay("the wand's chest".to_owned()).into());
+        // It is in one of them: what some copy told was wrong.
+        g.state.found.bridge.empty.clear();
+        return stretch(g).await;
     }
     let from = before.clone();
     // The bridge kills as well with half as many looking on, and a set is over twice as soon.
@@ -1191,7 +1193,8 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
             if n > 0 {
                 return Err(Stop::Lacks("the wand of its chest".to_owned()).into());
             }
-            if !g.state.hero.is(Conditions::BLIND) {
+            // One that had taken the wand looked again, and the Barbarian whose copy it was gave up the last tower for empty.
+            if !g.state.hero.is(Conditions::BLIND) && g.state.granter().is_none() {
                 g.state.found.bridge.empty.push(tower);
             }
             return Ok(());

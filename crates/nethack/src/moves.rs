@@ -484,8 +484,13 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
             }
         };
         let pushed = boulders.contains(&first) && g.state.monster_at(first).is_none();
+        let turn = g.state.hero.turn;
         g.play(request).await?;
         tried_door(g, place, first);
+        if phases && balks(g, (place, at, turn), first) {
+            tried.pop();
+            continue;
+        }
         // A mimic the hero senses is not told from a statue of one until it walks into it. In three races of seven they stood in the
         // way to Vlad and to the drum's square, and the walks went into each 9 to 28 times and stopped.
         let bumped = |s: &State| s.view.messages.iter().any(|m| m.contains("You move right into"));
@@ -515,6 +520,19 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         step_on(g).await?;
     }
     Ok(())
+}
+
+/// Whether rock let the hero not through that walks through it, which it does without a word and with no turn passed. That is kept in mind.
+/// What lies past the edge of NetHack's own map of a level is so (`sp_lev.c` `solidify_map`).
+pub fn balks(g: &mut Game, (place, at, turn): (Place, Square, i64), next: Square) -> bool {
+    let h = &g.state.hero;
+    let held = (h.place, h.at, h.turn) == (place, at, turn) && g.state.monster_at(next).is_none();
+    let rock = g.state.level().is_some_and(|l| l.terrain(next) != Terrain::Floor);
+    if held && rock && g.state.view.prompt.is_none() {
+        Arc::make_mut(&mut g.state.dungeon).firm(place, next);
+        return true;
+    }
+    false
 }
 
 /// Answers whether to step there. The route goes round every trap that would hurt: one it crosses is meant, and so is a cloud, but

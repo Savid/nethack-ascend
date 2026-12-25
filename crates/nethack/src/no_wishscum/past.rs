@@ -458,8 +458,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     // Its own HP come back only while it is in its own body, and it is that again wherever the next one ends.
+    // Behind the walls of the high priest's temple only what warps comes to it.
+    let near = if open(&g.state) { 8 } else { 2 };
     let s = &g.state;
-    if s.hero.form.is_none() && s.hero.below(70) && !s.pressed(8) && !s.view.engulfed {
+    if s.hero.form.is_none() && s.hero.below(70) && !s.pressed(near) && !s.view.engulfed {
         g.play(Request::search(20)).await?;
         return Ok(true);
     }
