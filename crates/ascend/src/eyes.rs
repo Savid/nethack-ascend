@@ -16,8 +16,8 @@ mod place;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
-use nethack::data::Species;
 use nethack::data::role::Role;
+use nethack::data::{Class, Kind, Species};
 use nethack::geom::{Branch, Place, Square};
 use nethack::image::Character;
 use nethack::text::{Conditions, Hunger, Load, Said};
@@ -79,6 +79,8 @@ pub struct Eyes {
     deeds: Deeds,
     /// Whether anything was ever stolen from the hero.
     robbed: bool,
+    /// Whether it looks at what lies about.
+    seeks: bool,
     /// What a request with a window or a question left open keeps for later.
     late: Late,
     again: bool,
@@ -209,8 +211,9 @@ pub struct Memory {
 }
 
 impl Eyes {
-    /// Those of a game that is looked at for the first time, by whoever remembers this of it.
-    pub fn new(memory: Memory) -> Eyes {
+    /// Those of a game that is looked at for the first time, by whoever remembers this of it. For a hero that finds its gear
+    /// (`seeks`) they look at each thing that comes to lie on the map.
+    pub fn new(memory: Memory, seeks: bool) -> Eyes {
         let levels = memory.levels.into_iter().map(|g| (g.place, g)).collect();
         Eyes {
             place: memory.place,
@@ -222,6 +225,7 @@ impl Eyes {
             deeds: memory.deeds,
             heard: memory.heard,
             robbed: memory.robbed,
+            seeks,
             ..Eyes::default()
         }
     }
@@ -577,6 +581,9 @@ impl Eyes {
                 news.lies(at, thing.and_then(|t| t.lying()));
             }
         }
+        if self.seeks {
+            self.seek(peek, g, &mut news);
+        }
         if late.pack || !self.pack.read {
             self.pack
                 .look(peek, late.bags, late.opened, self.hero.role == Role::Priest);
@@ -592,6 +599,33 @@ impl Eyes {
         self.around.tell(blurred, row);
         self.pack.tell(whole, row);
         self.deeds.tell(whole, row);
+    }
+
+    /// Looks at what lies about anew. The letter alone tells the class of a thing, which is all that is asked of most.
+    fn seek<W: Wire>(&self, peek: &mut Peek<W>, g: &mut Ground, news: &mut News) {
+        if self.now.swallowed || self.now.conditions & Conditions::HALLUCINATING.0 != 0 {
+            return;
+        }
+        peek.close();
+        let new = g.new_things(peek.view(), news);
+        for (at, mark) in new {
+            let class = match mark.0 {
+                '$' => Some(Kind::GOLD_PIECE),
+                '!' => Some(Kind::unknown(Class::Potion)),
+                '?' => Some(Kind::unknown(Class::Scroll)),
+                '/' => Some(Kind::unknown(Class::Wand)),
+                '=' => Some(Kind::unknown(Class::Ring)),
+                '"' => Some(Kind::unknown(Class::Amulet)),
+                _ => None,
+            };
+            let named = |words: String| Thing::read(None, &words, None, false).lying();
+            let what = match class {
+                Some(kind) => Some(i32::from(kind.0)),
+                None => peek.farlook(shown(at)).and_then(named),
+            };
+            g.things.insert(at.cell() as u16, (mark, what.unwrap_or(0)));
+            news.lies(at, Some(what.unwrap_or(0)));
+        }
     }
 
     fn read_status(&mut self, view: &View) {
@@ -936,7 +970,7 @@ mod tests {
     #[test]
     fn a_saved_moment_loads_with_what_was_known() {
         let place = Place::new(Branch::Gehennom, 3);
-        let (mut eyes, mut state) = (Eyes::new(Memory::default()), State::default());
+        let (mut eyes, mut state) = (Eyes::new(Memory::default(), false), State::default());
         (eyes.place, eyes.depth, eyes.location, eyes.robbed) = (place, 28, "Dlvl:28".to_owned(), true);
         eyes.first.insert(Branch::Gehennom, 26);
         eyes.heard.push_back((7, "You hear a door open.".into()));
@@ -956,7 +990,7 @@ mod tests {
 
         let text = serde_json::to_string(&(&state, eyes.memory())).expect("a text");
         let (known, memory): (State, Memory) = serde_json::from_str(&text).expect("the same");
-        let loaded = Eyes::new(memory);
+        let loaded = Eyes::new(memory, false);
         assert_eq!((known.hero.place, known.saved_life), (place, 1));
         assert_eq!(
             (loaded.place, loaded.depth, &*loaded.location, loaded.robbed),

@@ -129,10 +129,17 @@ pub struct Ground {
     pub traps: Vec<Trap>,
     pub stairs: Vec<Stair>,
     boulders: Vec<Square>,
+    /// What lies about, by the cell: its mark on the map and what it is by the game's number, or less than 0 how it looks. Only for
+    /// rules that ask for it.
+    #[serde(default)]
+    pub things: BTreeMap<u16, (Mark, i32)>,
     /// Letters that a look found to be statues.
     #[serde(skip)]
     pub statues: Vec<(Pos, char, Shade)>,
 }
+
+/// How a thing is drawn: its letter and its colour.
+pub type Mark = (char, u8);
 
 /// What came of a screen: only what changed.
 #[derive(Clone, Debug, Default)]
@@ -163,12 +170,36 @@ impl Ground {
             traps: Vec::new(),
             stairs: Vec::new(),
             boulders: Vec::new(),
+            things: BTreeMap::new(),
             statues: Vec::new(),
         }
     }
 
     pub fn typ(&self, s: Square) -> u8 {
         self.cells[s.cell()].0
+    }
+
+    /// The things that lie elsewhere on this map than was known. Those that are gone are forgotten.
+    pub fn new_things(&mut self, view: &View, news: &mut News) -> Vec<(Square, Mark)> {
+        let mut new = Vec::new();
+        for i in 0..CELLS {
+            let s = Square::of_cell(i);
+            let (p, cell) = (shown(s), i as u16);
+            if s.x == 0 || Some(p) == view.hero {
+                continue;
+            }
+            let (ch, shade) = (view.ch(p), view.shade(p));
+            let web = ch == '"' && shade.base == Base::Gray;
+            if is_item(ch) && !web {
+                let mark = (ch, 2 * shade.base as u8 + u8::from(shade.bright));
+                if self.things.get(&cell).is_none_or(|(was, _)| *was != mark) {
+                    new.push((s, mark));
+                }
+            } else if !matches!(ch, ' ' | 'I') && !is_monster(ch) && self.things.remove(&cell).is_some() {
+                news.top.insert(cell);
+            }
+        }
+        new
     }
 
     /// Whether the screen would show something on a square with nothing on it.
@@ -501,11 +532,13 @@ impl Ground {
         top.extend(news.lies.keys());
         if all {
             top.extend(self.boulders.iter().map(|b| b.cell() as u16));
+            top.extend(self.things.keys());
         }
         let boulder = |i: u16| self.boulders.iter().any(|b| b.cell() == usize::from(i));
         let lies = |i: u16| match news.lies.get(&i) {
             _ if boulder(i) => Kind::BOULDER.0.into(),
-            thing => thing.copied().unwrap_or(0),
+            Some(thing) => *thing,
+            None => self.things.get(&i).map_or(0, |(_, what)| *what),
         };
         for (name, cells) in [("land", land), ("top", top.into_iter().map(|i| (i, lies(i))).collect())] {
             if !cells.is_empty() {
