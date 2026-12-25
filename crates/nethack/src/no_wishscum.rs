@@ -339,7 +339,8 @@ pub fn wish(s: &State) -> Option<Wish> {
     const CONTROL: Wish = Wish::blessed(Kind::RIN_POLYMORPH_CONTROL);
     const SHIFTER: Wish = Wish::blessed(Kind::WAN_POLYMORPH);
     const DIG: Wish = Wish::blessed(Kind::WAN_DIGGING);
-    const JUMPS: Wish = Wish::stack(2, Bless::Cursed, Kind::SCR_TELEPORTATION);
+    // Asked for three it is granted three half the time, asked for two it is two times in three, and else one.
+    const JUMPS: Wish = Wish::stack(3, Bless::Cursed, Kind::SCR_TELEPORTATION);
     const MAPS: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_MAGIC_MAPPING);
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
     // One of them gives the wand of wishing its charge back, once in its life, and the others are 4 to 8 bodies each. The last wish of a
