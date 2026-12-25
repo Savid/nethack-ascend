@@ -6,6 +6,7 @@ use std::time::Duration;
 use super::{brawl, flee, loot, shape};
 use crate::data::{Class, Kind};
 use crate::geom::{Place, Square};
+use crate::guard::Refusal;
 use crate::legs::stock::dig;
 use crate::look;
 use crate::map::route::{Reach, Way};
@@ -297,6 +298,14 @@ async fn quaff(g: &mut Game, nth: usize) -> Result<bool, Halt> {
     g.keys(format!(r"q{l}\e")).await.map(|()| true)
 }
 
+/// What a thing it never tried does: one that takes the hero off the level is no way on, for it may lead anywhere.
+fn stays(tried: Result<bool, Halt>) -> Result<bool, Halt> {
+    match tried {
+        Err(Halt::Refused(Refusal::Fishes)) => Err(Stop::Stuck("a thing it never tried".to_owned()).into()),
+        tried => tried,
+    }
+}
+
 /// The steps to a square by the way there is.
 fn far(s: &State, to: Square) -> u32 {
     let way = Way {
@@ -341,7 +350,7 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
         if g.state.hero.below(50) && shape::shift(g).await? || care(g, LOW).await? {
             continue;
         }
-        if t.index % 4 == 2 && g.state.hero.below(45) && quaff(g, t.index / 4 + moves).await? {
+        if t.index % 4 == 2 && g.state.hero.below(45) && stays(quaff(g, t.index / 4 + moves).await)? {
             continue;
         }
         // One in four beats what stands beside it while it is hale, and another zaps what it knows not at a crowd.
@@ -354,7 +363,7 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
         }
         if t.index % 4 == 3 && zaps < 4 && g.state.pressed(2) {
             zaps += 1;
-            if flee::zap(g, t.index / 4 + zaps).await? {
+            if stays(flee::zap(g, t.index / 4 + zaps).await)? {
                 continue;
             }
         }
