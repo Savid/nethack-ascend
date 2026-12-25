@@ -148,7 +148,9 @@ impl Record {
 
 /// What a record holds. It is kept for good: whoever reads one draws it, and ends.
 pub fn read(text: String) -> Result<(Hero, Vec<(f64, Event)>)> {
-    let mut lines = Box::leak(text.into_boxed_str()).lines();
+    // The last line of a run that was killed, or whose disk was full, may be cut off.
+    let whole = text.rfind('\n').map_or(text.len(), |end| end + 1);
+    let mut lines = Box::leak(text.into_boxed_str())[..whole].lines();
     let hero = serde_json::from_str(lines.next().unwrap_or_default())?;
     let (mut last, mut told) = (Last::new(), Vec::new());
     for line in lines {

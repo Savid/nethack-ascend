@@ -152,7 +152,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     if passed {
         after.course.passed = now;
     }
-    if passed || after.view.text != before.view.text {
+    if passed || !after.view.same(&before.view) {
         after.course.idle = 0;
     } else {
         after.course.idle = after.course.idle.saturating_add(1);

@@ -31,7 +31,7 @@ jobs:
         with:
           # scripts/words reads the messages of all commits that the default branch lacks.
           fetch-depth: 0
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ${{ matrix.run }}
           cache-on-failure: true
@@ -45,7 +45,7 @@ jobs:
       ASCEND: target/debug/ascend
     steps:
       - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: game
           cache-on-failure: true

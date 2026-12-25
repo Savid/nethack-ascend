@@ -2,6 +2,7 @@
 
 use std::fmt::Write;
 use std::io::{Error, Result};
+use std::time::Duration;
 
 use nethack::geom::Place;
 use nethack::image::Character;
@@ -187,7 +188,7 @@ impl Session {
         }
         self.play.term_mut().walked.clear();
         let reply = match parse_request(request.as_bytes()) {
-            Ok(request) => handle(&mut self.play, &request).0,
+            Ok(request) => handle(&mut self.play, &request),
             Err(why) => Reply::message(ExitCode::Usage, why),
         };
         let told = self.eyes.after(&mut self.play, request, &reply);
@@ -207,12 +208,69 @@ impl Session {
         }
         let asked: Asked = serde_json::from_str(request).ok()?;
         let keys = screen::types::unescape(&asked.keys).ok()?;
-        let copy = self.fork(1).ok()?.pop()?;
-        Some(Box::new((copy, keys)))
+        // Without that copy the win is lost. Where there is no room for one, others end soon.
+        let copy = (0..200).find_map(|_| {
+            let copy = self.fork(1).ok().and_then(|mut copies| copies.pop());
+            if copy.is_none() {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            copy
+        });
+        Some(Box::new((copy?, keys)))
     }
 
     /// Takes the game as it stood before the offering that won it.
     pub fn eve(&mut self) -> Option<(Session, Vec<u8>)> {
         self.eve.take().map(|eve| *eve)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use nethack::geom::{Dir, Square};
+    use nethack::proto::request::{Ground, Repeat, Request};
+    use screen::request::{check, parse_request};
+
+    /// Another crate reads what the rules write. A request that it does not know plays nothing, and the game stands for ever.
+    #[test]
+    fn the_reader_takes_every_request_the_rules_make() {
+        let (at, near) = (Square::new(9, 9), Some(3));
+        let all = [
+            Request::Look,
+            Request::Send {
+                keys: r"\e".to_owned(),
+                repeat: Some(Repeat {
+                    keys: "s".to_owned(),
+                    times: 2,
+                }),
+                guard: vec!["Really".to_owned()],
+                at: vec!["What".to_owned()],
+            },
+            Request::Go {
+                target: at,
+                ground: Ground::Lava,
+                near,
+                avoid: vec![at],
+            },
+            Request::Steps {
+                keys: vec![Dir::ALL[0]],
+                near,
+            },
+            Request::Rest { count: 2, near },
+            Request::Explore { count: 2, near },
+            Request::Fight {
+                direction: Dir::ALL[0],
+                count: 2,
+                hp: 9,
+            },
+        ];
+        for text in all.iter().flat_map(|request| [request.json(), request.looking()]) {
+            let request = parse_request(text.as_bytes());
+            let taken = request
+                .as_ref()
+                .map_err(Clone::clone)
+                .and_then(|request| check(request).map(drop));
+            assert_eq!(taken, Ok(()), "{text}");
+        }
     }
 }

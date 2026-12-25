@@ -6,8 +6,9 @@ use std::fmt::Write;
 use std::io::Result;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
-use engine::log::{Body, Row};
+use engine::log::Row;
 use serde::Deserialize;
 
 use crate::fetch::home;
@@ -23,8 +24,8 @@ struct Stood {
     last: Standing,
     /// The furthest it came, and when.
     best: Standing,
-    since: i64,
-    now: i64,
+    since: Duration,
+    now: Duration,
     /// How many sets of copies were made, by what for, and how many copies those were.
     sets: BTreeMap<String, usize>,
     made: usize,
@@ -32,6 +33,8 @@ struct Stood {
     died: BTreeMap<String, usize>,
     /// Why the rules had no good move.
     said: BTreeMap<String, usize>,
+    /// Why the system made none of the last copies that were asked of it.
+    refused: Option<String>,
     /// How the games ended that were given up for an earlier moment, from the start.
     lost: BTreeMap<String, usize>,
 }
@@ -74,19 +77,28 @@ impl Note {
     }
 
     /// Takes in what the engine tells of the attempt.
-    pub fn hears(&self, rows: &[Row]) {
+    pub fn hears(&self, row: &Row) {
         let mut s = self.stood();
-        for one in rows {
-            if let Body::Event { kind, row, .. } = &one.body {
-                s.now = one.at.as_millisecond();
-                s.hears(&one.unit, kind, row);
-            }
-        }
+        s.now = row.at;
+        s.hears(&row.unit, row.kind, &row.row);
     }
 
     /// A copy's hero died, by these words of the game.
     pub fn died(&self, end: &str) {
         *self.stood().died.entry(cause(end)).or_default() += 1;
+    }
+
+    /// The system was asked for copies, and made them or said why not.
+    pub fn copies<T>(&self, made: &Result<T>) {
+        self.stood().refused = made.as_ref().err().map(|e| match e.raw_os_error() {
+            Some(libc::EAGAIN) => format!("no more processes may be made: {e}"),
+            _ => e.to_string(),
+        });
+    }
+
+    /// What kept it from making copies, up to the end.
+    pub fn refused(&self) -> Option<String> {
+        self.stood().refused.clone()
     }
 
     /// All of it, of a game that `hero` played for so many seconds, and why it ended.
@@ -104,8 +116,9 @@ impl Note {
         line("hero", hero.to_owned());
         line("stands at", s.last.summary.clone());
         line("furthest", s.best.summary.clone());
-        line("no further", format!("for {} s", (s.now - s.since) / 1000));
+        line("no further", format!("for {} s", (s.now - s.since).as_secs()));
         line("copies", format!("{} since then, in sets{}", s.made, counted(&s.sets)));
+        line("refused", s.refused.clone().unwrap_or_default());
         line(
             "died",
             format!("{}{}", s.died.values().sum::<usize>(), counted(&s.died)),
@@ -174,5 +187,30 @@ fn counted(of: &BTreeMap<String, usize>) -> String {
         String::new()
     } else {
         format!(": {}", of.join("; "))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// It tells of the furthest a game came, and not what a player called anything.
+    #[test]
+    fn it_tells_how_far_it_came_and_names_nobody() {
+        let note = Note::default();
+        for (kind, row) in [
+            ("seat", "{}"),
+            ("progress", r#"{"rank":[2],"summary":"far"}"#),
+            ("progress", r#"{"rank":[1],"summary":"back"}"#),
+            ("respawn", r#"{"outcome":"restore: killed by a dog called Rex"}"#),
+        ] {
+            note.stood().hears("game-1", kind, row);
+        }
+        let text = note.text("a hero", 1.0, 4, "no");
+        assert!(
+            text.contains("stands at  back") && text.contains("furthest   far"),
+            "{text}"
+        );
+        assert!(text.contains("killed by a dog (1)") && !text.contains("Rex"), "{text}");
     }
 }

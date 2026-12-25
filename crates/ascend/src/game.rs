@@ -2,16 +2,16 @@
 #![allow(unsafe_code)]
 
 use std::ffi::OsString;
-use std::io::Result;
+use std::fs::{File, OpenOptions};
+use std::io::{Error, ErrorKind, Result};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use screen::link::{Exchange, LinkError, Wire};
-use screen::types::Tracked;
+use screen::link::{LinkError, Wire};
 
 use crate::sys;
 use crate::system::{self, Made};
@@ -93,15 +93,48 @@ pub fn root() -> PathBuf {
     place().join(format!("ascend-{}", std::process::id()))
 }
 
-/// This process's games, all gone when it ends.
-pub struct Games;
+/// A file that lies there as long as nobody deletes the games.
+const FIRST: &str = "first";
+
+/// This process's games, all gone when it ends. It locks their folder, since its number may be another's in a container that has the same
+/// memory.
+pub struct Games {
+    _lock: File,
+}
 
 impl Games {
     pub fn open() -> Result<Games> {
         Games::sweep();
         // An earlier process of this number may have left one. It is made anew, and is the player's alone.
-        let _ = std::fs::remove_dir_all(root());
-        std::fs::DirBuilder::new().mode(0o700).create(root()).map(|()| Games)
+        Games::clear(&root());
+        let made = std::fs::DirBuilder::new().mode(0o700).create(root());
+        made.map_err(|e| Error::new(e.kind(), format!("{}: {e}", root().display())))?;
+        let lock = File::open(root())?;
+        lock.try_lock()?;
+        File::create(root().join(FIRST))?;
+        Ok(Games { _lock: lock })
+    }
+
+    /// Whether they are still there. Once their folder is deleted, anybody may make one by its name, and nothing may be written there.
+    #[allow(unsafe_code)]
+    pub fn stand() -> Result<()> {
+        // SAFETY: it takes nothing and cannot fail.
+        let me = unsafe { libc::geteuid() };
+        let ours = std::fs::symlink_metadata(root()).is_ok_and(|is| is.uid() == me);
+        if ours && root().join(FIRST).exists() {
+            return Ok(());
+        }
+        let why = "something deleted the files of its copies, as systemd does once you are logged out everywhere";
+        Err(Error::new(ErrorKind::NotFound, why))
+    }
+
+    /// Removes a folder of games that nobody holds. Anybody may leave something else by such a name, and a pipe would be waited at for ever.
+    fn clear(old: &Path) {
+        let folder = libc::O_DIRECTORY | libc::O_NOFOLLOW;
+        let held = OpenOptions::new().read(true).custom_flags(folder).open(old);
+        if held.is_ok_and(|old| old.try_lock().is_ok()) {
+            let _ = std::fs::remove_dir_all(old);
+        }
     }
 
     /// Removes what processes that were killed left behind, half a gigabyte of memory each.
@@ -114,7 +147,7 @@ impl Games {
                 .to_str()
                 .and_then(|n| n.strip_prefix("ascend-")?.parse::<i32>().ok());
             if pid.is_some_and(|pid| !system::lives(pid)) {
-                let _ = std::fs::remove_dir_all(old.path());
+                Games::clear(&old.path());
             }
         }
     }
@@ -130,9 +163,12 @@ impl Drop for Games {
 pub struct Dir(PathBuf);
 
 impl Dir {
-    pub fn fresh() -> Dir {
+    pub fn fresh() -> Result<Dir> {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        Dir(root().join(NEXT.fetch_add(1, Ordering::Relaxed).to_string()))
+        Games::stand()?;
+        let dir = root().join(NEXT.fetch_add(1, Ordering::Relaxed).to_string());
+        std::fs::create_dir(&dir)?;
+        Ok(Dir(dir))
     }
 
     /// The directory the game plays in.
@@ -143,7 +179,9 @@ impl Dir {
 
 impl Drop for Dir {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        if Games::stand().is_ok() {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
     }
 }
 
@@ -161,14 +199,20 @@ impl Game {
         }
     }
 
-    /// `n` copies of the game as it waits now, each with pipes and a directory of its own.
+    /// `n` copies of the game as it waits now, each with pipes and a directory of its own. The error `BrokenPipe` is of a game that has
+    /// ended, of which there will never be any.
     pub fn fork(&mut self, n: usize) -> Result<Vec<Game>> {
+        let ended = || Error::new(ErrorKind::BrokenPipe, "the game has ended");
         if self.exited {
-            return Err(std::io::Error::other("the game has exited"));
+            return Err(ended());
         }
-        let dirs: Vec<Dir> = (0..n).map(|_| Dir::fresh()).collect();
+        let dirs = (0..n).map(|_| Dir::fresh()).collect::<Result<Vec<_>>>()?;
         let to: Vec<PathBuf> = dirs.iter().map(Dir::play).collect();
-        let made = self.made.fork(&self.play(), &to)?;
+        let made = self.made.fork(&self.play(), &to).map_err(|e| {
+            // Its screen closes as it ends.
+            self.drain();
+            if self.exited { ended() } else { e }
+        })?;
         let over = |(dir, made)| Game::over(made, dir, self.wires);
         Ok(dirs.into_iter().zip(made).map(over).collect())
     }
@@ -261,7 +305,7 @@ pub enum Kept {
 }
 
 pub fn lay_out(files: &[(OsString, Kept)], dir: &Path) -> Result<()> {
-    std::fs::create_dir_all(dir)?;
+    std::fs::create_dir(dir)?;
     for (name, kept) in files {
         let at = dir.join(name);
         match kept {
@@ -274,7 +318,7 @@ pub fn lay_out(files: &[(OsString, Kept)], dir: &Path) -> Result<()> {
 }
 
 impl Wire for Game {
-    fn exchange(&mut self, input: &[u8], wait_ms: u32) -> std::result::Result<Exchange, LinkError> {
+    fn exchange(&mut self, input: &[u8], wait_ms: u32) -> std::result::Result<bool, LinkError> {
         if self.exited {
             return Err(LinkError::Closed("game has exited".to_owned()));
         }
@@ -284,21 +328,19 @@ impl Wire for Game {
         }
         let waiting = self.settle(Duration::from_millis(u64::from(wait_ms)));
         self.given = std::mem::take(&mut self.out);
-        Ok(Exchange { reset: false, waiting })
+        Ok(waiting)
     }
 
     fn output(&self) -> &[u8] {
         &self.given
     }
-
-    /// Nobody lists them here: they are read off the screen.
-    fn monsters(&mut self) -> Option<Vec<Tracked>> {
-        None
-    }
 }
 
-/// Raises this process's limit of open files as far as it may go: 200 copies hold about 1,000.
-pub fn open_files() -> Result<()> {
+/// Raises this process's limit of open files as far as it may go, and says how many copies of a game that is enough for.
+pub fn open_files() -> Result<usize> {
+    /// What a copy holds, with the spares and the levels it leaves behind, and what else there is.
+    const EACH: usize = 24;
+    const LEAST: usize = 256;
     let mut limit = libc::rlimit {
         rlim_cur: 0,
         rlim_max: 0,
@@ -316,11 +358,16 @@ pub fn open_files() -> Result<()> {
             libc::setrlimit(libc::RLIMIT_NOFILE, &raw const limit) == 0
         }
     };
-    if raised {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
+    if !raised {
+        return Err(std::io::Error::last_os_error());
     }
+    let files = usize::try_from(limit.rlim_cur).unwrap_or(usize::MAX);
+    if files < LEAST {
+        return Err(std::io::Error::other(format!(
+            "no more than {files} files may be open here, and the copies need {LEAST}: see `ulimit -n`"
+        )));
+    }
+    Ok(files / EACH)
 }
 
 #[cfg(test)]
@@ -337,11 +384,24 @@ mod tests {
         std::fs::create_dir_all(&play)?;
         std::os::unix::fs::symlink(&others, play.join("record"))?;
 
+        let pipe = std::env::temp_dir().join("ascend-2147483647");
+        let _ = std::fs::remove_file(&pipe);
+        assert!(std::process::Command::new("mkfifo").arg(&pipe).status()?.success());
+
         let games = Games::open()?;
+        std::fs::remove_file(pipe)?;
+        let dir = Dir::fresh()?;
+        assert_eq!(dir.play(), play);
         lay_out(&[("record".into(), Kept::File(b"ours".to_vec()))], &play)?;
         let mode = std::fs::metadata(root())?.permissions().mode();
         let left = std::fs::read(&others)?;
-        drop(games);
+        // Not even one of the same number takes them away.
+        assert!(Games::open().is_err() && root().exists());
+        // Once it was deleted, nothing is written into another by its name.
+        std::fs::remove_dir_all(root())?;
+        std::fs::create_dir(root())?;
+        assert!(Dir::fresh().is_err());
+        drop((dir, games));
         std::fs::remove_file(&others)?;
         assert_eq!((left.as_slice(), mode & 0o777), (&b"theirs"[..], 0o700));
         assert!(!root().exists());
