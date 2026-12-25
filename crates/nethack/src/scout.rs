@@ -288,11 +288,14 @@ where
             g.clock.sleep(SOON).await;
         }
     }
-    let mut first = false;
+    let (mut first, from) = (false, g.state.hero.place);
     match best {
         Some(Ok((ran, mut log))) => {
             log.truncate(ran.steps);
             let same = g.replay(log).await?;
+            if same && g.state.hero.place != from {
+                return Ok(true);
+            }
             first = same && ran.first;
             if !first {
                 return Ok(same && ran.through);
@@ -340,7 +343,8 @@ where
             let left = share(&trail.before, &c.state);
             let through = |worth| Ran {
                 worth,
-                steps: c.log().len(),
+                // The step off the level is the game's own to play.
+                steps: c.log().len() + usize::from(c.brink.is_some()),
                 through: true,
                 fit: left >= FLOOR,
                 doomed: false,
@@ -360,7 +364,8 @@ where
                 Err(Halt::Over(_)) => trail.best(Some(c.state.hero.turn)),
                 Err(_) => trail.best(None),
             };
-            ran.ok_or(match end {
+            let brink = c.brink.take();
+            ran.map(|ran| (ran, brink)).ok_or(match end {
                 Err(halt @ Halt::Stopped(_)) => halt,
                 _ => Stop::Stuck(why.to_owned()).into(),
             })
@@ -384,15 +389,17 @@ where
         if 8 * set.len() <= n {
             set.hurry();
         }
-        let ran = match t.out {
-            Ok(ran) => ran,
+        let (ran, brink) = match t.out {
+            Ok((ran, brink)) => (ran, brink),
             Err(halt) => {
                 best.get_or_insert(Err(halt));
                 continue;
             }
         };
         if !matches!(best, Some(Ok((b, _))) if b.rank() >= ran.rank()) {
-            *best = Some(Ok((ran, t.log)));
+            let mut log = t.log;
+            log.extend(brink);
+            *best = Some(Ok((ran, log)));
         }
         // Enough is the first that came through at little cost, or a few that did at more.
         through += usize::from(ran.through);

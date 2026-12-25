@@ -9,7 +9,7 @@ use futures::executor::block_on;
 use futures::future::{BoxFuture, FutureExt, ready};
 use nethack::data::{Kind, Species};
 use nethack::geom::{COLS, Square};
-use nethack::guard::Refusal;
+use nethack::guard::{Refusal, fishes};
 use nethack::image::Character;
 use nethack::kit::Goal;
 use nethack::machine::{Clock, Lost, Machine, Reply, Step};
@@ -338,4 +338,27 @@ fn no_copy_fishes_where_it_may_not() {
             assert_eq!(block_on(g.play(request.clone())), Ok(()));
         }
     }
+}
+
+/// The last wish of a wand is wrested by a zap in 121. No copy zaps for it, or writes with that wand, whatever comes of it.
+#[test]
+fn no_copy_tries_the_wand_that_grants() {
+    let machine = Arc::new(Fake {
+        world: Mutex::new(World::new(FLOOR, NOTE)),
+        copies: None,
+        copy: false,
+    });
+    let state = State {
+        ruleset: &HONEST,
+        ..State::default()
+    };
+    let mut g = Game::new(machine, Arc::new(Time::default()), state);
+    block_on(g.play(Request::Look)).expect("a look");
+    let place = g.state.hero.place;
+    let tries = [format!("z{POTION}"), format!("ssz{POTION}"), format!("E{POTION}")].map(|k| Request::keys(k).json());
+    assert!(tries.iter().all(|r| !fishes(&g.state, r, place)));
+    g.state.found.bridge.wand = g.state.pack.items.first().map(|i| i.id);
+    assert!(tries.iter().all(|r| fishes(&g.state, r, place)));
+    let dust = Request::keys("E-").json();
+    assert!(!fishes(&g.state, &dust, place));
 }
