@@ -192,6 +192,12 @@ impl Dungeon {
 
     /// Takes in that no jump goes deeper than a level: it has the vibrating square.
     pub fn deepest(&mut self, place: Place) {
+        /// Of the 20 to 24 levels of Gehennom it is the last but one (`dungeon.lua`).
+        const HIGHEST: u8 = 19;
+        // A jump may land short for another reason. A Valkyrie took the seventh for it, and in the Sanctum looked for the way down to it.
+        if place.level < HIGHEST {
+            return;
+        }
         self.meet(Met {
             place,
             special: String::new(),

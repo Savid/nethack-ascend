@@ -662,6 +662,17 @@ fn a_fountain_no_walk_came_to_is_gone_to_by_a_way_that_is_known() {
     assert_eq!(s.buy(), Some(Buy::At(fountain)));
 }
 
+/// A jump that landed short made a Valkyrie take Gehennom's seventh level for the last but one, and in the Sanctum she looked for the
+/// way down to it for 90 s.
+#[test]
+fn the_vibrating_square_lies_deep() {
+    for (level, last) in [(18, None), (19, Some(19)), (23, Some(23))] {
+        let mut dungeon = Dungeon::new("r".into());
+        dungeon.deepest(Place::new(Branch::Gehennom, level));
+        assert_eq!(dungeon.vibrating().map(|p| p.level), last);
+    }
+}
+
 /// A hole lay right behind the only door on, and a Healer looked for stairs down for 300 s on Dlvl 1.
 #[test]
 fn a_hole_is_a_way_down() {

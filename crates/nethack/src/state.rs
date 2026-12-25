@@ -505,12 +505,7 @@ impl State {
                 // In Gehennom only the Valley, the three levels of the Wizard and the vibrating square's have such a floor, and his end on
                 // 18 at the lowest (`dungeon.lua`). A Knight with no scroll of teleportation left dug at that one in five places, and was
                 // given up.
-                Said::HardFloor
-                    if self.in_branch(Branch::Gehennom)
-                        && self.hero.place.level > 18
-                        && !self.invoked()
-                        && !self.shown.unsure =>
-                {
+                Said::HardFloor if self.in_branch(Branch::Gehennom) && !self.invoked() && !self.shown.unsure => {
                     let here = self.hero.place;
                     Arc::make_mut(&mut self.dungeon).deepest(here);
                 }
