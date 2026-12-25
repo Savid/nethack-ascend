@@ -1,15 +1,18 @@
 //! The Book of the Dead: a drum of earthquake played outside the Wizard's Tower wakes the Wizard, who comes through its walls
 //! with the Book for the relics the hero holds, and dies of a death ray beside it.
 
+use std::sync::Arc;
+
 use crate::data::{Kind, Species};
 use crate::fight::duel;
-use crate::geom::{Branch, Dir, Place, Spot, Square};
+use crate::geom::{Branch, Place, Spot, Square};
 use crate::legs::vlad::{DEEPEST, at_stairs, leave_tower};
 use crate::legs::{Holder, pursue, sought};
 use crate::look;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain, published};
-use crate::moves::{clear_head, cross, drink_to, land, mend, pick_up, put_on, see, take_out, walk_until};
+use crate::moves::{clear_head, cross, drink_to, land, mend, pick_up, put_on, see, take_out, walk_to, walk_until};
+use crate::no_wishscum::{shape, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::state::{Item, Sighting, State};
 use crate::text::Said;
@@ -44,7 +47,12 @@ pub async fn book(g: &mut Game) -> Result<(), Halt> {
     }
     let taken = (g.state.legs.holder(BOOK)).is_some_and(|h| h.dead || h.species != WIZARD);
     let done = g.state.drummed() || g.state.pack.relics().book;
-    if !done && !taken && g.state.fell(WIZARD).is_none() {
+    let drums = g.state.pack.all().any(|i| i.kind == Kind::DRUM_OF_EARTHQUAKE);
+    if !done && !taken && g.state.fell(WIZARD).is_none() && g.state.ruleset.finds_gear && !drums {
+        if g.state.sighting(WIZARD).is_none() {
+            draw_out(g).await?;
+        }
+    } else if !done && !taken && g.state.fell(WIZARD).is_none() {
         // A drained hero's drum reaches too few squares.
         drink_to(g, SURE).await?;
         let dry = |s: &State| drum_square(s, false).is_some();
@@ -116,6 +124,63 @@ pub async fn unward(g: &mut Game) -> Result<bool, Halt> {
     }
 }
 
+/// Two squares above the middle of his tower, and two below. He sleeps in the column of one or the other, 6 or 8 squares off by the way
+/// his level is turned, and a blast goes 8: the two of one side do for all four ways. Between them it falls short of him on two, and
+/// heroes died on the way round the tower.
+const SIDES: [[Square; 2]; 2] = [
+    [Square::new(41, 4), Square::new(39, 4)],
+    [Square::new(41, 18), Square::new(39, 18)],
+];
+
+/// Goes to where a blast reaches him if this is his level, and has copies send them out. The three levels of his tower look alike from
+/// outside, so it does that on each that may be the first, the nearest one down before any above.
+async fn draw_out(g: &mut Game) -> Result<(), Halt> {
+    const TOWER: &str = "the Wizard's Tower";
+    leave_tower(g, DEEPEST).await?;
+    let vain = g.state.found.vain.get(TOWER).cloned().unwrap_or_default();
+    let here = g.state.depth();
+    let left = depths(&g.state).into_iter().filter(|d| !vain.contains(d));
+    let Some(depth) = left.min_by_key(|d| (*d < here, d.abs_diff(here))) else {
+        // The blasts that failed may have been the dice's fault.
+        g.state.found.vain.remove(TOWER);
+        return Err(Stop::Alone.into());
+    };
+    if depth != here {
+        return walk_to(g, depth).await;
+    }
+    let near = |side: &[Square; 2]| side[0].dist(g.state.hero.at);
+    let mut sides = SIDES;
+    sides.sort_by_key(near);
+    let mut stood = 0;
+    for at in sides.concat() {
+        // Those of the other side reach no further.
+        if stood == 2 {
+            break;
+        }
+        match trek::over(g, at).await {
+            Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => continue,
+            went => went?,
+        }
+        stood += 1;
+        let place = g.state.hero.place;
+        if g.state.depth() != depth {
+            return Err(Stop::Alone.into());
+        }
+        mend(g, 80).await?;
+        if shape::rouse(g, WIZARD).await? {
+            Arc::make_mut(&mut g.state.dungeon).names(place, "wizard1");
+            g.state.legs.book.drummed = Some(place);
+            return Ok(());
+        }
+    }
+    // Heroes who came to neither square left his level for the next, and looked for a way down till the end.
+    if stood < 2 {
+        return Err(Stop::Stuck("the way to where a blast reaches the Wizard".to_owned()).into());
+    }
+    g.state.found.vain.entry(TOWER.to_owned()).or_default().push(depth);
+    Err(Stop::Alone.into())
+}
+
 /// The depths to look for his first level at.
 fn depths(s: &State) -> Vec<i16> {
     let d = &s.dungeon;
@@ -123,6 +188,9 @@ fn depths(s: &State) -> Vec<i16> {
         return vec![d.depth(first)];
     }
     let depth = |l| d.depth(Place::new(Branch::Gehennom, l));
+    if s.ruleset.finds_gear {
+        return d.first_towers().map(depth).collect();
+    }
     d.tells_towers().into_iter().map(depth).collect()
 }
 
@@ -146,9 +214,6 @@ async fn wake(g: &mut Game) -> Result<(), Halt> {
     // He turns invisible as he comes.
     see(g).await?;
     let drum = |i: &Item| i.kind == Kind::DRUM_OF_EARTHQUAKE && i.spe > 0;
-    if g.state.ruleset.finds_gear && !g.state.pack.all().any(drum) {
-        return kick(g).await;
-    }
     let letter = match g.state.pack.find(drum).and_then(|i| i.letter) {
         Some(l) => l,
         None => take_out(g, drum, 1)
@@ -175,22 +240,6 @@ async fn wake(g: &mut Game) -> Result<(), Halt> {
             land(g).await?;
         }
     }
-    Ok(())
-}
-
-/// Wakes him with nothing to play: a kick is heard as far as a horn, but for a third of the way (`mon.c` `wake_nearby`).
-async fn kick(g: &mut Game) -> Result<(), Halt> {
-    let at = g.state.hero.at;
-    let floor = |q: Square| {
-        g.state
-            .level()
-            .is_some_and(|l| l.terrain(q) == Terrain::Floor && l.trap(q).is_none())
-    };
-    let bare = |(_, q): &(Dir, Square)| floor(*q) && g.state.monster_at(*q).is_none();
-    let dir = at.around().find(bare).map(|(d, _)| d);
-    let dir = dir.ok_or_else(|| Stop::Stuck("a kick for the Wizard to hear".to_owned()))?;
-    g.keys(format!(r"\x04{}\e", dir.key())).await?;
-    g.state.legs.book.drummed = Some(g.state.hero.place);
     Ok(())
 }
 
@@ -229,13 +278,7 @@ fn drum_square(s: &State, wet_too: bool) -> Option<Square> {
     });
     let around = published::places(&fits, "board");
     let him = |q: Square| around.iter().map(|b| b.dist(q)).max();
-    let drums = s.pack.all().any(|i| i.kind == Kind::DRUM_OF_EARTHQUAKE);
-    let reach = if s.ruleset.finds_gear && !drums {
-        // A kick is heard within the root of 20 squares a level, the straight way.
-        (10 * u32::from(s.hero.xl)).isqrt().saturating_sub(1) as u8
-    } else {
-        2 * ((s.hero.xl.max(1) - 1) / 3 + 1)
-    };
+    let reach = 2 * ((s.hero.xl.max(1) - 1) / 3 + 1);
     let boulders = s.boulders();
     let on_foot = s.way(&boulders);
     // A Monk's ring had gone to dust in a shocking sphere. Sent across the lava all the same, it dug nowhere.

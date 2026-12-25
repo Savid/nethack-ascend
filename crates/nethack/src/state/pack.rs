@@ -188,7 +188,9 @@ impl Item {
     }
 
     pub fn weight(&self) -> u32 {
-        let each = u32::from(self.kind.info().weight);
+        // A gray stone whose kind is not told, as flint is not, weighs 10 where it is no loadstone.
+        let gray = self.kind.info().name == "generic gem" && self.name.contains(" stone");
+        let each = if gray { 10 } else { u32::from(self.kind.info().weight) };
         let held: u32 = self.contents.iter().map(Item::weight).sum();
         let held = match (self.kind, self.bless) {
             (Kind::BAG_OF_HOLDING, Bless::Blessed) => held.div_ceil(4),

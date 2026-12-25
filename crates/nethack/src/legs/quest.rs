@@ -782,7 +782,7 @@ fn leads_to(s: &State, to: fn(&State) -> Option<Square>) -> bool {
 }
 
 /// Whether the portal, which no walk steps on, is on the only way to a square.
-fn behind_portal(s: &State, to: Square) -> bool {
+pub fn behind_portal(s: &State, to: Square) -> bool {
     let leads = |l: &Level, from: Square| search_ways(s, l, from, &s.boulders()).cost(to).is_some();
     s.level().is_some_and(|l| {
         let portal = l.trap_of(TrapKind::MagicPortal);
