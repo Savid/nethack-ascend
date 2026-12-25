@@ -161,6 +161,14 @@ impl State {
         self.digs() || self.been(Place::new(Branch::Mines, MINED)).dry >= DRY
     }
 
+    /// Whether it is up to a depth: by its level, for which good armor stands in a little where it has the HP.
+    fn up_to(&self, depth: i16) -> bool {
+        let h = &self.hero;
+        let hale = i32::from(depth) * 5 + 10 <= h.hp_max;
+        let armor = if hale { (8 - h.ac).clamp(0, 9) / 3 } else { 0 };
+        h.xl + armor as u8 >= asks(depth)
+    }
+
     /// Whether the way into the Mines may be here, which is worth a longer look.
     fn forks(&self) -> bool {
         let place = self.hero.place;
@@ -209,7 +217,7 @@ impl State {
         let done = done || isle || last;
         // Nor does it wait where it has nothing to eat: what lives below it has flesh on it.
         let waited = self.starves() || been.turns > if place.level < 10 { SHORT } else { CAMPED };
-        let fit = isle || last || (self.hero.xl >= asks(self.depth() + 1) || waited) && !barred;
+        let fit = isle || last || (self.up_to(self.depth() + 1) || waited) && !barred;
         match place.branch {
             Branch::Doom if self.dungeon.special("castle") == Some(place) => {
                 if been.dry < DRY {

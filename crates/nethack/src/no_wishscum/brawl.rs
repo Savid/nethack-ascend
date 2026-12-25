@@ -69,7 +69,9 @@ impl State {
 /// Fights on for a few turns. Says whether a copy lived through it.
 pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let from = g.state.clone();
-    let set = g.copies(COPIES, "a brawl", |i, c| {
+    // One that is all but won asks for few.
+    let count = if from.risk() < 60 { COPIES / 4 } else { COPIES };
+    let set = g.copies(count, "a brawl", |i, c| {
         Box::pin(async move {
             c.copy = true;
             bout(c, i).await
