@@ -87,6 +87,9 @@ impl State {
 
 /// Goes on toward the Quest and through it, or by the other rulesets' way past the Castle. Says whether there was anything to do.
 pub async fn on(g: &mut Game) -> Result<bool, Halt> {
+    if tower::snuff(g).await? {
+        return Ok(true);
+    }
     let place = g.state.hero.place;
     // As soon as the wand has granted what it does, but for one that goes up from there first: deeper down nothing leaves it the turns.
     if g.state.grown_up() && !g.state.jumps() && scribe::supply(g).await? {

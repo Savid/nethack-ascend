@@ -19,7 +19,7 @@ use crate::text::Conditions;
 const PAPER: u32 = 5;
 const LEAST: u32 = 3;
 /// Sets of copies in vain, after which it goes on without.
-const VAIN: u8 = 8;
+const VAIN: u8 = 3;
 const SETS: usize = 3;
 const COPIES: usize = 64;
 
@@ -50,34 +50,41 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let sum = |is: fn(&Item) -> bool| s.pack.items.iter().filter(|i| is(i)).map(|i| i.count).sum::<u32>();
     let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
-    let water = sum(Item::water);
+    let (water, lifts) = (sum(Item::water), sum(Item::lifts));
     let paper = s.blanks();
     // The last charge too: each of those scrolls gives it more.
     if bodies > 0 && paper >= PAPER + LEAST && s.pack.count(Kind::SCR_CHARGING) < 2 && s.found.scribed < VAIN {
         return change(g, Kind::SCR_BLANK_PAPER, paper - PAPER, Kind::SCR_CHARGING).await;
     }
+    // The mazes' minotaurs before all else: ink that went on what the way up takes left none for them, and they ended most lines below the
+    // Castle.
+    if ink::purge(g).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
     let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER).and_then(|i| i.letter);
     if let Some(l) = pen.filter(|_| s.found.dry.is_some() && !s.found.inked && s.pack.count(Kind::SCR_CHARGING) > 1) {
         shape::charge(g, l).await?;
         (g.state.found.inked, g.state.found.dry) = (true, None);
         return Ok(true);
     }
-    if bodies > 1 && water >= LEAST && s.found.brewed < VAIN {
+    // What it goes up with can wait till it has the Book: at the start of the way down that took a hero half a minute.
+    let up = s.pack.relics().book || s.pack.relics().amulet || s.invoked();
+    if up && bodies > 1 && water >= LEAST && s.found.brewed < VAIN {
         return change(g, Kind::POT_WATER, water, Kind::POT_GAIN_LEVEL).await;
     }
     // Gold detection shows a confused reader the portals of the Planes, and copies read for the hero, which keeps the one it has.
-    let mut wants = vec![
-        (Kind::SCR_MAGIC_MAPPING, 1),
-        (Kind::SCR_GOLD_DETECTION, 1),
-        (Kind::SCR_CONFUSE_MONSTER, 1),
-    ];
-    if sum(Item::lifts) > 0 {
+    let mut wants = vec![(Kind::SCR_MAGIC_MAPPING, 1)];
+    if up {
+        wants.extend([(Kind::SCR_GOLD_DETECTION, 1), (Kind::SCR_CONFUSE_MONSTER, 1)]);
+    }
+    if up && lifts > 0 {
         wants.splice(1..1, [(Kind::SCR_REMOVE_CURSE, 1), (Kind::SCR_CONFUSE_MONSTER, 2)]);
     }
     if let Some((kind, _)) = wants.into_iter().find(|(k, n)| s.pack.count(*k) < *n && s.writes(*k)) {
         return ink::write(g, kind).await;
     }
-    curse(g).await
+    if up { curse(g).await } else { Ok(false) }
 }
 
 /// Lays so many of a kind at its feet and changes them.
