@@ -60,11 +60,11 @@ pub struct Session {
 
 impl Session {
     /// A copy of a game somebody started, with what is remembered of it. It is looked at with [`open`](Self::open) before its first
-    /// request.
-    pub fn of(game: Game, memory: Memory) -> Session {
+    /// request. `seeks`: whether what lies about is looked at too.
+    pub fn of(game: Game, memory: Memory, seeks: bool) -> Session {
         Session {
             play: Play::new(Term::over(game)),
-            eyes: Eyes::new(memory),
+            eyes: Eyes::new(memory, seeks),
             eve: None,
         }
     }

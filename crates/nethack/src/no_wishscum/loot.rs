@@ -594,7 +594,7 @@ fn wholesome(s: Species, hero: &State) -> bool {
 /// Eats what it just killed, or `only` such a corpse. Says whether it ate.
 pub async fn devour(g: &mut Game, only: Option<Species>) -> Result<bool, Halt> {
     let s = &g.state;
-    let lies = |at: Square| s.found.things.contains_key(&(at.cell() as u16));
+    let lies = |at: Square| s.found.things.get(&(at.cell() as u16)) == Some(&Kind::CORPSE.0.into());
     let fit = |k: Species| only.map_or_else(|| wholesome(k, s), |o| k == o);
     let fresh = s.kills.iter().rev().take(8).find(|k| {
         let near = k.at.place == s.hero.place && k.at.at.dist(s.hero.at) < 14;
