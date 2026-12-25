@@ -9,13 +9,14 @@ pub mod castle;
 pub mod flee;
 pub mod live;
 pub mod loot;
+pub mod past;
 pub mod wand;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::call::{self, Decision, Move, Why};
+use crate::call::{Decision, Move, Why};
 use crate::data::{Kind, Species};
 use crate::geom::{Place, Square};
 use crate::kit::{Goal, Wish, XL};
@@ -25,9 +26,9 @@ use crate::state::{Bless, Prop, State};
 
 /// Its goals: what is its own first, and then those of the route every ruleset ends by.
 pub static GOALS: [Goal; 11] = [
-    Goal::Wand,
     Goal::Xl,
     Goal::Bell,
+    Goal::Wand,
     Goal::Castle,
     Goal::Valley,
     Goal::Candelabrum,
@@ -175,10 +176,6 @@ pub fn next(s: &State, last: Option<&Result<(), Halt>>) -> Decision {
         Some(Err(halt)) => return Decision::Stuck(Why::Stopped(halt.clone())),
         _ => {}
     }
-    // Past the Castle it goes the way of any other hero, with what it has.
-    if s.grown_up() && !s.grants() {
-        return call::next(s, last);
-    }
     // It fights in copies first, but a question or a menu hides the game from them.
     let hidden = s.view.prompt.is_some() || s.view.status.is_none();
     if s.pinned() || hidden && !flee::guarded(s) {
@@ -193,12 +190,7 @@ pub fn has_wand(s: &State) -> bool {
 }
 
 pub fn rank(s: &State) -> Vec<i64> {
-    let on = if s.grown_up() {
-        1000 + s.along()
-    } else {
-        s.grown() / 20 + 5 * i64::from(s.depth()) + s.siege()
-    };
-    vec![s.reached.len() as i64, on]
+    vec![s.reached.len() as i64, s.grown() / 20 + s.on_way()]
 }
 
 /// What it asks for if a wish is granted.

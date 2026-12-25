@@ -94,7 +94,10 @@ async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
             c.keys(dir.key()).await?;
         }
     }
+    // At Medusa's a flock of ravens comes at once, and no dig is done among them.
+    let isle = c.state.level().is_some_and(|l| l.isles());
     match index % 4 {
+        0 if isle && index % 8 == 4 && flee::up(c).await? => return Ok(()),
         1 if flee::away(c).await? => return Ok(()),
         2 if castle::shut(c).await? => {}
         3 if flee::zap(c, index / 4).await? => {}

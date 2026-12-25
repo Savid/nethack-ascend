@@ -440,7 +440,10 @@ impl Dungeon {
     pub(crate) fn fits(&mut self, place: Place, code: &str) {
         let goal = format!("{code}-goal");
         let may: &[&str] = match (place.branch, place.level) {
-            (Branch::Doom, 21..) => &["medusa", "castle"],
+            // The Castle ends the Dungeons, on their 25th level at the highest (`dungeon.lua`). A maze above that looked like it, and a
+            // hero went about its halls for 20 minutes.
+            (Branch::Doom, 21..=24) => &["medusa"],
+            (Branch::Doom, 25..) => &["medusa", "castle"],
             (Branch::Gehennom, 9..) => &["wizard1", "wizard2", "wizard3", "fakewiz1", "fakewiz2"],
             (Branch::Quest, 5..) => &[&goal],
             _ => return,

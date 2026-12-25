@@ -44,7 +44,9 @@ fn digger(s: &State) -> Option<String> {
     let (pick, wand) = (pick.map(|p| format!("a{p}>")), wand.map(|w| format!("z{w}>")));
     // A pick takes five turns and more, and the wand one. A Knight dug on among a dozen nymphs asleep, till they had his sword.
     let thieves = s.view.monsters.iter().any(|m| m.hostile() && m.steals());
-    if thieves { wand.or(pick) } else { pick.or(wand) }
+    // Nor is there time for one at Medusa's, where a flock of ravens comes at a hero that finds its gear.
+    let isle = s.ruleset.finds_gear && s.level().is_some_and(|l| l.isles());
+    if thieves || isle { wand.or(pick) } else { pick.or(wand) }
 }
 
 /// How the line comes to its next wish on the first levels.

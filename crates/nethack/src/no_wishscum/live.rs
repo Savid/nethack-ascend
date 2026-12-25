@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, flee, loot, wand};
+use super::{Been, brawl, castle, flee, loot, past, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Species};
 use crate::geom::{Branch, Place, Square};
@@ -104,12 +104,12 @@ enum On {
 }
 
 impl State {
-    fn been(&self, place: Place) -> Been {
+    pub fn been(&self, place: Place) -> Been {
         self.found.levels.get(&place).copied().unwrap_or_default()
     }
 
     /// Whether Medusa's level lies above.
-    fn past_medusa(&self) -> bool {
+    pub fn past_medusa(&self) -> bool {
         let above = (WAITS..self.hero.place.level).map(|l| Place::new(Branch::Doom, l));
         self.in_branch(Branch::Doom) && above.filter_map(|p| self.dungeon.level(p)).any(|l| l.isles())
     }
@@ -217,7 +217,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         Err(Halt::Stopped(Stop::Fight)) => false,
         grew => grew?,
     };
-    if grew || castle::storm(g).await? {
+    if grew || past::on(g).await? || castle::storm(g).await? {
         return Ok(());
     }
     // It finds nothing with its eyes shut, and in another body it opens no door and wears nothing.
@@ -393,7 +393,7 @@ async fn bore(c: &mut Game, nth: usize) -> Result<char, Halt> {
 
 /// Looks for hidden ways in copies, and goes with the first that found more of the level. Where none did it goes with one that
 /// looked for long, and looks on from there.
-async fn search(g: &mut Game) -> Result<(), Halt> {
+pub async fn search(g: &mut Game) -> Result<(), Halt> {
     let (before, known) = (g.state.clone(), g.state.mapped());
     let tried = usize::from(g.state.been(before.hero.place).dry);
     let set = g.copies(COPIES, "a search", move |i, c| {
@@ -442,7 +442,7 @@ async fn search(g: &mut Game) -> Result<(), Halt> {
     if found || turns > 20 { Ok(()) } else { stretch(g).await }
 }
 
-async fn stretch(g: &mut Game) -> Result<(), Halt> {
+pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
     let before = g.state.clone();
     let from = before.clone();
     let set = g.copies(COPIES, "a stretch", move |i, c| {

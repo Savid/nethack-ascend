@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use crate::copies::{Tried, Verdict};
+use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::Square;
 use crate::guard::prayer_heard;
@@ -79,6 +80,9 @@ pub fn blade(kind: Kind) -> i64 {
 impl State {
     /// The best weapon it holds to fight with.
     pub fn weapon(&self) -> Option<&Item> {
+        if self.martial() {
+            return None;
+        }
         let one = self.pack.armor(Slot::Shield).is_some_and(Item::cursed);
         let fit = |i: &&Item| blade(i.kind) > 0 && !i.cursed() && !i.name.contains("unpaid");
         let own = self.pack.items.iter().filter(fit);
@@ -86,8 +90,16 @@ impl State {
             .max_by_key(|i| blade(i.kind))
     }
 
+    /// Whether it fights best with nothing in its hands, on its body or on its arm, as a Monk does.
+    pub fn martial(&self) -> bool {
+        self.hero.role == Role::Monk
+    }
+
     /// How well it is armed.
     pub fn edge(&self) -> i64 {
+        if self.martial() {
+            return 12;
+        }
         self.weapon().map_or(0, |i| blade(i.kind))
     }
 
@@ -101,6 +113,9 @@ impl State {
             Class::Potion | Class::Scroll => 30,
             Class::Armor => {
                 let Some(slot) = info.slot else { return 0 };
+                if self.martial() && matches!(slot, Slot::Suit | Slot::Shield) {
+                    return 0;
+                }
                 let worn = pack.armor(slot).map_or(0, Item::ac);
                 let better = i32::from(info.ac) > worn && !(slot == Slot::Shield && self.two_handed());
                 if better && slot != Slot::Shirt { 40 } else { 0 }
@@ -372,6 +387,9 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     let keys = SLOTS.into_iter().find_map(|slot| {
         let sound = |i: &&Item| !i.on() && !i.cursed() && !i.name.contains("unpaid");
         let fits = |i: &&Item| i.kind.info().slot == Some(slot) && sound(i);
+        if s.martial() && matches!(slot, Slot::Suit | Slot::Shield) {
+            return None;
+        }
         let new = s.pack.items.iter().filter(fits).max_by_key(|i| i.ac())?;
         let old = s.pack.armor(slot);
         if old.is_some_and(|o| o.cursed() || o.ac() >= new.ac()) || slot == Slot::Shield && s.two_handed() {

@@ -75,13 +75,8 @@ pub async fn away(g: &mut Game) -> Result<bool, Halt> {
     if !g.state.loses() {
         return Ok(false);
     }
-    let from = g.state.hero.place;
-    let up = g.state.refuge().filter(|_| from.level > 1);
-    if let Some(up) = up
-        && dash(g, up).await?
-    {
-        g.keys("<").await?;
-        return Ok(g.state.hero.place != from);
+    if up(g).await? {
+        return Ok(true);
     }
     if !g.state.heeds() {
         return Ok(false);
@@ -98,6 +93,19 @@ pub async fn away(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     Ok(true)
+}
+
+/// Goes up the stairs, where only what stands beside it follows. Says whether it did.
+pub async fn up(g: &mut Game) -> Result<bool, Halt> {
+    let from = g.state.hero.place;
+    let Some(up) = g.state.refuge().filter(|_| from.level > 1) else {
+        return Ok(false);
+    };
+    if !dash(g, up).await? {
+        return Ok(false);
+    }
+    g.keys("<").await?;
+    Ok(g.state.hero.place != from)
 }
 
 /// Goes straight to a square, past what stands beside it, and cuts down what stands in the way.
@@ -207,6 +215,10 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     let held = s.pack.wielded();
     let free = held.is_none_or(|w| !w.cursed()) && !s.hero.polymorphed && !s.view.engulfed;
     let now = held.map_or(0, |w| blade(w.kind));
+    if s.martial() && free && now > 0 && s.pressed(6) {
+        g.keys("w-").await?;
+        return Ok(g.state.pack.wielded().is_none());
+    }
     let own = s
         .weapon()
         .filter(|w| free && blade(w.kind) > now && s.pressed(6))
