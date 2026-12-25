@@ -294,7 +294,7 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Lets who stands about it strike a cockatrice: bare hands, claws and teeth turn to stone on that, a prince of demons too (`mhitu.c`
-/// `passiveum`). Copies change and wait first, and the game does so as the one that was rid of the worst. Says whether it did.
+/// `passiveum`), and so does who it touches. Copies change and wait first, and the game does so as the one that was rid of the worst. Says whether it did.
 async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     const SETS: usize = 2;
@@ -354,8 +354,13 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                     return Ok(fell);
                 }
                 for n in 0..TURNS {
-                    if n > 0 {
-                        c.play(Request::search(1)).await?;
+                    // Yeenoghu's flail does not touch it, and it touches him.
+                    let at = c.state.hero.at;
+                    let worst = c.state.foes_in(1).find(|m| WORST.iter().any(|w| m.name.contains(w)));
+                    match worst.and_then(|m| at.toward(m.at)).filter(|_| i % 4 != 0) {
+                        _ if n == 0 => {}
+                        Some(dir) => c.keys(format!("F{}", dir.key())).await?,
+                        None => c.play(Request::search(1)).await?,
                     }
                     for m in c.state.view.messages.iter().flat_map(|m| m.split("  ")) {
                         if m.contains("turns to stone") {
@@ -485,7 +490,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let hunted = climb::hunted(&g.state) && climb::open(&g.state, Some(Form::Air));
     // Baalzebub's lair has walls all about the stairs that lead there from below.
     let walled = hidden(&g.state) && g.state.found.walled == Some(g.state.hero.place);
+    let lair = lair(&g.state).filter(|_| hidden(&g.state)).map(|(form, _)| form);
     let body = match deep && !walled {
+        true if lair.is_some() => lair.unwrap_or(Form::Xorn),
         true if hunted => Form::Air,
         true => climb::body(&g.state),
         false => Form::Xorn,
@@ -510,10 +517,20 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         flee::blow(g, false).await?;
     }
     let s = &g.state;
+    // Juiblex' slime makes ill, and a ghoul's body that cures it costs a charge and is good for nothing else.
+    if let Some(horn) = s
+        .horn()
+        .filter(|_| s.hero.is(Conditions::SICK) && !s.view.engulfed && s.hero.form.is_none_or(Form::hands))
+    {
+        g.keys(format!("a{horn}")).await?;
+        return Ok(true);
+    }
+    let s = &g.state;
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 3;
     let hops = s.pack.charges(Kind::WAN_TELEPORTATION) > 0 && !s.barred.contains(&s.hero.place);
     let lasts = match s.hero.form {
         // The last charges are worth more than another body to one in a whole one: it looks for the way on its feet.
+        Some(form @ (Form::Lich | Form::Vampire)) if lair.is_some() => form == body,
         Some(Form::Lich | Form::Vampire) if hunted || walled => false,
         Some(Form::Lich | Form::Vampire) if hops => true,
         Some(Form::Lich) => body == Form::Lich || !spare,
@@ -526,6 +543,26 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     };
     if !lasts && shape::turn(g, body).await? {
         return Ok(true);
+    }
+    // A trap that copies stepped on gives a body for no charge.
+    let trap = g
+        .state
+        .found
+        .changes
+        .filter(|_| !lasts && !g.state.hero.polymorphed && g.state.chooses());
+    if let Some(trap) = trap {
+        let went = walk(g, trap, "a trap that changes it").await;
+        tracing::info!(?trap, ?went, at = ?g.state.hero.at, prompt = ?g.state.view.prompt, "to a trap that changes it");
+        if g.state.hero.at == trap && g.state.view.prompt.is_none() {
+            g.state.found.changes = None;
+        }
+        return match went {
+            Err(Halt::Stopped(_)) => {
+                g.state.found.changes = None;
+                Ok(false)
+            }
+            went => went.map(|()| true),
+        };
     }
     let s = &g.state;
     // Its HP come back one a turn, and one that nothing is near waits for them.
@@ -555,6 +592,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
                 }
             }
         }
+    }
+    if !open(&g.state) && wring(g).await? {
+        return Ok(true);
     }
     let s = &g.state;
     let (turn, from) = (s.hero.turn, (s.hero.place, s.hero.at));
@@ -595,6 +635,55 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Err(Halt::Stopped(_)) => Ok(false),
         went => went.map(|()| g.state.hero.turn > turn),
     }
+}
+
+/// Wrests the last charge from an empty wand of teleportation where no way leads to the stairs, one time in 121 (`zap.c` `zappable`), and
+/// goes on as the copy that it took nearest to them. Says whether it did.
+async fn wring(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 128;
+    const ZAPS: usize = 12;
+    let s = &g.state;
+    let wand = s
+        .pack
+        .find(|i| i.kind == Kind::WAN_TELEPORTATION)
+        .and_then(|i| i.letter);
+    let calm = !s.pressed(1) && !climb::hunted(s) && !s.view.engulfed && s.view.prompt.is_none();
+    // Nobody teleports in the Valley.
+    let barred = s.barred.contains(&s.hero.place) || s.dungeon.special("valley") == Some(s.hero.place);
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    let able = calm && hands && !barred;
+    let up = s.level().and_then(Level::up);
+    let (Some(wand), Some(up)) = (
+        wand.filter(|_| able && s.pack.charges(Kind::WAN_TELEPORTATION) == 0),
+        up,
+    ) else {
+        return Ok(false);
+    };
+    let set = g.copies(COPIES, "the last of a wand", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            for _ in 0..ZAPS {
+                let (at, place) = (c.state.hero.at, c.state.hero.place);
+                c.keys(format!("z{wand}.")).await?;
+                if c.state.hero.place != place || c.state.hero.at.dist(at) > 3 {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })
+    });
+    let judge = |t: &Tried<bool>| match t.out {
+        Ok(true) if !t.died() && climb::open(&t.state, t.state.hero.form) => {
+            Verdict::Worth(i64::from(t.state.hero.hp) - 2 * i64::from(t.state.hero.at.dist(up)))
+        }
+        _ => Verdict::Never,
+    };
+    let best = set.best(judge).await;
+    tracing::info!(found = best.is_some(), at = ?best.as_ref().map(|t| t.state.hero.at), "wrested a wand of teleportation");
+    let Some(best) = best else { return Ok(false) };
+    g.replay(best.log).await?;
+    Ok(true)
 }
 
 /// Goes up by `n` of the cursed potions it made, a level for each. Says whether it did.
@@ -701,7 +790,7 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
         if g.state.level().is_some_and(|l| l.up().is_some()) {
             return Ok(true);
         }
-        let parts = g.state.level().map_or(Vec::new(), unseen);
+        let parts = parts(&g.state);
         let dark = parts.clone();
         let set = g.copies(COPIES, "a look through rock", move |i, c| {
             let mid = dark[i % dark.len()];
@@ -732,7 +821,7 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     // What stands about it kills the copies before they see enough: it goes the way of the one that came the farthest.
-    let (turn, parts) = (g.state.hero.turn, g.state.level().map_or(Vec::new(), unseen));
+    let (turn, parts) = (g.state.hero.turn, parts(&g.state));
     let went = scout(g, COPIES, "a way through rock", move |g, t| {
         let mid = parts[t.index % parts.len()];
         Box::pin(async move {
@@ -799,6 +888,40 @@ pub async fn bare(g: &mut Game) -> Result<(), Halt> {
         }
     }
     Ok(())
+}
+
+/// Where the stairs up of a demon lord's lair are by its own file (`juiblex.lua`, `asmodeus.lua`, `baalz.lua`), which any player can read, as places
+/// to look from, and the body that comes there. It tells the lairs by where the stairs are that lead to them from below.
+fn lair(s: &State) -> Option<(Form, Vec<Square>)> {
+    /// Those by which Juiblex's level passes for the swamp.
+    const WET: usize = 3;
+    let level = s.level().filter(|_| s.in_gehennom())?;
+    let from = level.way(false)?.at;
+    let wet = || level.squares(Terrain::Water).count() >= WET;
+    let (form, x) = match (s.hero.place.level, from.x, from.y) {
+        (4..=7, 1..=11, _) if wet() => (Form::Vampire, 73),
+        // It lies turned over as often as not.
+        (6..=9, 3..=9, 9..=12) => (Form::Xorn, 70),
+        (6..=9, 69..=75, 9..=12) => (Form::Xorn, 8),
+        (2..=7, 24..=26, 8..=13) => (Form::Xorn, 4),
+        (2..=7, 52..=54, 8..=13) => (Form::Xorn, 74),
+        _ => return None,
+    };
+    Some((form, [4, 10, 16].map(|y| Square::new(x, y)).to_vec()))
+}
+
+/// Where to look for the stairs up: where a lair has them, and else in all parts that nobody has seen.
+fn parts(s: &State) -> Vec<Square> {
+    let unseen = s.level().map_or(Vec::new(), unseen);
+    match lair(s) {
+        // One in some goes elsewhere, should it be another level.
+        Some((_, mut first)) => {
+            first.extend(first.clone());
+            first.extend(unseen.into_iter().take(2));
+            first
+        }
+        None => unseen,
+    }
 }
 
 /// The middles of the parts of a level that nobody has seen, each as wide and high as the Amulet's sight.

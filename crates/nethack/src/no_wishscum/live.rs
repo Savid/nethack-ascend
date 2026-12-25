@@ -1014,6 +1014,11 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
         return g.play(Request::search(3)).await;
     };
     let (worth, steps) = best.out.unwrap_or_default();
+    // On the way up it is a body for no charge, of the kind that it asks for.
+    if changes.is_some() && before.pack.relics().amulet && before.chooses() && !before.hero.polymorphed {
+        g.state.found.changes = changes;
+        return Ok(());
+    }
     // A trap that changes a hero bursts what it wears.
     if let Some(at) = changes.filter(|at| !before.found.left.contains(&(at.cell() as u16))) {
         if loot::undressed(g, at).await? {
