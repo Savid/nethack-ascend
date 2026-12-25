@@ -51,7 +51,9 @@ fn digger(s: &State) -> Option<String> {
     let here = s.hero.place;
     let may = here.branch == Branch::Gehennom && (4..=7).contains(&here.level);
     let swamp = may && s.dungeon.special("juiblex").is_none_or(|p| p == here);
-    let mauls = s.ruleset.finds_gear && s.in_gehennom() && (s.pressed(7) || swamp);
+    // Down to Vlad's Tower a pick takes 20 turns or so for each floor, and what comes in them wears a body out.
+    let down = !s.pack.relics().candelabrum;
+    let mauls = s.ruleset.finds_gear && s.in_gehennom() && (s.pressed(7) || swamp || down);
     if thieves || isle || mauls {
         wand.or(pick)
     } else {

@@ -959,6 +959,8 @@ impl State {
             Class::Tool if self.wants_kind(i.kind) == 0 && i.contents.is_empty() => 8,
             Class::Wand if i.kind == Kind::WAN_DIGGING => 0,
             Class::Wand if i.spe <= 0 || IDLE.iter().any(|w| i.name.contains(w)) => 7,
+            // A magic marker writes on them.
+            Class::Scroll if i.kind == Kind::SCR_BLANK_PAPER && self.blanks() <= 6 => 0,
             Class::Potion | Class::Scroll if self.found.tried.contains(&i.id) => 6,
             Class::Ring | Class::Amulet => 5,
             Class::Potion | Class::Scroll if i.kind.is_unknown() => 4,
