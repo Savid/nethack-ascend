@@ -40,7 +40,7 @@ Copies are allowed, but not for fishing for wishes: the hero has to live off wha
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="rounds/charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="rounds/charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="rounds/charts/no-wishscum-dark.svg">
-<img src="rounds/charts/no-wishscum-light.svg" width="100%" alt="22 of 25 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 9 of 15, so far.">
+<img src="rounds/charts/no-wishscum-light.svg" width="100%" alt="18 of 28 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 23 of 32. Version 16: 10 of 16. Version 17: 9 of 12. Version 18: 18 of 28. Version 19: 4 of 7, so far.">
 </picture>
 
 [All numbers, and what was changed](rounds/no-wishscum.md)
