@@ -40,6 +40,9 @@ struct Vm {
 /// file in the game's directory: with a spare on all of them 32 copies filled gigabytes.
 const FIRSTS: usize = 2;
 const LASTS: usize = 4;
+/// How many spares of a game are kept, the last ones made: more than are tried of one moment before the game goes on as one of them.
+/// One that stood still while its rules made 112 sets of copies held 3,584 of them in 3 GB, and Linux ended the race.
+const SPARES: usize = 256;
 
 /// What a game was asked since it was forked, which makes a copy that played what its source is asked for the source itself.
 #[derive(Default)]
@@ -454,12 +457,13 @@ impl Vms for Farm {
             match of.and_then(|(of, asked)| vms.get_mut(&of).filter(|source| held(&source.past).asked == asked)) {
                 Some(source) => {
                     source.spare.extend(gone);
-                    None
+                    let over = source.spare.len().saturating_sub(SPARES);
+                    source.spare.drain(..over).collect()
                 }
-                None => gone,
+                None => Vec::from_iter(gone),
             }
         };
-        // The game's process ends with it.
+        // Their processes end with them.
         let _ = tokio::task::spawn_blocking(|| drop(gone)).await;
     }
 
