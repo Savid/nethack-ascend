@@ -312,7 +312,10 @@ fn climbs(s: &State) -> Option<Refusal> {
 pub fn hurt_down(s: &State) -> bool {
     let relics = s.pack.relics().invoke() && s.in_gehennom() && !s.invoked();
     // At Medusa's one that finds its gear has no rest to come: what flies, spits and swims there wore it down between two digs.
-    let restless = s.ruleset.finds_gear && s.level().is_some_and(|l| l.isles());
+    let isle = s.level().is_some_and(|l| l.isles());
+    // Nor has it in Gehennom while something strikes it that it may not see: a Knight stood there with a wand to dig with.
+    let struck = s.in_gehennom() && s.hero.struck.is_some_and(|t| s.hero.turn <= t + 20);
+    let restless = s.ruleset.finds_gear && (isle || struck);
     s.hero.below(50) && (relics || !s.pressed(3) && !restless)
 }
 
@@ -560,7 +563,7 @@ fn takes_off(s: &State, i: &Item) -> Option<Refusal> {
             Some(Refusal::LiftOff(over))
         }
         _ if lifts && !others && s.pack.relics().amulet && !s.in_branch(Branch::Planes) => Some(Refusal::FloatKept),
-        k if k.info().slot == Some(Slot::Suit) && below => Some(Refusal::SuitOff),
+        k if k.info().slot == Some(Slot::Suit) && below && !s.ruleset.finds_gear => Some(Refusal::SuitOff),
         // The Planes are crossed in conflict, whose ring takes its hand.
         K::RIN_FREE_ACTION if below && s.pressed(8) && !s.in_branch(Branch::Planes) => Some(Refusal::FreeActionOff),
         K::AMULET_OF_LIFE_SAVING if s.hero.below(50) && s.pressed(3) => Some(Refusal::LastLifeSavingOff),

@@ -207,6 +207,23 @@ impl Dungeon {
         });
     }
 
+    /// Takes in that no stairs are at a square: a hero that came out beside them had taken it for theirs.
+    pub fn no_stairs(&mut self, place: Place, at: Square) {
+        self.look(place, |level| {
+            level.stairs.retain(|s| s.at != at);
+            level.ways.retain(|w| w.0 != at);
+        });
+    }
+
+    /// Forgets on which level a branch begins, but for what the stairs there themselves tell.
+    pub fn unlearn(&mut self, branch: Branch) {
+        for m in &mut self.met {
+            m.into.retain(|to| to.branch != branch);
+        }
+        let known: Vec<Place> = self.levels.keys().copied().collect();
+        known.into_iter().for_each(|place| self.look(place, |_| {}));
+    }
+
     /// Takes in what is known of a level beside what was, and says whether that is more.
     fn meet(&mut self, m: Met) -> bool {
         let Some(k) = self.met.iter_mut().find(|k| k.place == m.place) else {

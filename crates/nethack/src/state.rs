@@ -595,6 +595,14 @@ impl State {
         self.falls(species, turn);
     }
 
+    /// Notes the death of `foe` by the hero, where it fell unseen.
+    pub fn slain(&mut self, foe: Species) {
+        let turn = self.hero.turn;
+        if self.killed(foe).is_none_or(|k| k.turn < turn - 1) {
+            self.falls(foe, turn);
+        }
+    }
+
     fn falls(&mut self, species: Species, turn: i64) {
         const FRESH: i64 = 20;
         let place = self.hero.place;
