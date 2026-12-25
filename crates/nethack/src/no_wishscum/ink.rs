@@ -19,6 +19,14 @@ fn costs(kind: Kind) -> u8 {
     }
 }
 
+/// Whether a scroll does its work with a curse on it, as all have that a cursed marker writes.
+fn serves(kind: Kind) -> bool {
+    !matches!(
+        kind,
+        Kind::SCR_GENOCIDE | Kind::SCR_CHARGING | Kind::SCR_TAMING | Kind::SCR_REMOVE_CURSE | Kind::SCR_CONFUSE_MONSTER
+    )
+}
+
 impl State {
     /// The scrolls it holds that are blank, and it can get at.
     pub fn blanks(&self) -> u32 {
@@ -31,7 +39,8 @@ impl State {
         let hands = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
         let sees = !s.hero.is(Conditions(Conditions::ASTRAY.0 | Conditions::BLIND.0));
         let inked = s.found.dry.is_none_or(|dry| costs(kind) < dry) && !s.found.unwritten.contains(&kind);
-        let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER)?.letter?;
+        let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER)?;
+        let pen = pen.letter.filter(|_| !pen.cursed() || serves(kind))?;
         let blanks = s.pack.items.iter().filter(|i| i.blank());
         let (cursed, sound): (Vec<&Item>, Vec<&Item>) = blanks.partition(|i| i.cursed());
         let papers = if sound.is_empty() { cursed } else { sound };
@@ -168,13 +177,22 @@ pub async fn purge(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     let paper = |i: &usize| held.or_else(|| g.state.pen(KIND, *i).map(|(_, paper)| paper));
-    let bad: Vec<char> = cursed.iter().filter_map(paper).collect();
-    tracing::info!(?bad, "no copy read the minotaurs out of the world");
+    let mut bad: Vec<char> = cursed.iter().filter_map(paper).collect();
+    bad.sort_unstable();
+    bad.dedup();
+    // It is not each of several papers that is cursed, but what wrote on them.
+    let pen = bad.len() > 1;
+    tracing::info!(?bad, pen, "no copy read the minotaurs out of the world");
     if bad.is_empty() && held.is_none() {
         unwritten(g, KIND, &said);
     }
     g.state.pack.learn(|i| {
-        if i.letter.is_some_and(|l| bad.contains(&l)) {
+        let is = if pen {
+            i.kind == Kind::MAGIC_MARKER
+        } else {
+            i.letter.is_some_and(|l| bad.contains(&l))
+        };
+        if is {
             i.bless = Bless::Cursed;
         }
     });
@@ -217,9 +235,17 @@ async fn scribe(c: &mut Game, kind: Kind, nth: usize) -> Result<Option<char>, Ha
 
 /// It knows what it wrote, whatever the look of it.
 fn learn(g: &mut Game, letter: Option<char>, kind: Kind) {
+    let cursed = g
+        .state
+        .pack
+        .find(|i| i.kind == Kind::MAGIC_MARKER)
+        .is_some_and(Item::cursed);
     g.state.pack.learn(|i| {
         if letter.is_some() && i.letter == letter {
             i.kind = kind;
+            if cursed {
+                i.bless = Bless::Cursed;
+            }
         }
     });
 }
