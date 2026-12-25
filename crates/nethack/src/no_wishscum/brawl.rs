@@ -10,6 +10,7 @@ use crate::map::Terrain;
 use crate::moves::heal;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
+use crate::proto::reply::Monster;
 use crate::state::State;
 use crate::text::Conditions;
 
@@ -27,7 +28,17 @@ impl State {
         let worn = |s: &State| 110 * i64::from(10 - s.hero.ac);
         let ill = h.polymorphed || h.is(Conditions::DEADLY) || h.is(Conditions::HELD) || h.is(Conditions::BLIND);
         let raised = 400 * i64::from(h.xl) - 400 * i64::from(from.hero.xl);
-        hp + 80 * kills + raised + worn(self) + 40 * self.edge() - self.risk() + if self.shut_out() { 100 } else { 0 }
+        // What a thief takes counts as much as what it wears.
+        let kept = 110 * (self.wardrobe() - from.wardrobe()).min(0) + (self.gear() - from.gear()).min(0);
+        // A were's bite turns it into a beast, whose load would crush it, and which wears nothing.
+        let bitten = 1500 * i64::from(h.lycanthrope && !from.hero.lycanthrope);
+        let welds = |s: &State| s.pack.wielded().is_some_and(|w| w.cursed());
+        let welded = 400 * i64::from(welds(self) && !welds(from));
+        // One that breaks off beside its foe has only put the fight off.
+        let brief = h.turn - from.hero.turn < TURNS / 2 && kills == 0 && self.pressed(1) && h.place == from.hero.place;
+        hp + kept - bitten - welded - if brief { 250 } else { 0 } + 80 * kills + raised + worn(self) + 40 * self.edge()
+            - self.risk()
+            + if self.shut_out() { 100 } else { 0 }
             - self.wronged(from)
             - if hp < 250 { 400 } else { 0 }
             - if ill { 200 } else { 0 }
@@ -70,7 +81,12 @@ impl State {
 pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let from = g.state.clone();
     // One that is all but won asks for few.
-    let count = if from.risk() < 60 { COPIES / 4 } else { COPIES };
+    let costly = from.danger_beside() || from.foes_in(5).any(Monster::steals);
+    let count = if from.risk() < 60 && !costly {
+        COPIES / 4
+    } else {
+        COPIES
+    };
     let set = g.copies(count, "a brawl", |i, c| {
         Box::pin(async move {
             c.copy = true;

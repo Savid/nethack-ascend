@@ -223,7 +223,8 @@ pub fn has_wand(s: &State) -> bool {
 }
 
 pub fn rank(s: &State) -> Vec<i64> {
-    vec![s.reached.len() as i64, s.grown() / 20 + s.on_way()]
+    let armor = i64::from((10 - s.hero.ac).clamp(0, 20));
+    vec![s.reached.len() as i64, s.grown() / 20 + s.on_way() + armor]
 }
 
 /// What it asks for if a wish is granted.
