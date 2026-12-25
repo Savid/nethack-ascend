@@ -1091,7 +1091,11 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
         let food = |i: &Item| i.kind.class() == Class::Food;
         let meals = s.pack.sum(food);
         let spare = |i: &&Item| {
-            let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2;
+            // A marker weighs next to nothing: a Caveman left hers before her leap to the Valley, filled a minute before.
+            let pen = i.kind == Kind::MAGIC_MARKER;
+            // What Asmodeus and Baalzebub let it by for.
+            let gold = i.kind.class() == Class::Coin;
+            let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2 || pen || gold;
             let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || most >= SLIM && s.laid_by(i) || needed;
             !own && !matches!(
                 i.kind.class(),

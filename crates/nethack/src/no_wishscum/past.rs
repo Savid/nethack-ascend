@@ -125,6 +125,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
             castle::fall(g).await
         }
         _ if past && g.state.pack.relics().candelabrum && g.state.wants_candles() => tower::candles(g).await,
+        _ if past && dive(g).await? => return Ok(true),
         // Down there each leg tries its own ways in copies.
         _ if past => match call::next(&g.state, None) {
             Decision::Play(m) => {
@@ -160,6 +161,26 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         }
         went => went.map(|()| true),
     }
+}
+
+/// Leaps over the first levels of Gehennom to the first that may have the stairs to Vlad's Tower: Juiblex and the minotaurs of the
+/// mazes between ended most lines that walked there. Says whether it did something for it.
+async fn dive(g: &mut Game) -> Result<bool, Halt> {
+    /// The tower's stairs are on one of the five from here (`dungeon.lua`).
+    const FIRST: u8 = 9;
+    let s = &g.state;
+    let here = s.hero.place;
+    let due = here.branch == Branch::Gehennom && here.level + 1 < FIRST && !s.pack.relics().candelabrum;
+    // It needs another body where it lands.
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges();
+    let depth = s.dungeon.depth(Place::new(Branch::Gehennom, FIRST));
+    if g.copy || !due || !spare || s.found.dived == Some(here) || !s.leaps(depth) {
+        return Ok(false);
+    }
+    g.state.found.dived = Some(here);
+    let went = jump::leap(g, depth).await?;
+    tracing::info!(went, blanks = g.state.blanks(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a leap down Gehennom");
+    Ok(went)
 }
 
 /// Takes the stairs that the ritual opened under it, before anything it could fight there: what the Wizard sends comes without end, and
