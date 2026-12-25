@@ -15,12 +15,12 @@
 <text x="90" y="279" fill="#ffc44d" stroke="#0b0d14" text-anchor="middle" font-size="17">1/23</text>
 <text x="202" y="116.7" fill="#ffc44d" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">16/24</text>
 <text x="72" y="316" fill="#d6dcea" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">Medusa to the wand</text>
-<path d="M291 264L392 110.7V264H291z" fill="url(#hero)"/>
-<path d="M291 264L392 110.7" fill="none" stroke="#ffc44d" stroke-width="3" stroke-dasharray="7 5" class="r"/>
+<path d="M291 264L392 34V264H291z" fill="url(#hero)"/>
+<path d="M291 264L392 34" fill="none" stroke="#ffc44d" stroke-width="3" stroke-dasharray="7 5" class="r"/>
 <circle cx="291" cy="264" r="5.5" fill="#0b0d14" stroke="#ffc44d" stroke-width="2.5"/>
-<circle cx="392" cy="110.7" r="6.5" fill="#ffc44d"/>
+<circle cx="392" cy="34" r="6.5" fill="#ffc44d"/>
 <text x="291" y="289" fill="#ffc44d" stroke="#0b0d14" text-anchor="middle" font-size="17">0/3</text>
-<text x="403" y="116.7" fill="#ffc44d" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">6/9</text>
+<text x="403" y="40" fill="#ffc44d" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">12/12</text>
 <text x="273" y="316" fill="#d6dcea" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">the Quest&#x27;s Bell</text>
 <path d="M64 603H466" fill="none" stroke="#232838" stroke-width="1.5" />
 <text x="54" y="609" fill="#8b93ab" stroke="#0b0d14" text-anchor="end" font-size="17">none</text>

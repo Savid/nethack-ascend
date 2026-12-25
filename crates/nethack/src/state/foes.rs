@@ -81,7 +81,9 @@ impl State {
     /// The monsters in view that may harm the hero, nearest first.
     pub fn foes(&self) -> impl Iterator<Item = &Monster> {
         // A mark of something unseen stays where it was: it is a foe only while it may still be beside the hero.
-        let gone = |m: &Monster| m.glyph == 'I' && m.at.dist(self.hero.at) > 1;
+        // A Priest fought such a mark in 23 sets of copies while nothing hurt it.
+        let harmless = self.ruleset.finds_gear && self.hero.struck.is_none_or(|t| self.hero.turn > t + 4);
+        let gone = move |m: &Monster| m.glyph == 'I' && (harmless || m.at.dist(self.hero.at) > 1);
         self.view.monsters.iter().filter(move |m| m.harms() && !gone(m))
     }
 

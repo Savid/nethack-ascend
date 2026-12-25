@@ -2,6 +2,7 @@
 #
 # A round is here from before its first game, with date, short (at most 28 letters, for the chart), tried and old. The rest comes once it's known:
 # new, replays (old and new, for each saved moment), fresh and seconds (old and new), kept ("yes", "no" or "as an exception") and notes.
+# A round that was given up early has kept = "no" and leaves out what was never played.
 
 title = "any%"
 says = """The hero may try anything, in thousands of copies of the game, and wishes for the best gear there is. Nearly every hero wins, so each \

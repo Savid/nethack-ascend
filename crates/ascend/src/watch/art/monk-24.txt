@@ -1,59 +1,72 @@
-a ffdfbd
-b ffd5ad
-c ffcda1
-d ffc698
-e febf8e
-f f7b885
-g febe64
-h e2a97e
-i feb04a
-j fea137
-k e6a24e
-l cd9269
-m f19a39
-n e89035
-o d99043
-p d18137
-q c87a32
-r bf6f28
-s b66622
-t a8591b
-v 9a4911
-w 72491e
-x 6c360e
+a feecb4
+b feb277
+c fda670
+d ed9456
+e de8063
+f e5734e
+g d37055
+h fe8203
+i fc7c01
+j da6203
+k a85933
+l a84132
+m bf4b0a
+n 82442d
+o b9181e
+p a83701
+q 9d3201
+r 8b2b02
+s 5f1f26
+t 752306
+u 542109
+v 3a1408
+w 181222
 
-
-
-
-         _pp@q_
-        dWPTT^W|
-        '@@@@@@_
-        q^'db'^|
-        {@@P8@M|
-  pp@    8MMMM|
- J@@@     '=P'
- 8@@M  ___JT_____
- |MMP_"W@@@@@@@@W`|
-qq@@@@|,TM@PM@MT|__d=
-JWWWWW8'__W!JP__88P_|
-'MMMP_|=|=J|||=||_|||
-  =||8='|!=;_=!_=||!!'
-  ''''''''''''''''''''
----
-
-
-
-         aaabcd
-        baaabcdf
-        dcbbcdeh
-        dhhcclll
-        eddddehl
-  cde    feefhl
- bbce     hlll
- ccdf  wwigfgiiww
- eehlqiiiiiiiiiiiop
-igggijjqiiiiiiiikookk
-igggijmookiggiopoooop
-njjjjjpppkgcgikqqppqr
-  qnnmnrrokimoosrrstvv
-  ttssrrvvvsvvvtvvvxxx
+................aaaccce...............
+..............aaaacceeeee.............
+............aaaacccceeeeee............
+...........aaaaccccccceeeee...........
+..........aaaacccccccccgeee...........
+..........aaaccccccccccggeee..........
+..........aaacccccccccccggge..........
+..........ccaccccccccccccggg..........
+..........ccccccooccccccgggg..........
+..........ccccccooccccccgggg..........
+..........ccccccccccccccgggg..........
+..........cccbwbbbbbwbccgg............
+.........bbbbbwbbbbbwbccg.ccc.........
+.........bcbbbwbbbbbwbbbgcmfc.........
+.........bfbbbwbbbbbwbbbgfmfc.........
+.........bbbbbbbbbbbbbbbggdd..........
+...........bbbbbbbbbbbbbg.............
+............bbbbbbbbbbbbg.............
+.............bbbbbbbbbbb..............
+.........cll..bbbbbbbb...lfls.........
+........lccls...bbbb..g.sllss.........
+........lllss..f....fmg.sllss.........
+........t...s..fllllffg.bllss.p.......
+.........ccl.fffffffff.mcmls.qpp......
+......b.lclls.mffffffq.lllss.hiih.....
+....bbb.lllss.bbbmfmhi.lssssiiihii....
+...bbbb.lsss..bbbbhhhclmsss.iiittt....
+..bbbbbb....cllbqhhhmbcls..hiitqiiq...
+.bbbbbbbbm.lclsshhi.mmlss.ihhtqiiii...
+.bbbbbbfbblllsss....tssss.hhtqiiiii...
+.ffbbbffbbrsssssccll.ssswihrqhhiiiii..
+..ffffffbhhwsswlcclss...hhqrhhihhqqi..
+.ffffffhhhhhwwwlllsss.piiirhhhqqqqiq..
+.bbbffhhhhhhprrsssssshhhitiihqppiiiii.
+bbbbbwihhhqqqiiisss.iiihpriiqqiiiiiii.
+bbbbmhihqqqqhhhhqhiihiiptihqqiiiiiiii.
+bbbbihqqqqhhiiprhhiiippqtiitiiiiiiiiii
+b...rrrhhihhhqttiihhppptiiptiiii.qr.ii
+..piiihhhhiqurihhiiqpptiiitphi.pqqqv.i
+.ppiiiihhqvpphiihppqtrihirrp..rqqiiq..
+.hhiiiij.qmppppqqqqqqiiqqtr..rqqiiip..
+.iiiiq...nu...qq.bd.ph...kkk.rqiiiiiq.
+.iimvvqqnnkgddkkbbkd.nfdkknn.tpiiiiiq.
+hh.qqqtqnnkdddk.kgkg.kgdgkkn.qpii.iii.
+.qqiiqq........bg..kk........pqiwqq.i.
+..pqqqqihiiiqimbg.qdd.pmtiiqq.pwqqq...
+.miiqq.iiiiqiibbdrr.dg.ipriipptuqiiq..
+..iiqq.iiiiriidm.jp.gg.iiriiqq.qqiij..

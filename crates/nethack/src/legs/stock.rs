@@ -521,6 +521,9 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         let keys = digger(&g.state).ok_or_else(|| Stop::Lacks(Kind::PICK_AXE.to_string()))?;
         let zaps = keys.starts_with('z');
         g.keys(keys).await?;
+        if g.state.ruleset.finds_gear && g.state.hero.place == from && g.state.hovers() {
+            g.keys(">").await?;
+        }
         if g.state.hero.place != from {
             return Ok(());
         }

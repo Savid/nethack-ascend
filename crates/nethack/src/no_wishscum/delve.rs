@@ -96,12 +96,19 @@ pub async fn through(g: &mut Game) -> Result<Ended, Halt> {
 
 /// The keys of a dig: a wand takes one turn for what takes a pick-axe many.
 fn digs(s: &State) -> Result<String, Halt> {
+    if s.hovers() {
+        return Ok(">".to_owned());
+    }
     let wand = s.pack.find(|i| i.kind == Kind::WAN_DIGGING && i.spe > 0);
     let pick = s.pack.find(|i| s.digs_with(i));
     match (wand.and_then(|i| i.letter), pick.and_then(|i| i.letter)) {
         (Some(w), _) => Ok(format!("z{w}>")),
         (None, Some(p)) => Ok(format!("a{p}>")),
-        _ => Err(Stop::Lacks(Kind::PICK_AXE.to_string()).into()),
+        // Off Medusa's isle leads no other way.
+        _ => {
+            let empty = s.wrests().ok_or_else(|| Stop::Lacks(Kind::PICK_AXE.to_string()))?;
+            Ok(format!("z{empty}>"))
+        }
     }
 }
 

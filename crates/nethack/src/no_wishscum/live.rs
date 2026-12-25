@@ -42,9 +42,8 @@ fn asks(depth: i16) -> u8 {
         7..=9 => 7,
         10..=12 => 8,
         13..=14 => 9,
-        15..=16 => 10,
-        17..=20 => 11,
-        _ => 12,
+        // Heroes that stood on the levels from here on to grow to the 12th died there, or stood for half an hour.
+        _ => 10,
     }
 }
 
@@ -136,6 +135,12 @@ const SOON: i64 = 500;
 /// The levels of the Mines that are looked over for a pick-axe, those above Minetown at the least.
 const MINED: u8 = 3;
 
+/// The last level of the Mines at the most.
+const MINES: u8 = 8;
+
+/// The lowest level it goes back up to the Mines from.
+const FAR: u8 = 8;
+
 /// The experience level the Mines ask of it.
 const MINER: u8 = 5;
 
@@ -176,15 +181,29 @@ impl State {
     /// below carry bugles too. Of 12 heroes that waited there to reach the 14th level 2 were below her in four minutes, and of 12 that
     /// went on from the tenth 8.
     pub fn matches_castle(&self) -> bool {
-        const READY: u8 = 10;
         let deep = |(p, _): &(&Place, &Been)| p.branch == Branch::Doom && p.level >= WAITS;
         let waited: i64 = self.found.levels.iter().filter(deep).map(|(_, b)| b.turns).sum();
+        self.bound() && (self.opens() || waited > CAMPED / 2) || waited > 2 * CAMPED
+    }
+
+    /// Whether it is up to the way past Medusa.
+    fn bound(&self) -> bool {
+        const READY: u8 = 10;
         // There is little to eat from here on, so it goes fed, or with a meal.
         let fed = !self.waits()
             || self.meal_here().is_some()
             || self.hero.hunger < Hunger::Hungry && self.hero.turn <= self.found.ate + SOON;
-        let ready = self.hero.xl >= READY && fed && (self.opens() || waited > CAMPED / 2);
-        ready || waited > 2 * CAMPED
+        // Nothing but a hole leads off the isle it comes to there.
+        let holes = !self.waits() || self.digs() || self.wrests().is_some();
+        self.hero.xl >= READY && fed && holes
+    }
+
+    /// Whether it goes straight down to the Castle: it has what that asks for, and each level it looks about on may be its last.
+    fn dives(&self) -> bool {
+        const FROM: u8 = 12;
+        let place = self.hero.place;
+        let down = place.branch == Branch::Doom && place.level >= FROM;
+        down && self.digs() && self.bound() && self.opens() && !self.starves()
     }
 
     /// Whether it stands where it waits to be fit for the Castle: above Medusa's. Between her and the Castle most levels are mazes, with
@@ -194,8 +213,14 @@ impl State {
     }
 
     fn digs(&self) -> bool {
-        let pick = self.pack.all().any(|i| i.kind.digs() && !i.cursed());
+        let pick = self.pack.all().any(|i| self.digs_with(i));
         !self.hero.polymorphed && (pick || self.digger().is_some())
+    }
+
+    /// The letter of a wand of digging that is empty. One zap in 121 has one more (`zap.c` `zappable`).
+    pub fn wrests(&self) -> Option<char> {
+        let empty = |i: &crate::state::Item| i.kind == Kind::WAN_DIGGING && i.spe <= 0 && !i.cursed();
+        self.pack.find(empty).filter(|_| !self.hero.polymorphed)?.letter
     }
 
     /// Whether the Mines hold nothing more for it.
@@ -203,9 +228,11 @@ impl State {
         // Its dwarves carry the best armor there is on the first levels, beside the picks. Nothing is hidden on its levels: one with no
         // way down in sight ends the trip as well.
         let clad = self.hero.ac <= 4 || self.martial();
+        // Where it is held up on the way down it goes to their end for something to dig with.
+        let last = if !self.digs() && self.held_up() { MINES } else { MINED };
         let far = |(p, been): (&Place, &Been)| {
             let shut = been.dry >= 2 * DRY && self.dungeon.level(*p).is_some_and(|l| l.way(false).is_none());
-            p.branch == Branch::Mines && (p.level > MINED || p.level == MINED && been.dry >= DRY || shut)
+            p.branch == Branch::Mines && (p.level > last || p.level == last && been.dry >= DRY || shut)
         };
         self.digs() && clad || self.found.levels.iter().any(far)
     }
@@ -251,20 +278,27 @@ impl State {
         self.been(place).dry >= SHUT && self.dungeon.level(place).is_some_and(|l| l.way(false).is_none())
     }
 
+    /// Whether some level above the Castle showed no way down.
+    fn held_up(&self) -> bool {
+        let mut all = self.found.levels.keys();
+        all.any(|p| p.branch == Branch::Doom && self.shut(*p))
+    }
+
+    /// Whether it stands on such a level, with nothing left to try but another level in its place.
+    pub fn walled_in(&self) -> bool {
+        const TRIED: u8 = 24;
+        let place = self.hero.place;
+        let here = place.branch == Branch::Doom && place.level < WAITS && self.shut(place);
+        here && self.been(place).dry >= TRIED && !self.digs() && (self.mined() || place.level > FAR)
+    }
+
     /// Whether it is up to the Mines: by its level, or where it has nothing to dig with past a level that is shut.
     fn mines(&self) -> bool {
-        let stuck = || {
-            self.found
-                .levels
-                .keys()
-                .any(|p| p.branch == Branch::Doom && self.shut(*p))
-        };
-        !self.mined() && (self.hero.xl >= MINER || !self.digs() && stuck())
+        !self.mined() && (self.hero.xl >= MINER || !self.digs() && self.held_up())
     }
 
     /// Whether it goes back up for them, or to look for them on a level it has not looked well over.
     fn for_mines(&self) -> bool {
-        const FAR: u8 = 8;
         let place = self.hero.place;
         if !(3..=FAR).contains(&place.level) || !self.mines() {
             return false;
@@ -287,7 +321,7 @@ impl State {
         let done = been.dry >= if forks { 3 * DRY } else { DRY } || been.turns > 3000;
         let level = self.level();
         // There is nothing for it on the island it comes to at Medusa's, and what swims there drowns it.
-        let isle = level.is_some_and(|l| l.isles()) && self.digs();
+        let isle = level.is_some_and(|l| l.isles()) && (self.digs() || self.wrests().is_some());
         // It waits for something to open the Castle with too: monsters carry wands, and officers bugles.
         let below = Place::new(place.branch, place.level + 1);
         let next = self.dungeon.special("castle") == Some(below);
@@ -298,11 +332,13 @@ impl State {
             .special("castle")
             .is_none_or(|_| self.past_medusa() && self.opens());
         let last = (place.level >= LAST || self.past_medusa()) && leads && self.digs();
-        let done = done || isle || last;
+        let dives = self.dives();
+        let done = done || isle || last || dives;
         // Nor does it wait where it has nothing to eat: what lives below it has flesh on it.
         let returns = self.returns() && been.turns <= CAMPED && !self.starves();
         let waited = self.starves() || been.turns > if place.level < 10 { SHORT } else { CAMPED };
-        let fit = isle || last || (self.up_to(self.depth() + 1) || waited) && !barred;
+        let ready = self.waits() && self.matches_castle();
+        let fit = isle || last || (dives || ready || self.up_to(self.depth() + 1) || waited) && !barred;
         match place.branch {
             Branch::Doom if self.dungeon.special("castle") == Some(place) => {
                 if been.dry < DRY {
@@ -328,7 +364,7 @@ impl State {
                 });
                 match mines {
                     Some(at) if self.mines() => On::Mines(at),
-                    _ if fit && self.digs() && !returns && level.is_some_and(|l| l.digs_down()) => On::Dig,
+                    _ if fit && (isle || self.digs()) && !returns && level.is_some_and(|l| l.digs_down()) => On::Dig,
                     _ if fit && returns && level.is_none_or(|l| l.way(false).is_none()) => On::Camp,
                     _ if fit => On::Down,
                     _ => On::Camp,
@@ -460,6 +496,10 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         g.state.found.levels.entry(place).or_default().turns = 1;
     }
     tracing::debug!(?on, ?place, "on");
+    // An Archeologist starved in a shop's door behind an acid blob, and a Priest stood in one behind a floating eye.
+    if g.state.been(place).dry >= DRY && brawl::clear(g).await? {
+        return Ok(());
+    }
     match on {
         On::Down if way.is_some() => {
             mend(g, 80).await?;
@@ -541,7 +581,7 @@ async fn stroll(g: &mut Game) -> Result<bool, Halt> {
     if g.state.hero.below(60) && !g.state.pressed(4) && g.state.hero.hunger < Hunger::Weak {
         mend(g, 80).await?;
     }
-    let mut seen = Vec::new();
+    let (mut seen, mut over) = (Vec::new(), false);
     for _ in 0..ASKS {
         if !g.state.at_ease() || g.state.hero.place != place {
             break;
@@ -581,15 +621,13 @@ async fn stroll(g: &mut Game) -> Result<bool, Halt> {
             .unwalked()
             .filter(|q| !seen.contains(q) && (!on || g.state.forks()))
         else {
+            over = true;
             break;
         };
         seen.push(next);
         match walk(g, next, "what is unseen").await {
-            Err(Halt::Stopped(_)) => break,
+            Err(Halt::Stopped(_)) => {}
             went => went?,
-        }
-        if (g.state.hero.at, g.state.hero.turn) == (at, turn) {
-            break;
         }
     }
     let (turns, gained) = (g.state.hero.turn - begun, g.state.mapped() - known);
@@ -599,16 +637,17 @@ async fn stroll(g: &mut Game) -> Result<bool, Halt> {
         let been = g.state.found.levels.entry(place).or_default();
         been.turns += turns;
         been.dry = match gained {
-            ..5 if down => DRY,
-            ..5 => been.dry + 1,
+            ..5 if over && down => DRY,
+            ..5 if over => been.dry + 1,
+            ..5 => been.dry,
             _ => 0,
         };
     }
-    Ok(turns > 0)
+    Ok(turns > 0 || over)
 }
 
 /// Waits some turns, a few at a time, till something is at it. The keys of one long wait went on while a hero was bitten to death.
-async fn linger(g: &mut Game, turns: i64) -> Result<(), Halt> {
+pub async fn linger(g: &mut Game, turns: i64) -> Result<(), Halt> {
     let (until, hp) = (g.state.hero.turn + turns, g.state.hero.hp);
     while g.state.hero.turn < until && g.state.hero.hp >= hp && !g.state.pressed(1) {
         let turn = g.state.hero.turn;
@@ -677,12 +716,11 @@ async fn bore(c: &mut Game, nth: usize) -> Result<char, Halt> {
     Err(none().into())
 }
 
-/// Zaps an empty wand of digging till its last charge comes, one time in 121 (`zap.c`), and stops at the question which way.
+/// Zaps an empty wand of digging till its last charge comes, and stops at the question which way.
 async fn wrest(c: &mut Game) -> Result<(), Halt> {
     const ZAPS: usize = 100;
     let none = || Stop::NoWay("a charge to wrest".to_owned());
-    let empty = |i: &crate::state::Item| i.kind == Kind::WAN_DIGGING && i.spe <= 0 && !i.cursed();
-    let l = c.state.pack.find(empty).and_then(|i| i.letter).ok_or_else(none)?;
+    let l = c.state.wrests().ok_or_else(none)?;
     for _ in 0..ZAPS {
         c.keys(format!("z{l}")).await?;
         if c.state.view.prompt.as_deref().is_some_and(|p| p.contains("direction")) {

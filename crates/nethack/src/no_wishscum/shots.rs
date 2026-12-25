@@ -79,6 +79,15 @@ impl State {
         some.iter().filter_map(of).collect()
     }
 
+    /// The letter of the spell that breaks a bridge, while it still knows it: a spell is forgotten 20,000 turns after it was learned,
+    /// and none is learned later than the first turn.
+    pub fn bolt(&self) -> Option<char> {
+        const KNOWN: i64 = 19_000;
+        let fit = !self.hero.is(Conditions::ASTRAY) && !self.hero.polymorphed && self.hero.turn < KNOWN;
+        let known = || self.found.spells.iter().find(|(_, n)| n == "force bolt");
+        fit.then(known)?.map(|(l, _)| *l)
+    }
+
     /// The direction of the nearest foe in a straight line with nothing between, and how far it is.
     fn line(&self) -> Option<(Dir, u8)> {
         let (level, from) = (self.level()?, self.hero.at);
@@ -137,7 +146,7 @@ pub async fn learn(g: &mut Game) -> Result<(), Halt> {
 }
 
 /// Casts a spell. Says whether it took a turn.
-async fn cast(c: &mut Game, spell: char, aim: char) -> Result<bool, Halt> {
+pub async fn cast(c: &mut Game, spell: char, aim: char) -> Result<bool, Halt> {
     let turn = c.state.hero.turn;
     let hero = c.state.view.status;
     c.keys(format!("Z{spell}")).await?;
