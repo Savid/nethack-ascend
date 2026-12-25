@@ -764,7 +764,7 @@ impl State {
         };
         self.hero.show(&status);
         // Its title tells what body it is in, one that a copy took too.
-        if self.hero.polymorphed
+        if (self.hero.polymorphed || self.hero.form.is_some())
             && let Some(form) = Form::ALL.into_iter().find(|f| view.text.contains(f.title()))
         {
             (self.hero.form, self.hero.polymorphed) = (Some(form), false);

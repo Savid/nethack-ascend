@@ -427,7 +427,7 @@ fn typed(keys: String) -> Step {
 
 /// Names a thing after the artifact of its kind so often. The game has the hand slip, and scuffs the name by its dice. Says
 /// whether it did. The name is typed only once the game asks for one: at any other prompt, or none, it is commands.
-async fn slip(g: &mut Game, times: u16) -> Result<bool, Halt> {
+pub(crate) async fn slip(g: &mut Game, times: u16) -> Result<bool, Halt> {
     /// Slips to a send of [`KEYS`].
     const SEND: u16 = 10;
     let Some((letter, name)) = g.state.slips_on() else {
@@ -468,6 +468,23 @@ impl State {
         on(unknown, "EyeoftheAethiopica")
             .or_else(|| on(|i| i.kind == Kind::KATANA && i.artifact.is_none(), "Snickersnee"))
             .or_else(|| on(|i| i.kind == Kind::LONG_SWORD && i.artifact.is_none(), "VorpalBlade"))
+            .or_else(|| {
+                // What a hero that finds its gear begins with or comes by soon.
+                const FOUND: [(Kind, &str); 7] = [
+                    (Kind::MACE, "SceptreofMight"),
+                    (Kind::BOW, "LongbowofDiana"),
+                    (Kind::CREDIT_CARD, "PlatinumYendorianExpressCard"),
+                    (Kind::MIRROR, "MagicMirrorofMerlin"),
+                    (Kind::ORCISH_DAGGER, "Grimtooth"),
+                    (Kind::MORNING_STAR, "Trollsbane"),
+                    (Kind::WAR_HAMMER, "Mjollnir"),
+                ];
+                let found = FOUND.iter().filter(|_| self.ruleset.finds_gear);
+                found.clone().find_map(|(kind, name)| {
+                    let plain = |i: &&Item| i.kind == *kind && i.artifact.is_none() && i.letter.is_some();
+                    Some((self.pack.items.iter().find(plain)?.letter?, *name))
+                })
+            })
             .or_else(|| on(|i| i.kind == Kind::BATTLE_AXE && i.artifact.is_none(), "Cleaver"))
             .or_else(|| {
                 on(

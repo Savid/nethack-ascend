@@ -28,7 +28,7 @@ impl State {
 /// Sees to the body it goes through Gehennom in, once it is in need of it. Says whether it changed.
 pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
-    let due = s.in_gehennom() && (s.pressed(6) || s.hero.below(60) || s.hero.is(ILL));
+    let due = s.in_gehennom() && (s.hero.form.is_none() && (s.pressed(6) || s.hero.below(60)) || s.hero.is(ILL));
     if due { turn(g, Form::Lich).await } else { Ok(false) }
 }
 

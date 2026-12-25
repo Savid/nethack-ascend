@@ -436,8 +436,7 @@ fn holds(s: &State, foe: Species) -> Vec<Square> {
 /// Puts the seven candles on the Candelabrum, just before its ritual. A flame lights it with candles on, and they burned out
 /// on the way to the square.
 pub async fn candles(g: &mut Game) -> Result<(), Halt> {
-    const CANDLES: [Kind; 2] = [Kind::WAX_CANDLE, Kind::TALLOW_CANDLE];
-    let candle = |i: &crate::state::Item| CANDLES.contains(&i.kind);
+    let candle = crate::state::Item::candle;
     if !g.state.pack.all().any(candle) {
         obtain(g, Wish::stack(7, Bless::Blessed, Kind::WAX_CANDLE)).await?;
     }

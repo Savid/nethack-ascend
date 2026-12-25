@@ -79,11 +79,11 @@ impl State {
         let level = self.level()?;
         let place = self.hero.place;
         let home = place.level == 1;
-        let may = |thing: &str| self.nearest(self.may(thing));
+        let may = |thing: &str| self.soonest(self.may(thing));
         if self.pack.holds(BELL) || self.quits() {
-            let up = self.nearest(level.ups()).or_else(|| may("up"));
+            let up = self.soonest(level.ups()).or_else(|| may("up"));
             return Some(match up {
-                _ if home => Aim::Portal(self.portal_here().or_else(|| self.nearest(level.places("portal")))),
+                _ if home => Aim::Portal(self.portal_here().or_else(|| self.soonest(level.places("portal")))),
                 Some(up) => Aim::Up(up),
                 None => Aim::Look(true),
             });
@@ -95,7 +95,7 @@ impl State {
             if self.hero.xl < XL || short {
                 let worth = |m: &&Monster| !self.spare(m) && (!short || m.species.is_some_and(|k| self.mends(k)));
                 return Some(Aim::Siege(
-                    self.nearest(self.foes().filter(worth).map(|m| m.at).collect()),
+                    self.soonest(self.foes().filter(worth).map(|m| m.at).collect()),
                 ));
             }
             return Some(Aim::Leader(seen(role.leader).or_else(|| may("leader"))));
@@ -127,8 +127,8 @@ impl State {
         };
         let known = self.stairs(false).into_iter().map(|w| w.at).collect();
         let down = self
-            .nearest(real(known))
-            .or_else(|| self.nearest(real(self.may("down"))));
+            .soonest(real(known))
+            .or_else(|| self.soonest(real(self.may("down"))));
         down.map_or(Aim::Look(false), Aim::Down)
     }
 
@@ -146,7 +146,7 @@ impl State {
     }
 
     /// The one of some squares that is soonest come to.
-    fn nearest(&self, all: Vec<Square>) -> Option<Square> {
+    fn soonest(&self, all: Vec<Square>) -> Option<Square> {
         let boulders = self.boulders();
         let way = Way {
             secrets: true,

@@ -88,12 +88,16 @@ impl State {
     }
 
     fn ask(&self, t: Try, beset: bool) -> Option<Ask> {
+        let own = self.ruleset.finds_gear;
         let beside = self.foes_in(1).find_map(|m| self.hero.at.toward(m.at));
         let (tool, input) = match t {
             Try::Flee if (beset || self.hurt()) && self.pressed(3) && self.flees() => ("flee", json!({})),
             Try::Flee => return None,
             Try::Heal if self.hurt() && !self.spent() => ("heal", json!({})),
             Try::Heal => return None,
+            // One in found gear fights in copies alone, and had better go on from a save than where all of them died.
+            Try::Fight if own => return None,
+            Try::Explore | Try::Search if own && self.pressed(2) => return None,
             // Hurt, it has tried what heals.
             Try::Fight => {
                 let hp = if self.hurt() { self.last() } else { self.floor() };

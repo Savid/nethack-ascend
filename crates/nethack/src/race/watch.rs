@@ -173,9 +173,15 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     let since = now.saturating_sub(after.course.offered);
     // Where the other seats would begin if its hero is given up is no place it stood still at.
     let stood = after.course.shared && after.course.gained <= after.course.offered;
+    // A hero that finds its gear walks a thousand turns in a second.
+    let (hurried, every) = if after.ruleset.finds_gear {
+        (HURRIED / 5, EVERY / 5)
+    } else {
+        (HURRIED, EVERY)
+    };
     // One that stands on the Astral Plane may be stuck in the crowd there, and its seat would come back into that.
-    let again = since >= EVERY && !after.at_special("astral");
-    let due = goal.is_some() || !stood && (arrived && since >= HURRIED || again);
+    let again = since >= every && !after.at_special("astral");
+    let due = goal.is_some() || !stood && (arrived && since >= hurried || again);
     // A foe near makes a point no worse: it did as well as others in 14 races. A relic is kept in any
     // state but one past saving.
     if !(due && passed) || !(after.fit() || relic && after.dying().is_none()) {
@@ -329,7 +335,7 @@ impl State {
         let out = self.ruleset.finds_gear && self.reached.contains(&Goal::Valley) && !self.pack.relics().amulet;
         if out
             && self.in_branch(Branch::Doom)
-            && self.dungeon.special("castle").is_some_and(|c| c.level > h.place.level)
+            && self.dungeon.special("castle").is_some_and(|c| c.level >= h.place.level)
         {
             return Some("thrown out of Gehennom".to_owned());
         }
@@ -373,7 +379,9 @@ impl State {
             return Some(format!("worn down to {} HP at the most", h.hp_max));
         }
         // A lich's curse doubles what the bag weighs. The hero then takes no step, and applies neither horn nor bag.
-        if h.load == Load::Overloaded && !self.overborne() {
+        // Another body bears less, and does not last.
+        let brief = self.ruleset.finds_gear && h.polymorphed;
+        if h.load == Load::Overloaded && !self.overborne() && !brief {
             return Some("a load it cannot move under".to_owned());
         }
         if self.pack.bag().is_none() && self.laid.iter().any(|(_, i)| i.kind == Kind::BAG_OF_HOLDING) {

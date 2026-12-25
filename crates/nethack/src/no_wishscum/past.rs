@@ -254,7 +254,7 @@ pub async fn portal(g: &mut Game) -> Result<(), Halt> {
 }
 
 /// Goes up a level, once it has found the way.
-async fn up(g: &mut Game) -> Result<(), Halt> {
+pub async fn up(g: &mut Game) -> Result<(), Halt> {
     let place = g.state.hero.place;
     let Some(at) = g.state.level().and_then(|l| l.up()) else {
         let dry = g.state.been(place).dry > 0;

@@ -95,6 +95,18 @@ pub struct Notes {
     /// What lies about on the level it stands on, by the cell: a kind it can tell, or less the number of one that looks so.
     #[serde(skip)]
     pub things: BTreeMap<u16, i32>,
+    /// The potions and scrolls whose use copies found to be none, by their numbers.
+    #[serde(default)]
+    pub tried: BTreeSet<u32>,
+    /// The armor that a copy put on and could not take off again, or was no better for.
+    #[serde(default)]
+    pub unfit: BTreeSet<u32>,
+    /// When it last waited in vain for one near it to come.
+    #[serde(skip)]
+    pub waited: i64,
+    /// How many turns the ground about each square was searched in vain, in the game and its copies.
+    #[serde(skip)]
+    pub searched: Vec<u8>,
     #[serde(skip)]
     at: Place,
     /// Things it could not take up, or left.
@@ -200,7 +212,7 @@ impl State {
 
     /// Whether it has the seven candles of the ritual, on the Candelabrum or off it.
     pub fn candled(&self) -> bool {
-        let loose = self.pack.count(Kind::WAX_CANDLE) + self.pack.count(Kind::TALLOW_CANDLE);
+        let loose = self.pack.sum(crate::state::Item::candle);
         let on = self
             .pack
             .find(|i| i.kind == Kind::CANDELABRUM_OF_INVOCATION)
@@ -276,7 +288,7 @@ pub async fn play(g: &mut Game) -> Result<(), Halt> {
         // Copies of the same moment die the same deaths: the game fights on by itself, and goes back to a save if it dies.
         if matches!(why, Stop::Fight) {
             let turn = g.state.hero.turn;
-            brawl::bout(g, turn as usize % 64).await?;
+            brawl::bout(g, turn as usize % 64, 8).await?;
             return if g.state.hero.turn > turn {
                 Ok(())
             } else {
