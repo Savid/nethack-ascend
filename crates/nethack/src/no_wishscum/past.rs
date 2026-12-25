@@ -734,7 +734,7 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
         1 | EARTH => Form::Xorn,
         AIR | FIRE | WATER => Form::Air,
         // The doors there want hands.
-        _ => Form::Titan,
+        _ => Form::Lich,
     };
     // He comes to it as it sets foot on Earth, and his touch is a bare hand's.
     if depth == EARTH && petrify(g).await? || crouch(g).await? {
