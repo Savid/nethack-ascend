@@ -465,13 +465,9 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
     // What lies beside a hole runs into it: a hero burned to a crisp in the lava, and water blanks scrolls.
     let beside = |s: &Square, of: Terrain| s.around().any(|(_, q)| level.terrain(q) == of);
     let boulders = g.state.boulders();
-    let fit = |s: &Square| {
-        level.trap(*s).is_none()
-            && !level.too_hard(*s)
-            && !level.shop(*s)
-            && !beside(s, Terrain::Lava)
-            && !boulders.contains(s)
-    };
+    let clear =
+        |s: &Square| level.trap(*s).is_none() && !level.too_hard(*s) && !level.shop(*s) && !boulders.contains(s);
+    let fit = |s: &Square| clear(s) && !beside(s, Terrain::Lava);
     let far = |s: &Square| near.cost(*s);
     // In the dark each side it has not seen may be water too: of ten heroes who dug on Juiblex's level seven had their scrolls washed blank.
     let swamp = g.state.ruleset.finds_gear && g.state.may_be_swamp();
@@ -487,6 +483,15 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         .chain(under)
         .filter(|s| fit(s) && far(s).is_some())
         .min_by_key(|s| (beside(s, Terrain::Water), far(s).map(|f| f + dark(s))));
+    // One with lava on `n` sides stays open 1 time in `n` + 1 (`dig.c` `fillholetyp`), and the game digs as a copy did that fell through.
+    // A Priest among mazes of it went about for an hour, a pick-axe in his pack.
+    let molten = |s: &Square| s.around().filter(|(_, q)| level.terrain(*q) == Terrain::Lava).count();
+    let brim = || {
+        let open = level.squares(Terrain::Floor).filter(|s| clear(s) && far(s).is_some());
+        open.min_by_key(|s| (molten(s), far(s)))
+    };
+    let burns = floor.is_none() && g.copy && g.state.ruleset.finds_gear;
+    let floor = floor.or_else(|| brim().filter(|_| burns));
     let dry = |s: Square| !beside(&s, Terrain::Water);
     let was_dry = floor.is_some_and(dry);
     // The square of a way down, and how far it is.
@@ -531,7 +536,7 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
     .await?;
     // In the dark it sees the lava beside that square only from there.
     let at = g.state.hero.at;
-    let lava = |l: &Level| at.around().any(|(_, q)| l.terrain(q) == Terrain::Lava);
+    let lava = |l: &Level| !burns && at.around().any(|(_, q)| l.terrain(q) == Terrain::Lava);
     let wet = |l: &Level| swamp && was_dry && at.around().any(|(_, q)| l.terrain(q) == Terrain::Water);
     if g.state.hero.place == from && g.state.level().is_some_and(|l| lava(l) || wet(l)) {
         return Box::pin(dig(g)).await;
