@@ -199,7 +199,7 @@ impl State {
 
     /// Whether it has the seven candles of the ritual, on the Candelabrum or off it.
     pub fn candled(&self) -> bool {
-        let loose = self.pack.count(Kind::WAX_CANDLE) + self.pack.count(Kind::TALLOW_CANDLE);
+        let loose = self.pack.sum(crate::state::Item::candle);
         let on = self
             .pack
             .find(|i| i.kind == Kind::CANDELABRUM_OF_INVOCATION)

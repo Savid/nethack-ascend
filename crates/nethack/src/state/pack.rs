@@ -97,6 +97,12 @@ impl Worn {
 }
 
 impl Item {
+    /// Whether it is a candle, of wax or of tallow. One the hero never told apart is only called that.
+    pub fn candle(&self) -> bool {
+        let plain = self.kind.is_unknown() && self.name.contains("candle") && !self.name.contains("candelabrum");
+        plain || matches!(self.kind, Kind::WAX_CANDLE | Kind::TALLOW_CANDLE)
+    }
+
     /// Whether it looks like the Amulet and has not shown yet that it is of plastic. One offered on the hero's own altar did, was
     /// taken for the real one again and offered again, and that god killed every copy that came there, set after set.
     pub fn may_be_amulet(&self) -> bool {

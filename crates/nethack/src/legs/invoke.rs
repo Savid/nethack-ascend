@@ -142,8 +142,12 @@ async fn approach(g: &mut Game, to: Square, idle: u16) -> Result<(), Halt> {
 
 /// Makes the relics fit for the ritual: the candles on, a charge in the Bell, and no curse on any.
 async fn ready(g: &mut Game) -> Result<(), Halt> {
-    if g.state.pack.find(|i| i.kind == RELICS[0]).is_some_and(|i| i.spe < 7) {
-        candles(g).await?;
+    // Those that were found may be of two kinds, in two stacks.
+    let dark = |s: &State| s.pack.find(|i| i.kind == RELICS[0]).is_some_and(|i| i.spe < 7);
+    for n in 0..4 {
+        if dark(&g.state) && (n == 0 || g.state.pack.all().any(Item::candle)) {
+            candles(g).await?;
+        }
     }
     charge(g).await?;
     clean(g).await?;
