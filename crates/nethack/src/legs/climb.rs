@@ -293,7 +293,7 @@ async fn other(g: &mut Game, t: &Trail, changed: &mut bool) -> Result<bool, Halt
     };
     if s.hero.form.is_none() && !s.hero.polymorphed {
         // It is the set of copies before a walk that wrests the last one.
-        if charges == 0 {
+        if charges <= u32::from(!s.in_gehennom()) {
             return Ok(false);
         }
         let form = match t.index % 4 {
@@ -303,7 +303,7 @@ async fn other(g: &mut Game, t: &Trail, changed: &mut bool) -> Result<bool, Halt
         };
         return shape::turn(g, form).await;
     }
-    if s.burrows() && s.hero.below(40) && charges > 1 {
+    if s.burrows() && s.hero.below(40) && charges > 1 && s.in_gehennom() {
         return shape::remake(g, Form::Xorn).await;
     }
     if *changed || charges < if lord { 1 } else { 3 } || t.index.is_multiple_of(4) || !lord && !s.pressed(1) {

@@ -196,6 +196,12 @@ pub struct Notes {
     /// The armor that a copy put on and could not take off again, or was no better for.
     #[serde(default)]
     pub unfit: BTreeSet<u32>,
+    /// The scrolls of teleportation that copies read in the Valley, and that left them there.
+    #[serde(default)]
+    pub plain: BTreeSet<u32>,
+    /// It reads a cursed one now without a say in where that takes it, as copies did.
+    #[serde(default)]
+    pub dares: bool,
     /// When it last waited in vain for one near it to come.
     #[serde(skip)]
     pub waited: i64,
@@ -406,7 +412,9 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) < 5 && !s.charges() => CHARGES,
         _ if s.invoked() && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) && !s.writes(Kind::SCR_MAGIC_MAPPING) => MAPS,
         _ if s.invoked() => CHARGES,
+        // A zap at its old and blank scrolls makes the charges, for one wish more.
         _ if !s.found.charged && !last && !s.charges() => match () {
+            _ if s.pile() > 2 && s.shifter().is_none() => SHIFTER,
             _ if writes => PEN,
             _ => CHARGES,
         },
@@ -415,13 +423,13 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if !last && s.strands() && s.pressed(1) && s.hero.below(60) && !s.bears_up() => JUMPS,
         // The wand alone is a body at once, for a hero with soldiers about it, and may make the ring that chooses one.
         _ if !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
-        // A zap at its paper gave it the charges, and the pen writes the two scrolls of more than one leap: up to the Quest, down Gehennom.
-        _ if writes && (s.strands() && !s.bears_up() || s.chooses()) => PEN,
         // The Quest's Bell is still to be had, above Medusa's level.
         _ if s.strands() && !s.bears_up() => JUMPS,
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
         // With it and a charge, heroes brought the Bell back in 28 of 58 games, and without in 2 of 51.
         _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
+        // It writes a map, what else takes it over the mazes, and the minotaurs' end.
+        _ if writes => PEN,
         // Eight mazes lie before Vlad's Tower.
         _ if !s.pack.relics().candelabrum && s.digger().is_none() && !s.pack.all().any(|i| s.digs_with(i)) => DIG,
         // A tengu says where they take it: from Vlad to the Wizard, whom no real hero had come to through the mazes, and on to the square.
@@ -445,7 +453,11 @@ pub async fn play(g: &mut Game) -> Result<(), Halt> {
         // Copies of the same moment die the same deaths: the game fights on by itself, and goes back to a save if it dies.
         if matches!(why, Stop::Fight) {
             let turn = g.state.hero.turn;
-            brawl::bout(g, turn as usize % 64, 8).await?;
+            match brawl::bout(g, turn as usize % 64, 8).await {
+                // Asked for again on the same turn it is refused again: a Samurai stood so for a quarter of an hour of her game.
+                Err(Halt::Refused(_)) => {}
+                fought => fought?,
+            }
             return if g.state.hero.turn > turn {
                 Ok(())
             } else {

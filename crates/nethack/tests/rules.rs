@@ -317,6 +317,33 @@ fn the_hero_knows_its_things_by_the_words_of_its_wishes() {
     }
 }
 
+/// The game calls wax and tallow ones both candles. Those a hero wished for joined some she knew nothing of, and she knew none of them.
+#[test]
+fn candles_that_were_wished_for_tell_what_the_others_are() {
+    let wax = Kind::WAX_CANDLE;
+    let mut s = State::default();
+    let candles = |list: &[(u32, u32)]| {
+        let one = |(n, count): &(u32, u32)| {
+            let letter = (b'a' + *n as u8) as char;
+            format!(
+                r#"{{"n":{n},"let":"{letter}","name":"candles","cls":"(","look":{},"quan":{count}}}"#,
+                wax.0
+            )
+        };
+        let list: Vec<_> = list.iter().map(one).collect();
+        view(9, &format!(r#""inv":[{}]"#, list.join(",")))
+    };
+    s.take(candles(&[(1, 7)]));
+    assert_eq!(s.pack.count(wax), 0);
+    s.may_have_done(&Request::answer("For what do you wish", r"7 blessed wax candles\r").json());
+    s.take(candles(&[(1, 7), (2, 7)]));
+    assert_eq!(s.pack.count(wax), 7);
+    s.does(&Request::keys("m.").json());
+    s.take(view(9, r#""less":[2]"#));
+    s.take(candles(&[(1, 14)]));
+    assert_eq!(s.pack.count(wax), 14);
+}
+
 /// The symbols the view draws the ground with. A door is shut, or there is none in its doorway.
 const ROCK: u8 = 0;
 const NO_DOOR: u8 = 12;
@@ -663,6 +690,30 @@ fn a_fountain_no_walk_came_to_is_gone_to_by_a_way_that_is_known() {
     assert_eq!(s.buy(), Some(Buy::At(fountain)));
 }
 
+/// A jump that landed short made a Valkyrie take Gehennom's seventh level for the last but one, and in the Sanctum she looked for the
+/// way down to it for 90 s.
+#[test]
+fn the_vibrating_square_lies_deep() {
+    for (level, last) in [(18, None), (19, Some(19)), (23, Some(23))] {
+        let mut dungeon = Dungeon::new("r".into());
+        dungeon.deepest(Place::new(Branch::Gehennom, level));
+        assert_eq!(dungeon.vibrating().map(|p| p.level), last);
+    }
+}
+
+/// A hole lay right behind the only door on, and a Healer looked for stairs down for 300 s on Dlvl 1.
+#[test]
+fn a_hole_is_a_way_down() {
+    /// As the view draws it.
+    const HOLE: u16 = 49 + 12;
+    let mut s = State::default();
+    let cell = |x| Square::new(x, 10).cell();
+    let land = format!("[{},{FLOOR}],[{},{HOLE}]", cell(31), cell(32));
+    let hero = r#"{"x":30,"y":10,"dn":0,"dl":1,"dep":1}"#;
+    s.take(view(5, &format!(r#""whole":1,"hero":{hero},"land":[{land}]"#)));
+    assert_eq!(s.stairs_down(), Some(Square::new(32, 10)));
+}
+
 /// A potion broke on a hero as it wrote in the dust, and the question what to call it took the next line: its potions of gain level
 /// were "potions called E-n ::::" from then on, and five games of a race got stuck.
 #[test]
@@ -906,6 +957,111 @@ fn a_save_where_lines_die_at_once_is_left() {
         }
         assert_eq!(from[0], PointId(2));
         assert_eq!(from[19] == PointId(1), leaves, "{lasts} s each: {from:?}");
+    }
+}
+
+/// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.
+#[test]
+fn a_seat_goes_back_to_where_it_had_its_potions() {
+    let stood = |goals, potions| {
+        let mut s = state((goals, [true; 4], 7, 0, 100, false));
+        s.reached.insert(Goal::Gear);
+        let rite = [(Kind::WAX_CANDLE, 7), (Kind::SCR_CHARGING, 1)];
+        s.pack.items.extend(rite.map(|(k, n)| item(k, n, Bless::Blessed)));
+        s.pack.items.push(item(Kind::POT_GAIN_LEVEL, potions, Bless::Cursed));
+        s
+    };
+    let (before, mut after) = (stood(1, 57), stood(1, 5));
+    nethack::race::watch::note(&before, &mut after, Duration::from_secs(9));
+    let lost = nethack::race::watch::ends(&before, &after, true, Duration::from_secs(9));
+    assert!(lost.is_some_and(|why| why.contains("potions")));
+    let point = |s: State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s),
+    };
+    // The second is of before the relic, and the third of the first levels.
+    let mut early = stood(1, 5);
+    early.reached.remove(&Goal::Gear);
+    let points = [stood(1, 57), stood(0, 57), early].map(point);
+    let mut run = Archive {
+        now: Duration::from_secs(10),
+        dice: 0,
+        seats: 1,
+        start: None,
+        games: BTreeMap::from([(GameId(1), game(after.clone(), 1, 2))]),
+        points: (1..).map(PointId).zip(points).collect(),
+    };
+    let race = race(&ANY);
+    assert_eq!(race.loses(&run, GameId(1), &after), None);
+    let back = race.restore(&run, GameId(1)).expect("a point");
+    assert_eq!(back.point, PointId(1));
+    // With no such point it plays on.
+    run.points.remove(&PointId(1));
+    assert!(race.loses(&run, GameId(1), &after).is_some());
+}
+
+/// A Knight lost 760 lines on three levels from saves of one trip, with others further on. Each line may keep a save of its own there, and
+/// lives for a while. One that leads on to another goal shows that the level is worth more lines.
+#[test]
+fn a_level_where_line_after_line_ends_is_left() {
+    let stood = |dl, turn| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: dungeon(dl, 0),
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 14, turn);
+        s.hero.place = Place::new(Branch::Gehennom, dl);
+        s.reached.extend([Goal::Xl, Goal::Bell, Goal::Wand]);
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let point = |s: &State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    let (before, there) = (stood(1, 8000), stood(12, 9000));
+    let race = race(&NO_WISHSCUM);
+    for leads in [false, true] {
+        let mut run = Archive {
+            // Too short a while for a trip.
+            now: Duration::ZERO,
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games: BTreeMap::new(),
+            points: BTreeMap::from([(PointId(1), point(&before)), (PointId(2), point(&there))]),
+        };
+        let mut from = PointId(2);
+        for n in 1..=16 {
+            let mut line = game(there.clone(), 1, 1);
+            if leads && n == 8 {
+                Arc::make_mut(&mut line.state).reached.insert(Goal::Castle);
+            }
+            line.origin = Origin::Restored {
+                point: from,
+                after: None,
+            };
+            line.born = run.now;
+            run.now += Duration::from_secs(5);
+            line.ended = Some(run.now);
+            run.games.insert(GameId(n), line);
+            run.points
+                .insert(PointId(n + 2), point(&stood(12, 9000 + i64::from(n))));
+            from = race.restore(&run, GameId(n)).expect("a save").point;
+            assert_eq!(from == PointId(1), !leads && n >= 12, "after {n}, {leads}");
+            if from == PointId(1) {
+                break;
+            }
+        }
     }
 }
 

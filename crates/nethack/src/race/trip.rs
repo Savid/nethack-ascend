@@ -70,7 +70,7 @@ impl State {
     }
 
     /// How far it is, for telling whether a line still gets further. A hero that grows a level is.
-    fn come(&self) -> (usize, i64) {
+    pub fn come(&self) -> (usize, i64) {
         (self.reached.len(), self.on_way() + 5 * i64::from(self.hero.xl))
     }
 }

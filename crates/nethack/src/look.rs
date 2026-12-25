@@ -9,19 +9,19 @@ use futures::future::{Either, select};
 use crate::copies::{Copies, Tried, Verdict};
 use crate::data::Kind;
 use crate::fight::fight;
-use crate::geom::{Branch, CELLS, Dir, Square};
+use crate::geom::{Branch, CELLS, Dir, Place, Square};
 use crate::kit::Wish;
 use crate::legs::invoke::hop;
 use crate::legs::stock::dig;
-use crate::map::route::{Reach, Way};
-use crate::map::{Level, Room, Terrain, TrapKind};
+use crate::map::route::{Reach, Way, route};
+use crate::map::{Level, Room, Terrain, Trap, TrapKind};
 use crate::moves::{fit_down, jump, leap, obtain, steerable, take_out, walk, walk_to, walk_until};
 use crate::no_wishscum::{ink, past, scribe, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::push::letter;
-use crate::state::{Item, State};
+use crate::state::{Deed, Item, State};
 use crate::text::Conditions;
 
 /// The copies that go, and how often anew from what the last ones saw.
@@ -308,10 +308,16 @@ where
     // How long it waits for room for copies, less for fewer sets: the Wizard's Tower is looked for twice.
     let wait = Duration::from_millis(2500) * sets as u32;
     const WHY: &str = "a look for a level";
+    // From above Gehennom a scroll goes no deeper than the Valley (`teleport.c` `level_tele`). All copies of a Priestess who had wished
+    // for new potions up there looked for Vlad's Tower in it, for four minutes.
+    let finds = g.state.ruleset.finds_gear;
+    if !finds && !g.state.in_gehennom() && g.state.hero.did(Deed::Gehennom) {
+        let valley = g.state.dungeon.depth(Place::new(Branch::Gehennom, 1));
+        jump(g, valley).await?;
+    }
     let began = g.clock.now();
     let mut set = 0;
     // No copy is the first on a level where the hero's gear is found: it goes to each itself, from the top one down.
-    let finds = g.state.ruleset.finds_gear;
     while !finds && set < MOST.min(PARTS * sets) {
         if found(&g.state) {
             return Ok(());
@@ -724,10 +730,17 @@ pub async fn way(g: &mut Game, up: bool) -> Result<Square, Halt> {
 }
 
 impl State {
-    /// The stairs down of this level, if the hero knows a way to them.
-    pub(crate) fn stairs_down(&self) -> Option<Square> {
-        let at = self.level()?.way(false)?.at;
-        self.comes_to(at).then_some(at)
+    /// The stairs down of this level, or a hole to the next, if the hero knows a way to them.
+    pub fn stairs_down(&self) -> Option<Square> {
+        let level = self.level()?;
+        let Place { branch, level: n } = self.hero.place;
+        let next = Place::new(branch, n + 1);
+        // One lay right behind the only door on. A Healer went round it to look for stairs, for 300 s on Dlvl 1.
+        let hole =
+            |t: &&Trap| matches!(t.kind, TrapKind::Hole | TrapKind::TrapDoor) && t.to.is_none_or(|to| to == next);
+        let holes = level.traps.iter().filter(hole).map(|t| t.at);
+        let mut ways = level.way(false).map(|w| w.at).into_iter().chain(holes);
+        ways.find(|at| self.comes_to(*at))
     }
 
     /// Whether a way there is known that nothing stands on for good, such as a floating eye in a corridor.
@@ -738,8 +751,7 @@ impl State {
             secrets: true,
             ..self.way(&quiet)
         };
-        self.level()
-            .is_some_and(|l| Reach::new(l, self.hero.at, &way).cost(to).is_some())
+        !quiet.contains(&to) && self.level().is_some_and(|l| route(l, self.hero.at, to, &way).is_some())
     }
 
     /// A square to search from, drawn by how likely a turn there is to find a hidden way: every wall may hide a door, the more so
