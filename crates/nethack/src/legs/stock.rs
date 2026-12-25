@@ -110,10 +110,10 @@ impl State {
     /// one for 98 sets of copies, till she starved.
     fn left(&self, at: Spot) -> bool {
         let shut = self.wishes.covered == Some(at) && self.pack.charges(Kind::WAN_TELEPORTATION) == 0;
-        let tries = self.tries(at);
+        let (tries, walks) = self.tries(at);
         // Copies tell of what they saw behind a door they broke open, and not that it is open.
-        let way = || !self.on_level(at.place) || self.comes_to(at.at) || self.pack.all().any(|i| i.kind.digs());
-        !shut && tries < DRY && (tries < ASTRAY || way())
+        let way = || self.pack.all().any(|i| i.kind.digs()) || self.on_level(at.place) && self.comes_to(at.at);
+        !shut && tries < DRY && walks < WALKS && (walks == 0 || way())
     }
 
     /// Whether a fountain or a throne to try is known on this level.
@@ -142,7 +142,7 @@ impl State {
     /// The lowest of the first levels with a fountain left to try.
     fn well(&self) -> Option<Place> {
         let left = |l: &&Arc<Level>| {
-            let new = |at: Square| self.tries(Spot { place: l.place, at }) < ASTRAY;
+            let new = |at: Square| matches!(self.tries(Spot { place: l.place, at }), (..DRY, 0));
             l.depth <= WELLS && l.depth < self.depth() && l.squares(Terrain::Fountain).any(new)
         };
         let first = |l: &&Arc<Level>| l.place.branch == Branch::Doom;
@@ -299,7 +299,7 @@ async fn come(g: &mut Game, site: Square) -> Result<(), Halt> {
     if let Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) = came {
         // What stood in the way may be gone the next time. A Wizard gave up all three fountains he knew, the first two for a door and
         // a grid bug behind it, and had no wish in 300 s.
-        note_miss(&mut g.state, at, ASTRAY);
+        tries(&mut g.state, at).walks += 1;
         return Ok(());
     }
     came
@@ -536,8 +536,8 @@ impl Source {
 
 /// Copies that find no wish at a fountain or a throne before the line looks for another: ten times the odds.
 const DRY: u16 = 600;
-/// What a walk there that failed counts of them. From then on the line goes there only by a way it knows.
-const ASTRAY: u16 = DRY / 4;
+/// Walks there that may fail before it is given up. After one the line goes there only by a way it knows.
+const WALKS: u8 = 4;
 
 /// Gambles for `wish` where the hero stands until it comes, or the line had better look elsewhere, or `wants` it no more.
 pub async fn gamble(g: &mut Game, from: Source, wish: Wish, wants: fn(&State, Wish) -> bool) -> Result<(), Halt> {
@@ -892,13 +892,23 @@ fn give_up(s: &mut State, at: Spot) {
 }
 
 fn note_miss(s: &mut State, at: Spot, copies: u16) {
+    let tries = tries(s, at);
+    tries.count = tries.count.saturating_add(copies);
+}
+
+/// The count kept of the tries at a place, which has one now.
+fn tries(s: &mut State, at: Spot) -> &mut Tries {
     let turn = s.hero.turn;
-    match s.wishes.tries.iter_mut().find(|t| t.at == at) {
-        Some(t) => (t.count, t.turn) = (t.count.saturating_add(copies), turn),
-        None => s.wishes.tries.push(Tries {
+    let all = &mut s.wishes.tries;
+    let i = all.iter().position(|t| t.at == at).unwrap_or_else(|| {
+        all.push(Tries {
             at,
-            count: copies,
+            count: 0,
+            walks: 0,
             turn,
-        }),
-    }
+        });
+        all.len() - 1
+    });
+    all[i].turn = turn;
+    &mut all[i]
 }

@@ -626,7 +626,8 @@ fn a_fountain_no_walk_came_to_is_gone_to_by_a_way_that_is_known() {
     };
     s.wishes.tries.push(Tries {
         at,
-        count: 150,
+        count: 0,
+        walks: 1,
         turn: 5,
     });
     assert_ne!(s.buy(), Some(Buy::At(fountain)));
