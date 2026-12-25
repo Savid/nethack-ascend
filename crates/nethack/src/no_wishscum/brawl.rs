@@ -325,6 +325,44 @@ impl State {
     }
 }
 
+/// One copy's try to kill what bars a way, by blows or by what it can throw.
+async fn unbar(c: &mut Game, at: Square, i: usize) -> Result<(), Halt> {
+    for n in 0..40 {
+        let light = |k: &crate::state::Item| !k.on() && !k.worn.has(crate::state::Worn::WIELDED);
+        let all = c.state.pack.items.iter().filter(|k| light(k));
+        let throws: Vec<char> = all.filter_map(|k| k.letter).collect();
+        if c.state.view.prompt.is_some() {
+            c.keys(r"\e").await?;
+        }
+        if c.state.monster_at(at).is_none() {
+            break;
+        }
+        let (hero, boulders) = (c.state.hero.at, c.state.boulders());
+        let path = c
+            .state
+            .level()
+            .and_then(|l| route(l, hero, at, &c.state.way(&boulders)));
+        let Some((dir, first)) = path.and_then(|p| p.first().copied()) else {
+            break;
+        };
+        let missile = throws.get((i + n) % throws.len().max(1)).filter(|_| i % 2 == 1);
+        match missile {
+            _ if first != at => c.keys(dir.key()).await?,
+            Some(l) => c.keys(format!("t{l}{}", dir.key())).await?,
+            None => c.keys(format!("F{}", dir.key())).await?,
+        }
+    }
+    Ok(())
+}
+
+/// The same in a copy that looks for hidden ways: what is behind such a one is new to it.
+pub async fn unbars(c: &mut Game, i: usize) -> Result<(), Halt> {
+    match c.state.cork() {
+        Some(at) => unbar(c, at, i).await,
+        None => Ok(()),
+    }
+}
+
 /// Clears a way that such a one bars, by blows and by what it can throw, in copies: what a blow at it costs only a try tells. Says
 /// whether it did.
 pub async fn clear(g: &mut Game) -> Result<bool, Halt> {
@@ -338,32 +376,7 @@ pub async fn clear(g: &mut Game) -> Result<bool, Halt> {
         Box::pin(async move {
             c.copy = true;
             super::live::shifted(c, i).await?;
-            let light = |k: &crate::state::Item| !k.on() && !k.worn.has(crate::state::Worn::WIELDED);
-            let all = c.state.pack.items.iter().filter(|k| light(k));
-            let throws: Vec<char> = all.filter_map(|k| k.letter).collect();
-            for n in 0..40 {
-                if c.state.view.prompt.is_some() {
-                    c.keys(r"\e").await?;
-                }
-                if c.state.monster_at(at).is_none() {
-                    break;
-                }
-                let (hero, boulders) = (c.state.hero.at, c.state.boulders());
-                let path = c
-                    .state
-                    .level()
-                    .and_then(|l| route(l, hero, at, &c.state.way(&boulders)));
-                let Some((dir, first)) = path.and_then(|p| p.first().copied()) else {
-                    break;
-                };
-                let missile = throws.get((i + n) % throws.len().max(1)).filter(|_| i % 2 == 1);
-                match missile {
-                    _ if first != at => c.keys(dir.key()).await?,
-                    Some(l) => c.keys(format!("t{l}{}", dir.key())).await?,
-                    None => c.keys(format!("F{}", dir.key())).await?,
-                }
-            }
-            Ok(())
+            unbar(c, at, i).await
         })
     });
     let judge = |t: &Tried<()>| match &t.out {

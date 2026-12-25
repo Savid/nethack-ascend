@@ -979,7 +979,7 @@ async fn look_on(
         match look::roam_on(c, index + 7 * n, 6, None, more, |_| false, &mut searched).await {
             Ok(()) => return Ok(Looked::Found),
             Err(Halt::Over(_) | Halt::Lost(_)) => break,
-            Err(_) => {}
+            Err(_) => brawl::unbars(c, index).await?,
         }
         if c.past(began, looks) || c.state.hero.place != place || c.state.hero.hunger >= Hunger::Fainting {
             break;
