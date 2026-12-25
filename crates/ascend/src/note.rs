@@ -90,7 +90,10 @@ impl Note {
 
     /// The system was asked for copies, and made them or said why not.
     pub fn copies<T>(&self, made: &Result<T>) {
-        self.stood().refused = made.as_ref().err().map(ToString::to_string);
+        self.stood().refused = made.as_ref().err().map(|e| match e.raw_os_error() {
+            Some(libc::EAGAIN) => format!("no more processes may be made: {e}"),
+            _ => e.to_string(),
+        });
     }
 
     /// What kept it from making copies, up to the end.
