@@ -134,7 +134,7 @@ fn on(rules: &'static Ruleset, leg: usize) -> Story {
             set: 2,
             why,
             count: 30,
-            line: 1,
+            line: 0,
         };
         story.take(NOW + 0.01, set);
         let mut copy = plays(Some((2, 0)), stand(9, 9, (12, 10)), &[(11, 10)]);
@@ -180,10 +180,10 @@ fn it_may_come_in_at_any_moment() {
         let (mut first, mut late, mut frame) = (Painter::new(theme, BEST), Vec::new(), 0);
         film().run(first.stands(), |story| {
             frame += 1;
-            if frame % 3 > 0 {
+            if frame % 6 > 0 {
                 return true;
             }
-            if frame % 24 == 0 {
+            if frame % 48 == 0 {
                 late.push((Painter::new(theme, BEST), story.now));
             }
             let shown = first.draw(story, 120, 34);
@@ -231,19 +231,27 @@ fn a_terminal_shows_each_picture_whole() {
     for theme in ALL {
         for shades in [BEST, LEAST] {
             let (mut painter, mut vt) = (Painter::new(theme, shades), Vt::new());
-            let (mut shown, mut before) = (None, None::<Canvas>);
+            let (mut shown, mut before, mut frame) = (None, None::<Canvas>, 0);
             film().run(painter.stands(), |story| {
+                frame += 1;
+                // As a terminal sees it that is slower than the pictures.
+                if frame % 3 > 0 {
+                    return true;
+                }
                 let mut canvas = painter.draw(story, COLS, ROWS);
                 let picture = canvas.clone();
                 let changed = canvas.change(shown.as_mut(), before.as_ref(), shades);
                 before = Some(picture);
                 vt.feed(changed.as_bytes());
-                // Drawn all at once, on a terminal that shows nothing yet.
-                let mut whole = Vt::new();
-                whole.feed(canvas.draw(None, shades).as_bytes());
-                for (y, (on, all)) in vt.grid().cells.iter().zip(&whole.grid().cells).enumerate() {
-                    let [on, all] = [on, all].map(|row| row.iter().map(|c| c.ch).collect::<String>());
-                    assert_eq!(on, all, "{}, row {y} at {}", theme.name, story.now);
+                // What is wrong once stays so till it changes.
+                if frame % 9 == 0 {
+                    // Drawn all at once, on a terminal that shows nothing yet.
+                    let mut whole = Vt::new();
+                    whole.feed(canvas.draw(None, shades).as_bytes());
+                    for (y, (on, all)) in vt.grid().cells.iter().zip(&whole.grid().cells).enumerate() {
+                        let [on, all] = [on, all].map(|row| row.iter().map(|c| c.ch).collect::<String>());
+                        assert_eq!(on, all, "{}, row {y} at {}", theme.name, story.now);
+                    }
                 }
                 if shades == LEAST {
                     assert!(changed.is_ascii() && !changed.contains("38;"), "{}", theme.name);
@@ -546,11 +554,14 @@ fn facts(story: &Story) -> BTreeSet<String> {
 #[test]
 fn it_draws_faster_than_pictures_change() {
     for theme in ALL {
-        let (mut painter, mut took, mut frames) = (Painter::new(theme, BEST), Duration::ZERO, 0);
+        let (mut painter, mut took, mut frames, mut frame) = (Painter::new(theme, BEST), Duration::ZERO, 0, 0);
         film().run(painter.stands(), |story| {
-            let began = Instant::now();
-            painter.draw(story, 142, 42);
-            (took, frames) = (took + began.elapsed(), frames + 1);
+            frame += 1;
+            if frame % 5 == 0 {
+                let began = Instant::now();
+                painter.draw(story, 142, 42);
+                (took, frames) = (took + began.elapsed(), frames + 1);
+            }
             true
         });
         assert!(

@@ -5,8 +5,8 @@ use crate::glyphs::{
     BLIND, Shade, find_word, is_engraving_text, is_floor_engraving, is_item, is_monster, is_warning,
 };
 use crate::level::{Inspection, Level, Plus, plus_kind};
-use crate::screen::{EndKind, MenuEntry, Phase, View, byte_at, strip_more};
-use crate::types::{End, Inventory, MAP_SQUARES, Pos, Tracked};
+use crate::screen::{EndKind, Phase, View, strip_more};
+use crate::types::{End, MAP_SQUARES, Pos};
 
 /// Messages kept for the view.
 pub const MESSAGES: usize = 20;
@@ -21,17 +21,6 @@ const LEVELS_PER_LABEL: usize = 3;
 /// such as a ghost; a screen blanking more does not show this level's memory, as after the map was forgotten.
 const BLANKS_MAX: usize = 8;
 const END_LINES: usize = 64;
-const INVENTORY_LINES: usize = 128;
-/// Most menu pages an inventory read tracks, one bit each of a `u64`.
-const INVENTORY_PAGES: u32 = 64;
-
-/// The headings the game puts over each object class in an inventory menu.
-#[rustfmt::skip]
-const HEADINGS: [&str; 17] = [
-    "Illegal objects", "Weapons", "Armor", "Rings", "Amulets", "Tools", "Comestibles", "Potions", "Scrolls",
-    "Spellbooks", "Wands", "Coins", "Gems/Stones", "Boulders/Statues", "Iron balls", "Chains", "Venoms",
-];
-
 /// How the game reports writing, adding to or wiping out the engraving under the hero.
 #[rustfmt::skip]
 const ENGRAVING_CHANGES: [&str; 10] = [
@@ -117,13 +106,6 @@ pub struct Memory {
     /// The game reported an object reaching or leaving the hero's square since the notes were last placed.
     moved: bool,
     pets: Vec<String>,
-    inventory: Option<Inventory>,
-    /// The pages of the inventory menu being read, one bit each; none while no menu is being read.
-    inventory_pages: u64,
-    inventory_total: u32,
-    inventory_turn: Option<u32>,
-    inventory_lines: Vec<(u32, String)>,
-    entries: Vec<MenuEntry>,
     end: Option<End>,
     end_screen: Option<u64>,
     end_window: bool,
@@ -136,7 +118,6 @@ impl Memory {
         self.turn = view.status.turn.or(self.turn);
         self.remember_message(view);
         self.collect_notes(view);
-        self.read_inventory(view);
         self.read_end(view);
         if view.phase() == Phase::Play {
             self.observe_map(view);
@@ -313,19 +294,6 @@ impl Memory {
         }
     }
 
-    pub fn inventory(&self) -> Option<&Inventory> {
-        self.inventory.as_ref()
-    }
-
-    /// Holds an empty inventory read on `turn`, as if the game had shown it.
-    #[cfg(test)]
-    pub fn hold_inventory(&mut self, turn: Option<u32>) {
-        self.inventory = Some(Inventory {
-            turn,
-            lines: Vec::new(),
-        });
-    }
-
     pub fn end(&self) -> Option<&End> {
         self.end.as_ref()
     }
@@ -399,57 +367,6 @@ impl Memory {
                     push_bounded(&mut self.notes, sentence);
                 }
             }
-        }
-    }
-
-    /// Captures an inventory menu, page by page; it is kept once every page has been shown.
-    fn read_inventory(&mut self, view: &View) {
-        if strip_more(&view.msg).trim() == "Not carrying anything." {
-            self.inventory_pages = 0;
-            self.inventory = Some(Inventory {
-                turn: self.turn,
-                lines: Vec::new(),
-            });
-            return;
-        }
-        if view.phase() != Phase::Menu {
-            self.inventory_pages = 0;
-            return;
-        }
-        let (page, pages) = view.menu_page().unwrap_or((1, 1));
-        if page == 0 || page > pages || pages > INVENTORY_PAGES {
-            self.inventory_pages = 0;
-            return;
-        }
-        if self.inventory_pages == 0 || pages != self.inventory_total {
-            self.inventory_pages = 0;
-            if page != 1 || !inventory_menu(view) {
-                return;
-            }
-            self.inventory_total = pages;
-            self.inventory_turn = self.turn;
-            self.inventory_lines.clear();
-        }
-        let bit = 1u64 << (page - 1);
-        if self.inventory_pages & bit != 0 {
-            return;
-        }
-        self.inventory_pages |= bit;
-        self.entries.clear();
-        view.menu_entries(&mut self.entries);
-        let room = INVENTORY_LINES.saturating_sub(self.inventory_lines.len());
-        for entry in self.entries.iter().take(room) {
-            let line = format!("{} - {}", entry.key, entry.text);
-            self.inventory_lines.push((page, line));
-        }
-        if self.inventory_pages == u64::MAX >> (64 - pages) {
-            self.inventory_lines.sort_by_key(|&(page, _)| page);
-            let lines = self.inventory_lines.drain(..).map(|(_, line)| line);
-            self.inventory = Some(Inventory {
-                turn: self.inventory_turn,
-                lines: lines.collect(),
-            });
-            self.inventory_pages = 0;
         }
     }
 
@@ -597,7 +514,7 @@ impl Memory {
 
     /// The known level labelled `label` that leaving level `old` at `at` and arriving at `hero` connects: the same
     /// stair taken before, the stair that brought the hero back, or a level remembering the opposite stair at or
-    /// beside the arrival square, other than from what the caller told of it.
+    /// beside the arrival square.
     fn connected(
         &self,
         old: usize,
@@ -626,26 +543,11 @@ impl Memory {
         self.levels.iter().enumerate().position(|(i, level)| {
             i != old
                 && level.label == label
-                && (level.observed(hero) == Some(opposite)
+                && (level.terrain(hero) == Some(opposite)
                     || hero
                         .neighbours()
-                        .any(|(_, p)| level.observed(p) == Some(opposite)))
+                        .any(|(_, p)| level.terrain(p) == Some(opposite)))
         })
-    }
-
-    /// Remembers the hero's pet by what the wire lists it as.
-    pub fn know_pet(&mut self, monster: &Tracked) {
-        if monster.state.get("tame").and_then(|t| t.as_i64()) > Some(0) {
-            for name in ["name", "given"] {
-                self.remember_pet(
-                    monster
-                        .state
-                        .get(name)
-                        .and_then(|n| n.as_str())
-                        .unwrap_or(""),
-                );
-            }
-        }
     }
 
     fn remember_pet(&mut self, name: &str) {
@@ -697,30 +599,6 @@ fn object_moved(sentence: &str) -> bool {
 fn engraving_change(sentence: &str) -> bool {
     ENGRAVING_CHANGES.iter().any(|c| sentence.starts_with(c))
         || (sentence.starts_with("The engraving on the ") && sentence.contains(" vanishes"))
-}
-
-/// Whether the menu on screen is an inventory listing: no title, the window opening with an object-class
-/// heading, and lettered entries. An object prompt's listing of only the items it accepts is left out.
-fn inventory_menu(view: &View) -> bool {
-    let (left, rows) = view.menu_window();
-    // A long prompt's `[… or ?*]` can end on the second row.
-    if view.rows[..2]
-        .iter()
-        .any(|row| row[..byte_at(row, left)].contains("?*]"))
-    {
-        return false;
-    }
-    let first = view.rows[..rows]
-        .iter()
-        .map(|row| row[byte_at(row, left)..].trim())
-        .find(|line| !line.is_empty())
-        .unwrap_or("");
-    let heading = first.strip_prefix("Unpaid ").unwrap_or(first);
-    HEADINGS.iter().any(|name| {
-        heading
-            .strip_prefix(name)
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
-    })
 }
 
 /// Captures the lines of an end-of-game text window: the tombstone's death line and every other text line.
@@ -1176,105 +1054,6 @@ mod tests {
             memory.current().and_then(|l| l.kind(HERO)),
             Some("dart trap")
         );
-    }
-
-    fn inventory_lines(memory: &Memory) -> Option<Vec<String>> {
-        memory.inventory().map(|i| i.lines.clone())
-    }
-
-    #[test]
-    fn an_inventory_menu_is_captured_whoever_opened_it() {
-        let mut memory = Memory::default();
-        memory.ingest(&room("", 400));
-        let menu = [
-            format!("{:24}a - a pair of gloves", ""),
-            format!("{:24}b - a robe", "    ------"),
-            format!("{:24}Comestibles", "    |.@..|"),
-            format!("{:24}e - 3 food rations", "    |....|"),
-            format!("{:24}f - 6 apples", " z - map fragment"),
-            format!("{:24}(end)", ""),
-        ];
-        let rows: Vec<&str> = menu.iter().map(String::as_str).collect();
-        memory.ingest(&map(&format!("{:24}Armor", ""), &rows, 7, 30));
-        assert_eq!(
-            inventory_lines(&memory),
-            Some(
-                [
-                    "a - a pair of gloves",
-                    "b - a robe",
-                    "e - 3 food rations",
-                    "f - 6 apples"
-                ]
-                .map(str::to_owned)
-                .to_vec()
-            )
-        );
-        assert_eq!(memory.inventory().and_then(|i| i.turn), Some(400));
-    }
-
-    #[test]
-    fn an_inventory_is_kept_only_once_every_page_was_shown() {
-        let mut memory = Memory::default();
-        memory.ingest(&room("", 400));
-        let first = map("Weapons", &[" a - a dagger", " (1 of 2)"], 2, 10);
-        let second = map("Comestibles", &[" b - an apple", " (2 of 2)"], 2, 10);
-        memory.ingest(&first);
-        memory.ingest(&first);
-        assert_eq!(memory.inventory(), None);
-        memory.ingest(&second);
-        assert_eq!(
-            inventory_lines(&memory),
-            Some(vec!["a - a dagger".to_owned(), "b - an apple".to_owned()])
-        );
-
-        // A second reading abandoned after its first page keeps the earlier one.
-        memory.ingest(&room("", 420));
-        memory.ingest(&first);
-        memory.ingest(&room("", 420));
-        assert_eq!(
-            memory.inventory().map(|i| (i.turn, i.lines.len())),
-            Some((Some(400), 2))
-        );
-
-        memory.ingest(&room("Not carrying anything.", 430));
-        assert_eq!(
-            memory.inventory().map(|i| (i.turn, i.lines.len())),
-            Some((Some(430), 0))
-        );
-    }
-
-    #[test]
-    fn a_menu_of_other_things_is_not_an_inventory() {
-        let mut memory = Memory::default();
-        memory.ingest(&room("", 400));
-        memory.ingest(&map(
-            "Pick up what?",
-            &["Weapons", " a - a dagger", " (end)"],
-            3,
-            10,
-        ));
-        memory.ingest(&map(
-            "Currently known spells",
-            &[" a - force bolt", " (end)"],
-            2,
-            10,
-        ));
-        assert_eq!(memory.inventory(), None);
-    }
-
-    #[test]
-    fn a_long_object_prompts_listing_is_not_an_inventory() {
-        // `?` at a prompt split before its `?*]` lists only the items it accepts, beside both prompt rows.
-        let mut memory = Memory::default();
-        memory.ingest(&room("", 400));
-        let left = "What do you want to stash in a bag containing 6 items? ";
-        let menu = [
-            format!("{:56}b - a +0 wakizashi", "?*] "),
-            format!("{:56}(end)", ""),
-        ];
-        let rows: Vec<&str> = menu.iter().map(String::as_str).collect();
-        memory.ingest(&map(&format!("{left:56}Weapons"), &rows, 2, 62));
-        assert_eq!(memory.inventory(), None);
     }
 
     /// The tombstone page of the end-of-game window.

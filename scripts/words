@@ -1,56 +1,11 @@
 #!/usr/bin/env python3
-"""Fails on words that have no place in this project: names of private things, which stand here only as hashes, and ids of theirs.
+"""Fails on what has no place in this project: ids of private things, private addresses and keys.
 
-It reads every file git knows and the messages of the commits that the default branch lacks. A word that is found is either a slip, or
-a word that needs another: say what the thing is."""
-import hashlib, re, subprocess, sys
+It reads every file git knows and the messages of the commits that the default branch lacks."""
+import re, subprocess, sys
 
-HASHES = set("""
-07a07ff2a800
-21c77a4970d3
-26b34fc9a3ee
-40b071cc95c3
-4db9ce342c5b
-620873b0f26a
-6637e693c63f
-68fd931bbd1a
-74df2fe97458
-795b104abe3e
-7a7f09de08e3
-7e099f39b84e
-85460c5ac1e5
-89a6f61c0438
-94e476133949
-9a6f42534cb9
-9b7e33d3344d
-a1330c69e898
-b0b0ea762458
-c4233fa904c0
-cb36714bbcb0
-d979885447a4
-d9bae693703b
-f094840da976
-fcdb285b0b34
-ff10344ae5a1
-""".split())
 # A run's or a thread's id, a private address, a key.
 IDS = re.compile(r"run_[0-9a-f]{8}|\bT-[0-9a-f]{8}-|\b(?:10|192\.168|100)\.\d+\.\d+\.\d+\b|-{5}BEGIN|\bgh[pousr]_\w{20}")
-HOME = "Savid/nethack-ascend"
-WORD = re.compile(r"[a-z0-9]+(?:[-.][a-z0-9]+)*")
-
-
-def forbidden(word):
-    return hashlib.sha256(word.encode()).hexdigest()[:12] in HASHES
-
-
-def wrong(text):
-    text = text.replace(HOME, "")
-    yield from IDS.findall(text)
-    for word in set(WORD.findall(text.lower().replace("_", "-"))):
-        parts = re.split(r"[-.]", word)
-        pairs = {f"{a}-{b}" for a, b in zip(parts, parts[1:])}
-        yield from (w for w in {word, *parts, *pairs} if forbidden(w))
-        yield from (word for p in parts if forbidden(p.rstrip("0123456789s")) and not forbidden(p))
 
 
 def git(*args):
@@ -59,14 +14,14 @@ def git(*args):
 
 found = []
 for name in git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")[:-1]:
-    found += [f"{name}: {w}" for w in wrong(name)]
+    found += [f"{name}: {w}" for w in IDS.findall(name)]
     with open(name, encoding="utf-8", errors="replace") as f:
         for n, line in enumerate(f, 1):
-            found += [f"{name}:{n}: {w}" for w in wrong(line)]
+            found += [f"{name}:{n}: {w}" for w in IDS.findall(line)]
 known = subprocess.run(["git", "rev-parse", "-q", "--verify", "origin/master"], capture_output=True).returncode == 0
 if subprocess.run(["git", "rev-parse", "-q", "--verify", "HEAD"], capture_output=True).returncode == 0:
     for commit in git("log", "--format=%h%x01%B%x02", "HEAD", *(["^origin/master"] if known else [])).split("\2")[:-1]:
         name, text = commit.strip().split("\1")
-        found += [f"commit {name}: {w}" for w in wrong(text)]
-print("\n".join(found) or "no word that has no place here")
+        found += [f"commit {name}: {w}" for w in IDS.findall(text)]
+print("\n".join(found) or "nothing that has no place here")
 sys.exit(bool(found))

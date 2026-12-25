@@ -233,6 +233,32 @@ fn a_saved_game_goes_on_from_what_was_known() {
     assert_eq!(machine.world.lock().expect("the world").turn, 1);
 }
 
+/// NetHack asks before a step onto a trap that is seen, but not after `m`. Heroes who breathe no water stood beside the portal out of its
+/// plane, answered no, and were killed there. A step into the water itself stays one that NetHack may refuse.
+#[test]
+fn a_hero_steps_into_the_portal_beside_her() {
+    for (sign, begins) in [('^', "ml"), (' ', "lm.")] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut state = State {
+            ruleset: &ANY,
+            ..State::default()
+        };
+        state.hero.at = Square::new(12, 8);
+        // Rulers from column 10 on, and the row they stand in.
+        state.view.text = format!("   10\n   01234\n 9  @{sign}\n");
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), state);
+        block_on(nethack::push::swim(&mut g, Square::new(13, 8), 0)).expect("a step");
+        let world = machine.world.lock().expect("the world");
+        let last: Value = serde_json::from_str(world.asked.last().expect("a request")).expect("a request");
+        let keys = last["keys"].as_str().expect("keys");
+        assert!(keys.starts_with(begins), "{keys} toward {sign:?}");
+    }
+}
+
 /// With one life she fights, rests and goes down, for hundreds of turns, and asks for no copy.
 #[test]
 fn one_life_is_played_without_a_copy() {
@@ -314,7 +340,8 @@ fn no_copy_fishes_where_it_may_not() {
             let mut g = Game::new(machine, Arc::new(Time::default()), state);
             block_on(g.play(Request::Look)).expect("a look");
             g.state.view.prompt = asked.then(|| "For what do you wish, assistant?".to_owned());
-            let fishes = n < 6 && !ruleset.wish_fishing;
+            // An Escape uses the wish up as well.
+            let fishes = n != 6 && !ruleset.wish_fishing;
             let typed = request.clone();
             let mut set = g.copies(3, "a test", move |_, c| {
                 let typed = typed.clone();

@@ -1,9 +1,9 @@
 //! The rules of the counting game. A state is the number the game stands at, and every look at a machine checks it.
 
-use futures::future::{BoxFuture, FutureExt, join_all, select_ok};
+use futures::future::{BoxFuture, FutureExt, join_all, pending, select_ok};
 use nethack::machine::{Lost, Machine, Reply, Seen, Step};
 use nethack::rules::*;
-use rand::Rng;
+use rand::RngExt;
 use rand::rngs::SmallRng;
 use serde_json::value::{RawValue, to_raw_value};
 use serde_json::{Value, json};
@@ -20,9 +20,7 @@ pub const AHEAD: u64 = 20;
 
 /// What the rules name themselves.
 fn play(rng: &mut SmallRng) -> Value {
-    let how = [
-        "walk", "stick", "search", "search", "keep", "fork", "long", "nest", "wait",
-    ];
+    let how = ["walk", "stick", "search", "search", "keep", "long", "nest", "wait"];
     let how = match rng.random_range(0..37) {
         0 => "die",
         1 => "restore",
@@ -32,18 +30,18 @@ fn play(rng: &mut SmallRng) -> Value {
 }
 
 /// A game while it plays, or until its play is dropped.
-struct Plays<'a>(&'a Fake, u16);
+struct Plays<'a>(&'a Fake);
 
 impl<'a> Plays<'a> {
-    fn new(fake: &'a Fake, seat: u16) -> Self {
-        *fake.state().playing.entry(seat).or_default() += 1;
-        Self(fake, seat)
+    fn new(fake: &'a Fake) -> Self {
+        fake.state().playing += 1;
+        Self(fake)
     }
 }
 
 impl Drop for Plays<'_> {
     fn drop(&mut self) {
-        *self.0.state().playing.entry(self.1).or_default() -= 1;
+        self.0.state().playing -= 1;
     }
 }
 
@@ -58,16 +56,16 @@ fn raw(value: Value) -> Box<RawValue> {
 
 impl Counting {
     pub fn new(fake: Fake) -> Self {
-        let argv = |s: &str| vec![s.to_owned()];
+        // The engine asks for none.
         let image = Image {
-            snapshot: "image".into(),
-            start: argv("start"),
-            app: argv("app"),
-            after_fork: argv("after-fork"),
-            save: argv("save"),
-            stop: argv("stop"),
-            feed: "/feed".into(),
-            port: 1,
+            snapshot: String::new(),
+            start: Vec::new(),
+            app: Vec::new(),
+            after_fork: Vec::new(),
+            save: Vec::new(),
+            stop: Vec::new(),
+            feed: String::new(),
+            port: 0,
         };
         Self { fake, image }
     }
@@ -90,7 +88,7 @@ impl Counting {
         });
         let replies = machine.run(steps.collect()).await?;
         // Without the rows of its start a real game's rules never learn its dungeon.
-        if expect && from == START && !replies[0].rows.starts_with(VIEW.as_bytes()) {
+        if expect && from == START && !replies[0].rows.starts_with(VIEW) {
             self.fake
                 .wrong("a new game's first reply lacks the rows of its start".into());
         }
@@ -132,17 +130,16 @@ impl Counting {
         }
     }
 
-    /// Waits as real rules do for a game of its seat that is ahead: for less time than one that plays nothing goes first (`IDLE`).
-    async fn waits(&self, machine: &dyn Machine, seat: Seat, why: &'static str) {
+    /// Waits as real rules do for a game that is ahead: for less time than one that plays nothing goes first (`IDLE`).
+    async fn waits(&self, machine: &dyn Machine, why: &'static str) {
         for _ in 0..20 {
-            let others = self.fake.state().playing[&seat.0] > 1 || !self.fake.state().strict;
+            let others = self.fake.state().playing > 1 || !self.fake.state().strict;
             if others || machine.room(why) > 0 || machine.room("nest") == 0 {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        self.fake
-            .wrong(format!("a game of {seat:?} waits for one that does not play"));
+        self.fake.wrong("a game waits for one that does not play".into());
     }
 
     fn turn(&self, state: Count) -> Turn<Count> {
@@ -213,21 +210,24 @@ impl Rules for Counting {
             if let Some(pace) = pace {
                 tokio::time::sleep(pace).await;
             }
-            let _plays = Plays::new(&self.fake, game.seat.0);
+            let _plays = Plays::new(&self.fake);
             let by = ask.input["by"].as_u64().unwrap();
             // A quiet race keeps its first games to the end.
             let how = match (self.fake.scripted(), ask.input["how"].as_str().unwrap()) {
-                _ if self.fake.state().sixth.is_some() => {
-                    if game.seated && game.seat.0 < 6 {
-                        "fork"
-                    } else {
-                        "walk"
-                    }
-                }
                 (Some(how), _) => how,
-                (None, "die" | "restore" | "fork") if pace.is_some() => "walk",
+                (None, "die" | "restore") if pace.is_some() => "walk",
                 (None, how) => how,
             };
+            if how == "fail" {
+                // As rules do that wait for copies, whatever they are told.
+                self.fake.fails();
+                while join_all(game.machine.fork(1, "fish")).await.iter().all(Result::is_err) {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            }
+            if how == "hang" {
+                pending::<()>().await;
+            }
             let mut steps = vec![by, 1];
             let why = match how {
                 "search" => Some("sanctum"),
@@ -237,7 +237,7 @@ impl Rules for Counting {
                 _ => None,
             };
             if let Some(why) = why {
-                self.waits(&*game.machine, game.seat, why).await;
+                self.waits(&*game.machine, why).await;
                 if self.search(&*game.machine, from, by, why).await.is_none() {
                     steps = vec![1];
                 }
@@ -269,10 +269,6 @@ impl Rules for Counting {
                         start: false,
                         fork: false,
                     });
-                    turn.next = Some(Next::Play(play("fork")));
-                }
-                "fork" => {
-                    turn.fork = vec!["left".into(), "right".into()];
                     turn.next = Some(Next::Play(play("walk")));
                 }
                 "long" => turn.next = Some(Next::Play(play("keep"))),
@@ -290,18 +286,8 @@ impl Rules for Counting {
                 _ => {
                     turn.next = Some(Next::Play(Ask {
                         tool: "play".into(),
-                        input: self::play(&mut self.fake.state().dice.0),
+                        input: self::play(&mut self.fake.state().dice),
                     }));
-                }
-            }
-            if let Some((won, died)) = &mut self.fake.state().sixth {
-                let wins = !game.seated || game.seat.0 == 6 && *died;
-                if wins {
-                    won.insert(game.seat.0);
-                    turn.end = Some(End::Won("it was its turn".into()));
-                } else if game.seat.0 == 6 && won.len() == 5 {
-                    *died = true;
-                    turn.end = Some(End::Died("it came last".into()));
                 }
             }
             if from == START {
@@ -357,28 +343,19 @@ impl Rules for Counting {
         };
         ready.next().map(restore)
     }
-    fn opening(&self, run: &Archive<Count>, start: PointId) -> Restore<Count> {
-        self.fake.slip();
-        Restore {
-            point: start,
-            state: (*run.points[&start].state).clone(),
-            short: None,
-        }
+    fn opening(&self, _: &Archive<Count>, _: PointId) -> Restore<Count> {
+        unreachable!("only a second player begins from another's point")
     }
-    fn parts(&self, state: &Count) -> bool {
-        self.fake.slip();
-        state.0 >= GOAL / 3
+    fn parts(&self, _: &Count) -> bool {
+        unreachable!("only two players part")
     }
     fn moves(&self, run: &Archive<Count>) -> Vec<Move<Count>> {
         self.fake.slip();
-        let seat = Seat((run.now.as_secs() / 10 % 7) as u16);
-        // No line has gone further than that of a hero every seat keeps.
-        let alone = run.games.values().all(|line| !line.seated || line.seat == seat);
-        if run.now.as_secs() % 90 < 80 || seat.0 == 0 || alone || self.fake.state().pace.is_some() {
+        if run.now.as_secs() % 90 < 80 || self.fake.state().pace.is_some() {
             return Vec::new();
         }
         let to = |restore| Move {
-            seat,
+            seat: Seat(1),
             why: "it fell behind".into(),
             restore,
         };

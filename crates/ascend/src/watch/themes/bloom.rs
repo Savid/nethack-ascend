@@ -133,7 +133,13 @@ impl super::Theme for Look {
             let (y, high) = if c.h >= 34 { (7, 13) } else { (3, 7) };
             self.near(c, Area::new(2, y, w, high), story, dt, stays);
         }
-        hud::draw(c, story, shades, None);
+        hud::draw(
+            c,
+            story,
+            shades,
+            None,
+            "Each dot a copy: gold went on, red died, violet is deep",
+        );
         let large = c.w >= 120 && c.h >= 34;
         let (amulet, dive) = if large && c.h >= 40 {
             (&art::AMULET_30, &art::DIVE_30)

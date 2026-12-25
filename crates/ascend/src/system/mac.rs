@@ -2,13 +2,15 @@
 //! `linux.rs` has the same for Linux.
 #![allow(unsafe_code)]
 
+use std::collections::BTreeMap;
 use std::ffi::{CStr, c_int, c_void};
 use std::io::{Error, ErrorKind, IoSlice, Read, Result, Write};
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -35,8 +37,45 @@ fn path(of: &libc::vnode_info_path) -> PathBuf {
     PathBuf::from(std::ffi::OsStr::from_bytes(path.to_bytes()))
 }
 
-/// The folder `pid` plays in.
+/// The folder `pid` plays in: where it is, unless its NetHack was built to write elsewhere, as Homebrew's is.
 pub fn folder(pid: i32) -> Result<PathBuf> {
+    static TOLD: Mutex<BTreeMap<i32, Option<PathBuf>>> = Mutex::new(BTreeMap::new());
+    let at = stands(pid)?;
+    let mut name = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    // SAFETY: the call is told how long what it fills is.
+    let n = unsafe { libc::proc_pidpath(pid, name.as_mut_ptr().cast(), name.len() as u32) };
+    let program = Path::new(std::ffi::OsStr::from_bytes(&name[..n.max(0) as usize]));
+    // Till it is a NetHack it may yet become one.
+    if !program
+        .file_name()
+        .is_some_and(|name| name.as_bytes().starts_with(b"nethack"))
+    {
+        return Ok(at);
+    }
+    let mut told = TOLD.lock().unwrap_or_else(PoisonError::into_inner);
+    Ok(told
+        .entry(pid)
+        .or_insert_with(|| elsewhere(program))
+        .clone()
+        .unwrap_or(at))
+}
+
+/// Where the NetHack `program` writes its levels, if that is not where it plays.
+fn elsewhere(program: &Path) -> Option<PathBuf> {
+    let told = Command::new(program)
+        .arg("--showpaths")
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    let told = String::from_utf8(told.stdout).ok()?;
+    let at = told
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("[leveldir  ]=\""))?;
+    at.strip_suffix("/\"").map(PathBuf::from)
+}
+
+/// The folder `pid` is in, and reads what never changes from.
+pub fn stands(pid: i32) -> Result<PathBuf> {
     let of: libc::proc_vnodepathinfo =
         told(|to, size| unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDVNODEPATHINFO, 0, to, size) })?;
     Ok(path(&of.pvi_cdir))
@@ -95,7 +134,11 @@ fn doors() -> PathBuf {
 /// the signal `end`.
 pub fn readies(game: &mut Command, _: u64, end: Option<i32>) -> Result<()> {
     let doors = doors();
-    std::fs::create_dir_all(&doors)?;
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&doors)?;
+    // SAFETY: it takes nothing and cannot fail.
+    if std::fs::metadata(&doors)?.uid() != unsafe { libc::getuid() } {
+        return Err(Error::other(format!("{} is somebody else's", doors.display())));
+    }
     for old in std::fs::read_dir(&doors)?.flatten() {
         let pid = old.file_name().to_str().and_then(|n| n.parse().ok());
         if pid.is_some_and(|pid| !lives(pid)) {
@@ -140,6 +183,9 @@ pub fn ends_with(parent: u32) {
 
 /// macOS asks nobody who is to go first where memory runs out.
 pub fn goes_first(_: i32) {}
+
+/// No Mac has this program for its first process.
+pub fn buries(_: i32, _: i32) {}
 
 /// Nobody needs root's rights here. But who is not in front of a terminal may only set its size with this signal ignored.
 pub fn become_player(_: i32) -> Result<()> {
@@ -306,9 +352,6 @@ impl Drop for Made {
 impl Made {
     /// A copy of it as it waits now for each of the folders `to`, with all that is in its own, `from`.
     pub fn fork(&self, from: &Path, to: &[PathBuf]) -> Result<Vec<Made>> {
-        for dir in to {
-            dir.parent().map_or(Ok(()), std::fs::create_dir_all)?;
-        }
         self.line.copies(from, to)
     }
 
@@ -392,7 +435,7 @@ impl Held {
     /// Has `copy`, whose files are in this game's folder already, go on in its place and in its terminal, with `keys` to play on with.
     pub fn becomes(&self, copy: &mut Made, keys: &[u8]) -> Result<()> {
         let mut line = self.line();
-        let from = folder(copy.line.pid)?;
+        let from = stands(copy.line.pid)?;
         // Its far end is the copy's from now on, and closes with its end.
         let (ends, lives) = UnixStream::pair()?;
         let files = |file: &UnixStream| Some([file.as_raw_fd(); 2]);

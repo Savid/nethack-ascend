@@ -139,29 +139,32 @@ impl Painter {
         canvas
     }
 
-    /// Says for a while which theme this is, and the keys for the next and, where it is shown slowly, to show it faster.
+    /// Says for a while which theme this is, and the key for the next. That a game is shown slowly, and the key to show it faster, stands
+    /// there for as long as it is.
     pub fn hint(&self, story: &Story, c: &mut Canvas) {
         const STANDS: f64 = 3.0;
         let slow = !story.hero.rules.copies && story.over().is_none();
         let since = self.before.as_ref().map_or(0.0, |(_, since)| *since).max(self.speed.1);
-        // How to be faster is said for longer, for who begins to be bored.
-        let stands = if slow { 3.0 * STANDS } else { STANDS };
-        if story.now - since > stands || !fits(c.w, c.h) {
+        let begins = story.now - since <= STANDS;
+        if !(begins || slow) || !fits(c.w, c.h) {
             return;
         }
-        // In a small window it is over what the theme has there.
-        let (name, mut keys) = if c.w < 120 {
-            (" Enter: ".to_owned(), "next ".to_owned())
-        } else {
-            (format!(" {} ", self.name), "Enter: next theme ".to_owned())
-        };
-        if slow {
-            keys += " Space: faster ";
-            if self.speed.0 > 1 {
-                keys += &format!("(now {}x) ", self.speed.0);
-            }
+        let (mut name, mut keys) = (String::new(), String::new());
+        if begins {
+            // In a small window it is over what the theme has there.
+            (name, keys) = if c.w < 120 {
+                (" Enter: ".to_owned(), "next look ".to_owned())
+            } else {
+                (format!(" {} ", self.name), "Enter: next theme ".to_owned())
+            };
         }
-        if self.before.is_none() {
+        if slow {
+            keys += &match self.speed.0 {
+                1 => " slowed, Space: faster ".to_owned(),
+                times => format!(" {times}x, Space: faster "),
+            };
+        }
+        if begins && self.before.is_none() {
             // Which ascend this is stands there as it begins.
             keys += &format!(" ascend {} ", env!("CARGO_PKG_VERSION"));
         }

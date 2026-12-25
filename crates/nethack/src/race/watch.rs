@@ -130,7 +130,10 @@ impl Course {
             tried: 0,
             beaten: 0,
             bare: state.course.bare.clone(),
-            strongest: state.course.strongest.max(state.hero.hp_max),
+            strongest: match state.hero.form {
+                None => state.course.strongest.max(state.hero.hp_max),
+                Some(_) => state.course.strongest,
+            },
             highest: state.course.highest.max(state.hero.xl),
             trouble: None,
             shared: false,
@@ -146,13 +149,16 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         after.course.best = rank;
         (after.course.gained, after.course.gained_turn) = (now, after.hero.turn);
     }
-    after.course.strongest = after.course.strongest.max(after.hero.hp_max);
+    // Another body's HP are not its own.
+    if after.hero.form.is_none() {
+        after.course.strongest = after.course.strongest.max(after.hero.hp_max);
+    }
     after.course.highest = after.course.highest.max(after.hero.xl);
     let passed = after.hero.turn != before.hero.turn;
     if passed {
         after.course.passed = now;
     }
-    if passed || after.view.text != before.view.text {
+    if passed || !after.view.same(&before.view) {
         after.course.idle = 0;
     } else {
         after.course.idle = after.course.idle.saturating_add(1);
@@ -167,9 +173,15 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     let since = now.saturating_sub(after.course.offered);
     // Where the other seats would begin if its hero is given up is no place it stood still at.
     let stood = after.course.shared && after.course.gained <= after.course.offered;
+    // A hero that finds its gear walks a thousand turns in a second.
+    let (hurried, every) = if after.ruleset.finds_gear {
+        (HURRIED / 5, EVERY / 5)
+    } else {
+        (HURRIED, EVERY)
+    };
     // One that stands on the Astral Plane may be stuck in the crowd there, and its seat would come back into that.
-    let again = since >= EVERY && !after.at_special("astral");
-    let due = goal.is_some() || !stood && (arrived && since >= HURRIED || again);
+    let again = since >= every && !after.at_special("astral");
+    let due = goal.is_some() || !stood && (arrived && since >= hurried || again);
     // A foe near makes a point no worse: it did as well as others in 14 races. A relic is kept in any
     // state but one past saving.
     if !(due && passed) || !(after.fit() || relic && after.dying().is_none()) {
@@ -360,8 +372,16 @@ impl State {
         if self.lost_relic() {
             return Some("the relic it hunts is lost".to_owned());
         }
+        // Poison takes HP for good. Heroes that had 19 of 79 left fought on beside the nemesis for minutes, with a point on the same
+        // level where they were whole.
+        let worn = 5 * h.hp_max < 3 * self.course.strongest && !h.polymorphed;
+        if !bought && deep && worn && !self.pack.relics().bell {
+            return Some(format!("worn down to {} HP at the most", h.hp_max));
+        }
         // A lich's curse doubles what the bag weighs. The hero then takes no step, and applies neither horn nor bag.
-        if h.load == Load::Overloaded && !self.overborne() {
+        // Another body bears less, and does not last.
+        let brief = self.ruleset.finds_gear && h.polymorphed;
+        if h.load == Load::Overloaded && !self.overborne() && !brief {
             return Some("a load it cannot move under".to_owned());
         }
         if self.pack.bag().is_none() && self.laid.iter().any(|(_, i)| i.kind == Kind::BAG_OF_HOLDING) {
@@ -385,7 +405,9 @@ impl State {
         let theirs = || self.foes().any(|m| self.took(m).is_some());
         let fell = || self.dropped.iter().any(|(at, _)| at.place == self.hero.place);
         let told = || self.pack.bag().is_none_or(|b| !b.contents.is_empty());
-        if self.in_branch(Branch::Gehennom) && self.invoked() && short() && told() && !theirs() && !fell() {
+        // One that finds its gear never had any, and walks: every ritual its copies finished was thrown away for that.
+        let rises = bought && self.in_branch(Branch::Gehennom) && self.invoked();
+        if rises && short() && told() && !theirs() && !fell() {
             return Some("too few potions are left to rise out of Gehennom by".to_owned());
         }
         if self.spurned() {
@@ -393,7 +415,11 @@ impl State {
         }
         let why = if h.is(Conditions::STONING) && !self.holds_lizard() {
             "turning to stone with no cure at hand"
-        } else if h.is(Conditions::SLIMED) && !holds(&[Kind::WAN_FIRE, Kind::SCR_FIRE]) && self.to_fire().is_none() {
+        } else if h.is(Conditions::SLIMED)
+            && !holds(&[Kind::WAN_FIRE, Kind::SCR_FIRE])
+            && self.to_fire().is_none()
+            && self.shifter().is_none()
+        {
             "turning to slime with no fire at hand"
         } else if h.hunger >= Hunger::Fainting && !self.feeds() && !self.ruleset.finds_gear {
             "fainting with no food"

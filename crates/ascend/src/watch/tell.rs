@@ -191,7 +191,7 @@ impl Teller {
             reached: bool,
         }
         match event {
-            engine::watch::Event::Stands { game, facts, .. } => {
+            engine::watch::Event::Stands { game, facts } => {
                 let Ok(facts) = serde_json::from_str::<Facts>(facts.get()) else {
                     return;
                 };
@@ -207,7 +207,7 @@ impl Teller {
                     list: facts.wants,
                 });
             }
-            engine::watch::Event::Ended { game, .. } => {
+            engine::watch::Event::Ended { game } => {
                 {
                     let mut lead = self.lead();
                     lead.reached.remove(&game);
@@ -219,8 +219,7 @@ impl Teller {
                 }
                 self.tell(Event::Lost(game));
             }
-            engine::watch::Event::Restored { .. } => self.tell(Event::Restored),
-            _ => {}
+            engine::watch::Event::Restored => self.tell(Event::Restored),
         }
     }
 }

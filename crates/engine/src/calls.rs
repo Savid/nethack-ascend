@@ -1,28 +1,21 @@
-//! What the run makes of its games' calls: turns, forks and who takes a seat.
+//! What the run makes of its games' calls: turns, forks and which game is the line.
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use nethack::rules::{
-    Beside, End, GameId, Keep, Kept, Line, Offer, Origin, Point, PointId, Progress, Rules, Seat, Stage,
-};
+use nethack::rules::{Beside, End, GameId, Keep, Kept, Line, Offer, Origin, Point, PointId, Progress, Rules, Stage};
 use serde_json::{Value, json};
 use tokio::time::Instant;
 
-use crate::config::ROUND;
-use crate::feed::Position;
 use crate::rounds::{self, Verdict};
 use crate::run::{Fork, Round, Run, Spot};
 use crate::unit::{Boot, Decided, Turned};
 use crate::vm::Vm;
 use crate::watch::Event;
 
-/// How long a game makes no more forks once one of its own never came up: its host would be asked again on every call.
-const BARREN: Duration = Duration::from_secs(20);
-
 impl<R: Rules> Run<R> {
-    /// Whether a call is played: not one of a fork whose play is over, until it takes its line's seat.
+    /// Whether a call is played: not one of a fork whose play is over, until it is adopted.
     pub(crate) fn asked(&mut self, game: GameId, id: u64) -> bool {
         let Some(unit) = self.units.get_mut(&game) else {
             return false;
@@ -52,36 +45,30 @@ impl<R: Rules> Run<R> {
     pub(crate) fn turned(&mut self, game: GameId, turned: Turned<R::State>) -> Option<Decided<R::State>> {
         let Turned {
             id,
-            nth,
             more,
             plain,
             stuck,
-            gone,
             turn,
         } = turned;
-        let now = self.archive.now;
         let line = self
             .archive
             .games
             .get_mut(&game)
             .filter(|line| line.stage != Stage::Ended)?;
-        let (seated, seat) = (line.seated, line.seat);
+        let seated = line.seated;
         line.state = Arc::new(turn.state);
         let state = line.state.clone();
         let played = turn.progress.is_some();
         if let Some(progress) = turn.progress {
             line.progress = progress;
-            self.cx.watch.stands(game.0, &line.progress, &turn.text);
+            let facts = line.progress.facts.clone();
+            self.cx.tell(Event::Stands { game: game.0, facts });
             self.progress(game);
         }
         for pick in &turn.picks {
             self.record(game, "pick", pick);
         }
         let mut end = turn.end;
-        // A game that is over is over, whatever became of its VM after its last answer.
-        if gone && !matches!(end, Some(End::Won(_) | End::Died(_))) {
-            end = Some(End::Exited("its VM was lost".into()));
-        }
         if let (Some(End::Restore(why)), true) = (&end, seated)
             && let Some(lost) = self.loses(game)
         {
@@ -97,23 +84,16 @@ impl<R: Rules> Run<R> {
                 over: true,
                 fork: 0,
                 keep: None,
-                parting: None,
             });
         }
         if let Some(stuck) = &stuck {
             let turn = self.archive.games[&game].progress.turn;
             let row = json!({"call": id, "why": stuck.why, "goal": stuck.goal, "place": stuck.place, "turn": turn});
             self.record(game, "stuck", &row);
-            self.cx.watch.tell(|at| Event::Stuck {
-                at,
-                game: game.0,
-                goal: stuck.goal.clone(),
-                why: stuck.why.clone(),
-            });
         }
         // A turn that played nothing leaves nothing new to fork: before a game's first reply its rules know no dungeon.
         let plans = if seated && played {
-            self.plans(game, id, turn.fork)
+            self.plans(game, id)
         } else {
             Vec::new()
         };
@@ -121,28 +101,7 @@ impl<R: Rules> Run<R> {
         let keep = turn
             .keep
             .filter(|offer| seated || offer.fork)
-            .and_then(|offer| self.offered(game, offer, id, now));
-        let parts = self.together
-            && keep.is_some()
-            && game == GameId(1)
-            && self
-                .cx
-                .opinion("parts", Some(game), |rules| rules.parts(&state))
-                .unwrap_or(false);
-        // At once: whoever dropped out after this was asked would be waited for.
-        let parting = parts.then(|| self.units[&game].crew.part());
-        if let Some((mates, _)) = &parting {
-            let behind = self.units[&game].crew.behind();
-            tracing::info!(
-                run = self.cx.run,
-                seats = mates.len(),
-                behind,
-                "the seats part; the hero answered so many ms behind at most"
-            );
-            // Those that do not part in the VM they have wait for the point as they would for a run's start.
-            (self.together, self.parted, self.waited) = (false, keep, now);
-            self.parting = mates.keys().copied().map(Seat).collect();
-        }
+            .and_then(|offer| self.offered(game, offer, id));
         let capped = self.capped(game);
         let on = !capped;
         let unit = self.units.get_mut(&game)?;
@@ -164,9 +123,7 @@ impl<R: Rules> Run<R> {
         }
         tracing::debug!(
             unit = self.cx.name(game),
-            seat = seat.0,
             call = id,
-            nth,
             fork,
             keep = keep.is_some(),
             "a turn"
@@ -177,7 +134,6 @@ impl<R: Rules> Run<R> {
             over: false,
             fork,
             keep,
-            parting,
         })
     }
 
@@ -185,23 +141,14 @@ impl<R: Rules> Run<R> {
         let (line, unit) = (&self.archive.games[&game], self.units.get_mut(&game));
         let Some(unit) = unit else { return };
         let p = &line.progress;
-        // A game may write no feed to tell it by.
         if p.turn > unit.turn {
             (unit.turn, unit.moved) = (p.turn, Instant::now());
         }
-        let mut row = json!({"turn": p.turn, "number": unit.number, "rank": p.rank, "summary": p.summary, "facts": p.facts,
-                "asks": unit.doing.asks()});
+        let mut row = json!({"turn": p.turn, "rank": p.rank, "summary": p.summary, "facts": p.facts});
         if let Some(fork) = &unit.fork {
             row["capTurn"] = fork.cap.into();
         }
-        let standing = (line.seated && unit.standing != p.standing.get()).then(|| p.standing.clone());
-        if let Some(standing) = &standing {
-            unit.standing = standing.get().into();
-        }
         self.record(game, "progress", &row);
-        if let Some(standing) = standing {
-            self.record(game, "standing", &standing);
-        }
     }
 
     /// Whether a fork has played all it may.
@@ -210,7 +157,7 @@ impl<R: Rules> Run<R> {
         unit.fork.as_ref().is_some_and(|fork| {
             self.archive.games[&game].progress.turn >= fork.cap && !self.beside(self.line_of(game), game).uncapped
                 || Instant::now() >= fork.until
-                || self.cx.config.forks.calls.is_some_and(|most| unit.calls >= most)
+                || unit.calls >= self.cx.config.forks.calls
         })
     }
 
@@ -222,7 +169,7 @@ impl<R: Rules> Run<R> {
         }
     }
 
-    /// The forks of a game that no seat has taken, those that ended included.
+    /// The forks of a game that are not adopted, those that ended included.
     pub(crate) fn forks_of(&self, of: GameId) -> impl Iterator<Item = (GameId, &Line<R::State>)> {
         let forks = self.archive.games.range(of..).map(|(id, line)| (*id, line));
         forks
@@ -238,7 +185,7 @@ impl<R: Rules> Run<R> {
 
     // ---- points ----
 
-    fn offered(&mut self, game: GameId, offer: Offer, call: u64, at: std::time::Duration) -> Option<PointId> {
+    fn offered(&mut self, game: GameId, offer: Offer, call: u64) -> Option<PointId> {
         if !self.cx.copies {
             return None;
         }
@@ -268,18 +215,14 @@ impl<R: Rules> Run<R> {
                 key,
                 data,
                 stage: Kept::Keeping,
-                at,
+                at: self.archive.now,
                 state,
             },
         );
-        let feed = self.units[&game].feed;
         let spot = Spot {
             call,
-            feed,
             snapshot: None,
-            kept_at: None,
             released: None,
-            runs: self.units[&game].crew.runs(),
         };
         self.spots.insert(point, spot);
         Some(point)
@@ -287,83 +230,48 @@ impl<R: Rules> Run<R> {
 
     // ---- forks ----
 
-    /// How many more games a seat may hold.
-    pub(crate) fn room(&self, seat: Seat) -> usize {
-        let pools = self.cx.config.pools;
-        let held = |of: Option<Seat>| {
-            let live = self.archive.games.values().filter(|line| line.stage != Stage::Ended);
-            let live = live.filter(|line| of.is_none_or(|seat| seat == line.seat)).count();
-            let coming: usize = self
-                .units
-                .iter()
-                .filter(|(game, _)| of.is_none_or(|seat| seat == self.archive.games[game].seat))
-                .filter_map(|(_, unit)| unit.round.as_ref())
-                .map(|round| round.plans.len())
-                .sum();
-            live + coming
-        };
-        pools
-            .seat
-            .vms
-            .saturating_sub(held(Some(seat)))
-            .min(pools.run.vms.saturating_sub(held(None)))
-    }
-
-    /// The plans a seat's game is forked for now: those its turn asked for, or its beam's.
-    fn plans(&self, game: GameId, call: u64, asked: Vec<String>) -> Vec<String> {
-        let line = &self.archive.games[&game];
-        let room = self.room(line.seat).min(ROUND);
-        let unit = &self.units[&game];
-        // Readers know a round by its game and call, so a call of many turns makes one at most.
-        let barren = unit.barren.is_some_and(|at| at.elapsed() < BARREN);
-        if barren || room == 0 || unit.round.is_some() || unit.forked == call || !self.cx.config.forking() {
+    /// The plans the line's game is forked for now: as many as its beam lacks, where the rules have one.
+    fn plans(&self, game: GameId, call: u64) -> Vec<String> {
+        let (line, unit) = (&self.archive.games[&game], &self.units[&game]);
+        // A call of many turns makes one round at most.
+        if unit.round.is_some() || unit.forked == call {
             return Vec::new();
         }
-        let mut plans = asked;
-        if plans.is_empty() {
-            let forks: Vec<_> = self.forks_of(game).collect();
-            let live: Vec<_> = forks.iter().filter(|(_, fork)| fork.stage != Stage::Ended).collect();
-            let beam = self
-                .cx
-                .config
-                .forks
-                .beam
-                .max(self.cx.config.forks.plans.len())
-                .saturating_sub(live.len());
-            // One that has played its plan waits for the others: no new round until it is judged.
-            if live.iter().any(|(fork, _)| self.over(*fork))
-                || forks.iter().any(|(_, fork)| died_here(line, fork))
-                || beam == 0
-            {
-                return Vec::new();
-            }
-            let plan = self.cx.opinion("plan", Some(game), |rules| rules.plan(&line.state));
-            plans = plan.flatten().map_or(Vec::new(), |plan| vec![plan; room.min(beam)]);
+        let forks: Vec<_> = self.forks_of(game).collect();
+        let live: Vec<_> = forks.iter().filter(|(_, fork)| fork.stage != Stage::Ended).collect();
+        // One that has played its plan waits for the others: no new round until it is judged.
+        if live.iter().any(|(fork, _)| self.over(*fork)) || forks.iter().any(|(_, fork)| died_here(line, fork)) {
+            return Vec::new();
         }
-        plans.truncate(room);
-        plans
+        let games = self.archive.games.values().filter(|line| line.stage != Stage::Ended);
+        let room = self.cx.config.games.saturating_sub(games.count());
+        let more = self.cx.config.forks.beam.saturating_sub(live.len()).min(room);
+        if more == 0 {
+            return Vec::new();
+        }
+        let plan = self.cx.opinion("plan", Some(game), |rules| rules.plan(&line.state));
+        plan.flatten().map_or(Vec::new(), |plan| vec![plan; more])
     }
 
-    /// Has each fork just made play. Their VMs, the state and the feed's place are of one moment: the game has stood still
-    /// since the turn that asked for them, and does until this is said.
-    pub(crate) fn forked(&mut self, game: GameId, at: Position, forks: Result<Vec<Arc<Vm>>, String>) {
+    /// Has each fork just made play. Its VM and its state are of one moment.
+    pub(crate) fn forked(&mut self, game: GameId, forks: Result<Vec<Arc<Vm>>, String>) {
         let Some(Round { plans, call }) = self.units.get_mut(&game).and_then(|unit| unit.round.take()) else {
             return;
         };
         let line = &self.archive.games[&game];
-        let (seat, state, born) = (line.seat, line.state.clone(), line.progress.turn);
+        let (state, born) = (line.state.clone(), line.progress.turn);
         let forks = match forks {
             Ok(forks) if line.stage != Stage::Ended && self.stopping.is_none() => forks,
             Ok(_) => return,
             Err(why) => {
                 tracing::warn!(unit = self.cx.name(game), why, "a game's forks were not made");
-                let row = json!({"call": call, "state": "failed", "children": [], "feedN": at.n, "failure": why});
+                let row = json!({"call": call, "state": "failed", "children": [], "failure": why});
                 self.record(game, "round", &row);
                 return;
             }
         };
         let config = &self.cx.config.forks;
-        let (cap, until) = (born + config.turns(), Instant::now() + config.play());
+        let (cap, until) = (born + config.turns, Instant::now() + config.play);
         let mut children = Vec::new();
         for (i, (plan, vm)) in plans.into_iter().zip(forks).enumerate() {
             let forked = self
@@ -371,17 +279,16 @@ impl<R: Rules> Run<R> {
                 .opinion("forked", Some(game), |rules| rules.forked(&state, &plan, i + 1));
             let state = forked.map_or_else(|| state.clone(), Arc::new);
             let fork = Fork {
-                from: at.n,
                 born,
                 cap,
                 until,
                 over: None,
             };
             let origin = Origin::Fork { of: game, call, plan };
-            children.push(self.birth(seat, false, origin, state, at, Boot::Ready(vm), Some(fork)));
+            children.push(self.birth(false, origin, state, Boot::Ready(vm), Some(fork)));
         }
         let children: Vec<String> = children.into_iter().map(|child| self.cx.name(child)).collect();
-        let row = json!({"call": call, "state": "made", "children": children, "feedN": at.n});
+        let row = json!({"call": call, "state": "made", "children": children});
         self.record(game, "round", &row);
     }
 
@@ -394,7 +301,7 @@ impl<R: Rules> Run<R> {
         beside.unwrap_or_default()
     }
 
-    /// Why restoring this game's seat would lose something no point holds.
+    /// Why going back from this game would lose something no point holds.
     pub(crate) fn loses(&self, game: GameId) -> Option<String> {
         let state = &self.archive.games[&game].state;
         let lost = self
@@ -403,7 +310,7 @@ impl<R: Rules> Run<R> {
         lost.flatten()
     }
 
-    /// Judges the forks of a line that have played their plans: those that lost end, and the best takes the seat once no fork
+    /// Judges the forks of a line that have played their plans: those that lost end, and the best is adopted once no fork
     /// still playing stands as high and the line is not in a call, whose play it would throw away.
     pub(crate) fn settle(&mut self, game: GameId) {
         let game = self.line_of(game);
@@ -412,7 +319,7 @@ impl<R: Rules> Run<R> {
             return;
         }
         let forks: Vec<GameId> = self.forks_of(game).map(|(id, _)| id).collect();
-        // A win takes its seat at once, though its game is over.
+        // A win is adopted at once, though its game is over.
         if let Some(won) = forks.iter().find(|fork| rounds::won(&self.archive.games[fork])) {
             return self.adopt(game, *won, "engine", "it won its game", Vec::new());
         }
@@ -458,36 +365,35 @@ impl<R: Rules> Run<R> {
         }
     }
 
-    /// Gives a line's seat to its fork, and ends the line and its other forks.
+    /// Makes a fork the line, and ends what was the line and its other forks.
     pub(crate) fn adopt(&mut self, line: GameId, fork: GameId, by: &str, rule: &str, verdicts: Vec<(GameId, String)>) {
         let others: Vec<GameId> = self.forks_of(line).map(|(id, _)| id).filter(|id| *id != fork).collect();
         let said = |id: &GameId| {
             verdicts
                 .iter()
                 .find(|(lost, _)| lost == id)
-                .map_or("another took the seat", |(_, why)| why)
+                .map_or("another was adopted", |(_, why)| why)
         };
         let mut candidates = vec![self.candidate(fork, "adopted")];
         candidates.extend(others.iter().map(|id| self.candidate(*id, said(id))));
         let row = json!({"by": by, "rule": rule, "chosen": self.cx.name(fork), "line": self.candidate(line, "replaced"),
             "candidates": candidates});
         self.record(line, "adoption", &row);
-        let seat = self.archive.games[&line].seat;
         if let Some(game) = self.archive.games.get_mut(&fork) {
             (game.seated, game.over) = (true, false);
         }
         if let Some(unit) = self.units.get_mut(&fork) {
             unit.seated.store(true, Ordering::Relaxed);
             unit.fork = None;
-            (unit.since, unit.moved) = (Instant::now(), Instant::now());
+            unit.moved = Instant::now();
             unit.adopted.notify_one();
         }
-        self.take(seat, fork, if by == "inherit" { "inherit" } else { "adopt" });
+        self.take(fork, if by == "inherit" { "inherit" } else { "adopt" });
         for other in others {
-            self.close(other, "not chosen", "its line's seat was taken".into());
+            self.close(other, "not chosen", "another was adopted".into());
         }
         if self.archive.games[&fork].stage == Stage::Ended {
-            // It won: its seat plays on after it as after any game.
+            // It won.
             return self.after(fork);
         }
         self.record_unit(fork);
@@ -496,8 +402,7 @@ impl<R: Rules> Run<R> {
     /// A game as an adoption judged it.
     fn candidate(&self, game: GameId, verdict: &str) -> Value {
         let line = &self.archive.games[&game];
-        let unit = self.units.get(&game);
-        json!({"game": self.cx.name(game), "number": unit.map(|unit| unit.number), "rank": line.progress.rank,
+        json!({"game": self.cx.name(game), "rank": line.progress.rank,
             "summary": line.progress.summary, "verdict": verdict})
     }
 }
@@ -507,19 +412,14 @@ impl<R: Rules> Run<R> {
 fn died_here<S>(line: &Line<S>, fork: &Line<S>) -> bool {
     let quick = fork
         .ended
-        .is_some_and(|ended| ended - fork.born < std::time::Duration::from_secs(60));
+        .is_some_and(|ended| ended - fork.born < Duration::from_secs(60));
     quick
         && matches!(fork.end, Some(End::Died(_) | End::Restore(_)))
         && (fork.progress.turn - line.progress.turn).abs() <= 10
 }
 
-/// Text on one line, so that no game's or model's words pass for the run's own lines.
-pub(crate) fn one_line(text: &str, most: usize) -> String {
-    let mut line = text
-        .split(|c: char| c.is_whitespace() || c.is_control())
-        .filter(|w| !w.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-    line.truncate(line.floor_char_boundary(most));
-    line
+/// Text on one line, so that no game's words pass for the run's own lines.
+pub(crate) fn one_line(text: &str) -> String {
+    let words = text.split(|c: char| c.is_whitespace() || c.is_control());
+    words.filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
 }

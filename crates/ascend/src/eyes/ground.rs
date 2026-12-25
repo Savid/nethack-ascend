@@ -45,6 +45,10 @@ const CLOUD: u8 = 36;
 const OPEN: u8 = 2;
 const CLOSED: u8 = 4;
 
+/// What the level that is drawn as the game Rogue was shows amulets, food, gold and armor by. Its stairs are `%`, and its doorways, which
+/// have no doors, `+` (`symbols.c`).
+const ROGUES: &str = ",:*]";
+
 /// The marks of the first altar, which is nobody's, and of the first kind of trap.
 const ALTARS: i32 = 200;
 const TRAP: i32 = 49;
@@ -149,6 +153,8 @@ pub struct News {
     /// Those a boulder came to or left.
     top: BTreeSet<u16>,
     ways: bool,
+    /// Squares of the Rogue level that show stairs nobody has looked at yet.
+    pub stairs: Vec<Square>,
     /// Things that a look told of, by their cells.
     lies: BTreeMap<u16, i32>,
 }
@@ -184,13 +190,21 @@ impl Ground {
         let mut new = Vec::new();
         for i in 0..CELLS {
             let s = Square::of_cell(i);
+            if s.x == 0 {
+                continue;
+            }
             let (p, cell) = (shown(s), i as u16);
-            if s.x == 0 || Some(p) == view.hero {
+            if Some(p) == view.hero {
                 continue;
             }
             let (ch, shade) = (view.ch(p), view.shade(p));
             let web = ch == '"' && shade.base == Base::Gray;
-            if is_item(ch) && !web {
+            let lies = if view.status.rogue {
+                ch != '%' && (is_item(ch) || ROGUES.contains(ch))
+            } else {
+                is_item(ch) && !web
+            };
+            if lies {
                 let mark = (ch, 2 * shade.base as u8 + u8::from(shade.bright));
                 if self.things.get(&cell).is_none_or(|(was, _)| *was != mark) {
                     new.push((s, mark));
@@ -244,7 +258,17 @@ impl Ground {
             let shade = view.shade(p);
             let old = self.cells[i].0;
             let (base, bright) = (shade.base, shade.bright);
+            let rogue = view.status.rogue;
             let look: (u8, u8) = match ch {
+                // Which way they lead only a look tells.
+                '%' if rogue => {
+                    if self.stair(s).is_none() {
+                        news.stairs.push(s);
+                    }
+                    continue;
+                }
+                '+' if rogue && self.doorway(view, p) => (DOOR, OPEN),
+                _ if rogue && ROGUES.contains(ch) => (self.under(old), self.flags(i)),
                 ' ' if base == Base::Cyan => (AIR, 0),
                 ' ' => continue,
                 '|' | '-' if base == Base::Brown && !bright => (DOOR, OPEN),
@@ -319,7 +343,8 @@ impl Ground {
                 _ => continue,
             };
             self.set(news, s, look.0, look.1);
-            if !matches!(ch, '^' | '~' | '"') && !is_item(ch) && !is_monster(ch) && ch != '`' && ch != '0' {
+            let lies = is_item(ch) || rogue && ROGUES.contains(ch);
+            if !matches!(ch, '^' | '~' | '"') && !lies && !is_monster(ch) && ch != '`' && ch != '0' {
                 self.lift(news, s);
             }
         }
@@ -422,7 +447,7 @@ impl Ground {
         news.ways |= self.stairs.len() != before;
     }
 
-    fn steps(&mut self, news: &mut News, at: Square, up: bool, ladder: bool) {
+    pub fn steps(&mut self, news: &mut News, at: Square, up: bool, ladder: bool) {
         if self.stair(at).is_none_or(|w| (w.up, w.ladder) != (up, ladder)) {
             self.came_by(news, at, up, ladder, None);
         }
@@ -592,6 +617,34 @@ mod tests {
         let cells: Vec<usize> = beside(corner).map(|(_, p)| square(p).cell()).collect();
         assert_eq!(cells.len(), 3);
         assert!(cells.iter().all(|c| *c < CELLS && c % COLS != 0));
+    }
+
+    /// Heroes took the stairs there for food, and searched the walls for them until their games ended.
+    #[test]
+    fn the_rogue_level_is_read_by_its_own_symbols() {
+        let read = |rogue: bool| {
+            let mut grid = Grid::new();
+            for (x, ch) in "|@.%,.+##".chars().enumerate() {
+                grid.cells[8][x + 9] = Cell { ch, ..Cell::BLANK };
+            }
+            for x in 9..16 {
+                (grid.cells[7][x].ch, grid.cells[9][x].ch) = ('-', '-');
+            }
+            let mut view = View::parse(&grid, Pos::new(8, 10));
+            view.status.rogue = rogue;
+            let (mut ground, mut news) = (Ground::new(Place::new(Branch::Doom, 17)), News::default());
+            ground.observe(&view, &mut news);
+            let things = ground.new_things(&view, &mut news);
+            let at = |x| square(Pos::new(8, x));
+            assert_eq!(news.stairs, if rogue { vec![at(12)] } else { vec![] });
+            assert_eq!(
+                things.iter().map(|t| t.0).collect::<Vec<_>>(),
+                [at(if rogue { 13 } else { 12 })]
+            );
+            (ground.typ(at(13)), ground.cells[at(15).cell()])
+        };
+        assert_eq!(read(true), (ROOM, (DOOR, OPEN)));
+        assert_eq!(read(false).0, UNSEEN);
     }
 
     /// The Samurai's Quest begins outside a wall with two doors, and from beside them little of the wall is seen.

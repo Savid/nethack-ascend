@@ -274,7 +274,7 @@ pub struct Story {
     pub said: Option<(Said, f64)>,
     pub game: Stand,
     /// The line that is shown, and of each other the way it went and the nearest it came to death.
-    line: u64,
+    line: Option<u64>,
     beside: BTreeMap<u64, Way>,
     pub screen: Option<Screen>,
     /// When the game itself last played.
@@ -767,7 +767,7 @@ impl Story {
     /// Follows what is tried. A new thing is said once the last was read, however fast the sets come.
     fn listen(&mut self) {
         const READ: f64 = 1.3;
-        const FAILED: f64 = 2.0;
+        const FAILED: f64 = 1.0;
         if let Some(won) = self.won {
             self.said = Some((words::WON, won));
             return;
@@ -789,10 +789,12 @@ impl Story {
         let new = words::told(set, self);
         // The great moments are short.
         let great = !matches!(set.why, "fight" | "fish" | "armor" | "dig" | "jump") && !set.why.starts_with("a ");
-        let read = if great { READ / 3.0 } else { READ };
+        // Nor does what was said stand for long once a goal is reached: it was about the way there.
+        let brief = |since: f64| great || self.reached.iter().any(|(_, at)| *at > since);
+        let read = |since: f64| if brief(since) { READ / 3.0 } else { READ };
         if self
             .said
-            .is_none_or(|(said, since)| said.0 != new.0 && self.now - since > read)
+            .is_none_or(|(said, since)| said.0 != new.0 && self.now - since > read(since))
         {
             self.said = Some((new, self.now));
         }
@@ -1014,10 +1016,10 @@ impl Story {
 
     /// Goes over to another line, with the way it went itself.
     fn follow(&mut self, line: u64) {
-        if line == self.line {
+        if self.line == Some(line) {
             return;
         }
-        if self.line > 0 {
+        if let Some(was) = self.line {
             let way = self.other(line).clone();
             self.beside.remove(&line);
             let old = Way {
@@ -1025,9 +1027,13 @@ impl Story {
                 track: std::mem::replace(&mut self.track, way.track),
                 lowest: std::mem::replace(&mut self.lowest, way.lowest),
             };
-            self.beside.insert(self.line, old);
+            self.beside.insert(was, old);
+            // No more than eight games play at once, and those with the lowest numbers were lost longest ago.
+            while self.beside.len() > 8 {
+                self.beside.pop_first();
+            }
         }
-        self.line = line;
+        self.line = Some(line);
         self.sets.iter_mut().for_each(|s| s.aside = s.line != line);
     }
 
@@ -1072,7 +1078,7 @@ impl Story {
             id,
             why,
             line,
-            aside: self.line > 0 && line != self.line,
+            aside: self.line.is_some_and(|own| own != line),
             keys: String::new(),
             ended: None,
             copies,

@@ -40,6 +40,17 @@ impl State {
 }
 
 impl State {
+    /// The first step of the way to the nearest that may harm it.
+    fn toward_foe(&self) -> Option<Dir> {
+        let foes = self.foes_in(6).filter(|m| !self.spare(m));
+        let at = foes.min_by_key(|m| m.at.dist(self.hero.at))?.at;
+        let (boulders, spared) = (self.boulders(), self.spared());
+        let avoid = [boulders, spared].concat();
+        let path = crate::map::route::route(self.level()?, self.hero.at, at, &self.way(&avoid))?;
+        let (dir, first) = *path.first()?;
+        self.monster_at(first).is_none().then_some(dir)
+    }
+
     /// The step to where fewer can stand beside it.
     fn nook(&self) -> Option<Dir> {
         let level = self.level()?;
@@ -63,10 +74,12 @@ impl State {
 /// Fights on for a few turns. Says whether a copy lived through it.
 pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let from = g.state.clone();
-    let set = g.copies(COPIES, "a brawl", |i, c| {
+    // One that is all but won asks for few.
+    let count = if from.risk() < 60 { COPIES / 4 } else { COPIES };
+    let set = g.copies(count, "a brawl", |i, c| {
         Box::pin(async move {
             c.copy = true;
-            bout(c, i).await
+            bout(c, i, TURNS).await
         })
     });
     let judge = |t: &Tried<()>| match &t.out {
@@ -81,6 +94,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     };
     let worth = best.state.fares(&from);
     let copy = best.index;
+    let log = tracing::enabled!(tracing::Level::DEBUG).then(|| format!("{:?}", best.log));
     g.replay(best.log).await?;
     let turns = g.state.hero.turn - from.hero.turn;
     let killed = g.state.kills.len().saturating_sub(from.kills.len());
@@ -88,14 +102,19 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     tracing::info!(worth, turns, killed, copy, hp = g.state.hero.hp, foes = %g.state.about(), "a brawl");
+    tracing::debug!(?log, held = ?g.state.pack.wielded().map(|w| w.name.clone()), said = ?g.state.view.messages, "blows");
     Ok(true)
 }
 
-/// One copy's bout.
-pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
-    let (place, end) = (c.state.hero.place, c.state.hero.turn + TURNS);
+/// One copy's bout, of so many turns.
+pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
+    let (place, end) = (c.state.hero.place, c.state.hero.turn + turns);
     let mut draw = (index as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    let pause = (index >= 4).then_some(index / 4 % 8);
+    // Copies that do the same come to the same. A slip of the hand takes no turn. Those who hold nothing for it part by what they
+    // do: half of them by letters in the dust, for one turn, and the rest by a pause or a kick now and then.
+    let own = index >= 4 && c.state.view.prompt.is_none();
+    let slips = own && crate::call::slip(c, index as u16 / 4).await?;
+    let parted = slips || own && index >= COPIES / 2 && super::live::shifted(c, index - COPIES / 2 + 1).await.is_ok();
     if index % 8 == 6 {
         for _ in 0..2 {
             let Some(dir) = c.state.nook() else { break };
@@ -108,6 +127,7 @@ pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
         0 if isle && index % 8 == 4 && flee::up(c).await? => return Ok(()),
         1 if flee::away(c).await? => return Ok(()),
         2 if castle::shut(c).await? => {}
+        2 if index % 8 == 2 && flee::blow(c, false).await? => {}
         3 if index % 8 == 7 && c.state.hero.below(50) && loot::try_out(c, index / 8).await? => {}
         3 if flee::zap(c, index / 4).await? => {}
         _ => {}
@@ -151,10 +171,6 @@ pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
         if n == 0 && flee::arm(c).await? {
             continue;
         }
-        if pause == Some(n) {
-            c.play(Request::search(1)).await?;
-            continue;
-        }
         let at = c.state.hero.at;
         let mut foes: Vec<(u16, Dir)> = c
             .state
@@ -167,6 +183,12 @@ pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
         draw ^= draw << 13;
         draw ^= draw >> 7;
         draw ^= draw << 17;
+        let other = if own && !parted { draw >> 20 & 7 } else { 7 };
+        if other == 0 {
+            c.play(Request::search(1)).await?;
+            continue;
+        }
+        let kicks = other == 1 && !c.state.hero.is(Conditions::WOUNDED_LEGS);
         let pick = if draw.is_multiple_of(3) {
             draw as usize / 3 % foes.len().max(1)
         } else {
@@ -176,7 +198,12 @@ pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
             Some((_, direction)) => {
                 let (direction, count, hp) = (*direction, 1, 0);
                 let turn = c.state.hero.turn;
-                match c.play(Request::Fight { direction, count, hp }).await {
+                let blow = if kicks {
+                    Request::keys(format!(r"\x04{}", direction.key()))
+                } else {
+                    Request::Fight { direction, count, hp }
+                };
+                match c.play(blow).await {
                     Err(Halt::Refused(_)) => {}
                     struck => struck?,
                 }
@@ -185,7 +212,11 @@ pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
                 }
             }
             None if shots::shoot(c, index / 2 + n).await? => {}
-            None if c.state.pressed(4) => c.play(Request::search(1)).await?,
+            None if c.state.pressed(4) || c.state.beset() => match c.state.toward_foe().filter(|_| index % 4 < 2) {
+                // Those that throw and shoot stay off.
+                Some(dir) => c.keys(dir.key()).await?,
+                None => c.play(Request::search(1)).await?,
+            },
             None => break,
         }
     }
@@ -196,19 +227,30 @@ pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
 pub async fn out(g: &mut Game) -> Result<(), Halt> {
     let place = g.state.hero.place;
     for _ in 0..12 {
+        let kills = g.state.kills.len();
         if !loot::beg(g).await? && !on(g).await? {
             // No copy may look at the level below first, but where all of them died it is the better one.
             // What lava is beside a hole runs into it.
             let at = g.state.hero.at;
             let dry = |l: &Level| l.digs_down() && !at.around().any(|(_, q)| l.terrain(q) == Terrain::Lava);
             let down = g.state.level().is_some_and(dry) && !g.state.view.engulfed;
-            if let Some(l) = g.state.digger().filter(|_| down && g.state.hero.below(50)) {
+            if let Some(l) = g
+                .state
+                .digger()
+                .filter(|_| down && g.state.hero.below(50) && !g.state.hero.polymorphed)
+            {
                 tracing::info!(foes = %g.state.about(), "out through the floor");
-                return g.keys(format!("z{l}>")).await;
+                let turn = g.state.hero.turn;
+                g.keys(format!("z{l}>")).await?;
+                // A body without hands zaps nothing, and one held falls through no hole.
+                if g.state.hero.turn > turn || g.state.hero.place != place {
+                    return Ok(());
+                }
             }
             return Err(Stop::Fight.into());
         }
-        if !g.state.pressed(2) || g.state.hero.place != place {
+        let gone = !g.state.pressed(2) && !g.state.beset() || g.state.hero.place != place;
+        if gone || !g.state.pressed(1) && !g.state.beset() && g.state.kills.len() == kills {
             break;
         }
     }
