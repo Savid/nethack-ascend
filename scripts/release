@@ -24,10 +24,10 @@ cd /tmp
 tar xzf /work/source/nethack-src.tgz
 cd "$TREE"
 (cd sys/unix && sh setup.sh "$HINTS")
-makes() { make -s musl=1 HACKDIR=. LFLAGS=-static "$@"; }
+makes() { make -s musl=1 HACKDIR=. LFLAGS=-static "CCFLAGS=-O2 -I../nhlua/lua/src" "$@"; }
 # Its makefiles do not name all that a part is made of, and jobs side by side may come to one too early: the rest is made one by one.
 (for what in luabin all; do makes -j"$(nproc)" "$what" || makes "$what" || exit 1; done) >/work/build.log 2>&1 || { tail -50 /work/build.log; exit 1; }
-make -s musl=1 HACKDIR=/work/nethack install >>/work/build.log 2>&1
+make -s musl=1 HACKDIR=/work/nethack "CCFLAGS=-O2 -I../nhlua/lua/src" install >>/work/build.log 2>&1
 strip /work/nethack/nethack
 mkdir -p /work/nethack/terminfo/x
 cp "$(find /etc/terminfo /usr/share/terminfo -name xterm-256color | head -n 1)" /work/nethack/terminfo/x/
