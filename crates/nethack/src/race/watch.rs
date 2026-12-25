@@ -73,7 +73,7 @@ pub struct Course {
     /// The calls in which every copy of a fight died, since it last had half its HP.
     #[serde(default)]
     pub beaten: u8,
-    /// How many stretches in a row it played up to a moment of a copy that died, none having come through.
+    /// How many stretches in a row none of its copies came through, and it played up to a moment of one that died, or not a turn.
     #[serde(default)]
     pub vain: u8,
     #[serde(default)]

@@ -296,19 +296,24 @@ where
             g.clock.sleep(SOON).await;
         }
     }
-    let mut first = false;
+    let (turn, vain, mut first) = (g.state.hero.turn, g.state.course.vain, false);
+    // Sets of few copies say little of the way.
+    let failed = vain.saturating_add(u8::from(!g.state.course.short));
     match best {
         Some(Ok((ran, mut log))) => {
-            let vain = &mut g.state.course.vain;
-            *vain = if ran.died { vain.saturating_add(1) } else { 0 };
             log.truncate(ran.steps);
             let same = g.replay(log).await?;
+            let on = ran.through || !ran.died && g.state.hero.turn > turn;
+            g.state.course.vain = if on { 0 } else { failed };
             first = same && ran.first;
             if !first {
                 return Ok(same && ran.through);
             }
         }
-        Some(Err(halt)) => return Err(halt),
+        Some(Err(halt)) => {
+            g.state.course.vain = failed;
+            return Err(halt);
+        }
         None => {}
     }
     // With no room for a copy still it is played as it comes.
