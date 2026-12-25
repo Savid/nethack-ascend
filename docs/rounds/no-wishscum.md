@@ -23,6 +23,7 @@ Copies again, but the hero may not fish for wishes, and has to live off what the
 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) | The Quest for its Bell, a way through the Valley and on to the ritual. | The level drawn as Rogue still. Few games, as the next version came soon. |
 | [00e1d17](https://github.com/Savid/nethack-ascend/commit/00e1d17) | The level drawn as the game Rogue is read right. A full pack makes room. | One was the first in the Valley. The rules sent it back for the Quest, which cannot be reached from there. |
 | [e22b359](https://github.com/Savid/nethack-ascend/commit/e22b359) | A hero goes on past the Castle at any level, leaves a Quest without an errand in it, and prays when turning to stone. | Fights on the way from 15 to 20 floors down, at level 10 to 13. One had the first Bell of a whole game. |
+| [7e81b22](https://github.com/Savid/nethack-ascend/commit/7e81b22) | After the wand a hero jumps back up for the Bell, with a ring of polymorph control made of a junk ring. Heroes go past Medusa from level 10, and run no more up and down one staircase. | playing now |
 
 <details>
 <summary><b>All numbers</b></summary>
@@ -36,6 +37,7 @@ Copies again, but the hero may not fish for wishes, and has to live off what the
 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) | 2026-12-25 | 7 | 7 | 3 | 3 | 1 | 1 | 1 | 0 | 0 |
 | [00e1d17](https://github.com/Savid/nethack-ascend/commit/00e1d17) | 2026-12-25 | 6 | 4 | 2 | 3 | 2 | 1 | 1 | 0 | 0 |
 | [e22b359](https://github.com/Savid/nethack-ascend/commit/e22b359) | 2026-12-25 | 11 | 11 | 4 | 8 | 2 | 2 | 1 | 1 | 0 |
+| [7e81b22](https://github.com/Savid/nethack-ascend/commit/7e81b22) | 2026-12-25 | playing now |  |  |  |  |  |  |  |  |
 
 </details>
 

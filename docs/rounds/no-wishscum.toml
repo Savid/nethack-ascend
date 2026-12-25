@@ -86,6 +86,13 @@ heroes = 11
 reached = [11, 4, 8, 2, 2, 1, 1, 0]
 stopped = "Fights on the way from 15 to 20 floors down, at level 10 to 13. One had the first Bell of a whole game."
 
+[[version]]
+name = "7e81b22"
+date = 2026-12-25
+short = "back up for the Bell"
+changed = """After the wand a hero jumps back up for the Bell, with a ring of polymorph control made of a junk ring. Heroes go past Medusa from \
+level 10, and run no more up and down one staircase."""
+
 [[stretch]]
 name = "Medusa to the wand"
 says = "From Medusa's level to the Castle's wand"
