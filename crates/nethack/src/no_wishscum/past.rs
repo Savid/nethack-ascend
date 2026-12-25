@@ -206,7 +206,8 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     const SETS: usize = 2;
     const TURNS: usize = 8;
     /// Those worth a charge by themselves: they are beside the hero again wherever it goes, or shut its way.
-    const WORST: [&str; 10] = [
+    const WORST: [&str; 11] = [
+        "Wizard of Yendor",
         "Orcus",
         "Baalzebub",
         "Asmodeus",
@@ -272,6 +273,17 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     let fell = best.out.as_ref().ok().copied();
     let same = g.replay(best.log).await?;
     tracing::info!(worth, ?fell, same, hp = g.state.hero.hp, form = ?g.state.hero.form, foes = %g.state.about(), text = %g.state.progress().summary, "to stone");
+    Ok(true)
+}
+
+/// Waits as a cockatrice for who strikes it: its pack holds so small a body down. Says whether it is one.
+async fn crouch(g: &mut Game) -> Result<bool, Halt> {
+    if g.state.hero.form != Some(Form::Cockatrice) {
+        return Ok(false);
+    }
+    let turn = g.state.hero.turn;
+    g.play(Request::search(if g.state.pressed(2) { 1 } else { 10 })).await?;
+    tracing::info!(hp = g.state.hero.hp, turns = g.state.hero.turn - turn, form = ?g.state.hero.form, foes = %g.state.about(), said = ?g.state.view.messages, "to stone");
     Ok(true)
 }
 
@@ -374,11 +386,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         g.play(Request::search(20)).await?;
         return Ok(true);
     }
-    if g.state.hero.form == Some(Form::Cockatrice) {
-        let turn = g.state.hero.turn;
-        // Its pack holds so small a body down: it waits for them.
-        g.play(Request::search(if g.state.pressed(2) { 1 } else { 10 })).await?;
-        tracing::info!(hp = g.state.hero.hp, turns = g.state.hero.turn - turn, form = ?g.state.hero.form, foes = %g.state.about(), said = ?g.state.view.messages, "to stone");
+    if crouch(g).await? {
         return Ok(true);
     }
     let s = &g.state;
@@ -473,6 +481,19 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
         // The doors there want hands.
         _ => Form::Titan,
     };
+    // He comes to it as it sets foot on Earth, and his touch is a bare hand's.
+    if depth == EARTH && petrify(g).await? || crouch(g).await? {
+        return Ok(true);
+    }
+    // Over the first four nothing is as good as wings, but on the last one it needs eyes for the altars and hands for the doors.
+    if depth < WATER && g.state.hero.form == Some(Form::Air) {
+        match beside(&g.state) {
+            Some(dir) => push::strike(g, dir, 4).await?,
+            None => g.play(Request::search(2)).await?,
+        }
+        return Ok(true);
+    }
+    let s = &g.state;
     // A xorn drops out of the air, and burns in the lava.
     let falls = s.burrows() && body != Form::Xorn;
     if (s.hero.form.is_none() || falls) && shape::turn(g, body).await? {
@@ -480,7 +501,7 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     }
     let (turn, at) = (g.state.hero.turn, g.state.hero.at);
     let went = cross(g).await;
-    tracing::info!(?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, foes = %g.state.about(), said = ?g.state.view.messages.last(), text = %g.state.progress().summary, "over the Planes");
+    tracing::info!(?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "over the Planes");
     match went {
         Err(Halt::Stopped(_)) => Ok(false),
         went => went.map(|()| g.state.hero.turn > turn),

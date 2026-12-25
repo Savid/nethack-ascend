@@ -46,14 +46,8 @@ fn digger(s: &State) -> Option<String> {
     let thieves = s.view.monsters.iter().any(|m| m.hostile() && m.steals());
     // Nor is there time for one at Medusa's, where a flock of ravens comes at a hero that finds its gear.
     let isle = s.ruleset.finds_gear && s.level().is_some_and(|l| l.isles());
-    // A minotaur is through with a hero in found armor before a pick is through the floor. Every other copy trusts to the pick.
-    // Juiblex comes to who stays on his level, which is one of these, and what he has swallowed dies of it.
-    let here = s.hero.place;
-    let may = here.branch == Branch::Gehennom && (4..=7).contains(&here.level);
-    let swamp = may && s.dungeon.special("juiblex").is_none_or(|p| p == here);
-    // Down to Vlad's Tower a pick takes 20 turns or so for each floor, and what comes in them wears a body out.
-    let down = !s.pack.relics().candelabrum;
-    let mauls = s.ruleset.finds_gear && s.in_gehennom() && (s.pressed(7) || swamp || down);
+    // Down in Gehennom a pick takes 20 turns or so for each floor, and what comes in them wears a body out.
+    let mauls = s.ruleset.finds_gear && s.in_gehennom();
     if thieves || isle || mauls {
         wand.or(pick)
     } else {

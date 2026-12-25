@@ -9,6 +9,7 @@ use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
 use crate::geom::Square;
 use crate::guard::Refusal;
+use crate::kit::Goal;
 use crate::machine::Step;
 use crate::play::{Game, Halt};
 use crate::proto::Request;
@@ -55,6 +56,15 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     // The last charge too: each of those scrolls gives it more.
     if bodies > 0 && paper >= PAPER + LEAST && s.pack.count(Kind::SCR_CHARGING) < 2 && s.found.scribed < VAIN {
         return change(g, Kind::SCR_BLANK_PAPER, paper - PAPER, Kind::SCR_CHARGING).await;
+    }
+    // A zap down is a hole at once, where a pick takes twenty turns for each floor of Gehennom.
+    let bores = |i: &Item| i.kind == Kind::WAN_DIGGING && i.spe <= 0 && !i.name.contains("unpaid");
+    let sinks = s.reached.contains(&Goal::Bell) && !s.invoked() && s.digger().is_none();
+    let wand = s.pack.find(bores).and_then(|i| i.letter);
+    let mapped = s.pack.holds(Kind::SCR_MAGIC_MAPPING) || !s.writes(Kind::SCR_MAGIC_MAPPING);
+    let spare = s.pack.count(Kind::SCR_CHARGING) > 2 || bodies > 1 && mapped && s.charges();
+    if let Some(l) = wand.filter(|_| sinks && spare) {
+        return shape::charge(g, l).await.map(|()| true);
     }
     let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER).and_then(|i| i.letter);
     if let Some(l) = pen.filter(|_| s.found.dry.is_some() && !s.found.inked && s.pack.count(Kind::SCR_CHARGING) > 1) {

@@ -692,7 +692,7 @@ pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
 /// `recharge`), and copies read first for the former. Where none glows, the scroll is cursed: it was written on such paper.
 pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     const COPIES: usize = 64;
-    /// What a wand of polymorph holds then.
+    /// What a wand that is zapped somewhere holds then.
     const FULL: i16 = 8;
     if g.state.charger().is_none() {
         ink::write(g, Kind::SCR_CHARGING).await?;
@@ -726,8 +726,8 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     g.replay(best.log).await?;
     let full = said(&g.state, "for a moment");
     g.state.pack.learn(|i| {
-        if full && i.letter == Some(wand) && i.kind == Kind::WAN_POLYMORPH {
-            i.spe = FULL;
+        if i.letter == Some(wand) && [Kind::WAN_POLYMORPH, Kind::WAN_DIGGING].contains(&i.kind) {
+            i.spe = if full { FULL } else { i.spe.max(1) };
         }
     });
     tracing::info!(wand = %wand, full, said = ?g.state.view.messages, "charged a wand");
