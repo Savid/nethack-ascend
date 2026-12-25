@@ -35,6 +35,7 @@ impl State {
             - self.wronged(from)
             - if hp < 250 { 400 } else { 0 }
             - if ill { 200 } else { 0 }
+            - if self.petrifies(1) { 300 } else { 0 }
             - if lost { 4000 } else { 0 }
     }
 }
@@ -49,6 +50,20 @@ impl State {
         let path = crate::map::route::route(self.level()?, self.hero.at, at, &self.way(&avoid))?;
         let (dir, first) = *path.first()?;
         self.monster_at(first).is_none().then_some(dir)
+    }
+
+    /// The step away from a cockatrice beside it, which is half as fast.
+    fn off(&self) -> Option<Dir> {
+        let level = self.level()?;
+        let from = self.foes_in(1).find(|m| m.stones())?.at;
+        let boulders = self.boulders();
+        let free = |at: Square| {
+            let plain = level.terrain(at) == Terrain::Floor && level.trap(at).is_none() && !boulders.contains(&at);
+            plain && self.monster_at(at).is_none() && at.dist(from) > 1
+        };
+        let steps = self.hero.at.around().filter(|(_, q)| free(*q));
+        let room = |at: Square| at.around().filter(|(_, q)| level.open(*q)).count();
+        steps.max_by_key(|(_, q)| room(*q)).map(|(d, _)| d)
     }
 
     /// The step to where fewer can stand beside it.
@@ -151,6 +166,13 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
             continue;
         }
         if climb(c).await? {
+            continue;
+        }
+        // Three steps from it are three turns in which it does nothing.
+        if index % 4 == 1
+            && let Some(dir) = c.state.off()
+        {
+            c.keys(dir.key()).await?;
             continue;
         }
         if c.state.hero.below(60) && index % 4 < 2 && shots::mend(c).await? {
