@@ -169,10 +169,18 @@ impl State {
             return None;
         }
         let one = self.pack.armor(Slot::Shield).is_some_and(Item::cursed);
-        let fit = |i: &&Item| blade(self.hero.role, i.kind) > 0 && !i.cursed() && !i.name.contains("unpaid");
+        let fit = |i: &&Item| self.cuts(i) > 0 && !i.cursed() && !i.name.contains("unpaid");
         let own = self.pack.items.iter().filter(fit);
         own.filter(|i| !(one && i.kind.two_handed()))
-            .max_by_key(|i| blade(self.hero.role, i.kind))
+            .max_by_key(|i| (self.cuts(i), i.worn.has(Worn::WIELDED)))
+    }
+
+    /// How hard it hits with a weapon as that is: rust eats what a blow does, down to nothing.
+    pub fn cuts(&self, i: &Item) -> i64 {
+        match blade(self.hero.role, i.kind) {
+            0 => 0,
+            hits => (hits + i64::from(i.spe) - i64::from(i.eroded)).max(1),
+        }
     }
 
     /// Whether it fights best with nothing in its hands, on its body or on its arm, as a Monk does.
@@ -185,7 +193,7 @@ impl State {
         if self.martial() {
             return 12;
         }
-        self.weapon().map_or(0, |i| blade(self.hero.role, i.kind))
+        self.weapon().map_or(0, |i| self.cuts(i))
     }
 
     /// What taking a thing up is worth, 0 for nothing.
@@ -921,7 +929,13 @@ pub async fn devour(g: &mut Game, only: Option<Species>) -> Result<bool, Halt> {
             break;
         };
         if asked.contains(&ask) {
-            g.answer("eat it?", "y").await?;
+            match g.answer("eat it?", "y").await {
+                // One of its own race, as a soldier is to a human: asked for again and again it held heroes at the Castle for good.
+                Err(Halt::Refused(_)) => g.keys(r"\e").await?,
+                eaten => {
+                    eaten?;
+                }
+            }
         } else if asked.contains("eat it?") || asked.contains("eat one?") {
             g.answer("eat", "n").await?;
         } else {

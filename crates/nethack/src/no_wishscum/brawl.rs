@@ -74,7 +74,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let set = g.copies(count, "a brawl", |i, c| {
         Box::pin(async move {
             c.copy = true;
-            bout(c, i).await
+            bout(c, i, TURNS).await
         })
     });
     let judge = |t: &Tried<()>| match &t.out {
@@ -89,6 +89,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     };
     let worth = best.state.fares(&from);
     let copy = best.index;
+    let log = tracing::enabled!(tracing::Level::DEBUG).then(|| format!("{:?}", best.log));
     g.replay(best.log).await?;
     let turns = g.state.hero.turn - from.hero.turn;
     let killed = g.state.kills.len().saturating_sub(from.kills.len());
@@ -96,12 +97,13 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     tracing::info!(worth, turns, killed, copy, hp = g.state.hero.hp, foes = %g.state.about(), "a brawl");
+    tracing::debug!(?log, held = ?g.state.pack.wielded().map(|w| w.name.clone()), said = ?g.state.view.messages, "blows");
     Ok(true)
 }
 
-/// One copy's bout.
-pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
-    let (place, end) = (c.state.hero.place, c.state.hero.turn + TURNS);
+/// One copy's bout, of so many turns.
+pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
+    let (place, end) = (c.state.hero.place, c.state.hero.turn + turns);
     let mut draw = (index as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     // Copies that do the same come to the same. A slip of the hand takes no turn. Those who hold nothing for it part by what they
     // do: half of them by letters in the dust, for one turn, and the rest by a pause or a kick now and then.
@@ -120,6 +122,7 @@ pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
         0 if isle && index % 8 == 4 && flee::up(c).await? => return Ok(()),
         1 if flee::away(c).await? => return Ok(()),
         2 if castle::shut(c).await? => {}
+        2 if index % 8 == 2 && flee::blow(c, false).await? => {}
         3 if index % 8 == 7 && c.state.hero.below(50) && loot::try_out(c, index / 8).await? => {}
         3 if flee::zap(c, index / 4).await? => {}
         _ => {}

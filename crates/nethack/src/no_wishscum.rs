@@ -275,7 +275,7 @@ pub async fn play(g: &mut Game) -> Result<(), Halt> {
         // Copies of the same moment die the same deaths: the game fights on by itself, and goes back to a save if it dies.
         if matches!(why, Stop::Fight) {
             let turn = g.state.hero.turn;
-            brawl::bout(g, turn as usize % 64).await?;
+            brawl::bout(g, turn as usize % 64, 8).await?;
             return if g.state.hero.turn > turn {
                 Ok(())
             } else {
