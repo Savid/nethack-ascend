@@ -540,7 +540,7 @@ impl State {
 
     /// The wand of polymorph it holds and the line to the nemesis, while he is himself. One that `strains` takes an empty wand, too: one zap in
     /// 121 has a charge more, and where nothing happens the direction is a blow at him.
-    fn changes(&self, strains: bool) -> Option<(char, Dir)> {
+    fn reshapes(&self, strains: bool) -> Option<(char, Dir)> {
         const FAR: u8 = 7;
         let last = self.fare() as i16;
         let wand = |i: &crate::state::Item| i.kind == Kind::WAN_POLYMORPH && (i.spe > last || strains && i.spe == 0);
@@ -834,7 +834,7 @@ async fn transform(g: &mut Game) -> Result<bool, Halt> {
                 return Ok(shape::swallow(c, him, BELL, i % 4 != 2).await? || done(&c.state));
             }
             for _ in 0..STEPS {
-                if let Some((l, dir)) = c.state.changes(false) {
+                if let Some((l, dir)) = c.state.reshapes(false) {
                     c.keys(format!("z{l}{}", dir.key())).await?;
                     if done(&c.state) {
                         return Ok(true);
@@ -1034,7 +1034,7 @@ async fn step(
     }
     // Most of what he may turn into is weaker than he, and it falls with the Bell.
     if i % 4 != 3
-        && let Some((l, dir)) = c.state.changes(i % 4 == 2)
+        && let Some((l, dir)) = c.state.reshapes(i % 4 == 2)
     {
         c.keys(format!("z{l}{}", dir.key())).await?;
         return none;

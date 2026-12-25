@@ -144,6 +144,11 @@ impl Game {
         if let Request::Fight { direction, count, .. } = &mut r {
             *count = (*count).min(self.state.blows(*direction));
         }
+        // Whatever she dug with is in her hand, and no blow may be made with it.
+        if matches!(r, Request::Fight { .. }) && self.state.lays_down().is_some_and(|i| !i.cursed()) {
+            let request = Request::keys("w-").json();
+            self.step(vec![Step { request, expect: None }]).await?;
+        }
         // A copy of a hero that finds its gear may ask a god that may not hear: the game prays only as one that was heard.
         let begs = self.copy && self.state.ruleset.finds_gear;
         let borne = |why: &Refusal| self.copy && why.borne_by_copies() || begs && *why == Refusal::PrayerUnheard;

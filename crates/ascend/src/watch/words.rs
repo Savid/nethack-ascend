@@ -1,5 +1,6 @@
 //! What goes on, in words for somebody who never saw NetHack.
 
+use nethack::conduct::{Conduct, Conducts};
 use nethack::geom::Branch;
 use nethack::ruleset::Art;
 
@@ -84,6 +85,10 @@ pub fn told(set: &Set, story: &Story) -> Said {
         "jump" | "amulet jump" => (
             "Teleporting to another level",
             "Each copy lands somewhere else. The game goes on as the one that landed best.",
+        ),
+        "another body" => (
+            "Taking the body of a monster",
+            "Its claws and wings do for weapons and armor. The game goes on as the copy that came out strongest.",
         ),
         "invocation" => (
             "Opening the way to the last level",
@@ -243,7 +248,13 @@ pub fn came(story: &Story, leg: usize) -> String {
         Some(Art::Hero) if !story.wishes.is_empty() => {
             let geared = story.when("gear").unwrap_or(story.now);
             let wishes = story.wishes.iter().filter(|(_, at)| *at <= geared).count();
-            format!("{wishes} wishes: armor, weapons and magic")
+            let has = |c| !story.hero.sworn.has(c);
+            let what = match (has(Conduct::Nudist), has(Conduct::Weaponless)) {
+                (true, true) => "armor, weapons and magic",
+                (true, false) => "armor and magic",
+                (false, _) => "magic in place of armor",
+            };
+            format!("{wishes} wishes: {what}")
         }
         Some(Art::Relics) => {
             format!("won from {}, Vlad and the Wizard", story.hero.nemesis)
@@ -271,6 +282,39 @@ pub fn came(story: &Story, leg: usize) -> String {
     }
 }
 
+/// What a hero did without, in no more than `w` columns: "no weapon, no armor". What goes without saying beside another is left out, and
+/// what finds no room is counted. Nothing where there is nothing.
+pub fn without(all: Conducts, w: usize) -> String {
+    let told: Vec<&str> = all.strictest().map(|c| c.info().says).collect();
+    let line = |n: usize| match told.len() - n {
+        0 => told.join(", "),
+        more => format!("{} and {more} more", told[..n].join(", ")),
+    };
+    let fits = (1..=told.len()).rev().map(line).find(|line| line.len() <= w);
+    fits.unwrap_or_default()
+}
+
+/// What a hero never did, in a sentence of no more than `most` letters: "Never wore armor or prayed". What was sworn comes first, and what
+/// goes without saying beside another is left out.
+pub fn never(story: &Story, most: usize) -> Option<String> {
+    let sworn = story.hero.sworn;
+    let kept = if story.won.is_some() { story.without } else { sworn };
+    let first = kept.strictest().filter(|c| sworn.has(*c));
+    let rest = kept.strictest().filter(|c| !sworn.has(*c));
+    let mut told: Vec<&str> = first.chain(rest).map(|c| c.info().never).collect();
+    while let Some((last, others)) = told.split_last() {
+        let line = match others {
+            [] => format!("Never {last}"),
+            _ => format!("Never {} or {last}", others.join(", ")),
+        };
+        if line.len() <= most {
+            return Some(line);
+        }
+        told.pop();
+    }
+    None
+}
+
 /// Who won, and how fast, for who reads no large letters.
 pub fn who(story: &Story) -> String {
     let took = story.time();
@@ -281,8 +325,11 @@ pub fn how(story: &Story) -> String {
     if !story.hero.rules.copies {
         return format!("{ALONE}.");
     }
-    format!(
-        "{} copies of the game tried everything, and the best one always went on.",
-        count(story.made)
-    )
+    let made = count(story.made);
+    // What a hero swore off is more to tell than how the copies do it.
+    let without = without(story.hero.sworn, 45);
+    if !without.is_empty() {
+        return format!("Played with {without}, in {made} copies.");
+    }
+    format!("{made} copies of the game tried everything, and the best one always went on.")
 }

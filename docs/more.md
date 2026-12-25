@@ -41,6 +41,22 @@ NetHack takes its dice from one long row, and copies of one moment all stand at 
 writes in the dust, or it wishes for "5 wet wet wet blessed smoky potions". Speedrunners call that luck manipulation. No copy sees the dice,
 only what comes of them.
 
+## Without weapons, armor or meat
+
+NetHack keeps count of what its players do without, and calls that conducts. `ascend` can win under them too:
+
+| | |
+| --- | --- |
+| `./ascend --rules unarmed-naked-vegan` | No weapon ever strikes a blow, no armor is ever put on, and the hero eats nothing that comes from an animal |
+| `./ascend --conduct atheist,petless` | Any% without what you name there. It goes with the rules above too |
+| `./ascend --conducts` | Lists all that you can name |
+
+The hero wishes for magic in place of armor, and fights as a jabberwock. After every move NetHack itself is asked, by its `#conduct`, what is
+still kept. A copy that broke something counts as dead and never goes on. At the end NetHack writes what was kept into its log, and `ascend`
+prints that line.
+
+For a game of your own, start it with `OPTIONS=nudist` if the hero is to wear nothing, and with `OPTIONS=pettype:none` for no pet.
+
 ## One life
 
 `./ascend --rules one-life` plays without copies, saves or fishing for wishes. No hero has won that way yet. Most die within seconds, so

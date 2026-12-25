@@ -39,7 +39,9 @@ impl State {
     /// it writes on the floor beside.
     pub fn scrawl(&self, n: usize) -> Option<String> {
         let hands = self.hero.form.is_none_or(Form::hands);
-        if self.hero.floats() || self.view.engulfed || !self.pack.free_hand() || !hands {
+        // On wings she reaches the floor.
+        let afloat = self.hero.floats() && self.hero.form.is_none();
+        if afloat || self.view.engulfed || !self.pack.free_hand() || !hands {
             return None;
         }
         // It answers whether to add to what is written there, and is taken for a letter where nothing is. The blank passes a

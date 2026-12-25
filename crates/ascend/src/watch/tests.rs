@@ -1,6 +1,7 @@
 //! What the story makes of events, and what is drawn of it by whichever theme.
 
-use nethack::ruleset::{ANY, ONE_LIFE, Ruleset};
+use nethack::conduct::{Conduct, Conducts};
+use nethack::ruleset::{ANY, ONE_LIFE, Ruleset, UNARMED_NAKED_VEGAN};
 
 use super::canvas::{Colours, Rgb};
 use super::story::{COLS, Fate, Glyph, ROWS, Stand};
@@ -426,4 +427,59 @@ fn a_record_gives_back_what_was_told() -> Result<()> {
         assert_eq!(serde_json::to_string(read)?, serde_json::to_string(told)?);
     }
     Ok(())
+}
+
+/// Who swore something off is seen to all the while, in the smallest window too, and what the winner did without is told at its end.
+#[test]
+fn what_the_hero_does_without_is_told() {
+    let text = |c: &Canvas| {
+        let shades = Shades {
+            colours: Colours::None,
+            unicode: true,
+        };
+        c.lines(shades)
+    };
+    let mut story = story(&UNARMED_NAKED_VEGAN);
+    story.hero.sworn = story.hero.rules.conducts;
+    let painter = Painter::new(&themes::ALL[0], shades());
+    // Long after the names of the themes and the keys are gone.
+    story.tick(60.0);
+    for w in [COLS, 200] {
+        let mut canvas = Canvas::new(w, ROWS, ink::TEXT, ink::GROUND);
+        painter.hint(&story, &mut canvas);
+        assert!(text(&canvas).contains("no weapon, no armor, no animal products"));
+    }
+    let kept = [
+        Conduct::Weaponless,
+        Conduct::Nudist,
+        Conduct::Vegan,
+        Conduct::Vegetarian,
+        Conduct::Atheist,
+    ];
+    story.take(61.0, Event::Without(Conducts::of(&kept)));
+    story.take(61.0, Event::Won);
+    // What was sworn comes first, and then what else she did without.
+    let all = "Never struck with a weapon, wore armor, ate animal products or prayed";
+    assert_eq!(words::never(&story, 200).as_deref(), Some(all));
+    let sworn = "Never struck with a weapon, wore armor or ate animal products";
+    assert_eq!(words::never(&story, all.len() - 1).as_deref(), Some(sworn));
+    assert_eq!(words::never(&story, 9), None);
+    let said = |c: Canvas| text(&c).split_whitespace().collect::<Vec<_>>().join(" ");
+    for (colours, terminal) in [
+        (Colours::All, Some((COLS, ROWS))),
+        (Colours::None, Some((COLS, ROWS))),
+        (Colours::None, None),
+    ] {
+        let shades = Shades { colours, unicode: true };
+        let page = said(card::page(&story, shades, terminal));
+        for words in ["struck with a weapon", "wore armor", "animal products"] {
+            assert!(page.contains(words), "it says no {words}: {page}");
+        }
+    }
+    // Of all eleven, two go without saying beside no food at all, two find room, and the rest are counted.
+    assert_eq!(
+        words::without(Conducts::of(&Conduct::ALL), 30),
+        "no weapon, no armor and 7 more"
+    );
+    assert_eq!(words::without(Conducts::default(), 30), "");
 }
