@@ -20,6 +20,9 @@ game ends sooner if it gets no further for 10. The next version is made from wha
 58dcb46 was no clear step on from 002aef9, though in replays from saved moments heroes lasted twice as long. With 1265130 they wore much better
 armor: the middle armor class at the furthest point went from 7 to 0, and lower is better. Hunger still ended lives in most games.
 
+In practice the ten classes that go for the Castle's wand first brought the Bell back in 17 of 30 tries with 5b1402b, with a wand of polymorph in \
+the pack.
+
 Tried and dropped: asking for more health and better armor before each depth. Heroes only fell behind, as they grow by what they meet.
 """
 
@@ -118,6 +121,13 @@ says = "From Medusa's level to the Castle's wand"
 before = "1/24"
 now = "16/24"
 version = "00e1d17"
+
+[[stretch]]
+name = "the Quest's Bell"
+says = "The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian"
+before = "0/3"
+now = "9/14"
+version = "5b1402b"
 
 [[stretch]]
 name = "through the Valley"

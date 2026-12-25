@@ -15,43 +15,50 @@
 <text x="90" y="279.4" fill="#ffc44d" stroke="#0b0d14" text-anchor="middle" font-size="17">1/24</text>
 <text x="202" y="116.7" fill="#ffc44d" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">16/24</text>
 <text x="72" y="316" fill="#d6dcea" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">Medusa to the wand</text>
-<path d="M291 206.5L392 62.8V264H291z" fill="url(#hero)"/>
-<path d="M291 206.5L392 62.8" fill="none" stroke="#ffc44d" stroke-width="3" stroke-dasharray="7 5" class="r"/>
-<circle cx="291" cy="206.5" r="5.5" fill="#0b0d14" stroke="#ffc44d" stroke-width="2.5"/>
-<circle cx="392" cy="62.8" r="6.5" fill="#ffc44d"/>
-<text x="291" y="231.5" fill="#ffc44d" stroke="#0b0d14" text-anchor="middle" font-size="17">2/8</text>
-<text x="403" y="68.8" fill="#ffc44d" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">7/8</text>
-<text x="273" y="316" fill="#d6dcea" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">through the Valley</text>
+<path d="M291 264L392 116.1V264H291z" fill="url(#hero)"/>
+<path d="M291 264L392 116.1" fill="none" stroke="#ffc44d" stroke-width="3" stroke-dasharray="7 5" class="r"/>
+<circle cx="291" cy="264" r="5.5" fill="#0b0d14" stroke="#ffc44d" stroke-width="2.5"/>
+<circle cx="392" cy="116.1" r="6.5" fill="#ffc44d"/>
+<text x="291" y="289" fill="#ffc44d" stroke="#0b0d14" text-anchor="middle" font-size="17">0/3</text>
+<text x="403" y="122.1" fill="#ffc44d" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">9/14</text>
+<text x="273" y="316" fill="#d6dcea" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">the Quest&#x27;s Bell</text>
 <path d="M64 603H466" fill="none" stroke="#232838" stroke-width="1.5" />
 <text x="54" y="609" fill="#8b93ab" stroke="#0b0d14" text-anchor="end" font-size="17">none</text>
 <path d="M64 488H466" fill="none" stroke="#232838" stroke-width="1.5" />
 <text x="54" y="494" fill="#8b93ab" stroke="#0b0d14" text-anchor="end" font-size="17">half</text>
 <path d="M64 373H466" fill="none" stroke="#232838" stroke-width="1.5" />
 <text x="54" y="379" fill="#8b93ab" stroke="#0b0d14" text-anchor="end" font-size="17">all</text>
-<path d="M90 603L191 438.7V603H90z" fill="url(#hero)"/>
-<path d="M90 603L191 438.7" fill="none" stroke="#ffc44d" stroke-width="3" stroke-dasharray="7 5" class="r"/>
-<circle cx="90" cy="603" r="5.5" fill="#0b0d14" stroke="#ffc44d" stroke-width="2.5"/>
-<circle cx="191" cy="438.7" r="6.5" fill="#ffc44d"/>
-<text x="90" y="628" fill="#ffc44d" stroke="#0b0d14" text-anchor="middle" font-size="17">0/10</text>
-<text x="202" y="444.7" fill="#ffc44d" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">5/7</text>
-<text x="72" y="655" fill="#d6dcea" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">Book of the Dead</text>
-<path d="M291 603L392 373V603H291z" fill="url(#hero)"/>
-<path d="M291 603L392 373" fill="none" stroke="#ffc44d" stroke-width="3" stroke-dasharray="7 5" class="r"/>
+<path d="M90 545.5L191 401.8V603H90z" fill="url(#hero)"/>
+<path d="M90 545.5L191 401.8" fill="none" stroke="#ffc44d" stroke-width="3" stroke-dasharray="7 5" class="r"/>
+<circle cx="90" cy="545.5" r="5.5" fill="#0b0d14" stroke="#ffc44d" stroke-width="2.5"/>
+<circle cx="191" cy="401.8" r="6.5" fill="#ffc44d"/>
+<text x="90" y="570.5" fill="#ffc44d" stroke="#0b0d14" text-anchor="middle" font-size="17">2/8</text>
+<text x="202" y="407.8" fill="#ffc44d" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">7/8</text>
+<text x="72" y="655" fill="#d6dcea" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">through the Valley</text>
+<path d="M291 603L392 438.7V603H291z" fill="url(#hero)"/>
+<path d="M291 603L392 438.7" fill="none" stroke="#ffc44d" stroke-width="3" stroke-dasharray="7 5" class="r"/>
 <circle cx="291" cy="603" r="5.5" fill="#0b0d14" stroke="#ffc44d" stroke-width="2.5"/>
-<circle cx="392" cy="373" r="6.5" fill="#ffc44d"/>
+<circle cx="392" cy="438.7" r="6.5" fill="#ffc44d"/>
 <text x="291" y="628" fill="#ffc44d" stroke="#0b0d14" text-anchor="middle" font-size="17">0/10</text>
-<text x="403" y="379" fill="#ffc44d" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">9/9</text>
-<text x="273" y="655" fill="#d6dcea" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">the ritual</text>
+<text x="403" y="444.7" fill="#ffc44d" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">5/7</text>
+<text x="273" y="655" fill="#d6dcea" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">Book of the Dead</text>
 <path d="M64 942H466" fill="none" stroke="#232838" stroke-width="1.5" />
 <text x="54" y="948" fill="#8b93ab" stroke="#0b0d14" text-anchor="end" font-size="17">none</text>
 <path d="M64 827H466" fill="none" stroke="#232838" stroke-width="1.5" />
 <text x="54" y="833" fill="#8b93ab" stroke="#0b0d14" text-anchor="end" font-size="17">half</text>
 <path d="M64 712H466" fill="none" stroke="#232838" stroke-width="1.5" />
 <text x="54" y="718" fill="#8b93ab" stroke="#0b0d14" text-anchor="end" font-size="17">all</text>
-<path d="M90 942L191 827V942H90z" fill="url(#hero)"/>
-<path d="M90 942L191 827" fill="none" stroke="#ffc44d" stroke-width="3" stroke-dasharray="7 5" class="r"/>
+<path d="M90 942L191 712V942H90z" fill="url(#hero)"/>
+<path d="M90 942L191 712" fill="none" stroke="#ffc44d" stroke-width="3" stroke-dasharray="7 5" class="r"/>
 <circle cx="90" cy="942" r="5.5" fill="#0b0d14" stroke="#ffc44d" stroke-width="2.5"/>
-<circle cx="191" cy="827" r="6.5" fill="#ffc44d"/>
-<text x="90" y="967" fill="#ffc44d" stroke="#0b0d14" text-anchor="middle" font-size="17">0/8</text>
-<text x="202" y="833" fill="#ffc44d" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">4/8</text>
-<text x="72" y="994" fill="#d6dcea" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">the Amulet</text></g></svg>
+<circle cx="191" cy="712" r="6.5" fill="#ffc44d"/>
+<text x="90" y="967" fill="#ffc44d" stroke="#0b0d14" text-anchor="middle" font-size="17">0/10</text>
+<text x="202" y="718" fill="#ffc44d" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">9/9</text>
+<text x="72" y="994" fill="#d6dcea" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">the ritual</text>
+<path d="M291 942L392 827V942H291z" fill="url(#hero)"/>
+<path d="M291 942L392 827" fill="none" stroke="#ffc44d" stroke-width="3" stroke-dasharray="7 5" class="r"/>
+<circle cx="291" cy="942" r="5.5" fill="#0b0d14" stroke="#ffc44d" stroke-width="2.5"/>
+<circle cx="392" cy="827" r="6.5" fill="#ffc44d"/>
+<text x="291" y="967" fill="#ffc44d" stroke="#0b0d14" text-anchor="middle" font-size="17">0/8</text>
+<text x="403" y="833" fill="#ffc44d" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">4/8</text>
+<text x="273" y="994" fill="#d6dcea" stroke="#0b0d14" text-anchor="start" font-size="17" class="b">the Amulet</text></g></svg>

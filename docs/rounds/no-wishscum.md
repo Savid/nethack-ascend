@@ -53,12 +53,13 @@ The later stretches are tried first with heroes that were put near them, at leve
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-by-hand-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-by-hand-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-by-hand-dark.svg">
-<img src="charts/no-wishscum-by-hand-light.svg" width="100%" alt="Starts set up by hand. From Medusa&#x27;s level to the Castle&#x27;s wand: 1 of 24 before, 16 of 24 now. From the wand through the Valley: 2 of 8 before, 7 of 8 now. The Book of the Dead: 0 of 10 before, 5 of 7 now. The ritual: 0 of 10 before, 9 of 9 now. From the ritual to the Amulet of Yendor: 0 of 8 before, 4 of 8 now.">
+<img src="charts/no-wishscum-by-hand-light.svg" width="100%" alt="Starts set up by hand. From Medusa&#x27;s level to the Castle&#x27;s wand: 1 of 24 before, 16 of 24 now. The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian: 0 of 3 before, 9 of 14 now. From the wand through the Valley: 2 of 8 before, 7 of 8 now. The Book of the Dead: 0 of 10 before, 5 of 7 now. The ritual: 0 of 10 before, 9 of 9 now. From the ritual to the Amulet of Yendor: 0 of 8 before, 4 of 8 now.">
 </picture>
 
 | Stretch | Before | Now | In version |
 | --- | --- | --- | --- |
 | From Medusa's level to the Castle's wand | 1 of 24 | 16 of 24 | [00e1d17](https://github.com/Savid/nethack-ascend/commit/00e1d17) |
+| The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian | 0 of 3 | 9 of 14 | [5b1402b](https://github.com/Savid/nethack-ascend/commit/5b1402b) |
 | From the wand through the Valley | 2 of 8 | 7 of 8 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
 | The Book of the Dead | 0 of 10 | 5 of 7 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
 | The ritual | 0 of 10 | 9 of 9 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
@@ -73,5 +74,7 @@ game ends sooner if it gets no further for 10. The next version is made from wha
 
 [58dcb46](https://github.com/Savid/nethack-ascend/commit/58dcb46) was no clear step on from [002aef9](https://github.com/Savid/nethack-ascend/commit/002aef9), though in replays from saved moments heroes lasted twice as long. With [1265130](https://github.com/Savid/nethack-ascend/commit/1265130) they wore much better
 armor: the middle armor class at the furthest point went from 7 to 0, and lower is better. Hunger still ended lives in most games.
+
+In practice the ten classes that go for the Castle's wand first brought the Bell back in 17 of 30 tries with [5b1402b](https://github.com/Savid/nethack-ascend/commit/5b1402b), with a wand of polymorph in the pack.
 
 Tried and dropped: asking for more health and better armor before each depth. Heroes only fell behind, as they grow by what they meet.
