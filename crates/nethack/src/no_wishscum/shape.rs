@@ -45,7 +45,7 @@ impl State {
         let valley = || self.dungeon.special("valley") == Some(self.hero.place) && self.chooses();
         // Out of charges with the Amulet nothing else opens the closed parts of a maze: forty of a Valkyrie's games ended in one on Dlvl 30.
         let climbs = || self.pack.relics().amulet && self.chooses();
-        let due = || self.in_gehennom() && (self.wants_wings() || valley() || climbs());
+        let due = || climbs() || self.in_gehennom() && (self.wants_wings() || valley());
         (self.shifter().is_none() && !self.pressed(1) && !self.charges() && due()).then_some(l)
     }
 

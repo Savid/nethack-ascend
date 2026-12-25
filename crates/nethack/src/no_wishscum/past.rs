@@ -471,8 +471,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         shape::charge(g, l).await?;
         return Ok(true);
     }
-    // Vlad's Tower has stairs up from Gehennom too.
-    if g.state.in_branch(Branch::Vlad) {
+    // Vlad's Tower and Sokoban have stairs up that are no way out.
+    if g.state.in_branch(Branch::Vlad) || g.state.in_branch(Branch::Sokoban) {
         return back(g).await.map(|()| true);
     }
     // Wings do not get past a boulder that shuts the only way, and a xorn does.
@@ -539,6 +539,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Some(Form::Air) => true,
         // Its HP come back too slowly to go on in it for long.
         Some(Form::Xorn) => body == Form::Xorn || !spare && !s.hero.below(60),
+        // Above the Castle its own feet are quicker, and no body ends in the middle of the rock.
+        None if !s.hero.polymorphed && !s.in_gehennom() => climb::open(s, None) && !s.hero.below(60),
         _ => false,
     };
     if !lasts && shape::turn(g, body).await? {
@@ -593,8 +595,18 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
             }
         }
     }
-    if !open(&g.state) && wring(g).await? {
-        return Ok(true);
+    if !open(&g.state) {
+        // A trap that changes it takes it on for some levels, and a charge only over this one: copies walk about for one first.
+        const ROAMS: u32 = 6;
+        let s = &g.state;
+        let roams = s.found.levels.get(&s.hero.place).map_or(0, |been| been.dry.into());
+        let able = s.chooses() && !s.hero.polymorphed && !s.hero.below(70) && !s.pressed(3) && !s.view.engulfed;
+        if able && roams < ROAMS && s.view.prompt.is_none() {
+            return stretch(g).await.map(|()| true);
+        }
+        if wring(g).await? {
+            return Ok(true);
+        }
     }
     let s = &g.state;
     let (turn, from) = (s.hero.turn, (s.hero.place, s.hero.at));
