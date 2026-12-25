@@ -67,6 +67,8 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let judge = |t: &Tried<()>| match &t.out {
         Err(Halt::Over(_) | Halt::Lost(_)) => Verdict::Never,
         _ if t.died() || t.log.is_empty() => Verdict::Never,
+        // One in which no time passed has all its HP, and has done nothing.
+        _ if t.state.hero.turn == from.hero.turn && t.state.kills.len() == from.kills.len() => Verdict::Never,
         _ => Verdict::Worth(t.state.fares(&from)),
     };
     let Some(best) = set.within(LONGEST).best(judge).await else {
