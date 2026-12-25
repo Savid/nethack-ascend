@@ -537,7 +537,7 @@ fn race(ruleset: &'static Ruleset) -> Race {
         feed: String::new(),
         port: 0,
     };
-    Race::new(image, Character::default(), ruleset)
+    Race::new(image, Character::default(), ruleset, ruleset.conducts)
 }
 
 fn game(s: State, seat: u16, end: u8) -> Line<State> {
@@ -703,6 +703,33 @@ fn a_look_is_known_by_the_wish_that_brought_it() {
     assert!(found("", 3, 1, "milky").kind.is_unknown());
     // Out of a pool it has no look till it is seen again.
     assert_eq!(found("", 3, 1, "").kind, Kind::POT_WATER);
+}
+
+/// A fork takes the seat of a line that was given up, but not where it still stands at the moment the line had no way on from.
+#[test]
+fn a_fork_of_a_moment_with_no_way_on_is_no_heir() {
+    let at = |turn: i64, end| {
+        let mut s = state((4, [true; 4], 7, 0, 100, false));
+        s.hero.turn = turn;
+        game(s, 1, end)
+    };
+    let heir = |fork_at, end| {
+        let mut fork = at(fork_at, 0);
+        fork.seated = false;
+        let run = Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::from([(GameId(1), at(2729, end)), (GameId(2), fork)]),
+            points: BTreeMap::new(),
+        };
+        race(&ANY).heir(&run, GameId(1))
+    };
+    let (died, given_up) = (1, 2);
+    assert!(!heir(2729, given_up));
+    assert!(heir(2740, given_up));
+    assert!(heir(2729, died));
 }
 
 /// A seat was moved to a point that its own fork had kept. The fork was further on, with the race's first Amulet, and was ended.

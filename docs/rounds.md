@@ -4,7 +4,7 @@
 NetHack is a dungeon game that few people ever win, and `ascend` plays it by itself. **To make it better, one thing in its rules is changed, many
 games are played, and the change stays if it helps.** Then comes the next one. What came to nothing is listed here too.
 
-There are three rulesets, from the one that allows the hero the most to the one that allows the least.
+There are four rulesets, from the one that allows the hero the most to the one that allows the least.
 
 ## any%
 
@@ -18,6 +18,19 @@ The hero may try everything in thousands of copies of the game, and goes on as t
 </picture>
 
 [All numbers, and what was changed](rounds/any.md)
+
+## Unarmed, naked, vegan
+
+Copies and wishes as in any%, but the hero never strikes a blow with a weapon, never puts on armor and eats nothing that comes from an animal. NetHack keeps count of all three itself, and a win counts only if its own log says that they were kept.
+
+<picture>
+<source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="rounds/charts/unarmed-naked-vegan-dark-phone.svg">
+<source media="(max-width: 600px)" srcset="rounds/charts/unarmed-naked-vegan-light-phone.svg">
+<source media="(prefers-color-scheme: dark)" srcset="rounds/charts/unarmed-naked-vegan-dark.svg">
+<img src="rounds/charts/unarmed-naked-vegan-light.svg" width="100%" alt="56 of 60 heroes now win. Version 1: 47 of 60. Version 2: 56 of 60. Version 3: 56 of 60.">
+</picture>
+
+[All numbers, and what was changed](rounds/unarmed-naked-vegan.md)
 
 ## No wishscum
 

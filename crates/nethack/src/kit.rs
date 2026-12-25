@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 pub use wish::Wish;
 
+use crate::conduct::Conduct;
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot};
 use crate::geom::Branch;
@@ -72,7 +73,7 @@ impl Want {
     }
 }
 
-const fn want(wish: Wish, hold: u32) -> Want {
+pub const fn want(wish: Wish, hold: u32) -> Want {
     Want { wish, hold, or: &[] }
 }
 
@@ -328,7 +329,7 @@ impl State {
             return self.pack.smoky().map(|i| i.count).sum();
         }
         if let Some(a) = w.wish.artifact {
-            return self.pack.artifact(a).map_or(0, |i| i.count);
+            return self.pack.sum(|i| i.artifact == Some(a) && i.kind == kind);
         }
         let slot = kind.info().slot;
         let serves = |i: &Item| match slot {
@@ -363,6 +364,7 @@ impl State {
         let guarded = self.hero.alignment == Alignment::Lawful && !self.gone(Artifact::Excalibur);
         let black = self.pack.holds(K::BLACK_DRAGON_SCALE_MAIL);
         match w.wish.kind {
+            _ if self.forswears(&w.wish) => 0,
             // Below 0 Luck a wish may come cursed.
             _ if w.wish.smoky => unless(!self.djinn_last() || self.unlucky()),
             K::WAX_CANDLE => {
@@ -406,8 +408,10 @@ impl State {
             // Only a line with nothing else to slip on wants it.
             K::SKELETON_KEY => unless(self.slips_on().is_some() && !self.pack.holds(K::SKELETON_KEY)),
             K::DRUM_OF_EARTHQUAKE => unless(self.drummed() || relics.book || self.invoked()),
+            // The potions over those at hand are drunk for that.
+            K::POT_FULL_HEALING if w.hold == 3 => unless(self.hero.own_hp().1 >= HP),
             // The leg after the invocation asks more HP than the climb down leaves, and each full potion raises it by 8.
-            K::POT_FULL_HEALING if w.hold == 4 => w.hold + (HP - self.hero.hp_max + 7).max(0) as u32 / 8,
+            K::POT_FULL_HEALING if w.hold == 4 => w.hold + (HP - self.hero.own_hp().1 + 7).max(0) as u32 / 8,
             _ => w.hold,
         }
     }
@@ -415,7 +419,7 @@ impl State {
     /// Whether the hero is better for armor in a slot. A Monk's blows lose 20 to hit in any body armor (uhitm.c
     /// `find_roll_to_hit`): one landed 18 of 1172, and was dead 30 times in a race.
     pub fn wears(&self, slot: Slot) -> bool {
-        slot != Slot::Suit || self.hero.role != Role::Monk
+        (slot != Slot::Suit || self.hero.role != Role::Monk) && !self.swore(Conduct::Nudist)
     }
 
     fn blades(&self) -> &'static [&'static Want; 3] {
@@ -433,13 +437,17 @@ impl State {
 
     /// What it wishes for to fight with.
     fn blade(&self) -> &'static Want {
-        let left = |w: &&&Want| w.wish.artifact.is_none_or(|a| !self.gone(a));
+        let left = |w: &&&Want| {
+            w.wish
+                .artifact
+                .is_none_or(|a| !self.gone(a) && !self.swore(Conduct::Artiwishless))
+        };
         self.blades().iter().find(left).unwrap_or(&self.blades()[2])
     }
 
     /// Which of the blades a thing is, the best being 0. A plain one is none while the hero may wish for an artifact.
     pub fn blade_rank(&self, i: &Item) -> Option<usize> {
-        let is = |w: &&Want| w.wish.kind == i.kind && w.wish.artifact == i.artifact;
+        let is = |w: &&Want| w.wish.kind == i.kind && w.wish.artifact == i.artifact && !self.forswears(&w.wish);
         let rank = self.blades().iter().position(is)?;
         (i.artifact.is_some() || self.blade().wish.artifact.is_none()).then_some(rank)
     }
@@ -447,7 +455,10 @@ impl State {
     /// Whether a plain blade serves a robbed hero till the next artifact comes: one fought on with bare hands beside it.
     pub fn stands_in(&self, i: &Item) -> bool {
         let robbed = self.blades()[0].wish.artifact.is_some_and(|a| self.gone(a));
-        robbed && i.artifact.is_none() && self.blades().iter().any(|w| w.wish.kind == i.kind)
+        robbed
+            && !self.swore(Conduct::Weaponless)
+            && i.artifact.is_none()
+            && self.blades().iter().any(|w| w.wish.kind == i.kind)
     }
 
     /// Whether the hero lives through a touch of its weapon: 4d4 off one that is not lawful, 2d4 with magic resistance
@@ -461,7 +472,20 @@ impl State {
     pub fn wants(&self) -> impl Iterator<Item = &'static Want> {
         let weapon = (self.phase() == Phase::Stock && self.bears()).then_some(self.blade());
         let (first, rest) = self.phase().list().split_at(2);
-        first.iter().chain(weapon).chain(rest)
+        let stock = self.phase() == Phase::Stock;
+        let (instead, later) = match self.phase() {
+            Phase::Stock | Phase::Below => self.instead(),
+            _ => (&[][..], &[][..]),
+        };
+        let (core, rest) = rest.split_at(if stock { CORE - 2 } else { 0 });
+        let relics = self.relics().filter(move |_| stock);
+        let first = first
+            .iter()
+            .chain(self.fasts())
+            .chain(weapon)
+            .chain(instead)
+            .chain(core);
+        first.chain(relics).chain(later).chain(rest)
     }
 
     fn short_of(&self, list: impl Iterator<Item = &'static Want>) -> impl Iterator<Item = &'static Want> {
@@ -506,21 +530,37 @@ impl State {
 
     /// Whether it holds what no leg goes without.
     pub fn has_core(&self) -> bool {
-        self.short_of([self.blade()].into_iter().chain(&MANIFEST[1..CORE]))
-            .next()
-            .is_none()
+        self.short_of(
+            [self.blade()]
+                .into_iter()
+                .chain(&MANIFEST[1..CORE])
+                .chain(self.instead().0),
+        )
+        .next()
+        .is_none()
     }
 
-    /// Whether it is fit to go down for thrones: with all that, and the armor on.
+    /// Whether it is fit to go down for thrones: with all that, and the armor on, or HP in place of it.
     pub fn equipped(&self) -> bool {
-        self.has_core() && (self.hero.ac <= GUARDED || self.armor_topped())
+        let guarded = if self.swore(Conduct::Nudist) {
+            self.hero.own_hp().1 >= HP
+        } else {
+            self.hero.ac <= GUARDED || self.armor_topped()
+        };
+        self.has_core() && guarded
     }
 
     /// Whether the line may leave the first levels: all of the manifest held, and the hero up to it.
     pub fn stocked(&self) -> bool {
-        self.short_of([self.blade()].into_iter().chain(&MANIFEST[1..]))
-            .next()
-            .is_none()
+        self.short_of(
+            [self.blade()]
+                .into_iter()
+                .chain(&MANIFEST[1..])
+                .chain(self.instead().0)
+                .chain(self.instead().1),
+        )
+        .next()
+        .is_none()
     }
 
     /// Notes the goals the hero stands at now.
@@ -586,7 +626,7 @@ impl State {
         let smoky: u32 = self.pack.smoky().map(|i| i.count).sum();
         match self.phase() {
             _ if self.hero.is(Conditions::STONING) && !self.holds_lizard() => {
-                Some(Wish::blessed(K::CORPSE).of("lizard"))
+                Some(Wish::blessed(K::CORPSE).of(self.unstoner()))
             }
             _ if self.hero.hunger >= Hunger::Weak && self.pack.meal(true).is_none() => Some(MEALS),
             Phase::Stock if self.shut_throne() => Some(Wish::blessed(K::WAN_TELEPORTATION)),
@@ -603,6 +643,6 @@ impl State {
     pub(crate) fn holds_lizard(&self) -> bool {
         self.pack
             .all()
-            .any(|i| i.kind == K::CORPSE && i.of.is_some_and(|s| s.info().names[0] == "lizard"))
+            .any(|i| i.kind == K::CORPSE && i.of.is_some_and(|s| s.info().names[0] == self.unstoner()))
     }
 }
