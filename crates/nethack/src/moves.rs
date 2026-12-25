@@ -153,7 +153,10 @@ impl State {
 
     /// Whether it digs with that: a cursed tool sticks to the hand, and is taken only by one that finds its gear and holds it already.
     pub fn digs_with(&self, i: &Item) -> bool {
-        i.kind.digs() && (!i.cursed() || self.ruleset.finds_gear && i.worn.has(Worn::WIELDED))
+        if !self.ruleset.finds_gear {
+            return i.kind.digs() && !i.cursed();
+        }
+        i.kind.digs() && !self.clings() && (!i.cursed() || i.worn.has(Worn::WIELDED))
     }
 
     /// Whether it flies over a hole, which it goes down only as if by stairs. One dug on beside its own hole till its wand was empty.
