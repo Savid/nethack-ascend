@@ -361,6 +361,9 @@ pub fn wish(s: &State) -> Option<Wish> {
                 CHARGES
             }
         }
+        // Hurt, with something beside it, it has not the eight turns that a body and two written scrolls take: a Samurai died 25 times on
+        // the chest. The wrested wish makes up for it.
+        _ if !last && s.strands() && s.pressed(1) && s.hero.below(60) && !s.bears_up() => JUMPS,
         // The wand alone is a body at once, for a hero with soldiers about it, and may make the ring that chooses one.
         _ if !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
         // The Quest's Bell is still to be had, above Medusa's level.
