@@ -836,6 +836,10 @@ fn a_save_where_lines_die_at_once_is_left() {
         (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, xl, turn);
         s.hero.place = Place::new(Branch::Doom, 8);
         s.course = Course::begun(&s, Duration::ZERO, 0);
+        // Whoever holds it goes on no trip.
+        s.pack
+            .items
+            .push(item(Kind::CANDELABRUM_OF_INVOCATION, 1, Bless::Uncursed));
         s
     };
     let point = |s: &State| Point {
