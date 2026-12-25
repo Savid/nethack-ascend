@@ -269,18 +269,17 @@ pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
             && !idle.contains(&i.kind)
             && s.granter().is_none_or(|w| w.id != i.id)
     };
-    let wands: Vec<char> = s.pack.items.iter().filter(good).filter_map(|i| i.letter).collect();
-    // A stray blow of force would break the bridge that a tune lets down and shuts.
-    let force = if s.at_castle() && s.pack.find(super::loot::plays).is_some() {
-        Some(Kind::WAN_STRIKING)
-    } else {
-        None
+    let of = |fit: &dyn Fn(&Item) -> bool| {
+        let all = s.pack.items.iter().filter(good).filter(|i| fit(i));
+        all.filter_map(|i| i.letter).collect()
     };
-    let wands: Vec<char> = if force.is_some() {
-        let known = |i: &&Item| good(i) && !i.kind.is_unknown() && Some(i.kind) != force;
-        s.pack.items.iter().filter(known).filter_map(|i| i.letter).collect()
-    } else {
-        wands
+    // Its force is kept for the Castle by one with nothing to play a tune on: a real hero stood there with an empty wand. And a stray
+    // blow of it would break the bridge that a tune lets down and shuts.
+    let plays = s.pack.find(plays).is_some();
+    let wands: Vec<char> = match (plays, s.at_castle()) {
+        (false, _) => of(&|i| i.kind != Kind::WAN_STRIKING),
+        (true, true) => of(&|i| i.kind != Kind::WAN_STRIKING && !i.kind.is_unknown()),
+        (true, false) => of(&|_| true),
     };
     let near = s.foes_in(4).filter_map(|m| s.hero.at.toward(m.at));
     let line = near.max_by_key(|d| s.foes_in(7).filter(|m| s.hero.at.toward(m.at) == Some(*d)).count());
