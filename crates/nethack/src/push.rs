@@ -3,15 +3,18 @@
 
 use std::sync::Arc;
 
+use futures::FutureExt;
+use futures::future::BoxFuture;
+
 use crate::conduct::{Conduct, body};
 use crate::data::{Class, Kind, Slot, Species};
-use crate::geom::{Branch, Dir, Square};
+use crate::geom::{Branch, Dir, Spot, Square};
 use crate::legs::fit::{Chore, dress};
 use crate::legs::planes::EARTH;
 use crate::look::toward;
 use crate::map::route::{Way, drowns, route};
 use crate::map::{Door, Terrain};
-use crate::moves::{beside, drink_letter, eat, heal, land, pick_up, put_away, take_out, tried_door};
+use crate::moves::{beside, drink_letter, eat, heal, land, pick_up, put_away, take_out, tried_door, walk};
 use crate::no_wishscum::shape;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -168,7 +171,7 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     held.extend(s.view.monsters.iter().map(|m| m.at).filter(|m| *m != to));
     held.extend(s.boulders());
     let round = route(level, at, to, &Way { avoid: &held, ..cross });
-    let pick = letter(s, |i| i.kind.digs());
+    let pick = s.pick();
     // Out of a pocket by the pick, unless the hero has yet to float over what shuts it.
     let sinks = idle < 2 && !s.hero.floats() && s.pack.ring(Kind::RIN_LEVITATION);
     let digs = || {
@@ -212,7 +215,10 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
         );
     // Off the ground it has no hold to push or kick.
     let loose = s.hero.floats() && (boulder || locked);
-    if (rock || loose || idle > 1 && boulder)
+    // A way that another line had there may have been one that something dug. A Caveman at the Castle searched before a wall for 4,000 turns.
+    let hidden = !cross.phases && matches!(level.terrain(next), Terrain::SecretDoor | Terrain::SecretCorridor);
+    let digs = s.ruleset.finds_gear && (!level.undiggable(next) || cross.mazes && level.castle_maze(next));
+    if (rock || loose || idle > 1 && boulder || hidden && digs)
         && let Some(pick) = pick
     {
         return g.keys(format!(r"a{pick}{}\e", dir.key())).await;
@@ -223,7 +229,7 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     if locked {
         return g.play(walk_keys(format!(r"\x04{}", dir.key()))).await;
     }
-    if !cross.phases && matches!(level.terrain(next), Terrain::SecretDoor | Terrain::SecretCorridor) {
+    if hidden {
         return g.play(Request::search(5)).await;
     }
     // Straight on only: a blow in place of a step then leaves the hero short of the way, not off it.
@@ -394,7 +400,8 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
     let Some(bag) = g.state.pack.bag().cloned() else {
         return Ok(());
     };
-    let relieved = relieve(g, &bag).await;
+    let at = g.state.spot();
+    let relieved = relieve(g, &bag, at).await;
     if g.state.pack.bag().is_none() {
         relieved?;
         return Err(Stop::Stuck("lifting its bag again".to_owned()).into());
@@ -412,6 +419,7 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
     } else {
         lift_curses(g).await?;
     }
+    go_back(g, at).await?;
     pick_up(g, &["potion", "scroll"]).await?;
     bear(g).await?;
     shelter(g).await?;
@@ -421,7 +429,7 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
 /// Takes the potions out of the bag and lifts it again, light enough to read a scroll with. Overtaxed, the hero can neither read
 /// nor open what it carries, but it can put the bag down and open it there. On the floor stays only what the scroll would spoil:
 /// one stack in two breaks on Gehennom's hot ground.
-async fn relieve(g: &mut Game, bag: &Item) -> Result<(), Halt> {
+async fn relieve(g: &mut Game, bag: &Item, at: Spot) -> Result<(), Halt> {
     let Some(l) = bag.letter else { return Ok(()) };
     // Afloat it reaches nothing it has dropped.
     let ring = |i: &Item| i.kind == Kind::RIN_LEVITATION && i.on();
@@ -452,6 +460,7 @@ async fn relieve(g: &mut Game, bag: &Item) -> Result<(), Halt> {
     for i in g.state.pack.items.clone().into_iter().filter(spoils) {
         lay_down(g, i).await?;
     }
+    go_back(g, at).await?;
     pick_up(g, &["bag"]).await?;
     bear(g).await?;
     for _ in 0..4 {
@@ -468,6 +477,18 @@ async fn relieve(g: &mut Game, bag: &Item) -> Result<(), Halt> {
         lay_down(g, most).await?;
     }
     Ok(())
+}
+
+/// Back to where its things lie, if a blow has thrown it off them. Two Knights read the scroll two squares on, found nothing to pick up
+/// there, and left 57 and 60 potions of the climb behind.
+fn go_back(g: &mut Game, at: Spot) -> BoxFuture<'_, Result<(), Halt>> {
+    async move {
+        if g.state.on_level(at.place) && g.state.hero.at != at.at {
+            walk(g, at.at, "what it put down").await?;
+        }
+        Ok(())
+    }
+    .boxed()
 }
 
 async fn lay_down(g: &mut Game, i: Item) -> Result<(), Halt> {

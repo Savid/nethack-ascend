@@ -9,7 +9,7 @@ The hero may try everything in thousands of copies of the game, and goes on as t
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/any-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/any-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/any-dark.svg">
-<img src="charts/any-light.svg" width="100%" alt="259 of 260 games won within two minutes. Round 1, stuck at a fountain: 6 of 260 missed that before, and 0 of 260 after. Round 2, stuck at the last portal: 2 of 260 missed that before, and 1 of 260 after. Round 3, running out of supplies: 4 of 260 missed that before, and 1 of 260 after.">
+<img src="charts/any-light.svg" width="100%" alt="260 of 260 games won within two minutes. Round 1, stuck at a fountain: 6 of 260 missed that before, and 0 of 260 after. Round 2, stuck at the last portal: 2 of 260 missed that before, and 1 of 260 after. Round 3, running out of supplies: 4 of 260 missed that before, and 1 of 260 after. Round 4, lost supplies, missed ways: 1 of 260 missed that before, and 0 of 260 after.">
 </picture>
 
 ## The rounds
@@ -19,6 +19,7 @@ The hero may try everything in thousands of copies of the game, and goes on as t
 | 1 | When a hero stood on a trap beside a fountain, every copy of the game rolled the same dice, so trying again was no use. Now the hero steps to a bare spot first. | 256 of 260 → **260 of 260** | 254 of 260 → **260 of 260** | 252 of 260 → **256 of 260** | 24.0 s → 22.5 s | 3 of 20 → **19 of 20** | yes |
 | 2 | The last level but one is under water, and the game asks heroes who can't breathe there whether to step into its portal. Some never said yes. Now they step in. | 258 of 260 → **259 of 260** | 258 of 260 → **259 of 260** | 257 of 260 → **258 of 260** | 21.2 s → 22.4 s | 7 of 20 → **17 of 20**<br>4 of 20 → **20 of 20** | yes, though wins got slower than allowed |
 | 3 | Some heroes ran out of things they can't do without. They gave up on a fountain too soon, lost track of their own potions, or had too few scrolls to teleport with. All of that is fixed. | 258 of 260 → **259 of 260** | 256 of 260 → **259 of 260** | 256 of 260 → **257 of 260** | 21.4 s → 20.5 s | 1 of 20 → **20 of 20**<br>9 of 20 → **20 of 20**<br>0 of 20 → **20 of 20** | yes |
+| 4 | Some heroes left their potions behind after a blow, or fell into water and spoiled them, and then went on without. Others overlooked a hole as a way down, or didn't recognise their own candles. All of that is fixed. | 259 of 260 → **260 of 260** | 259 of 260 → **260 of 260** | 257 of 260 → **260 of 260** | 20.5 s → 16.1 s | 0 of 10 → **10 of 10** | yes |
 
 **Games won** counts whole games with random heroes, played with the old version and with the new one. **Won from a saved moment** is another test: a game is saved where its hero was stuck, and played on from there 20 times with each version. It shows that the fix works, not how often it is needed.
 
@@ -81,6 +82,33 @@ build just before that. Of 24 games of 0.10.0, played while looking for causes, 
 
 Wins were no slower: the difference of 0.9 s is one that chance makes easily. The slowest win took 208 s with the old version, and 74 s with
 the new one.
+
+</details>
+
+<details>
+<summary><b>More about round 4</b></summary>
+
+2026-12-25. Old: 0.10.0 and the fixes of round 3. New: 0.14.0 and the fixes.
+
+This round went after every game that was lost or took more than two minutes, however rare its cause. **The old numbers are those of the round
+before**, whose new version is this one's old. NetHack itself got faster in between, so the seconds don't show what the fixes did.
+
+- **Holes.** A hole or a trap door is a way down too. One lay right behind the only door on, and a Healer looked for stairs on the first level
+  for 300 s. The replays are of that moment.
+- **Potions left behind.** Under a cursed bag a hero lays the potions she rises by on the floor. A blow threw two Knights and a Priestess off
+  that square, and they went on without 56 to 60 potions. Now they go back for them.
+- **Water.** A dragon threw a Barbarian into water, which spoiled what was in his bag, and he took 243 s. Fights beside water are now tried in
+  copies first, and a hero who has lost those potions goes back to a save that has them.
+- **Two stacks that look the same.** A Monk drank one potion, and it was counted off the wrong stack: he was told that none of his 57 were left.
+- **Candles.** Those that a Knight had lost track of stayed unknown even when others joined them.
+- **The wrong level.** A jump that landed short was taken for the last level but one, and a Valkyrie looked for a way down where there is none.
+
+Not every fix is proven alone. From the Knight's saved moment nobody won, 0 of 10 with both versions, since his potions were gone by then. Nor did
+the Priestess win from hers, 0 of 5 with both. What shows that these fixes hold is the whole games.
+
+Versions on the way here lost one of 81 games, the Monk's, and won one of 283 too late, the Barbarian's. Each time the cause was fixed and the
+count began again. The last but one won 520 of 520, all within two minutes. A review then found that it could send a hero back for having read her
+last scroll, which was fixed too. The 260 games are of the version after that, and the slowest took 45 s.
 
 </details>
 

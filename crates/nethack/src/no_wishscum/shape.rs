@@ -4,6 +4,7 @@
 use super::live::shifted;
 use super::{brawl, ink, loot, past};
 use crate::copies::{Tried, Verdict};
+use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Square};
 use crate::kit::{Goal, XL};
@@ -44,7 +45,8 @@ impl State {
         // Few cross the Valley on foot.
         let valley = || self.dungeon.special("valley") == Some(self.hero.place) && self.chooses();
         // Out of charges with the Amulet nothing else opens the closed parts of a maze: forty of a Valkyrie's games ended in one on Dlvl 30.
-        let climbs = || self.pack.relics().amulet && self.chooses();
+        // Above Gehennom it is kept for the Planes: with no body there nobody came through Earth and Air.
+        let climbs = || self.pack.relics().amulet && self.chooses() && (self.in_gehennom() || self.depth() <= 1);
         let due = || climbs() || self.in_gehennom() && (self.wants_wings() || valley());
         (self.shifter().is_none() && !self.pressed(1) && !self.charges() && due()).then_some(l)
     }
@@ -103,6 +105,16 @@ impl State {
     pub fn recovers(&self) -> bool {
         let bound = self.invoked() && !self.pack.relics().amulet;
         bound && self.hero.form.is_none() && self.hero.below(85) && !self.pressed(3)
+    }
+
+    /// Whether it would eat the brains of its own kind, and can go on in another body. Each turn of that costs 2 to 5 Luck and wakes all about
+    /// it for good (`eat.c` `maybe_cannibal`): of ten heroes six came to a Luck of -9, and no god heard those.
+    pub fn eats_kin(&self) -> bool {
+        let h = &self.hero;
+        let allowed = h.race == Race::Orc || h.role == Role::Caveman;
+        let kin = || self.foes_in(1).filter_map(|m| m.species).any(|m| h.race.owns(m));
+        let able = self.chooses() && self.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
+        h.form == Some(Form::Flayer) && !allowed && able && kin()
     }
 
     /// Whether it goes through rock, where few come after it: it leaves what stands beside it and fights nothing.
