@@ -166,6 +166,15 @@ pub async fn write(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Writes it where it stands, unless it reads it there or somebody near does not heed it. Says whether it did.
+pub async fn ward(g: &mut Game) -> Result<bool, Halt> {
+    if g.state.here("Elbereth") || !g.state.heeds() {
+        return Ok(false);
+    }
+    write(g).await?;
+    Ok(true)
+}
+
 /// Zaps a wand at who comes, the `nth` of all it may be good for: most of them it does not know till then. For copies alone.
 pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     let s = &c.state;
