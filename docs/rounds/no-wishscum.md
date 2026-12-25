@@ -26,7 +26,7 @@ Copies again, but the hero may not fish for wishes, and has to live off what the
 | [7e81b22](https://github.com/Savid/nethack-ascend/commit/7e81b22) | After the wand a hero jumps back up for the Bell, with a ring of polymorph control made of a junk ring. Heroes go past Medusa from level 10, and run no more up and down one staircase. | Standing still, mostly at the Castle. A Knight took the wand, went back up and had the Bell, the first to do so. |
 | [e5e9618](https://github.com/Savid/nethack-ascend/commit/e5e9618) | A hero with a pick-axe and something to open the Castle goes straight down from the 12th floor. A Wizard breaks the bridge by a spell. Ten more classes know their way through the Quest, and nobody stands still over a credit card. | The Castle. Who broke its bridge stood before the gate. |
 | [699a4b5](https://github.com/Savid/nethack-ascend/commit/699a4b5) | A hero with a bag in its pack stays on the Castle's chest to open it, where it used to step off each time. One with a wand of polymorph makes an instrument for the drawbridge out of spare tools. After the ritual heroes know a way to the Amulet. | Hunger, above Medusa and at the Castle, and the mazes of Gehennom. |
-| [3dc6e7c](https://github.com/Savid/nethack-ascend/commit/3dc6e7c) | Heroes search where people fell, whose corpses hide bugles, pick-axes and rations. Who has nothing to dig with goes to the end of the Mines. The first wish of the Castle's wand is for scrolls of charging, and Vlad is swallowed whole. | playing now |
+| [e5399b8](https://github.com/Savid/nethack-ascend/commit/e5399b8) | Heroes search where people fell, whose corpses hide bugles, pick-axes and rations. Who has nothing to dig with goes to the end of the Mines. The first wish of the Castle's wand is for scrolls of charging, and Vlad is swallowed whole. In Gehennom an empty wand of digging is zapped on until its last hole comes. | playing now |
 
 <details>
 <summary><b>All numbers</b></summary>
@@ -43,7 +43,7 @@ Copies again, but the hero may not fish for wishes, and has to live off what the
 | [7e81b22](https://github.com/Savid/nethack-ascend/commit/7e81b22) | 2026-12-25 | 24 | 21 | 16 | 20 | 12 | 11 | 4 | 3 | 0 |
 | [e5e9618](https://github.com/Savid/nethack-ascend/commit/e5e9618) | 2026-12-25 | 11 | 11 | 3 | 11 | 8 | 8 | 1 | 0 | 0 |
 | [699a4b5](https://github.com/Savid/nethack-ascend/commit/699a4b5) | 2026-12-25 | 22 | 21 | 15 | 19 | 13 | 13 | 7 | 2 | 0 |
-| [3dc6e7c](https://github.com/Savid/nethack-ascend/commit/3dc6e7c) | 2026-12-25 | playing now |  |  |  |  |  |  |  |  |
+| [e5399b8](https://github.com/Savid/nethack-ascend/commit/e5399b8) | 2026-12-25 | playing now |  |  |  |  |  |  |  |  |
 
 </details>
 
