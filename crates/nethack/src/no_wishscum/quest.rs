@@ -480,7 +480,7 @@ pub fn walks(s: &State) -> bool {
 }
 
 /// Gives the Quest up where its leader does not let the hero in for minutes, or it takes too long. Of 16 heroes that were let in without
-/// the Castle's wand 9 took the Bell, 8 of them in two minutes. Three of the others stood in there for 800 s, and never saw the Castle.
+/// the Castle's wand 9 took the Bell, 8 of them in two minutes. Five stood in there for 800 s or more, and one of them came to the wand.
 pub fn tires(g: &mut Game) {
     const LET_IN: Duration = Duration::from_mins(4);
     const DONE: Duration = Duration::from_mins(12);
