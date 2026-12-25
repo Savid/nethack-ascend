@@ -247,9 +247,11 @@ def row(line, x0):
             if colour:
                 paths[colour] += f'M{num((start + x0) * CW)} {num(y)}h{num((x - start) * CW + 0.05)}v{num(h)}H{num((start + x0) * CW)}z'
 
-    blocks(grounds, lambda c: c[2] if c[2] != GROUND else None, -UP, CH + 0.05)
+    # What is on a ground of its own reaches a little under the next row: a browser may leave a line between the two.
+    blocks(grounds, lambda c: c[2] if c[2] != GROUND else None, -UP, CH + 0.6)
     blocks(inks, lambda c: c[1] if c[0] in '█▀' else None, -UP, CH / 2 + 0.05)
-    blocks(inks, lambda c: c[1] if c[0] in '█▄' else None, CH / 2 - UP, CH / 2 + 0.05)
+    blocks(inks, lambda c: c[1] if c[0] in '█▄' and c[2] == GROUND else None, CH / 2 - UP, CH / 2 + 0.05)
+    blocks(inks, lambda c: c[1] if c[0] in '█▄' and c[2] != GROUND else None, CH / 2 - UP, CH / 2 + 0.6)
     out = ''.join(f'<path class="{cls(colour)}" d="{path}"/>' for paths in (grounds, inks) for colour, path in paths.items())
     spans, x = [], 0
     while x < n:
