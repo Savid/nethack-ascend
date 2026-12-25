@@ -235,7 +235,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
             _ => {}
         }
     }
-    if g.state.foes_in(1).any(|m| !g.state.spare(m)) || g.state.view.engulfed {
+    if g.state.foes_in(1).any(|m| !g.state.spare(m)) || g.state.view.engulfed || g.state.beset() {
         return match brawl::out(g).await {
             Err(Halt::Stopped(_)) => stretch(g).await,
             fought => fought,

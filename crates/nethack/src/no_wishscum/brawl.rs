@@ -177,7 +177,7 @@ pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
                 }
             }
             None if shots::shoot(c, index / 2 + n).await? => {}
-            None if c.state.pressed(4) => c.play(Request::search(1)).await?,
+            None if c.state.pressed(4) || c.state.beset() => c.play(Request::search(1)).await?,
             None => break,
         }
     }
@@ -206,7 +206,7 @@ pub async fn out(g: &mut Game) -> Result<(), Halt> {
             }
             return Err(Stop::Fight.into());
         }
-        if !g.state.pressed(2) || g.state.hero.place != place {
+        if !g.state.pressed(2) && !g.state.beset() || g.state.hero.place != place {
             break;
         }
     }
