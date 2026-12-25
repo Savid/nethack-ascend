@@ -258,7 +258,7 @@ impl State {
             Some(Aim::Down(to)) => 3000 - 10 * off("down", to),
             Some(Aim::Nemesis(None)) => 2500 + known.min(1500) / 3,
             Some(Aim::Nemesis(Some(to))) => 3000 - 6 * off("boss", to),
-            Some(Aim::Bell) => 3900,
+            Some(Aim::Bell) => 4500 - 6 * self.bell_at().map_or(100, |to| off("bell", to)),
             Some(Aim::Look(true)) => known.min(1500) / 3,
             Some(Aim::Up(to)) => 2000 - 10 * off("up", to),
             Some(Aim::Portal(to)) => 3000 - 10 * to.map_or(100, |to| off("portal", to)),
@@ -303,8 +303,16 @@ impl State {
             Aim::Down(to) | Aim::Up(to) | Aim::Leader(Some(to)) | Aim::Portal(Some(to)) | Aim::Nemesis(Some(to)) => {
                 Some(to)
             }
+            Aim::Bell => self.bell_at(),
             _ => None,
         }
+    }
+
+    /// Where the Bell lies on this level: where he fell who had it. The Cyclops fell on another island of his level than his Healer stood on.
+    fn bell_at(&self) -> Option<Square> {
+        let holder = self.legs.holder(BELL).filter(|h| h.dead).map(|h| h.at);
+        let at = holder.or_else(|| self.fell(self.hero.role.info().nemesis))?;
+        (at.place == self.hero.place).then_some(at.at)
     }
 
     /// The keys that put it down elsewhere on its level, where no known way leads on. The stairs of the Wizard's third level lie within five
@@ -367,7 +375,7 @@ impl State {
     /// that gets no nearer to him in its own body has no use for them: a Wizard kept his three for five minutes, in a crowd that he
     /// did not come through.
     fn spares(&self) -> bool {
-        let kept = if self.found.slow >= 2 { 1 } else { KEPT };
+        let kept = if self.found.slow >= 2 { 1 } else { KEPT } + u32::from(self.hero.role == Role::Rogue);
         self.homeward() || self.pack.charges(Kind::WAN_POLYMORPH) > kept
     }
 
@@ -435,7 +443,9 @@ impl State {
     /// 121 has a charge more, and where nothing happens the direction is a blow at him.
     fn changes(&self, strains: bool) -> Option<(char, Dir)> {
         const FAR: u8 = 7;
-        let wand = |i: &crate::state::Item| i.kind == Kind::WAN_POLYMORPH && (i.spe > 0 || strains && i.spe == 0);
+        // Only a xorn comes from there to the Rogue's stairs up.
+        let last = i16::from(self.hero.role == Role::Rogue);
+        let wand = |i: &crate::state::Item| i.kind == Kind::WAN_POLYMORPH && (i.spe > last || strains && i.spe == 0);
         let l = self.pack.find(wand)?.letter?;
         let him = self.hero.role.info().nemesis;
         let his = |m: &&Monster| m.is(&[him]) && self.clear_to(m.at);
@@ -810,7 +820,13 @@ async fn step(
     if bare && spare && i % 4 == 1 && !c.state.pressed(1) && c.state.wants_rock() && shape::turn(c, Form::Xorn).await? {
         return none;
     }
-    if due && (bare || near && c.state.burrows() && i.is_multiple_of(2)) && shape::turn(c, BODY).await? {
+    // With the Bell it wants nothing but out.
+    let body = if c.state.homeward() && c.state.wants_rock() {
+        Form::Xorn
+    } else {
+        BODY
+    };
+    if due && (bare || near && c.state.burrows() && i.is_multiple_of(2)) && shape::turn(c, body).await? {
         return none;
     }
     // Behind the name it is whole again in some hundred turns, whatever stands about and heeds that.
