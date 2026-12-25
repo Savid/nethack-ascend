@@ -47,23 +47,21 @@ Copies again, but the hero may not fish for wishes, and has to live off what the
 
 ## Practice, from starts set up by hand
 
-The later stretches are tried first with heroes that were put near them, at level 14 and with good gear. This says that a way works, not how often a hero from the first turn will get through.
+The later stretches are tried first with heroes that were put near them, at level 14 and with good gear. One that dies goes on from a save, as in the whole games. This says that a way works, not how often a hero from the first turn will get through.
 
 <picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-by-hand-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-by-hand-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-by-hand-dark.svg">
-<img src="charts/no-wishscum-by-hand-light.svg" width="100%" alt="Starts set up by hand. From Medusa&#x27;s level to the Castle&#x27;s wand: 1 of 23 before, 16 of 24 now. The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian: 0 of 3 before, 12 of 12 now. From the wand through the Valley: 1 of 8 before, 7 of 8 now. The Book of the Dead: 0 of 10 before, 5 of 7 now. The ritual: 0 of 10 before, 9 of 9 now. The Quest and back out with the Bell, as one of the ten other classes with the wand&#x27;s wishes: 7 of 22 before, 14 of 30 now. From the ritual to the Amulet of Yendor: 0 of 8 before, 4 of 8 now.">
+<img src="charts/no-wishscum-by-hand-light.svg" width="100%" alt="Starts set up by hand. From Medusa&#x27;s level to the Castle&#x27;s wand: 1 of 24 before, 16 of 24 now. From the wand through the Valley: 2 of 8 before, 7 of 8 now. The Book of the Dead: 0 of 10 before, 5 of 7 now. The ritual: 0 of 10 before, 9 of 9 now. From the ritual to the Amulet of Yendor: 0 of 8 before, 4 of 8 now.">
 </picture>
 
 | Stretch | Before | Now | In version |
 | --- | --- | --- | --- |
-| From Medusa's level to the Castle's wand | 1 of 23 | 16 of 24 | [00e1d17](https://github.com/Savid/nethack-ascend/commit/00e1d17) |
-| The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian | 0 of 3 | 12 of 12 | [7e81b22](https://github.com/Savid/nethack-ascend/commit/7e81b22) |
-| From the wand through the Valley | 1 of 8 | 7 of 8 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
+| From Medusa's level to the Castle's wand | 1 of 24 | 16 of 24 | [00e1d17](https://github.com/Savid/nethack-ascend/commit/00e1d17) |
+| From the wand through the Valley | 2 of 8 | 7 of 8 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
 | The Book of the Dead | 0 of 10 | 5 of 7 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
 | The ritual | 0 of 10 | 9 of 9 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
-| The Quest and back out with the Bell, as one of the ten other classes with the wand's wishes | 7 of 22 | 14 of 30 | [e5e9618](https://github.com/Savid/nethack-ascend/commit/e5e9618) |
 | From the ritual to the Amulet of Yendor | 0 of 8 | 4 of 8 | [699a4b5](https://github.com/Savid/nethack-ascend/commit/699a4b5) |
 
 ## How a version is judged
@@ -75,7 +73,5 @@ game ends sooner if it gets no further for 10. The next version is made from wha
 
 [58dcb46](https://github.com/Savid/nethack-ascend/commit/58dcb46) was no clear step on from [002aef9](https://github.com/Savid/nethack-ascend/commit/002aef9), though in replays from saved moments heroes lasted twice as long. With [1265130](https://github.com/Savid/nethack-ascend/commit/1265130) they wore much better
 armor: the middle armor class at the furthest point went from 7 to 0, and lower is better. Hunger still ended lives in most games.
-
-**The stretches from starts set up by hand are too high.** Those starts were in NetHack's explore mode, where a hero whose health runs out lives on. They are mortal now, and each stretch is being measured again. The whole games were never affected.
 
 Tried and dropped: asking for more health and better armor before each depth. Heroes only fell behind, as they grow by what they meet.
