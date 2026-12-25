@@ -461,6 +461,9 @@ async fn pick_up(g: &mut Game) -> Result<(), Halt> {
 
 /// Sees to itself where nothing is near: eats, dresses, and takes up what lies there. Says whether it did something.
 pub async fn tidy(g: &mut Game) -> Result<bool, Halt> {
+    if g.state.hero.hunger >= Hunger::Weak && feed(g).await? {
+        return Ok(true);
+    }
     if g.state.pressed(4) || g.state.hero.polymorphed {
         return Ok(false);
     }
@@ -1263,10 +1266,13 @@ pub async fn feed(g: &mut Game) -> Result<bool, Halt> {
     const SOON: i64 = 60;
     let hungry = s.hero.hunger >= Hunger::Hungry;
     let due = hungry || s.hero.hunger != Hunger::Satiated && s.hero.turn > s.found.ate + SOON;
-    if !due || s.pressed(2) || s.hero.polymorphed {
+    // Another body eats what it carries as well: a Valkyrie with the Candelabrum fainted in a worm's, a ration in her pack.
+    let starves = s.hero.hunger >= Hunger::Weak;
+    let near = if s.hero.hunger >= Hunger::Fainting { 1 } else { 2 };
+    if !due || s.pressed(near) || s.hero.polymorphed && !starves {
         return Ok(false);
     }
-    if devour(g).await? {
+    if !s.hero.polymorphed && devour(g).await? {
         return Ok(true);
     }
     if !hungry {
