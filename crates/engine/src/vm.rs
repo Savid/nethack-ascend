@@ -154,6 +154,8 @@ pub struct Vm {
     asked: AtomicU64,
     /// What the player is shown of a new game, which its first reply brings.
     opening: Mutex<Vec<u8>>,
+    /// Told once its process turns out to have ended by nothing that was played.
+    pub gone: CancellationToken,
 }
 
 impl Drop for Vm {
@@ -171,6 +173,7 @@ impl Vm {
             _slot: None,
             asked: AtomicU64::new(0),
             opening: Mutex::new(opening),
+            gone: CancellationToken::new(),
         })
     }
 
@@ -212,6 +215,7 @@ impl Vm {
                     _slot: Some(slot),
                     asked: AtomicU64::new(0),
                     opening: Mutex::default(),
+                    gone: CancellationToken::new(),
                 })
             };
             Ok(ids.into_iter().zip(slots).map(new).collect())
@@ -281,6 +285,10 @@ impl Handle {
             Ok(made) => made,
             Err(e) => {
                 tracing::warn!(vm = self.vm.id, copies = n, error = %e, "copies were not made");
+                // One that has played on since may have ended by that, and its reply says how.
+                if matches!(e, VmError::Gone(_)) && self.vm.asked.load(Ordering::Relaxed) == stood {
+                    self.vm.gone.cancel();
+                }
                 for copy in copies {
                     let _ = copy.send(Err(e.clone().into()));
                 }

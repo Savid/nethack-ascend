@@ -78,6 +78,7 @@ pub async fn live<R: Rules>(cx: Arc<Cx<R>>, birth: Birth<R::State>) {
 async fn play<R: Rules>(cx: &Arc<Cx<R>>, birth: Birth<R::State>) {
     let (game, vm) = (birth.game, boot(cx, birth.game, birth.vm).await);
     cx.post(Msg::Live { game });
+    let gone = vm.gone.clone();
     let mut unit = Unit {
         cx: cx.clone(),
         game,
@@ -88,7 +89,11 @@ async fn play<R: Rules>(cx: &Arc<Cx<R>>, birth: Birth<R::State>) {
         doing: birth.doing,
         over: false,
     };
-    unit.alone(&birth.adopted).await;
+    // The rules would ask it for copies till it is given up for standing still.
+    tokio::select! {
+        () = unit.alone(&birth.adopted) => {}
+        () = gone.cancelled() => cx.post(Msg::Gone { game }),
+    }
 }
 
 /// A game's VM, ready to play. It tries for as long as it is let: the run ends a game that takes too long.

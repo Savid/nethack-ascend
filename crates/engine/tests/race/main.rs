@@ -164,6 +164,19 @@ fn a_game_that_stands_still_is_given_up() {
     assert_eq!(fake.state().begun, 1);
 }
 
+/// A game whose process has ended is not asked for copies till it is given up for standing still.
+#[test]
+fn a_game_whose_process_ends_is_given_up_at_once() {
+    let fake = Fake::new(0, 0);
+    fake.state().pace = Some(Duration::from_secs(1));
+    fake.plan(&["walk", "fail"], &[]);
+    race(&fake, CONFIG, Duration::from_secs(15));
+    check(&fake).unwrap();
+    let line = line(&fake);
+    assert!(line.len() == 2 && line[0].starts_with("something ended"), "{line:?}");
+    assert_eq!(fake.state().begun, 1);
+}
+
 /// The first to climb goes first only while it plays. One that was over, or a fork that was refused another call, once did for 10 s
 /// more, in which the next game had no copies.
 #[test]

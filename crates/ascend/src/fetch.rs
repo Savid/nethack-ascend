@@ -200,7 +200,7 @@ pub fn game(pick: bool) -> Result<Command> {
 fn saves(play: &Path, name: &str) -> Vec<PathBuf> {
     // SAFETY: it takes nothing and cannot fail.
     #[allow(unsafe_code)]
-    let own = format!("{}{name}", unsafe { libc::getuid() }).replace(['.', '/', ' '], "_");
+    let own = format!("{}{name}", unsafe { libc::getuid() }).replace(['.', '/', ' ', ','], "_");
     let saves = std::fs::read_dir(play.join("save")).into_iter().flatten().flatten();
     // One that is packed, or was found broken, has an ending.
     let its = |file: &str| {

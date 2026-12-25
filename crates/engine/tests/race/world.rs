@@ -1,7 +1,7 @@
 //! VMs in memory, which answer late and refuse some of what they are asked. The game they hold is a number: each move adds one to it, so
 //! a game's state and its VM are of one moment just when they are the same number.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -23,6 +23,8 @@ pub struct State {
     made: u64,
     /// The number each game stands at.
     pub vms: BTreeMap<Id, u64>,
+    /// Those whose process has ended.
+    failed: BTreeSet<Id>,
     snapshots: BTreeMap<Id, u64>,
     pub rows: Vec<Row>,
     pub wrong: Vec<String>,
@@ -64,6 +66,7 @@ impl Fake {
             trouble,
             made: 0,
             vms: BTreeMap::new(),
+            failed: BTreeSet::new(),
             snapshots: BTreeMap::new(),
             rows: Vec::new(),
             wrong: Vec::new(),
@@ -138,8 +141,15 @@ impl Fake {
         id
     }
 
+    /// Ends the processes of all games there are.
+    pub fn fails(&self) {
+        let state = &mut *self.state();
+        state.failed.extend(state.vms.keys().cloned());
+    }
+
     fn at(&self, vm: &str) -> Result<u64, VmError> {
-        let at = self.state().vms.get(vm).copied();
+        let state = self.state();
+        let at = state.vms.get(vm).filter(|_| !state.failed.contains(vm)).copied();
         at.ok_or_else(|| VmError::Gone(format!("{vm} is deleted")))
     }
 }

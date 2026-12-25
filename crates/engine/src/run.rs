@@ -118,6 +118,10 @@ pub enum Msg<S> {
     Ended {
         game: GameId,
     },
+    /// Its process ended, and it did not play its end.
+    Gone {
+        game: GameId,
+    },
     /// Its task panicked, and has let go of its VM.
     Broken {
         game: GameId,
@@ -272,6 +276,10 @@ impl<R: Rules> Run<R> {
                 self.record(kept.game, "save", &row);
             }
             Msg::Ended { game } => self.ended(game),
+            Msg::Gone { game } => {
+                let why = "something ended its process, as Linux does where memory runs out";
+                self.end(game, "its process ended", why.into());
+            }
             Msg::Broken { game } => {
                 self.end(game, "failed", "the engine failed in it".into());
                 self.ended(game);

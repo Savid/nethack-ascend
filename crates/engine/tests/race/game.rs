@@ -218,6 +218,13 @@ impl Rules for Counting {
                 (None, "die" | "restore") if pace.is_some() => "walk",
                 (None, how) => how,
             };
+            if how == "fail" {
+                // As rules do that wait for copies, whatever they are told.
+                self.fake.fails();
+                while join_all(game.machine.fork(1, "fish")).await.iter().all(Result::is_err) {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            }
             if how == "hang" {
                 pending::<()>().await;
             }
