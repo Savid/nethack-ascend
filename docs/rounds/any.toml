@@ -146,3 +146,10 @@ Versions on the way here lost one of 81 games, the Monk's, and won one of 283 to
 count began again. The last but one won 520 of 520, all within two minutes. A review then found that it could send a hero back for having read her
 last scroll, which was fixed too. The 260 games are of the version after that, and the slowest took 45 s.
 """
+
+[[round]]
+date = 2026-12-25
+short = "potions broke on the floor"
+tried = """A curse can make a hero's bag too heavy to carry. Heroes put their potions on the floor to lift the curse, and on hot ground half of them break. \
+Now they dip the bag into holy water, and nothing is put down."""
+old = "0.15.0"
