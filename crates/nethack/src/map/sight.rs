@@ -103,7 +103,9 @@ impl Level {
         }
         // A portal goes nowhere, whatever is drawn over it: a vortex on Air had swallowed the hero, and she knew the way no more.
         // Only on Water does it drift with its bubble.
-        let stays = |t: &Trap| t.kind == TrapKind::MagicPortal && self.special != "water";
+        // A Wizard knew twelve on his Quest that has one: there, ground that is seen has none.
+        let stays =
+            |t: &Trap| t.kind == TrapKind::MagicPortal && self.special != "water" && self.place.branch != Branch::Quest;
         let gone = |t: &Trap| g.bare.contains(&t.at) && !stays(t);
         let left = self.sight.traps.iter().filter(|t| !gone(t)).copied().collect();
         self.sight.traps = left;

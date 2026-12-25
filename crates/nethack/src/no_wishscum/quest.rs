@@ -123,10 +123,11 @@ impl State {
             return Some(Aim::Bell);
         }
         if self.dungeon.bottom(Branch::Quest) == Some(place) || level.special.ends_with("-goal") {
-            let last = self.sighting(who).filter(|s| s.at.place == place);
-            // Once he saw the hero he comes to it, or heals by the stairs.
-            let post = || may("boss").filter(|_| last.is_none());
-            return Some(Aim::Nemesis(seen(who).or_else(post)));
+            // He may still stand where the hero saw him, as one does that sleeps or waits: an Archeologist who had seen him from afar
+            // looked for him everywhere else, for five minutes.
+            let last = self.sighting(who).filter(|s| s.at.place == place).map(|s| s.at.at);
+            let last = last.filter(|at| !self.legs.quest.searched.contains(at));
+            return Some(Aim::Nemesis(seen(who).or(last).or_else(|| may("boss"))));
         }
         if let Some(at) = seen(who) {
             return Some(Aim::Nemesis(Some(at)));
@@ -220,19 +221,34 @@ impl State {
             let far = || 160 + (1500 - known).max(0) / 5 + i64::from(h.at.dist(to)) / 4;
             cost.map_or_else(far, |cost| cost.min(160))
         };
+        // The map leaves it one of a few squares. To find that it is not the nearest brings the hero on, though the next is far: four
+        // corners had stood out for a Tourist, and none of his copies went and looked into the first.
+        let here = self.level();
+        let shown = |to: Square| {
+            let stairs = here.is_some_and(|l| l.stairs.iter().any(|w| w.at == to));
+            stairs || self.monster_at(to).is_some() || self.portal_here() == Some(to)
+        };
+        let off = |thing: &str, to: Square| {
+            let others = if shown(to) {
+                0
+            } else {
+                self.may(thing).iter().filter(|at| **at != to).count()
+            };
+            off(to) + 160 * others as i64
+        };
         let stage = match aim {
             Some(Aim::Leader(None)) => 300 + known.min(1500) / 3,
-            Some(Aim::Leader(Some(to))) => 1000 - 10 * off(to),
+            Some(Aim::Leader(Some(to))) => 1000 - 10 * off("leader", to),
             Some(Aim::Siege(_)) => 500,
             Some(Aim::Look(false)) => 1500 + known.min(1500) / 3,
             Some(Aim::Dig) => 2000,
-            Some(Aim::Down(to)) => 3000 - 10 * off(to),
-            Some(Aim::Nemesis(None)) => 2200 + known.min(1500) / 5,
-            Some(Aim::Nemesis(Some(to))) => 3000 - 6 * off(to),
+            Some(Aim::Down(to)) => 3000 - 10 * off("down", to),
+            Some(Aim::Nemesis(None)) => 2500 + known.min(1500) / 3,
+            Some(Aim::Nemesis(Some(to))) => 3000 - 6 * off("boss", to),
             Some(Aim::Bell) => 3900,
             Some(Aim::Look(true)) => known.min(1500) / 3,
-            Some(Aim::Up(to)) => 2000 - 10 * off(to),
-            Some(Aim::Portal(to)) => 3000 - 10 * to.map_or(100, off),
+            Some(Aim::Up(to)) => 2000 - 10 * off("up", to),
+            Some(Aim::Portal(to)) => 3000 - 10 * to.map_or(100, |to| off("portal", to)),
             None => 0,
         };
         stage + LEVEL * if leaves { 19 - level } else { level }
@@ -323,7 +339,7 @@ impl State {
     }
 
     /// Whether only one that flies comes to what it is after, as over the Healer's water and Lord Surtur's lava.
-    fn wants_wings(&self) -> bool {
+    pub(super) fn wants_wings(&self) -> bool {
         let to = match self.aim() {
             Some(
                 Aim::Down(to) | Aim::Up(to) | Aim::Leader(Some(to)) | Aim::Portal(Some(to)) | Aim::Nemesis(Some(to)),
@@ -788,7 +804,8 @@ async fn step(
     }
     // Who is not where the map has him is somewhere else.
     if let Aim::Leader(Some(to)) | Aim::Nemesis(Some(to)) = aim
-        && to.dist(c.state.hero.at) <= 1
+        && (to.dist(c.state.hero.at) <= 1
+            || c.state.clear_to(to) && c.state.view.map().is_some_and(|m| m.at(to) == '.'))
         && c.state.monster_at(to).is_none()
     {
         c.state.legs.quest.searched.push(to);
