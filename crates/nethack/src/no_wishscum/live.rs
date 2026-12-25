@@ -19,7 +19,6 @@ use crate::map::route::Reach;
 use crate::moves::{back, beside, mend, steady, take_stairs, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::proto::reply::Monster;
 use crate::state::{Item, State};
 use crate::text::{Conditions, Hunger, Load};
 
@@ -103,12 +102,11 @@ impl State {
     pub fn value(&self, from: &State) -> i64 {
         let h = &self.hero;
         let hp = 100 * i64::from(h.hp) / i64::from(h.hp_max.max(1));
-        // Ground counts on the level it stood on alone: copies went up two levels to one that was well known, for the sake of that, and
-        // the hero down again, for 250 seconds.
-        let stays = h.place == from.hero.place;
-        let ground = if stays { self.mapped() - from.mapped() } else { 0 };
-        let shows = |s: &State| s.level().is_some_and(|l| l.way(false).is_some());
-        let down = i64::from(stays && shows(self) && !shows(from));
+        // Another level that it knew has nothing new for it: copies went up two levels to one that was well known, for the sake of that,
+        // and the hero down again, for 250 seconds.
+        let known = h.place != from.hero.place && from.dungeon.level(h.place).is_some();
+        let ground = if known { 0 } else { self.mapped() - from.mapped() };
+        let down = i64::from(!known && self.level().is_some_and(|l| l.way(false).is_some()));
         // Past the level that is asked of it armor does more for it than another.
         let (asked, more) = (
             self.grown().min(100 * i64::from(XL)),
@@ -658,11 +656,8 @@ impl State {
         const ROUNDS: i32 = 4;
         let h = &self.hero;
         let ill = h.polymorphed || h.is(Conditions::ASTRAY) || h.is(Conditions::HELD) || h.is(Conditions::BLIND);
-        // A unicorn keeps its distance, and strikes who comes in line with it.
-        let shy = |m: &&Monster| m.class() == "UNICORN" && m.at.dist(h.at) > 1;
         let hits: i32 = self
             .foes_in(FAR)
-            .filter(|m| !shy(m))
             .map(|m| m.species.map_or(40, |s| i32::from(s.info().hit)))
             .sum();
         let clear = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
