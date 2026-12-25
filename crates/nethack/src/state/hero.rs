@@ -32,6 +32,9 @@ pub struct Hero {
     pub favor: Favor,
     /// Whether it wears another monster's form.
     pub polymorphed: bool,
+    /// The form it chose, if it is in one, whose hands do all that its own do. It does not count as `polymorphed` then.
+    #[serde(default)]
+    pub form: Option<Form>,
     /// Whether it has caught lycanthropy, which a prayer or holy water lifts.
     pub lycanthrope: bool,
     pub alignment: Alignment,
@@ -137,6 +140,35 @@ impl Prop {
     }
 }
 
+/// The bodies it chooses, all of a man's size, so that its armor stays on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Form {
+    /// The hardest to kill: 25 levels, and armor counts from -6. It is slow and weak.
+    Lich,
+    /// It flies, and its blows drain. It has half the HP of a lich, and armor counts from 0.
+    Vampire,
+}
+
+impl Form {
+    pub const ALL: [Form; 2] = [Form::Lich, Form::Vampire];
+
+    /// What to ask for.
+    pub fn name(self) -> &'static str {
+        match self {
+            Form::Lich => "arch-lich",
+            Form::Vampire => "vampire lord",
+        }
+    }
+
+    /// How the status line begins to call it.
+    pub fn title(self) -> &'static str {
+        match self {
+            Form::Lich => " the Arch-lich",
+            Form::Vampire => " the Vampire L",
+        }
+    }
+}
+
 /// The game's own milestones (`you.h` achievements).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Deed {
@@ -169,6 +201,7 @@ impl Default for Hero {
             conditions: Conditions::default(),
             favor: Favor::default(),
             polymorphed: false,
+            form: None,
             lycanthrope: false,
             alignment: Alignment::Lawful,
             prayed: None,
@@ -215,11 +248,16 @@ impl Hero {
         self.feel(s.hp);
         self.hp_max = s.hp_max;
         self.ac = s.ac;
-        self.polymorphed = s.xl.is_none();
+        self.takes_form(s.xl.is_none());
         self.xl = s.xl.unwrap_or(self.xl);
         self.hunger = s.hunger;
         self.load = s.load;
         self.conditions = s.conditions;
+    }
+
+    pub(super) fn takes_form(&mut self, another: bool) {
+        self.form = self.form.filter(|_| another);
+        self.polymorphed = another && self.form.is_none();
     }
 
     pub(super) fn feel(&mut self, hp: i32) {

@@ -23,7 +23,9 @@ impl State {
         let place = self.hero.place;
         let above = Place::new(place.branch, place.level.saturating_sub(1));
         let hers = self.dungeon.level(above).is_some_and(|l| l.isles());
-        self.level().and_then(|l| l.up()).filter(|_| !hers)
+        // Those out of the Valley end before the Castle's moat, with all of the Castle to cross again.
+        let gate = place == Place::new(Branch::Gehennom, 1);
+        self.level().and_then(|l| l.up()).filter(|_| !hers && !gate)
     }
 
     /// Who stands about the hero, for the log.
@@ -42,6 +44,11 @@ impl State {
             .map(|m| m.species.map_or(20, |s| i64::from(s.info().hit)))
             .sum();
         (200 * hits / i64::from(self.hero.hp.max(1))).min(400)
+    }
+
+    /// Whether something strikes it that it does not see. A search shows where that stands.
+    pub fn beset(&self) -> bool {
+        self.hero.struck.is_some_and(|t| self.hero.turn <= t + 2) && !self.pressed(2)
     }
 
     fn loses(&self) -> bool {
@@ -315,7 +322,7 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
         .and_then(|i| i.letter);
     let Some(l) = own else { return Ok(false) };
     g.keys(format!("w{l}")).await?;
-    Ok(g.state.pack.wielded().is_some_and(|w| !w.kind.digs()))
+    Ok(g.state.pack.wielded().is_some_and(|w| w.letter == Some(l)))
 }
 
 /// Fights what stands beside the hero, and gets away from it when that goes badly.

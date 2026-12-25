@@ -11,6 +11,7 @@ use crate::moves::{mend, steady, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::state::{Bless, State};
+use crate::text::Hunger;
 
 pub const WRAITHS: Wish = Wish::stack(2, Bless::Cursed, Kind::SCR_GENOCIDE);
 
@@ -38,11 +39,36 @@ pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
     mend(g, 60).await?;
     // The game itself asks for the one wish: no copy sees what comes of it.
     g.keys(format!("z{wand}")).await?;
-    // With no charge left a zap wrests one only 1 time in 121.
-    g.state.found.spent |= g.state.view.messages.iter().any(|m| m.contains("othing happens"));
+    if g.state.view.messages.iter().any(|m| m.contains("othing happens")) {
+        wrest(g, wand).await?;
+    }
     tracing::info!(said = ?g.state.view.messages, asked = ?g.state.view.prompt, "a zap of the wand");
     steady(g).await?;
     Ok(true)
+}
+
+/// Wrests the last wish from a wand with no charge left, which a zap does 1 time in 121 (`zap.c` `zappable`). The game itself zaps
+/// on for it, a turn each, and no copy does.
+async fn wrest(g: &mut Game, wand: char) -> Result<(), Halt> {
+    const MOST: i64 = 700;
+    let begun = g.state.hero.turn;
+    while g.state.view.prompt.is_none() {
+        if g.state.hero.turn - begun > MOST || g.state.hero.hunger >= Hunger::Weak {
+            g.state.found.spent = true;
+            break;
+        }
+        if g.state.pressed(2) {
+            // It is held on to, for later.
+            return Ok(());
+        }
+        g.keys(format!("z{wand}")).await?;
+    }
+    tracing::info!(
+        turns = g.state.hero.turn - begun,
+        spent = g.state.found.spent,
+        "wrested the wand"
+    );
+    Ok(())
 }
 
 /// Reads the scroll and beats what comes, in copies first.

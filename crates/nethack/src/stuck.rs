@@ -8,6 +8,7 @@ use crate::data::Kind;
 use crate::geom::{Branch, Place};
 use crate::kit::Goal;
 use crate::moves::{follow, jump};
+use crate::no_wishscum::live;
 use crate::play::{Game, Halt, Stop};
 use crate::rules::Ask;
 use crate::state::{Bless, State};
@@ -87,12 +88,16 @@ impl State {
     }
 
     fn ask(&self, t: Try, beset: bool) -> Option<Ask> {
+        let own = self.ruleset.finds_gear;
         let beside = self.foes_in(1).find_map(|m| self.hero.at.toward(m.at));
         let (tool, input) = match t {
             Try::Flee if (beset || self.hurt()) && self.pressed(3) && self.flees() => ("flee", json!({})),
             Try::Flee => return None,
             Try::Heal if self.hurt() && !self.spent() => ("heal", json!({})),
             Try::Heal => return None,
+            // One in found gear fights in copies alone, and had better go on from a save than where all of them died.
+            Try::Fight if own => return None,
+            Try::Explore | Try::Search if own && self.pressed(2) => return None,
             // Hurt, it has tried what heals.
             Try::Fight => {
                 let hp = if self.hurt() { self.last() } else { self.floor() };
@@ -123,6 +128,10 @@ pub async fn flee(g: &mut Game) -> Result<(), Halt> {
 
 /// Leaves for a level beside this one. The leg that is stuck here comes back to another square of it, or goes round it.
 pub async fn away(g: &mut Game) -> Result<(), Halt> {
+    // A level of Gehennom won on foot is not given back.
+    if g.state.ruleset.finds_gear && g.state.in_gehennom() && !g.state.pack.relics().amulet {
+        return Box::pin(live::stretch(g)).await;
+    }
     let up = g.state.pack.relics().amulet || g.state.hero.place.level > 1;
     let stairs = g.state.level().and_then(|l| l.way(up)).map(|s| s.at);
     let climbed = match stairs {
