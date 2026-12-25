@@ -5,11 +5,11 @@ use super::live::shifted;
 use crate::copies::{Tried, Verdict};
 use crate::data::{Kind, Species};
 use crate::play::{Game, Halt};
-use crate::state::{Form, Item, State};
+use crate::state::{Bless, Form, Item, State};
 use crate::text::Conditions;
 
 /// What a scroll that it writes takes at the most (`write.c` `cost`).
-fn costs(kind: Kind) -> u8 {
+pub fn costs(kind: Kind) -> u8 {
     match kind {
         Kind::SCR_MAGIC_MAPPING | Kind::SCR_GOLD_DETECTION | Kind::SCR_FIRE => 8,
         Kind::SCR_CONFUSE_MONSTER => 12,
@@ -19,25 +19,37 @@ fn costs(kind: Kind) -> u8 {
     }
 }
 
+/// Whether a scroll does its work with a curse on it, as all have that a cursed marker writes.
+fn serves(kind: Kind) -> bool {
+    !matches!(
+        kind,
+        Kind::SCR_GENOCIDE | Kind::SCR_CHARGING | Kind::SCR_TAMING | Kind::SCR_REMOVE_CURSE | Kind::SCR_CONFUSE_MONSTER
+    )
+}
+
 impl State {
     /// The scrolls it holds that are blank, and it can get at.
     pub fn blanks(&self) -> u32 {
         self.pack.items.iter().filter(|i| i.blank()).map(|i| i.count).sum()
     }
 
-    /// The marker and the scroll it can write one of a kind with.
-    fn pen(&self, kind: Kind) -> Option<(char, char)> {
+    /// The marker and the scroll it can write one of a kind with, the `nth` of those that are not known to be cursed.
+    fn pen(&self, kind: Kind, nth: usize) -> Option<(char, char)> {
         let s = self;
         let hands = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
         let sees = !s.hero.is(Conditions(Conditions::ASTRAY.0 | Conditions::BLIND.0));
         let inked = s.found.dry.is_none_or(|dry| costs(kind) < dry) && !s.found.unwritten.contains(&kind);
-        let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER)?.letter?;
-        let paper = s.pack.items.iter().filter(|i| i.blank()).min_by_key(|i| i.cursed())?;
+        let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER)?;
+        let pen = pen.letter.filter(|_| !pen.cursed() || serves(kind))?;
+        let blanks = s.pack.items.iter().filter(|i| i.blank());
+        let (cursed, sound): (Vec<&Item>, Vec<&Item>) = blanks.partition(|i| i.cursed());
+        let papers = if sound.is_empty() { cursed } else { sound };
+        let paper = papers.get(nth % papers.len().max(1))?;
         (hands && sees && inked).then_some((pen, paper.letter?))
     }
 
     pub fn writes(&self, kind: Kind) -> bool {
-        self.pen(kind).is_some()
+        self.pen(kind, 0).is_some()
     }
 }
 
@@ -47,15 +59,17 @@ impl Item {
     }
 }
 
-/// Writes a scroll of a kind. One that nobody has read is written 1 time in 15 (`write.c`), so copies try first. Says whether it did.
+/// How many copies write a scroll, and how many times over. One that nobody has read is written 1 time in 15 (`write.c`).
+const COPIES: usize = 64;
+const SETS: usize = 2;
+
+/// Writes a scroll of a kind, in copies first. Says whether it did.
 pub async fn write(g: &mut Game, kind: Kind) -> Result<bool, Halt> {
-    const COPIES: usize = 64;
-    const SETS: usize = 2;
     if !g.state.writes(kind) {
         return Ok(false);
     }
     if g.copy {
-        return Ok(scribe(g, kind).await?.is_some());
+        return Ok(scribe(g, kind, 0).await?.is_some());
     }
     let mut said = Vec::new();
     let mut best = None;
@@ -64,7 +78,7 @@ pub async fn write(g: &mut Game, kind: Kind) -> Result<bool, Halt> {
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
-                scribe(c, kind).await
+                scribe(c, kind, 0).await
             })
         });
         let judge = |t: &Tried<Option<char>>| match t.out {
@@ -80,13 +94,7 @@ pub async fn write(g: &mut Game, kind: Kind) -> Result<bool, Halt> {
         }
     }
     let Some(best) = best else {
-        // With bad Luck one that nobody has read is written 1 time in 570, whatever the ink.
-        if said.iter().any(|m| m.contains("dry") || m.contains("dries out")) {
-            g.state.found.dry = Some(costs(kind));
-        } else if said.iter().any(|m| m.contains("know how to write")) {
-            g.state.found.unwritten.push(kind);
-        }
-        tracing::info!(%kind, ?said, "no copy wrote the scroll");
+        unwritten(g, kind, &said);
         return Ok(false);
     };
     let letter = best.out.ok().flatten();
@@ -96,40 +104,116 @@ pub async fn write(g: &mut Game, kind: Kind) -> Result<bool, Halt> {
     Ok(true)
 }
 
-/// Reads the minotaurs out of the world, by a scroll of genocide that it holds or writes: they ended one line in three between the Castle
-/// and Vlad. A blessed one takes the giants with them. Says whether it read.
-pub async fn purge(g: &mut Game) -> Result<bool, Halt> {
-    let scroll = |s: &State| {
-        s.pack
-            .find(|i| i.kind == Kind::SCR_GENOCIDE && !i.cursed())
-            .and_then(|i| i.letter)
-    };
-    // With the Candelabrum it leaps past the mazes, and that takes the ink.
-    let leaps = g.state.pack.relics().candelabrum;
-    if leaps || g.copy || g.state.hero.genocided.contains(&Species::MINOTAUR) || g.state.view.prompt.is_some() {
-        return Ok(false);
+/// Notes why no copy wrote a scroll of a kind.
+fn unwritten(g: &mut Game, kind: Kind, said: &[String]) {
+    // With bad Luck one that nobody has read is written 1 time in 570, whatever the ink.
+    if said.iter().any(|m| m.contains("dry") || m.contains("dries out")) {
+        g.state.found.dry = Some(costs(kind));
+    } else if said.iter().any(|m| m.contains("know how to write")) {
+        g.state.found.unwritten.push(kind);
     }
-    if scroll(&g.state).is_none() {
-        write(g, Kind::SCR_GENOCIDE).await?;
-    }
-    let Some(l) = scroll(&g.state).filter(|_| !g.state.hero.is(Conditions(Conditions::ASTRAY.0 | Conditions::BLIND.0)))
-    else {
-        return Ok(false);
-    };
-    g.keys(format!("r{l}")).await?;
-    if !g.answer("class of monsters", r"H\r").await? {
-        g.answer("type of monster", r"minotaur\r").await?;
-    }
-    if g.state.view.prompt.is_some() {
-        g.keys(r"\e").await?;
-    }
-    tracing::info!(said = ?g.state.view.messages, gone = ?g.state.hero.genocided, "read a scroll of genocide");
-    Ok(true)
+    tracing::info!(%kind, ?said, "no copy wrote the scroll");
 }
 
-/// Its letter, once it is written.
-async fn scribe(c: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
-    let Some((pen, paper)) = c.state.pen(kind) else {
+/// Reads the minotaurs out of the world, by a scroll of genocide that it holds or writes: they ended one line in three between the Castle
+/// and Vlad. A blessed one takes the giants with them. A cursed one sends some in, and so does what is written on cursed paper: a Knight read
+/// 567 such and died of them 767 times. So copies read first, each what it wrote on another paper. Says whether it read.
+pub async fn purge(g: &mut Game) -> Result<bool, Halt> {
+    const KIND: Kind = Kind::SCR_GENOCIDE;
+    let gone = |s: &State| s.hero.genocided.contains(&Species::MINOTAUR);
+    // With the Candelabrum it leaps past the mazes, and that takes the ink.
+    let leaps = g.state.pack.relics().candelabrum;
+    let astray = g.state.hero.is(Conditions(Conditions::ASTRAY.0 | Conditions::BLIND.0));
+    if leaps || g.copy || gone(&g.state) || g.state.view.prompt.is_some() || astray {
+        return Ok(false);
+    }
+    let held = g
+        .state
+        .pack
+        .find(|i| i.kind == KIND && !i.cursed())
+        .and_then(|i| i.letter);
+    // On cursed paper alone it would send in more.
+    if held.is_none() && !(g.state.writes(KIND) && g.state.pack.items.iter().any(|i| i.blank() && !i.cursed())) {
+        return Ok(false);
+    }
+    let (mut said, mut cursed) = (Vec::new(), Vec::new());
+    let mut best = None;
+    let (sets, count) = if held.is_some() { (1, 4) } else { (SETS, COPIES) };
+    for n in (0..sets).map(|n| n * count) {
+        let set = g.copies_from(n, count, "a scroll", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                let written = if held.is_none() {
+                    scribe(c, KIND, i).await?
+                } else {
+                    held
+                };
+                if let Some(l) = written {
+                    wipe(c, l).await?;
+                }
+                Ok(written.is_some())
+            })
+        });
+        let judge = |t: &Tried<bool>| match t.out {
+            Ok(true) if !t.died() && gone(&t.state) => Verdict::Take,
+            Ok(true) if t.state.view.messages.iter().any(|m| m.contains("Sent in")) => {
+                cursed.push(t.index);
+                Verdict::Never
+            }
+            _ => {
+                said.clone_from(&t.state.view.messages);
+                Verdict::Never
+            }
+        };
+        best = set.best(judge).await;
+        if best.is_some() {
+            break;
+        }
+    }
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+        tracing::info!(said = ?g.state.view.messages, gone = ?g.state.hero.genocided, "read a scroll of genocide");
+        return Ok(true);
+    }
+    let paper = |i: &usize| held.or_else(|| g.state.pen(KIND, *i).map(|(_, paper)| paper));
+    let mut bad: Vec<char> = cursed.iter().filter_map(paper).collect();
+    bad.sort_unstable();
+    bad.dedup();
+    // It is not each of several papers that is cursed, but what wrote on them.
+    let pen = bad.len() > 1;
+    tracing::info!(?bad, pen, "no copy read the minotaurs out of the world");
+    if bad.is_empty() && held.is_none() {
+        unwritten(g, KIND, &said);
+    }
+    g.state.pack.learn(|i| {
+        let is = if pen {
+            i.kind == Kind::MAGIC_MARKER
+        } else {
+            i.letter.is_some_and(|l| bad.contains(&l))
+        };
+        if is {
+            i.bless = Bless::Cursed;
+        }
+    });
+    Ok(false)
+}
+
+/// Reads a scroll of genocide.
+async fn wipe(c: &mut Game, scroll: char) -> Result<(), Halt> {
+    c.keys(format!("r{scroll}")).await?;
+    if !c.answer("class of monsters", r"H\r").await? {
+        c.answer("type of monster", r"minotaur\r").await?;
+    }
+    if c.state.view.prompt.is_some() {
+        c.keys(r"\e").await?;
+    }
+    Ok(())
+}
+
+/// The letter of a scroll, once it is written on the `nth` paper.
+async fn scribe(c: &mut Game, kind: Kind, nth: usize) -> Result<Option<char>, Halt> {
+    let Some((pen, paper)) = c.state.pen(kind, nth) else {
         return Ok(None);
     };
     let had: Vec<(u32, u32)> = c.state.pack.items.iter().map(|i| (i.id, i.count)).collect();
@@ -151,9 +235,17 @@ async fn scribe(c: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
 
 /// It knows what it wrote, whatever the look of it.
 fn learn(g: &mut Game, letter: Option<char>, kind: Kind) {
+    let cursed = g
+        .state
+        .pack
+        .find(|i| i.kind == Kind::MAGIC_MARKER)
+        .is_some_and(Item::cursed);
     g.state.pack.learn(|i| {
         if letter.is_some() && i.letter == letter {
             i.kind = kind;
+            if cursed {
+                i.bless = Bless::Cursed;
+            }
         }
     });
 }
