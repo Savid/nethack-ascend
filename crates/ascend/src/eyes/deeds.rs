@@ -68,7 +68,7 @@ impl Deeds {
             self.reach(AMULET);
         }
         self.skilled |= has("more confident in your") || has("You are now more skilled") || has("now most skilled");
-        // The attributes do not say it, and its ring's "body seems to unfade" is the only word that it ended.
+        // The attributes do not say it. The ring ends it with other words than time does.
         const GONE: [&str; 6] = [
             "can't see yourself",
             "cannot see yourself",
@@ -77,8 +77,13 @@ impl Deeds {
             "feel transparent",
             "feel rather airy",
         ];
-        self.invisible = (self.invisible || GONE.iter().any(|w| has(w)))
-            && !["body seems to unfade", "you can see yourself"].iter().any(|w| has(w));
+        const BACK: [&str; 4] = [
+            "body seems to unfade",
+            "you can see yourself",
+            "no longer invisible",
+            "no longer see through yourself",
+        ];
+        self.invisible = (self.invisible || GONE.iter().any(|w| has(w))) && !BACK.iter().any(|w| has(w));
     }
 
     fn reach(&mut self, deed: i8) {

@@ -13,7 +13,7 @@ use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, CELLS, Dir, Place, Spot, Square};
 use crate::guard::Refusal;
 use crate::kit::{Goal, XL};
-use crate::legs::{quest, stock};
+use crate::legs::{lose, quest, stock};
 use crate::look;
 use crate::map::route::{Reach, Way, drowns, route};
 use crate::map::{Door, Terrain};
@@ -99,7 +99,18 @@ impl State {
     pub(super) fn duels(&self) -> bool {
         let last = self.dungeon.bottom(Branch::Quest) == Some(self.hero.place);
         let goal = || self.level().is_some_and(|l| l.special.ends_with("-goal"));
-        self.in_branch(Branch::Quest) && !self.homeward() && (last || goal())
+        let fled = || self.fled_to() == Some(self.hero.place.level);
+        self.in_branch(Branch::Quest) && !self.homeward() && (last || goal() || fled())
+    }
+
+    /// The level above his own that the nemesis went to when he was hurt. Nothing moves on a level that the hero is not on: a Caveman whose
+    /// dragon had gone up beside him looked for it on the last level for 9,000 turns.
+    fn fled_to(&self) -> Option<u8> {
+        let last = self.dungeon.bottom(Branch::Quest)?.level;
+        let his = self.sighting(self.foe())?;
+        let there = his.at.place.branch == Branch::Quest && his.at.place.level < last;
+        let missed = self.legs.quest.missed.is_some_and(|t| his.turn <= t);
+        (there && !missed && self.bell_spot().is_none()).then_some(his.at.place.level)
     }
 
     fn is_out(&self) -> bool {
@@ -146,6 +157,10 @@ impl State {
         let fell = self.legs.holder(BELL).is_some_and(|h| h.dead);
         if fell || who == role.nemesis && self.killed(who).is_some() {
             return Some(Aim::Bell);
+        }
+        if self.fled_to().is_some_and(|to| to < place.level) {
+            let up = self.soonest(level.ups()).or_else(|| may("up"));
+            return Some(up.map_or(Aim::Look(true), Aim::Up));
         }
         if self.duels() {
             return Some(Aim::Nemesis(seen(who).or_else(|| last(who)).or_else(|| may("boss"))));
@@ -214,15 +229,19 @@ impl State {
         const LEVEL: i64 = 4000;
         const FLED: i64 = 150;
         let leaves = self.homeward();
-        let level = i64::from(self.hero.place.level);
         if !self.in_branch(Branch::Quest) {
             return if leaves { 20 * LEVEL } else { base - 2 * FLED };
         }
-        if !leaves && self.hero.place.level < deepest {
-            // The nemesis is followed to where he heals.
-            let his = self.sees(self.foe(), 9);
-            return if his { base + FLED } else { base - FLED };
+        // He goes up to heal, and may fall there.
+        let own = self.hero.place.level;
+        let bell = self.bell_spot().filter(|_| !leaves);
+        let after = !leaves && (bell.is_some() || self.fled_to().is_some_and(|to| to <= own));
+        if !after && !leaves && own < deepest {
+            return base - FLED;
         }
+        let last = self.dungeon.bottom(Branch::Quest).filter(|_| after);
+        let level = i64::from(last.map_or(own, |p| p.level));
+        let apart = bell.map_or(0, |s| i64::from(s.place.level.abs_diff(own)));
         let h = &self.hero;
         let (aim, near) = (
             self.aim(),
@@ -267,7 +286,7 @@ impl State {
             Some(Aim::Nemesis(None)) => 2500 + known.min(1500) / 3,
             Some(Aim::Nemesis(Some(to))) => 3000 - 6 * off("boss", to),
             Some(Aim::Bell) if self.sunk() => -LEVEL,
-            Some(Aim::Bell) => 4500 - 6 * self.bell_at().map_or(100, |to| off("bell", to)),
+            Some(Aim::Bell) => 4500 - 6 * self.bell_at().map_or(200 * apart, |to| off("bell", to)),
             Some(Aim::Look(true)) => known.min(1500) / 3,
             Some(Aim::Up(to)) => 2000 - 10 * off("up", to),
             Some(Aim::Pile(to)) => 1500 - 5 * off("pile", to),
@@ -337,16 +356,21 @@ impl State {
 
     /// Where the Bell lies on this level: where he fell who had it. The Cyclops fell on another island of his level than his Healer stood on.
     fn bell_at(&self) -> Option<Square> {
+        self.bell_spot()
+            .filter(|at| at.place == self.hero.place)
+            .map(|at| at.at)
+    }
+
+    fn bell_spot(&self) -> Option<Spot> {
         let holder = self.legs.holder(BELL).filter(|h| h.dead).map(|h| h.at);
-        let at = holder.or_else(|| self.fell(self.hero.role.info().nemesis))?;
-        (at.place == self.hero.place).then_some(at.at)
+        holder.or_else(|| self.fell(self.hero.role.info().nemesis))
     }
 
     /// Whether the Bell lies in lava or deep water, where nobody takes it from: Nalzok fell so, and his Priest looked for it till the line was
     /// given up.
     fn sunk(&self) -> bool {
-        let under = |at| self.level().is_some_and(|l| drowns(l.terrain(at)));
-        !self.pack.holds(BELL) && self.bell_at().is_some_and(under)
+        let under = |s: Spot| self.dungeon.level(s.place).is_some_and(|l| drowns(l.terrain(s.at)));
+        !self.pack.holds(BELL) && self.bell_spot().is_some_and(under)
     }
 
     /// The keys that put it down elsewhere on its level, where no known way leads on. The stairs of the Wizard's third level lie within five
@@ -435,9 +459,11 @@ impl State {
     }
 
     /// The charges that its way out takes: only a xorn comes from there to the Rogue's stairs up, and only one that flies over the moat round
-    /// the Wizard's.
+    /// the Wizard's. Who leapt in leaps out again.
     fn fare(&self) -> u32 {
-        u32::from(matches!(self.hero.role, Role::Rogue | Role::Wizard))
+        let above = Place::new(Branch::Quest, self.hero.place.level - 1);
+        let leapt = self.duels() && self.dungeon.level(above).is_none() && self.bears_back();
+        u32::from(leapt || matches!(self.hero.role, Role::Rogue | Role::Wizard))
     }
 
     /// Whether a purple worm swallows its nemesis: not a dragon, nor a giant.
@@ -528,7 +554,7 @@ impl State {
 
     /// The wand of polymorph it holds and the line to the nemesis, while he is himself. One that `strains` takes an empty wand, too: one zap in
     /// 121 has a charge more, and where nothing happens the direction is a blow at him.
-    fn changes(&self, strains: bool) -> Option<(char, Dir)> {
+    fn reshapes(&self, strains: bool) -> Option<(char, Dir)> {
         const FAR: u8 = 7;
         let last = self.fare() as i16;
         let wand = |i: &crate::state::Item| i.kind == Kind::WAN_POLYMORPH && (i.spe > last || strains && i.spe == 0);
@@ -580,6 +606,10 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     let Some(aim) = g.state.aim() else {
         return Err(Stop::NoWay("the Quest's next goal".to_owned()).into());
     };
+    if g.state.sunk() {
+        g.state.hunts(BELL);
+        return Err(lose(g, BELL));
+    }
     if let Aim::Down(at) = aim
         && g.state.hero.at == at
         && !g.state.hero.below(READY)
@@ -589,6 +619,12 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
             g.state.found.sham.push(Spot { place, at });
         }
         return went;
+    }
+    // Where he went up to he is no more.
+    if aim == Aim::Nemesis(None) && g.state.fled_to().is_some() && g.state.found.slow >= 2 {
+        g.state.legs.quest.missed = g.state.sighting(g.state.foe()).map(|s| s.turn);
+        g.state.found.slow = 0;
+        return Ok(());
     }
     if matches!(aim, Aim::Pile(_)) && g.state.found.slow >= SLOW {
         g.state.legs.quest.pile = None;
@@ -681,7 +717,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     let until = g.clock.now() + long;
     let base = from.stage(place.level, 0);
     // A fight with the nemesis is over in some turns, and each of them is chosen from many.
-    let duel = !from.homeward() && from.sees(from.foe(), 3);
+    let duel = !from.homeward() && from.sees(from.foe(), 3) && from.found.slow < SLOW;
     let (copies, turns) = if duel { (DUELISTS, 12) } else { (COPIES, TURNS) };
     let set = g.copies(copies, "the Quest", move |i, c| {
         Box::pin(async move {
@@ -828,7 +864,7 @@ async fn transform(g: &mut Game) -> Result<bool, Halt> {
                 return Ok(shape::swallow(c, him, BELL, i % 4 != 2).await? || done(&c.state));
             }
             for _ in 0..STEPS {
-                if let Some((l, dir)) = c.state.changes(false) {
+                if let Some((l, dir)) = c.state.reshapes(false) {
                     c.keys(format!("z{l}{}", dir.key())).await?;
                     if done(&c.state) {
                         return Ok(true);
@@ -1032,7 +1068,7 @@ async fn step(
     }
     // Most of what he may turn into is weaker than he, and it falls with the Bell.
     if i % 4 != 3
-        && let Some((l, dir)) = c.state.changes(i % 4 == 2)
+        && let Some((l, dir)) = c.state.reshapes(i % 4 == 2)
     {
         c.keys(format!("z{l}{}", dir.key())).await?;
         return none;
@@ -1128,8 +1164,12 @@ async fn step(
         clear_head(c).await?;
         return take_portal(c).await.map(|()| Left::Nothing);
     }
-    // Back from where it fled to.
-    if c.state.hero.place.level < begun.level && !c.state.homeward() {
+    // Back from where it fled to, unless the nemesis fell there. A Knight beat him by the stairs above, and went down again without the Bell.
+    if c.state.hero.place.level < begun.level
+        && !c.state.homeward()
+        && c.state.bell_spot().is_none()
+        && !c.state.duels()
+    {
         if mind.falls && c.state.digs_here() {
             stock::dig(c).await?;
             return none;

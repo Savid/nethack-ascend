@@ -11,6 +11,7 @@ use rand::seq::IndexedRandom;
 
 use super::canvas::{Canvas, Shades};
 use super::story::{COLS, ROWS, Story};
+use super::words::without;
 use super::{ink, moments};
 
 pub trait Theme: Send {
@@ -135,13 +136,14 @@ impl Painter {
     }
 
     /// Says for a while which theme this is, and the key for the next. That a game is shown slowly, and the key to show it faster, stands
-    /// there for as long as it is.
+    /// there for as long as it is, and so does what the hero swore off.
     pub fn hint(&self, story: &Story, c: &mut Canvas) {
         const STANDS: f64 = 3.0;
         let slow = !story.hero.rules.copies && story.over().is_none();
         let since = self.before.as_ref().map_or(0.0, |(_, since)| *since).max(self.speed.1);
         let begins = story.now - since <= STANDS;
-        if !(begins || slow) || !fits(c.w, c.h) {
+        let sworn = story.hero.sworn;
+        if !(begins || slow || !sworn.is_empty()) || !fits(c.w, c.h) {
             return;
         }
         let (mut name, mut keys) = (String::new(), String::new());
@@ -163,8 +165,14 @@ impl Painter {
             // Which ascend this is stands there as it begins.
             keys += &format!(" ascend {} ", env!("CARGO_PKG_VERSION"));
         }
-        let x = c.w - 1 - name.len() - keys.len();
-        let at = c.bold(x, c.h - 1, &name, ink::TEXT);
+        let left = c.w.saturating_sub(name.len() + keys.len() + 6);
+        let mut without = without(sworn, left);
+        if !without.is_empty() {
+            without = format!(" {without} ");
+        }
+        let x = c.w - 1 - without.len() - name.len() - keys.len();
+        let at = c.text(x, c.h - 1, &without, ink::GAME);
+        let at = c.bold(at, c.h - 1, &name, ink::TEXT);
         c.text(at, c.h - 1, &keys, ink::SOFT);
         (x..c.w - 1).for_each(|x| c.at(x, c.h - 1).into_iter().for_each(|cell| cell.ground = ink::LINE));
     }

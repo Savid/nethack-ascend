@@ -7,6 +7,7 @@ use std::sync::Arc;
 use futures::future::BoxFuture;
 use futures::{FutureExt, StreamExt};
 
+use crate::conduct::{Conduct, body};
 use crate::copies::Tried;
 use crate::data::{Class, Kind, Species};
 use crate::fight::fight;
@@ -42,6 +43,9 @@ impl State {
     /// The HP under which the hero heals or leaves before it does anything else. The potions left in Gehennom must last to
     /// the Sanctum; with the Amulet there is nothing to save them for.
     pub fn low(&self) -> i32 {
+        if self.hero.spends_body() {
+            return 0;
+        }
         let thrifty = self.in_gehennom() && !self.pack.relics().amulet;
         self.hero.hp_max * if thrifty { 34 } else { 50 } / 100
     }
@@ -87,17 +91,18 @@ impl State {
     }
 
     /// The wand that rids it of what stands beside it and may not be struck, and the way to zap it: the last Wizard, who would
-    /// come back awake, and a green slime with no fire to burn its touch off by.
+    /// come back awake, a green slime with no fire to burn its touch off by, and a cockatrice before a hero who strikes with bare hands.
     fn wards_off(&self) -> Option<(Kind, Dir)> {
         let barred = |m: &&Monster| {
             let why = guard::strikes(self, m, true);
             matches!(why, Some(Refusal::StrikesLastWizard | Refusal::TouchesSlime))
+                || why == Some(Refusal::TouchesCockatrice) && self.swore(Conduct::Weaponless)
         };
         let foe = self.foes_in(1).find(barred)?;
-        let slime = foe.is(&[Species::GREEN_SLIME]);
+        let deadly = !foe.is(&[Species::WIZARD_OF_YENDOR]);
         let wand = [Kind::WAN_TELEPORTATION, Kind::WAN_DEATH]
             .into_iter()
-            .take(if slime { 2 } else { 1 })
+            .take(if deadly { 2 } else { 1 })
             .find(|k| self.pack.charges(*k) > 0)?;
         Some((wand, self.hero.at.toward(foe.at)?))
     }
@@ -574,7 +579,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
 
 async fn settle(g: &mut Game) -> Result<(), Halt> {
     // Blind or stunned beside the Quest's nemesis, a line walked on under his blade.
-    let mut cures = 4;
+    let (mut cures, mut bodies) = (4, 3);
     for _ in 0..12 {
         // A potion drunk for what it is may let a djinni out too.
         if asked(&g.state)
@@ -612,6 +617,11 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
             continue;
         }
         if climb(g).await? {
+            continue;
+        }
+        // One came out of the portal to the Quest in her own body, too dizzy to take another, and bled for it.
+        if bodies > 0 && body::ready(g).await? {
+            bodies -= 1;
             continue;
         }
         // What it would drink is in the bag it cannot open.
@@ -993,12 +1003,13 @@ pub async fn heal(g: &mut Game) -> Result<(), Halt> {
     }
     // A Monk drank three weak potions among Master Kaen's xorns, for 20 HP each, with 11 of full healing in the bag. Each time
     // the bag is opened costs a turn too.
-    const FULL: u32 = 4;
+    // On the Plane of Water what is not in its sack is soon water.
+    let full_out = if g.state.at_special("water") { 1 } else { 4 };
     let full = |i: &Item| i.kind == Kind::POT_FULL_HEALING && !i.cursed();
     let letter = match g.state.pack.find(full).and_then(|i| i.letter) {
         Some(l) => Some(l),
         // Under too much to open the bag, what is at hand is left.
-        None => match take_out(g, full, FULL).await {
+        None => match take_out(g, full, full_out).await {
             Err(Halt::Stopped(_)) => None,
             out => out?,
         },
@@ -1146,6 +1157,12 @@ pub async fn take_out(g: &mut Game, is: impl Fn(&Item) -> bool, count: u32) -> R
     };
     let before = held(&g.state);
     g.keys(format!(r"{n}{key}\r")).await?;
+    const TROUBLE: &str = " removing ";
+    // "You have much trouble removing 4 potions of full healing. Continue?" One so laden left it open, and took the bag out again for each
+    // potion till she was dead, with 30 of them in it.
+    if g.state.view.prompt.as_deref().is_some_and(|p| p.contains(TROUBLE)) {
+        g.answer(TROUBLE, "y").await?;
+    }
     Ok(held(&g.state)
         .into_iter()
         .find(|h| !before.contains(h))
@@ -1219,7 +1236,9 @@ async fn slip_on(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
     if let (Some(a), Some(b)) = (on(Worn::LEFT_RING), on(Worn::RIGHT_RING)) {
         // Ixoth had made himself invisible, and a Knight that took off what showed him fought "it" for 900 turns.
         let hunts = g.state.in_branch(Branch::Quest) && g.state.killed(g.state.hero.role.info().nemesis).is_none();
+        let fasts = g.state.fasts().map(|w| w.wish.kind);
         let worth = |i: &Item| match i.kind {
+            k if fasts == Some(k) => 3,
             Kind::RIN_SEE_INVISIBLE | Kind::RIN_LEVITATION if hunts => 2,
             Kind::RIN_FREE_ACTION | Kind::RIN_LEVITATION => 1,
             _ => 0,
@@ -1240,16 +1259,12 @@ async fn slip_on(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
             return Err(Stop::Stuck(format!("taking a ring off for {kind}")).into());
         }
     }
-    // With both hands free the game asks which.
+    // With both hands free the game asks which. Another body has a foreclaw where a hero has a ring-finger.
+    const WHICH: &str = "Right or Left?";
     g.keys(format!("P{letter}")).await?;
-    if g.state
-        .view
-        .prompt
-        .as_deref()
-        .is_some_and(|p| p.contains("ring-finger"))
-    {
+    if g.state.view.prompt.as_deref().is_some_and(|p| p.contains(WHICH)) {
         let hand = if held(&g.state) { "l" } else { "r" };
-        g.answer("ring-finger", hand).await?;
+        g.answer(WHICH, hand).await?;
     }
     if g.state.pack.wearing(kind) {
         Ok(off)
@@ -1886,8 +1901,17 @@ pub async fn take_portal(g: &mut Game) -> Result<(), Halt> {
     let portal = look::trap(g, TrapKind::MagicPortal, "a magic portal").await?;
     // It takes a hero that steps onto it, not one it left there. A vortex on the other side swallowed one, and let it go upon the
     // portal, back to where it came from, eleven times.
-    for _ in 0..12 {
+    for n in 0..12 {
         off_portal(g).await?;
+        // A crowd puts who comes by it out beside it, and that square was taken for it. The real one was in sight, and a hero stepped to and
+        // fro on the other till her game was given up.
+        let level = g.state.level().map_or(&[][..], |l| &l.traps);
+        let all: Vec<Square> = level
+            .iter()
+            .filter(|t| t.kind == TrapKind::MagicPortal)
+            .map(|t| t.at)
+            .collect();
+        let portal = all.get(n / 3 % all.len().max(1)).copied().unwrap_or(portal);
         cross(g, portal, "the magic portal").await?;
         if g.state.hero.place != from {
             return Ok(());

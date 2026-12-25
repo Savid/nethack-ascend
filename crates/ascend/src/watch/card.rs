@@ -7,6 +7,7 @@ use super::canvas::{Canvas, Colours, Shades};
 use super::ink::{GROUND, TEXT};
 use super::parts::count;
 use super::story::Story;
+use super::words::never;
 
 /// How wide both pictures are.
 const W: usize = 80;
@@ -44,11 +45,12 @@ fn words(story: &Story, w: usize) -> Canvas {
         _ => format!("{who} got {way}."),
     };
     let texts = [
-        format!("NetHack, {how} in {:.1} seconds", story.time()),
-        what,
-        format!("Rules: {} ({})", rules.name, rules.means),
+        Some(format!("NetHack, {how} in {:.1} seconds", story.time())),
+        Some(what),
+        never(story, usize::MAX).map(|never| never + "."),
+        Some(format!("Rules: {} ({})", rules.name, rules.means)),
     ];
-    let lines: Vec<String> = texts.iter().flat_map(|text| wrapped(text, w)).collect();
+    let lines: Vec<String> = texts.iter().flatten().flat_map(|text| wrapped(text, w)).collect();
     let mut c = Canvas::new(w, lines.len(), TEXT, GROUND);
     for (y, line) in lines.iter().enumerate() {
         c.text(0, y, line, TEXT);
