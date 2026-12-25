@@ -368,8 +368,11 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
         // With it and a charge, heroes brought the Bell back in 28 of 58 games, and without in 2 of 51.
         _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
-        // Eight mazes lie before Vlad's Tower, and a pick takes 20 turns or so for each floor.
-        _ if !s.pack.relics().candelabrum && s.pack.charges(Kind::WAN_DIGGING) == 0 => DIG,
+        // Eight mazes lie before Vlad's Tower.
+        _ if !s.pack.relics().candelabrum && s.digger().is_none() && !s.pack.all().any(|i| s.digs_with(i)) => DIG,
+        // A tengu says where they take it: from Vlad to the Wizard, whom no real hero had come to through the mazes, and on to the square.
+        _ if !s.pack.relics().book && s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) < 2 => JUMPS,
+        _ if !s.pack.relics().candelabrum && s.digger().is_none() => DIG,
         // What the deep casts at a hero kills one that does not resist it.
         _ if !s.has(Prop::MagicResistance) => ARMOR,
         _ if !s.candled() => CANDLES,
