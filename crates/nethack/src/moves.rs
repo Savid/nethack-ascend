@@ -26,7 +26,7 @@ use crate::proto::reply::Monster;
 use crate::proto::request::{STEPS, WAIT};
 use crate::push::{HANDS, gloves, held, lift_curses, lifts, step, unburden, uncurse};
 use crate::state::foes::RAY;
-use crate::state::{Artifact, Bless, Item, Prop, State, Worn};
+use crate::state::{Artifact, Bless, Item, Pack, Prop, State, Worn};
 use crate::text::{Conditions, Hunger, Load, Said};
 
 /// The charges of its wand of digging that a hero with a pick keeps for the trees before a Ranger's leader and the rock of the Plane
@@ -1181,7 +1181,7 @@ async fn slip_on(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
             return Err(Stop::Stuck(format!("putting on {kind} under cursed gauntlets")).into());
         }
     }
-    let sound = |i: &Item| i.kind == kind && !i.cursed();
+    let sound = |i: &Item| i.kind == kind && (!i.cursed() || kind == Pack::STAYS);
     let letter = match g.state.pack.find(sound).and_then(|i| i.letter) {
         Some(l) => l,
         None => take_out(g, sound, 1)
