@@ -5,13 +5,16 @@ use super::live::shifted;
 use crate::copies::{Tried, Verdict};
 use crate::data::{Kind, Slot, Species};
 use crate::geom::Branch;
+use crate::kit::XL;
 use crate::moves::put_on;
 use crate::play::{Game, Halt};
 use crate::proto::Request;
 use crate::state::{Form, Item, State};
-use crate::text::Conditions;
+use crate::text::{Conditions, Hunger};
 
 const COPIES: usize = 12;
+/// Sets of 64 for one that has no choice: eight or so of the 280 monsters that a zap may make of it will do.
+const BLIND: usize = 4;
 /// Charges it keeps for when it is in need: one becomes the mind flayer that wakes the Wizard.
 const KEPT: u32 = 2;
 /// Sickness does nothing to this one, and to become it ends one that is there already.
@@ -21,11 +24,15 @@ const BURNS: &str = "salamander";
 const ILL: Conditions = Conditions(Conditions::SICK.0 | Conditions::SLIMED.0);
 
 impl State {
-    /// The wand that changes it, where it can say into what.
+    /// The wand that changes it.
     pub fn shifter(&self) -> Option<char> {
         let wand = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe > 0;
-        let steers = self.pack.ring(Kind::RIN_POLYMORPH_CONTROL);
-        self.pack.find(wand).filter(|_| steers).and_then(|i| i.letter)
+        self.pack.find(wand).and_then(|i| i.letter)
+    }
+
+    /// Whether it can say into what. With no such ring a zap makes it any monster, and many copies look for a body that is good for it.
+    pub fn chooses(&self) -> bool {
+        self.pack.ring(Kind::RIN_POLYMORPH_CONTROL)
     }
 
     /// Whether it goes through rock, where few come after it: it leaves what stands beside it and fights nothing.
@@ -39,7 +46,7 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     // Rock is the safest way through the Valley, whose walls no tool opens.
     let valley = s.dungeon.special("valley") == Some(s.hero.place) && !s.hero.is(ILL);
-    if valley && turn(g, Form::Xorn).await? {
+    if valley && s.chooses() && turn(g, Form::Xorn).await? {
         return Ok(true);
     }
     let s = &g.state;
@@ -60,21 +67,30 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     if s.shifter().is_none() || bound {
         return Ok(false);
     }
+    let chooses = s.chooses();
     if g.copy {
-        return zap(g, form).await;
+        return if chooses { zap(g, form).await } else { Ok(false) };
     }
-    let set = g.copies(COPIES, "another body", move |i, c| {
-        Box::pin(async move {
-            c.copy = true;
-            shifted(c, i).await?;
-            zap(c, form).await
-        })
-    });
+    let (sets, copies) = if chooses { (1, COPIES) } else { (BLIND, 64) };
     let judge = |t: &Tried<bool>| match t.out {
-        Ok(true) if !t.died() => Verdict::Worth(t.state.hero.hp.into()),
+        Ok(true) if !t.died() => Verdict::Worth(i64::from(t.state.hero.hp) - 5 * i64::from(t.state.hero.ac)),
         _ => Verdict::Never,
     };
-    let Some(best) = set.best(judge).await else {
+    let mut best = None;
+    for n in (0..sets).map(|n| n * copies) {
+        let set = g.copies_from(n, copies, "another body", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                zap(c, form).await
+            })
+        });
+        best = set.best(judge).await;
+        if best.is_some() {
+            break;
+        }
+    }
+    let Some(best) = best else {
         return Ok(false);
     };
     g.replay(best.log).await?;
@@ -139,12 +155,6 @@ async fn blast(c: &mut Game, foe: Species) -> Result<bool, Halt> {
 }
 
 async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
-    if !g.state.pack.wearing(Kind::RIN_POLYMORPH_CONTROL) {
-        match put_on(g, Kind::RIN_POLYMORPH_CONTROL).await {
-            Err(Halt::Stopped(_) | Halt::Refused(_)) => return Ok(false),
-            on => on?,
-        }
-    }
     if form == Form::Xorn {
         for slot in [Slot::Cloak, Slot::Suit] {
             let Some(l) = g.state.pack.armor(slot).and_then(|a| a.letter) else {
@@ -159,7 +169,33 @@ async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
             }
         }
     }
-    let steers = g.state.pack.wearing(Kind::RIN_POLYMORPH_CONTROL);
+    let ill = g.state.hero.is(ILL);
+    let body = match () {
+        _ if g.state.hero.is(Conditions::SLIMED) => BURNS,
+        _ if ill => CURED,
+        _ => form.name(),
+    };
+    if !become_a(g, body).await? {
+        return Ok(false);
+    }
+    let h = &g.state.hero;
+    let fits = |f: Form| f == form || form == Form::Lich && f != Form::Xorn;
+    Ok(if ill {
+        !h.is(ILL) && !h.polymorphed
+    } else {
+        h.form.is_some_and(fits)
+    })
+}
+
+/// Zaps itself and says what it is to be. Says whether it zapped.
+async fn become_a(g: &mut Game, body: &str) -> Result<bool, Halt> {
+    if g.state.chooses() && !g.state.pack.wearing(Kind::RIN_POLYMORPH_CONTROL) {
+        match put_on(g, Kind::RIN_POLYMORPH_CONTROL).await {
+            Err(Halt::Stopped(_) | Halt::Refused(_)) => return Ok(false),
+            on => on?,
+        }
+    }
+    let steers = g.state.pack.wearing(Kind::RIN_POLYMORPH_CONTROL) || !g.state.chooses();
     let Some(wand) = g.state.shifter().filter(|_| steers) else {
         return Ok(false);
     };
@@ -167,16 +203,47 @@ async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
         Err(Halt::Refused(_)) => return Ok(false),
         zapped => zapped?,
     }
-    let ill = g.state.hero.is(ILL);
-    let body = match () {
-        _ if g.state.hero.is(Conditions::SLIMED) => BURNS,
-        _ if ill => CURED,
-        _ => form.name(),
-    };
     g.answer("Become what kind of monster", format!(r"{body}\r")).await?;
     if g.state.view.prompt.is_some() || g.state.view.status.is_none() {
         g.keys(r"\e").await?;
     }
+    Ok(true)
+}
+
+/// Makes a hero whom the Quest's leader would send away, or one that starves, a new one of its own race, by the same wand: that is of two
+/// levels less to two more, and fed (`polyself.c` `newman`), and copies zap first. What its kills earn takes a hundred of them for as
+/// much. Says whether it became one.
+pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let xl = s.hero.xl;
+    let starves = s.hero.hunger >= Hunger::Weak && s.meal_here().is_none();
+    let small = xl < XL && s.quests() && s.hero.form.is_none() && !s.pressed(6);
+    if !starves && !small || s.shifter().is_none() || s.view.engulfed || s.view.prompt.is_some() {
+        return Ok(false);
+    }
+    let set = g.copies(64, "a new hero", |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            become_a(c, "human").await
+        })
+    });
+    let judge = |t: &Tried<bool>| match (&t.out, i64::from(t.state.hero.xl)) {
+        (Ok(true), to)
+            if !t.died()
+                && t.state.hero.form.is_none()
+                && !t.state.hero.polymorphed
+                && (to > xl.into() || starves && to == i64::from(xl)) =>
+        {
+            Verdict::Worth(1000 * to.min(XL.into()) + i64::from(t.state.hero.hp_max))
+        }
+        _ => Verdict::Never,
+    };
+    let Some(best) = set.best(judge).await else {
+        return Ok(false);
+    };
+    g.replay(best.log).await?;
     let h = &g.state.hero;
-    Ok(if ill { !h.is(ILL) } else { h.form == Some(form) })
+    tracing::info!(from = xl, to = h.xl, hp = h.hp, hp_max = h.hp_max, "a new hero");
+    Ok(true)
 }

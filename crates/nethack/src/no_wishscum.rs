@@ -92,6 +92,9 @@ pub struct Notes {
     /// The chests of Vlad's floor it has been to.
     #[serde(default)]
     pub niches: Vec<Square>,
+    /// It has zapped the wand of wishing.
+    #[serde(default)]
+    pub wished: bool,
     /// Its wand of wishing grants no more.
     #[serde(default)]
     pub spent: bool,
@@ -278,8 +281,9 @@ pub fn wish(s: &State) -> Option<Wish> {
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
     Some(match () {
         // Another body takes a wand and a ring. Candles for the ritual lie in Vlad's Tower.
-        _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
+        // The wand alone is a body at once, for a hero with soldiers about it.
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 => SHIFTER,
+        _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
         // What the deep casts at a hero kills one that does not resist it.
         _ if !s.has(Prop::MagicResistance) => ARMOR,
         _ if !s.candled() => CANDLES,

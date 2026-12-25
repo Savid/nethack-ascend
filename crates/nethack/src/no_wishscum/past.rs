@@ -84,7 +84,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     mend(g, 80).await?;
     let went = match () {
         // Whoever has no way back up to the Quest goes on down without its Bell.
-        _ if past && g.state.at_castle() && !g.state.pack.relics().amulet && g.state.errand().is_none() => {
+        _ if past && g.state.in_branch(Branch::Doom) && !g.state.pack.relics().amulet && g.state.errand().is_none() => {
             castle::fall(g).await
         }
         _ if past && g.state.pack.relics().candelabrum && g.state.wants_candles() => tower::candles(g).await,

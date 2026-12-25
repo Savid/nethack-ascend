@@ -1,5 +1,6 @@
 //! What the Castle's wand is for: another body to go on in, by a ring and a wand. It is good for one wish and one more that is wrested.
 
+use super::loot;
 use crate::moves::{mend, steady};
 use crate::play::{Game, Halt};
 use crate::text::Hunger;
@@ -9,8 +10,11 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
     let Some(wand) = g.state.granter().and_then(|i| i.letter).filter(|_| g.state.grants()) else {
         return Ok(false);
     };
-    mend(g, 60).await?;
+    if !g.state.pressed(3) {
+        mend(g, 60).await?;
+    }
     // The game itself asks for the one wish: no copy sees what comes of it.
+    g.state.found.wished = true;
     g.keys(format!("z{wand}")).await?;
     if g.state.view.messages.iter().any(|m| m.contains("othing happens")) {
         wrest(g, wand).await?;
@@ -26,7 +30,11 @@ async fn wrest(g: &mut Game, wand: char) -> Result<(), Halt> {
     const MOST: i64 = 700;
     let begun = g.state.hero.turn;
     while g.state.view.prompt.is_none() {
-        if g.state.hero.turn - begun > MOST || g.state.hero.hunger >= Hunger::Weak {
+        // A Wizard with food in its pack gave its second wish up as it grew hungry.
+        if loot::feed(g).await? {
+            continue;
+        }
+        if g.state.hero.turn - begun > MOST || g.state.hero.hunger >= Hunger::Fainting {
             g.state.found.spent = true;
             break;
         }
