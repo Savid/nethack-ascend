@@ -290,11 +290,13 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         let blocked = [&quiet[..], &stubborn, &boulders].concat();
         let level = g.state.level().ok_or_else(|| Stop::NoWay(what.to_owned()))?;
         let at = g.state.hero.at;
-        let pick = g.state.pack.find(|i| i.kind.digs()).and_then(|i| i.letter);
+        // A cursed bow in its hands keeps the pick out of them: a Monk tried it so for minutes.
+        let swings = |i: &Item| i.kind.digs() && (!g.state.ruleset.finds_gear || g.state.digs_with(i));
+        let pick = g.state.pack.find(swings).and_then(|i| i.letter);
         // Nor does one without hands. A worm with the Bell applied its pick to the rock round it till the hero starved.
         let hands = !g.state.ruleset.finds_gear || g.state.hero.form.is_none_or(Form::hands);
         let pick = pick.filter(|_| !g.state.clings() && hands);
-        let bagged = pick.is_none() && hands && !g.state.clings() && g.state.pack.all().any(|i| i.kind.digs());
+        let bagged = pick.is_none() && hands && !g.state.clings() && g.state.pack.all().any(swings);
         // Not a wand in the Quest, where the guard refuses its zap at a wall: two walks, to Neferet and to the Dark One,
         // stood at "the Quest's walls do not dig" for 112 and 138 s.
         let digger = g.state.digger().filter(|_| hands);
@@ -1868,7 +1870,11 @@ pub async fn take_stairs(g: &mut Game, at: Square, up: bool) -> Result<(), Halt>
     // Afloat, the hero goes up stairs but not down.
     if !up {
         land(g).await?;
-        fit_down(g).await?;
+        // On the way out of Vlad's Tower it leaves what stands about the ladder where it is.
+        let leaves = g.state.ruleset.finds_gear && from.branch == Branch::Vlad;
+        if !leaves || !g.state.pressed(3) && g.state.hero.below(60) {
+            fit_down(g).await?;
+        }
     }
     // It carries more afloat, by all that a strong back lacks of the most there is. Ixoth's curses took the blessing off a Knight's
     // bag, whose 14 things then weighed 1,034, and six games of two races stood under Vlad's stairs.

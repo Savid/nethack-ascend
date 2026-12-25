@@ -145,9 +145,10 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
         && !s.in_branch(Branch::Vlad)
         && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT
         && !(s.leaps(DEEPEST) && !s.pack.relics().book);
-    // Vlad falls to one, and the zap may take two. A hero that came to him with none left fell to him again and again.
-    let spare =
-        s.pack.charges(Kind::WAN_POLYMORPH) > KEPT || s.charges() || s.pack.relics().candelabrum || s.hero.below(35);
+    // Vlad falls to one, and the zap may take two. A hero that came to him with none left fell to him again and again. The Wizard takes as
+    // many: heroes stood where a blast would have woken him, without a charge for it, till the end.
+    let hunts = !s.pack.relics().candelabrum || !s.pack.relics().book && !s.in_branch(Branch::Vlad);
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > KEPT || s.charges() || !hunts || s.hero.below(35);
     let need = if s.saves_charges() {
         s.hero.below(25) && s.pressed(2)
     } else {
@@ -366,18 +367,54 @@ pub async fn renew(g: &mut Game) -> Result<bool, Halt> {
 /// waits no longer (`monmove.c` `m_move`), so copies send them out till it comes in sight. Says whether it did.
 pub async fn rouse(g: &mut Game, foe: Species) -> Result<bool, Halt> {
     const COPIES: usize = 64;
-    let set = g.copies(COPIES, "a blast", move |i, c| {
-        Box::pin(async move {
-            c.copy = true;
-            shifted(c, i).await?;
-            blast(c, foe).await
-        })
-    });
-    let judge = |t: &Tried<bool>| match t.out {
-        Ok(true) if !t.died() => Verdict::Worth(t.state.hero.hp.into()),
-        _ => Verdict::Never,
+    // Two of the 380 bodies that a zap may give one without the ring have such a mind.
+    let sets = if g.state.chooses() || g.state.hero.form == Some(Form::Flayer) {
+        1
+    } else {
+        6
     };
-    let Some(best) = set.best(judge).await else {
+    // Whoever has that body still when he comes has the most of it to come.
+    let (mut shaped, mut changed) = (false, false);
+    let was = (g.state.hero.form, g.state.hero.polymorphed);
+    let mut judge = |t: &Tried<Option<bool>>| match t.out {
+        Ok(Some(true)) if !t.died() => {
+            let body = if t.state.hero.form == Some(Form::Flayer) {
+                1000
+            } else {
+                0
+            };
+            Verdict::Worth(body + i64::from(t.state.hero.hp))
+        }
+        _ => {
+            shaped |= matches!(t.out, Ok(Some(_)));
+            changed |= was != (t.state.hero.form, t.state.hero.polymorphed);
+            Verdict::Never
+        }
+    };
+    let mut best = None;
+    for n in 0..sets {
+        let set = g.copies_from(n * COPIES, COPIES, "a blast", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                blast(c, foe).await
+            })
+        });
+        set.better(&mut best, &mut judge).await;
+        if best.is_some() {
+            break;
+        }
+    }
+    let Some((_, best)) = best else {
+        tracing::info!(shaped, changed, text = %g.state.progress().summary, "no blast brought him");
+        // The wand has nothing left, whatever it is counted on for: a Knight stood there for three minutes with it.
+        if !shaped && !changed && g.state.hero.form != Some(Form::Flayer) {
+            g.state.pack.learn(|i| {
+                if i.kind == Kind::WAN_POLYMORPH {
+                    i.spe = 0;
+                }
+            });
+        }
         return Ok(false);
     };
     let copy = best.index;
@@ -390,46 +427,100 @@ pub async fn rouse(g: &mut Game, foe: Species) -> Result<bool, Halt> {
 /// and he is gone again before the rest. Says whether it has that.
 pub async fn devour(g: &mut Game, foe: Species, relic: Kind) -> Result<bool, Halt> {
     const COPIES: usize = 64;
-    if !g.state.chooses() || g.state.shifter().is_none() || !g.state.sees(foe, 4) {
-        return Ok(false);
-    }
-    let set = g.copies(COPIES, "a meal", move |i, c| {
-        Box::pin(async move {
-            c.copy = true;
-            shifted(c, i).await?;
-            swallow(c, foe, relic, i % 4 != 1).await
-        })
-    });
-    let mut last = Vec::new();
-    let judge = |t: &Tried<bool>| match t.out {
-        Ok(true) if !t.died() => Verdict::Worth(t.state.hero.hp.into()),
-        _ => {
-            let h = &t.state.hero;
-            last.push((
-                h.form,
-                h.hp,
-                h.turn,
-                t.state.sees(foe, 1),
-                t.state.view.messages.last().cloned(),
-            ));
-            Verdict::Never
+    /// Sets of copies for one with no charge for a worm: the body that woke him goes on, and a few times in a hundred it has him before he is
+    /// gone.
+    const SETS: usize = 3;
+    let worm = g.state.chooses() && g.state.shifter().is_some();
+    let sets = [(true, usize::from(worm)), (false, SETS)];
+    for (worm, n) in sets
+        .into_iter()
+        .flat_map(|(worm, sets)| (0..sets).map(move |n| (worm, n)))
+    {
+        if !worm && g.state.hero.form != Some(Form::Flayer) || !g.state.sees(foe, 4) {
+            return Ok(false);
         }
-    };
-    let Some(best) = set.best(judge).await else {
+        let set = g.copies_from(n * COPIES, COPIES, "a meal", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                if worm {
+                    swallow(c, foe, relic, i % 4 != 1).await
+                } else {
+                    rend(c, foe, relic).await
+                }
+            })
+        });
+        let was = g.state.hero.form;
+        let (mut changed, mut last) = (false, Vec::new());
+        let judge = |t: &Tried<bool>| match t.out {
+            Ok(true) if !t.died() => Verdict::Worth(t.state.hero.hp.into()),
+            _ => {
+                let h = &t.state.hero;
+                changed |= t.died() || h.form != was;
+                last.push((
+                    h.form,
+                    h.hp,
+                    h.turn,
+                    t.state.sees(foe, 1),
+                    t.state.view.messages.last().cloned(),
+                ));
+                Verdict::Never
+            }
+        };
+        if let Some(best) = set.best(judge).await {
+            g.replay(best.log).await?;
+            let has = g.state.pack.holds(relic);
+            if has {
+                g.state.slain(foe);
+            }
+            tracing::info!(copy = best.index, worm, has, hp = g.state.hero.hp, said = ?g.state.view.messages, "swallowed him");
+            return Ok(has);
+        }
         last.truncate(8);
-        tracing::info!(turn = g.state.hero.turn, foes = %g.state.about(), ?last, "no copy swallowed him");
-        return Ok(false);
-    };
-    g.replay(best.log).await?;
-    let has = g.state.pack.holds(relic);
-    if has {
-        g.state.slain(foe);
+        tracing::info!(worm, changed, turn = g.state.hero.turn, foes = %g.state.about(), ?last, "no copy swallowed him");
+        // The wand was counted on for a charge that it has not.
+        if worm && !changed {
+            g.state.pack.learn(|i| {
+                if i.kind == Kind::WAN_POLYMORPH {
+                    i.spe = 0;
+                }
+            });
+        }
     }
-    tracing::info!(copy = best.index, has, hp = g.state.hero.hp, said = ?g.state.view.messages, "swallowed him");
-    Ok(has)
+    Ok(false)
 }
 
-async fn blast(c: &mut Game, foe: Species) -> Result<bool, Halt> {
+/// A copy's try at one who stands about it, as the mind flayer it is: five tentacles take a third of the Wizard's HP in a turn. Says whether
+/// it has the relic.
+async fn rend(c: &mut Game, foe: Species, relic: Kind) -> Result<bool, Halt> {
+    const TURNS: usize = 30;
+    for _ in 0..TURNS {
+        if c.state.hero.form != Some(Form::Flayer) {
+            break;
+        }
+        let me = c.state.hero.at;
+        let seen = c.state.foes_in(1).find(|m| m.species == Some(foe)).map(|m| m.at);
+        let unseen = || c.state.foes_in(1).find(|m| m.species.is_none()).map(|m| m.at);
+        let Some(dir) = seen.or_else(unseen).and_then(|at| me.toward(at)) else {
+            c.play(Request::search(1)).await?;
+            continue;
+        };
+        c.keys(format!("F{}", dir.key())).await?;
+        if !c.state.view.messages.iter().any(|m| m.contains("You kill ")) {
+            continue;
+        }
+        c.keys(dir.key()).await?;
+        // The Wizard takes them all from who meets him.
+        pick_up(c, &["papyrus", "silver bell", "candelabrum"]).await?;
+        if c.state.pack.holds(relic) {
+            c.state.slain(foe);
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+async fn blast(c: &mut Game, foe: Species) -> Result<Option<bool>, Halt> {
     /// Each takes 10 points of energy.
     const BLASTS: usize = 12;
     /// Who is awake comes beside it. A blind one with a mind like that sees him asleep in his tower, and stood before that for minutes.
@@ -440,12 +531,12 @@ async fn blast(c: &mut Game, foe: Species) -> Result<bool, Halt> {
     let mut shaped = false;
     for _ in 0..BLASTS {
         if c.state.sees(foe, BESIDE) {
-            return Ok(true);
+            return Ok(Some(true));
         }
         c.keys(r"#monster\r").await?;
         if !said(&c.state, "psychic energy") {
             if shaped || said(&c.state, "lack the energy") || !zap(c, Form::Flayer).await? {
-                return Ok(false);
+                return Ok(shaped.then_some(false));
             }
             shaped = true;
             continue;
@@ -453,13 +544,13 @@ async fn blast(c: &mut Game, foe: Species) -> Result<bool, Halt> {
         if said(&c.state, "lock in on") {
             for _ in 0..COMES {
                 if c.state.sees(foe, BESIDE) {
-                    return Ok(true);
+                    return Ok(Some(true));
                 }
                 c.play(Request::search(1)).await?;
             }
         }
     }
-    Ok(c.state.sees(foe, BESIDE))
+    Ok(Some(c.state.sees(foe, BESIDE)))
 }
 
 /// Takes off what a body too large or too small for it would burst or drop. Says whether it is off, or need not be.
@@ -1072,20 +1163,37 @@ impl State {
 /// body lasts 500 turns or more, or to send the Wizard a mind flayer's blast. The game itself zaps on for it, and no copy does.
 pub async fn wrest(g: &mut Game, form: Form) -> Result<(), Halt> {
     const MOST: i64 = 700;
+    const FIGHTS: usize = 40;
     let begun = g.state.hero.turn;
     let due = |s: &State| {
         let calm = !s.pressed(3) && s.view.prompt.is_none() && !s.view.engulfed && s.hero.hunger < Hunger::Fainting;
         // Nobody tells it that the last charge it counts on is there: a Monk came to Vlad with a wand that was empty.
-        let last = s.pack.charges(Kind::WAN_POLYMORPH) <= 1 && !s.charges();
+        // A pen that has yet to write such a scroll is none: one with a pen stood before the Wizard's Tower for minutes, and wrested nothing.
+        let more = if form == Form::Flayer {
+            s.charger().is_some()
+        } else {
+            s.charges()
+        };
+        let last = s.pack.charges(Kind::WAN_POLYMORPH) <= 1 && !more;
         let bare = s.chooses() && last && s.hero.form != Some(form);
         calm && bare && s.hero.turn < begun + MOST && (form != Form::Worm || s.worms_in())
     };
     let wand = |s: &State| s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
     refill(g).await?;
-    if !due(&g.state) || wand(&g.state).is_none() || !form.dresses() && !undress(g).await? {
+    if !due(&g.state) && form == Form::Worm || wand(&g.state).is_none() || !form.dresses() && !undress(g).await? {
         return Ok(());
     }
-    while let Some(l) = wand(&g.state).filter(|_| due(&g.state)) {
+    let mut fights = 0;
+    while let Some(l) = wand(&g.state) {
+        // Who comes along breaks it off, and that is no reason to give it up: a Valkyrie got to five zaps at a time so.
+        if !due(&g.state) && form == Form::Flayer && g.state.pressed(3) && fights < FIGHTS {
+            fights += 1;
+            brawl::out(g).await?;
+            continue;
+        }
+        if !due(&g.state) {
+            break;
+        }
         g.keys(format!("z{l}.")).await?;
         g.answer("Become what kind of monster", format!(r"{}\r", form.name()))
             .await?;

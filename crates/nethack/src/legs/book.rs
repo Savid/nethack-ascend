@@ -12,7 +12,7 @@ use crate::look;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain, published};
 use crate::moves::{clear_head, cross, drink_to, land, mend, pick_up, put_on, see, take_out, walk_to, walk_until};
-use crate::no_wishscum::{shape, trek};
+use crate::no_wishscum::{shape, trap, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::state::{Form, Item, Sighting, State};
 use crate::text::Said;
@@ -152,7 +152,12 @@ const SIDES: [[Square; 2]; 2] = [
 async fn draw_out(g: &mut Game) -> Result<(), Halt> {
     const TOWER: &str = "the Wizard's Tower";
     leave_tower(g, DEEPEST).await?;
+    if g.state.wants_trap() {
+        trap::change(g, Form::Flayer).await?;
+        return Err(Stop::Alone.into());
+    }
     let vain = g.state.found.vain.get(TOWER).cloned().unwrap_or_default();
+    tracing::info!(?vain, depths = ?depths(&g.state), text = %g.state.progress().summary, "draws the Wizard out");
     let here = g.state.depth();
     let left = depths(&g.state).into_iter().filter(|d| !vain.contains(d));
     // One that can go to any lands where a look tells most: each level of the tower tells which it is.
@@ -171,7 +176,9 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
         return Err(Stop::Alone.into());
     };
     if depth != here {
-        return walk_to(g, depth).await;
+        walk_to(g, depth).await?;
+        // On his level it goes on with this. It took to a duel with nobody there, and spent the charges that wake him and swallow him.
+        return Err(Stop::Alone.into());
     }
     // A map that copies read tells whether his tower stands here at all, and with one or two more which of its levels it is.
     let tells = |s: &State| s.dungeon.tower(s.hero.place);
@@ -189,7 +196,8 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
             break;
         }
         // Lava and walls lie about his tower, and rock is the way round them.
-        let spare = g.state.pack.charges(Kind::WAN_POLYMORPH) > 1 || g.state.charges();
+        // Two are for him.
+        let spare = g.state.pack.charges(Kind::WAN_POLYMORPH) > 2 || g.state.charges();
         if spare && g.state.chooses() {
             shape::turn(g, Form::Xorn).await?;
         }
@@ -219,6 +227,10 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
     }
     // Heroes who came to neither square left his level for the next, and looked for a way down till the end.
     if stood < 2 {
+        // With no other way there it goes as that, and has one charge left for the blast.
+        if g.state.pack.charges(Kind::WAN_POLYMORPH) > 1 && shape::turn(g, Form::Xorn).await? {
+            return Err(Stop::Alone.into());
+        }
         return Err(Stop::Stuck("the way to where a blast reaches the Wizard".to_owned()).into());
     }
     g.state.found.vain.entry(TOWER.to_owned()).or_default().push(depth);
