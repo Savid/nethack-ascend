@@ -330,6 +330,7 @@ impl Farm {
             tokio::task::spawn_blocking(move || drop(gone));
         }
         let is_copy = held(past).of.is_some();
+        session.is_copy(is_copy);
         if !is_copy && !played.last().is_none_or(Answer::goes_on) {
             return played;
         }
