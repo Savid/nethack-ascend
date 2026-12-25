@@ -89,6 +89,8 @@ impl Way<'_> {
             | Terrain::SecretDoor
             | Terrain::SecretCorridor
             | Terrain::Door(_)
+            | Terrain::Tree
+            | Terrain::Bars
                 // Nobody stands on the map's top row.
                 if self.phases && to.y > 0 && !level.firm(to) =>
             {

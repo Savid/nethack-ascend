@@ -746,17 +746,17 @@ async fn lift(g: &mut Game, n: u32) -> Result<bool, Halt> {
     }
 }
 
-/// Over the Planes, in the body that each asks for: through Earth's rock as a xorn, and over what lies beyond on wings. Says whether there
 /// The body that each of the Planes asks for, and Dlvl 1 before them.
 pub fn suits(depth: i16) -> Form {
     match depth {
         1 | EARTH => Form::Xorn,
         AIR | FIRE | WATER => Form::Air,
         // The doors there want hands.
-        _ => Form::Titan,
+        _ => Form::Lich,
     }
 }
 
+/// Over the Planes, in the body that each asks for: through Earth's rock as a xorn, and over what lies beyond on wings. Says whether there
 /// was anything to do.
 pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
