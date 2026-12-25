@@ -16,7 +16,7 @@ use crate::kit::Goal;
 use crate::machine::Step;
 use crate::play::{Game, Halt};
 use crate::state::{Bless, Form, State};
-use crate::text::Conditions;
+use crate::text::{Conditions, Load};
 
 /// What a confused hero reads when it lands somewhere else than it asked for, before it goes.
 pub const STRAYS: &str = "Oops...";
@@ -206,6 +206,14 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         let turned = shape::turn(g, Form::Tengu).await?;
         if !turned || !tengu(&g.state) {
             return Ok(turned);
+        }
+    }
+    // A bag that nobody looked into weighs more than it seems, and the load it shows is what counts.
+    while g.state.hero.load >= Load::Overtaxed {
+        let had = g.state.pack.weight();
+        if had == 0 || !loot::slim(g, had - 1).await? {
+            tracing::info!(had, load = ?g.state.hero.load, "too much for a tengu still");
+            return Ok(false);
         }
     }
     let (from, below) = (g.state.depth(), g.state.in_gehennom());
