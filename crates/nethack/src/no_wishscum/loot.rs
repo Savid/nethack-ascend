@@ -12,7 +12,7 @@ use crate::map::route::Reach;
 use crate::moves::walk;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::{Item, State, Worn};
+use crate::state::{Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 /// How far it goes for a thing.
@@ -478,7 +478,7 @@ async fn pay(g: &mut Game) -> Result<(), Halt> {
 
 /// Puts on what is better than what it wears. Says whether it did something.
 pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
-    if g.state.pressed(6) || g.state.hero.is(Conditions::BLIND) {
+    if g.state.pressed(6) || g.state.hero.is(Conditions::BLIND) || g.state.hero.form == Some(Form::Xorn) {
         return Ok(false);
     }
     const SLOTS: [Slot; 6] = [
