@@ -26,7 +26,7 @@ Copies again, but the hero may not fish for wishes, and has to live off what the
 | [7e81b22](https://github.com/Savid/nethack-ascend/commit/7e81b22) | After the wand a hero jumps back up for the Bell, with a ring of polymorph control made of a junk ring. Heroes go past Medusa from level 10, and run no more up and down one staircase. | Standing still, mostly at the Castle. A Knight took the wand, went back up and had the Bell, the first to do so. |
 | [e5e9618](https://github.com/Savid/nethack-ascend/commit/e5e9618) | A hero with a pick-axe and something to open the Castle goes straight down from the 12th floor. A Wizard breaks the bridge by a spell. Ten more classes know their way through the Quest, and nobody stands still over a credit card. | The Castle. Who broke its bridge stood before the gate. |
 | [699a4b5](https://github.com/Savid/nethack-ascend/commit/699a4b5) | A hero with a bag in its pack stays on the Castle's chest to open it, where it used to step off each time. One with a wand of polymorph makes an instrument for the drawbridge out of spare tools. After the ritual heroes know a way to the Amulet. | Hunger, above Medusa and at the Castle, and the mazes of Gehennom. |
-| [e5399b8](https://github.com/Savid/nethack-ascend/commit/e5399b8) | Heroes search where people fell, whose corpses hide bugles, pick-axes and rations. Who has nothing to dig with goes to the end of the Mines. The first wish of the Castle's wand is for scrolls of charging, and Vlad is swallowed whole. In Gehennom an empty wand of digging is zapped on until its last hole comes. | With the wand few came back up for the Bell. The first Candelabrum was lost to an older save. |
+| [e5399b8](https://github.com/Savid/nethack-ascend/commit/e5399b8) | Heroes search where people fell, whose corpses hide bugles, pick-axes and rations. Who has nothing to dig with goes to the end of the Mines. The first wish of the Castle's wand is for scrolls of charging, and Vlad is swallowed whole. In Gehennom an empty wand of digging is zapped on until its last hole comes. Heroes of 3dc6e7c are counted here too: they play the same up to the Valley. | With the wand few came back up for the Bell. The first Candelabrum was lost to an older save. |
 | [7c9f983](https://github.com/Savid/nethack-ascend/commit/7c9f983) | A hero with the wand jumps up to the Quest's own level, keeps its last wish through hunger and stays above Medusa till it has the Bell. Any hero goes for the Bell once it can choose its body. A line goes on from what it won, hungry or not. | playing now |
 
 <details>
@@ -57,17 +57,15 @@ The later stretches are tried first with heroes that were put near them, at leve
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-by-hand-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-by-hand-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-by-hand-dark.svg">
-<img src="charts/no-wishscum-by-hand-light.svg" width="100%" alt="Starts set up by hand. From Medusa&#x27;s level to the Castle&#x27;s wand: 1 of 24 before, 16 of 24 now. The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian: 0 of 3 before, 9 of 14 now. From the wand through the Valley: 2 of 8 before, 7 of 8 now. The Book of the Dead: 0 of 10 before, 5 of 7 now. The ritual: 0 of 10 before, 9 of 9 now. From the ritual to the Amulet of Yendor: 0 of 8 before, 4 of 8 now.">
+<img src="charts/no-wishscum-by-hand-light.svg" width="100%" alt="Starts set up by hand. From Medusa&#x27;s level to the Castle&#x27;s wand: 1 of 24 before, 16 of 24 now. From the wand through the Valley: 2 of 8 before, 7 of 8 now. The Book of the Dead: 0 of 10 before, 5 of 7 now. The ritual: 0 of 10 before, 9 of 9 now.">
 </picture>
 
 | Stretch | Before | Now | In version |
 | --- | --- | --- | --- |
 | From Medusa's level to the Castle's wand | 1 of 24 | 16 of 24 | [00e1d17](https://github.com/Savid/nethack-ascend/commit/00e1d17) |
-| The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian | 0 of 3 | 9 of 14 | [5b1402b](https://github.com/Savid/nethack-ascend/commit/5b1402b) |
 | From the wand through the Valley | 2 of 8 | 7 of 8 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
 | The Book of the Dead | 0 of 10 | 5 of 7 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
 | The ritual | 0 of 10 | 9 of 9 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
-| From the ritual to the Amulet of Yendor | 0 of 8 | 4 of 8 | [699a4b5](https://github.com/Savid/nethack-ascend/commit/699a4b5) |
 
 ## How a version is judged
 
@@ -79,6 +77,6 @@ game ends sooner if it gets no further for 10. The next version is made from wha
 [58dcb46](https://github.com/Savid/nethack-ascend/commit/58dcb46) was no clear step on from [002aef9](https://github.com/Savid/nethack-ascend/commit/002aef9), though in replays from saved moments heroes lasted twice as long. With [1265130](https://github.com/Savid/nethack-ascend/commit/1265130) they wore much better
 armor: the middle armor class at the furthest point went from 7 to 0, and lower is better. Hunger still ended lives in most games.
 
-In practice the ten classes that go for the Castle's wand first brought the Bell back in 17 of 30 tries with [5b1402b](https://github.com/Savid/nethack-ascend/commit/5b1402b), with a wand of polymorph in the pack.
+In practice, from starts set up by hand, a Samurai, a Valkyrie or a Barbarian brought the Bell back in 9 of 14 tries with [5b1402b](https://github.com/Savid/nethack-ascend/commit/5b1402b), and the ten other classes in 17 of 30, with a wand of polymorph in the pack. One Valkyrie who has a horn got from the ritual to the Amulet in 4 of 8 tries with [699a4b5](https://github.com/Savid/nethack-ascend/commit/699a4b5).
 
 Tried and dropped: asking for more health and better armor before each depth. Heroes only fell behind, as they grow by what they meet.
