@@ -86,6 +86,12 @@ impl State {
         if self.spent() { self.last() } else { self.low() }
     }
 
+    /// The HP at which one that finds its gear strikes no blow but in copies.
+    fn careful(&self) -> Option<i32> {
+        let own = self.ruleset.finds_gear && !self.hero.spends_body();
+        own.then_some(6 * self.hero.hp_max / 10)
+    }
+
     /// The HP a fight stops at with nothing left to heal by but a god that would hear.
     pub fn last(&self) -> i32 {
         if prayer_heard(self) { self.prayer_line() } else { 0 }
@@ -640,7 +646,9 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
             return Err(Stop::Lacks("its sword".to_owned()).into());
         }
         // One that finds its gear has nothing to heal by, and fights on in copies.
-        if g.state.ruleset.finds_gear && !g.copy && g.state.hero.below(60) && g.state.pressed(1) {
+        // At six tenths too, where its blow below is refused: a Rogue at 24 of 40 HP with two wishes granted stood still for good.
+        let worn = g.state.careful().is_some_and(|hp| g.state.hero.hp <= hp);
+        if worn && !g.copy && g.state.pressed(1) {
             return Err(Stop::Hurt.into());
         }
         // It takes 4 to 7 steps to climb out of lava, and 12 to 15 turns to go under. Two of a Monk's lines, knocked in, fought on
@@ -808,16 +816,12 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
                     g.keys("FjFjFj").await?;
                     continue;
                 }
-                let careful = g.state.ruleset.finds_gear && !g.copy;
-                let hp = if careful {
-                    6 * g.state.hero.hp_max / 10
-                } else {
-                    g.state.floor()
-                };
+                let careful = g.state.careful().filter(|_| !g.copy);
+                let hp = careful.unwrap_or_else(|| g.state.floor());
                 // A thief that comes up goes first, which eight blows at another would not see.
                 let count = match g.state.foes().any(|m| m.steals() && !m.still) {
                     true => 1,
-                    _ if careful => 2,
+                    _ if careful.is_some() => 2,
                     _ => 8,
                 };
                 g.play(Request::Fight {
