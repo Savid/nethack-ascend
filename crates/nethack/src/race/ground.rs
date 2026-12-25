@@ -65,8 +65,8 @@ pub struct Record<'a> {
 struct Worth {
     /// Whether games from it came to nothing [`VAIN`] times.
     vain: Reverse<bool>,
-    /// Whether it lost the potions of the climb. To wish for them again takes longer than all it did since it had them.
-    spilt: Reverse<bool>,
+    /// Whether its hero is stranded.
+    stranded: Reverse<bool>,
     /// How many it holds of the relics the line has had and still needs. Nothing after it is worth one.
     keeps: usize,
     fit: bool,
@@ -193,7 +193,7 @@ impl<'a> Record<'a> {
         let rank = p.rank();
         Worth {
             vain: Reverse(self.vain(id)),
-            spilt: Reverse(p.restocks()),
+            stranded: Reverse(p.stranded()),
             keeps: p.pack.relics().of(due),
             fit: p.fit(),
             won: (self.proven.contains(&id), self.won(p)),
@@ -397,8 +397,8 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
     }
     let record = Record::of(run);
     if state.course.spilt {
-        let has = record.ready().any(|(_, p)| !p.state.restocks());
-        return (!has).then(|| "no point of the run holds the potions it lost".to_owned());
+        let has = record.ready().any(|(_, p)| !p.state.stranded());
+        return (!has).then(|| "no point of the run holds what it lost".to_owned());
     }
     let best = record.best(state, |_| true).map(|(_, p)| &p.state);
     let held = Relics {

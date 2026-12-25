@@ -84,7 +84,7 @@ pub struct Course {
     /// Whether it had its sword as the call began.
     #[serde(default)]
     pub armed: bool,
-    /// Whether the call cost it the potions it climbs by.
+    /// Whether the call left it stranded.
     #[serde(default)]
     pub spilt: bool,
 }
@@ -164,7 +164,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
 
     // A cursed bag loses whole stacks as it is opened. A Knight who lost 57 potions so had 45 wishes to make again, and none of the
     // saves he went back to had them, though one from three seconds before did.
-    after.course.spilt = before.rises() && after.restocks();
+    after.course.spilt = !before.stranded() && after.stranded();
     let goal = after.reached.difference(&before.reached).max().copied();
     let relic = matches!(
         goal,
@@ -222,7 +222,10 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
             ("Book of the Dead", due && had.book && !has.book),
             ("Amulet of Yendor", had.amulet && !has.amulet),
             ("weapon", after.lost_sword()),
-            ("stack of potions to rise by", after.course.spilt),
+            (
+                "way on, by potions of gain level and scrolls of teleportation,",
+                after.course.spilt,
+            ),
         ];
         let (what, _) = lost.into_iter().find(|(_, lost)| *lost)?;
         Some(format!("your {what} was lost at T{}", after.hero.turn))

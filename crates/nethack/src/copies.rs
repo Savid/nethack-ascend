@@ -262,6 +262,8 @@ pub enum Harm {
     Lost(Kind),
     /// Armor that a succubus took off.
     Undressed(Kind),
+    /// What it goes on by ([`State::stranded`]): water got into the bag, or a blow threw it off the potions it had put down.
+    Stranded,
 }
 
 impl<T> Tried<T> {
@@ -327,6 +329,9 @@ pub fn harms_between(before: &State, after: &State) -> Vec<Harm> {
             _ => {}
         }
     }
+    if after.stranded() && !before.stranded() {
+        harms.push(Harm::Stranded);
+    }
     let armor = before
         .pack
         .items
@@ -353,7 +358,7 @@ impl Harm {
     pub fn grave(&self, held: Relics) -> bool {
         match self {
             Harm::Died | Harm::Lycanthropy | Harm::LifeSaved | Harm::Deadly(_) => true,
-            Harm::Luck(_) | Harm::Lost(_) | Harm::Undressed(_) => true,
+            Harm::Luck(_) | Harm::Lost(_) | Harm::Undressed(_) | Harm::Stranded => true,
             Harm::Cursed(k) => matches!(
                 *k,
                 Kind::BELL_OF_OPENING | Kind::CANDELABRUM_OF_INVOCATION | Kind::SPE_BOOK_OF_THE_DEAD
