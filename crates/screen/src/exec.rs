@@ -785,7 +785,7 @@ impl Executor {
         for _ in 0..PAGES {
             let view = io.term.view();
             let phase = view.phase();
-            let won = |end: &End| end.lines.iter().any(|l| l.starts_with("You ascend to"));
+            let won = |end: &End| end.lines.iter().any(|l| l.contains("You ascend to"));
             if self.brief
                 && view.end == Some(EndKind::Disclosure)
                 && !io.memory.end().is_some_and(won)

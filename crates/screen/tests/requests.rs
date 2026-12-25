@@ -419,6 +419,25 @@ fn a_death_is_paged_to_its_end_and_nothing_is_typed_after_it() {
     assert_eq!(play.term_mut().wire().typed.len(), before);
 }
 
+/// The game may go on as a copy whose hero died, and then says what of.
+#[test]
+fn what_a_copy_died_of_is_said_once_it_is_the_game() {
+    let mut play = play(Game::new());
+    play.is_copy(true);
+    let died = ask(&mut play, r#"{"cmd":"send","keys":"Fl"}"#);
+    assert_eq!(
+        (died.code, died.facts.end.unwrap().death),
+        (ExitCode::Over, None)
+    );
+    play.is_copy(false);
+    let game = ask(&mut play, r#"{"cmd":"look"}"#);
+    let death = game.facts.end.unwrap().death;
+    assert_eq!(
+        (game.code, death.as_deref()),
+        (ExitCode::Over, Some("killed by a jackal, while praying"))
+    );
+}
+
 #[test]
 fn a_bad_request_is_refused_with_its_reason_and_types_nothing() {
     let mut play = play(Game::new());
