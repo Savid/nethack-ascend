@@ -21,6 +21,19 @@ pub async fn fidget(c: &mut Game, n: usize) -> Result<(), Halt> {
     c.replay(vec![Step { request, expect: None }]).await.map(|_| ())
 }
 
+/// The lines that tell `n` where something strikes the hero. A blow stops the hand after the ten letters of a turn (`engrave.c`), and of 64
+/// copies all but the first ten then had the same dice: they wrote no scroll and took no other body, again and again. So no line has more,
+/// and a second and a third one make up the rest.
+fn quick(n: usize) -> impl Iterator<Item = usize> {
+    const TURN: usize = 10;
+    let mut left = n;
+    std::iter::from_fn(move || {
+        let letters = left.checked_sub(1)? % TURN + 1;
+        left = (left - letters) / TURN;
+        Some(letters)
+    })
+}
+
 impl State {
     /// The keys that write `n` letters in the dust and leave the hero where it stands, `None` where it cannot write. On a throne
     /// it writes on the floor beside.
@@ -33,8 +46,12 @@ impl State {
         // screen that waits. An Escape ends whatever a line or a step brought: a question takes the next line for its answer. A
         // potion broke on a hero as it wrote, was named "E-n ::::", and five seats of its race stood before a bag it never came
         // out of again.
-        let line = |from: usize| format!(r"E-n {}\r\e", ":".repeat(LINE.min(n - from)));
-        let lines: String = (0..n).step_by(LINE).map(line).collect();
+        let line = |letters: usize| format!(r"E-n {}\r\e", ":".repeat(letters));
+        let lines: String = if self.ruleset.finds_gear && self.pressed(1) {
+            quick(n).map(line).collect()
+        } else {
+            (0..n).step_by(LINE).map(|from| line(LINE.min(n - from))).collect()
+        };
         // Over what is burned into the floor no dust takes a letter: every copy made on the Castle's chest had the same dice, and so did
         // those of a Samurai that stood on some words in Gehennom for a minute.
         let burned = self.here("burned into") || self.found.scorched == Some((self.hero.place, self.hero.at));
