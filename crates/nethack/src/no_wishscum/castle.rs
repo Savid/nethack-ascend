@@ -1059,7 +1059,8 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
             let kept = |n: &str| n.contains(" wand") || n.contains(" potion");
             let wand: String = menu.iter().filter(|(_, n)| kept(n)).map(|(k, _)| *k).collect();
             let keys = match out {
-                Some((k, _)) => format!(r"{k}\r"),
+                // That is all it asks, and one key more is a step off the chest: a hero with a bag in its pack took that step each time.
+                Some((k, _)) => k.to_string(),
                 None if !wand.is_empty() => format!(r"{wand}\r"),
                 _ if !menu.is_empty() => r"A\r".to_owned(),
                 _ if asked.contains("tip it") => "y".to_owned(),
