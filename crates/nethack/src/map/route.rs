@@ -114,7 +114,7 @@ impl Way<'_> {
             Terrain::Water | Terrain::Raised if self.wet => SWIM,
             Terrain::Door(Door::Closed | Door::Locked) if self.handless => return None,
             // Its keeper is paid for a shop's door, or kills for it.
-            Terrain::Door(Door::Locked) if to.around().any(|(_, s)| level.shop(s)) => return None,
+            Terrain::Door(Door::Locked) if level.guarded(to) || to.around().any(|(_, s)| level.shop(s)) => return None,
             Terrain::Door(Door::Locked) => LOCKED,
             Terrain::Door(_) | Terrain::Floor | Terrain::Stairs | Terrain::Fountain | Terrain::Throne => PLAIN,
             // A hero that slipped on it into a pool had all its scrolls washed blank.

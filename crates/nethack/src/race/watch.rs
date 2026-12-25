@@ -217,7 +217,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     let goal = after.reached.difference(&before.reached).max().copied();
     let relic = matches!(
         goal,
-        Some(Goal::Bell | Goal::Candelabrum | Goal::Book | Goal::Invocation | Goal::Amulet)
+        Some(Goal::Wand | Goal::Bell | Goal::Candelabrum | Goal::Book | Goal::Invocation | Goal::Amulet)
     );
     let arrived = after.hero.place != before.hero.place;
     let since = now.saturating_sub(after.course.offered);

@@ -1237,6 +1237,12 @@ impl Level {
         self.special == "castle" && !CASTLE.holds(s) && self.inner.holds(s) && !tried
     }
 
+    /// Whether the locked door there is to stay shut: a closed shop's, or one in Minetown, where the watch sees to who breaks it. The Mines
+    /// have no other doors.
+    pub fn guarded(&self, s: Square) -> bool {
+        self.balked(s) || self.place.branch == Branch::Mines
+    }
+
     /// Whether the hero tried in vain to step there.
     pub fn balked(&self, s: Square) -> bool {
         self.firm.contains(&(s.cell() as u16))
