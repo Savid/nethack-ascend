@@ -22,6 +22,8 @@ const DOOMED: usize = 3;
 /// Bad ends of games from one point, with no goal gained by any, after which every other point is better, whatever relic it
 /// holds: a relic comes before all else, and a seat went back to one such point for ever.
 const VAIN: usize = 5;
+/// The same though some game from it gained a goal. A Monk went back to one 146 times in his five minutes, for all the relics it held.
+const WORN: usize = 15;
 /// What [`State::rank`] counts a want met in full.
 const WANT: i64 = 100;
 /// Dlvls of the climb worth a move, each being some 15 s of it.
@@ -63,7 +65,7 @@ pub struct Record<'a> {
 /// How good a point is, compared in order.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct Worth {
-    /// Whether games from it came to nothing [`VAIN`] times.
+    /// Whether too many games from it ended badly.
     vain: Reverse<bool>,
     /// Whether its hero is stranded.
     stranded: Reverse<bool>,
@@ -183,7 +185,8 @@ impl<'a> Record<'a> {
     }
 
     fn vain(&self, id: PointId) -> bool {
-        self.failed.get(&id).is_some_and(|n| *n >= VAIN) && !self.gained.contains(&id)
+        let most = if self.gained.contains(&id) { WORN } else { VAIN };
+        self.failed.get(&id).is_some_and(|n| *n >= most)
     }
 
     fn worth(&self, id: PointId, point: &Point<State>, due: Relics) -> Worth {
