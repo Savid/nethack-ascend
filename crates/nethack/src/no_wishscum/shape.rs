@@ -3,7 +3,7 @@
 
 use super::live::shifted;
 use crate::copies::{Tried, Verdict};
-use crate::data::Kind;
+use crate::data::{Kind, Slot};
 use crate::moves::put_on;
 use crate::play::{Game, Halt};
 use crate::state::{Form, Item, State};
@@ -27,6 +27,12 @@ impl State {
 
 /// Sees to the body it goes through Gehennom in, once it is in need of it. Says whether it changed.
 pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    // Rock is the safest way through the Valley, whose walls no tool opens.
+    let valley = s.dungeon.special("valley") == Some(s.hero.place) && !s.hero.is(ILL);
+    if valley && turn(g, Form::Xorn).await? {
+        return Ok(true);
+    }
     let s = &g.state;
     let due = s.in_gehennom() && (s.hero.form.is_none() && (s.pressed(6) || s.hero.below(60)) || s.hero.is(ILL));
     if due { turn(g, Form::Lich).await } else { Ok(false) }
@@ -52,7 +58,7 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
         })
     });
     let judge = |t: &Tried<bool>| match t.out {
-        Ok(true) if !t.died() => Verdict::Take,
+        Ok(true) if !t.died() => Verdict::Worth(t.state.hero.hp.into()),
         _ => Verdict::Never,
     };
     let Some(best) = set.best(judge).await else {
@@ -69,6 +75,20 @@ async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
         match put_on(g, Kind::RIN_POLYMORPH_CONTROL).await {
             Err(Halt::Stopped(_) | Halt::Refused(_)) => return Ok(false),
             on => on?,
+        }
+    }
+    if form == Form::Xorn {
+        for slot in [Slot::Cloak, Slot::Suit] {
+            let Some(l) = g.state.pack.armor(slot).and_then(|a| a.letter) else {
+                continue;
+            };
+            match g.keys(format!(r"T{l}\e")).await {
+                Err(Halt::Refused(_)) => {}
+                off => off?,
+            }
+            if g.state.pack.armor(slot).is_some() {
+                return Ok(false);
+            }
         }
     }
     let steers = g.state.pack.wearing(Kind::RIN_POLYMORPH_CONTROL);

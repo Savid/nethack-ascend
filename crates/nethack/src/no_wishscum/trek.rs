@@ -250,6 +250,8 @@ async fn rest(g: &mut Game, barred: bool) -> Result<(), Halt> {
     if shape::shift(g).await? {
         return Ok(());
     }
+    // What a xorn's body had no room for goes on again.
+    while !g.state.met(2) && loot::dress(g).await? {}
     // Stressed, it climbs no stairs, and a lich is not strong.
     while g.state.hero.load > Load::Free && loot::shed(g).await? {}
     if g.state.hero.below(60) && !g.state.pressed(3) {

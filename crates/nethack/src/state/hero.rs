@@ -140,23 +140,26 @@ impl Prop {
     }
 }
 
-/// The bodies it chooses, all of a man's size, so that its armor stays on.
+/// The bodies it chooses. Armor stays on but where it says so.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Form {
     /// The hardest to kill: 25 levels, and armor counts from -6. It is slow and weak.
     Lich,
     /// It flies, and its blows drain. It has half the HP of a lich, and armor counts from 0.
     Vampire,
+    /// It walks through rock and walls, where little can follow. It wears no suit and no cloak.
+    Xorn,
 }
 
 impl Form {
-    pub const ALL: [Form; 2] = [Form::Lich, Form::Vampire];
+    pub const ALL: [Form; 3] = [Form::Lich, Form::Vampire, Form::Xorn];
 
     /// What to ask for.
     pub fn name(self) -> &'static str {
         match self {
             Form::Lich => "arch-lich",
             Form::Vampire => "vampire lord",
+            Form::Xorn => "xorn",
         }
     }
 
@@ -165,6 +168,7 @@ impl Form {
         match self {
             Form::Lich => " the Arch-lich",
             Form::Vampire => " the Vampire L",
+            Form::Xorn => " the Xorn",
         }
     }
 }

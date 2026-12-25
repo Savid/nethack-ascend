@@ -26,7 +26,7 @@ use crate::proto::reply::Monster;
 use crate::proto::request::{STEPS, WAIT};
 use crate::push::{HANDS, gloves, held, lift_curses, lifts, step, unburden, uncurse};
 use crate::state::foes::RAY;
-use crate::state::{Artifact, Bless, Item, Prop, State, Worn};
+use crate::state::{Artifact, Bless, Form, Item, Prop, State, Worn};
 use crate::text::{Conditions, Hunger, Load, Said};
 
 /// The charges of its wand of digging that a hero with a pick keeps for the trees before a Ranger's leader and the rock of the Plane
@@ -120,6 +120,7 @@ impl State {
     pub fn way<'a>(&self, avoid: &'a [Square]) -> Way<'a> {
         Way {
             floats: self.hero.floats(),
+            phases: self.hero.form == Some(Form::Xorn),
             resists: self.has(Prop::MagicResistance),
             mazes: self.ruleset.finds_gear,
             shy: self.ruleset.finds_gear,
