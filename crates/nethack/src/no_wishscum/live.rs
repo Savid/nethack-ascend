@@ -415,6 +415,10 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if shape::shift(g).await? || past::plunge(g).await? || past::climb(g).await? || past::planes(g).await? {
         return Ok(());
     }
+    let calm = !g.state.pressed(4) && !g.state.view.engulfed && !g.state.hero.polymorphed && !g.state.hero.below(40);
+    if calm && g.state.fallen().is_some() && loot::gather(g).await? {
+        return Ok(());
+    }
     // Medusa's flock never ends, and in the mazes below her what comes is best left behind.
     let deep = g.state.in_branch(Branch::Doom) && g.state.hero.place.level >= WAITS;
     let sinks = deep
