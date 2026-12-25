@@ -83,7 +83,7 @@ pub async fn write(g: &mut Game, kind: Kind) -> Result<bool, Halt> {
         // With bad Luck one that nobody has read is written 1 time in 570, whatever the ink.
         if said.iter().any(|m| m.contains("dry") || m.contains("dries out")) {
             g.state.found.dry = Some(costs(kind));
-        } else {
+        } else if said.iter().any(|m| m.contains("know how to write")) {
             g.state.found.unwritten.push(kind);
         }
         tracing::info!(%kind, ?said, "no copy wrote the scroll");
@@ -104,7 +104,9 @@ pub async fn purge(g: &mut Game) -> Result<bool, Halt> {
             .find(|i| i.kind == Kind::SCR_GENOCIDE && !i.cursed())
             .and_then(|i| i.letter)
     };
-    if g.copy || g.state.hero.genocided.contains(&Species::MINOTAUR) || g.state.view.prompt.is_some() {
+    // With the Candelabrum it leaps past the mazes, and that takes the ink.
+    let leaps = g.state.pack.relics().candelabrum;
+    if leaps || g.copy || g.state.hero.genocided.contains(&Species::MINOTAUR) || g.state.view.prompt.is_some() {
         return Ok(false);
     }
     if scroll(&g.state).is_none() {

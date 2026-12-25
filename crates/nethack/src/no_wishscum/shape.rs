@@ -7,6 +7,7 @@ use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Square};
 use crate::kit::{Goal, XL};
+use crate::legs::vlad::DEEPEST;
 use crate::map::Terrain;
 use crate::map::route::{Reach, Way};
 use crate::moves::{pick_up, put_on, rest};
@@ -125,7 +126,11 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     }
     let s = &g.state;
     // From Vlad's Tower on what comes at it comes in crowds, and a hero that changed among them had lost half its HP by then.
-    let deep = s.pack.relics().candelabrum && !s.in_branch(Branch::Vlad) && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
+    // One that leaps out of the maze at once needs its charges where it lands.
+    let deep = s.pack.relics().candelabrum
+        && !s.in_branch(Branch::Vlad)
+        && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT
+        && !(s.leaps(DEEPEST) && !s.pack.relics().book);
     // Vlad falls to one, and the zap may take two. A hero that came to him with none left fell to him again and again.
     let spare =
         s.pack.charges(Kind::WAN_POLYMORPH) > KEPT || s.charges() || s.pack.relics().candelabrum || s.hero.below(35);
@@ -279,6 +284,49 @@ pub async fn rouse(g: &mut Game, foe: Species) -> Result<bool, Halt> {
     let same = g.replay(best.log).await?;
     tracing::info!(copy, same, hp = g.state.hero.hp, foes = %g.state.about(), "a blast");
     Ok(g.state.sees(foe, u8::MAX))
+}
+
+/// Swallows one that stands about it for what he has, where a copy does: of the Wizard's 100 HP or more a mind flayer takes a third in a turn,
+/// and he is gone again before the rest. Says whether it has that.
+pub async fn devour(g: &mut Game, foe: Species, relic: Kind) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    if !g.state.chooses() || g.state.shifter().is_none() || !g.state.sees(foe, 4) {
+        return Ok(false);
+    }
+    let set = g.copies(COPIES, "a meal", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            swallow(c, foe, relic, i % 4 != 1).await
+        })
+    });
+    let mut last = Vec::new();
+    let judge = |t: &Tried<bool>| match t.out {
+        Ok(true) if !t.died() => Verdict::Worth(t.state.hero.hp.into()),
+        _ => {
+            let h = &t.state.hero;
+            last.push((
+                h.form,
+                h.hp,
+                h.turn,
+                t.state.sees(foe, 1),
+                t.state.view.messages.last().cloned(),
+            ));
+            Verdict::Never
+        }
+    };
+    let Some(best) = set.best(judge).await else {
+        last.truncate(8);
+        tracing::info!(turn = g.state.hero.turn, foes = %g.state.about(), ?last, "no copy swallowed him");
+        return Ok(false);
+    };
+    g.replay(best.log).await?;
+    let has = g.state.pack.holds(relic);
+    if has {
+        g.state.slain(foe);
+    }
+    tracing::info!(copy = best.index, has, hp = g.state.hero.hp, said = ?g.state.view.messages, "swallowed him");
+    Ok(has)
 }
 
 async fn blast(c: &mut Game, foe: Species) -> Result<bool, Halt> {
@@ -881,26 +929,26 @@ impl State {
     }
 }
 
-/// Wrests the charge that no zap shows from a wand with none left, one time in 121 (`zap.c` `zappable`), to come to Vlad as a worm: that
-/// body lasts 500 turns or more. The game itself zaps on for it, and no copy does.
-pub async fn wrest(g: &mut Game) -> Result<(), Halt> {
+/// Wrests the charge that no zap shows from a wand with none left, one time in 121 (`zap.c` `zappable`), to come to Vlad as a worm, whose
+/// body lasts 500 turns or more, or to send the Wizard a mind flayer's blast. The game itself zaps on for it, and no copy does.
+pub async fn wrest(g: &mut Game, form: Form) -> Result<(), Halt> {
     const MOST: i64 = 700;
     let begun = g.state.hero.turn;
     let due = |s: &State| {
         let calm = !s.pressed(3) && s.view.prompt.is_none() && !s.view.engulfed && s.hero.hunger < Hunger::Fainting;
         // Nobody tells it that the last charge it counts on is there: a Monk came to Vlad with a wand that was empty.
         let last = s.pack.charges(Kind::WAN_POLYMORPH) <= 1 && !s.charges();
-        let bare = s.chooses() && last && s.hero.form != Some(Form::Worm);
-        calm && bare && s.hero.turn < begun + MOST && s.worms_in()
+        let bare = s.chooses() && last && s.hero.form != Some(form);
+        calm && bare && s.hero.turn < begun + MOST && (form != Form::Worm || s.worms_in())
     };
     let wand = |s: &State| s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
     refill(g).await?;
-    if !due(&g.state) || wand(&g.state).is_none() || !undress(g).await? {
+    if !due(&g.state) || wand(&g.state).is_none() || !form.dresses() && !undress(g).await? {
         return Ok(());
     }
     while let Some(l) = wand(&g.state).filter(|_| due(&g.state)) {
         g.keys(format!("z{l}.")).await?;
-        g.answer("Become what kind of monster", format!(r"{}\r", Form::Worm.name()))
+        g.answer("Become what kind of monster", format!(r"{}\r", form.name()))
             .await?;
     }
     tracing::info!(form = ?g.state.hero.form, turns = g.state.hero.turn - begun, said = ?g.state.view.messages, "wrested the wand of polymorph");
@@ -949,12 +997,8 @@ pub async fn swallow(c: &mut Game, foe: Species, relic: Kind, hasty: bool) -> Re
         }
         c.keys(r",.\r\e").await?;
         c.keys(dir.key()).await?;
-        let name = if relic == Kind::BELL_OF_OPENING {
-            "bell"
-        } else {
-            "candelabrum"
-        };
-        pick_up(c, &[name]).await?;
+        // The Wizard takes them all from who meets him.
+        pick_up(c, &["papyrus", "silver bell", "candelabrum"]).await?;
         if c.state.pack.holds(relic) {
             c.state.slain(foe);
             return Ok(true);
