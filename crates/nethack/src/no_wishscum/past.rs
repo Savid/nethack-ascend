@@ -52,7 +52,8 @@ impl State {
         let back = self.jumps();
         let due = self.quests() && (back || self.reached.contains(&Goal::Xl));
         let (outside, _) = self.dungeon.way_into(Branch::Quest).filter(|_| due)?;
-        (back || !self.past_medusa()).then_some(outside)
+        // One that turned back in the Valley was taken for thrown out of Gehennom, and sent there again from a save.
+        (back || !self.past_medusa() && !self.in_gehennom()).then_some(outside)
     }
 
     /// How far on it is with what it goes for, beside what it has grown to.
