@@ -345,7 +345,14 @@ fn no_copy_fishes_where_it_may_not() {
             let typed = request.clone();
             let mut set = g.copies(3, "a test", move |_, c| {
                 let typed = typed.clone();
-                Box::pin(async move { c.play(typed).await })
+                Box::pin(async move {
+                    let came = c.play(typed).await;
+                    // One that is on a level its state knows nothing of plays no more: what it saw there it took for the level above.
+                    if note == DOWN && came.is_err() {
+                        assert!(c.keys("s").await.is_err());
+                    }
+                    came
+                })
             });
             while let Some(t) = block_on(set.next()) {
                 let came = if fishes {

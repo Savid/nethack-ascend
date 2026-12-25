@@ -59,6 +59,8 @@ impl State {
             - if sick { 1500 } else { 0 }
             - if self.petrifies(1) { 300 } else { 0 }
             - if lost { 4000 } else { 0 }
+            // Thrown out of Gehennom by a scroll, a line goes back to its last save.
+            - if from.in_gehennom() && !self.in_gehennom() { 3000 } else { 0 }
             // A Monk fell from the Castle into the Valley with one wish to come, and zapped for it among the crowd there till the end.
             - if from.at_castle() && from.grants() && self.in_gehennom() { 4000 } else { 0 }
     }

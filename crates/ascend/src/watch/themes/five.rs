@@ -220,8 +220,4 @@ impl Theme for Look {
     fn stands(&self) -> f64 {
         TELLS + ALL + 1.5
     }
-
-    fn leaves(&mut self, story: &Story, shades: Shades, w: usize, h: usize) -> Canvas {
-        page(story, shades, (w, h), f64::INFINITY)
-    }
 }

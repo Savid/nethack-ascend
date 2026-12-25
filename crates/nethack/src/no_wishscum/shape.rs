@@ -39,7 +39,9 @@ impl State {
     pub(super) fn strains(&self) -> Option<char> {
         let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0;
         let l = self.pack.find(empty)?.letter?;
-        let due = || self.duels() || self.wants_wings() || self.homeward() && self.wants_rock();
+        // Few cross the Valley on foot.
+        let valley = || self.dungeon.special("valley") == Some(self.hero.place) && self.chooses();
+        let due = || self.duels() || self.wants_wings() || valley() || self.homeward() && self.wants_rock();
         (self.shifter().is_none() && !self.pressed(1) && due()).then_some(l)
     }
 
@@ -155,8 +157,10 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let shut = s.view.engulfed && form != Form::Air;
     let bound = !ill && (s.hero.form == Some(form) || shut) || s.view.prompt.is_some();
     let hands = s.hero.form.is_none_or(Form::hands);
-    if bound || !hands || s.shifter().or_else(|| s.strains()).is_none() || !ill && form != Form::Tengu && s.keeps_last()
-    {
+    // Where lava parts it from the only stairs it is wings or nothing: an Archeologist kept his last charge for Vlad, and stood before a
+    // river of it for six minutes.
+    let kept = s.keeps_last() && !matches!(form, Form::Vampire | Form::Tengu);
+    if bound || !hands || s.shifter().or_else(|| s.strains()).is_none() || !ill && kept {
         return Ok(false);
     }
     let chooses = s.chooses();

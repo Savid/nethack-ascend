@@ -11,7 +11,7 @@ won = []
 for i in range(count):
     pid, tty = pty.fork()
     if pid == 0:
-        os.environ["TERM"] = "xterm"
+        os.environ.update(TERM="xterm", LC_ALL="C")
         time.sleep(0.2)
         os.execv(program, [program, *sys.argv[2:]])
     fcntl.ioctl(tty, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
@@ -24,14 +24,16 @@ for i in range(count):
         if not read:
             # The end, as a Mac tells of it.
             break
-        last = (last + read)[-4000:]
+        last = (last + read)[-20000:]
     os.waitpid(pid, 0)
     os.close(tty)
     text = last.decode(errors="replace")
-    said = re.search(r"(?<!not )won in ([\d.]+) s: ([\w ]+)", text)
+    text = re.sub(r"\x1b\[[\d;?]*\w", "", text)
+    # With LC_ALL the last page has the time in letters. With --plain there is none.
+    said = re.search(r"([\d.]+) seconds(?=\r\n[^\r\n]*to win NetHack)|(?<!not )won in ([\d.]+) s", text)
     if said:
-        won.append(float(said[1]))
-    told = said and said[0] or " / ".join(re.sub(r"\x1b\[[\d;?]*\w", "", text).split("\r\n")[-3:]).strip()
+        won.append(float(said[1] or said[2]))
+    told = said and said[0] or " / ".join(text.split("\r\n")[-3:]).strip()
     print(f"{i + 1:>3}  {time.time() - began:6.1f} s  {told}", flush=True)
     # Where it got stuck, for whoever reads this log.
     note = not said and re.search(r"[\w./-]+/not-won\.txt", text)
