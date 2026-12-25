@@ -57,11 +57,16 @@ impl State {
     /// How far on it is with what it goes for, beside what it has grown to.
     pub fn on_way(&self) -> i64 {
         let place = self.hero.place;
-        match self.errand() {
-            _ if self.reached.contains(&Goal::Wand) => 1000 + 10 * self.along(),
-            Some(_) if place.branch == Branch::Quest => {
-                400 + 60 * i64::from(place.level) + if self.legs.quest.admitted { 100 } else { 0 }
+        // One that gave the Quest up is further on than it was in there, or its seat would go back into it for ever.
+        let done = if self.found.quit || self.found.quits { 3000 } else { 0 };
+        done + match self.errand() {
+            // On the way back each level nearer the portal is a gain, and to be out of it one more.
+            _ if place.branch == Branch::Quest && self.homeward() => -20 * i64::from(place.level),
+            _ if place.branch == Branch::Quest => {
+                let beaten = self.killed(self.hero.role.info().nemesis).is_some();
+                2000 + 20 * i64::from(place.level) + 100 * (i64::from(self.legs.quest.admitted) + i64::from(beaten))
             }
+            _ if self.reached.contains(&Goal::Wand) => 1000 + 10 * self.along(),
             Some(to) => 250 - 5 * i64::from((self.dungeon.depth(to) - self.depth()).abs()),
             None => 5 * i64::from(self.depth()) + self.siege(),
         }
