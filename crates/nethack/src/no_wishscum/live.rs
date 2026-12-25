@@ -484,13 +484,15 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     }
     // Before it goes anywhere with its paper.
     if g.state.reached.contains(&Goal::Wand) {
-        // Among the Castle's soldiers it takes a body that stands them before it writes a word: a Ranger with her first wish granted, a wand
-        // of polymorph, piled up old scrolls beside a xorn till she died, a line after the other.
-        let beside = g.state.foes_in(1).any(|m| !g.state.spare(m));
-        let beset = beside && g.state.at_castle() && g.state.hero.form.is_none() && g.state.view.prompt.is_none();
-        if beset && g.state.hero.below(80) && g.state.shifter().is_some() && shape::turn(g, Form::Lich).await? {
+        // Among the Castle's soldiers it takes a body that stands them before it fights or writes a word: a Ranger with her first wish
+        // granted, a wand of polymorph, piled up old scrolls beside a xorn till she died, a line after the other. A Rogue whole but for 15
+        // HP fought on two squares from a sergeant, and sergeants ended 113 of his 134 lines.
+        let bare = g.state.at_castle() && g.state.hero.form.is_none() && g.state.view.prompt.is_none();
+        let near = |s: &State, n: u8| s.foes_in(n).any(|m| !s.spare(m));
+        if bare && near(&g.state, 3) && g.state.shifter().is_some() && shape::turn(g, Form::Lich).await? {
             return Ok(());
         }
+        let beset = bare && near(&g.state, 1);
         if !beset && scribe::stock(g).await? {
             return Ok(());
         }
