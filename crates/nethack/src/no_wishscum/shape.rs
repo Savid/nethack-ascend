@@ -7,6 +7,7 @@ use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Square};
 use crate::kit::{Goal, XL};
+use crate::legs::vlad::DEEPEST;
 use crate::map::Terrain;
 use crate::map::route::{Reach, Way};
 use crate::moves::{pick_up, put_on, rest};
@@ -123,7 +124,11 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     }
     let s = &g.state;
     // From Vlad's Tower on what comes at it comes in crowds, and a hero that changed among them had lost half its HP by then.
-    let deep = s.pack.relics().candelabrum && !s.in_branch(Branch::Vlad) && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
+    // One that leaps out of the maze at once needs its charges where it lands.
+    let deep = s.pack.relics().candelabrum
+        && !s.in_branch(Branch::Vlad)
+        && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT
+        && !(s.leaps(DEEPEST) && !s.pack.relics().book);
     // Vlad falls to one, and the zap may take two. A hero that came to him with none left fell to him again and again.
     let spare =
         s.pack.charges(Kind::WAN_POLYMORPH) > KEPT || s.charges() || s.pack.relics().candelabrum || s.hero.below(35);
@@ -877,17 +882,17 @@ impl State {
     }
 }
 
-/// Wrests the charge that no zap shows from a wand with none left, one time in 121 (`zap.c` `zappable`), to come to Vlad as a worm: that
-/// body lasts 500 turns or more. The game itself zaps on for it, and no copy does.
-pub async fn wrest(g: &mut Game) -> Result<(), Halt> {
+/// Wrests the charge that no zap shows from a wand with none left, one time in 121 (`zap.c` `zappable`), to come to Vlad as a worm, whose
+/// body lasts 500 turns or more, or to send the Wizard a mind flayer's blast. The game itself zaps on for it, and no copy does.
+pub async fn wrest(g: &mut Game, form: Form) -> Result<(), Halt> {
     const MOST: i64 = 700;
     let begun = g.state.hero.turn;
     let due = |s: &State| {
         let calm = !s.pressed(3) && s.view.prompt.is_none() && !s.view.engulfed && s.hero.hunger < Hunger::Fainting;
         // Nobody tells it that the last charge it counts on is there: a Monk came to Vlad with a wand that was empty.
         let last = s.pack.charges(Kind::WAN_POLYMORPH) <= 1 && !s.charges();
-        let bare = s.chooses() && last && s.hero.form != Some(Form::Worm);
-        calm && bare && s.hero.turn < begun + MOST && s.worms_in()
+        let bare = s.chooses() && last && s.hero.form != Some(form);
+        calm && bare && s.hero.turn < begun + MOST && (form != Form::Worm || s.worms_in())
     };
     let wand = |s: &State| s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
     refill(g).await?;
@@ -896,7 +901,7 @@ pub async fn wrest(g: &mut Game) -> Result<(), Halt> {
     }
     while let Some(l) = wand(&g.state).filter(|_| due(&g.state)) {
         g.keys(format!("z{l}.")).await?;
-        g.answer("Become what kind of monster", format!(r"{}\r", Form::Worm.name()))
+        g.answer("Become what kind of monster", format!(r"{}\r", form.name()))
             .await?;
     }
     tracing::info!(form = ?g.state.hero.form, turns = g.state.hero.turn - begun, said = ?g.state.view.messages, "wrested the wand of polymorph");

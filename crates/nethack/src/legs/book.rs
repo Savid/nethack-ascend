@@ -203,6 +203,13 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
             return Err(Stop::Alone.into());
         }
         mend(g, 80).await?;
+        if g.state.shifter().is_none() {
+            shape::wrest(g, Form::Flayer).await?;
+        }
+        // Without the body nothing told whether he is here, and the level passed for another's.
+        if g.state.shifter().is_none() && g.state.hero.form != Some(Form::Flayer) {
+            return Err(Stop::Stuck("the blast that wakes the Wizard".to_owned()).into());
+        }
         if shape::rouse(g, WIZARD).await? {
             Arc::make_mut(&mut g.state.dungeon).names(place, "wizard1");
             g.state.legs.book.drummed = Some(place);

@@ -104,7 +104,9 @@ pub async fn purge(g: &mut Game) -> Result<bool, Halt> {
             .find(|i| i.kind == Kind::SCR_GENOCIDE && !i.cursed())
             .and_then(|i| i.letter)
     };
-    if g.copy || g.state.hero.genocided.contains(&Species::MINOTAUR) || g.state.view.prompt.is_some() {
+    // With the Candelabrum it leaps past the mazes, and that takes the ink.
+    let leaps = g.state.pack.relics().candelabrum;
+    if leaps || g.copy || g.state.hero.genocided.contains(&Species::MINOTAUR) || g.state.view.prompt.is_some() {
         return Ok(false);
     }
     if scroll(&g.state).is_none() {
