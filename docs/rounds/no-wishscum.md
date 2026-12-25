@@ -36,6 +36,7 @@ Copies are allowed, but not for fishing for wishes: the hero has to live off wha
 | 18 | [2916626](https://github.com/Savid/nethack-ascend/commit/2916626) | The ritual is tried by copies first, which tell what is cursed, and the hero lifts it. The Wizard is swallowed, and what he stole is taken up again. Candles that burn are put out on the way, and the level of the Quest's portal is read in the game's own overview. | The Wizard. All four heroes with the Candelabrum ended before him, the two that were looked at with no charge left to change into what wakes and swallows him. |
 | 19 | [d75a676](https://github.com/Savid/nethack-ascend/commit/d75a676) | Heroes write maps for the mazes of Gehennom, and copies read one on every level. With the Bell they are back in the Valley within a minute, and copies swallow the Quest's nemesis wherever they meet him. | playing now |
 | 20 | [3b12325](https://github.com/Savid/nethack-ascend/commit/3b12325) | The priests of the Sanctum are tamed: a scroll of taming, read in confusion, comes out of a pile of old scrolls and wands that one zap changes. A save on which line after line dies at once is left alone. | playing now |
+| 21 | [16dcf9b](https://github.com/Savid/nethack-ascend/commit/16dcf9b) | Heroes fly over the middle of the Quest where they can, and leave its relic lying. The Castle's tower is searched to its end, and a level drawn in letters no longer holds anyone. | playing now |
 
 ## How far they got
 

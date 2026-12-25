@@ -213,6 +213,13 @@ changed = """The priests of the Sanctum are tamed: a scroll of taming, read in c
 A save on which line after line dies at once is left alone."""
 playing = true
 
+[[version]]
+name = "16dcf9b"
+date = 2026-12-25
+changed = """Heroes fly over the middle of the Quest where they can, and leave its relic lying. The Castle's tower is searched to its end, and a level \
+drawn in letters no longer holds anyone."""
+playing = true
+
 [[stretch]]
 says = "From Medusa's level to the Castle's wand"
 before = "1/24"
