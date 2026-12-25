@@ -4,8 +4,10 @@ import glob, json, os, subprocess, sys
 
 print(open("NOTICE").read())
 told = subprocess.run(["cargo", "metadata", "--format-version=1", "--locked", "--filter-platform", sys.argv[1]], capture_output=True, check=True)
+tree = ["cargo", "tree", "--locked", "-p", "ascend", "-e", "normal", "--prefix", "none", "--target", sys.argv[1]]
+linked = {tuple(l.split()[:2]) for l in subprocess.run(tree, capture_output=True, text=True, check=True).stdout.splitlines()}
 for p in json.loads(told.stdout)["packages"]:
-    if p["source"]:
+    if p["source"] and (p["name"], "v" + p["version"]) in linked:
         print("=" * 100, f'{p["name"]} {p["version"]}: {p["license"]}', sep="\n")
         for name in sorted(glob.glob(os.path.dirname(p["manifest_path"]) + "/[LCU][ION][CPL]*")):
             if os.path.isfile(name):
