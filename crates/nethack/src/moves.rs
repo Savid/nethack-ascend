@@ -343,7 +343,9 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         }
         // No peaceful monster swaps places with a hero on a trap. A neanderthal between a pit and a Caveman on an arrow trap, in a
         // passage one wide, stood there for 50 turns: off it, the hero lets him by.
+        let sits = g.state.ruleset.finds_gear && g.state.monster_at(first).is_some_and(Monster::quiet);
         if spared.contains(&first)
+            && !sits
             && !caught
             && level.trap(at).is_some()
             && let Some(back) = clear_of(&g.state, first)
@@ -367,7 +369,14 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
                 let s = &g.state;
                 let gaze = s.monster_at(first).is_some_and(|m| m.is(&[Species::FLOATING_EYE]))
                     && !(s.has(Prop::Reflection) || s.has(Prop::FreeAction));
-                if gaze || s.hero.hp < 40 {
+                // The most that a mold or an acid blob takes for a blow (`monst.c`). A young hero with nothing to throw found no way past.
+                const STING: i32 = 24;
+                let bears = s.ruleset.finds_gear && s.hero.hp_max > STING + 4 && !gaze;
+                if bears && s.hero.hp <= STING && !s.pressed(1) {
+                    (g.play(Request::Rest { count: 100, near: None })).await?;
+                    continue;
+                }
+                if gaze || s.hero.hp < 40 && !(bears && s.hero.hp > STING) {
                     // Nothing it does reaches who throws at it. A floating eye filled the only corridor to the stairs.
                     let missile = s.missile().ok_or_else(|| Stop::NoWay(what.to_owned()))?;
                     g.keys(format!(r"t{missile}{}\e", dir.key()).repeat(3)).await?;
@@ -375,8 +384,8 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
                 }
                 Request::Fight {
                     direction: dir,
-                    count: 8,
-                    hp: g.state.low(),
+                    count: if bears { 1 } else { 8 },
+                    hp: if bears { STING } else { g.state.low() },
                 }
             }
             // A shop's keeper leaves its door to a hero that has nothing to pay for and nothing to dig with. A step at a unicorn of

@@ -73,6 +73,9 @@ pub struct Notes {
     /// What lies about on the level it stands on, by the cell: a kind it can tell, or less the number of one that looks so.
     #[serde(skip)]
     pub things: BTreeMap<u16, i32>,
+    /// How many turns the ground about each square was searched in vain, in the game and its copies.
+    #[serde(skip)]
+    pub searched: Vec<u8>,
     #[serde(skip)]
     at: Place,
     /// Things it could not take up, or left.
@@ -137,6 +140,7 @@ impl Notes {
     pub fn lies(&mut self, place: Place, whole: bool, bare: &[Square], top: &[Run]) {
         if self.at != place {
             self.changes = None;
+            self.searched.clear();
         }
         if self.at != place || whole {
             self.things.clear();

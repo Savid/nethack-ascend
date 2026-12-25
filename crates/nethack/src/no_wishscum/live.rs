@@ -401,12 +401,12 @@ enum Looked {
     /// It found more of the level, or by a zap a way through the floor.
     Found,
     Bored,
-    /// Nothing yet. So many steps of its log are to be played, and so many turns they take.
-    Nothing(usize, i64),
+    /// Nothing yet. So many turns it searched what lies about each square.
+    Nothing(Vec<u8>),
 }
 
-/// Looks for hidden ways in copies, and goes with the first that found more of the level. Where none did it goes with one that
-/// looked for long, as far as that went well, and looks on from there.
+/// Looks for hidden ways in copies, and goes with the first that found more of the level. Where none did, the game stays as it is and
+/// knows where they all searched in vain.
 pub async fn search(g: &mut Game) -> Result<(), Halt> {
     let map = |i: &crate::state::Item| i.kind == Kind::SCR_MAGIC_MAPPING && !i.cursed() && !i.name.contains("unpaid");
     let reads = !g
@@ -420,74 +420,86 @@ pub async fn search(g: &mut Game) -> Result<(), Halt> {
     }
     let (before, known) = (g.state.clone(), g.state.mapped());
     let tried = usize::from(g.state.been(before.hero.place).dry);
+    let vain = g.state.found.searched.clone();
     let set = g.copies(COPIES, "a search", move |i, c| {
+        let vain = vain.clone();
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
-            if i % 8 == 7 {
-                return bore(c, i / 8).await.map(|_| Looked::Bored);
+            if i % 8 == 7
+                && let Ok(_) = bore(c, i / 8).await
+            {
+                return Ok(Looked::Bored);
             }
             if i % 8 == 6 {
                 reveal(c).await?;
             }
-            Ok(look_on(c, i + COPIES * tried, known).await)
+            look_on(c, i + COPIES * tried, known, vain).await
         })
     });
+    let mut all: Vec<Vec<u8>> = Vec::new();
     let judge = |t: &Tried<Looked>| match (&t.out, t.state.hero.below(40)) {
         (Ok(Looked::Found | Looked::Bored), false) => Verdict::Take,
-        (Ok(Looked::Found | Looked::Bored), true) => Verdict::Worth(10_000 + i64::from(t.state.hero.hp)),
-        (Ok(Looked::Nothing(steps, turns)), _) if *steps > 0 => Verdict::Worth(*turns),
+        (Ok(Looked::Found | Looked::Bored), true) => Verdict::Worth(i64::from(t.state.hero.hp)),
+        (Ok(Looked::Nothing(searched)), _) => {
+            all.push(searched.clone());
+            Verdict::Never
+        }
         _ => Verdict::Never,
     };
-    let best = set.within(Duration::from_secs(12)).best(judge).await;
-    let (mut found, mut bored) = (false, false);
+    let best = set.within(3 * LOOKS).best(judge).await;
+    let found = best.is_some();
+    let bored = best.as_ref().is_some_and(|b| matches!(b.out, Ok(Looked::Bored)));
     if let Some(best) = best {
-        let mut log = best.log;
-        match best.out {
-            Ok(Looked::Nothing(steps, _)) => log.truncate(steps),
-            Ok(Looked::Bored) => (found, bored) = (true, true),
-            _ => found = true,
-        }
-        g.replay(log).await?;
+        g.replay(best.log).await?;
     }
     let turns = g.state.hero.turn - before.hero.turn;
+    let searched = std::mem::take(&mut g.state.found.searched);
+    g.state.found.searched = (0..crate::geom::CELLS)
+        .map(|c| {
+            let had = searched.get(c).copied().unwrap_or(0);
+            all.iter()
+                .fold(had, |sum, s| sum.saturating_add(s[c].saturating_sub(had)))
+        })
+        .collect();
     let been = g.state.found.levels.entry(before.hero.place).or_default();
     been.turns += turns.max(1);
     been.dry = if found { 0 } else { been.dry.saturating_add(1) };
-    tracing::info!(found, bored, turns, tried, "a search");
+    tracing::info!(found, bored, turns, tried, copies = all.len(), "a search");
     if bored && g.state.view.prompt.is_some() {
         return g.keys(">").await;
     }
+    if found {
+        return Ok(());
+    }
     // It may hold something it does not know that gets it out.
-    if found || turns > 20 { Ok(()) } else { stretch(g).await }
+    if tried % 3 == 2 {
+        stretch(g).await
+    } else {
+        g.play(Request::search(1)).await
+    }
 }
 
-/// One copy's look about, up to the last moment that is well before its death.
-async fn look_on(c: &mut Game, index: usize, known: i64) -> Looked {
-    const LIVED: i64 = 25;
-    let begun = c.state.hero.turn;
-    let mut marks: Vec<(i64, usize)> = Vec::new();
-    let mut end = i64::MAX;
-    for n in 0..20 {
-        let looked = look::roam(c, index + 7 * n, 4, None, move |s| s.mapped() > known + 8, |_| false).await;
-        match looked {
-            Ok(()) => return Looked::Found,
-            Err(Halt::Over(_)) => {
-                end = c.state.hero.turn - LIVED;
-                break;
-            }
-            Err(Halt::Lost(_)) => break,
-            Err(_) if !c.state.hero.below(40) => marks.push((c.state.hero.turn, c.log().len())),
+/// How long a copy looks for a hidden way.
+const LOOKS: Duration = Duration::from_secs(4);
+
+/// One copy's look about.
+async fn look_on(c: &mut Game, index: usize, known: i64, mut searched: Vec<u8>) -> Result<Looked, Halt> {
+    let began = c.clock.now();
+    searched.resize(crate::geom::CELLS, 0);
+    let place = c.state.hero.place;
+    for n in 0..100 {
+        let more = move |s: &State| s.mapped() > known + 8;
+        match look::roam_on(c, index + 7 * n, 6, None, more, |_| false, &mut searched).await {
+            Ok(()) => return Ok(Looked::Found),
+            Err(Halt::Over(_) | Halt::Lost(_)) => break,
             Err(_) => {}
         }
-        if marks.last().is_some_and(|m| m.0 == begun) && n > 3 {
+        if c.past(began, LOOKS) || c.state.hero.place != place || c.state.hero.hunger >= Hunger::Fainting {
             break;
         }
     }
-    let last = marks.into_iter().rev().find(|m| m.0 <= end);
-    last.map_or(Looked::Nothing(0, 0), |(turn, steps)| {
-        Looked::Nothing(steps, turn - begun)
-    })
+    Ok(Looked::Nothing(searched))
 }
 
 /// Zaps a wand that shows hidden doors, where it holds one.

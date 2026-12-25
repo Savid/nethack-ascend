@@ -504,9 +504,25 @@ pub async fn roam<F>(
 where
     F: Fn(&State) -> bool + Send,
 {
+    roam_on(g, index, stretches, toward, found, over, &mut vec![0u8; CELLS]).await
+}
+
+/// The same with what was searched so far, by the turns each square was searched for.
+pub async fn roam_on<F>(
+    g: &mut Game,
+    index: usize,
+    stretches: usize,
+    toward: Option<Square>,
+    found: F,
+    over: impl Fn(&State) -> bool + Send,
+    searched: &mut [u8],
+) -> Result<(), Halt>
+where
+    F: Fn(&State) -> bool + Send,
+{
     let place = g.state.hero.place;
     let mut draw = draws(index);
-    let (mut searches, mut searched) = (0, vec![0u8; CELLS]);
+    let mut searches = 0;
     let mut dry = false;
     for stretch in 0..stretches {
         if found(&g.state) {
@@ -539,7 +555,7 @@ where
             }
             None if searches < SEARCHES && !over(&g.state) => {
                 searches += 1;
-                let Some(spot) = g.state.hides(&searched, &mut draw) else {
+                let Some(spot) = g.state.hides(searched, &mut draw) else {
                     break;
                 };
                 match walk(g, spot, "where a way may be hidden").await {
@@ -716,6 +732,12 @@ impl State {
             hit
         };
         spots.iter().find(drawn).map(|w| w.0)
+    }
+
+    /// The nearest square with something unseen beside it that it can walk to.
+    pub fn unwalked(&self) -> Option<Square> {
+        let boulders = self.boulders();
+        brink(self.level()?, self.hero.at, self.hero.at, 0, &self.way(&boulders))
     }
 
     /// The square to go on from: one the hero can come to that has something unseen beside it, near here and near `to`, which
