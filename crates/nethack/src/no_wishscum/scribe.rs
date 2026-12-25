@@ -26,12 +26,30 @@ const PAPER: u32 = 5;
 const LEAST: u32 = 2;
 /// Sets of copies in vain, after which it goes on without.
 const VAIN: u8 = 3;
-const SETS: usize = 3;
+/// A zap makes a stack scrolls of charging 1 time in 67, and of 64 copies some 25 have dice of their own.
+const SETS: usize = 8;
 const COPIES: usize = 64;
 
 impl Item {
     fn water(&self) -> bool {
         self.kind == Kind::POT_WATER && self.bless == Bless::Uncursed && !self.name.contains("unpaid")
+    }
+
+    /// Whether it is a scroll of no use to a hero with the wand: a zap changes it as well as a blank one. Of twenty heroes in the Valley
+    /// none had more than four blank ones, and ten had such as these.
+    fn old(&self) -> bool {
+        const USED: [Kind; 9] = [
+            Kind::SCR_BLANK_PAPER,
+            Kind::SCR_CHARGING,
+            Kind::SCR_TELEPORTATION,
+            Kind::SCR_CONFUSE_MONSTER,
+            Kind::SCR_MAGIC_MAPPING,
+            Kind::SCR_REMOVE_CURSE,
+            Kind::SCR_GOLD_DETECTION,
+            Kind::SCR_GENOCIDE,
+            Kind::SCR_TAMING,
+        ];
+        self.kind.class() == Class::Scroll && !USED.contains(&self.kind) && !self.name.contains("unpaid")
     }
 
     fn lifts(&self) -> bool {
@@ -49,6 +67,25 @@ impl State {
 }
 
 impl State {
+    /// The scrolls of charging that charge. Five cursed ones, off cursed paper, kept a Samurai from making others, and his rules asked for one
+    /// of them for a minute.
+    pub fn fills(&self) -> u32 {
+        self.pack.sum(|i| i.kind == Kind::SCR_CHARGING && !i.cursed())
+    }
+
+    /// The scrolls that a zap may make something better of.
+    pub fn pile(&self) -> u32 {
+        self.blanks() + self.pack.sum(Item::old)
+    }
+
+    /// The marker, once its ink does for no scroll of charging. Ink fills it once in its life, to 50 or more however little it had
+    /// (`read.c` `recharge`), and that writes about four such scrolls for the one it takes.
+    pub fn dried(&self) -> Option<char> {
+        let dry = self.found.dry.is_some_and(|dry| dry <= ink::costs(Kind::SCR_CHARGING));
+        let pen = self.pack.find(|i| i.kind == Kind::MAGIC_MARKER);
+        pen.filter(|_| dry && !self.found.inked).and_then(|i| i.letter)
+    }
+
     /// Whether it has less to write on than two leaps past the mazes take.
     fn lacks_paper(&self) -> bool {
         const LEAPS: u32 = 4;
@@ -59,18 +96,8 @@ impl State {
 /// Dips scrolls that are of no use to it here into plain water, which leaves them blank (`potion.c` `dip_potion_ok`, `trap.c` `water_damage`).
 /// Says whether it has more to write on.
 pub async fn wash(g: &mut Game) -> Result<bool, Halt> {
-    const USED: [Kind; 7] = [
-        Kind::SCR_BLANK_PAPER,
-        Kind::SCR_CHARGING,
-        Kind::SCR_TELEPORTATION,
-        Kind::SCR_CONFUSE_MONSTER,
-        Kind::SCR_MAGIC_MAPPING,
-        Kind::SCR_REMOVE_CURSE,
-        Kind::SCR_GOLD_DETECTION,
-    ];
     let s = &g.state;
-    let spare = |i: &&Item| i.kind.class() == Class::Scroll && !USED.contains(&i.kind) && !i.name.contains("unpaid");
-    let most = s.pack.items.iter().filter(spare).max_by_key(|i| i.count);
+    let most = s.pack.items.iter().filter(|i| i.old()).max_by_key(|i| i.count);
     let (scroll, water) = (
         most.and_then(|i| i.letter),
         s.pack.find(Item::water).and_then(|i| i.letter),
@@ -87,8 +114,19 @@ pub async fn wash(g: &mut Game) -> Result<bool, Halt> {
     if g.state.view.prompt.is_some() {
         g.keys(r"\e").await?;
     }
+    let washed = g.state.blanks() > blanks;
+    if !washed {
+        // Water that is holy or unholy blanks nothing, and nine dips in ten were into the same potion of it again.
+        let blue = g.state.view.messages.iter().any(|m| m.contains("blue aura"));
+        let bless = if blue { Bless::Blessed } else { Bless::Cursed };
+        g.state.pack.learn(|i| {
+            if i.letter == Some(water) && i.kind == Kind::POT_WATER {
+                i.bless = bless;
+            }
+        });
+    }
     tracing::info!(blanks, now = g.state.blanks(), said = ?g.state.view.messages, "washed a scroll");
-    Ok(g.state.blanks() > blanks)
+    Ok(washed)
 }
 
 /// Makes what it goes up with, a thing at a time. Says whether it did something.
@@ -111,7 +149,11 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     {
         return ink::write(g, kind).await;
     }
-    if ink::purge(g).await? {
+    // Its last two papers are for a charge and a map: a Rogue in the Valley wrote the minotaurs away, and had one body left.
+    let s = &g.state;
+    let thin =
+        s.blanks() < 3 && s.fills() == 0 && s.pack.charges(Kind::WAN_POLYMORPH) < 3 && !s.pack.relics().candelabrum;
+    if !thin && ink::purge(g).await? {
         return Ok(true);
     }
     let s = &g.state;
@@ -119,12 +161,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
     let (water, lifts) = (sum(Item::water), sum(Item::lifts));
     let paper = s.blanks();
-    let keeps = PAPER.min(paper / 2);
-    // The last charge too: each of those scrolls gives it more.
-    if bodies > 0 && paper >= keeps + LEAST && s.pack.count(Kind::SCR_CHARGING) < 2 && s.found.scribed < VAIN {
-        return change(g, Kind::SCR_BLANK_PAPER, paper - keeps, Kind::SCR_CHARGING).await;
-    }
-    if chart(g).await? {
+    if stock(g).await? || chart(g).await? {
         return Ok(true);
     }
     let s = &g.state;
@@ -133,7 +170,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     let sinks = s.reached.contains(&Goal::Bell) && !s.invoked() && s.digger().is_none() && !(leap && s.bears_up());
     let wand = s.pack.find(bores).and_then(|i| i.letter);
     let mapped = s.pack.holds(Kind::SCR_MAGIC_MAPPING) || !s.writes(Kind::SCR_MAGIC_MAPPING);
-    let spare = s.pack.count(Kind::SCR_CHARGING) > 2 || bodies > 1 && mapped && s.charges();
+    let spare = s.fills() > 2 || bodies > 1 && mapped && s.charges();
     if let Some(l) = wand.filter(|_| sinks && spare) {
         return shape::charge(g, l).await.map(|()| true);
     }
@@ -141,11 +178,9 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     // Full again it writes three such scrolls for the one it takes, and a map tells the way to Vlad's stairs at once, where a look for
     // them took minutes.
     let kept = u32::from(if leap { paper < 2 } else { bodies < 3 || paper == 0 });
-    let refills = s.pack.count(Kind::SCR_CHARGING) > kept;
+    let refills = s.fills() > kept;
     if let Some(l) = pen.filter(|_| s.found.dry.is_some() && !s.found.inked && refills) {
-        shape::charge(g, l).await?;
-        (g.state.found.inked, g.state.found.dry) = (true, None);
-        return Ok(true);
+        return shape::ink(g, l).await.map(|()| true);
     }
     // What it goes up with can wait till it has the Book: at the start of the way down that took a hero half a minute.
     let up = s.pack.relics().book || s.pack.relics().amulet || s.invoked();
@@ -174,6 +209,19 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     if up { curse(g).await } else { Ok(false) }
 }
 
+/// Makes scrolls of charging of its old and blank ones by one zap, the last charge too: each of them gives the wand more. Heroes came to the
+/// Castle's wand with seven blank ones, went to the Quest with them, and had one left and no such scroll in the Valley. Says whether it
+/// did something.
+pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let pile = s.pile() - PAPER.min(s.blanks() / 2);
+    let due = s.shifter().is_some() && pile >= LEAST && s.fills() < 2 && s.found.scribed < VAIN;
+    if g.copy || !due || !s.brews() || s.may_be_swamp() {
+        return Ok(false);
+    }
+    change(g, Kind::SCR_BLANK_PAPER, pile, Kind::SCR_CHARGING).await
+}
+
 /// Makes a scroll of magic mapping of blank ones where it has no ink for that, once it is past Juiblex's water: copies read it on every
 /// level, and it is never spent. Of eight heroes without a marker five came to the depth of Vlad's stairs, and only one found them in five
 /// minutes; with one it was seven of eight. Says whether it did something.
@@ -185,7 +233,7 @@ pub async fn chart(g: &mut Game) -> Result<bool, Halt> {
     let kind = Kind::SCR_MAGIC_MAPPING;
     let deep = s.in_branch(Branch::Gehennom) && s.hero.place.level > SWAMP && !s.pack.relics().candelabrum;
     let lacks = !s.pack.holds(kind) && !s.writes(kind) && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
-    let paper = s.blanks().min(FEW);
+    let paper = s.pile().min(FEW);
     if g.copy || !deep || !lacks || paper == 0 || !s.brews() || s.found.charted >= VAIN {
         return Ok(false);
     }
@@ -214,10 +262,14 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
         Kind::SCR_MAGIC_MAPPING => g.state.found.charted += 1,
         _ => g.state.found.brewed += 1,
     }
-    let mine = |i: &&Item| i.kind == from && (from != Kind::POT_WATER || i.water());
+    let papers = from == Kind::SCR_BLANK_PAPER;
+    let mine = |i: &&Item| i.kind == from && (from != Kind::POT_WATER || i.water()) || papers && i.old();
+    // The blank ones last: those it can write on.
+    let mut stacks: Vec<&Item> = g.state.pack.items.iter().filter(mine).collect();
+    stacks.sort_by_key(|i| i.kind == from);
     let laid = n;
     let mut lays = Vec::new();
-    for i in g.state.pack.items.iter().filter(mine) {
+    for i in stacks {
         let few = i.count.min(n);
         n -= few;
         if let Some(l) = i.letter.filter(|_| few > 0) {
@@ -262,7 +314,7 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
         }
     }
     let Some((made, log)) = best.and_then(|(_, t)| Some((t.out.ok()?, t.log))) else {
-        tracing::info!(%from, %to, empty, "no copy made it");
+        tracing::info!(%from, %to, empty, laid, "no copy made it");
         if empty {
             g.state.pack.learn(|i| {
                 if i.kind == Kind::WAN_POLYMORPH {
@@ -656,7 +708,9 @@ async fn zapped(c: &mut Game, had: &[(u32, u32)], to: Kind) -> Result<Made, Halt
         .filter_map(|i| Some((i.letter?, more(i), i.kind)))
         .collect();
     for (l, count, kind) in new {
-        if kind == to || kind.is_unknown() && proves(c, l, to).await? {
+        // Cursed paper makes cursed scrolls, and those take charges.
+        let sure = kind == to && to != Kind::SCR_CHARGING;
+        if sure || (kind == to || kind.is_unknown()) && proves(c, l, wand, to).await? {
             made.letters.push(l);
             made.count += count;
         }
@@ -665,13 +719,16 @@ async fn zapped(c: &mut Game, had: &[(u32, u32)], to: Kind) -> Result<Made, Halt
 }
 
 /// A copy's use of one, to see whether it is of that kind.
-async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
+async fn proves(c: &mut Game, l: char, wand: char, kind: Kind) -> Result<bool, Halt> {
     let (verb, told) = match kind {
         Kind::SCR_MAGIC_MAPPING => ('r', "A map coalesces in your mind"),
         _ if kind.class() == Class::Potion => ('q', "more experienced"),
-        _ => ('r', "This is a charging scroll"),
+        _ => ('r', " glows "),
     };
     c.keys(format!("{verb}{l}")).await?;
+    if kind == Kind::SCR_CHARGING {
+        c.answer("want to charge", wand).await?;
+    }
     let is = c.state.view.messages.iter().any(|m| m.contains(told));
     for _ in 0..3 {
         if c.state.view.prompt.is_none() && c.state.view.status.is_some() {

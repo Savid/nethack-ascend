@@ -9,7 +9,7 @@ use crate::state::{Bless, Form, Item, State};
 use crate::text::Conditions;
 
 /// What a scroll that it writes takes at the most (`write.c` `cost`).
-fn costs(kind: Kind) -> u8 {
+pub fn costs(kind: Kind) -> u8 {
     match kind {
         Kind::SCR_MAGIC_MAPPING | Kind::SCR_GOLD_DETECTION | Kind::SCR_FIRE => 8,
         Kind::SCR_CONFUSE_MONSTER => 12,
