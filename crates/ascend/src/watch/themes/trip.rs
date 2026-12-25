@@ -620,7 +620,7 @@ fn page(story: &Story, shades: Shades, w: usize, h: usize, after: f64) -> Canvas
         }
         middle(&mut c, y, &how(story), GROUND.toward(LIVE, comes), false);
     }
-    c.cut(if after.is_finite() { h + 1 } else { y + 1 })
+    c
 }
 
 /// How long the window takes to close once all is won, when the first leg says what came of it, and how long after that all have.
@@ -684,9 +684,5 @@ impl Theme for Look {
 
     fn stands(&self) -> f64 {
         TELLS + ALL + 1.8
-    }
-
-    fn leaves(&mut self, story: &Story, shades: Shades, w: usize, h: usize) -> Canvas {
-        page(story, shades, w, h, f64::INFINITY)
     }
 }

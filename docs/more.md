@@ -11,6 +11,9 @@ NetHack as it's played, its copies, and how far there is to go. Your terminal ha
 | `./ascend --pick` | You choose the hero |
 | `./ascend --help` | All options |
 
+What stays in the terminal is a poster of the hero, or without colors (`NO_COLOR=1`) the time each part of the way took. A file or a pipe
+gets three lines of text. Under it stands what NetHack's own log says.
+
 Enter changes to the next theme at any moment, and Ctrl-C stops it. A win takes up to 1 GB of memory while it lasts, and longer than 20
 seconds on fewer than 4 cores.
 

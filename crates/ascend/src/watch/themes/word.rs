@@ -10,7 +10,7 @@ use crate::watch::ink::{FAINT, GAME, GROUND, LIVE, SOFT, TEXT};
 use crate::watch::parts::{centred, dim, eased, large, live, middle, tall, trying, wide};
 use crate::watch::pictures;
 use crate::watch::story::{COLS, Story};
-use crate::watch::words::{Place, came, down, how, telling, who};
+use crate::watch::words::{Place, came, down, telling, who};
 
 pub const SAYS: &str = "one word at a time, and the great moments again at the end";
 
@@ -192,19 +192,5 @@ impl Theme for Look {
 
     fn stands(&self) -> f64 {
         WON + MOST as f64 * AGAIN
-    }
-
-    fn leaves(&mut self, story: &Story, shades: Shades, _: usize, _: usize) -> Canvas {
-        let legs = story.legs();
-        let mut c = Canvas::new(COLS, 8 + legs.len(), TEXT, GROUND);
-        title(&mut c, shades, 0, story, f64::INFINITY);
-        for (i, leg) in legs.iter().enumerate() {
-            let took = story.took(i).unwrap_or_default();
-            c.bold(2, 6 + i, leg.name, GAME);
-            c.text(16, 6 + i, &format!("{took:>5.1} s"), SOFT);
-            c.text(26, 6 + i, &came(story, i), TEXT);
-        }
-        c.text(2, 7 + legs.len(), &how(story), LIVE);
-        c
     }
 }
