@@ -1196,6 +1196,12 @@ impl Level {
             }
     }
 
+    /// Whether it is rock where nothing that stands on a floor comes beside a xorn.
+    pub fn buried(&self, s: Square) -> bool {
+        let rock = |q: Square| matches!(self.terrain(q), Terrain::Unseen | Terrain::Rock | Terrain::Wall);
+        rock(s) && s.around().all(|(_, q)| rock(q))
+    }
+
     /// Whether rock, a wall or a tree there is known to stop a dig: at the level's edge, and where NetHack's own maps say so
     /// (`dat/*.lua`). Of the levels that have only some such walls the game says it when it is tried.
     pub fn undiggable(&self, s: Square) -> bool {

@@ -9,7 +9,7 @@ use super::{Alignment, Item, State, Wished};
 use crate::data::role::{Gender, Race, Role};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Place, Spot, Square};
-use crate::map::{Cell, Stairs, Terrain, Trap, TrapKind};
+use crate::map::{Cell, Level, Stairs, Terrain, Trap, TrapKind};
 use crate::proto::seen::{Known, Row, Said, Side, Thing};
 use crate::text::Conditions;
 
@@ -343,6 +343,12 @@ impl State {
                 g.cells.push((i, cell));
                 g.bare.push(at);
             }
+        }
+        // The game gives a floor for the ground under a xorn, rock or not.
+        let rock = |l: &Level| matches!(l.terrain(to.at), Terrain::Unseen | Terrain::Rock | Terrain::Wall);
+        if self.burrows() && self.dungeon.level(place).is_none_or(|l| rock(l)) {
+            let under = to.at.cell() as u16;
+            g.cells.retain(|(i, c)| *i != under || c.terrain() != Terrain::Floor);
         }
         for run in &row.top {
             for i in run.cell..run.cell + run.length {

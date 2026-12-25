@@ -494,7 +494,8 @@ pub async fn sharpen(g: &mut Game) -> Result<(), Halt> {
 /// taken only after `m`, and drowns a hero that cannot breathe it: that one waits for a bubble. `held` is how often it moved
 /// nothing before.
 pub async fn swim(g: &mut Game, to: Square, held: u16) -> Result<(), Halt> {
-    let breathes = g.state.pack.wearing(Kind::AMULET_OF_MAGICAL_BREATHING);
+    // None of the bodies it chooses for the way breathes.
+    let breathes = g.state.pack.wearing(Kind::AMULET_OF_MAGICAL_BREATHING) || g.state.hero.form.is_some();
     if !breathes && dulled(&g.state) {
         return sharpen(g).await;
     }

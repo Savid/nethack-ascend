@@ -14,6 +14,7 @@ use crate::data::role::Role;
 use crate::geom::{Branch, CELLS, Place, Shown, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
+use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross};
 use crate::legs::{climb, sanctum};
 use crate::map::route::Reach;
 use crate::map::{Level, Terrain, TrapKind};
@@ -151,8 +152,10 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
             return Ok(true);
         }
         let s = &g.state;
-        // Its HP come back in the rock, and it needs them all among the priests.
-        if s.hero.form == Some(Form::Xorn) && s.hero.below(85) && !s.pressed(2) && !s.legs.sanctum.entered {
+        // Its HP come back in the rock, and it needs them all among the priests. Near those a crowd waited for it by the time it was hale.
+        const FAR: u32 = 35;
+        let far = sanctum::away(s).is_none_or(|n| n > FAR);
+        if far && s.burrows() && s.hero.below(90) && s.walled() && !s.pressed(1) && !s.legs.sanctum.entered {
             g.play(Request::search(20)).await?;
             return Ok(true);
         }
@@ -218,6 +221,33 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     }
 }
 
+/// Over the Planes, in the body that each asks for: through Earth's rock as a xorn, and over what lies beyond on wings. Says whether there
+/// was anything to do.
+pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let depth = s.depth();
+    let holds = s.pack.relics().amulet && (s.in_branch(Branch::Planes) || depth == 1);
+    if !holds || s.view.prompt.is_some() || s.view.status.is_none() {
+        return Ok(false);
+    }
+    let body = match depth {
+        1 | EARTH => Form::Xorn,
+        AIR | FIRE | WATER => Form::Vampire,
+        _ => Form::Lich,
+    };
+    let falls = s.burrows() && body == Form::Vampire;
+    if (s.hero.form.is_none() || falls) && shape::turn(g, body).await? {
+        return Ok(true);
+    }
+    let (turn, at) = (g.state.hero.turn, g.state.hero.at);
+    let went = cross(g).await;
+    tracing::info!(?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, foes = %g.state.about(), said = ?g.state.view.messages.last(), text = %g.state.progress().summary, "over the Planes");
+    match went {
+        Err(Halt::Stopped(_)) => Ok(false),
+        went => went.map(|()| g.state.hero.turn > turn),
+    }
+}
+
 impl State {
     fn walled(&self) -> bool {
         matches!(self.underfoot(), Terrain::Unseen | Terrain::Rock | Terrain::Wall)
@@ -225,10 +255,7 @@ impl State {
 
     /// Whether it is in rock where nothing that stands on a floor comes beside it.
     fn buried(&self) -> bool {
-        let rock = |t| matches!(t, Terrain::Unseen | Terrain::Rock | Terrain::Wall);
-        let at = self.hero.at;
-        let level = self.level();
-        level.is_some_and(|l| rock(l.terrain(at)) && at.around().all(|(_, q)| rock(l.terrain(q))))
+        self.level().is_some_and(|l| l.buried(self.hero.at))
     }
 }
 

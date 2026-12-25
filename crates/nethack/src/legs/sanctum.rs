@@ -10,7 +10,7 @@ use crate::legs::stock;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
 use crate::moves::{fit_down, jump, land, put_away, take_out, walk};
-use crate::no_wishscum::shape;
+use crate::no_wishscum::{flee, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -91,10 +91,13 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
+/// The most wands a copy zaps on its way.
+const ZAPS: usize = 6;
+
 /// A copy's whole way, from where the hero stands to the Amulet in its pack.
 async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     let home = t.before.hero.place;
-    let (mut dressed, mut searched) = (false, Vec::new());
+    let (mut dressed, mut searched, mut zaps, mut blown) = (false, Vec::new(), 0, 0);
     // The first to lift it is granted a wish.
     while !g.state.pack.relics().amulet && !stock::asked(&g.state) {
         let below = g.state.dungeon.bottom(Branch::Gehennom) == Some(g.state.hero.place);
@@ -109,8 +112,10 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         };
         // The temple's door is a secret in one of its four walls, and no map tells where: it is searched for from outside.
         let walls = g.state.level().map_or(Vec::new(), |l| l.places("search"));
+        // Half of them go straight through the hall, on the side where no priest stands, and half keep to the rock as far as they can.
         let cross = Way {
             secrets: true,
+            bold: t.index % 2 == 1,
             ..g.state.way(&[])
         };
         let reach = g.state.level().map(|l| Reach::new(l, g.state.hero.at, &cross));
@@ -128,11 +133,28 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             Some(thief) if thief != Species::HIGH_CLERIC => 150,
             _ => 30,
         };
-        // Among the priests HP only go: what counts is how near it comes.
-        let steps = if cross.phases { 2 } else { 1 };
-        t.mark(g, steps * left.unwrap_or(500) + fight).await?;
+        // Among the priests HP only go: what counts is how near it comes, by the shortest way.
+        let left = if cross.phases {
+            away(&g.state).map(|n| 3 * n)
+        } else {
+            left
+        };
+        t.mark(g, left.unwrap_or(500) + fight).await?;
         if care(g, LOW).await? {
             continue;
+        }
+        // All that walks there gathers where the hero is to come out of the rock.
+        if !t.index.is_multiple_of(4) && flee::scare(g, &mut blown).await? {
+            continue;
+        }
+        // The priests call insects without end, which a ray of sleep stops.
+        let hands = g.state.hero.form != Some(Form::Worm);
+        let crowd = || g.state.foes_in(2).filter(|m| m.hostile()).count() > 1;
+        if g.state.ruleset.finds_gear && t.index % 4 > 1 && hands && zaps < ZAPS && crowd() {
+            zaps += 1;
+            if flee::zap(g, t.index / 4 + zaps).await? {
+                continue;
+            }
         }
         if !dressed {
             dressed = true;
@@ -191,6 +213,15 @@ async fn enter(g: &mut Game, by_jump: bool) -> Result<(), Halt> {
     }
     land(g).await?;
     g.keys(">").await
+}
+
+/// How far it is to where the hero goes, by the shortest way.
+pub fn away(s: &State) -> Option<u32> {
+    let way = Way {
+        bold: true,
+        ..s.way(&[])
+    };
+    Reach::new(s.level()?, s.hero.at, &way).cost(target(s)?)
 }
 
 /// Where the hero goes: the Amulet where it lies, whoever carries it, or the high priest's altar.

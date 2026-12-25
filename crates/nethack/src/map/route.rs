@@ -19,6 +19,8 @@ pub struct Way<'a> {
     pub digs: bool,
     /// It walks through rock, walls and doors, and keeps to them where it can.
     pub phases: bool,
+    /// It minds the open less, where the way through the rock is a longer one.
+    pub bold: bool,
     /// It digs through the maze about the Castle too.
     pub mazes: bool,
     /// It keeps off the water's edge, where what swims there may drown it.
@@ -62,6 +64,8 @@ impl Way<'_> {
             TrapKind::MagicPortal | TrapKind::Hole | TrapKind::TrapDoor => None,
             TrapKind::LevelTeleport | TrapKind::Polymorph if !self.resists => None,
             TrapKind::LevelTeleport | TrapKind::Polymorph | TrapKind::VibratingSquare => Some(0),
+            // No fire burns a xorn.
+            TrapKind::Fire if self.phases => Some(0),
             TrapKind::Web | TrapKind::SqueakyBoard | TrapKind::Bear | TrapKind::Rust => Some(TRAP),
             _ => Some(BAD_TRAP),
         }
@@ -87,9 +91,13 @@ impl Way<'_> {
                 if self.phases && to.y > 0 && !level.firm(to) =>
             {
                 let open = |s| matches!(level.terrain(s), Terrain::Floor | Terrain::Door(_));
-                if to.around().any(|(_, s)| open(s)) { EDGE } else { PLAIN }
+                if !self.bold && to.around().any(|(_, s)| open(s)) {
+                    EDGE
+                } else {
+                    PLAIN
+                }
             }
-            Terrain::Floor if self.phases => BARE,
+            Terrain::Floor if self.phases => if self.bold { 2 * PLAIN } else { BARE },
             Terrain::Tree if self.fells && !level.undiggable(to) => DIG,
             Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::SecretDoor | Terrain::SecretCorridor
                 if self.digs && (!level.undiggable(to) || self.mazes && level.castle_maze(to)) =>
