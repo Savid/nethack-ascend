@@ -46,9 +46,10 @@ impl State {
         (200 * hits / i64::from(self.hero.hp.max(1))).min(400)
     }
 
-    /// Whether something strikes it that it does not see. A search shows where that stands.
+    /// Whether something strikes it that it does not see. A search shows where that stands. A fall to a level hurts too.
     pub fn beset(&self) -> bool {
-        self.hero.struck.is_some_and(|t| self.hero.turn <= t + 2) && !self.pressed(2)
+        let struck = |t| self.hero.turn <= t + 2 && t > self.shown.arrived;
+        self.hero.struck.is_some_and(struck) && !self.pressed(2)
     }
 
     fn loses(&self) -> bool {
