@@ -9,12 +9,12 @@ use futures::future::{Either, select};
 use crate::copies::{Copies, Tried, Verdict};
 use crate::data::Kind;
 use crate::fight::fight;
-use crate::geom::{Branch, CELLS, Dir, Square};
+use crate::geom::{Branch, CELLS, Dir, Place, Square};
 use crate::kit::Wish;
 use crate::legs::invoke::hop;
 use crate::legs::stock::dig;
-use crate::map::route::{Reach, Way};
-use crate::map::{Level, Room, Terrain, TrapKind};
+use crate::map::route::{Reach, Way, route};
+use crate::map::{Level, Room, Terrain, Trap, TrapKind};
 use crate::moves::{fit_down, jump, leap, obtain, steerable, take_out, walk, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -648,10 +648,17 @@ pub async fn way(g: &mut Game, up: bool) -> Result<Square, Halt> {
 }
 
 impl State {
-    /// The stairs down of this level, if the hero knows a way to them.
-    pub(crate) fn stairs_down(&self) -> Option<Square> {
-        let at = self.level()?.way(false)?.at;
-        self.comes_to(at).then_some(at)
+    /// The stairs down of this level, or a hole to the next, if the hero knows a way to them.
+    pub fn stairs_down(&self) -> Option<Square> {
+        let level = self.level()?;
+        let Place { branch, level: n } = self.hero.place;
+        let next = Place::new(branch, n + 1);
+        // One lay right behind the only door on. A Healer went round it to look for stairs, for 300 s on Dlvl 1.
+        let hole =
+            |t: &&Trap| matches!(t.kind, TrapKind::Hole | TrapKind::TrapDoor) && t.to.is_none_or(|to| to == next);
+        let holes = level.traps.iter().filter(hole).map(|t| t.at);
+        let mut ways = level.way(false).map(|w| w.at).into_iter().chain(holes);
+        ways.find(|at| self.comes_to(*at))
     }
 
     /// Whether a way there is known that nothing stands on for good, such as a floating eye in a corridor.
@@ -662,8 +669,7 @@ impl State {
             secrets: true,
             ..self.way(&quiet)
         };
-        self.level()
-            .is_some_and(|l| Reach::new(l, self.hero.at, &way).cost(to).is_some())
+        !quiet.contains(&to) && self.level().is_some_and(|l| route(l, self.hero.at, to, &way).is_some())
     }
 
     /// A square to search from, drawn by how likely a turn there is to find a hidden way: every wall may hide a door, the more so

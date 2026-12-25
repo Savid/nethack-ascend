@@ -662,6 +662,19 @@ fn a_fountain_no_walk_came_to_is_gone_to_by_a_way_that_is_known() {
     assert_eq!(s.buy(), Some(Buy::At(fountain)));
 }
 
+/// A hole lay right behind the only door on, and a Healer looked for stairs down for 300 s on Dlvl 1.
+#[test]
+fn a_hole_is_a_way_down() {
+    /// As the view draws it.
+    const HOLE: u16 = 49 + 12;
+    let mut s = State::default();
+    let cell = |x| Square::new(x, 10).cell();
+    let land = format!("[{},{FLOOR}],[{},{HOLE}]", cell(31), cell(32));
+    let hero = r#"{"x":30,"y":10,"dn":0,"dl":1,"dep":1}"#;
+    s.take(view(5, &format!(r#""whole":1,"hero":{hero},"land":[{land}]"#)));
+    assert_eq!(s.stairs_down(), Some(Square::new(32, 10)));
+}
+
 /// A potion broke on a hero as it wrote in the dust, and the question what to call it took the next line: its potions of gain level
 /// were "potions called E-n ::::" from then on, and five games of a race got stuck.
 #[test]
