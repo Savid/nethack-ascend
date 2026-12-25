@@ -407,6 +407,7 @@ async fn vary(g: &mut Game) -> Result<(), Halt> {
     }
     // A fork has the time of its own that a restored game has.
     g.state.course = Course::begun(&g.state, g.clock.now(), 0);
+    g.state.course.nth = owed.div_ceil(4);
     let handless = g.state.hero.form.is_some_and(|f| !f.hands());
     if g.state.ruleset.finds_gear && (handless || g.state.pressed(3)) && g.state.slips_on().is_none() {
         g.state.course.dice = owed.div_ceil(4);

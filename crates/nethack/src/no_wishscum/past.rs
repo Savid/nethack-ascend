@@ -95,7 +95,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         g.play(Request::search(1)).await?;
         return Ok(true);
     }
-    if tower::snuff(g).await? {
+    if tower::snuff(g).await? || tower::withdraw(g).await? {
         return Ok(true);
     }
     let place = g.state.hero.place;
@@ -125,7 +125,6 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
             castle::fall(g).await
         }
         _ if past && g.state.pack.relics().candelabrum && g.state.wants_candles() => tower::candles(g).await,
-        _ if past && dive(g).await? => return Ok(true),
         // Down there each leg tries its own ways in copies.
         _ if past => match call::next(&g.state, None) {
             Decision::Play(m) => {
@@ -163,13 +162,14 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Leaps over the first levels of Gehennom to the first that may have the stairs to Vlad's Tower: Juiblex and the minotaurs of the
-/// mazes between ended most lines that walked there. Says whether it did something for it.
-async fn dive(g: &mut Game) -> Result<bool, Halt> {
+/// mazes between ended most lines that walked there. One that came to the Valley by a leap is a tengu still, and dazed: it takes one scroll
+/// more. Says whether it did something for it.
+pub async fn dive(g: &mut Game) -> Result<bool, Halt> {
     /// The tower's stairs are on one of the five from here (`dungeon.lua`).
     const FIRST: u8 = 9;
     let s = &g.state;
     let here = s.hero.place;
-    let due = here.branch == Branch::Gehennom && here.level + 1 < FIRST && !s.pack.relics().candelabrum;
+    let due = here.branch == Branch::Gehennom && here.level + 1 < FIRST && !s.pack.relics().candelabrum && s.grown_up();
     // It needs another body where it lands.
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges();
     let depth = s.dungeon.depth(Place::new(Branch::Gehennom, FIRST));
@@ -524,7 +524,18 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // Behind the walls of the high priest's temple only what warps comes to it.
     let near = if open(&g.state) { 8 } else { 2 };
     let s = &g.state;
-    if s.hero.form.is_none() && !s.hero.polymorphed && s.hero.below(70) && !s.pressed(near) && !s.view.engulfed {
+    // The Planes let nobody rest, and little on the first levels comes for one that does.
+    let least = if s.in_branch(Branch::Doom) && s.depth() <= 4 {
+        97
+    } else {
+        70
+    };
+    let bare = s.hero.form.is_none() && !s.hero.polymorphed && s.hero.below(least) && !s.view.engulfed;
+    if bare && least > 70 && !s.pressed(1) && s.heeds() && flee::shelter(g, least).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
+    if bare && !s.pressed(near) {
         g.play(Request::search(20)).await?;
         return Ok(true);
     }
@@ -559,8 +570,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Some(Form::Air) => true,
         // Its HP come back too slowly to go on in it for long.
         Some(Form::Xorn) => body == Form::Xorn || !spare && !s.hero.below(60),
-        // Above the Castle its own feet are quicker, and no body ends in the middle of the rock.
-        None if !s.hero.polymorphed && !s.in_gehennom() => climb::open(s, None) && !s.hero.below(60),
+        // Above the Castle its own feet are quicker, no body ends in the middle of the rock, and the Planes want every charge.
+        None if !s.hero.polymorphed && !s.in_gehennom() => climb::open(s, None),
         _ => false,
     };
     if !lasts && shape::turn(g, body).await? {
@@ -599,8 +610,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     }
     let s = &g.state;
     if s.hero.form.is_some() && !s.view.engulfed {
-        // Its HP come back in the rock.
-        if s.hero.below(85) && s.buried() && !s.pressed(2) || s.hero.below(60) && s.walled() && !s.pressed(1) {
+        // Its HP come back in the rock, one in twenty turns. By the Castle's moat sharks and eels came for the one that waited so.
+        let rests = s.in_gehennom()
+            && (s.hero.below(85) && s.buried() && !s.pressed(2) || s.hero.below(60) && s.walled() && !s.pressed(1));
+        if rests {
             g.play(Request::search(20)).await?;
             return Ok(true);
         }
@@ -738,7 +751,7 @@ pub fn suits(depth: i16) -> Form {
     match depth {
         1 | EARTH => Form::Xorn,
         AIR | FIRE | WATER => Form::Air,
-        // The doors there want hands.
+        // The doors there want hands, and Death's touch does nothing to the undead.
         _ => Form::Lich,
     }
 }
@@ -765,6 +778,9 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
         }
         return Ok(true);
     }
+    if wings(g).await? {
+        return Ok(true);
+    }
     let s = &g.state;
     // A xorn drops out of the air, and burns in the lava.
     let falls = s.burrows() && body != Form::Xorn;
@@ -778,6 +794,56 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
         Err(Halt::Stopped(_)) => Ok(false),
         went => went.map(|()| g.state.hero.turn > turn),
     }
+}
+
+/// Wrests the last charge from an empty wand of polymorph for a body with wings, on the planes that no ground holds a hero up on: one zap in
+/// 121 gets it out, and with no ring one monster in four flies. Says whether it has them.
+async fn wings(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 256;
+    /// Zaps of a copy.
+    const ZAPS: usize = 12;
+    let s = &g.state;
+    let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0;
+    let wand = s.pack.find(empty).and_then(|i| i.letter);
+    let aloft = (WATER..=AIR).contains(&s.depth()) && !s.hero.floats();
+    let able = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
+    let Some(wand) = wand.filter(|_| aloft && able && s.shifter().is_none() && !s.charges()) else {
+        return Ok(false);
+    };
+    let set = g.copies(COPIES, "wings", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            // Copies that zap all the time see the same dice. One turn in four is a wait, each at its own.
+            let mut dice = 1 + 7 * i + 1913 * usize::from(c.state.course.nth);
+            for _ in 0..ZAPS {
+                dice = (dice * 1103 + 377) % 65_521;
+                if dice % 4 == 0 {
+                    c.play(Request::search(1)).await?;
+                    continue;
+                }
+                c.keys(format!("z{wand}")).await?;
+                if c.state.view.prompt.is_some() {
+                    c.keys(".").await?;
+                    break;
+                }
+                if c.state.hero.form.is_none() && c.state.hero.below(25) {
+                    break;
+                }
+            }
+            Ok(c.state.hero.floats())
+        })
+    });
+    let judge = |t: &Tried<bool>| match t.out {
+        Ok(true) if !t.died() => Verdict::Worth(i64::from(t.state.hero.hp) - 10 * t.state.foes_in(1).count() as i64),
+        _ => Verdict::Never,
+    };
+    let Some(best) = set.within(LONGEST).best(judge).await else {
+        tracing::info!(hp = g.state.hero.hp, "no wings");
+        return Ok(false);
+    };
+    let same = g.replay(best.log).await?;
+    tracing::info!(same, hp = g.state.hero.hp, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "wings");
+    Ok(true)
 }
 
 /// Waits out the dizziness that a portal leaves for three turns, on the plane behind it: till then no ring says what a zap makes of a hero,

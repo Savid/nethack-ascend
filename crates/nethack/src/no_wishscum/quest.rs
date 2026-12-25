@@ -1140,7 +1140,7 @@ async fn step(
     // Nor does one that goes through rock fight on its way.
     if (runs || c.state.burrows()) && !c.state.hero.is(Conditions::DEADLY) {
         // The stairs are the best way from it. A Samurai with the Bell ran from wolves for minutes, four steps from them.
-        if !c.state.arrives() && flee::away(c).await? {
+        if !c.state.arrives() && flee::away(c, false).await? {
             return none;
         }
     } else if flee::stand(c).await? {

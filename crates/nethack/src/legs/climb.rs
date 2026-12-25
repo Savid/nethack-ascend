@@ -280,6 +280,10 @@ async fn wing(g: &mut Game, t: &Trail, hops: &mut usize) -> Result<bool, Halt> {
 async fn other(g: &mut Game, t: &Trail, changed: &mut bool) -> Result<bool, Halt> {
     let s = &g.state;
     let (charges, lord) = (s.pack.charges(Kind::WAN_POLYMORPH), hunted(s));
+    // Above the Castle it has its own feet, and the Planes want every charge.
+    if !s.in_gehennom() && open(s, None) {
+        return Ok(false);
+    }
     // Where nobody teleports for a demon lord it is wings, or the rock of his town, in which he comes beside nobody.
     let quick = match s.level().and_then(Level::up).is_some() {
         true if lord && !open(s, Some(Form::Air)) => Form::Xorn,

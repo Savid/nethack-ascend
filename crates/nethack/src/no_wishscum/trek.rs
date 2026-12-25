@@ -488,7 +488,7 @@ async fn rest(g: &mut Game, barred: bool) -> Result<(), Halt> {
     if climb(g).await? || shape::shift(g).await? || g.state.hero.hunger >= Hunger::Weak && loot::feed(g).await? {
         return Ok(());
     }
-    if g.state.in_gehennom() && !g.state.pressed(2) && !g.state.may_be_swamp() {
+    if g.state.in_gehennom() && !g.state.pressed(2) && !g.state.may_be_swamp() && g.state.spares_ink() {
         ink::purge(g).await?;
     }
     // What a xorn's body had no room for goes on again.
@@ -610,8 +610,17 @@ async fn go(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
 
 async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
     let from = g.state.hero.place;
+    /// The moves that may pass no turn, one after the other.
+    const STILL: usize = 6;
     let (mut zaps, mut moves) = (0, 0);
+    let (mut turn, mut still, mut barren) = (g.state.hero.turn, 0, false);
     while !there(&g.state, from, aim) {
+        // Among Juiblex's waters copies made 200 requests each that the game refused, and a set of them took 25 s for two turns.
+        still = if g.state.hero.turn == turn { still + 1 } else { 0 };
+        turn = g.state.hero.turn;
+        if still > STILL && g.copy {
+            return Err(Stop::Stuck("the whole way".to_owned()).into());
+        }
         // The sooner the hero chooses again, the more often the dice are with it.
         moves += 1;
         if moves > MOVES && g.copy {
@@ -619,7 +628,7 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
         }
         let all = ways(&g.state, aim);
         let way = all.get(t.index % all.len().max(1)).copied();
-        let bores = aim == Aim::Down && digs(&g.state) && t.idle < 4;
+        let bores = aim == Aim::Down && digs(&g.state) && t.idle < 4 && !barren;
         let at = g.state.hero.at;
         let steps = |to: Square| u32::from(at.dist(to));
         let left = if bores {
@@ -687,6 +696,8 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
                 Err(Halt::Stopped(_)) => {}
                 dug => dug?,
             }
+            // A dragon zaps nothing, and a cursed axe keeps the pick-axe out of its hand: copies asked for it at each step they took.
+            barren = g.state.hero.turn == turn;
             continue;
         }
         if way == Some(at) {

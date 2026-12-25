@@ -466,6 +466,19 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if g.state.hero.load >= Load::Overtaxed && g.state.view.prompt.is_none() && loot::shed(g).await? {
         return Ok(());
     }
+    // In a small body that nobody chose it moves nowhere under its pack, and copies looked for a way on for minutes till that ended.
+    let h = &g.state.hero;
+    if h.load >= Load::Overtaxed && h.polymorphed && h.form.is_none() && !g.state.pressed(1) && !g.state.view.engulfed {
+        let turn = h.turn;
+        g.play(Request::Rest {
+            count: 200,
+            near: Some(1),
+        })
+        .await?;
+        if g.state.hero.turn > turn {
+            return Ok(());
+        }
+    }
     if g.state.hero.skills.iter().any(|k| k.ripe) && g.state.view.prompt.is_none() {
         enhance(g).await?;
     }
@@ -493,7 +506,12 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if g.state.in_branch(Branch::Quest) {
         return quest::on(g).await;
     }
-    if shape::shift(g).await? || past::plunge(g).await? || past::climb(g).await? || past::planes(g).await? {
+    if past::dive(g).await?
+        || shape::shift(g).await?
+        || past::plunge(g).await?
+        || past::climb(g).await?
+        || past::planes(g).await?
+    {
         return Ok(());
     }
     let calm = !g.state.pressed(4) && !g.state.view.engulfed && !g.state.hero.polymorphed && !g.state.hero.below(40);

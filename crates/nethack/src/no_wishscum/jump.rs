@@ -81,8 +81,15 @@ impl State {
     /// The scroll of the pair that it lacks and can write.
     fn unwritten(&self) -> Option<Kind> {
         // The dearer first: where the ink does not do for that, the other is of no use.
+        // One that is dazed still from the last pair needs no other to daze it.
         let kinds = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER];
-        let lacks = || kinds.into_iter().filter(|k| !self.pack.holds(*k));
+        let dazed = self.hero.form == Some(Form::Tengu) && self.hero.is(Conditions::CONFUSED);
+        let lacks = || {
+            kinds
+                .into_iter()
+                .take(if dazed { 1 } else { 2 })
+                .filter(|k| !self.pack.holds(*k))
+        };
         let next = lacks().next()?;
         (self.blanks() as usize >= lacks().count() && self.writes(next)).then_some(next)
     }
