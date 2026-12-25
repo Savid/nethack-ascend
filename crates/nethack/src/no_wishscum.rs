@@ -99,6 +99,9 @@ pub struct Notes {
     /// How many tools it could spare when no copy could make an instrument of them.
     #[serde(default)]
     pub tuned: usize,
+    /// The turn it last called for an officer in vain.
+    #[serde(default)]
+    pub summoned: i64,
     /// The horn it has tried.
     #[serde(default)]
     pub blown: Option<u32>,

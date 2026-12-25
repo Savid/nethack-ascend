@@ -2,7 +2,7 @@
 //! back, and leaves it as it was before. One zap in five makes it a new human whatever it asks for (`polyself.c`), so copies zap first.
 
 use super::live::shifted;
-use super::loot;
+use super::{brawl, loot};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Square};
@@ -509,6 +509,73 @@ pub async fn tune(g: &mut Game) -> Result<bool, Halt> {
     }
     g.state.found.tuned = spare;
     tracing::info!(spare, "no copy made an instrument");
+    Ok(false)
+}
+
+/// Has a wand of create monster bring an officer with a bugle, for a hero with nothing to play the Castle's tune on. One to three of a
+/// hundred that come so deep down are officers, and one in three of those has one. Each copy zaps once, and fights the officer it sees
+/// then for its pack: none waits for more to come. Says whether the hero has one now.
+pub async fn summon(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 4;
+    const COPIES: usize = 64;
+    /// Where officers come from on, about.
+    const DEEP: i16 = 14;
+    /// Turns between two tries.
+    const AGAIN: i64 = 300;
+    let s = &g.state;
+    let made = |i: &Item| i.kind == Kind::WAN_CREATE_MONSTER && i.spe > 0;
+    let wand = s.pack.find(made).and_then(|i| i.letter);
+    let needs = !s.reached.contains(&Goal::Wand) && s.pack.find(loot::plays).is_none() && !s.found.bridge.gone;
+    let calm = !s.pressed(4) && !s.view.engulfed && s.view.prompt.is_none() && !s.hero.polymorphed && !s.hero.below(80);
+    let due = s.depth() >= DEEP && s.in_branch(Branch::Doom) && s.hero.turn >= s.found.summoned + AGAIN;
+    let Some(wand) = wand.filter(|_| needs && calm && due && !s.in_shop()) else {
+        return Ok(false);
+    };
+    for n in (0..SETS).map(|n| n * COPIES) {
+        let set = g.copies_from(n, COPIES, "an officer", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                duel(c, wand, i).await
+            })
+        });
+        let judge = |t: &Tried<bool>| match t.out {
+            Ok(true) if !t.died() && !t.state.hero.below(30) => Verdict::Worth(t.state.hero.hp.into()),
+            _ => Verdict::Never,
+        };
+        if let Some(best) = set.best(judge).await {
+            g.replay(best.log).await?;
+            tracing::info!(plays = g.state.pack.find(loot::plays).is_some(), text = %g.state.progress().summary, "a bugle");
+            return Ok(true);
+        }
+    }
+    g.state.found.summoned = g.state.hero.turn;
+    tracing::info!("no copy had a bugle of an officer");
+    Ok(false)
+}
+
+/// One copy's try: a zap, and a fight with the officer it brought.
+async fn duel(c: &mut Game, wand: char, index: usize) -> Result<bool, Halt> {
+    const STEPS: usize = 60;
+    let near = |s: &State| s.foes_in(12).any(|m| m.species.is_some_and(loot::officer));
+    let had = c.state.kills.len();
+    c.keys(format!("z{wand}")).await?;
+    for n in 0..STEPS {
+        let s = &c.state;
+        if s.pack.find(loot::plays).is_some() {
+            return Ok(true);
+        }
+        let mut fell = s.kills.iter().skip(had).filter(|k| loot::officer(k.species));
+        let new = fell.any(|k| !s.found.left.contains(&(k.at.at.cell() as u16)));
+        if s.hero.below(30) || s.view.engulfed || !near(s) && !new {
+            return Ok(false);
+        }
+        if s.pressed(2) || !new {
+            brawl::bout(c, index + n, 3).await?;
+        } else if !loot::gather(c).await? {
+            return Ok(false);
+        }
+    }
     Ok(false)
 }
 

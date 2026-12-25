@@ -34,6 +34,11 @@ pub const PLAYS: [Kind; 8] = [
     Kind::BUGLE,
 ];
 
+/// Whether it is one of the soldiers that may have a bugle.
+pub fn officer(species: Species) -> bool {
+    [Species::SERGEANT, Species::LIEUTENANT, Species::CAPTAIN].contains(&species)
+}
+
 /// Whether an item plays a tune, as far as its look tells. A real hero blew an empty horn of plenty before the Castle till its time was up.
 pub fn plays(i: &Item) -> bool {
     let named = |w: &str| i.name.contains(w);
@@ -290,7 +295,6 @@ impl State {
     /// three of the bugles that officers dropped, past the pick-axes of dwarves, and starved beside dead soldiers, half of whom have rations
     /// (`makemon.c` `m_initinv`).
     pub fn fallen(&self) -> Option<Square> {
-        const OFFICERS: [Species; 3] = [Species::SERGEANT, Species::LIEUTENANT, Species::CAPTAIN];
         /// How far it goes for less than a bugle.
         const NEAR: u32 = 10;
         let done = self.reached.contains(&Goal::Wand) || self.found.bridge.gone || self.at_castle();
@@ -312,7 +316,7 @@ impl State {
             .filter(|k| k.at.place == self.hero.place && new(&k.at.at));
         let near = here.filter_map(|k| {
             let far = match k.species {
-                s if silent && OFFICERS.contains(&s) => FAR,
+                s if silent && officer(s) => FAR,
                 s if carries(s) => NEAR,
                 _ => return None,
             };
