@@ -66,7 +66,7 @@ impl State {
     /// Whether it thins out those by the stairs of the Sanctum yet.
     pub fn sallies(&self) -> bool {
         let t = self.found.sorties;
-        self.ruleset.finds_gear && self.invoked() && !t.done && t.trips < TRIPS && t.vain < VAIN
+        self.ruleset.finds_gear && self.invoked() && !self.soothes() && !t.done && t.trips < TRIPS && t.vain < VAIN
     }
 }
 
@@ -79,7 +79,7 @@ pub async fn sally(g: &mut Game) -> Result<bool, Halt> {
     // The last charges are for the way through the rock.
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 2 || s.charges();
     let changes = spare && s.dungeon.bottom(Branch::Gehennom) != Some(s.hero.place);
-    if changes && matches!(s.hero.form, None | Some(Form::Xorn)) && shape::turn(g, Form::Lich).await? {
+    if changes && !s.recovers() && matches!(s.hero.form, None | Some(Form::Xorn)) && shape::turn(g, Form::Lich).await? {
         return Ok(true);
     }
     g.state.found.sorties.leads = false;
@@ -106,6 +106,9 @@ pub async fn sally(g: &mut Game) -> Result<bool, Halt> {
     if below {
         g.keys(":").await?;
         astray = !g.state.view.messages.iter().any(|m| m.contains("staircase up"));
+        if astray {
+            Arc::make_mut(&mut g.state.dungeon).no_stairs(bottom, from.hero.at);
+        }
     }
     let mut ends: Vec<(i64, bool, i32, i64)> = Vec::new();
     let mut lost: BTreeMap<String, u32> = BTreeMap::new();
@@ -172,9 +175,6 @@ pub async fn sally(g: &mut Game) -> Result<bool, Halt> {
     tally.trips += 1;
     let Some((worth, best)) = best else {
         tally.vain += 1;
-        if astray {
-            Arc::make_mut(&mut g.state.dungeon).no_stairs(bottom, from.hero.at);
-        }
         tracing::info!(astray, vain = tally.vain, back, ?lost, ?ends, text = %from.progress().summary, "no copy came back from a sortie with anything done");
         g.play(Request::search(if below { 1 } else { 20 })).await?;
         return Ok(true);
@@ -217,7 +217,10 @@ fn fares(s: &State, from: &State) -> i64 {
 async fn strike(c: &mut Game, i: usize) -> Result<Trip, Halt> {
     let low = [60, 45, 35][i % 3];
     let (most, lulls) = (4 + 4 * (i / 4 % 4) as i64, if i.is_multiple_of(2) { 4 } else { 0 });
-    let (place, stairs, form) = (c.state.hero.place, c.state.hero.at, c.state.hero.form);
+    let (place, at, form) = (c.state.hero.place, c.state.hero.at, c.state.hero.form);
+    // Where somebody stands on them it comes out beside them.
+    let known = c.state.level().and_then(Level::up).filter(|up| up.dist(at) < 3);
+    let stairs = known.unwrap_or(at);
     // Those who are to be met come from all over the level, and that takes them some thirty turns.
     let mut end = c.state.hero.turn + LURE;
     let (mut met, mut held) = (false, false);
@@ -236,7 +239,21 @@ async fn strike(c: &mut Game, i: usize) -> Result<Trip, Halt> {
             continue;
         }
         if s.hero.at != stairs {
-            break;
+            let Some(direction) = s.hero.at.toward(stairs) else {
+                break;
+            };
+            let next = s.hero.at.step(direction, 1);
+            if next.is_some_and(|q| s.monster_at(q).is_some()) {
+                c.play(Request::Fight {
+                    direction,
+                    count: 1,
+                    hp: 0,
+                })
+                .await?;
+            } else {
+                c.keys(direction.key()).await?;
+            }
+            continue;
         }
         let gone = s.hero.form != form;
         if !met && s.pressed(2) {

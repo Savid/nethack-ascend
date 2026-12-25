@@ -200,7 +200,8 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
                 return Ok(true);
             }
             let there = at == nest;
-            if g.state.buried() && scribe::calm(g).await? {
+            // The crowd that matters is the one between it and the temple: two scrolls went to those by the way there.
+            if there && scribe::calm(g).await? {
                 return Ok(true);
             }
             let went = match there {
@@ -234,6 +235,15 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
     let above = s.invoked() && !s.pack.relics().amulet && s.dungeon.vibrating() == Some(s.hero.place);
     let on = s.level().and_then(|l| l.way(false)).is_some_and(|w| w.at == s.hero.at);
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    if above && shown && s.recovers() {
+        let turn = s.hero.turn;
+        let rest = Request::Rest {
+            count: 40,
+            near: Some(3),
+        };
+        g.play(rest).await?;
+        return Ok(g.state.hero.turn > turn);
+    }
     if above && shown && scribe::arm(g).await? {
         return Ok(true);
     }

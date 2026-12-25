@@ -128,9 +128,9 @@ pub struct Notes {
     /// It has filled its marker again, which takes ink once.
     #[serde(default)]
     pub inked: bool,
-    /// It has made arms out of its old wands and tools, or tried to.
+    /// The piles of old things that it tried to make arms of.
     #[serde(default)]
-    pub armed: bool,
+    pub piles: u8,
     /// How far it has come with those by the stairs of the Sanctum.
     #[serde(default)]
     pub sorties: sortie::Sorties,

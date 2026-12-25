@@ -93,6 +93,13 @@ impl State {
             && self.hero.hunger < Hunger::Weak
     }
 
+    /// Whether it gets its own HP back first, for the way to the Amulet: they are what is left when a body gives out, and come back in its own
+    /// alone. One went among the priests with 49 HP as a xorn and 6 of its 129 under them.
+    pub fn recovers(&self) -> bool {
+        let bound = self.invoked() && !self.pack.relics().amulet;
+        bound && self.hero.form.is_none() && self.hero.below(85) && !self.pressed(3)
+    }
+
     /// Whether it goes through rock, where few come after it: it leaves what stands beside it and fights nothing.
     pub fn burrows(&self) -> bool {
         self.hero.form == Some(Form::Xorn)
@@ -862,7 +869,9 @@ pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
 /// Charges the wand of a letter. One that glows blue for a moment is as full as it can be, one that glows briefly is not (`read.c`
 /// `recharge`), and copies read first for the former. Where none glows, the scroll is cursed: it was written on such paper.
 pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
-    const COPIES: usize = 192;
+    const COPIES: usize = 64;
+    /// One scroll in forty that is not blessed fills such a wand.
+    const SETS: usize = 4;
     /// What a wand of polymorph or of digging holds then.
     const FULL: i16 = 8;
     if g.state.charger().is_none() {
@@ -880,14 +889,20 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
         _ => Verdict::Never,
     };
     let left = g.state.pack.letter(wand).map_or(0, |i| i.spe);
-    let set = g.copies(COPIES, "a charge", move |i, c| {
-        Box::pin(async move {
-            c.copy = true;
-            shifted(c, i).await?;
-            read(c, l, wand).await
-        })
-    });
-    let Some(best) = set.best(judge).await else {
+    let mut best = None;
+    for n in 0..SETS {
+        let set = g.copies_from(n * COPIES, COPIES, "a charge", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                read(c, l, wand).await
+            })
+        });
+        if set.better(&mut best, judge).await {
+            break;
+        }
+    }
+    let Some((_, best)) = best else {
         g.state.pack.learn(|i| {
             if i.letter == Some(l) {
                 i.bless = Bless::Cursed;
@@ -896,7 +911,7 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
         return Ok(());
     };
     // A charge or two are worth no scroll while the wand has some.
-    if left > 0 && !said(&best.state, "for a moment") {
+    if left > 1 && !said(&best.state, "for a moment") {
         return Ok(());
     }
     g.replay(best.log).await?;

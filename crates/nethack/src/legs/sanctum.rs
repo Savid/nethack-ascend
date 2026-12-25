@@ -3,6 +3,8 @@
 //! The level is made as the hero first comes to it, so copies that wait before they go down each find another. The first to
 //! hold the Amulet is the one the game plays, which draws a good arrival with no rule for what one is.
 
+use std::collections::BTreeMap;
+
 use crate::copies::{Tried, Verdict};
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, CELLS, Place, Square};
@@ -55,7 +57,12 @@ pub async fn take(g: &mut Game) -> Result<(), Halt> {
             fit_down(g).await?;
         }
     }
-    let copies = if g.state.ruleset.finds_gear { 2 * COPIES } else { COPIES };
+    let copies = match g.state.ruleset.finds_gear {
+        // Beside the high priest it wins or dies within some turns.
+        true if g.state.legs.sanctum.entered => 8 * COPIES,
+        true => 2 * COPIES,
+        false => COPIES,
+    };
     scout(g, copies, "sanctum", |g, t| Box::pin(to_amulet(g, t))).await?;
     if stock::asked(&g.state)
         && let Some(wish) = g.state.next_wish()
@@ -262,7 +269,8 @@ async fn mended(g: &mut Game, i: usize) -> Result<bool, Halt> {
 /// Out of the rock and into the temple at one go, by copies alone: a hero that went a step of it at a time stood by the hall's edge till it was
 /// dead. Says whether it is there, or has the Amulet.
 pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
-    const SETS: usize = 2;
+    // With the crowd calmed one copy in some hundreds comes through, and the calm does not last.
+    let sets = if g.state.foes_in(5).count() < 7 { 4 } else { 2 };
     const COPIES: usize = 64;
     /// The steps from the altar that are the temple's floor.
     const FLOOR: u8 = 3;
@@ -270,8 +278,18 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
     /// The most rays of sleep.
     const LULLS: usize = 12;
     let mut ends: Vec<(u8, bool, i32, usize, usize)> = Vec::new();
+    let mut fates: BTreeMap<String, u32> = BTreeMap::new();
     let mut judge = |t: &Tried<bool>| {
         let s = &t.state;
+        let fate = match &t.out {
+            _ if t.died() => {
+                let told = s.view.messages.iter().rev().find(|m| !m.contains("You die"));
+                told.cloned().unwrap_or_default()
+            }
+            Ok(there) => format!("{there} {:?}", s.view.prompt),
+            Err(halt) => format!("{halt:?}"),
+        };
+        *fates.entry(fate.chars().take(90).collect()).or_default() += 1;
         let off = target(s).map_or(u8::MAX, |to| to.dist(s.hero.at));
         ends.push((
             off,
@@ -287,11 +305,16 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
         }
     };
     let mut best = None;
-    for n in 0..SETS {
+    for n in 0..sets {
         let set = g.copies_from(n * COPIES, COPIES, "a dash", move |i, c| {
             Box::pin(async move {
                 c.copy = true;
-                shifted(c, i).await?;
+                shifted(c, i % COPIES).await?;
+                // In the rock other dice cost a turn each, so that sets part by what they do in it.
+                for _ in 0..i / COPIES {
+                    let horn = letter(&c.state, |i| i.kind == Kind::UNICORN_HORN);
+                    c.keys(horn.map_or("s".to_owned(), |l| format!("a{l}"))).await?;
+                }
                 let (mut blown, mut idle, mut zaps, mut lulls) = (0, 0, 0, 0);
                 // What waits for it at the rock's edge flees first.
                 if i % 4 > 0 && flee::blow(c, false).await? {
@@ -302,6 +325,10 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
                     if s.pack.relics().amulet || stock::asked(s) {
                         return Ok(true);
                     }
+                    if shape::asked(c).await? {
+                        continue;
+                    }
+                    let s = &c.state;
                     let Some(to) = target(s) else { break };
                     let floor = s.underfoot() != Terrain::Wall && s.hero.at.dist(to) <= FLOOR;
                     if s.legs.sanctum.entered && floor && !s.hero.below(40) {
@@ -346,7 +373,7 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
     if let Some((_, best)) = best {
         g.replay(best.log).await?;
     }
-    tracing::info!(went, ?ends, hp = g.state.hero.hp, "a dash for the temple");
+    tracing::info!(went, ?ends, ?fates, hp = g.state.hero.hp, "a dash for the temple");
     Ok(went)
 }
 
