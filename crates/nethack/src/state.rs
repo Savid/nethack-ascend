@@ -30,7 +30,7 @@ use crate::legs::{Holder, Hunt, Legs};
 use crate::map::{Dungeon, Level, Terrain, TrapKind};
 use crate::no_wishscum::Notes;
 use crate::proto::seen::{Monster, Thing};
-use crate::proto::{Answer, View};
+use crate::proto::{Answer, PRICE, View};
 use crate::race::watch::Course;
 use crate::ruleset::{self, Ruleset};
 use crate::text::{Conditions, Said};
@@ -403,10 +403,10 @@ impl State {
         self.hero.favor.pass(turn, amulet, self.fated());
     }
 
-    /// The gold a demon lord asks for behind a prompt, or all there is where its words were missed. It is always a part of what the hero
+    /// The gold a demon lord asks for, or all there is where his words were missed. It is always a part of what the hero
     /// carries (`minion.c` `demon_talk`).
-    pub fn demanded(&self, prompt: &str) -> Option<u32> {
-        self.view.prompt.as_deref().filter(|p| p.contains(prompt))?;
+    pub fn demanded(&self) -> Option<u32> {
+        self.view.prompt.as_deref().filter(|p| p.contains(PRICE))?;
         let gold = self.pack.sum(|i| i.kind == Kind::GOLD_PIECE);
         let price = |m: &String| m.split_once(" demands ")?.1.split_whitespace().next()?.parse().ok();
         Some(self.view.messages.iter().rev().find_map(price).unwrap_or(gold))

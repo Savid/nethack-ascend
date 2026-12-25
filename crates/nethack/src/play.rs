@@ -11,7 +11,7 @@ use crate::map::Dungeon;
 use crate::no_wishscum::{jump, past::Mark};
 use crate::proto::reply::Death;
 use crate::proto::seen::rows;
-use crate::proto::{Answer, Outcome, Request, Unread};
+use crate::proto::{Answer, Outcome, PRICE, Request, Unread};
 use crate::state::State;
 use crate::text::Conditions;
 
@@ -143,8 +143,7 @@ impl Game {
         }
         // Asmodeus and Baalzebub ask for a part of the gold that a hero carries, and are gone for good once they have it. An Escape is a
         // refusal: a Valkyrie with the Amulet and 3030 gold pieces refused, and died of Asmodeus in 41 lines of 100.
-        const PRICE: &str = "How much will you offer?";
-        if let Some(price) = self.state.demanded(PRICE) {
+        if let Some(price) = self.state.demanded() {
             let request = Request::answer(PRICE, format!(r"{price}\r")).json();
             self.step(vec![Step { request, expect: None }]).await?;
         }
