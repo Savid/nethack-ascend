@@ -8,6 +8,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use super::live::{shifted, stretch};
+use super::loot::blade;
 use super::{brawl, flee, loot};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
@@ -414,7 +415,10 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         return Err(Stop::NoWay("the wand's chest".to_owned()).into());
     }
     let from = before.clone();
-    let set = g.copies(COPIES, "a way into the Castle", move |i, c| {
+    // The bridge kills as well with half as many looking on, and a set is over twice as soon.
+    let grinds = before.found.bridge.grinds() && !before.inside(castle) && !before.hero.below(75);
+    let count = if grinds { COPIES / 2 } else { COPIES };
+    let set = g.copies(count, "a way into the Castle", move |i, c| {
         let (from, tower) = (from.clone(), towers[i % towers.len()]);
         Box::pin(async move {
             c.copy = true;
@@ -484,8 +488,9 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     g.state.found.bridge.tries += 1;
     // Stragglers come for ever.
     let killed = g.state.kills.len() >= before.kills.len() + 2;
-    // Its court is up and after the hero: the bridge has work again.
-    let chased = g.state.inside(castle) && g.state.crowd() >= CROWD;
+    // Its court is up and after the hero, or a soldier that beats it: the bridge has work again. They walk slower than it does.
+    let losing = g.state.hero.below(60) && g.state.crowd() > 0;
+    let chased = g.state.inside(castle) && (losing || g.state.crowd() >= CROWD);
     let b = &mut g.state.found.bridge;
     b.quiet = if killed || chased || b.tune.is_none() || before.hero.below(85) {
         0
@@ -576,7 +581,12 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
         };
         let done = match zapped {
             // A blow at a time, so that a fight has good moments before it goes badly.
-            Ok(false) if c.state.foes_in(1).any(|m| !c.state.spare(m)) && !c.state.warded() && !c.state.pinned() => {
+            Ok(false)
+                if how != How::Run
+                    && c.state.foes_in(1).any(|m| !c.state.spare(m))
+                    && !c.state.warded()
+                    && !c.state.pinned() =>
+            {
                 brawl::bout(c, index / 4 * 4 + n % 4, BOUT).await
             }
             Ok(false) => {
@@ -681,6 +691,8 @@ async fn step(c: &mut Game, castle: Castle, tower: usize, how: How, rouses: bool
     if how == How::Run && c.state.gate(castle) != Gate::Broken {
         return run(c, castle, tower).await;
     }
+    let leads =
+        grinds && how == How::Crush || matches!(how, How::Dance | How::Hold) && c.state.found.bridge.tune.is_some();
     let up = c.state.refuge();
     if how == How::Dance
         && up == Some(c.state.hero.at)
@@ -753,7 +765,7 @@ async fn step(c: &mut Game, castle: Castle, tower: usize, how: How, rouses: bool
             };
         }
         // They follow it out, onto the bridge.
-        Gate::Open if how == How::Crush && grinds && c.state.inside(castle) => {
+        Gate::Open if leads && c.state.inside(castle) => {
             return stride(c, castle.at(BANK), "the drawbridge").await;
         }
         Gate::Open if how == How::Crush && !c.state.inside(castle) => {
@@ -773,7 +785,7 @@ async fn step(c: &mut Game, castle: Castle, tower: usize, how: How, rouses: bool
         Gate::Open => {}
     }
     if c.state.hero.at == to {
-        return unlock(c, tower).await;
+        return unlock(c, tower, true).await;
     }
     stride(c, to, "the wand's tower").await
 }
@@ -812,7 +824,7 @@ async fn run(c: &mut Game, castle: Castle, tower: usize) -> Result<(), Halt> {
     let mut idle = 0;
     for _ in 0..6 {
         if c.state.hero.at == to {
-            return unlock(c, tower).await;
+            return unlock(c, tower, false).await;
         }
         if c.state.hurt() {
             match heal(c).await {
@@ -868,11 +880,13 @@ async fn run(c: &mut Game, castle: Castle, tower: usize) -> Result<(), Halt> {
 
 /// Forces the chest underfoot and takes the wand out of it, or off the floor where the chest broke. Its look is new to the hero,
 /// but there is no other in there.
-async fn unlock(g: &mut Game, tower: usize) -> Result<(), Halt> {
+async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
     let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
     let place = g.state.hero.at;
     for _ in 0..4 {
-        flee::stand(g).await?;
+        if fights {
+            flee::stand(g).await?;
+        }
         if g.state.hero.at != place {
             return Ok(());
         }
@@ -916,6 +930,13 @@ async fn unlock(g: &mut Game, tower: usize) -> Result<(), Halt> {
         }
         if lies {
             continue;
+        }
+        // A lock gives way to a weapon alone, or to a pick-axe: a Monk stood on the chest for a hundred turns with bare hands.
+        let fit = |i: &Item| i.kind.class() == Class::Weapon && blade(g.state.hero.role, i.kind) > 0 || i.kind.digs();
+        if !g.state.pack.wielded().is_some_and(fit)
+            && let Some(l) = g.state.pack.find(|i| fit(i) && !i.cursed()).and_then(|i| i.letter)
+        {
+            g.keys(format!("w{l}")).await?;
         }
         g.keys(r"#force\r").await?;
         for _ in 0..3 {

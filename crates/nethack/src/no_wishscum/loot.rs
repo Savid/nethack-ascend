@@ -620,7 +620,13 @@ pub async fn devour(g: &mut Game, only: Option<Species>) -> Result<bool, Halt> {
             break;
         };
         if asked.contains(&ask) {
-            g.answer("eat it?", "y").await?;
+            match g.answer("eat it?", "y").await {
+                // One of its own race, as a soldier is to a human: asked for again and again it held heroes at the Castle for good.
+                Err(Halt::Refused(_)) => g.keys(r"\e").await?,
+                eaten => {
+                    eaten?;
+                }
+            }
         } else if asked.contains("eat it?") || asked.contains("eat one?") {
             g.answer("eat", "n").await?;
         } else {
