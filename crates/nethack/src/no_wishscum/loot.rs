@@ -210,6 +210,7 @@ impl State {
         match kind.class() {
             Class::Wand | Class::Amulet | Class::Ring => 60,
             _ if kind == Kind::GOLD_PIECE => 5,
+            Class::Potion if self.hero.load > Load::Free => 0,
             Class::Potion | Class::Scroll => 30,
             Class::Armor => {
                 let Some(slot) = info.slot else { return 0 };
@@ -1019,8 +1020,11 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
                 .items
                 .iter()
                 .any(|o| o.kind.digs() && o.id != i.id && !o.cursed());
+        // What a copy tried on or drank in vain, and a second pick-axe: with these on it most heroes went slower by a quarter.
+        let vain = s.found.unfit.contains(&i.id)
+            || i.kind.class() == Class::Potion && i.kind.is_unknown() && s.found.tried.contains(&i.id);
         idle && match i.kind.class() {
-            _ if quest && second => true,
+            _ if second || vain => true,
             Class::Food if meals(i) => true,
             Class::Food | Class::Potion if crushed => true,
             // Its own weapon, laid by for the pick-axe.
@@ -1046,7 +1050,9 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     };
     let turn = s.hero.turn;
+    let at = s.hero.at.cell() as u16;
     g.keys(format!(r"d{n}{l}\e")).await?;
+    g.state.found.dropped.insert(at);
     Ok(g.state.hero.turn > turn)
 }
 
