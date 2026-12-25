@@ -201,7 +201,9 @@ impl State {
         // below Vlad's Tower with hers, and was told line after line that she could not swing the pick-axe.
         match self.pack.wielded().filter(|w| w.cursed()) {
             Some(w) => w.id == i.id && i.kind.picks(),
-            None => i.kind.digs() && !i.cursed(),
+            // On its way down with the Candelabrum it needs no other weapon: a Barbarian stood shut in on the Wizard's level with a cursed pick
+            // in her pack.
+            None => i.kind.digs() && (!i.cursed() || self.bound_down()),
         }
     }
 
@@ -1529,7 +1531,12 @@ pub async fn back(g: &mut Game) -> Result<(), Halt> {
 pub fn tried_door(g: &mut Game, place: Place, at: Square) {
     let told = |m: &String| Said::read(m).any(|said| said == Said::DoorLocked);
     if g.state.view.messages.iter().any(told) {
-        Arc::make_mut(&mut g.state.dungeon).locked(place, at);
+        let dungeon = Arc::make_mut(&mut g.state.dungeon);
+        dungeon.locked(place, at);
+        // Its keeper kills whoever breaks it and has not 400 gold pieces for it: one Wizard died so in all of eight games.
+        if g.state.ruleset.finds_gear && g.state.hero.turn <= g.state.found.closed + 1 {
+            dungeon.firm(place, at);
+        }
     }
 }
 

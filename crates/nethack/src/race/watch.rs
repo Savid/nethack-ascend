@@ -51,6 +51,9 @@ const STILL: Duration = Duration::from_secs(60);
 const TRIED: u8 = 2;
 const MOVES: u8 = 8;
 
+/// Looks for the way over a plane that leave a hero where it stood, till its line gives up.
+const SHUT: u16 = 8;
+
 /// Flights up the stairs with nobody killed after which a hero does better on other dice.
 const DRIVEN_OFF: u8 = 8;
 
@@ -67,12 +70,18 @@ pub struct Course {
     /// nothing took the same wings from its first set each time, and died with them on the same turn.
     #[serde(default)]
     pub nth: u16,
+    /// How many looks for the way over a plane have left it where it stood, one after another.
+    #[serde(default)]
+    pub shut: u16,
     /// The furthest it stood, and when it got there, by the clock and by the game's turns.
     best: Vec<i64>,
     gained: Duration,
     pub gained_turn: i64,
     /// When it last offered a moment.
     offered: Duration,
+    /// The wishes it was granted when it did.
+    #[serde(default)]
+    wishes: u32,
     /// When a turn last passed, and the moves since that changed nothing.
     passed: Duration,
     pub idle: u8,
@@ -122,6 +131,9 @@ pub struct Course {
 pub struct Bare {
     level: String,
     squares: BTreeSet<Square>,
+    /// Where one saw the plane's portal.
+    #[serde(default)]
+    pub portal: Option<Square>,
 }
 
 impl Bare {
@@ -130,16 +142,20 @@ impl Bare {
         if self.of(s).is_none() {
             self = Bare {
                 level: s.level().map_or(String::new(), |l| l.id.clone()),
-                squares: BTreeSet::new(),
+                ..Bare::default()
             };
         }
         self
     }
 
+    /// Whether it says anything of the level the hero is on.
+    pub fn here(&self, s: &State) -> bool {
+        s.level().is_some_and(|l| l.id == self.level)
+    }
+
     /// Those of the level the hero is on, if it is this one.
     pub fn of(&mut self, s: &State) -> Option<&mut BTreeSet<Square>> {
-        let here = s.level().is_some_and(|l| l.id == self.level);
-        here.then_some(&mut self.squares)
+        self.here(s).then_some(&mut self.squares)
     }
 }
 
@@ -150,10 +166,12 @@ impl Course {
             vary,
             dice: 0,
             nth: 0,
+            shut: 0,
             best: state.rank(),
             gained: now,
             gained_turn: state.hero.turn,
             offered: now,
+            wishes: state.hero.wishes,
             passed: now,
             idle: 0,
             short: false,
@@ -217,8 +235,10 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     let goal = after.reached.difference(&before.reached).max().copied();
     let relic = matches!(
         goal,
-        Some(Goal::Bell | Goal::Candelabrum | Goal::Book | Goal::Invocation | Goal::Amulet)
+        Some(Goal::Wand | Goal::Bell | Goal::Candelabrum | Goal::Book | Goal::Invocation | Goal::Amulet)
     );
+    // A wish is had once. A Ranger and a Caveman among the Castle's soldiers wished 58 times and died, each time from before the wish.
+    let granted = after.ruleset.finds_gear && after.hero.wishes > after.course.wishes;
     let arrived = after.hero.place != before.hero.place;
     let since = now.saturating_sub(after.course.offered);
     // Where the other seats would begin if its hero is given up is no place it stood still at.
@@ -242,17 +262,19 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         && after.hero.hp * 5 >= after.hero.hp_max * 4
         && after.foes_in(2).count() == 0;
     let plane = (arrived || winged || over) && after.ruleset.finds_gear && after.in_branch(Branch::Planes);
-    let due = goal.is_some() || plane || !stood && (arrived && since >= hurried || again);
+    let due = goal.is_some() || granted || plane || !stood && (arrived && since >= hurried || again);
     // A foe near makes a point no worse: it did as well as others in 14 races. A relic is kept in any
     // state but one past saving.
-    if !(due && passed) || !(after.fit() || relic && after.dying().is_none()) {
+    if !(due && passed)
+        || !(after.fit() || relic && after.dying().is_none() || granted && after.past_saving().is_none())
+    {
         if goal.is_some() || plane {
             // The first fit moment after it.
             after.course.offered = Duration::ZERO;
         }
         return None;
     }
-    after.course.offered = now;
+    (after.course.offered, after.course.wishes) = (now, after.hero.wishes);
     Some(Offer {
         fork: goal.is_some() || arrived && after.pack.relics().amulet,
         ..moment(after, if goal.is_some() { "leg" } else { "cell" })
@@ -307,9 +329,12 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
         (seated && after.course.failed >= TRIED)
             .then(|| "too few copies found no way over the Astral Plane, twice".to_owned())
     };
+    // Whoever is ringed in over Air as an elemental lives on there for minutes, made whole by what stands about it, and gets nowhere.
+    let ringed = || (after.course.shut >= SHUT).then(|| "it is shut in on a plane".to_owned());
     after
         .dying()
         .or_else(lost)
+        .or_else(ringed)
         .or_else(stalled)
         .or_else(crowded)
         .or_else(failed)
@@ -452,6 +477,7 @@ impl State {
         if self.ruleset.finds_gear
             && !self.in_gehennom()
             && !self.reached.contains(&Goal::Bell)
+            && !self.in_branch(Branch::Planes)
             && !self.invoked()
             && self.wardrobe() + ROBBED <= self.course.clad
             && !self.pack.items.is_empty()

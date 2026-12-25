@@ -45,10 +45,13 @@ impl State {
         // Few cross the Valley on foot.
         let valley = || self.dungeon.special("valley") == Some(self.hero.place) && self.chooses();
         // Out of charges with the Amulet nothing else opens the closed parts of a maze: forty of a Valkyrie's games ended in one on Dlvl 30.
-        // Above Gehennom it is kept for the Planes: with no body there nobody came through Earth and Air.
-        let climbs = || self.pack.relics().amulet && self.chooses() && (self.in_gehennom() || self.depth() <= 1);
-        let due = || climbs() || self.in_gehennom() && (self.wants_wings() || valley());
-        (self.shifter().is_none() && !self.pressed(1) && !self.charges() && due()).then_some(l)
+        let deep = self.in_gehennom() && self.dungeon.special("valley") != Some(self.hero.place);
+        // From the Valley up it is kept for the Planes: with no body there nobody came through Earth and Air.
+        let climbs = || self.pack.relics().amulet && self.chooses() && (deep || self.depth() <= 1);
+        let due = || climbs() || self.in_gehennom() && (self.wants_wings() || valley() && !self.pack.relics().amulet);
+        // On the Planes whoever stands beside it stays there, and no other body is left.
+        let calm = !self.pressed(1) || self.in_branch(Branch::Planes);
+        (self.shifter().is_none() && calm && !self.charges() && due()).then_some(l)
     }
 
     /// Whether it can say into what. With no such ring a zap makes it any monster, and many copies look for a body that is good for it.
@@ -260,6 +263,24 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
         return Ok(false);
     }
     remake(g, form).await
+}
+
+/// A copy's zaps of an empty wand of polymorph, `most` of them, for its last charge and a body of `form`, where it can say into what. Says
+/// whether it has that.
+pub async fn strain(c: &mut Game, form: Form, most: usize) -> Result<bool, Halt> {
+    let wand = |s: &State| s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
+    for _ in 0..most {
+        let s = &c.state;
+        let able = s.chooses() && !s.hero.is(ILL) && s.hero.form.is_none_or(Form::hands) && s.view.prompt.is_none();
+        let Some(l) = wand(s).filter(|_| able) else { break };
+        c.keys(format!("z{l}.")).await?;
+        c.answer("Become what kind of monster", format!(r"{}\r", form.name()))
+            .await?;
+        if c.state.hero.form == Some(form) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Turns it into `form` as [`turn`] does, though it is in one already: the new one is whole, where the HP of the old come back one in twenty
@@ -1002,12 +1023,13 @@ async fn try_tools(c: &mut Game, wand: char, tools: &[char]) -> Result<bool, Hal
 
 /// Makes a hero whom the Quest's leader would send away, or one that starves, a new one of its own race, by the same wand: that is of two
 /// levels less to two more, and fed (`polyself.c` `newman`), and copies zap first. What its kills earn takes a hundred of them for as
-/// much. Says whether it became one.
+/// much. With no ring to choose by one zap in five does it all the same. Says whether it became one.
 pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let xl = s.hero.xl;
     let starves = s.hero.hunger >= Hunger::Weak && s.meal_here().is_none();
-    let small = xl < XL && s.saves_charges() && s.hero.form.is_none() && !s.pressed(6);
+    let spare = !s.chooses() && !s.in_gehennom() && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
+    let small = xl < XL && (s.saves_charges() || spare) && s.hero.form.is_none() && !s.pressed(6);
     if !starves && !small || s.shifter().is_none() || s.view.engulfed || s.view.prompt.is_some() {
         return Ok(false);
     }
@@ -1018,18 +1040,30 @@ pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
             become_a(c, "human").await
         })
     });
-    let judge = |t: &Tried<bool>| match (&t.out, i64::from(t.state.hero.xl)) {
-        (Ok(true), to)
-            if !t.died()
-                && t.state.hero.form.is_none()
-                && !t.state.hero.polymorphed
-                && (to > xl.into() || starves && to == i64::from(xl)) =>
-        {
-            Verdict::Worth(1000 * to.min(XL.into()) + i64::from(t.state.hero.hp_max))
+    let mut empty = false;
+    let judge = |t: &Tried<bool>| {
+        empty |= t.state.pack.holds(Kind::WAN_POLYMORPH) && t.state.shifter().is_none();
+        match (&t.out, i64::from(t.state.hero.xl)) {
+            (Ok(true), to)
+                if !t.died()
+                    && t.state.hero.form.is_none()
+                    && !t.state.hero.polymorphed
+                    && (to > xl.into() || starves && to == i64::from(xl)) =>
+            {
+                Verdict::Worth(1000 * to.min(XL.into()) + i64::from(t.state.hero.hp_max))
+            }
+            _ => Verdict::Never,
         }
-        _ => Verdict::Never,
     };
     let Some(best) = set.best(judge).await else {
+        // The copies were told so, and to ask on would take a set for every step.
+        if empty {
+            g.state.pack.learn(|i| {
+                if i.kind == Kind::WAN_POLYMORPH {
+                    i.spe = 0;
+                }
+            });
+        }
         return Ok(false);
     };
     g.replay(best.log).await?;
@@ -1131,6 +1165,13 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     };
     const PAPER: u32 = 3;
     let calm = !g.copy && !s.pressed(1);
+    // Of heroes with seven charges on Dlvl 1 most cross the Planes, and of those with two none. So the last scroll fills the wand in the
+    // Valley, before the Castle's moat and Medusa's sea wash it blank.
+    let valley = s.dungeon.special("valley") == Some(s.hero.place);
+    let climbs = s.pack.relics().amulet && s.in_gehennom() && !valley;
+    if climbs && s.fills() == 1 && !s.writes(Kind::SCR_CHARGING) && climb::open(s, Some(Form::Vampire)) {
+        return Ok(());
+    }
     if let Some(pen) = s
         .dried()
         .filter(|_| calm && !bound && s.charger().is_some() && s.blanks() >= PAPER)
@@ -1138,7 +1179,11 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
         return ink(g, pen).await;
     }
     // A scroll fills a wand up to 4 to 8, whatever is left in it (`read.c` `recharge`), and on the way up every charge is wanted.
-    let few = if s.pack.relics().amulet { 0 } else { FEW };
+    let few = match s.pack.relics().amulet {
+        true if valley => 1,
+        true => 0,
+        false => FEW,
+    };
     let body = if calm && s.charger().is_some() && (s.fills() > 1 || !s.saves_charges()) {
         low(Kind::WAN_POLYMORPH, few)
     } else if calm && s.charges() {
@@ -1211,7 +1256,7 @@ pub async fn wrest(g: &mut Game, form: Form) -> Result<(), Halt> {
         g.answer("Become what kind of monster", format!(r"{}\r", form.name()))
             .await?;
     }
-    tracing::info!(form = ?g.state.hero.form, turns = g.state.hero.turn - begun, said = ?g.state.view.messages, "wrested the wand of polymorph");
+    tracing::info!(form = ?g.state.hero.form, chooses = g.state.chooses(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), charger = ?g.state.charger(), hunger = ?g.state.hero.hunger, near = g.state.pressed(3), turns = g.state.hero.turn - begun, said = ?g.state.view.messages, "wrested the wand of polymorph");
     Ok(())
 }
 

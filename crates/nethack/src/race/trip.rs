@@ -96,7 +96,8 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     let there = mine().filter(gate).map(|p| p.at).min();
     // Little comes by there that would help: an instrument in seven minutes. A trip is back in one, and one in five brings one.
     let wait = if g.state.makes_music() { LACKING } else { Duration::ZERO };
-    let lacks = g.state.lacks() && there.is_some_and(|t| run.now.saturating_sub(t) > wait);
+    // The Quest asks for neither: a Valkyrie of XL 15 on her way there was taken back to XL 7 for want of a pick.
+    let lacks = g.state.lacks() && !g.state.quests() && there.is_some_and(|t| run.now.saturating_sub(t) > wait);
     let wand = g.state.reached.contains(&Goal::Wand);
     if !lacks && !doomed && stood <= if wand { PATIENCE } else { BEFORE } {
         return None;

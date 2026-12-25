@@ -515,6 +515,7 @@ impl State {
                         i.spe = i.spe.max(4);
                     }
                 }),
+                Said::ShopClosed => self.found.closed = turn,
                 Said::HardWall => {
                     if let Some(at) = self.digs {
                         Arc::make_mut(&mut self.dungeon).holds(self.hero.place, at);

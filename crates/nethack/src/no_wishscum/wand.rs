@@ -4,7 +4,7 @@
 use super::{ink, jump, loot, shape};
 use crate::data::Kind;
 use crate::moves::{mend, steady};
-use crate::play::{Game, Halt};
+use crate::play::{Game, Halt, Stop};
 use crate::text::{Conditions, Hunger};
 
 /// Uses the wand, once it is held, for what is most wanted. Says whether there was anything to do.
@@ -37,7 +37,12 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
         wrest(g, wand).await?;
     }
     tracing::info!(said = ?g.state.view.messages, asked = ?g.state.view.prompt, "a zap of the wand");
+    let had = g.state.hero.wishes;
     steady(g).await?;
+    // What it was granted is a moment to come back to.
+    if g.state.hero.wishes > had {
+        return Err(Stop::Alone.into());
+    }
     Ok(true)
 }
 

@@ -243,6 +243,8 @@ pub enum Said {
     Recharged,
     ThinAir,
     DoorLocked,
+    /// Written before the locked door of a shop.
+    ShopClosed,
     DoorOpened,
     Engulfed,
     Prayed,
@@ -320,6 +322,7 @@ const WORDS: &[(&str, Said)] = &[
     ("Your wand of polymorph glows", Said::Recharged),
     ("You attack thin air", Said::ThinAir),
     ("This door is locked", Said::DoorLocked),
+    ("Closed for inventory", Said::ShopClosed),
     ("The door opens", Said::DoorOpened),
     ("crashes open", Said::DoorOpened),
     ("engulfs you", Said::Engulfed),
