@@ -347,6 +347,7 @@ impl Made {
             lay_out(&files, dir)?;
             ends.push(Ends::new(dir)?);
         }
+        let _stays = self.comes();
         let owns: Vec<_> = ends.iter().zip(to).map(|(ends, dir)| ends.own(dir)).collect();
         let made = ptrace::fork(self.pid(), from, &owns)?;
         drop(owns);
@@ -356,9 +357,19 @@ impl Made {
             .collect()
     }
 
+    /// Has it run on the core of this thread, and both stay there till what this gives is dropped.
+    pub fn comes(&self) -> sys::Stays {
+        let stays = sys::Stays::here();
+        stays.brings(self.pid());
+        stays
+    }
+
     /// Hands it keys as its terminal would.
     pub fn types(&mut self, keys: &[u8]) -> Result<()> {
-        sys::write(self.keys.as_raw_fd(), keys).map(drop)
+        sys::write(self.keys.as_raw_fd(), keys)?;
+        // It draws something for every key, if only its cursor.
+        self.nap(Duration::from_micros(200));
+        Ok(())
     }
 
     /// Where what it draws comes out.
