@@ -242,17 +242,13 @@ impl State {
 
     /// Whether the Mines hold nothing more for it.
     fn mined(&self) -> bool {
-        // Its dwarves carry the best armor there is on the first levels, beside the picks. Nothing is hidden on its levels: one with no
-        // way down in sight ends the trip as well.
+        // Its dwarves carry the best armor there is on the first levels, beside the picks, and more lies at their end. Nothing is hidden on
+        // its levels: one with no way down in sight ends the trip as well.
         let clad = self.hero.ac <= 4 || self.martial();
-        // It goes to their end for something to dig with, but where their dwarves are its friends, and carry it off in peace, only
-        // when nothing else leads down.
+        // It goes to their end, but where their dwarves are its friends, and carry all that off in peace, only when nothing else leads
+        // down.
         let friends = matches!(self.hero.race, Race::Dwarf | Race::Gnome);
-        let last = if self.digs() || friends && !self.held_up() {
-            MINED
-        } else {
-            MINES
-        };
+        let last = if friends && !self.held_up() { MINED } else { MINES };
         let far = |(p, been): (&Place, &Been)| {
             let shut = been.dry >= 2 * DRY && self.dungeon.level(*p).is_some_and(|l| l.way(false).is_none());
             p.branch == Branch::Mines && (p.level > last || p.level == last && been.dry >= DRY || shut)
@@ -261,7 +257,7 @@ impl State {
         const VAIN: u8 = 12;
         let way = self.dungeon.way_into(Branch::Mines).map(|(from, _)| from);
         let barred = way.is_some_and(|from| self.been(from).dry > VAIN && !self.shut(from));
-        self.digs() && clad || barred || self.found.levels.iter().any(far)
+        friends && self.digs() && clad || barred || self.found.levels.iter().any(far)
     }
 
     /// Whether it is up to a depth: by its level, for which good armor stands in a little where it has the HP.
