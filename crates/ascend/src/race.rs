@@ -21,6 +21,7 @@ use tracing_subscriber::prelude::*;
 
 use crate::attach::Theirs;
 use crate::farm::{Farm, Shown};
+use crate::game::Games;
 use crate::note::Note;
 use crate::own;
 use crate::session::Session;
@@ -67,6 +68,15 @@ pub fn play(race: Race) -> Result<(Session, Vec<u8>)> {
     let mut runtime = tokio::runtime::Builder::new_multi_thread();
     let runtime = runtime.enable_all().max_blocking_threads(threads).build()?;
     runtime.block_on(run(race))
+}
+
+/// Waits until somebody deletes the games' files, without which none can be copied or win.
+async fn emptied() -> Error {
+    while Games::stand() {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    let why = "something deleted the files of its copies, as systemd does once you are logged out everywhere";
+    Error::new(ErrorKind::NotFound, why)
 }
 
 async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
@@ -127,8 +137,9 @@ async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
         _ = keys.recv() => Error::new(ErrorKind::Interrupted, "Ctrl-C"),
         _ = told.recv() => Error::new(ErrorKind::Interrupted, "told to end"),
         _ = closed.recv() => Error::new(ErrorKind::Interrupted, "its terminal is closed"),
+        why = emptied() => why,
     };
-    if why.kind() == ErrorKind::Interrupted {
+    if why.kind() != ErrorKind::Other {
         run.stop(&why.to_string());
         let ended = tokio::time::timeout(Duration::from_secs(60), run.over());
         ended.await.map_err(Error::other)?.map_err(Error::other)?;

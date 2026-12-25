@@ -93,6 +93,9 @@ pub fn root() -> PathBuf {
     place().join(format!("ascend-{}", std::process::id()))
 }
 
+/// A file that lies there as long as nobody deletes the games.
+const FIRST: &str = "first";
+
 /// This process's games, all gone when it ends. It locks their folder, since its number may be another's in a container that has the same
 /// memory.
 pub struct Games {
@@ -108,7 +111,13 @@ impl Games {
         made.map_err(|e| Error::new(e.kind(), format!("{}: {e}", root().display())))?;
         let lock = File::open(root())?;
         lock.try_lock()?;
+        File::create(root().join(FIRST))?;
         Ok(Games { _lock: lock })
+    }
+
+    /// Whether they are still there. The folder may come back as a game is copied, but not what was in it from the first.
+    pub fn stand() -> bool {
+        root().join(FIRST).exists()
     }
 
     /// Removes a folder of games that nobody holds. Anybody may leave something else by such a name, and a pipe would be waited at for ever.
