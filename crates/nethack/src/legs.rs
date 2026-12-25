@@ -558,12 +558,6 @@ pub struct Quest {
     /// When the nemesis was seen on a level above his own, where the hero then did not find him.
     #[serde(default)]
     pub missed: Option<i64>,
-    /// When it last found that it could not leap over levels of it.
-    #[serde(default)]
-    pub grounded: Option<i64>,
-    /// Where on its first level the hero laid down what a tengu does not carry.
-    #[serde(default)]
-    pub pile: Option<Square>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

@@ -125,6 +125,9 @@ pub struct Notes {
     pub brewed: u8,
     #[serde(default)]
     pub charted: u8,
+    /// The turn its rules last began on, and how often in a row.
+    #[serde(skip)]
+    pub still: (i64, u8),
     /// It has filled its marker again, which takes ink once.
     #[serde(default)]
     pub inked: bool,

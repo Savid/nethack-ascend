@@ -1090,10 +1090,8 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
         // Heroes that dropped all their food fainted some hundred turns on.
         let food = |i: &Item| i.kind.class() == Class::Food;
         let meals = s.pack.sum(food);
-        // For a leap over the Quest's levels a wand digs well enough.
-        let wand = s.in_branch(Branch::Quest) && most < SLIM && s.digger().is_some();
         let spare = |i: &&Item| {
-            let needed = i.kind.digs() && digs < 2 && !wand || i.candle() || food(i) && meals < 2;
+            let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2;
             let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || most >= SLIM && s.laid_by(i) || needed;
             !own && !matches!(
                 i.kind.class(),
