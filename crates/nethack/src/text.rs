@@ -258,6 +258,10 @@ pub enum Said {
     StairsGone,
     /// The hero caught lycanthropy, or was cured of it.
     Were(bool),
+    /// The candles of a cursed Candelabrum went out as they were lit.
+    Flickered,
+    /// The ritual failed for something that is cursed.
+    Amiss,
 }
 
 /// Each message is searched for these in order. The first stands.
@@ -267,6 +271,8 @@ const WORDS: &[(&str, Said)] = &[
     ("black glow surround", Said::CursedItems),
     ("You feel like someone is helping you", Said::CursesLifted),
     ("You feel in touch with the Universal Oneness", Said::CursesLifted),
+    ("for a moment, then die", Said::Flickered),
+    ("something is amiss", Said::Amiss),
     ("runes appear scrambled", Said::Scrambled),
     ("You have no free hand", Said::HandsStuck),
     ("Book seems to be ignoring you", Said::Scrambled),

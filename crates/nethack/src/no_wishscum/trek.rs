@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::live::shifted;
-use super::{brawl, flee, ink, jump, loot, shape};
+use super::{brawl, flee, ink, jump, loot, shape, tower};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Place, Square};
@@ -50,7 +50,9 @@ pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
     let s = &g.state;
     // It needs another body where it lands.
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges();
-    if far && spare && !g.copy && s.pack.relics().candelabrum && jump::leap(g, depth).await? {
+    let leaps = far && spare && s.pack.relics().candelabrum && s.leaps(depth);
+    tracing::info!(depth, spare, leaps, blanks = s.blanks(), text = %s.progress().summary, "to another level");
+    if leaps && !g.copy && jump::leap(g, depth).await? {
         return Err(Stop::Alone.into());
     }
     while g.state.depth() != depth {
@@ -637,7 +639,12 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
         let thrown = t.before.in_gehennom() && !g.state.in_gehennom();
         let lost = 3 * washed + if bursts { 100 } else { 0 } + if thrown { 400 } else { 0 };
         t.mark(g, 2 * left + CROWD * crowd + gone + lost).await?;
-        if climb(g).await? || g.state.hero.below(50) && shape::shift(g).await? || care(g, LOW).await? {
+        // A flame lights the candles of the ritual on the way, and they burned out in one crossing.
+        if climb(g).await?
+            || g.state.hero.below(50) && shape::shift(g).await?
+            || care(g, LOW).await?
+            || tower::snuff(g).await?
+        {
             continue;
         }
         if t.index % 4 == 2 && g.state.hero.below(30) && stays(quaff(g, t.index / 4 + moves).await)? {

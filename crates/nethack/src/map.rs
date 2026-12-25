@@ -140,22 +140,19 @@ impl Dungeon {
         met.clone().find_map(leads).or_else(|| met.clone().find_map(out))
     }
 
-    /// Takes in that the Quest's leader called to the hero on a level: its portal stands there, and he calls on every arrival.
+    /// Takes in that the Quest's leader calls to the hero on a level, as the overview says: its portal stands there, and on no other.
     pub fn calls(&mut self, place: Place) {
-        // It lies six or seven levels below the Oracle (`dungeon.lua`). One who fell past some levels hears him before he is told
-        // where he landed: a Monk looked for the portal on Dlvl 3.
-        const HIGHEST: u8 = 11;
-        if place.branch != Branch::Doom || place.level < HIGHEST {
-            return;
-        }
         let home = Place::new(Branch::Quest, 1);
-        if let Some(m) = self
-            .met
-            .iter_mut()
-            .find(|m| m.place == place && !m.into.contains(&home))
-        {
-            m.into.push(home);
+        for m in self.met.iter_mut().filter(|m| m.place.branch == Branch::Doom) {
+            m.into.retain(|to| *to != home);
+            if m.place == place {
+                m.into.push(home);
+            }
         }
+        let false_one =
+            |p: &Place, l: &Level| p.branch == Branch::Doom && *p != place && l.way_into(Branch::Quest).is_some();
+        let others = self.levels.iter_mut().filter(|(p, l)| false_one(p, l));
+        others.for_each(|(_, level)| Arc::make_mut(level).unleads(home));
     }
 
     /// The levels of a branch nobody stood on yet, of the `levels` that something may be on.
@@ -291,7 +288,10 @@ impl Dungeon {
             Place {
                 branch: Branch::Doom,
                 level: ..=16,
-            } => Some(Place::new(Branch::Quest, 1)),
+            } => {
+                let known = self.way_into(Branch::Quest).is_none_or(|(from, _)| from == place);
+                known.then_some(Place::new(Branch::Quest, 1))
+            }
             Place {
                 branch: Branch::Doom,
                 level: 18..,
@@ -1006,6 +1006,15 @@ impl Level {
         self.draw();
     }
 
+    /// Forgets a portal to a place that is not here, whoever told of it.
+    fn unleads(&mut self, to: Place) {
+        let there = |t: &Trap| t.kind == TrapKind::MagicPortal && t.to == Some(to);
+        self.heard
+            .retain(|t| !self.traps.iter().any(|k| k.at == t.at && there(k)));
+        self.ways.retain(|w| w.1 != to);
+        self.shows([]);
+    }
+
     /// Takes in where the stairs or the portal of a square lead.
     fn leads(&mut self, at: Square, to: Place) {
         let portal = self.trap(at).is_some_and(|t| t.kind == TrapKind::MagicPortal);
@@ -1243,9 +1252,15 @@ impl Level {
             || match self.special.as_str() {
                 "sanctum" => sanctum(),
                 "astral" => true,
-                // Its three levels are known for the tower before they are told apart.
-                n => TOWER.holds(s) && (n.starts_with("wizard") || published::is_tower(self.outline) == Some(true)),
+                n => TOWER.holds(s) && (n.starts_with("wizard") || self.may_be_tower()),
             }
+    }
+
+    /// Whether it is one of the three with the Wizard's Tower, or may be and nothing seen tells against it. A xorn went up to the walls of one
+    /// that it had no map of for three minutes, to come through to the other side.
+    fn may_be_tower(&self) -> bool {
+        let deep = self.place.branch == Branch::Gehennom && (11..=18).contains(&self.place.level);
+        published::is_tower(self.outline).unwrap_or(deep && self.special.is_empty() && self.outline.1 == 0)
     }
 
     /// Whether it is rock where nothing that stands on a floor comes beside a xorn.

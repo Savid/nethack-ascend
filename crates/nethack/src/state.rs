@@ -62,9 +62,6 @@ pub struct State {
     /// The square it digs at.
     #[serde(skip)]
     pub digs: Option<Square>,
-    /// Whether the Quest's leader called to it in the last answer, as he does on every arrival at his portal's level.
-    #[serde(skip)]
-    pub called: bool,
     /// Shared with the other seats of its dungeon until one learns something.
     pub dungeon: Arc<Dungeon>,
     /// The levels the game has let the hero teleport nowhere on.
@@ -174,7 +171,6 @@ impl State {
     /// Takes in what a step answered. A view with a menu drawn over the map shows no status line and no monsters: what was
     /// last known of them stands.
     pub fn read(&mut self, mut a: Answer) {
-        self.called = false;
         let before = self.hero.conditions;
         for row in a.rows {
             self.take(row);
@@ -185,9 +181,6 @@ impl State {
             status.conditions = self.hero.conditions;
         }
         self.name_level();
-        if self.called {
-            Arc::make_mut(&mut self.dungeon).calls(self.hero.place);
-        }
         // Past the leader, he has let the hero in.
         let Place { branch, level } = self.hero.place;
         if branch == Branch::Quest && !self.legs.quest.admitted {
@@ -449,6 +442,12 @@ impl State {
                 Said::LifeSaved => self.saved_life += 1,
                 Said::CursedItems => self.hero.cursed_turn = Some(turn),
                 Said::CursesLifted => self.uncursed(),
+                Said::Amiss => self.hero.cursed_turn = Some(turn),
+                Said::Flickered => self.pack.learn(|i| {
+                    if i.kind == Kind::CANDELABRUM_OF_INVOCATION {
+                        i.bless = Bless::Cursed;
+                    }
+                }),
                 Said::Scrambled => self.pack.learn(|i| {
                     if i.kind == Kind::SPE_BOOK_OF_THE_DEAD {
                         i.bless = Bless::Cursed;
@@ -516,7 +515,6 @@ impl State {
                     self.ray_proof.insert(species);
                 }
                 Said::Spared(Some(species)) => self.lives(species),
-                Said::QuestCalled => self.called = true,
                 Said::AmuletTaken => drop(self.hero.deeds.insert(Deed::Amulet)),
                 Said::Stairwell => {
                     let at = self.spot();
