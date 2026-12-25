@@ -131,12 +131,26 @@ pub struct Notes {
     /// It has filled its marker again, which takes ink once.
     #[serde(default)]
     pub inked: bool,
+    /// How often it stepped into water to wash its scrolls blank.
+    #[serde(default)]
+    pub soaks: u8,
     /// The piles of old things that it tried to make arms of.
     #[serde(default)]
     pub piles: u8,
+    /// Those that it tried to make a wand of teleportation of.
+    #[serde(default)]
+    pub wings: u8,
+    /// The level on which a look on foot found no stairs up.
+    #[serde(default)]
+    pub walled: Option<Place>,
     /// How far it has come with those by the stairs of the Sanctum.
     #[serde(default)]
     pub sorties: sortie::Sorties,
+    /// It has made itself invisible, and the unknown wands that copies found not to.
+    #[serde(default)]
+    pub veiled: bool,
+    #[serde(default)]
+    pub dull: BTreeSet<u32>,
     /// It has zapped itself with a wand of speed monster.
     #[serde(default)]
     pub fast: bool,
@@ -371,6 +385,9 @@ pub fn wish(s: &State) -> Option<Wish> {
         // The Amulet grants one more. On the way up copies read a map of every level, and the hero keeps the scroll. A body lasts for a few
         // levels.
         _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
+        // Three scrolls of charging are a dozen bodies or more, or as many ways across a level. A Valkyrie went up with one charge and three
+        // maps, and fire had burned those three levels later.
+        _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) < 5 && !s.charges() => CHARGES,
         _ if s.invoked() && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) && !s.writes(Kind::SCR_MAGIC_MAPPING) => MAPS,
         _ if s.invoked() => CHARGES,
         _ if !s.found.charged && !last && !s.charges() => {

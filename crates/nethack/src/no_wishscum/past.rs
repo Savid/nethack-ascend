@@ -17,7 +17,7 @@ use crate::kit::Goal;
 use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross};
 use crate::legs::{climb, sanctum};
 use crate::look::map_told;
-use crate::map::route::{Reach, Way};
+use crate::map::route::Reach;
 use crate::map::{Level, Terrain, TrapKind};
 use crate::moves::{SLIM, back, beside, mend, take_stairs, walk};
 use crate::play::{Game, Halt, Stop};
@@ -111,7 +111,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let Some(to) = g.state.errand().or(past.then_some(place)) else {
         return Ok(false);
     };
-    if loot::tidy(g).await? || shape::quicken(g).await? || past && shape::shift(g).await? {
+    if loot::tidy(g).await? || shape::quicken(g).await? || shape::veil(g).await? || past && shape::shift(g).await? {
         return Ok(true);
     }
     if jump::up(g).await? {
@@ -188,7 +188,7 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
                 went => went.map(|_| true),
             };
         }
-        if shape::quicken(g).await? {
+        if shape::quicken(g).await? || shape::veil(g).await? {
             return Ok(true);
         }
         let s = &g.state;
@@ -202,7 +202,9 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         if let Some(nest) = sanctum::nest(s).filter(|_| fit) {
             let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 2 || s.charges();
             let (turn, at) = (s.hero.turn, s.hero.at);
-            if s.buried() && s.hero.below(80) && spare && shape::remake(g, Form::Xorn).await? {
+            // One in four has under 30 HP, and is dead before it is through the hall.
+            let frail = s.hero.hp_max < 45 && s.pack.charges(Kind::WAN_POLYMORPH) > 3;
+            if s.buried() && (s.hero.below(80) && spare || frail) && shape::remake(g, Form::Xorn).await? {
                 return Ok(true);
             }
             let there = at == nest;
@@ -230,6 +232,10 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         }
         let s = &g.state;
         let (turn, at) = (s.hero.turn, s.hero.at);
+        // Heroes that went on there as the copy that came a step nearer were worn through beside him.
+        if sanctum::inside(s) && !s.view.engulfed && sanctum::seize(g).await? {
+            return Ok(true);
+        }
         let went = sanctum::take(g).await;
         tracing::info!(?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "toward the temple");
         return match went {
@@ -249,6 +255,9 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         };
         g.play(rest).await?;
         return Ok(g.state.hero.turn > turn);
+    }
+    if above && shown && shape::veil(g).await? {
+        return Ok(true);
     }
     if above && shown && scribe::arm(g).await? {
         return Ok(true);
@@ -303,14 +312,25 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         "minotaur",
     ];
     let s = &g.state;
-    let near: Vec<&Monster> = s.foes_in(1).filter(|m| m.petrifies()).collect();
+    // A lord of demons is beside whoever has the Amulet a turn later.
+    let far = if s.pack.relics().amulet { 4 } else { 1 };
+    let near: Vec<&Monster> = s.foes_in(far).filter(|m| m.petrifies()).collect();
     let worst = near.iter().any(|m| WORST.iter().any(|w| m.name.contains(w)));
     let able = s.hero.form.is_none_or(Form::hands) && s.chooses() && !s.view.engulfed && s.view.prompt.is_none();
-    if !able || s.pack.charges(Kind::WAN_POLYMORPH) < 3 || near.len() < 2 && !worst {
+    // On the way up each charge is some levels.
+    // With him gone nothing keeps the hero from teleporting to the stairs, and it wants no other body for that.
+    let few = match worst {
+        true if s.pack.charges(Kind::WAN_TELEPORTATION) > 1 => 1,
+        false if s.pack.relics().amulet => 5,
+        _ => 3,
+    };
+    if !able || s.pack.charges(Kind::WAN_POLYMORPH) < few || near.len() < 2 && !worst {
         return Ok(false);
     }
+    let climbs = s.pack.relics().amulet;
     let judge = |t: &Tried<(usize, usize)>| match t.out {
-        Ok((some, worst)) if some > 0 && !t.died() => {
+        // On the way up its own HP and the charges are worth more than those who only stand about.
+        Ok((some, worst)) if some > 0 && (worst > 0 || !climbs) && !t.died() => {
             let hp = i64::from(if t.state.hero.form.is_some() {
                 60
             } else {
@@ -427,27 +447,29 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if lighten(g).await? {
         return Ok(true);
     }
+    if g.state.in_gehennom()
+        && g.state.dungeon.bottom(Branch::Gehennom) != Some(g.state.hero.place)
+        && scribe::wing(g).await?
+    {
+        return Ok(true);
+    }
+    // A charge of it takes the hero over half a level, and a body lasts for more than one.
+    let s = &g.state;
+    let spent = s
+        .pack
+        .find(|i| i.kind == Kind::WAN_TELEPORTATION && i.spe == 0)
+        .and_then(|i| i.letter);
+    let fills = s.charger().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > 1 && !s.pressed(1);
+    if let Some(l) = spent.filter(|_| fills && s.in_gehennom()) {
+        shape::charge(g, l).await?;
+        return Ok(true);
+    }
     // Vlad's Tower has stairs up from Gehennom too.
     if g.state.in_branch(Branch::Vlad) {
         return back(g).await.map(|()| true);
     }
-    // An elemental does not get past a boulder or a door that shuts the only way, and a xorn does.
-    let open = |s: &State| {
-        let held: Vec<Square> = s.boulders();
-        let way = Way {
-            floats: true,
-            handless: true,
-            avoid: &held,
-            ..s.way(&[])
-        };
-        let reach = s.level().map(|l| Reach::new(l, s.hero.at, &way));
-        s.level().is_some_and(|l| {
-            l.ups().is_empty()
-                || l.ups()
-                    .iter()
-                    .any(|u| reach.as_ref().is_some_and(|r| r.cost(*u).is_some()))
-        })
-    };
+    // Wings do not get past a boulder that shuts the only way, and a xorn does.
+    let open = |s: &State| climb::open(s, s.hero.form.filter(|f| *f == Form::Air).or(Some(Form::Vampire)));
     // The map comes first: heroes became elementals on levels whose doors shut those in.
     let hidden = |s: &State| s.level().is_some_and(|l| l.up().is_none());
     if hidden(&g.state) && !g.state.view.engulfed {
@@ -457,9 +479,15 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     let deep = g.state.in_gehennom() && open(&g.state);
-    let shown = g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) || g.state.level().is_some_and(|l| l.up().is_some());
-    // Without eyes it finds no way that no map shows it.
-    let body = if deep && shown { Form::Air } else { Form::Xorn };
+    // A xorn looks for stairs that no map shows as well as any other, but its HP do not come back while it does.
+    let hunted = climb::hunted(&g.state) && climb::open(&g.state, Some(Form::Air));
+    // Baalzebub's lair has walls all about the stairs that lead there from below.
+    let walled = hidden(&g.state) && g.state.found.walled == Some(g.state.hero.place);
+    let body = match deep && !walled {
+        true if hunted => Form::Air,
+        true => climb::body(&g.state),
+        false => Form::Xorn,
+    };
     if petrify(g).await? {
         return Ok(true);
     }
@@ -467,7 +495,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // Behind the walls of the high priest's temple only what warps comes to it.
     let near = if open(&g.state) { 8 } else { 2 };
     let s = &g.state;
-    if s.hero.form.is_none() && s.hero.below(70) && !s.pressed(near) && !s.view.engulfed {
+    if s.hero.form.is_none() && !s.hero.polymorphed && s.hero.below(70) && !s.pressed(near) && !s.view.engulfed {
         g.play(Request::search(20)).await?;
         return Ok(true);
     }
@@ -479,21 +507,51 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         // What flees lets it by, and as an elemental it has no hands for the horn.
         flee::blow(g, false).await?;
     }
-    // Either lasts for more levels than one: no charge goes on changing the one for the other.
-    let lasts = matches!(g.state.hero.form, Some(Form::Xorn | Form::Air));
+    let s = &g.state;
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 3;
+    let hops = s.pack.charges(Kind::WAN_TELEPORTATION) > 0 && !s.barred.contains(&s.hero.place);
+    let lasts = match s.hero.form {
+        // The last charges are worth more than another body to one in a whole one: it looks for the way on its feet.
+        Some(Form::Lich | Form::Vampire) if hunted || walled => false,
+        Some(Form::Lich | Form::Vampire) if hops => true,
+        Some(Form::Lich) => body == Form::Lich || !spare,
+        // Rock shuts one with wings in.
+        Some(Form::Vampire) => body != Form::Xorn,
+        Some(Form::Air) => true,
+        // Its HP come back too slowly to go on in it for long.
+        Some(Form::Xorn) => body == Form::Xorn || !spare && !s.hero.below(60),
+        _ => false,
+    };
     if !lasts && shape::turn(g, body).await? {
         return Ok(true);
     }
     let s = &g.state;
-    if matches!(s.hero.form, Some(Form::Xorn | Form::Air)) && !s.view.engulfed {
+    // Its HP come back one a turn, and one that nothing is near waits for them.
+    if matches!(s.hero.form, Some(Form::Lich | Form::Vampire)) && !s.view.engulfed {
+        if s.hero.below(30) && s.pressed(3) && shape::remake(g, climb::body(s)).await? {
+            return Ok(true);
+        }
+        if g.state.hero.below(75) && !g.state.pressed(5) {
+            g.play(Request::search(20)).await?;
+            return Ok(true);
+        }
+    }
+    let s = &g.state;
+    if s.hero.form.is_some() && !s.view.engulfed {
         // Its HP come back in the rock.
         if s.hero.below(85) && s.buried() && !s.pressed(2) || s.hero.below(60) && s.walled() && !s.pressed(1) {
             g.play(Request::search(20)).await?;
             return Ok(true);
         }
         // To tell of a map takes no turn: it goes on at once, or passes for one that is out of ideas.
-        if hidden(s) && prospect(g).await? && hidden(&g.state) {
-            return Ok(true);
+        if hidden(s) {
+            let went = prospect(g).await?;
+            if hidden(&g.state) {
+                g.state.found.walled = Some(g.state.hero.place);
+                if went {
+                    return Ok(true);
+                }
+            }
         }
     }
     let s = &g.state;
@@ -501,8 +559,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let went = climb::rise(g).await;
     let maps = g.state.pack.count(Kind::SCR_MAGIC_MAPPING);
     let charges = g.state.pack.charges(Kind::WAN_POLYMORPH);
+    let hops = g.state.pack.charges(Kind::WAN_TELEPORTATION);
     let (load, weight) = (g.state.hero.load, g.state.pack.weight());
-    tracing::info!(maps, charges, ?load, weight, ?went, turns = g.state.hero.turn - turn, ?from, at = ?g.state.hero.at, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "up");
+    tracing::info!(maps, charges, hops, form = ?g.state.hero.form, ?load, weight, ?went, turns = g.state.hero.turn - turn, ?from, at = ?g.state.hero.at, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "up");
     // It can neither break a boulder nor get by it, and has no hands to change with: whoever comes ends the body.
     let vain = g
         .state
@@ -719,7 +778,7 @@ async fn look_on(c: &mut Game, mid: Square, flies: bool, idle: u16) -> Result<()
 
 /// Looks at the bare map that the game draws of what was seen (`#terrain`), which shows the stairs that a thing lies on. It takes no
 /// turn.
-async fn bare(g: &mut Game) -> Result<(), Halt> {
+pub async fn bare(g: &mut Game) -> Result<(), Halt> {
     g.keys(r"#terrain\ra").await?;
     let text = g.state.view.text.clone();
     g.keys(r"\e").await?;
