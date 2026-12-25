@@ -506,7 +506,10 @@ pub async fn swim(g: &mut Game, to: Square, held: u16) -> Result<(), Halt> {
     };
     let far = usize::from(at.dist(to).saturating_sub(DRIFT).min(aslant)).clamp(1, STRIDE);
     let dir = dir.key();
-    g.keys(if !breathes {
+    // The game asks before a step onto a trap that is seen, but not after `m`. Heroes with no such amulet stood beside the portal till
+    // the elementals had them.
+    let portal = g.state.shown('^').contains(&sq);
+    g.keys(if !breathes && !portal {
         format!("{dir}{WAIT}")
     } else if held == 0 {
         format!("m{dir}").repeat(far)
