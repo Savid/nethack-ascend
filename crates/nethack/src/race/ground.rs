@@ -200,7 +200,8 @@ impl<'a> Record<'a> {
                 won: (false, false),
                 goals: rank[0] - (spent / SPENT) as i64,
                 armed: true,
-                stock: rank[1] - (4 * spent * spent + 3 * lost) as i64,
+                // One that got nowhere on a level of its Quest begins from the one before, whole, and comes back to it sooner.
+                stock: rank[1] - (4 * spent * spent + if p.in_branch(Branch::Quest) { 25 } else { 3 } * lost) as i64,
                 lost: Reverse((lost, spent)),
                 way: rank[1..].to_vec(),
                 live: Reverse(0),

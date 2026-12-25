@@ -30,6 +30,9 @@ const CORNERED: u8 = 3;
 /// them, and 29 s in the newest.
 const STALL: Duration = Duration::from_secs(300);
 const DRY: Duration = Duration::from_secs(180);
+/// The same on a level of the Quest, for a hero that finds its gear. Those that came back with the Bell were through in 18 to 90 s in most
+/// games. The others wore themselves out there, among more and more of what comes for them.
+const QUEST: Duration = Duration::from_secs(75);
 /// The same on the Astral Plane. Of 326 plays of these rules from the arrival there three ran for longer, and none of them won: one
 /// stood in a crowd for 240 sets of copies. A set has to be made that often first: on 8 cores the games of a race waited 30 s and more
 /// for their first, and the seats of those given up made more.
@@ -274,6 +277,7 @@ impl State {
         let c = &self.course;
         let stands = c.idle >= MOVES && now.saturating_sub(c.passed) > STILL;
         let most = match self.phase() {
+            _ if self.ruleset.finds_gear && self.in_branch(Branch::Quest) => QUEST,
             Phase::Stock if c.shared => ALONE,
             Phase::Stock => DRY,
             _ => STALL,

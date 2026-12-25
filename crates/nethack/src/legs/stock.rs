@@ -36,7 +36,7 @@ pub const ASKS: &str = "For what do you wish";
 
 /// What digs through a floor: a tool, and what it is used with.
 fn digger(s: &State) -> Option<String> {
-    let pick = s.pack.find(|i| i.kind.digs() && !i.cursed()).and_then(|i| i.letter);
+    let pick = s.pack.find(|i| s.digs_with(i)).and_then(|i| i.letter);
     let wand = s
         .pack
         .find(|i| i.kind == Kind::WAN_DIGGING && i.spe > 0)

@@ -151,6 +151,11 @@ impl State {
         self.pack.wielded().is_some_and(sticks)
     }
 
+    /// Whether it digs with that: a cursed tool sticks to the hand, and is taken only by one that finds its gear and holds it already.
+    pub fn digs_with(&self, i: &Item) -> bool {
+        i.kind.digs() && (!i.cursed() || self.ruleset.finds_gear && i.worn.has(Worn::WIELDED))
+    }
+
     /// The letter of a wand of digging, which opens rock and walls and fells trees. No pick-axe does that.
     pub fn digger(&self) -> Option<char> {
         self.pack.find(|i| i.kind == Kind::WAN_DIGGING && i.spe > 0)?.letter

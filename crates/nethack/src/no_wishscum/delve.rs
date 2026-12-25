@@ -97,7 +97,7 @@ pub async fn through(g: &mut Game) -> Result<Ended, Halt> {
 /// The keys of a dig: a wand takes one turn for what takes a pick-axe many.
 fn digs(s: &State) -> Result<String, Halt> {
     let wand = s.pack.find(|i| i.kind == Kind::WAN_DIGGING && i.spe > 0);
-    let pick = s.pack.find(|i| i.kind.digs() && !i.cursed());
+    let pick = s.pack.find(|i| s.digs_with(i));
     match (wand.and_then(|i| i.letter), pick.and_then(|i| i.letter)) {
         (Some(w), _) => Ok(format!("z{w}>")),
         (None, Some(p)) => Ok(format!("a{p}>")),
