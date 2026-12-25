@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::live::{shifted, stretch};
+use super::live::{linger, shifted, stretch};
 use super::loot::blade;
-use super::{brawl, flee, loot};
+use super::{brawl, flee, loot, shots};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
 use crate::geom::{Dir, Square};
@@ -37,6 +37,9 @@ pub struct Bridge {
     down: bool,
     /// The wands zapped at it in vain.
     vain: Vec<u32>,
+    /// Spells cast at it.
+    #[serde(default)]
+    casts: u8,
     /// The wand out of its chest.
     pub wand: Option<u32>,
     /// The towers whose chest is not there, by [`TOWERS`].
@@ -52,6 +55,8 @@ const SPAN: (i16, i16) = (5, 8);
 /// Where the hero plays its tune: beside the bridge, and out of the line of all that shoots and zaps through the gate. From straight
 /// before it a soldier's wand of striking broke the bridge in every third game.
 const BANK: (i16, i16) = (4, 7);
+/// Spells it casts at the bridge before it gives that up: in an iron helmet and iron shoes most of a Wizard's fail.
+const CASTS: u8 = 60;
 const TOWERS: [(i16, i16); 4] = [(4, 2), (4, 14), (58, 2), (58, 14)];
 
 /// How the Castle lies: its bridge, and whether it is turned over.
@@ -145,6 +150,7 @@ impl State {
         horn.and_then(|i| Some(Opener::Horn(i.letter?)))
             .or_else(|| wand(|i| i.kind == Kind::WAN_OPENING))
             .or_else(|| wand(|i| i.kind == Kind::WAN_STRIKING))
+            .or_else(|| self.bolt().filter(|_| b.casts < CASTS).map(Opener::Spell))
             .or_else(|| wand(|i| i.kind.is_unknown()))
             .or_else(|| {
                 let empty = |i: &Item| i.spe == 0 && matches!(i.kind, Kind::WAN_OPENING | Kind::WAN_STRIKING);
@@ -158,6 +164,8 @@ enum Opener {
     /// Its last charge is still to be wrested from it.
     Empty(char),
     Horn(char),
+    /// A bolt breaks the bridge as a wand of striking does, and a Wizard knows it from the start.
+    Spell(char),
 }
 
 /// How many gears turn and tumblers click when `guess` is played to a bridge that opens to `tune` (`music.c`).
@@ -347,6 +355,14 @@ async fn open(g: &mut Game, castle: Castle) -> Result<(), Halt> {
             g.state.found.bridge.gone |= said.contains("portcullis") || said.contains("collapses");
             g.state.found.bridge.down |= said.contains("coming down");
             g.state.found.bridge.vain.push(id);
+        }
+        Opener::Spell(letter) => {
+            if !shots::cast(g, letter, castle.inward().key()).await? {
+                return linger(g, 20).await;
+            }
+            let said = g.state.view.messages.join(" ");
+            g.state.found.bridge.gone |= said.contains("portcullis") || said.contains("collapses");
+            g.state.found.bridge.casts += 1;
         }
         Opener::Empty(letter) => {
             // One zap in 121 has one more (`zap.c` `zappable`), and what comes meanwhile keeps off the name in the dust.

@@ -2,7 +2,7 @@
 
 use std::fmt::Write;
 
-use super::ink::LIVE;
+use super::ink::{GROUND, LIVE};
 
 /// How far a thing has come that sets off fast and arrives slowly, `part` of the time it takes gone by.
 pub fn ease(part: f64) -> f64 {
@@ -329,43 +329,69 @@ impl Canvas {
             };
             let mut pen = None;
             for cell in &row[..end] {
+                let cell = &self.on(cell, shades);
                 let look = Cell { ch: ' ', ..*cell };
                 if shades.colours != Colours::None && pen != Some(look) {
                     pick(look, pen, shades.colours, &mut out);
                     pen = Some(look);
                 }
-                out.push(self.sign(cell, shades));
+                out.push(cell.ch);
             }
             out.push_str(if pen.is_some() { "\x1b[0m\n" } else { "\n" });
         }
         out
     }
 
-    /// The character that a cell is on such a terminal.
-    fn sign(&self, cell: &Cell, shades: Shades) -> char {
-        let shows = |Rgb(r, g, b): Rgb| r.max(g).max(b) > 70;
-        let ch = match (cell.ch, shades.colours) {
-            (ch, Colours::All | Colours::Many) => ch,
-            // With one ink for both of its halves, those that would hardly show are left out.
-            ('▀', _) => match (shows(cell.ink), cell.ground != self.ground && shows(cell.ground)) {
-                (true, true) => '█',
-                (true, false) => '▀',
-                (false, true) => '▄',
-                (false, false) => ' ',
-            },
-            ('▄', _) if !shows(cell.ink) => ' ',
-            (ch, _) if ch != ' ' && QUARTERS.contains(&ch) => match (shows(cell.ink), shows(cell.ground)) {
-                (true, true) => '█',
-                (true, false) => ch,
-                _ => ' ',
-            },
-            (ch, _) => ch,
-        };
-        match ch {
-            _ if ch.is_control() => ' ',
-            _ if shades.unicode => ch,
-            _ => ascii(ch),
+    /// What a cell is on such a terminal.
+    fn on(&self, cell: &Cell, shades: Shades) -> Cell {
+        let Shades { colours, unicode } = shades;
+        let many = matches!(colours, Colours::All | Colours::Many);
+        let light = |Rgb(r, g, b): Rgb| r.max(g).max(b);
+        let shows = |ink: Rgb| light(ink) > 70;
+        let two = cell.ch == '▀' && cell.ground != self.ground && shows(cell.ink) && shows(cell.ground);
+        let mut on = *cell;
+        // Sixteen colours are for ink. The ground stays the player's own, but where a cell is half one and half the other.
+        if colours == Colours::Sixteen && !(two && of_sixteen(cell.ink) != of_sixteen(cell.ground)) {
+            on.ground = self.ground;
         }
+        match cell.ch {
+            // With letters only a blank is still a block, in the colour that both of its halves make.
+            '▀' if many && !unicode && cell.ground != self.ground => {
+                (on.ch, on.ground) = (' ', cell.ink.toward(cell.ground, 0.5));
+            }
+            _ if many => {}
+            // With no colours a surface is as dense as it is light, for what is on it to be seen.
+            '▀' if two && colours == Colours::None => {
+                let Rgb(r, g, b) = cell.ink.toward(cell.ground, 0.5);
+                on.ch = match (u32::from(r) * 3 + u32::from(g) * 5 + u32::from(b) * 2) / 10 {
+                    ..=75 => '░',
+                    76..=125 => '▒',
+                    126..=175 => '▓',
+                    _ => '█',
+                };
+            }
+            '▀' if two => on.ch = if on.ground == self.ground { '█' } else { '▀' },
+            // What would hardly show is left out.
+            '▀' if !shows(cell.ink) => {
+                let lower = cell.ground != self.ground && shows(cell.ground);
+                (on.ch, on.ink) = (if lower { '▄' } else { ' ' }, cell.ground);
+            }
+            '▄' if !shows(cell.ink) => on.ch = ' ',
+            ch if !matches!(ch, ' ' | '▀' | '▄') && QUARTERS.contains(&ch) => {
+                on.ch = match (shows(cell.ink), shows(cell.ground)) {
+                    (true, true) => '█',
+                    (true, false) => ch,
+                    _ => ' ',
+                };
+            }
+            _ => {}
+        }
+        on.ch = match on.ch {
+            ch if ch.is_control() => ' ',
+            ch if unicode => ch,
+            ch => ascii(ch),
+        };
+        on
     }
 
     /// The bytes that make a terminal that has `shown` something show this, as few as will do. What nobody would see the difference of is
@@ -394,6 +420,7 @@ impl Canvas {
             } else if at != i || i % self.w == 0 {
                 let _ = write!(out, "\x1b[{};{}H", i / self.w + 1, i % self.w + 1);
             }
+            let cell = &self.on(cell, shades);
             // A blank looks the same in any ink.
             let look = Cell { ch: ' ', ..*cell };
             let same = |p: Cell| cell.ch == ' ' && !cell.filled && !p.filled && p.ground == cell.ground;
@@ -401,7 +428,7 @@ impl Canvas {
                 pick(look, pen, shades.colours, &mut out);
                 pen = Some(look);
             }
-            out.push(self.sign(cell, shades));
+            out.push(cell.ch);
             at = i + 1;
         }
         out
@@ -439,9 +466,19 @@ fn pick(look: Cell, was: Option<Cell>, colours: Colours, out: &mut String) {
                 }
             }
         }
-        // The ground stays the player's own.
         Colours::Sixteen if look.filled => say(format_args!("{};7", of_sixteen(look.ink))),
-        Colours::Sixteen => say(format_args!("{}", of_sixteen(look.ink))),
+        Colours::Sixteen => {
+            say(format_args!("{}", of_sixteen(look.ink)));
+            // Without another it is the player's own.
+            if same.map_or(ground != GROUND, |(_, was)| was != ground) {
+                let ground = match of_sixteen(ground) {
+                    _ if ground == GROUND => 49,
+                    39 => 47,
+                    ink => ink + 10,
+                };
+                say(format_args!("{ground}"));
+            }
+        }
         Colours::None if look.filled => say(format_args!("7")),
         Colours::None => {}
     }
@@ -507,11 +544,13 @@ fn ascii(ch: char) -> char {
         '○' | '·' | '…' => '.',
         '✕' => 'x',
         '★' | '◆' => '*',
+        '▒' => '=',
+        '░' => ':',
         '✓' => '+',
         '▶' => '>',
         '▀' => '"',
         '▄' => '_',
-        '■' | '█' | '▇' | '▆' | '▅' => '#',
+        '■' | '█' | '▇' | '▆' | '▅' | '▓' => '#',
         '□' | '▃' | '▂' | '▁' | '━' => '-',
         '\u{2800}'..='\u{28ff}' => ':',
         _ => '?',

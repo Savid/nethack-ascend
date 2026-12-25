@@ -1,0 +1,53 @@
+a f8f9fb
+b fdbe87
+c 9b97dd
+d fcc720
+e b437e2
+f ee8c4c
+g 912fc0
+h 615eaf
+i 7626a6
+j 9e4b29
+k 571a85
+l 761e60
+m 783822
+n 481970
+o 34125a
+p 50241c
+q 261041
+r 181222
+
+............eeeeee.........
+..........eeeeekkkk........
+........eeeeekkkkkkki......
+.......eekeekkkkkkokii.....
+.......ekeeekkkkokkoiii....
+......ekkeeekkkkkook.ki....
+......keeeeeekkkkkok..k....
+.....eeeeerleekkkkok.......
+.....eeeellllreeekko.......
+.....eerllflllrfeekok......
+....eeelllbrbbrbrrggo......
+....eerllbbrbbrbblrgio.....
+...eerrllbbrbbrbbllrii..a..
+...errllrbbbbbbbbrlrri.ah..
+...eerrlnnqgiioooorriiaah..
+....eerrrnniioooorrriaahc..
+.....eeerrnngooorriiiaahc..
+.....eeeeerrnorrrii..ahh...
+....eeeeeeeerrrrig.oaahc...
+...eeeeekkkgggggikkadahc...
+...e.neeeekknggnkkidddf.k..
+...ggkn..ggggkkkoii.ddfdk..
+..ggnnggkd.gggegii.bbb..ki.
+.gggggg.dmd..giii.bbbnk.kk.
+.g..g.o.dmd.jqq.nqbbbkk.oii
+..q.ook..ddjjjnnkqbbnkk.k.i
+.ioiink.m..jjjjoio.pkkk.kk.
+.ioiinn.jokq.jmm.ifp.n.nkk.
+.iiiii.o.okkn.mmmi.....kkk.
+.iiii..k..ondd...ikno..kokk
+inii..kk.jjdppdmpiknn.okkkk
+ini..kkk.mmpppfmp.kknooookk
+.ii..knk..q....q..kkqo.oo..
+.....kk..nnnkknnn.kk.o.....

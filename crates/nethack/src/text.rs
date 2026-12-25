@@ -184,6 +184,8 @@ pub enum Said {
     Scrolled(Option<Species>),
     /// It read one, and is still there.
     Stayed(Option<Species>),
+    /// It was changed into another before the hero's eyes.
+    Turned(Option<Species>, Option<Species>),
     /// A monster picked up what the words name.
     PickedUp {
         what: String,
@@ -392,6 +394,10 @@ impl Said {
         let held = held.filter(|who| *who != "you");
         if let Some(who) = s.strip_suffix(" shudders for a moment.").or(held) {
             return Some(Said::Stayed(species(who)));
+        }
+        if let Some((who, into)) = s.split_once(" turns into ") {
+            let into = into.strip_prefix("a ").or(into.strip_prefix("an ")).unwrap_or(into);
+            return Some(Said::Turned(species(who), species(into)));
         }
         if let Some((by, what)) = s.split_once(" picks up ") {
             return Some(Said::PickedUp {

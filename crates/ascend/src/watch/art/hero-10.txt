@@ -1,0 +1,55 @@
+a f7f8fd skin
+b fec9a0 skin
+c 909fd7 skin
+d e38f3b skin
+e b15d2c skin
+f 5b5b7e skin
+g 662b15 skin
+h b6c5ef head
+i 909fd7 head
+j 4886e0 head
+k fccf3c neck
+l e38f3b neck
+m a946d8 cloak
+n 67208d cloak
+o 3c0f58 cloak
+p fccf3c body
+q 46a745 body
+r 662b15 body
+s 0a5a2e body
+t b15d2c hands
+u 662b15 hands
+v f7f8fd shield
+w b6c5ef shield
+x fccf3c shield
+y 909fd7 shield
+z 4886e0 shield
+A 0860be shield
+B e38f3b feet
+C b15d2c feet
+D 662b15 feet
+E f7f8fd weapon
+F b6c5ef weapon
+G fccf3c weapon
+H e38f3b weapon
+
+.E.....hj......
+.EF..aahji.....
+.EF..hjhjij....
+.EF.ihhhjjjj...
+.EF.jhhegjjj...
+.EF.jgbegbgj...
+.EF.hgbbbbej...
+.E..jibbbbhj...
+GGH.mmmbbmn....
+.tt.mnnklnvvAw.
+ututdsqklqvvzzy
+.GuudsqqqvzzzzA
+..noorqrrwzzxAA
+..mnoqrprwzzAAA
+.mmnqqqqssAAAA.
+.monccf.fffyyy.
+.mnnfcfnoff.nn.
+.m.BBC.nnCBC.n.
+...CCC....CC...
+...BCD....CBB..

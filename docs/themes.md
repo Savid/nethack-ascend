@@ -50,6 +50,18 @@ win. Once it's won, `story.leg()` is one past
 the last leg. If it needs a fact that isn't there, the fact goes there and not into the theme. What two themes draw alike goes to
 [`parts.rs`](../crates/ascend/src/watch/parts.rs), and a picture for any of them to `watch/art`. No theme uses a file of another.
 
+### A picture
+
+All themes draw from one set, [`watch/art`](../crates/ascend/src/watch/art). A picture is made of blocks: a cell holds two dots, one over
+the other, each of any color. To add one:
+
+1. Write `NAME-ROWS.txt`: the colors, a letter for each, an empty line, and then the dots, two lines to a row, with `.` where there is
+   nothing. After a color may stand which part it is of, as in `m a946d8 cloak`, for a theme that lights one part after another.
+2. Add it to the list in [`art.rs`](../crates/ascend/src/watch/art.rs), and to its sizes there.
+
+Draw each size anew instead of shrinking one: at 6 rows only the outline and three shades of a color are left to tell a bell from a book.
+Light falls from the left above. Terminals without that many colors, or with letters only, get what comes closest by themselves.
+
 ## What holds for each of them
 
 - **Nothing is made up.** A theme has no clock, no dice and no other source than the story, and every number on its last page is a fact.

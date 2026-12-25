@@ -4,9 +4,11 @@
 use std::cmp::Ordering;
 
 use super::Theme;
+use crate::watch::art::{self, lit};
 use crate::watch::canvas::{Area, Canvas, Rgb, Shades};
 use crate::watch::ink::{FAINT, GAME, GROUND, LIVE, SOFT, TEXT};
-use crate::watch::parts::{dim, eased, large, live, middle, tall, trying};
+use crate::watch::parts::{centred, dim, eased, large, live, middle, tall, trying, wide};
+use crate::watch::pictures;
 use crate::watch::story::{COLS, Story};
 use crate::watch::words::{Place, came, down, how, telling, who};
 
@@ -24,16 +26,43 @@ const PLAIN: f64 = 0.75;
 pub struct Look;
 
 /// The word, and what it means, each with how much of it has come. It gives the room there is for the map.
-fn heading(c: &mut Canvas, shades: Shades, ink: Rgb, (word, wrote): (&str, f64), (says, comes): (&str, f64)) -> Area {
+fn heading(
+    c: &mut Canvas,
+    (story, shades, leg): (&Story, Shades, usize),
+    ink: Rgb,
+    wrote: f64,
+    (says, comes): (&str, f64),
+) -> Area {
+    /// The room of its picture.
+    const PICTURE: (usize, usize) = (15, 8);
+    let word = story.legs()[leg].name;
     let scale = match (c.w, c.h) {
         (190.., 48..) => 3,
         (120.., 34..) => 2,
         _ => 1,
     };
     let gap = usize::from(scale > 1);
-    large(c, shades, (c.w / 2, gap), scale, word, ink, wrote);
+    let mut middle_of = c.w / 2;
+    if scale > 1 && wide(word, scale) + 2 * (PICTURE.0 + 4) <= c.w {
+        // It stands before the word, and both of them in the middle.
+        let left = (c.w - wide(word, scale) - PICTURE.0 - 4) / 2;
+        let area = Area::new(
+            left,
+            (tall(scale) + 4).saturating_sub(PICTURE.1) / 2,
+            PICTURE.0,
+            PICTURE.1,
+        );
+        if let Some((_, piece, (x, y))) = pictures::of(area, leg, story) {
+            // From its foot to its head, as the word is written.
+            piece.draw(c, x, y, |_, row, dot| {
+                lit(dot.ink, wrote * 2.0 - 1.0 + row as f64 / piece.h as f64 / 2.0)
+            });
+            middle_of += (PICTURE.0 + 4) / 2;
+        }
+    }
+    large(c, shades, (middle_of, gap), scale, word, ink, wrote);
     let y = gap + tall(scale) + gap;
-    middle(c, y, says, GROUND.toward(TEXT, comes), scale > 1);
+    centred(c, middle_of, y, says, GROUND.toward(TEXT, comes), scale > 1);
     let top = y + 1 + gap;
     let h = (c.h - 1 - top).min(21);
     Area::new((c.w - COLS) / 2, top + (c.h - 1 - top - h) / 3, COLS, h)
@@ -98,7 +127,7 @@ fn again(story: &Story, shades: Shades, c: &mut Canvas, since: f64) {
     let i = great.get(n).copied().unwrap_or_default();
     let since = since - n as f64 * AGAIN;
     let comes = eased(since, 0.0, 0.35);
-    let area = heading(c, shades, GAME, (story.legs()[i].name, comes), (&came(story, i), comes));
+    let area = heading(c, (story, shades, i), GAME, comes, (&came(story, i), comes));
     let moments = story.moments.get(i).map_or(&[][..], Vec::as_slice);
     if let (Some(first), Some(end)) = (moments.first(), moments.last()) {
         let at = first.now + (end.now - first.now) * (since / AGAIN / 0.8).min(1.0);
@@ -129,18 +158,25 @@ impl Theme for Look {
         let comes = |since: f64| after.map_or(eased(story.now, since, 0.35), |_| 1.0);
         let (says, since) = telling(story);
         let legs = story.legs();
-        let word = legs[leg.min(legs.len() - 1)].name;
+        let on = leg.min(legs.len() - 1);
         // It is gold as it comes, and white to be read.
         let ink = GAME.toward(TEXT, comes(story.began() + 0.35));
-        let area = heading(c, shades, ink, (word, comes(story.began())), (says, comes(since)));
+        let area = heading(c, (story, shades, on), ink, comes(story.began()), (says, comes(since)));
         map(c, area, story, 1.0);
         if let Some(after) = after {
             // The word and the map go before that comes which stands in their middle.
-            let mut own = Canvas::new(c.w, 6, TEXT, GROUND);
-            title(&mut own, shades, 0, story, after);
+            let hero = art::hero(story, &art::HEROES_17).filter(|hero| c.h > hero.h + 10);
+            let over = hero.map_or(0, |hero| hero.h + 1);
+            let mut own = Canvas::new(c.w, over + 6, TEXT, GROUND);
+            if let Some(hero) = hero {
+                hero.draw(&mut own, (c.w - hero.w) / 2, 0, |_, row, dot| {
+                    lit(dot.ink, eased(after, 0.2 + row as f64 * 0.006, 0.3))
+                });
+            }
+            title(&mut own, shades, over, story, after);
             dim(c, 1.0 - after / 0.2);
             if after >= 0.2 {
-                c.lay(0, (c.h - 6) / 2, &own, Area::new(0, 0, own.w, own.h));
+                c.lay(0, (c.h - own.h) / 2, &own, Area::new(0, 0, own.w, own.h));
             }
             return line(c, story, leg, 1.0);
         }

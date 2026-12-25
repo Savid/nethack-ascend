@@ -1,0 +1,24 @@
+a fef670
+b fed605
+c fe7102
+d f85609
+e f42818
+f e41c19
+g dc1818
+h b31113
+i 8c0811
+
+.........ef......
+.....e...hff.....
+....e...ggcf.....
+......effccf..d..
+...e.eecccff.c...
+...cfecccgg..cf..
+...ccccbcgiifgg..
+....bcbbcgcffcg.g
+.fffccbbbccccgggg
+fffcccbbbcbbcgggg
+fcbbbbabbbbcggcgg
+gcbabaabbbbccccg.
+.gbaaaaaabcbbcggg
+..cbaaaabbbccg...
