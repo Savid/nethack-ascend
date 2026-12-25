@@ -15,6 +15,7 @@ use crate::geom::{Branch, Dir, Place, Spot, Square};
 use crate::guard::{self, Refusal, prayer_heard};
 use crate::kit::{Phase, Wish};
 use crate::legs::book::by_water;
+use crate::legs::climb;
 use crate::legs::fit::{Chore, dress};
 use crate::legs::stock::{Buy, answer, asked, dig, gamble, round};
 use crate::look::{self, look_about, toward};
@@ -126,6 +127,15 @@ impl State {
 
     /// What the hero crosses as it is.
     pub fn way<'a>(&self, avoid: &'a [Square]) -> Way<'a> {
+        let way = self.gait(avoid);
+        Way {
+            phases: way.phases && !self.surfaces(),
+            ..way
+        }
+    }
+
+    /// What its body crosses.
+    pub fn gait<'a>(&self, avoid: &'a [Square]) -> Way<'a> {
         // Most bodies it did not choose are as large as a dragon's, which stood before a corner for good.
         let large = self.hero.polymorphed || self.hero.form == Some(Form::Titan);
         Way {
@@ -141,6 +151,13 @@ impl State {
             avoid,
             ..Way::default()
         }
+    }
+
+    /// Whether a xorn with the Amulet keeps to the floor: above the Castle its own HP are whole more often than not, and three that lost the
+    /// body in the middle of the rock on Dlvl 5 never came out.
+    fn surfaces(&self) -> bool {
+        let seen = || self.level().is_some_and(|l| l.up().is_some());
+        self.pack.relics().amulet && self.in_branch(Branch::Doom) && seen() && climb::open(self, None)
     }
 
     /// The squares of the monsters a walk goes round: those to spare, and those that only hurt who hits them.

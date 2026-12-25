@@ -242,9 +242,17 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     // Nobody steps into water that it sees but after `m` (`hack.c` `swim_move_danger`).
     let wades = cross.wet && !cross.floats && drowns(level.terrain(next));
     let keys = if wades { format!("m{}", dir.key()) } else { keys };
-    let place = s.hero.place;
+    let (place, turn) = (s.hero.place, s.hero.turn);
     step(g, keys).await?;
     tried_door(g, place, next);
+    let s = &g.state;
+    // A thing may lie in a wall, and that passes no time and says nothing either: a Valkyrie with the Amulet stood under a box by a doorway.
+    let still = s.hero.at == at && s.hero.place == place && s.hero.turn == turn && s.view.messages.is_empty();
+    let bare = s.level().is_some_and(|l| l.terrain(next) == Terrain::Floor);
+    let walks = s.ruleset.finds_gear && !cross.phases && !s.in_branch(Branch::Planes);
+    if walks && idle > 0 && still && bare && s.monster_at(next).is_none() && s.view.prompt.is_none() {
+        Arc::make_mut(&mut g.state.dungeon).firm(place, next);
+    }
     // Rock that lets nobody through says nothing.
     let s = &g.state;
     if cross.phases && idle > 2 && s.hero.at == at && s.hero.place == place && s.monster_at(next).is_none() {

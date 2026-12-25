@@ -49,7 +49,7 @@ pub fn open(s: &State, form: Option<Form>) -> bool {
         handless: form == Some(Form::Air),
         secrets: false,
         avoid: &held,
-        ..s.way(&[])
+        ..s.gait(&[])
     };
     let reach = s.level().map(|l| Reach::new(l, s.hero.at, &way));
     let near = |u: &Square| reach.as_ref().is_some_and(|r| r.cost(*u).is_some());

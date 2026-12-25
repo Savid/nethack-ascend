@@ -18,6 +18,7 @@ use crate::machine::Step;
 use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Terrain, TrapKind};
 use crate::moves::{land, pick_up, take_out};
+use crate::no_wishscum::shape;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -27,7 +28,7 @@ use crate::push::{
 };
 use crate::scout::{TRIES, Trail, scout};
 use crate::state::foes::RAY;
-use crate::state::{Alignment, Artifact, Bless, Item, State};
+use crate::state::{Alignment, Artifact, Bless, Form, Item, State};
 use crate::text::{Conditions, Load};
 
 const COPIES: usize = 32;
@@ -849,7 +850,12 @@ async fn astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         let round = far(&ring);
         let near = riders.iter().any(|r| r.dist(at) <= RING);
         let left = round.or(far(&[]).map(|c| c + 20)).unwrap_or(300) + if near { 20 } else { 0 };
-        t.mark(g, left).await?;
+        t.mark(g, if g.state.ruleset.finds_gear { 5 * left } else { left })
+            .await?;
+        // Beaten out of one body it takes the next at once: in its own, at AC 10, it lives three turns.
+        if g.state.hero.form.is_none() && at != altar && change_again(g).await? {
+            continue;
+        }
         if regain(g, t.idle).await? {
             continue;
         }
@@ -898,6 +904,16 @@ async fn astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         }
         advance(g, altar, way, t.idle).await?;
     }
+}
+
+/// Takes a new body for the Astral Plane, for a hero that finds its gear and has one left. Says whether it did.
+async fn change_again(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let may = s.ruleset.finds_gear && s.chooses() && s.shifter().is_some();
+    if !may || s.hero.is(Conditions::STUNNED) || s.view.engulfed || s.view.prompt.is_some() {
+        return Ok(false);
+    }
+    shape::turn(g, Form::Lich).await
 }
 
 /// The keys of a death ray at Pestilence or Famine, through whoever stands before them. They take 40 HP a turn from whom they reach,
