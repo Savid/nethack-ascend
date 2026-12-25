@@ -9,13 +9,13 @@ use serde::{Deserialize, Serialize};
 
 use super::live::{linger, shifted, stretch};
 use super::loot::blade;
-use super::{brawl, flee, ink, loot, shape, shots};
+use super::{brawl, delve, flee, ink, loot, shape, shots};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
 use crate::geom::{Dir, Square};
 use crate::kit::Goal;
 use crate::map::route::{Reach, Way, route};
-use crate::map::{Door, Terrain};
+use crate::map::{Door, Level, Terrain};
 use crate::moves::{heal, mend, walk, walk_to, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -342,6 +342,11 @@ pub async fn fall(g: &mut Game) -> Result<(), Halt> {
     let lies = |s: &State| s.dungeon.special("castle").map(|p| s.dungeon.depth(p));
     let depth = lies(&g.state).ok_or_else(|| Stop::NoWay("the Castle".to_owned()))?;
     if g.state.depth() != depth {
+        // Off the isle it comes to at Medusa's leads nothing but a hole.
+        let isle = g.state.level().is_some_and(Level::isles);
+        if isle && g.state.bores() && delve::through(g).await? == delve::Ended::Through {
+            return Ok(());
+        }
         return walk_to(g, depth).await;
     }
     let castle = g.state.castle().ok_or_else(|| Stop::NoWay("the Castle".to_owned()))?;
