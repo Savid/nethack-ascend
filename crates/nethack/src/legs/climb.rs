@@ -207,11 +207,13 @@ fn left(s: &State, to: Square) -> u32 {
 
 /// To the way up and up it, teleporting there where the level and the kit allow.
 async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
-    let (from, mut blown, mut changed, mut hops) = (g.state.depth(), 0, false, 0);
+    let (mut from, mut blown, mut changed, mut hops) = (g.state.depth(), 0, false, 0);
     while g.state.depth() >= from || aside(&g.state) {
         // By stairs that nobody had taken.
         if aside(&g.state) {
             back(g).await?;
+            // Sokoban lies above the level it is left for: a Valkyrie with the Amulet stood there for 500 turns, as each copy gave up below.
+            from = g.state.depth();
             continue;
         }
         if g.state.depth() > from {

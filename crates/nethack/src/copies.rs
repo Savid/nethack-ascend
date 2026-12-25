@@ -16,7 +16,6 @@ use crate::kit::Phase;
 use crate::legs::RELICS;
 use crate::machine::{Clock, Lost, Machine, Step};
 use crate::map::route::drowns;
-use crate::no_wishscum::past::Mark;
 use crate::play::{Game, Halt};
 use crate::proto::reply::Death;
 use crate::state::{Item, Relics, State};
@@ -32,8 +31,6 @@ pub struct Tried<T> {
     pub out: Result<T, Halt>,
     pub state: State,
     pub log: Vec<Step>,
-    /// How it stood after each step, where that is kept.
-    pub marks: Vec<Mark>,
 }
 
 /// A set of copies, each playing the same leg from its own dice: a stream of what they come to, in the order they land.
@@ -93,19 +90,12 @@ impl Game {
                 let mut game = Game::new(machine, clock, (*stands).clone());
                 game.thrown = true;
                 let out = leg(index, &mut game).await;
-                let marks = std::mem::take(&mut game.marks);
                 let (state, log) = game.into_log();
                 heard
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .push(state.dungeon.clone());
-                let _ = done.send(Tried {
-                    index,
-                    out,
-                    state,
-                    log,
-                    marks,
-                });
+                let _ = done.send(Tried { index, out, state, log });
             }));
             Box::pin(async move {
                 work.await;
