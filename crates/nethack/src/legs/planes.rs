@@ -86,7 +86,12 @@ pub async fn to_astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         to_top(g, t).await?;
         leave(g, t).await?;
     }
+    let from = g.state.depth();
     while !g.state.at_special("astral") {
+        // One that finds its gear goes over each in another body.
+        if g.state.ruleset.finds_gear && g.state.depth() < from.min(0) {
+            return Ok(());
+        }
         // What a copy reads on its way the hero reads after it, and so she has one the fewer. The last is for copies to read: this
         // one's way ends here. On Water nothing is left to keep it for.
         if g.copy && g.state.depth() != WATER && short(&g.state) {
@@ -103,7 +108,7 @@ pub async fn to_astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
 
 /// Whether it holds a potion for a scroll that it can lift a curse from. Read cursed, a scroll needs none.
 fn clears(s: &State) -> bool {
-    s.pack.holds(Kind::POT_CONFUSION) && s.pack.all().any(lifts)
+    s.dazes() > 0 && s.pack.all().any(lifts)
 }
 
 /// How many more times it can read for a portal. A scroll that stays cursed leaves one mark, the portal, but on Fire, where forty
@@ -115,7 +120,7 @@ pub fn readings(s: &State) -> u32 {
     if sound == 0 && s.depth() != FIRE && s.pack.all().any(gold) {
         return ENOUGH;
     }
-    sound.min(s.pack.count(Kind::POT_CONFUSION))
+    sound.min(s.dazes())
 }
 
 /// Whether copies have to read for the hero: she is down to her last scroll or potion.

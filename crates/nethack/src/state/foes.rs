@@ -54,6 +54,24 @@ impl Monster {
         self.is(&[Species::COCKATRICE, Species::CHICKATRICE])
     }
 
+    /// Whether it would turn to stone at the touch of a cockatrice (`monsters.h` `MR_STONE`; a golem only turns into another).
+    pub fn petrifies(&self) -> bool {
+        const PROOF: [&str; 10] = [
+            "GOLEM",
+            "GHOST",
+            "VORTEX",
+            "ELEMENTAL",
+            "XORN",
+            "PUDDING",
+            "JELLY",
+            "BLOB",
+            "COCKATRICE",
+            "LIGHT",
+        ];
+        let named = ["skeleton", "gargoyle", "black naga", "yellow dragon", "Juiblex"];
+        self.species.is_some() && !PROOF.contains(&self.class()) && !named.iter().any(|n| self.name.contains(n))
+    }
+
     /// Whether a written Elbereth does not hold it off.
     pub fn defies_elbereth(&self) -> bool {
         matches!(self.glyph, '@' | 'A') || self.name.contains("minotaur") || self.rider()

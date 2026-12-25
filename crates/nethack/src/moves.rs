@@ -19,7 +19,7 @@ use crate::legs::stock::{Buy, answer, asked, dig, gamble, round};
 use crate::look::{self, look_about, toward};
 use crate::map::route::{Reach, Way, drowns, route};
 use crate::map::{Door, Dungeon, Stairs, Terrain, Trap, TrapKind};
-use crate::no_wishscum::trek;
+use crate::no_wishscum::{shape, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -124,6 +124,7 @@ impl State {
         Way {
             floats: self.hero.floats(),
             phases: self.burrows(),
+            handless: self.hero.form.is_some_and(|f| !f.hands()),
             // It does not breathe (`trap.c` `drown`). What the water spoils is of no more use then.
             wet: self.burrows() && self.pack.relics().amulet,
             resists: self.has(Prop::MagicResistance),
@@ -558,6 +559,9 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
             && let Some(wish) = g.state.next_wish()
         {
             answer(g, wish).await?;
+            continue;
+        }
+        if shape::asked(g).await? {
             continue;
         }
         if g.state.view.prompt.is_some() || g.state.view.status.is_none() {

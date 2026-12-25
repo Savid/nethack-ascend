@@ -28,7 +28,7 @@ Copies again, but the hero may not fish for wishes, and has to live off what the
 | [699a4b5](https://github.com/Savid/nethack-ascend/commit/699a4b5) | A hero with a bag in its pack stays on the Castle's chest to open it, where it used to step off each time. One with a wand of polymorph makes an instrument for the drawbridge out of spare tools. After the ritual heroes know a way to the Amulet. | Hunger, above Medusa and at the Castle, and the mazes of Gehennom. |
 | [e5399b8](https://github.com/Savid/nethack-ascend/commit/e5399b8) | Heroes search where people fell, whose corpses hide bugles, pick-axes and rations. Who has nothing to dig with goes to the end of the Mines. The first wish of the Castle's wand is for scrolls of charging, and Vlad is swallowed whole. In Gehennom an empty wand of digging is zapped on until its last hole comes. Heroes of 3dc6e7c are counted here too: they play the same up to the Valley. | With the wand few came back up for the Bell. The first Candelabrum was lost to an older save. |
 | [7c9f983](https://github.com/Savid/nethack-ascend/commit/7c9f983) | A hero with the wand jumps up to the Quest's own level, keeps its last wish through hunger and stays above Medusa till it has the Bell. Any hero goes for the Bell once it can choose its body. A line goes on from what it won, hungry or not. | playing now |
-| [0ef5a97](https://github.com/Savid/nethack-ascend/commit/0ef5a97) | The first wish is for a magic marker. With it a hero writes scrolls of charging, of genocide against the minotaurs, and the two for the jump up to its Quest. Every hero goes to the end of the Mines first, and straight down to the Castle with an instrument alone. | playing now |
+| [c535d38](https://github.com/Savid/nethack-ascend/commit/c535d38) | The first wish is for a magic marker. With it a hero writes scrolls of charging, of genocide against the minotaurs, and the two for the jump up to its Quest. Every hero goes to the end of the Mines first, and straight down to the Castle with an instrument alone. From here on a machine makes 82% more copies a second. | playing now |
 
 <details>
 <summary><b>All numbers</b></summary>
@@ -47,7 +47,7 @@ Copies again, but the hero may not fish for wishes, and has to live off what the
 | [699a4b5](https://github.com/Savid/nethack-ascend/commit/699a4b5) | 2026-12-25 | 26 | 25 | 16 | 23 | 17 | 17 | 7 | 2 | 6 | 0 | 0 |
 | [e5399b8](https://github.com/Savid/nethack-ascend/commit/e5399b8) | 2026-12-25 | 27 | 25 | 14 | 24 | 24 | 24 | 13 | 3 | 9 | 1 | 0 |
 | [7c9f983](https://github.com/Savid/nethack-ascend/commit/7c9f983) | 2026-12-25 | 8 | 7 | 5 | 7 | 6 | 6 | 4 | 0 | 1 | 0 | 0 |
-| [0ef5a97](https://github.com/Savid/nethack-ascend/commit/0ef5a97) | 2026-12-25 | playing now |  |  |  |  |  |  |  |  |  |  |
+| [c535d38](https://github.com/Savid/nethack-ascend/commit/c535d38) | 2026-12-25 | playing now |  |  |  |  |  |  |  |  |  |  |
 
 </details>
 

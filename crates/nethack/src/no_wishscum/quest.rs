@@ -258,7 +258,7 @@ impl State {
             Some(Aim::Down(to)) => 3000 - 10 * off("down", to),
             Some(Aim::Nemesis(None)) => 2500 + known.min(1500) / 3,
             Some(Aim::Nemesis(Some(to))) => 3000 - 6 * off("boss", to),
-            Some(Aim::Bell) => 3900,
+            Some(Aim::Bell) => 4500 - 6 * self.bell_at().map_or(100, |to| off("bell", to)),
             Some(Aim::Look(true)) => known.min(1500) / 3,
             Some(Aim::Up(to)) => 2000 - 10 * off("up", to),
             Some(Aim::Portal(to)) => 3000 - 10 * to.map_or(100, |to| off("portal", to)),
@@ -290,7 +290,12 @@ impl State {
             return false;
         }
         let near = Reach::new(level, self.hero.at, &self.way(&[]));
-        let wet = |t| matches!(t, Terrain::Lava | Terrain::Water | Terrain::WaterWall);
+        let wet = |t| {
+            matches!(
+                t,
+                Terrain::Lava | Terrain::LavaWall | Terrain::Water | Terrain::WaterWall
+            )
+        };
         let shut = |q: Square| q.around().all(|(_, n)| near.cost(n).is_some() || wet(level.terrain(n)));
         let on = |q: &Square| near.cost(*q).is_some();
         let leads = level.stairs.iter().any(|w| on(&w.at)) || level.places("boss").iter().any(on);
@@ -303,8 +308,25 @@ impl State {
             Aim::Down(to) | Aim::Up(to) | Aim::Leader(Some(to)) | Aim::Portal(Some(to)) | Aim::Nemesis(Some(to)) => {
                 Some(to)
             }
+            Aim::Bell => self.bell_at(),
             _ => None,
         }
+    }
+
+    /// Whether it is a few steps from what gets it off this level, with the HP to come there.
+    fn arrives(&self) -> bool {
+        const STEPS: u32 = 12;
+        let out = matches!(self.aim(), Some(Aim::Up(_) | Aim::Down(_) | Aim::Portal(Some(_))));
+        let boulders = self.boulders();
+        let cost = |to| Reach::new(self.level()?, self.hero.at, &self.way(&boulders)).cost(to);
+        out && !self.hero.below(35) && self.heads_for().and_then(cost).is_some_and(|n| n <= STEPS)
+    }
+
+    /// Where the Bell lies on this level: where he fell who had it. The Cyclops fell on another island of his level than his Healer stood on.
+    fn bell_at(&self) -> Option<Square> {
+        let holder = self.legs.holder(BELL).filter(|h| h.dead).map(|h| h.at);
+        let at = holder.or_else(|| self.fell(self.hero.role.info().nemesis))?;
+        (at.place == self.hero.place).then_some(at.at)
     }
 
     /// The keys that put it down elsewhere on its level, where no known way leads on. The stairs of the Wizard's third level lie within five
@@ -344,7 +366,7 @@ impl State {
 
     /// Whether it has a long way to go on a level that is no plain one. A xorn goes it through the rock, where few come after it: no wall
     /// of the Quest is closed to one (`dat/*-strt.lua` and so on).
-    fn wants_rock(&self) -> bool {
+    pub(super) fn wants_rock(&self) -> bool {
         const LONG: u32 = 25;
         let Some(level) = self.level().filter(|l| !l.special.is_empty()) else {
             return false;
@@ -367,7 +389,11 @@ impl State {
     /// that gets no nearer to him in its own body has no use for them: a Wizard kept his three for five minutes, in a crowd that he
     /// did not come through.
     fn spares(&self) -> bool {
-        let kept = if self.found.slow >= 2 { 1 } else { KEPT };
+        // On the way there one is still for him, since few beat him in their own body. Before him it is worth as much as one of the hero's.
+        let kept = match self.found.slow {
+            0 | 1 => KEPT,
+            _ => u32::from(!self.duels()),
+        } + u32::from(self.hero.role == Role::Rogue);
         self.homeward() || self.pack.charges(Kind::WAN_POLYMORPH) > kept
     }
 
@@ -435,7 +461,9 @@ impl State {
     /// 121 has a charge more, and where nothing happens the direction is a blow at him.
     fn changes(&self, strains: bool) -> Option<(char, Dir)> {
         const FAR: u8 = 7;
-        let wand = |i: &crate::state::Item| i.kind == Kind::WAN_POLYMORPH && (i.spe > 0 || strains && i.spe == 0);
+        // Only a xorn comes from there to the Rogue's stairs up.
+        let last = i16::from(self.hero.role == Role::Rogue);
+        let wand = |i: &crate::state::Item| i.kind == Kind::WAN_POLYMORPH && (i.spe > last || strains && i.spe == 0);
         let l = self.pack.find(wand)?.letter?;
         let him = self.hero.role.info().nemesis;
         let his = |m: &&Monster| m.is(&[him]) && self.clear_to(m.at);
@@ -489,7 +517,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         && !g.state.hero.below(READY)
     {
         let went = take_stairs(g, at, false).await;
-        if g.state.hero.place == place && g.state.hero.at == at {
+        if g.state.hero.place == place && g.state.hero.at == at && !g.state.hero.is(Conditions::LEVITATING) {
             g.state.found.sham.push(Spot { place, at });
         }
         return went;
@@ -531,6 +559,12 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     // 8,000 turns, till it starved.
     if aim == Aim::Bell && g.state.found.slow >= SLOW && !g.state.pressed(3) {
         return quest::bell(g).await;
+    }
+    // It may have been wrong about the stairs that it did not get down by.
+    if matches!(aim, Aim::Look(_)) && g.state.found.slow >= 2 && g.state.found.sham.iter().any(|s| s.place == place) {
+        g.state.found.sham.retain(|s| s.place != place);
+        g.state.found.slow = 0;
+        return Ok(());
     }
     // Its copies look for a way where they walk. A hidden one takes the search that finds the stairs elsewhere: an Archeologist with the
     // Bell walked about below the stairs for 20,000 turns.
@@ -630,9 +664,14 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     match left {
         Left::Nothing => Ok(()),
         Left::Down => {
-            g.keys(">").await?;
-            if g.state.hero.place == place {
-                let at = g.state.hero.at;
+            let at = g.state.hero.at;
+            // Afloat it goes down no stairs, and a Healer that had tried took them for a thing that only looks like some. It looked for others
+            // for 3,000 turns.
+            match take_stairs(g, at, false).await {
+                Err(Halt::Stopped(_)) => {}
+                went => went?,
+            }
+            if g.state.hero.place == place && !g.state.hero.is(Conditions::LEVITATING) {
                 g.state.found.sham.push(Spot { place, at });
             }
             Ok(())
@@ -730,6 +769,8 @@ struct Mind {
     lulled: Option<i64>,
     /// It went up to fall into another part of the level below.
     falls: bool,
+    /// How often it waited on the stairs for a crowd.
+    waits: u8,
 }
 
 async fn step(
@@ -786,7 +827,7 @@ async fn step(
     {
         return none;
     }
-    if i.is_multiple_of(3) && holds(c).await? {
+    if i.is_multiple_of(3) && holds(c, &mut mind.waits).await? {
         return none;
     }
     // Another body takes what would wear down its own.
@@ -810,7 +851,13 @@ async fn step(
     if bare && spare && i % 4 == 1 && !c.state.pressed(1) && c.state.wants_rock() && shape::turn(c, Form::Xorn).await? {
         return none;
     }
-    if due && (bare || near && c.state.burrows() && i.is_multiple_of(2)) && shape::turn(c, BODY).await? {
+    // With the Bell it wants nothing but out.
+    let body = if c.state.homeward() && c.state.wants_rock() {
+        Form::Xorn
+    } else {
+        BODY
+    };
+    if due && (bare || near && c.state.burrows() && i.is_multiple_of(2)) && shape::turn(c, body).await? {
         return none;
     }
     // Behind the name it is whole again in some hundred turns, whatever stands about and heeds that.
@@ -820,7 +867,8 @@ async fn step(
     // What runs only gets away from what beats it. The others fight what stands beside them.
     // Nor does one that goes through rock fight on its way.
     if (runs || c.state.burrows()) && !c.state.hero.is(Conditions::DEADLY) {
-        if flee::away(c).await? {
+        // The stairs are the best way from it. A Samurai with the Bell ran from wolves for minutes, four steps from them.
+        if !c.state.arrives() && flee::away(c).await? {
             return none;
         }
     } else if flee::stand(c).await? {
@@ -1043,7 +1091,9 @@ async fn take_stairs_on(c: &mut Game, to: Square, runs: bool) -> Result<(), Halt
 }
 
 /// Fights a crowd from the stairs up: only what stands beside the hero follows it, and it rests above. Says whether it did something.
-async fn holds(c: &mut Game) -> Result<bool, Halt> {
+async fn holds(c: &mut Game, waits: &mut u8) -> Result<bool, Halt> {
+    /// Waits for what does not come. A third of a Barbarian's copies stood there for as long as they had.
+    const WAITS: u8 = 4;
     /// How far the stairs may be, and who counts as a crowd.
     const FAR: u32 = 30;
     let s = &c.state;
@@ -1059,8 +1109,11 @@ async fn holds(c: &mut Game) -> Result<bool, Halt> {
             c.keys("<").await?;
         } else if s.foes_in(1).any(|m| !s.spare(m)) {
             flee::stand(c).await?;
-        } else {
+        } else if *waits < WAITS {
+            *waits += 1;
             c.play(Request::search(3)).await?;
+        } else {
+            return Ok(false);
         }
         return Ok(true);
     }

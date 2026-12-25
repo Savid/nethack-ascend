@@ -14,7 +14,7 @@ use crate::map::{Level, Terrain, published};
 use crate::moves::{clear_head, cross, drink_to, land, mend, pick_up, put_on, see, take_out, walk_to, walk_until};
 use crate::no_wishscum::{shape, trek};
 use crate::play::{Game, Halt, Stop};
-use crate::state::{Item, Sighting, State};
+use crate::state::{Form, Item, Sighting, State};
 use crate::text::Said;
 
 const WIZARD: Species = Species::WIZARD_OF_YENDOR;
@@ -49,7 +49,9 @@ pub async fn book(g: &mut Game) -> Result<(), Halt> {
     let done = g.state.drummed() || g.state.pack.relics().book;
     let drums = g.state.pack.all().any(|i| i.kind == Kind::DRUM_OF_EARTHQUAKE);
     if !done && !taken && g.state.fell(WIZARD).is_none() && g.state.ruleset.finds_gear && !drums {
-        if g.state.sighting(WIZARD).is_none() {
+        // One seen in the middle of his tower, by a blind mind flayer, sleeps there.
+        let sleeps = |s: &State| s.sighting(WIZARD).is_none_or(|w| w.at.at.dist(MIDDLE) <= 6);
+        if sleeps(&g.state) {
             draw_out(g).await?;
         }
     } else if !done && !taken && g.state.fell(WIZARD).is_none() {
@@ -99,7 +101,20 @@ pub async fn book(g: &mut Game) -> Result<(), Halt> {
             dead: fell.is_some(),
         });
     }
-    pursue(g, BOOK).await
+    let went = pursue(g, BOOK).await;
+    // On foot one that is missed is not lost: awake, he comes again, or a blast draws him out.
+    if g.state.ruleset.finds_gear
+        && matches!(went, Err(Halt::Stopped(Stop::Stuck(_))))
+        && g.state.fell(WIZARD).is_none()
+    {
+        tracing::info!(last = ?g.state.sighting(WIZARD), text = %g.state.progress().summary, "the Wizard is looked for anew");
+        g.state.legs.forget(BOOK);
+        g.state.legs.hunt = None;
+        g.state.legs.book.drummed = None;
+        g.state.sighted.retain(|s| s.species != WIZARD);
+        return Err(Stop::Alone.into());
+    }
+    went
 }
 
 /// Kills the demon lord that keeps the Wizard from coming, where the hero saw one on this level. Says whether it did. Yeenoghu was, and
@@ -148,6 +163,12 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
     if depth != here {
         return walk_to(g, depth).await;
     }
+    // A map that copies read tells whether his tower stands here at all, and with one or two more which of its levels it is.
+    let tells = |s: &State| s.dungeon.tower(s.hero.place);
+    if tells(&g.state).is_none() && look::map_told(g).await && tells(&g.state).is_some() {
+        tracing::info!(depth, tower = ?tells(&g.state), first = ?g.state.dungeon.special("wizard1"), "a map of a level that may have the Wizard's Tower");
+        return Err(Stop::Alone.into());
+    }
     let near = |side: &[Square; 2]| side[0].dist(g.state.hero.at);
     let mut sides = SIDES;
     sides.sort_by_key(near);
@@ -156,6 +177,10 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
         // Those of the other side reach no further.
         if stood == 2 {
             break;
+        }
+        // Lava and walls lie about his tower, and rock is the way round them.
+        if g.state.pack.charges(Kind::WAN_POLYMORPH) > 2 && g.state.chooses() {
+            shape::turn(g, Form::Xorn).await?;
         }
         match trek::over(g, at).await {
             Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => continue,
@@ -188,7 +213,7 @@ fn depths(s: &State) -> Vec<i16> {
         return vec![d.depth(first)];
     }
     let depth = |l| d.depth(Place::new(Branch::Gehennom, l));
-    if s.ruleset.finds_gear {
+    if s.ruleset.finds_gear && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) {
         return d.first_towers().map(depth).collect();
     }
     d.tells_towers().into_iter().map(depth).collect()
