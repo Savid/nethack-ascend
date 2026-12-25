@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, delve, flee, jump, loot, past, quest, shape, shots, wand};
+use super::{Been, brawl, castle, delve, flee, jump, loot, past, quest, scribe, shape, shots, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Race;
 use crate::data::{Class, Kind, Slot, Species};
@@ -465,6 +465,13 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     }
     if g.state.hero.skills.iter().any(|k| k.ripe) && g.state.view.prompt.is_none() {
         enhance(g).await?;
+    }
+    // Before it goes anywhere with its paper.
+    if g.state.reached.contains(&Goal::Wand) {
+        if scribe::stock(g).await? {
+            return Ok(());
+        }
+        shape::refill(g).await?;
     }
     // The first wish comes before any fight at the chest.
     let first =

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::live::{search, shifted};
-use super::{brawl, delve, flee, jump, loot, past, shape, shots};
+use super::{brawl, delve, flee, loot, past, shape, shots};
 use crate::copies::{Harm, Tried, Verdict, harms_between};
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Species};
@@ -63,8 +63,6 @@ enum Aim {
     Up(Square),
     /// Out by the portal, at a square if that is known.
     Portal(Option<Square>),
-    /// Back to what it laid down for a leap.
-    Pile(Square),
 }
 
 fn undead(m: &Monster) -> bool {
@@ -76,7 +74,7 @@ fn undead(m: &Monster) -> bool {
 enum Left {
     Nothing,
     Down,
-    /// To a level that the hero leapt over, or through the portal to one that it never saw.
+    /// To a level that the hero fell past, or through the portal to one that it never saw.
     Up,
     Dig,
 }
@@ -125,7 +123,6 @@ impl State {
         if self.homeward() {
             let up = self.soonest(level.ups()).or_else(|| may("up"));
             return Some(match up {
-                _ if home && self.legs.quest.pile.is_some() => Aim::Pile(self.legs.quest.pile?),
                 _ if home => Aim::Portal(self.portal_here().or_else(|| may("portal"))),
                 Some(up) => Aim::Up(up),
                 None => Aim::Look(true),
@@ -289,7 +286,6 @@ impl State {
             Some(Aim::Bell) => 4500 - 6 * self.bell_at().map_or(200 * apart, |to| off("bell", to)),
             Some(Aim::Look(true)) => known.min(1500) / 3,
             Some(Aim::Up(to)) => 2000 - 10 * off("up", to),
-            Some(Aim::Pile(to)) => 1500 - 5 * off("pile", to),
             Some(Aim::Portal(to)) => 3000 - 10 * to.map_or(100, |to| off("portal", to)),
             None => 0,
         };
@@ -334,12 +330,9 @@ impl State {
     /// The square that it is on its way to on this level.
     fn heads_for(&self) -> Option<Square> {
         match self.aim()? {
-            Aim::Pile(to)
-            | Aim::Down(to)
-            | Aim::Up(to)
-            | Aim::Leader(Some(to))
-            | Aim::Portal(Some(to))
-            | Aim::Nemesis(Some(to)) => Some(to),
+            Aim::Down(to) | Aim::Up(to) | Aim::Leader(Some(to)) | Aim::Portal(Some(to)) | Aim::Nemesis(Some(to)) => {
+                Some(to)
+            }
             Aim::Bell => self.bell_at(),
             _ => None,
         }
@@ -438,7 +431,7 @@ impl State {
         let kept = match self.found.slow {
             0 | 1 => KEPT,
             _ => u32::from(!self.duels() || his),
-        } + u32::from(self.hero.role == Role::Rogue || self.duels() && self.bears_back());
+        } + u32::from(self.hero.role == Role::Rogue);
         self.homeward() || self.pack.charges(Kind::WAN_POLYMORPH) > kept
     }
 
@@ -453,17 +446,10 @@ impl State {
         }
     }
 
-    /// Whether it wears no body that is of use here: a tengu only got it to the level.
-    fn own_body(&self) -> bool {
-        matches!(self.hero.form, None | Some(Form::Tengu))
-    }
-
     /// The charges that its way out takes: only a xorn comes from there to the Rogue's stairs up, and only one that flies over the moat round
-    /// the Wizard's. Who leapt in leaps out again.
+    /// the Wizard's.
     fn fare(&self) -> u32 {
-        let above = Place::new(Branch::Quest, self.hero.place.level - 1);
-        let leapt = self.duels() && self.dungeon.level(above).is_none() && self.bears_back();
-        u32::from(leapt || matches!(self.hero.role, Role::Rogue | Role::Wizard))
+        u32::from(matches!(self.hero.role, Role::Rogue | Role::Wizard))
     }
 
     /// Whether a purple worm swallows its nemesis: not a dragon, nor a giant.
@@ -632,24 +618,13 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         g.state.found.slow = 0;
         return Ok(());
     }
-    if matches!(aim, Aim::Pile(_)) && g.state.found.slow >= SLOW {
-        g.state.legs.quest.pile = None;
-        g.state.found.slow = 0;
-        return Ok(());
-    }
     if aim == Aim::Portal(None) {
         return past::portal(g).await;
-    }
-    if let Some(depth) = g.state.vaults() {
-        if jump::leap(g, depth).await? {
-            return Ok(());
-        }
-        g.state.legs.quest.grounded = Some(g.state.hero.turn);
     }
     // A xorn has few HP to lose in the open before it is in the rock.
     let near = g.state.pressed(4) || g.state.sees(g.state.foe(), 9);
     let spare = g.state.spares();
-    if g.state.own_body() && !near && spare && g.state.wants_rock() && shape::turn(g, Form::Xorn).await? {
+    if g.state.hero.form.is_none() && !near && spare && g.state.wants_rock() && shape::turn(g, Form::Xorn).await? {
         return Ok(());
     }
     if aim == Aim::Dig {
@@ -686,7 +661,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     // What stands in the way for long is beaten a few turns at a time, by the best of many tries at each.
     if g.state.found.slow >= 2 && g.state.pressed(1) && !g.state.view.engulfed {
         g.state.found.slow = 1;
-        if spare && g.state.own_body() && shape::turn(g, BODY).await? {
+        if spare && g.state.hero.form.is_none() && shape::turn(g, BODY).await? {
             return Ok(());
         }
         match brawl::out(g).await {
@@ -798,7 +773,6 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     if same {
         g.state.legs.quest.searched = best.state.legs.quest.searched;
         g.state.legs.quest.refused = best.state.legs.quest.refused;
-        g.state.legs.quest.pile = best.state.legs.quest.pile;
     }
     tracing::info!(?aim, ?left, foe = ?g.state.foe(), shapes = g.state.pack.charges(Kind::WAN_POLYMORPH), form = ?g.state.hero.form, copy = best.index, turns = g.state.hero.turn - from.hero.turn, worth, text = %g.state.progress().summary, harms = ?harms_between(&from, &g.state), his = ?g.state.sighting(g.state.foe()).map(|s| (s.at, s.turn)), foes = %g.state.about(), "a leg of the Quest");
     if !whole || !same || g.state.hero.place != place {
@@ -806,10 +780,6 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     }
     if left != Left::Nothing {
         g.state.legs.quest.searched.clear();
-    }
-    // Nobody takes the stairs who can leap.
-    if matches!(left, Left::Down | Left::Dig | Left::Up) && g.state.vaults().is_some() {
-        return Ok(());
     }
     match left {
         Left::Nothing => Ok(()),
@@ -990,10 +960,6 @@ async fn pursue(
         }
         dealt.push((c.state.hero.turn, c.state.dealt(who)));
         marks.push(mark(c, &dealt));
-        // From where its leader let it in it leaps, and need not walk to the stairs.
-        if first.vaults().is_none() && place.level == 1 && c.state.vaults().is_some() {
-            return Ok(Left::Down);
-        }
         // It is through, and would step into the portal again.
         if c.state.is_out() {
             break;
@@ -1092,7 +1058,7 @@ async fn step(
     }
     // Another body takes what would wear down its own.
     let beset = c.state.foes_in(3).count();
-    let bare = c.state.own_body();
+    let bare = c.state.hero.form.is_none();
     let spare = c.state.spares();
     let crowd = spare && (beset > 0 && c.state.hero.below(60) || beset > 5);
     // Nor does one that gets nowhere for long fare better as it is.
@@ -1354,11 +1320,6 @@ async fn step(
             Err(Halt::Refused(Refusal::Fishes)) => return Ok(Left::Up),
             went => went?,
         },
-        Aim::Pile(to) if c.state.hero.at != to => go(c, to, runs, "what it laid down").await?,
-        Aim::Pile(_) => {
-            c.keys(r",.\r\e").await?;
-            c.state.legs.quest.pile = None;
-        }
         Aim::Portal(to) => {
             let went = match to.filter(|to| c.state.hero.at != *to) {
                 Some(to) => go(c, to, runs, "the portal").await,
