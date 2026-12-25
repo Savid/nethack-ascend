@@ -622,6 +622,20 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         g.state.found.slow = 0;
         return Ok(());
     }
+    // What he became is weak, and falls to whatever strikes it in the dark. A Samurai looked for a gray ooze for 8,000 turns, whose glob he had
+    // walked over: the Bell lies about where it was last seen, or an earlier save has him.
+    let foe = g.state.foe();
+    let last = g.state.sighting(foe).map(|s| s.at);
+    if aim == Aim::Nemesis(None)
+        && foe != g.state.hero.role.info().nemesis
+        && g.state.found.slow >= SLOW
+        && let Some(at) = last
+    {
+        tracing::info!(?foe, ?at, "what the nemesis became is taken for dead");
+        g.state.legs.felled(foe, at);
+        g.state.found.slow = 0;
+        return Ok(());
+    }
     if aim == Aim::Portal(None) {
         return past::portal(g).await;
     }
