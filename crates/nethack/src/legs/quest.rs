@@ -121,7 +121,13 @@ pub async fn bell(g: &mut Game) -> Result<(), Halt> {
         nemesis(g).await?;
     }
     let bell = BELL.info();
-    let names = [bell.name, bell.look, g.state.hero.role.info().relic];
+    // It blasts who has angered his god, and a Barbarian died of the Heart of Ahriman five times. Who walks takes the Bell alone.
+    let relic = g.state.hero.role.info().relic;
+    let names: &[&str] = if g.state.ruleset.finds_gear {
+        &[bell.name, bell.look]
+    } else {
+        &[bell.name, bell.look, relic]
+    };
     for _ in 0..12 {
         if g.state.pack.holds(BELL) {
             g.state.legs.hunt = None;
@@ -155,7 +161,7 @@ pub async fn bell(g: &mut Game) -> Result<(), Halt> {
             let Some(to) = to else { break };
             hop(g, to).await?;
         }
-        if !recover(g, BELL, &names, at.at, '(', true).await? {
+        if !recover(g, BELL, names, at.at, '(', true).await? {
             break;
         }
     }
