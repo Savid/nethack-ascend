@@ -84,7 +84,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// One copy's bout.
-async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
+pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
     let (place, end) = (c.state.hero.place, c.state.hero.turn + TURNS);
     let mut draw = (index as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     let pause = (index >= 4).then_some(index / 4 % 8);

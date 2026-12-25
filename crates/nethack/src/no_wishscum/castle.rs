@@ -7,14 +7,14 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::live::shifted;
+use super::live::{shifted, stretch};
 use super::{flee, loot};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
 use crate::geom::{Dir, Square};
-use crate::map::Terrain;
-use crate::map::route::{Reach, Way};
-use crate::moves::{mend, take_stairs, walk, walk_to};
+use crate::map::route::{Reach, Way, route};
+use crate::map::{Door, Terrain};
+use crate::moves::{heal, mend, take_stairs, walk, walk_to, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::state::{Item, State};
@@ -295,7 +295,7 @@ async fn open(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     // A zap reaches it from out of the eels' reach. A tune is heard on the squares beside it alone.
     let stand = castle.at(if matches!(by, Opener::Wand(..)) { (1, 8) } else { (4, 8) });
     if g.state.hero.at != stand {
-        return walk(g, stand, "the drawbridge").await;
+        return stride(g, stand, "the drawbridge").await;
     }
     match by {
         Opener::Wand(letter, id) => {
@@ -325,6 +325,12 @@ async fn open(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         }
     }
     Ok(())
+}
+
+/// Walks a stretch at a time, so that each is a moment to be judged by.
+async fn stride(g: &mut Game, to: Square, what: &str) -> Result<(), Halt> {
+    let (from, near) = (g.state.hero.at, 6);
+    walk_until(g, to, what, |s| s.hero.at.dist(from) >= near).await
 }
 
 /// Plays five notes, and says what was heard.
@@ -383,38 +389,50 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
             shifted(c, i % 4 + 4 * (i / 32)).await?;
             const HOWS: [How; 8] = [
                 How::Go,
-                How::Dance,
+                How::Run,
                 How::Go,
                 How::Hold,
-                How::Go,
+                How::Run,
                 How::Dance,
                 How::Go,
-                How::Dance,
+                How::Run,
             ];
             // With the tune it lets them come a few at a time, till nobody comes.
             const TUNED: [How; 8] = [
                 How::Crush,
-                How::Crush,
+                How::Run,
                 How::Crush,
                 How::Dance,
                 How::Crush,
+                How::Run,
                 How::Crush,
-                How::Crush,
-                How::Hold,
+                How::Run,
             ];
             let hows = if from.found.bridge.grinds() { TUNED } else { HOWS };
             let how = hows[i / 4 % hows.len()];
             Ok((tower, raid(c, castle, tower, how, i, &from).await))
         })
     });
-    let judge = |t: &Tried<(usize, Option<Moment>)>| match &t.out {
-        Ok((tower, Some(m))) => {
-            tracing::debug!(copy = t.index, tower, m.worth, m.turn, at = ?t.state.hero.at, turn = t.state.hero.turn, hp = t.state.hero.hp, "a try");
-            Verdict::Worth(m.worth)
+    // What one of them found counts for all, whatever became of it.
+    let mut empty = Vec::new();
+    let judge = |t: &Tried<(usize, Option<Moment>)>| {
+        empty.extend(t.state.found.bridge.empty.iter().copied());
+        match &t.out {
+            Ok((tower, Some(m))) => {
+                tracing::debug!(copy = t.index, tower, m.worth, m.turn, at = ?t.state.hero.at, turn = t.state.hero.turn, hp = t.state.hero.hp, "a try");
+                Verdict::Worth(m.worth)
+            }
+            _ => Verdict::Never,
         }
-        _ => Verdict::Never,
     };
-    let best = set.within(LONGEST).best(judge).await.ok_or(Stop::Fight)?;
+    let best = set.within(LONGEST).best(judge).await;
+    empty.sort_unstable();
+    empty.dedup();
+    tracing::debug!(?empty, "towers");
+    g.state.found.bridge.empty.clone_from(&empty);
+    let Some(best) = best else {
+        return stretch(g).await;
+    };
     let Ok((tower, Some(m))) = best.out else {
         return Err(Stop::Fight.into());
     };
@@ -422,7 +440,7 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     log.truncate(m.steps);
     let same = g.replay(log).await?;
     if same {
-        g.state.found.bridge = m.bridge;
+        g.state.found.bridge = Bridge { empty, ..m.bridge };
         g.state.found.ate = m.ate;
         g.state.found.left = m.left;
     }
@@ -471,6 +489,8 @@ enum How {
     Hold,
     /// Goes up with what stands beside it there, beats that, rests, and comes back for more.
     Dance,
+    /// Runs for the tower past all that would fight it.
+    Run,
     /// Plays the tune again and again: the bridge kills who stands on it or in the gate, and the hero learns by it.
     Crush,
 }
@@ -485,12 +505,11 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
     let mut wrote = i64::MIN / 2;
     for n in 0..80 {
         let zaps = n < 4 && index % 3 == 1;
-        // What comes over keeps off that name in the dust, all but soldiers and elves, and the tune is played on behind it.
-        let beset = c.state.pressed(3) && c.state.heeds();
-        let writes = index % 4 >= 2 && how == How::Crush && c.state.hero.at == castle.at((4, 8)) && beset;
+        // What swims there and what comes over keep off that name in the dust, all but soldiers, and the tune is played on behind it.
+        let writes = !index.is_multiple_of(4) && c.state.hero.at == castle.at((4, 8)) && c.state.heeds();
         let zapped = if zaps {
             flee::zap(c, index / 3 + n).await
-        } else if writes && c.state.hero.turn > wrote + 10 {
+        } else if writes && c.state.hero.turn > wrote + 20 {
             wrote = c.state.hero.turn;
             flee::write(c).await.map(|()| true)
         } else {
@@ -568,7 +587,8 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
 async fn step(c: &mut Game, castle: Castle, tower: usize, how: How) -> Result<(), Halt> {
     let to = castle.at(TOWERS[tower]);
     // One that has just found the tune uses it.
-    let grinds = c.state.found.bridge.grinds();
+    let grinds = c.state.found.bridge.grinds()
+        || how == How::Run && !c.state.inside(castle) && c.state.found.bridge.tune.is_some();
     let how = if how == How::Go && grinds { How::Crush } else { how };
     // Whoever stands on the bridge or in its gate as it goes up is crushed, by the hero's doing.
     let due = [castle.span, castle.at((6, 8))]
@@ -576,6 +596,9 @@ async fn step(c: &mut Game, castle: Castle, tower: usize, how: How) -> Result<()
         .any(|q| c.state.monster_at(*q).is_some_and(|m| !c.state.spare(m)));
     if grinds && due && shut(c).await? {
         return Ok(());
+    }
+    if how == How::Run && c.state.gate(castle) != Gate::Broken {
+        return run(c, castle, tower).await;
     }
     let up = c.state.refuge();
     if how == How::Dance
@@ -600,8 +623,9 @@ async fn step(c: &mut Game, castle: Castle, tower: usize, how: How) -> Result<()
         // What swims by the bank is always near it. By the stairs it is out of its reach.
         let rest = up.unwrap_or_else(|| castle.at((1, 8)));
         if c.state.hero.at != rest {
-            return walk(c, rest, "a place to rest").await;
+            return stride(c, rest, "a place to rest").await;
         }
+        flee::ward(c).await?;
         return mend(c, 90).await;
     }
     if c.state.hero.below(50) && !c.state.pressed(4) {
@@ -651,9 +675,62 @@ async fn step(c: &mut Game, castle: Castle, tower: usize, how: How) -> Result<()
     if c.state.hero.at == to {
         return unlock(c, tower).await;
     }
-    // A stretch at a time, so that each is a moment to be judged by.
-    let (from, near) = (c.state.hero.at, 6);
-    crate::moves::walk_until(c, to, "the wand's tower", |s| s.hero.at.dist(from) >= near).await
+    stride(c, to, "the wand's tower").await
+}
+
+/// Runs for a tower, some squares at a time: it strikes only what stands in its way.
+async fn run(c: &mut Game, castle: Castle, tower: usize) -> Result<(), Halt> {
+    let to = castle.at(TOWERS[tower]);
+    if c.state.gate(castle) == Gate::Up {
+        return open(c, castle).await;
+    }
+    let place = c.state.hero.place;
+    let mut idle = 0;
+    for _ in 0..6 {
+        if c.state.hero.at == to {
+            return unlock(c, tower).await;
+        }
+        if c.state.hurt() {
+            match heal(c).await {
+                Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
+                healed => healed?,
+            }
+        }
+        let s = &c.state;
+        let way = Way {
+            secrets: true,
+            ..s.way(&[])
+        };
+        let path = s.level().and_then(|l| route(l, s.hero.at, to, &way));
+        let (dir, next) = path
+            .and_then(|p| p.first().copied())
+            .ok_or_else(|| Stop::NoWay("the wand's tower".to_owned()))?;
+        let (at, turn) = (s.hero.at, s.hero.turn);
+        let barred = s.view.messages.iter().any(|m| m.contains("is locked"))
+            || s.level()
+                .is_some_and(|l| l.terrain(next) == Terrain::Door(Door::Locked));
+        if s.monster_at(next).is_some() {
+            c.keys(format!("F{}", dir.key())).await?;
+        } else if barred {
+            // Each blow at the lock takes a turn.
+            c.keys(format!(r"\x04{}", dir.key())).await?;
+        } else {
+            c.keys(dir.key()).await?;
+        }
+        if c.state.view.prompt.is_some() {
+            c.keys(r"\e").await?;
+        }
+        if c.state.hero.place != place {
+            return Ok(());
+        }
+        if (c.state.hero.at, c.state.hero.turn) == (at, turn) {
+            idle += 1;
+            if idle > 2 {
+                return Err(Stop::Stuck("the run for the tower".to_owned()).into());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Forces the chest underfoot and takes the wand out of it, or off the floor where the chest broke. Its look is new to the hero,

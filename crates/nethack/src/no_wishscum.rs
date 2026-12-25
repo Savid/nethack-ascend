@@ -22,6 +22,7 @@ use crate::data::{Kind, Species};
 use crate::geom::{Place, Square};
 use crate::kit::{Goal, Wish, XL};
 use crate::play::{Game, Halt, Stop};
+use crate::proto::Request;
 use crate::proto::seen::Run;
 use crate::state::{Bless, Prop, State};
 
@@ -226,6 +227,16 @@ pub async fn play(g: &mut Game) -> Result<(), Halt> {
     let went = live::on(g).await;
     if let Err(Halt::Stopped(why)) = &went {
         tracing::info!(%why, view = %g.state.view.text, "it stopped");
+        // Copies of the same moment die the same deaths: the game fights on by itself, and goes back to a save if it dies.
+        if matches!(why, Stop::Fight) {
+            let turn = g.state.hero.turn;
+            brawl::bout(g, turn as usize % 64).await?;
+            return if g.state.hero.turn > turn {
+                Ok(())
+            } else {
+                g.play(Request::search(3)).await
+            };
+        }
     }
     went
 }
