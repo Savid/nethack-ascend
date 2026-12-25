@@ -28,6 +28,13 @@ impl State {
         self.level().and_then(|l| l.up()).filter(|_| !hers && !gate)
     }
 
+    /// Whether all that it wants next lies further down: out of Vlad's Tower with what he had, and on to the vibrating square.
+    pub fn bound_down(&self) -> bool {
+        let relics = self.pack.relics();
+        let there = matches!(self.hero.place.branch, Branch::Vlad | Branch::Gehennom);
+        there && relics.candelabrum && !relics.amulet && !self.invoked()
+    }
+
     /// Who stands about the hero, for the log.
     pub fn about(&self) -> String {
         let name = |s: Option<Species>| s.map_or("?", |s| s.info().names[0]);
@@ -59,7 +66,9 @@ impl State {
 
     fn loses(&self) -> bool {
         // One that takes a fifth of its HP a turn is left while there is HP to get away with.
-        (self.hero.below(45) || self.risk() >= 40) && self.pressed(2) && !self.view.engulfed
+        // A worm turns to stone at its first bite of a cockatrice: one stood beside one, by the ladder, for four minutes.
+        let stones = self.hero.form == Some(Form::Worm) && self.foes_in(1).any(Monster::stones);
+        (self.hero.below(45) || self.risk() >= 40 || stones) && self.pressed(2) && !self.view.engulfed
     }
 
     /// Whether it stands on that name, and nobody beside it strikes all the same.
@@ -90,12 +99,14 @@ impl Level {
     }
 }
 
-/// Gets away, if it has to and can. Says whether it did something.
-pub async fn away(g: &mut Game) -> Result<bool, Halt> {
+/// Gets away, if it has to and can, by the stairs up first if it `rises`. Says whether it did something.
+pub async fn away(g: &mut Game, rises: bool) -> Result<bool, Halt> {
     if !g.state.loses() {
         return Ok(false);
     }
-    if up(g).await? {
+    // Back up to his throne leads nowhere: heroes with the candles went from one ladder to the other till they died.
+    let done = g.state.in_branch(Branch::Vlad) && g.state.bound_down() && g.state.candled();
+    if rises && !done && up(g).await? || down(g).await? || !done && up(g).await? {
         return Ok(true);
     }
     // One that is whole gains nothing behind a name. It wrote on beside a foe asleep, turn after turn.
@@ -134,6 +145,24 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     g.keys("<").await?;
+    Ok(g.state.hero.place != from)
+}
+
+/// Goes down in Vlad's Tower with what he had, and further on in Gehennom, where only what stands beside it follows. No stairs lead up
+/// from his throne: heroes with all seven candles stood on the ladder there and fought a dragon till they died. Says whether it did.
+pub async fn down(g: &mut Game) -> Result<bool, Halt> {
+    let (s, from) = (&g.state, g.state.hero.place);
+    let last = s.dungeon.vibrating() == Some(from);
+    let way = s
+        .level()
+        .and_then(|l| l.way(false).map(|w| w.at).or_else(|| l.way_into(Branch::Gehennom)));
+    let Some(way) = way.filter(|_| s.bound_down() && !last) else {
+        return Ok(false);
+    };
+    if !dash(g, way).await? {
+        return Ok(false);
+    }
+    g.keys(">").await?;
     Ok(g.state.hero.place != from)
 }
 
@@ -405,7 +434,7 @@ pub async fn stand(g: &mut Game) -> Result<bool, Halt> {
         g.keys(r"Croesus\r").await?;
         return Ok(true);
     }
-    if away(g).await? {
+    if away(g, false).await? {
         return Ok(true);
     }
     // A god cures it of the beast it turns into, whose load would crush it, and of what kills it soon (`pray.c`).
@@ -418,7 +447,7 @@ pub async fn stand(g: &mut Game) -> Result<bool, Halt> {
     arm(g).await?;
     match crate::moves::steady(g).await {
         Err(Halt::Stopped(why)) if beside(&g.state).is_some() => {
-            if away(g).await? {
+            if away(g, false).await? {
                 Ok(true)
             } else {
                 Err(why.into())

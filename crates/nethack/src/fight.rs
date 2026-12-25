@@ -262,7 +262,14 @@ pub async fn duel(g: &mut Game, foe: Species, lair: Option<Square>, keep: u32) -
     let finds = g.state.ruleset.finds_gear;
     let (copies, duels) = if finds { (64, 4 * DUELS) } else { (2 * TRIES, DUELS) };
     let mut seen = g.state.hero.turn;
+    tracing::info!(%foe, sighted = ?g.state.sighting(foe), form = ?g.state.hero.form, text = %g.state.progress().summary, "a duel");
+    let hunts = finds && foe == Species::WIZARD_OF_YENDOR && !g.state.pack.relics().book && !g.state.invoked();
     for _ in 0..duels {
+        // A worm has him at one blow of two, and the bodies that a duel takes leave no charge for that one.
+        if hunts && shape::devour(g, foe, Kind::SPE_BOOK_OF_THE_DEAD).await? {
+            return Ok(true);
+        }
+        let last = hunts && g.state.hero.form.is_some() && g.state.pack.charges(Kind::WAN_POLYMORPH) == 1;
         let turn = g.state.hero.turn;
         let gain = move |t: &Tried<bool>| match () {
             _ if t.state.kills_of(foe) > dead => KILL,
@@ -280,7 +287,7 @@ pub async fn duel(g: &mut Game, foe: Species, lair: Option<Square>, keep: u32) -
                     } else {
                         Form::Flayer
                     };
-                    if finds {
+                    if finds && !last {
                         shape::turn(c, body).await?;
                     }
                     slay(c, foe, lair, keep, rounds).await
