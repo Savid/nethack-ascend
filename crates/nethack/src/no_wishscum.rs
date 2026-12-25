@@ -96,6 +96,12 @@ pub struct Notes {
     /// How many rings it held when no copy could make the one it wants of them.
     #[serde(default)]
     pub forged: usize,
+    /// How many tools it could spare when no copy could make an instrument of them.
+    #[serde(default)]
+    pub tuned: usize,
+    /// The horn it has tried.
+    #[serde(default)]
+    pub blown: Option<u32>,
     /// It has zapped the wand of wishing.
     #[serde(default)]
     pub wished: bool,
@@ -295,6 +301,8 @@ pub fn wish(s: &State) -> Option<Wish> {
     const JUMPS: Wish = Wish::stack(2, Bless::Cursed, Kind::SCR_TELEPORTATION);
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
     Some(match () {
+        // The Amulet grants one more, and the way up with it wears out a body every few levels.
+        _ if s.invoked() => SHIFTER,
         // The wand alone is a body at once, for a hero with soldiers about it, and may make the ring that chooses one.
         _ if !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
         // The Quest's Bell is still to be had, above Medusa's level.

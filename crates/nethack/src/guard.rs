@@ -463,9 +463,7 @@ fn zaps(s: &State, i: &Item, aim: Option<Aim>) -> Option<Refusal> {
     match (i.kind, aim) {
         (K::WAN_WISHING, _) => None,
         // The Castle's bridge is worth the turns it takes to wrest one more from these.
-        (K::WAN_STRIKING | K::WAN_OPENING, _) if i.spe == 0 && s.ruleset.finds_gear => None,
-        // So may the body be that flies back over the Quest's water.
-        (K::WAN_POLYMORPH, _) if i.spe <= 0 && s.ruleset.finds_gear => None,
+        (K::WAN_STRIKING | K::WAN_OPENING | K::WAN_POLYMORPH, _) if i.spe == 0 && s.ruleset.finds_gear => None,
         (kind, _) if i.spe <= 0 && kind != K::WAN_DIGGING => Some(Refusal::EmptyWand(i.name.clone())),
         (K::WAN_DEATH, Some(Aim::At(d))) if foe(d).is_some_and(Monster::death_proof) => Some(Refusal::DeathProof(d)),
         (K::WAN_DEATH, Some(aim)) if last(K::WAN_DEATH, 3) && !s.pack.relics().amulet => {

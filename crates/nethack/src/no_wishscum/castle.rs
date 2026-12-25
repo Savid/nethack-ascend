@@ -32,7 +32,7 @@ pub struct Bridge {
     /// The column it came to the level at.
     from: Option<u8>,
     /// It is broken down.
-    gone: bool,
+    pub gone: bool,
     /// It was seen let down.
     down: bool,
     /// The wands zapped at it in vain.
@@ -238,6 +238,13 @@ impl State {
     /// Whether it may come into the Castle: the bridge is down or broken, or it holds what may do that.
     pub fn opens(&self) -> bool {
         self.found.bridge.gone || self.found.bridge.down || self.opener().is_some()
+    }
+
+    /// Whether it can let the bridge down. A broken one leaves a square of moat before the gate, which the army fills: of 8 real heroes
+    /// that broke it none had the wand in 5 minutes, and of 5 that let it down 4 did.
+    pub fn lowers(&self) -> bool {
+        let opening = |i: &Item| i.kind == Kind::WAN_OPENING && i.spe != 0;
+        self.found.bridge.down || self.pack.find(loot::plays).is_some() || self.pack.find(opening).is_some()
     }
 
     /// How many are up and near, but for those that a wall keeps off the hero, and those it only senses.
@@ -686,7 +693,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
                 died = Some(c.state.hero.turn);
                 break;
             }
-        } else if above || matches!(done, Err(Halt::Lost(_))) {
+        } else if above || matches!(done, Err(Halt::Lost(_) | Halt::Stopped(Stop::Lacks(_)))) {
             break;
         }
         let s = &c.state;
@@ -1014,7 +1021,7 @@ async fn make_room(g: &mut Game) -> Result<(), Halt> {
 async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
     let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
     let place = g.state.hero.at;
-    for _ in 0..4 {
+    for n in 0..4 {
         if fights {
             flee::stand(g).await?;
         }
@@ -1025,6 +1032,10 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
         g.keys(":").await?;
         let lies = g.state.here(" wand");
         if !lies && !g.state.here("chest") {
+            // What a lock is bashed in with breaks one chest in three to bits, and the wand with one of three of those.
+            if n > 0 {
+                return Err(Stop::Lacks("the wand of its chest".to_owned()).into());
+            }
             if !g.state.hero.is(Conditions::BLIND) {
                 g.state.found.bridge.empty.push(tower);
             }
@@ -1048,7 +1059,8 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
             let kept = |n: &str| n.contains(" wand") || n.contains(" potion");
             let wand: String = menu.iter().filter(|(_, n)| kept(n)).map(|(k, _)| *k).collect();
             let keys = match out {
-                Some((k, _)) => format!(r"{k}\r"),
+                // That is all it asks, and one key more is a step off the chest: a hero with a bag in its pack took that step each time.
+                Some((k, _)) => k.to_string(),
                 None if !wand.is_empty() => format!(r"{wand}\r"),
                 _ if !menu.is_empty() => r"A\r".to_owned(),
                 _ if asked.contains("tip it") => "y".to_owned(),

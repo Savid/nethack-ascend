@@ -355,10 +355,24 @@ impl State {
         if self.drained() && !self.in_branch(Branch::Planes) {
             return Some(format!("drained to XL {} of {}", h.xl, self.course.highest));
         }
-        // A nymph takes in a few turns what it took thousands to find.
+        // A nymph takes in a few turns what it took thousands to find. After the ritual a xorn bursts its armor and is better off for it.
         const ROBBED: i64 = 5;
-        if self.ruleset.finds_gear && self.wardrobe() + ROBBED <= self.course.clad && !self.pack.items.is_empty() {
+        if self.ruleset.finds_gear
+            && !self.invoked()
+            && self.wardrobe() + ROBBED <= self.course.clad
+            && !self.pack.items.is_empty()
+        {
             return Some("robbed of its armor".to_owned());
+        }
+        // In the Sanctum only another body gets anywhere.
+        let below = self.invoked() && self.dungeon.bottom(Branch::Gehennom) == Some(h.place);
+        if self.ruleset.finds_gear
+            && below
+            && !self.pack.relics().amulet
+            && h.form.is_none()
+            && (self.shifter().is_none() || h.below(15) && self.pressed(1))
+        {
+            return Some("no other body to go on in".to_owned());
         }
         if self.ruleset.finds_gear && h.lycanthrope && self.found.begged > 0 && h.turn < self.found.begged + 50 {
             return Some("bitten by a were, and no god cures it".to_owned());

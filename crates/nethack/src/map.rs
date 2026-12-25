@@ -492,6 +492,29 @@ impl Dungeon {
         }
     }
 
+    /// Takes in where stairs are that something lies on.
+    pub fn stands(&mut self, place: Place, at: Square, up: bool) {
+        if let Some(level) = self
+            .levels
+            .get_mut(&place)
+            .filter(|l| l.stairs.iter().all(|k| k.at != at))
+        {
+            Arc::make_mut(level).stairs.push(Stairs {
+                at,
+                up,
+                ladder: false,
+                to: None,
+            });
+        }
+    }
+
+    /// Takes in that the rock there let no xorn through.
+    pub fn firm(&mut self, place: Place, at: Square) {
+        if let Some(level) = self.levels.get_mut(&place) {
+            Arc::make_mut(level).firm.insert(at.cell() as u16);
+        }
+    }
+
     /// Takes in that a door would not open.
     pub fn locked(&mut self, place: Place, at: Square) {
         let shut = |l: &Level| l.terrain(at) == Terrain::Door(Door::Closed);
@@ -548,6 +571,12 @@ impl Dungeon {
     }
 }
 
+/// The Wizard's Tower stands in the middle of its three levels, whichever way they are flipped.
+const TOWER: Room = Room {
+    low: Square::new(25, 5),
+    high: Square::new(54, 17),
+};
+
 /// A level, as far as the hero has seen it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Level {
@@ -581,6 +610,9 @@ pub struct Level {
     ways: Vec<(Square, Place)>,
     /// Its shops, each by the floor round its keeper that was seen.
     shops: Vec<Room>,
+    /// The squares of rock that would not let a xorn through.
+    #[serde(default)]
+    firm: BTreeSet<u16>,
 }
 
 /// Terrain as two letters a cell.
@@ -881,6 +913,7 @@ impl Level {
             stairs: Vec::new(),
             ways: Vec::new(),
             shops: Vec::new(),
+            firm: BTreeSet::new(),
             inner: Room {
                 low: Square::new(2, 1),
                 high: Square::new(77, 19),
@@ -899,6 +932,7 @@ impl Level {
         (0..CELLS).any(more)
             || told.found().any(|t| self.trap(t.at).is_none())
             || told.ways.iter().any(|w| !self.ways.contains(w))
+            || told.stairs.iter().any(|w| self.stairs.iter().all(|k| k.at != w.at))
             || self.special.is_empty() && !told.special.is_empty() && !told.special.starts_with("wizard")
     }
 
@@ -1139,15 +1173,39 @@ impl Level {
         self.special == "castle" && !CASTLE.holds(s) && self.inner.holds(s) && !tried
     }
 
+    /// Whether the rock there is known to stop even who walks through rock: where NetHack's own maps say so, past the outermost walls of
+    /// the Sanctum's rooms, and where the hero has tried.
+    pub fn firm(&self, s: Square) -> bool {
+        const ROOMS: Room = Room {
+            low: Square::new(6, 2),
+            high: Square::new(72, 19),
+        };
+        let sanctum = || {
+            // Between the graves and the temple's half. A corridor leads past it.
+            let band = match self.up() {
+                Some(up) if up.x < 39 => 36..=38,
+                _ => 40..=42,
+            };
+            !ROOMS.holds(s) || band.contains(&s.x)
+        };
+        self.firm.contains(&(s.cell() as u16))
+            || match self.special.as_str() {
+                "sanctum" => sanctum(),
+                "astral" => true,
+                n => n.starts_with("wizard") && TOWER.holds(s),
+            }
+    }
+
+    /// Whether it is rock where nothing that stands on a floor comes beside a xorn.
+    pub fn buried(&self, s: Square) -> bool {
+        let rock = |q: Square| matches!(self.terrain(q), Terrain::Unseen | Terrain::Rock | Terrain::Wall);
+        rock(s) && s.around().all(|(_, q)| rock(q))
+    }
+
     /// Whether rock, a wall or a tree there is known to stop a dig: at the level's edge, and where NetHack's own maps say so
     /// (`dat/*.lua`). Of the levels that have only some such walls the game says it when it is tried.
     pub fn undiggable(&self, s: Square) -> bool {
         const HARD: [&str; 4] = ["valley", "sanctum", "castle", "astral"];
-        /// The Wizard's Tower stands in the middle of its three levels, whichever way they are flipped.
-        const TOWER: Room = Room {
-            low: Square::new(25, 5),
-            high: Square::new(54, 17),
-        };
         let n = self.special.as_str();
         // Trees grow at random in the open woods before Orion's, and one before the only gap shut out three Rangers. Those that no
         // wand fells say so.
