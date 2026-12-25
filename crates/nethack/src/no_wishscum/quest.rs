@@ -361,7 +361,7 @@ impl State {
 
     /// Whether it has a long way to go on a level that is no plain one. A xorn goes it through the rock, where few come after it: no wall
     /// of the Quest is closed to one (`dat/*-strt.lua` and so on).
-    fn wants_rock(&self) -> bool {
+    pub(super) fn wants_rock(&self) -> bool {
         const LONG: u32 = 25;
         let Some(level) = self.level().filter(|l| !l.special.is_empty()) else {
             return false;
