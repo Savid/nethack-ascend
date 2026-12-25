@@ -317,6 +317,33 @@ fn the_hero_knows_its_things_by_the_words_of_its_wishes() {
     }
 }
 
+/// The game calls wax and tallow ones both candles. Those a hero wished for joined some she knew nothing of, and she knew none of them.
+#[test]
+fn candles_that_were_wished_for_tell_what_the_others_are() {
+    let wax = Kind::WAX_CANDLE;
+    let mut s = State::default();
+    let candles = |list: &[(u32, u32)]| {
+        let one = |(n, count): &(u32, u32)| {
+            let letter = (b'a' + *n as u8) as char;
+            format!(
+                r#"{{"n":{n},"let":"{letter}","name":"candles","cls":"(","look":{},"quan":{count}}}"#,
+                wax.0
+            )
+        };
+        let list: Vec<_> = list.iter().map(one).collect();
+        view(9, &format!(r#""inv":[{}]"#, list.join(",")))
+    };
+    s.take(candles(&[(1, 7)]));
+    assert_eq!(s.pack.count(wax), 0);
+    s.may_have_done(&Request::answer("For what do you wish", r"7 blessed wax candles\r").json());
+    s.take(candles(&[(1, 7), (2, 7)]));
+    assert_eq!(s.pack.count(wax), 7);
+    s.does(&Request::keys("m.").json());
+    s.take(view(9, r#""less":[2]"#));
+    s.take(candles(&[(1, 14)]));
+    assert_eq!(s.pack.count(wax), 14);
+}
+
 /// The symbols the view draws the ground with. A door is shut, or there is none in its doorway.
 const ROCK: u8 = 0;
 const NO_DOOR: u8 = 12;

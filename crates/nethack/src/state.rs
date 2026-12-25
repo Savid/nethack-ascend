@@ -402,7 +402,10 @@ impl State {
 
     /// Takes in how the kinds look that the hero holds and knows: the next that looks so is one of them.
     pub fn learn_looks(&mut self) {
-        let known = |i: &&Item| i.kind.shuffled() && !i.look.is_empty();
+        // Wax and tallow look alike, and either serves. A Knight's seven candles came back to him as he knew not what, and so did those he
+        // wished for once they lay with the others: with 21 in the bag he went back 210 times for want of them.
+        let candle = |k: Kind| [Kind::WAX_CANDLE, Kind::TALLOW_CANDLE].contains(&k);
+        let known = |i: &&Item| (i.kind.shuffled() || candle(i.kind)) && !i.look.is_empty();
         let new = |i: &&Item| self.dungeon.looks.get(&i.known_by()) != Some(&i.kind);
         let learned = self.pack.all().filter(known).filter(new);
         let learned: Vec<_> = learned.map(|i| (i.known_by(), i.kind)).collect();
