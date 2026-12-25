@@ -462,6 +462,9 @@ async fn pick_up(g: &mut Game) -> Result<(), Halt> {
 
 /// Sees to itself where nothing is near: eats, dresses, and takes up what lies there. Says whether it did something.
 pub async fn tidy(g: &mut Game) -> Result<bool, Halt> {
+    if g.state.hero.hunger >= Hunger::Weak && feed(g).await? {
+        return Ok(true);
+    }
     if g.state.pressed(4) || g.state.hero.polymorphed {
         return Ok(false);
     }
@@ -978,7 +981,11 @@ pub async fn thin(g: &mut Game) -> Result<bool, Halt> {
     if !s.crowded() || s.pressed(1) || s.in_shop() || s.hero.polymorphed || s.view.prompt.is_some() {
         return Ok(false);
     }
-    let junk = s.pack.items.iter().filter(|i| i.letter.is_some() && s.junk(i) > 0);
+    let junk = s
+        .pack
+        .items
+        .iter()
+        .filter(|i| i.letter.is_some() && s.junk(i) > 0 && !s.laid_by(i));
     let Some(i) = junk.max_by_key(|i| (s.junk(i), i.weight())) else {
         return Ok(false);
     };
@@ -996,6 +1003,14 @@ pub async fn thin(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
+impl State {
+    /// Whether it took a piece of armor off to be a xorn, and wants it back. A Healer dropped its splint mail where no zap had come of it.
+    fn laid_by(&self, i: &Item) -> bool {
+        let bare = |slot| self.pack.armor(slot).is_none();
+        (self.hero.form.is_some() || self.chooses()) && i.kind.info().slot.is_some_and(bare)
+    }
+}
+
 /// Drops what only weighs it down, once it goes slower for it. Says whether it did.
 pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
@@ -1010,9 +1025,7 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
     let meals = |i: &Item| quest && i.kind.class() == Class::Food && i.count > 2 && i.weight() > 40;
     let useless = |i: &&Item| {
         // The guard lets go of no smoky potion either, and a hero stood still asking to drop one.
-        // A xorn has its armor off, and wants it back.
-        let bare = |slot| s.hero.form.is_some() && s.pack.armor(slot).is_none();
-        let laid_by = i.kind.info().slot.is_some_and(bare);
+        let laid_by = s.laid_by(i);
         let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i) && !i.smoky() && !laid_by;
         // Its way through the Quest takes one tool to dig with and a meal or two.
         let second = i.kind.digs()
@@ -1045,7 +1058,12 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
             _ => false,
         }
     };
-    let heavy = s.pack.items.iter().filter(useless).max_by_key(|i| i.weight());
+    let heavy = s
+        .pack
+        .items
+        .iter()
+        .filter(useless)
+        .max_by_key(|i| (!turns(i), i.weight()));
     let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, i.count - if meals(i) { 2 } else { 0 }))) else {
         return Ok(false);
     };
@@ -1056,16 +1074,27 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
+/// Whether a zap makes something better of it: a stack of blank scrolls so many that charge, and water what lifts it up a level. It goes
+/// last of all that is dropped.
+fn turns(i: &Item) -> bool {
+    matches!(i.kind.class(), Class::Potion | Class::Scroll)
+}
+
 /// Drops what it can spare till its pack is light enough to squeeze between two corners of rock. Says whether it is.
 pub async fn slim(g: &mut Game) -> Result<bool, Halt> {
     while g.state.pack.weight() > SLIM {
         let s = &g.state;
         let digs = s.pack.items.iter().filter(|i| i.kind.digs()).count();
         let spare = |i: &&Item| {
-            let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || i.kind.digs() && digs < 2;
+            let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || s.laid_by(i) || i.kind.digs() && digs < 2;
             !own && !matches!(i.kind.class(), Class::Wand | Class::Amulet | Class::Ring)
         };
-        let heavy = s.pack.items.iter().filter(spare).max_by_key(|i| i.weight());
+        let heavy = s
+            .pack
+            .items
+            .iter()
+            .filter(spare)
+            .max_by_key(|i| (!turns(i), i.weight()));
         let had = s.pack.weight();
         let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, i.count))) else {
             // The lightest thing it wears that is enough stays behind. In Gehennom no other way leads on, and what it goes on in is
@@ -1253,10 +1282,13 @@ pub async fn feed(g: &mut Game) -> Result<bool, Halt> {
     const SOON: i64 = 60;
     let hungry = s.hero.hunger >= Hunger::Hungry;
     let due = hungry || s.hero.hunger != Hunger::Satiated && s.hero.turn > s.found.ate + SOON;
-    if !due || s.pressed(2) || s.hero.polymorphed {
+    // Another body eats what it carries as well: a Valkyrie with the Candelabrum fainted in a worm's, a ration in her pack.
+    let starves = s.hero.hunger >= Hunger::Weak;
+    let near = if s.hero.hunger >= Hunger::Fainting { 1 } else { 2 };
+    if !due || s.pressed(near) || s.hero.polymorphed && !starves {
         return Ok(false);
     }
-    if devour(g).await? {
+    if !s.hero.polymorphed && devour(g).await? {
         return Ok(true);
     }
     if !hungry {
