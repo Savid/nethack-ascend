@@ -191,9 +191,18 @@ pub async fn out(g: &mut Game) -> Result<(), Halt> {
         if !loot::beg(g).await? && !on(g).await? {
             // No copy may look at the level below first, but where all of them died it is the better one.
             let down = g.state.level().is_some_and(|l| l.digs_down()) && !g.state.view.engulfed;
-            if let Some(l) = g.state.digger().filter(|_| down && g.state.hero.below(50)) {
+            if let Some(l) = g
+                .state
+                .digger()
+                .filter(|_| down && g.state.hero.below(50) && !g.state.hero.polymorphed)
+            {
                 tracing::info!(foes = %g.state.about(), "out through the floor");
-                return g.keys(format!("z{l}>")).await;
+                let turn = g.state.hero.turn;
+                g.keys(format!("z{l}>")).await?;
+                // A body without hands zaps nothing, and one held falls through no hole.
+                if g.state.hero.turn > turn || g.state.hero.place != place {
+                    return Ok(());
+                }
             }
             return Err(Stop::Fight.into());
         }
