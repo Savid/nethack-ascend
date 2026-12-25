@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use crate::data::Kind;
-use crate::geom::Branch;
+use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
 use crate::race::trip;
 use crate::race::watch::Course;
@@ -25,6 +25,10 @@ const DOOMED: usize = 3;
 const VAIN: usize = 5;
 /// Bad ends of games from one point that make it count as a goal less, for a hero that finds its gear.
 const SPENT: usize = 6;
+/// Games from one point that ended [`SUDDEN`]ly, after which it is left alone. On one a Knight with 3 of Intelligence lost 25,900 lines to
+/// a mind flayer in 20 minutes, 21 a second.
+const HOPELESS: usize = 12;
+const SUDDEN: Duration = Duration::from_secs(3);
 /// What [`State::rank`] counts a want met in full.
 const WANT: i64 = 100;
 /// Dlvls of the climb worth a move, each being some 15 s of it.
@@ -55,6 +59,8 @@ pub struct Record<'a> {
     spent: BTreeMap<PointId, usize>,
     /// How many games from it ended badly.
     failed: BTreeMap<PointId, usize>,
+    /// How many games from a moment ended as soon as they began, and how many badly. Each line that begins again keeps its moment anew.
+    sudden: BTreeMap<(Place, i64), (usize, usize)>,
     /// The points a game went on from to another goal.
     gained: BTreeSet<PointId>,
     /// How many seats play on with the Amulet taken at each turn.
@@ -87,6 +93,10 @@ struct Worth {
     turn: i64,
 }
 
+fn moment(s: &State) -> (Place, i64) {
+    (s.hero.place, s.hero.turn)
+}
+
 fn level(s: &State) -> &str {
     s.level().map_or("", |l| &l.id)
 }
@@ -106,6 +116,7 @@ impl<'a> Record<'a> {
             begun: BTreeMap::new(),
             spent: BTreeMap::new(),
             failed: BTreeMap::new(),
+            sudden: BTreeMap::new(),
             gained: BTreeSet::new(),
             lines: BTreeMap::new(),
             live: BTreeMap::new(),
@@ -124,6 +135,12 @@ impl<'a> Record<'a> {
                 *r.begun.entry(point).or_default() += 1;
                 *r.spent.entry(point).or_default() += usize::from(failed || brief);
                 *r.failed.entry(point).or_default() += usize::from(failed);
+                let sudden = g.ended.is_some_and(|t| t.saturating_sub(g.born) < SUDDEN);
+                if let Some(p) = run.points.get(&point) {
+                    let (soon, all) = r.sudden.entry(moment(&p.state)).or_default();
+                    *soon += usize::from(failed && sudden);
+                    *all += usize::from(failed);
+                }
                 let from = run.points.get(&point).map(|p| p.state.reached.len());
                 if matches!(g.end, Some(End::Won(_))) || from.is_some_and(|n| g.state.reached.len() > n) {
                     r.gained.insert(point);
@@ -187,6 +204,12 @@ impl<'a> Record<'a> {
         self.failed.get(&id).is_some_and(|n| *n >= VAIN) && !self.gained.contains(&id)
     }
 
+    /// Whether nearly all games from its moment end as soon as they begin.
+    fn hopeless(&self, s: &State) -> bool {
+        let (soon, all) = self.sudden.get(&moment(s)).copied().unwrap_or_default();
+        soon >= HOPELESS && 4 * soon > 3 * all
+    }
+
     fn worth(&self, id: PointId, point: &Point<State>, due: Relics) -> Worth {
         let p = &point.state;
         let lost = self.lost(point);
@@ -204,7 +227,7 @@ impl<'a> Record<'a> {
             // before the tower when a dragon killed it.
             let goals = rank[0] - (spent / SPENT) as i64;
             return Worth {
-                vain: Reverse(false),
+                vain: Reverse(self.hopeless(p)),
                 keeps: goals.max(0) as usize,
                 fit: p.fit(),
                 won: (false, false),
@@ -325,7 +348,7 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
     let line = &run.games.get(&ended)?.state;
     let trip = line.found.trip;
     let (id, p) = record
-        .best(line, |id, p| trip::own(trip, id, p))
+        .best(line, |id, p| trip::own(trip, id, p) && !record.hopeless(&p.state))
         .or_else(|| record.best(line, |_, _| true))?;
     let short = record.short(id, line, |_, _| true);
     let mut restore = record.begin(id, p, short);
