@@ -133,7 +133,12 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
         spare && (s.pressed(6) || s.hero.below(60))
     };
     // Past the Valley a xorn's 40 HP last it a level.
-    let worn = s.hero.form == Some(Form::Xorn) && !valley && s.in_gehennom() && !s.saves_charges() && spare && s.hero.below(60);
+    let worn = s.hero.form == Some(Form::Xorn)
+        && !valley
+        && s.in_gehennom()
+        && !s.saves_charges()
+        && spare
+        && s.hero.below(60);
     let bare = s.hero.form.is_none() && (need || deep) || worn;
     // The Castle's soldiers are about it still when it has its wishes. The ways to the Amulet and up with it lead through rock (`past.rs`).
     let burrows = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) || s.pack.relics().amulet;
@@ -346,11 +351,7 @@ async fn change(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let h = &g.state.hero;
     let fits = |f: Form| f == form || form == Form::Lich && f.dresses();
     // A salamander is none of the bodies it goes on in, and yet what saves one that turns to slime.
-    Ok(if ill {
-        !h.is(ILL)
-    } else {
-        h.form.is_some_and(fits)
-    })
+    Ok(if ill { !h.is(ILL) } else { h.form.is_some_and(fits) })
 }
 
 /// A trap that changes it asks what into, with the ring on, and gives it a whole body for no charge: a Priest who said nothing went on as

@@ -1041,7 +1041,12 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
             _ => false,
         }
     };
-    let heavy = s.pack.items.iter().filter(useless).max_by_key(|i| (!turns(i), i.weight()));
+    let heavy = s
+        .pack
+        .items
+        .iter()
+        .filter(useless)
+        .max_by_key(|i| (!turns(i), i.weight()));
     let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, i.count - if meals(i) { 2 } else { 0 }))) else {
         return Ok(false);
     };
@@ -1065,7 +1070,12 @@ pub async fn slim(g: &mut Game) -> Result<bool, Halt> {
             let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || i.kind.digs() && digs < 2;
             !own && !matches!(i.kind.class(), Class::Wand | Class::Amulet | Class::Ring)
         };
-        let heavy = s.pack.items.iter().filter(spare).max_by_key(|i| (!turns(i), i.weight()));
+        let heavy = s
+            .pack
+            .items
+            .iter()
+            .filter(spare)
+            .max_by_key(|i| (!turns(i), i.weight()));
         let had = s.pack.weight();
         let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, i.count))) else {
             // The lightest thing it wears that is enough stays behind. In Gehennom no other way leads on, and what it goes on in is

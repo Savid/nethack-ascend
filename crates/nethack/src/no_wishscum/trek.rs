@@ -463,7 +463,9 @@ fn digs(s: &State) -> bool {
         .any(|i| s.digs_with(i) || i.kind == Kind::WAN_DIGGING && i.spe > 0);
     let hands = s.hero.form.is_none_or(Form::hands);
     // A hole that is there already wants no tool: a Knight with none stood 80 s in Baalzebub's lair, a trap door 7 squares off.
-    let hole = |t: &Trap| matches!(t.kind, TrapKind::Hole | TrapKind::TrapDoor) && t.at.around().any(|(_, q)| far(s, q) < UNSEEN);
+    let hole = |t: &Trap| {
+        matches!(t.kind, TrapKind::Hole | TrapKind::TrapDoor) && t.at.around().any(|(_, q)| far(s, q) < UNSEEN)
+    };
     hands && (tool && s.level().is_some_and(Level::digs_down) || s.level().is_some_and(|l| l.traps.iter().any(hole)))
 }
 

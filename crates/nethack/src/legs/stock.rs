@@ -510,7 +510,11 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
     // A dig takes about as many turns.
     const DIG: u32 = 5;
     let nearer = |(steps, _): &(u32, Square)| floor.and_then(|s| near.cost(s)).is_none_or(|f| *steps <= f + DIG);
-    if let Some((_, to)) = ways.filter_map(steps).min().filter(|w| digger(&g.state).is_none() || nearer(w)) {
+    if let Some((_, to)) = ways
+        .filter_map(steps)
+        .min()
+        .filter(|w| digger(&g.state).is_none() || nearer(w))
+    {
         match walk(g, to, "a way down").await {
             // What bars the way to it, as a mold on the hole, bars no dig.
             Err(Halt::Stopped(_)) => {}
