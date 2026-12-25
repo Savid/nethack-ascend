@@ -179,7 +179,7 @@ pub async fn shoot(c: &mut Game, nth: usize) -> Result<bool, Halt> {
         c.keys(r"\e").await?;
         return Ok(false);
     }
-    Ok(c.state.hero.turn > turn || c.state.view.status != seen || !c.state.view.messages.is_empty())
+    Ok(c.state.hero.turn > turn || c.state.view.status != seen)
 }
 
 /// Heals itself by a spell, where it knows one and has the energy. Says whether it did.
