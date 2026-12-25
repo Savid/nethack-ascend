@@ -1,0 +1,27 @@
+a b3f591
+b c574fb
+c 98ec6c
+d 9a34e7
+e 8320d3
+f 60d439
+g 37b924
+h 239c26
+i 0f7a1f
+j 026921
+
+......bd.
+.......ee
+...bbddee
+..bbeeee.
+...eed...
+....ed...
+..cccfg..
+..cfjhh..
+...cgj...
+.aaaggii.
+aaaggggii
+aaaggggjj
+fggggggjj
+fgggggjjj
+.ggggjjj.
+..gjjjj..

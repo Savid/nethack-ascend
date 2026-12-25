@@ -428,12 +428,14 @@ fn typed(keys: String) -> Step {
 /// Names a thing after the artifact of its kind so often. The game has the hand slip, and scuffs the name by its dice. Says
 /// whether it did. The name is typed only once the game asks for one: at any other prompt, or none, it is commands.
 pub(crate) async fn slip(g: &mut Game, times: u16) -> Result<bool, Halt> {
-    /// Slips to a send of [`KEYS`].
-    const SEND: u16 = 10;
     let Some((letter, name)) = g.state.slips_on() else {
         return Ok(false);
     };
     let (open, named) = (format!("Ci{letter}"), format!(r"{name}\r\e\e"));
+    // The slips to a send, of which the reader takes 256 keys at the most. Three of a slip's are written with two characters.
+    let send = u16::try_from(256 / (open.len() + named.len() - 3))
+        .unwrap_or(1)
+        .clamp(1, 10);
     g.replay(vec![typed(open.clone())]).await?;
     // In the whole reply: a question that fills the terminal's line is told of as a message, and not as the prompt.
     let view = &g.state.view;
@@ -447,10 +449,10 @@ pub(crate) async fn slip(g: &mut Game, times: u16) -> Result<bool, Halt> {
         g.replay(vec![typed(r"\e\e".to_owned())]).await?;
         return Ok(false);
     }
-    let first = named.clone() + &format!("{open}{named}").repeat(usize::from(times.min(SEND) - 1));
+    let first = named.clone() + &format!("{open}{named}").repeat(usize::from(times.min(send) - 1));
     let mut sends = vec![typed(first)];
-    for at in (SEND..times).step_by(SEND.into()) {
-        let n = (times - at).min(SEND);
+    for at in (send..times).step_by(send.into()) {
+        let n = (times - at).min(send);
         sends.push(typed(format!("{open}{named}").repeat(n.into())));
     }
     // A blank takes the name off again, so that the next game's question is short.

@@ -14,6 +14,7 @@ mod moments;
 mod motion;
 mod pace;
 mod parts;
+mod pictures;
 mod record;
 pub mod replay;
 mod story;

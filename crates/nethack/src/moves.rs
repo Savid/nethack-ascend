@@ -18,7 +18,7 @@ use crate::legs::fit::{Chore, dress};
 use crate::legs::stock::{Buy, answer, asked, dig, gamble, round};
 use crate::look::{self, look_about, toward};
 use crate::map::route::{Reach, Way, drowns, route};
-use crate::map::{Door, Dungeon, Stairs, Terrain, TrapKind};
+use crate::map::{Door, Dungeon, Stairs, Terrain, Trap, TrapKind};
 use crate::no_wishscum::trek;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -153,7 +153,18 @@ impl State {
 
     /// Whether it digs with that: a cursed tool sticks to the hand, and is taken only by one that finds its gear and holds it already.
     pub fn digs_with(&self, i: &Item) -> bool {
-        i.kind.digs() && (!i.cursed() || self.ruleset.finds_gear && i.worn.has(Worn::WIELDED))
+        if !self.ruleset.finds_gear {
+            return i.kind.digs() && !i.cursed();
+        }
+        i.kind.digs() && !self.clings() && (!i.cursed() || i.worn.has(Worn::WIELDED))
+    }
+
+    /// Whether it flies over a hole, which it goes down only as if by stairs. One dug on beside its own hole till its wand was empty.
+    pub fn hovers(&self) -> bool {
+        let hole = |t: Trap| matches!(t.kind, TrapKind::Hole | TrapKind::TrapDoor);
+        // The hero stands on it, and the map shows the hero.
+        let dug = || self.view.messages.iter().any(|m| m.contains("dig a hole through"));
+        self.hero.floats() && (self.level().and_then(|l| l.trap(self.hero.at)).is_some_and(hole) || dug())
     }
 
     /// The letter of a wand of digging, which opens rock and walls and fells trees. No pick-axe does that.
@@ -1384,7 +1395,7 @@ pub async fn walk_to(g: &mut Game, to: i16) -> Result<(), Halt> {
         }
         let up = to < g.state.depth();
         let soft = g.state.level().is_some_and(|l| l.digs_down());
-        if !up && soft && g.state.pack.all().any(|i| i.kind.digs() && !i.cursed()) {
+        if !up && soft && g.state.pack.all().any(|i| g.state.digs_with(i)) {
             land(g).await?;
             fit_down(g).await?;
             match dig(g).await {

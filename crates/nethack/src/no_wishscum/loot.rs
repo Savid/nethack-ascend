@@ -1096,7 +1096,9 @@ pub async fn beg(g: &mut Game) -> Result<bool, Halt> {
     let doomed = s.hero.is(DOOM);
     // The beast it turns into cannot bear its load, and is weak.
     let beast = s.hero.lycanthrope;
-    let asks = (hungry || dying || beast || doomed) && !s.in_gehennom() && !s.view.engulfed;
+    // What sticks to its hand keeps that off the pick it carries. One stood before a wall for minutes with a cursed mace.
+    let bound = s.clings() && s.pack.all().any(|i| i.kind.digs());
+    let asks = (hungry || dying || beast || doomed || bound) && !s.in_gehennom() && !s.view.engulfed;
     let wait = if doomed { 1 } else { AGAIN };
     if !asks || s.view.prompt.is_some() || s.hero.turn < s.found.begged + wait {
         return Ok(false);
@@ -1115,7 +1117,8 @@ pub async fn beg(g: &mut Game) -> Result<bool, Halt> {
             _ if doomed => !h.is(DOOM),
             _ if hungry => h.hunger < Hunger::Hungry,
             _ if dying => !h.below(90),
-            _ => !h.lycanthrope,
+            _ if beast => !h.lycanthrope,
+            _ => !t.state.clings(),
         };
         if t.out.is_ok() && helped {
             Verdict::Take

@@ -253,17 +253,17 @@ impl super::Theme for Look {
                     },
                 ),
                 across,
-                amulet: if large { &art::AMULET_30 } else { &art::AMULET_20 },
-                dive: if large { &art::DIVE_30 } else { &art::DIVE_20 },
+                amulet: if large { &art::AMULET_12 } else { &art::AMULET_8 },
+                dive: if large { &art::DIVE_12 } else { &art::DIVE_8 },
                 moment: (
                     if left || whole { 4 } else { c.w - wide - 14 },
                     if large { 11 } else { 5 },
                 ),
                 worlds: large.then_some(((3, 7), 1)),
                 altar: if large {
-                    ((c.w - 42, 14), &art::ALTAR_30)
+                    ((c.w - 42, 14), &art::ALTAR_12)
                 } else {
-                    ((4, 5), &art::ALTAR_20)
+                    ((4, 5), &art::ALTAR_8)
                 },
                 instead: !large,
             },
@@ -271,9 +271,9 @@ impl super::Theme for Look {
         if let Some(since) = won {
             // The hero is as large as leaves room for the words beside it.
             let (heroes, tall, x) = match large {
-                true if c.w >= 142 => (&art::HEROES_46, 33, 50),
-                true => (&art::HEROES_34, 24, 37),
-                false => (&art::HEROES_24, 17, 27),
+                true if c.w >= 142 => (&art::HEROES_32, 32, 52),
+                true => (&art::HEROES_24, 24, 42),
+                false => (&art::HEROES_17, 17, 30),
             };
             moments::win(
                 c,

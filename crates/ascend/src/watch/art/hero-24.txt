@@ -1,0 +1,105 @@
+a f7f8fd skin
+b fec99f skin
+c 949fd2 skin
+d e18f33 skin
+e b5602d skin
+f 5b5b7d skin
+g 813c1d skin
+h 532111 skin
+i 181222 skin
+j b6c6f0 head
+k 949fd2 head
+l 6589de head
+m 1e66c2 head
+n 0e4892 head
+o 181222 head
+p fbcb35 neck
+q e18f33 neck
+r 181222 neck
+s a946d8 cloak
+t 67208d cloak
+u 3c0f58 cloak
+v 181222 cloak
+w f7f8fd body
+x fbcb35 body
+y e18f33 body
+z b5602d body
+A 45a745 body
+B 813c1d body
+C 0a5a2e body
+D 532111 body
+E 181222 body
+F b5602d hands
+G 813c1d hands
+H 532111 hands
+I f7f8fd shield
+J b6c6f0 shield
+K 949fd2 shield
+L fbcb35 shield
+M 2790f1 shield
+N e18f33 shield
+O 1e66c2 shield
+P 0e4892 shield
+Q 813c1d shield
+R 532111 shield
+S 181222 shield
+T fec99f feet
+U e18f33 feet
+V b5602d feet
+W 813c1d feet
+X 532111 feet
+Y f7f8fd weapon
+Z b6c6f0 weapon
+0 949fd2 weapon
+1 fbcb35 weapon
+2 e18f33 weapon
+3 5b5b7d weapon
+
+...Y..............jk................
+...YZ............ajll...............
+..YYYZ.........aajjllll.............
+..YYZZ.......aaaajlmlllll...........
+..YY0Z......jaaalaaknnllll..........
+..YY0Z.....kjallajjlllnnlll.........
+..YY0Z.....kjlajnjjlonlknll.........
+..YY0Z....kklajjnojlonlllnll........
+..YY0Z....kjjojjnjjlonllolnl........
+..YY0Z...amkjojjjjjlllllollnk.......
+..YY0Z...laljojjolggmmllnlmjm.......
+..YY0Z...ljljjlgggeegielllmmm.......
+..YY0Z...lllliegigeghdedilmlm.......
+..YY0Z....loghbbibeedbbdggom........
+..YY0Z....loghbbibbbbiibhgom........
+..YY0Z....joggbbibbbbiibegol........
+..YY0Z...kljigbbbbbbbbbbeijml.......
+..YY0Z...kllk.bbbbbbbbbb.jmm........
+...YZ......ll.bbbbeebbbb.jm.........
+Y..03..1........bbbbbb..............
+1YY11111..ssstss......ssttt.........
+1121222..tssttttpCCCCpstsstIIII.....
+..FFFFG.tssssttuqpCrpqtttIIIJPPJJ...
+.HFHHFH...C....CCaaprCCvIIPPMMMPJK..
+.HFFG.HFHbCCCCAACppqqCCIIPMIMMMMPK..
+.HFFH.HGFbdCCAAAAppqqA.IIMIIMMMMMPK.
+..FGH.HGGddC.AACAACEAC.IPIIIMMMMMPK.
+...12HHHHd...CAACACAA.aIMMMMMMMMMOPK
+...12.HH..uu.CCAACAAC.IJMMMMMILROOPK
+.........uuu.CEAACAAA.JJMMMMQILLSOPK
+.....tsuuuuuBzzBEwDxx.JJMMMMQLLNSOPK
+.....ssuutuuDzBBDxBDy.JJMMMMMNNNOOPK
+....sssuutuCAAEEExxyz.cJOMMMMOSOOOPK
+....ssuuttuCACAACCACCC.KPOMMOOOOOPK.
+...sssuutt.ACACCACACCCCcKPOOOOOOOPK.
+...sssuutt.A.AA.AACCACCcKKPOOOOOPK..
+...ssuutttucf..f..AA..f..KKKPPPKK...
+..sssuutttucccfff...fffcf.KKKKKK.t..
+..sssuttttccccfffuuufffccf.....ttt..
+..sssuttt.ccccff.utu.ffccff.uuusstt.
+.ssssutt..fffff.utttu.fffff.ttusstt.
+..sss..t.UUU....ttttt.....UV.tusttt.
+...ss....UUUUVV.......VVUUVV...st...
+.........VXVVV........VVVUXW........
+........VVVVX...........XWVV........
+........VVVVW...........VVVVU.......
+......UTUUVWW..........VWVUUUU......
+......VVVVVWW..........WWWVVVV......

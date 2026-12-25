@@ -142,9 +142,9 @@ impl super::Theme for Look {
         );
         let large = c.w >= 120 && c.h >= 34;
         let (amulet, dive) = if large && c.h >= 40 {
-            (&art::AMULET_30, &art::DIVE_30)
+            (&art::AMULET_12, &art::DIVE_12)
         } else {
-            (&art::AMULET_20, &art::DIVE_20)
+            (&art::AMULET_8, &art::DIVE_8)
         };
         moments::show(
             c,
@@ -162,9 +162,9 @@ impl super::Theme for Look {
                 },
                 worlds: large.then_some(((6, 7), 2)),
                 altar: if large {
-                    ((6, 7), &art::ALTAR_40)
+                    ((6, 7), &art::ALTAR_17)
                 } else {
-                    ((3, 13), &art::ALTAR_20)
+                    ((3, 13), &art::ALTAR_8)
                 },
                 instead: true,
             },
@@ -174,14 +174,19 @@ impl super::Theme for Look {
             let room = c.w - wide;
             let across = if large && room >= 46 { 2 } else { 1 };
             let left = room.saturating_sub(23 * across) / 2;
-            let (wide, high) = if large { (46, 32) } else { (24, 17) };
+            let heroes = if large {
+                (&art::HEROES_32, 32)
+            } else {
+                (&art::HEROES_17, 17)
+            };
+            let wide = art::hero(story, heroes.0).map_or(0, |hero| hero.w);
             moments::win(
                 c,
                 story,
                 f64::from(since),
                 &moments::Win {
-                    hero: ((mid.0 as usize).saturating_sub(wide / 2), (c.h + 2 - high) / 2),
-                    heroes: if large { &art::HEROES_46 } else { &art::HEROES_24 },
+                    hero: ((mid.0 as usize).saturating_sub(wide / 2), (c.h + 2 - heroes.1) / 2),
+                    heroes: heroes.0,
                     ring: Some((mid.0, mid.1, hole)),
                     words: (left, if large { c.h / 2 - 12 } else { c.h / 2 - 9 }),
                     across,

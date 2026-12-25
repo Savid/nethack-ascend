@@ -2,8 +2,10 @@
 
 use nethack::ruleset::Art;
 
+use crate::watch::art::{self, Dot, bare};
 use crate::watch::canvas::{Area, Canvas, Dots, Rgb};
 use crate::watch::ink::{DEAD, FAINT, GAME, GRASS, GROUND, LINE, LIVE, SKY, SOFT, TEXT, sign};
+use crate::watch::pictures::slot;
 use crate::watch::story::{COLS, Copy, Fate, Set, Slot, Story};
 use crate::watch::words::plain;
 
@@ -33,53 +35,20 @@ fn cut(text: &str, w: usize) -> String {
     text.chars().take(w - 1).chain(['…']).collect()
 }
 
-/// The hero in dots, each a letter for what covers it.
-const HERO: [&str; 16] = [
-    "    HHHH    ",
-    "   HHHHHH   ",
-    "   HffffH  w",
-    "    ffff   w",
-    "     NN    w",
-    "  CCBNNBCC w",
-    " CCBBBBBBCCw",
-    " CCBBBBBBCCw",
-    "SSSSBBBBCGGw",
-    "SSSSBBBB GGG",
-    "SSSSBBBBC  w",
-    "SSSSllllCC  ",
-    " SSCl  lCC  ",
-    "  CCl  lCC  ",
-    "   OO  OO   ",
-    "  OOO  OOO  ",
-];
-
 /// The hero with what is worn lit up, a list of it, the wish that is next and all that are still to come.
 fn gear(c: &mut Canvas, area: Area, story: &Story) {
     let Area { x, y, w, h } = area;
     let worn = |slot: Slot| story.worn.iter().rev().find(|(t, _)| t.slot == slot);
-    let shade = |letter: u8| -> Option<Rgb> {
-        let (slot, ink) = match letter {
-            b' ' => return None,
-            b'f' => return Some(Rgb(226, 178, 140)),
-            b'l' => return Some(Rgb(74, 82, 108)),
-            b'H' => (Slot::Head, Rgb(170, 184, 214)),
-            b'N' => (Slot::Neck, GAME),
-            b'C' => (Slot::Cloak, Rgb(150, 110, 220)),
-            b'B' => (Slot::Body, Rgb(120, 190, 130)),
-            b'G' => (Slot::Hands, Rgb(196, 148, 82)),
-            b'S' => (Slot::Shield, Rgb(128, 170, 240)),
-            b'O' => (Slot::Feet, Rgb(196, 148, 82)),
-            _ => (Slot::Weapon, Rgb(240, 244, 255)),
-        };
-        let bare = Rgb(36, 42, 60);
-        Some(worn(slot).map_or(bare, |(_, since)| {
-            ink.toward(Rgb(255, 255, 255), 1.0 - (story.now - since) * 1.5)
-        }))
-    };
-    for (row, two) in HERO.chunks(2).enumerate().take(h) {
-        for (col, (upper, lower)) in two[0].bytes().zip(two[1].bytes()).enumerate() {
-            c.halves(x + col, y + row, shade(upper), shade(lower));
-        }
+    const BARE: Rgb = Rgb(58, 66, 94);
+    let mut left = x;
+    if let Some(piece) = art::fits(art::HERO, 16, 10) {
+        piece.draw(c, x, y, |_, _, Dot { ink, of }| {
+            let Some(slot) = slot(of) else { return Some(ink) };
+            Some(worn(slot).map_or(bare(ink, BARE), |(_, since)| {
+                ink.toward(Rgb(255, 255, 255), 1.0 - (story.now - since) * 1.5)
+            }))
+        });
+        left += piece.w + 2;
     }
     let slots = [
         (Slot::Head, "head"),
@@ -92,7 +61,6 @@ fn gear(c: &mut Canvas, area: Area, story: &Story) {
         (Slot::Feet, "feet"),
         (Slot::Weapon, "weapon"),
     ];
-    let left = x + 14;
     for (row, (slot, name)) in slots.into_iter().enumerate().take(h) {
         c.text(left, y + row, name, FAINT);
         match worn(slot) {
@@ -101,7 +69,7 @@ fn gear(c: &mut Canvas, area: Area, story: &Story) {
                 c.text(
                     left + 8,
                     y + row,
-                    &cut(&plain(&thing.name), w - 22),
+                    &cut(&plain(&thing.name), x + w - left - 8),
                     TEXT.toward(GAME, new),
                 );
             }
@@ -157,86 +125,24 @@ fn health(c: &mut Canvas, x: usize, y: usize, w: usize, set: &Set) {
     }
 }
 
-const BELL: [&str; 10] = [
-    "    oo    ",
-    "   oooo   ",
-    "  oOOOoo  ",
-    "  oOOooo  ",
-    "  oOOooo  ",
-    " ooOOoooo ",
-    " oOOOoooo ",
-    "oooooooooo",
-    "    dd    ",
-    "          ",
-];
-const CANDLES: [&str; 10] = [
-    " r   r   r",
-    " y   y   y",
-    " W   W   W",
-    " W   W   W",
-    " o   o   o",
-    " oo  o  oo",
-    "  oooooooo",
-    "    oo    ",
-    "    oo    ",
-    "  oooooo  ",
-];
-const BOOK: [&str; 10] = [
-    " pppppppp ",
-    " pPPPPPPp ",
-    " pPyyyyPp ",
-    " pPyPPyPp ",
-    " pPyyyyPp ",
-    " pPPyPPPp ",
-    " pPPPPPPp ",
-    " pppppppp ",
-    " WWWWWWWW ",
-    " pppppppp ",
-];
-const AMULET: [&str; 10] = [
-    " oo    oo ",
-    "o        o",
-    "o        o",
-    " o      o ",
-    "  oo  oo  ",
-    "   oOOo   ",
-    "  oOrrOo  ",
-    "  oOrrOo  ",
-    "   oOOo   ",
-    "    oo    ",
-];
-
 /// The things that open the way to the Amulet, and then it: who has the next, and how the fight for it goes.
 fn keys(c: &mut Canvas, area: Area, story: &Story) {
     let Area { x, y, w, h } = area;
     let has = |goal: &str| story.when(goal);
     let all = [
-        ("bell", BELL, "the Bell", format!("with {}", story.hero.nemesis)),
+        ("bell", art::BELL, "the Bell", format!("with {}", story.hero.nemesis)),
         (
             "candelabrum",
-            CANDLES,
+            art::CANDELABRUM,
             "the Candelabrum",
             "with Vlad the Impaler".to_owned(),
         ),
-        ("book", BOOK, "the Book", "with the Wizard of Yendor".to_owned()),
-        ("amulet", AMULET, "the Amulet", "in a hidden temple".to_owned()),
+        ("book", art::BOOK, "the Book", "with the Wizard of Yendor".to_owned()),
+        ("amulet", art::AMULET, "the Amulet", "in a hidden temple".to_owned()),
     ];
     let next = all.iter().position(|(goal, ..)| has(goal).is_none()).unwrap_or(3);
-    let ink = |letter: u8| match letter {
-        b'o' => Some(Rgb(214, 158, 62)),
-        b'O' => Some(Rgb(255, 214, 120)),
-        b'd' => Some(Rgb(150, 104, 44)),
-        b'r' => Some(DEAD),
-        b'y' => Some(Rgb(255, 224, 110)),
-        b'W' => Some(Rgb(232, 232, 224)),
-        b'p' => Some(Rgb(112, 74, 168)),
-        b'P' => Some(Rgb(76, 48, 122)),
-        _ => None,
-    };
-    for (row, two) in all[next].1.chunks(2).enumerate() {
-        for (col, (upper, lower)) in two[0].bytes().zip(two[1].bytes()).enumerate() {
-            c.halves(x + 1 + col, y + row, ink(upper), ink(lower));
-        }
+    if let Some(piece) = art::fits(all[next].1, 12, 6) {
+        piece.draw(c, x + (12 - piece.w) / 2, y + 6 - piece.h, |_, _, dot| Some(dot.ink));
     }
     let left = x + 14;
     for (row, (goal, _, name, holder)) in all.into_iter().enumerate() {

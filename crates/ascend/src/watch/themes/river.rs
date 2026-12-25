@@ -213,8 +213,8 @@ impl super::Theme for Look {
                 heart: (head.0 as usize, (head.1 / 2.0) as usize),
                 title: if large { (4, c.h - 13) } else { (3, c.h - 11) },
                 across: if large { 2 } else { 1 },
-                amulet: if large { &art::AMULET_30 } else { &art::AMULET_20 },
-                dive: if large { &art::DIVE_30 } else { &art::DIVE_20 },
+                amulet: if large { &art::AMULET_12 } else { &art::AMULET_8 },
+                dive: if large { &art::DIVE_12 } else { &art::DIVE_8 },
                 moment: match (moments::moment(story), large) {
                     // The dive is under where it came from.
                     (Some((Moment::Dive, t, _)), _) => {
@@ -226,9 +226,9 @@ impl super::Theme for Look {
                 },
                 worlds: large.then_some(((6, top), 2)),
                 altar: if large {
-                    ((6, top), &art::ALTAR_40)
+                    ((6, top), &art::ALTAR_17)
                 } else {
-                    ((4, if under { c.h - 11 } else { 2 }), &art::ALTAR_20)
+                    ((4, if under { c.h - 11 } else { 2 }), &art::ALTAR_8)
                 },
                 instead: true,
             },
@@ -240,12 +240,12 @@ impl super::Theme for Look {
                 since,
                 &moments::Win {
                     hero: if large { (3, c.h - 24) } else { (1, c.h - 12) },
-                    heroes: if large { &art::HEROES_34 } else { &art::HEROES_16 },
+                    heroes: if large { &art::HEROES_24 } else { &art::HEROES_11 },
                     ring: None,
                     words: if large {
-                        (40, (c.h - 23).max(15))
+                        (44, (c.h - 23).max(15))
                     } else {
-                        (18, c.h - 11)
+                        (23, c.h - 11)
                     },
                     across: if large { 2 } else { 1 },
                     beside: !large,

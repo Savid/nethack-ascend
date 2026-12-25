@@ -1,0 +1,73 @@
+a f7f8fd skin
+b fec9a0 skin
+c b2bee6 skin
+d e08e30 skin
+e b05d2a skin
+f 5b5b7e skin
+g 662b15 skin
+h 35104e skin
+i b2bee6 head
+j 899fe1 head
+k 4587e1 head
+l 0e5cb5 head
+m fccf3d neck
+n e08e30 neck
+o b05d2a neck
+p a946d8 cloak
+q 67208d cloak
+r 35104e cloak
+s fccf3d body
+t e08e30 body
+u b05d2a body
+v 46a745 body
+w 662b15 body
+x 0a5a2e body
+y b05d2a hands
+z 662b15 hands
+A f7f8fd shield
+B b2bee6 shield
+C 899fe1 shield
+D fccf3d shield
+E 4587e1 shield
+F e08e30 shield
+G 0e5cb5 shield
+H e08e30 feet
+I b05d2a feet
+J 662b15 feet
+K f7f8fd weapon
+L b2bee6 weapon
+M fccf3d weapon
+N e08e30 weapon
+
+..K.........ij..........
+..KL......aiikj.........
+.KKL.....aaikljjk.......
+.KKL....iakaikjkkk......
+.KKL...jkaiiikjjlk......
+.KKL...jiiiiiklkjk......
+.KKL..ajiiiiikjklkj.....
+.KKL..kjiikgeggkkkkl....
+.KKL..kkgedgegbdglk.....
+.KKL...lgbhbbbhbegl.....
+.KKL..jigbbbbbhbejk.....
+.KKL..kkjbbbbbbbakk.....
+..KL....j.bbbbbb.k......
+MKMMM..ppp..bb.pqq......
+.NzN..pppqqnxxnqpAAAA...
+.yyyz.qqqqxomnxqAAGEGB..
+.yyzzybxxvvmmnxAAGAEEEC.
+.yzzzydd.vvvnvvAGAAEEEGC
+..MNzzd.xvxvvv.AEEEEEEGC
+......rrwxvvvxvBEEEADDGC
+...qprrrwuwsww.BEEEFFFGC
+...pprqxvwwswt.BGEEGFGGC
+...prqqvvxvxvxxCGGEGGGGC
+..pprqqvvvvvxvxxCGGGGGC.
+..ppqqq.cff.v.ff.CGGGC..
+.pppqqqccff.rffcc.CCCqq.
+.pprqqcfcf.rqrfccf.qrpq.
+.pppqqHHff.qqq.ffHHqqpq.
+..p...HHII.....IHII..p..
+......HII......IIII.....
+.....HHII.......IIHH....
+....IIIJJ.......JIII....

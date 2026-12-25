@@ -46,7 +46,7 @@ def draw(*args):
 def cells(text):
     """Printed lines as rows of (character, ink, ground, whether it is bold)."""
     rows, ink, ground, bold = [], TEXT, GROUND, False
-    for line in text.split('\r\n'):
+    for line in re.sub(r'\x1b\[\?\d+[hl]', '', text).split('\r\n'):
         row = []
         for codes, ch in re.findall(r'\x1b\[([\d;]*)m|([^\x1b\r])', line):
             if ch:
@@ -122,7 +122,7 @@ for at, name, value, screen in events:
 
 # The story: how long, what is seen of the win from when to when, where the camera is, and what is said
 
-ALL, HERO, WAY, ALTARS, CARD, PROMPT = (-2.7, 0, 147.4), (82.5, 8.9, 64), (75, 27.95, 63), (25, 3.4, 53), (-1, -0.6, 84), (-1, -0.5, 36)
+ALL, HERO, WAY, ALTARS, CARD, PROMPT = (-2.7, 0, 147.4), (82.5, 8.9, 64), (79.3, 27.4, 63), (25, 3.4, 53), (-1, -0.6, 84), (-1, -0.5, 36)
 FIRST, ROOM = 'the first room', 'the room of the fight'
 begins = sets[fight][0]
 deep = max(value['stand']['depth'] for at, name, value, _ in events if name == 'Played' and not value['who'] and at <= goals['amulet'])
@@ -147,7 +147,7 @@ for i, n in enumerate(runs_):
     SCENES.append(dict(long=max(1.6, (until - sets[n][0]) * 1.05), to=until, fps=12, view=ALTARS, says=says))
 SCENES += [
     dict(long=1.1, at=won + 0.1, view=ALTARS, says=SCENES[-1]['says']),
-    dict(long=2.0, at=won + 0.1, view=ALL, says=[f'Won in {won:.1f} seconds.', 'The right god has the Amulet.']),
+    dict(long=2.6, at=won + 0.1, to=won + 2.4, fps=8, view=ALL, says=[f'Won in {won:.1f} seconds.', 'The right god has the Amulet.']),
     dict(long=3.9, view=CARD, says=[f'{made:,} copies. {len(died)} died.', 'The hero did not.'], card=True),
 ]
 TURN = 0.7  # how long the camera takes
@@ -163,7 +163,7 @@ for scene in SCENES:
     t, real = t + scene['long'], end
 
 prompt = lambda text: cells(f'$ \x1b[1m{text}\x1b[0m\x1b[7m\x1b[0m')
-moments = sorted({f'{at:.3f}' for _, at, scene in shots if at and not scene.get('card')})
+moments = sorted({f'{at:.3f}' for _, at, scene in shots if at and not scene.get('card')}, key=float)
 with ThreadPoolExecutor(os.cpu_count()) as pool:
     drawn = dict(zip(moments, pool.map(lambda at: cells(draw('--at', at)), moments)))
 end = cells(draw().rpartition('\x1b[2J\x1b[H')[2])  # what stays in the terminal
@@ -434,7 +434,7 @@ def names():
     for text, ink in (('the gods', '96aaff'), ('surface', '78b070'), ('level 20', '525b76'), ('level 40', '525b76')):
         y = place(WAY, 0, find(text) + 0.5)[1]
         wide = len(text) * 16.8 + 24
-        out += f'<path d="M{AREA - wide} {num(y - 19)}h{wide}v38h-{wide}z" fill="#{GROUND}"/>{letters(AREA - 12, y + 10, text, 28, ink, "end", False)}'
+        out += f'<path d="M0 {num(y - 19)}h{wide}v38h-{wide}z" fill="#{GROUND}"/>{letters(12, y + 10, text, 28, ink, "start", False)}'
     a, b = b, SCENES[-3]['begins']
     goal = [value['stand']['at'] for _, name, value, _ in events if name == 'Played' and not value['who'] and value['stand']['at']][-1]
     x, y = place(ALTARS, goal[0] + off[0] + 0.5, goal[1] + off[1] + 0.5)
