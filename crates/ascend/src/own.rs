@@ -426,7 +426,8 @@ fn win(game: i32, options: &[String]) -> Result<(Vec<u8>, bool)> {
     let me = std::process::id().to_string();
     winner
         .args(options)
-        .args(["--front", &me, "--attach", &game.to_string()]);
+        .args(["--front", &me, "--attach", &game.to_string()])
+        .args((!std::io::stderr().is_terminal()).then_some("--piped"));
     // SAFETY: between the fork and the exec only system calls are made.
     #[allow(unsafe_code)]
     unsafe {
@@ -438,7 +439,6 @@ fn win(game: i32, options: &[String]) -> Result<(Vec<u8>, bool)> {
     }
     let playing = winner
         .stdin(Stdio::null())
-        .envs((!std::io::stderr().is_terminal()).then_some(("NO_COLOR", "1")))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;

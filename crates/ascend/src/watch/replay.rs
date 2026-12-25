@@ -1,7 +1,7 @@
 //! Draws a win again that was played before, to see how a theme looks without playing a new one.
 
 use std::fs::File;
-use std::io::{Error, ErrorKind, Result};
+use std::io::{Error, ErrorKind, IsTerminal, Result};
 use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -105,7 +105,7 @@ pub fn play(file: &Path, theme: &Named, speed: f64, at: Option<f64>) -> Result<(
             }
         }
     }
-    let card = watch.close(took, lost.as_ref());
+    let card = watch.close(took, lost.as_ref(), !std::io::stdout().is_terminal());
     print!("\x1b[?1049l{card}");
     sys::keys_as(tty.as_raw_fd(), &was)
 }
