@@ -9,7 +9,7 @@ The hero may try anything, in thousands of copies of the game, and wishes for th
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/any-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/any-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/any-dark.svg">
-<img src="charts/any-light.svg" width="100%" alt="259 of 260 games won. Now for the few who get stuck. Round 1, write where nothing lies: tries won from a saved moment went from 3 of 20 to 19 of 20, fresh games won from 256 of 260 to 260 of 260, kept. Round 2, step into the water&#x27;s portal: tries won from a saved moment went from 7 of 20 to 17 of 20 and 4 of 20 to 20 of 20, fresh games won from 258 of 260 to 259 of 260, kept, as an exception. Round 3, supplies that run out: tries won from a saved moment went from 1 of 20 to 20 of 20 and 9 of 20 to 20 of 20 and 0 of 20 to 20 of 20, fresh games won from 258 of 260 to 259 of 260, kept.">
+<img src="charts/any-light.svg" width="100%" alt="259 of 260 games won. Now for the few who get stuck. Round 1, write where nothing lies: tries won from a saved moment went from 3 of 20 to 19 of 20, fresh games won from 256 of 260 to 260 of 260, kept. Round 2, step into the water&#x27;s portal: tries won from a saved moment went from 7 of 20 to 17 of 20 and 4 of 20 to 20 of 20, fresh games won from 258 of 260 to 259 of 260, kept, as an exception. Round 3, supplies that run out: tries won from a saved moment went from 1 of 20 to 20 of 20 and 9 of 20 to 20 of 20 and 0 of 20 to 20 of 20, fresh games won from 258 of 260 to 259 of 260, kept. Round 4, holes, candles, lost potions: playing now.">
 </picture>
 
 ## The rounds
@@ -19,6 +19,7 @@ The hero may try anything, in thousands of copies of the game, and wishes for th
 | 1 | A hero at a fountain steps aside to write only where nothing lies. A trap under it made all copies play the same dice. | 3 of 20 → **19 of 20** | 256 of 260 → **260 of 260** | 24.0 s → 22.5 s | kept |
 | 2 | A hero who breathes no water steps into the portal of the Plane of Water without being asked. She stood beside it and never said yes. | 7 of 20 → **17 of 20**<br>4 of 20 → **20 of 20** | 258 of 260 → **259 of 260** | 21.2 s → 22.4 s | kept, as an exception |
 | 3 | Heroes no longer run out of what they can't do without: they walk again to a fountain they once found no way to, don't type over the name of the potions their wishes come from, don't mistake potions out of their bag for others, and wish for more scrolls of teleportation. | 1 of 20 → **20 of 20**<br>9 of 20 → **20 of 20**<br>0 of 20 → **20 of 20** | 258 of 260 → **259 of 260** | 21.4 s → 20.5 s | kept |
+| 4 | Heroes take a hole or a trap door for a way down, know their candles again once others join them, and go back to a save that still has the potions they climb by when a curse has cost them those. | playing now |  |  |  |
 
 <details>
 <summary><b>More about round 1</b></summary>

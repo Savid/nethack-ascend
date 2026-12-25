@@ -14,7 +14,7 @@ The hero may try anything, in thousands of copies of the game, and wishes for th
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="rounds/charts/any-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="rounds/charts/any-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="rounds/charts/any-dark.svg">
-<img src="rounds/charts/any-light.svg" width="100%" alt="259 of 260 games won. Now for the few who get stuck. Round 1, write where nothing lies: tries won from a saved moment went from 3 of 20 to 19 of 20, fresh games won from 256 of 260 to 260 of 260, kept. Round 2, step into the water&#x27;s portal: tries won from a saved moment went from 7 of 20 to 17 of 20 and 4 of 20 to 20 of 20, fresh games won from 258 of 260 to 259 of 260, kept, as an exception. Round 3, supplies that run out: tries won from a saved moment went from 1 of 20 to 20 of 20 and 9 of 20 to 20 of 20 and 0 of 20 to 20 of 20, fresh games won from 258 of 260 to 259 of 260, kept.">
+<img src="rounds/charts/any-light.svg" width="100%" alt="259 of 260 games won. Now for the few who get stuck. Round 1, write where nothing lies: tries won from a saved moment went from 3 of 20 to 19 of 20, fresh games won from 256 of 260 to 260 of 260, kept. Round 2, step into the water&#x27;s portal: tries won from a saved moment went from 7 of 20 to 17 of 20 and 4 of 20 to 20 of 20, fresh games won from 258 of 260 to 259 of 260, kept, as an exception. Round 3, supplies that run out: tries won from a saved moment went from 1 of 20 to 20 of 20 and 9 of 20 to 20 of 20 and 0 of 20 to 20 of 20, fresh games won from 258 of 260 to 259 of 260, kept. Round 4, holes, candles, lost potions: playing now.">
 </picture>
 
 [The numbers, and what was tried](rounds/any.md)

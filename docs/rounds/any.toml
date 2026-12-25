@@ -97,3 +97,10 @@ and a smaller change to how fountains are counted, came after the fresh games. W
 Wins were no slower: the difference of 0.9 s is one that chance makes easily. The slowest win took 208 s with the old version, and 74 s with
 the new one.
 """
+
+[[round]]
+date = 2026-12-25
+short = "holes, candles, lost potions"
+tried = """Heroes take a hole or a trap door for a way down, know their candles again once others join them, and go back to a save that still \
+has the potions they climb by when a curse has cost them those."""
+old = "0.10.0 and the fixes of round 3"
