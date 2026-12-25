@@ -26,7 +26,7 @@ use crate::proto::reply::Monster;
 use crate::proto::request::{STEPS, WAIT};
 use crate::push::{HANDS, gloves, held, lift_curses, lifts, step, unburden, uncurse};
 use crate::state::foes::RAY;
-use crate::state::{Artifact, Bless, Item, Prop, State, Worn};
+use crate::state::{Artifact, Bless, Item, Pack, Prop, State, Worn};
 use crate::text::{Conditions, Hunger, Load, Said};
 
 /// The charges of its wand of digging that a hero with a pick keeps for the trees before a Ranger's leader and the rock of the Plane
@@ -350,7 +350,9 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         // secret door for 170 turns.
         let tool = pick.or(wand).is_some() || bagged && s.pack.free_hand();
         let missed = hidden(first) && idle > 1 && !level.undiggable(first) && tool;
-        let digs = solid || missed || shut(first) == Some(Door::Locked) && !kicks;
+        // Luck opens a door, too, and none of a pick's strokes ask for it. A Knight whose Luck was bad pulled at one for 180 turns.
+        let sticks = s.ruleset.finds_gear && shut(first) == Some(Door::Closed) && idle > 2 && tool;
+        let digs = solid || missed || sticks || shut(first) == Some(Door::Locked) && !kicks;
         if bagged && (digs && wand.is_none() || boulders.contains(&first) && idle > 0) {
             take_out(g, |i| i.kind.digs(), 1).await?;
             continue;
@@ -454,6 +456,9 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
             }
             // A rest would end at once for a foe behind the wall.
             _ if hidden(first) => Request::search(5),
+            _ if sticks && let Some(tool) = pick.map(|p| format!("a{p}")).or(wand.map(|w| format!("z{w}"))) => {
+                Request::keys(format!("{tool}{}", dir.key()))
+            }
             // It opens as the hero walks at it, which is a turn without a step.
             (Some(_), _) => Request::keys(dir.key()),
             _ => {
@@ -1176,7 +1181,7 @@ async fn slip_on(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
             return Err(Stop::Stuck(format!("putting on {kind} under cursed gauntlets")).into());
         }
     }
-    let sound = |i: &Item| i.kind == kind && !i.cursed();
+    let sound = |i: &Item| i.kind == kind && (!i.cursed() || kind == Pack::STAYS);
     let letter = match g.state.pack.find(sound).and_then(|i| i.letter) {
         Some(l) => l,
         None => take_out(g, sound, 1)

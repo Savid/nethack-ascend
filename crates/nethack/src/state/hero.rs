@@ -170,6 +170,16 @@ impl Form {
         }
     }
 
+    /// Whether it wears all a man does.
+    pub fn dresses(self) -> bool {
+        !matches!(self, Form::Xorn | Form::Worm)
+    }
+
+    /// Whether it holds and uses things.
+    pub fn hands(self) -> bool {
+        self != Form::Worm
+    }
+
     /// How the status line begins to call it, or one much like it.
     pub fn titles(self) -> &'static [&'static str] {
         match self {
