@@ -80,9 +80,9 @@ enum Left {
 }
 
 impl State {
-    /// Whether it has given up the Quest, and has no means since to go through it in another body.
+    /// Whether it has given up the Quest, till it has the Castle's wand.
     fn quits(&self) -> bool {
-        self.found.quits && self.shifter().is_none() && !self.reached.contains(&Goal::Wand)
+        self.found.quits && !self.reached.contains(&Goal::Wand)
     }
 
     /// Whether it is on its way out: with the Bell, or since the Quest is not its errand yet, or no more. One that stepped into the
@@ -559,13 +559,19 @@ pub fn walks(s: &State) -> bool {
         && (s.hero.role != Role::Healer || s.pack.ring(Kind::RIN_LEVITATION) || s.shifter().is_some() && s.chooses())
 }
 
-/// Gives the Quest up where its leader does not let the hero in for minutes, or it takes too long.
+/// Gives the Quest up where its leader does not let the hero in for minutes, or it takes too long. Of 16 heroes that were let in without
+/// the Castle's wand 9 took the Bell, 8 of them in two minutes. Five stood in there for 800 s or more, and one of them came to the wand.
 pub fn tires(g: &mut Game) {
     const LET_IN: Duration = Duration::from_mins(4);
     const DONE: Duration = Duration::from_mins(12);
+    const FIRST: Duration = Duration::from_mins(2);
     let now = g.clock.now();
     let since = *g.state.found.quested.get_or_insert(now);
-    let long = if g.state.legs.quest.admitted { DONE } else { LET_IN };
+    let long = match (g.state.reached.contains(&Goal::Wand), g.state.legs.quest.admitted) {
+        (false, _) => FIRST,
+        (true, true) => DONE,
+        (true, false) => LET_IN,
+    };
     if now > since + long && !g.state.found.quits && !g.state.pack.holds(BELL) {
         tracing::info!(text = %g.state.progress().summary, "it gives up the Quest");
         g.state.found.quits = true;

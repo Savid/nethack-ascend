@@ -798,6 +798,59 @@ fn a_seat_waits_for_its_fork_ahead() {
     }
 }
 
+/// A line that got no further went on from a save beside a jabberwock: 362 lines died there one after another, and each began the wait anew.
+/// And a line with the Candelabrum went back to a save from before it.
+#[test]
+fn a_trip_that_dies_where_it_began_ends() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    (s.hero.hp, s.hero.hp_max, s.hero.xl) = (50, 50, 8);
+    s.hero.place = Place::new(Branch::Doom, 8);
+    s.course = Course::begun(&s, Duration::ZERO, 0);
+    let point = Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    let mut run = Archive {
+        now: Duration::from_secs(1),
+        dice: 0,
+        seats: 1,
+        start: Some(PointId(1)),
+        games: BTreeMap::from([(GameId(1), game(s, 1, 0))]),
+        points: BTreeMap::from([(PointId(1), point)]),
+    };
+    let race = race(&NO_WISHSCUM);
+    assert!(race.moves(&run).is_empty());
+    run.now = Duration::from_secs(600);
+    let trip = race.moves(&run).remove(0).restore.state;
+    assert_eq!(trip.found.trip.nth, 1);
+    let mut dead = 0;
+    loop {
+        dead += 1;
+        run.now += Duration::from_secs(1);
+        let mut line = game(trip.clone(), 1, 1);
+        line.born = run.now;
+        run.games.insert(GameId(dead + 1), line);
+        let next = race.restore(&run, GameId(dead + 1)).expect("a save");
+        if next.state.found.trip.nth == 2 {
+            break;
+        }
+        assert!(dead < 60, "they die on");
+    }
+    assert!(dead > 5, "a few deaths are no reason");
+
+    let line = run.games.get_mut(&GameId(1)).expect("the line");
+    let relic = item(RELICS[1].1, 1, Bless::Blessed);
+    Arc::make_mut(&mut line.state).pack.items.push(relic);
+    assert!(race.moves(&run).is_empty());
+}
+
 /// A Knight with 3 of Intelligence went on from a save beside a mind flayer, and 25,900 of her lines died there within a second each. A save
 /// that lines live on from for a while is not given up so.
 #[test]
@@ -810,6 +863,10 @@ fn a_save_where_lines_die_at_once_is_left() {
         (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, xl, turn);
         s.hero.place = Place::new(Branch::Doom, 8);
         s.course = Course::begun(&s, Duration::ZERO, 0);
+        // Whoever holds it goes on no trip.
+        s.pack
+            .items
+            .push(item(Kind::CANDELABRUM_OF_INVOCATION, 1, Bless::Uncursed));
         s
     };
     let point = |s: &State| Point {
