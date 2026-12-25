@@ -7,6 +7,7 @@ use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Square};
 use crate::kit::{Goal, XL};
+use crate::legs::climb;
 use crate::legs::vlad::DEEPEST;
 use crate::map::Terrain;
 use crate::map::route::{Reach, Way};
@@ -516,6 +517,8 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
     }
     let form = match s.hero.form {
         Some(form @ (Form::Xorn | Form::Air)) => form,
+        // Wings do not get out of a maze's closed part, and rock is no wall to a xorn.
+        _ if s.pack.relics().amulet && s.in_gehennom() && !climb::open(s, Some(Form::Air)) => Form::Xorn,
         _ if s.pack.relics().amulet && s.in_gehennom() => Form::Air,
         _ => Form::Lich,
     };

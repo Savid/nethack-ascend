@@ -544,6 +544,26 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if !lasts && shape::turn(g, body).await? {
         return Ok(true);
     }
+    // A trap that copies stepped on gives a body for no charge.
+    let trap = g
+        .state
+        .found
+        .changes
+        .filter(|_| !lasts && !g.state.hero.polymorphed && g.state.chooses());
+    if let Some(trap) = trap {
+        let went = walk(g, trap, "a trap that changes it").await;
+        tracing::info!(?trap, ?went, at = ?g.state.hero.at, prompt = ?g.state.view.prompt, "to a trap that changes it");
+        if g.state.hero.at == trap && g.state.view.prompt.is_none() {
+            g.state.found.changes = None;
+        }
+        return match went {
+            Err(Halt::Stopped(_)) => {
+                g.state.found.changes = None;
+                Ok(false)
+            }
+            went => went.map(|()| true),
+        };
+    }
     let s = &g.state;
     // Its HP come back one a turn, and one that nothing is near waits for them.
     if matches!(s.hero.form, Some(Form::Lich | Form::Vampire)) && !s.view.engulfed {
@@ -630,7 +650,8 @@ async fn wring(g: &mut Game) -> Result<bool, Halt> {
     let calm = !s.pressed(1) && !climb::hunted(s) && !s.view.engulfed && s.view.prompt.is_none();
     // Nobody teleports in the Valley.
     let barred = s.barred.contains(&s.hero.place) || s.dungeon.special("valley") == Some(s.hero.place);
-    let able = calm && s.hero.form.is_none_or(Form::hands) && !barred;
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    let able = calm && hands && !barred;
     let up = s.level().and_then(Level::up);
     let (Some(wand), Some(up)) = (
         wand.filter(|_| able && s.pack.charges(Kind::WAN_TELEPORTATION) == 0),
