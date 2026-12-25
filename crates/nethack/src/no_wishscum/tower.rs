@@ -63,7 +63,7 @@ pub async fn candles(g: &mut Game) -> Result<(), Halt> {
     let tried = |s: &State, q: Square| s.found.shut.iter().filter(|t| **t == q).count();
     while !g.state.candled() {
         // A worm opens no chest: one went to all six and took none of their candles.
-        if g.state.hero.form.is_some_and(|f| !f.hands()) {
+        if g.state.hero.polymorphed || g.state.hero.form.is_some_and(|f| !f.hands()) {
             if g.state.pressed(2) {
                 brawl::out(g).await?;
             } else {
