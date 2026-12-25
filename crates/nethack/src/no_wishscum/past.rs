@@ -465,7 +465,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         .pack
         .find(|i| i.kind == Kind::WAN_TELEPORTATION && i.spe == 0)
         .and_then(|i| i.letter);
-    let fills = s.charger().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > 1 && !s.pressed(1);
+    let fills = s.charger().is_some() && s.fills() > 1 && s.pack.charges(Kind::WAN_POLYMORPH) > 1 && !s.pressed(1);
     if let Some(l) = spent.filter(|_| fills && s.in_gehennom()) {
         shape::charge(g, l).await?;
         return Ok(true);
@@ -713,6 +713,16 @@ async fn lift(g: &mut Game, n: u32) -> Result<bool, Halt> {
 }
 
 /// Over the Planes, in the body that each asks for: through Earth's rock as a xorn, and over what lies beyond on wings. Says whether there
+/// The body that each of the Planes asks for, and Dlvl 1 before them.
+pub fn suits(depth: i16) -> Form {
+    match depth {
+        1 | EARTH => Form::Xorn,
+        AIR | FIRE | WATER => Form::Air,
+        // The doors there want hands.
+        _ => Form::Titan,
+    }
+}
+
 /// was anything to do.
 pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
@@ -721,12 +731,7 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     if !holds || s.view.prompt.is_some() || s.view.status.is_none() {
         return Ok(false);
     }
-    let body = match depth {
-        1 | EARTH => Form::Xorn,
-        AIR | FIRE | WATER => Form::Air,
-        // The doors there want hands.
-        _ => Form::Titan,
-    };
+    let body = suits(depth);
     // He comes to it as it sets foot on Earth, and his touch is a bare hand's.
     if depth == EARTH && petrify(g).await? || crouch(g).await? {
         return Ok(true);

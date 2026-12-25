@@ -2,7 +2,7 @@
 //! back, and leaves it as it was before. One zap in five makes it a new human whatever it asks for (`polyself.c`), so copies zap first.
 
 use super::live::shifted;
-use super::{brawl, ink, loot};
+use super::{brawl, ink, loot, past};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Square};
@@ -516,9 +516,11 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     let form = match s.hero.form {
+        // The genetic engineers that come to a hero on the Planes ask too.
+        _ if s.in_branch(Branch::Planes) => past::suits(s.depth()),
         Some(form @ (Form::Xorn | Form::Air)) => form,
         // Wings do not get out of a maze's closed part, and rock is no wall to a xorn.
-        _ if s.pack.relics().amulet && s.in_gehennom() && !climb::open(s, Some(Form::Air)) => Form::Xorn,
+        _ if s.pack.relics().amulet && !climb::open(s, Some(Form::Air)) => Form::Xorn,
         _ if s.pack.relics().amulet && s.in_gehennom() => Form::Air,
         _ => Form::Lich,
     };
@@ -1022,10 +1024,12 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     {
         return ink(g, pen).await;
     }
+    // A scroll fills a wand up to 4 to 8, whatever is left in it (`read.c` `recharge`), and on the way up every charge is wanted.
+    let few = if s.pack.relics().amulet { 0 } else { FEW };
     let body = if calm && s.charger().is_some() && (s.fills() > 1 || !s.saves_charges()) {
-        low(Kind::WAN_POLYMORPH, FEW)
+        low(Kind::WAN_POLYMORPH, few)
     } else if calm && s.charges() {
-        low(Kind::WAN_POLYMORPH, 1)
+        low(Kind::WAN_POLYMORPH, few.min(1))
     } else {
         low(Kind::WAN_POLYMORPH, 0).filter(|_| s.shifter().is_none() && s.charges())
     };
