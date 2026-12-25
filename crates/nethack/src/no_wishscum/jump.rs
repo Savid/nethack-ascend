@@ -63,7 +63,7 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
-                c.keys(format!("r{l}")).await
+                leap(c, l, portal).await
             })
         });
         if set.better(&mut best, judge).await {
@@ -75,8 +75,18 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
         Some((_, best)) => {
             g.replay(best.log).await?;
         }
-        None => g.keys(format!("r{l}")).await?,
+        None => leap(g, l, portal).await?,
     }
     tracing::info!(read, ?portal, from = from.level, to = g.state.hero.place.level, text = %g.state.progress().summary, said = ?g.state.view.messages, "a jump past Medusa's level");
     Ok(true)
+}
+
+/// Reads the scroll. A hero that steers is asked for the level: a Rogue whose ring did that gave no answer, and lost three scrolls.
+async fn leap(g: &mut Game, scroll: char, portal: Option<u8>) -> Result<(), Halt> {
+    /// Above Medusa's level in every game, and no higher than the Quest's portal ever is (`dungeon.lua`).
+    const ABOVE: u8 = 11;
+    g.keys(format!("r{scroll}")).await?;
+    g.answer("To what level", format!(r"{}\r", portal.unwrap_or(ABOVE)))
+        .await?;
+    Ok(())
 }
