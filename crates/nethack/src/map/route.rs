@@ -39,8 +39,9 @@ pub struct Way<'a> {
 
 /// What a step costs, in plain steps. A trap costs the detour worth taking round it.
 const PLAIN: u32 = 1;
-/// A step in the open, for one that is safer in the rock.
-const BARE: u32 = 3;
+/// A step in the open, for one that is safer in the rock, and one in the rock where what stands in the open still reaches it.
+const BARE: u32 = 9;
+const EDGE: u32 = 6;
 const SWIM: u32 = 4;
 const LOCKED: u32 = 4;
 const DIG: u32 = 6;
@@ -83,9 +84,10 @@ impl Way<'_> {
             | Terrain::SecretCorridor
             | Terrain::Door(_)
                 // Nobody stands on the map's top row.
-                if self.phases && to.y > 0 =>
+                if self.phases && to.y > 0 && !level.firm(to) =>
             {
-                PLAIN
+                let open = |s| matches!(level.terrain(s), Terrain::Floor | Terrain::Door(_));
+                if to.around().any(|(_, s)| open(s)) { EDGE } else { PLAIN }
             }
             Terrain::Floor if self.phases => BARE,
             Terrain::Tree if self.fells && !level.undiggable(to) => DIG,
@@ -106,7 +108,12 @@ impl Way<'_> {
             Terrain::Sink | Terrain::Altar | Terrain::Grave | Terrain::Ice | Terrain::Air | Terrain::Cloud => PLAIN,
             _ => return None,
         };
-        let step = step + if self.shy && !self.floats && shore() { SHORE } else { 0 };
+        let step = step
+            + if self.shy && !self.floats && !self.wet && shore() {
+                SHORE
+            } else {
+                0
+            };
         Some(step + trap.map_or(Some(0), |t| self.trap(t))?)
     }
 }

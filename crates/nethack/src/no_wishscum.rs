@@ -280,7 +280,8 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.hero.xl < XL => wand::WRAITHS,
         // Another body takes a wand and a ring. Candles for the ritual lie in Vlad's Tower.
         _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
-        _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 => SHIFTER,
+        // The Amulet grants one more, and the way up with it wears out a body every few levels.
+        _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 || s.invoked() => SHIFTER,
         // What the deep casts at a hero kills one that does not resist it.
         _ if !s.has(Prop::MagicResistance) => ARMOR,
         _ if !s.candled() => CANDLES,

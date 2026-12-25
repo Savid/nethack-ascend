@@ -41,7 +41,9 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // From Vlad's Tower on what comes at it comes in crowds, and a hero that changed among them had lost half its HP by then.
     let deep = s.pack.relics().candelabrum && !s.in_branch(Branch::Vlad) && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
     let bare = s.hero.form.is_none() && (s.pressed(6) || s.hero.below(60) || deep);
-    let due = s.in_gehennom() && (bare || s.hero.is(ILL));
+    // The ways to the Amulet and up with it lead through rock too (`past.rs`).
+    let sanctum = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) || s.pack.relics().amulet;
+    let due = s.in_gehennom() && (bare && !sanctum || s.hero.is(ILL));
     if due { turn(g, Form::Lich).await } else { Ok(false) }
 }
 
@@ -57,7 +59,9 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     if g.copy {
         return zap(g, form).await;
     }
-    let set = g.copies(COPIES, "another body", move |i, c| {
+    // A xorn has 8 to 64 HP, and the walk to the Amulet takes most of them.
+    let copies = if s.invoked() { 4 * COPIES } else { COPIES };
+    let set = g.copies(copies, "another body", move |i, c| {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
@@ -140,7 +144,9 @@ async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
         }
     }
     if form == Form::Xorn {
-        for slot in [Slot::Cloak, Slot::Suit] {
+        // A blow stops it. After the ritual no armor is worth what waiting for it costs, and what is left on bursts.
+        let tries = if g.state.invoked() { 3 } else { 1 };
+        for slot in [Slot::Cloak, Slot::Suit].repeat(tries) {
             let Some(l) = g.state.pack.armor(slot).and_then(|a| a.letter) else {
                 continue;
             };
@@ -148,7 +154,7 @@ async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
                 Err(Halt::Refused(_)) => {}
                 off => off?,
             }
-            if g.state.pack.armor(slot).is_some() {
+            if g.state.pack.armor(slot).is_some() && !g.state.invoked() {
                 return Ok(false);
             }
         }

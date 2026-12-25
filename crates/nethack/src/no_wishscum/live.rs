@@ -307,7 +307,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if quest::led(&g.state) {
         return quest::on(g).await;
     }
-    if shape::shift(g).await? {
+    if shape::shift(g).await? || past::plunge(g).await? || past::climb(g).await? {
         return Ok(());
     }
     // Medusa's flock never ends, and in the mazes below her what comes is best left behind.
