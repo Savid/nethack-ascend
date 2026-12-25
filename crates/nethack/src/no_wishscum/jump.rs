@@ -10,12 +10,14 @@ use crate::state::{Bless, State};
 use crate::text::Conditions;
 
 impl State {
-    /// Whether Medusa's level lies between it and the Bell.
+    /// Whether Medusa's level lies between it and the Bell. One that has had the wand strands on that level itself: a Monk whose jump
+    /// ended there stood on it for the rest of the game.
     pub fn strands(&self) -> bool {
-        !self.reached.contains(&Goal::Bell) && self.in_branch(Branch::Doom) && self.past_medusa()
+        let isle = || self.reached.contains(&Goal::Wand) && self.level().is_some_and(|l| l.isles());
+        !self.reached.contains(&Goal::Bell) && self.in_branch(Branch::Doom) && (self.past_medusa() || isle())
     }
 
-    fn jumper(&self) -> Option<char> {
+    pub fn jumper(&self) -> Option<char> {
         let jumps = |i: &crate::state::Item| i.is(Kind::SCR_TELEPORTATION, Bless::Cursed);
         self.pack.find(jumps).and_then(|i| i.letter)
     }
