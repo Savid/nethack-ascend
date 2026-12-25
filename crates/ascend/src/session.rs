@@ -183,6 +183,8 @@ impl Session {
 
     /// Plays one request.
     pub fn call(&mut self, request: &str) -> Answer {
+        #[cfg(target_os = "linux")]
+        let _stays = (!self.game().exited).then(|| self.game().made().comes());
         if request.contains(OFFERS) {
             self.eve = self.before(request);
         }
