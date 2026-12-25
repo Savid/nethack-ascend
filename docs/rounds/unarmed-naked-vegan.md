@@ -9,7 +9,7 @@ Copies and wishes as in any%, but the hero never strikes a blow with a weapon, n
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/unarmed-naked-vegan-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/unarmed-naked-vegan-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/unarmed-naked-vegan-dark.svg">
-<img src="charts/unarmed-naked-vegan-light.svg" width="100%" alt="47 of 60 heroes now win. Version 1: 47 of 60.">
+<img src="charts/unarmed-naked-vegan-light.svg" width="100%" alt="57 of 60 heroes now win. Version 1: 47 of 60. Version 2: 57 of 60.">
 </picture>
 
 ## The versions
@@ -17,7 +17,8 @@ Copies and wishes as in any%, but the hero never strikes a blow with a weapon, n
 |  | Version | What was changed | What stopped most heroes |
 | --- | --- | --- | --- |
 | 1 | [a2bcbb5](https://github.com/Savid/nethack-ascend/commit/a2bcbb5) | The first version. | Five never took the Amulet, and most others were killed again and again on the first floors of the way back up. |
-| 2 | [85d56fa](https://github.com/Savid/nethack-ascend/commit/85d56fa) | A line whose copies all die goes back to an earlier moment. The program itself is faster too. | playing now |
+| 2 | [85d56fa](https://github.com/Savid/nethack-ascend/commit/85d56fa) | A line whose copies all die goes back to an earlier moment. The program itself is faster too. | One hunted for a stolen Candelabrum till its time was up, one died again and again on the last plane, and one race ran out of memory. |
+| 3 | [5314765](https://github.com/Savid/nethack-ascend/commit/5314765) | A line whose copies come nowhere goes back too. | playing now |
 
 ## How far they got
 
@@ -26,6 +27,7 @@ How many heroes got to each place, from the first to the last.
 |  | Heroes | all supplies | the Bell | the Candelabrum | the Book | the Amulet | won |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 60 | 60 | 60 | 60 | 60 | 55 | 47 |
+| 2 | 60 | 60 | 60 | 59 | 59 | 59 | 57 |
 
 ## How a version is judged
 

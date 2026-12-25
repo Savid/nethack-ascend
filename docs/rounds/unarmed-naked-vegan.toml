@@ -41,4 +41,13 @@ stopped = "Five never took the Amulet, and most others were killed again and aga
 name = "85d56fa"
 date = 2026-12-25
 changed = "A line whose copies all die goes back to an earlier moment. The program itself is faster too."
+heroes = 60
+reached = [60, 60, 59, 59, 59, 57]
+median = 37.1
+stopped = "One hunted for a stolen Candelabrum till its time was up, one died again and again on the last plane, and one race ran out of memory."
+
+[[version]]
+name = "5314765"
+date = 2026-12-25
+changed = "A line whose copies come nowhere goes back too."
 playing = true
