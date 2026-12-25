@@ -240,13 +240,16 @@ fn count_moved(items: &mut [Thing], old: &[Thing], bag: u32) {
         return;
     };
     let mut held = std::mem::take(&mut items[at].contents);
+    // Of two stacks that look the same the number of things in the bag tells whether all of one left it. A Monk drank his one blessed potion
+    // of gain level, it was counted to the 57 cursed ones, and he took them for blessed: he was sent back 124 times for want of them.
+    let whole = items[at].holds.is_some_and(|n| (n as usize) < held.len());
     for t in items.iter().filter(|t| t.id != bag) {
         let had = old.iter().find(|o| o.id == t.id).map_or(0, |o| o.count);
         let mut more = t.count.saturating_sub(had);
         // Of 58 cursed potions of gain level 16 came out, and were counted to three blessed ones first. The rules knew them for none of theirs,
         // and a Valkyrie with all she needed to rise by stood on Dlvl 50 for a minute.
         let mut like: Vec<_> = held.iter_mut().filter(|c| c.stem == t.stem).collect();
-        like.sort_by_key(|c| (apart_from(c, t), c.count < more));
+        like.sort_by_key(|c| (apart_from(c, t), if whole { c.count != more } else { c.count <= more }));
         for c in like {
             let out = more.min(c.count);
             (c.count, more) = (c.count - out, more - out);
@@ -365,6 +368,24 @@ mod tests {
         let three = "3 blessed potions of gain level";
         // The second hero does not see that hers is blessed, and the third's are not diluted either.
         for (one, other, out, left) in [
+            (
+                "a potion of gain level",
+                "57 potions of gain level",
+                "a potion of gain level",
+                [0, 57],
+            ),
+            (
+                "57 potions of gain level",
+                "a potion of gain level",
+                "a potion of gain level",
+                [57, 0],
+            ),
+            (
+                "57 potions of gain level",
+                "a potion of gain level",
+                "2 potions of gain level",
+                [55, 1],
+            ),
             (three, "58 potions of gain level", "16 potions of gain level", [3, 42]),
             (
                 three,
@@ -387,9 +408,10 @@ mod tests {
         ] {
             let old = [bag(held(one, other))];
             let mut items = [old[0].clone(), thing(4, Some('N'), out)];
+            items[0].holds = Some(left.iter().filter(|n| **n > 0).count() as u32);
             count_moved(&mut items, &old, 1);
-            let counts: Vec<_> = items[0].contents.iter().map(|t| t.count).collect();
-            assert_eq!(counts, left, "{out}");
+            let count = |id| items[0].contents.iter().find(|t| t.id == id).map_or(0, |t| t.count);
+            assert_eq!([count(2), count(3)], left, "{out}");
         }
         // And what goes in.
         let old = [

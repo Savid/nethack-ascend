@@ -1534,15 +1534,22 @@ pub async fn cross(g: &mut Game, to: Square, what: &str) -> Result<(), Halt> {
     walk(g, to, what).await
 }
 
+impl State {
+    /// Whether a blow can throw it into water or lava that it sees. A white dragon threw a Barbarian into the water that was the walls of
+    /// a maze, as he fought it with no copy for all his HP: his scrolls went blank.
+    pub fn by_water(&self) -> bool {
+        /// How far two blows throw: a crowd of dragons strikes again before the hero can move.
+        const THROWN: u8 = 4;
+        let near = || self.shown('}').iter().any(|q| q.dist(self.hero.at) <= THROWN);
+        !self.hero.floats() && self.phase() != Phase::Stock && near()
+    }
+}
+
 /// Floats beside water or lava that the hero sees and a blow can throw it into. Dragons threw a Healer into the pool by his Quest's
 /// portal while it waited there, and its potions, its scrolls and half its gear were gone. Surtur and his giants threw 7 of 94
 /// Valkyries into their lava, and all the invocation takes burned.
 pub async fn float_by_water(g: &mut Game) -> Result<(), Halt> {
-    /// How far two blows throw: a crowd of dragons strikes again before the hero can move.
-    const THROWN: u8 = 4;
-    let s = &g.state;
-    let near = || s.shown('}').iter().any(|q| q.dist(s.hero.at) <= THROWN);
-    if s.hero.floats() || !s.pack.ring(Kind::RIN_LEVITATION) || !near() {
+    if !g.state.pack.ring(Kind::RIN_LEVITATION) || !g.state.by_water() {
         return Ok(());
     }
     off_portal(g).await?;
