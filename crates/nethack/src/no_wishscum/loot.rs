@@ -722,7 +722,7 @@ pub async fn try_out(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     }
     let blind = s.hero.is(Conditions::BLIND);
     // That is its way up to the Bell, and no way out of a fight.
-    let jump = s.jumper().filter(|_| s.strands());
+    let jump = s.jumper().filter(|_| s.strands() || s.in_gehennom());
     let fits = |i: &&Item| {
         let class = i.kind.class();
         let new = i.kind.is_unknown() || losing && i.kind == Kind::SCR_TELEPORTATION && i.letter != jump;

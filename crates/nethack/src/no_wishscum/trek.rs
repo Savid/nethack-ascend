@@ -91,6 +91,9 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         if aim == Aim::Down && g.state.dungeon.vibrating() == Some(place) {
             return Err(Stop::Alone.into());
         }
+        if aim == Aim::Down && jump::down(g).await? {
+            continue;
+        }
         // Whoever has a hole at hand is gone before what is about comes, and rests further on.
         let falls = aim == Aim::Down && g.state.pack.charges(Kind::WAN_DIGGING) > 0 && digs(&g.state);
         if !falls || g.state.hero.below(50) || stood > 0 {
