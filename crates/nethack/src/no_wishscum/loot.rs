@@ -226,7 +226,12 @@ impl State {
             }
             Class::Food => {
                 let light = info.weight <= 20 && !matches!(kind, Kind::EGG | Kind::TIN | Kind::CORPSE);
-                if light && self.hero.load == Load::Free { 10 } else { 0 }
+                match self.larder() {
+                    // Whoever has nothing to eat takes a ration however much it carries.
+                    ..2 if light && self.hero.load <= Load::Burdened => 50,
+                    _ if light && self.hero.load == Load::Free => 10,
+                    _ => 0,
+                }
             }
             Class::Tool if kind.digs() => {
                 if pack.all().any(|i| i.kind.digs()) {
@@ -272,11 +277,24 @@ impl State {
         self.pack.items.iter().filter(food).min_by_key(|i| i.kind.info().weight)
     }
 
-    /// Where an officer fell that may have had a bugle, for a hero with nothing to play the Castle's tune on. One in three has (`makemon.c`
-    /// `m_initinv`), and its corpse lies on top of that.
+    /// How many meals it carries that keep.
+    fn larder(&self) -> u32 {
+        let light = |i: &Item| {
+            let odd = matches!(i.kind, Kind::CORPSE | Kind::TIN | Kind::EGG);
+            i.kind.class() == Class::Food && !odd && !i.name.contains("unpaid")
+        };
+        self.pack.sum(light)
+    }
+
+    /// Where one fell that may have carried something. Its corpse lies on top of that, and the map shows no more: heroes walked past two in
+    /// three of the bugles that officers dropped, past the pick-axes of dwarves, and starved beside dead soldiers, half of whom have rations
+    /// (`makemon.c` `m_initinv`).
     pub fn fallen(&self) -> Option<Square> {
         const OFFICERS: [Species; 3] = [Species::SERGEANT, Species::LIEUTENANT, Species::CAPTAIN];
-        if self.reached.contains(&Goal::Wand) || self.found.bridge.gone || self.pack.find(plays).is_some() {
+        /// How far it goes for less than a bugle.
+        const NEAR: u32 = 10;
+        let done = self.reached.contains(&Goal::Wand) || self.found.bridge.gone || self.at_castle();
+        if done && self.larder() > 0 {
             return None;
         }
         let level = self.level()?;
@@ -284,16 +302,24 @@ impl State {
             let cell = at.cell() as u16;
             !self.found.left.contains(&cell) && !self.found.dropped.contains(&cell) && !level.shop(*at)
         };
+        const PEOPLES: [&str; 5] = ["M2_HUMAN", "M2_DWARF", "M2_ELF", "M2_GNOME", "M2_ORC"];
+        let carries = |s: Species| !s.is("M2_UNDEAD") && PEOPLES.iter().any(|p| s.is(p));
+        let silent = self.pack.find(plays).is_none();
+        let ways = Reach::new(level, self.hero.at, &self.way(&self.boulders()));
         let here = self
             .kills
             .iter()
-            .filter(|k| k.at.place == self.hero.place && OFFICERS.contains(&k.species));
-        let ways = Reach::new(level, self.hero.at, &self.way(&self.boulders()));
-        let near = here
-            .map(|k| k.at.at)
-            .filter(new)
-            .filter_map(|at| Some((ways.cost(at)?, at)));
-        near.filter(|(cost, _)| *cost <= FAR).min().map(|(_, at)| at)
+            .filter(|k| k.at.place == self.hero.place && new(&k.at.at));
+        let near = here.filter_map(|k| {
+            let far = match k.species {
+                s if silent && OFFICERS.contains(&s) => FAR,
+                s if carries(s) => NEAR,
+                _ => return None,
+            };
+            let cost = ways.cost(k.at.at).filter(|c| *c <= far)?;
+            Some((cost, k.at.at))
+        });
+        near.min().map(|(_, at)| at)
     }
 
     /// The nearest thing worth going for.
@@ -467,7 +493,9 @@ pub async fn give_back(g: &mut Game) -> Result<bool, Halt> {
 
 /// Settles with a keeper who stands in the shop's one door over a debt: sells him what he takes, and pays. Says whether it could try.
 pub async fn settle(g: &mut Game) -> Result<bool, Halt> {
-    if !g.state.in_shop() {
+    // One it fell into is not always known for a shop.
+    let keeper = g.state.around.nearest(Species::SHOPKEEPER, g.state.hero.at);
+    if !g.state.in_shop() && keeper.is_none_or(|k| k.dist(g.state.hero.at) > 3) {
         return Ok(false);
     }
     let sells = |i: &&Item| {
@@ -487,7 +515,10 @@ pub async fn settle(g: &mut Game) -> Result<bool, Halt> {
         .collect();
     pay(g).await?;
     for l in all {
-        g.keys(format!("d{l}")).await?;
+        match g.keys(format!("d{l}")).await {
+            Err(Halt::Refused(_)) => continue,
+            laid => laid?,
+        }
         for _ in 0..3 {
             let asked = g.state.view.prompt.clone().unwrap_or_default();
             let keys = match () {

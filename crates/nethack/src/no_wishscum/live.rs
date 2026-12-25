@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use super::{Been, brawl, castle, delve, flee, loot, past, quest, shape, shots, wand};
 use crate::copies::{Tried, Verdict};
+use crate::data::role::Race;
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
@@ -85,7 +86,14 @@ impl State {
     /// What it cost to have a god turn away: none hears the hero again, and it starves.
     pub fn wronged(&self, from: &State) -> i64 {
         let angry = self.hero.favor.angry && !from.hero.favor.angry;
-        3000 * i64::from(angry) + 150 * i64::from(from.luck() - self.luck()).max(0)
+        // Minetown's watch does not forget, and its captain killed two heroes of 26.
+        let watch = |s: &State| {
+            s.foes()
+                .any(|m| m.name.contains("watchman") || m.name.contains("watch captain"))
+        };
+        3000 * i64::from(angry)
+            + 2000 * i64::from(watch(self) && !watch(from))
+            + 150 * i64::from(from.luck() - self.luck()).max(0)
     }
 
     /// What it is worth to stand as it does, for a choice between copies of one moment.
@@ -228,13 +236,23 @@ impl State {
         // Its dwarves carry the best armor there is on the first levels, beside the picks. Nothing is hidden on its levels: one with no
         // way down in sight ends the trip as well.
         let clad = self.hero.ac <= 4 || self.martial();
-        // Where it is held up on the way down it goes to their end for something to dig with.
-        let last = if !self.digs() && self.held_up() { MINES } else { MINED };
+        // It goes to their end for something to dig with, but where their dwarves are its friends, and carry it off in peace, only
+        // when nothing else leads down.
+        let friends = matches!(self.hero.race, Race::Dwarf | Race::Gnome);
+        let last = if self.digs() || friends && !self.held_up() {
+            MINED
+        } else {
+            MINES
+        };
         let far = |(p, been): (&Place, &Been)| {
             let shut = been.dry >= 2 * DRY && self.dungeon.level(*p).is_some_and(|l| l.way(false).is_none());
             p.branch == Branch::Mines && (p.level > last || p.level == last && been.dry >= DRY || shut)
         };
-        self.digs() && clad || self.found.levels.iter().any(far)
+        // A Rogue that saw their stairs and no way to them went about two levels for 4,000 turns.
+        const VAIN: u8 = 12;
+        let way = self.dungeon.way_into(Branch::Mines).map(|(from, _)| from);
+        let barred = way.is_some_and(|from| self.been(from).dry > VAIN && !self.shut(from));
+        self.digs() && clad || barred || self.found.levels.iter().any(far)
     }
 
     /// Whether it is up to a depth: by its level, for which good armor stands in a little where it has the HP.
@@ -284,12 +302,16 @@ impl State {
         all.any(|p| p.branch == Branch::Doom && self.shut(*p))
     }
 
-    /// Whether it stands on such a level, with nothing left to try but another level in its place.
+    /// Whether it stands on such a level, with nothing left to try but another level in its place. Or on one it does not get off though
+    /// it holds a pick-axe, as in a shop whose keeper stands before a door that is locked.
     pub fn walled_in(&self) -> bool {
         const TRIED: u8 = 24;
+        const HELD: u8 = 40;
         let place = self.hero.place;
-        let here = place.branch == Branch::Doom && place.level < WAITS && self.shut(place);
-        here && self.been(place).dry >= TRIED && !self.digs() && (self.mined() || place.level > FAR)
+        let dry = self.been(place).dry;
+        let shut = dry >= TRIED && self.shut(place) && !self.digs() && (self.mined() || place.level > FAR);
+        let held = dry >= HELD && self.up_to(self.depth() + 1);
+        place.branch == Branch::Doom && place.level < WAITS && (shut || held)
     }
 
     /// Whether it is up to the Mines: by its level, or where it has nothing to dig with past a level that is shut.
@@ -349,7 +371,8 @@ impl State {
             }
             Branch::Mines if self.mined() => On::Back,
             Branch::Doom if self.for_mines() => On::Up,
-            Branch::Mines if done => On::Down,
+            Branch::Mines if done && (place.level < MINED || fit) => On::Down,
+            Branch::Mines if done => On::Camp,
             Branch::Sokoban => On::Back,
             Branch::Doom if done => {
                 let mines = level.and_then(|l| l.way_into(Branch::Mines)).or_else(|| {
@@ -364,7 +387,13 @@ impl State {
                 });
                 match mines {
                     Some(at) if self.mines() => On::Mines(at),
-                    _ if fit && (isle || self.digs()) && !returns && level.is_some_and(|l| l.digs_down()) => On::Dig,
+                    _ if fit
+                        && (isle || self.digs() && !self.clings())
+                        && !returns
+                        && level.is_some_and(|l| l.digs_down()) =>
+                    {
+                        On::Dig
+                    }
                     _ if fit && returns && level.is_none_or(|l| l.way(false).is_none()) => On::Camp,
                     _ if fit => On::Down,
                     _ => On::Camp,
@@ -528,7 +557,13 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         }
         On::Mines(at) => {
             mend(g, 80).await?;
-            take_stairs(g, at, false).await
+            match take_stairs(g, at, false).await {
+                Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) if g.state.been(place).dry.is_multiple_of(2) => {
+                    search(g).await
+                }
+                Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => stretch(g).await,
+                went => went,
+            }
         }
         On::Dig => {
             mend(g, 80).await?;
@@ -545,6 +580,12 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
                 return Ok(());
             }
             match dug {
+                // A keeper stands in his door over what it ate there too.
+                Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_)))
+                    if g.state.been(place).dry % 3 == 2 && loot::settle(g).await? =>
+                {
+                    stretch(g).await
+                }
                 Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => stretch(g).await,
                 dug => dug,
             }
