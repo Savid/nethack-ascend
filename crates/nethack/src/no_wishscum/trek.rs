@@ -1,6 +1,7 @@
 //! From one level of Gehennom to the next with found gear alone. Each level is crossed in copies first: a hero that beats all that comes
 //! dies there, and one that is seen to be cut off goes another way.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use super::{brawl, flee, loot, shape};
@@ -86,6 +87,8 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         tracing::debug!(view = %g.state.view.text, "after a crossing");
         match went {
             Ok(_) => {}
+            // A Knight in plate mail stood before the one gap for 365 crossings.
+            Err(Halt::Stopped(Stop::NoWay(_))) if pinched(&g.state) && loot::slim(g).await? => {}
             // A river of lava parts many a maze. The stairs up from the level below end on its other side, or a fall there does.
             Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && digs(&g.state) => {
                 tracing::info!("round by the level below");
@@ -111,6 +114,20 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         }
     }
     Ok(())
+}
+
+/// Whether it would come further with a pack light enough to squeeze between two corners of rock.
+fn pinched(s: &State) -> bool {
+    let Some(level) = s.level() else { return false };
+    let way = Way {
+        secrets: true,
+        ..s.way(&[])
+    };
+    let reached = |slim| {
+        let reach = Reach::new(level, s.hero.at, &Way { slim, ..way });
+        level.known().filter(|q| reach.cost(*q).is_some()).count()
+    };
+    !way.slim && reached(true) > reached(false)
 }
 
 impl State {
@@ -237,7 +254,13 @@ async fn clear(g: &mut Game) -> Result<bool, Halt> {
 
 /// Takes the way on that it stands on.
 async fn step_off(g: &mut Game, aim: Aim) -> Result<(), Halt> {
+    let (place, at) = (g.state.hero.place, g.state.hero.at);
     g.keys(if aim == Aim::Up { "<" } else { ">" }).await?;
+    let none = |m: &String| m.contains("can't go up here") || m.contains("can't go down here");
+    if g.state.view.messages.iter().any(none) {
+        Arc::make_mut(&mut g.state.dungeon).no_stairs(place, at);
+        return Ok(());
+    }
     // The gate out of the Valley asks.
     g.answer("sure you want to enter", "y").await.map(|_| ())
 }
@@ -269,7 +292,7 @@ async fn rest(g: &mut Game, barred: bool) -> Result<(), Halt> {
         }
     }
     let beside = g.state.foes_in(1).filter(|m| !g.state.spare(m)).count();
-    if !g.state.burrows() && beside > 0 && (barred || beside > 2 || g.state.hero.below(40)) {
+    if !g.state.burrows() && beside > 0 && (barred || beside > 2 && !g.state.presses_on() || g.state.hero.below(40)) {
         match brawl::out(g).await {
             Err(Halt::Stopped(_)) => {}
             done => done?,
@@ -283,7 +306,8 @@ fn digs(s: &State) -> bool {
         .pack
         .all()
         .any(|i| s.digs_with(i) || i.kind == Kind::WAN_DIGGING && i.spe > 0);
-    tool && s.level().is_some_and(Level::digs_down)
+    let hands = s.hero.form.is_none_or(Form::hands);
+    hands && tool && s.level().is_some_and(Level::digs_down)
 }
 
 /// The squares that lead on, by what was seen or by the maps of the levels that always look alike.

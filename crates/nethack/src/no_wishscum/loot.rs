@@ -12,7 +12,7 @@ use crate::map::route::Reach;
 use crate::moves::{SLIM, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::{Item, State, Worn};
+use crate::state::{Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 /// How far it goes for a thing.
@@ -486,7 +486,7 @@ async fn pay(g: &mut Game) -> Result<(), Halt> {
 
 /// Puts on what is better than what it wears. Says whether it did something.
 pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
-    if g.state.pressed(6) || g.state.hero.is(Conditions::BLIND) || g.state.burrows() {
+    if g.state.pressed(6) || g.state.hero.is(Conditions::BLIND) || !g.state.hero.form.is_none_or(Form::dresses) {
         return Ok(false);
     }
     const SLOTS: [Slot; 6] = [
@@ -936,6 +936,10 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
         idle && match i.kind.class() {
             // Its own weapon, laid by for the pick-axe.
             Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) => false,
+            // Off for a body that it does not fit, it goes on again: heroes let their mail fall in the Valley, and were sent back for it.
+            Class::Armor if i.kind.info().slot.is_some_and(|slot| s.pack.armor(slot).is_none()) => {
+                s.hero.form.is_none_or(Form::dresses) && s.hero.load > Load::Burdened
+            }
             Class::Weapon | Class::Armor | Class::Gem | Class::Spellbook | Class::Other => true,
             // They weigh 20 each, and few of those it never tried would help it now.
             Class::Potion => s.in_gehennom() && s.hero.load > Load::Burdened && i.kind.is_unknown(),
@@ -974,13 +978,24 @@ pub async fn slim(g: &mut Game) -> Result<bool, Halt> {
         let heavy = s.pack.items.iter().filter(spare).max_by_key(|i| i.weight());
         let had = s.pack.weight();
         let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, i.count))) else {
-            // The lightest thing it wears that is enough stays behind.
-            let worn =
-                |i: &&Item| i.on() && !i.cursed() && matches!(i.kind.info().slot, Some(Slot::Helm | Slot::Boots));
+            // The lightest thing it wears that is enough stays behind. In Gehennom no other way leads on, and what it goes on in is
+            // another body.
+            let below = s.in_gehennom();
+            let worn = |i: &&Item| {
+                let slot = i.kind.info().slot;
+                let off = matches!(slot, Some(Slot::Helm | Slot::Boots)) || below && slot == Some(Slot::Suit);
+                i.on() && !i.cursed() && off
+            };
             let enough = s.pack.items.iter().filter(worn).filter(|i| had - i.weight() <= SLIM);
-            let Some(l) = enough.min_by_key(|i| i.weight()).and_then(|i| i.letter) else {
+            let Some((l, suit)) = enough
+                .min_by_key(|i| i.weight())
+                .and_then(|i| Some((i.letter?, i.kind.info().slot == Some(Slot::Suit))))
+            else {
                 return Ok(false);
             };
+            if let Some(cloak) = s.pack.armor(Slot::Cloak).filter(|_| suit).and_then(|c| c.letter) {
+                g.keys(format!(r"T{cloak}\e")).await?;
+            }
             g.keys(format!(r"T{l}\e")).await?;
             g.keys(format!(r"d{l}\e")).await?;
             return Ok(g.state.pack.weight() <= SLIM);

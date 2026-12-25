@@ -401,7 +401,8 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         enhance(g).await?;
     }
     // The first wish comes before any fight at the chest.
-    let first = !g.state.found.wished && !g.state.view.engulfed && g.state.view.prompt.is_none();
+    let first =
+        (!g.state.found.wished || g.state.recharges()) && !g.state.view.engulfed && g.state.view.prompt.is_none();
     if first && wand::wish(g).await? {
         return Ok(());
     }
@@ -436,7 +437,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     // What comes is met where it stands: a set of long copies for each step of it takes ten times as long.
     let near = if deep || g.state.in_gehennom() { 1 } else { NEAR };
     // In rock it leaves them all behind.
-    let sieges = g.state.sieges() || g.state.burrows();
+    let sieges = g.state.sieges() || g.state.burrows() || g.state.presses_on();
     let beside = !sieges && g.state.foes_in(1).any(|m| !g.state.spare(m));
     // What is near and stays where it is, asleep or shut off, is let be for a while.
     let bides = g.state.hero.turn < g.state.found.waited + 20;
@@ -454,8 +455,8 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     }
     if shape::tune(g).await?
         || shape::forge(g).await?
-        || shape::grow(g).await?
         || wand::wish(g).await?
+        || shape::grow(g).await?
         || past::on(g).await?
         || castle::storm(g).await?
     {

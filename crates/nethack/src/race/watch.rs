@@ -355,9 +355,11 @@ impl State {
         if self.drained() && !self.in_branch(Branch::Planes) {
             return Some(format!("drained to XL {} of {}", h.xl, self.course.highest));
         }
-        // A nymph takes in a few turns what it took thousands to find. After the ritual a xorn bursts its armor and is better off for it.
+        // A nymph takes in a few turns what it took thousands to find. In Gehennom another body matters more, and some armor is left behind
+        // for a way on.
         const ROBBED: i64 = 5;
         if self.ruleset.finds_gear
+            && !self.in_gehennom()
             && !self.invoked()
             && self.wardrobe() + ROBBED <= self.course.clad
             && !self.pack.items.is_empty()
