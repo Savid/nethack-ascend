@@ -162,7 +162,7 @@ impl State {
     }
 
     /// Levels of experience in hundredths.
-    fn grown(&self) -> i64 {
+    pub fn grown(&self) -> i64 {
         let xl = self.hero.xl.max(1);
         let (low, high) = (ends(xl - 1), ends(xl));
         100 * i64::from(xl) + 100 * (self.experience() - low) / (high - low)

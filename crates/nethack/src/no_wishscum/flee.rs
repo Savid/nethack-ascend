@@ -98,6 +98,14 @@ pub async fn away(g: &mut Game) -> Result<bool, Halt> {
 /// Goes up the stairs, where only what stands beside it follows. Says whether it did.
 pub async fn up(g: &mut Game) -> Result<bool, Halt> {
     let from = g.state.hero.place;
+    // Out of a besieged Quest the portal is the way, and nobody follows through that but who stands beside it.
+    if from == Place::new(Branch::Quest, 1) {
+        let Some(portal) = g.state.portal_here() else {
+            return Ok(false);
+        };
+        dash(g, portal).await?;
+        return Ok(g.state.hero.place != from);
+    }
     let Some(up) = g.state.refuge().filter(|_| from.level > 1) else {
         return Ok(false);
     };
