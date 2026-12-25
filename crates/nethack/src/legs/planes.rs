@@ -44,8 +44,8 @@ const NEAR: u8 = 4;
 pub const PLANES: u32 = 4;
 
 pub const EARTH: i16 = -1;
-const AIR: i16 = -2;
-const FIRE: i16 = -3;
+pub const AIR: i16 = -2;
+pub const FIRE: i16 = -3;
 pub const WATER: i16 = -4;
 
 /// From Dlvl 1 or a plane to the Astral Plane, or over that to the offering.
@@ -323,7 +323,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         if plane == EARTH && bent && !open() && arm(g, &mut toolless, t.idle).await? {
             continue;
         }
-        if plane == EARTH && tunnel(g, to).await? {
+        if plane == EARTH && !g.state.burrows() && tunnel(g, to).await? {
             continue;
         }
         advance(g, to, g.state.way(&[]), t.idle).await?;
