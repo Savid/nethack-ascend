@@ -27,6 +27,11 @@ impl State {
         let steers = self.pack.ring(Kind::RIN_POLYMORPH_CONTROL);
         self.pack.find(wand).filter(|_| steers).and_then(|i| i.letter)
     }
+
+    /// Whether it goes through rock, where few come after it: it leaves what stands beside it and fights nothing.
+    pub fn burrows(&self) -> bool {
+        self.hero.form == Some(Form::Xorn)
+    }
 }
 
 /// Sees to the body it goes through Gehennom in, once it is in need of it. Says whether it changed.
@@ -41,7 +46,8 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // From Vlad's Tower on what comes at it comes in crowds, and a hero that changed among them had lost half its HP by then.
     let deep = s.pack.relics().candelabrum && !s.in_branch(Branch::Vlad) && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
     let bare = s.hero.form.is_none() && (s.pressed(6) || s.hero.below(60) || deep);
-    let due = s.in_gehennom() && (bare || s.hero.is(ILL));
+    // The Castle's soldiers are about it still when it has its wishes.
+    let due = (s.in_gehennom() || s.at_castle()) && (bare || s.hero.is(ILL));
     if due { turn(g, Form::Lich).await } else { Ok(false) }
 }
 

@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use crate::call::{Decision, Move, Why};
 use crate::data::{Kind, Species};
 use crate::geom::{Place, Spot, Square};
-use crate::kit::{Goal, Wish, XL};
+use crate::kit::{Goal, Wish};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::seen::Run;
@@ -211,9 +211,9 @@ impl Notes {
 }
 
 impl State {
-    /// Whether it is done with what is its own: strong, and with what the Castle holds.
+    /// Whether it has made what wishes the Castle's wand grants, whatever its level: in another body it grows on the way.
     pub fn grown_up(&self) -> bool {
-        [Goal::Wand, Goal::Xl].iter().all(|g| self.reached.contains(g))
+        self.reached.contains(&Goal::Wand) && !self.grants()
     }
 
     /// Whether it holds a wand that may grant a wish yet.
@@ -277,7 +277,6 @@ pub fn wish(s: &State) -> Option<Wish> {
     const SHIFTER: Wish = Wish::blessed(Kind::WAN_POLYMORPH);
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
     Some(match () {
-        _ if s.hero.xl < XL => wand::WRAITHS,
         // Another body takes a wand and a ring. Candles for the ritual lie in Vlad's Tower.
         _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 => SHIFTER,

@@ -26,7 +26,7 @@ use crate::proto::reply::Monster;
 use crate::proto::request::{STEPS, WAIT};
 use crate::push::{HANDS, gloves, held, lift_curses, lifts, step, unburden, uncurse};
 use crate::state::foes::RAY;
-use crate::state::{Artifact, Bless, Form, Item, Prop, State, Worn};
+use crate::state::{Artifact, Bless, Item, Prop, State, Worn};
 use crate::text::{Conditions, Hunger, Load, Said};
 
 /// The charges of its wand of digging that a hero with a pick keeps for the trees before a Ranger's leader and the rock of the Plane
@@ -123,7 +123,7 @@ impl State {
     pub fn way<'a>(&self, avoid: &'a [Square]) -> Way<'a> {
         Way {
             floats: self.hero.floats(),
-            phases: self.hero.form == Some(Form::Xorn),
+            phases: self.burrows(),
             resists: self.has(Prop::MagicResistance),
             mazes: self.ruleset.finds_gear,
             shy: self.ruleset.finds_gear,
@@ -518,6 +518,14 @@ pub async fn steady(g: &mut Game) -> Result<(), Halt> {
     done
 }
 
+/// A step out of the lava it is in. Says whether it took one.
+pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
+    match g.state.sinks() {
+        Some(out) => g.keys(format!("m{}", out.key())).await.map(|()| true),
+        None => Ok(false),
+    }
+}
+
 async fn settle(g: &mut Game) -> Result<(), Halt> {
     // Blind or stunned beside the Quest's nemesis, a line walked on under his blade.
     let mut cures = 4;
@@ -554,8 +562,7 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
             g.keys(format!("z{l}.")).await?;
             continue;
         }
-        if let Some(out) = g.state.sinks() {
-            g.keys(format!("m{}", out.key())).await?;
+        if climb(g).await? {
             continue;
         }
         // What it would drink is in the bag it cannot open.
@@ -841,7 +848,7 @@ impl State {
 
     /// Whether the hero is in lava. One that pulled itself to the edge no longer sinks, and is in it all the same: a Monk came to the
     /// edge three times, fought on there, and went under.
-    fn in_lava(&self) -> bool {
+    pub fn in_lava(&self) -> bool {
         self.hero.is(Conditions::IN_LAVA) || self.underfoot() == Terrain::Lava && !self.hero.floats()
     }
 

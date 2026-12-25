@@ -6,8 +6,8 @@ use std::time::Duration;
 use super::{castle, flee, loot, shots};
 use crate::copies::{Tried, Verdict};
 use crate::geom::{Branch, Dir, Place, Square};
-use crate::map::Terrain;
-use crate::moves::heal;
+use crate::map::{Level, Terrain};
+use crate::moves::{climb, heal};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::state::State;
@@ -26,11 +26,16 @@ impl State {
         let kills = self.kills.len().saturating_sub(from.kills.len()) as i64;
         let worn = |s: &State| 110 * i64::from(10 - s.hero.ac);
         let ill = h.polymorphed || h.is(Conditions::DEADLY) || h.is(Conditions::HELD) || h.is(Conditions::BLIND);
+        // Another body ends either, and little else does: one that Juiblex has swallowed is dead in some turns.
+        let lost = h.is(Conditions(Conditions::SICK.0 | Conditions::SLIMED.0)) && self.shifter().is_none();
+        // A lich burns slowly there, and fought on till it went under.
+        let lost = lost || self.in_lava();
         let raised = 400 * i64::from(h.xl) - 400 * i64::from(from.hero.xl);
         hp + 80 * kills + raised + worn(self) + 40 * self.edge() - self.risk() + if self.shut_out() { 100 } else { 0 }
             - self.wronged(from)
             - if hp < 250 { 400 } else { 0 }
             - if ill { 200 } else { 0 }
+            - if lost { 4000 } else { 0 }
     }
 }
 
@@ -145,6 +150,9 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
             c.keys("FjFj").await?;
             continue;
         }
+        if climb(c).await? {
+            continue;
+        }
         if c.state.hero.below(60) && index % 4 < 2 && shots::mend(c).await? {
             continue;
         }
@@ -222,7 +230,10 @@ pub async fn out(g: &mut Game) -> Result<(), Halt> {
         let kills = g.state.kills.len();
         if !loot::beg(g).await? && !on(g).await? {
             // No copy may look at the level below first, but where all of them died it is the better one.
-            let down = g.state.level().is_some_and(|l| l.digs_down()) && !g.state.view.engulfed;
+            // What lava is beside a hole runs into it.
+            let at = g.state.hero.at;
+            let dry = |l: &Level| l.digs_down() && !at.around().any(|(_, q)| l.terrain(q) == Terrain::Lava);
+            let down = g.state.level().is_some_and(dry) && !g.state.view.engulfed;
             if let Some(l) = g
                 .state
                 .digger()
