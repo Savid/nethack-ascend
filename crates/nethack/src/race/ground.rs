@@ -29,6 +29,10 @@ const SPENT: usize = 6;
 /// a mind flayer in 20 minutes, 21 a second.
 const HOPELESS: usize = 12;
 const SUDDEN: Duration = Duration::from_secs(3);
+/// Lines from one level that ended badly in a row and none any further on, after which a hero that finds its gear goes on from another. In 175
+/// long games lines that began on a level where none had failed yet came to 18 goals an hour, and those that began after twelve had to 2: that
+/// was a fifth of all the time played.
+const STUCK: usize = 12;
 /// What [`State::rank`] counts a want met in full.
 const WANT: i64 = 100;
 /// Dlvls of the climb worth a move, each being some 15 s of it.
@@ -61,6 +65,8 @@ pub struct Record<'a> {
     failed: BTreeMap<PointId, usize>,
     /// How many games from a moment ended as soon as they began, and how many badly. Each line that begins again keeps its moment anew.
     sudden: BTreeMap<(Place, i64), (usize, usize)>,
+    /// How many games in a row began on a level with so many goals, and ended badly no further on.
+    stuck: BTreeMap<(&'a str, usize), usize>,
     /// The points a game went on from to another goal.
     gained: BTreeSet<PointId>,
     /// How many seats play on with the Amulet taken at each turn.
@@ -117,6 +123,7 @@ impl<'a> Record<'a> {
             spent: BTreeMap::new(),
             failed: BTreeMap::new(),
             sudden: BTreeMap::new(),
+            stuck: BTreeMap::new(),
             gained: BTreeSet::new(),
             lines: BTreeMap::new(),
             live: BTreeMap::new(),
@@ -141,9 +148,20 @@ impl<'a> Record<'a> {
                     *soon += usize::from(failed && sudden);
                     *all += usize::from(failed);
                 }
-                let from = run.points.get(&point).map(|p| p.state.reached.len());
-                if matches!(g.end, Some(End::Won(_))) || from.is_some_and(|n| g.state.reached.len() > n) {
+                let from = run.points.get(&point).map(|p| &p.state);
+                let on = from.is_some_and(|p| g.state.reached.len() > p.reached.len());
+                if matches!(g.end, Some(End::Won(_))) || on {
                     r.gained.insert(point);
+                }
+                if let Some(p) = from {
+                    // Whom it kills where it stands takes it no further.
+                    let left = g.state.hero.place != p.hero.place && g.state.come() > p.come();
+                    let row = r.stuck.entry((level(p), p.reached.len())).or_default();
+                    *row = if on || left || g.state.hero.xl > p.hero.xl {
+                        0
+                    } else {
+                        *row + usize::from(failed)
+                    };
                 }
                 *r.live.entry(point).or_default() += usize::from(g.seated && g.stage != Stage::Ended);
             }
@@ -208,6 +226,12 @@ impl<'a> Record<'a> {
     fn hopeless(&self, s: &State) -> bool {
         let (soon, all) = self.sudden.get(&moment(s)).copied().unwrap_or_default();
         soon >= HOPELESS && 4 * soon > 3 * all
+    }
+
+    /// Whether line after line from its level comes to nothing.
+    fn stuck(&self, s: &State) -> bool {
+        let row = self.stuck.get(&(level(s), s.reached.len()));
+        s.ruleset.finds_gear && !level(s).is_empty() && row.is_some_and(|n| *n >= STUCK)
     }
 
     fn worth(&self, id: PointId, point: &Point<State>, due: Relics) -> Worth {
@@ -363,8 +387,10 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
     }
     let line = &ended.state;
     let trip = line.found.trip;
+    let leads = |p: &Point<State>| !record.hopeless(&p.state) && !record.stuck(&p.state);
     let (id, p) = record
-        .best(line, |id, p| trip::own(trip, id, p) && !record.hopeless(&p.state))
+        .best(line, |id, p| trip::own(trip, id, p) && leads(p))
+        .or_else(|| record.best(line, |_, p| leads(p)))
         .or_else(|| record.best(line, |_, _| true))?;
     let short = record.short(id, line, |_, _| true);
     let mut restore = record.begin(id, p, short);
