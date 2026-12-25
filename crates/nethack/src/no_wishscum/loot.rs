@@ -934,7 +934,10 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
     let meals = |i: &Item| quest && i.kind.class() == Class::Food && i.count > 2 && i.weight() > 40;
     let useless = |i: &&Item| {
         // The guard lets go of no smoky potion either, and a hero stood still asking to drop one.
-        let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i) && !i.smoky();
+        // A xorn has its armor off, and wants it back.
+        let bare = |slot| s.hero.form.is_some() && s.pack.armor(slot).is_none();
+        let laid_by = i.kind.info().slot.is_some_and(bare);
+        let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i) && !i.smoky() && !laid_by;
         // Its way through the Quest takes one tool to dig with and a meal or two.
         let second = i.kind.digs()
             && s.pack

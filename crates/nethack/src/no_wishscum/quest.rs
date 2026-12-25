@@ -284,6 +284,24 @@ impl State {
         !leads && (0..CELLS).map(Square::of_cell).filter(on).all(shut)
     }
 
+    /// The square that it is on its way to on this level.
+    fn heads_for(&self) -> Option<Square> {
+        match self.aim()? {
+            Aim::Down(to) | Aim::Up(to) | Aim::Leader(Some(to)) | Aim::Portal(Some(to)) | Aim::Nemesis(Some(to)) => {
+                Some(to)
+            }
+            _ => None,
+        }
+    }
+
+    /// The keys that put it down elsewhere on its level, where no known way leads on. The stairs of the Wizard's third level lie within five
+    /// walls, each with one hidden door (`Wiz-loca.lua`), and a Wizard with a wand of teleportation stood before the first till it starved.
+    fn blinks(&self) -> Option<String> {
+        let wand = |i: &crate::state::Item| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0;
+        let l = self.pack.find(wand)?.letter?;
+        self.parted(self.heads_for()?).then(|| format!("z{l}."))
+    }
+
     /// Whether no way leads to a square, by hidden doors or with the lightest pack.
     fn parted(&self, to: Square) -> bool {
         let way = Way {
@@ -296,11 +314,8 @@ impl State {
 
     /// Whether what it is after on this level lies behind a gap that its pack does not go through.
     fn squeezes(&self) -> bool {
-        let to = match self.aim() {
-            Some(
-                Aim::Down(to) | Aim::Up(to) | Aim::Leader(Some(to)) | Aim::Portal(Some(to)) | Aim::Nemesis(Some(to)),
-            ) => to,
-            _ => return false,
+        let Some(to) = self.heads_for() else {
+            return false;
         };
         // A boulder is pushed out of the way or dug through.
         let way = Way {
@@ -321,11 +336,8 @@ impl State {
         let Some(level) = self.level().filter(|l| !l.special.is_empty()) else {
             return false;
         };
-        let to = match self.aim() {
-            Some(
-                Aim::Down(to) | Aim::Up(to) | Aim::Leader(Some(to)) | Aim::Portal(Some(to)) | Aim::Nemesis(Some(to)),
-            ) => to,
-            _ => return false,
+        let Some(to) = self.heads_for() else {
+            return false;
         };
         // Water it cannot cross.
         let rock = Way {
@@ -348,11 +360,8 @@ impl State {
 
     /// Whether only one that flies comes to what it is after, as over the Healer's water and Lord Surtur's lava.
     pub(super) fn wants_wings(&self) -> bool {
-        let to = match self.aim() {
-            Some(
-                Aim::Down(to) | Aim::Up(to) | Aim::Leader(Some(to)) | Aim::Portal(Some(to)) | Aim::Nemesis(Some(to)),
-            ) => to,
-            _ => return false,
+        let Some(to) = self.heads_for() else {
+            return false;
         };
         let way = Way {
             secrets: true,
@@ -504,6 +513,16 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
             Err(Halt::Stopped(_)) => {}
             fought => return fought,
         }
+    }
+    // Its copies look for a way where they walk. A hidden one takes the search that finds the stairs elsewhere: an Archeologist with the
+    // Bell walked about below the stairs for 20,000 turns.
+    if matches!(aim, Aim::Look(_)) && g.state.found.slow >= 2 && !g.state.pressed(3) {
+        let known = g.state.mapped();
+        let searched = search(g).await;
+        if g.state.mapped() > known {
+            g.state.found.slow = 0;
+        }
+        return searched;
     }
     let from = g.state.clone();
     let long = LEG * u32::from(1 + g.state.found.slow);
@@ -759,6 +778,13 @@ async fn step(
     let crowd = spare && (beset > 0 && c.state.hero.below(60) || beset > 5);
     // Nor does one that gets nowhere for long fare better as it is.
     let due = near || crowd || spare && c.state.found.slow >= 2 || c.state.wants_wings();
+    if i % 4 == 3
+        && !near
+        && let Some(keys) = c.state.blinks()
+    {
+        c.keys(keys).await?;
+        return none;
+    }
     // Only through rock did the way up lead on from where a Rogue had the Bell, and there always was something behind the next wall.
     if bare && spare && i % 4 == 1 && !c.state.pressed(1) && c.state.wants_rock() && shape::turn(c, Form::Xorn).await? {
         return none;
