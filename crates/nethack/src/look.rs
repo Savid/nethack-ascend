@@ -16,7 +16,7 @@ use crate::legs::stock::dig;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Room, Terrain, TrapKind};
 use crate::moves::{fit_down, jump, leap, obtain, steerable, take_out, walk, walk_to, walk_until};
-use crate::no_wishscum::{ink, trek};
+use crate::no_wishscum::{ink, scribe, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -135,6 +135,11 @@ pub async fn map_told(g: &mut Game) -> bool {
     if g.state.in_gehennom() && !g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) {
         // One that comes to nothing is as none.
         let _ = ink::write(g, Kind::SCR_MAGIC_MAPPING).await;
+        for _ in 0..3 {
+            if !matches!(scribe::chart(g).await, Ok(true)) {
+                break;
+            }
+        }
     }
     if !g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) {
         return false;

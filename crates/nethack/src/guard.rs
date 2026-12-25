@@ -18,7 +18,7 @@ use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::push;
 use crate::state::foes::RAY;
-use crate::state::{Alignment, Artifact, Bless, Deed, Item, Prop, State, Worn};
+use crate::state::{Alignment, Artifact, Bless, Deed, Form, Item, Prop, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 /// Why a request is not sent. Its text says so in the log.
@@ -446,9 +446,14 @@ fn reads(s: &State, i: &Item) -> Option<Refusal> {
             jumps.then_some(Refusal::UncursesJumps)
         }
         K::SCR_TELEPORTATION if i.cursed() => {
-            let steered = s.has(Prop::TeleportControl) && !s.hero.is(Conditions::ASTRAY);
-            // Anywhere else may be better than here, but not out of Gehennom: a Ranger with the Bell threw herself out of the Valley 9 times.
-            let better = s.hurt() && !(s.ruleset.finds_gear && s.in_gehennom()) || s.ruleset.finds_gear && s.strands();
+            // A tengu says where it goes.
+            let steers = s.has(Prop::TeleportControl) || s.hero.form == Some(Form::Tengu);
+            let steered = steers && !s.hero.is(Conditions::ASTRAY);
+            // Anywhere else may be better than here, as past the hard floor of the Quest's third level, but not out of Gehennom: a Ranger with
+            // the Bell threw herself out of the Valley 9 times.
+            let quest = s.in_branch(Branch::Quest) && s.hero.place.level > 1;
+            let better = s.hurt() && !(s.ruleset.finds_gear && s.in_gehennom())
+                || s.ruleset.finds_gear && (s.strands() || quest);
             (!steered && !better).then_some(Refusal::JumpsUncontrolled)
         }
         K::SPE_BOOK_OF_THE_DEAD if !vibrates(s) => Some(Refusal::RelicEarly(i.name.clone())),

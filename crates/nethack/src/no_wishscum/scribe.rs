@@ -7,7 +7,7 @@ use super::live::shifted;
 use super::{ink, loot, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
-use crate::geom::Square;
+use crate::geom::{Branch, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::machine::Step;
@@ -18,7 +18,7 @@ use crate::text::Conditions;
 
 /// The blank scrolls it keeps to write on, or half of them where they are few, and the fewest that are worth a charge.
 const PAPER: u32 = 5;
-const LEAST: u32 = 3;
+const LEAST: u32 = 2;
 /// Sets of copies in vain, after which it goes on without.
 const VAIN: u8 = 3;
 const SETS: usize = 3;
@@ -119,6 +119,10 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     if bodies > 0 && paper >= keeps + LEAST && s.pack.count(Kind::SCR_CHARGING) < 2 && s.found.scribed < VAIN {
         return change(g, Kind::SCR_BLANK_PAPER, paper - keeps, Kind::SCR_CHARGING).await;
     }
+    if chart(g).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
     // A zap down is a hole at once, where a pick takes twenty turns for each floor of Gehennom.
     let bores = |i: &Item| i.kind == Kind::WAN_DIGGING && i.spe <= 0 && !i.name.contains("unpaid");
     let sinks = s.reached.contains(&Goal::Bell) && !s.invoked() && s.digger().is_none() && !(leap && s.bears_up());
@@ -165,6 +169,24 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     if up { curse(g).await } else { Ok(false) }
 }
 
+/// Makes a scroll of magic mapping of blank ones where it has no ink for that, once it is past Juiblex's water: copies read it on every
+/// level, and it is never spent. Of eight heroes without a marker five came to the depth of Vlad's stairs, and only one found them in five
+/// minutes; with one it was seven of eight. Says whether it did something.
+pub async fn chart(g: &mut Game) -> Result<bool, Halt> {
+    /// The last level that Juiblex's may be (`dungeon.lua`), and the most it lays down for it.
+    const SWAMP: u8 = 7;
+    const FEW: u32 = 4;
+    let s = &g.state;
+    let kind = Kind::SCR_MAGIC_MAPPING;
+    let deep = s.in_branch(Branch::Gehennom) && s.hero.place.level > SWAMP && !s.pack.relics().candelabrum;
+    let lacks = !s.pack.holds(kind) && !s.writes(kind) && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
+    let paper = s.blanks().min(FEW);
+    if g.copy || !deep || !lacks || paper == 0 || !s.brews() || s.found.charted >= VAIN {
+        return Ok(false);
+    }
+    change(g, Kind::SCR_BLANK_PAPER, paper, kind).await
+}
+
 /// Lays so many of a kind at its feet and changes them.
 async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, Halt> {
     let s = &g.state;
@@ -182,10 +204,10 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
         let turn = s.hero.turn;
         return g.keys(dir.key()).await.map(|()| g.state.hero.turn > turn);
     }
-    if to == Kind::SCR_CHARGING {
-        g.state.found.scribed += 1;
-    } else {
-        g.state.found.brewed += 1;
+    match to {
+        Kind::SCR_CHARGING => g.state.found.scribed += 1,
+        Kind::SCR_MAGIC_MAPPING => g.state.found.charted += 1,
+        _ => g.state.found.brewed += 1,
     }
     let mine = |i: &&Item| i.kind == from && (from != Kind::POT_WATER || i.water());
     let laid = n;
@@ -593,8 +615,9 @@ async fn zapped(c: &mut Game, had: &[(u32, u32)], to: Kind) -> Result<Made, Halt
 
 /// A copy's use of one, to see whether it is of that kind.
 async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
-    let (verb, told) = match kind.class() {
-        Class::Potion => ('q', "more experienced"),
+    let (verb, told) = match kind {
+        Kind::SCR_MAGIC_MAPPING => ('r', "A map coalesces in your mind"),
+        _ if kind.class() == Class::Potion => ('q', "more experienced"),
         _ => ('r', "This is a charging scroll"),
     };
     c.keys(format!("{verb}{l}")).await?;
