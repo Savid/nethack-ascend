@@ -63,6 +63,10 @@ pub struct Course {
     /// How many dice more its copies pass first, in a game restored among foes that would be on it by the time it had slipped itself.
     #[serde(default)]
     pub dice: u16,
+    /// Which of the games restored from one moment it is, for copies that come to other dice at the cost of a move or none: a body that names
+    /// nothing took the same wings from its first set each time, and died with them on the same turn.
+    #[serde(default)]
+    pub nth: u16,
     /// The furthest it stood, and when it got there, by the clock and by the game's turns.
     best: Vec<i64>,
     gained: Duration,
@@ -142,6 +146,7 @@ impl Course {
         Course {
             vary,
             dice: 0,
+            nth: 0,
             best: state.rank(),
             gained: now,
             gained_turn: state.hero.turn,
@@ -220,14 +225,21 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         (HURRIED, EVERY)
     };
     // One that stands on the Astral Plane may be stuck in the crowd there, and its seat would come back into that.
-    let again = since >= every && !after.at_special("astral");
+    let again = since >= every && (!after.at_special("astral") || after.course.offered.is_zero());
     // It is over each plane in a second or so.
-    let plane = arrived && after.ruleset.finds_gear && after.in_branch(Branch::Planes);
+    // Nor are wings won again so soon, where only a wand's last charge gave them.
+    let winged = after.hero.floats() && !before.hero.floats();
+    // Halfway over Water with its HP it has done the most of what is hard there.
+    let over = since >= Duration::from_secs(1)
+        && after.at_special("water")
+        && after.hero.hp * 5 >= after.hero.hp_max * 4
+        && after.foes_in(2).count() == 0;
+    let plane = (arrived || winged || over) && after.ruleset.finds_gear && after.in_branch(Branch::Planes);
     let due = goal.is_some() || plane || !stood && (arrived && since >= hurried || again);
     // A foe near makes a point no worse: it did as well as others in 14 races. A relic is kept in any
     // state but one past saving.
     if !(due && passed) || !(after.fit() || relic && after.dying().is_none()) {
-        if goal.is_some() {
+        if goal.is_some() || plane {
             // The first fit moment after it.
             after.course.offered = Duration::ZERO;
         }
