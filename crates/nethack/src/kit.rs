@@ -110,7 +110,7 @@ const LEVELS: Wish = Wish::stack(3, Bless::Blessed, K::POT_GAIN_LEVEL);
 const ALL: u32 = u32::MAX;
 
 /// What a line leaves the first levels with, beside its role's weapon. The first [`CORE`] are the kit goal.
-static MANIFEST: [Want; 42] = [
+static MANIFEST: [Want; 43] = [
     want(SMOKY, 1),
     want(MEALS, 1),
     want(PURE, 1),
@@ -146,6 +146,9 @@ static MANIFEST: [Want; 42] = [
     want(DETECTS, 3),
     want(CONFUSES, 3),
     want(RISES, 45),
+    // Nine or ten last a line that loses none, with three over at the vibrating square. Of 23 games that were lost or slow, 5 had none
+    // left at the square or sooner, and nothing goes down through the Wizard's levels but a scroll or a long walk.
+    want(JUMPS, 13),
     want(HEALING, 12),
     want(MEALS, 6),
     want(Wish::stack(3, Bless::Blessed, K::SCR_GENOCIDE), 4),
