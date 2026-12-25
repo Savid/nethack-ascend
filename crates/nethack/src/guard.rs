@@ -311,7 +311,9 @@ fn climbs(s: &State) -> Option<Refusal> {
 /// not with all three relics in Gehennom: two lines that went on down so at a third of their HP were lost.
 pub fn hurt_down(s: &State) -> bool {
     let relics = s.pack.relics().invoke() && s.in_gehennom() && !s.invoked();
-    s.hero.below(50) && (relics || !s.pressed(3))
+    // At Medusa's one that finds its gear has no rest to come: what flies, spits and swims there wore it down between two digs.
+    let restless = s.ruleset.finds_gear && s.level().is_some_and(|l| l.isles());
+    s.hero.below(50) && (relics || !s.pressed(3) && !restless)
 }
 
 /// A way down to `into`, whatever makes it.
@@ -439,7 +441,7 @@ fn reads(s: &State, i: &Item) -> Option<Refusal> {
         K::SCR_TELEPORTATION if i.cursed() => {
             let steered = s.has(Prop::TeleportControl) && !s.hero.is(Conditions::ASTRAY);
             // Anywhere else may be better than here.
-            (!steered && !s.hurt()).then_some(Refusal::JumpsUncontrolled)
+            (!steered && !s.hurt() && !(s.ruleset.finds_gear && s.strands())).then_some(Refusal::JumpsUncontrolled)
         }
         K::SPE_BOOK_OF_THE_DEAD if !vibrates(s) => Some(Refusal::RelicEarly(i.name.clone())),
         _ => None,
@@ -460,6 +462,8 @@ fn zaps(s: &State, i: &Item, aim: Option<Aim>) -> Option<Refusal> {
     let down = matches!(aim, Some(Aim::Down));
     match (i.kind, aim) {
         (K::WAN_WISHING, _) => None,
+        // The Castle's bridge is worth the turns it takes to wrest one more from these.
+        (K::WAN_STRIKING | K::WAN_OPENING, _) if i.spe == 0 && s.ruleset.finds_gear => None,
         (kind, _) if i.spe <= 0 && kind != K::WAN_DIGGING => Some(Refusal::EmptyWand(i.name.clone())),
         (K::WAN_DEATH, Some(Aim::At(d))) if foe(d).is_some_and(Monster::death_proof) => Some(Refusal::DeathProof(d)),
         (K::WAN_DEATH, Some(aim)) if last(K::WAN_DEATH, 3) && !s.pack.relics().amulet => {
