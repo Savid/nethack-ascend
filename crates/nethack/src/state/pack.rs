@@ -322,16 +322,7 @@ impl Pack {
             let gray = o.class() == Class::Gem && o.looks() == "gray" && o.art.is_none();
             let clings = gray && o.bless.is_some_and(|b| b < 0);
             let told = told.or(clings.then_some(Kind::LOADSTONE));
-            let left = |i: &Item| now.get(&i.id).copied().unwrap_or(0);
-            // A curse makes two stacks alike, and they join in the bag as some of one is taken out. A Valkyrie's 58 cursed potions of gain
-            // level were 45 then, with three that had been blessed. The 16 in her hand were none of hers, and she rose by none of them in 60 s.
-            let joined = |i: &Item| {
-                let others = self.all().filter(|y| y.id != i.id && y.same(o));
-                others.map(|y| y.count.saturating_sub(left(y))).sum::<u32>()
-            };
-            let split = |i: &&Item| i.same(o) && o.quan <= i.count && left(i) + o.quan <= i.count + joined(i);
-            // The rest of a stack that was split keeps its number.
-            let split = || self.all().filter(split).min_by_key(|i| left(i) == 0);
+            let split = |i: &&Item| i.same(o) && now.get(&i.id).copied().unwrap_or(0) + o.quan <= i.count;
             let old = self.all().chain(back).find(|i| i.id == o.n);
             // What comes as it is asked for is that, whatever its look was taken for. A scroll found in a chest was taken for a wish
             // that was still to come, and a Wizard then wished for scrolls of that look 60 times over and counted none.
@@ -361,7 +352,7 @@ impl Pack {
             {
                 return Held::found(blank);
             }
-            if let Some(old) = old.or_else(split) {
+            if let Some(old) = old.or_else(|| self.all().find(split)) {
                 granted.set(granted.get() || came.is_some());
                 return Held {
                     kind: came.map_or(told, kind).unwrap_or(old.kind),

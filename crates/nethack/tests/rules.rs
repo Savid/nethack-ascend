@@ -284,18 +284,6 @@ fn the_hero_knows_its_things_by_the_words_of_its_wishes() {
     let wand = [(1, gain, 1), (4, death, 1)];
     let (.., full) = step(r"blessed wand of death\r", true, &wand);
     assert_eq!(step("zeh", false, &wand).2, full - 1);
-    // The blessed ones were cursed unseen, and join the rest of the others as some of those are taken out.
-    for (rest, out) in [(4, 4), (6, 2)] {
-        let mut s = State::default();
-        s.may_have_done(&Request::answer("For what do you wish", r"5 cursed potions of gain level\r").json());
-        s.take(holds(&s, &[(1, gain, 5)]));
-        s.may_have_done(&Request::answer("For what do you wish", r"3 blessed potions of gain level\r").json());
-        s.take(holds(&s, &[(1, gain, 5), (2, gain, 3)]));
-        assert_eq!((counts(&s).0, counts(&s).1), (5, 3));
-        s.does(&Request::keys("m.").json());
-        s.take(holds(&s, &[(1, gain, rest), (3, gain, out)]));
-        assert_eq!(counts(&s).0, 8, "{out} taken out");
-    }
     // The gamble goes out with its wish, in one run.
     let mut s = State::default();
     let wish = Request::answer("For what do you wish", r"5 cursed potions of gain level\r");
