@@ -77,6 +77,9 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         if !falls || g.state.hero.below(50) || stood > 0 {
             rest(g, stood > 0).await?;
         }
+        if stood > 0 && lay_picks(g).await? {
+            continue;
+        }
         let blind = ways(&g.state, aim).is_empty() && !(aim == Aim::Down && digs(&g.state));
         if blind && !read {
             read = true;
@@ -139,6 +142,21 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         }
     }
     Ok(())
+}
+
+/// Lays down what it digs with in a shop, whose keeper stands in the door before it: a Knight who fell into one stood there for good. Says
+/// whether it did.
+async fn lay_picks(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let pick = s.pack.find(|i| i.kind.digs()).filter(|_| s.in_shop() && !s.pressed(1));
+    let Some(l) = pick.and_then(|i| i.letter) else {
+        return Ok(false);
+    };
+    match g.keys(format!(r"d{l}\e")).await {
+        Err(Halt::Refused(_)) => return Ok(false),
+        laid => laid?,
+    }
+    Ok(g.state.pack.letter(l).is_none())
 }
 
 /// Goes round by the level below, or by the one above where the floor is too hard: a fall lands anywhere. A few times for each level: a
@@ -289,9 +307,10 @@ async fn stroll(g: &mut Game, place: Place, aim: Aim) -> Result<bool, Halt> {
             Some(way) if way == here => step_off(g, aim).await,
             _ if bores => dig(g).await,
             Some(way) => {
+                let eyes = g.state.gazers();
                 let on_foot = Way {
                     secrets: true,
-                    ..g.state.way(&[])
+                    ..g.state.way(&eyes)
                 };
                 match advance(g, way, on_foot, idle).await {
                     Err(Halt::Stopped(Stop::NoWay(_))) if clear(g).await? => Ok(()),
@@ -487,9 +506,10 @@ fn stays(tried: Result<bool, Halt>) -> Result<bool, Halt> {
 
 /// The steps to a square by the way there is.
 fn far(s: &State, to: Square) -> u32 {
+    let eyes = s.gazers();
     let way = Way {
         secrets: true,
-        ..s.way(&[])
+        ..s.way(&eyes)
     };
     let cost = |way: &Way| s.level().and_then(|l| Reach::new(l, s.hero.at, way).cost(to));
     cost(&way).unwrap_or(UNSEEN)
@@ -572,7 +592,7 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
         // One in four beats what stands beside it while it is hale, and another zaps what it knows not at a crowd.
         if t.index % 4 == 1
             && !g.state.hero.below(50)
-            && let Some(dir) = beside(&g.state)
+            && let Some(dir) = beside(&g.state).filter(|d| !g.state.gazes(*d))
         {
             strike(g, dir, 2).await?;
             continue;
@@ -600,9 +620,10 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
         let Some(to) = way.or_else(|| g.state.brink(side, 1)) else {
             return Err(Stop::NoWay("a way on".to_owned()).into());
         };
+        let eyes = g.state.gazers();
         let on_foot = Way {
             secrets: true,
-            ..g.state.way(&[])
+            ..g.state.way(&eyes)
         };
         match advance(g, to, on_foot, t.idle).await {
             Err(Halt::Stopped(Stop::NoWay(_))) if clear(g).await? => {}
@@ -610,9 +631,10 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
                 let Some(next) = g.state.brink(to, 1).filter(|q| *q != at) else {
                     return Err(Stop::NoWay("a way on".to_owned()).into());
                 };
+                let eyes = g.state.gazers();
                 let on_foot = Way {
                     secrets: true,
-                    ..g.state.way(&[])
+                    ..g.state.way(&eyes)
                 };
                 advance(g, next, on_foot, t.idle).await?;
             }
