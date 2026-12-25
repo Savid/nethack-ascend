@@ -10,12 +10,12 @@ use super::live::shifted;
 use super::{ink, loot, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
-use crate::geom::Branch;
+use crate::geom::{Branch, Place};
 use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::machine::Step;
 use crate::play::{Game, Halt};
-use crate::state::{Bless, Form, State};
+use crate::state::{Bless, Form, Item, State};
 use crate::text::{Conditions, Load};
 
 /// What a confused hero reads when it lands somewhere else than it asked for, before it goes.
@@ -186,6 +186,105 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
     }
     tracing::info!(told, ?portal, from = from.level, to = g.state.hero.place.level, text = %g.state.progress().summary, said = ?g.state.view.messages, "a jump past Medusa's level");
     Ok(true)
+}
+
+/// Sees in copies whether a scroll that it holds is cursed: no other leaves the Valley. Says whether one is.
+async fn tell(g: &mut Game) -> Result<bool, Halt> {
+    const FEW: usize = 8;
+    let s = &g.state;
+    let sure = |i: &Item| i.cursed() || ["uncursed", "blessed"].iter().any(|w| i.name.contains(w));
+    let new = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !sure(i) && !s.found.plain.contains(&i.id);
+    let Some((id, l)) = s.pack.find(new).and_then(|i| Some((i.id, i.letter?))) else {
+        return Ok(false);
+    };
+    let from = s.hero.place;
+    let set = g.copies(FEW, "a scroll", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            match c.keys(format!("r{l}")).await {
+                Err(Halt::Refused(Refusal::Fishes)) => Ok(true),
+                read => read.map(|()| c.state.hero.place != from),
+            }
+        })
+    });
+    let mut stays = false;
+    let leaves = |t: &Tried<bool>| {
+        stays |= matches!(t.out, Ok(false));
+        if matches!(t.out, Ok(true)) {
+            Verdict::Take
+        } else {
+            Verdict::Never
+        }
+    };
+    let cursed = set.best(leaves).await.is_some();
+    tracing::info!(scroll = %l, cursed, "what a scroll of teleportation does in the Valley");
+    if cursed {
+        g.state.pack.learn(|i| {
+            if i.id == id {
+                i.bless = Bless::Cursed;
+            }
+        });
+    } else if stays {
+        g.state.found.plain.insert(id);
+    }
+    Ok(cursed)
+}
+
+/// Jumps down from the Valley by a scroll that is cursed. One in ten goes to one of the three levels below (`teleport.c`
+/// `random_teleport_level`), and that is a level nobody has seen, where it knows all that lie above. Says whether it went.
+pub async fn down(g: &mut Game) -> Result<bool, Halt> {
+    /// Vlad's Tower stands 8 levels below it at the least, for one that has the say.
+    const TOWER: i16 = 8;
+    let s = &g.state;
+    let castle = s.dungeon.special("castle").map_or(0, |p| p.level);
+    let known = |level| s.dungeon.level(Place::new(Branch::Doom, level)).is_some();
+    let knows = castle > 0 && (1..=castle).all(known);
+    let free = s.view.prompt.is_none() && !s.view.engulfed && s.hero.form.is_none_or(Form::hands);
+    // A tengu leaps down to Vlad's levels by the same scroll, once she sees again.
+    let leaps = s.chooses() && s.shifter().is_some() && s.found.dived != Some(s.hero.place);
+    if !knows || !free || leaps || g.copy || !s.at_special("valley") {
+        return Ok(false);
+    }
+    let Some(l) = s.jumper() else { return tell(g).await };
+    let (from, to) = (s.hero.place, s.depth() + TOWER);
+    let mut best = None;
+    for n in 0..SETS {
+        let set = g.copies_from(n * COPIES, COPIES, "a jump", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                c.state.found.dares = true;
+                match read(c, l, Some(to)).await {
+                    Err(Halt::Refused(Refusal::Fishes)) => Ok(c.brink.take()),
+                    read => read.map(|_| None),
+                }
+            })
+        });
+        // Copies never choose among levels that nobody has seen. The first that came to one is played, its last step undone, and the hero
+        // takes that step itself, as into a hole. No copy tells how deep that level is or what is on it, none is weighed against another, and
+        // no more are made because of where the first led.
+        let judge = |t: &Tried<Option<Step>>| {
+            let at = t.state.hero.place;
+            match &t.out {
+                Ok(Some(_)) => Verdict::Take,
+                Ok(None) if !t.died() && at.branch == from.branch && at.level > from.level => Verdict::Take,
+                _ => Verdict::Never,
+            }
+        };
+        if set.better(&mut best, judge).await {
+            break;
+        }
+    }
+    let Some((_, best)) = best else { return Ok(false) };
+    let mut log = best.log;
+    log.extend(best.out.ok().flatten());
+    g.state.found.dares = true;
+    let went = g.replay(log).await;
+    g.state.found.dares = false;
+    went?;
+    tracing::info!(copy = best.index, to = ?g.state.hero.place, hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a jump down from the Valley");
+    Ok(g.state.hero.place != from)
 }
 
 /// Goes straight to a level of the dungeon it is in, by its depth: a tengu says where a level teleport takes it, and is heard one time in

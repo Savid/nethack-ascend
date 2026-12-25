@@ -196,7 +196,7 @@ impl Keys<'_> {
         self.skip_count();
         let item = self.arg();
         let aimed = matches!(verb, Verb::Zap | Verb::Throw)
-            || verb == Verb::Apply && item.and_then(|l| s.pack.letter(l)).is_some_and(|i| i.kind.digs());
+            || verb == Verb::Apply && item.and_then(|l| s.pack.letter(l)).is_some_and(|i| i.kind.picks());
         Command::Use {
             verb,
             item,

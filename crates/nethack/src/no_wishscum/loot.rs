@@ -559,7 +559,10 @@ async fn pay(g: &mut Game) -> Result<(), Halt> {
 
 /// Puts on what is better than what it wears. Says whether it did something.
 pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
-    if g.state.pressed(6) || g.state.hero.is(Conditions::BLIND) || !g.state.hero.form.is_none_or(Form::dresses) {
+    // Another body than those it chooses wears nothing, and what a Ranger tried on in one counted as unfit from then on.
+    let dresses = (g.state.hero.form).map_or(!g.state.hero.polymorphed, Form::dresses);
+    // A Ranger in a pocket in the rock carried her shoes and her cloak past what she felt on the other side of it, at AC 10 till she died.
+    if g.state.met(6) || g.state.hero.is(Conditions::BLIND) || !dresses {
         return Ok(false);
     }
     const SLOTS: [Slot; 6] = [
@@ -602,6 +605,7 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     });
     let keys = shield.map(|l| format!(r"T{l}\e")).or(keys);
     let Some(keys) = keys else { return Ok(false) };
+    const TRIES: usize = 3;
     // What nobody knows to be free of a curse a copy puts on and takes off again.
     if !g.copy
         && let Some(l) = keys.strip_prefix('W').and_then(|k| k.chars().next())
@@ -613,11 +617,20 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
             let put = put.clone();
             Box::pin(async move {
                 c.copy = true;
-                c.keys(put).await?;
+                let on = |c: &Game| c.state.pack.letter(l).is_some_and(Item::on);
+                // What comes into view breaks either off, and it goes on from there.
+                for _ in 0..TRIES {
+                    if !on(c) {
+                        c.keys(put.clone()).await?;
+                    }
+                }
                 let better = c.state.hero.ac < ac;
-                c.keys(format!(r"T{l}\e")).await?;
-                let off = c.state.pack.letter(l).is_some_and(|i| !i.on());
-                Ok(better && off)
+                for _ in 0..TRIES {
+                    if on(c) {
+                        c.keys(format!(r"T{l}\e")).await?;
+                    }
+                }
+                Ok(better && !on(c))
             })
         });
         let fit = |t: &Tried<bool>| {
@@ -709,7 +722,7 @@ pub async fn try_out(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     }
     let blind = s.hero.is(Conditions::BLIND);
     // That is its way up to the Bell, and no way out of a fight.
-    let jump = s.jumper().filter(|_| s.strands());
+    let jump = s.jumper().filter(|_| s.strands() || s.in_gehennom());
     let fits = |i: &&Item| {
         let class = i.kind.class();
         let new = i.kind.is_unknown() || losing && i.kind == Kind::SCR_TELEPORTATION && i.letter != jump;
