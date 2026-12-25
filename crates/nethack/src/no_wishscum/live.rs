@@ -428,10 +428,21 @@ impl State {
 /// Gives a copy dice of its own.
 pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
     let i = i + 13 * usize::from(c.state.course.dice % 64);
-    if i > 0 && c.state.fidgets() && c.state.scrawl(i).is_none() {
-        dice::fidget(c, i).await?;
-    } else if i > 0 {
-        c.play(c.state.shifted(i, r"\e")).await?;
+    let mut left = i;
+    while left > 0 {
+        // A request holds no more, and a copy whose letters went beyond did nothing at all.
+        let n = if c.state.scrawl(1).is_some() {
+            left.min(dice::MOST / 2)
+        } else {
+            left
+        };
+        left -= n;
+        if c.state.fidgets() && c.state.scrawl(n).is_none() {
+            // In the rock it can but wait, a turn for each.
+            dice::fidget(c, n % 211).await?;
+        } else {
+            c.play(c.state.shifted(n, r"\e")).await?;
+        }
     }
     Ok(())
 }

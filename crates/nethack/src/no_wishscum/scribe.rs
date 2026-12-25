@@ -3,17 +3,22 @@
 //! that was its potions becomes potions of gain level. Cursed, each of those takes it up a level, with the Amulet too. Copies zap first
 //! and read or drink one of what came of it, and the hero zaps as the copy did that has what it wants.
 
+use std::collections::BTreeMap;
+
 use super::live::shifted;
-use super::{ink, shape};
+use super::{ink, loot, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
 use crate::geom::{Branch, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::machine::Step;
+use crate::map::Terrain;
+use crate::map::route::Reach;
+use crate::moves::walk;
 use crate::play::{Game, Halt};
 use crate::proto::Request;
-use crate::state::{Bless, Form, Item, State};
+use crate::state::{Bless, Form, Item, State, Worn};
 use crate::text::Conditions;
 
 /// The blank scrolls it keeps to write on, or half of them where they are few, and the fewest that are worth a charge.
@@ -273,6 +278,310 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
         learn(g, &made.letters, |i| i.kind = to);
     }
     tracing::info!(%to, count = made.count, same, said = ?g.state.view.messages, text = %g.state.progress().summary, "another pile");
+    Ok(true)
+}
+
+/// What a copy made of its old wands and tools: what each new one is, what they are worth, and how much of the log leads there.
+struct Arms {
+    kinds: Vec<(char, Kind, i16)>,
+    worth: i64,
+    steps: usize,
+}
+
+/// Makes arms out of wands and tools it needs no more, by one zap at all of them. Priests by the dozen stand between the stairs of the Sanctum
+/// and the Amulet: a horn sends them running, a ray of death or of sleep goes through them all, and with neither no hero got past them.
+/// Copies zap and try what comes of it. Says whether it did something.
+pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    const SETS: usize = 4;
+    /// A horn, four rays of sleep, or what calms a crowd.
+    const LEAST: i64 = 40;
+    /// The two scrolls that calm one together.
+    const GOOD: i64 = 120;
+    /// The piles it zaps for them.
+    const PILES: u8 = 2;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+    let able = shown && sees && !s.hero.floats() && s.hero.form.is_none_or(Form::hands);
+    // Before the ritual its scrolls are the way there, and lift the curses that spoil it.
+    let able = able && s.foes_in(1).count() < 2 && s.invoked();
+    if !able || s.found.piles >= PILES || s.soothes() || !s.chooses() {
+        return Ok(false);
+    }
+    let had = s.pack.charges(Kind::WAN_POLYMORPH);
+    if had < 3 {
+        let wand = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
+        if let Some(wand) = wand.filter(|_| s.charges()) {
+            shape::charge(g, wand).await?;
+        }
+        tracing::info!(had, now = g.state.pack.charges(Kind::WAN_POLYMORPH), said = ?g.state.view.messages, "a charge for new arms");
+        return Ok(g.state.pack.charges(Kind::WAN_POLYMORPH) > had);
+    }
+    if ink::write(g, Kind::SCR_TAMING).await? || calms(&g.state) && ink::write(g, Kind::SCR_CONFUSE_MONSTER).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
+    // What each of these does is worth more than what a zap may make of it.
+    let holes = s.pack.all().filter(|i| s.digs_with(i)).count();
+    let kept = |i: &Item| match i.kind {
+        Kind::WAN_POLYMORPH
+        | Kind::WAN_WISHING
+        | Kind::WAN_DEATH
+        | Kind::WAN_SLEEP
+        | Kind::WAN_COLD
+        | Kind::WAN_FIRE => true,
+        Kind::WAN_DIGGING | Kind::WAN_TELEPORTATION | Kind::WAN_LIGHTNING => i.spe != 0,
+        Kind::MAGIC_MARKER | Kind::UNICORN_HORN | Kind::CANDELABRUM_OF_INVOCATION | Kind::BELL_OF_OPENING => true,
+        k if k.digs() => holes < 2 && !s.invoked(),
+        Kind::SCR_TAMING | Kind::SCR_CONFUSE_MONSTER | Kind::SCR_CHARGING | Kind::SCR_GENOCIDE => true,
+        Kind::SCR_TELEPORTATION => i.cursed(),
+        _ => {
+            loot::plays(i) || i.candle() || !i.contents.is_empty() || i.name.contains("unpaid") || i.artifact.is_some()
+        }
+    };
+    let old = |i: &&Item| {
+        let stuck = i.cursed() && i.worn.has(Worn::WIELDED);
+        matches!(i.kind.class(), Class::Wand | Class::Tool | Class::Scroll) && !kept(i) && !stuck
+    };
+    let lays = s.pack.items.iter().filter(old).filter_map(|i| i.letter);
+    let lays: Vec<String> = lays.map(|l| format!("d{l}")).collect();
+    if lays.is_empty() {
+        return Ok(false);
+    }
+    let free = |q: Square| s.bare(q) && !s.found.things.contains_key(&(q.cell() as u16)) && s.monster_at(q).is_none();
+    let at = s.hero.at;
+    if !(s.bare(at) && !s.found.things.contains_key(&(at.cell() as u16))) {
+        // The stairs may lie in a corridor.
+        const FAR: u32 = 25;
+        let Some(level) = s.level() else { return Ok(false) };
+        let reach = Reach::new(level, at, &s.way(&[]));
+        let near = level.squares(Terrain::Floor).filter(|q| free(*q));
+        let near = near.filter_map(|q| Some((reach.cost(q)?, q)));
+        let Some((_, to)) = near.min().filter(|(cost, _)| *cost < FAR) else {
+            tracing::info!("no floor near for a pile");
+            return Ok(false);
+        };
+        let turn = s.hero.turn;
+        return match walk(g, to, "a place for a pile").await {
+            Err(Halt::Stopped(_)) => Ok(g.state.hero.turn > turn),
+            went => went.map(|()| true),
+        };
+    }
+    let had: Vec<u32> = s.pack.items.iter().map(|i| i.id).collect();
+    let horned = s.pack.find(loot::plays).is_some();
+    let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let mut judge = |t: &Tried<Option<Arms>>| {
+        let end = match &t.out {
+            Ok(Some(a)) => format!("{} {}", a.worth, t.died()),
+            Ok(None) => "no wand".to_owned(),
+            Err(Halt::Over(_)) => format!("Over {:?}", t.state.view.messages.last()),
+            Err(halt) => format!("{halt:?}").chars().take(80).collect(),
+        };
+        *ends.entry(end).or_default() += 1;
+        match &t.out {
+            Ok(Some(a)) if !t.died() && a.worth >= LEAST => Verdict::Worth(a.worth),
+            _ => Verdict::Never,
+        }
+    };
+    let mut best = None;
+    for n in 0..SETS {
+        let (lays, had) = (lays.clone(), had.clone());
+        let set = g.copies_from(n * COPIES, COPIES, "new arms", move |i, c| {
+            let (lays, had) = (lays.clone(), had.clone());
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                for keys in lays {
+                    let request = Request::keys(keys).json();
+                    c.replay(vec![Step { request, expect: None }]).await?;
+                }
+                let Some(wand) = c.state.shifter() else { return Ok(None) };
+                c.keys(format!("z{wand}>")).await?;
+                take_up(c).await?;
+                tried(c, &had, horned).await.map(Some)
+            })
+        });
+        set.better(&mut best, &mut judge).await;
+        if best.as_ref().is_some_and(|(worth, _)| *worth >= GOOD) {
+            break;
+        }
+    }
+    // Where every copy died it was no place for it.
+    g.state.found.piles += u8::from(ends.keys().any(|e| !e.starts_with("Over")));
+    let Some((arms, log)) = best.and_then(|(_, t)| Some((t.out.ok()??, t.log))) else {
+        tracing::info!(?ends, "no copy made arms");
+        return Ok(true);
+    };
+    let same = g.replay(log[..arms.steps].to_vec()).await?;
+    if same {
+        for (l, kind, rays) in &arms.kinds {
+            learn(g, &[*l], |i| (i.kind, i.spe) = (*kind, *rays));
+        }
+    }
+    tracing::info!(same, worth = arms.worth, kinds = ?arms.kinds, text = %g.state.progress().summary, "new arms");
+    Ok(true)
+}
+
+/// A copy tries all that is new in its pack: each wand at itself, as a lich, whom death does nothing.
+async fn tried(c: &mut Game, had: &[u32], horned: bool) -> Result<Arms, Halt> {
+    /// What it says as a ray strikes the hero, what wand that was, and what a charge of it is worth.
+    const RAYS: [(&str, Kind, i64); 5] = [
+        ("harmless beam", Kind::WAN_DEATH, 20),
+        ("leep", Kind::WAN_SLEEP, 10),
+        ("little chill", Kind::WAN_COLD, 3),
+        ("afire", Kind::WAN_FIRE, 3),
+        ("shock yourself", Kind::WAN_LIGHTNING, 2),
+    ];
+    const MOST: i16 = 8;
+    let mut arms = Arms {
+        kinds: Vec::new(),
+        worth: 0,
+        steps: c.log().len(),
+    };
+    let mut new: Vec<(char, Kind, bool, u32)> = c
+        .state
+        .pack
+        .items
+        .iter()
+        .filter(|i| !had.contains(&i.id))
+        .filter_map(|i| Some((i.letter?, i.kind, loot::plays(i), i.count)))
+        .collect();
+    // A scroll may do anything to who reads it.
+    new.sort_by_key(|(_, kind, ..)| kind.class() == Class::Scroll);
+    let (mut lich, mut dazes) = (false, c.state.pack.holds(Kind::SCR_CONFUSE_MONSTER));
+    let mut calm = 0;
+    for (l, kind, plays, count) in new {
+        let mut kind = kind;
+        if kind.class() == Class::Scroll {
+            if kind.is_unknown() {
+                lich = c.state.hero.form == Some(Form::Lich) || shape::turn(c, Form::Lich).await?;
+                if !lich || c.keys(format!("r{l}")).await.is_err() {
+                    continue;
+                }
+                const READS: [(&str, Kind); 4] = [
+                    ("othing interesting", Kind::SCR_TAMING),
+                    ("eighborhood", Kind::SCR_TAMING),
+                    ("feel confused", Kind::SCR_CONFUSE_MONSTER),
+                    ("This is a charging scroll", Kind::SCR_CHARGING),
+                ];
+                let said = |w: &str| c.state.view.messages.iter().any(|m| m.contains(w));
+                if let Some((_, k)) = READS.iter().find(|(w, _)| said(w)) {
+                    kind = *k;
+                    arms.kinds.push((l, kind, 0));
+                }
+                for _ in 0..3 {
+                    if c.state.view.prompt.is_some() || c.state.view.status.is_none() {
+                        c.keys(r"\e").await?;
+                    }
+                }
+            }
+            match kind {
+                Kind::SCR_TAMING => calm += i64::from(count),
+                Kind::SCR_CONFUSE_MONSTER => dazes = true,
+                Kind::SCR_CHARGING => arms.worth += 30 * i64::from(count),
+                _ => {}
+            }
+            continue;
+        }
+        if plays && !horned {
+            c.keys(format!("a{l}")).await?;
+            c.answer("Improvise", "y").await?;
+            let said = |w: &str| c.state.view.messages.iter().any(|m| m.contains(w));
+            if said("grave sound") || said("deafening row") {
+                arms.worth += 60;
+            }
+        } else if kind.class() == Class::Wand && (kind.is_unknown() || RAYS.iter().any(|(_, k, _)| *k == kind)) {
+            if !lich {
+                lich = c.state.hero.form == Some(Form::Lich) || shape::turn(c, Form::Lich).await?;
+            }
+            if !lich {
+                break;
+            }
+            // A zap at a pile leaves each wand the charges it had, and one had made two wands of sleep of empty ones.
+            let mut rays = 0;
+            while rays < MOST {
+                c.keys(format!("z{l}")).await?;
+                if !c.answer("In what direction", ".").await? {
+                    break;
+                }
+                let said = |w: &str| c.state.view.messages.iter().any(|m| m.contains(w));
+                let Some((_, k, _)) = RAYS.iter().find(|(w, ..)| said(w)) else {
+                    break;
+                };
+                (kind, rays) = (*k, rays + 1);
+            }
+            if rays > 0 || !kind.is_unknown() {
+                arms.kinds.push((l, kind, rays));
+            }
+            let each = RAYS.iter().find(|(_, k, _)| *k == kind).map_or(0, |(.., worth)| *worth);
+            arms.worth += each * i64::from(rays);
+        }
+    }
+    // Read in confusion one calms all within five squares that do not resist, and by itself those beside the hero alone.
+    let calms = 60 * calm.min(3) + 60 * calm.min(1) * i64::from(dazes);
+    arms.worth += calms + 20 * i64::from(dazes);
+    Ok(arms)
+}
+
+impl State {
+    /// Whether it holds the two scrolls that calm a crowd together.
+    pub fn soothes(&self) -> bool {
+        let holds = |k: Kind| self.pack.find(|i| i.kind == k && !i.cursed()).is_some();
+        holds(Kind::SCR_TAMING) && holds(Kind::SCR_CONFUSE_MONSTER)
+    }
+}
+
+/// Whether it holds a scroll that calms a crowd.
+fn calms(s: &State) -> bool {
+    s.pack.holds(Kind::SCR_TAMING)
+}
+
+/// Calms the crowd about it, the priests of the Sanctum too: a scroll of taming that is read in confusion makes peace with all within five
+/// squares that do not resist, through rock as well, and tames most that are no humans (`read.c` `seffect_taming`). Copies read for the best
+/// throw. Says whether it read.
+pub async fn calm(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    /// Those that make a scroll worth its while.
+    const CROWD: usize = 5;
+    let s = &g.state;
+    let letter = |k: Kind| s.pack.find(|i| i.kind == k && !i.cursed()).and_then(|i| i.letter);
+    let shown = s.view.prompt.is_none() && !s.view.engulfed && !s.hero.is(Conditions::BLIND);
+    let crowd = s.foes_in(5).count();
+    let (Some(taming), true) = (letter(Kind::SCR_TAMING), shown && crowd >= CROWD) else {
+        return Ok(false);
+    };
+    let dazer = letter(Kind::SCR_CONFUSE_MONSTER).filter(|_| !s.hero.is(Conditions::CONFUSED) && s.hero.form.is_some());
+    if dazer.is_none() && !s.hero.is(Conditions::CONFUSED) {
+        return Ok(false);
+    }
+    let set = g.copies(COPIES, "a crowd calmed", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            if let Some(l) = dazer {
+                c.keys(format!("r{l}")).await?;
+            }
+            c.keys(format!("r{taming}")).await
+        })
+    });
+    // A marilith's six arms cost more than a bat.
+    let harm = |s: &State| {
+        let hits = s
+            .foes_in(5)
+            .filter_map(|m| m.species)
+            .map(|m| 10 + i64::from(m.info().hit).min(60));
+        hits.sum::<i64>()
+    };
+    let judge = |t: &Tried<()>| match t.out {
+        Ok(()) if !t.died() => Verdict::Worth(i64::from(t.state.hero.hp) - harm(&t.state)),
+        _ => Verdict::Never,
+    };
+    let Some(best) = set.best(judge).await else {
+        return Ok(false);
+    };
+    g.replay(best.log).await?;
+    tracing::info!(crowd, left = g.state.foes_in(5).count(), foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a crowd calmed");
     Ok(true)
 }
 
