@@ -530,7 +530,7 @@ impl State {
     fn lulls(&self, dozes: bool) -> Option<(char, Dir, usize)> {
         const FAR: u8 = 8;
         const HIS: usize = 10;
-        let wand = |i: &crate::state::Item| i.kind == Kind::WAN_SLEEP && !i.name.contains(":0)");
+        let wand = |i: &crate::state::Item| i.kind == Kind::WAN_SLEEP && i.spe > 0;
         let l = self.pack.find(wand)?.letter?;
         let who = self.foe();
         let falls = |m: &&Monster| {
