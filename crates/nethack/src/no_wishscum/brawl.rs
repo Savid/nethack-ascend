@@ -12,7 +12,7 @@ use crate::moves::{climb, heal};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::State;
+use crate::state::{Form, State};
 use crate::text::Conditions;
 
 const COPIES: usize = 64;
@@ -374,6 +374,9 @@ pub async fn out(g: &mut Game) -> Result<(), Halt> {
     for _ in 0..12 {
         // Its own body is worn down as fast as the last one, and no copy of a fight takes another.
         if g.state.in_gehennom() && !g.copy && g.state.hero.form.is_none() && shape::shift(g).await? {
+            continue;
+        }
+        if !g.copy && g.state.eats_kin() && shape::turn(g, Form::Vampire).await? {
             continue;
         }
         let kills = g.state.kills.len();
