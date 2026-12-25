@@ -363,6 +363,10 @@ impl State {
         if self.ruleset.finds_gear && self.found.flights >= DRIVEN_OFF && self.reached.is_empty() {
             return Some("driven off a level again and again".to_owned());
         }
+        // Two of 13 games stood on such a level for minutes. From a save above it the game makes another.
+        if self.ruleset.finds_gear && self.walled_in() {
+            return Some("no way down from its level".to_owned());
+        }
         // Its seat is at the invocation from another point in seconds. In 14 races no line ever went back up to wish. The Bell's
         // last ring holds for five turns more, and a line that could read again in them is given up all the same: it is rare,
         // as the ritual is played in copies whole. A stack counts beside a throne too, which `buy` names first.
