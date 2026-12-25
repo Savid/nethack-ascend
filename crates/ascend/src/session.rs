@@ -15,6 +15,7 @@ use screen::request::{handle, parse_request};
 use screen::screen::View;
 use screen::types::{ExitCode, Reply};
 use serde::Deserialize;
+use serde_json::Value;
 
 use crate::eyes::{Eyes, Memory};
 use crate::game::Game;
@@ -206,6 +207,23 @@ impl Session {
             out: serde_json::to_vec(&reply).unwrap_or_default(),
             rows: told.rows,
             end: reply.facts.end.and_then(|end| end.death.or_else(|| killer(&end.lines))),
+        }
+    }
+
+    /// Has a game that stands where a copy's hero died go through the rest of its end, and `last`, which the copy answered, say it.
+    pub fn ends(&mut self, last: &mut Answer) {
+        const END: &str = "/facts/end";
+        if last.code != ExitCode::Over as i32 {
+            return;
+        }
+        let whole = self.call(r#"{"cmd":"look"}"#);
+        let read = |out: &[u8]| serde_json::from_slice::<Value>(out).ok();
+        if let (Some(mut said), Some(mut whole_said)) = (read(&last.out), read(&whole.out))
+            && let (Some(end), Some(all)) = (said.pointer_mut(END), whole_said.pointer_mut(END))
+        {
+            *end = all.take();
+            last.out = said.to_string().into_bytes();
+            last.end = whole.end;
         }
     }
 
