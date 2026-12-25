@@ -107,6 +107,10 @@ async fn read(g: &mut Game, l: char, to: Option<i16>) -> Result<bool, Halt> {
     /// Above Medusa's level in every game, and no higher than the Quest's portal ever is (`dungeon.lua`).
     const ABOVE: i16 = 11;
     g.keys(format!("r{l}")).await?;
+    // It asks what to call one that nobody knows by its look, and took the next scroll's letter for that name.
+    if g.state.view.prompt.as_deref().is_some_and(|p| !p.contains(ASKS)) {
+        g.keys(r"\e").await?;
+    }
     g.answer(ASKS, format!(r"{}\r", to.unwrap_or(ABOVE))).await
 }
 
@@ -198,18 +202,14 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
             return Ok(turned);
         }
     }
-    let reads = match (g.state.jumper(), g.state.pair()) {
-        (Some(l), _) => vec![l],
-        (None, Some(pair)) => pair.to_vec(),
-        (None, None) => return Ok(false),
-    };
     let (from, below) = (g.state.depth(), g.state.in_gehennom());
     let set = g.copies(COPIES, "a leap", move |i, c| {
-        let reads = reads.clone();
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
-            for l in reads {
+            // It may have come to its senses meanwhile.
+            let one = c.state.jumper().map(|l| vec![l]);
+            for l in one.or(c.state.pair().map(Vec::from)).unwrap_or_default() {
                 match read(c, l, Some(depth)).await {
                     // One that was beaten out of that body on the way has no say.
                     Err(Halt::Refused(Refusal::Fishes))
@@ -228,13 +228,17 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         })
     });
     let strays = |s: &State| s.view.messages.iter().any(|m| m.contains(STRAYS));
+    let mut last = String::new();
     let judge = |t: &Tried<(bool, Option<Step>)>| match t.out {
         Ok((true, Some(_))) => Verdict::Take,
         Ok((true, None)) if t.state.depth() != from && !strays(&t.state) => Verdict::Take,
-        _ => Verdict::Never,
+        _ => {
+            last = format!("{:?} {:?}", t.out, t.state.view.messages);
+            Verdict::Never
+        }
     };
     let Some(best) = set.best(judge).await else {
-        tracing::info!(depth, "no copy leapt");
+        tracing::info!(depth, last, "no copy leapt");
         return Ok(false);
     };
     let mut log = best.log;

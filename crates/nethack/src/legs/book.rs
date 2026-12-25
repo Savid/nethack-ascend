@@ -213,6 +213,7 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
         if shape::rouse(g, WIZARD).await? {
             Arc::make_mut(&mut g.state.dungeon).names(place, "wizard1");
             g.state.legs.book.drummed = Some(place);
+            shape::devour(g, WIZARD, BOOK).await?;
             return Ok(());
         }
     }

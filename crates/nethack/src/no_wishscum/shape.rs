@@ -282,6 +282,37 @@ pub async fn rouse(g: &mut Game, foe: Species) -> Result<bool, Halt> {
     Ok(g.state.sees(foe, u8::MAX))
 }
 
+/// Swallows one that stands about it for what he has, where a copy does: of the Wizard's 100 HP or more a mind flayer takes a third in a turn,
+/// and he is gone again before the rest. Says whether it has that.
+pub async fn devour(g: &mut Game, foe: Species, relic: Kind) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    if !g.state.chooses() || g.state.shifter().is_none() || !g.state.sees(foe, 4) {
+        return Ok(false);
+    }
+    let set = g.copies(COPIES, "a meal", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            swallow(c, foe, relic, i % 4 != 1).await
+        })
+    });
+    let judge = |t: &Tried<bool>| match t.out {
+        Ok(true) if !t.died() => Verdict::Worth(t.state.hero.hp.into()),
+        _ => Verdict::Never,
+    };
+    let Some(best) = set.best(judge).await else {
+        tracing::info!(foes = %g.state.about(), "no copy swallowed him");
+        return Ok(false);
+    };
+    g.replay(best.log).await?;
+    let has = g.state.pack.holds(relic);
+    if has {
+        g.state.slain(foe);
+    }
+    tracing::info!(copy = best.index, has, hp = g.state.hero.hp, said = ?g.state.view.messages, "swallowed him");
+    Ok(has)
+}
+
 async fn blast(c: &mut Game, foe: Species) -> Result<bool, Halt> {
     /// Each takes 10 points of energy.
     const BLASTS: usize = 12;
@@ -896,7 +927,7 @@ pub async fn wrest(g: &mut Game, form: Form) -> Result<(), Halt> {
     };
     let wand = |s: &State| s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
     refill(g).await?;
-    if !due(&g.state) || wand(&g.state).is_none() || !undress(g).await? {
+    if !due(&g.state) || wand(&g.state).is_none() || !form.dresses() && !undress(g).await? {
         return Ok(());
     }
     while let Some(l) = wand(&g.state).filter(|_| due(&g.state)) {
@@ -950,10 +981,10 @@ pub async fn swallow(c: &mut Game, foe: Species, relic: Kind, hasty: bool) -> Re
         }
         c.keys(r",.\r\e").await?;
         c.keys(dir.key()).await?;
-        let name = if relic == Kind::BELL_OF_OPENING {
-            "bell"
-        } else {
-            "candelabrum"
+        let name = match relic {
+            Kind::BELL_OF_OPENING => "bell",
+            Kind::SPE_BOOK_OF_THE_DEAD => "papyrus",
+            _ => "candelabrum",
         };
         pick_up(c, &[name]).await?;
         if c.state.pack.holds(relic) {

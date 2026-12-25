@@ -83,7 +83,7 @@ pub async fn write(g: &mut Game, kind: Kind) -> Result<bool, Halt> {
         // With bad Luck one that nobody has read is written 1 time in 570, whatever the ink.
         if said.iter().any(|m| m.contains("dry") || m.contains("dries out")) {
             g.state.found.dry = Some(costs(kind));
-        } else {
+        } else if said.iter().any(|m| m.contains("know how to write")) {
             g.state.found.unwritten.push(kind);
         }
         tracing::info!(%kind, ?said, "no copy wrote the scroll");
