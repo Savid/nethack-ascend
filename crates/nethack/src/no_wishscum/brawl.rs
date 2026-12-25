@@ -59,6 +59,21 @@ impl State {
 }
 
 impl State {
+    /// Whether it killed all who were near, where it stood, for a tenth of its HP at the most and with nothing lost.
+    fn cleared(&self, from: &State) -> bool {
+        let (h, was) = (&self.hero, &from.hero);
+        let whole = h.hp + h.hp_max / 10 >= was.hp && h.ac <= was.ac && h.conditions == was.conditions;
+        let holds = self.wardrobe() >= from.wardrobe() && self.gear() >= from.gear();
+        let bitten = h.lycanthrope && !was.lycanthrope;
+        self.kills.len() > from.kills.len()
+            && h.place == was.place
+            && !self.pressed(5)
+            && whole
+            && holds
+            && !bitten
+            && self.wronged(from) == 0
+    }
+
     /// The first step of the way to the nearest that may harm it.
     fn toward_foe(&self) -> Option<Dir> {
         let foes = self.foes_in(6).filter(|m| !self.spare(m));
@@ -125,6 +140,8 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         _ if t.died() || t.log.is_empty() => Verdict::Never,
         // One in which no time passed has all its HP, and has done nothing.
         _ if t.state.hero.turn == from.hero.turn && t.state.kills.len() == from.kills.len() => Verdict::Never,
+        // It could hardly come out better: whoever was near is dead, and that cost next to nothing.
+        _ if t.state.cleared(&from) => Verdict::Take,
         _ => Verdict::Worth(t.state.fares(&from)),
     };
     let Some(best) = set.within(LONGEST).best(judge).await else {
@@ -139,8 +156,11 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     if turns == 0 && killed == 0 {
         return Ok(false);
     }
+    let flights = g.state.found.flights;
     if killed == 0 && g.state.hero.place != from.hero.place {
-        g.state.found.fled = g.state.hero.turn;
+        (g.state.found.fled, g.state.found.flights) = (g.state.hero.turn, flights.saturating_add(1));
+    } else {
+        g.state.found.flights = flights.saturating_sub(killed as u8);
     }
     tracing::info!(worth, turns, killed, copy, hp = g.state.hero.hp, foes = %g.state.about(), "a brawl");
     tracing::debug!(?log, held = ?g.state.pack.wielded().map(|w| w.name.clone()), said = ?g.state.view.messages, "blows");
@@ -269,6 +289,74 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
         }
     }
     Ok(())
+}
+
+impl State {
+    /// The nearest that harms nobody who lets it be, as a mold or a floating eye, and that fills a corridor or a door.
+    fn cork(&self) -> Option<Square> {
+        const FAR: u8 = 10;
+        let level = self.level()?;
+        let narrow = |at: Square| at.around().filter(|(_, q)| level.open(*q)).count() <= 2;
+        let all = self.view.monsters.iter();
+        let still = all.filter(|m| m.hostile() && m.quiet() && m.glyph != '~' && !m.steals());
+        let near = still
+            .map(|m| m.at)
+            .filter(|at| at.dist(self.hero.at) <= FAR && narrow(*at));
+        near.min_by_key(|at| at.dist(self.hero.at))
+    }
+}
+
+/// Clears a way that such a one bars, by blows and by what it can throw, in copies: what a blow at it costs only a try tells. Says
+/// whether it did.
+pub async fn clear(g: &mut Game) -> Result<bool, Halt> {
+    const AGAIN: i64 = 50;
+    let from = g.state.clone();
+    let Some(at) = from.cork().filter(|_| from.hero.turn > from.found.cleared + AGAIN) else {
+        return Ok(false);
+    };
+    g.state.found.cleared = from.hero.turn;
+    let set = g.copies(COPIES / 2, "a way that is barred", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            super::live::shifted(c, i).await?;
+            let light = |k: &crate::state::Item| !k.on() && !k.worn.has(crate::state::Worn::WIELDED);
+            let all = c.state.pack.items.iter().filter(|k| light(k));
+            let throws: Vec<char> = all.filter_map(|k| k.letter).collect();
+            for n in 0..40 {
+                if c.state.view.prompt.is_some() {
+                    c.keys(r"\e").await?;
+                }
+                if c.state.monster_at(at).is_none() {
+                    break;
+                }
+                let (hero, boulders) = (c.state.hero.at, c.state.boulders());
+                let path = c
+                    .state
+                    .level()
+                    .and_then(|l| crate::map::route::route(l, hero, at, &c.state.way(&boulders)));
+                let Some((dir, first)) = path.and_then(|p| p.first().copied()) else {
+                    break;
+                };
+                let missile = throws.get((i + n) % throws.len().max(1)).filter(|_| i % 2 == 1);
+                match missile {
+                    _ if first != at => c.keys(dir.key()).await?,
+                    Some(l) => c.keys(format!("t{l}{}", dir.key())).await?,
+                    None => c.keys(format!("F{}", dir.key())).await?,
+                }
+            }
+            Ok(())
+        })
+    });
+    let judge = |t: &Tried<()>| match &t.out {
+        _ if t.died() || t.state.hero.below(40) => Verdict::Never,
+        _ if t.state.kills.len() == from.kills.len() => Verdict::Never,
+        _ => Verdict::Worth(t.state.fares(&from) + t.state.gear()),
+    };
+    let best = set.within(LONGEST).best(judge).await;
+    tracing::info!(cleared = best.is_some(), ?at, "a way that is barred");
+    let Some(best) = best else { return Ok(false) };
+    g.replay(best.log).await?;
+    Ok(true)
 }
 
 /// Fights while there is something to fight.

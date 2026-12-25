@@ -50,6 +50,9 @@ const STILL: Duration = Duration::from_secs(60);
 const TRIED: u8 = 2;
 const MOVES: u8 = 8;
 
+/// Flights up the stairs with nobody killed after which a hero does better on other dice.
+const DRIVEN_OFF: u8 = 8;
+
 /// What the run's rules note of a game. Times are since the run began.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Course {
@@ -270,6 +273,7 @@ impl State {
         // One that lives on what a god feeds it starves once that god is angry.
         let heard = !self.ruleset.finds_gear || !h.favor.angry && !h.lycanthrope;
         hale && heard
+            && self.found.flights < DRIVEN_OFF / 3
             && !self.drained()
             && feeds
             && h.hunger < Hunger::Weak
@@ -358,6 +362,14 @@ impl State {
         }
         if self.ruleset.finds_gear && h.lycanthrope && self.found.begged > 0 && h.turn < self.found.begged + 50 {
             return Some("bitten by a were, and no god cures it".to_owned());
+        }
+        // A werewolf at the foot of the stairs called wolves for as long as a Caveman came back down to them.
+        if self.ruleset.finds_gear && self.found.flights >= DRIVEN_OFF && self.reached.is_empty() {
+            return Some("driven off a level again and again".to_owned());
+        }
+        // Two of 13 games stood on such a level for minutes. From a save above it the game makes another.
+        if self.ruleset.finds_gear && self.walled_in() {
+            return Some("no way down from its level".to_owned());
         }
         // Its seat is at the invocation from another point in seconds. In 14 races no line ever went back up to wish. The Bell's
         // last ring holds for five turns more, and a line that could read again in them is given up all the same: it is rare,
