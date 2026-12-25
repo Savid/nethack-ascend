@@ -53,7 +53,7 @@ impl State {
 
 /// Dips scrolls that are of no use to it here into plain water, which leaves them blank (`potion.c` `dip_potion_ok`, `trap.c` `water_damage`).
 /// Says whether it has more to write on.
-async fn wash(g: &mut Game) -> Result<bool, Halt> {
+pub async fn wash(g: &mut Game) -> Result<bool, Halt> {
     const USED: [Kind; 7] = [
         Kind::SCR_BLANK_PAPER,
         Kind::SCR_CHARGING,
@@ -94,7 +94,8 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     }
     // What takes it past the mazes comes before all else, and then the minotaurs: a Caveman whose last paper told him the portals of the
     // Planes died of four of them.
-    let leap = g.state.pack.relics().candelabrum && !g.state.invoked();
+    let last = g.state.dungeon.vibrating() == Some(g.state.hero.place);
+    let leap = g.state.pack.relics().candelabrum && !g.state.invoked() && !last;
     if g.state.lacks_paper() && wash(g).await? {
         return Ok(true);
     }
@@ -145,7 +146,10 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     let lifts = lifts > 0;
     // The last paper is for a charge. Gold detection shows a confused reader the portals of the Planes.
     let spare = !leap || paper > 1 || s.charger().is_some();
+    let booked = s.pack.relics().book;
     let wants = [
+        // The liches and the Wizard curse the relics, and the ritual fails.
+        (Kind::SCR_REMOVE_CURSE, 1, booked && !s.invoked()),
         (Kind::SCR_MAGIC_MAPPING, 1, spare),
         (Kind::SCR_REMOVE_CURSE, 1, up && lifts),
         (Kind::SCR_CONFUSE_MONSTER, 2, up && lifts),

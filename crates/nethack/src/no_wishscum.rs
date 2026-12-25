@@ -14,7 +14,7 @@ pub mod live;
 pub mod loot;
 pub mod past;
 pub mod quest;
-mod scribe;
+pub mod scribe;
 pub mod shape;
 pub mod shots;
 pub mod tower;

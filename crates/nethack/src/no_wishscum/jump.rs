@@ -239,12 +239,13 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         Ok((true, Some(_))) => Verdict::Take,
         Ok((true, None)) if t.state.depth() != from && !strays(&t.state) => Verdict::Take,
         _ => {
-            last = format!("{:?} {:?}", t.out, t.state.view.messages);
+            last = format!("{:?} {:?} {:?}", t.out, t.state.view.answered, t.state.view.messages);
             Verdict::Never
         }
     };
     let Some(best) = set.best(judge).await else {
-        tracing::info!(depth, last, "no copy leapt");
+        let h = &g.state.hero;
+        tracing::info!(depth, last, load = ?h.load, weight = g.state.pack.weight(), most = g.state.reads_under(), view = %g.state.view.text, "no copy leapt");
         return Ok(false);
     };
     let mut log = best.log;
