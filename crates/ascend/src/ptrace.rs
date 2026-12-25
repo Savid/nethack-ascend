@@ -4,7 +4,7 @@
 #![allow(unsafe_code)]
 
 use std::ffi::CString;
-use std::io::{Error, Result};
+use std::io::{Error, ErrorKind, Result};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
@@ -431,22 +431,16 @@ fn ranges(pid: i32) -> Result<Vec<Range>> {
     Ok(maps.lines().filter_map(range).collect())
 }
 
-/// Copies memory of one process to the same place in another, a page only where the two differ.
-fn carry(from: i32, to: i32, range: &Range) -> Result<()> {
-    const PART: usize = 1 << 20;
+/// Writes whole pages into the memory of `to`, each only where it differs from what is there.
+fn carry(new: &[u8], to: i32, at: u64) -> Result<()> {
     const PAGE: usize = 4096;
-    let (mut new, mut old) = (vec![0; PART], vec![0; PART]);
-    let mut at = range.from;
-    while at < range.to {
-        let n = PART.min((range.to - at) as usize);
-        mem(from, at, &mut new[..n], false)?;
-        mem(to, at, &mut old[..n], false)?;
-        for page in (0..n).step_by(PAGE) {
-            if new[page..page + PAGE] != old[page..page + PAGE] {
-                mem(to, at + page as u64, &mut new[page..page + PAGE], true)?;
-            }
+    let mut old = vec![0; new.len()];
+    mem(to, at, &mut old, false)?;
+    for (i, page) in new.chunks(PAGE).enumerate() {
+        let from = i * PAGE;
+        if *page != old[from..from + PAGE] {
+            mem(to, at + from as u64, &mut page.to_vec(), true)?;
         }
-        at += n as u64;
     }
     Ok(())
 }
@@ -553,13 +547,22 @@ impl Origin {
     }
 
     /// Gives the held game the memory of `copy`, with `keys` in it, and how far it has read in its files: the registers it is to run on
-    /// from. What may well fail comes before anything of the game's own is changed.
+    /// from. All of the copy is read before anything of the game's own is changed: Linux ends a copy first where memory runs out. The
+    /// error `InvalidData` is of a game that was changed in part.
     fn takes(&self, copy: i32, keys: &[u8]) -> Result<Regs> {
         let winner = settled(copy)?;
         let at = typed(copy, winner.at, keys)?;
         let game = self.game();
         let pid = game.pid;
         let (new, old) = (ranges(copy)?, ranges(pid)?);
+        let read = |r: &Range| {
+            let mut bytes = vec![0; (r.to - r.from) as usize];
+            mem(copy, r.from, &mut bytes, false).map(|()| bytes)
+        };
+        let memory = new.iter().map(read).collect::<Result<Vec<_>>>()?;
+        let (mut vector, files) = (vectors(copy, None)?, held(copy)?);
+        // Whether it still lives matters no more.
+        let _ = winner.go();
         // A copy's heap is in parts: what it grew by since it was forked is a range of its own.
         let heap = |of: &[Range]| of.iter().filter(|r| r.heap).map(|r| r.to).max();
         if let (Some(new), true) = (heap(&new), heap(&new) != heap(&old)) {
@@ -576,17 +579,20 @@ impl Origin {
             let way = (libc::PROT_READ | libc::PROT_WRITE) as u64;
             game.map([more.from, more.to - more.from, way, flags])?;
         }
-        for range in &new {
-            let had = ranges(pid)?;
-            // The kernel grows a stack as it is touched, and a debugger's write does not touch it so.
-            let from = had
-                .iter()
-                .find(|r| r.stack && range.stack)
-                .map_or(range.from, |r| r.from.max(range.from));
-            carry(copy, pid, &Range { from, ..range.clone() })?;
-        }
-        vectors(pid, Some(&mut vectors(copy, None)?))?;
-        for file in held(copy)? {
+        let had = ranges(pid)?;
+        let mut write = || {
+            for (range, bytes) in new.iter().zip(&memory) {
+                // The kernel grows a stack as it is touched, and a debugger's write does not touch it so.
+                let from = had
+                    .iter()
+                    .find(|r| r.stack && range.stack)
+                    .map_or(range.from, |r| r.from.max(range.from));
+                carry(&bytes[(from - range.from) as usize..], pid, from)?;
+            }
+            vectors(pid, Some(&mut vector))
+        };
+        write().map_err(|e: Error| Error::new(ErrorKind::InvalidData, e))?;
+        for file in files {
             // One it has not open is one the game opens anew each time.
             let _ = game.call(libc::SYS_lseek, [file.fd as u64, file.pos, 0, 0]);
         }
@@ -596,7 +602,6 @@ impl Origin {
         {
             let _ = game.call(libc::SYS_munmap, [gone.from, gone.to - gone.from, 0, 0]);
         }
-        winner.go()?;
         Ok(at)
     }
 
