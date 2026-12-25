@@ -109,7 +109,7 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Goes straight to a square, past what stands beside it, and cuts down what stands in the way.
-async fn dash(g: &mut Game, to: Square) -> Result<bool, Halt> {
+pub async fn dash(g: &mut Game, to: Square) -> Result<bool, Halt> {
     let from = g.state.hero.place;
     for _ in 0..FAR {
         let s = &g.state;

@@ -6,6 +6,7 @@
 
 pub mod brawl;
 pub mod castle;
+pub mod delve;
 pub mod flee;
 pub mod live;
 pub mod loot;
