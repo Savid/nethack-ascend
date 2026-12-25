@@ -7,6 +7,7 @@ use super::{castle, flee, loot, shape, shots};
 use crate::copies::{Tried, Verdict};
 use crate::data::Species;
 use crate::geom::{Branch, Dir, Place, Square};
+use crate::map::route::route;
 use crate::map::{Level, Terrain};
 use crate::moves::{climb, heal};
 use crate::play::{Game, Halt, Stop};
@@ -301,17 +302,26 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
 }
 
 impl State {
-    /// The nearest that harms nobody who lets it be, as a mold or a floating eye, and that fills a corridor or a door.
+    /// The nearest that harms nobody who lets it be, as a mold or a floating eye, and that fills a corridor or a door, or stands where all
+    /// ways to the stairs lead. A Healer had 25 lines end before a floating eye that sat between two boulders at the only door.
     fn cork(&self) -> Option<Square> {
         const FAR: u8 = 10;
         let level = self.level()?;
         let narrow = |at: Square| at.around().filter(|(_, q)| level.open(*q)).count() <= 2;
         let all = self.view.monsters.iter();
         let still = all.filter(|m| m.hostile() && m.quiet() && m.glyph != '~' && !m.steals());
-        let near = still
-            .map(|m| m.at)
-            .filter(|at| at.dist(self.hero.at) <= FAR && narrow(*at));
-        near.min_by_key(|at| at.dist(self.hero.at))
+        let still: Vec<Square> = still.map(|m| m.at).collect();
+        let near = still.iter().filter(|at| at.dist(self.hero.at) <= FAR && narrow(**at));
+        let near = near.min_by_key(|at| at.dist(self.hero.at)).copied();
+        near.or_else(|| {
+            let (down, mut shut) = (level.way(false)?.at, self.boulders());
+            let path = route(level, self.hero.at, down, &self.way(&shut))?;
+            let on = path.iter().map(|p| p.1).find(|at| still.contains(at))?;
+            shut.extend(&still);
+            route(level, self.hero.at, down, &self.way(&shut))
+                .is_none()
+                .then_some(on)
+        })
     }
 }
 
@@ -342,7 +352,7 @@ pub async fn clear(g: &mut Game) -> Result<bool, Halt> {
                 let path = c
                     .state
                     .level()
-                    .and_then(|l| crate::map::route::route(l, hero, at, &c.state.way(&boulders)));
+                    .and_then(|l| route(l, hero, at, &c.state.way(&boulders)));
                 let Some((dir, first)) = path.and_then(|p| p.first().copied()) else {
                     break;
                 };
