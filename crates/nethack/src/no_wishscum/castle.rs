@@ -240,6 +240,13 @@ impl State {
         self.found.bridge.gone || self.found.bridge.down || self.opener().is_some()
     }
 
+    /// Whether it can let the bridge down. A broken one leaves a square of moat before the gate, which the army fills: of 8 real heroes
+    /// that broke it none had the wand in 5 minutes, and of 5 that let it down 4 did.
+    pub fn lowers(&self) -> bool {
+        let opening = |i: &Item| i.kind == Kind::WAN_OPENING && i.spe != 0;
+        self.found.bridge.down || self.pack.find(loot::plays).is_some() || self.pack.find(opening).is_some()
+    }
+
     /// How many are up and near, but for those that a wall keeps off the hero, and those it only senses.
     fn crowd(&self) -> usize {
         self.foes_in(8)

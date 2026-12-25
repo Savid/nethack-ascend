@@ -183,7 +183,7 @@ impl State {
     pub fn matches_castle(&self) -> bool {
         let deep = |(p, _): &(&Place, &Been)| p.branch == Branch::Doom && p.level >= WAITS;
         let waited: i64 = self.found.levels.iter().filter(deep).map(|(_, b)| b.turns).sum();
-        self.bound() && (self.opens() || waited > CAMPED / 2) || waited > 2 * CAMPED
+        self.bound() && (self.lowers() || waited > CAMPED / 2) || waited > 2 * CAMPED
     }
 
     /// Whether it is up to the way past Medusa.
@@ -203,7 +203,7 @@ impl State {
         const FROM: u8 = 12;
         let place = self.hero.place;
         let down = place.branch == Branch::Doom && place.level >= FROM;
-        down && self.digs() && self.bound() && self.opens() && !self.starves()
+        down && self.digs() && self.bound() && self.lowers() && !self.starves()
     }
 
     /// Whether it stands where it waits to be fit for the Castle: above Medusa's. Between her and the Castle most levels are mazes, with
