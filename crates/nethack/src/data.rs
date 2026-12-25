@@ -141,6 +141,11 @@ impl Kind {
         self == Kind::PICK_AXE
     }
 
+    /// Whether NetHack takes it to dig with, a dwarvish mattock too.
+    pub fn picks(self) -> bool {
+        self.digs() || self == Kind::DWARVISH_MATTOCK
+    }
+
     /// Whether a weapon takes both hands (`objects.h`): the polearms and five more.
     pub fn two_handed(self) -> bool {
         const NAMES: [&str; 17] = [
@@ -389,7 +394,7 @@ macro_rules! named {
 
 named!(Kind OBJECTS:
     KATANA LONG_SWORD SILVER_SABER BATTLE_AXE CRYSKNIFE DAGGER QUARTERSTAFF MACE BOW ORCISH_DAGGER MORNING_STAR WAR_HAMMER
-    CREDIT_CARD MIRROR
+    DWARVISH_MATTOCK CREDIT_CARD MIRROR
     SPLINT_MAIL GRAY_DRAGON_SCALE_MAIL SILVER_DRAGON_SCALE_MAIL GREEN_DRAGON_SCALE_MAIL
     BLACK_DRAGON_SCALE_MAIL
     CLOAK_OF_MAGIC_RESISTANCE CLOAK_OF_PROTECTION OILSKIN_CLOAK SHIELD_OF_REFLECTION

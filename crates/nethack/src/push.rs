@@ -168,7 +168,7 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     held.extend(s.view.monsters.iter().map(|m| m.at).filter(|m| *m != to));
     held.extend(s.boulders());
     let round = route(level, at, to, &Way { avoid: &held, ..cross });
-    let pick = letter(s, |i| i.kind.digs());
+    let pick = s.pick();
     // Out of a pocket by the pick, unless the hero has yet to float over what shuts it.
     let sinks = idle < 2 && !s.hero.floats() && s.pack.ring(Kind::RIN_LEVITATION);
     let digs = || {

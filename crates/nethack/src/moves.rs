@@ -174,8 +174,22 @@ impl State {
 
     /// Whether a cursed weapon sticks to its hand, which can then hold no pick-axe.
     pub fn clings(&self) -> bool {
-        let sticks = |i: &Item| i.cursed() && !i.kind.digs();
+        let sticks = |i: &Item| i.cursed() && !i.kind.digs() && !self.digs_with(i);
         self.pack.wielded().is_some_and(sticks)
+    }
+
+    /// The letter of what it digs with.
+    pub fn pick(&self) -> Option<char> {
+        self.pack.find(|i| self.swings(i))?.letter
+    }
+
+    /// Whether it would dig with that. A cursed bow in its hands keeps the pick out of them: a Monk tried it so for minutes.
+    fn swings(&self, i: &Item) -> bool {
+        if self.ruleset.finds_gear {
+            self.digs_with(i)
+        } else {
+            i.kind.digs()
+        }
     }
 
     /// Whether it digs with that: a cursed tool sticks to the hand, and is taken only by one that finds its gear and holds it already.
@@ -183,9 +197,12 @@ impl State {
         if !self.ruleset.finds_gear {
             return i.kind.digs() && !i.cursed();
         }
-        // Of two pick-axes the cursed one in its hand is the one that digs.
-        let held = self.pack.wielded().filter(|w| w.cursed());
-        i.kind.digs() && held.map_or(!i.cursed(), |w| w.id == i.id)
+        // Of two pick-axes the cursed one in its hand is the one that digs. So does a mattock that sticks there: a Ranger stood in a pocket
+        // below Vlad's Tower with hers, and was told line after line that she could not swing the pick-axe.
+        match self.pack.wielded().filter(|w| w.cursed()) {
+            Some(w) => w.id == i.id && i.kind.picks(),
+            None => i.kind.digs() && !i.cursed(),
+        }
     }
 
     /// Whether it flies over a hole, which it goes down only as if by stairs. One dug on beside its own hole till its wand was empty.
@@ -290,13 +307,11 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         let blocked = [&quiet[..], &stubborn, &boulders].concat();
         let level = g.state.level().ok_or_else(|| Stop::NoWay(what.to_owned()))?;
         let at = g.state.hero.at;
-        // A cursed bow in its hands keeps the pick out of them: a Monk tried it so for minutes.
-        let swings = |i: &Item| i.kind.digs() && (!g.state.ruleset.finds_gear || g.state.digs_with(i));
-        let pick = g.state.pack.find(swings).and_then(|i| i.letter);
+        let pick = g.state.pick();
         // Nor does one without hands. A worm with the Bell applied its pick to the rock round it till the hero starved.
         let hands = !g.state.ruleset.finds_gear || g.state.hero.form.is_none_or(Form::hands);
         let pick = pick.filter(|_| !g.state.clings() && hands);
-        let bagged = pick.is_none() && hands && !g.state.clings() && g.state.pack.all().any(swings);
+        let bagged = pick.is_none() && hands && !g.state.clings() && g.state.pack.all().any(|i| g.state.swings(i));
         // Not a wand in the Quest, where the guard refuses its zap at a wall: two walks, to Neferet and to the Dark One,
         // stood at "the Quest's walls do not dig" for 112 and 138 s.
         let digger = g.state.digger().filter(|_| hands);
@@ -1684,7 +1699,7 @@ pub async fn float_by_water(g: &mut Game) -> Result<(), Halt> {
 pub async fn float_to(g: &mut Game, to: Square) -> Result<(), Halt> {
     let s = &g.state;
     let boulders = s.boulders();
-    let tools = s.pack.all().any(|i| i.kind.digs());
+    let tools = s.pick().is_some() || s.pack.all().any(|i| i.kind.digs());
     let leads = |floats: bool, opens: bool| {
         let way = Way {
             floats,

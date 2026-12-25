@@ -555,7 +555,7 @@ fn digs_down(s: &State) -> Option<Refusal> {
 fn applies(s: &State, i: &Item, aim: Option<Aim>) -> Option<Refusal> {
     match i.kind {
         k if k.class() == Class::Wand => Some(Refusal::BreaksWand(i.name.clone())),
-        k if k.digs() && aim == Some(Aim::Down) => digs_down(s),
+        k if k.picks() && aim == Some(Aim::Down) => digs_down(s),
         // Each burns down, or loses a charge, before the square.
         K::BELL_OF_OPENING | K::CANDELABRUM_OF_INVOCATION if !vibrates(s) && !i.lit => {
             Some(Refusal::RelicEarly(i.name.clone()))
