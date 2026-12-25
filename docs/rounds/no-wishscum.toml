@@ -127,8 +127,8 @@ changed = """Heroes search where people fell, whose corpses hide bugles, pick-ax
 Mines. The first wish of the Castle's wand is for scrolls of charging, and Vlad is swallowed whole. In Gehennom an \
 empty wand of digging is zapped on until its last hole comes. \
 Heroes of 3dc6e7c are counted here too: they play the same up to the Valley."""
-heroes = 17
-reached = [16, 8, 16, 16, 16, 9, 2, 7, 1, 0]
+heroes = 27
+reached = [25, 14, 24, 24, 24, 13, 3, 9, 1, 0]
 playing = true
 stopped = "With the wand few came back up for the Bell. The first Candelabrum was lost to an older save."
 
@@ -138,6 +138,16 @@ date = 2026-12-25
 short = "a jump to the Quest"
 changed = """A hero with the wand jumps up to the Quest's own level, keeps its last wish through hunger and stays above Medusa till it has the Bell. \
 Any hero goes for the Bell once it can choose its body. A line goes on from what it won, hungry or not."""
+heroes = 8
+reached = [7, 5, 7, 6, 6, 4, 0, 1, 0, 0]
+playing = true
+
+[[version]]
+name = "0ef5a97"
+date = 2026-12-25
+short = "a magic marker"
+changed = """The first wish is for a magic marker. With it a hero writes scrolls of charging, of genocide against the minotaurs, and the two for the jump \
+up to its Quest. Every hero goes to the end of the Mines first, and straight down to the Castle with an instrument alone."""
 playing = true
 
 [[stretch]]
