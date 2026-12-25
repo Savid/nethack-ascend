@@ -352,6 +352,12 @@ impl State {
         if self.lost_relic() {
             return Some("the relic it hunts is lost".to_owned());
         }
+        // Poison takes HP for good. Heroes that had 19 of 79 left fought on beside the nemesis for minutes, with a point on the same
+        // level where they were whole.
+        let worn = 5 * h.hp_max < 3 * self.course.strongest && !h.polymorphed;
+        if !bought && deep && worn && !self.pack.relics().bell {
+            return Some(format!("worn down to {} HP at the most", h.hp_max));
+        }
         // A lich's curse doubles what the bag weighs. The hero then takes no step, and applies neither horn nor bag.
         if h.load == Load::Overloaded && !self.overborne() {
             return Some("a load it cannot move under".to_owned());
