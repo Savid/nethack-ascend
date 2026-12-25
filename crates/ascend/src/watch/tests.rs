@@ -27,7 +27,7 @@ pub fn plays(who: Option<Who>, stand: Stand, walked: &[(u8, u8)]) -> Event {
     let walked = walked.to_vec();
     Event::Played {
         who,
-        line: 1,
+        line: 0,
         stand,
         screen,
         keys: String::new(),
@@ -51,7 +51,7 @@ pub fn story(rules: &'static Ruleset) -> Story {
             set: 1,
             why: "climb",
             count: 5,
-            line: 1,
+            line: 0,
         },
     );
     story.take(0.3, plays(Some((1, 0)), stand(9, 9, (12, 10)), &[(11, 10), (12, 10)]));
@@ -356,6 +356,9 @@ fn colours_are_as_the_player_asked() {
         unicode: true,
     };
     assert!(!canvas.draw(None, plain).contains("38;"));
+    // A blank in it is one, however light its ground is.
+    let sky = Canvas::new(3, 1, ink::TEXT, Rgb(200, 220, 255));
+    assert!(!sky.draw(None, plain).contains('█'));
 }
 
 /// Nobody waits for the picture: with nobody to hear it and no room left, what is told is lost.

@@ -109,7 +109,7 @@ pub fn prizes(c: &mut Canvas, area: Area, story: &Story) {
         (Goal::Bell, "the bell", [&art::BELL_12, &art::BELL_8]),
         (
             Goal::Candelabrum,
-            "the candles",
+            "candelabrum",
             [&art::CANDELABRUM_12, &art::CANDELABRUM_8],
         ),
         (Goal::Book, "the book", [&art::BOOK_12, &art::BOOK_8]),

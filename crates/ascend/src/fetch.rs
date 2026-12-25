@@ -5,7 +5,6 @@ use std::fs::File;
 use std::io::{Error, ErrorKind, IsTerminal, Read, Result, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
@@ -29,7 +28,6 @@ const TOLD: &[&str] = if MAC {
 } else {
     &[]
 };
-const HOME_PAGE: &str = "https://www.nethack.org/";
 
 /// The built game's folder, file by file, in a program that `scripts/release` made.
 #[cfg(feature = "whole")]
@@ -67,7 +65,9 @@ fn named(version: [u32; 3]) -> String {
 pub fn home() -> Result<PathBuf> {
     let set = |name| std::env::var_os(name).map(PathBuf::from).filter(|p| p.is_absolute());
     let data = set("XDG_DATA_HOME").or_else(|| Some(set("HOME")?.join(".local/share")));
-    Ok(data.ok_or_else(|| Error::other("HOME is not set"))?.join("ascend"))
+    Ok(data
+        .ok_or_else(|| Error::other("HOME is not set to a folder"))?
+        .join("ascend"))
 }
 
 /// Whether the game that plays in this folder is one of those.
@@ -77,8 +77,20 @@ pub fn keeps(play: &Path) -> bool {
         .is_ok_and(|home| play.starts_with(home))
 }
 
-/// Names that NetHack takes for no player's, and asks for another.
-const NOBODY: [&str; 7] = ["", "play", "player", "game", "games", "nethack", "nethacker"];
+/// Names that NetHack takes for no player's (`GENERICUSERS` in its `sysconf`), and asks for another.
+const NOBODY: [&str; 8] = [
+    "",
+    "play",
+    "player",
+    "game",
+    "games",
+    "nethack",
+    "nethacker",
+    "ec2-user",
+];
+
+/// Who plays where the player's own name can't.
+const OWN_NAME: &str = "ascend";
 
 /// The library that has a game copy itself, where the system lets nobody else do that.
 #[cfg(target_os = "macos")]
@@ -88,16 +100,53 @@ pub const COPIES: &str = "copies.dylib";
 pub fn place() -> Result<PathBuf> {
     let home = home()?;
     let play = home.join(format!("nethack-{}", named(VERSION)));
-    std::fs::create_dir_all(&home)?;
+    let at = |e: Error| {
+        Error::new(
+            e.kind(),
+            format!(
+                "NetHack is kept in {}: {e}. XDG_DATA_HOME may name another folder",
+                home.display()
+            ),
+        )
+    };
+    std::fs::create_dir_all(&home).map_err(at)?;
     // Another may be at it in another terminal.
-    let lock = File::create(home.join("lock"))?;
+    let lock = File::create(home.join("lock")).map_err(at)?;
     lock.lock()?;
     if !BUILT.is_empty() {
-        unpack(&play)?;
-    } else if !play.join("nethack").exists() {
-        build(&home, &play)?;
+        unpack(&play).map_err(at)?;
+    } else {
+        if !play.join("nethack").exists() {
+            build(&home, &play)?;
+        }
+        #[cfg(target_os = "macos")]
+        library(&play)?;
     }
     Ok(play)
+}
+
+/// Makes the library that a game copies itself with, unless the one that is there was made of the same source, which lies beside it.
+#[cfg(target_os = "macos")]
+fn library(play: &Path) -> Result<()> {
+    const SOURCE: &[u8] = include_bytes!("system/copies.c");
+    let (at, made_of, new) = (play.join(COPIES), play.join("copies.c"), play.join("new"));
+    if at.exists() && std::fs::read(&made_of).is_ok_and(|was| was == SOURCE) {
+        return Ok(());
+    }
+    let mut cc = Command::new("cc")
+        .args(["-O2", "-dynamiclib", "-x", "c", "-", "-o"])
+        .arg(&new)
+        .stdin(Stdio::piped())
+        .spawn()?;
+    if let Some(mut to) = cc.stdin.take() {
+        to.write_all(SOURCE)?;
+    }
+    if !cc.wait()?.success() {
+        return Err(Error::other(format!("{COPIES} did not build")));
+    }
+    // A game that runs keeps the one it was started with.
+    std::fs::rename(&new, &at)?;
+    std::fs::write(made_of, SOURCE)
 }
 
 /// How the game is started, which is put in its place where it is not yet. Who the hero is is the player's to `pick`, or else the
@@ -119,13 +168,21 @@ pub fn game(pick: bool) -> Result<Command> {
     if terminals.exists() || MAC {
         game.env("TERM", TERMINAL);
     }
-    let mut file = std::ffi::OsString::from("--nethackrc=");
-    file.push(&options);
-    game.arg(file).env("NETHACKOPTIONS", "!legacy,!tutorial");
+    // By its way from there: NetHack takes no name of 100 letters.
+    game.arg("--nethackrc=../options")
+        .env("NETHACKOPTIONS", "!legacy,!tutorial");
     let name = ["USER", "LOGNAME"].iter().find_map(|n| std::env::var(n).ok());
-    let name = name.unwrap_or_default();
-    if NOBODY.contains(&&*name) || !pick && saved(&play, &name) {
-        game.env("USER", "ascend");
+    let mut name = name.unwrap_or_default();
+    // NetHack takes no more of it.
+    name.truncate(name.floor_char_boundary(31));
+    if NOBODY.contains(&&*name) || !pick && !saves(&play, &name).is_empty() {
+        game.env("USER", OWN_NAME);
+    }
+    if !pick {
+        // A terminal that is closed as a game begins leaves a save, which may be cut short. NetHack would ask about that for ever.
+        for save in saves(&play, OWN_NAME) {
+            std::fs::remove_file(save)?;
+        }
     }
     if std::env::var_os("MAIL").is_none() {
         // It looks for its player's own else, and dies where the system's list of users is not a plain file.
@@ -139,13 +196,19 @@ pub fn game(pick: bool) -> Result<Command> {
     Ok(game)
 }
 
-/// Whether a game of `name`'s is saved there, which NetHack would go on with in place of a new one.
-fn saved(play: &Path, name: &str) -> bool {
+/// The saved games of `name`'s there, which NetHack would go on with in place of a new one.
+fn saves(play: &Path, name: &str) -> Vec<PathBuf> {
     // SAFETY: it takes nothing and cannot fail.
     #[allow(unsafe_code)]
-    let own = format!("{}{name}", unsafe { libc::getuid() });
-    let mut saves = std::fs::read_dir(play.join("save")).into_iter().flatten().flatten();
-    saves.any(|e| e.file_name().to_string_lossy().starts_with(&own))
+    let own = format!("{}{name}", unsafe { libc::getuid() }).replace(['.', '/', ' ', ','], "_");
+    let saves = std::fs::read_dir(play.join("save")).into_iter().flatten().flatten();
+    // One that is packed, or was found broken, has an ending.
+    let its = |file: &str| {
+        file.strip_prefix(&own)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    };
+    let its = saves.filter(|e| its(&e.file_name().to_string_lossy()));
+    its.map(|e| e.path()).collect()
 }
 
 /// Puts the built game that this program holds in the folder `play`, or what of it is not there or is another's.
@@ -167,6 +230,8 @@ fn unpack(play: &Path) -> Result<()> {
             PermissionsExt::from_mode(if *name == "nethack" { 0o755 } else { 0o644 }),
         )?;
         std::fs::rename(&new, &at)?;
+        // The library may no longer be the one that was made of this.
+        let _ = std::fs::remove_file(play.join("copies.c"));
     }
     Ok(())
 }
@@ -189,12 +254,7 @@ fn build(home: &Path, play: &Path) -> Result<()> {
     let source = busy(&format!("Fetching NetHack {version} from nethack.org"), || {
         fetch(SOURCE, Duration::from_secs(600))
     })?;
-    let sum: String = Sha256::digest(&source).iter().map(|b| format!("{b:02x}")).collect();
-    if sum != SUM {
-        return Err(Error::other(format!(
-            "{SOURCE} is not what its makers released: its SHA-256 is {sum}, not {SUM}. Nothing was unpacked"
-        )));
-    }
+    genuine(&source)?;
     let log = home.join("build.log");
     let out = File::create(&log)?;
     let run = |what: &str, args: &[&str], dir: &Path, input: Option<&[u8]>| -> Result<()> {
@@ -239,12 +299,6 @@ fn build(home: &Path, play: &Path) -> Result<()> {
         }
         let place = format!("HACKDIR={}", made.display());
         run("make", &[&[&*place, "install"], TOLD].concat(), &tree, None)?;
-        #[cfg(target_os = "macos")]
-        {
-            let copies = made.join(COPIES).display().to_string();
-            let args = ["-O2", "-dynamiclib", "-x", "c", "-", "-o", &copies];
-            run("cc", &args, &work, Some(include_bytes!("system/copies.c")))?;
-        }
         Ok::<_, Error>(())
     })?;
     std::fs::rename(&made, play)?;
@@ -252,6 +306,17 @@ fn build(home: &Path, play: &Path) -> Result<()> {
     std::fs::remove_file(&log)?;
     println!("NetHack {version} is in {}", play.display());
     Ok(())
+}
+
+/// Whether that is what the game's makers released.
+fn genuine(source: &[u8]) -> Result<()> {
+    let sum: String = Sha256::digest(source).iter().map(|b| format!("{b:02x}")).collect();
+    if sum == SUM {
+        return Ok(());
+    }
+    Err(Error::other(format!(
+        "{SOURCE} is not what its makers released: its SHA-256 is {sum}, not {SUM}. Nothing was unpacked"
+    )))
 }
 
 /// Whether the machine has what NetHack is built with, or else what to install.
@@ -352,25 +417,12 @@ where
     })
 }
 
-/// Asks beside the game whether its makers have a newer one out, which is told of once that is known.
-pub fn newer() -> Receiver<String> {
-    let (tell, told) = channel();
-    std::thread::spawn(move || {
-        let page = fetch(HOME_PAGE, Duration::from_secs(20)).unwrap_or_default();
-        if let Some(out) = version(&String::from_utf8_lossy(&page)).filter(|v| *v > VERSION) {
-            let _ = tell.send(format!(
-                "NetHack {} is out. This ascend was tried on none newer than {}, so that is what it plays. A newer ascend may know it",
-                named(out),
-                named(VERSION)
-            ));
-        }
-    });
-    told
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// The version that NetHack's home page is titled with: `<title>NetHack 5.0.1: NetHack Home Page</title>`.
-fn version(page: &str) -> Option<[u32; 3]> {
-    let (_, title) = page.split_once("<title>NetHack ")?;
-    let numbers = title.split_once(':')?.0.split('.').map(|n| n.trim().parse().ok());
-    numbers.collect::<Option<Vec<u32>>>()?.try_into().ok()
+    #[test]
+    fn another_archive_is_not_unpacked() {
+        assert!(genuine(b"another").is_err());
+    }
 }

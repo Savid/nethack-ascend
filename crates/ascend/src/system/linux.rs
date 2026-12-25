@@ -3,7 +3,7 @@
 
 use std::ffi::{CString, OsString};
 use std::fs::{File, OpenOptions};
-use std::io::{Error, Result};
+use std::io::{Error, ErrorKind, Result};
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
@@ -26,6 +26,9 @@ use crate::sys;
 pub fn folder(pid: i32) -> Result<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/cwd"))
 }
+
+/// The folder `pid` is in, which is the same: a NetHack that writes elsewhere runs as another group on Linux.
+pub use folder as stands;
 
 /// What `pid` reads its keys from.
 pub fn terminal(pid: i32) -> Result<PathBuf> {
@@ -54,6 +57,31 @@ pub fn readies(game: &mut Command, who: u64, end: Option<i32>) -> Result<()> {
 pub fn ends_with(_: u32) {
     // SAFETY: it takes plain values.
     unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGINT) };
+}
+
+/// Has the copies that end come to this process, which started the game they are made of, and waits for them. The first process of a
+/// container may wait for nobody: they would pile up there by the thousand, till no more could be made. The game may be one that the
+/// process `started` started in its turn.
+pub fn buries(game: i32, started: i32) {
+    let me = std::process::id() as i32;
+    // SAFETY: it takes plain values.
+    unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) };
+    std::thread::spawn(move || {
+        loop {
+            let ended = |pid: &i32| {
+                *pid != game
+                    && *pid != started
+                    && parent(*pid) == Some(me)
+                    && status(*pid, "State:").is_some_and(|s| s.starts_with('Z'))
+                    && status(*pid, "Name:") == status(game, "Name:")
+            };
+            for pid in processes().filter(ended) {
+                // SAFETY: as above.
+                unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) };
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
 }
 
 /// Goes on as the user and the group that the game `pid` plays as, with nothing left of root's rights but those of looking into other
@@ -107,6 +135,11 @@ fn status(pid: i32, what: &str) -> Option<String> {
     Some(line.trim().to_owned())
 }
 
+/// The file of the program that `pid` runs.
+fn program(pid: i32) -> Option<PathBuf> {
+    std::fs::read_link(format!("/proc/{pid}/exe")).ok()
+}
+
 /// The process that started `pid`.
 pub fn parent(pid: i32) -> Option<i32> {
     status(pid, "PPid:")?.parse().ok()
@@ -134,8 +167,16 @@ pub fn give_up_rights() -> Result<()> {
 pub fn running() -> Vec<i32> {
     let named = |pid: &i32| {
         let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
-        let at = terminal(*pid).unwrap_or_default();
-        name.starts_with("nethack") && at.starts_with("/dev")
+        // Into one that plays as another group its player may not look: `Attached::new` says so. Nor into one that ends, which has no
+        // memory any more.
+        // SAFETY: it takes nothing and cannot fail.
+        let me = unsafe { libc::getuid() }.to_string();
+        let mine = || status(*pid, "Uid:").is_some_and(|ids| ids.split_whitespace().next() == Some(&me));
+        let there = match terminal(*pid) {
+            Ok(at) => at.starts_with("/dev"),
+            Err(e) => e.kind() == ErrorKind::PermissionDenied && mine() && status(*pid, "VmSize:").is_some(),
+        };
+        name.starts_with("nethack") && there
     };
     processes().filter(named).collect()
 }
@@ -212,13 +253,23 @@ pub fn mine(pid: i32) -> Result<()> {
 impl Held {
     /// Holds the game `pid`, which plays in the folder `play`.
     pub fn new(pid: i32, play: &Path) -> Result<Held> {
+        let taken = |by: String| by != "0";
+        // An ascend that started both the game and this process has let this one in.
+        let ours = |by: &i32| program(*by).is_some_and(|its| Some(its) == program(std::process::id() as i32));
+        let ours = parent(pid).filter(ours).is_some();
         let denied = |e: Error| match e.raw_os_error() {
+            Some(libc::EPERM) if status(pid, "TracerPid:").is_some_and(taken) => {
+                Error::other(format!("another ascend, or a debugger, has hold of process {pid}"))
+            }
+            Some(libc::EPERM) if ours => {
+                Error::other("this system or container forbids ptrace, without which ascend cannot copy a game")
+            }
             Some(libc::EPERM) => {
                 let me = std::env::current_exe().unwrap_or_default();
                 let me = me.display();
                 Error::other(format!(
                     "Linux lets only what started process {pid} take it over (kernel.yama.ptrace_scope). Without root:\n\
-                     - this game: kill -STOP {pid}, then type in its terminal: disown; exec {me} --attach\n\
+                     - this game: kill -STOP {pid}, then type in its terminal: disown; exec {me} --attach {pid}\n\
                      - the next one: start it with `{me} nethack`, or with `{me} --open nethack` to call `ascend --attach` later\n\
                      Or once with root: sudo setcap cap_sys_ptrace=ep {me}"
                 ))
@@ -448,5 +499,85 @@ fn reads_key(line: &str) -> bool {
         Ok(nr) if ptrace::POLLS.contains(&nr) => arg(1) == 1,
         Ok(nr) if nr == libc::SYS_read => arg(0) == 0,
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+
+    use super::*;
+
+    /// Has a copy take a line, and gives back what it says to that.
+    fn asks(copy: &mut Made, line: &str) -> Result<String> {
+        copy.types(format!("{line}\n").as_bytes())?;
+        while !copy.waits() {
+            copy.nap(Duration::from_millis(1));
+        }
+        let (mut said, mut buf) = (Vec::new(), [0; 4096]);
+        while let Ok(n @ 1..) = sys::read(copy.screen(), &mut buf) {
+            said.extend_from_slice(&buf[..n]);
+        }
+        Ok(String::from_utf8_lossy(&said).trim().to_owned())
+    }
+
+    /// A shell stands in for the game: it waits at a read of its keys, holds a file open, and its variables are its memory.
+    #[test]
+    fn a_process_becomes_what_its_copy_came_to() -> Result<()> {
+        // A megabyte.
+        const DOUBLE: &str = "x=0123456789abcdef; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16; do x=$x$x; done";
+        let top = std::env::temp_dir().join(format!("ascend-copies-{}", std::process::id()));
+        let dirs = ["own", "first", "a", "b"].map(|name| top.join(name));
+        let [own, first, a, b] = &dirs;
+        std::fs::create_dir_all(own)?;
+        std::fs::write(own.join("level"), "one\ntwo\nthree\nfour\n")?;
+        let mut game = Command::new("sh")
+            .args([
+                "-c",
+                r#"exec 3<level; read -r l <&3; while read -r keys; do eval "$keys"; done"#,
+            ])
+            .current_dir(own)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let held = Held::new(game.id() as i32, own)?;
+        lay_out(&files(own)?, first)?;
+        let mut source = held.copy(first)?;
+        asks(&mut source, "")?;
+        let mut copies = source.fork(first, &[a.clone(), b.clone()])?;
+        // Each goes on from where it was copied, in a folder and with a file of its own.
+        for (copy, dir) in copies.iter_mut().zip([a, b]) {
+            let said = asks(copy, "m=$l; read -r l <&3; : >here; echo $m $l")?;
+            assert_eq!(said, "one two");
+            assert!(dir.join("here").exists());
+            let open = std::fs::read_link(format!("/proc/{}/fd/3", copy.pid()))?;
+            assert_eq!(open, dir.join("level"));
+        }
+        let mut best = copies.pop().ok_or_else(|| Error::other("no copy"))?;
+        asks(&mut best, DOUBLE)?;
+        assert_eq!(asks(&mut source, "echo $l")?, "one");
+        held.becomes(&mut best, b"\n")?;
+        let gone = best.pid();
+        drop((best, copies, source, held));
+        // A dropped copy is gone.
+        assert!((0..200).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            // The first process of a container may wait for nobody.
+            status(gone, "State:").is_none_or(|s| s.starts_with('Z'))
+        }));
+        // The first process has its copy's memory, and has read as far.
+        let mut keys = game.stdin.take().ok_or_else(|| Error::other("no keys"))?;
+        writeln!(
+            keys,
+            r#"read -r n <&3; y=$x; {DOUBLE}; [ "$x" = "$y" ]; echo $m $l $n ${{#y}} $?"#
+        )?;
+        let mut said = String::new();
+        BufReader::new(game.stdout.take().ok_or_else(|| Error::other("no screen"))?).read_line(&mut said)?;
+        assert_eq!(said.trim(), "one two three 1048576 0");
+        drop(keys);
+        assert!(game.wait()?.success());
+        std::fs::remove_dir_all(top)
     }
 }

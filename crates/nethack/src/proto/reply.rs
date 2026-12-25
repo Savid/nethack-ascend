@@ -294,6 +294,14 @@ impl View {
         self.answered.iter().any(|(p, _)| p.contains(prompt))
     }
 
+    /// Whether nothing new shows since `before`: the same screen, the same words, and a step that went the same way.
+    pub fn same(&self, before: &View) -> bool {
+        self.text == before.text
+            && self.messages == before.messages
+            && self.answered == before.answered
+            && self.report == before.report
+    }
+
     /// Whether the game would not let the hero take a step.
     pub fn refused(&self) -> bool {
         self.report.as_ref().is_some_and(|r| r.refused)

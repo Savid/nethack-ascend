@@ -27,6 +27,10 @@ cargo run -- --replay crates/ascend/win.jsonl --theme swarm
 To take one away, undo both. `swarm` has to stay, because a window that is made smaller than 80 by 24 is drawn by it whatever the theme.
 
 ```rust
+use crate::watch::canvas::{Canvas, Shades};
+use crate::watch::ink::GAME;
+use crate::watch::story::Story;
+
 pub const SAYS: &str = "the time, and nothing else";
 
 #[derive(Default)]
@@ -42,7 +46,8 @@ impl super::Theme for Look {
 The tests turn this one down, since it doesn't say what goes on.
 
 A theme draws the [`Story`](../crates/ascend/src/watch/story.rs): the legs, the hero, the copies, the depth, what goes on in words, and the
-win. If it needs a fact that isn't there, the fact goes there and not into the theme. What two themes draw alike goes to
+win. Once it's won, `story.leg()` is one past
+the last leg. If it needs a fact that isn't there, the fact goes there and not into the theme. What two themes draw alike goes to
 [`parts.rs`](../crates/ascend/src/watch/parts.rs), and a picture for any of them to `watch/art`. No theme uses a file of another.
 
 ## What holds for each of them

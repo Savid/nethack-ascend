@@ -21,7 +21,7 @@ const LEAST: usize = 16;
 /// The goals that are marked on the way.
 const MARKS: [(&str, &str); 4] = [
     ("bell", "the bell"),
-    ("candelabrum", "the candles"),
+    ("candelabrum", "candelabrum"),
     ("book", "the book"),
     ("amulet", AMULET),
 ];
