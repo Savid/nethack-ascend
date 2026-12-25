@@ -35,6 +35,17 @@ impl State {
 }
 
 impl State {
+    /// The first step of the way to the nearest that may harm it.
+    fn toward_foe(&self) -> Option<Dir> {
+        let foes = self.foes_in(6).filter(|m| !self.spare(m));
+        let at = foes.min_by_key(|m| m.at.dist(self.hero.at))?.at;
+        let (boulders, spared) = (self.boulders(), self.spared());
+        let avoid = [boulders, spared].concat();
+        let path = crate::map::route::route(self.level()?, self.hero.at, at, &self.way(&avoid))?;
+        let (dir, first) = *path.first()?;
+        self.monster_at(first).is_none().then_some(dir)
+    }
+
     /// The step to where fewer can stand beside it.
     fn nook(&self) -> Option<Dir> {
         let level = self.level()?;
@@ -90,7 +101,11 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
 pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
     let (place, end) = (c.state.hero.place, c.state.hero.turn + TURNS);
     let mut draw = (index as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    let pause = (index >= 4).then_some(index / 4 % 8);
+    // Copies that do the same come to the same. A slip of the hand takes no turn. Those who hold nothing for it part by what they
+    // do: half of them by letters in the dust, for one turn, and the rest by a pause or a kick now and then.
+    let own = index >= 4 && c.state.view.prompt.is_none();
+    let slips = own && crate::call::slip(c, index as u16 / 4).await?;
+    let parted = slips || own && index >= COPIES / 2 && super::live::shifted(c, index - COPIES / 2 + 1).await.is_ok();
     if index % 8 == 6 {
         for _ in 0..2 {
             let Some(dir) = c.state.nook() else { break };
@@ -143,10 +158,6 @@ pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
         if n == 0 && flee::arm(c).await? {
             continue;
         }
-        if pause == Some(n) {
-            c.play(Request::search(1)).await?;
-            continue;
-        }
         let at = c.state.hero.at;
         let mut foes: Vec<(u16, Dir)> = c
             .state
@@ -159,6 +170,12 @@ pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
         draw ^= draw << 13;
         draw ^= draw >> 7;
         draw ^= draw << 17;
+        let other = if own && !parted { draw >> 20 & 7 } else { 7 };
+        if other == 0 {
+            c.play(Request::search(1)).await?;
+            continue;
+        }
+        let kicks = other == 1 && !c.state.hero.is(Conditions::WOUNDED_LEGS);
         let pick = if draw.is_multiple_of(3) {
             draw as usize / 3 % foes.len().max(1)
         } else {
@@ -168,7 +185,12 @@ pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
             Some((_, direction)) => {
                 let (direction, count, hp) = (*direction, 1, 0);
                 let turn = c.state.hero.turn;
-                match c.play(Request::Fight { direction, count, hp }).await {
+                let blow = if kicks {
+                    Request::keys(format!(r"\x04{}", direction.key()))
+                } else {
+                    Request::Fight { direction, count, hp }
+                };
+                match c.play(blow).await {
                     Err(Halt::Refused(_)) => {}
                     struck => struck?,
                 }
@@ -177,7 +199,11 @@ pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
                 }
             }
             None if shots::shoot(c, index / 2 + n).await? => {}
-            None if c.state.pressed(4) => c.play(Request::search(1)).await?,
+            None if c.state.pressed(4) => match c.state.toward_foe().filter(|_| index % 4 < 2) {
+                // Those that throw and shoot stay off.
+                Some(dir) => c.keys(dir.key()).await?,
+                None => c.play(Request::search(1)).await?,
+            },
             None => break,
         }
     }
@@ -188,6 +214,7 @@ pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
 pub async fn out(g: &mut Game) -> Result<(), Halt> {
     let place = g.state.hero.place;
     for _ in 0..12 {
+        let kills = g.state.kills.len();
         if !loot::beg(g).await? && !on(g).await? {
             // No copy may look at the level below first, but where all of them died it is the better one.
             let down = g.state.level().is_some_and(|l| l.digs_down()) && !g.state.view.engulfed;
@@ -197,7 +224,8 @@ pub async fn out(g: &mut Game) -> Result<(), Halt> {
             }
             return Err(Stop::Fight.into());
         }
-        if !g.state.pressed(2) || g.state.hero.place != place {
+        let gone = !g.state.pressed(2) || g.state.hero.place != place;
+        if gone || !g.state.pressed(1) && g.state.kills.len() == kills {
             break;
         }
     }

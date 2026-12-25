@@ -288,7 +288,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
                     if since > 300 && since % 3 == 0 && loot::settle(g).await? {
                         g.state.found.levels.entry(place).or_default().turns += 1;
                     }
-                    g.play(Request::search(40)).await?;
+                    linger(g, 40).await?;
                     if g.state.been(place).turns % 2 == 0 {
                         search(g).await
                     } else {
@@ -329,6 +329,19 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     }
 }
 
+/// Waits some turns, a few at a time, till something is at it. The keys of one long wait went on while a hero was bitten to death.
+async fn linger(g: &mut Game, turns: i64) -> Result<(), Halt> {
+    let (until, hp) = (g.state.hero.turn + turns, g.state.hero.hp);
+    while g.state.hero.turn < until && g.state.hero.hp >= hp && !g.state.pressed(1) {
+        let turn = g.state.hero.turn;
+        g.play(Request::search(3)).await?;
+        if g.state.hero.turn == turn {
+            break;
+        }
+    }
+    Ok(())
+}
+
 /// Waits where it stands. What comes is fought in copies.
 async fn camp(g: &mut Game) -> Result<(), Halt> {
     let (place, turn) = (g.state.hero.place, g.state.hero.turn);
@@ -352,7 +365,7 @@ async fn camp(g: &mut Game) -> Result<(), Halt> {
         .await?;
         // What is near and behind a wall never comes.
         if g.state.hero.turn < turn + 5 && !g.state.pressed(1) {
-            g.play(Request::search(20)).await?;
+            linger(g, 20).await?;
         }
     }
     let turns = g.state.hero.turn - turn;
