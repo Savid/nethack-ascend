@@ -18,7 +18,7 @@ The hero may try anything, in thousands of copies of the game, and wishes for th
 | --- | --- | --- | --- | --- | --- |
 | 1 | A hero at a fountain steps aside to write only where nothing lies. A trap under it made all copies play the same dice. | 3 of 20 → **19 of 20** | 256 of 260 → **260 of 260** | 24.0 s → 22.5 s | kept |
 | 2 | A hero who breathes no water steps into the portal of the Plane of Water without being asked. She stood beside it and never said yes. | 7 of 20 → **17 of 20**<br>4 of 20 → **20 of 20** | 258 of 260 → **259 of 260** | 21.2 s → 22.4 s | kept, as an exception |
-| 3 | Heroes no longer run out of what they can't do without: they walk again to a fountain they once found no way to, don't type over the name of the potions their wishes come from, don't lose track of potions that a curse made alike, and wish for more scrolls of teleportation. | playing now |  |  |  |
+| 3 | Heroes no longer run out of what they can't do without: they walk again to a fountain they once found no way to, don't type over the name of the potions their wishes come from, don't take potions out of their bag for others, and wish for more scrolls of teleportation. | playing now |  |  |  |
 
 <details>
 <summary><b>More about round 1</b></summary>
