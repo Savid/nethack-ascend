@@ -34,7 +34,8 @@ def share(text):
 # What a chart is made of. An ink is named here, and becomes a colour when the chart is written.
 
 def say(x, y, text, ink='text', at='start', bold=False, size=SIZE):
-    return f'<text x="{num(x)}" y="{num(y)}" fill="{ink}" stroke="ground" text-anchor="{at}" font-size="{size}"{" class=\"b\"" if bold else ""}>{html.escape(text.replace(NBSP, " "))}</text>'
+    heavy = ' class="b"' if bold else ''
+    return f'<text x="{num(x)}" y="{num(y)}" fill="{ink}" stroke="ground" text-anchor="{at}" font-size="{size}"{heavy}>{html.escape(text.replace(NBSP, " "))}</text>'
 
 
 def line(path, ink, wide=1.5, more=''):
@@ -200,17 +201,25 @@ def ruleset(name):
         for n, one in enumerate(rounds, 1):
             cell = dict(words=[(f'round {n}', 'text', True), (one['short'], 'soft', False)])
             if 'kept' in one:
-                (won, games, _), (won2, games2, _) = map(share, one['fresh'])
-                lost, lost2 = games - won, games2 - won2
                 assert one['kept'] in ('yes', 'no', 'as an exception'), one['kept']
-                dropped = one['kept'] == 'no'
+                assert 'fresh' in one or one['kept'] == 'no', f'round {n} was kept without fresh games'
+                dropped, replays, fresh, time = one['kept'] == 'no', one.get('replays', []), one.get('fresh'), ''
                 kept = dict(yes='kept', no='not kept').get(one['kept'], 'kept, as an exception')
-                time = f'{one["seconds"][0]:.1f} s → {one["seconds"][1]:.1f} s'
-                cell.update(tries=one['replays'], fresh=one['fresh'], dropped=dropped)
-                cell['words'] += [(f'lost {lost} → {lost2} of {games}' if games == games2 else f'lost {lost}/{games} → {lost2}/{games2}', 'text', False), (f'average win {time.replace(" ", NBSP)}', 'text', False),
-                                  (('✗ ' if dropped else '✓ ') + kept, 'dead' if dropped else 'copy', True)]
-                lines.append([str(n), one['tried'], '<br>'.join(map(change, one['replays'])), change(one['fresh']), time.replace(' s', f'{NBSP}s'), kept])
-                alt.append(f'Round {n}, {one["short"]}: tries won from a saved moment went from {" and ".join(f"{of(a)} to {of(b)}" for a, b in one["replays"])}, fresh games won from {of(one["fresh"][0])} to {of(one["fresh"][1])}, {kept}.')
+                cell.update(tries=replays, dropped=dropped)
+                told_of = [f'tries won from a saved moment went from {" and ".join(f"{of(a)} to {of(b)}" for a, b in replays)}'] if replays else []
+                if fresh:
+                    (won, games, _), (won2, games2, _) = map(share, fresh)
+                    lost, lost2 = games - won, games2 - won2
+                    time = f'{one["seconds"][0]:.1f} s → {one["seconds"][1]:.1f} s'
+                    cell['fresh'] = fresh
+                    cell['words'] += [(f'lost {lost} → {lost2} of {games}' if games == games2 else f'lost {lost}/{games} → {lost2}/{games2}', 'text', False),
+                                      (f'average win {time.replace(" ", NBSP)}', 'text', False)]
+                    told_of.append(f'fresh games won from {of(fresh[0])} to {of(fresh[1])}')
+                else:
+                    cell['words'].append(('no fresh games', 'text', False))
+                cell['words'].append((('✗ ' if dropped else '✓ ') + kept, 'dead' if dropped else 'copy', True))
+                lines.append([str(n), one['tried'], '<br>'.join(map(change, replays)) or 'not tried', change(fresh) if fresh else 'none played', time.replace(' s', f'{NBSP}s'), kept])
+                alt.append(f'Round {n}, {one["short"]}: {", ".join([*told_of, kept])}.')
             else:
                 cell['now'] = f'round {n}, {one["short"]}'
                 lines.append([str(n), one['tried'], 'playing now', '', '', ''])
