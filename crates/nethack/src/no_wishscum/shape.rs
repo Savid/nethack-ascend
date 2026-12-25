@@ -2,14 +2,15 @@
 //! back, and leaves it as it was before. One zap in five makes it a new human whatever it asks for (`polyself.c`), so copies zap first.
 
 use super::live::shifted;
+use super::loot;
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Square};
-use crate::kit::XL;
+use crate::kit::{Goal, XL};
 use crate::moves::put_on;
 use crate::play::{Game, Halt};
 use crate::proto::Request;
-use crate::state::{Form, Item, State};
+use crate::state::{Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger};
 
 const COPIES: usize = 12;
@@ -342,6 +343,134 @@ async fn try_ring(c: &mut Game, ring: char) -> Result<Option<(char, usize)>, Hal
         .as_deref()
         .is_some_and(|p| p.contains("Become what kind"));
     Ok(asked.then_some((l, steps)))
+}
+
+impl State {
+    /// The tools it can spare, by their letters.
+    fn junk_tools(&self) -> Vec<char> {
+        let tools = |i: &&Item| i.kind.class() == Class::Tool;
+        let picks = self.pack.items.iter().filter(|i| i.kind.digs()).count();
+        let junk = |i: &&Item| {
+            const KEPT: [Kind; 4] = [
+                Kind::BELL_OF_OPENING,
+                Kind::CANDELABRUM_OF_INVOCATION,
+                Kind::UNICORN_HORN,
+                Kind::MAGIC_MARKER,
+            ];
+            let used = i.on() || i.worn.has(Worn::WIELDED) || i.candle() || i.kind.digs() && picks < 2;
+            !KEPT.contains(&i.kind) && !used && i.contents.is_empty() && !i.name.contains("unpaid")
+        };
+        self.pack
+            .items
+            .iter()
+            .filter(tools)
+            .filter(junk)
+            .filter_map(|i| i.letter)
+            .collect()
+    }
+}
+
+/// Makes what plays a tune out of tools it can spare, by a zap down: of 36 tools that are changed one plays, and of 12 that are magic. The
+/// tune takes four heroes in five to the Castle's wand, and a wand of striking hardly one. Copies zap, and an empty wand too, which has
+/// one more charge in one zap of 121 (`zap.c` `zappable`). Says whether it has one now.
+pub async fn tune(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 3;
+    const COPIES: usize = 64;
+    let s = &g.state;
+    let tools = s.junk_tools();
+    let b = &s.found.bridge;
+    let needs = !s.reached.contains(&Goal::Wand) && !b.gone;
+    let calm = !s.pressed(4) && !s.view.engulfed && s.view.prompt.is_none() && !s.hero.floats() && !s.hero.polymorphed;
+    // One horn in six is a horn of plenty, which plays nothing.
+    if let Some(horn) = s.pack.find(loot::plays) {
+        let id = horn.id;
+        let Some(l) = horn.letter.filter(|_| {
+            let told = horn.name.contains("tooled") || horn.name.contains("frost") || horn.name.contains("fire");
+            needs && calm && horn.name.contains("horn") && !told && s.found.blown != Some(id)
+        }) else {
+            return Ok(false);
+        };
+        g.keys(format!("a{l}")).await?;
+        g.state.found.blown = Some(id);
+        let asked = g.state.view.prompt.is_some();
+        if asked {
+            g.keys(r"\e").await?;
+        } else {
+            g.state.pack.learn(|i| {
+                if i.id == id {
+                    i.kind = Kind::HORN_OF_PLENTY;
+                }
+            });
+        }
+        tracing::info!(plays = asked, "a horn");
+        return Ok(true);
+    }
+    let wand = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
+    let bare = s.bare(s.hero.at) && !s.found.things.contains_key(&(s.hero.at.cell() as u16));
+    let Some(wand) = wand.filter(|_| needs && calm && bare && !s.in_shop() && tools.len() > s.found.tuned) else {
+        return Ok(false);
+    };
+    let spare = tools.len();
+    for n in (0..SETS).map(|n| n * COPIES) {
+        let tools = tools.clone();
+        let set = g.copies_from(n, COPIES, "an instrument", move |i, c| {
+            let tools = tools.clone();
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                try_tools(c, wand, &tools).await
+            })
+        });
+        let judge = |t: &Tried<bool>| match t.out {
+            Ok(true) if !t.died() && !t.state.hero.below(20) => Verdict::Take,
+            _ => Verdict::Never,
+        };
+        if let Some(best) = set.best(judge).await {
+            g.replay(best.log).await?;
+            tracing::info!(spare, said = ?g.state.view.messages, plays = g.state.pack.find(loot::plays).is_some(), "an instrument");
+            return Ok(true);
+        }
+    }
+    g.state.found.tuned = spare;
+    tracing::info!(spare, "no copy made an instrument");
+    Ok(false)
+}
+
+/// One copy's try: drops some of the tools, changes them, and picks up what plays.
+async fn try_tools(c: &mut Game, wand: char, tools: &[char]) -> Result<bool, Halt> {
+    const PILE: usize = 4;
+    /// The zaps of an empty wand.
+    const ZAPS: usize = 40;
+    for l in tools.iter().take(PILE) {
+        c.keys(format!(r"d{l}\e")).await?;
+    }
+    for _ in 0..ZAPS {
+        c.keys(format!("z{wand}")).await?;
+        if c.state.view.prompt.is_some() {
+            break;
+        }
+    }
+    if c.state.view.prompt.is_none() {
+        return Ok(false);
+    }
+    c.keys(">").await?;
+    c.keys(",").await?;
+    let plays = |n: &str| ["horn", "flute", "harp", "bugle"].iter().any(|w| n.contains(w));
+    let wanted = |n: &str| plays(n) && !n.contains("unicorn") && !n.contains("plenty");
+    let menu = c.state.view.menu();
+    if !menu.is_empty() {
+        let keys: String = menu.iter().filter(|(_, n)| wanted(n)).map(|(k, _)| *k).collect();
+        c.keys(if keys.is_empty() {
+            r"\e".to_owned()
+        } else {
+            format!(r"{keys}\r")
+        })
+        .await?;
+    }
+    if c.state.view.prompt.is_some() {
+        c.keys(r"\e").await?;
+    }
+    Ok(c.state.pack.find(loot::plays).is_some())
 }
 
 /// Makes a hero whom the Quest's leader would send away, or one that starves, a new one of its own race, by the same wand: that is of two
