@@ -521,9 +521,17 @@ impl Dungeon {
     pub(crate) fn came(&mut self, from: Spot, to: Spot) {
         let portal = |t: Trap| t.kind == TrapKind::MagicPortal;
         let by_portal = self.level(from.place).and_then(|l| l.trap(from.at)).is_some_and(portal);
-        let stairs = |s: Spot| self.level(s.place)?.stairs.iter().find(|w| w.at == s.at).copied();
-        let climbed = matches!((stairs(from), stairs(to)), (Some(a), Some(b)) if a.up != b.up);
-        if climbed || by_portal && from.place.branch != to.place.branch {
+        let stairs = |s: Spot, far: u8| {
+            let mut all = self.level(s.place)?.stairs.iter();
+            all.find(|w| w.at.dist(s.at) <= far).copied()
+        };
+        // Where a monster stood on them, it comes out beside them.
+        let climbed = stairs(from, 0)
+            .and_then(|a| Some(stairs(to, 0).or_else(|| stairs(to, 1))?).filter(|b| a.up != b.up))
+            .map(|b| Spot { at: b.at, ..to });
+        if let Some(to) = climbed {
+            self.passes(from, to);
+        } else if by_portal && from.place.branch != to.place.branch {
             self.passes(from, to);
         }
     }
