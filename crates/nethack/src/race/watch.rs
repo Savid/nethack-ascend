@@ -130,7 +130,10 @@ impl Course {
             tried: 0,
             beaten: 0,
             bare: state.course.bare.clone(),
-            strongest: state.course.strongest.max(state.hero.hp_max),
+            strongest: match state.hero.form {
+                None => state.course.strongest.max(state.hero.hp_max),
+                Some(_) => state.course.strongest,
+            },
             highest: state.course.highest.max(state.hero.xl),
             trouble: None,
             shared: false,
@@ -146,7 +149,10 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         after.course.best = rank;
         (after.course.gained, after.course.gained_turn) = (now, after.hero.turn);
     }
-    after.course.strongest = after.course.strongest.max(after.hero.hp_max);
+    // Another body's HP are not its own.
+    if after.hero.form.is_none() {
+        after.course.strongest = after.course.strongest.max(after.hero.hp_max);
+    }
     after.course.highest = after.course.highest.max(after.hero.xl);
     let passed = after.hero.turn != before.hero.turn;
     if passed {
@@ -365,6 +371,12 @@ impl State {
         }
         if self.lost_relic() {
             return Some("the relic it hunts is lost".to_owned());
+        }
+        // Poison takes HP for good. Heroes that had 19 of 79 left fought on beside the nemesis for minutes, with a point on the same
+        // level where they were whole.
+        let worn = 5 * h.hp_max < 3 * self.course.strongest && !h.polymorphed;
+        if !bought && deep && worn && !self.pack.relics().bell {
+            return Some(format!("worn down to {} HP at the most", h.hp_max));
         }
         // A lich's curse doubles what the bag weighs. The hero then takes no step, and applies neither horn nor bag.
         // Another body bears less, and does not last.
