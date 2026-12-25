@@ -191,7 +191,9 @@ impl State {
     /// Medusa's, and soon on a trip for it ([`trip`](crate::race::trip)). Of 12 heroes that waited there to reach the 14th level 2 were
     /// below her in four minutes, and of 12 that went on from the tenth 8.
     pub fn matches_castle(&self) -> bool {
-        self.bound() && (self.plays() || self.reached.contains(&Goal::Wand))
+        let deep = |(p, _): &(&Place, &Been)| p.branch == Branch::Doom && p.level >= WAITS;
+        let waited: i64 = self.found.levels.iter().filter(deep).map(|(_, b)| b.turns).sum();
+        self.bound() && (self.plays() || waited > CAMPED / 2) || waited > 2 * CAMPED
     }
 
     /// Whether it is up to the way past Medusa.

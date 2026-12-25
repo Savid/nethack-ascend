@@ -68,6 +68,10 @@ impl State {
 
 /// The point that the line of game `g` begins its next trip from, once it has stood at a wall for long enough, and why.
 pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
+    // This branch is what a trial of the trips is measured against: nobody goes on one.
+    if g.state.ruleset.finds_gear {
+        return None;
+    }
     // From the ritual on there is no other line to begin.
     if g.state.invoked() || g.state.pack.relics().amulet {
         return None;
