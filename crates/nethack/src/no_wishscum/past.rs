@@ -486,13 +486,13 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         .pack
         .find(|i| i.kind == Kind::WAN_TELEPORTATION && i.spe == 0)
         .and_then(|i| i.letter);
-    let fills = s.charger().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > 1 && !s.pressed(1);
+    let fills = s.charger().is_some() && s.fills() > 1 && s.pack.charges(Kind::WAN_POLYMORPH) > 1 && !s.pressed(1);
     if let Some(l) = spent.filter(|_| fills && s.in_gehennom()) {
         shape::charge(g, l).await?;
         return Ok(true);
     }
-    // Vlad's Tower has stairs up from Gehennom too.
-    if g.state.in_branch(Branch::Vlad) {
+    // Vlad's Tower and Sokoban have stairs up that are no way out.
+    if g.state.in_branch(Branch::Vlad) || g.state.in_branch(Branch::Sokoban) {
         return back(g).await.map(|()| true);
     }
     // Wings do not get past a boulder that shuts the only way, and a xorn does.
@@ -559,6 +559,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Some(Form::Air) => true,
         // Its HP come back too slowly to go on in it for long.
         Some(Form::Xorn) => body == Form::Xorn || !spare && !s.hero.below(60),
+        // Above the Castle its own feet are quicker, and no body ends in the middle of the rock.
+        None if !s.hero.polymorphed && !s.in_gehennom() => climb::open(s, None) && !s.hero.below(60),
         _ => false,
     };
     if !lasts && shape::turn(g, body).await? {
@@ -613,8 +615,18 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
             }
         }
     }
-    if !open(&g.state) && wring(g).await? {
-        return Ok(true);
+    if !open(&g.state) {
+        // A trap that changes it takes it on for some levels, and a charge only over this one: copies walk about for one first.
+        const ROAMS: u32 = 6;
+        let s = &g.state;
+        let roams = s.found.levels.get(&s.hero.place).map_or(0, |been| been.dry.into());
+        let able = s.chooses() && !s.hero.polymorphed && !s.hero.below(70) && !s.pressed(3) && !s.view.engulfed;
+        if able && roams < ROAMS && s.view.prompt.is_none() {
+            return stretch(g).await.map(|()| true);
+        }
+        if wring(g).await? {
+            return Ok(true);
+        }
     }
     let s = &g.state;
     let (turn, from) = (s.hero.turn, (s.hero.place, s.hero.at));
@@ -721,6 +733,16 @@ async fn lift(g: &mut Game, n: u32) -> Result<bool, Halt> {
     }
 }
 
+/// The body that each of the Planes asks for, and Dlvl 1 before them.
+pub fn suits(depth: i16) -> Form {
+    match depth {
+        1 | EARTH => Form::Xorn,
+        AIR | FIRE | WATER => Form::Air,
+        // The doors there want hands, and Death's touch does nothing to the undead.
+        _ => Form::Lich,
+    }
+}
+
 /// Over the Planes, in the body that each asks for: through Earth's rock as a xorn, and over what lies beyond on wings. Says whether there
 /// was anything to do.
 pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
@@ -730,12 +752,7 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     if !holds || s.view.prompt.is_some() || s.view.status.is_none() {
         return Ok(false);
     }
-    let body = match depth {
-        1 | EARTH => Form::Xorn,
-        AIR | FIRE | WATER => Form::Air,
-        // The doors there want hands.
-        _ => Form::Lich,
-    };
+    let body = suits(depth);
     // He comes to it as it sets foot on Earth, and his touch is a bare hand's.
     if depth == EARTH && petrify(g).await? || crouch(g).await? {
         return Ok(true);
