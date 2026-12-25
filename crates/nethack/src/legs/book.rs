@@ -155,7 +155,17 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
     let vain = g.state.found.vain.get(TOWER).cloned().unwrap_or_default();
     let here = g.state.depth();
     let left = depths(&g.state).into_iter().filter(|d| !vain.contains(d));
-    let Some(depth) = left.min_by_key(|d| (*d < here, d.abs_diff(here))) else {
+    // One that can go to any lands where a look tells most: each level of the tower tells which it is.
+    let firsts = g.state.dungeon.first_towers();
+    let firsts: Vec<i16> = firsts
+        .map(|l| g.state.dungeon.depth(Place::new(Branch::Gehennom, l)))
+        .collect();
+    let tells = |d: i16| firsts.iter().filter(|f| (**f..**f + 3).contains(&d)).count();
+    let order = |d: &i16| match g.state.leaps(*d) {
+        true => (usize::MAX - tells(*d), false, d.abs_diff(here)),
+        false => (usize::MAX, *d < here, d.abs_diff(here)),
+    };
+    let Some(depth) = left.min_by_key(order) else {
         // The blasts that failed may have been the dice's fault.
         g.state.found.vain.remove(TOWER);
         return Err(Stop::Alone.into());
@@ -166,7 +176,7 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
     // A map that copies read tells whether his tower stands here at all, and with one or two more which of its levels it is.
     let tells = |s: &State| s.dungeon.tower(s.hero.place);
     if tells(&g.state).is_none() && look::map_told(g).await && tells(&g.state).is_some() {
-        tracing::info!(depth, tower = ?tells(&g.state), first = ?g.state.dungeon.special("wizard1"), "a map of a level that may have the Wizard's Tower");
+        tracing::info!(depth, tower = ?tells(&g.state), named = ?g.state.level().map(|l| l.special.clone()), first = ?g.state.dungeon.special("wizard1"), "a map of a level that may have the Wizard's Tower");
         return Err(Stop::Alone.into());
     }
     let near = |side: &[Square; 2]| side[0].dist(g.state.hero.at);
@@ -179,7 +189,8 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
             break;
         }
         // Lava and walls lie about his tower, and rock is the way round them.
-        if g.state.pack.charges(Kind::WAN_POLYMORPH) > 2 && g.state.chooses() {
+        let spare = g.state.pack.charges(Kind::WAN_POLYMORPH) > 1 || g.state.charges();
+        if spare && g.state.chooses() {
             shape::turn(g, Form::Xorn).await?;
         }
         match trek::over(g, at).await {

@@ -9,6 +9,7 @@ use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
 use crate::geom::Square;
 use crate::guard::Refusal;
+use crate::kit::Goal;
 use crate::machine::Step;
 use crate::play::{Game, Halt};
 use crate::proto::Request;
@@ -48,7 +49,16 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     if !g.state.brews() || g.state.may_be_swamp() && g.state.shifter().is_some() {
         return Ok(false);
     }
-    // The minotaurs first: a Caveman whose last paper told him the portals of the Planes died of four of them.
+    // What takes it past the mazes comes before all else, and then the minotaurs: a Caveman whose last paper told him the portals of the
+    // Planes died of four of them.
+    let leap = g.state.pack.relics().candelabrum && !g.state.invoked();
+    let pair = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER];
+    if let Some(kind) = pair
+        .into_iter()
+        .find(|k| leap && !g.state.pack.holds(*k) && g.state.writes(*k))
+    {
+        return ink::write(g, kind).await;
+    }
     if ink::purge(g).await? {
         return Ok(true);
     }
@@ -62,10 +72,21 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     if bodies > 0 && paper >= keeps + LEAST && s.pack.count(Kind::SCR_CHARGING) < 2 && s.found.scribed < VAIN {
         return change(g, Kind::SCR_BLANK_PAPER, paper - keeps, Kind::SCR_CHARGING).await;
     }
+    // A zap down is a hole at once, where a pick takes twenty turns for each floor of Gehennom.
+    let bores = |i: &Item| i.kind == Kind::WAN_DIGGING && i.spe <= 0 && !i.name.contains("unpaid");
+    let sinks = s.reached.contains(&Goal::Bell) && !s.invoked() && s.digger().is_none() && !(leap && s.bears_up());
+    let wand = s.pack.find(bores).and_then(|i| i.letter);
+    let mapped = s.pack.holds(Kind::SCR_MAGIC_MAPPING) || !s.writes(Kind::SCR_MAGIC_MAPPING);
+    let spare = s.pack.count(Kind::SCR_CHARGING) > 2 || bodies > 1 && mapped && s.charges();
+    if let Some(l) = wand.filter(|_| sinks && spare) {
+        return shape::charge(g, l).await.map(|()| true);
+    }
     let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER).and_then(|i| i.letter);
-    // A map tells the way to Vlad's stairs at once, where a look for them took minutes.
-    let spare = s.pack.count(Kind::SCR_CHARGING) > u32::from(bodies < 3 || paper == 0);
-    if let Some(l) = pen.filter(|_| s.found.dry.is_some() && !s.found.inked && spare) {
+    // Full again it writes three such scrolls for the one it takes, and a map tells the way to Vlad's stairs at once, where a look for
+    // them took minutes.
+    let kept = u32::from(paper < 3 && (bodies < 3 || paper == 0));
+    let refills = s.pack.count(Kind::SCR_CHARGING) > kept;
+    if let Some(l) = pen.filter(|_| s.found.dry.is_some() && !s.found.inked && refills) {
         shape::charge(g, l).await?;
         (g.state.found.inked, g.state.found.dry) = (true, None);
         return Ok(true);
@@ -75,15 +96,20 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     if up && bodies > 1 && water >= LEAST && s.found.brewed < VAIN {
         return change(g, Kind::POT_WATER, water, Kind::POT_GAIN_LEVEL).await;
     }
-    // Gold detection shows a confused reader the portals of the Planes, and copies read for the hero, which keeps the one it has.
-    let mut wants = vec![(Kind::SCR_MAGIC_MAPPING, 1)];
-    if up {
-        wants.extend([(Kind::SCR_GOLD_DETECTION, 1), (Kind::SCR_CONFUSE_MONSTER, 1)]);
-    }
-    if up && lifts > 0 {
-        wants.splice(1..1, [(Kind::SCR_REMOVE_CURSE, 1), (Kind::SCR_CONFUSE_MONSTER, 2)]);
-    }
-    if let Some((kind, _)) = wants.into_iter().find(|(k, n)| s.pack.count(*k) < *n && s.writes(*k)) {
+    let lifts = lifts > 0;
+    // The last paper is for a charge. Gold detection shows a confused reader the portals of the Planes.
+    let spare = !leap || paper > 1 || s.charger().is_some();
+    let wants = [
+        (Kind::SCR_MAGIC_MAPPING, 1, spare),
+        (Kind::SCR_REMOVE_CURSE, 1, up && lifts),
+        (Kind::SCR_CONFUSE_MONSTER, 2, up && lifts),
+        (Kind::SCR_GOLD_DETECTION, 1, up),
+        (Kind::SCR_CONFUSE_MONSTER, 1, up),
+    ];
+    let next = wants
+        .into_iter()
+        .find(|(k, n, due)| *due && s.pack.count(*k) < *n && s.writes(*k));
+    if let Some((kind, ..)) = next {
         return ink::write(g, kind).await;
     }
     if up { curse(g).await } else { Ok(false) }
@@ -125,7 +151,7 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
             });
         }
     }
-    let ids: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
+    let had: Vec<(u32, u32)> = g.state.pack.items.iter().map(|i| (i.id, i.count)).collect();
     let (many, mut empty) = (g.state.pack.charges(Kind::WAN_POLYMORPH) > 1, false);
     let mut judge = |t: &Tried<Made>| match &t.out {
         Ok(made) if made.count > 0 && !t.died() => Verdict::Worth(made.count.into()),
@@ -137,9 +163,9 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
     };
     let mut best = None;
     for n in (0..SETS).map(|n| n * COPIES) {
-        let (lays, ids) = (lays.clone(), ids.clone());
+        let (lays, had) = (lays.clone(), had.clone());
         let set = g.copies_from(n, COPIES, "another pile", move |i, c| {
-            let (lays, ids) = (lays.clone(), ids.clone());
+            let (lays, had) = (lays.clone(), had.clone());
             Box::pin(async move {
                 c.copy = true;
                 // Nobody writes in the dust under a pile, so that comes first.
@@ -149,7 +175,7 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
                     let request = Request::keys(keys).json();
                     c.replay(vec![Step { request, expect: None }]).await?;
                 }
-                zapped(c, &ids, to).await
+                zapped(c, &had, to).await
             })
         });
         set.better(&mut best, &mut judge).await;
@@ -211,7 +237,7 @@ async fn take_up(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
-async fn zapped(c: &mut Game, had: &[u32], to: Kind) -> Result<Made, Halt> {
+async fn zapped(c: &mut Game, had: &[(u32, u32)], to: Kind) -> Result<Made, Halt> {
     let Some(wand) = c.state.shifter() else {
         return Ok(Made::default());
     };
@@ -221,14 +247,22 @@ async fn zapped(c: &mut Game, had: &[u32], to: Kind) -> Result<Made, Halt> {
         steps: c.log().len(),
         ..Made::default()
     };
-    let new = |i: &&Item| i.kind.class() == to.class() && !had.contains(&i.id);
+    // What it has of the kind already takes the new in: heroes with one such potion made more in copies again and again, and none counted.
+    let more = |i: &Item| {
+        i.count
+            - had
+                .iter()
+                .find(|(id, _)| *id == i.id)
+                .map_or(0, |(_, n)| *n)
+                .min(i.count)
+    };
     let new: Vec<(char, u32, Kind)> = c
         .state
         .pack
         .items
         .iter()
-        .filter(new)
-        .filter_map(|i| Some((i.letter?, i.count, i.kind)))
+        .filter(|i| i.kind.class() == to.class() && more(i) > 0)
+        .filter_map(|i| Some((i.letter?, more(i), i.kind)))
         .collect();
     for (l, count, kind) in new {
         if kind == to || kind.is_unknown() && proves(c, l, to).await? {

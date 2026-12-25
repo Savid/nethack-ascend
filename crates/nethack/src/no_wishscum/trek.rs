@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::live::shifted;
-use super::{brawl, flee, ink, loot, shape};
+use super::{brawl, flee, ink, jump, loot, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Place, Square};
@@ -14,7 +14,7 @@ use crate::legs::stock::{ashore, dig};
 use crate::look;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain, Trap, TrapKind};
-use crate::moves::{beside, climb, mend};
+use crate::moves::{SLIM, beside, climb, mend};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::{advance, care, strike};
@@ -45,6 +45,14 @@ enum Aim {
 
 /// Goes to a level of this branch by its depth.
 pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
+    // The mazes between Vlad's Tower and the Wizard's ended most lines that walked them. One level down is a hole away.
+    let far = depth < g.state.depth() || depth > g.state.depth() + 1;
+    let s = &g.state;
+    // It needs another body where it lands.
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges();
+    if far && spare && !g.copy && s.pack.relics().candelabrum && jump::leap(g, depth).await? {
+        return Err(Stop::Alone.into());
+    }
     while g.state.depth() != depth {
         let aim = if depth < g.state.depth() { Aim::Up } else { Aim::Down };
         if aim == Aim::Down && g.state.dungeon.vibrating() == Some(g.state.hero.place) {
@@ -120,7 +128,7 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         match went {
             Ok(_) => {}
             // A Knight in plate mail stood before the one gap for 365 crossings.
-            Err(Halt::Stopped(Stop::NoWay(_))) if pinched(&g.state) && loot::slim(g).await? => {}
+            Err(Halt::Stopped(Stop::NoWay(_))) if pinched(&g.state) && loot::slim(g, SLIM).await? => {}
             Err(Halt::Stopped(Stop::NoWay(_))) if hop(g, aim).await? => {}
             // A river of lava parts many a maze. The stairs up from the level below end on its other side, or a fall there does.
             Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && round(g, aim).await? => {

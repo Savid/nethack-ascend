@@ -34,6 +34,9 @@ pub struct Dungeon {
     pub looks: BTreeMap<String, Kind>,
 }
 
+/// The squares seen of the Wizard's Tower that take more than its outer walls, which are 82.
+const MAPPED: u32 = 120;
+
 /// What is the same of a level in every game of a dungeon, however its rooms and mazes came out.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 struct Met {
@@ -177,8 +180,9 @@ impl Dungeon {
         for m in &told.met {
             let mut m = m.clone();
             // By all that was seen each game names the three levels for itself. What one took for the first by its own sight alone
-            // was passed on, and two lines looked for the Wizard on levels that are not his.
-            if m.special.starts_with("wizard") {
+            // was passed on, and two lines looked for the Wizard on levels that are not his. A map shows the rooms too, which differ.
+            let mapped = m.outlines.values().any(|seen| seen.0 > MAPPED);
+            if m.special.starts_with("wizard") && !mapped {
                 m.special.clear();
             }
             any |= self.meet(m);
@@ -359,9 +363,12 @@ impl Dungeon {
             let of = self.met.iter().filter(move |m| m.place.branch == Branch::Gehennom);
             of.filter(move |m| m.tower() == Some(tower)).map(|m| m.place.level)
         };
+        // A map shows the rooms in it too, which differ.
+        let named = ["wizard1", "wizard2", "wizard3"].map(|name| self.special(name).map(|p| p.level));
         (11..=16).filter(move |l| {
             let three = *l..l + 3;
-            known(true).all(|k| three.contains(&k)) && !known(false).any(|k| three.contains(&k))
+            let as_named = (0..).zip(named).all(|(up, at)| at.is_none_or(|at| at == l + up));
+            as_named && known(true).all(|k| three.contains(&k)) && !known(false).any(|k| three.contains(&k))
         })
     }
 
@@ -1236,7 +1243,8 @@ impl Level {
             || match self.special.as_str() {
                 "sanctum" => sanctum(),
                 "astral" => true,
-                n => n.starts_with("wizard") && TOWER.holds(s),
+                // Its three levels are known for the tower before they are told apart.
+                n => TOWER.holds(s) && (n.starts_with("wizard") || published::is_tower(self.outline) == Some(true)),
             }
     }
 
