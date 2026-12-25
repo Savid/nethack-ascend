@@ -149,8 +149,8 @@ short = "a magic marker"
 changed = """The first wish is for a magic marker. With it a hero writes scrolls of charging, of genocide against the minotaurs, and the two for the jump \
 up to its Quest. Every hero goes to the end of the Mines first, and straight down to the Castle with an instrument alone. \
 From here on a machine makes 82% more copies a second, and a game may take 18 minutes where it took 30."""
-heroes = 11
-reached = [11, 5, 11, 10, 10, 7, 1, 0, 0, 0]
+heroes = 25
+reached = [25, 16, 25, 22, 22, 15, 9, 7, 2, 0]
 playing = true
 
 [[version]]
@@ -166,6 +166,16 @@ date = 2026-12-25
 short = "trips back"
 changed = """A line that stands at a wall goes back to an early save for what the wall asks for, on other dice and through other levels. \
 The minotaurs are written out of the world first, and candles that a flame lit are put out."""
+heroes = 15
+reached = [15, 9, 14, 9, 9, 7, 5, 3, 0, 0]
+playing = true
+
+[[version]]
+name = "9c86f67"
+date = 2026-12-25
+short = "the nemesis swallowed"
+changed = """A hero swallows its Quest's nemesis whole as a purple worm, comes out of the Quest through the walls, and is through the Castle \
+within seconds on its way back down with the Bell. In the mazes below nobody stands still any more, and a line that begins again has dice of its own."""
 playing = true
 
 [[stretch]]

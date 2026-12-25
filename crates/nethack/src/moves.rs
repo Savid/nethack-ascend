@@ -159,7 +159,9 @@ impl State {
         if !self.ruleset.finds_gear {
             return i.kind.digs() && !i.cursed();
         }
-        i.kind.digs() && !self.clings() && (!i.cursed() || i.worn.has(Worn::WIELDED))
+        // Of two pick-axes the cursed one in its hand is the one that digs.
+        let held = self.pack.wielded().filter(|w| w.cursed());
+        i.kind.digs() && held.map_or(!i.cursed(), |w| w.id == i.id)
     }
 
     /// Whether it flies over a hole, which it goes down only as if by stairs. One dug on beside its own hole till its wand was empty.

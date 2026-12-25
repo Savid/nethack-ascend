@@ -970,7 +970,16 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
             _ => Verdict::Never,
         }
     };
-    let best = set.within(LONGEST).best(judge).await.ok_or(Stop::Fight)?;
+    let Some(best) = set.within(LONGEST).best(judge).await else {
+        if before.hero.below(60) || before.pressed(NEAR) || before.beset() {
+            return Err(Stop::Fight.into());
+        }
+        // Nothing is wrong, and nothing any of them did was better than to stand there. An Archeologist stood so for 200 seconds, on a
+        // level that never came to count as done with.
+        let been = g.state.found.levels.entry(before.hero.place).or_default();
+        been.dry = been.dry.saturating_add(1);
+        return g.play(Request::search(3)).await;
+    };
     let (worth, steps) = best.out.unwrap_or_default();
     // A trap that changes a hero bursts what it wears.
     if let Some(at) = changes.filter(|at| !before.found.left.contains(&(at.cell() as u16))) {
@@ -988,6 +997,20 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
     tracing::info!(worth, turns, gained, copy = best.index, text = %g.state.progress().summary, "a stretch");
     if tracing::enabled!(tracing::Level::DEBUG) {
         tracing::debug!(items = ?g.state.view.items, here = ?g.state.view.here, text = %g.state.view.text, "view");
+    }
+    // Where every copy that did something died the best did nothing, and the game stood still: a worm, and a lich that was held.
+    if turns == 0 && g.state.view.same(&before.view) {
+        match beside(&g.state) {
+            Some(direction) => {
+                let fight = Request::Fight {
+                    direction,
+                    count: 1,
+                    hp: 0,
+                };
+                g.play(fight).await?;
+            }
+            None => g.play(Request::search(1)).await?,
+        }
     }
     if g.state.on_level(before.hero.place) {
         let been = g.state.found.levels.entry(before.hero.place).or_default();

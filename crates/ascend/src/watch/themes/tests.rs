@@ -7,15 +7,15 @@ use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use nethack::kit::Goal;
-use nethack::ruleset::{ANY, Art, Ends, Leg, NO_WISHSCUM, ONE_LIFE, Ruleset};
+use nethack::ruleset::{self, ANY, Art, Ends, Leg, NO_WISHSCUM, ONE_LIFE, Ruleset};
 use screen::vt::Vt;
 
 use super::*;
-use crate::watch::FRAME;
 use crate::watch::canvas::Colours;
 use crate::watch::replay::Film;
 use crate::watch::story::{Event, Fate, Hero};
 use crate::watch::tests::{LEVELS, plays, stand, story};
+use crate::watch::{FRAME, card};
 
 /// How long the win takes here, in seconds.
 const TOOK: f64 = 6.0;
@@ -370,49 +370,68 @@ fn a_name_fits_where_a_level_is_named() {
     }
 }
 
-/// The win is seen, and what stays of it fits the terminal, in the plainest one too, and says nothing but what happened.
+/// The win is seen.
 #[test]
 fn it_ends_on_what_happened() {
+    for theme in ALL {
+        let stands = Painter::new(theme, BEST).stands();
+        assert!((2.0..=12.0).contains(&stands), "{}", theme.name);
+    }
+}
+
+/// What stays fits the terminal, whatever that can show, and is no picture where there is none. It says how it ended and by which rules,
+/// and nothing but what happened.
+#[test]
+fn what_stays_is_what_happened() {
     let played = film().run(0.0, |_| true);
-    let made_up = RULES.map(|rules| {
-        let mut story = on(rules, rules.legs.len() - 1);
-        story.take(TOOK, Event::Won);
-        story.tick(TOOK);
+    let ended = |rules: &'static Ruleset, end: fn() -> Event, fell: &str| {
+        let won = matches!(end(), Event::Won);
+        let mut story = on(rules, if won { rules.legs.len() - 1 } else { 1 });
+        story.hero.is = "neutral female gnomish Archeologist".to_owned();
+        if !fell.is_empty() {
+            story.take(TOOK, Event::Fell(fell.to_owned()));
+        }
+        // It is told of twice.
+        (0..2).for_each(|_| story.take(TOOK, end()));
+        story.tick(TOOK + 5.0);
         story
+    };
+    let over = || Event::Over("its time was up, and another try may well win".to_owned());
+    let made_up = RULES.iter().chain(&ruleset::ALL).flat_map(|rules| {
+        [
+            (ended(rules, || Event::Won, ""), "ew players ever"),
+            (ended(rules, over, ""), "9 levels down"),
+            (ended(rules, over, "killed by a soldier ant"), "killed by a soldier ant"),
+        ]
     });
-    for (story, theme) in made_up
-        .iter()
-        .chain([&played])
-        .flat_map(|story| ALL.iter().map(move |theme| (story, theme)))
-    {
-        assert!(story.won.is_some());
-        let facts = facts(story);
-        for (w, h) in [(80, 24), (100, 30), (142, 42), (200, 50)] {
-            for shades in [BEST, LEAST] {
-                let mut painter = Painter::new(theme, shades);
-                assert!((2.0..=12.0).contains(&painter.stands()), "{}", theme.name);
-                painter.draw(story, w, h);
-                let page = painter.leaves(story, w, h);
-                let said = page.lines(self::shades(Colours::None, shades.unicode));
-                assert!(
-                    page.w <= w && page.h + 3 <= h,
-                    "{} leaves {}x{}",
-                    theme.name,
-                    page.w,
-                    page.h
-                );
-                assert!(
-                    said.contains(&format!("{TOOK:.1}")),
-                    "{} says no time:\n{said}",
-                    theme.name
-                );
-                for number in numbers(&said) {
-                    assert!(
-                        facts.contains(&number),
-                        "{} says {number}, which is no fact:\n{said}",
-                        theme.name
-                    );
-                }
+    const NO_COLOUR: Shades = shades(Colours::None, true);
+    for (story, says) in made_up.chain([(played, "ew players ever")]) {
+        let (facts, named) = (facts(&story), format!("Rules: {}", story.hero.rules.name));
+        for (shades, terminal) in [
+            (BEST, Some((80, 24))),
+            (BEST, Some((200, 50))),
+            (NO_COLOUR, Some((80, 24))),
+            (LEAST, Some((80, 24))),
+            (BEST, Some((80, 18))),
+            (BEST, Some((60, 20))),
+            (NO_COLOUR, None),
+        ] {
+            let page = card::page(&story, shades, terminal);
+            let (w, h) = terminal.unwrap_or((COLS, 8));
+            // Three rows are for the lines that follow it and the shell.
+            assert!(page.w <= w && page.h + 3 <= h, "{}x{} in {w}x{h}", page.w, page.h);
+            // A line may be broken, with a part of a picture before what is left of it.
+            let shown = page.lines(self::shades(Colours::None, shades.unicode));
+            let said: String = shown.chars().filter(|c| c.is_ascii()).collect();
+            let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+            for words in [says, "NetHack", &named] {
+                assert!(said.contains(words), "it says no {words}:\n{shown}");
+            }
+            // On the poster the time is made of blocks, as it is in large letters.
+            assert!(terminal.is_some() || said.contains(&format!("{TOOK:.1}")), "{shown}");
+            // Those in a ruleset's name are none of the game's.
+            for number in numbers(&said.replace(&named, "")) {
+                assert!(facts.contains(&number), "it says {number}, which is no fact:\n{shown}");
             }
         }
     }

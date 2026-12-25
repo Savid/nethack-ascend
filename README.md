@@ -6,7 +6,7 @@ NetHack is a dungeon game from 1987 that few of its players ever win. Winning it
 
 <p align="center"><picture>
 <source media="(prefers-reduced-motion: reduce)" srcset="docs/win-still.svg">
-<img src="docs/win.svg" width="100%" alt="NetHack gives its hero one life. To win, the hero fetches an Amulet from 49 levels down and takes it up to the gods. ascend copies the running game, each copy tries its luck, and the best one goes on. This game was won in 19.1 seconds with 5,471 copies, of which 23 died.">
+<img src="docs/win.svg" width="100%" alt="NetHack gives its hero one life. To win, the hero fetches an Amulet from 51 levels down and takes it up to the gods. ascend copies the running game, each copy tries its luck, and the best one goes on. This game was won in 17.1 seconds with 6,487 copies, of which 8 died.">
 </picture></p>
 
 ## Run it

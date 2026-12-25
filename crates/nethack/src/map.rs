@@ -11,9 +11,9 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use self::sight::Sight;
+use self::sight::{CORRIDOR, Sight};
 use crate::data::Kind;
-use crate::geom::{Branch, CELLS, Place, Spot, Square};
+use crate::geom::{Branch, CELLS, Dir, Place, Spot, Square};
 use crate::state::shown::Ground;
 
 /// One fresh game's dungeon, as far as its games have been in it. Every game descended from it has the same, and may share its
@@ -33,6 +33,9 @@ pub struct Dungeon {
     #[serde(default)]
     pub looks: BTreeMap<String, Kind>,
 }
+
+/// The squares seen of the Wizard's Tower that take more than its outer walls, which are 82.
+const MAPPED: u32 = 120;
 
 /// What is the same of a level in every game of a dungeon, however its rooms and mazes came out.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -177,8 +180,9 @@ impl Dungeon {
         for m in &told.met {
             let mut m = m.clone();
             // By all that was seen each game names the three levels for itself. What one took for the first by its own sight alone
-            // was passed on, and two lines looked for the Wizard on levels that are not his.
-            if m.special.starts_with("wizard") {
+            // was passed on, and two lines looked for the Wizard on levels that are not his. A map shows the rooms too, which differ.
+            let mapped = m.outlines.values().any(|seen| seen.0 > MAPPED);
+            if m.special.starts_with("wizard") && !mapped {
                 m.special.clear();
             }
             any |= self.meet(m);
@@ -359,9 +363,12 @@ impl Dungeon {
             let of = self.met.iter().filter(move |m| m.place.branch == Branch::Gehennom);
             of.filter(move |m| m.tower() == Some(tower)).map(|m| m.place.level)
         };
+        // A map shows the rooms in it too, which differ.
+        let named = ["wizard1", "wizard2", "wizard3"].map(|name| self.special(name).map(|p| p.level));
         (11..=16).filter(move |l| {
             let three = *l..l + 3;
-            known(true).all(|k| three.contains(&k)) && !known(false).any(|k| three.contains(&k))
+            let as_named = (0..).zip(named).all(|(up, at)| at.is_none_or(|at| at == l + up));
+            as_named && known(true).all(|k| three.contains(&k)) && !known(false).any(|k| three.contains(&k))
         })
     }
 
@@ -1148,7 +1155,17 @@ impl Level {
 
     /// Takes the floor round a shop's keeper, who stands inside by its door, for the shop. None if that is what it was.
     fn shop_of(&self, keeper: Square) -> Option<Room> {
-        let floor = |s: Square| self.saw(s.cell()) && self.terrain(s) == Terrain::Floor;
+        // One that went after somebody stood in a corridor, and all the level was his shop, where a hero takes nothing and digs no
+        // hole. The street of Minetown was, through a doorway with no door.
+        const WIDE: u8 = 18;
+        const HIGH: u8 = 10;
+        let walls = |s: Square, d: Dir| {
+            let wall = |n| s.step(d, n).is_some_and(|q| self.terrain(q) == Terrain::Wall);
+            wall(1) && wall(-1)
+        };
+        let doorway = |s| walls(s, Dir::K) || walls(s, Dir::L);
+        let plain = |s: Square| self.cells[s.cell()].typ != CORRIDOR && !doorway(s);
+        let floor = |s: Square| self.saw(s.cell()) && self.terrain(s) == Terrain::Floor && plain(s);
         let (mut inside, mut next) = (BTreeSet::new(), vec![keeper]);
         while let Some(s) = next.pop() {
             if inside.insert(s) {
@@ -1159,7 +1176,8 @@ impl Level {
             low: Square::new(inside.iter().map(|s| s.x).min()?, inside.iter().map(|s| s.y).min()?),
             high: Square::new(inside.iter().map(|s| s.x).max()?, inside.iter().map(|s| s.y).max()?),
         };
-        (!self.shops.contains(&shop)).then_some(shop)
+        let room = plain(keeper) && shop.high.x - shop.low.x < WIDE && shop.high.y - shop.low.y < HIGH;
+        (room && !self.shops.contains(&shop)).then_some(shop)
     }
 
     /// Ends its id by what the hero saw of it first.
@@ -1225,7 +1243,8 @@ impl Level {
             || match self.special.as_str() {
                 "sanctum" => sanctum(),
                 "astral" => true,
-                n => n.starts_with("wizard") && TOWER.holds(s),
+                // Its three levels are known for the tower before they are told apart.
+                n => TOWER.holds(s) && (n.starts_with("wizard") || published::is_tower(self.outline) == Some(true)),
             }
     }
 
