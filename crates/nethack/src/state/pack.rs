@@ -302,6 +302,10 @@ impl Wished {
 }
 
 impl Pack {
+    /// The ring that does its work under a curse too, and is never asked for off. A Ranger whose Quest's nemesis had cursed it died with six charges
+    /// of polymorph.
+    pub const STAYS: Kind = Kind::RIN_POLYMORPH_CONTROL;
+
     /// Reads the pack that comes after `self`. A thing keeps its number, and what the hero took it for. A new one was wished
     /// for, or split off a stack. What a look stands for is in `looks`, as far as the hero has learned.
     pub fn next(
@@ -508,7 +512,7 @@ impl Pack {
     /// Under cursed gauntlets or two cursed rings none goes on until a scroll lifts it: a line that asked for one all the same was
     /// given up after 11 calls.
     pub fn ring(&self, kind: Kind) -> bool {
-        let sound = |i: &Item| i.kind == kind && !i.cursed();
+        let sound = |i: &Item| i.kind == kind && (!i.cursed() || kind == Self::STAYS);
         let grip = |is: fn(&Item) -> bool| self.items.iter().filter(|i| i.on() && i.cursed() && is(i)).count();
         let bound =
             || grip(|i| i.kind.info().slot == Some(Slot::Gloves)) > 0 || grip(|i| i.kind.class() == Class::Ring) == 2;

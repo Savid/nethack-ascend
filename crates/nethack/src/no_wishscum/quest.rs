@@ -123,10 +123,11 @@ impl State {
             return Some(Aim::Bell);
         }
         if self.dungeon.bottom(Branch::Quest) == Some(place) || level.special.ends_with("-goal") {
-            let last = self.sighting(who).filter(|s| s.at.place == place);
-            // Once he saw the hero he comes to it, or heals by the stairs.
-            let post = || may("boss").filter(|_| last.is_none());
-            return Some(Aim::Nemesis(seen(who).or_else(post)));
+            // He may still stand where the hero saw him, as one does that sleeps or waits: an Archeologist who had seen him from afar
+            // looked for him everywhere else, for five minutes.
+            let last = self.sighting(who).filter(|s| s.at.place == place).map(|s| s.at.at);
+            let last = last.filter(|at| !self.legs.quest.searched.contains(at));
+            return Some(Aim::Nemesis(seen(who).or(last).or_else(|| may("boss"))));
         }
         if let Some(at) = seen(who) {
             return Some(Aim::Nemesis(Some(at)));
@@ -220,19 +221,34 @@ impl State {
             let far = || 160 + (1500 - known).max(0) / 5 + i64::from(h.at.dist(to)) / 4;
             cost.map_or_else(far, |cost| cost.min(160))
         };
+        // The map leaves it one of a few squares. To find that it is not the nearest brings the hero on, though the next is far: four
+        // corners had stood out for a Tourist, and none of his copies went and looked into the first.
+        let here = self.level();
+        let shown = |to: Square| {
+            let stairs = here.is_some_and(|l| l.stairs.iter().any(|w| w.at == to));
+            stairs || self.monster_at(to).is_some() || self.portal_here() == Some(to)
+        };
+        let off = |thing: &str, to: Square| {
+            let others = if shown(to) {
+                0
+            } else {
+                self.may(thing).iter().filter(|at| **at != to).count()
+            };
+            off(to) + 160 * others as i64
+        };
         let stage = match aim {
             Some(Aim::Leader(None)) => 300 + known.min(1500) / 3,
-            Some(Aim::Leader(Some(to))) => 1000 - 10 * off(to),
+            Some(Aim::Leader(Some(to))) => 1000 - 10 * off("leader", to),
             Some(Aim::Siege(_)) => 500,
             Some(Aim::Look(false)) => 1500 + known.min(1500) / 3,
             Some(Aim::Dig) => 2000,
-            Some(Aim::Down(to)) => 3000 - 10 * off(to),
-            Some(Aim::Nemesis(None)) => 2200 + known.min(1500) / 5,
-            Some(Aim::Nemesis(Some(to))) => 3000 - 6 * off(to),
+            Some(Aim::Down(to)) => 3000 - 10 * off("down", to),
+            Some(Aim::Nemesis(None)) => 2500 + known.min(1500) / 3,
+            Some(Aim::Nemesis(Some(to))) => 3000 - 6 * off("boss", to),
             Some(Aim::Bell) => 3900,
             Some(Aim::Look(true)) => known.min(1500) / 3,
-            Some(Aim::Up(to)) => 2000 - 10 * off(to),
-            Some(Aim::Portal(to)) => 3000 - 10 * to.map_or(100, off),
+            Some(Aim::Up(to)) => 2000 - 10 * off("up", to),
+            Some(Aim::Portal(to)) => 3000 - 10 * to.map_or(100, |to| off("portal", to)),
             None => 0,
         };
         stage + LEVEL * if leaves { 19 - level } else { level }
@@ -322,8 +338,16 @@ impl State {
             && route(level, self.hero.at, to, &rock).is_some()
     }
 
+    /// Whether it has a charge for another body. The last are for the nemesis: one hero had spent seven of eight on its way to him. But one
+    /// that gets no nearer to him in its own body has no use for them: a Wizard kept his three for five minutes, in a crowd that he
+    /// did not come through.
+    fn spares(&self) -> bool {
+        let kept = if self.found.slow >= 2 { 1 } else { KEPT };
+        self.homeward() || self.pack.charges(Kind::WAN_POLYMORPH) > kept
+    }
+
     /// Whether only one that flies comes to what it is after, as over the Healer's water and Lord Surtur's lava.
-    fn wants_wings(&self) -> bool {
+    pub(super) fn wants_wings(&self) -> bool {
         let to = match self.aim() {
             Some(
                 Aim::Down(to) | Aim::Up(to) | Aim::Leader(Some(to)) | Aim::Portal(Some(to)) | Aim::Nemesis(Some(to)),
@@ -354,8 +378,10 @@ impl State {
         let lulls = i64::from(self.pack.charges(Kind::WAN_SLEEP).min(4));
         // A god asked too often takes Luck.
         let blest = 150 * i64::from(h.favor.luck.min(0));
-        let bodies = i64::from(self.shifter().map_or(0, |_| self.pack.charges(Kind::WAN_POLYMORPH)));
-        90 * i64::from(h.ac) - blest - if digs { 300 } else { 0 } - 150 * lulls - 200 * bodies + hurt + self.risk()
+        // The nymphs of two Rogues' Quest took the ring that says what a charge makes of them, and with it their way out with the Bell.
+        let each = if self.chooses() { 200 } else { 60 };
+        let bodies = each * i64::from(self.shifter().map_or(0, |_| self.pack.charges(Kind::WAN_POLYMORPH)));
+        90 * i64::from(h.ac) - blest - if digs { 300 } else { 0 } - 150 * lulls - bodies + hurt + self.risk()
             - 40 * self.kills.len() as i64
             + if ill { 600 } else { 0 }
             + if asked { 3000 } else { 0 }
@@ -383,10 +409,11 @@ impl State {
         (best.0 > 0).then_some((l, best.1, best.0))
     }
 
-    /// The wand of polymorph it holds and the line to the nemesis, while he is himself.
-    fn changes(&self) -> Option<(char, Dir)> {
+    /// The wand of polymorph it holds and the line to the nemesis, while he is himself. One that `strains` takes an empty wand, too: one zap in
+    /// 121 has a charge more, and where nothing happens the direction is a blow at him.
+    fn changes(&self, strains: bool) -> Option<(char, Dir)> {
         const FAR: u8 = 7;
-        let wand = |i: &crate::state::Item| i.kind == Kind::WAN_POLYMORPH && i.spe > 0;
+        let wand = |i: &crate::state::Item| i.kind == Kind::WAN_POLYMORPH && (i.spe > 0 || strains && i.spe == 0);
         let l = self.pack.find(wand)?.letter?;
         let him = self.hero.role.info().nemesis;
         let his = |m: &&Monster| m.is(&[him]) && self.clear_to(m.at);
@@ -450,7 +477,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     }
     // A xorn has few HP to lose in the open before it is in the rock.
     let near = g.state.pressed(4) || g.state.sees(g.state.foe(), 9);
-    let spare = g.state.pack.charges(Kind::WAN_POLYMORPH) > KEPT || g.state.homeward();
+    let spare = g.state.spares();
     if g.state.hero.form.is_none() && !near && spare && g.state.wants_rock() && shape::turn(g, Form::Xorn).await? {
         return Ok(());
     }
@@ -709,7 +736,7 @@ async fn step(
     }
     // Most of what he may turn into is weaker than he, and it falls with the Bell.
     if i % 4 != 3
-        && let Some((l, dir)) = c.state.changes()
+        && let Some((l, dir)) = c.state.changes(i % 4 == 2)
     {
         c.keys(format!("z{l}{}", dir.key())).await?;
         return none;
@@ -728,10 +755,14 @@ async fn step(
     // Another body takes what would wear down its own.
     let beset = c.state.foes_in(3).count();
     let bare = c.state.hero.form.is_none();
-    // The last charges are for the nemesis: one hero had spent seven of eight on its way to him.
-    let spare = c.state.pack.charges(Kind::WAN_POLYMORPH) > KEPT || c.state.homeward();
+    let spare = c.state.spares();
     let crowd = spare && (beset > 0 && c.state.hero.below(60) || beset > 5);
-    let due = near || crowd || c.state.wants_wings();
+    // Nor does one that gets nowhere for long fare better as it is.
+    let due = near || crowd || spare && c.state.found.slow >= 2 || c.state.wants_wings();
+    // Only through rock did the way up lead on from where a Rogue had the Bell, and there always was something behind the next wall.
+    if bare && spare && i % 4 == 1 && !c.state.pressed(1) && c.state.wants_rock() && shape::turn(c, Form::Xorn).await? {
+        return none;
+    }
     if due && (bare || near && c.state.burrows() && i.is_multiple_of(2)) && shape::turn(c, BODY).await? {
         return none;
     }
@@ -788,7 +819,10 @@ async fn step(
     }
     // Who is not where the map has him is somewhere else.
     if let Aim::Leader(Some(to)) | Aim::Nemesis(Some(to)) = aim
-        && to.dist(c.state.hero.at) <= 1
+        && (to.dist(c.state.hero.at) <= 1
+            || matches!(aim, Aim::Nemesis(_))
+                && c.state.clear_to(to)
+                && c.state.view.map().is_some_and(|m| m.at(to) == '.'))
         && c.state.monster_at(to).is_none()
     {
         c.state.legs.quest.searched.push(to);

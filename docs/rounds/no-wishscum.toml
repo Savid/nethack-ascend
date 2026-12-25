@@ -20,6 +20,9 @@ game ends sooner if it gets no further for 10. The next version is made from wha
 58dcb46 was no clear step on from 002aef9, though in replays from saved moments heroes lasted twice as long. With 1265130 they wore much better
 armor: the middle armor class at the furthest point went from 7 to 0, and lower is better. Hunger still ended lives in most games.
 
+In practice the ten classes that go for the Castle's wand first brought the Bell back in 17 of 30 tries with 5b1402b, with a wand of polymorph in \
+the pack.
+
 Tried and dropped: asking for more health and better armor before each depth. Heroes only fell behind, as they grow by what they meet.
 """
 
@@ -92,15 +95,30 @@ date = 2026-12-25
 short = "back up for the Bell"
 changed = """After the wand a hero jumps back up for the Bell, with a ring of polymorph control made of a junk ring. Heroes go past Medusa from \
 level 10, and run no more up and down one staircase."""
-heroes = 11
-reached = [8, 5, 8, 2, 2, 1, 1, 0]
+heroes = 24
+reached = [21, 16, 20, 12, 11, 4, 3, 0]
+stopped = "Standing still, mostly at the Castle. A Knight took the wand, went back up and had the Bell, the first to do so."
+
+[[version]]
+name = "e5e9618"
+date = 2026-12-25
+short = "straight down to the Castle"
+changed = """A hero with a pick-axe and something to open the Castle goes straight down from the 12th floor. A Wizard breaks the bridge by a \
+spell. Ten more classes know their way through the Quest, and nobody stands still over a credit card."""
 playing = true
-stopped = "Two Tourists stood still for good over a credit card."
+
+[[version]]
+name = "699a4b5"
+date = 2026-12-25
+short = "stays on the chest"
+changed = """A hero with a bag in its pack stays on the Castle's chest to open it, where it used to step off each time. One with a wand of \
+polymorph makes an instrument for the drawbridge out of spare tools. After the ritual heroes know a way to the Amulet."""
+playing = true
 
 [[stretch]]
 name = "Medusa to the wand"
 says = "From Medusa's level to the Castle's wand"
-before = "1/23"
+before = "1/24"
 now = "16/24"
 version = "00e1d17"
 
@@ -108,13 +126,13 @@ version = "00e1d17"
 name = "the Quest's Bell"
 says = "The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian"
 before = "0/3"
-now = "12/12"
-version = "7e81b22"
+now = "9/14"
+version = "5b1402b"
 
 [[stretch]]
 name = "through the Valley"
 says = "From the wand through the Valley"
-before = "1/8"
+before = "2/8"
 now = "7/8"
 version = "4351305"
 
@@ -131,3 +149,10 @@ says = "The ritual"
 before = "0/10"
 now = "9/9"
 version = "4351305"
+
+[[stretch]]
+name = "the Amulet"
+says = "From the ritual to the Amulet of Yendor"
+before = "0/8"
+now = "4/8"
+version = "699a4b5"

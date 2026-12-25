@@ -251,8 +251,8 @@ def ruleset(name):
             tries = [dict(tries=[(one['before'], one['now'])], words=[(one['name'], 'text', True)]) for one in stretches]
             files |= draw(f'{name}-by-hand', f'{title.lower()}, by hand', '', ('Practice further up.', 'With heroes set up by hand.'),
                           [('hero', 'tries that got through, before and now. They show a way works, not how often')], lambda wide, large: slopes(tries, wide, 5 if large else 2))
-            more += ('\n## Practice, from starts set up by hand\n\nThe later stretches are tried first with heroes that were put near them, at level 14 and with good gear. This says that a '
-                     'way works, not how often a hero from the first turn will get through.\n\n'
+            more += ('\n## Practice, from starts set up by hand\n\nThe later stretches are tried first with heroes that were put near them, at level 14 and with good gear. One that dies '
+                     'goes on from a save, as in the whole games. This says that a way works, not how often a hero from the first turn will get through.\n\n'
                      + shown(f'{name}-by-hand', 'Starts set up by hand. ' + ' '.join(f'{one["says"]}: {of(one["before"])} before, {of(one["now"])} now.' for one in stretches), '') + '\n\n'
                      + table(['Stretch', 'Before', 'Now', 'In version'], [[one['says'], of(one['before']), of(one['now']), commits(one['version'])] for one in stretches]) + '\n')
         more = ('\n## The versions\n\n' + table(['Version', 'What changed', 'What stopped most heroes'], [[commits(one['name']), one['changed'], one.get('stopped', 'playing now')] for one in versions])

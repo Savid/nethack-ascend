@@ -151,10 +151,13 @@ pub enum Form {
     Flayer,
     /// It walks through rock and walls, where little can follow. It wears no suit and no cloak.
     Xorn,
+    /// It swallows whoever is smaller than a giant whole, and one bite is his death (`uhitm.c` `gulpum`). It has no hands, so no zap
+    /// changes it back: only its HP running out do.
+    Worm,
 }
 
 impl Form {
-    pub const ALL: [Form; 4] = [Form::Lich, Form::Vampire, Form::Flayer, Form::Xorn];
+    pub const ALL: [Form; 5] = [Form::Lich, Form::Vampire, Form::Flayer, Form::Xorn, Form::Worm];
 
     /// What to ask for.
     pub fn name(self) -> &'static str {
@@ -163,7 +166,18 @@ impl Form {
             Form::Vampire => "vampire lord",
             Form::Flayer => "master mind flayer",
             Form::Xorn => "xorn",
+            Form::Worm => "purple worm",
         }
+    }
+
+    /// Whether it wears all a man does.
+    pub fn dresses(self) -> bool {
+        !matches!(self, Form::Xorn | Form::Worm)
+    }
+
+    /// Whether it holds and uses things.
+    pub fn hands(self) -> bool {
+        self != Form::Worm
     }
 
     /// How the status line begins to call it, or one much like it.
@@ -173,6 +187,7 @@ impl Form {
             Form::Vampire => &[" the Vampire"],
             Form::Flayer => &[" the Master M", " the Mind F"],
             Form::Xorn => &[" the Xorn"],
+            Form::Worm => &[" the Purple W"],
         }
     }
 }

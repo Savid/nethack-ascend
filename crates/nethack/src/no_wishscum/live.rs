@@ -183,7 +183,7 @@ impl State {
     pub fn matches_castle(&self) -> bool {
         let deep = |(p, _): &(&Place, &Been)| p.branch == Branch::Doom && p.level >= WAITS;
         let waited: i64 = self.found.levels.iter().filter(deep).map(|(_, b)| b.turns).sum();
-        self.bound() && (self.opens() || waited > CAMPED / 2) || waited > 2 * CAMPED
+        self.bound() && (self.lowers() || waited > CAMPED / 2) || waited > 2 * CAMPED
     }
 
     /// Whether it is up to the way past Medusa.
@@ -203,7 +203,7 @@ impl State {
         const FROM: u8 = 12;
         let place = self.hero.place;
         let down = place.branch == Branch::Doom && place.level >= FROM;
-        down && self.digs() && self.bound() && self.opens() && !self.starves()
+        down && self.digs() && self.bound() && self.lowers() && !self.starves()
     }
 
     /// Whether it stands where it waits to be fit for the Castle: above Medusa's. Between her and the Castle most levels are mazes, with
@@ -401,7 +401,8 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         enhance(g).await?;
     }
     // The first wish comes before any fight at the chest.
-    let first = !g.state.found.wished && !g.state.view.engulfed && g.state.view.prompt.is_none();
+    let first =
+        (!g.state.found.wished || g.state.recharges()) && !g.state.view.engulfed && g.state.view.prompt.is_none();
     if first && wand::wish(g).await? {
         return Ok(());
     }
@@ -411,7 +412,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if quest::led(&g.state) {
         return quest::on(g).await;
     }
-    if shape::shift(g).await? {
+    if shape::shift(g).await? || past::plunge(g).await? || past::climb(g).await? || past::planes(g).await? {
         return Ok(());
     }
     let calm = !g.state.pressed(4) && !g.state.view.engulfed && !g.state.hero.polymorphed && !g.state.hero.below(40);
@@ -440,7 +441,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     // What comes is met where it stands: a set of long copies for each step of it takes ten times as long.
     let near = if deep || g.state.in_gehennom() { 1 } else { NEAR };
     // In rock it leaves them all behind.
-    let sieges = g.state.sieges() || g.state.burrows();
+    let sieges = g.state.sieges() || g.state.burrows() || g.state.presses_on();
     let beside = !sieges && g.state.foes_in(1).any(|m| !g.state.spare(m));
     // What is near and stays where it is, asleep or shut off, is let be for a while.
     let bides = g.state.hero.turn < g.state.found.waited + 20;
@@ -458,8 +459,8 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     }
     if shape::tune(g).await?
         || shape::forge(g).await?
-        || shape::grow(g).await?
         || wand::wish(g).await?
+        || shape::grow(g).await?
         || past::on(g).await?
         || castle::storm(g).await?
     {

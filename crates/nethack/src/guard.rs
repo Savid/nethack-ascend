@@ -301,6 +301,8 @@ fn climbs(s: &State) -> Option<Refusal> {
         Branch::Doom if level == 1 && !amulet => Some(Refusal::LeavesTheDungeon),
         // Hurt, the hero may rest above.
         Branch::Gehennom if lowest() == Some(level) && !amulet && !s.hero.below(50) => Some(Refusal::UpWithoutAmulet),
+        // From above the Valley one in found gear is sent back to a save: a Rogue fled up there 14 times in 5 minutes.
+        Branch::Gehennom if level == 1 && s.ruleset.finds_gear && !amulet => Some(Refusal::UpWithoutAmulet),
         // The force acts above the four lowest levels (`do.c`).
         Branch::Gehennom if lowest().is_some_and(|l| level + 3 < l) && amulet => Some(Refusal::ForceAbove),
         _ => None,
@@ -312,7 +314,10 @@ fn climbs(s: &State) -> Option<Refusal> {
 pub fn hurt_down(s: &State) -> bool {
     let relics = s.pack.relics().invoke() && s.in_gehennom() && !s.invoked();
     // At Medusa's one that finds its gear has no rest to come: what flies, spits and swims there wore it down between two digs.
-    let restless = s.ruleset.finds_gear && s.level().is_some_and(|l| l.isles());
+    let isle = s.level().is_some_and(|l| l.isles());
+    // Nor has it in Gehennom while something strikes it that it may not see: a Knight stood there with a wand to dig with.
+    let struck = s.in_gehennom() && s.hero.struck.is_some_and(|t| s.hero.turn <= t + 20);
+    let restless = s.ruleset.finds_gear && (isle || struck);
     s.hero.below(50) && (relics || !s.pressed(3) && !restless)
 }
 
@@ -560,7 +565,7 @@ fn takes_off(s: &State, i: &Item) -> Option<Refusal> {
             Some(Refusal::LiftOff(over))
         }
         _ if lifts && !others && s.pack.relics().amulet && !s.in_branch(Branch::Planes) => Some(Refusal::FloatKept),
-        k if k.info().slot == Some(Slot::Suit) && below => Some(Refusal::SuitOff),
+        k if k.info().slot == Some(Slot::Suit) && below && !s.ruleset.finds_gear => Some(Refusal::SuitOff),
         // The Planes are crossed in conflict, whose ring takes its hand.
         K::RIN_FREE_ACTION if below && s.pressed(8) && !s.in_branch(Branch::Planes) => Some(Refusal::FreeActionOff),
         K::AMULET_OF_LIFE_SAVING if s.hero.below(50) && s.pressed(3) => Some(Refusal::LastLifeSavingOff),
@@ -715,7 +720,7 @@ impl fmt::Display for Refusal {
             SitsAtVlads => f.write_str("the throne here is on Vlad's square"),
             DownHurt => f.write_str("going down under half HP: rest or drink first"),
             DownWithAmulet => f.write_str("with the Amulet the way out is up"),
-            UpWithoutAmulet => f.write_str("the Amulet is on this level, and the Wizard waits above"),
+            UpWithoutAmulet => f.write_str("the hero goes up from here with the Amulet alone"),
             ForceAbove => f.write_str("a mysterious force may throw you back down from here"),
             FloatKept => f.write_str("with the Amulet it carries you over water and traps to the stairs up"),
             Unstocked { short } => write!(f, "this deep the line still lacks {short}"),

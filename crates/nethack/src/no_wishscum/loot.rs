@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot, Species};
-use crate::geom::Square;
+use crate::geom::{Branch, Square};
 use crate::guard::kept;
 use crate::kit::Goal;
 use crate::map::Terrain;
@@ -13,7 +13,7 @@ use crate::map::route::Reach;
 use crate::moves::{SLIM, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::{Item, State, Worn};
+use crate::state::{Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 /// How far it goes for a thing.
@@ -520,7 +520,7 @@ async fn pay(g: &mut Game) -> Result<(), Halt> {
 
 /// Puts on what is better than what it wears. Says whether it did something.
 pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
-    if g.state.pressed(6) || g.state.hero.is(Conditions::BLIND) || g.state.burrows() {
+    if g.state.pressed(6) || g.state.hero.is(Conditions::BLIND) || !g.state.hero.form.is_none_or(Form::dresses) {
         return Ok(false);
     }
     const SLOTS: [Slot; 6] = [
@@ -959,17 +959,31 @@ pub async fn thin(g: &mut Game) -> Result<bool, Halt> {
 /// Drops what only weighs it down, once it goes slower for it. Says whether it did.
 pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
-    // Under more than a burden it hits nothing.
-    let loaded = s.hero.load > Load::Burdened && !s.pressed(1);
+    // Under more than a burden it hits nothing, and drags no iron ball.
+    let quest = s.in_branch(Branch::Quest);
+    let loaded = s.hero.load > Load::Burdened && (quest || !s.pressed(1));
     if s.hero.load == Load::Free || s.pressed(3) && !loaded || s.in_shop() {
         return Ok(false);
     }
+    let meals = |i: &Item| quest && i.kind.class() == Class::Food && i.count > 2 && i.weight() > 40;
     let useless = |i: &&Item| {
         // The guard lets go of no smoky potion either, and a hero stood still asking to drop one.
         let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i) && !i.smoky();
+        // Its way through the Quest takes one tool to dig with and a meal or two.
+        let second = i.kind.digs()
+            && s.pack
+                .items
+                .iter()
+                .any(|o| o.kind.digs() && o.id != i.id && !o.cursed());
         idle && match i.kind.class() {
+            _ if quest && second => true,
+            Class::Food if meals(i) => true,
             // Its own weapon, laid by for the pick-axe.
             Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) => false,
+            // Off for a body that it does not fit, it goes on again: heroes let their mail fall in the Valley, and were sent back for it.
+            Class::Armor if i.kind.info().slot.is_some_and(|slot| s.pack.armor(slot).is_none()) => {
+                s.hero.form.is_none_or(Form::dresses) && s.hero.load > Load::Burdened
+            }
             Class::Weapon | Class::Armor | Class::Gem | Class::Spellbook | Class::Other => true,
             // They weigh 20 each, and few of those it never tried would help it now.
             Class::Potion => s.in_gehennom() && s.hero.load > Load::Burdened && i.kind.is_unknown(),
@@ -983,16 +997,11 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
         }
     };
     let heavy = s.pack.items.iter().filter(useless).max_by_key(|i| i.weight());
-    let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, i.count))) else {
+    let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, i.count - if meals(i) { 2 } else { 0 }))) else {
         return Ok(false);
     };
     let turn = s.hero.turn;
-    g.keys(if n > 1 {
-        format!(r"d{n}{l}\e")
-    } else {
-        format!(r"d{l}\e")
-    })
-    .await?;
+    g.keys(format!(r"d{n}{l}\e")).await?;
     Ok(g.state.hero.turn > turn)
 }
 
@@ -1008,13 +1017,24 @@ pub async fn slim(g: &mut Game) -> Result<bool, Halt> {
         let heavy = s.pack.items.iter().filter(spare).max_by_key(|i| i.weight());
         let had = s.pack.weight();
         let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, i.count))) else {
-            // The lightest thing it wears that is enough stays behind.
-            let worn =
-                |i: &&Item| i.on() && !i.cursed() && matches!(i.kind.info().slot, Some(Slot::Helm | Slot::Boots));
+            // The lightest thing it wears that is enough stays behind. In Gehennom no other way leads on, and what it goes on in is
+            // another body.
+            let below = s.in_gehennom();
+            let worn = |i: &&Item| {
+                let slot = i.kind.info().slot;
+                let off = matches!(slot, Some(Slot::Helm | Slot::Boots)) || below && slot == Some(Slot::Suit);
+                i.on() && !i.cursed() && off
+            };
             let enough = s.pack.items.iter().filter(worn).filter(|i| had - i.weight() <= SLIM);
-            let Some(l) = enough.min_by_key(|i| i.weight()).and_then(|i| i.letter) else {
+            let Some((l, suit)) = enough
+                .min_by_key(|i| i.weight())
+                .and_then(|i| Some((i.letter?, i.kind.info().slot == Some(Slot::Suit))))
+            else {
                 return Ok(false);
             };
+            if let Some(cloak) = s.pack.armor(Slot::Cloak).filter(|_| suit).and_then(|c| c.letter) {
+                g.keys(format!(r"T{cloak}\e")).await?;
+            }
             g.keys(format!(r"T{l}\e")).await?;
             g.keys(format!(r"d{l}\e")).await?;
             return Ok(g.state.pack.weight() <= SLIM);
