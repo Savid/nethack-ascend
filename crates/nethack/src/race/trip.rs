@@ -19,7 +19,7 @@ use crate::state::State;
 type Run = Archive<State>;
 
 /// How long a trip may get no further, and how long it may stand 20 floors down without what the next walls ask for.
-const PATIENCE: Duration = Duration::from_secs(120);
+const PATIENCE: Duration = Duration::from_secs(60);
 const LACKING: Duration = Duration::from_secs(60);
 /// How many lines of a trip may die before one of them makes a save.
 const DOOMED: usize = 12;
