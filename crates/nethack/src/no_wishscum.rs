@@ -140,6 +140,9 @@ pub struct Notes {
     /// What lies about on the level it stands on, by the cell: a kind it can tell, or less the number of one that looks so.
     #[serde(skip)]
     pub things: BTreeMap<u16, i32>,
+    /// Where it stood last on words that no dust covers, burned or engraved: nothing it writes there gives a copy other dice.
+    #[serde(default)]
+    pub scorched: Option<(Place, Square)>,
     /// The potions and scrolls whose use copies found to be none, by their numbers.
     #[serde(default)]
     pub tried: BTreeSet<u32>,

@@ -96,6 +96,10 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     }
     let nth = trip.nth + 1;
     let start = begin(run, nth, lacks)?;
+    // A game played on from a save at the Castle has nothing before it to find anything on, and began there anew every 20 seconds.
+    if lacks && run.points.get(&start).is_some_and(|p| p.state.hero.place.level >= GATE) {
+        return None;
+    }
     let why = if lacks {
         "it lacks what the next wall asks for"
     } else {

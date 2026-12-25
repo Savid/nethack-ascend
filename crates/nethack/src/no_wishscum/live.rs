@@ -203,7 +203,7 @@ impl State {
             || self.meal_here().is_some()
             || self.hero.hunger < Hunger::Hungry && self.hero.turn <= self.found.ate + SOON;
         // Nothing but a hole leads off the isle it comes to there.
-        let holes = !self.waits() || self.digs() || self.wrests().is_some();
+        let holes = !self.waits() || self.bores();
         self.hero.xl >= READY && fed && holes
     }
 
@@ -227,6 +227,11 @@ impl State {
     /// a minotaur in two of three, which kills most heroes of the 14th level in three turns.
     fn waits(&self) -> bool {
         self.in_branch(Branch::Doom) && self.hero.place.level >= WAITS && !self.past_medusa()
+    }
+
+    /// Whether it has anything at all that makes a hole.
+    pub fn bores(&self) -> bool {
+        self.digs() || self.wrests().is_some()
     }
 
     pub fn digs(&self) -> bool {
@@ -354,7 +359,7 @@ impl State {
         let done = been.dry >= if forks { 3 * DRY } else { DRY } || been.turns > 3000;
         let level = self.level();
         // There is nothing for it on the island it comes to at Medusa's, and what swims there drowns it.
-        let isle = level.is_some_and(|l| l.isles()) && (self.digs() || self.wrests().is_some());
+        let isle = level.is_some_and(|l| l.isles()) && self.bores();
         // It waits for something to open the Castle with too: monsters carry wands, and officers bugles.
         let below = Place::new(place.branch, place.level + 1);
         let next = self.dungeon.special("castle") == Some(below);
@@ -491,7 +496,8 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         }
     }
     // What comes is met where it stands: a set of long copies for each step of it takes ten times as long.
-    let near = if deep || g.state.in_gehennom() { 1 } else { NEAR };
+    let down = g.state.in_branch(Branch::Doom) && g.state.reached.contains(&Goal::Bell);
+    let near = if deep || down || g.state.in_gehennom() { 1 } else { NEAR };
     // In rock it leaves them all behind.
     let sieges = g.state.sieges() || g.state.burrows() || g.state.presses_on();
     let beside = !sieges && g.state.foes_in(1).any(|m| !g.state.spare(m));
@@ -987,6 +993,10 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
         let been = g.state.found.levels.entry(before.hero.place).or_default();
         been.turns += turns;
         been.dry = if gained < 5 { been.dry.saturating_add(1) } else { 0 };
+    }
+    // Where every copy did best before its first turn, none will ever do better: a Knight in a worm's body stood so for a minute.
+    if turns == 0 && gained == 0 && !g.state.pressed(3) && g.state.view.prompt.is_none() {
+        g.play(Request::search(10)).await?;
     }
     Ok(())
 }

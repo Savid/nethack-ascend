@@ -405,11 +405,10 @@ async fn vary(g: &mut Game) -> Result<(), Halt> {
     let handless = g.state.hero.form.is_some_and(|f| !f.hands());
     if g.state.ruleset.finds_gear && (handless || g.state.pressed(3)) && g.state.slips_on().is_none() {
         g.state.course.dice = owed.div_ceil(4);
-        // Not every fight gives its copies those, and a worm died the same death 21 times. A move or two has others for the game itself.
-        if handless {
-            crate::dice::fidget(g, owed.into()).await?;
-        }
-        return Ok(());
+        // Not every fight gives its copies those: a worm died the same death 21 times, and an Archeologist with the Bell 17 times, in the
+        // very same turns. A move or two has others for the game itself.
+        let moves = if handless { owed } else { owed.div_ceil(4) };
+        return crate::dice::fidget(g, moves.into()).await;
     }
     let came = match slip(g, owed).await {
         Ok(false) => g.replay(vec![typed(opening(&g.state, owed))]).await,
@@ -524,7 +523,9 @@ fn opening(s: &State, owed: u16) -> String {
             .map(|(d, _)| d.key())
     };
     let writes = !s.hero.floats() && !s.view.engulfed;
-    let letters = ":".repeat(owed.into());
+    // A line takes no more of them, and from the 20th game of a moment on all would write the same.
+    const LINE: u16 = 77;
+    let letters = ":".repeat(if owed > LINE { owed % LINE } else { owed }.into());
     // Each kick and search is a turn beside whatever stands there.
     let turns = if s.pressed(3) { (owed - 1) % 3 + 1 } else { owed };
     if writes && bare(s.hero.at) && !s.here("burned into") {

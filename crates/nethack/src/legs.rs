@@ -549,6 +549,9 @@ pub struct Quest {
     /// Where the hero stood then.
     #[serde(default)]
     pub blinked_from: Option<Spot>,
+    /// When no zap of polymorph that its copies tried on the nemesis did anything to him.
+    #[serde(default)]
+    pub withstood: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

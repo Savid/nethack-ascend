@@ -275,7 +275,15 @@ impl<'a> Record<'a> {
     fn begin(&mut self, id: PointId, p: &'a Point<State>, short: Option<Short>) -> Restore<State> {
         let begun = self.begun.entry(id).or_default();
         *begun = begun.saturating_add(1);
-        let vary = slips(*begun);
+        let mut nth = *begun;
+        // Each line that begins again keeps the same moment anew, and counted from there they all played on alike.
+        if p.state.ruleset.finds_gear {
+            let twin =
+                |q: &Point<State>| q.state.hero.turn == p.state.hero.turn && q.state.hero.place == p.state.hero.place;
+            let twins = self.run.points.iter().filter(|(other, q)| **other != id && twin(q));
+            nth += twins.filter_map(|(other, _)| self.begun.get(other)).sum::<u16>();
+        }
+        let vary = slips(nth);
         *self.live.entry(id).or_default() += 1;
         if p.state.in_branch(Branch::Planes) {
             *self.crowd.entry(level(&p.state)).or_default() += 1;

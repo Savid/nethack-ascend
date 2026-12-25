@@ -21,16 +21,19 @@ use crate::moves::{clear_head, mend, rest, take_portal, take_stairs, walk_until}
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::{Form, State};
+use crate::state::{Form, Sighting, State};
 use crate::text::{Conditions, Hunger};
 
 const BELL: Kind = Kind::BELL_OF_OPENING;
 
 const COPIES: usize = 24;
+const DUELISTS: usize = 64;
 /// Charges of the wand of polymorph that are kept for the nemesis.
 const KEPT: u32 = 3;
 /// Turns after which the nemesis, who was seen and has not come, is looked for too.
 const STALE: i64 = 300;
+/// Turns that he takes to come to a hero he has seen.
+const COMES: i64 = 40;
 const BODY: Form = Form::Flayer;
 /// How long the copies of a leg play, and how much longer they are waited for. A leg that gains little ground is given that time once
 /// more the next time, up to so many times: a long way with a crowd on it is only crossed whole.
@@ -390,15 +393,51 @@ impl State {
     /// did not come through.
     fn spares(&self) -> bool {
         // On the way there one is still for him, since few beat him in their own body. Before him it is worth as much as one of the hero's.
+        let his = self.foe() == self.hero.role.info().nemesis && (self.swallows() || !self.keeps_shape());
         let kept = match self.found.slow {
             0 | 1 => KEPT,
-            _ => u32::from(!self.duels()),
-        } + u32::from(self.hero.role == Role::Rogue);
+            _ => u32::from(!self.duels() || his),
+        } + u32::from(matches!(self.hero.role, Role::Rogue | Role::Wizard));
         self.homeward() || self.pack.charges(Kind::WAN_POLYMORPH) > kept
     }
 
-    /// Whether only one that flies comes to what it is after, as over the Healer's water and Lord Surtur's lava.
+    /// Whether no zap changes its nemesis: a dragon of all colours resists magic, and some carry an artifact that does it for them (`artilist.h`),
+    /// which they pick up as soon as they have seen the hero.
+    fn keeps_shape(&self) -> bool {
+        use Role::{Archeologist, Caveman, Knight, Tourist};
+        match self.hero.role {
+            Caveman => true,
+            Archeologist | Knight | Tourist => self.legs.quest.withstood.is_some(),
+            _ => false,
+        }
+    }
+
+    /// Whether a purple worm swallows its nemesis: not a dragon, nor a giant.
+    fn swallows(&self) -> bool {
+        use Role::{Caveman, Healer, Knight, Valkyrie};
+        !matches!(self.hero.role, Caveman | Healer | Knight | Valkyrie)
+    }
+
+    /// The HP that the last blows took from the nemesis, as far as their words tell.
+    fn dealt(&self, who: Species) -> i64 {
+        let named = |t: &&str| who.info().names.iter().any(|n| t.contains(n)) && t.starts_with("You ");
+        let lines = self.view.messages.iter().flat_map(|m| m.split("  "));
+        let worth = |t: &str| match () {
+            _ if t.starts_with("You eat") => 8,
+            _ if t.contains(" miss") || t.contains("feel") => 0,
+            _ => 5,
+        };
+        lines.filter(named).map(worth).sum()
+    }
+
+    /// Whether another body would bring it to what only one that flies comes to.
     pub(super) fn wants_wings(&self) -> bool {
+        self.chooses() && self.hangs_over()
+    }
+
+    /// Whether only one that flies comes to what it is after, as over the Healer's water, Lord Surtur's lava and the moat of the Wizard's
+    /// third level.
+    fn hangs_over(&self) -> bool {
         let Some(to) = self.heads_for() else {
             return false;
         };
@@ -411,7 +450,7 @@ impl State {
             let way = Way { floats, ..way };
             self.level().is_some_and(|l| route(l, self.hero.at, to, &way).is_some())
         };
-        !way.floats && !way.phases && self.chooses() && !leads(false) && leads(true)
+        !way.floats && !way.phases && !leads(false) && leads(true)
     }
 
     /// What it is worse off by than one that is whole and has nothing about it.
@@ -461,8 +500,8 @@ impl State {
     /// 121 has a charge more, and where nothing happens the direction is a blow at him.
     fn changes(&self, strains: bool) -> Option<(char, Dir)> {
         const FAR: u8 = 7;
-        // Only a xorn comes from there to the Rogue's stairs up.
-        let last = i16::from(self.hero.role == Role::Rogue);
+        // Only a xorn comes from there to the Rogue's stairs up, and only one that flies over the moat round the Wizard's.
+        let last = i16::from(matches!(self.hero.role, Role::Rogue | Role::Wizard));
         let wand = |i: &crate::state::Item| i.kind == Kind::WAN_POLYMORPH && (i.spe > last || strains && i.spe == 0);
         let l = self.pack.find(wand)?.letter?;
         let him = self.hero.role.info().nemesis;
@@ -582,16 +621,22 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         }
         return searched;
     }
+    if transform(g).await? {
+        return Ok(());
+    }
     let from = g.state.clone();
     let long = LEG * u32::from(1 + g.state.found.slow);
     let until = g.clock.now() + long;
     let base = from.stage(place.level, 0);
-    let set = g.copies(COPIES, "the Quest", move |i, c| {
+    // A fight with the nemesis is over in some turns, and each of them is chosen from many.
+    let duel = !from.homeward() && from.sees(from.foe(), 3);
+    let (copies, turns) = if duel { (DUELISTS, 12) } else { (COPIES, TURNS) };
+    let set = g.copies(copies, "the Quest", move |i, c| {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
             let mut marks = Vec::new();
-            let out = pursue(c, i, until, base, &mut marks).await;
+            let out = pursue(c, i, until, turns, base, &mut marks).await;
             let left = match out {
                 Ok(left) => left,
                 Err(Halt::Over(_) | Halt::Lost(_)) => {
@@ -618,7 +663,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         let new = |m: &&Mark| m.turn > start || *left != Left::Nothing;
         let marks = marks.iter().filter(fair).filter(new);
         // A turn or two at a time it gets nowhere.
-        let short = |m: &Mark| 8 * (40 - (m.turn - start)).max(0);
+        let short = |m: &Mark| if duel { 0 } else { 8 * (40 - (m.turn - start)).max(0) };
         marks.map(|m| (m.worth - price(m) - short(m), m.turn, m.steps)).max()
     };
     let (ails, held) = (from.ails(), from.pack.holds(BELL));
@@ -689,6 +734,78 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     }
 }
 
+/// Spends a charge of polymorph on the nemesis while he is near. Some copies become a purple worm and swallow him, where he is small enough.
+/// The others zap him: one zap in 25 that he does not withstand kills him at once (`zap.c` `bhitm`), and the rest make another monster of
+/// him, most of them weaker. Says whether he is dead or another.
+async fn transform(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    const STEPS: usize = 8;
+    /// Turns after which it tries again what came to nothing.
+    const AGAIN: i64 = 60;
+    let s = &g.state;
+    let him = s.hero.role.info().nemesis;
+    let (swallows, proof) = (s.swallows(), s.keeps_shape());
+    let spent = proof && !swallows || s.legs.quest.withstood.is_some_and(|t| s.hero.turn < t + AGAIN);
+    let calm = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let able = s.shifter().is_some() || swallows && s.hero.form == Some(Form::Worm);
+    let there = able && s.sees(him, 9) && s.foe() == him;
+    if spent || !calm || !there || s.homeward() || s.killed(him).is_some() {
+        return Ok(false);
+    }
+    let done = move |s: &State| s.killed(him).is_some() || s.foe() != him;
+    let set = g.copies(COPIES, "another nemesis", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            if swallows && (proof || i % 4 > 0 || c.state.shifter().is_none()) {
+                return Ok(shape::swallow(c, him, BELL, i % 8 != 1).await? || done(&c.state));
+            }
+            for _ in 0..STEPS {
+                if let Some((l, dir)) = c.state.changes(false) {
+                    c.keys(format!("z{l}{}", dir.key())).await?;
+                    if done(&c.state) {
+                        return Ok(true);
+                    }
+                    continue;
+                }
+                if c.state.shifter().is_none() || c.state.view.prompt.is_some() {
+                    break;
+                }
+                // He is hit only along a line, and comes to the hero by himself.
+                let at = c.state.sighting(him).map(|s| s.at.at);
+                let lined = |q: Square| at.is_some_and(|to| q.toward(to).is_some());
+                let free = |q: Square| c.state.bare(q) && c.state.monster_at(q).is_none();
+                let aside = c.state.hero.at.around().find(|(_, q)| free(*q) && lined(*q));
+                match aside.filter(|_| i % 3 != 0) {
+                    Some((dir, _)) => c.keys(dir.key()).await?,
+                    None => c.play(Request::search(1)).await?,
+                }
+            }
+            Ok(done(&c.state))
+        })
+    });
+    let from = g.state.clone();
+    let judge = |t: &Tried<bool>| {
+        let s = &t.state;
+        let worse = s.ails() + lost(&from, s);
+        let foe = s.foe().info();
+        match t.out {
+            Ok(true) if t.died() => Verdict::Never,
+            Ok(true) if s.killed(him).is_some() => Verdict::Worth(5000 - worse),
+            Ok(true) => Verdict::Worth(-worse - 60 * i64::from(foe.level) - 10 * i64::from(foe.hit)),
+            _ => Verdict::Never,
+        }
+    };
+    let Some(best) = set.best(judge).await else {
+        g.state.legs.quest.withstood = Some(g.state.hero.turn);
+        tracing::info!(?him, "he withstands every zap");
+        return Ok(false);
+    };
+    g.replay(best.log).await?;
+    tracing::info!(?him, dead = g.state.killed(him).is_some(), foe = ?g.state.foe(), hp = g.state.hero.hp, "another nemesis");
+    Ok(true)
+}
+
 /// What a copy leaves to do, how it stood on the way, and the turn it died in.
 type Came = (Left, Vec<Mark>, Option<i64>);
 
@@ -718,22 +835,40 @@ fn lost(from: &State, now: &State) -> i64 {
 }
 
 /// One copy's way on, and how it stood after each step of it.
-async fn pursue(c: &mut Game, i: usize, until: Duration, base: i64, marks: &mut Vec<Mark>) -> Result<Left, Halt> {
+async fn pursue(
+    c: &mut Game,
+    i: usize,
+    until: Duration,
+    turns: i64,
+    base: i64,
+    marks: &mut Vec<Mark>,
+) -> Result<Left, Halt> {
+    /// Turns after which he is whole again: he heals on the stairs.
+    const HEALS: i64 = 20;
     let (from, first) = (c.state.hero.turn, c.state.clone());
     let begun = c.state.hero.place;
     let (runs, lulls) = (i.is_multiple_of(2), i % 3 != 2);
     let (mut idle, mut mind) = (0, Mind::default());
-    let mark = |c: &Game| Mark {
-        turn: c.state.hero.turn,
-        worth: c.state.fares_on(begun.level, base) - lost(&first, &c.state),
-        steps: c.log().len(),
+    let who = c.state.foe();
+    let hale = 9 * i64::from(who.info().level).max(1) / 2;
+    let mark = |c: &Game, dealt: &[(i64, i64)]| {
+        let turn = c.state.hero.turn;
+        let hurt: i64 = dealt.iter().filter(|(t, _)| *t + HEALS > turn).map(|(_, n)| n).sum();
+        let fights = c.state.foe() == who && !c.state.homeward();
+        Mark {
+            turn,
+            worth: c.state.fares_on(begun.level, base) - lost(&first, &c.state)
+                + if fights { 1000 * hurt.min(hale) / hale } else { 0 },
+            steps: c.log().len(),
+        }
     };
+    let mut dealt = Vec::new();
     // Some get out first, and come back for more once whole.
     if i % 8 == 5 && c.state.pressed(3) && flee::up(c).await? {
         mend(c, 90).await?;
     }
     for n in 0..80 {
-        if c.state.hero.turn > from + TURNS || c.clock.now() > until || idle > 4 {
+        if c.state.hero.turn > from + turns || c.clock.now() > until || idle > 4 {
             break;
         }
         let (turn, at) = (c.state.hero.turn, c.state.hero.at);
@@ -743,7 +878,8 @@ async fn pursue(c: &mut Game, i: usize, until: Duration, base: i64, marks: &mut 
         if c.state.hero.place != place {
             c.state.legs.quest.searched.clear();
         }
-        marks.push(mark(c));
+        dealt.push((c.state.hero.turn, c.state.dealt(who)));
+        marks.push(mark(c, &dealt));
         // It is through, and would step into the portal again.
         if c.state.is_out() {
             break;
@@ -753,7 +889,7 @@ async fn pursue(c: &mut Game, i: usize, until: Duration, base: i64, marks: &mut 
             Ok(left) => return Ok(left),
             // It may lead on where nobody has looked yet.
             Err(Halt::Stopped(Stop::NoWay(_))) => match look::roam(c, i + 7 * n, 2, None, |_| false, |_| false).await {
-                Err(Halt::Stopped(_) | Halt::Refused(_)) | Ok(()) => marks.push(mark(c)),
+                Err(Halt::Stopped(_) | Halt::Refused(_)) | Ok(()) => marks.push(mark(c, &dealt)),
                 Err(over) => return Err(over),
             },
             Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
@@ -843,7 +979,11 @@ async fn step(
     let crowd = spare && (beset > 0 && c.state.hero.below(60) || beset > 5);
     // Nor does one that gets nowhere for long fare better as it is.
     let wrings = i % 4 == 1 && bare && c.state.strains().is_some();
-    let due = near || crowd || spare && c.state.found.slow >= 2 || wrings || c.state.wants_wings();
+    let due = near && (spare || c.state.keeps_shape() && !c.state.swallows())
+        || crowd
+        || spare && c.state.found.slow >= 2
+        || wrings
+        || c.state.wants_wings();
     // Only some take the turns that it takes to wrest a charge from an empty wand.
     let due = due && (wrings || c.state.shifter().is_some() || c.state.wants_wings());
     if i % 4 == 3
@@ -864,6 +1004,16 @@ async fn step(
         BODY
     };
     if due && (bare || near && c.state.burrows() && i.is_multiple_of(2)) && shape::turn(c, body).await? {
+        return none;
+    }
+    // A Wizard with the Bell looked for a way round the moat for 1,200 turns, with this in his pack.
+    let floats = |i: &crate::state::Item| i.kind == Kind::POT_LEVITATION && !i.cursed();
+    if i % 3 < 2
+        && !c.state.pressed(1)
+        && c.state.hangs_over()
+        && let Some(l) = c.state.pack.find(floats).and_then(|i| i.letter)
+    {
+        c.keys(format!("q{l}")).await?;
         return none;
     }
     // Behind the name it is whole again in some hundred turns, whatever stands about and heeds that.
@@ -1022,7 +1172,10 @@ async fn step(
             let him = c.state.view.monsters.iter().find(|m| m.is(&[who])).map(|m| m.at);
             let beside = him.filter(|at| at.beside(c.state.hero.at));
             // Hurt he goes to the stairs up to heal, and there he fights on with who stands on them.
-            let met = c.state.sighting(who).is_some_and(|s| s.at.place == c.state.hero.place);
+            // One that was seen long ago and has not come waits at his post: a Wizard stood on the stairs for the Dark One for 4,000 turns.
+            let turn = c.state.hero.turn;
+            let fresh = |s: &Sighting| s.at.place == c.state.hero.place && turn < s.turn + COMES;
+            let met = c.state.sighting(who).is_some_and(fresh);
             let stands = c
                 .state
                 .level()
@@ -1166,6 +1319,9 @@ async fn shelter(c: &mut Game) -> Result<bool, Halt> {
 
 /// Goes on toward a square. One that `runs` goes round what is near, and strikes only what stands in the way.
 async fn go(c: &mut Game, to: Square, runs: bool, what: &str) -> Result<(), Halt> {
+    // What stands about it stays behind in the open, and the walk below stops for each.
+    let phases = c.state.burrows();
+    let runs = runs || phases;
     if !runs || !c.state.pressed(3) {
         let near = if runs { 3 } else { 1 };
         return walk_until(c, to, what, |s| s.pressed(near)).await;
@@ -1208,13 +1364,17 @@ async fn go(c: &mut Game, to: Square, runs: bool, what: &str) -> Result<(), Halt
             level.terrain(q),
             Terrain::Door(Door::Closed | Door::Locked) | Terrain::SecretDoor | Terrain::SecretCorridor
         );
-        !shut && s.monster_at(q).is_none()
+        (phases || !shut) && s.monster_at(q).is_none()
     };
     if !open(first) {
         let from = s.hero.at;
         return walk_until(c, to, what, |s| s.hero.at != from).await;
     }
-    let keys = path.iter().take_while(|(_, q)| open(*q)).take(3).map(|(d, _)| *d);
+    let keys = path
+        .iter()
+        .take_while(|(_, q)| open(*q))
+        .take(if phases { 8 } else { 3 })
+        .map(|(d, _)| *d);
     c.play(Request::Steps {
         keys: keys.collect(),
         near: None,
