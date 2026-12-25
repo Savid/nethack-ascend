@@ -33,6 +33,7 @@ use crate::kit::{Goal, Wish};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::seen::Run;
+use crate::race::trip::Trip;
 use crate::state::{Bless, Prop, State};
 
 /// Its goals: what is its own first, and then those of the route every ruleset ends by.
@@ -84,6 +85,9 @@ pub struct Notes {
     pub quested: Option<Duration>,
     #[serde(default)]
     pub quits: bool,
+    /// The trip it is on, back from a wall it did not get past.
+    #[serde(default)]
+    pub trip: Trip,
     /// What was done on each level, for the levels it stood on.
     #[serde(with = "pairs")]
     pub levels: BTreeMap<Place, Been>,

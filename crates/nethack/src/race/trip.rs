@@ -1,0 +1,149 @@
+//! Trips: where the line of a hero that finds its gear goes back to once it stands at a wall.
+//!
+//! All copies of a hero have one pack, and none of them gets past a wall that asks for something it does not hold. Of 45 heroes that came to
+//! the Castle, 17 of the 20 that had an instrument took the wand, most in half a minute, and 2 of the 25 others, who stood there for ten. So a
+//! line that gets no further gives its place up to a trip: it goes on from an early save, on other dice and so through other levels, till it
+//! holds the least that the wall asks for. Nobody looks for the best there is. A trip knows what its save knows and no more, and is the line
+//! from then on: whoever dies on it goes on from a save of the same trip.
+
+use std::collections::BTreeSet;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::geom::Branch;
+use crate::kit::Goal;
+use crate::rules::{Archive, Kept, Line, Point, PointId};
+use crate::state::State;
+
+type Run = Archive<State>;
+
+/// How long a trip may get no further, and how long it may stand 20 floors down without what the next walls ask for.
+const PATIENCE: Duration = Duration::from_secs(240);
+const LACKING: Duration = Duration::from_secs(60);
+/// The level that a hero comes to with all it needs from there to the Castle.
+const GATE: u8 = 20;
+/// The deepest level that may be known where a trip begins, for one after another: what lies below is made anew, with other things on it.
+const FROM: [u8; 3] = [12, 9, 5];
+
+/// The trip a game is on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Trip {
+    pub nth: u16,
+    /// The point it began from.
+    start: u32,
+}
+
+/// Whether a point is one that a game on `trip` may go on from.
+pub fn own(trip: Trip, id: PointId, p: &Point<State>) -> bool {
+    p.state.found.trip == trip || trip.nth > 0 && id.0 == trip.start
+}
+
+impl State {
+    /// Whether it lacks the least that the way from 20 floors down to the Castle's wand asks for: something to dig with, and something that
+    /// lets the bridge down.
+    fn lacks(&self) -> bool {
+        let before = !self.reached.contains(&Goal::Wand) && self.in_branch(Branch::Doom);
+        before && self.hero.place.level >= GATE && !(self.digs() && self.plays())
+    }
+
+    /// How many it holds of the few things that a wall may ask for and that are not had for the asking: a save with one of them is worth
+    /// more than one of a stronger hero.
+    fn keys(&self) -> i64 {
+        i64::from(self.digs()) + 2 * i64::from(self.plays()) + 2 * i64::from(self.shifter().is_some())
+    }
+
+    /// The deepest level of the Dungeons it knows.
+    fn deepest(&self) -> u8 {
+        let doom = self.dungeon.levels().map(|l| l.place);
+        let doom = doom.filter(|p| p.branch == Branch::Doom).map(|p| p.level);
+        doom.max().unwrap_or(1).max(self.hero.place.level)
+    }
+
+    /// How far it is, for telling whether a line still gets further. A hero that grows a level is.
+    fn come(&self) -> (usize, i64) {
+        (self.reached.len(), self.on_way() + 5 * i64::from(self.hero.xl))
+    }
+}
+
+/// The point that the line of game `g` begins its next trip from, once it has stood at a wall for long enough, and why.
+pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
+    // From the ritual on there is no other line to begin.
+    if g.state.invoked() || g.state.pack.relics().amulet {
+        return None;
+    }
+    let trip = g.state.found.trip;
+    let mine = || run.points.values().filter(|p| p.state.found.trip == trip);
+    let begun = mine().map(|p| p.at).min().unwrap_or(g.born);
+    let best = mine().map(|p| p.state.come()).max();
+    let further = mine().filter(|p| Some(p.state.come()) == best).map(|p| p.at).min();
+    let stood = run.now.saturating_sub(further.unwrap_or(begun));
+    let gate = |p: &&Point<State>| p.state.in_branch(Branch::Doom) && p.state.hero.place.level >= GATE;
+    let there = mine().filter(gate).map(|p| p.at).min();
+    // Before the Castle's gate nothing comes by that would help.
+    let wait = if g.state.at_castle() && !g.state.makes_music() {
+        Duration::ZERO
+    } else {
+        LACKING
+    };
+    let lacks = g.state.lacks() && there.is_some_and(|t| run.now.saturating_sub(t) > wait);
+    if !lacks && stood <= PATIENCE {
+        return None;
+    }
+    let nth = trip.nth + 1;
+    let start = begin(run, nth, lacks)?;
+    let why = if lacks {
+        "it lacks what the next wall asks for"
+    } else {
+        "it gets no further"
+    };
+    Some((start, Trip { nth, start: start.0 }, format!("trip {nth}: {why}")))
+}
+
+/// The best save to begin the `nth` trip from.
+fn begin(run: &Run, nth: u16, lacks: bool) -> Option<PointId> {
+    let trips: BTreeSet<Trip> = run.games.values().map(|g| g.state.found.trip).collect();
+    // One that brought nobody through counts for less.
+    let worth =
+        |id: PointId, s: &State| s.keys() - trips.iter().filter(|t| t.nth > 0 && t.start == id.0).count() as i64;
+    let ready = run
+        .points
+        .iter()
+        .filter(|(_, p)| p.stage == Kept::Ready && p.state.fit() && p.state.dying().is_none());
+    let ready: Vec<(PointId, &State)> = ready.map(|(id, p)| (*id, &*p.state)).collect();
+    // What a line won it may win again: it goes back to before its last goal first, twice, then to before the one that came ahead of that.
+    let most = run.points.values().map(|p| p.state.reached.len()).max().unwrap_or(0);
+    let first = run.points.values().filter(|p| p.state.reached.len() == most);
+    let since = nth.saturating_sub(first.map(|p| p.state.found.trip.nth).min().unwrap_or(0));
+    let goals = most
+        .checked_sub(usize::from(since).div_ceil(2))
+        .filter(|_| !lacks && most > 0);
+    let before = ready
+        .iter()
+        .filter(|(_, s)| goals.is_some_and(|most| s.reached.len() <= most));
+    let before = before.max_by_key(|(id, s)| (s.reached.len(), worth(*id, s), s.rank(), *id));
+    // Else to where the most is new below it. An instrument is worth a few of those levels: few of them have one.
+    let above = |deepest: u8| {
+        let all = ready
+            .iter()
+            .filter(|(_, s)| early(s) && s.deepest() <= deepest + if s.plays() { 4 } else { 0 });
+        all.max_by_key(|(id, s)| (worth(*id, s), s.rank(), *id))
+    };
+    let after = FROM
+        .into_iter()
+        .cycle()
+        .skip(usize::from(nth - 1) % FROM.len())
+        .take(FROM.len());
+    let best = before.or_else(|| after.into_iter().find_map(above));
+    best.map(|(id, _)| *id).or(run.start)
+}
+
+/// Whether it stands before all walls.
+fn early(s: &State) -> bool {
+    s.in_branch(Branch::Doom) && !s.reached.contains(&Goal::Wand) && !s.reached.contains(&Goal::Bell)
+}
+
+/// Whether a trip may yet begin from a point, so that it is not let go of.
+pub fn keeps(p: &State) -> bool {
+    p.ruleset.finds_gear && early(p) && p.deepest() <= FROM[0] + 4
+}
