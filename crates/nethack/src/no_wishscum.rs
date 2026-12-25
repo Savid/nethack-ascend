@@ -11,6 +11,7 @@ pub mod flee;
 pub mod live;
 pub mod loot;
 pub mod past;
+pub mod quest;
 pub mod shape;
 pub mod shots;
 pub mod tower;
@@ -18,12 +19,13 @@ pub mod trek;
 pub mod wand;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::call::{Decision, Move, Why};
 use crate::data::{Kind, Species};
-use crate::geom::{Place, Square};
+use crate::geom::{Place, Spot, Square};
 use crate::kit::{Goal, Wish, XL};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -54,6 +56,9 @@ pub struct Notes {
     /// Where a trap that changes the hero into another lies, on the level it stands on: a copy stepped on it.
     #[serde(skip)]
     pub changes: Option<Square>,
+    /// It has given up the way back to the Quest.
+    #[serde(default)]
+    pub quit: bool,
     /// The spells it knows that strike a foe or heal, by their letters, once it has looked.
     #[serde(default)]
     pub spells: Vec<(char, String)>,
@@ -65,6 +70,17 @@ pub struct Notes {
     /// When its copies last asked a god for help in vain.
     #[serde(default)]
     pub begged: i64,
+    /// Stairs down that were none: a mimic passes for them, and nobody is told where another has stood.
+    #[serde(default)]
+    pub sham: Vec<Spot>,
+    /// The legs of the Quest in a row that brought it little nearer to where it goes.
+    #[serde(default)]
+    pub slow: u8,
+    /// When it first came to the level of the Quest's portal, and whether it has given the Quest up since.
+    #[serde(default)]
+    pub quested: Option<Duration>,
+    #[serde(default)]
+    pub quits: bool,
     /// What was done on each level, for the levels it stood on.
     #[serde(with = "pairs")]
     pub levels: BTreeMap<Place, Been>,
@@ -97,6 +113,9 @@ pub struct Notes {
     /// How many turns the ground about each square was searched in vain, in the game and its copies.
     #[serde(skip)]
     pub searched: Vec<u8>,
+    /// Where it has been to see whether what lies there hides stairs.
+    #[serde(skip)]
+    pub lifted: BTreeSet<u16>,
     #[serde(skip)]
     at: Place,
     /// Things it could not take up, or left.
@@ -160,6 +179,7 @@ impl Notes {
     /// Takes in what a view shows lying about.
     pub fn lies(&mut self, place: Place, whole: bool, bare: &[Square], top: &[Run]) {
         if self.at != place {
+            self.lifted.clear();
             self.changes = None;
         }
         if self.at != place || whole {

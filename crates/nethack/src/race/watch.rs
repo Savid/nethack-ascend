@@ -133,7 +133,10 @@ impl Course {
             tried: 0,
             beaten: 0,
             bare: state.course.bare.clone(),
-            strongest: state.course.strongest.max(state.hero.hp_max),
+            strongest: match state.hero.form {
+                None => state.course.strongest.max(state.hero.hp_max),
+                Some(_) => state.course.strongest,
+            },
             clad: state.clad(),
             highest: state.course.highest.max(state.hero.xl),
             trouble: None,
@@ -150,7 +153,10 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         after.course.best = rank;
         (after.course.gained, after.course.gained_turn) = (now, after.hero.turn);
     }
-    after.course.strongest = after.course.strongest.max(after.hero.hp_max);
+    // Another body's HP are not its own.
+    if after.hero.form.is_none() {
+        after.course.strongest = after.course.strongest.max(after.hero.hp_max);
+    }
     after.course.clad = after.course.clad.max(after.clad());
     after.course.highest = after.course.highest.max(after.hero.xl);
     let passed = after.hero.turn != before.hero.turn;
@@ -379,6 +385,12 @@ impl State {
         if self.lost_relic() {
             return Some("the relic it hunts is lost".to_owned());
         }
+        // Poison takes HP for good. Heroes that had 19 of 79 left fought on beside the nemesis for minutes, with a point on the same
+        // level where they were whole.
+        let worn = 5 * h.hp_max < 3 * self.course.strongest && !h.polymorphed;
+        if !bought && deep && worn && !self.pack.relics().bell {
+            return Some(format!("worn down to {} HP at the most", h.hp_max));
+        }
         // A lich's curse doubles what the bag weighs. The hero then takes no step, and applies neither horn nor bag.
         // Another body bears less, and does not last.
         let brief = self.ruleset.finds_gear && h.polymorphed;
@@ -406,7 +418,9 @@ impl State {
         let theirs = || self.foes().any(|m| self.took(m).is_some());
         let fell = || self.dropped.iter().any(|(at, _)| at.place == self.hero.place);
         let told = || self.pack.bag().is_none_or(|b| !b.contents.is_empty());
-        if self.in_branch(Branch::Gehennom) && self.invoked() && short() && told() && !theirs() && !fell() {
+        // One that finds its gear never had any, and walks: every ritual its copies finished was thrown away for that.
+        let rises = bought && self.in_branch(Branch::Gehennom) && self.invoked();
+        if rises && short() && told() && !theirs() && !fell() {
             return Some("too few potions are left to rise out of Gehennom by".to_owned());
         }
         if self.spurned() {
@@ -414,7 +428,11 @@ impl State {
         }
         let why = if h.is(Conditions::STONING) && !self.holds_lizard() {
             "turning to stone with no cure at hand"
-        } else if h.is(Conditions::SLIMED) && !holds(&[Kind::WAN_FIRE, Kind::SCR_FIRE]) && self.to_fire().is_none() {
+        } else if h.is(Conditions::SLIMED)
+            && !holds(&[Kind::WAN_FIRE, Kind::SCR_FIRE])
+            && self.to_fire().is_none()
+            && self.shifter().is_none()
+        {
             "turning to slime with no fire at hand"
         } else if h.hunger >= Hunger::Fainting && !self.feeds() && !self.ruleset.finds_gear {
             "fainting with no food"

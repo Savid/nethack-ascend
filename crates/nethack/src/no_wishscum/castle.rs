@@ -238,14 +238,25 @@ impl State {
         2 * killed.min(400) + 5 * i64::from(b.tune.is_some()) + 10 * b.empty.len() as i64
     }
 
+    /// Whether nobody follows it out: it can shut the bridge, or there is none.
+    fn leaves(&self, castle: Castle) -> bool {
+        self.found.bridge.tune.is_some() || self.broken(castle)
+    }
+
+    /// Whether the bridge is broken down. Its gate stands open then, whoever did it, and nobody comes out over the moat.
+    fn broken(&self, castle: Castle) -> bool {
+        let gate = self.level().map(|l| l.terrain(castle.at((6, 8))));
+        let span = self.level().map(|l| l.terrain(castle.span));
+        let wet = matches!(span, Some(Terrain::Raised | Terrain::Water | Terrain::Ice));
+        self.found.bridge.gone || wet && matches!(gate, Some(Terrain::Floor | Terrain::Door(_)))
+    }
+
     fn gate(&self, castle: Castle) -> Gate {
         let span = self.level().map(|l| l.terrain(castle.span));
         // Raised, it looks like the moat, and like ice where a frost has blown over that.
         let wet = matches!(span, Some(Terrain::Raised | Terrain::Water | Terrain::Unseen));
         let ice = span == Some(Terrain::Ice);
-        // Where the bridge is broken down its gate stands open, whoever did it.
-        let gate = self.level().map(|l| l.terrain(castle.at((6, 8))));
-        let gone = self.found.bridge.gone || matches!(gate, Some(Terrain::Floor | Terrain::Door(_)));
+        let gone = self.broken(castle);
         match () {
             _ if self.inside(castle) || !wet && !ice => Gate::Open,
             _ if gone && ice => Gate::Open,
@@ -561,6 +572,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
         let writes = !index.is_multiple_of(4)
             && c.state.hero.at == castle.at(BANK)
             && !c.state.here("Elbereth")
+            && c.state.gate(castle) != Gate::Broken
             && c.state.pack.free_hand()
             && !c.state.foes_in(1).any(bold);
         let zapped = if zaps {
@@ -579,7 +591,12 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
         } else {
             Ok(false)
         };
+        let flees = matches!(how, How::Dance | How::Hold) || index >= COPIES / 2 && how != How::Run;
         let done = match zapped {
+            // Some of them get out of a fight within the walls that goes badly.
+            Ok(false) if c.state.hero.below(60) && c.state.inside(castle) && flees && c.state.leaves(castle) => {
+                retreat(c, castle).await
+            }
             // A blow at a time, so that a fight has good moments before it goes badly.
             Ok(false)
                 if how != How::Run
@@ -736,18 +753,10 @@ async fn step(c: &mut Game, castle: Castle, tower: usize, how: How, rouses: bool
         Gate::Up if c.state.hero.below(85) && !c.state.pressed(3) => return mend(c, 90).await,
         Gate::Up => return open(c, castle).await,
         Gate::Broken => {
-            let bank = castle.at(BANK);
-            if c.state.hero.at != bank {
-                return walk(c, bank, "where the bridge hung").await;
+            if !c.state.hero.at.beside(castle.span) {
+                return stride(c, castle.at(BANK), "where the bridge hung").await;
             }
-            // Whoever falls in crawls out on any free square beside the water, and so in the gate now and then.
-            let Some(dir) = bank.toward(castle.span) else {
-                return Ok(());
-            };
-            c.keys(format!("m{}", dir.key())).await?;
-            if c.state.view.prompt.is_some() {
-                c.keys("y").await?;
-            }
+            wade(c, castle).await?;
             return Ok(());
         }
         Gate::Open if how == How::Dance && !c.state.inside(castle) => {
@@ -814,17 +823,49 @@ async fn volley(c: &mut Game, castle: Castle) -> Result<bool, Halt> {
     Ok(c.state.hero.turn > turn)
 }
 
+/// Steps into the water where the bridge hung. Whoever falls in there crawls out on any free square beside it: one in four is the
+/// gate, and the others are the bank.
+async fn wade(c: &mut Game, castle: Castle) -> Result<(), Halt> {
+    let Some(dir) = c.state.hero.at.toward(castle.span) else {
+        return Ok(());
+    };
+    c.keys(format!("m{}", dir.key())).await?;
+    if c.state.view.prompt.is_some() {
+        c.keys("y").await?;
+    }
+    Ok(())
+}
+
+/// Gets out of the walls, past whoever strikes it: over the bridge, which it shuts, or through the water.
+async fn retreat(c: &mut Game, castle: Castle) -> Result<(), Halt> {
+    let broken = c.state.broken(castle);
+    let to = castle.at(if broken { (6, 8) } else { BANK });
+    match () {
+        _ if c.state.hero.at != to => rush(c, castle, to).await,
+        _ if broken => wade(c, castle).await,
+        _ => shut(c).await.map(|_| ()),
+    }
+}
+
 /// Runs for a tower, some squares at a time: it strikes only what stands in its way.
 async fn run(c: &mut Game, castle: Castle, tower: usize) -> Result<(), Halt> {
     let to = castle.at(TOWERS[tower]);
     if c.state.gate(castle) == Gate::Up {
         return open(c, castle).await;
     }
+    if c.state.hero.at == to {
+        return unlock(c, tower, false).await;
+    }
+    rush(c, castle, to).await
+}
+
+/// Goes some squares toward one, and strikes only what stands in its way.
+async fn rush(c: &mut Game, castle: Castle, to: Square) -> Result<(), Halt> {
     let place = c.state.hero.place;
     let mut idle = 0;
     for _ in 0..6 {
         if c.state.hero.at == to {
-            return unlock(c, tower, false).await;
+            return Ok(());
         }
         if c.state.hurt() {
             match heal(c).await {

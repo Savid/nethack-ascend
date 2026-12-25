@@ -1,0 +1,924 @@
+//! The Quest of a hero that finds its gear: in poor armor, on foot or by its pick-axe. Each of a set of copies goes after what is
+//! next on the level in a way of its own, past what stands about or through it, and the hero goes on as the one that came furthest
+//! in good health.
+
+use std::time::Duration;
+
+use super::live::{search, shifted};
+use super::{brawl, delve, flee, loot, past, shape, shots};
+use crate::copies::{Harm, Tried, Verdict, harms_between};
+use crate::data::role::Role;
+use crate::data::{Class, Kind, Species};
+use crate::geom::{Branch, Dir, Place, Spot, Square};
+use crate::guard::Refusal;
+use crate::kit::XL;
+use crate::legs::{quest, stock};
+use crate::look;
+use crate::map::route::{Reach, Way, route};
+use crate::map::{Door, Terrain};
+use crate::moves::{clear_head, mend, rest, take_portal, take_stairs, walk_until};
+use crate::play::{Game, Halt, Stop};
+use crate::proto::Request;
+use crate::proto::reply::Monster;
+use crate::state::{Form, State};
+use crate::text::{Conditions, Hunger};
+
+const BELL: Kind = Kind::BELL_OF_OPENING;
+
+const COPIES: usize = 24;
+const BODY: Form = Form::Lich;
+/// How long the copies of a leg play, and how much longer they are waited for. A leg that gains little ground is given that time once
+/// more the next time, up to so many times: a long way with a crowd on it is only crossed whole.
+const LEG: Duration = Duration::from_secs(3);
+const WAIT: Duration = Duration::from_secs(5);
+const SLOW: u8 = 3;
+/// The turns a copy goes on for.
+const TURNS: i64 = 400;
+/// The hundredths of its HP it goes down a level with.
+const READY: i32 = 75;
+
+/// What it is after on the level it stands on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Aim {
+    /// Whoever lets it in, at a square if that is known.
+    Leader(Option<Square>),
+    /// Whoever besieges him, for the level or the alignment that he asks for.
+    Siege(Option<Square>),
+    Down(Square),
+    /// Through the floor.
+    Dig,
+    /// The stairs, up or down, that nobody has seen yet.
+    Look(bool),
+    Nemesis(Option<Square>),
+    /// Where the nemesis fell.
+    Bell,
+    Up(Square),
+    /// Out by the portal, at a square if that is known.
+    Portal(Option<Square>),
+}
+
+fn undead(m: &Monster) -> bool {
+    matches!(m.class(), "ZOMBIE" | "MUMMY" | "WRAITH" | "VAMPIRE" | "GHOST" | "LICH")
+}
+
+/// What a copy leaves to the game itself, which comes to a level first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Left {
+    Nothing,
+    Down,
+    Dig,
+}
+
+impl State {
+    /// Whether it has given up the Quest, and has no means since to go through it in another body.
+    fn quits(&self) -> bool {
+        self.found.quits && self.shifter().is_none()
+    }
+
+    fn aim(&self) -> Option<Aim> {
+        let level = self.level()?;
+        let place = self.hero.place;
+        let home = place.level == 1;
+        let may = |thing: &str| self.soonest(self.may(thing));
+        if self.pack.holds(BELL) || self.quits() {
+            let up = self.soonest(level.ups()).or_else(|| may("up"));
+            return Some(match up {
+                _ if home => Aim::Portal(self.portal_here().or_else(|| self.soonest(level.places("portal")))),
+                Some(up) => Aim::Up(up),
+                None => Aim::Look(true),
+            });
+        }
+        let role = self.hero.role.info();
+        let seen = |who| self.view.monsters.iter().find(|m| m.is(&[who])).map(|m| m.at);
+        if home && !self.legs.quest.admitted {
+            let short = self.legs.quest.refused.is_some_and(|had| self.hero.slain.len() <= had);
+            if self.hero.xl < XL || short {
+                let worth = |m: &&Monster| !self.spare(m) && (!short || m.species.is_some_and(|k| self.mends(k)));
+                return Some(Aim::Siege(
+                    self.soonest(self.foes().filter(worth).map(|m| m.at).collect()),
+                ));
+            }
+            return Some(Aim::Leader(seen(role.leader).or_else(|| may("leader"))));
+        }
+        if self.killed(role.nemesis).is_some() {
+            return Some(Aim::Bell);
+        }
+        if self.dungeon.bottom(Branch::Quest) == Some(place) || level.special.ends_with("-goal") {
+            let last = self.sighting(role.nemesis).filter(|s| s.at.place == place);
+            // Once he saw the hero he comes to it, or heals by the stairs.
+            let post = || may("boss").filter(|_| last.is_none());
+            return Some(Aim::Nemesis(seen(role.nemesis).or_else(post)));
+        }
+        if let Some(at) = seen(role.nemesis) {
+            return Some(Aim::Nemesis(Some(at)));
+        }
+        if self.digs_here() {
+            return Some(Aim::Dig);
+        }
+        Some(self.descent())
+    }
+
+    /// The stairs down, or the look for them.
+    fn descent(&self) -> Aim {
+        let place = self.hero.place;
+        let real = |all: Vec<Square>| -> Vec<Square> {
+            let sham = |at: &Square| self.found.sham.contains(&Spot { place, at: *at });
+            all.into_iter().filter(|at| !sham(at)).collect()
+        };
+        let known = self.stairs(false).into_iter().map(|w| w.at).collect();
+        let down = self
+            .soonest(real(known))
+            .or_else(|| self.soonest(real(self.may("down"))));
+        down.map_or(Aim::Look(false), Aim::Down)
+    }
+
+    /// The squares that a thing of the level may be at by NetHack's own map of it. That may lie one of several ways, and where the
+    /// hero sees bare ground the thing is not.
+    fn may(&self, thing: &str) -> Vec<Square> {
+        let map = self.view.map();
+        let bare = |at: &Square| {
+            let drawn = map.as_ref().map_or(' ', |m| m.at(*at));
+            *at == self.hero.at || matches!(drawn, '.' | '#' | '}' | '|' | '-' | '<')
+        };
+        let mut all = self.level().map_or(Vec::new(), |l| l.places(thing));
+        all.retain(|at| !bare(at) && !self.legs.quest.searched.contains(at));
+        all
+    }
+
+    /// The one of some squares that is soonest come to.
+    fn soonest(&self, all: Vec<Square>) -> Option<Square> {
+        let boulders = self.boulders();
+        let way = Way {
+            secrets: true,
+            ..self.way(&boulders)
+        };
+        let near = Reach::new(self.level()?, self.hero.at, &way);
+        all.into_iter()
+            .min_by_key(|q| (near.cost(*q).unwrap_or(u32::MAX), q.dist(self.hero.at)))
+    }
+
+    /// How well it stands on its way through the Quest, for a hero that was on level `deepest` of it. One that fled from there is
+    /// a little worse off than at its start, which was worth `base`.
+    fn fares_on(&self, deepest: u8, base: i64) -> i64 {
+        self.stage(deepest, base) - self.ails()
+    }
+
+    fn stage(&self, deepest: u8, base: i64) -> i64 {
+        const LEVEL: i64 = 4000;
+        const FLED: i64 = 150;
+        let bell = self.pack.holds(BELL);
+        let level = i64::from(self.hero.place.level);
+        if !self.in_branch(Branch::Quest) {
+            return if bell { 20 * LEVEL } else { base - 2 * FLED };
+        }
+        if !bell && self.hero.place.level < deepest {
+            // The nemesis is followed to where he heals.
+            let his = self.sees(self.hero.role.info().nemesis, 9);
+            return if his { base + FLED } else { base - FLED };
+        }
+        let h = &self.hero;
+        let (aim, near) = (
+            self.aim(),
+            self.level().map(|l| {
+                let boulders = self.boulders();
+                let way = Way {
+                    secrets: true,
+                    ..self.way(&boulders)
+                };
+                Reach::new(l, h.at, &way)
+            }),
+        );
+        let off = |to: Square| {
+            let cost = near.as_ref().and_then(|n| n.cost(to)).map(i64::from);
+            cost.unwrap_or(60 + 2 * i64::from(h.at.dist(to))).min(160)
+        };
+        let known = self.level().map_or(0, |l| l.known().count() as i64);
+        let stage = match aim {
+            Some(Aim::Leader(None)) => 300 + known.min(1500) / 3,
+            Some(Aim::Leader(Some(to))) => 1000 - 10 * off(to),
+            Some(Aim::Siege(_)) => 500,
+            Some(Aim::Look(false)) => 1500 + known.min(1500) / 3,
+            Some(Aim::Dig) => 2000,
+            Some(Aim::Down(to)) => 3000 - 10 * off(to),
+            Some(Aim::Nemesis(None)) => 2200 + known.min(1500) / 5,
+            Some(Aim::Nemesis(Some(to))) => 3000 - 6 * off(to),
+            Some(Aim::Bell) => 3900,
+            Some(Aim::Look(true)) => known.min(1500) / 3,
+            Some(Aim::Up(to)) => 2000 - 10 * off(to),
+            Some(Aim::Portal(to)) => 3000 - 10 * to.map_or(100, off),
+            None => 0,
+        };
+        stage + LEVEL * if bell { 19 - level } else { level }
+    }
+
+    /// Whether it can dig down where it is.
+    fn digs_here(&self) -> bool {
+        self.level().is_some_and(|l| l.digs_down())
+            && !self.clings()
+            && self.pack.all().any(|i| i.kind.digs() && !i.cursed())
+    }
+
+    /// Whether no way leads to a square, by hidden doors or with the lightest pack.
+    fn parted(&self, to: Square) -> bool {
+        let way = Way {
+            secrets: true,
+            slim: true,
+            ..self.way(&[])
+        };
+        self.level().is_some_and(|l| route(l, self.hero.at, to, &way).is_none())
+    }
+
+    /// Whether what it is after on this level lies behind a gap that its pack does not go through.
+    fn squeezes(&self) -> bool {
+        let to = match self.aim() {
+            Some(
+                Aim::Down(to) | Aim::Up(to) | Aim::Leader(Some(to)) | Aim::Portal(Some(to)) | Aim::Nemesis(Some(to)),
+            ) => to,
+            _ => return false,
+        };
+        // A boulder is pushed out of the way or dug through.
+        let way = Way {
+            secrets: true,
+            ..self.way(&[])
+        };
+        let leads = |slim| {
+            let way = Way { slim, ..way };
+            self.level().is_some_and(|l| route(l, self.hero.at, to, &way).is_some())
+        };
+        !leads(way.slim) && leads(true)
+    }
+
+    /// What it is worse off by than one that is whole and has nothing about it.
+    fn ails(&self) -> i64 {
+        let h = &self.hero;
+        let hp = 100 * i64::from(h.hp) / i64::from(h.hp_max.max(1));
+        let hurt = 2 * (85 - hp).max(0) + 4 * (55 - hp).max(0) + 12 * (30 - hp).max(0);
+        let ill = h.is(Conditions::DEADLY) || h.polymorphed;
+        let asked = self.view.prompt.is_some() || self.view.status.is_none();
+        // What it wears and holds is what gets it to the end, and little of that is found again.
+        let digs = self.pack.all().any(|i| i.kind.digs());
+        let lulls = i64::from(self.pack.charges(Kind::WAN_SLEEP).min(4));
+        // A god asked too often takes Luck.
+        let blest = 150 * i64::from(h.favor.luck.min(0));
+        let bodies = i64::from(self.shifter().map_or(0, |_| self.pack.charges(Kind::WAN_POLYMORPH)));
+        90 * i64::from(h.ac) - blest - if digs { 300 } else { 0 } - 150 * lulls - 200 * bodies + hurt + self.risk()
+            - 40 * self.kills.len() as i64
+            + if ill { 600 } else { 0 }
+            + if asked { 3000 } else { 0 }
+    }
+
+    /// The wand of sleep it holds and the line to zap it along that puts most of those near to sleep, and how many. The Quest's
+    /// nemesis counts for many: he is what the wand is for, and most of them do not resist it.
+    fn lulls(&self, dozes: bool) -> Option<(char, Dir, usize)> {
+        const FAR: u8 = 8;
+        const HIS: usize = 10;
+        let wand = |i: &crate::state::Item| i.kind == Kind::WAN_SLEEP && !i.name.contains(":0)");
+        let l = self.pack.find(wand)?.letter?;
+        let who = self.hero.role.info().nemesis;
+        let falls = |m: &&Monster| {
+            let proof = m.species.is_some_and(|s| s.info().resists > 60);
+            let his = m.is(&[who]);
+            !(proof && !his || m.still && !(his && !dozes)) && self.clear_to(m.at)
+        };
+        let line = |d: Dir| {
+            let on = self.foes_in(FAR).filter(falls);
+            let on = on.filter(|m| self.hero.at.toward(m.at) == Some(d));
+            on.map(|m| if m.is(&[who]) { HIS } else { 1 }).sum::<usize>()
+        };
+        let best = Dir::ALL.into_iter().map(|d| (line(d), d)).max_by_key(|(n, _)| *n)?;
+        (best.0 > 0).then_some((l, best.1, best.0))
+    }
+}
+
+/// Whether its Quest is one to walk, and it has not given it up. The Healer's is all islands, his leader's too, and he waits for the ring
+/// that floats him over.
+pub fn walks(s: &State) -> bool {
+    !s.quits() && (s.hero.role != Role::Healer || s.pack.ring(Kind::RIN_LEVITATION))
+}
+
+/// Gives the Quest up where its leader does not let the hero in for minutes, or it takes too long.
+pub fn tires(g: &mut Game) {
+    const LET_IN: Duration = Duration::from_mins(4);
+    const DONE: Duration = Duration::from_mins(12);
+    let now = g.clock.now();
+    let since = *g.state.found.quested.get_or_insert(now);
+    let long = if g.state.legs.quest.admitted { DONE } else { LET_IN };
+    if now > since + long && !g.state.found.quits && !g.state.pack.holds(BELL) {
+        tracing::info!(text = %g.state.progress().summary, "it gives up the Quest");
+        g.state.found.quits = true;
+    }
+}
+
+/// Whether the hero is in the Quest and goes about it in this way: with no scroll to jump by.
+pub fn led(s: &State) -> bool {
+    s.in_branch(Branch::Quest) && !(s.steers() && s.pack.holds(Kind::SCR_TELEPORTATION))
+}
+
+/// Steps into the portal that is known. No copy is the first on the level behind it, so the game goes by itself.
+pub async fn enter(g: &mut Game) -> Result<(), Halt> {
+    if g.state.pressed(2) {
+        brawl::out(g).await?;
+    }
+    take_portal(g).await
+}
+
+/// Goes on through the Quest.
+pub async fn on(g: &mut Game) -> Result<(), Halt> {
+    tires(g);
+    let place = g.state.hero.place;
+    let Some(aim) = g.state.aim() else {
+        return Err(Stop::NoWay("the Quest's next goal".to_owned()).into());
+    };
+    if let Aim::Down(at) = aim
+        && g.state.hero.at == at
+        && !g.state.hero.below(READY)
+    {
+        let went = take_stairs(g, at, false).await;
+        if g.state.hero.place == place && g.state.hero.at == at {
+            g.state.found.sham.push(Spot { place, at });
+        }
+        return went;
+    }
+    if aim == Aim::Portal(None) {
+        return past::portal(g).await;
+    }
+    if aim == Aim::Dig && delve::through(g).await? == delve::Ended::Through {
+        return Ok(());
+    }
+    // What stands in the way for long is beaten a few turns at a time, by the best of many tries at each.
+    if g.state.found.slow >= 2 && g.state.pressed(1) && !g.state.view.engulfed {
+        g.state.found.slow = 1;
+        match brawl::out(g).await {
+            Err(Halt::Stopped(_)) => {}
+            fought => return fought,
+        }
+    }
+    let from = g.state.clone();
+    let long = LEG * u32::from(1 + g.state.found.slow);
+    let until = g.clock.now() + long;
+    let base = from.stage(place.level, 0);
+    let set = g.copies(COPIES, "the Quest", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            let mut marks = Vec::new();
+            let out = pursue(c, i, until, base, &mut marks).await;
+            let left = match out {
+                Ok(left) => left,
+                Err(Halt::Over(_) | Halt::Lost(_)) => {
+                    // The copy's end is told by its marks.
+                    return Ok((Left::Nothing, marks, Some(c.state.hero.turn)));
+                }
+                Err(_) => Left::Nothing,
+            };
+            Ok((left, marks, None))
+        })
+    });
+    let start = from.hero.turn;
+    let best_mark = move |t: &Tried<Came>| {
+        /// Turns before its end that make a moment a bad one.
+        const DOOMED: i64 = 60;
+        let (left, marks, died) = t.out.as_ref().ok()?;
+        let last = marks.last().map_or(0, |m| m.worth);
+        // Where the copy that went on from there fared worse, another would too.
+        let price = |m: &Mark| match died {
+            Some(end) => 500 + (DOOMED - (end - m.turn)).max(0) * 25,
+            None => (m.worth - last).max(0) * 3 / 4,
+        };
+        let fair = |m: &&Mark| m.steps > 0 && died.is_none_or(|end| m.turn + 4 <= end);
+        let new = |m: &&Mark| m.turn > start || *left != Left::Nothing;
+        let marks = marks.iter().filter(fair).filter(new);
+        // A turn or two at a time it gets nowhere.
+        let short = |m: &Mark| 8 * (40 - (m.turn - start)).max(0);
+        marks.map(|m| (m.worth - price(m) - short(m), m.turn, m.steps)).max()
+    };
+    let (ails, held) = (from.ails(), from.pack.holds(BELL));
+    let judge = |t: &Tried<Came>| {
+        let Some((worth, _, steps)) = best_mark(t) else {
+            return Verdict::Never;
+        };
+        // One that is through in good health is not bettered by much.
+        let left = t.out.as_ref().is_ok_and(|o| o.0 != Left::Nothing) || t.state.pack.holds(BELL) && !held;
+        let sound = steps == t.log.len() && t.state.ails() <= ails + 60 && !t.state.hero.below(READY);
+        if left && sound {
+            Verdict::Take
+        } else {
+            Verdict::Worth(worth)
+        }
+    };
+    let best = set.within(long + WAIT).best(judge).await;
+    let Some((worth, best, steps)) = best.and_then(|t| best_mark(&t).map(|m| (m.0, t, m.2))) else {
+        tracing::info!(?aim, text = %g.state.progress().summary, foes = %g.state.about(), "no copy came further in the Quest");
+        if g.state.pressed(2) {
+            return brawl::out(g).await;
+        }
+        g.play(Request::search(10)).await?;
+        return search(g).await;
+    };
+    let left = best.out.as_ref().map_or(Left::Nothing, |o| o.0);
+    let whole = steps == best.log.len();
+    let mut log = best.log;
+    log.truncate(steps);
+    let same = g.replay(log).await?;
+    let gained = g.state.stage(place.level, base) - base;
+    g.state.found.slow = if gained > 200 {
+        0
+    } else {
+        (g.state.found.slow + 1).min(SLOW)
+    };
+    if same {
+        g.state.legs.quest.searched = best.state.legs.quest.searched;
+        g.state.legs.quest.refused = best.state.legs.quest.refused;
+    }
+    tracing::info!(?aim, ?left, copy = best.index, turns = g.state.hero.turn - from.hero.turn, worth, text = %g.state.progress().summary, harms = ?harms_between(&from, &g.state), his = ?g.state.sighting(g.state.hero.role.info().nemesis).map(|s| (s.at, s.turn)), foes = %g.state.about(), "a leg of the Quest");
+    if !whole || !same || g.state.hero.place != place {
+        return Ok(());
+    }
+    if left != Left::Nothing {
+        g.state.legs.quest.searched.clear();
+    }
+    match left {
+        Left::Nothing => Ok(()),
+        Left::Down => {
+            g.keys(">").await?;
+            if g.state.hero.place == place {
+                let at = g.state.hero.at;
+                g.state.found.sham.push(Spot { place, at });
+            }
+            Ok(())
+        }
+        Left::Dig => match stock::dig(g).await {
+            Err(Halt::Stopped(_)) => Ok(()),
+            dug => dug,
+        },
+    }
+}
+
+/// What a copy leaves to do, how it stood on the way, and the turn it died in.
+type Came = (Left, Vec<Mark>, Option<i64>);
+
+/// How a copy stood after a step of its own.
+#[derive(Clone, Copy, Debug)]
+struct Mark {
+    turn: i64,
+    worth: i64,
+    steps: usize,
+}
+
+/// What a copy has lost of its gear counts against it. Its armor class and Luck are counted by themselves.
+fn lost(from: &State, now: &State) -> i64 {
+    let harms = harms_between(from, now);
+    let costs = harms.iter().map(|h| match h {
+        Harm::Lost(k) if k.class() == Class::Armor => 200,
+        Harm::Lost(_) => 100,
+        Harm::Cursed(_) => 50,
+        Harm::Levels(n) => 500 * i64::from(*n),
+        Harm::Lycanthropy => 600,
+        _ => 0,
+    });
+    // Poison takes HP for good, and the longer it stays the more of what lives there comes at it.
+    costs.sum::<i64>()
+        + (now.hero.turn - from.hero.turn) / 20
+        + 8 * i64::from((from.hero.hp_max - now.hero.hp_max).max(0))
+}
+
+/// One copy's way on, and how it stood after each step of it.
+async fn pursue(c: &mut Game, i: usize, until: Duration, base: i64, marks: &mut Vec<Mark>) -> Result<Left, Halt> {
+    let (from, first) = (c.state.hero.turn, c.state.clone());
+    let begun = c.state.hero.place;
+    let (runs, lulls) = (i.is_multiple_of(2), i % 3 != 2);
+    let (mut idle, mut mind) = (0, Mind::default());
+    // Some get out first, and come back for more once whole.
+    if i % 8 == 5 && c.state.pressed(3) && flee::up(c).await? {
+        mend(c, 90).await?;
+    }
+    for n in 0..80 {
+        if c.state.hero.turn > from + TURNS || c.clock.now() > until || idle > 4 {
+            break;
+        }
+        let (turn, at) = (c.state.hero.turn, c.state.hero.at);
+        let place = c.state.hero.place;
+        let stepped = step(c, i, n, begun, (runs, lulls), &mut mind).await;
+        // What was looked at is a level's own.
+        if c.state.hero.place != place {
+            c.state.legs.quest.searched.clear();
+        }
+        marks.push(Mark {
+            turn: c.state.hero.turn,
+            worth: c.state.fares_on(begun.level, base) - lost(&first, &c.state),
+            steps: c.log().len(),
+        });
+        match stepped {
+            Ok(Left::Nothing) => {}
+            Ok(left) => return Ok(left),
+            // It may lead on where nobody has looked yet.
+            Err(Halt::Stopped(Stop::NoWay(_))) => match look::roam(c, i + 7 * n, 2, None, |_| false, |_| false).await {
+                Err(Halt::Stopped(_) | Halt::Refused(_)) | Ok(()) => {}
+                Err(over) => return Err(over),
+            },
+            Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
+            Err(over) => return Err(over),
+        }
+        idle = if (c.state.hero.turn, c.state.hero.at) == (turn, at) {
+            idle + 1
+        } else {
+            0
+        };
+    }
+    Ok(Left::Nothing)
+}
+
+/// What a copy keeps in mind from one step to the next.
+#[derive(Clone, Copy, Debug, Default)]
+struct Mind {
+    /// When it last put the nemesis to sleep.
+    lulled: Option<i64>,
+    /// It went up to fall into another part of the level below.
+    falls: bool,
+}
+
+async fn step(
+    c: &mut Game,
+    i: usize,
+    n: usize,
+    begun: Place,
+    (runs, lulls): (bool, bool),
+    mind: &mut Mind,
+) -> Result<Left, Halt> {
+    let none = Ok(Left::Nothing);
+    if c.state.view.prompt.is_some() || c.state.view.status.is_none() {
+        c.keys(r"\e").await?;
+        return none;
+    }
+    if c.state.view.engulfed {
+        c.keys("FjFj").await?;
+        return none;
+    }
+    let who = c.state.hero.role.info().nemesis;
+    let near = c.state.sees(who, 9);
+    let many = if near { 1 } else { 3 + i / 3 % 2 };
+    if (lulls || near)
+        && let Some((l, dir, n)) = c.state.lulls(mind.lulled.is_some_and(|t| c.state.hero.turn < t + 40))
+        && n >= many
+    {
+        c.keys(format!("z{l}{}", dir.key())).await?;
+        if n >= 10 {
+            mind.lulled = Some(c.state.hero.turn);
+        }
+        return none;
+    }
+    // Whom a god hears turns the undead: most of them fall at once (`pray.c`).
+    let turns = matches!(c.state.hero.role, Role::Priest | Role::Knight);
+    if turns && i % 4 != 1 && c.state.foes_in(7).filter(|m| undead(m)).count() > i % 3 {
+        let turn = c.state.hero.turn;
+        c.keys(r"#turn\r").await?;
+        if c.state.hero.turn > turn {
+            return none;
+        }
+    }
+    if i % 6 == 1 && n < 4 && flee::zap(c, i / 6 + n).await? {
+        return none;
+    }
+    if i % 4 < 3 && c.state.hero.below(60) && shots::mend(c).await?
+        || i % 4 == 2 && shots::shoot(c, i / 4 + n / 4).await?
+    {
+        return none;
+    }
+    if i.is_multiple_of(3) && holds(c).await? {
+        return none;
+    }
+    // Another body takes what would wear down its own.
+    let beset = c.state.foes_in(3).count();
+    let due = near || beset > 0 && c.state.hero.below(60) || beset > 5;
+    if due && c.state.hero.form.is_none() && c.state.legs.quest.admitted && shape::turn(c, BODY).await? {
+        return none;
+    }
+    // Behind the name it is whole again in some hundred turns, whatever stands about and heeds that.
+    if c.state.hero.below([45, 60, 75, 85][i / 2 % 4]) && c.state.pressed(4) && shelter(c).await? {
+        return none;
+    }
+    // What runs only gets away from what beats it. The others fight what stands beside them.
+    if runs && !c.state.hero.is(Conditions::DEADLY) {
+        if flee::away(c).await? {
+            return none;
+        }
+    } else if flee::stand(c).await? {
+        return none;
+    }
+    if loot::feed(c).await? || loot::dress(c).await? || loot::shed(c).await? {
+        return none;
+    }
+    let part = [60, 80, 90, 75][i / 2 % 4];
+    if c.state.hero.below(part) && !c.state.pressed(3) {
+        return mend(c, 92).await.map(|()| Left::Nothing);
+    }
+    if !c.state.in_branch(Branch::Quest) {
+        clear_head(c).await?;
+        return take_portal(c).await.map(|()| Left::Nothing);
+    }
+    // Back from where it fled to.
+    if c.state.hero.place.level < begun.level && !c.state.pack.holds(BELL) {
+        if mind.falls && c.state.digs_here() {
+            stock::dig(c).await?;
+            return none;
+        }
+        let down = c.state.stairs(false).first().map(|w| w.at);
+        if let Some(down) = down {
+            return take_stairs(c, down, false).await.map(|()| Left::Nothing);
+        }
+    }
+    let Some(aim) = c.state.aim() else {
+        return Err(Stop::NoWay("the Quest's next goal".to_owned()).into());
+    };
+    // A dig may come to nothing where it is begun.
+    let aim = if aim == Aim::Dig && i % 3 == 2 {
+        c.state.descent()
+    } else {
+        aim
+    };
+    // Come back through the portal, it may stand in a corner that only leads over it.
+    if let Aim::Leader(Some(to)) | Aim::Down(to) = aim
+        && c.state.hero.place.level == 1
+        && quest::behind_portal(&c.state, to)
+    {
+        return take_portal(c).await.map(|()| Left::Nothing);
+    }
+    // Who is not where the map has him is somewhere else.
+    if let Aim::Leader(Some(to)) | Aim::Nemesis(Some(to)) = aim
+        && to.dist(c.state.hero.at) <= 1
+        && c.state.monster_at(to).is_none()
+    {
+        c.state.legs.quest.searched.push(to);
+        return none;
+    }
+    if n.is_multiple_of(4) && !c.state.pressed(3) && c.state.squeezes() && loot::slim(c).await? {
+        return none;
+    }
+    // The nemesis may sit in a part of his level that no way leads to, as Lord Surtur does behind his bridges. Who falls through a
+    // hole lands in any part.
+    if c.state.hero.place == begun {
+        mind.falls = false;
+    }
+    if let Aim::Nemesis(Some(to)) = aim
+        && c.state.monster_at(to).is_none()
+        && let Some(up) = c.state.level().and_then(|l| l.up())
+        && !c.state.clings()
+        && c.state.pack.all().any(|i| i.kind.digs() && !i.cursed())
+        && c.state.parted(to)
+    {
+        mind.falls = true;
+        return take_stairs_on(c, up, runs).await.map(|()| Left::Nothing);
+    }
+    // Nor are stairs where the map only may have them, once the hero stands there.
+    if let Aim::Down(to) | Aim::Up(to) = aim
+        && to.dist(c.state.hero.at) <= 1
+        && c.state.level().is_some_and(|l| l.stairs.iter().all(|w| w.at != to))
+    {
+        c.state.legs.quest.searched.push(to);
+        return none;
+    }
+    match aim {
+        Aim::Leader(to) => {
+            let leader = c.state.hero.role.info().leader;
+            let him = c.state.view.monsters.iter().find(|m| m.is(&[leader]));
+            let him = him.filter(|m| m.at.beside(c.state.hero.at) && !m.hostile());
+            if let Some(dir) = him.and_then(|m| c.state.hero.at.toward(m.at)) {
+                c.keys(format!(r"#chat\r{}", dir.key())).await?;
+                for _ in 0..6 {
+                    if c.state.view.status.is_some() && c.state.view.prompt.is_none() {
+                        break;
+                    }
+                    c.keys(r"\r").await?;
+                }
+                if !c.state.in_branch(Branch::Quest) {
+                    c.state.legs.quest.refused = Some(c.state.hero.slain.len());
+                }
+                return none;
+            }
+            let Some(to) = to else {
+                let him = move |s: &State| s.sees(leader, 20);
+                return look::roam(c, i + 7 * n, 3, None, him, |_| false)
+                    .await
+                    .map(|()| Left::Nothing);
+            };
+            go(c, to, runs, "your Quest leader").await?;
+        }
+        Aim::Siege(Some(to)) => walk_until(c, to, "the siege", |s| s.pressed(1)).await?,
+        Aim::Siege(None) => rest(c, 20, 3).await?,
+        Aim::Down(to) => {
+            if c.state.hero.at == to {
+                if c.state.hero.below(READY) && !c.state.pressed(2) {
+                    mend(c, 92).await?;
+                }
+                if c.state.hero.below(READY - 15) {
+                    return flee::stand(c).await.map(|_| Left::Nothing);
+                }
+                return Ok(Left::Down);
+            }
+            go(c, to, runs, "the stairs down").await?;
+        }
+        Aim::Dig => match stock::dig(c).await {
+            Err(Halt::Refused(Refusal::Fishes)) => return Ok(Left::Dig),
+            dug => dug?,
+        },
+        Aim::Look(up) => {
+            let known = c.state.level().map_or(0, |l| l.known().count());
+            let more = move |s: &State| {
+                let now = s.level().map_or(0, |l| l.known().count());
+                now > known + 12 || s.level().is_some_and(|l| l.way(up).is_some()) || s.pressed(2)
+            };
+            look::roam(c, i + 7 * n, 3, None, more, |_| false).await?;
+        }
+        Aim::Nemesis(to) => {
+            let who = c.state.hero.role.info().nemesis;
+            let him = c.state.view.monsters.iter().find(|m| m.is(&[who])).map(|m| m.at);
+            let beside = him.filter(|at| at.beside(c.state.hero.at));
+            // Hurt he goes to the stairs up to heal, and there he fights on with who stands on them.
+            let met = c.state.sighting(who).is_some_and(|s| s.at.place == c.state.hero.place);
+            let stands = c
+                .state
+                .level()
+                .and_then(|l| l.up())
+                .filter(|_| met && i % 4 < 2 && n < 40);
+            if let Some(direction) = beside.and_then(|at| c.state.hero.at.toward(at)) {
+                c.play(Request::Fight {
+                    direction,
+                    count: 3,
+                    hp: 0,
+                })
+                .await?;
+            } else if let Some(up) = stands.filter(|up| *up != c.state.hero.at) {
+                go(c, up, true, "the stairs up").await?;
+            } else if stands.is_some() {
+                // He comes to a hero that he has seen.
+                rest(c, 5, 1).await?;
+            } else if let Some(to) = to {
+                go(c, to, runs, "the Quest's nemesis").await?;
+            } else if c.state.sighting(who).is_some() {
+                lure(c, who).await?;
+            } else {
+                let known = c.state.level().map_or(0, |l| l.known().count());
+                let more = move |s: &State| {
+                    s.level().map_or(0, |l| l.known().count()) > known + 8 || s.sees(who, 9) || s.pressed(1)
+                };
+                look::roam(c, i + 7 * n, 2, None, more, |_| false).await?;
+            }
+        }
+        Aim::Bell => quest::bell(c).await?,
+        Aim::Up(to) => take_stairs_on(c, to, runs).await?,
+        Aim::Portal(Some(to)) if c.state.hero.at != to => go(c, to, runs, "the portal").await?,
+        Aim::Portal(_) => take_portal(c).await?,
+    }
+    none
+}
+
+/// Waits on the stairs up for one that saw the hero before: whole he comes to it, and hurt he heals there or on the level above.
+async fn lure(c: &mut Game, who: Species) -> Result<(), Halt> {
+    let place = c.state.hero.place;
+    let Some(up) = c.state.level().and_then(|l| l.up()) else {
+        let found = |s: &State| s.level().is_some_and(|l| l.up().is_some()) || s.sees(who, 9);
+        return look::roam(c, c.state.hero.turn as usize % 48, 2, None, found, |_| false).await;
+    };
+    if c.state.hero.at != up {
+        return go(c, up, true, "the stairs up").await;
+    }
+    for _ in 0..5 {
+        rest(c, 5, 1).await?;
+        if c.state.sees(who, 9) || c.state.pressed(1) {
+            return Ok(());
+        }
+    }
+    c.keys("<").await?;
+    if c.state.hero.place != place && !c.state.sees(who, 9) {
+        rest(c, 10, 2).await?;
+    }
+    Ok(())
+}
+
+async fn take_stairs_on(c: &mut Game, to: Square, runs: bool) -> Result<(), Halt> {
+    if c.state.hero.at == to {
+        return c.keys("<").await;
+    }
+    go(c, to, runs, "the stairs up").await
+}
+
+/// Fights a crowd from the stairs up: only what stands beside the hero follows it, and it rests above. Says whether it did something.
+async fn holds(c: &mut Game) -> Result<bool, Halt> {
+    /// How far the stairs may be, and who counts as a crowd.
+    const FAR: u32 = 30;
+    let s = &c.state;
+    let crowd = s.foes_in(8).filter(|m| !m.still && !s.spare(m)).count();
+    let (Some(up), Some(level)) = (s.level().and_then(|l| l.up()), s.level()) else {
+        return Ok(false);
+    };
+    if s.hero.place.level < 2 || !s.in_branch(Branch::Quest) || crowd == 0 || s.pack.holds(BELL) {
+        return Ok(false);
+    }
+    if s.hero.at == up {
+        if s.hero.below(55) || s.foes_in(1).count() > 2 {
+            c.keys("<").await?;
+        } else if s.foes_in(1).any(|m| !s.spare(m)) {
+            flee::stand(c).await?;
+        } else {
+            c.play(Request::search(3)).await?;
+        }
+        return Ok(true);
+    }
+    let near = Reach::new(level, s.hero.at, &s.way(&s.boulders())).cost(up);
+    if crowd < 2 || near.is_none_or(|n| n > FAR) {
+        return Ok(false);
+    }
+    go(c, up, true, "the stairs up").await?;
+    Ok(true)
+}
+
+/// Writes the name in the dust and rests there. Says whether it did it some good.
+async fn shelter(c: &mut Game) -> Result<bool, Halt> {
+    /// HP that a rest may cost before the name is taken for scuffed.
+    const HURTS: i32 = 12;
+    if !c.state.heeds() || c.state.view.engulfed {
+        return Ok(false);
+    }
+    let (began, place) = (c.state.hero.hp, c.state.hero.place);
+    flee::write(c).await?;
+    let (mut most, mut wrote) = (c.state.hero.hp, 1);
+    for _ in 0..150 {
+        let s = &c.state;
+        if !s.hero.below(92) || s.hero.place != place || s.hero.hunger >= Hunger::Weak || !s.pressed(6) {
+            break;
+        }
+        if s.view.prompt.is_some() || s.view.status.is_none() {
+            c.keys(r"\e").await?;
+            continue;
+        }
+        if s.hero.hp < most - HURTS {
+            if wrote == 3 || !s.heeds() {
+                break;
+            }
+            flee::write(c).await?;
+            (most, wrote) = (c.state.hero.hp, wrote + 1);
+            continue;
+        }
+        most = most.max(s.hero.hp);
+        c.play(Request::search(20)).await?;
+    }
+    Ok(c.state.hero.hp > began)
+}
+
+/// Goes on toward a square. One that `runs` goes round what is near, and strikes only what stands in the way.
+async fn go(c: &mut Game, to: Square, runs: bool, what: &str) -> Result<(), Halt> {
+    if !runs || !c.state.pressed(3) {
+        let near = if runs { 3 } else { 1 };
+        return walk_until(c, to, what, |s| s.pressed(near)).await;
+    }
+    let s = &c.state;
+    let Some(level) = s.level() else {
+        return Err(Stop::NoWay(what.to_owned()).into());
+    };
+    let mut held = s.boulders();
+    held.extend(s.view.monsters.iter().filter(|m| m.at != to).map(|m| m.at));
+    let round = Way {
+        secrets: true,
+        ..s.way(&held)
+    };
+    let boulders = [s.boulders(), s.spared()].concat();
+    let through = Way {
+        avoid: &boulders,
+        ..round
+    };
+    let path = route(level, s.hero.at, to, &round)
+        .filter(|p| p.len() < 90)
+        .or_else(|| route(level, s.hero.at, to, &through));
+    // The walk itself pushes boulders and digs.
+    let Some(path) = path.filter(|p| !p.is_empty()) else {
+        let from = s.hero.at;
+        return walk_until(c, to, what, |s| s.hero.at != from).await;
+    };
+    let (direction, first) = path[0];
+    if s.monster_at(first).is_some() {
+        return c
+            .play(Request::Fight {
+                direction,
+                count: 2,
+                hp: 0,
+            })
+            .await;
+    }
+    let open = |q: Square| {
+        let shut = matches!(
+            level.terrain(q),
+            Terrain::Door(Door::Closed | Door::Locked) | Terrain::SecretDoor | Terrain::SecretCorridor
+        );
+        !shut && s.monster_at(q).is_none()
+    };
+    if !open(first) {
+        let from = s.hero.at;
+        return walk_until(c, to, what, |s| s.hero.at != from).await;
+    }
+    let keys = path.iter().take_while(|(_, q)| open(*q)).take(3).map(|(d, _)| *d);
+    c.play(Request::Steps {
+        keys: keys.collect(),
+        near: None,
+    })
+    .await
+}

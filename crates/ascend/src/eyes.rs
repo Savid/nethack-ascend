@@ -632,8 +632,19 @@ impl Eyes {
                 Some(kind) => Some(i32::from(kind.0)),
                 None => peek.farlook(shown(at)).and_then(named),
             };
-            g.things.insert(at.cell() as u16, (mark, what.unwrap_or(0)));
-            news.lies(at, Some(what.unwrap_or(0)));
+            // Something lies there, whatever it is, and may hide what is under it.
+            let what = what.filter(|w| *w != 0).unwrap_or_else(|| {
+                let class = match mark.0 {
+                    '%' => Class::Food,
+                    ')' => Class::Weapon,
+                    '[' => Class::Armor,
+                    '(' => Class::Tool,
+                    _ => Class::Other,
+                };
+                i32::from(Kind::unknown(class).0)
+            });
+            g.things.insert(at.cell() as u16, (mark, what));
+            news.lies(at, Some(what));
         }
     }
 

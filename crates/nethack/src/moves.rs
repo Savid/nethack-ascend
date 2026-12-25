@@ -26,7 +26,7 @@ use crate::proto::reply::Monster;
 use crate::proto::request::{STEPS, WAIT};
 use crate::push::{HANDS, gloves, held, lift_curses, lifts, step, unburden, uncurse};
 use crate::state::foes::RAY;
-use crate::state::{Artifact, Bless, Item, Prop, State, Worn};
+use crate::state::{Artifact, Bless, Form, Item, Prop, State, Worn};
 use crate::text::{Conditions, Hunger, Load, Said};
 
 /// The charges of its wand of digging that a hero with a pick keeps for the trees before a Ranger's leader and the rock of the Plane
@@ -34,6 +34,9 @@ use crate::text::{Conditions, Hunger, Load, Said};
 /// for 2 to 4 s where the others took half a second.
 const KEPT: u32 = 4;
 const DRINKS: [Kind; 3] = [Kind::POT_FULL_HEALING, Kind::POT_EXTRA_HEALING, Kind::POT_HEALING];
+
+/// The most a pack weighs that squeezes between two corners of rock.
+pub const SLIM: u32 = 600;
 
 impl State {
     /// The HP under which the hero heals or leaves before it does anything else. The potions left in Gehennom must last to
@@ -120,9 +123,11 @@ impl State {
     pub fn way<'a>(&self, avoid: &'a [Square]) -> Way<'a> {
         Way {
             floats: self.hero.floats(),
+            phases: self.hero.form == Some(Form::Xorn),
             resists: self.has(Prop::MagicResistance),
             mazes: self.ruleset.finds_gear,
             shy: self.ruleset.finds_gear,
+            slim: self.ruleset.finds_gear && self.pack.weight() <= SLIM,
             avoid,
             ..Way::default()
         }
@@ -138,6 +143,12 @@ impl State {
     pub fn horn(&self) -> Option<char> {
         let horn = |i: &Item| i.kind == Kind::UNICORN_HORN && !i.cursed() && self.hero.load < Load::Overtaxed;
         self.pack.find(horn)?.letter
+    }
+
+    /// Whether a cursed weapon sticks to its hand, which can then hold no pick-axe.
+    pub fn clings(&self) -> bool {
+        let sticks = |i: &Item| i.cursed() && !i.kind.digs();
+        self.pack.wielded().is_some_and(sticks)
     }
 
     /// The letter of a wand of digging, which opens rock and walls and fells trees. No pick-axe does that.
@@ -233,13 +244,13 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         let level = g.state.level().ok_or_else(|| Stop::NoWay(what.to_owned()))?;
         let at = g.state.hero.at;
         let pick = g.state.pack.find(|i| i.kind.digs()).and_then(|i| i.letter);
-        let bagged = pick.is_none() && g.state.pack.all().any(|i| i.kind.digs());
+        let pick = pick.filter(|_| !g.state.clings());
+        let bagged = pick.is_none() && !g.state.clings() && g.state.pack.all().any(|i| i.kind.digs());
         // Not a wand in the Quest, where the guard refuses its zap at a wall: two walks, to Neferet and to the Dark One,
         // stood at "the Quest's walls do not dig" for 112 and 138 s.
         let digger = g.state.digger();
         // Nor its last charges where it holds a pick.
-        let clings = g.state.pack.wielded().is_some_and(|i| i.cursed() && !i.kind.digs());
-        let picks = (pick.is_some() || bagged && g.state.pack.free_hand()) && !clings;
+        let picks = pick.is_some() || bagged && g.state.pack.free_hand();
         let spare = !picks || g.state.pack.charges(Kind::WAN_DIGGING) > KEPT;
         let wand = digger.filter(|_| spare && !g.state.in_branch(Branch::Quest));
         let by = |way: Way| route(level, at, to, &way);

@@ -7,9 +7,10 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use super::live::{search, shifted, stretch};
-use super::{brawl, castle, flee, loot, shape, tower};
+use super::{brawl, castle, flee, loot, quest, shape, tower};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
+use crate::data::role::Role;
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
@@ -24,6 +25,8 @@ use crate::text::Conditions;
 /// The copies of a look for the portal, and how long that takes at the most.
 const COPIES: usize = 48;
 const LONGEST: Duration = Duration::from_secs(15);
+/// Looks for the stairs up in vain, after which it goes on without the Bell.
+const VAIN: u8 = 12;
 
 impl State {
     /// Where the level's magic portal is, once somebody has seen it.
@@ -31,9 +34,22 @@ impl State {
         Some(self.level()?.trap_of(TrapKind::MagicPortal)?.at)
     }
 
+    /// Whether it takes the Bell before the Castle, as those do whose nemesis is no worse than what guards the wand.
+    pub fn quests(&self) -> bool {
+        const FIRST: [Role; 3] = [Role::Samurai, Role::Valkyrie, Role::Barbarian];
+        let first = FIRST.contains(&self.hero.role) || self.reached.contains(&Goal::Wand);
+        first && !self.reached.contains(&Goal::Bell) && !self.found.quit && quest::walks(self)
+    }
+
+    /// Whether it will come back up from the level below, and so has to come to that by the stairs.
+    pub fn returns(&self) -> bool {
+        let portal = self.dungeon.way_into(Branch::Quest).map(|(from, _)| from.level);
+        self.in_branch(Branch::Doom) && self.quests() && portal.is_some_and(|p| self.hero.place.level >= p)
+    }
+
     /// The level of the Quest's portal, while it is there that the hero goes next.
     pub fn errand(&self) -> Option<Place> {
-        let due = self.reached.contains(&Goal::Xl) && !self.reached.contains(&Goal::Bell);
+        let due = self.quests() && self.reached.contains(&Goal::Xl);
         let (outside, _) = self.dungeon.way_into(Branch::Quest).filter(|_| due)?;
         (!self.past_medusa()).then_some(outside)
     }
@@ -44,7 +60,7 @@ impl State {
         match self.errand() {
             _ if self.reached.contains(&Goal::Wand) => 1000 + 10 * self.along(),
             Some(_) if place.branch == Branch::Quest => {
-                400 + 10 * i64::from(place.level) + if self.legs.quest.admitted { 50 } else { 0 }
+                400 + 60 * i64::from(place.level) + if self.legs.quest.admitted { 100 } else { 0 }
             }
             Some(to) => 250 - 5 * i64::from((self.dungeon.depth(to) - self.depth()).abs()),
             None => 5 * i64::from(self.depth()) + self.siege(),
@@ -56,6 +72,9 @@ impl State {
 pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let place = g.state.hero.place;
     let past = g.state.grown_up() && !g.state.grants();
+    if !past && g.state.errand() == Some(place) {
+        quest::tires(g);
+    }
     let Some(to) = g.state.errand().or(past.then_some(place)) else {
         return Ok(false);
     };
@@ -75,7 +94,8 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
             Decision::Stuck(why) => Err(Stop::Stuck(why.text()).into()),
         },
         _ if !past && place == to && g.state.portal_here().is_none() => portal(g).await,
-        _ if place == to || place.branch == Branch::Quest => leg(g).await,
+        _ if !past && place == to => quest::enter(g).await,
+        _ if place.branch == Branch::Quest => leg(g).await,
         _ if place.branch != to.branch => back(g).await,
         _ if place.level < to.level => return Ok(false),
         _ => up(g).await,
@@ -86,7 +106,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         // It may be that something stands in the way, or that the way is hidden.
         Err(Halt::Stopped(why)) => {
             tracing::info!(%why, text = %g.state.progress().summary, "a leg that ends");
-            if matches!(why, Stop::Fight) && g.state.pressed(2) {
+            if matches!(why, Stop::Fight | Stop::Hurt) && g.state.pressed(2) {
                 return brawl::out(g).await.map(|()| true);
             }
             stretch(g).await.map(|()| true)
@@ -197,7 +217,7 @@ async fn venture(g: &mut Game, m: Move) -> Result<(), Halt> {
 
 /// Finds the Quest's portal, which shows to nobody until it is stepped on: each copy paces a part of the floor of its own, and the
 /// hero goes the way of the one that was taken through.
-async fn portal(g: &mut Game) -> Result<(), Halt> {
+pub async fn portal(g: &mut Game) -> Result<(), Halt> {
     let Some(level) = g.state.level() else {
         return Err(Stop::NoWay("the Quest's portal".to_owned()).into());
     };
@@ -253,8 +273,14 @@ async fn portal(g: &mut Game) -> Result<(), Halt> {
 pub async fn up(g: &mut Game) -> Result<(), Halt> {
     let place = g.state.hero.place;
     let Some(at) = g.state.level().and_then(|l| l.up()) else {
-        let dry = g.state.been(place).dry > 0;
-        return if dry { search(g).await } else { stretch(g).await };
+        let dry = g.state.been(place).dry;
+        // Some levels hide them for good from one who dug its way down.
+        if dry >= VAIN && g.state.errand().is_some() && !g.state.reached.contains(&Goal::Wand) {
+            tracing::info!(dry, text = %g.state.progress().summary, "the way back to the Quest is given up");
+            g.state.found.quit = true;
+            return Ok(());
+        }
+        return if dry > 0 { search(g).await } else { stretch(g).await };
     };
     match take_stairs(g, at, true).await {
         Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => {

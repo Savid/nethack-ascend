@@ -174,12 +174,13 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
         }
         return strike(g, dir, 3).await;
     }
-    let boulder = s.boulders().contains(&next);
-    let locked = level.terrain(next) == Terrain::Door(Door::Locked);
-    let rock = matches!(
-        level.terrain(next),
-        Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::Tree
-    );
+    let boulder = !cross.phases && s.boulders().contains(&next);
+    let locked = !cross.phases && level.terrain(next) == Terrain::Door(Door::Locked);
+    let rock = !cross.phases
+        && matches!(
+            level.terrain(next),
+            Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::Tree
+        );
     // Off the ground it has no hold to push or kick.
     let loose = s.hero.floats() && (boulder || locked);
     if (rock || loose || idle > 1 && boulder)
@@ -193,7 +194,7 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     if locked {
         return g.play(walk_keys(format!(r"\x04{}", dir.key()))).await;
     }
-    if matches!(level.terrain(next), Terrain::SecretDoor | Terrain::SecretCorridor) {
+    if !cross.phases && matches!(level.terrain(next), Terrain::SecretDoor | Terrain::SecretCorridor) {
         return g.play(Request::search(5)).await;
     }
     // Straight on only: a blow in place of a step then leaves the hero short of the way, not off it.
@@ -203,7 +204,7 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
         // The key of a second step south-east says no to a question that the first one opens, past the reader's guard.
         _ => 1,
     };
-    let open = |sq: Square| !matches!(level.terrain(sq), Terrain::Door(Door::Closed | Door::Locked));
+    let open = |sq: Square| cross.phases || !matches!(level.terrain(sq), Terrain::Door(Door::Closed | Door::Locked));
     let run = path
         .iter()
         .take(most)

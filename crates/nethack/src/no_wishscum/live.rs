@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, delve, flee, loot, past, shape, shots, wand};
+use super::{Been, brawl, castle, delve, flee, loot, past, quest, shape, shots, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Place, Square};
@@ -12,6 +12,7 @@ use crate::kit::XL;
 use crate::legs::fit::enhance;
 use crate::legs::stock::dig;
 use crate::look;
+use crate::map::route::Reach;
 use crate::moves::{back, beside, mend, steady, take_stairs, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -219,11 +220,25 @@ impl State {
         may && !self.mined() && self.dungeon.way_into(Branch::Mines).is_none()
     }
 
+    /// The nearest thing or boulder that nobody looked under yet, on a level whose stairs are not all known. The map shows what lies
+    /// on a stair in its place: heroes searched the walls of a level they had seen all of for a quarter of an hour.
+    fn covers(&self) -> Option<Square> {
+        let level = self.level()?;
+        if level.way(false).is_some() && level.up().is_some() {
+            return None;
+        }
+        let ways = Reach::new(level, self.hero.at, &self.way(&[]));
+        let things = self.found.things.keys().map(|c| Square::of_cell((*c).into()));
+        let all = things.chain(self.boulders());
+        let new = all.filter(|q| !self.found.lifted.contains(&(q.cell() as u16)) && *q != self.hero.at);
+        new.filter_map(|q| Some((ways.cost(q)?, q))).min().map(|w| w.1)
+    }
+
     /// Whether it still looks for the way down of a level that it has seen all it could of.
     fn seeks_way(&self) -> bool {
         let been = self.been(self.hero.place);
         let hidden = self.level().is_some_and(|l| l.way(false).is_none());
-        (1..SHUT).contains(&been.dry) && hidden && !self.digs() && !self.at_castle()
+        (1..SHUT).contains(&been.dry) && hidden && (!self.digs() || self.returns()) && !self.at_castle()
     }
 
     /// Whether a level showed no way down for all it looked.
@@ -280,6 +295,7 @@ impl State {
         let last = (place.level >= LAST || self.past_medusa()) && leads && self.digs();
         let done = done || isle || last;
         // Nor does it wait where it has nothing to eat: what lives below it has flesh on it.
+        let returns = self.returns() && been.turns <= CAMPED && !self.starves();
         let waited = self.starves() || been.turns > if place.level < 10 { SHORT } else { CAMPED };
         let fit = isle || last || (self.up_to(self.depth() + 1) || waited) && !barred;
         match place.branch {
@@ -307,7 +323,8 @@ impl State {
                 });
                 match mines {
                     Some(at) if self.mines() => On::Mines(at),
-                    _ if fit && self.digs() && level.is_some_and(|l| l.digs_down()) => On::Dig,
+                    _ if fit && self.digs() && !returns && level.is_some_and(|l| l.digs_down()) => On::Dig,
+                    _ if fit && returns && level.is_none_or(|l| l.way(false).is_none()) => On::Camp,
                     _ if fit => On::Down,
                     _ => On::Camp,
                 }
@@ -344,6 +361,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     }
     if loot::beg(g).await? {
         return Ok(());
+    }
+    if quest::led(&g.state) {
+        return quest::on(g).await;
     }
     if shape::shift(g).await? {
         return Ok(());
@@ -644,6 +664,24 @@ async fn bore(c: &mut Game, nth: usize) -> Result<char, Halt> {
     Err(none().into())
 }
 
+/// Zaps an empty wand of digging till its last charge comes, one time in 121 (`zap.c`), and stops at the question which way.
+async fn wrest(c: &mut Game) -> Result<(), Halt> {
+    const ZAPS: usize = 100;
+    let none = || Stop::NoWay("a charge to wrest".to_owned());
+    let empty = |i: &crate::state::Item| i.kind == Kind::WAN_DIGGING && i.spe <= 0 && !i.cursed();
+    let l = c.state.pack.find(empty).and_then(|i| i.letter).ok_or_else(none)?;
+    for _ in 0..ZAPS {
+        c.keys(format!("z{l}")).await?;
+        if c.state.view.prompt.as_deref().is_some_and(|p| p.contains("direction")) {
+            return Ok(());
+        }
+        if c.state.pressed(3) || c.state.hero.hunger >= Hunger::Weak {
+            break;
+        }
+    }
+    Err(none().into())
+}
+
 /// How a copy's look about went.
 enum Looked {
     /// It found more of the level, or by a zap a way through the floor.
@@ -666,8 +704,20 @@ pub async fn search(g: &mut Game) -> Result<(), Halt> {
     if let Some(l) = map.filter(|_| reads && g.state.level().is_some_and(|l| l.way(false).is_none())) {
         return g.keys(format!("r{l}")).await;
     }
+    if let Some(at) = g.state.covers() {
+        g.state.found.lifted.insert(at.cell() as u16);
+        let went = walk(g, at, "what may lie on the stairs").await;
+        tracing::info!(?at, stood = g.state.hero.at == at, "a look under a thing");
+        return match went {
+            Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => Ok(()),
+            went => went,
+        };
+    }
     let (before, known) = (g.state.clone(), g.state.mapped());
     let tried = usize::from(g.state.been(before.hero.place).dry);
+    // Nor does one that is on its way up, or will be, want to fall.
+    let stays = before.hero.polymorphed || before.errand().is_some() || before.returns();
+    let digs = !stays && before.level().is_some_and(crate::map::Level::digs_down);
     let vain = g.state.found.searched.clone();
     let set = g.copies(COPIES, "a search", move |i, c| {
         let vain = vain.clone();
@@ -677,6 +727,9 @@ pub async fn search(g: &mut Game) -> Result<(), Halt> {
             if i % 8 == 7
                 && let Ok(_) = bore(c, i / 8).await
             {
+                return Ok(Looked::Bored);
+            }
+            if i % 8 == 5 && digs && wrest(c).await.is_ok() {
                 return Ok(Looked::Bored);
             }
             if i % 8 == 6 {

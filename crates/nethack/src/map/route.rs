@@ -9,12 +9,16 @@ use crate::map::{Door, Level, Terrain, Trap, TrapKind};
 /// What a hero can cross, and what it keeps off.
 #[derive(Clone, Copy, Default)]
 pub struct Way<'a> {
+    /// Its pack is light enough to squeeze between two corners of rock (`hack.c` `cant_squeeze_thru`).
+    pub slim: bool,
     /// It levitates or flies: water, lava and ground traps are nothing to it.
     pub floats: bool,
     /// It walks through water, and carries nothing that water spoils.
     pub wet: bool,
     /// It digs through rock and walls that can be.
     pub digs: bool,
+    /// It walks through rock, walls and doors, and keeps to them where it can.
+    pub phases: bool,
     /// It digs through the maze about the Castle too.
     pub mazes: bool,
     /// It keeps off the water's edge, where what swims there may drown it.
@@ -35,6 +39,8 @@ pub struct Way<'a> {
 
 /// What a step costs, in plain steps. A trap costs the detour worth taking round it.
 const PLAIN: u32 = 1;
+/// A step in the open, for one that is safer in the rock.
+const BARE: u32 = 3;
 const SWIM: u32 = 4;
 const LOCKED: u32 = 4;
 const DIG: u32 = 6;
@@ -70,6 +76,18 @@ impl Way<'_> {
             return None;
         }
         let step = match cell.terrain() {
+            Terrain::Unseen
+            | Terrain::Rock
+            | Terrain::Wall
+            | Terrain::SecretDoor
+            | Terrain::SecretCorridor
+            | Terrain::Door(_)
+                // Nobody stands on the map's top row.
+                if self.phases && to.y > 0 =>
+            {
+                PLAIN
+            }
+            Terrain::Floor if self.phases => BARE,
             Terrain::Tree if self.fells && !level.undiggable(to) => DIG,
             Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::SecretDoor | Terrain::SecretCorridor
                 if self.digs && (!level.undiggable(to) || self.mazes && level.castle_maze(to)) =>
@@ -165,7 +183,7 @@ impl Reach {
                     Some(step) => step,
                 };
                 let next = cost + step;
-                let barred = || doorway || entry.doorway || tight(level, at, dir);
+                let barred = || !way.phases && (doorway || entry.doorway || !way.slim && tight(level, at, dir));
                 if next < r.cost[to.cell()] && !(dir.diagonal() && barred() || way.refused.contains(&(at, dir))) {
                     r.cost[to.cell()] = next;
                     r.by[to.cell()] = Some(dir);

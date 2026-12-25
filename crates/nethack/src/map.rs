@@ -139,6 +139,12 @@ impl Dungeon {
 
     /// Takes in that the Quest's leader called to the hero on a level: its portal stands there, and he calls on every arrival.
     pub fn calls(&mut self, place: Place) {
+        // It lies six or seven levels below the Oracle (`dungeon.lua`). One who fell past some levels hears him before he is told
+        // where he landed: a Monk looked for the portal on Dlvl 3.
+        const HIGHEST: u8 = 11;
+        if place.branch != Branch::Doom || place.level < HIGHEST {
+            return;
+        }
         let home = Place::new(Branch::Quest, 1);
         if let Some(m) = self
             .met
