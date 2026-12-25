@@ -11,9 +11,9 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use self::sight::Sight;
+use self::sight::{CORRIDOR, Sight};
 use crate::data::Kind;
-use crate::geom::{Branch, CELLS, Place, Spot, Square};
+use crate::geom::{Branch, CELLS, Dir, Place, Spot, Square};
 use crate::state::shown::Ground;
 
 /// One fresh game's dungeon, as far as its games have been in it. Every game descended from it has the same, and may share its
@@ -1148,7 +1148,17 @@ impl Level {
 
     /// Takes the floor round a shop's keeper, who stands inside by its door, for the shop. None if that is what it was.
     fn shop_of(&self, keeper: Square) -> Option<Room> {
-        let floor = |s: Square| self.saw(s.cell()) && self.terrain(s) == Terrain::Floor;
+        // One that went after somebody stood in a corridor, and all the level was his shop, where a hero takes nothing and digs no
+        // hole. The street of Minetown was, through a doorway with no door.
+        const WIDE: u8 = 18;
+        const HIGH: u8 = 10;
+        let walls = |s: Square, d: Dir| {
+            let wall = |n| s.step(d, n).is_some_and(|q| self.terrain(q) == Terrain::Wall);
+            wall(1) && wall(-1)
+        };
+        let doorway = |s| walls(s, Dir::K) || walls(s, Dir::L);
+        let plain = |s: Square| self.cells[s.cell()].typ != CORRIDOR && !doorway(s);
+        let floor = |s: Square| self.saw(s.cell()) && self.terrain(s) == Terrain::Floor && plain(s);
         let (mut inside, mut next) = (BTreeSet::new(), vec![keeper]);
         while let Some(s) = next.pop() {
             if inside.insert(s) {
@@ -1159,7 +1169,8 @@ impl Level {
             low: Square::new(inside.iter().map(|s| s.x).min()?, inside.iter().map(|s| s.y).min()?),
             high: Square::new(inside.iter().map(|s| s.x).max()?, inside.iter().map(|s| s.y).max()?),
         };
-        (!self.shops.contains(&shop)).then_some(shop)
+        let room = plain(keeper) && shop.high.x - shop.low.x < WIDE && shop.high.y - shop.low.y < HIGH;
+        (room && !self.shops.contains(&shop)).then_some(shop)
     }
 
     /// Ends its id by what the hero saw of it first.

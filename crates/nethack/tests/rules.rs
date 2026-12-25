@@ -605,6 +605,34 @@ fn a_hero_steps_aside_to_write_where_nothing_lies() {
     assert_eq!(s.scrawl(3), Some(west));
 }
 
+/// The street of Minetown was a shop to a fifth of the heroes, and a whole level round a keeper who had come out after one: they took
+/// nothing there and dug no hole.
+#[test]
+fn a_shop_ends_at_its_doorway_and_is_none_round_a_keeper_outside() {
+    let place = Place::new(Branch::Doom, 2);
+    let (inside, outside) = (Square::new(12, 5), Square::new(20, 5));
+    // The shop's five squares by three with a wall round it, a doorway in the wall to the east, and the street beyond.
+    let drawn = |x: u8, y: u8| match (x, y) {
+        (8..=12, 4..=6) | (13, 5) | (14..=50, 2..=9) => 19,
+        (7 | 13, 3..=7) => 1,
+        (8..=12, 3 | 7) => 2,
+        _ => 0,
+    };
+    let cells = (0..CELLS).map(Square::of_cell);
+    let land: Vec<String> = cells.map(|q| format!("[{},{}]", q.cell(), drawn(q.x, q.y))).collect();
+    let mut s = State::default();
+    let hero = r#"{"x":20,"y":6,"dn":0,"dl":2,"dep":2}"#;
+    s.take(view(
+        5,
+        &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+    ));
+    let shops = |s: &State| [inside, outside].map(|q| s.level().expect("a level").shop(q));
+    Arc::make_mut(&mut s.dungeon).keeps(place, outside);
+    assert_eq!(shops(&s), [false, false]);
+    Arc::make_mut(&mut s.dungeon).keeps(place, inside);
+    assert_eq!(shops(&s), [true, false]);
+}
+
 /// Copies told a Wizard of three fountains and not of the doors they had broken open on the way. He walked to each once, and gave it up
 /// for good, also the one he stood three steps from.
 #[test]

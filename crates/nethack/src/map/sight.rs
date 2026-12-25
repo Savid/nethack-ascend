@@ -24,7 +24,7 @@ pub(super) struct Sight {
     found: BTreeSet<u16>,
 }
 
-const CORRIDOR: u8 = 24;
+pub(super) const CORRIDOR: u8 = 24;
 /// A way somebody found that this game does not show.
 pub(super) const HIDDEN: Cell = Cell { typ: 14, flags: 0 };
 
