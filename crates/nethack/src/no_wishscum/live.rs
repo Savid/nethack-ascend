@@ -267,8 +267,19 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
     Ok(())
 }
 
-/// One turn of the wheel: goes on where the level is done with and the hero up to the next, and else plays a stretch.
+/// Goes on for a turn of the wheel. Hurt on a walk or at rest it looks in copies for a way out of that.
 pub async fn on(g: &mut Game) -> Result<(), Halt> {
+    match wheel(g).await {
+        Err(Halt::Stopped(Stop::Hurt)) => match brawl::out(g).await {
+            Err(Halt::Stopped(_)) => stretch(g).await,
+            fought => fought,
+        },
+        went => went,
+    }
+}
+
+/// One turn of the wheel: goes on where the level is done with and the hero up to the next, and else plays a stretch.
+async fn wheel(g: &mut Game) -> Result<(), Halt> {
     shots::learn(g).await?;
     if g.state.hero.skills.iter().any(|k| k.ripe) && g.state.view.prompt.is_none() {
         enhance(g).await?;
