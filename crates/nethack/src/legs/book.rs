@@ -176,7 +176,7 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
     // A map that copies read tells whether his tower stands here at all, and with one or two more which of its levels it is.
     let tells = |s: &State| s.dungeon.tower(s.hero.place);
     if tells(&g.state).is_none() && look::map_told(g).await && tells(&g.state).is_some() {
-        tracing::info!(depth, tower = ?tells(&g.state), first = ?g.state.dungeon.special("wizard1"), "a map of a level that may have the Wizard's Tower");
+        tracing::info!(depth, tower = ?tells(&g.state), named = ?g.state.level().map(|l| l.special.clone()), first = ?g.state.dungeon.special("wizard1"), "a map of a level that may have the Wizard's Tower");
         return Err(Stop::Alone.into());
     }
     let near = |side: &[Square; 2]| side[0].dist(g.state.hero.at);
@@ -189,7 +189,8 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
             break;
         }
         // Lava and walls lie about his tower, and rock is the way round them.
-        if g.state.pack.charges(Kind::WAN_POLYMORPH) > 2 && g.state.chooses() {
+        let spare = g.state.pack.charges(Kind::WAN_POLYMORPH) > 1 || g.state.charges();
+        if spare && g.state.chooses() {
             shape::turn(g, Form::Xorn).await?;
         }
         match trek::over(g, at).await {

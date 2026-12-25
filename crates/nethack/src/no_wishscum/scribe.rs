@@ -144,16 +144,16 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
             });
         }
     }
-    let ids: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
+    let had: Vec<(u32, u32)> = g.state.pack.items.iter().map(|i| (i.id, i.count)).collect();
     let judge = |t: &Tried<Made>| match &t.out {
         Ok(made) if made.count > 0 && !t.died() => Verdict::Worth(made.count.into()),
         _ => Verdict::Never,
     };
     let mut best = None;
     for n in (0..SETS).map(|n| n * COPIES) {
-        let (lays, ids) = (lays.clone(), ids.clone());
+        let (lays, had) = (lays.clone(), had.clone());
         let set = g.copies_from(n, COPIES, "another pile", move |i, c| {
-            let (lays, ids) = (lays.clone(), ids.clone());
+            let (lays, had) = (lays.clone(), had.clone());
             Box::pin(async move {
                 c.copy = true;
                 // Nobody writes in the dust under a pile, so that comes first.
@@ -163,7 +163,7 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
                     let request = Request::keys(keys).json();
                     c.replay(vec![Step { request, expect: None }]).await?;
                 }
-                zapped(c, &ids, to).await
+                zapped(c, &had, to).await
             })
         });
         set.better(&mut best, judge).await;
@@ -217,7 +217,7 @@ async fn take_up(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
-async fn zapped(c: &mut Game, had: &[u32], to: Kind) -> Result<Made, Halt> {
+async fn zapped(c: &mut Game, had: &[(u32, u32)], to: Kind) -> Result<Made, Halt> {
     let Some(wand) = c.state.shifter() else {
         return Ok(Made::default());
     };
@@ -227,14 +227,22 @@ async fn zapped(c: &mut Game, had: &[u32], to: Kind) -> Result<Made, Halt> {
         steps: c.log().len(),
         ..Made::default()
     };
-    let new = |i: &&Item| i.kind.class() == to.class() && !had.contains(&i.id);
+    // What it has of the kind already takes the new in: heroes with one such potion made more in copies again and again, and none counted.
+    let more = |i: &Item| {
+        i.count
+            - had
+                .iter()
+                .find(|(id, _)| *id == i.id)
+                .map_or(0, |(_, n)| *n)
+                .min(i.count)
+    };
     let new: Vec<(char, u32, Kind)> = c
         .state
         .pack
         .items
         .iter()
-        .filter(new)
-        .filter_map(|i| Some((i.letter?, i.count, i.kind)))
+        .filter(|i| i.kind.class() == to.class() && more(i) > 0)
+        .filter_map(|i| Some((i.letter?, more(i), i.kind)))
         .collect();
     for (l, count, kind) in new {
         if kind == to || kind.is_unknown() && proves(c, l, to).await? {

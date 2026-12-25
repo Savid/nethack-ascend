@@ -136,7 +136,8 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let shut = s.view.engulfed && form != Form::Air;
     let bound = !ill && (s.hero.form == Some(form) || shut) || s.view.prompt.is_some();
     let hands = s.hero.form.is_none_or(Form::hands);
-    if bound || !hands || s.shifter().or_else(|| s.strains()).is_none() || !ill && s.keeps_last() {
+    if bound || !hands || s.shifter().or_else(|| s.strains()).is_none() || !ill && form != Form::Tengu && s.keeps_last()
+    {
         return Ok(false);
     }
     let chooses = s.chooses();

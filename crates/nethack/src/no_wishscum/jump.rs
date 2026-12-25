@@ -4,8 +4,10 @@
 //! Quest's portal. They tell of levels it has been on alone: where none comes to such a one, the game itself reads, and goes above hers
 //! three times in five.
 
+use std::sync::Arc;
+
 use super::live::shifted;
-use super::{ink, shape};
+use super::{ink, loot, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::geom::Branch;
@@ -49,15 +51,25 @@ impl State {
         cursed || self.pair().is_some()
     }
 
-    /// Whether it can go straight to a level of the dungeon it is in, by its depth.
+    /// Whether it can go straight to a level of the dungeon it is in, by its depth: with its last charge too.
     pub fn leaps(&self, depth: i16) -> bool {
         let near = self.in_branch(Branch::Gehennom) || self.in_branch(Branch::Doom);
         let bound = near && !self.pack.relics().amulet && depth != self.depth();
         let shown = self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::BLIND);
-        let bodies = self.pack.charges(Kind::WAN_POLYMORPH);
-        let tengu =
-            self.hero.form == Some(Form::Tengu) || self.chooses() && (bodies > 1 || bodies > 0 && self.charges());
+        let tengu = self.hero.form == Some(Form::Tengu) || self.chooses() && self.shifter().is_some();
         bound && shown && tengu && (self.jumper().is_some() || self.pair().is_some() || self.unwritten().is_some())
+    }
+
+    /// The most that it can carry as a tengu and read: that is small, and one that is overtaxed does nothing (`hack.c` `weight_cap`,
+    /// `check_capacity`).
+    fn reads_under(&self) -> u32 {
+        let ability = |name: &str| {
+            let (_, rest) = self.view.text.split_once(name)?;
+            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+            digits.parse::<u32>().ok()
+        };
+        let whole = 25 * (ability("St:").unwrap_or(16).min(18) + ability("Co:").unwrap_or(14)) + 50;
+        whole.min(1000) * 300 / 1450 * 5 / 2 - 3
     }
 
     /// The scroll of the pair that it lacks and can write.
@@ -87,14 +99,15 @@ pub async fn write(g: &mut Game) -> Result<bool, Halt> {
     }
 }
 
-/// Reads one of them, and goes where it wants to if it has the say: a Rogue who had learned that by what he ate read four in vain.
-async fn read(g: &mut Game, l: char, to: Option<i16>) -> Result<(), Halt> {
+const ASKS: &str = "To what level";
+
+/// Reads one of them, and goes where it wants to if it has the say: a Rogue who had learned that by what he ate read four in vain. Says
+/// whether it had.
+async fn read(g: &mut Game, l: char, to: Option<i16>) -> Result<bool, Halt> {
     /// Above Medusa's level in every game, and no higher than the Quest's portal ever is (`dungeon.lua`).
     const ABOVE: i16 = 11;
     g.keys(format!("r{l}")).await?;
-    g.answer("To what level", format!(r"{}\r", to.unwrap_or(ABOVE)))
-        .await
-        .map(|_| ())
+    g.answer(ASKS, format!(r"{}\r", to.unwrap_or(ABOVE))).await
 }
 
 /// Jumps, and stays where that takes it. Says whether it read.
@@ -150,7 +163,9 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
             g.replay(best.log).await?;
         }
         // Once confused it has a scroll that takes it up by itself.
-        None => read(g, reads[0], portal.map(i16::from)).await?,
+        None => {
+            read(g, reads[0], portal.map(i16::from)).await?;
+        }
     }
     tracing::info!(told, ?portal, from = from.level, to = g.state.hero.place.level, text = %g.state.progress().summary, said = ?g.state.view.messages, "a jump past Medusa's level");
     Ok(true)
@@ -170,15 +185,25 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
             return Ok(false);
         }
     }
+    let tengu = |s: &State| s.hero.form == Some(Form::Tengu);
+    if !tengu(&g.state) {
+        let most = g.state.reads_under();
+        if !loot::slim(g, most).await? {
+            tracing::info!(most, weight = g.state.pack.weight(), "too much for a tengu");
+            return Ok(false);
+        }
+        // What cures it first makes something else of it.
+        let turned = shape::turn(g, Form::Tengu).await?;
+        if !turned || !tengu(&g.state) {
+            return Ok(turned);
+        }
+    }
     let reads = match (g.state.jumper(), g.state.pair()) {
         (Some(l), _) => vec![l],
         (None, Some(pair)) => pair.to_vec(),
         (None, None) => return Ok(false),
     };
-    if g.state.hero.form != Some(Form::Tengu) && !shape::turn(g, Form::Tengu).await? {
-        return Ok(false);
-    }
-    let from = g.state.depth();
+    let (from, below) = (g.state.depth(), g.state.in_gehennom());
     let set = g.copies(COPIES, "a leap", move |i, c| {
         let reads = reads.clone();
         Box::pin(async move {
@@ -186,18 +211,26 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
             shifted(c, i).await?;
             for l in reads {
                 match read(c, l, Some(depth)).await {
-                    Err(Halt::Refused(Refusal::Fishes)) => return Ok(c.brink.take()),
-                    went => went?,
+                    // One that was beaten out of that body on the way has no say.
+                    Err(Halt::Refused(Refusal::Fishes))
+                        if c.state.view.prompt.as_deref().is_some_and(|p| p.contains(ASKS)) =>
+                    {
+                        return Ok((true, c.brink.take()));
+                    }
+                    asked => {
+                        if asked? {
+                            return Ok((true, None));
+                        }
+                    }
                 }
             }
-            Ok(None)
+            Ok((false, None))
         })
     });
-    let judge = |t: &Tried<Option<Step>>| match &t.out {
-        Ok(Some(_)) => Verdict::Take,
-        Ok(None) if t.state.depth() != from && !t.state.view.messages.iter().any(|m| m.contains(STRAYS)) => {
-            Verdict::Take
-        }
+    let strays = |s: &State| s.view.messages.iter().any(|m| m.contains(STRAYS));
+    let judge = |t: &Tried<(bool, Option<Step>)>| match t.out {
+        Ok((true, Some(_))) => Verdict::Take,
+        Ok((true, None)) if t.state.depth() != from && !strays(&t.state) => Verdict::Take,
         _ => Verdict::Never,
     };
     let Some(best) = set.best(judge).await else {
@@ -205,9 +238,14 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         return Ok(false);
     };
     let mut log = best.log;
-    log.extend(best.out.ok().flatten());
+    log.extend(best.out.ok().and_then(|(_, last)| last));
     g.replay(log).await?;
     let went = g.state.depth() != from;
+    // Before the ritual none goes deeper than the vibrating square's level.
+    if went && below && g.state.in_gehennom() && g.state.depth() < depth && !g.state.invoked() {
+        let here = g.state.hero.place;
+        Arc::make_mut(&mut g.state.dungeon).deepest(here);
+    }
     tracing::info!(depth, from, to = g.state.depth(), hp = g.state.hero.hp, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a leap");
     Ok(went)
 }

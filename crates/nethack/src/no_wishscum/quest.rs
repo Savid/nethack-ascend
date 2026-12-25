@@ -17,7 +17,7 @@ use crate::legs::{quest, stock};
 use crate::look;
 use crate::map::route::{Reach, Way, route};
 use crate::map::{Door, Terrain};
-use crate::moves::{clear_head, mend, rest, take_portal, take_stairs, walk_until};
+use crate::moves::{SLIM, clear_head, mend, rest, take_portal, take_stairs, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -923,7 +923,7 @@ async fn step(
         c.state.legs.quest.searched.push(to);
         return none;
     }
-    if n.is_multiple_of(4) && !c.state.pressed(3) && c.state.squeezes() && loot::slim(c).await? {
+    if n.is_multiple_of(4) && !c.state.pressed(3) && c.state.squeezes() && loot::slim(c, SLIM).await? {
         return none;
     }
     // The nemesis may sit in a part of his level that no way leads to, as Lord Surtur does behind his bridges. Who falls through a
