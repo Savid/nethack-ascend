@@ -9,7 +9,7 @@ Copies are allowed, but not for fishing for wishes: the hero has to live off wha
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
-<img src="charts/no-wishscum-light.svg" width="100%" alt="22 of 25 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 9 of 15, so far.">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="18 of 28 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 23 of 32. Version 16: 10 of 16. Version 17: 9 of 12. Version 18: 18 of 28. Version 19: 4 of 7, so far.">
 </picture>
 
 ## The versions
@@ -30,7 +30,12 @@ Copies are allowed, but not for fishing for wishes: the hero has to live off wha
 | 12 | [7c9f983](https://github.com/Savid/nethack-ascend/commit/7c9f983) | A hero with the wand jumps up to the Quest's own level, keeps its last wish through hunger and stays above Medusa till it has the Bell. Any hero goes for the Bell once it can choose its body. A line goes on from what it won, hungry or not. | The Castle's drawbridge. Of 14 heroes who came there, 8 had an instrument to play on, which lowers it, and 7 of those took the wand. Of the 6 without one, 1 did. |
 | 13 | [c535d38](https://github.com/Savid/nethack-ascend/commit/c535d38) | The first wish is for a magic marker. With it a hero writes scrolls of charging, of genocide against the minotaurs, and the two for the jump up to its Quest. Every hero goes to the end of the Mines first, and straight down to the Castle with an instrument alone. | Not counted. In trials that began at the Castle, heroes stayed among its soldiers for the wand's last wish, which takes some 120 tries, and died there. |
 | 14 | [2873a46](https://github.com/Savid/nethack-ascend/commit/2873a46) | A hero leaves the Castle as soon as it has its two wishes, and wrests the last one above Medusa. Blank scrolls become scrolls of charging. One that starves makes a new body of itself, and one with the Bell finds its way out of the Quest. | Dropped after one game, for a fault: it wrote the scrolls for the way up first, and had no ink left for the one that rids the mazes of minotaurs. |
-| 15 | [5489cba](https://github.com/Savid/nethack-ascend/commit/5489cba) | A line that stands at a wall goes back to an early save for what the wall asks for, on other dice and through other levels. The minotaurs are written out of the world first, and candles that a flame lit are put out. | playing now |
+| 15 | [5489cba](https://github.com/Savid/nethack-ascend/commit/5489cba) | A line that stands at a wall goes back to an early save for what the wall asks for, on other dice and through other levels. The minotaurs are written out of the world first, and candles that a flame lit are put out. | The Quest's portal. Copies had put it on the wrong level, and of 21 heroes with the wand 9 looked for it for more than 4 minutes. |
+| 16 | [9c86f67](https://github.com/Savid/nethack-ascend/commit/9c86f67) | A hero swallows its Quest's nemesis whole as a purple worm, comes out of the Quest through the walls, and is through the Castle within seconds on its way back down with the Bell. In the mazes below fewer stand still, and a line that begins again has dice of its own. | The mazes below the Valley, and for some heroes a way to the wand that led to the wrong part of the Castle. |
+| 17 | [567a7b0](https://github.com/Savid/nethack-ascend/commit/567a7b0) | A tengu says where a scroll of teleportation takes it: a hero in that body leaps past the mazes, from Vlad's Tower to the Wizard's. A copy that falls to another level plays no more, as what it saw there was written on the map of the level above. Whoever holds the Candelabrum makes no trip back. | The way from the Candelabrum to the Book. The three who had the one in time spent the rest of their game in the mazes below. |
+| 18 | [2916626](https://github.com/Savid/nethack-ascend/commit/2916626) | The ritual is tried by copies first, which tell what is cursed, and the hero lifts it. The Wizard is swallowed, and what he stole is taken up again. Candles that burn are put out on the way, and the level of the Quest's portal is read in the game's own overview. | The Wizard. All four heroes with the Candelabrum ended before him, the two that were looked at with no charge left to change into what wakes and swallows him. |
+| 19 | [d75a676](https://github.com/Savid/nethack-ascend/commit/d75a676) | Heroes write maps for the mazes of Gehennom, and copies read one on every level. With the Bell they are back in the Valley within a minute, and copies swallow the Quest's nemesis wherever they meet him. | playing now |
+| 20 | [3b12325](https://github.com/Savid/nethack-ascend/commit/3b12325) | The priests of the Sanctum are tamed: a scroll of taming, read in confusion, comes out of a pile of old scrolls and wands that one zap changes. A save on which line after line dies at once is left alone. | playing now |
 
 ## How far they got
 
@@ -51,7 +56,11 @@ How many heroes got to each place, from the first to the last.
 | 11 | 27 | 25 | 14 | 24 | 24 | 24 | 13 | 3 | 9 | 1 | 0 |
 | 12 | 18 | 17 | 11 | 17 | 14 | 14 | 8 | 2 | 3 | 0 | 0 |
 | 13 | 25 | 25 | 16 | 25 | 22 | 22 | 15 | 9 | 7 | 2 | 0 |
-| 15 | 15 | 15 | 9 | 14 | 9 | 9 | 7 | 5 | 3 | 0 | 0 |
+| 15 | 32 | 32 | 26 | 30 | 24 | 23 | 20 | 16 | 12 | 2 | 0 |
+| 16 | 16 | 16 | 12 | 15 | 10 | 10 | 7 | 4 | 3 | 0 | 0 |
+| 17 | 12 | 11 | 9 | 11 | 9 | 9 | 7 | 6 | 5 | 3 | 0 |
+| 18 | 28 | 28 | 18 | 25 | 18 | 18 | 15 | 12 | 9 | 3 | 0 |
+| 19 | 7 | 7 | 4 | 6 | 4 | 4 | 2 | 0 | 0 | 0 | 0 |
 
 ## Practice on the later parts
 
