@@ -731,7 +731,7 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     // A xorn drops out of the air, and burns in the lava.
     let falls = s.burrows() && body != Form::Xorn;
-    if (s.hero.form.is_none() || falls) && shape::turn(g, body).await? {
+    if (s.hero.form.is_none() || falls) && (steady(g).await? || shape::turn(g, body).await?) {
         return Ok(true);
     }
     let (turn, at) = (g.state.hero.turn, g.state.hero.at);
@@ -741,6 +741,53 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
         Err(Halt::Stopped(_)) => Ok(false),
         went => went.map(|()| g.state.hero.turn > turn),
     }
+}
+
+/// Waits out the dizziness that a portal leaves for three turns, on the plane behind it: till then no ring says what a zap makes of a hero,
+/// and it goes where it does not want to. Says whether it did.
+async fn steady(g: &mut Game) -> Result<bool, Halt> {
+    const TURNS: usize = 8;
+    let s = &g.state;
+    // A unicorn's horn cures it at once, most times.
+    let horn = |s: &State| {
+        let is = |i: &Item| i.kind == Kind::UNICORN_HORN && !i.cursed();
+        s.pack.find(is).and_then(|i| i.letter)
+    };
+    let gains = s.shifter().is_some() || horn(s).is_some();
+    if !s.in_branch(Branch::Planes) || !s.hero.is(Conditions::STUNNED) || !gains {
+        return Ok(false);
+    }
+    let set = g.copies(COPIES, "a steady head", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i / 4).await?;
+            for _ in 0..TURNS {
+                if !c.state.hero.is(Conditions::STUNNED) {
+                    return Ok(());
+                }
+                let near = beside(&c.state);
+                let keys = horn(&c.state).map(|l| format!(r"a{l}\e"));
+                match (i % 4, near) {
+                    (0 | 3, _) if let Some(keys) = keys => c.keys(keys).await?,
+                    (0, _) | (_, None) => c.play(Request::search(1)).await?,
+                    (1, Some(dir)) => push::strike(c, dir, 1).await?,
+                    // Any way is as good as another to one that sees double.
+                    (n, Some(_)) => c.keys(["h", "l", "j", "k"][(n + i / 4) % 4]).await?,
+                }
+            }
+            Err(Stop::Stuck("a steady head".to_owned()).into())
+        })
+    });
+    let judge = |t: &Tried<()>| match t.out {
+        Ok(()) if !t.died() => Verdict::Worth(i64::from(t.state.hero.hp) - 10 * t.state.foes_in(1).count() as i64),
+        _ => Verdict::Never,
+    };
+    let Some(best) = set.within(LONGEST).best(judge).await else {
+        return Ok(false);
+    };
+    let same = g.replay(best.log).await?;
+    tracing::info!(same, hp = g.state.hero.hp, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a steady head");
+    Ok(true)
 }
 
 impl State {
