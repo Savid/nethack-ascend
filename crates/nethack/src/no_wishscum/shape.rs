@@ -122,7 +122,9 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     }
     let s = &g.state;
     // A worm has no hands, and is a hero again after some hundred turns or once it is beaten.
-    if s.hero.form == Some(Form::Worm) && !s.invoked() && !s.pressed(2) && s.view.prompt.is_none() {
+    // The one that swallowed the high priest lay shut in his temple, and searched its walls for a way out.
+    let done = !s.invoked() || s.pack.relics().amulet;
+    if s.hero.form == Some(Form::Worm) && done && !s.pressed(2) && s.view.prompt.is_none() {
         rest(g, 20, 3).await?;
         return Ok(true);
     }
