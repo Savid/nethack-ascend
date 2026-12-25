@@ -43,6 +43,50 @@ impl State {
     }
 }
 
+impl State {
+    /// Whether it has too little to write on for the pair that takes it past the mazes, and what else it lacks of that.
+    fn lacks_paper(&self) -> bool {
+        let pair = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER];
+        let lacks = pair.into_iter().filter(|k| !self.pack.holds(*k)).count();
+        (self.blanks() as usize) < lacks && self.pack.holds(Kind::MAGIC_MARKER)
+    }
+}
+
+/// Dips scrolls that are of no use to it here into plain water, which leaves them blank (`potion.c` `dip_potion_ok`, `trap.c` `water_damage`).
+/// Says whether it has more to write on.
+async fn wash(g: &mut Game) -> Result<bool, Halt> {
+    const USED: [Kind; 7] = [
+        Kind::SCR_BLANK_PAPER,
+        Kind::SCR_CHARGING,
+        Kind::SCR_TELEPORTATION,
+        Kind::SCR_CONFUSE_MONSTER,
+        Kind::SCR_MAGIC_MAPPING,
+        Kind::SCR_REMOVE_CURSE,
+        Kind::SCR_GOLD_DETECTION,
+    ];
+    let s = &g.state;
+    let spare = |i: &&Item| i.kind.class() == Class::Scroll && !USED.contains(&i.kind) && !i.name.contains("unpaid");
+    let most = s.pack.items.iter().filter(spare).max_by_key(|i| i.count);
+    let (scroll, water) = (
+        most.and_then(|i| i.letter),
+        s.pack.find(Item::water).and_then(|i| i.letter),
+    );
+    let (Some(scroll), Some(water)) = (scroll, water) else {
+        return Ok(false);
+    };
+    let blanks = s.blanks();
+    g.keys(r"#dip\r").await?;
+    g.answer("want to dip?", scroll).await?;
+    // A fountain or a pool underfoot is asked about first.
+    g.answer(" into the ", "n").await?;
+    g.answer("into?", water).await?;
+    if g.state.view.prompt.is_some() {
+        g.keys(r"\e").await?;
+    }
+    tracing::info!(blanks, now = g.state.blanks(), said = ?g.state.view.messages, "washed a scroll");
+    Ok(g.state.blanks() > blanks)
+}
+
 /// Makes what it goes up with, a thing at a time. Says whether it did something.
 pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     // Nobody lingers where Juiblex may come: what he has swallowed is deadly ill.
@@ -58,6 +102,9 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         .find(|k| leap && !g.state.pack.holds(*k) && g.state.writes(*k))
     {
         return ink::write(g, kind).await;
+    }
+    if leap && g.state.lacks_paper() && wash(g).await? {
+        return Ok(true);
     }
     if ink::purge(g).await? {
         return Ok(true);

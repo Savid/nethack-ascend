@@ -296,12 +296,24 @@ pub async fn devour(g: &mut Game, foe: Species, relic: Kind) -> Result<bool, Hal
             swallow(c, foe, relic, i % 4 != 1).await
         })
     });
+    let mut last = Vec::new();
     let judge = |t: &Tried<bool>| match t.out {
         Ok(true) if !t.died() => Verdict::Worth(t.state.hero.hp.into()),
-        _ => Verdict::Never,
+        _ => {
+            let h = &t.state.hero;
+            last.push((
+                h.form,
+                h.hp,
+                h.turn,
+                t.state.sees(foe, 1),
+                t.state.view.messages.last().cloned(),
+            ));
+            Verdict::Never
+        }
     };
     let Some(best) = set.best(judge).await else {
-        tracing::info!(foes = %g.state.about(), "no copy swallowed him");
+        last.truncate(8);
+        tracing::info!(turn = g.state.hero.turn, foes = %g.state.about(), ?last, "no copy swallowed him");
         return Ok(false);
     };
     g.replay(best.log).await?;
@@ -981,12 +993,8 @@ pub async fn swallow(c: &mut Game, foe: Species, relic: Kind, hasty: bool) -> Re
         }
         c.keys(r",.\r\e").await?;
         c.keys(dir.key()).await?;
-        let name = match relic {
-            Kind::BELL_OF_OPENING => "bell",
-            Kind::SPE_BOOK_OF_THE_DEAD => "papyrus",
-            _ => "candelabrum",
-        };
-        pick_up(c, &[name]).await?;
+        // The Wizard takes them all from who meets him.
+        pick_up(c, &["papyrus", "silver bell", "candelabrum"]).await?;
         if c.state.pack.holds(relic) {
             c.state.slain(foe);
             return Ok(true);
