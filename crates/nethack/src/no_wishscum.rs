@@ -157,6 +157,10 @@ impl Notes {
         }
         for run in top {
             for cell in run.cell..run.cell + run.length {
+                if run.what == 0 {
+                    self.things.remove(&cell);
+                    continue;
+                }
                 // Something else fell there since.
                 if self.things.insert(cell, run.what) != Some(run.what) {
                     self.left.remove(&cell);
