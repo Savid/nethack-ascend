@@ -442,6 +442,12 @@ impl State {
                 Said::LifeSaved => self.saved_life += 1,
                 Said::CursedItems => self.hero.cursed_turn = Some(turn),
                 Said::CursesLifted => self.uncursed(),
+                Said::Amiss => self.hero.cursed_turn = Some(turn),
+                Said::Flickered => self.pack.learn(|i| {
+                    if i.kind == Kind::CANDELABRUM_OF_INVOCATION {
+                        i.bless = Bless::Cursed;
+                    }
+                }),
                 Said::Scrambled => self.pack.learn(|i| {
                     if i.kind == Kind::SPE_BOOK_OF_THE_DEAD {
                         i.bless = Bless::Cursed;
