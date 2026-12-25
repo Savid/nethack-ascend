@@ -18,9 +18,14 @@ use crate::state::State;
 
 type Run = Archive<State>;
 
-/// How long a trip may get no further, and how long it may stand 20 floors down without what the next walls ask for.
+/// How long a trip may get no further with the Castle's wand behind it, and how long before. Of 26 heroes 22 took it that gave up after one
+/// minute, and 16 after four, but no more of them came to the Candelabrum.
 const PATIENCE: Duration = Duration::from_secs(240);
+const BEFORE: Duration = Duration::from_secs(60);
+/// How long it may stand 20 floors down without what the next walls ask for, where it can make that or have it brought.
 const LACKING: Duration = Duration::from_secs(60);
+/// How many lines of a trip may die before one of them makes a save.
+const DOOMED: usize = 12;
 /// The level that a hero comes to with all it needs from there to the Castle.
 const GATE: u8 = 20;
 /// The deepest level that may be known where a trip begins, for one after another: what lies below is made anew, with other things on it.
@@ -32,6 +37,10 @@ pub struct Trip {
     pub nth: u16,
     /// The point it began from.
     start: u32,
+    /// Whether it comes to the Castle no more before the level that the Quest asks for: the line before it had what opens the Castle, and
+    /// did not get in. From that level on 16 of 19 did, and 33 of 50 on the tenth or eleventh.
+    #[serde(default)]
+    pub grows: bool,
 }
 
 /// Whether a point is one that a game on `trip` may go on from.
@@ -44,7 +53,7 @@ impl State {
     /// lets the bridge down.
     fn lacks(&self) -> bool {
         let before = !self.reached.contains(&Goal::Wand) && self.in_branch(Branch::Doom);
-        before && self.hero.place.level >= GATE && !(self.digs() && self.plays())
+        before && self.hero.place.level >= GATE && !self.hero.polymorphed && !(self.digs() && self.plays())
     }
 
     /// How many it holds of the few things that a wall may ask for and that are not had for the asking: a save with one of them is worth
@@ -78,20 +87,18 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     let mine = || run.points.values().filter(|p| p.state.found.trip == trip);
     // By its lines and not its saves: 362 died one after another of what stood beside the save they began from, and left none.
     let lines = run.games.values().filter(|l| l.state.found.trip == trip);
-    let begun = lines.map(|l| l.born).min().unwrap_or(g.born);
+    let begun = lines.clone().map(|l| l.born).min().unwrap_or(g.born);
+    let doomed = trip.nth > 0 && mine().next().is_none() && lines.count() > DOOMED;
     let best = mine().map(|p| p.state.come()).max();
     let further = mine().filter(|p| Some(p.state.come()) == best).map(|p| p.at).min();
     let stood = run.now.saturating_sub(further.unwrap_or(begun));
     let gate = |p: &&Point<State>| p.state.in_branch(Branch::Doom) && p.state.hero.place.level >= GATE;
     let there = mine().filter(gate).map(|p| p.at).min();
-    // Before the Castle's gate nothing comes by that would help.
-    let wait = if g.state.at_castle() && !g.state.makes_music() {
-        Duration::ZERO
-    } else {
-        LACKING
-    };
+    // Little comes by there that would help: an instrument in seven minutes. A trip is back in one, and one in five brings one.
+    let wait = if g.state.makes_music() { LACKING } else { Duration::ZERO };
     let lacks = g.state.lacks() && there.is_some_and(|t| run.now.saturating_sub(t) > wait);
-    if !lacks && stood <= PATIENCE {
+    let wand = g.state.reached.contains(&Goal::Wand);
+    if !lacks && !doomed && stood <= if wand { PATIENCE } else { BEFORE } {
         return None;
     }
     let nth = trip.nth + 1;
@@ -102,10 +109,17 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     }
     let why = if lacks {
         "it lacks what the next wall asks for"
+    } else if doomed {
+        "its lines die where it began"
     } else {
         "it gets no further"
     };
-    Some((start, Trip { nth, start: start.0 }, format!("trip {nth}: {why}")))
+    let to = Trip {
+        nth,
+        start: start.0,
+        grows: !wand && !g.state.reached.contains(&Goal::Xl) && g.state.at_castle() && g.state.plays(),
+    };
+    Some((start, to, format!("trip {nth}: {why}")))
 }
 
 /// The best save to begin the `nth` trip from.
@@ -120,12 +134,13 @@ fn begin(run: &Run, nth: u16, lacks: bool) -> Option<PointId> {
         .filter(|(_, p)| p.stage == Kept::Ready && p.state.fit() && p.state.dying().is_none());
     let ready: Vec<(PointId, &State)> = ready.map(|(id, p)| (*id, &*p.state)).collect();
     // What a line won it may win again: it goes back to before its last goal first, twice, then to before the one that came ahead of that.
+    // Without the Castle's wand it does not: heroes went back into the Quest, which they had not got out of with the Bell.
     let most = run.points.values().map(|p| p.state.reached.len()).max().unwrap_or(0);
     let first = run.points.values().filter(|p| p.state.reached.len() == most);
     let since = nth.saturating_sub(first.map(|p| p.state.found.trip.nth).min().unwrap_or(0));
     let goals = most
         .checked_sub(usize::from(since).div_ceil(2))
-        .filter(|_| !lacks && most > 0);
+        .filter(|_| !lacks && most > 0 && run.points.values().any(|p| p.state.reached.contains(&Goal::Wand)));
     let before = ready
         .iter()
         .filter(|(_, s)| goals.is_some_and(|most| s.reached.len() <= most));

@@ -403,6 +403,15 @@ impl State {
         self.hero.favor.pass(turn, amulet, self.fated());
     }
 
+    /// The gold a demon lord asks for behind a prompt, or all there is where its words were missed. It is always a part of what the hero
+    /// carries (`minion.c` `demon_talk`).
+    pub fn demanded(&self, prompt: &str) -> Option<u32> {
+        self.view.prompt.as_deref().filter(|p| p.contains(prompt))?;
+        let gold = self.pack.sum(|i| i.kind == Kind::GOLD_PIECE);
+        let price = |m: &String| m.split_once(" demands ")?.1.split_whitespace().next()?.parse().ok();
+        Some(self.view.messages.iter().rev().find_map(price).unwrap_or(gold))
+    }
+
     /// The blessing of the Quest artifact in the open pack, of a role whose moves Luck: the Tsurugi, the Orb of Fate or the Heart of
     /// Ahriman.
     fn fated(&self) -> Option<Bless> {
