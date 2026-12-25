@@ -41,20 +41,19 @@ Copies again, but the hero may not fish for wishes, and has to live off what the
 
 ## Practice, from starts set up by hand
 
-The later stretches are tried first with heroes that were put near them, at level 14 and with good gear. This says that a way works, not how often a hero from the first turn will get through.
+The later stretches are tried first with heroes that were put near them, at level 14 and with good gear. One that dies goes on from a save, as in the whole games. This says that a way works, not how often a hero from the first turn will get through.
 
 <picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-by-hand-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-by-hand-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-by-hand-dark.svg">
-<img src="charts/no-wishscum-by-hand-light.svg" width="100%" alt="Starts set up by hand. From Medusa&#x27;s level to the Castle&#x27;s wand: 1 of 23 before, 16 of 24 now. The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian: 0 of 3 before, 6 of 9 now. From the wand through the Valley: 1 of 8 before, 7 of 8 now. The Book of the Dead: 0 of 10 before, 5 of 7 now. The ritual: 0 of 10 before, 9 of 9 now.">
+<img src="charts/no-wishscum-by-hand-light.svg" width="100%" alt="Starts set up by hand. From Medusa&#x27;s level to the Castle&#x27;s wand: 1 of 24 before, 16 of 24 now. From the wand through the Valley: 2 of 8 before, 7 of 8 now. The Book of the Dead: 0 of 10 before, 5 of 7 now. The ritual: 0 of 10 before, 9 of 9 now.">
 </picture>
 
 | Stretch | Before | Now | In version |
 | --- | --- | --- | --- |
-| From Medusa's level to the Castle's wand | 1 of 23 | 16 of 24 | [00e1d17](https://github.com/Savid/nethack-ascend/commit/00e1d17) |
-| The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian | 0 of 3 | 6 of 9 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
-| From the wand through the Valley | 1 of 8 | 7 of 8 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
+| From Medusa's level to the Castle's wand | 1 of 24 | 16 of 24 | [00e1d17](https://github.com/Savid/nethack-ascend/commit/00e1d17) |
+| From the wand through the Valley | 2 of 8 | 7 of 8 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
 | The Book of the Dead | 0 of 10 | 5 of 7 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
 | The ritual | 0 of 10 | 9 of 9 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
 
