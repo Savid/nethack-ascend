@@ -313,7 +313,7 @@ impl State {
         const STEPS: u32 = 12;
         let out = matches!(self.aim(), Some(Aim::Up(_) | Aim::Down(_) | Aim::Portal(Some(_))));
         let boulders = self.boulders();
-        let cost = |to| Some(Reach::new(self.level()?, self.hero.at, &self.way(&boulders)).cost(to)?);
+        let cost = |to| Reach::new(self.level()?, self.hero.at, &self.way(&boulders)).cost(to);
         out && !self.hero.below(35) && self.heads_for().and_then(cost).is_some_and(|n| n <= STEPS)
     }
 
