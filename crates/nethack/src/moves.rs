@@ -175,7 +175,9 @@ impl State {
     pub fn hovers(&self) -> bool {
         let hole = |t: Trap| matches!(t.kind, TrapKind::Hole | TrapKind::TrapDoor);
         // The hero stands on it, and the map shows the hero.
-        let dug = || self.view.messages.iter().any(|m| m.contains("dig a hole through"));
+        // It gets no deeper than a pit that it does not go into, either: an Archeologist with a pick-axe dug one after another for 1,800 turns.
+        let told = ["dig a hole through", "over your pit", "the bottom of the pit"];
+        let dug = || self.view.messages.iter().any(|m| told.iter().any(|t| m.contains(t)));
         self.hero.floats() && (self.level().and_then(|l| l.trap(self.hero.at)).is_some_and(hole) || dug())
     }
 
@@ -533,7 +535,8 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
 /// What lies past the edge of NetHack's own map of a level is so (`sp_lev.c` `solidify_map`).
 pub fn balks(g: &mut Game, (place, at, turn): (Place, Square, i64), next: Square) -> bool {
     let h = &g.state.hero;
-    let held = (h.place, h.at, h.turn) == (place, at, turn) && g.state.monster_at(next).is_none();
+    // The reader stops short of whoever comes near: a Ranger with the Bell took the rock about her for firm, and stood in it for good.
+    let held = (h.place, h.at, h.turn) == (place, at, turn) && !g.state.pressed(3);
     let rock = g.state.level().is_some_and(|l| l.terrain(next) != Terrain::Floor);
     if held && rock && g.state.view.prompt.is_none() {
         Arc::make_mut(&mut g.state.dungeon).firm(place, next);
