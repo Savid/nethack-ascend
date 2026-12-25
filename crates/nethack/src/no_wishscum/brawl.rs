@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use super::{castle, flee, loot, shots};
 use crate::copies::{Tried, Verdict};
+use crate::data::Species;
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::map::{Level, Terrain};
 use crate::moves::{climb, heal};
@@ -27,8 +28,10 @@ impl State {
         let kills = self.kills.len().saturating_sub(from.kills.len()) as i64;
         let worn = |s: &State| 110 * i64::from(10 - s.hero.ac);
         let ill = h.polymorphed || h.is(Conditions::DEADLY) || h.is(Conditions::HELD) || h.is(Conditions::BLIND);
-        // Another body ends either, and little else does: one that Juiblex has swallowed is dead in some turns.
-        let lost = h.is(Conditions(Conditions::SICK.0 | Conditions::SLIMED.0)) && self.shifter().is_none();
+        // Another body ends either, and little else does: one that Juiblex has swallowed is dead in some turns. Each of his blows
+        // brings that nearer, and to stay by him with a wand to spare ended one line in five.
+        let sick = h.is(Conditions(Conditions::SICK.0 | Conditions::SLIMED.0));
+        let lost = sick && self.shifter().is_none();
         // A lich burns slowly there, and fought on till it went under.
         let lost = lost || self.in_lava();
         let raised = 400 * i64::from(h.xl) - 400 * i64::from(from.hero.xl);
@@ -53,6 +56,7 @@ impl State {
             - self.wronged(from)
             - if hp < 250 { 400 } else { 0 }
             - if ill { 200 } else { 0 }
+            - if sick { 1500 } else { 0 }
             - if self.petrifies(1) { 300 } else { 0 }
             - if lost { 4000 } else { 0 }
     }
@@ -85,10 +89,10 @@ impl State {
         self.monster_at(first).is_none().then_some(dir)
     }
 
-    /// The step away from a cockatrice beside it, which is half as fast.
+    /// The step away from a cockatrice beside it, which is half as fast, or from Juiblex, who is slower still.
     fn off(&self) -> Option<Dir> {
         let level = self.level()?;
-        let from = self.foes_in(1).find(|m| m.stones())?.at;
+        let from = self.foes_in(1).find(|m| m.stones() || m.is(&[Species::JUIBLEX]))?.at;
         let boulders = self.boulders();
         let free = |at: Square| {
             let plain = level.terrain(at) == Terrain::Floor && level.trap(at).is_none() && !boulders.contains(&at);

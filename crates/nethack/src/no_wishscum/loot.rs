@@ -959,6 +959,8 @@ impl State {
             Class::Tool if self.wants_kind(i.kind) == 0 && i.contents.is_empty() => 8,
             Class::Wand if i.kind == Kind::WAN_DIGGING => 0,
             Class::Wand if i.spe <= 0 || IDLE.iter().any(|w| i.name.contains(w)) => 7,
+            // A magic marker writes on them.
+            Class::Scroll if i.kind == Kind::SCR_BLANK_PAPER && self.blanks() <= 6 => 0,
             Class::Potion | Class::Scroll if self.found.tried.contains(&i.id) => 6,
             Class::Ring | Class::Amulet => 5,
             Class::Potion | Class::Scroll if i.kind.is_unknown() => 4,
@@ -998,7 +1000,9 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     // Under more than a burden it hits nothing, and drags no iron ball.
     let quest = s.in_branch(Branch::Quest);
-    let loaded = s.hero.load > Load::Burdened && (quest || !s.pressed(1));
+    // Both legs hurt, a Samurai could not lift an arm, and stood so among five for minutes.
+    let crushed = s.hero.load >= Load::Overtaxed;
+    let loaded = s.hero.load > Load::Burdened && (quest || !s.pressed(1)) || crushed;
     if s.hero.load == Load::Free || s.pressed(3) && !loaded || s.in_shop() {
         return Ok(false);
     }
@@ -1018,6 +1022,7 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
         idle && match i.kind.class() {
             _ if quest && second => true,
             Class::Food if meals(i) => true,
+            Class::Food | Class::Potion if crushed => true,
             // Its own weapon, laid by for the pick-axe.
             Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) => false,
             // Off for a body that it does not fit, it goes on again: heroes let their mail fall in the Valley, and were sent back for it.

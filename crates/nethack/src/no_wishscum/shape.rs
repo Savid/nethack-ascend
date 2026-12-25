@@ -2,7 +2,7 @@
 //! back, and leaves it as it was before. One zap in five makes it a new human whatever it asks for (`polyself.c`), so copies zap first.
 
 use super::live::shifted;
-use super::{brawl, loot};
+use super::{brawl, ink, loot};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Square};
@@ -60,12 +60,17 @@ impl State {
         self.pack.find(scroll).filter(|_| !blind).and_then(|i| i.letter)
     }
 
+    /// Whether it can charge a wand, by a scroll it holds or one it writes.
+    pub fn charges(&self) -> bool {
+        self.charger().is_some() || self.writes(Kind::SCR_CHARGING)
+    }
+
     /// Whether the one charge it has left is the one that Vlad falls to. In the Quest it may be the way out.
     fn keeps_last(&self) -> bool {
         let bound = self.reached.contains(&Goal::Bell) && !self.in_branch(Branch::Quest) || self.in_gehennom();
         bound
             && self.chooses()
-            && self.charger().is_none()
+            && !self.charges()
             && !self.pack.relics().candelabrum
             && self.pack.charges(Kind::WAN_POLYMORPH) == 1
     }
@@ -107,10 +112,8 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // From Vlad's Tower on what comes at it comes in crowds, and a hero that changed among them had lost half its HP by then.
     let deep = s.pack.relics().candelabrum && !s.in_branch(Branch::Vlad) && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
     // Vlad falls to one, and the zap may take two. A hero that came to him with none left fell to him again and again.
-    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > KEPT
-        || s.charger().is_some()
-        || s.pack.relics().candelabrum
-        || s.hero.below(35);
+    let spare =
+        s.pack.charges(Kind::WAN_POLYMORPH) > KEPT || s.charges() || s.pack.relics().candelabrum || s.hero.below(35);
     let need = if s.saves_charges() {
         s.hero.below(25) && s.pressed(2)
     } else {
@@ -284,6 +287,13 @@ async fn become_a(g: &mut Game, body: &str) -> Result<bool, Halt> {
         }
         if g.state.view.prompt.is_some() || g.state.pressed(1) {
             break;
+        }
+    }
+    // Nobody told it how many charges a wished wand has: a Caveman counted one more, and met Vlad 40 times with a wand that did nothing.
+    if full.is_some() && g.state.shifter().is_none() && g.state.view.prompt.is_none() {
+        refill(g).await?;
+        if let Some(l) = g.state.shifter() {
+            g.keys(format!("z{l}.")).await?;
         }
     }
     g.answer("Become what kind of monster", format!(r"{body}\r")).await?;
@@ -657,6 +667,9 @@ pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
 
 /// Charges the wand of a letter.
 pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
+    if g.state.charger().is_none() {
+        ink::write(g, Kind::SCR_CHARGING).await?;
+    }
     let Some(l) = g.state.charger() else { return Ok(()) };
     g.keys(format!("r{l}")).await?;
     g.answer("want to charge", wand).await?;
@@ -668,21 +681,13 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
 
 /// Charges the wand of polymorph once it is empty.
 async fn refill(g: &mut Game) -> Result<(), Halt> {
-    /// What a blessed scroll gives it at the least.
-    const LEAST: i16 = 4;
     let bound = g.state.view.engulfed || g.state.view.prompt.is_some() || g.state.recharges();
     let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe <= 0;
     let wand = g.state.pack.find(empty).and_then(|i| i.letter);
-    let Some(l) = wand.filter(|_| !bound && g.state.shifter().is_none() && g.state.charger().is_some()) else {
+    let Some(l) = wand.filter(|_| !bound && g.state.shifter().is_none() && g.state.charges()) else {
         return Ok(());
     };
-    charge(g, l).await?;
-    g.state.pack.learn(|i| {
-        if i.letter == Some(l) {
-            i.spe = LEAST;
-        }
-    });
-    Ok(())
+    charge(g, l).await
 }
 
 /// Wrests the charge that no zap shows from a wand with none left, one time in 121 (`zap.c` `zappable`), to come to Vlad as a worm: that

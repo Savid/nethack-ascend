@@ -508,7 +508,7 @@ impl Eyes {
             };
             self.arrive(g, &mut news, self.open.then_some(came));
         }
-        if !self.now.swallowed && !peek.view().cond.contains(screen::glyphs::HALLU) {
+        if !self.now.swallowed {
             g.observe(peek.view(), &mut news);
         }
         for message in late.messages.iter().filter(|_| !new_level) {

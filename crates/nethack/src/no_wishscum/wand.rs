@@ -1,7 +1,8 @@
 //! What the Castle's wand is for: another body to go on in, by a wand and a ring. It is good for one wish, one more once it is charged and one
 //! that is wrested.
 
-use super::{loot, shape};
+use super::{ink, jump, loot, shape};
+use crate::data::Kind;
 use crate::moves::{mend, steady};
 use crate::play::{Game, Halt};
 use crate::text::Hunger;
@@ -13,6 +14,14 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
     };
     if !g.state.pressed(3) {
         mend(g, 60).await?;
+    }
+    // A marker that was found may be dry, so it writes before it counts on it.
+    if !g.state.found.wished && g.state.charger().is_none() {
+        ink::write(g, Kind::SCR_CHARGING).await?;
+    }
+    // What it writes for the way up it need not wish for.
+    if g.state.found.charged && g.state.shifter().is_some() && jump::write(g).await? {
+        return Ok(true);
     }
     if g.state.recharges() {
         shape::charge(g, wand).await?;
@@ -33,7 +42,7 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
 /// on for it, a turn each, and no copy does.
 async fn wrest(g: &mut Game, wand: char) -> Result<(), Halt> {
     const MOST: i64 = 700;
-    let begun = g.state.hero.turn;
+    let (begun, hp) = (g.state.hero.turn, g.state.hero.hp);
     while g.state.view.prompt.is_none() {
         // A Wizard with food in its pack gave its second wish up as it grew hungry.
         if loot::feed(g).await? {
@@ -47,7 +56,8 @@ async fn wrest(g: &mut Game, wand: char) -> Result<(), Halt> {
             g.state.found.spent = true;
             break;
         }
-        if g.state.pressed(2) {
+        // On its name in the dust few strike it: a Samurai zapped once in two seconds there, for what stood about and never came.
+        if g.state.pressed(2) && g.state.hero.hp < hp - g.state.hero.hp_max / 8 {
             // It is held on to, for later.
             return Ok(());
         }
