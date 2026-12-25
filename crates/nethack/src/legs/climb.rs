@@ -229,6 +229,15 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         if g.copy && g.state.ruleset.finds_gear && !asked && wing(g, t, &mut hops).await? {
             continue;
         }
+        // Its own HP are few when a body ends on it, and above Gehennom a god may give them back: a Valkyrie died so on the stairs past Medusa.
+        let prays = g.copy && g.state.ruleset.finds_gear && g.state.pack.relics().amulet && !g.state.in_gehennom();
+        let h = &g.state.hero;
+        let dying = h.form.is_none() && !h.polymorphed && h.hp <= g.state.prayer_line();
+        if prays && dying && !asked && h.turn > g.state.found.begged + 25 {
+            g.state.found.begged = h.turn;
+            g.keys(r"#pray\ry").await?;
+            continue;
+        }
         // A copy whose body gave out went on in its own, and was dead in some turns.
         if g.copy && g.state.ruleset.finds_gear && !asked && other(g, t, &mut changed).await? {
             continue;
