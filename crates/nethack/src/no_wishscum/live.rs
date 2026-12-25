@@ -187,13 +187,11 @@ impl State {
             || self.in_branch(Branch::Doom) && above.filter_map(|p| self.dungeon.level(p)).any(|l| l.isles())
     }
 
-    /// Whether it is fit for the Castle and holds what opens it. It waits above Medusa's till then, but not for long for that: soldiers
-    /// below carry bugles too. Of 12 heroes that waited there to reach the 14th level 2 were below her in four minutes, and of 12 that
-    /// went on from the tenth 8.
+    /// Whether it is fit for the Castle and holds what lets it in, unless it has been there. Without that it goes no further than above
+    /// Medusa's, and soon on a trip for it ([`trip`](crate::race::trip)). Of 12 heroes that waited there to reach the 14th level 2 were
+    /// below her in four minutes, and of 12 that went on from the tenth 8.
     pub fn matches_castle(&self) -> bool {
-        let deep = |(p, _): &(&Place, &Been)| p.branch == Branch::Doom && p.level >= WAITS;
-        let waited: i64 = self.found.levels.iter().filter(deep).map(|(_, b)| b.turns).sum();
-        self.bound() && (self.plays() || waited > CAMPED / 2) || waited > 2 * CAMPED
+        self.bound() && (self.plays() || self.reached.contains(&Goal::Wand))
     }
 
     /// Whether it is up to the way past Medusa.
@@ -230,7 +228,7 @@ impl State {
         self.in_branch(Branch::Doom) && self.hero.place.level >= WAITS && !self.past_medusa()
     }
 
-    fn digs(&self) -> bool {
+    pub fn digs(&self) -> bool {
         let pick = self.pack.all().any(|i| self.digs_with(i));
         !self.hero.polymorphed && (pick || self.digger().is_some())
     }
