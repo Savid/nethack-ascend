@@ -230,6 +230,11 @@ impl Pack {
     }
 }
 
+/// Whether two things of a name lie apart by what the game shows of them: only one is known to be blessed, or is diluted.
+fn apart_from(a: &Thing, b: &Thing) -> bool {
+    (a.bless, a.erode) != (b.bless, b.erode)
+}
+
 /// Moves between the open pack and a bag's contents what the pack has lost or gained since it was `old`.
 fn count_moved(items: &mut [Thing], old: &[Thing], bag: u32) {
     let Some(at) = items.iter().position(|t| t.id == bag) else {
@@ -239,7 +244,11 @@ fn count_moved(items: &mut [Thing], old: &[Thing], bag: u32) {
     for t in items.iter().filter(|t| t.id != bag) {
         let had = old.iter().find(|o| o.id == t.id).map_or(0, |o| o.count);
         let mut more = t.count.saturating_sub(had);
-        for c in held.iter_mut().filter(|c| c.stem == t.stem) {
+        // Of 58 cursed potions of gain level 16 came out, and were counted to three blessed ones first. The rules knew them for none of theirs,
+        // and a Valkyrie with all she needed to rise by stood on Dlvl 50 for a minute.
+        let mut like: Vec<_> = held.iter_mut().filter(|c| c.stem == t.stem).collect();
+        like.sort_by_key(|c| (apart_from(c, t), c.count < more));
+        for c in like {
             let out = more.min(c.count);
             (c.count, more) = (c.count - out, more - out);
         }
@@ -272,7 +281,8 @@ fn count_moved(items: &mut [Thing], old: &[Thing], bag: u32) {
         .map_or(0, |n| n as usize)
         .saturating_sub(held.len() + new);
     for (o, gone) in into {
-        match held.iter_mut().find(|c| c.stem == o.stem) {
+        let like = held.iter_mut().filter(|c| c.stem == o.stem);
+        match like.min_by_key(|c| apart_from(c, o)) {
             Some(c) if apart == 0 => c.count += gone,
             like => {
                 apart -= usize::from(like.is_some());
@@ -336,4 +346,60 @@ pub fn entry(line: &str) -> Option<(char, &str)> {
     let key = chars.next()?;
     let text = chars.as_str().strip_prefix(" - ")?;
     Some((key, text))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_came_out_of_a_bag_is_counted_to_the_stack_it_looks_like() {
+        let thing = |id, letter, name| Thing {
+            id,
+            ..Thing::read(letter, name, None, false)
+        };
+        let bag = |contents| Thing {
+            contents,
+            ..thing(1, Some('E'), "a bag containing 2 items")
+        };
+        let held = |one, other| vec![thing(2, None, one), thing(3, None, other)];
+        let three = "3 blessed potions of gain level";
+        // The second hero does not see that hers is blessed, and the third's are not diluted either.
+        for (one, other, out, left) in [
+            (three, "58 potions of gain level", "16 potions of gain level", [3, 42]),
+            (
+                three,
+                "58 potions of gain level",
+                "2 blessed potions of gain level",
+                [1, 58],
+            ),
+            (
+                "a potion of gain level",
+                "56 diluted potions of gain level",
+                "a diluted potion of gain level",
+                [1, 55],
+            ),
+            (
+                "a potion of gain level",
+                "56 potions of gain level",
+                "16 potions of gain level",
+                [1, 40],
+            ),
+        ] {
+            let old = [bag(held(one, other))];
+            let mut items = [old[0].clone(), thing(4, Some('N'), out)];
+            count_moved(&mut items, &old, 1);
+            let counts: Vec<_> = items[0].contents.iter().map(|t| t.count).collect();
+            assert_eq!(counts, left, "{out}");
+        }
+        // And what goes in.
+        let old = [
+            bag(held(three, "58 potions of gain level")),
+            thing(4, Some('N'), "5 potions of gain level"),
+        ];
+        let mut items = [old[0].clone()];
+        count_moved(&mut items, &old, 1);
+        let counts: Vec<_> = items[0].contents.iter().map(|t| t.count).collect();
+        assert_eq!(counts, [3, 63]);
+    }
 }
