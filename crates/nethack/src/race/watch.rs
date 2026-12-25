@@ -381,7 +381,9 @@ impl State {
         {
             return Some("thrown out of Gehennom".to_owned());
         }
-        if self.drained() && !self.in_branch(Branch::Planes) {
+        // In Gehennom other bodies fight for one that finds its gear: a Caveman whom new ones had cost levels was sent back 28 times.
+        let borrows = self.ruleset.finds_gear && self.in_gehennom() && self.chooses();
+        if self.drained() && !borrows && !self.in_branch(Branch::Planes) {
             return Some(format!("drained to XL {} of {}", h.xl, self.course.highest));
         }
         // A nymph takes in a few turns what it took thousands to find. In Gehennom another body matters more, and some armor is left behind

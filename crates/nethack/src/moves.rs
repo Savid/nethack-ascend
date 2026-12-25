@@ -26,7 +26,7 @@ use crate::proto::reply::Monster;
 use crate::proto::request::{STEPS, WAIT};
 use crate::push::{HANDS, gloves, held, lift_curses, lifts, step, unburden, uncurse};
 use crate::state::foes::RAY;
-use crate::state::{Artifact, Bless, Item, Pack, Prop, State, Worn};
+use crate::state::{Artifact, Bless, Form, Item, Pack, Prop, State, Worn};
 use crate::text::{Conditions, Hunger, Load, Said};
 
 /// The charges of its wand of digging that a hero with a pick keeps for the trees before a Ranger's leader and the rock of the Plane
@@ -265,11 +265,13 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         let level = g.state.level().ok_or_else(|| Stop::NoWay(what.to_owned()))?;
         let at = g.state.hero.at;
         let pick = g.state.pack.find(|i| i.kind.digs()).and_then(|i| i.letter);
-        let pick = pick.filter(|_| !g.state.clings());
-        let bagged = pick.is_none() && !g.state.clings() && g.state.pack.all().any(|i| i.kind.digs());
+        // Nor does one without hands. A worm with the Bell applied its pick to the rock round it till the hero starved.
+        let hands = !g.state.ruleset.finds_gear || g.state.hero.form.is_none_or(Form::hands);
+        let pick = pick.filter(|_| !g.state.clings() && hands);
+        let bagged = pick.is_none() && hands && !g.state.clings() && g.state.pack.all().any(|i| i.kind.digs());
         // Not a wand in the Quest, where the guard refuses its zap at a wall: two walks, to Neferet and to the Dark One,
         // stood at "the Quest's walls do not dig" for 112 and 138 s.
-        let digger = g.state.digger();
+        let digger = g.state.digger().filter(|_| hands);
         // Nor its last charges where it holds a pick.
         let picks = pick.is_some() || bagged && g.state.pack.free_hand();
         let spare = !picks || g.state.pack.charges(Kind::WAN_DIGGING) > KEPT;
