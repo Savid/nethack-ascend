@@ -130,14 +130,14 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
             Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && round(g, aim).await? => {
                 return Err(Stop::Alone.into());
             }
+            // Rock bars no xorn from stairs that it knows of, where it has nothing that digs and no wings lead there.
+            Err(Halt::Stopped(Stop::NoWay(_)))
+                if left.is_some()
+                    && !digs(&g.state)
+                    && !g.state.wants_wings()
+                    && shape::turn(g, Form::Xorn).await? => {}
             // Where no floor is to be dug there are wings.
-            Err(Halt::Stopped(Stop::NoWay(_)))
-                if !g.state.hero.floats()
-                    && (left.is_none() || g.state.wants_wings())
-                    && shape::turn(g, Form::Vampire).await? => {}
-            // Nor does rock bar a xorn from stairs that it knows of, where a hero has nothing that digs.
-            Err(Halt::Stopped(Stop::NoWay(_)))
-                if left.is_some() && !digs(&g.state) && shape::turn(g, Form::Xorn).await? => {}
+            Err(Halt::Stopped(Stop::NoWay(_))) if !g.state.hero.floats() && shape::turn(g, Form::Vampire).await? => {}
             Err(Halt::Stopped(why)) if stood < 3 => {
                 g.play(Request::Look).await?;
                 tracing::info!(%why, view = %g.state.view.text, "no crossing");
