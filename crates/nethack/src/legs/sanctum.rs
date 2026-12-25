@@ -14,7 +14,7 @@ use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
 use crate::moves::{fit_down, jump, land, put_away, take_out, walk};
 use crate::no_wishscum::live::shifted;
-use crate::no_wishscum::{flee, shape};
+use crate::no_wishscum::{flee, scribe, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -148,6 +148,9 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         if care(g, LOW).await? {
             continue;
         }
+        if g.copy && t.index % 4 < 3 && g.state.ruleset.finds_gear && scribe::soothe(g).await? {
+            continue;
+        }
         // All that walks there gathers where the hero is to come out of the rock.
         if !t.index.is_multiple_of(4) && flee::scare(g, &mut blown).await? {
             continue;
@@ -207,18 +210,15 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     Ok(())
 }
 
-/// The rock from which it is nearest to the altar where nothing that stands on a floor comes beside a xorn: above the temple three rows of the
-/// hall lie between.
+/// The rock from which the least of the hall lies before the altar, where nothing that stands on a floor comes beside a xorn.
 pub fn nest(s: &State) -> Option<Square> {
-    /// What a step nearer to the altar is worth of the way there: in the hall a crowd stands about each.
-    const NEARER: u32 = 12;
     let altar = target(s)?;
     let way = s.way(&[]);
     let level = s.level()?;
-    let reach = Reach::new(level, s.hero.at, &way);
+    let (reach, hall) = (Reach::new(level, s.hero.at, &way), Reach::new(level, altar, &way));
     let all = (0..CELLS).map(Square::of_cell);
     let rock = all.filter(|q| q.y > 0 && level.buried(*q) && !level.firm(*q));
-    let near = rock.filter_map(|q| Some((reach.cost(q)? + NEARER * u32::from(q.dist(altar)), q)));
+    let near = rock.filter_map(|q| Some((reach.cost(q)? + hall.cost(q)?, q)));
     near.min().map(|(_, q)| q)
 }
 
@@ -230,7 +230,7 @@ pub async fn settle(g: &mut Game, nest: Square) -> Result<bool, Halt> {
             while g.state.hero.at != nest {
                 let cross = Way {
                     secrets: true,
-                    bold: t.index % 2 == 1,
+                    bold: t.idle > 2,
                     ..g.state.way(&[])
                 };
                 let reach = g.state.level().map(|l| Reach::new(l, g.state.hero.at, &cross));
@@ -317,7 +317,10 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
         ));
         match t.out {
             Ok(true) if s.pack.relics().amulet || stock::asked(s) => Verdict::Take,
-            Ok(true) if !t.died() => Verdict::Worth(s.hero.hp.into()),
+            // Whoever came in with no charge left died there in its own body, by the insects.
+            Ok(true) if !t.died() => {
+                Verdict::Worth(i64::from(s.hero.hp) + 40 * i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(3)))
+            }
             _ => Verdict::Never,
         }
     };
@@ -353,7 +356,7 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
                     if s.legs.sanctum.entered && floor && !s.hero.below(20) {
                         return Ok(true);
                     }
-                    if mended(c, i).await? {
+                    if scribe::soothe(c).await? || mended(c, i).await? {
                         continue;
                     }
                     if !i.is_multiple_of(8) && lulls < LULLS && flee::lull(c, i / 8 + lulls).await? {

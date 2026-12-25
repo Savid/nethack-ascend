@@ -10,6 +10,7 @@ use crate::look::{look_about, map};
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
 use crate::moves::{back, take_out};
+use crate::no_wishscum::live::shifted;
 use crate::no_wishscum::{flee, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -32,9 +33,29 @@ const KEPT: u32 = 5;
 /// shield, and killed six in one race.
 const LORDS: [Species; 4] = [Species::JUIBLEX, Species::ORCUS, Species::ASMODEUS, Species::BAALZEBUB];
 
-/// The body it goes up in where no rock is in its way: it has wings and hands, and its HP come back one a turn (`allmain.c` `regen_hp`). An air
-/// elemental was four times as fast, and never had more HP than it came with.
-pub const BODY: Form = Form::Vampire;
+/// Whether its stairs up are to be come to in a body.
+pub fn open(s: &State, form: Option<Form>) -> bool {
+    let held: Vec<Square> = s.boulders();
+    let way = Way {
+        floats: matches!(form, Some(Form::Vampire | Form::Air)),
+        phases: false,
+        wet: false,
+        handless: form == Some(Form::Air),
+        secrets: false,
+        avoid: &held,
+        ..s.way(&[])
+    };
+    let reach = s.level().map(|l| Reach::new(l, s.hero.at, &way));
+    let near = |u: &Square| reach.as_ref().is_some_and(|r| r.cost(*u).is_some());
+    s.level()
+        .is_some_and(|l| l.ups().is_empty() || l.ups().iter().any(near))
+}
+
+/// The body it goes up in where no rock is in its way. The HP of either come back one a turn (`allmain.c` `regen_hp`), and an air elemental,
+/// four times as fast, never had more than it came with. A lich has twice those of a vampire, and only the vampire has wings.
+pub fn body(s: &State) -> Form {
+    if open(s, None) { Form::Lich } else { Form::Vampire }
+}
 
 pub fn lifts(i: &Item) -> bool {
     i.is(Kind::POT_GAIN_LEVEL, Bless::Cursed)
@@ -123,16 +144,16 @@ async fn drink(g: &mut Game, n: u32, shift: usize) -> Result<(), Halt> {
     g.play(g.state.shifted(shift, &drinks)).await
 }
 
-/// Whether a demon lord is about.
-fn hunted(s: &State) -> bool {
+/// Whether a demon lord is about. While one is on a level of Gehennom nobody else teleports there (`teleport.c` `noteleport_level`), and he
+/// is beside whoever holds the Amulet one turn in five, wherever it goes: by him it has to be quick.
+pub fn hunted(s: &State) -> bool {
     LORDS.iter().any(|l| s.around.nearest(*l, s.hero.at).is_some())
 }
 
 /// Whether the hero had better leave this level by a potion than cross it: a demon lord's at once, another one hale.
 pub fn flees(s: &State) -> bool {
     let crowd = s.foes_in(1).count();
-    hunted(s)
-        || !s.hero.below(LOW) && (crowd > 2 || crowd > 0 && s.hero.below(60))
+    hunted(s) || !s.hero.below(LOW) && (crowd > 2 || crowd > 0 && s.hero.below(60))
 }
 
 /// Rises by one potion, if one is left.
@@ -172,12 +193,15 @@ fn left(s: &State, to: Square) -> u32 {
         return straight;
     }
     let reach = s.level().map(|l| Reach::new(l, s.hero.at, &s.way(&[])));
-    reach.and_then(|r| r.cost(to)).unwrap_or(2 * straight).min(200)
+    // Fifteen charges went on hops that each ended a little nearer, and none where the stairs could be walked to.
+    let hops = s.pack.charges(Kind::WAN_TELEPORTATION) > 0;
+    let apart = if hops { 200 } else { 2 * straight };
+    reach.and_then(|r| r.cost(to)).unwrap_or(apart).min(200)
 }
 
 /// To the way up and up it, teleporting there where the level and the kit allow.
 async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
-    let (from, mut blown, mut changed) = (g.state.depth(), 0, false);
+    let (from, mut blown, mut changed, mut hops) = (g.state.depth(), 0, false, 0);
     while g.state.depth() >= from || aside(&g.state) {
         // By stairs that nobody had taken.
         if aside(&g.state) {
@@ -192,6 +216,9 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         t.mark(g, TOP + left + from as u32 * LEVEL).await?;
         let asked = g.state.view.prompt.is_some() || g.state.view.engulfed;
         if g.state.pack.relics().amulet && !asked && flees(&g.state) && drink_one(g).await? {
+            continue;
+        }
+        if g.copy && g.state.ruleset.finds_gear && !asked && wing(g, t, &mut hops).await? {
             continue;
         }
         // A copy whose body gave out went on in its own, and was dead in some turns.
@@ -209,21 +236,58 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Across the level by the wand of teleportation, and from where it lands to the stairs: the copy that is played is one that came down beside
+/// them. Where nothing is about, most walk. Says whether it zapped.
+async fn wing(g: &mut Game, t: &Trail, hops: &mut usize) -> Result<bool, Halt> {
+    /// The steps that are worth a charge.
+    const FAR: u32 = 12;
+    let s = &g.state;
+    let far = way_up(s, t.index).is_some_and(|up| left(s, up) > FAR || !open(s, s.hero.form));
+    let wand = letter(s, |i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0);
+    // No way but this leads to some stairs.
+    let shut = !open(s, s.hero.form);
+    let due = shut || s.pressed(2) || s.hero.below(60);
+    let most = if due {
+        1 + t.index % 3
+    } else {
+        usize::from(t.index % 4 == 3)
+    };
+    let able = !hunted(s) && s.hero.form.is_none_or(Form::hands) && !s.barred.contains(&s.hero.place);
+    let Some(wand) = wand.filter(|_| far && able && *hops < most) else {
+        return Ok(false);
+    };
+    *hops += 1;
+    // Most copies come to other dice some moves later, and 60 of 64 came down on the same square.
+    if *hops == 1 && t.index % 32 >= 8 {
+        shifted(g, t.index).await?;
+    }
+    g.keys(format!("z{wand}.")).await?;
+    // With the ring of teleport control it asks.
+    g.answer("Where do you want to be teleported", "@<.").await?;
+    Ok(true)
+}
+
 /// Another body, for a copy that has none or is hard pressed: some go on as they are, some on the quickest wings, and some in a whole body of
 /// the kind they are in. Says whether it changed.
 async fn other(g: &mut Game, t: &Trail, changed: &mut bool) -> Result<bool, Halt> {
     let s = &g.state;
-    let quick = if s.level().and_then(Level::up).is_some() { Form::Air } else { BODY };
+    // It has no hands for the wand, which is quicker still.
+    let flies = s.level().and_then(Level::up).is_some() && s.pack.charges(Kind::WAN_TELEPORTATION) == 0;
+    let quick = if flies { Form::Air } else { body(s) };
     if s.hero.form.is_none() && !s.hero.polymorphed {
-        return shape::turn(g, if t.index % 4 == 1 { quick } else { BODY }).await;
+        return shape::turn(g, if t.index % 4 == 1 { quick } else { body(s) }).await;
     }
-    if *changed || t.index % 4 == 0 || !hunted(s) && !s.pressed(1) {
+    let few = s.pack.charges(Kind::WAN_POLYMORPH) < 3;
+    if *changed || few || t.index.is_multiple_of(4) || !hunted(s) && !s.pressed(1) {
         return Ok(false);
     }
     *changed = true;
     match t.index % 4 {
         1 => shape::turn(g, quick).await,
-        2 if s.hero.below(60) => shape::remake(g, BODY).await,
+        2 if s.hero.below(60) => {
+            let form = body(s);
+            shape::remake(g, form).await
+        }
         _ => Ok(false),
     }
 }

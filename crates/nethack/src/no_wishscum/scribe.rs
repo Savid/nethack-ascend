@@ -164,6 +164,9 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         (Kind::SCR_TAMING, 1, priests),
         (Kind::SCR_CONFUSE_MONSTER, 1, priests && !leap),
         (Kind::SCR_MAGIC_MAPPING, 1, spare),
+        // Another two for the temple itself, where those that its priests call kill whoever came in.
+        (Kind::SCR_TAMING, 2, priests && !leap),
+        (Kind::SCR_CONFUSE_MONSTER, 2, priests && !leap),
         (Kind::SCR_REMOVE_CURSE, 1, up && lifts),
         (Kind::SCR_CONFUSE_MONSTER, 2, up && lifts),
         // The last paper is for the scroll of confuse monster beside the one of taming.
@@ -532,6 +535,114 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// Makes a wand of teleportation for the way up out of its old wands, by one zap at all of them: with the Amulet it still takes the hero
+/// across a level two times in three (`teleport.c` `tele`), and copies choose where to. Says whether it did something.
+pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    const SETS: usize = 3;
+    const TRIES: u8 = 2;
+    /// The charges that are worth a body.
+    const LEAST: i16 = 3;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+    let able = shown && sees && s.hero.form.is_none_or(Form::hands) && s.chooses() && !s.pressed(3);
+    let at = s.hero.at;
+    let bare = s.bare(at) && !s.found.things.contains_key(&(at.cell() as u16));
+    // For one that is in a good body already even the last charge is well spent so.
+    let whole = matches!(s.hero.form, Some(Form::Lich | Form::Vampire)) && !s.hero.below(50);
+    let least = if whole { 0 } else { 2 };
+    let due = s.pack.charges(Kind::WAN_POLYMORPH) > least && s.pack.charges(Kind::WAN_TELEPORTATION) == 0;
+    if !able || !bare || !due || s.found.wings >= TRIES {
+        return Ok(false);
+    }
+    let kept = [Kind::WAN_POLYMORPH, Kind::WAN_DEATH, Kind::WAN_SLEEP];
+    let old = |i: &&Item| i.kind.class() == Class::Wand && !kept.contains(&i.kind) && !i.name.contains("unpaid");
+    let lays: Vec<String> = (s.pack.items.iter().filter(old))
+        .filter_map(|i| i.letter)
+        .map(|l| format!("d{l}"))
+        .collect();
+    if lays.is_empty() {
+        return Ok(false);
+    }
+    g.state.found.wings += 1;
+    let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
+    let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let mut judge = |t: &Tried<Option<(char, i16, usize)>>| {
+        let said = t.state.view.messages.last().map_or("", String::as_str);
+        let end = format!("{:?} {}", t.out, said.chars().take(50).collect::<String>());
+        *ends.entry(end.chars().take(110).collect()).or_default() += 1;
+        match t.out {
+            Ok(Some((_, charges, _))) if charges >= LEAST => Verdict::Worth(charges.into()),
+            _ => Verdict::Never,
+        }
+    };
+    let mut best = None;
+    for n in 0..SETS {
+        let (lays, had) = (lays.clone(), had.clone());
+        let set = g.copies_from(n * COPIES, COPIES, "wings", move |i, c| {
+            let (lays, had) = (lays.clone(), had.clone());
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                for keys in lays {
+                    let request = Request::keys(keys).json();
+                    c.replay(vec![Step { request, expect: None }]).await?;
+                }
+                let Some(wand) = c.state.shifter() else { return Ok(None) };
+                c.keys(format!("z{wand}>")).await?;
+                take_up(c).await?;
+                hopped(c, &had).await
+            })
+        });
+        if set.better(&mut best, &mut judge).await {
+            break;
+        }
+    }
+    let Some(((l, charges, steps), log)) = best.and_then(|(_, t)| Some((t.out.ok()??, t.log))) else {
+        tracing::info!(?lays, ?ends, "no copy made wings");
+        return Ok(true);
+    };
+    if g.replay(log[..steps].to_vec()).await? {
+        learn(g, &[l], |i| (i.kind, i.spe) = (Kind::WAN_TELEPORTATION, charges));
+    }
+    tracing::info!(charges, text = %g.state.progress().summary, "wings");
+    Ok(true)
+}
+
+/// A copy zaps itself with each wand that is new in its pack till one takes it elsewhere, and that one till it is empty. Its letter, its charges,
+/// and how much of the log leads to before.
+async fn hopped(c: &mut Game, had: &[u32]) -> Result<Option<(char, i16, usize)>, Halt> {
+    const MOST: i16 = 9;
+    let steps = c.log().len();
+    let new = |i: &&Item| i.kind.class() == Class::Wand && !had.contains(&i.id);
+    let new: Vec<char> = c.state.pack.items.iter().filter(new).filter_map(|i| i.letter).collect();
+    for l in new {
+        let mut charges = 0;
+        while charges < MOST {
+            let (place, at) = (c.state.hero.place, c.state.hero.at);
+            c.keys(format!("z{l}")).await?;
+            if !c.answer("In what direction", ".").await? {
+                break;
+            }
+            let dazed = c
+                .state
+                .view
+                .messages
+                .iter()
+                .any(|m| m.contains("disoriented for a moment"));
+            if c.state.hero.place != place || !dazed && c.state.hero.at.dist(at) < 2 {
+                break;
+            }
+            charges += 1;
+        }
+        if charges > 0 {
+            return Ok(Some((l, charges, steps)));
+        }
+    }
+    Ok(None)
+}
+
 /// A copy tries all that is new in its pack: each wand at itself, as a lich, whom death does nothing.
 async fn tried(c: &mut Game, had: &[u32], horned: bool) -> Result<Arms, Halt> {
     /// What it says as a ray strikes the hero, what wand that was, and what a charge of it is worth.
@@ -688,6 +799,35 @@ pub async fn calm(g: &mut Game) -> Result<bool, Halt> {
     g.replay(best.log).await?;
     tracing::info!(crowd, left = g.state.foes_in(5).count(), foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a crowd calmed");
     Ok(true)
+}
+
+/// Reads the next of the two in the temple itself, where they reach the insects that its priests call and the high priest, who fails to resist
+/// three times in ten. Says whether it read.
+pub async fn soothe(c: &mut Game) -> Result<bool, Halt> {
+    const CROWD: usize = 3;
+    let s = &c.state;
+    let hidden = s.view.prompt.is_some() || s.view.engulfed || s.hero.is(Conditions::BLIND);
+    if hidden || !s.legs.sanctum.entered || s.foes_in(5).filter(|m| m.hostile()).count() < CROWD {
+        return Ok(false);
+    }
+    let dazed = s.hero.is(Conditions::CONFUSED);
+    let next = if dazed {
+        Kind::SCR_TAMING
+    } else {
+        Kind::SCR_CONFUSE_MONSTER
+    };
+    let able = s.pack.find(|i| i.kind == Kind::SCR_TAMING && !i.cursed()).is_some() && (dazed || s.hero.form.is_some());
+    let Some(l) = s
+        .pack
+        .find(|i| i.kind == next && !i.cursed())
+        .and_then(|i| i.letter)
+        .filter(|_| able)
+    else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    c.keys(format!("r{l}")).await?;
+    Ok(c.state.hero.turn > turn || c.state.pack.letter(l).is_none())
 }
 
 /// What a copy made of a pile: where that is in its pack, how many, and how much of the log leads there.

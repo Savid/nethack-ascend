@@ -134,6 +134,9 @@ pub struct Notes {
     /// The piles of old things that it tried to make arms of.
     #[serde(default)]
     pub piles: u8,
+    /// Those that it tried to make a wand of teleportation of.
+    #[serde(default)]
+    pub wings: u8,
     /// How far it has come with those by the stairs of the Sanctum.
     #[serde(default)]
     pub sorties: sortie::Sorties,
