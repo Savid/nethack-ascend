@@ -11,12 +11,13 @@ use crate::data::{Kind, Species};
 use crate::geom::{Branch, Spot, Square};
 use crate::guard::Refusal;
 use crate::moves::{rest, steady, walk_until};
+use crate::no_wishscum::shape;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::proto::request::WAIT;
-use crate::state::State;
 use crate::state::foes::RAY;
+use crate::state::{Form, State};
 use crate::text::Conditions;
 
 /// Copies a fight is tried in.
@@ -250,19 +251,46 @@ pub async fn duel(g: &mut Game, foe: Species, lair: Option<Square>, keep: u32) -
     const DUELS: usize = 6;
     /// What its death counts, in hundredths of HP.
     const KILL: i64 = 300;
+    /// What a blow at it counts for a hero in found gear, whose copies seldom see the end of it.
+    const BLOW: i64 = 6;
+    /// The rounds such copies fight for. All 16 that fought the Wizard to the end died, set after set, and he took the Bell.
+    const BOUTS: [usize; 4] = [4, 8, 16, ROUNDS];
     let dead = g.state.kills_of(foe);
-    for _ in 0..DUELS {
+    let finds = g.state.ruleset.finds_gear;
+    let (copies, duels) = if finds { (64, 4 * DUELS) } else { (2 * TRIES, DUELS) };
+    let mut seen = g.state.hero.turn;
+    for _ in 0..duels {
         let turn = g.state.hero.turn;
-        let gain = move |t: &Tried<bool>| if t.state.kills_of(foe) > dead { KILL } else { 0 };
+        let gain = move |t: &Tried<bool>| match () {
+            _ if t.state.kills_of(foe) > dead => KILL,
+            _ if finds => BLOW * t.log.iter().filter(|s| s.request.contains("\"fight\"")).count() as i64,
+            _ => 0,
+        };
         let met = g
-            .rehearse((2 * TRIES, 2 * TRIES), "duel", KILL, gain, move |_, c| {
-                Box::pin(slay(c, foe, lair, keep))
+            .rehearse((copies, copies), "duel", KILL, gain, move |i, c| {
+                let rounds = if finds { BOUTS[i % BOUTS.len()] } else { ROUNDS };
+                Box::pin(async move {
+                    // A mind flayer hits twice as hard as an arch-lich, which the touch of death does nothing to. The Wizard calls for help
+                    // till he is dead, so most strike hard.
+                    let body = if i / BOUTS.len() % 4 == 3 {
+                        Form::Lich
+                    } else {
+                        Form::Flayer
+                    };
+                    if finds {
+                        shape::turn(c, body).await?;
+                    }
+                    slay(c, foe, lair, keep, rounds).await
+                })
             })
             .await?;
         if g.state.kills_of(foe) > dead {
             return Ok(true);
         }
-        if met == Some(false) {
+        // A short bout ends before it knows that he left: 44 in a row waited at his tower while he healed at the stairs.
+        let last = g.state.sighting(foe).map_or(0, |s| s.turn);
+        seen = seen.max(last);
+        if met == Some(false) || finds && g.state.hero.turn > seen + AWAY {
             return Ok(false);
         }
         // No copy did a thing, and none would the next time.
@@ -273,17 +301,19 @@ pub async fn duel(g: &mut Game, foe: Species, lair: Option<Square>, keep: u32) -
     Err(Stop::Stuck(format!("the fight with {foe}")).into())
 }
 
+/// The rounds of a duel.
+const ROUNDS: usize = 40;
+/// Turns it may stay out of sight. One that wants what the hero has, or is wanted by it, comes in a few. A lich that had taken the Book
+/// came back after 23.
+const AWAY: i64 = 40;
+
 /// One try at it. Says whether it was there.
-async fn slay(g: &mut Game, foe: Species, lair: Option<Square>, keep: u32) -> Result<bool, Halt> {
-    const ROUNDS: usize = 40;
-    /// Turns it may stay out of sight. One that wants what the hero has, or is wanted by it, comes in a few. A lich that had
-    /// taken the Book came back after 23.
-    const AWAY: i64 = 40;
+async fn slay(g: &mut Game, foe: Species, lair: Option<Square>, keep: u32, rounds: usize) -> Result<bool, Halt> {
     let (dead, place) = (g.state.kills_of(foe), g.state.hero.place);
     let (mut seen, mut woken) = (g.state.hero.turn, false);
     // A fast hero's blow may pass no turn, but not one after another.
     let (mut turn, mut still) = (0, 0);
-    for _ in 0..ROUNDS {
+    for _ in 0..rounds {
         let s = &g.state;
         still = if s.hero.turn == turn { still + 1 } else { 0 };
         turn = s.hero.turn;
@@ -298,6 +328,10 @@ async fn slay(g: &mut Game, foe: Species, lair: Option<Square>, keep: u32) -> Re
             return Ok(false);
         }
         let dir = at.filter(|at| at.beside(s.hero.at)).and_then(|at| s.hero.at.toward(at));
+        if s.ruleset.finds_gear && s.hero.form.is_none() && s.hero.below(60) && shape::turn(g, Form::Lich).await? {
+            continue;
+        }
+        let s = &g.state;
         let fit = s.view.prompt.is_none() && s.view.status.is_some() && (!s.hurt() || s.spent());
         let to = at.or(lair).filter(|_| !woken);
         if let Some(keys) = at.filter(|_| fit).and_then(|at| s.death_ray(at, keep)) {

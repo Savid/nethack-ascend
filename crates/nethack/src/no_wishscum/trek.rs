@@ -65,6 +65,10 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
     let place = g.state.hero.place;
     let mut stood = 0;
     while !there(&g.state, place, aim) {
+        // Its floor may have told only now that no way leads on: heroes looked for one for minutes, the square already found.
+        if aim == Aim::Down && g.state.dungeon.vibrating() == Some(place) {
+            return Err(Stop::Alone.into());
+        }
         rest(g, stood > 0).await?;
         if ways(&g.state, aim).is_empty() && !(aim == Aim::Down && digs(&g.state)) {
             // The copies tell what they saw of it.
@@ -74,11 +78,11 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
             continue;
         }
         let from = (g.state.hero.place, g.state.hero.at);
-        let went = scout(g, COPIES, "a crossing", move |g, t| Box::pin(leave(g, t, aim))).await;
+        let went = scout(g, COPIES, "a crossing", move |g, t| Box::pin(go(g, t, aim))).await;
         // What they saw of the level counts for the next of them: a way that is shut looks the nearest till somebody stood before it.
         g.hear();
         let left = ways(&g.state, aim).first().map(|w| far(&g.state, *w));
-        tracing::info!(?aim, ?went, at = ?g.state.hero.at, ?left, foes = %g.state.about(), text = %g.state.progress().summary, "a crossing");
+        tracing::info!(?aim, ?went, at = ?g.state.hero.at, ?left, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a crossing");
         tracing::debug!(view = %g.state.view.text, "after a crossing");
         match went {
             Ok(_) => {}
@@ -312,11 +316,37 @@ fn far(s: &State, to: Square) -> u32 {
         secrets: true,
         ..s.way(&[])
     };
-    let cost = s.level().and_then(|l| Reach::new(l, s.hero.at, &way).cost(to));
-    cost.unwrap_or(UNSEEN)
+    let cost = |way: &Way| s.level().and_then(|l| Reach::new(l, s.hero.at, way).cost(to));
+    cost(&way).unwrap_or(UNSEEN)
 }
 
-/// A copy's whole way.
+/// How far a copy still has to a square. Where no open way is known it is by the walls it digs through, or else as the crow flies: all
+/// that dug on toward the Wizard's Tower counted the same as those that stood still, and heroes stood there for minutes.
+fn left_to(s: &State, to: Square) -> u32 {
+    let open = far(s, to);
+    if open < UNSEEN {
+        return open;
+    }
+    let way = Way {
+        secrets: true,
+        digs: s.pack.all().any(|i| i.kind.digs() && !i.cursed()),
+        ..s.way(&[])
+    };
+    let dug = s.level().and_then(|l| Reach::new(l, s.hero.at, &way).cost(to));
+    dug.unwrap_or(2 * u32::from(s.hero.at.dist(to))).min(UNSEEN)
+}
+
+/// A copy's whole way. One that comes to a level nobody has seen ends there as if it had come through. To a square of its own level that
+/// is no way: heroes were played who had drunk a potion they did not know, and rose through the ceiling.
+async fn go(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
+    match leave(g, t, aim).await {
+        Err(Halt::Refused(Refusal::Fishes)) if matches!(aim, Aim::At(_)) => {
+            Err(Stop::Stuck("the way to a square".to_owned()).into())
+        }
+        went => went,
+    }
+}
+
 async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
     let from = g.state.hero.place;
     let (mut zaps, mut moves) = (0, 0);
@@ -334,7 +364,7 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
         let left = if bores {
             DIG
         } else {
-            way.map_or(UNSEEN, |to| far(&g.state, to))
+            way.map_or(UNSEEN, |to| left_to(&g.state, to))
         };
         // Its lost HP in hundredths: a step is worth one of them.
         let gone = (100 - 100 * g.state.hero.hp / g.state.hero.hp_max.max(1)).max(0) as u32;
