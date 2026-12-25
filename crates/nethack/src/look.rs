@@ -16,7 +16,7 @@ use crate::legs::stock::dig;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Room, Terrain, TrapKind};
 use crate::moves::{fit_down, jump, leap, obtain, steerable, take_out, walk, walk_to, walk_until};
-use crate::no_wishscum::trek;
+use crate::no_wishscum::{ink, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -46,11 +46,11 @@ pub async fn look_about<F>(g: &mut Game, what: &str, found: F) -> Result<(), Hal
 where
     F: Fn(&State) -> bool + Clone + Send + Sync + 'static,
 {
-    if g.state.ruleset.finds_gear && g.state.in_gehennom() && !g.copy && trek::explore(g, &found).await? {
-        return Ok(());
-    }
     if !found(&g.state) {
         map_told(g).await;
+    }
+    if g.state.ruleset.finds_gear && g.state.in_gehennom() && !g.copy && trek::explore(g, &found).await? {
+        return Ok(());
     }
     for _ in 0..SETS {
         if found(&g.state) {
@@ -129,9 +129,13 @@ const READERS: usize = 2;
 const READINGS: usize = 8;
 const SOON: Duration = Duration::from_millis(250);
 
-/// Has a copy read the magic mapping the hero holds, if it does, and takes in what it saw. The hero keeps the scroll. Says
-/// whether one came back.
+/// Has a copy read the magic mapping the hero holds or can write, if it does, and takes in what it saw. The hero keeps the scroll.
+/// Says whether one came back.
 pub async fn map_told(g: &mut Game) -> bool {
+    if g.state.in_gehennom() && !g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) {
+        // One that comes to nothing is as none.
+        let _ = ink::write(g, Kind::SCR_MAGIC_MAPPING).await;
+    }
     if !g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) {
         return false;
     }

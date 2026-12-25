@@ -8,6 +8,7 @@ pub mod brawl;
 pub mod castle;
 pub mod delve;
 pub mod flee;
+pub mod ink;
 pub mod jump;
 pub mod live;
 pub mod loot;
@@ -90,6 +91,9 @@ pub struct Notes {
     /// The depths it has looked over in vain, by what it looked for.
     #[serde(default)]
     pub vain: BTreeMap<String, Vec<i16>>,
+    /// The levels it left by a hole to come up elsewhere on them.
+    #[serde(default)]
+    pub rounds: Vec<Place>,
     /// The chests of Vlad's floor it has been to.
     #[serde(default)]
     pub niches: Vec<Square>,
@@ -111,6 +115,9 @@ pub struct Notes {
     /// It has charged the wand of wishing, which explodes the next time.
     #[serde(default)]
     pub charged: bool,
+    /// What the scroll takes that its marker had no ink left for.
+    #[serde(default)]
+    pub dry: Option<u8>,
     /// Its wand of wishing grants no more.
     #[serde(default)]
     pub spent: bool,
@@ -251,7 +258,7 @@ impl State {
 
     /// Whether its wand of wishing is to be charged: all it had went on the scrolls for that.
     pub fn recharges(&self) -> bool {
-        self.grants() && !self.found.charged && self.found.wished && self.charger().is_some()
+        self.grants() && !self.found.charged && self.found.wished && self.charges()
     }
 
     /// Whether it has the seven candles of the ritual, on the Candelabrum or off it.
@@ -309,22 +316,34 @@ pub fn wish(s: &State) -> Option<Wish> {
     const CANDLES: Wish = Wish::stack(7, Bless::Blessed, Kind::WAX_CANDLE);
     const CONTROL: Wish = Wish::blessed(Kind::RIN_POLYMORPH_CONTROL);
     const SHIFTER: Wish = Wish::blessed(Kind::WAN_POLYMORPH);
+    const DIG: Wish = Wish::blessed(Kind::WAN_DIGGING);
     const JUMPS: Wish = Wish::stack(2, Bless::Cursed, Kind::SCR_TELEPORTATION);
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
     // One of them gives the wand of wishing its charge back, once in its life, and the others are 4 to 8 bodies each. The last wish of a
     // wand leaves no wand to charge.
     const CHARGES: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_CHARGING);
+    // With what to write on it writes those itself, and what shows it each level's stairs.
+    const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
     Some(match () {
         // The Amulet grants one more, and the way up with it wears out a body every few levels.
         _ if s.invoked() => SHIFTER,
-        _ if !s.pack.holds(Kind::WAN_POLYMORPH) && !s.found.charged && !last => CHARGES,
+        _ if !s.found.charged && !last && !s.charges() => {
+            if s.blanks() > 2 && !s.pack.holds(Kind::MAGIC_MARKER) {
+                PEN
+            } else {
+                CHARGES
+            }
+        }
         // The wand alone is a body at once, for a hero with soldiers about it, and may make the ring that chooses one.
         _ if !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
         // The Quest's Bell is still to be had, above Medusa's level.
         _ if s.strands() && s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) == 0 => JUMPS,
-        _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 => SHIFTER,
+        _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
+        // With it and a charge, heroes brought the Bell back in 28 of 58 games, and without in 2 of 51.
         _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
+        // Eight mazes lie before Vlad's Tower, and a pick takes 20 turns or so for each floor.
+        _ if !s.pack.relics().candelabrum && s.pack.charges(Kind::WAN_DIGGING) == 0 => DIG,
         // What the deep casts at a hero kills one that does not resist it.
         _ if !s.has(Prop::MagicResistance) => ARMOR,
         _ if !s.candled() => CANDLES,

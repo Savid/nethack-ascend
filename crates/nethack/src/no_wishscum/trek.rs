@@ -66,7 +66,7 @@ pub async fn over(g: &mut Game, at: Square) -> Result<(), Halt> {
 
 async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
     let place = g.state.hero.place;
-    let mut stood = 0;
+    let (mut stood, mut read) = (0, false);
     while !there(&g.state, place, aim) {
         // Its floor may have told only now that no way leads on: heroes looked for one for minutes, the square already found.
         if aim == Aim::Down && g.state.dungeon.vibrating() == Some(place) {
@@ -74,6 +74,12 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         }
         rest(g, stood > 0).await?;
         let blind = ways(&g.state, aim).is_empty() && !(aim == Aim::Down && digs(&g.state));
+        if blind && !read {
+            read = true;
+            if look::map_told(g).await {
+                continue;
+            }
+        }
         if blind && (hop(g, aim).await? || aim == Aim::Down && wrest(g).await?) {
             continue;
         }
@@ -99,9 +105,13 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
             Ok(_) => {}
             // A Knight in plate mail stood before the one gap for 365 crossings.
             Err(Halt::Stopped(Stop::NoWay(_))) if pinched(&g.state) && loot::slim(g).await? => {}
-            // A river of lava parts many a maze. The stairs up from the level below end on its other side, or a fall there does.
-            Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && digs(&g.state) => {
+            // A river of lava parts many a maze. The stairs up from the level below end on its other side, or a fall there does. Once:
+            // a Monk who came up by the same stairs each time went round 60 times, two levels below Vlad's stairs.
+            Err(Halt::Stopped(Stop::NoWay(_)))
+                if aim != Aim::Down && digs(&g.state) && !g.state.found.rounds.contains(&place) =>
+            {
                 tracing::info!("round by the level below");
+                g.state.found.rounds.push(place);
                 rest(g, true).await?;
                 dig(g).await?;
                 return Err(Stop::Alone.into());
