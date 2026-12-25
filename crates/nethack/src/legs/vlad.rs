@@ -2,6 +2,7 @@
 //! candles.
 
 use std::ops::RangeInclusive;
+use std::sync::Arc;
 
 use crate::copies::{Tried, Verdict};
 use crate::data::{Kind, Species};
@@ -14,11 +15,11 @@ use crate::look;
 use crate::map::route::route;
 use crate::map::{Stairs, Terrain};
 use crate::moves::{jump, mend, obtain, rest, see, steady, take_out, take_stairs, walk_to, walk_until};
-use crate::no_wishscum::castle;
+use crate::no_wishscum::{castle, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::request::WAIT;
-use crate::state::{Bless, Prop, State};
+use crate::state::{Bless, Form, Prop, State};
 
 /// A jump from the Dungeons that asks for a level past their last lands in the Valley, and one from Gehennom above the Sanctum.
 pub const DEEPEST: i16 = 60;
@@ -158,6 +159,9 @@ async fn travel(g: &mut Game, to: Place) -> Result<(), Halt> {
     let no_way = || Stop::NoWay("Vlad's Tower".to_owned());
     let (below, _) = g.state.dungeon.way_into(Branch::Vlad).ok_or_else(no_way)?;
     while !g.state.on_level(to) {
+        if g.state.ruleset.finds_gear && g.state.in_branch(Branch::Vlad) && !g.state.pack.relics().candelabrum {
+            shape::wrest(g).await?;
+        }
         // On the way to look for him elsewhere. The Healer climbed on past him to his tower.
         if g.state.sees(VLAD, 8) {
             let here = g.state.hero.place;
@@ -172,7 +176,13 @@ async fn travel(g: &mut Game, to: Place) -> Result<(), Halt> {
         } else if g.state.in_branch(Branch::Vlad) {
             leave_tower(g, g.state.dungeon.depth(to)).await?;
         } else if to.branch == Branch::Vlad && g.state.on_level(below) {
-            look::look_about(g, "the stairs to Vlad's Tower", rises).await?;
+            let looked = look::look_about(g, "the stairs to Vlad's Tower", rises).await;
+            // A mimic had looked like a second stair up, and a Caveman looked for it for minutes one level above the true ones.
+            if matches!(looked, Err(Halt::Stopped(Stop::NoWay(_)))) && !rises(&g.state) {
+                Arc::make_mut(&mut g.state.dungeon).unlearn(Branch::Vlad);
+                g.state.found.vain.remove("Vlad's Tower");
+            }
+            looked?;
             go_up(g).await?;
         } else if let Some(way) = level.and_then(|l| l.stairs.iter().copied().find(|w| w.to == Some(to))) {
             take_stairs(g, way.at, way.up).await?;
@@ -269,23 +279,52 @@ async fn vlad(g: &mut Game) -> Result<(), Halt> {
 pub async fn at_stairs(g: &mut Game, foe: Species, fights: usize) -> Result<bool, Halt> {
     /// What its death counts, and that it is gone, in hundredths of HP.
     const KILL: i64 = 300;
+    /// For one in found gear it is worth the armor that falls off a worm, and a level or two.
+    const DEAR: i64 = 10_000;
     const GONE: i64 = 50;
+    /// One of the eight or so blows it takes to kill him, for a hero in found gear.
+    const BLOW: i64 = 8;
+    /// The body it fights him in, once that is worn down.
+    const BODY: i64 = 100;
     let dead = g.state.kills_of(foe);
+    // One in found gear wins no such fight at one go. It goes on every few turns as the copy that hurt him most for the least.
+    let finds = g.state.ruleset.finds_gear;
+    let (copies, fights, kill) = if finds { (64, 40, DEAR) } else { (16, fights, KILL) };
     for _ in 0..fights {
-        let gain = move |t: &Tried<bool>| match t.out {
-            _ if t.state.kills_of(foe) > dead => KILL,
-            Ok(false) => -GONE,
+        if finds && foe == VLAD {
+            shape::wrest(g).await?;
+        }
+        if finds && g.state.hero.form.is_none() {
+            shape::turn(g, Form::Lich).await?;
+        }
+        let changed = g.state.hero.form.is_some();
+        let gain = move |t: &Tried<(bool, i64)>| match t.out {
+            _ if t.state.kills_of(foe) > dead => kill,
+            Ok((false, _)) => -GONE,
+            Ok((_, blows)) if finds => {
+                BLOW * blows
+                    - if changed && t.state.hero.form.is_none() {
+                        BODY
+                    } else {
+                        0
+                    }
+            }
             _ => 0,
         };
         let met = g
-            .rehearse((16, 16), "a fight at its stairs", KILL, gain, move |i, c| {
+            .rehearse((copies, copies), "a fight at its stairs", kill, gain, move |i, c| {
                 Box::pin(corner(c, i, foe))
             })
             .await?;
+        // No copy that ends as one missed him.
+        if g.state.hero.form == Some(Form::Worm) {
+            g.state.slain(foe);
+        }
+        tracing::info!(?met, hp = g.state.hero.hp, form = ?g.state.hero.form, at = ?g.state.hero.at, holds = ?holds(&g.state, foe), turn = g.state.hero.turn, said = ?g.state.view.messages, foes = %g.state.about(), "a fight at its stairs");
         if g.state.kills_of(foe) > dead {
             return Ok(true);
         }
-        if met == Some(false) {
+        if met.is_some_and(|(met, _)| !met) {
             return Ok(false);
         }
     }
@@ -293,8 +332,11 @@ pub async fn at_stairs(g: &mut Game, foe: Species, fights: usize) -> Result<bool
 }
 
 /// One try at him: wakes him, takes his stairs and strikes him from there. Every other copy goes to them without a blow, for he
-/// leaves by them all but dead, and stands beside them till then. Says whether he is on the level.
-async fn corner(g: &mut Game, i: usize, foe: Species) -> Result<bool, Halt> {
+/// leaves by them all but dead, and stands beside them till then. Says whether he is on the level, and how many blows hit him. One in
+/// found gear stops soon after the first.
+async fn corner(g: &mut Game, i: usize, foe: Species) -> Result<(bool, i64), Halt> {
+    /// Turns that one in found gear fights on for.
+    const TURNS: i64 = 4;
     const ROUNDS: usize = 60;
     /// How long it stands in one place on its way to them, in turns that pass and moves that pass none.
     const STANDS: usize = 12;
@@ -307,18 +349,25 @@ async fn corner(g: &mut Game, i: usize, foe: Species) -> Result<bool, Halt> {
     let (mut known, mut struck, mut strayed) = (false, false, 0);
     let (mut rests, mut stood, mut stands) = (0, (g.state.hero.at, 0), 0);
     let mut hopped = false;
+    let (mut blows, mut first) = (0, None);
+    let finds = g.state.ruleset.finds_gear;
     for _ in 0..ROUNDS {
         let s = &g.state;
-        if s.kills_of(foe) > dead || !s.on_level(here) {
-            return Ok(true);
+        let over = first.is_some_and(|t| finds && s.hero.turn >= t + TURNS);
+        if over || s.kills_of(foe) > dead || !s.on_level(here) {
+            return Ok((true, blows));
         }
         let Some(&hold) = holds.first().filter(|_| !s.eluded()) else {
-            return Ok(false);
+            return Ok((false, blows));
         };
         let him = s.view.monsters.iter().find(|m| m.is(&[foe]));
         woken |= him.is_some_and(|m| !m.still);
         let (at, me) = (him.map(|m| m.at), s.hero.at);
         let beside = at.filter(|at| at.beside(me)).and_then(|at| me.toward(at));
+        // It may be he that strikes it unseen.
+        let unseen = || s.foes_in(1).find(|m| m.species.is_none()).and_then(|m| me.toward(m.at));
+        let beside = beside.or_else(|| unseen().filter(|_| finds));
+        first = first.or(beside.map(|_| s.hero.turn));
         // By other stairs than those the hero is on, he shows which are his.
         let his = at.and_then(|at| {
             stairs(s, here, at)
@@ -341,6 +390,23 @@ async fn corner(g: &mut Game, i: usize, foe: Species) -> Result<bool, Halt> {
             holds.remove(0);
             continue;
         }
+        // Awake he comes beside the hero every few turns, wherever it is, and strikes and bites: a worm swallows him at a blow.
+        let near = s
+            .sighting(foe)
+            .is_some_and(|v| v.at.place == here && s.hero.turn <= v.turn + 20);
+        // What strikes it here unseen is he, by a wand or a potion.
+        let bitten = s.hero.struck.is_some_and(|t| s.hero.turn <= t + 10);
+        let unseen = him.is_none() && bitten && !s.foes_in(1).any(|m| m.species.is_some());
+        let worm = s.hero.form == Some(Form::Worm);
+        let comes = (woken || worm && beside.is_some()) && near || unseen;
+        if finds && foe == VLAD && i % 4 != 3 && comes && (worm || s.chooses() && s.shifter().is_some()) {
+            // One that spent the charge for nothing is played only where no other lives.
+            return if shape::swallow(g, foe).await? {
+                Ok((true, blows))
+            } else {
+                Err(Stop::Fight.into())
+            };
+        }
         let fit = s.view.prompt.is_none() && s.view.status.is_some() && (!s.hurt() || s.spent());
         let now = (me, s.hero.turn);
         stands += match (now.0 == stood.0, now.1 == stood.1) {
@@ -355,7 +421,7 @@ async fn corner(g: &mut Game, i: usize, foe: Species) -> Result<bool, Halt> {
             // In a maze he had 40 turns of free blows as a Valkyrie dug her way to them, and drank her from XL 14 to 6.
             hopped = true;
             hop(g, hold).await?;
-        } else if woken && fit && me != hold && i.is_multiple_of(2) && stands < STANDS {
+        } else if woken && fit && me != hold && (i.is_multiple_of(2) || finds && i % 8 != 1) && stands < STANDS {
             let keys = way_past(s, hold);
             let request = keys.map_or_else(|| Request::keys(WAIT), |keys| Request::Steps { keys, near: None });
             g.play(request).await?;
@@ -368,6 +434,14 @@ async fn corner(g: &mut Game, i: usize, foe: Species) -> Result<bool, Halt> {
                 hp,
             })
             .await?;
+            let name = if at.is_some() {
+                foe.to_string()
+            } else {
+                " it".to_owned()
+            };
+            let said = g.state.view.messages.iter().flat_map(|m| m.split("  "));
+            let hit = |m: &&str| m.starts_with("You ") && !m.contains(" miss ") && m.contains(&name);
+            blows += said.filter(hit).count() as i64;
         } else if !fit || s.pressed(1) {
             steady(g).await?;
         } else if !woken {
@@ -396,7 +470,7 @@ async fn corner(g: &mut Game, i: usize, foe: Species) -> Result<bool, Halt> {
             rests += 1;
             if rests > most {
                 if known {
-                    return Ok(false);
+                    return Ok((false, blows));
                 }
                 (rests, strayed) = (0, 0);
                 holds.remove(0);
@@ -405,7 +479,7 @@ async fn corner(g: &mut Game, i: usize, foe: Species) -> Result<bool, Halt> {
             rest(g, 5, 1).await?;
         }
     }
-    Ok(true)
+    Ok((true, blows))
 }
 
 /// The next few steps to a square that lead past every monster, where there is a way.

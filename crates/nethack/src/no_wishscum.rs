@@ -100,6 +100,9 @@ pub struct Notes {
     /// How many tools it could spare when no copy could make an instrument of them.
     #[serde(default)]
     pub tuned: usize,
+    /// The levels where no officer that its copies called had a bugle.
+    #[serde(default)]
+    pub called: Vec<Place>,
     /// The horn it has tried.
     #[serde(default)]
     pub blown: Option<u32>,
@@ -109,6 +112,9 @@ pub struct Notes {
     /// It has zapped the wand of wishing.
     #[serde(default)]
     pub wished: bool,
+    /// It has charged the wand of wishing, which explodes the next time.
+    #[serde(default)]
+    pub charged: bool,
     /// Its wand of wishing grants no more.
     #[serde(default)]
     pub spent: bool,
@@ -247,6 +253,11 @@ impl State {
         !self.found.spent && self.granter().is_some()
     }
 
+    /// Whether its wand of wishing is to be charged: all it had went on the scrolls for that.
+    pub fn recharges(&self) -> bool {
+        self.grants() && !self.found.charged && self.found.wished && self.charger().is_some()
+    }
+
     /// Whether it has the seven candles of the ritual, on the Candelabrum or off it.
     pub fn candled(&self) -> bool {
         let loose = self.pack.sum(crate::state::Item::candle);
@@ -308,9 +319,15 @@ pub fn wish(s: &State) -> Option<Wish> {
     const JUMPS: Wish = Wish::stack(2, Bless::Cursed, Kind::SCR_TELEPORTATION);
     const MAPS: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_MAGIC_MAPPING);
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
+    // One of them gives the wand of wishing its charge back, once in its life, and the others are 4 to 8 bodies each. The last wish of a
+    // wand leaves no wand to charge.
+    const CHARGES: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_CHARGING);
+    let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
     Some(match () {
         // The Amulet grants one more. On the way up copies read a map of every level, and the hero keeps the scroll.
         _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) > 0 => MAPS,
+        _ if s.invoked() => SHIFTER,
+        _ if !s.pack.holds(Kind::WAN_POLYMORPH) && !s.found.charged && !last => CHARGES,
         // The wand alone is a body at once, for a hero with soldiers about it, and may make the ring that chooses one.
         _ if !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
         // The Quest's Bell is still to be had, above Medusa's level.

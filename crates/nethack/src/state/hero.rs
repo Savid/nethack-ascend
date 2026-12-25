@@ -164,11 +164,6 @@ pub enum Form {
 }
 
 impl Form {
-    /// Whether it can zap itself out of the body again.
-    pub fn hands(self) -> bool {
-        !matches!(self, Form::Worm | Form::Air | Form::Cockatrice)
-    }
-
     pub const ALL: [Form; 8] = [
         Form::Lich,
         Form::Vampire,
@@ -192,6 +187,16 @@ impl Form {
             Form::Air => "air elemental",
             Form::Cockatrice => "cockatrice",
         }
+    }
+
+    /// Whether it wears all a man does.
+    pub fn dresses(self) -> bool {
+        matches!(self, Form::Lich | Form::Vampire | Form::Flayer)
+    }
+
+    /// Whether it holds and uses things.
+    pub fn hands(self) -> bool {
+        !matches!(self, Form::Worm | Form::Air | Form::Cockatrice)
     }
 
     /// How the status line begins to call it, or one much like it.

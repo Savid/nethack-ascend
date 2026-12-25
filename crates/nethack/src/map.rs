@@ -207,6 +207,23 @@ impl Dungeon {
         });
     }
 
+    /// Takes in that no stairs are at a square: a hero that came out beside them had taken it for theirs.
+    pub fn no_stairs(&mut self, place: Place, at: Square) {
+        self.look(place, |level| {
+            level.stairs.retain(|s| s.at != at);
+            level.ways.retain(|w| w.0 != at);
+        });
+    }
+
+    /// Forgets on which level a branch begins, but for what the stairs there themselves tell.
+    pub fn unlearn(&mut self, branch: Branch) {
+        for m in &mut self.met {
+            m.into.retain(|to| to.branch != branch);
+        }
+        let known: Vec<Place> = self.levels.keys().copied().collect();
+        known.into_iter().for_each(|place| self.look(place, |_| {}));
+    }
+
     /// Takes in what is known of a level beside what was, and says whether that is more.
     fn meet(&mut self, m: Met) -> bool {
         let Some(k) = self.met.iter_mut().find(|k| k.place == m.place) else {
@@ -515,6 +532,13 @@ impl Dungeon {
         }
     }
 
+    /// Takes in that the floor there is too hard to dig through.
+    pub fn hard(&mut self, place: Place, at: Square) {
+        if let Some(level) = self.levels.get_mut(&place) {
+            Arc::make_mut(level).hard.insert(at.cell() as u16);
+        }
+    }
+
     /// Takes in that a door would not open.
     pub fn locked(&mut self, place: Place, at: Square) {
         let shut = |l: &Level| l.terrain(at) == Terrain::Door(Door::Closed);
@@ -613,6 +637,9 @@ pub struct Level {
     /// The squares of rock that would not let a xorn through.
     #[serde(default)]
     firm: BTreeSet<u16>,
+    /// Those whose floor the hero found too hard to dig through.
+    #[serde(default)]
+    hard: BTreeSet<u16>,
 }
 
 /// Terrain as two letters a cell.
@@ -917,6 +944,7 @@ impl Level {
             ways: Vec::new(),
             shops: Vec::new(),
             firm: BTreeSet::new(),
+            hard: BTreeSet::new(),
             inner: Room {
                 low: Square::new(2, 1),
                 high: Square::new(77, 19),
@@ -936,6 +964,7 @@ impl Level {
             || told.found().any(|t| self.trap(t.at).is_none())
             || told.ways.iter().any(|w| !self.ways.contains(w))
             || told.stairs.iter().any(|w| self.stairs.iter().all(|k| k.at != w.at))
+            || !told.hard.is_subset(&self.hard)
             || self.special.is_empty() && !told.special.is_empty() && !told.special.starts_with("wizard")
     }
 
@@ -962,6 +991,7 @@ impl Level {
         let new = told.shops.iter().filter(|r| !self.shops.contains(r));
         let new: Vec<_> = new.copied().collect();
         self.shops.extend(new);
+        self.hard.extend(&told.hard);
         if self.special.is_empty() && !told.special.starts_with("wizard") {
             self.special.clone_from(&told.special);
         }
@@ -1226,13 +1256,20 @@ impl Level {
     /// Whether a dig down goes through its floor, by the special levels that have a hard one and by where a branch ends.
     pub fn digs_down(&self) -> bool {
         const HARD: [&str; 3] = ["valley", "sanctum", "castle"];
+        /// One that is too hard at so many squares is so all over. At its edge a level that is not has some, too.
+        const TRIED: usize = 3;
         let n = self.special.as_str();
         let quest =
             ["-strt", "-loca", "-goal"].iter().any(|l| n.ends_with(l)) && !["Mon-loca", "Rog-loca"].contains(&n);
         let tower = n.starts_with("wizard") || self.place.branch == Branch::Vlad;
         let aloft = matches!(self.place.branch, Branch::Planes | Branch::Sokoban);
         let last = self.trap_of(TrapKind::VibratingSquare).is_some();
-        !(quest || tower || aloft || last || HARD.contains(&n))
+        !(quest || tower || aloft || last || HARD.contains(&n) || self.hard.len() >= TRIED)
+    }
+
+    /// Whether the hero found its floor there too hard to dig through.
+    pub fn too_hard(&self, s: Square) -> bool {
+        self.hard.contains(&(s.cell() as u16))
     }
 
     pub fn cell(&self, s: Square) -> Cell {

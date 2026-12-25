@@ -112,6 +112,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
             Decision::Play(m) => {
                 let r = g.state.pack.relics();
                 let m = match m {
+                    Move::Steady if g.state.presses_on() => Move::Vlad,
                     Move::Quest if g.state.errand().is_none() && !r.candelabrum => Move::Vlad,
                     Move::Quest if g.state.errand().is_none() && !r.book => Move::Book,
                     m => m,
