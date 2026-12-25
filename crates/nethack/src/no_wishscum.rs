@@ -11,7 +11,10 @@ pub mod flee;
 pub mod live;
 pub mod loot;
 pub mod past;
+pub mod shape;
 pub mod shots;
+pub mod tower;
+pub mod trek;
 pub mod wand;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -67,6 +70,12 @@ pub struct Notes {
     pub levels: BTreeMap<Place, Been>,
     #[serde(default)]
     pub bridge: castle::Bridge,
+    /// The depths it has looked over in vain, by what it looked for.
+    #[serde(default)]
+    pub vain: BTreeMap<String, Vec<i16>>,
+    /// The chests of Vlad's floor it has been to.
+    #[serde(default)]
+    pub niches: Vec<Square>,
     /// Its wand of wishing grants no more.
     #[serde(default)]
     pub spent: bool,
@@ -188,6 +197,16 @@ impl State {
         !self.found.spent && self.granter().is_some()
     }
 
+    /// Whether it has the seven candles of the ritual, on the Candelabrum or off it.
+    pub fn candled(&self) -> bool {
+        let loose = self.pack.sum(crate::state::Item::candle);
+        let on = self
+            .pack
+            .find(|i| i.kind == Kind::CANDELABRUM_OF_INVOCATION)
+            .map_or(0, |i| i.spe);
+        loose as i32 + i32::from(on) >= 7
+    }
+
     /// Its experience: what its kills earned, within what its level says.
     pub fn experience(&self) -> i64 {
         let xl = self.hero.xl.max(1);
@@ -231,11 +250,18 @@ pub fn rank(s: &State) -> Vec<i64> {
 pub fn wish(s: &State) -> Option<Wish> {
     const ARMOR: Wish = Wish::blessed(Kind::GRAY_DRAGON_SCALE_MAIL);
     const CANDLES: Wish = Wish::stack(7, Bless::Blessed, Kind::WAX_CANDLE);
+    const CONTROL: Wish = Wish::blessed(Kind::RIN_POLYMORPH_CONTROL);
+    const SHIFTER: Wish = Wish::blessed(Kind::WAN_POLYMORPH);
+    const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
     Some(match () {
         _ if s.hero.xl < XL => wand::WRAITHS,
+        // Another body takes a wand and a ring. Candles for the ritual lie in Vlad's Tower.
+        _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
+        _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 => SHIFTER,
         // What the deep casts at a hero kills one that does not resist it.
         _ if !s.has(Prop::MagicResistance) => ARMOR,
-        _ => CANDLES,
+        _ if !s.candled() => CANDLES,
+        _ => LIFE,
     })
 }
 
@@ -250,7 +276,7 @@ pub async fn play(g: &mut Game) -> Result<(), Halt> {
         // Copies of the same moment die the same deaths: the game fights on by itself, and goes back to a save if it dies.
         if matches!(why, Stop::Fight) {
             let turn = g.state.hero.turn;
-            brawl::bout(g, turn as usize % 64).await?;
+            brawl::bout(g, turn as usize % 64, 8).await?;
             return if g.state.hero.turn > turn {
                 Ok(())
             } else {

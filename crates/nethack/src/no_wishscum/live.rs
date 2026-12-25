@@ -3,12 +3,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, delve, flee, loot, past, shots, wand};
+use super::{Been, brawl, castle, delve, flee, loot, past, shape, shots, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::XL;
+use crate::legs::fit::enhance;
 use crate::legs::stock::dig;
 use crate::look;
 use crate::moves::{back, beside, mend, steady, take_stairs, walk};
@@ -107,6 +108,8 @@ impl State {
                 _ => ((h.turn - self.found.ate - 400) / 8).clamp(0, 120),
             }
             + 40 * down
+            // What it had not tried, as a scroll that takes it off the level, may cost it all the way there.
+            - if from.in_gehennom() && !self.in_gehennom() { 5000 } else { 0 }
             - self.wronged(from)
             - 1500 * i64::from(h.lycanthrope && !from.hero.lycanthrope)
             - (h.turn - from.hero.turn) / 10
@@ -268,10 +271,13 @@ impl State {
         // It waits for something to open the Castle with too: monsters carry wands, and officers bugles.
         let below = Place::new(place.branch, place.level + 1);
         let next = self.dungeon.special("castle") == Some(below);
-        let barred = !isle && (self.waits() || next) && !self.matches_castle();
-        // Any level from here on may be the Castle's, and a dig is what tells.
-        let last =
-            (place.level >= LAST || self.past_medusa()) && self.dungeon.special("castle").is_none() && self.digs();
+        let barred = !isle && (self.waits() && !self.matches_castle() || next && !self.opens());
+        // Any level from here on may be the Castle's, and a dig is what tells. Below Medusa's it does not linger once it can open that.
+        let leads = self
+            .dungeon
+            .special("castle")
+            .is_none_or(|_| self.past_medusa() && self.opens());
+        let last = (place.level >= LAST || self.past_medusa()) && leads && self.digs();
         let done = done || isle || last;
         // Nor does it wait where it has nothing to eat: what lives below it has flesh on it.
         let waited = self.starves() || been.turns > if place.level < 10 { SHORT } else { CAMPED };
@@ -322,7 +328,13 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
 /// One turn of the wheel: goes on where the level is done with and the hero up to the next, and else plays a stretch.
 pub async fn on(g: &mut Game) -> Result<(), Halt> {
     shots::learn(g).await?;
+    if g.state.hero.skills.iter().any(|k| k.ripe) && g.state.view.prompt.is_none() {
+        enhance(g).await?;
+    }
     if loot::beg(g).await? {
+        return Ok(());
+    }
+    if shape::shift(g).await? {
         return Ok(());
     }
     // Medusa's flock never ends, and in the mazes below her what comes is best left behind.
@@ -345,11 +357,12 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     }
     // What comes is met where it stands: a set of long copies for each step of it takes ten times as long.
     let near = if deep { 1 } else { NEAR };
-    let beside = g.state.foes_in(1).any(|m| !g.state.spare(m));
+    let sieges = g.state.sieges();
+    let beside = !sieges && g.state.foes_in(1).any(|m| !g.state.spare(m));
     // What is near and stays where it is, asleep or shut off, is let be for a while.
     let bides = g.state.hero.turn < g.state.found.waited + 20;
-    let comes = beside || !bides && g.state.foes_in(near).any(|m| !g.state.spare(m)) && g.state.met(near);
-    if comes && (near == 1 || !g.state.at_ease()) || g.state.view.engulfed {
+    let comes = beside || !sieges && !bides && g.state.foes_in(near).any(|m| !g.state.spare(m)) && g.state.met(near);
+    if comes && (near == 1 || !g.state.at_ease()) || g.state.view.engulfed || !sieges && g.state.beset() {
         let (kills, hp) = (g.state.kills.len(), g.state.hero.hp);
         let fought = brawl::out(g).await;
         if !beside && kills == g.state.kills.len() && g.state.hero.hp >= hp {

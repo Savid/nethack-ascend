@@ -8,6 +8,7 @@ use crate::data::Kind;
 use crate::geom::{Branch, Place};
 use crate::kit::Goal;
 use crate::moves::{follow, jump};
+use crate::no_wishscum::live;
 use crate::play::{Game, Halt, Stop};
 use crate::rules::Ask;
 use crate::state::{Bless, State};
@@ -123,6 +124,10 @@ pub async fn flee(g: &mut Game) -> Result<(), Halt> {
 
 /// Leaves for a level beside this one. The leg that is stuck here comes back to another square of it, or goes round it.
 pub async fn away(g: &mut Game) -> Result<(), Halt> {
+    // A level of Gehennom won on foot is not given back.
+    if g.state.ruleset.finds_gear && g.state.in_gehennom() && !g.state.pack.relics().amulet {
+        return Box::pin(live::stretch(g)).await;
+    }
     let up = g.state.pack.relics().amulet || g.state.hero.place.level > 1;
     let stairs = g.state.level().and_then(|l| l.way(up)).map(|s| s.at);
     let climbed = match stairs {

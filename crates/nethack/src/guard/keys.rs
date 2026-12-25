@@ -226,8 +226,16 @@ impl Keys<'_> {
                 _ => Command::Sip,
             },
             'E' => {
-                self.arg();
-                Command::Engrave(self.line())
+                let with = self.arg();
+                // To write with the wand that grants is to zap it.
+                match with.filter(|l| s.granter().is_some_and(|w| w.letter == Some(*l))) {
+                    Some(l) => Command::Use {
+                        verb: Verb::Zap,
+                        item: Some(l),
+                        aim: None,
+                    },
+                    None => Command::Engrave(self.line()),
+                }
             }
             'f' => Command::Use {
                 verb: Verb::Throw,

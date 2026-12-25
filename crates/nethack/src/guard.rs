@@ -12,7 +12,7 @@ use crate::data::role::Race;
 use crate::data::{Class, Kind as K, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::kit::{AC, Phase};
-use crate::legs::stock::ASKS;
+use crate::legs::stock::asked;
 use crate::map::{Level, Terrain};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -148,6 +148,10 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
         keys: String,
         repeat: Option<Box<Typed>>,
     }
+    // Even an Escape uses the wish up.
+    if asked(s) {
+        return true;
+    }
     let new = to != s.hero.place && s.dungeon.level(to).is_none();
     let typed = serde_json::from_str::<Typed>(request)
         .ok()
@@ -156,6 +160,8 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
     let mut walked = false;
     let asks = |what: &str| s.view.prompt.as_deref().is_some_and(|p| p.contains(what));
     let on = |what: Terrain| s.underfoot() == what;
+    // Its last wish comes 1 time in 121, and is the game's own to wrest.
+    let grants = |l: char| s.granter().is_some_and(|w| w.letter == Some(l));
     let gambles = |c: Command| match c {
         Command::Step { .. } => {
             walked = true;
@@ -169,10 +175,28 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
             item: Some(l),
             ..
         } => s.pack.letter(l).is_none_or(Item::smoky),
-        Command::Answer(text) => asks(ASKS) || asks("rink from the fountain") && text.starts_with('y'),
+        Command::Use {
+            verb: Verb::Zap | Verb::Apply,
+            item: Some(l),
+            ..
+        } => grants(l),
+        Command::Answer(text) => asks("rink from the fountain") && text.starts_with('y'),
         _ => false,
     };
     new || all.flat_map(|t| commands(s, &t.keys)).any(gambles)
+}
+
+/// Whether a step that ended the game had taken the hero off its level first, where nothing it showed says so. To drop a copy for that
+/// is to know what waits below.
+pub fn left_first(before: &State, request: &str, after: &State) -> bool {
+    const FALLS: [&str; 4] = ["fall through", "through the floor", "trap door", "through the ceiling"];
+    let told = after.view.messages.iter().any(|m| FALLS.iter().any(|f| m.contains(f)));
+    let keys = serde_json::from_str::<serde_json::Value>(request).ok();
+    let keys = keys.as_ref().and_then(|r| r["keys"].as_str()).unwrap_or_default();
+    told || before.underfoot() == Terrain::Stairs
+        && commands(before, keys)
+            .iter()
+            .any(|c| matches!(c, Command::Up | Command::Down))
 }
 
 /// Why the rules' own ideas are not let stand still. A leg may: it waits a turn or two for other dice, and judges the wait in copies.

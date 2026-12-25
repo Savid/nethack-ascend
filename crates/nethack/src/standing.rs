@@ -126,7 +126,13 @@ impl State {
         let d = &self.dungeon;
         let depth = i64::from(self.depth());
         // One that knows where to go is ahead of one that has yet to look.
-        let near = |p: Option<Place>| p.map_or(-50, |p| -(i64::from(d.depth(p)) - depth).abs());
+        // A hero that walks there has come so far as it is deep.
+        let deep = if self.ruleset.finds_gear {
+            3 * i64::from(self.hero.place.level.min(12))
+        } else {
+            0
+        };
+        let near = |p: Option<Place>| p.map_or(deep - 50, |p| -(i64::from(d.depth(p)) - depth).abs());
         let level = i64::from(self.hero.place.level);
         let slain = |s: Species| 10 * i64::from(self.killed(s).is_some());
         match self.goal() {

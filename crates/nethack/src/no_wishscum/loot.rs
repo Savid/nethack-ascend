@@ -6,6 +6,7 @@ use crate::copies::{Tried, Verdict};
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::Square;
+use crate::guard::kept;
 use crate::map::Terrain;
 use crate::map::route::Reach;
 use crate::moves::walk;
@@ -168,10 +169,18 @@ impl State {
             return None;
         }
         let one = self.pack.armor(Slot::Shield).is_some_and(Item::cursed);
-        let fit = |i: &&Item| blade(self.hero.role, i.kind) > 0 && !i.cursed() && !i.name.contains("unpaid");
+        let fit = |i: &&Item| self.cuts(i) > 0 && !i.cursed() && !i.name.contains("unpaid");
         let own = self.pack.items.iter().filter(fit);
         own.filter(|i| !(one && i.kind.two_handed()))
-            .max_by_key(|i| blade(self.hero.role, i.kind))
+            .max_by_key(|i| (self.cuts(i), i.worn.has(Worn::WIELDED)))
+    }
+
+    /// How hard it hits with a weapon as that is: rust eats what a blow does, down to nothing.
+    pub fn cuts(&self, i: &Item) -> i64 {
+        match blade(self.hero.role, i.kind) {
+            0 => 0,
+            hits => (hits + i64::from(i.spe) - i64::from(i.eroded)).max(1),
+        }
     }
 
     /// Whether it fights best with nothing in its hands, on its body or on its arm, as a Monk does.
@@ -184,7 +193,7 @@ impl State {
         if self.martial() {
             return 12;
         }
-        self.weapon().map_or(0, |i| blade(self.hero.role, i.kind))
+        self.weapon().map_or(0, |i| self.cuts(i))
     }
 
     /// What taking a thing up is worth, 0 for nothing.
@@ -831,11 +840,17 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     let useless = |i: &&Item| {
-        let idle = !i.on() && !i.worn.has(Worn::WIELDED);
+        let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i);
         idle && match i.kind.class() {
             // Its own weapon, laid by for the pick-axe.
             Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) => false,
             Class::Weapon | Class::Armor | Class::Gem | Class::Spellbook | Class::Other => true,
+            // They weigh 20 each, and few of those it never tried would help it now.
+            Class::Potion => s.in_gehennom() && s.hero.load > Load::Burdened && i.kind.is_unknown(),
+            // The ritual takes seven.
+            Class::Tool if i.candle() => false,
+            // The drawbridge is behind it.
+            Class::Tool if s.in_gehennom() && plays(i) => true,
             Class::Tool => s.wants_kind(i.kind) == 0 && !i.kind.digs() && !plays(i) && i.contents.is_empty(),
             Class::Food => i.kind.info().weight > 20,
             _ => false,
@@ -916,7 +931,13 @@ pub async fn devour(g: &mut Game, only: Option<Species>) -> Result<bool, Halt> {
             break;
         };
         if asked.contains(&ask) {
-            g.answer("eat it?", "y").await?;
+            match g.answer("eat it?", "y").await {
+                // One of its own race, as a soldier is to a human: asked for again and again it held heroes at the Castle for good.
+                Err(Halt::Refused(_)) => g.keys(r"\e").await?,
+                eaten => {
+                    eaten?;
+                }
+            }
         } else if asked.contains("eat it?") || asked.contains("eat one?") {
             g.answer("eat", "n").await?;
         } else {

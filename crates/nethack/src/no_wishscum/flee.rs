@@ -1,15 +1,16 @@
 //! How it gets away from a fight it is losing: up the stairs, where only what stands beside it follows, or behind a name in the
 //! dust.
 
-use super::loot::blade;
+use super::loot::plays;
 use crate::data::{Class, Kind, Species};
-use crate::geom::{Branch, Place, Square};
+use crate::geom::{Branch, Dir, Place, Square};
 use crate::guard::prayer_heard;
 use crate::map::route::route;
 use crate::map::{Level, Terrain};
 use crate::moves::beside;
 use crate::play::{Game, Halt};
 use crate::proto::Request;
+use crate::proto::reply::Monster;
 use crate::state::{Item, State};
 use crate::text::{Conditions, Hunger};
 
@@ -22,7 +23,9 @@ impl State {
         let place = self.hero.place;
         let above = Place::new(place.branch, place.level.saturating_sub(1));
         let hers = self.dungeon.level(above).is_some_and(|l| l.isles());
-        self.level().and_then(|l| l.up()).filter(|_| !hers)
+        // Those out of the Valley end before the Castle's moat, with all of the Castle to cross again.
+        let gate = place == Place::new(Branch::Gehennom, 1);
+        self.level().and_then(|l| l.up()).filter(|_| !hers && !gate)
     }
 
     /// Who stands about the hero, for the log.
@@ -43,9 +46,19 @@ impl State {
         (200 * hits / i64::from(self.hero.hp.max(1))).min(400)
     }
 
+    /// Whether something strikes it that it does not see. A search shows where that stands.
+    pub fn beset(&self) -> bool {
+        self.hero.struck.is_some_and(|t| self.hero.turn <= t + 2) && !self.pressed(2)
+    }
+
     fn loses(&self) -> bool {
         // One that takes a fifth of its HP a turn is left while there is HP to get away with.
         (self.hero.below(45) || self.risk() >= 40) && self.pressed(2) && !self.view.engulfed
+    }
+
+    /// Whether it stands on that name, and nobody beside it strikes all the same.
+    pub fn warded(&self) -> bool {
+        self.here("Elbereth") && !self.view.engulfed && !self.foes_in(1).any(Monster::defies_elbereth)
     }
 
     /// Whether what is near keeps off that name (`monmove.c` `onscary`).
@@ -175,6 +188,36 @@ pub async fn write(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Rests behind that name till it has `part` hundredths of its HP, with no blow, which would wipe it out. Says whether it did.
+pub async fn shelter(g: &mut Game, part: i32) -> Result<bool, Halt> {
+    let (turn, mut written, hp) = (g.state.hero.turn, 0, g.state.hero.hp);
+    for _ in 0..80 {
+        if !g.state.hero.below(part) || g.state.hero.hunger >= Hunger::Weak {
+            break;
+        }
+        // Somebody strikes it all the same.
+        if g.state.hero.hp < hp - 15 {
+            break;
+        }
+        if !g.state.warded() {
+            if written >= 5 || !ward(g).await? {
+                break;
+            }
+            written += 1;
+            continue;
+        }
+        match g.play(Request::Rest { count: 20, near: None }).await {
+            // Near is not beside: a minotaur over the moat is no reason to stay hurt.
+            Err(Halt::Refused(_)) => match g.keys("ssss").await {
+                Err(Halt::Refused(_)) => break,
+                waited => waited?,
+            },
+            rested => rested?,
+        }
+    }
+    Ok(g.state.hero.turn > turn)
+}
+
 /// Writes it where it stands, unless it reads it there or somebody near does not heed it. Says whether it did.
 pub async fn ward(g: &mut Game) -> Result<bool, Halt> {
     if g.state.here("Elbereth") || !g.state.heeds() {
@@ -182,6 +225,37 @@ pub async fn ward(g: &mut Game) -> Result<bool, Halt> {
     }
     write(g).await?;
     Ok(true)
+}
+
+/// Blows an instrument at who comes, with no tune in mind. What a horn sends to flight for tens of turns is all within some eleven
+/// squares, soldiers and minotaurs too (`music.c`). The hero does not know which horn, flute or harp it holds. A bugle only `wakes` soldiers. For copies alone.
+pub async fn blow(c: &mut Game, wakes: bool) -> Result<bool, Halt> {
+    let s = &c.state;
+    let plain = [Kind::BUGLE, Kind::WOODEN_FLUTE, Kind::WOODEN_HARP];
+    let bugle = |i: &Item| i.name.contains("bugle");
+    let loud = |i: &Item| plays(i) && (wakes && bugle(i) || !plain.contains(&i.kind) && !bugle(i));
+    let near = s.foes_in(7).min_by_key(|m| m.at.dist(s.hero.at));
+    let dir = near.and_then(|m| s.hero.at.toward(m.at)).unwrap_or(Dir::J);
+    let Some(l) = s.pack.find(loud).and_then(|i| i.letter).filter(|_| !s.view.engulfed) else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    match c.keys(format!("a{l}")).await {
+        Err(Halt::Refused(_)) => return Ok(false),
+        taken => taken?,
+    }
+    for _ in 0..3 {
+        let Some(asked) = c.state.view.prompt.clone() else {
+            break;
+        };
+        let keys = match () {
+            _ if asked.contains("Improvise") => "y".to_owned(),
+            _ if asked.contains("direction") => dir.key().to_string(),
+            _ => r"\e".to_owned(),
+        };
+        c.keys(keys).await?;
+    }
+    Ok(c.state.hero.turn > turn)
 }
 
 /// Zaps a wand at who comes, the `nth` of all it may be good for: most of them it does not know till then. For copies alone.
@@ -197,7 +271,10 @@ pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
         Kind::WAN_CREATE_MONSTER,
     ];
     let good = |i: &&Item| {
-        i.kind.class() == Class::Wand && !idle.contains(&i.kind) && s.granter().is_none_or(|w| w.id != i.id)
+        i.kind.class() == Class::Wand
+            && i.spe != 0
+            && !idle.contains(&i.kind)
+            && s.granter().is_none_or(|w| w.id != i.id)
     };
     let wands: Vec<char> = s.pack.items.iter().filter(good).filter_map(|i| i.letter).collect();
     // A stray blow of force would break the bridge that a tune lets down and shuts.
@@ -218,7 +295,10 @@ pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
         return Ok(false);
     };
     let turn = s.hero.turn;
-    c.keys(format!("z{l}")).await?;
+    match c.keys(format!("z{l}")).await {
+        Err(Halt::Refused(_)) => return Ok(false),
+        zapped => zapped?,
+    }
     if c.state.view.prompt.as_deref().is_some_and(|p| p.contains("direction")) {
         c.keys(dir.key()).await?;
     } else if c.state.view.prompt.is_some() {
@@ -232,14 +312,14 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let held = s.pack.wielded();
     let free = held.is_none_or(|w| !w.cursed()) && !s.hero.polymorphed && !s.view.engulfed;
-    let now = held.map_or(0, |w| blade(s.hero.role, w.kind));
+    let now = held.map_or(0, |w| s.cuts(w));
     if s.martial() && free && now > 0 && s.pressed(6) {
         g.keys("w-").await?;
         return Ok(g.state.pack.wielded().is_none());
     }
     let own = s
         .weapon()
-        .filter(|w| free && blade(s.hero.role, w.kind) > now && s.pressed(6))
+        .filter(|w| free && s.cuts(w) > now && s.pressed(6))
         .and_then(|i| i.letter);
     let Some(l) = own else { return Ok(false) };
     g.keys(format!("w{l}")).await?;

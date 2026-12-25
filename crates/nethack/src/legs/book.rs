@@ -3,7 +3,7 @@
 
 use crate::data::{Kind, Species};
 use crate::fight::duel;
-use crate::geom::{Branch, Place, Spot, Square};
+use crate::geom::{Branch, Dir, Place, Spot, Square};
 use crate::legs::vlad::{DEEPEST, at_stairs, leave_tower};
 use crate::legs::{Holder, pursue, sought};
 use crate::look;
@@ -146,6 +146,9 @@ async fn wake(g: &mut Game) -> Result<(), Halt> {
     // He turns invisible as he comes.
     see(g).await?;
     let drum = |i: &Item| i.kind == Kind::DRUM_OF_EARTHQUAKE && i.spe > 0;
+    if g.state.ruleset.finds_gear && !g.state.pack.all().any(drum) {
+        return kick(g).await;
+    }
     let letter = match g.state.pack.find(drum).and_then(|i| i.letter) {
         Some(l) => l,
         None => take_out(g, drum, 1)
@@ -172,6 +175,22 @@ async fn wake(g: &mut Game) -> Result<(), Halt> {
             land(g).await?;
         }
     }
+    Ok(())
+}
+
+/// Wakes him with nothing to play: a kick is heard as far as a horn, but for a third of the way (`mon.c` `wake_nearby`).
+async fn kick(g: &mut Game) -> Result<(), Halt> {
+    let at = g.state.hero.at;
+    let floor = |q: Square| {
+        g.state
+            .level()
+            .is_some_and(|l| l.terrain(q) == Terrain::Floor && l.trap(q).is_none())
+    };
+    let bare = |(_, q): &(Dir, Square)| floor(*q) && g.state.monster_at(*q).is_none();
+    let dir = at.around().find(bare).map(|(d, _)| d);
+    let dir = dir.ok_or_else(|| Stop::Stuck("a kick for the Wizard to hear".to_owned()))?;
+    g.keys(format!(r"\x04{}\e", dir.key())).await?;
+    g.state.legs.book.drummed = Some(g.state.hero.place);
     Ok(())
 }
 
@@ -210,7 +229,13 @@ fn drum_square(s: &State, wet_too: bool) -> Option<Square> {
     });
     let around = published::places(&fits, "board");
     let him = |q: Square| around.iter().map(|b| b.dist(q)).max();
-    let reach = 2 * ((s.hero.xl.max(1) - 1) / 3 + 1);
+    let drums = s.pack.all().any(|i| i.kind == Kind::DRUM_OF_EARTHQUAKE);
+    let reach = if s.ruleset.finds_gear && !drums {
+        // A kick is heard within the root of 20 squares a level, the straight way.
+        (10 * u32::from(s.hero.xl)).isqrt().saturating_sub(1) as u8
+    } else {
+        2 * ((s.hero.xl.max(1) - 1) / 3 + 1)
+    };
     let boulders = s.boulders();
     let on_foot = s.way(&boulders);
     // A Monk's ring had gone to dust in a shocking sphere. Sent across the lava all the same, it dug nowhere.
