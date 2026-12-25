@@ -1,0 +1,89 @@
+a 80fddf arrow
+b 1cfabb arrow
+c 01b870 arrow
+d 029d7b arrow
+e 036b60 arrow
+f 043e0f arrow
+g 78de30 grass
+h 3ab527 grass
+i 043e0f grass
+j 80fddf earth
+k 8d9ab7 earth
+l c06f32 earth
+m 576282 earth
+n 3ab527 earth
+o 924c27 earth
+p 404d69 earth
+q 653222 earth
+r 065758 earth
+s 28364d earth
+t 037628 earth
+u 542b21 earth
+v 162337 earth
+w 043e0f earth
+x 181222 earth
+
+........................ccc........................
+.......................ccccc.......................
+......................ccabbcc......................
+.....................ccjjbbbcc.....................
+....................cccjbbbbbcc....................
+...................cccjbbbbbbbcc...................
+..................ccbjjbbbbbbbbcc..................
+.................ccbjjbbbbbbbbbbcc.................
+................ccjjabbbbbbbbbbbbcc................
+...............ccjjbbbbbbbbbbbbbbbcc...............
+..............ccjjbbbbbbbbbbbbbbbbbcc..............
+.............ccajbbbbbbbbbbbbbbbbbbbcc.............
+.............cccccccccbbbbbbbccccccccc.............
+.............cccccccccbbbbbbbccccccccc.............
+....................ccbbbbbbbcc....................
+....................ccbbbbbbbcc....................
+....................ccbbbbbbbcc....................
+....................ccabbbbbbcc....................
+....g...............ccabbbbbbcc............g.......
+....gg.g...g.gg.....ccbbbbbbbcc....gg.gg.ggg..gg...
+.ggghggghggghgg.....ccbbbbbbbcc.....ghgfhgghghgghgg
+ggggggggggggghggg...cccbbbbbccc...ghgggggggggggghgg
+gggggggghgghghggg....ccbbbbbcc....ghgggggggggghgggt
+tghhhgghhgghghttkkkksccbbbbbccsskktttghghhghhghhggt
+thtttgttgttthtwrkkkkspcbbbbbccpkkkkwwgttthhwtgtttnt
+.ttiittwttiitttpmmmmspebbbbbepppmkkkttiuuttuittittu
+qiuuuiuuiuuuiwsssmmmspebbbbbepppppssswuuuxxuuiuuuxo
+ouuuouuouooxkkkkxpppvpeccccceppppskkkkpuouuouuqoooo
+llooooolllovkkmmvpppssecccccessmmskkmmpuollooqllloo
+llloolllllosmmmmxvpvvpecccccepsssskmmmpullooolllllq
+llllolllqqovmmmmxpppvpecccccepvppsmmmmsuqqqoollloqq
+lllqqlllqqoqmmmmxpppvpecccccepsppssmmmsqqqqooooooqq
+llqqqlloqooqsppxxsppvpecccccepvppssmmmvqqqqooqooqqq
+uuqqqooollloomkkxssvspedddddepsppvkkmsqqlllloquuuuq
+uuqqqoolllloxmkkvssvvvedddddersssvkkkmqllllloouuqol
+oqqqooollqqoommmxxssspedddddesvvvvkmmmxllllqooouooo
+oooooouqqqqqqpppvvssssedddddepsssxkmmmoolqqqooouuuu
+ooooooooqqqukkppssssssrdddddessspxmmmmxqoqqoooouuuu
+loooooooqqukkkkkspxpssrdddddrssppxmmmmvqqqoooouuuuu
+loooooooqsmkkkkxppvsvvsdddddsvppsvsmppvuqoooouuuuuu
+oouuqoouusmkmmmmxsvvvvveeeeevvsp.vmsssksuooouuuuuuu
+oouuooquusmmmmmmxsvvssseeeeesssv.pmsskkppoouuuuuuuu
+ouuuquuuummmmmmmxv.vssseeeeesssvvpmskkmpsuuuuuuuooo
+uuuuuuuuqsspmmmmxpp.ssseeeeessss.ppssmpssuuuuuullll
+uuuuulllooqvsmmpxpp.sssrrrrrvsss.ppssmpsuuuooqlllll
+uuuullllooousssxsss.ssvrrrrrvvssvppvsssvquoooqlllll
+uuuullllooousssssss.vvvrrrrrvvvs.psskspvuooooqlllll
+quuqllloooousmmkvss.vsssrrrrsssv.sskkkpsuooooqllqqq
+qoooqooqqooupmmp.ss.ssssrrrssss.svkkkkssuooouqooqqq
+ooooqqqqqqqvpmmp.ss.ssssrrrssss.svkpmmpssqquuuqqqqq
+oqoooqqqqquvspmm.vv.ssvvsssvvss.svmmmmsssuuuuuuqqqq
+uuqooooqupkkkspp.vv.vvvvsssvvvv.svmmppspsuuolloqqqq
+qquuoooovkkkkvpp.sss.vvvsssvvvv.vvmmmmsssulllooqqqq
+quuuoooovkkkmvpp.sss.vvvvssvvvv.vvpmmsssulllloooqqq
+quuuuoousmmmmvpp.sss.vvvvvvvvv.sssspmssxllllooooqqq
+ooouqqummssmmvss.vvs.vvvvvvvvv.ssssssvvullloooqqqqq
+ooooqqummpppsxvv.vvv........vv.ssssskkksuooooqquuoo
+ooooqqusmssskkkk.vvv........vv.ssvxkkkkmmsqqqqulllo
+ooouqooupssmkkkk.vvv........vv.ssvkkkmmppsqquuuollq
+oouuqooopsskkkpp.vv............vv.kkmmpppsqquuuqqqq
+ouuuqoooovvkkppp.vv............vv.kpppppssooqoqqqqq
+uuuqqqoooommpppp.vv............vv.mppppssvooooouuqq
+uuooqquoooumpppp.vv............vv.mpppsvuooooouuuuq
+qoooqqquqqvmpppp.vv............vv.mppssuooooouuuuuu

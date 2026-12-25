@@ -1,0 +1,27 @@
+a fded87
+b fdd849
+c f9bf1c
+d efa70a
+e e69705
+f fc2936
+g d48003
+h b30c1a
+i 810512
+j 740411
+
+......a......
+.....acc.....
+....dbcce....
+.ac.ciiic.ac.
+.beciffhicbd.
+..ejffhhije..
+..cjfhhhhje..
+..cjfhhhhje..
+.aajfhhhijaaa
+bagjhhhiijeag
+cegjiiifijeeg
+.bgffhhhhhbg.
+.bgihhhhhjbg.
+.bgbbbbbddbg.
+.bgdeeeeeebg.
+ccg.......ccg
