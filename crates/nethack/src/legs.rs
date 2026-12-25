@@ -64,6 +64,9 @@ pub struct Legs {
     pub vlad: Vlad,
     pub book: Book,
     pub sanctum: Sanctum,
+    /// Till which turn she moves faster for a potion she drank.
+    #[serde(default)]
+    pub hasty: i64,
 }
 
 /// Looks on this level for a relic under any of `names`: where its holder fell, then on what shows a thing of its kind, the
@@ -247,7 +250,7 @@ impl State {
 
     /// Takes up the hunt for a relic, unless it is on already. One that went on for too long starts anew: no point holds what the
     /// hero does, and the line goes on.
-    fn hunts(&mut self, relic: Kind) {
+    pub fn hunts(&mut self, relic: Kind) {
         if self.legs.hunt.is_none_or(|h| h.relic != relic) || self.eluded() {
             self.legs.hunt = Some(Hunt {
                 relic,
@@ -469,7 +472,7 @@ async fn to_stairs(g: &mut Game, holder: Species) -> Result<bool, Halt> {
 
 /// Gives up a relic that no search found. Its seat goes on from a point. One whose hunt took too long may yet be found, and only a
 /// line that no point can replace goes on for it.
-fn lose(g: &mut Game, relic: Kind) -> Halt {
+pub(crate) fn lose(g: &mut Game, relic: Kind) -> Halt {
     let late = g.state.eluded();
     if let Some(h) = g.state.legs.hunt.as_mut().filter(|_| !late) {
         h.lost = true;
@@ -552,6 +555,9 @@ pub struct Quest {
     /// When no zap of polymorph that its copies tried on the nemesis did anything to him.
     #[serde(default)]
     pub withstood: Option<i64>,
+    /// When the nemesis was seen on a level above his own, where the hero then did not find him.
+    #[serde(default)]
+    pub missed: Option<i64>,
     /// When it last found that it could not leap over levels of it.
     #[serde(default)]
     pub grounded: Option<i64>,

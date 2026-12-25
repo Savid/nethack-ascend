@@ -84,6 +84,8 @@ struct Ran {
     fit: bool,
     /// Whether it died soon after. Its worth is then the turns it had left.
     doomed: bool,
+    /// Whether the copy died, soon or later.
+    died: bool,
     /// Whether it came to where no copy may go first, and the game has to.
     first: bool,
 }
@@ -148,6 +150,7 @@ impl Trail {
                 through: false,
                 fit: false,
                 doomed: false,
+                died: false,
                 first: false,
             };
             self.marks.push((turn, ran));
@@ -186,11 +189,13 @@ impl Trail {
         let good = self.marks.iter().filter(|(turn, _)| left(*turn) >= LIVED);
         // Of two alike, the first.
         let good = good.map(|(_, ran)| *ran).rev().max_by_key(|ran| ran.worth);
-        good.or_else(|| {
+        let ran = good.or_else(|| {
             let (turn, ran) = self.marks.first()?;
             let (worth, doomed) = (left(*turn), true);
             Some(Ran { worth, doomed, ..*ran })
-        })
+        })?;
+        let died = died.is_some();
+        Some(Ran { died, ..ran })
     }
 }
 
@@ -261,6 +266,9 @@ fn blanked(before: &State, now: &State) -> bool {
 
 /// The hero's HP in hundredths of the most it had: Death's touch takes the most HP too.
 fn share(before: &State, now: &State) -> i64 {
+    if now.hero.spends_body() {
+        return 100;
+    }
     let most = before.hero.hp_max.max(now.hero.hp_max).max(1);
     i64::from(now.hero.hp) * 100 / i64::from(most)
 }
@@ -335,11 +343,16 @@ where
             g.clock.sleep(SOON).await;
         }
     }
-    let (mut first, from) = (false, g.state.hero.place);
+    let (turn, from) = (g.state.hero.turn, g.state.hero.place);
+    let (vain, mut first) = (g.state.course.vain, false);
+    // Sets of few copies say little of the way.
+    let failed = vain.saturating_add(u8::from(!g.state.course.short));
     match best {
         Some(Ok((ran, mut log))) => {
             log.truncate(ran.steps);
             let same = g.replay(log).await?;
+            let on = ran.through || g.state.hero.place != from || !ran.died && g.state.hero.turn > turn;
+            g.state.course.vain = if on { 0 } else { failed };
             // By the step that no copy may take.
             if same && !g.state.ruleset.wish_fishing && g.state.hero.place != from {
                 return Ok(true);
@@ -349,7 +362,10 @@ where
                 return Ok(same && ran.through);
             }
         }
-        Some(Err(halt)) => return Err(halt),
+        Some(Err(halt)) => {
+            g.state.course.vain = failed;
+            return Err(halt);
+        }
         None => {}
     }
     // With no room for a copy still it is played as it comes.
@@ -396,6 +412,7 @@ where
                 through: true,
                 fit: left >= FLOOR,
                 doomed: false,
+                died: false,
                 first: matches!(end, Err(Halt::Refused(Refusal::Fishes))),
             };
             let ran = match &end {

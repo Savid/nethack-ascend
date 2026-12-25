@@ -16,6 +16,7 @@ mod place;
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
+use nethack::conduct::Conducts;
 use nethack::data::role::Role;
 use nethack::data::{Class, Kind, Species};
 use nethack::geom::{Branch, Place, Square};
@@ -326,6 +327,18 @@ impl Eyes {
                 view.msg
             )))
         }
+    }
+
+    /// The conducts that the game says are kept, which it tells at no game time. None where it waits for something else than a command.
+    pub fn conducts<W: Wire>(play: &mut Play<Term<W>>) -> Option<Conducts> {
+        let term = play.term_mut();
+        if term.view().phase() != Phase::Play {
+            return None;
+        }
+        let mut peek = Peek::new(term);
+        let lines = peek.read(b"#conduct\r");
+        peek.close();
+        Some(Conducts::kept(&lines))
     }
 
     /// Has the next answer tell the whole game again: whoever plays on knows less than was told.

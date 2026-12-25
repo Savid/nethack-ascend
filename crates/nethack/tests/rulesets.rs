@@ -7,7 +7,8 @@ use std::time::Duration;
 use futures::StreamExt;
 use futures::executor::block_on;
 use futures::future::{BoxFuture, FutureExt, ready};
-use nethack::data::{Kind, Species};
+use nethack::conduct::{Conduct, Conducts};
+use nethack::data::{Class, Kind, Species};
 use nethack::geom::{COLS, Square};
 use nethack::guard::{Refusal, fishes};
 use nethack::image::Character;
@@ -201,7 +202,7 @@ fn race(ruleset: &'static Ruleset) -> Race {
         feed: String::new(),
         port: 0,
     };
-    Race::new(image, Character::default(), ruleset)
+    Race::new(image, Character::default(), ruleset, ruleset.conducts)
 }
 
 /// A game played on from a save begins with what was known of it, and is kept before anything is played: a line that fails at once goes
@@ -395,4 +396,83 @@ fn no_copy_tries_the_wand_that_grants() {
     assert!(tries.iter().all(|r| fishes(&g.state, r, place)));
     let dust = Request::keys("E-").json();
     assert!(!fishes(&g.state, &dust, place));
+}
+
+/// Those that a player reads in `#conduct` are kept, and no other. The game leaves out what a stricter one implies.
+#[test]
+fn the_game_says_which_conducts_are_kept() {
+    let kept = |lines: &[&str]| Conducts::kept(&lines.iter().map(|l| (*l).to_owned()).collect::<Vec<_>>());
+    assert_eq!(kept(&[]), Conducts::default());
+    let naked = kept(&[
+        "Voluntary challenges:",
+        " You have been faithfully nudist.",
+        " You have followed a strict vegan diet.",
+        " You have never hit with a wielded weapon.",
+        " You have killed 3 monsters.",
+    ]);
+    let all = [
+        Conduct::Weaponless,
+        Conduct::Nudist,
+        Conduct::Vegan,
+        Conduct::Vegetarian,
+    ];
+    assert_eq!(naked, Conducts::of(&all));
+    assert_eq!(
+        kept(&["You have gone without food."]),
+        Conducts::of(&[Conduct::Foodless, Conduct::Vegan, Conduct::Vegetarian])
+    );
+    assert_eq!(
+        kept(&["You have been vegetarian."]),
+        Conducts::of(&[Conduct::Vegetarian])
+    );
+    // The game shortens "have not".
+    let wished = kept(&["You have attempted 1 wish.", "You haven't wished for any artifacts."]);
+    assert_eq!(wished, Conducts::of(&[Conduct::Artiwishless]));
+    assert_eq!(
+        kept(&["You have attempted 2 wishes (1 for an artifact)."]),
+        Conducts::default()
+    );
+}
+
+/// A hero wishes for nothing that is good only for what she swore off.
+#[test]
+fn a_hero_wishes_for_nothing_she_swore_off() {
+    let wishes = |sworn: &[Conduct]| {
+        let mut s = State {
+            sworn: Conducts::of(sworn),
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max) = (99, 99);
+        s.wants()
+            .map(|w| w.wish)
+            .filter(|w| !s.forswears(w))
+            .collect::<Vec<_>>()
+    };
+    let has = |sworn: &[Conduct], class: Class| wishes(sworn).iter().any(|w| w.kind.class() == class);
+    assert!(has(&[], Class::Armor) && has(&[], Class::Weapon));
+    assert!(!has(&[Conduct::Nudist], Class::Armor) && has(&[Conduct::Nudist], Class::Weapon));
+    assert!(!has(&[Conduct::Weaponless], Class::Weapon) && has(&[Conduct::Weaponless], Class::Armor));
+    assert!(
+        wishes(&[Conduct::Artiwishless, Conduct::Nudist])
+            .iter()
+            .all(|w| w.artifact.is_none())
+    );
+    assert!(
+        wishes(&[Conduct::Genocideless])
+            .iter()
+            .all(|w| w.kind != Kind::SCR_GENOCIDE)
+    );
+}
+
+/// What was sworn is written down with the game, by the names that `--conduct` takes.
+#[test]
+fn a_saved_game_keeps_what_was_sworn() {
+    let sworn = Conducts::read("vegan, nudist").expect("two that there are");
+    assert_eq!(Conducts::read("vegan,hungry"), Err("hungry".to_owned()));
+    let s = State {
+        sworn,
+        ..State::default()
+    };
+    let text = serde_json::to_string(&s).expect("a state");
+    assert_eq!(serde_json::from_str::<State>(&text).expect("the same").sworn, sworn);
 }

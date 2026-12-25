@@ -1136,6 +1136,9 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
             }
             g.keys(format!(r"T{l}\e")).await?;
             g.keys(format!(r"d{l}\e")).await?;
+            if g.state.pack.letter(l).is_some_and(Item::cursed) {
+                continue;
+            }
             if g.state.pack.weight() >= had {
                 return Ok(false);
             }

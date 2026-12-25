@@ -82,18 +82,14 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
     if g.state.view.prompt.is_some() {
         g.keys(r"\e\e").await?;
     }
-    if let Some(artifact) = letter(&g.state, |i| i.artifact == Some(Artifact::Quest) && i.worn.0 == 0) {
+    if let Some(artifact) = letter(&g.state, |i| {
+        i.artifact == Some(Artifact::Quest) && i.worn.0 == 0 && !g.state.guards(i)
+    }) {
         put_away(g, artifact).await?;
     }
-    const DONE: [Kind; 3] = [
-        Kind::SPE_BOOK_OF_THE_DEAD,
-        Kind::CANDELABRUM_OF_INVOCATION,
-        Kind::BELL_OF_OPENING,
-    ];
-    for kind in DONE {
-        if let Some(relic) = letter(&g.state, |i| i.kind == kind) {
-            g.keys(format!("d{relic}")).await?;
-        }
+    let done = g.state.pack.items.iter().filter(|i| g.state.is_done_with(i));
+    for letter in done.filter_map(|i| i.letter).collect::<Vec<_>>() {
+        g.keys(format!("d{letter}")).await?;
     }
     Ok(())
 }

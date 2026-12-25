@@ -8,6 +8,7 @@ use serde::Deserialize;
 
 use keys::{Aim, Command, Verb, commands};
 
+use crate::conduct::Conduct;
 use crate::data::role::Race;
 use crate::data::{Class, Kind as K, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Square};
@@ -97,7 +98,7 @@ impl State {
     /// goes on down to the last before Medusa's for them. One of 128 HP and AC -18 fell to a court on Dlvl 22; until it is
     /// stronger than that the stack buys what it lacks.
     pub fn first_levels(&self) -> i16 {
-        let hardy = self.equipped() && self.hero.hp_max >= 180 && (self.hero.ac <= AC + 4 || self.armor_topped());
+        let hardy = self.equipped() && self.hero.own_hp().1 >= 180 && (self.hero.ac <= AC + 4 || self.armor_topped());
         // She waits on Dlvl 21 at the highest.
         let medusa = self.dungeon.special("medusa").map_or(21, |p| self.dungeon.depth(p));
         if hardy { medusa - 1 } else { 10 }
@@ -264,7 +265,7 @@ pub fn slime_cure(s: &State) -> bool {
 /// Whether a prayer would be answered: no god hears one from Gehennom, and one too soon angers it. On the Planes one is: it
 /// saved four of the wins there, from HP 6 to 32.
 pub fn prayer_heard(s: &State) -> bool {
-    !s.in_gehennom() && !s.hero.favor.angry && s.luck() >= 0 && s.hero.favor.most() <= 200
+    !s.swore(Conduct::Atheist) && !s.in_gehennom() && !s.hero.favor.angry && s.luck() >= 0 && s.hero.favor.most() <= 200
 }
 
 /// A turn spent where the hero stands.
@@ -348,8 +349,9 @@ pub fn descends(s: &State, into: Place) -> Option<Refusal> {
             .join(", ");
         return Some(Refusal::Unstocked { short });
     }
-    // Once there it goes on without them: a Healer lost her cloak, and all forks of her line stood at the top of Vlad's Tower.
-    if into.branch != Branch::Gehennom || s.hero.did(Deed::Gehennom) {
+    // Once there it goes on without them: a Healer lost her cloak, and all forks of her line stood at the top of Vlad's Tower. And
+    // all three are armor.
+    if into.branch != Branch::Gehennom || s.hero.did(Deed::Gehennom) || s.swore(Conduct::Nudist) {
         return None;
     }
     let lacks = [
@@ -419,7 +421,7 @@ fn drinks(s: &State, i: &Item) -> Option<Refusal> {
     let h = &s.hero;
     // A djinni's wish is worth its potion, and the Sanctum asks more HP than a hero has by then.
     let loops = i.djinni();
-    let raises = h.hp_max < crate::kit::HP && !s.in_gehennom() && s.equipped();
+    let raises = s.raises() && !s.in_gehennom();
     let sick = h.is(Conditions::SICK) && s.horn().is_none();
     let climbing = s.pack.relics().amulet;
     let low = h.below(if climbing { 67 } else { 50 }) || s.hurt() || hurt_down(s);
@@ -593,6 +595,9 @@ pub fn kept(s: &State, i: &Item) -> bool {
         [Phase::Stock, Phase::Climb]
             .iter()
             .flat_map(|p| p.list())
+            .chain(s.fasts())
+            .chain(s.instead().0)
+            .chain(s.instead().1)
             .any(|w| w.serves(k))
     };
     // It weighs 100, a tenth of what the hero carries unburdened.
@@ -600,15 +605,10 @@ pub fn kept(s: &State, i: &Item) -> bool {
     // Black mail takes the place of the green once a thief has Excalibur.
     let old = i.kind == K::GREEN_DRAGON_SCALE_MAIL && s.pack.holds(K::BLACK_DRAGON_SCALE_MAIL);
     let listed = !empty && !second && !old && takes(i.kind) || s.is_weapon(i);
-    let lizard = i.kind == K::CORPSE && i.of.is_some_and(|c| c.info().names[0] == "lizard");
-    // Spent on purpose once their legs are done.
-    let done = s.invoked()
-        && matches!(
-            i.kind,
-            K::BELL_OF_OPENING | K::CANDELABRUM_OF_INVOCATION | K::SPE_BOOK_OF_THE_DEAD
-        );
+    let lizard = i.kind == K::CORPSE && i.of.is_some_and(|c| c.info().names[0] == s.unstoner());
     let armed = i.worn.has(Worn::WIELDED) && i.kind.class() == Class::Weapon;
-    !done && (relic || lizard || armed || i.artifact.is_some_and(|a| a != Artifact::Other) || listed)
+    // Spent on purpose once their legs are done.
+    !s.is_done_with(i) && (relic || lizard || armed || i.artifact.is_some_and(|a| a != Artifact::Other) || listed)
 }
 
 fn parts_with(s: &State, i: &Item, verb: Verb, aim: Option<Aim>) -> Option<Refusal> {

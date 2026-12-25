@@ -57,26 +57,41 @@ impl State {
             _ => return None,
         };
         let shut = quest.grounded.is_some_and(|t| self.hero.turn < t + AGAIN);
-        // One for that body, one for the nemesis if he is still to be met, and one to spare.
-        let price = if home { 2 } else { 3 };
+        // One for that body, one for the nemesis if he is still to be met, one to leap out again and one to spare. Who leapt in and cannot
+        // leap out has to look for the stairs up of levels it never saw: Wizards did that for minutes.
+        let above = self.dungeon.level(Place::new(Branch::Quest, place.level - 1)).is_some();
+        let price = if home { 1 + u32::from(above) } else { 4 };
         let paid = self.pack.charges(Kind::WAN_POLYMORPH) >= price || self.hero.form == Some(Form::Tengu);
         // On its way out it lays its mail down for good.
         const SPARE: u32 = 150;
         let light = !home || self.pack.weight() <= self.reads_under() + SPARE;
         let calm = !self.pressed(1) && !self.hero.below(50);
-        let due = self.in_branch(Branch::Quest) && !shut && paid && light && calm && self.bears_back();
+        let due = self.in_branch(Branch::Quest)
+            && !shut
+            && paid
+            && light
+            && calm
+            && self.leaps_left() >= if home { 1 } else { 2 };
         due.then(|| self.dungeon.depth(Place::new(Branch::Quest, to)))
     }
 
-    /// Whether it holds a scroll to leap back out of the Quest by.
+    /// Whether it holds what it takes to leap back out of the Quest.
     pub(super) fn bears_back(&self) -> bool {
-        self.spares_scroll() || self.pair().is_some()
+        self.leaps_left() > 0
     }
 
-    /// Whether it holds more cursed scrolls than its later leaps take.
-    fn spares_scroll(&self) -> bool {
+    /// How often it can leap: by each cursed scroll beyond the two that its later leaps take, and by each pair of the others.
+    fn leaps_left(&self) -> u32 {
+        let plain = |kind| self.pack.sum(|i| i.kind == kind && !i.cursed());
+        let pairs = plain(Kind::SCR_CONFUSE_MONSTER).min(plain(Kind::SCR_TELEPORTATION));
+        self.spare_scrolls() + pairs
+    }
+
+    fn spare_scrolls(&self) -> u32 {
         const LATER: u32 = 2;
-        self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > LATER
+        self.pack
+            .count_of(Kind::SCR_TELEPORTATION, Bless::Cursed)
+            .saturating_sub(LATER)
     }
 
     /// The scroll that confuses it in another body, and the plain one that it reads then.
@@ -103,7 +118,7 @@ impl State {
     /// The one scroll that takes a tengu there: a cursed one, or any while it is confused already. That passes before another body has it.
     fn obeyed(&self) -> Option<char> {
         // In the Quest it reads none that a later leap takes.
-        let kept = self.in_branch(Branch::Quest) && !self.spares_scroll() && !self.hero.is(Conditions::CONFUSED);
+        let kept = self.in_branch(Branch::Quest) && self.spare_scrolls() == 0 && !self.hero.is(Conditions::CONFUSED);
         if kept {
             return None;
         }
