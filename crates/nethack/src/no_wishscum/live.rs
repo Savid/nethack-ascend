@@ -347,12 +347,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             fought => fought,
         };
     }
-    let grew = match wand::grow(g).await {
-        // No copy lived through what a scroll sends in: later, then.
-        Err(Halt::Stopped(Stop::Fight)) => false,
-        grew => grew?,
-    };
-    if grew || past::on(g).await? || castle::storm(g).await? {
+    if wand::wish(g).await? || past::on(g).await? || castle::storm(g).await? {
         return Ok(());
     }
     // It finds nothing with its eyes shut and knows nobody in a dream, and in another body it opens no door and wears nothing.

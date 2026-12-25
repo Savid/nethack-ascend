@@ -1023,16 +1023,15 @@ fn wholesome(s: Species, hero: &State) -> bool {
         || !starves && ["dog", "cat", "kitten"].iter().any(|w| named(w)))
 }
 
-/// Eats what it just killed, or `only` such a corpse. Says whether it ate.
-pub async fn devour(g: &mut Game, only: Option<Species>) -> Result<bool, Halt> {
+/// Eats what it just killed. Says whether it ate.
+async fn devour(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let lies = |at: Square| s.found.things.get(&(at.cell() as u16)) == Some(&Kind::CORPSE.0.into());
-    let fit = |k: Species| only.map_or_else(|| wholesome(k, s), |o| k == o);
     let fresh = s.kills.iter().rev().take(8).find(|k| {
         let near = k.at.place == s.hero.place && k.at.at.dist(s.hero.at) < 14;
         // What dies in a shop is its keeper's.
         let free = !s.level().is_some_and(|l| l.shop(k.at.at)) && !s.in_shop();
-        k.turn + 40 > s.hero.turn && near && free && fit(k.species) && lies(k.at.at)
+        k.turn + 40 > s.hero.turn && near && free && wholesome(k.species, s) && lies(k.at.at)
     });
     let Some((at, name)) = fresh.map(|k| (k.at.at, k.species.info().names[0])) else {
         return Ok(false);
@@ -1135,7 +1134,7 @@ pub async fn feed(g: &mut Game) -> Result<bool, Halt> {
     if !due || s.pressed(2) || s.hero.polymorphed {
         return Ok(false);
     }
-    if devour(g, None).await? {
+    if devour(g).await? {
         return Ok(true);
     }
     if !hungry {

@@ -13,6 +13,7 @@ use super::{brawl, flee, loot};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
 use crate::geom::{Dir, Square};
+use crate::kit::Goal;
 use crate::map::route::{Reach, Way, route};
 use crate::map::{Door, Terrain};
 use crate::moves::{heal, mend, walk, walk_to, walk_until};
@@ -197,7 +198,8 @@ pub async fn storm(g: &mut Game) -> Result<bool, Halt> {
     let Some(castle) = g.state.castle() else {
         return Ok(false);
     };
-    if g.state.granter().is_some() {
+    // Once it was held there is no more to be had here, though it is dust.
+    if g.state.reached.contains(&Goal::Wand) {
         return Ok(false);
     }
     g.state.found.bridge.from.get_or_insert(castle.span.x);
