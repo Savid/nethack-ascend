@@ -19,7 +19,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::{advance, care, strike};
 use crate::scout::{Trail, scout};
-use crate::state::{Form, Item, State};
+use crate::state::{Bless, Form, Item, State};
 use crate::text::{Conditions, Hunger, Load};
 
 const COPIES: usize = 32;
@@ -275,13 +275,20 @@ async fn hop(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     let Some(keys) = zap().or_else(read).filter(|_| free) else {
         return Ok(false);
     };
-    let from = s.hero.at;
+    let scroll = keys.strip_prefix('r').and_then(|l| l.chars().next());
+    let (from, place) = (s.hero.at, s.hero.place);
     let set = g.copies(COPIES, "a hop", move |i, c| {
         let keys = keys.clone();
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
-            c.keys(keys).await?;
+            match c.keys(keys).await {
+                Err(Halt::Refused(Refusal::Fishes)) => return Ok(true),
+                hopped => hopped?,
+            }
+            if c.state.hero.place != place {
+                return Ok(true);
+            }
             if c.state.hero.at.dist(from) < 2 {
                 return Err(Stop::Stuck("a hop".to_owned()).into());
             }
@@ -295,22 +302,37 @@ async fn hop(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
                 })
                 .await?;
             }
-            Ok(())
+            Ok(false)
         })
     });
-    let judge = move |t: &Tried<()>| {
+    // Off the level takes a scroll that is cursed: a Knight in the Valley read hers, and was thrown out of Gehennom 109 times.
+    let mut leaves = false;
+    let judge = |t: &Tried<bool>| {
         let seen = t.state.level().map_or(0, |l| l.known().count()) as i64;
         let found = ways(&t.state, aim)
             .first()
             .map_or(0, |w| 2000 - i64::from(far(&t.state, *w)));
         let hp = 10 * i64::from(t.state.hero.hp) / i64::from(t.state.hero.hp_max.max(1));
         match t.out {
-            Ok(()) if !t.died() => Verdict::Worth(seen + found + 20 * hp),
+            Ok(false) if !t.died() => Verdict::Worth(seen + found + 20 * hp),
+            Ok(true) => {
+                leaves = true;
+                Verdict::Never
+            }
             _ => Verdict::Never,
         }
     };
     let best = set.best(judge).await;
     g.hear();
+    if leaves && let Some(l) = scroll {
+        tracing::info!(scroll = %l, "a scroll that leaves the level is cursed");
+        g.state.pack.learn(|i| {
+            if i.letter == Some(l) {
+                i.bless = Bless::Cursed;
+            }
+        });
+        return Ok(true);
+    }
     let Some(best) = best else { return Ok(false) };
     g.replay(best.log).await?;
     tracing::info!(copy = best.index, at = ?g.state.hero.at, way = ?ways(&g.state, aim).first(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a hop");
