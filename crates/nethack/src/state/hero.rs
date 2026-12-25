@@ -170,14 +170,14 @@ impl Form {
         }
     }
 
-    /// How the status line begins to call it.
-    pub fn title(self) -> &'static str {
+    /// How the status line begins to call it, or one much like it.
+    pub fn titles(self) -> &'static [&'static str] {
         match self {
-            Form::Lich => " the Arch-lich",
-            Form::Vampire => " the Vampire L",
-            Form::Flayer => " the Master M",
-            Form::Xorn => " the Xorn",
-            Form::Worm => " the Purple W",
+            Form::Lich => &[" the Arch-lich", " the Master L", " the Demilich"],
+            Form::Vampire => &[" the Vampire"],
+            Form::Flayer => &[" the Master M", " the Mind F"],
+            Form::Xorn => &[" the Xorn"],
+            Form::Worm => &[" the Purple W"],
         }
     }
 }

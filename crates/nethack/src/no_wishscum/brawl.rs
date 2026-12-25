@@ -6,10 +6,11 @@ use std::time::Duration;
 use super::{castle, flee, loot, shots};
 use crate::copies::{Tried, Verdict};
 use crate::geom::{Branch, Dir, Place, Square};
-use crate::map::Terrain;
-use crate::moves::heal;
+use crate::map::{Level, Terrain};
+use crate::moves::{climb, heal};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
+use crate::proto::reply::Monster;
 use crate::state::State;
 use crate::text::Conditions;
 
@@ -26,11 +27,34 @@ impl State {
         let kills = self.kills.len().saturating_sub(from.kills.len()) as i64;
         let worn = |s: &State| 110 * i64::from(10 - s.hero.ac);
         let ill = h.polymorphed || h.is(Conditions::DEADLY) || h.is(Conditions::HELD) || h.is(Conditions::BLIND);
+        // Another body ends either, and little else does: one that Juiblex has swallowed is dead in some turns.
+        let lost = h.is(Conditions(Conditions::SICK.0 | Conditions::SLIMED.0)) && self.shifter().is_none();
+        // A lich burns slowly there, and fought on till it went under.
+        let lost = lost || self.in_lava();
         let raised = 400 * i64::from(h.xl) - 400 * i64::from(from.hero.xl);
-        hp + 80 * kills + raised + worn(self) + 40 * self.edge() - self.risk() + if self.shut_out() { 100 } else { 0 }
+        // What a thief takes counts as much as what it wears.
+        let kept = 110 * (self.wardrobe() - from.wardrobe()).min(0) + (self.gear() - from.gear()).min(0);
+        // A were's bite turns it into a beast, whose load would crush it, and which wears nothing.
+        let bitten = 1500 * i64::from(h.lycanthrope && !from.hero.lycanthrope);
+        let welds = |s: &State| s.pack.wielded().is_some_and(|w| w.cursed());
+        let welded = 400 * i64::from(welds(self) && !welds(from));
+        // One that breaks off beside its foe has only put the fight off.
+        let brief = h.turn - from.hero.turn < TURNS / 2 && kills == 0 && self.pressed(1) && h.place == from.hero.place;
+        // Who goes up the stairs from the same foe over and over starves on them.
+        let again = from.found.fled > 0 && from.hero.turn < from.found.fled + 200;
+        let fled = kills == 0 && h.place != from.hero.place && again;
+        hp + kept - bitten - welded - if brief { 250 } else { 0 } - if fled { 300 } else { 0 }
+            + 80 * kills
+            + raised
+            + worn(self)
+            + 40 * self.edge()
+            - self.risk()
+            + if self.shut_out() { 100 } else { 0 }
             - self.wronged(from)
             - if hp < 250 { 400 } else { 0 }
             - if ill { 200 } else { 0 }
+            - if self.petrifies(1) { 300 } else { 0 }
+            - if lost { 4000 } else { 0 }
     }
 }
 
@@ -44,6 +68,20 @@ impl State {
         let path = crate::map::route::route(self.level()?, self.hero.at, at, &self.way(&avoid))?;
         let (dir, first) = *path.first()?;
         self.monster_at(first).is_none().then_some(dir)
+    }
+
+    /// The step away from a cockatrice beside it, which is half as fast.
+    fn off(&self) -> Option<Dir> {
+        let level = self.level()?;
+        let from = self.foes_in(1).find(|m| m.stones())?.at;
+        let boulders = self.boulders();
+        let free = |at: Square| {
+            let plain = level.terrain(at) == Terrain::Floor && level.trap(at).is_none() && !boulders.contains(&at);
+            plain && self.monster_at(at).is_none() && at.dist(from) > 1
+        };
+        let steps = self.hero.at.around().filter(|(_, q)| free(*q));
+        let room = |at: Square| at.around().filter(|(_, q)| level.open(*q)).count();
+        steps.max_by_key(|(_, q)| room(*q)).map(|(d, _)| d)
     }
 
     /// The step to where fewer can stand beside it.
@@ -70,7 +108,12 @@ impl State {
 pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let from = g.state.clone();
     // One that is all but won asks for few.
-    let count = if from.risk() < 60 { COPIES / 4 } else { COPIES };
+    let costly = from.danger_beside() || from.foes_in(5).any(Monster::steals);
+    let count = if from.risk() < 60 && !costly {
+        COPIES / 4
+    } else {
+        COPIES
+    };
     let set = g.copies(count, "a brawl", |i, c| {
         Box::pin(async move {
             c.copy = true;
@@ -95,6 +138,9 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let killed = g.state.kills.len().saturating_sub(from.kills.len());
     if turns == 0 && killed == 0 {
         return Ok(false);
+    }
+    if killed == 0 && g.state.hero.place != from.hero.place {
+        g.state.found.fled = g.state.hero.turn;
     }
     tracing::info!(worth, turns, killed, copy, hp = g.state.hero.hp, foes = %g.state.about(), "a brawl");
     tracing::debug!(?log, held = ?g.state.pack.wielded().map(|w| w.name.clone()), said = ?g.state.view.messages, "blows");
@@ -143,6 +189,16 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
         }
         if c.state.view.engulfed {
             c.keys("FjFj").await?;
+            continue;
+        }
+        if climb(c).await? {
+            continue;
+        }
+        // Three steps from it are three turns in which it does nothing.
+        if index % 4 == 1
+            && let Some(dir) = c.state.off()
+        {
+            c.keys(dir.key()).await?;
             continue;
         }
         if c.state.hero.below(60) && index % 4 < 2 && shots::mend(c).await? {
@@ -222,7 +278,10 @@ pub async fn out(g: &mut Game) -> Result<(), Halt> {
         let kills = g.state.kills.len();
         if !loot::beg(g).await? && !on(g).await? {
             // No copy may look at the level below first, but where all of them died it is the better one.
-            let down = g.state.level().is_some_and(|l| l.digs_down()) && !g.state.view.engulfed;
+            // What lava is beside a hole runs into it.
+            let at = g.state.hero.at;
+            let dry = |l: &Level| l.digs_down() && !at.around().any(|(_, q)| l.terrain(q) == Terrain::Lava);
+            let down = g.state.level().is_some_and(dry) && !g.state.view.engulfed;
             if let Some(l) = g
                 .state
                 .digger()

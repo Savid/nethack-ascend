@@ -61,11 +61,14 @@ pub async fn through(g: &mut Game) -> Result<Ended, Halt> {
         })
     });
     let place = g.state.hero.place;
-    let judge = |t: &Tried<Ended>| match t.out {
-        Err(Halt::Refused(Refusal::Fishes)) if !t.state.hero.below(20) => Verdict::Take,
-        Ok(Ended::Through) => Verdict::Take,
-        Ok(Ended::Hard) => Verdict::Worth(1),
-        _ => Verdict::Never,
+    let judge = |t: &Tried<Ended>| {
+        tracing::debug!(copy = t.index, out = ?t.out, steps = t.log.len(), turn = t.state.hero.turn, hp = t.state.hero.hp, at = ?t.state.hero.at, said = ?t.state.view.messages.last(), about = %t.state.about(), "a delve");
+        match t.out {
+            Err(Halt::Refused(Refusal::Fishes)) if !t.state.hero.below(20) => Verdict::Take,
+            Ok(Ended::Through) => Verdict::Take,
+            Ok(Ended::Hard) => Verdict::Worth(1),
+            _ => Verdict::Never,
+        }
     };
     let Some(best) = set.within(LONGEST).best(judge).await else {
         return Ok(Ended::Not);
@@ -94,7 +97,7 @@ pub async fn through(g: &mut Game) -> Result<Ended, Halt> {
 /// The keys of a dig: a wand takes one turn for what takes a pick-axe many.
 fn digs(s: &State) -> Result<String, Halt> {
     let wand = s.pack.find(|i| i.kind == Kind::WAN_DIGGING && i.spe > 0);
-    let pick = s.pack.find(|i| i.kind.digs() && !i.cursed());
+    let pick = s.pack.find(|i| s.digs_with(i));
     match (wand.and_then(|i| i.letter), pick.and_then(|i| i.letter)) {
         (Some(w), _) => Ok(format!("z{w}>")),
         (None, Some(p)) => Ok(format!("a{p}>")),

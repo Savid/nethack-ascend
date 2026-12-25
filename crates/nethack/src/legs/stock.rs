@@ -36,7 +36,7 @@ pub const ASKS: &str = "For what do you wish";
 
 /// What digs through a floor: a tool, and what it is used with.
 fn digger(s: &State) -> Option<String> {
-    let pick = s.pack.find(|i| i.kind.digs() && !i.cursed()).and_then(|i| i.letter);
+    let pick = s.pack.find(|i| s.digs_with(i)).and_then(|i| i.letter);
     let wand = s
         .pack
         .find(|i| i.kind == Kind::WAN_DIGGING && i.spe > 0)
@@ -497,6 +497,12 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         "a floor to dig",
     )
     .await?;
+    // In the dark it sees the lava beside that square only from there.
+    let at = g.state.hero.at;
+    let lava = |l: &Level| at.around().any(|(_, q)| l.terrain(q) == Terrain::Lava);
+    if g.state.hero.place == from && g.state.level().is_some_and(lava) {
+        return Box::pin(dig(g)).await;
+    }
     // Afloat she reaches no ground: a Healer dug on so for 280 turns, on Dlvl 1 and 2.
     land(g).await?;
     if g.state.pack.find(|i| i.kind.digs()).is_none() {

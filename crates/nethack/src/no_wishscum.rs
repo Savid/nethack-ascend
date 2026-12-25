@@ -8,6 +8,7 @@ pub mod brawl;
 pub mod castle;
 pub mod delve;
 pub mod flee;
+pub mod jump;
 pub mod live;
 pub mod loot;
 pub mod past;
@@ -26,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use crate::call::{Decision, Move, Why};
 use crate::data::{Kind, Species};
 use crate::geom::{Place, Spot, Square};
-use crate::kit::{Goal, Wish, XL};
+use crate::kit::{Goal, Wish};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::seen::Run;
@@ -92,6 +93,12 @@ pub struct Notes {
     /// The chests of Vlad's floor it has been to.
     #[serde(default)]
     pub niches: Vec<Square>,
+    /// How many rings it held when no copy could make the one it wants of them.
+    #[serde(default)]
+    pub forged: usize,
+    /// It has zapped the wand of wishing.
+    #[serde(default)]
+    pub wished: bool,
     /// Its wand of wishing grants no more.
     #[serde(default)]
     pub spent: bool,
@@ -107,6 +114,9 @@ pub struct Notes {
     /// When it last waited in vain for one near it to come.
     #[serde(skip)]
     pub waited: i64,
+    /// The turn it last left a fight by the stairs with nobody killed.
+    #[serde(default)]
+    pub fled: i64,
     /// How many turns the ground about each square was searched in vain, in the game and its copies.
     #[serde(skip)]
     pub searched: Vec<u8>,
@@ -211,9 +221,9 @@ impl Notes {
 }
 
 impl State {
-    /// Whether it is done with what is its own: strong, and with what the Castle holds.
+    /// Whether it has made what wishes the Castle's wand grants, whatever its level: in another body it grows on the way.
     pub fn grown_up(&self) -> bool {
-        [Goal::Wand, Goal::Xl].iter().all(|g| self.reached.contains(g))
+        self.reached.contains(&Goal::Wand) && !self.grants()
     }
 
     /// Whether it holds a wand that may grant a wish yet.
@@ -266,7 +276,8 @@ pub fn has_wand(s: &State) -> bool {
 }
 
 pub fn rank(s: &State) -> Vec<i64> {
-    vec![s.reached.len() as i64, s.grown() / 20 + s.on_way()]
+    let armor = i64::from((10 - s.hero.ac).clamp(0, 20));
+    vec![s.reached.len() as i64, s.grown() / 20 + s.on_way() + armor]
 }
 
 /// What it asks for if a wish is granted.
@@ -275,13 +286,17 @@ pub fn wish(s: &State) -> Option<Wish> {
     const CANDLES: Wish = Wish::stack(7, Bless::Blessed, Kind::WAX_CANDLE);
     const CONTROL: Wish = Wish::blessed(Kind::RIN_POLYMORPH_CONTROL);
     const SHIFTER: Wish = Wish::blessed(Kind::WAN_POLYMORPH);
+    const JUMPS: Wish = Wish::stack(2, Bless::Cursed, Kind::SCR_TELEPORTATION);
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
     Some(match () {
-        _ if s.hero.xl < XL => wand::WRAITHS,
-        // Another body takes a wand and a ring. Candles for the ritual lie in Vlad's Tower.
-        _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
         // The Amulet grants one more, and the way up with it wears out a body every few levels.
-        _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 || s.invoked() => SHIFTER,
+        _ if s.invoked() => SHIFTER,
+        // The wand alone is a body at once, for a hero with soldiers about it, and may make the ring that chooses one.
+        _ if !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
+        // The Quest's Bell is still to be had, above Medusa's level.
+        _ if s.strands() && s.pack.count(Kind::SCR_TELEPORTATION) == 0 => JUMPS,
+        _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 => SHIFTER,
+        _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
         // What the deep casts at a hero kills one that does not resist it.
         _ if !s.has(Prop::MagicResistance) => ARMOR,
         _ if !s.candled() => CANDLES,

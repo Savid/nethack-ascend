@@ -1,33 +1,44 @@
+<!-- Written by scripts/rounds out of docs/rounds/*.toml. -->
 # Rounds
 
-How the rules get better: whole games are played till some get stuck, the cause that costs the most games is fixed, the fix is tried on
-saved moments of other games stuck in the same way (`scripts/play-on`), and then on fresh games beside the version without it. Each round
-has a line here from before its first game, and keeps it if it comes to nothing.
+**How good can a hero get at NetHack? Change one thing in the rules, play many games, keep the change if it helps, and go again.** That is called
+hill climbing: each round tries a step, and takes it only if it leads up. Rounds that came to nothing stay in the log.
 
-A replay win is one of 20 tries from a saved moment, of the old version and of the new one. The time is the average of the games won, on 4
-CPUs.
+There are three hills, because there are three rulesets: ways to play that allow the hero less and less.
 
 ## any%
 
-| Round | Date | What was tried | Old | New | Replay wins | Fresh games won | Time | Kept |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 2026-12-24 | a hero at a fountain steps aside to write only where nothing lies: a trap under it made all copies play the same dice | f3814ff | f3814ff and the fix | 3, 19 | 256, 260 of 260 | 24.0 s, 22.5 s | yes |
-| 2 | 2026-12-24 | a hero who breathes no water steps into the portal of the Plane of Water without being asked: she stood beside it and never said yes | e45764e | e45764e and the fix | 7, 17 and 4, 20 | 258, 259 of 260 | 21.2 s, 22.4 s | yes, as an exception |
+The hero may try anything, in thousands of copies of the game, and wishes for the best gear there is. Nearly every hero wins, so each round looks for a rare place where some get stuck, and frees them.
 
-Before the first round, 528 recorded games of many older versions were searched for two places where heroes got stuck. The magic portal out of
-the Quest failed in 10 of them. In 32 there was no way to the Quest's leader, and 7 of those were lost.
+<picture>
+<source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="rounds/charts/any-dark-phone.svg">
+<source media="(max-width: 600px)" srcset="rounds/charts/any-light-phone.svg">
+<source media="(prefers-color-scheme: dark)" srcset="rounds/charts/any-dark.svg">
+<img src="rounds/charts/any-light.svg" width="100%" alt="259 of 260 games won. Now for the few who get stuck. Round 1, write where nothing lies: tries won from a saved moment went from 3 of 20 to 19 of 20, fresh games won from 256 of 260 to 260 of 260, kept. Round 2, step into the water&#x27;s portal: tries won from a saved moment went from 7 of 20 to 17 of 20 and 4 of 20 to 20 of 20, fresh games won from 258 of 260 to 259 of 260, kept, as an exception. Round 3, go back to a better save: playing now.">
+</picture>
 
-Round 1: all of the first 260 games were won, seven of them in more than a minute. The two that lost the most time stood at a fountain on Dlvl
-2. The replay was of the second of them, whose map had been seen before the fix was written. None of the four fresh games that the old version
-lost was stuck at a fountain, so it is the replay that shows what the fix is good for, and the fresh games only that it does no harm. On the
-rules of 6405704 the replay came to 5 and 19.
+[The numbers, and what was tried](rounds/any.md)
 
-Round 2: **the fix missed the limit on time and went in as an exception.** Wins may not get 5% slower on average, which was set before the
-games, and they got 5.4% slower: a difference that chance alone makes about once in 30. It was let in because the replays are clear. They were
-of two games that nobody had looked at before the fix was written: from the climb before the Plane of Water 7 of 20 tries were won before and
-17 with it, and from the plane itself 4 and 20.
+## No wishscum
 
-After 65 fresh games of each version wins were 6.8% slower, too few games to tell, so 195 more of each were played, which was settled before
-they were. With the lost games counted at their five minutes both versions average 23.5 s. One of the two games that the old version lost stood
-on the Plane of Water for 271 s, and the one that the new version lost never came there. Why wins were slower is not known: the changed line
-is used on that plane alone.
+Copies again, but the hero may not fish for wishes, and has to live off what the dungeon holds. No hero has won this way yet, so what counts is how far they get.
+
+<picture>
+<source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="rounds/charts/no-wishscum-dark-phone.svg">
+<source media="(max-width: 600px)" srcset="rounds/charts/no-wishscum-light-phone.svg">
+<source media="(prefers-color-scheme: dark)" srcset="rounds/charts/no-wishscum-dark.svg">
+<img src="rounds/charts/no-wishscum-light.svg" width="100%" alt="Furthest yet: the Bell. No hero has won yet. Version 002aef9, 23 heroes, and how many got how far: hero level 10 17, hero level 14 7, 20 floors down 3. Version 58dcb46, 11 heroes, and how many got how far: hero level 10 7, hero level 14 4, 20 floors down 2, past Medusa 1, at the Castle 1. Version 1265130, 22 heroes, and how many got how far: hero level 10 16, hero level 14 10, 20 floors down 6, past Medusa 1. Version fb39376, 17 heroes, and how many got how far: hero level 10 15, hero level 14 7, 20 floors down 9, past Medusa 5, at the Castle 5, wand of wishing 3. Version 4351305, 7 heroes, and how many got how far: hero level 10 7, hero level 14 3, 20 floors down 3, past Medusa 1, at the Castle 1, wand of wishing 1. Version 00e1d17, 6 heroes, and how many got how far: hero level 10 4, hero level 14 2, 20 floors down 3, past Medusa 2, at the Castle 1, wand of wishing 1. Version e22b359, 11 heroes, and how many got how far: hero level 10 11, hero level 14 4, 20 floors down 8, past Medusa 2, at the Castle 2, wand of wishing 1, the Bell 1.">
+</picture>
+
+[The numbers, and what was tried](rounds/no-wishscum.md)
+
+## One life
+
+No copies, no saves and no second chance, as people play it. No hero has won this way yet, and no round has been played for it here.
+
+<picture>
+<source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="rounds/charts/one-life-dark-phone.svg">
+<source media="(max-width: 600px)" srcset="rounds/charts/one-life-light-phone.svg">
+<source media="(prefers-color-scheme: dark)" srcset="rounds/charts/one-life-dark.svg">
+<img src="rounds/charts/one-life-light.svg" width="100%" alt="No round played yet. This hill is still ahead.">
+</picture>

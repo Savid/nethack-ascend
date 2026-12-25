@@ -26,7 +26,8 @@ impl State {
         // out of again.
         let line = |from: usize| format!(r"E-n {}\r\e", ":".repeat(LINE.min(n - from)));
         let lines: String = (0..n).step_by(LINE).map(line).collect();
-        if self.bare(self.hero.at) {
+        // Over what is burned into the floor no dust takes a letter: every copy made on the Castle's chest had the same dice.
+        if self.bare(self.hero.at) && !self.here("burned into") {
             return Some(lines);
         }
         let boulders = self.boulders();

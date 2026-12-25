@@ -2,7 +2,7 @@
 //! dust.
 
 use super::loot::plays;
-use crate::data::{Class, Kind, Species};
+use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::guard::prayer_heard;
 use crate::map::route::route;
@@ -49,6 +49,11 @@ impl State {
     /// Whether something strikes it that it does not see. A search shows where that stands.
     pub fn beset(&self) -> bool {
         self.hero.struck.is_some_and(|t| self.hero.turn <= t + 2) && !self.pressed(2)
+    }
+
+    /// Whether one is near whose touch and hiss turn to stone.
+    pub fn petrifies(&self, r: u8) -> bool {
+        self.foes_in(r).any(|m| m.stones())
     }
 
     fn loses(&self) -> bool {
@@ -271,10 +276,13 @@ pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
         Kind::WAN_OPENING,
         Kind::WAN_CREATE_MONSTER,
     ];
+    // Its charges are the bodies the hero goes on in, and what it hits here comes back as a dragon as well as a newt.
+    let own = s.shifter();
     let good = |i: &&Item| {
         i.kind.class() == Class::Wand
-            && i.spe != 0
             && !idle.contains(&i.kind)
+            && i.letter != own
+            && i.spe != 0
             && s.granter().is_none_or(|w| w.id != i.id)
     };
     let of = |fit: &dyn Fn(&Item) -> bool| {
@@ -313,6 +321,22 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     let held = s.pack.wielded();
     let free = held.is_none_or(|w| !w.cursed()) && !s.hero.polymorphed && !s.view.engulfed;
     let now = held.map_or(0, |w| s.cuts(w));
+    // Nobody strikes a cockatrice with a bare hand, and heroes with nothing in theirs stood beside one till they were stone. Anything
+    // will do.
+    if s.petrifies(3) && s.pack.armor(Slot::Gloves).is_none() {
+        let any = s
+            .pack
+            .items
+            .iter()
+            .filter(|i| !i.on() && i.letter.is_some() && !i.name.contains("unpaid"));
+        let any = any.filter(|i| matches!(i.kind.class(), Class::Weapon | Class::Tool | Class::Wand));
+        let best = any.max_by_key(|i| (s.cuts(i), i.kind.class() == Class::Weapon, i.weight()));
+        let Some(l) = best.and_then(|i| i.letter).filter(|_| free && held.is_none()) else {
+            return Ok(false);
+        };
+        g.keys(format!("w{l}")).await?;
+        return Ok(g.state.pack.wielded().is_some());
+    }
     if s.martial() && free && now > 0 && s.pressed(6) {
         g.keys("w-").await?;
         return Ok(g.state.pack.wielded().is_none());
