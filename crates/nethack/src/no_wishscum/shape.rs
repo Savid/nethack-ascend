@@ -23,6 +23,11 @@ impl State {
         let steers = self.pack.ring(Kind::RIN_POLYMORPH_CONTROL);
         self.pack.find(wand).filter(|_| steers).and_then(|i| i.letter)
     }
+
+    /// Whether it goes through rock, where few come after it: it leaves what stands beside it and fights nothing.
+    pub fn burrows(&self) -> bool {
+        self.hero.form == Some(Form::Xorn)
+    }
 }
 
 /// Sees to the body it goes through Gehennom in, once it is in need of it. Says whether it changed.
