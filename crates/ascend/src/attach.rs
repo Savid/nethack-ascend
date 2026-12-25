@@ -2,7 +2,7 @@
 
 use std::ffi::OsString;
 use std::fs::{DirEntry, File, OpenOptions};
-use std::io::{Error, Result};
+use std::io::{Error, ErrorKind, Result};
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -105,7 +105,11 @@ pub fn erase(play: &Path, gone: impl Fn(i32) -> bool) -> Result<()> {
             && let Some(pid) = first.first_chunk().map(|p| i32::from_ne_bytes(*p)).filter(|p| gone(*p))
         {
             for file in locks(play, pid)? {
-                std::fs::remove_file(play.join(file))?;
+                match std::fs::remove_file(play.join(file)) {
+                    // Another ascend was faster.
+                    Err(e) if e.kind() == ErrorKind::NotFound => {}
+                    done => done?,
+                }
             }
         }
     }
@@ -267,8 +271,13 @@ impl Attached {
                 Some(libc::ESRCH) => "something ended the copy that won".to_owned(),
                 _ => e.to_string(),
             };
+            // `InvalidData` is of one whose memory is the winner's in part.
+            let now = match e.kind() {
+                ErrorKind::InvalidData => "It is broken now",
+                _ => "It goes on as it was",
+            };
             Error::other(format!(
-                "it was won, and your game could not be made the winner: {why}. It goes on as it was"
+                "it was won, and your game could not be made the winner: {why}. {now}"
             ))
         })
     }
