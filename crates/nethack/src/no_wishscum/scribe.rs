@@ -1115,8 +1115,9 @@ async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
             said(c, "A map coalesces in your mind")
         }
         Kind::SCR_GENOCIDE => {
-            c.keys(format!("r{l}")).await?;
-            c.state.view.prompt.as_deref().is_some_and(|p| p.contains("genocide"))
+            // One of cursed paper sends in more of them, and asks the same.
+            ink::wipe(c, l).await?;
+            c.state.hero.genocided.contains(&Species::MINOTAUR)
         }
         _ => {
             c.keys(format!("q{l}")).await?;
