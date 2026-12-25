@@ -17,10 +17,10 @@ INKS = {
 SIZE, LETTER, LINE, BAR = 17, 10.2, 23, 46  # the letters of a chart, how wide one is, a line of them, and the window's bar
 FACES = ''.join(f'@font-face{{font-family:T;font-weight:{weight};src:url(data:font/woff2;base64,{base64.b64encode((DOCS / name).read_bytes()).decode()})}}'
                 for weight, name in ((400, 'mono.woff2'), (700, 'mono-bold.woff2')))
-# Nothing is hidden or out of its place at any moment, for some pages show a picture as it is before it begins to move.
-STYLE = '''text{white-space:pre;stroke-width:4px;paint-order:stroke;stroke-linejoin:round}.b{font-weight:700}@media(prefers-reduced-motion:no-preference){.r{animation:r .5s both}.p{animation:p 1.6s steps(1) infinite}}
-@keyframes r{from{opacity:.3}}@keyframes p{50%{opacity:.35}}'''
-NBSP = '\xa0'  # where words under a cell are not to be broken
+# Dashes run up a slope for a while. The numbers are right and easy to read at any moment, for a picture that isn't on the screen yet stands still.
+STYLE = '''text{white-space:pre;stroke-width:4px;paint-order:stroke;stroke-linejoin:round}.b{font-weight:700}@media(prefers-reduced-motion:no-preference){.r{animation:r 1s linear 5}.p{animation:p 1.6s steps(1) infinite}}
+@keyframes r{from{stroke-dashoffset:24px}}@keyframes p{50%{opacity:.35}}'''
+NBSP = '\xa0'  # where a line is not to be broken
 num = lambda v: f'{v:.1f}'.removesuffix('.0')
 
 
@@ -39,11 +39,6 @@ def say(x, y, text, ink='text', at='start', bold=False, size=SIZE):
 
 def line(path, ink, wide=1.5, more=''):
     return f'<path d="{path}" fill="none" stroke="{ink}" stroke-width="{num(wide)}" {more}/>'
-
-
-def rise(i, parts):
-    """Parts that light up after the i before them."""
-    return f'<g class="r" style="animation-delay:{i * 0.07:.2f}s">{"".join(parts)}</g>'
 
 
 def below(cells, wide):
@@ -72,7 +67,7 @@ def rows(cells, wide, left, most):
 def slopes(cells, wide, most):
     """How many of the tries were won before and after, from none at the foot to all at the top."""
     now, cells = [one['now'] for one in cells if 'now' in one], [one for one in cells if 'now' not in one]
-    out, y, left, high, shown = [], 34, 64, 230, 0
+    out, y, left, high = [], 34, 64, 230
     if not cells:
         return waiting(now, 0, wide)
     lines, cell = rows(cells, wide, left, most)
@@ -96,13 +91,12 @@ def slopes(cells, wide, most):
                 a, b = x + 26 + j * room, x + 8 + (j + 1) * room - 66
                 (won, of, low), (won2, of2, top) = share(old), share(new)
                 parts += [f'<path d="M{num(a)} {num(level(low))}L{num(b)} {num(level(top))}V{num(foot)}H{num(a)}z" fill="url(#{ink})"/>',
-                          line(f'M{num(a)} {num(level(low))}L{num(b)} {num(level(top))}', ink, 3, 'stroke-dasharray="7 5"'),
+                          line(f'M{num(a)} {num(level(low))}L{num(b)} {num(level(top))}', ink, 3, 'stroke-dasharray="7 5" class="r"'),
                           f'<circle cx="{num(a)}" cy="{num(level(low))}" r="5.5" fill="ground" stroke="{ink}" stroke-width="2.5"/>',
                           f'<circle cx="{num(b)}" cy="{num(level(top))}" r="6.5" fill="{ink}"/>',
                           say(a, level(low) + 25, old, ink, 'middle'), say(b + 11, level(top) + (18 if 'fresh' in one else 6), new, ink, bold=True)]
             parts += [say(x + 8, foot + 52 + n * LINE, *word[:2], bold=word[2]) for n, word in enumerate(words[i])]
-            out.append(rise(4 * shown, parts))
-            shown += 1
+            out += parts
         y = foot + 52 + max(map(len, words)) * LINE + 34
     more, y = waiting(now, y - 20, wide) if now else ([], y - 34)
     return out + more, y
@@ -113,7 +107,7 @@ def hills(points, versions, wide, most):
     now, versions = [f'{one["short"]} ({one["name"]})' for one in versions if 'heroes' not in one], [one for one in versions if 'heroes' in one]
     if not versions:
         return waiting(now, 0, wide)
-    out, y, left, step, shown, best = [], 24, 174, 27, 0, 0
+    out, y, left, step, best = [], 24, 174, 27, 0
     lines, cell = rows(versions, wide, left, most)
     unit = min(9, (cell - 62) / max(one['heroes'] for one in versions))
     for row in lines:
@@ -132,11 +126,10 @@ def hills(points, versions, wide, most):
                 if count:
                     a, level, ink = middle - count * unit / 2, foot - n * step, 'hero' if n == far else 'copy'
                     dash = f'stroke-dasharray="{unit * 0.74:.2f} {unit * 0.26:.2f}"'
-                    before.append(rise(4 * shown + 1.5 * n, [line(f'M{num(a)} {num(level - 12.5)}h{num(count * unit - unit * 0.26)}', ink, step - 3, dash),
-                                                             say(middle + count * unit / 2 + 5, level - 6, str(count), ink, bold=n == far)]))
-            before.append(rise(4 * shown + 1.5 * len(counts), [say(middle, foot - (far + 1) * step - 5, '@', 'hero', 'middle', True, 24)]))
+                    before += [line(f'M{num(a)} {num(level - 12.5)}h{num(count * unit - unit * 0.26)}', ink, step - 3, dash),
+                               say(middle + count * unit / 2 + 5, level - 6, str(count), ink, bold=n == far)]
+            before.append(say(middle, foot - (far + 1) * step - 5, '@', 'hero', 'middle', True, 24))
             before += [say(middle, foot + LINE * (n + 1), *word[:2], at='middle', bold=word[2]) for n, word in enumerate(words[i])]
-            shown += 1
         out += [f'<path d="{stairs}V{num(foot)}H{left}z" fill="url(#hero)" opacity=".6"/>', *behind, line(stairs, 'hero', 2), *before]
         y = foot + LINE * max(map(len, words)) + 34
     more, y = waiting(now, y - 20, wide) if now else ([], y - 34)
@@ -180,7 +173,7 @@ def draw(name, title, right, headline, legend, body):
 
 # The pages
 
-of = lambda text: text.replace('/', ' of ')
+of = lambda text: text.replace('/', f'{NBSP}of{NBSP}')
 change = lambda pair: f'{of(pair[0])} → **{of(pair[1])}**'
 commits = lambda text: re.sub(r'\b(?=[0-9a-f]*\d)[0-9a-f]{7}\b', r'[\g<0>](https://github.com/Savid/nethack-ascend/commit/\g<0>)', text)
 table = lambda head, lines: '\n'.join(f'| {" | ".join(cells)} |' for cells in (head, ['---'] * len(head), *lines))
@@ -216,7 +209,7 @@ def ruleset(name):
                 cell.update(tries=one['replays'], fresh=one['fresh'], dropped=dropped)
                 cell['words'] += [(f'lost {lost} → {lost2} of {games}' if games == games2 else f'lost {lost}/{games} → {lost2}/{games2}', 'text', False), (f'average win {time.replace(" ", NBSP)}', 'text', False),
                                   (('✗ ' if dropped else '✓ ') + kept, 'dead' if dropped else 'copy', True)]
-                lines.append([str(n), one['tried'], '<br>'.join(map(change, one['replays'])), change(one['fresh']), time, kept])
+                lines.append([str(n), one['tried'], '<br>'.join(map(change, one['replays'])), change(one['fresh']), time.replace(' s', f'{NBSP}s'), kept])
                 alt.append(f'Round {n}, {one["short"]}: tries won from a saved moment went from {" and ".join(f"{of(a)} to {of(b)}" for a, b in one["replays"])}, fresh games won from {of(one["fresh"][0])} to {of(one["fresh"][1])}, {kept}.')
             else:
                 cell['now'] = f'round {n}, {one["short"]}'
