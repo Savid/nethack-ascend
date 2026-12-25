@@ -25,7 +25,7 @@ use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::push::{self, advance, care};
 use crate::scout::scout;
-use crate::state::{Form, Item, State};
+use crate::state::{Bless, Form, Item, State};
 use crate::text::Conditions;
 
 /// The copies of a look for the portal, and how long that takes at the most.
@@ -88,6 +88,10 @@ impl State {
 /// Goes on toward the Quest and through it, or by the other rulesets' way past the Castle. Says whether there was anything to do.
 pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let place = g.state.hero.place;
+    // As soon as the wand has granted what it does: deeper down nothing leaves it the turns.
+    if g.state.grown_up() && !g.state.jumps() && !g.state.at_castle() && scribe::supply(g).await? {
+        return Ok(true);
+    }
     // One that lacks the Bell and is above Medusa's level again grows there till the Quest takes it.
     let bound = !g.state.quests() || g.state.past_medusa();
     let past = g.state.grown_up() && g.state.errand().is_none() && bound;
@@ -315,7 +319,19 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if (r.book || r.candelabrum) && !s.view.engulfed {
         sanctum::unburden(g).await?;
     }
-    if lighten(g).await? || scribe::maps(g).await? {
+    if scribe::supply(g).await? {
+        return Ok(true);
+    }
+    if g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 0 && !g.state.view.engulfed {
+        let (turn, from) = (g.state.hero.turn, g.state.depth());
+        let went = climb::by_potions(g).await;
+        let left = g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
+        tracing::info!(?went, from, turns = g.state.hero.turn - turn, left, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "up by a potion");
+        if went.is_ok() && g.state.depth() < from {
+            return Ok(true);
+        }
+    }
+    if lighten(g).await? {
         return Ok(true);
     }
     // Vlad's Tower has stairs up from Gehennom too.
@@ -376,7 +392,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
             g.play(Request::search(20)).await?;
             return Ok(true);
         }
-        if s.level().is_some_and(|l| l.up().is_none()) && prospect(g).await? {
+        // To tell of a map takes no turn: it goes on at once, or passes for one that is out of ideas.
+        let hidden = |s: &State| s.level().is_some_and(|l| l.up().is_none());
+        if hidden(s) && prospect(g).await? && hidden(&g.state) {
             return Ok(true);
         }
     }

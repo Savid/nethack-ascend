@@ -13,9 +13,9 @@ use crate::moves::{back, take_out};
 use crate::no_wishscum::flee;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::push::{advance, care, letter, regain, rings};
+use crate::push::{advance, care, letter, regain, rings, strike};
 use crate::scout::{Trail, scout};
-use crate::state::{Bless, Item, State};
+use crate::state::{Bless, Form, Item, State};
 use crate::text::Conditions;
 
 /// Potions drunk in one request: few enough that frost or a thief takes little of what is out of the bag.
@@ -34,6 +34,15 @@ const LORDS: [Species; 4] = [Species::JUIBLEX, Species::ORCUS, Species::ASMODEUS
 
 pub fn lifts(i: &Item) -> bool {
     i.is(Kind::POT_GAIN_LEVEL, Bless::Cursed)
+}
+
+/// Goes up by the potions it holds, but for what it keeps.
+pub async fn by_potions(g: &mut Game) -> Result<(), Halt> {
+    let held = g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
+    let n = held.min(RISES).min((g.state.depth() - 1) as u32);
+    scout(g, COPIES, "rise", move |g, t| Box::pin(drink_up(g, t, n)))
+        .await
+        .map(|_| ())
 }
 
 /// Goes up as far as one set of copies takes it: to the Astral Plane where there are potions for the whole climb.
@@ -212,6 +221,11 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
     };
     if hop(g).await? {
         return Ok(());
+    }
+    // An elemental has no eyes for what stands on the stairs, and turned about before them for minutes.
+    let next = g.state.hero.at.around().find(|(_, q)| *q == up);
+    if let Some((dir, _)) = next.filter(|_| g.state.hero.form == Some(Form::Air) && t.idle % 2 == 1) {
+        return strike(g, dir, 3).await;
     }
     let way = g.state.way(&[]);
     let Err(halt) = advance(g, up, Way { secrets: true, ..way }, t.idle).await else {
