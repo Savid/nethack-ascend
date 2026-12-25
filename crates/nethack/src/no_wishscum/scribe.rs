@@ -19,9 +19,7 @@ use crate::text::Conditions;
 const PAPER: u32 = 5;
 const LEAST: u32 = 3;
 /// Sets of copies in vain, after which it goes on without.
-const VAIN: u8 = 8;
-/// So for the potions, which it needs only on the way up: a Samurai tried for 40 s.
-const THIRST: u8 = 2;
+const VAIN: u8 = 3;
 const SETS: usize = 3;
 const COPIES: usize = 64;
 
@@ -57,7 +55,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let sum = |is: fn(&Item) -> bool| s.pack.items.iter().filter(|i| is(i)).map(|i| i.count).sum::<u32>();
     let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
-    let water = sum(Item::water);
+    let (water, lifts) = (sum(Item::water), sum(Item::lifts));
     let paper = s.blanks();
     let keeps = PAPER.min(paper / 3);
     // The last charge too: each of those scrolls gives it more.
@@ -72,22 +70,23 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         (g.state.found.inked, g.state.found.dry) = (true, None);
         return Ok(true);
     }
-    if bodies > 1 && water >= LEAST && s.found.brewed < THIRST {
+    // What it goes up with can wait till it has the Book: at the start of the way down that took a hero half a minute.
+    let up = s.pack.relics().book || s.pack.relics().amulet || s.invoked();
+    if up && bodies > 1 && water >= LEAST && s.found.brewed < VAIN {
         return change(g, Kind::POT_WATER, water, Kind::POT_GAIN_LEVEL).await;
     }
-    // Till it has been to Vlad the ink is for maps alone, since Juiblex's water washes them all blank. Then gold detection shows a confused
-    // reader the portals of the Planes, and copies read for the hero, which keeps the one it has.
+    // Gold detection shows a confused reader the portals of the Planes, and copies read for the hero, which keeps the one it has.
     let mut wants = vec![(Kind::SCR_MAGIC_MAPPING, 1)];
-    if s.pack.relics().candelabrum {
-        if sum(Item::lifts) > 0 {
-            wants.extend([(Kind::SCR_REMOVE_CURSE, 1), (Kind::SCR_CONFUSE_MONSTER, 2)]);
-        }
+    if up {
         wants.extend([(Kind::SCR_GOLD_DETECTION, 1), (Kind::SCR_CONFUSE_MONSTER, 1)]);
+    }
+    if up && lifts > 0 {
+        wants.splice(1..1, [(Kind::SCR_REMOVE_CURSE, 1), (Kind::SCR_CONFUSE_MONSTER, 2)]);
     }
     if let Some((kind, _)) = wants.into_iter().find(|(k, n)| s.pack.count(*k) < *n && s.writes(*k)) {
         return ink::write(g, kind).await;
     }
-    curse(g).await
+    if up { curse(g).await } else { Ok(false) }
 }
 
 /// Lays so many of a kind at its feet and changes them.

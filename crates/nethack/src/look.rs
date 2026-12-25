@@ -446,11 +446,13 @@ pub async fn onward(g: &mut Game, digs: bool) -> Result<Onward, Halt> {
                 return Ok(Onward::Place);
             }
             if let Ok(landed) = t.out
-                && landed > 0
                 && !t.state.hurt()
             {
                 let mut log = t.log;
-                log.truncate(landed);
+                // One that found a place on this level has a way there that the hero does not know.
+                if landed > 0 {
+                    log.truncate(landed);
+                }
                 g.replay(log).await?;
                 Arc::make_mut(&mut g.state.dungeon).hear(&t.state.dungeon);
                 return Ok(Onward::Place);
@@ -714,7 +716,7 @@ impl State {
     }
 
     /// Whether a way there is known that nothing stands on for good, such as a floating eye in a corridor.
-    fn comes_to(&self, to: Square) -> bool {
+    pub(crate) fn comes_to(&self, to: Square) -> bool {
         let bars = |m: &&Monster| m.quiet() && self.missile().is_none();
         let quiet: Vec<Square> = self.view.monsters.iter().filter(bars).map(|m| m.at).collect();
         let way = Way {

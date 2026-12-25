@@ -154,6 +154,9 @@ pub struct Tries {
     pub at: Spot,
     /// The copies that found nothing.
     pub count: u16,
+    /// The walks there that failed.
+    #[serde(default)]
+    pub walks: u8,
     pub turn: i64,
 }
 
@@ -992,9 +995,10 @@ impl State {
         self.hero.did(Deed::Invoked)
     }
 
-    /// How many copies gambled at a fountain or throne for nothing.
-    pub fn tries(&self, at: Spot) -> u16 {
-        self.wishes.tries.iter().find(|t| t.at == at).map_or(0, |t| t.count)
+    /// How many copies gambled at a fountain or throne for nothing, and how many walks there failed.
+    pub fn tries(&self, at: Spot) -> (u16, u8) {
+        let tries = self.wishes.tries.iter().find(|t| t.at == at);
+        tries.map_or((0, 0), |t| (t.count, t.walks))
     }
 
     pub fn on_level(&self, place: Place) -> bool {
