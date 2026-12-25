@@ -372,7 +372,9 @@ pub async fn fall(g: &mut Game) -> Result<(), Halt> {
         return walk_to(g, depth).await;
     }
     let castle = g.state.castle().ok_or_else(|| Stop::NoWay("the Castle".to_owned()))?;
-    ink::purge(g).await?;
+    if g.state.spares_ink() {
+        ink::purge(g).await?;
+    }
     let from = g.state.hero.place;
     let mut shut = 0;
     for _ in 0..60 {

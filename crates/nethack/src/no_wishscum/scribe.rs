@@ -4,6 +4,7 @@
 //! and read or drink one of what came of it, and the hero zaps as the copy did that has what it wants.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::live::shifted;
 use super::{ink, loot, shape};
@@ -21,8 +22,7 @@ use crate::proto::Request;
 use crate::state::{Bless, Form, Item, State, Worn};
 use crate::text::Conditions;
 
-/// The blank scrolls it keeps to write on, or half of them where they are few, and the fewest that are worth a charge.
-const PAPER: u32 = 7;
+/// The fewest scrolls that are worth a charge.
 const LEAST: u32 = 2;
 /// Sets of copies in vain, after which it goes on without.
 const VAIN: u8 = 3;
@@ -100,6 +100,16 @@ impl State {
         pen.filter(|_| dry && !self.found.inked).and_then(|i| i.letter)
     }
 
+    /// Whether ink and paper are left to end the minotaurs with. That takes as much as a leap does, and one that leaps over the first eight
+    /// levels of Gehennom meets few of them before. The last two papers are for a charge and a map: a Rogue in the Valley wrote the minotaurs
+    /// away, and had one body left.
+    pub fn spares_ink(&self) -> bool {
+        let place = self.hero.place;
+        let leapt = place.branch == Branch::Gehennom && place.level >= 8;
+        let thin = self.blanks() < 3 && self.fills() == 0 && self.pack.charges(Kind::WAN_POLYMORPH) < 3;
+        (leapt || !self.chooses()) && (self.pack.relics().candelabrum || !thin)
+    }
+
     /// Whether it has less to write on than two leaps past the mazes take.
     fn lacks_paper(&self) -> bool {
         const LEAPS: u32 = 4;
@@ -163,11 +173,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     {
         return ink::write(g, kind).await;
     }
-    // Its last two papers are for a charge and a map: a Rogue in the Valley wrote the minotaurs away, and had one body left.
-    let s = &g.state;
-    let thin =
-        s.blanks() < 3 && s.fills() == 0 && s.pack.charges(Kind::WAN_POLYMORPH) < 3 && !s.pack.relics().candelabrum;
-    if !thin && ink::purge(g).await? {
+    if g.state.spares_ink() && ink::purge(g).await? {
         return Ok(true);
     }
     let s = &g.state;
@@ -205,6 +211,8 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     // The last paper is for a charge. Gold detection shows a confused reader the portals of the Planes.
     let spare = !leap || paper > 1 || s.charger().is_some();
     let booked = s.pack.relics().book;
+    // Water washed the maps of two in three before they came to the mazes that they are for, and the paper was missing for the leaps.
+    let charts = s.in_gehennom() || up || paper > 4;
     let priests = (booked || s.invoked()) && !s.pack.relics().amulet;
     let wants = [
         // The liches and the Wizard curse the relics, and the ritual fails.
@@ -212,7 +220,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         // The two that calm the priests of the Sanctum: nobody got through those without them.
         (Kind::SCR_TAMING, 1, priests),
         (Kind::SCR_CONFUSE_MONSTER, 1, priests && !leap),
-        (Kind::SCR_MAGIC_MAPPING, 1, spare),
+        (Kind::SCR_MAGIC_MAPPING, 1, spare && charts),
         // Another two for the temple itself, where those that its priests call kill whoever came in.
         (Kind::SCR_TAMING, 2, priests && !leap),
         (Kind::SCR_CONFUSE_MONSTER, 2, priests && !leap),
@@ -236,7 +244,10 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
 /// did something.
 pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
-    let pile = s.pile() - PAPER.min(s.blanks() / 2);
+    // A third of its paper gives charges to the Book, and the rest is to write on: a pair for each leap, to the Quest, to the Valley and to
+    // Vlad, a map and the minotaurs' end.
+    let clean = s.pack.sum(|i| i.blank() && !i.cursed());
+    let pile = s.pile() - clean.saturating_sub((clean / 3 + 1).max(3));
     let due = s.shifter().is_some()
         && pile >= LEAST
         && s.fills() < 2
@@ -323,17 +334,32 @@ async fn change(g: &mut Game, is: fn(&Item) -> bool, mut n: u32, to: Kind) -> Re
     }
     let had: Vec<(u32, u32)> = g.state.pack.items.iter().map(|i| (i.id, i.count)).collect();
     let (mut empty, mut spoiled) = (false, Vec::new());
+    let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let died = AtomicUsize::new(0);
     let mut judge = |t: &Tried<Made>| match &t.out {
         Ok(made) if made.count > 0 && !t.died() => Verdict::Worth(made.count.into()),
         Ok(made) => {
             empty |= made.empty;
             spoiled.extend(&made.spoiled);
+            let new = t
+                .state
+                .view
+                .messages
+                .last()
+                .map_or("", |m| m.split('.').next().unwrap_or(m));
+            *ends.entry(new.to_owned()).or_default() += 1;
             Verdict::Never
         }
-        _ => Verdict::Never,
+        Err(halt) => {
+            died.fetch_add(usize::from(matches!(halt, Halt::Over(_))), Ordering::Relaxed);
+            *ends.entry(format!("{halt:?}").chars().take(80).collect()).or_default() += 1;
+            Verdict::Never
+        }
     };
     let mut best = None;
-    for n in (0..SETS).map(|n| n * COPIES) {
+    // Most copies that write for dice of their own while something strikes them die of it.
+    let sets = if g.state.pressed(1) { 2 } else { SETS };
+    for n in (0..sets).map(|n| n * COPIES) {
         let (lays, had) = (lays.clone(), had.clone());
         let set = g.copies_from(n, COPIES, "another pile", move |i, c| {
             let (lays, had) = (lays.clone(), had.clone());
@@ -351,12 +377,14 @@ async fn change(g: &mut Game, is: fn(&Item) -> bool, mut n: u32, to: Kind) -> Re
         });
         set.better(&mut best, &mut judge).await;
         // A stack of one that came right is one scroll, and the whole pile lies there but once.
-        if best.as_ref().is_some_and(|(worth, _)| 2 * worth >= i64::from(laid)) {
+        if best.as_ref().is_some_and(|(worth, _)| 2 * worth >= i64::from(laid))
+            || 4 * died.load(Ordering::Relaxed) > 3 * (n + COPIES)
+        {
             break;
         }
     }
     let Some((made, log)) = best.and_then(|(_, t)| Some((t.out.ok()?, t.log))) else {
-        tracing::info!(%to, empty, laid, ?spoiled, "no copy made it");
+        tracing::info!(%to, empty, laid, ?spoiled, ?ends, "no copy made it");
         // Nobody told it which of its paper is cursed: a Monk laid the same seven sheets three times.
         for (id, _) in sheets.iter().filter(|(_, few)| spoiled.contains(few)) {
             g.state.pack.learn(|i| {
