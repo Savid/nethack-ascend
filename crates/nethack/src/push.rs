@@ -1,13 +1,16 @@
 //! Through a crowd: a few steps a request along the shortest way, and blows only at what stands on it. What stands beside
 //! it is left behind, not beaten.
 
+use futures::FutureExt;
+use futures::future::BoxFuture;
+
 use crate::data::{Class, Kind, Slot, Species};
-use crate::geom::{Branch, Dir, Square};
+use crate::geom::{Branch, Dir, Spot, Square};
 use crate::legs::fit::{Chore, dress};
 use crate::look::toward;
 use crate::map::route::{Way, drowns, route};
 use crate::map::{Door, Terrain};
-use crate::moves::{beside, drink_letter, eat, heal, land, pick_up, put_away, take_out, tried_door};
+use crate::moves::{beside, drink_letter, eat, heal, land, pick_up, put_away, take_out, tried_door, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -340,7 +343,8 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
     let Some(bag) = g.state.pack.bag().cloned() else {
         return Ok(());
     };
-    let relieved = relieve(g, &bag).await;
+    let at = g.state.spot();
+    let relieved = relieve(g, &bag, at).await;
     if g.state.pack.bag().is_none() {
         relieved?;
         return Err(Stop::Stuck("lifting its bag again".to_owned()).into());
@@ -358,6 +362,7 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
     } else {
         lift_curses(g).await?;
     }
+    go_back(g, at).await?;
     pick_up(g, &["potion", "scroll"]).await?;
     bear(g).await?;
     shelter(g).await?;
@@ -367,7 +372,7 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
 /// Takes the potions out of the bag and lifts it again, light enough to read a scroll with. Overtaxed, the hero can neither read
 /// nor open what it carries, but it can put the bag down and open it there. On the floor stays only what the scroll would spoil:
 /// one stack in two breaks on Gehennom's hot ground.
-async fn relieve(g: &mut Game, bag: &Item) -> Result<(), Halt> {
+async fn relieve(g: &mut Game, bag: &Item, at: Spot) -> Result<(), Halt> {
     let Some(l) = bag.letter else { return Ok(()) };
     // Afloat it reaches nothing it has dropped.
     let ring = |i: &Item| i.kind == Kind::RIN_LEVITATION && i.on();
@@ -398,6 +403,7 @@ async fn relieve(g: &mut Game, bag: &Item) -> Result<(), Halt> {
     for i in g.state.pack.items.clone().into_iter().filter(spoils) {
         lay_down(g, i).await?;
     }
+    go_back(g, at).await?;
     pick_up(g, &["bag"]).await?;
     bear(g).await?;
     for _ in 0..4 {
@@ -414,6 +420,18 @@ async fn relieve(g: &mut Game, bag: &Item) -> Result<(), Halt> {
         lay_down(g, most).await?;
     }
     Ok(())
+}
+
+/// Back to where its things lie, if a blow has thrown it off them. Two Knights read the scroll two squares on, found nothing to pick up
+/// there, and left 57 and 60 potions of the climb behind.
+fn go_back(g: &mut Game, at: Spot) -> BoxFuture<'_, Result<(), Halt>> {
+    async move {
+        if g.state.on_level(at.place) && g.state.hero.at != at.at {
+            walk(g, at.at, "what it put down").await?;
+        }
+        Ok(())
+    }
+    .boxed()
 }
 
 async fn lay_down(g: &mut Game, i: Item) -> Result<(), Halt> {
