@@ -514,20 +514,19 @@ pub async fn tune(g: &mut Game) -> Result<bool, Halt> {
 
 /// Has a wand of create monster bring an officer with a bugle, for a hero with nothing to play the Castle's tune on. One to three of a
 /// hundred that come so deep down are officers, and one in three of those has one. Each copy zaps once, and fights the officer it sees
-/// then for its pack: none waits for more to come. Says whether the hero has one now.
+/// then for its pack: none waits for more to come, and where no copy got one the hero does not try again on that level. Says whether it has
+/// one now.
 pub async fn summon(g: &mut Game) -> Result<bool, Halt> {
     const SETS: usize = 4;
     const COPIES: usize = 64;
     /// Where officers come from on, about.
     const DEEP: i16 = 14;
-    /// Turns between two tries.
-    const AGAIN: i64 = 300;
     let s = &g.state;
     let made = |i: &Item| i.kind == Kind::WAN_CREATE_MONSTER && i.spe > 0;
     let wand = s.pack.find(made).and_then(|i| i.letter);
     let needs = !s.reached.contains(&Goal::Wand) && s.pack.find(loot::plays).is_none() && !s.found.bridge.gone;
     let calm = !s.pressed(4) && !s.view.engulfed && s.view.prompt.is_none() && !s.hero.polymorphed && !s.hero.below(80);
-    let due = s.depth() >= DEEP && s.in_branch(Branch::Doom) && s.hero.turn >= s.found.summoned + AGAIN;
+    let due = s.depth() >= DEEP && s.in_branch(Branch::Doom) && !s.found.called.contains(&s.hero.place);
     let Some(wand) = wand.filter(|_| needs && calm && due && !s.in_shop()) else {
         return Ok(false);
     };
@@ -549,7 +548,8 @@ pub async fn summon(g: &mut Game) -> Result<bool, Halt> {
             return Ok(true);
         }
     }
-    g.state.found.summoned = g.state.hero.turn;
+    let place = g.state.hero.place;
+    g.state.found.called.push(place);
     tracing::info!("no copy had a bugle of an officer");
     Ok(false)
 }
