@@ -101,7 +101,11 @@ fn digs(s: &State) -> Result<String, Halt> {
     match (wand.and_then(|i| i.letter), pick.and_then(|i| i.letter)) {
         (Some(w), _) => Ok(format!("z{w}>")),
         (None, Some(p)) => Ok(format!("a{p}>")),
-        _ => Err(Stop::Lacks(Kind::PICK_AXE.to_string()).into()),
+        // Off Medusa's isle leads no other way.
+        _ => {
+            let empty = s.wrests().ok_or_else(|| Stop::Lacks(Kind::PICK_AXE.to_string()))?;
+            Ok(format!("z{empty}>"))
+        }
     }
 }
 

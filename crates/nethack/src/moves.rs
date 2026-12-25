@@ -1384,7 +1384,7 @@ pub async fn walk_to(g: &mut Game, to: i16) -> Result<(), Halt> {
         }
         let up = to < g.state.depth();
         let soft = g.state.level().is_some_and(|l| l.digs_down());
-        if !up && soft && g.state.pack.all().any(|i| i.kind.digs() && !i.cursed()) {
+        if !up && soft && g.state.pack.all().any(|i| g.state.digs_with(i)) {
             land(g).await?;
             fit_down(g).await?;
             match dig(g).await {

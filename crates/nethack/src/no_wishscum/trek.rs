@@ -282,7 +282,7 @@ fn digs(s: &State) -> bool {
     let tool = s
         .pack
         .all()
-        .any(|i| i.kind.digs() && !i.cursed() || i.kind == Kind::WAN_DIGGING && i.spe > 0);
+        .any(|i| s.digs_with(i) || i.kind == Kind::WAN_DIGGING && i.spe > 0);
     tool && s.level().is_some_and(Level::digs_down)
 }
 
@@ -335,7 +335,7 @@ fn left_to(s: &State, to: Square) -> u32 {
     }
     let way = Way {
         secrets: true,
-        digs: s.pack.all().any(|i| i.kind.digs() && !i.cursed()),
+        digs: s.pack.all().any(|i| s.digs_with(i)),
         ..s.way(&[])
     };
     let dug = s.level().and_then(|l| Reach::new(l, s.hero.at, &way).cost(to));
