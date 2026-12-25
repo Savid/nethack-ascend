@@ -493,7 +493,9 @@ pub async fn give_back(g: &mut Game) -> Result<bool, Halt> {
 
 /// Settles with a keeper who stands in the shop's one door over a debt: sells him what he takes, and pays. Says whether it could try.
 pub async fn settle(g: &mut Game) -> Result<bool, Halt> {
-    if !g.state.in_shop() {
+    // One it fell into is not always known for a shop.
+    let keeper = g.state.around.nearest(Species::SHOPKEEPER, g.state.hero.at);
+    if !g.state.in_shop() && keeper.is_none_or(|k| k.dist(g.state.hero.at) > 3) {
         return Ok(false);
     }
     let sells = |i: &&Item| {
@@ -513,7 +515,10 @@ pub async fn settle(g: &mut Game) -> Result<bool, Halt> {
         .collect();
     pay(g).await?;
     for l in all {
-        g.keys(format!("d{l}")).await?;
+        match g.keys(format!("d{l}")).await {
+            Err(Halt::Refused(_)) => continue,
+            laid => laid?,
+        }
         for _ in 0..3 {
             let asked = g.state.view.prompt.clone().unwrap_or_default();
             let keys = match () {

@@ -610,7 +610,9 @@ fn parts_with(s: &State, i: &Item, verb: Verb, aim: Option<Aim>) -> Option<Refus
     let bagged =
         i.kind == K::BAG_OF_HOLDING && s.hero.load >= Load::Overtaxed || push::spoils(i) && s.pack.bag().is_none();
     let shed = shed || verb == Verb::Drop && bagged;
-    if (kept(s, i) || i.smoky()) && !shed && !i.worn.has(Worn::QUIVERED) {
+    // A keeper in his door lets out nobody who has what is his.
+    let owed = verb == Verb::Drop && i.name.contains("(unpaid, ");
+    if (kept(s, i) || i.smoky()) && !shed && !owed && !i.worn.has(Worn::QUIVERED) {
         return Some(Refusal::Keeps(i.name.clone()));
     }
     match aim {
