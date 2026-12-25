@@ -130,6 +130,18 @@ impl SquareSet {
         self.bits.iter().all(|&w| w == 0)
     }
 
+    /// The squares in this set or in one of `others`.
+    pub fn with(&self, others: &[&SquareSet]) -> SquareSet {
+        let mut all = self.clone();
+        for other in others {
+            all.bits
+                .iter_mut()
+                .zip(other.bits)
+                .for_each(|(a, b)| *a |= b);
+        }
+        all
+    }
+
     /// How many squares the set holds.
     pub fn len(&self) -> usize {
         self.bits.iter().map(|w| w.count_ones() as usize).sum()
@@ -229,6 +241,14 @@ impl Grid {
         Grid {
             cells: [[Cell::BLANK; COLS]; ROWS],
         }
+    }
+
+    /// The cells of the map with their squares, row then column.
+    pub fn map(&self) -> impl Iterator<Item = (Pos, &Cell)> {
+        let rows = self.cells[MAP_TOP as usize..=MAP_BOTTOM as usize].as_flattened();
+        rows.iter()
+            .enumerate()
+            .map(|(i, cell)| (Pos::from_index(i), cell))
     }
 
     /// The cell at `p`, or a blank one off the screen.

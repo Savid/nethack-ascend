@@ -7,7 +7,7 @@ use nethack::data::Kind;
 use nethack::geom::{Branch, CELLS, COLS, Place, Square};
 use screen::glyphs::{BLIND, Base, Shade, is_item, is_monster, is_warning};
 use screen::screen::View;
-use screen::types::Pos;
+use screen::types::{Pos, SquareSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -192,6 +192,13 @@ impl Ground {
         let blind = view.cond.contains(BLIND);
         let hero = view.hero;
         let mut boulders = Vec::new();
+        let mut known = SquareSet::new();
+        let ways = self.stairs.iter().map(|w| w.at);
+        self.traps
+            .iter()
+            .map(|t| t.at)
+            .chain(ways)
+            .for_each(|s| known.insert(shown(s)));
         for i in 0..CELLS {
             let s = Square::of_cell(i);
             if s.x == 0 {
@@ -202,7 +209,7 @@ impl Ground {
             let ch = cell.ch;
             if ch == ' ' && !planes {
                 // Nothing is there now of what lay here, but for what blind hands find.
-                if !self.traps.is_empty() || !self.boulders.is_empty() {
+                if known.contains(p) && !(self.traps.is_empty() && self.boulders.is_empty()) {
                     self.lift(news, s);
                 }
                 continue;

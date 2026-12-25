@@ -4,15 +4,18 @@ use std::fmt::Write;
 use std::io::{Error, Result};
 use std::time::Duration;
 
+use nethack::data::Species;
 use nethack::geom::Place;
 use nethack::image::Character;
 use nethack::machine::Seen;
+use screen::glyphs::find_word;
 use screen::link::{LinkError, Term, Terminal, Wire};
 use screen::play::Play;
 use screen::request::{handle, parse_request};
 use screen::screen::View;
 use screen::types::{ExitCode, Reply};
 use serde::Deserialize;
+use serde_json::Value;
 
 use crate::eyes::{Eyes, Memory};
 use crate::game::Game;
@@ -181,8 +184,15 @@ impl Session {
         self.eyes.god()
     }
 
+    /// Whether this is a copy, of whose end no more is seen than that its hero died.
+    pub fn is_copy(&mut self, is: bool) {
+        self.play.is_copy(is);
+    }
+
     /// Plays one request.
     pub fn call(&mut self, request: &str) -> Answer {
+        #[cfg(target_os = "linux")]
+        let _stays = (!self.game().exited).then(|| self.game().made().comes());
         if request.contains(OFFERS) {
             self.eve = self.before(request);
         }
@@ -196,7 +206,24 @@ impl Session {
             code: reply.code as i32,
             out: serde_json::to_vec(&reply).unwrap_or_default(),
             rows: told.rows,
-            end: reply.facts.end.and_then(|end| end.death),
+            end: reply.facts.end.and_then(|end| end.death.or_else(|| killer(&end.lines))),
+        }
+    }
+
+    /// Has a game that stands where a copy's hero died go through the rest of its end, and `last`, which the copy answered, say it.
+    pub fn ends(&mut self, last: &mut Answer) {
+        const END: &str = "/facts/end";
+        if last.code != ExitCode::Over as i32 {
+            return;
+        }
+        let whole = self.call(r#"{"cmd":"look"}"#);
+        let read = |out: &[u8]| serde_json::from_slice::<Value>(out).ok();
+        if let (Some(mut said), Some(mut whole_said)) = (read(&last.out), read(&whole.out))
+            && let (Some(end), Some(all)) = (said.pointer_mut(END), whole_said.pointer_mut(END))
+        {
+            *end = all.take();
+            last.out = said.to_string().into_bytes();
+            last.end = whole.end;
         }
     }
 
@@ -225,11 +252,33 @@ impl Session {
     }
 }
 
+/// What a hero died of whose game did not come to say it: the last monster that its last messages name.
+fn killer(lines: &[String]) -> Option<String> {
+    let names = || (0..Species::count()).flat_map(|s| Species(s).info().names.iter().copied());
+    let last = |line: &String| {
+        let found = names().filter_map(|name| Some((find_word(line, name)? + name.len(), name.len(), name)));
+        found.max().map(|(.., name)| name)
+    };
+    let name = lines.iter().rev().find_map(last)?;
+    let vowel = name.starts_with(['a', 'e', 'i', 'o', 'u']);
+    Some(format!("killed by {} {name}", if vowel { "an" } else { "a" }))
+}
+
 #[cfg(test)]
 mod tests {
     use nethack::geom::{Dir, Square};
     use nethack::proto::request::{Ground, Repeat, Request};
     use screen::request::{check, parse_request};
+
+    #[test]
+    fn a_killer_is_the_last_monster_named() {
+        let lines = [
+            "The jackal bites!  The owlbear hits!  The sewer rat bites!  It touches you!",
+            "You die...",
+        ];
+        let killed = super::killer(&lines.map(str::to_owned));
+        assert_eq!(killed.as_deref(), Some("killed by a sewer rat"));
+    }
 
     /// Another crate reads what the rules write. A request that it does not know plays nothing, and the game stands for ever.
     #[test]

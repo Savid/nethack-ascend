@@ -80,7 +80,10 @@ pub fn numbered(colour: u8) -> Option<Shade> {
 
 /// Whether the symbol is an object class symbol.
 pub fn is_item(ch: char) -> bool {
-    ")[%?/=!(*\"$".contains(ch)
+    matches!(
+        ch,
+        ')' | '[' | '%' | '?' | '/' | '=' | '!' | '(' | '*' | '"' | '$'
+    )
 }
 
 /// Whether the symbol is a monster class symbol, the hero's `@` included.

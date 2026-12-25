@@ -23,7 +23,7 @@ hints=$(said MACOS)
 (
     cd "$work/$(said TREE)"
     (cd sys/unix && sh setup.sh "$hints")
-    makes() { make -s CURSES_UNICODE=sys SHELLDIR=. "$@"; }
+    makes() { make -s CURSES_UNICODE=sys SHELLDIR=. "CCFLAGS=-O2 -I../nhlua/lua/src" "$@"; }
     # Its makefiles do not name all that a part is made of: see scripts/release.
     for what in luabin all; do makes -j4 HACKDIR=. "$what" || makes HACKDIR=. "$what" || exit 1; done
     makes HACKDIR="$game" install

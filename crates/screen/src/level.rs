@@ -265,11 +265,26 @@ impl Level {
     pub fn observe(&mut self, view: &View) {
         let blind = view.cond.contains(BLIND);
         self.monsters.clear();
-        for i in 0..MAP_SQUARES {
-            let p = Pos::from_index(i);
-            let cell = view.grid.cell(p);
+        // Plain ground that is remembered as it is drawn has nothing new: most of a map, at every key.
+        let odd = self.inferred_floor.with(&[
+            &self.object_squares,
+            &self.maybe_doors,
+            &self.open_doors,
+            &self.graves,
+            &self.engravings,
+        ]);
+        for (i, (p, cell)) in view.grid.map().enumerate() {
             let ch = cell.ch;
             let colour = shade(cell.fg, cell.bold);
+            if ch == ' ' && colour.base != Base::Cyan
+                || matches!(ch, '.' | '#' | '|' | '-')
+                    && colour.base == Base::Gray
+                    && (self.terrain[i], self.colours[i]) == (ch, Some(Base::Gray))
+                    && self.seen.contains(p)
+                    && !odd.contains(p)
+            {
+                continue;
+            }
             // Open air draws as a cyan blank, as the Plane of Air shows it in sight and the Plane of Water inside its
             // bubbles: ground a route may cross. Any other blank is nothing seen.
             if ch == ' ' && colour.base == Base::Cyan && !blind && Some(p) != view.hero {

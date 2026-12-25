@@ -5,7 +5,7 @@ use nethack::data::Species;
 use nethack::geom::{Branch, COLS, Place, Square};
 use screen::glyphs::{BLIND, HALLU, Shade, is_monster};
 use screen::link::Wire;
-use screen::types::{MAP_SQUARES, Pos};
+use screen::types::Pos;
 use serde_json::json;
 
 use super::Row;
@@ -235,16 +235,20 @@ impl Around {
             return;
         }
         let sighted = !view.cond.contains(BLIND) && ground.place.branch != Branch::Planes;
-        let mut shown: Vec<Shown> = (0..MAP_SQUARES)
-            .map(Pos::from_index)
-            .filter_map(|at| {
-                let glyph = view.ch(at);
-                let shade = view.shade(at);
+        let mut shown: Vec<Shown> = view
+            .grid
+            .map()
+            .filter_map(|(at, cell)| {
+                let glyph = cell.ch;
                 // A ghost and a shade are drawn as nothing at all.
                 let ground_was = || ground.open(square(at)) || since.blanks.contains(&at);
                 let blank = glyph == ' ' && sighted && at.x + 1 < COLS as u8 && ground_was();
                 let is = (is_monster(glyph) && glyph != '~' || blank) && Some(at) != view.hero;
-                (is && !ground.statues.contains(&(at, glyph, shade))).then_some(Shown { at, glyph, shade })
+                if !is {
+                    return None;
+                }
+                let shade = view.shade(at);
+                (!ground.statues.contains(&(at, glyph, shade))).then_some(Shown { at, glyph, shade })
             })
             .collect();
         if shown.iter().filter(|s| s.glyph == ' ').count() > BLANKS {
