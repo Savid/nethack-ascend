@@ -249,6 +249,16 @@ impl State {
         self.pack.find(empty).filter(|_| !self.hero.polymorphed)?.letter
     }
 
+    /// Whether those that live in the Mines are its friends.
+    fn befriends(&self) -> bool {
+        matches!(self.hero.race, Race::Dwarf | Race::Gnome)
+    }
+
+    /// Whether it has the Mines before it, and may take there what it finds.
+    pub fn mines_pay(&self) -> bool {
+        !self.befriends() && !self.mined()
+    }
+
     /// Whether the Mines hold nothing more for it.
     fn mined(&self) -> bool {
         // Its dwarves carry the best armor there is on the first levels, beside the picks, and more lies at their end. Nothing is hidden on
@@ -256,7 +266,7 @@ impl State {
         let clad = self.hero.ac <= 4 || self.martial();
         // It goes to their end, but where their dwarves are its friends, and carry all that off in peace, only when nothing else leads
         // down.
-        let friends = matches!(self.hero.race, Race::Dwarf | Race::Gnome);
+        let friends = self.befriends();
         let last = if friends && !self.held_up() { MINED } else { MINES };
         let far = |(p, been): (&Place, &Been)| {
             let shut = been.dry >= 2 * DRY && self.dungeon.level(*p).is_some_and(|l| l.way(false).is_none());

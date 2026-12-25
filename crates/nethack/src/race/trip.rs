@@ -157,7 +157,13 @@ fn begin(run: &Run, nth: u16, lacks: bool) -> Option<PointId> {
         .cycle()
         .skip(usize::from(nth - 1) % FROM.len())
         .take(FROM.len());
-    let best = before.or_else(|| after.into_iter().find_map(above));
+    // The Mines bring an instrument every two minutes, three times as often as the levels below: it goes through them, if no save has one.
+    let plays = above(FROM[0]).filter(|(_, s)| s.plays());
+    let mines = ready.iter().filter(|(_, s)| lacks && early(s) && s.mines_pay());
+    let mines = plays.or_else(|| mines.max_by_key(|(id, s)| (worth(*id, s), s.rank(), *id)));
+    let best = before
+        .or_else(|| mines.filter(|_| lacks))
+        .or_else(|| after.into_iter().find_map(above));
     best.map(|(id, _)| *id).or(run.start)
 }
 
