@@ -110,6 +110,9 @@ pub struct Course {
     /// Whether it had its sword as the call began.
     #[serde(default)]
     pub armed: bool,
+    /// Whether the call left it without the potions of its climb.
+    #[serde(default)]
+    pub spilt: bool,
 }
 
 /// The squares of one level where a copy found no portal, or on the Astral Plane the altars it found to be another god's. Every copy that
@@ -170,6 +173,7 @@ impl Course {
             trouble: None,
             shared: false,
             armed: false,
+            spilt: false,
         }
     }
 }
@@ -207,10 +211,13 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         after.course.idle = after.course.idle.saturating_add(1);
     }
 
+    // A cursed bag loses whole stacks as it is opened. A Knight who lost 57 potions so had 45 wishes to make again, and none of the
+    // saves he went back to had them, though one from three seconds before did.
+    after.course.spilt = !before.restocks() && after.restocks();
     let goal = after.reached.difference(&before.reached).max().copied();
     let relic = matches!(
         goal,
-        Some(Goal::Bell | Goal::Candelabrum | Goal::Book | Goal::Invocation | Goal::Amulet)
+        Some(Goal::Wand | Goal::Bell | Goal::Candelabrum | Goal::Book | Goal::Invocation | Goal::Amulet)
     );
     let arrived = after.hero.place != before.hero.place;
     let since = now.saturating_sub(after.course.offered);
@@ -281,6 +288,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
             ("Book of the Dead", due && had.book && !has.book),
             ("Amulet of Yendor", had.amulet && !has.amulet),
             ("weapon", after.lost_sword()),
+            ("stock of potions of gain level", after.course.spilt),
         ];
         let (what, _) = lost.into_iter().find(|(_, lost)| *lost)?;
         Some(format!("your {what} was lost at T{}", after.hero.turn))
@@ -334,9 +342,12 @@ impl State {
             let (hp, most) = h.own_hp();
             2 * hp >= most.max(self.course.strongest)
         };
-        let feeds = h.hunger < Hunger::Hungry || self.feeds();
+        // A charge makes a new hero with a full stomach, whatever its god thinks of it: a Monk came to Dlvl 42 four times with his god angry,
+        // and began again on Dlvl 17 each time.
+        let renews = self.ruleset.finds_gear && self.chooses() && self.shifter().is_some();
+        let feeds = h.hunger < Hunger::Hungry || self.feeds() || renews;
         // One that lives on what a god feeds it starves once that god is angry.
-        let heard = !self.ruleset.finds_gear || !h.favor.angry && !h.lycanthrope;
+        let heard = !self.ruleset.finds_gear || (!h.favor.angry || renews) && !h.lycanthrope;
         hale && heard
             && self.found.flights < DRIVEN_OFF / 3
             && !(self.ruleset.finds_gear && self.stranded())

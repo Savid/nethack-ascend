@@ -4,6 +4,7 @@
 use super::live::shifted;
 use super::{brawl, ink, loot, past};
 use crate::copies::{Tried, Verdict};
+use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Square};
 use crate::kit::{Goal, XL};
@@ -107,6 +108,16 @@ impl State {
     pub fn recovers(&self) -> bool {
         let bound = self.invoked() && !self.pack.relics().amulet;
         bound && self.hero.form.is_none() && self.hero.below(85) && !self.pressed(3)
+    }
+
+    /// Whether it would eat the brains of its own kind, and can go on in another body. Each turn of that costs 2 to 5 Luck and wakes all about
+    /// it for good (`eat.c` `maybe_cannibal`): of ten heroes six came to a Luck of -9, and no god heard those.
+    pub fn eats_kin(&self) -> bool {
+        let h = &self.hero;
+        let allowed = h.race == Race::Orc || h.role == Role::Caveman;
+        let kin = || self.foes_in(1).filter_map(|m| m.species).any(|m| h.race.owns(m));
+        let able = self.chooses() && self.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
+        h.form == Some(Form::Flayer) && !allowed && able && kin()
     }
 
     /// Whether it goes through rock, where few come after it: it leaves what stands beside it and fights nothing.
@@ -994,12 +1005,13 @@ async fn try_tools(c: &mut Game, wand: char, tools: &[char]) -> Result<bool, Hal
 
 /// Makes a hero whom the Quest's leader would send away, or one that starves, a new one of its own race, by the same wand: that is of two
 /// levels less to two more, and fed (`polyself.c` `newman`), and copies zap first. What its kills earn takes a hundred of them for as
-/// much. Says whether it became one.
+/// much. With no ring to choose by one zap in five does it all the same. Says whether it became one.
 pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let xl = s.hero.xl;
     let starves = s.hero.hunger >= Hunger::Weak && s.meal_here().is_none();
-    let small = xl < XL && s.saves_charges() && s.hero.form.is_none() && !s.pressed(6);
+    let spare = !s.chooses() && !s.in_gehennom() && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
+    let small = xl < XL && (s.saves_charges() || spare) && s.hero.form.is_none() && !s.pressed(6);
     if !starves && !small || s.shifter().is_none() || s.view.engulfed || s.view.prompt.is_some() {
         return Ok(false);
     }
@@ -1010,18 +1022,30 @@ pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
             become_a(c, "human").await
         })
     });
-    let judge = |t: &Tried<bool>| match (&t.out, i64::from(t.state.hero.xl)) {
-        (Ok(true), to)
-            if !t.died()
-                && t.state.hero.form.is_none()
-                && !t.state.hero.polymorphed
-                && (to > xl.into() || starves && to == i64::from(xl)) =>
-        {
-            Verdict::Worth(1000 * to.min(XL.into()) + i64::from(t.state.hero.hp_max))
+    let mut empty = false;
+    let judge = |t: &Tried<bool>| {
+        empty |= t.state.pack.holds(Kind::WAN_POLYMORPH) && t.state.shifter().is_none();
+        match (&t.out, i64::from(t.state.hero.xl)) {
+            (Ok(true), to)
+                if !t.died()
+                    && t.state.hero.form.is_none()
+                    && !t.state.hero.polymorphed
+                    && (to > xl.into() || starves && to == i64::from(xl)) =>
+            {
+                Verdict::Worth(1000 * to.min(XL.into()) + i64::from(t.state.hero.hp_max))
+            }
+            _ => Verdict::Never,
         }
-        _ => Verdict::Never,
     };
     let Some(best) = set.best(judge).await else {
+        // The copies were told so, and to ask on would take a set for every step.
+        if empty {
+            g.state.pack.learn(|i| {
+                if i.kind == Kind::WAN_POLYMORPH {
+                    i.spe = 0;
+                }
+            });
+        }
         return Ok(false);
     };
     g.replay(best.log).await?;

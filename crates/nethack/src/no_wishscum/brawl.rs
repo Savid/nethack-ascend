@@ -7,12 +7,13 @@ use super::{castle, flee, loot, shape, shots};
 use crate::copies::{Tried, Verdict};
 use crate::data::Species;
 use crate::geom::{Branch, Dir, Place, Square};
+use crate::map::route::route;
 use crate::map::{Level, Terrain};
 use crate::moves::{climb, heal};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::State;
+use crate::state::{Form, State};
 use crate::text::Conditions;
 
 const COPIES: usize = 64;
@@ -301,17 +302,64 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
 }
 
 impl State {
-    /// The nearest that harms nobody who lets it be, as a mold or a floating eye, and that fills a corridor or a door.
+    /// The nearest that harms nobody who lets it be, as a mold or a floating eye, and that fills a corridor or a door, or stands where all
+    /// ways to the stairs lead. A Healer had 25 lines end before a floating eye that sat between two boulders at the only door.
     fn cork(&self) -> Option<Square> {
         const FAR: u8 = 10;
         let level = self.level()?;
         let narrow = |at: Square| at.around().filter(|(_, q)| level.open(*q)).count() <= 2;
         let all = self.view.monsters.iter();
         let still = all.filter(|m| m.hostile() && m.quiet() && m.glyph != '~' && !m.steals());
-        let near = still
-            .map(|m| m.at)
-            .filter(|at| at.dist(self.hero.at) <= FAR && narrow(*at));
-        near.min_by_key(|at| at.dist(self.hero.at))
+        let still: Vec<Square> = still.map(|m| m.at).collect();
+        let near = still.iter().filter(|at| at.dist(self.hero.at) <= FAR && narrow(**at));
+        let near = near.min_by_key(|at| at.dist(self.hero.at)).copied();
+        near.or_else(|| {
+            let (down, mut shut) = (level.way(false)?.at, self.boulders());
+            let path = route(level, self.hero.at, down, &self.way(&shut))?;
+            let on = path.iter().map(|p| p.1).find(|at| still.contains(at))?;
+            shut.extend(&still);
+            route(level, self.hero.at, down, &self.way(&shut))
+                .is_none()
+                .then_some(on)
+        })
+    }
+}
+
+/// One copy's try to kill what bars a way, by blows or by what it can throw.
+async fn unbar(c: &mut Game, at: Square, i: usize) -> Result<(), Halt> {
+    for n in 0..40 {
+        let light = |k: &crate::state::Item| !k.on() && !k.worn.has(crate::state::Worn::WIELDED);
+        let all = c.state.pack.items.iter().filter(|k| light(k));
+        let throws: Vec<char> = all.filter_map(|k| k.letter).collect();
+        if c.state.view.prompt.is_some() {
+            c.keys(r"\e").await?;
+        }
+        if c.state.monster_at(at).is_none() {
+            break;
+        }
+        let (hero, boulders) = (c.state.hero.at, c.state.boulders());
+        let path = c
+            .state
+            .level()
+            .and_then(|l| route(l, hero, at, &c.state.way(&boulders)));
+        let Some((dir, first)) = path.and_then(|p| p.first().copied()) else {
+            break;
+        };
+        let missile = throws.get((i + n) % throws.len().max(1)).filter(|_| i % 2 == 1);
+        match missile {
+            _ if first != at => c.keys(dir.key()).await?,
+            Some(l) => c.keys(format!("t{l}{}", dir.key())).await?,
+            None => c.keys(format!("F{}", dir.key())).await?,
+        }
+    }
+    Ok(())
+}
+
+/// The same in a copy that looks for hidden ways: what is behind such a one is new to it.
+pub async fn unbars(c: &mut Game, i: usize) -> Result<(), Halt> {
+    match c.state.cork() {
+        Some(at) => unbar(c, at, i).await,
+        None => Ok(()),
     }
 }
 
@@ -328,32 +376,7 @@ pub async fn clear(g: &mut Game) -> Result<bool, Halt> {
         Box::pin(async move {
             c.copy = true;
             super::live::shifted(c, i).await?;
-            let light = |k: &crate::state::Item| !k.on() && !k.worn.has(crate::state::Worn::WIELDED);
-            let all = c.state.pack.items.iter().filter(|k| light(k));
-            let throws: Vec<char> = all.filter_map(|k| k.letter).collect();
-            for n in 0..40 {
-                if c.state.view.prompt.is_some() {
-                    c.keys(r"\e").await?;
-                }
-                if c.state.monster_at(at).is_none() {
-                    break;
-                }
-                let (hero, boulders) = (c.state.hero.at, c.state.boulders());
-                let path = c
-                    .state
-                    .level()
-                    .and_then(|l| crate::map::route::route(l, hero, at, &c.state.way(&boulders)));
-                let Some((dir, first)) = path.and_then(|p| p.first().copied()) else {
-                    break;
-                };
-                let missile = throws.get((i + n) % throws.len().max(1)).filter(|_| i % 2 == 1);
-                match missile {
-                    _ if first != at => c.keys(dir.key()).await?,
-                    Some(l) => c.keys(format!("t{l}{}", dir.key())).await?,
-                    None => c.keys(format!("F{}", dir.key())).await?,
-                }
-            }
-            Ok(())
+            unbar(c, at, i).await
         })
     });
     let judge = |t: &Tried<()>| match &t.out {
@@ -376,8 +399,11 @@ pub async fn out(g: &mut Game) -> Result<(), Halt> {
         if g.state.in_gehennom() && !g.copy && g.state.hero.form.is_none() && shape::shift(g).await? {
             continue;
         }
+        if !g.copy && g.state.eats_kin() && shape::turn(g, Form::Vampire).await? {
+            continue;
+        }
         let kills = g.state.kills.len();
-        if !loot::beg(g).await? && !on(g).await? {
+        if !loot::appease(g).await? && !loot::beg(g).await? && !on(g).await? {
             // No copy may look at the level below first, but where all of them died it is the better one.
             // What lava is beside a hole runs into it.
             let at = g.state.hero.at;

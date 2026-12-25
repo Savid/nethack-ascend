@@ -19,7 +19,7 @@ use crate::map::route::Reach;
 use crate::moves::{back, beside, mend, steady, take_stairs, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::{Item, State};
+use crate::state::{Form, Item, State};
 use crate::text::{Conditions, Hunger, Load};
 
 /// The copies of a stretch, the turns one takes at the most, and the requests.
@@ -503,6 +503,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if loot::beg(g).await? || loot::thin(g).await? {
         return Ok(());
     }
+    if g.state.eats_kin() && shape::turn(g, Form::Vampire).await? {
+        return Ok(());
+    }
     if g.state.in_branch(Branch::Quest) {
         return quest::on(g).await;
     }
@@ -558,6 +561,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             fought => fought,
         };
     }
+    loot::names_wands(g).await?;
     if shape::tune(g).await?
         || shape::summon(g).await?
         || shape::forge(g).await?
@@ -975,7 +979,7 @@ async fn look_on(
         match look::roam_on(c, index + 7 * n, 6, None, more, |_| false, &mut searched).await {
             Ok(()) => return Ok(Looked::Found),
             Err(Halt::Over(_) | Halt::Lost(_)) => break,
-            Err(_) => {}
+            Err(_) => brawl::unbars(c, index).await?,
         }
         if c.past(began, looks) || c.state.hero.place != place || c.state.hero.hunger >= Hunger::Fainting {
             break;

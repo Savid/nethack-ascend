@@ -237,7 +237,7 @@ fn toll(before: &State, now: &State) -> Option<i64> {
     let mut cost = 0;
     for harm in harms_between(before, now) {
         cost += match harm {
-            Harm::LifeSaved => 200,
+            Harm::LifeSaved | Harm::Stranded => 200,
             Harm::Deadly(_) => 300,
             Harm::Levels(n) => 15 * i64::from(n),
             Harm::Drained(n) => 15 * i64::from(n),

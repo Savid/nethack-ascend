@@ -557,9 +557,25 @@ async fn pay(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Pays an angry keeper that stands beside it: for a thousand gold pieces, or half of what he was robbed of, he makes his peace
+/// (`shk.c` `dopay`). A Healer with 2,073 of them died to one 22 times. Says whether he took any.
+pub async fn appease(g: &mut Game) -> Result<bool, Halt> {
+    const LEAST: u32 = 500;
+    let (s, gold) = (&g.state, g.state.gold());
+    if gold < LEAST || s.view.engulfed || !s.foes_in(1).any(|m| m.is(&[Species::SHOPKEEPER])) {
+        return Ok(false);
+    }
+    pay(g).await?;
+    tracing::info!(gold, left = g.state.gold(), said = ?g.state.view.messages, "it paid an angry keeper");
+    Ok(g.state.gold() < gold)
+}
+
 /// Puts on what is better than what it wears. Says whether it did something.
 pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
-    if g.state.pressed(6) || g.state.hero.is(Conditions::BLIND) || !g.state.hero.form.is_none_or(Form::dresses) {
+    // Another body than those it chooses wears nothing, and what a Ranger tried on in one counted as unfit from then on.
+    let dresses = (g.state.hero.form).map_or(!g.state.hero.polymorphed, Form::dresses);
+    // A Ranger in a pocket in the rock carried her shoes and her cloak past what she felt on the other side of it, at AC 10 till she died.
+    if g.state.met(6) || g.state.hero.is(Conditions::BLIND) || !dresses {
         return Ok(false);
     }
     const SLOTS: [Slot; 6] = [
@@ -602,6 +618,7 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     });
     let keys = shield.map(|l| format!(r"T{l}\e")).or(keys);
     let Some(keys) = keys else { return Ok(false) };
+    const TRIES: usize = 3;
     // What nobody knows to be free of a curse a copy puts on and takes off again.
     if !g.copy
         && let Some(l) = keys.strip_prefix('W').and_then(|k| k.chars().next())
@@ -613,11 +630,20 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
             let put = put.clone();
             Box::pin(async move {
                 c.copy = true;
-                c.keys(put).await?;
+                let on = |c: &Game| c.state.pack.letter(l).is_some_and(Item::on);
+                // What comes into view breaks either off, and it goes on from there.
+                for _ in 0..TRIES {
+                    if !on(c) {
+                        c.keys(put.clone()).await?;
+                    }
+                }
                 let better = c.state.hero.ac < ac;
-                c.keys(format!(r"T{l}\e")).await?;
-                let off = c.state.pack.letter(l).is_some_and(|i| !i.on());
-                Ok(better && off)
+                for _ in 0..TRIES {
+                    if on(c) {
+                        c.keys(format!(r"T{l}\e")).await?;
+                    }
+                }
+                Ok(better && !on(c))
             })
         });
         let fit = |t: &Tried<bool>| {
@@ -709,7 +735,7 @@ pub async fn try_out(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     }
     let blind = s.hero.is(Conditions::BLIND);
     // That is its way up to the Bell, and no way out of a fight.
-    let jump = s.jumper().filter(|_| s.strands());
+    let jump = s.jumper().filter(|_| s.strands() || s.in_gehennom());
     let fits = |i: &&Item| {
         let class = i.kind.class();
         let new = i.kind.is_unknown() || losing && i.kind == Kind::SCR_TELEPORTATION && i.letter != jump;
@@ -730,6 +756,69 @@ pub async fn try_out(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     Ok(true)
 }
 
+fn heals(k: Kind) -> bool {
+    [Kind::POT_HEALING, Kind::POT_EXTRA_HEALING, Kind::POT_FULL_HEALING].contains(&k)
+}
+
+/// Takes what it holds for what its copies found such things to be.
+fn names(g: &mut Game) {
+    g.hear();
+    let looks = g.state.dungeon.looks.clone();
+    g.state.pack.learn(|i| {
+        if i.kind.is_unknown()
+            && let Some(kind) = looks.get(&i.known_by())
+        {
+            i.kind = *kind;
+        }
+    });
+}
+
+/// Has copies zap each wand it does not know, once, at themselves and at the floor: the game names most kinds then, and no charge of its
+/// own goes on that. Of 75 heroes that never came to level 14, 73 held such wands, and all 33 that did had one of polymorph.
+pub async fn names_wands(g: &mut Game) -> Result<(), Halt> {
+    const EACH: usize = 4;
+    const MOST: usize = 32;
+    let s = &g.state;
+    let new = |i: &&Item| {
+        let told = !i.kind.is_unknown() || i.spe == 0 || i.name.contains("unpaid");
+        i.kind.class() == Class::Wand && !told && !s.found.tried.contains(&i.id)
+    };
+    let all: Vec<(u32, char)> = (s.pack.items.iter().filter(new))
+        .filter_map(|i| Some((i.id, i.letter?)))
+        .collect();
+    let ill = s.hero.is(Conditions::BLIND) || s.hero.is(Conditions::ASTRAY) || s.hero.polymorphed;
+    let shut = s.view.engulfed || s.view.prompt.is_some();
+    if g.copy || all.is_empty() || ill || shut || s.pressed(2) || s.hero.below(50) {
+        return Ok(());
+    }
+    let each = all.clone();
+    let set = g.copies((EACH * all.len()).min(MOST), "what a wand is", move |i, c| {
+        let (l, way) = (each[i % each.len()].1, if i / each.len() % 4 == 1 { '>' } else { '.' });
+        Box::pin(async move {
+            c.copy = true;
+            c.keys(format!("z{l}")).await?;
+            let asked = c.state.view.prompt.as_deref();
+            if asked.is_some_and(|p| p.contains("direction")) {
+                c.keys(way.to_string()).await?;
+            }
+            Ok(())
+        })
+    });
+    // Each tells what it saw, whatever it came to.
+    let _ = set
+        .within(Duration::from_secs(3))
+        .best(|_: &Tried<()>| Verdict::Never)
+        .await;
+    names(g);
+    g.state.found.tried.extend(all.iter().map(|w| w.0));
+    let told = |w: &(u32, char)| g.state.pack.letter(w.1).map(|i| i.kind);
+    tracing::info!(kinds = ?all.iter().filter_map(told).collect::<Vec<_>>(), text = %g.state.progress().summary, "what its wands are");
+    Ok(())
+}
+
+/// What does it good at once, and is no use to it in its pack.
+const HELPS: [Kind; 3] = [Kind::SCR_ENCHANT_ARMOR, Kind::SCR_ENCHANT_WEAPON, Kind::POT_GAIN_LEVEL];
+
 /// Tries each thing it does not know the use of in copies, once, and goes on as the best of them where one came out better for it.
 /// Says whether it did.
 pub async fn tries(g: &mut Game) -> Result<bool, Halt> {
@@ -745,7 +834,7 @@ pub async fn tries(g: &mut Game) -> Result<bool, Halt> {
             .filter(|i| i.on() && i.kind.class() == class)
             .count();
         let fits = match class {
-            Class::Potion | Class::Scroll => i.kind.is_unknown(),
+            Class::Potion | Class::Scroll => i.kind.is_unknown() || HELPS.contains(&i.kind),
             Class::Ring => rings < 2 && !i.on(),
             Class::Amulet => rings < 1,
             _ => false,
@@ -805,6 +894,7 @@ pub async fn tries(g: &mut Game) -> Result<bool, Halt> {
         g.state.found.tried.remove(&used);
     } else {
         g.state.found.tried.extend(all.iter().map(|i| i.0));
+        names(g);
     }
     tracing::info!(things = all.len(), better, text = %g.state.progress().summary, "it tried what it does not know");
     Ok(better)
@@ -1037,7 +1127,7 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
                 .any(|o| o.kind.digs() && o.id != i.id && !o.cursed());
         // What a copy tried on or drank in vain, and a second pick-axe: with these on it most heroes went slower by a quarter.
         let vain = s.found.unfit.contains(&i.id)
-            || i.kind.class() == Class::Potion && i.kind.is_unknown() && s.found.tried.contains(&i.id);
+            || i.kind.class() == Class::Potion && !heals(i.kind) && s.found.tried.contains(&i.id);
         idle && match i.kind.class() {
             _ if second || vain => true,
             Class::Food if meals(i) => true,

@@ -464,7 +464,10 @@ impl State {
 
     /// Takes in how the kinds look that the hero holds and knows: the next that looks so is one of them.
     pub fn learn_looks(&mut self) {
-        let known = |i: &&Item| i.kind.shuffled() && !i.look.is_empty();
+        // Wax and tallow look alike, and either serves. A Knight's seven candles came back to him as he knew not what, and so did those he
+        // wished for once they lay with the others: with 21 in the bag he went back 210 times for want of them.
+        let candle = |k: Kind| [Kind::WAX_CANDLE, Kind::TALLOW_CANDLE].contains(&k);
+        let known = |i: &&Item| (i.kind.shuffled() || candle(i.kind)) && !i.look.is_empty();
         let new = |i: &&Item| self.dungeon.looks.get(&i.known_by()) != Some(&i.kind);
         let learned = self.pack.all().filter(known).filter(new);
         let learned: Vec<_> = learned.map(|i| (i.known_by(), i.kind)).collect();
@@ -512,6 +515,7 @@ impl State {
                         i.spe = i.spe.max(4);
                     }
                 }),
+                Said::ShopClosed => self.found.closed = turn,
                 Said::HardWall => {
                     if let Some(at) = self.digs {
                         Arc::make_mut(&mut self.dungeon).holds(self.hero.place, at);
@@ -571,12 +575,7 @@ impl State {
                 // In Gehennom only the Valley, the three levels of the Wizard and the vibrating square's have such a floor, and his end on
                 // 18 at the lowest (`dungeon.lua`). A Knight with no scroll of teleportation left dug at that one in five places, and was
                 // given up.
-                Said::HardFloor
-                    if self.in_branch(Branch::Gehennom)
-                        && self.hero.place.level > 18
-                        && !self.invoked()
-                        && !self.shown.unsure =>
-                {
+                Said::HardFloor if self.in_branch(Branch::Gehennom) && !self.invoked() && !self.shown.unsure => {
                     let here = self.hero.place;
                     Arc::make_mut(&mut self.dungeon).deepest(here);
                 }
