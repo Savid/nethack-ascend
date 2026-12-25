@@ -385,7 +385,9 @@ impl State {
         let theirs = || self.foes().any(|m| self.took(m).is_some());
         let fell = || self.dropped.iter().any(|(at, _)| at.place == self.hero.place);
         let told = || self.pack.bag().is_none_or(|b| !b.contents.is_empty());
-        if self.in_branch(Branch::Gehennom) && self.invoked() && short() && told() && !theirs() && !fell() {
+        // One that finds its gear never had any, and walks: every ritual its copies finished was thrown away for that.
+        let rises = bought && self.in_branch(Branch::Gehennom) && self.invoked();
+        if rises && short() && told() && !theirs() && !fell() {
             return Some("too few potions are left to rise out of Gehennom by".to_owned());
         }
         if self.spurned() {
@@ -393,7 +395,11 @@ impl State {
         }
         let why = if h.is(Conditions::STONING) && !self.holds_lizard() {
             "turning to stone with no cure at hand"
-        } else if h.is(Conditions::SLIMED) && !holds(&[Kind::WAN_FIRE, Kind::SCR_FIRE]) && self.to_fire().is_none() {
+        } else if h.is(Conditions::SLIMED)
+            && !holds(&[Kind::WAN_FIRE, Kind::SCR_FIRE])
+            && self.to_fire().is_none()
+            && self.shifter().is_none()
+        {
             "turning to slime with no fire at hand"
         } else if h.hunger >= Hunger::Fainting && !self.feeds() && !self.ruleset.finds_gear {
             "fainting with no food"

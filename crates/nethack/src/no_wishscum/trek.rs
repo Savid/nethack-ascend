@@ -65,6 +65,10 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
     let place = g.state.hero.place;
     let mut stood = 0;
     while !there(&g.state, place, aim) {
+        // Its floor may have told only now that no way leads on: heroes looked for one for minutes, the square already found.
+        if aim == Aim::Down && g.state.dungeon.vibrating() == Some(place) {
+            return Err(Stop::Alone.into());
+        }
         rest(g, stood > 0).await?;
         if ways(&g.state, aim).is_empty() && !(aim == Aim::Down && digs(&g.state)) {
             // The copies tell what they saw of it.
