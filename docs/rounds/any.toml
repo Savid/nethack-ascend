@@ -70,3 +70,29 @@ short = "supplies that run out"
 tried = """Heroes no longer run out of what they can't do without: they walk again to a fountain they once found no way to, don't type over the \
 name of the potions their wishes come from, don't mistake potions out of their bag for others, and wish for more scrolls of teleportation."""
 old = "0.10.0"
+new = "0.10.0 and the fixes"
+replays = [["1/20", "20/20"], ["9/20", "20/20"], ["0/20", "20/20"]]
+fresh = ["258/260", "259/260"]
+seconds = [21.4, 20.5]
+kept = "yes"
+notes = """
+Four things made heroes run out, and all four fixes were played together:
+
+- **Fountains.** One walk that failed ruled a fountain out for the rest of the game. A Wizard stood three steps from one, knew two more, and had
+  no wish in 300 s.
+- **The names of potions.** A question for a potion's name came between two sits on a throne, and the next `#sit` became the name of all eight
+  smoky potions. The Healer took them for gone.
+- **Potions in the bag.** While a bag may be cursed, what leaves it is counted instead of looked up, and it was counted to the wrong stack.
+  A Valkyrie with 58 potions to rise by was told that she held none.
+- **Scrolls of teleportation.** Heroes wish for five more. Of the games that got to the vibrating square 29 of 253 had one or none left when that
+  leg began, and 2 of 255 have now.
+
+The replays are of the first and the third, from the very games in which the faults were found, so they show that the faults are gone and not how
+often they came up. The first try at the bag won 16 of 20 from the second moment. It covered up the fault, and was taken out again.
+
+The third moment is of the one fresh game that the new version lost: her potions were diluted, which the fix did not see yet. It does now. That,
+and a smaller change to how fountains are counted, came after the fresh games. With them all of 39 more games were won.
+
+Wins were no slower: the difference of 0.9 s is one that chance makes easily. The slowest win took 208 s with the old version, and 74 s with
+the new one.
+"""
