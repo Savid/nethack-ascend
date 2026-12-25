@@ -474,6 +474,10 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         g.state.found.levels.entry(place).or_default().turns = 1;
     }
     tracing::debug!(?on, ?place, "on");
+    // An Archeologist starved in a shop's door behind an acid blob, and a Priest stood in one behind a floating eye.
+    if g.state.been(place).dry >= DRY && brawl::clear(g).await? {
+        return Ok(());
+    }
     match on {
         On::Down if way.is_some() => {
             mend(g, 80).await?;

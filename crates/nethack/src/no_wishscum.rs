@@ -114,6 +114,9 @@ pub struct Notes {
     /// When it last waited in vain for one near it to come.
     #[serde(skip)]
     pub waited: i64,
+    /// When it last tried to clear a way that something harmless bars.
+    #[serde(skip)]
+    pub cleared: i64,
     /// The turn it last left a fight by the stairs with nobody killed.
     #[serde(default)]
     pub fled: i64,

@@ -274,6 +274,74 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
     Ok(())
 }
 
+impl State {
+    /// The nearest that harms nobody who lets it be, as a mold or a floating eye, and that fills a corridor or a door.
+    fn cork(&self) -> Option<Square> {
+        const FAR: u8 = 10;
+        let level = self.level()?;
+        let narrow = |at: Square| at.around().filter(|(_, q)| level.open(*q)).count() <= 2;
+        let all = self.view.monsters.iter();
+        let still = all.filter(|m| m.hostile() && m.quiet() && m.glyph != '~' && !m.steals());
+        let near = still
+            .map(|m| m.at)
+            .filter(|at| at.dist(self.hero.at) <= FAR && narrow(*at));
+        near.min_by_key(|at| at.dist(self.hero.at))
+    }
+}
+
+/// Clears a way that such a one bars, by blows and by what it can throw, in copies: what a blow at it costs only a try tells. Says
+/// whether it did.
+pub async fn clear(g: &mut Game) -> Result<bool, Halt> {
+    const AGAIN: i64 = 50;
+    let from = g.state.clone();
+    let Some(at) = from.cork().filter(|_| from.hero.turn > from.found.cleared + AGAIN) else {
+        return Ok(false);
+    };
+    g.state.found.cleared = from.hero.turn;
+    let set = g.copies(COPIES / 2, "a way that is barred", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            super::live::shifted(c, i).await?;
+            let light = |k: &crate::state::Item| !k.on() && !k.worn.has(crate::state::Worn::WIELDED);
+            let all = c.state.pack.items.iter().filter(|k| light(k));
+            let throws: Vec<char> = all.filter_map(|k| k.letter).collect();
+            for n in 0..40 {
+                if c.state.view.prompt.is_some() {
+                    c.keys(r"\e").await?;
+                }
+                if c.state.monster_at(at).is_none() {
+                    break;
+                }
+                let (hero, boulders) = (c.state.hero.at, c.state.boulders());
+                let path = c
+                    .state
+                    .level()
+                    .and_then(|l| crate::map::route::route(l, hero, at, &c.state.way(&boulders)));
+                let Some((dir, first)) = path.and_then(|p| p.first().copied()) else {
+                    break;
+                };
+                let missile = throws.get((i + n) % throws.len().max(1)).filter(|_| i % 2 == 1);
+                match missile {
+                    _ if first != at => c.keys(dir.key()).await?,
+                    Some(l) => c.keys(format!("t{l}{}", dir.key())).await?,
+                    None => c.keys(format!("F{}", dir.key())).await?,
+                }
+            }
+            Ok(())
+        })
+    });
+    let judge = |t: &Tried<()>| match &t.out {
+        _ if t.died() || t.state.hero.below(40) => Verdict::Never,
+        _ if t.state.kills.len() == from.kills.len() => Verdict::Never,
+        _ => Verdict::Worth(t.state.fares(&from) + t.state.gear()),
+    };
+    let best = set.within(LONGEST).best(judge).await;
+    tracing::info!(cleared = best.is_some(), ?at, "a way that is barred");
+    let Some(best) = best else { return Ok(false) };
+    g.replay(best.log).await?;
+    Ok(true)
+}
+
 /// Fights while there is something to fight.
 pub async fn out(g: &mut Game) -> Result<(), Halt> {
     let place = g.state.hero.place;
