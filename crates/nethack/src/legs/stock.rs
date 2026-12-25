@@ -46,7 +46,14 @@ fn digger(s: &State) -> Option<String> {
     let thieves = s.view.monsters.iter().any(|m| m.hostile() && m.steals());
     // Nor is there time for one at Medusa's, where a flock of ravens comes at a hero that finds its gear.
     let isle = s.ruleset.finds_gear && s.level().is_some_and(|l| l.isles());
-    if thieves || isle { wand.or(pick) } else { pick.or(wand) }
+    // A minotaur is through with a hero in found armor before a pick is through the floor. Every other copy trusts to the pick.
+    let swamp = s.level().is_some_and(|l| l.special == "juiblex");
+    let mauls = s.ruleset.finds_gear && s.in_gehennom() && (s.pressed(7) || swamp);
+    if thieves || isle || mauls {
+        wand.or(pick)
+    } else {
+        pick.or(wand)
+    }
 }
 
 /// How the line comes to its next wish on the first levels.
