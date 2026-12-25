@@ -11,7 +11,7 @@ use std::time::Duration;
 use nethack::image::Character;
 
 use crate::eyes::Memory;
-use crate::game::{Dir, Game, Kept, Wires, lay_out};
+use crate::game::{Dir, Game, Games, Kept, Wires, lay_out};
 use crate::own;
 use crate::session::Session;
 use crate::system::{self, Held, folder, terminal};
@@ -251,7 +251,7 @@ impl Attached {
             };
             files.push((name, kept));
         }
-        let dir = Dir::fresh();
+        let dir = Dir::fresh()?;
         let play = dir.play();
         lay_out(&files, &play)?;
         let wires = Wires::of(&OpenOptions::new().read(true).open(&self.tty)?);
@@ -262,7 +262,8 @@ impl Attached {
     /// fails, as on a full disk, the game has its own files again and is held as before.
     pub fn becomes(&self, copy: &mut Game, keys: &[u8]) -> Result<()> {
         let from = copy.play();
-        let done = with_levels(&self.play, &from, self.pid, || self.held.becomes(copy.made(), keys));
+        let made = || self.held.becomes(copy.made(), keys);
+        let done = Games::stand().and_then(|()| with_levels(&self.play, &from, self.pid, made));
         done.map_err(|e| {
             if system::stands(self.pid).is_err() {
                 return Error::other("it was won, but something ended your game meanwhile");

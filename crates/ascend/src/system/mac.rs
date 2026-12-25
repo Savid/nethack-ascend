@@ -352,9 +352,6 @@ impl Drop for Made {
 impl Made {
     /// A copy of it as it waits now for each of the folders `to`, with all that is in its own, `from`.
     pub fn fork(&self, from: &Path, to: &[PathBuf]) -> Result<Vec<Made>> {
-        for dir in to {
-            dir.parent().map_or(Ok(()), std::fs::create_dir_all)?;
-        }
         self.line.copies(from, to)
     }
 

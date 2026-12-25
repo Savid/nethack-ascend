@@ -306,6 +306,7 @@ fn run() -> Result<bool> {
         let kept = note::keep(record.as_deref(), &text);
         let refused = note
             .refused()
+            .filter(|e| *e != why.to_string())
             .map_or(String::new(), |e| format!(". It could not copy the game: {e}"));
         let kept = kept.map_or(String::new(), |at| format!(". What happened is in {}", at.display()));
         Error::other(format!("not won in {took:.1} s: {why}{refused}{kept}"))

@@ -72,11 +72,12 @@ pub fn play(race: Race) -> Result<(Session, Vec<u8>)> {
 
 /// Waits until somebody deletes the games' files, without which none can be copied or win.
 async fn emptied() -> Error {
-    while Games::stand() {
+    loop {
+        if let Err(why) = Games::stand() {
+            return why;
+        }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
-    let why = "something deleted the files of its copies, as systemd does once you are logged out everywhere";
-    Error::new(ErrorKind::NotFound, why)
 }
 
 async fn run(race: Race) -> Result<(Session, Vec<u8>)> {

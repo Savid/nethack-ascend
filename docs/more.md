@@ -14,8 +14,6 @@ NetHack as it's played, its copies, and how far there is to go. Your terminal ha
 Enter changes to the next theme at any moment, and Ctrl-C stops it. A win takes up to 1 GB of memory while it lasts, and longer than 20
 seconds on fewer than 4 cores.
 
-In tmux it stops when you log out, because systemd then deletes what you have in `/dev/shm`. `loginctl enable-linger` prevents that.
-
 If the picture is torn, your terminal draws some signs two cells wide. `LC_ALL=C ./ascend` does without them.
 
 ## A game of your own
