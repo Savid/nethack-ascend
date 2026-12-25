@@ -5,7 +5,7 @@ use super::{ink, jump, loot, shape};
 use crate::data::Kind;
 use crate::moves::{mend, steady};
 use crate::play::{Game, Halt};
-use crate::text::Hunger;
+use crate::text::{Conditions, Hunger};
 
 /// Uses the wand, once it is held, for what is most wanted. Says whether there was anything to do.
 pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
@@ -24,6 +24,9 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     if g.state.recharges() {
+        if g.state.hero.is(Conditions::ASTRAY) {
+            return Ok(false);
+        }
         shape::charge(g, wand).await?;
         g.state.found.charged = true;
     }
