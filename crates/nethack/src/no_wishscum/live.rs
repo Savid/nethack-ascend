@@ -553,7 +553,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         On::Mines(at) => {
             mend(g, 80).await?;
             match take_stairs(g, at, false).await {
-                Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) if g.state.been(place).dry % 2 == 0 => {
+                Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) if g.state.been(place).dry.is_multiple_of(2) => {
                     search(g).await
                 }
                 Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => stretch(g).await,
