@@ -293,7 +293,7 @@ struct Arms {
 /// Copies zap and try what comes of it. Says whether it did something.
 pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
-    const SETS: usize = 4;
+    const SETS: usize = 8;
     /// A horn, four rays of sleep, or what calms a crowd.
     const LEAST: i64 = 40;
     /// The two scrolls that calm one together.
@@ -335,6 +335,8 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
         Kind::MAGIC_MARKER | Kind::UNICORN_HORN | Kind::CANDELABRUM_OF_INVOCATION | Kind::BELL_OF_OPENING => true,
         k if k.digs() => holes < 2 && !s.invoked(),
         Kind::SCR_TAMING | Kind::SCR_CONFUSE_MONSTER | Kind::SCR_CHARGING | Kind::SCR_GENOCIDE => true,
+        // On the way up copies read it on every level, and with none the Amulet's wish goes on that.
+        Kind::SCR_MAGIC_MAPPING => true,
         Kind::SCR_TELEPORTATION => i.cursed(),
         _ => {
             loot::plays(i) || i.candle() || !i.contents.is_empty() || i.name.contains("unpaid") || i.artifact.is_some()

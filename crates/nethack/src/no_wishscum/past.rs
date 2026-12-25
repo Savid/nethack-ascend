@@ -26,7 +26,7 @@ use crate::proto::reply::Monster;
 use crate::push::{self, advance, care};
 use crate::scout::scout;
 use crate::state::{Bless, Form, Item, State};
-use crate::text::Conditions;
+use crate::text::{Conditions, Hunger};
 
 /// The copies of a look for the portal, and how long that takes at the most.
 const COPIES: usize = 48;
@@ -224,6 +224,10 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         }
         let s = &g.state;
         let (turn, at) = (s.hero.turn, s.hero.at);
+        // Heroes that went on there as the copy that came a step nearer were worn through beside him.
+        if sanctum::inside(s) && !s.view.engulfed && sanctum::seize(g).await? {
+            return Ok(true);
+        }
         let went = sanctum::take(g).await;
         tracing::info!(?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "toward the temple");
         return match went {
@@ -300,7 +304,9 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     let near: Vec<&Monster> = s.foes_in(1).filter(|m| m.petrifies()).collect();
     let worst = near.iter().any(|m| WORST.iter().any(|w| m.name.contains(w)));
     let able = s.hero.form.is_none_or(Form::hands) && s.chooses() && !s.view.engulfed && s.view.prompt.is_none();
-    if !able || s.pack.charges(Kind::WAN_POLYMORPH) < 3 || near.len() < 2 && !worst {
+    // On the way up each charge is some levels.
+    let few = if s.pack.relics().amulet && !worst { 5 } else { 3 };
+    if !able || s.pack.charges(Kind::WAN_POLYMORPH) < few || near.len() < 2 && !worst {
         return Ok(false);
     }
     let judge = |t: &Tried<(usize, usize)>| match t.out {
@@ -397,6 +403,47 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
+/// Gets its own HP back in the Sanctum's deep rock before it goes up with the Amulet. They come back in its own body alone, and they are what is
+/// left as a body gives out: one with none died each time before its next zap, with four charges in its wand. The body it is in ends by
+/// itself after some hundred turns. Says whether it did something.
+async fn hole_up(g: &mut Game) -> Result<bool, Halt> {
+    const WHOLE: i32 = 80;
+    let s = &g.state;
+    let bottom = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place);
+    let able = s.shifter().is_some() && s.chooses() && !s.view.engulfed;
+    let Some(den) = sanctum::den(s).filter(|_| bottom && able) else {
+        return Ok(false);
+    };
+    let there = s.hero.at == den;
+    match s.hero.form {
+        Some(Form::Xorn) if s.found.flesh >= WHOLE => return Ok(false),
+        Some(Form::Xorn) if !there => {
+            let turn = s.hero.turn;
+            let went = sanctum::settle(g, den).await;
+            tracing::info!(?went, ?den, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "to the deep rock");
+            return match went {
+                Err(Halt::Stopped(_)) => Ok(g.state.hero.turn > turn),
+                went => went.map(|_| true),
+            };
+        }
+        // Another xorn and an elemental of the earth come through the rock too, and killed heroes that waited on.
+        Some(Form::Xorn) if s.pressed(1) => return brawl::on(g).await,
+        None if there && s.pressed(1) => return shape::turn(g, Form::Xorn).await,
+        // To wait for its end takes some 700 turns, and heroes starved of that: a charge ends it at once, and fills the stomach.
+        Some(Form::Xorn) if s.pack.charges(Kind::WAN_POLYMORPH) > 3 => return shape::renew(g).await,
+        Some(Form::Xorn) => {}
+        None if there && s.hero.hunger >= Hunger::Hungry && s.pack.charges(Kind::WAN_POLYMORPH) > 1 => {
+            return shape::renew(g).await;
+        }
+        None if there && s.hero.below(WHOLE + 10) => {}
+        None if there => return shape::turn(g, Form::Xorn).await,
+        _ => return Ok(false),
+    }
+    tracing::info!(foes = %s.about(), text = %s.progress().summary, "in the deep rock");
+    g.play(Request::search(20)).await?;
+    Ok(true)
+}
+
 /// Up with the Amulet, through the rock where it can: nothing but the Wizard follows it there. Says whether there was anything to do.
 pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
@@ -424,6 +471,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // Vlad's Tower has stairs up from Gehennom too.
     if g.state.in_branch(Branch::Vlad) {
         return back(g).await.map(|()| true);
+    }
+    if hole_up(g).await? {
+        return Ok(true);
     }
     // An elemental does not get past a boulder or a door that shuts the only way, and a xorn does.
     let open = |s: &State| {

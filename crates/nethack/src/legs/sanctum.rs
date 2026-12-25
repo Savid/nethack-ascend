@@ -224,6 +224,21 @@ pub fn nest(s: &State) -> Option<Square> {
     near.min().map(|(_, q)| q)
 }
 
+/// The nearest rock of the Sanctum with no floor within four squares of it (`sanctum.lua`): whoever warps to a xorn there comes out too far
+/// off to touch it.
+pub fn den(s: &State) -> Option<Square> {
+    let level = s.level()?;
+    let up = level.up()?;
+    let right = if up.y > 10 { 4 } else { 17 };
+    // The rock at the hall's far end lies on the way to nowhere.
+    let dens = [(38, 2), (38, 19), (72, right)];
+    let turned = |(x, y): (u8, u8)| Square::new(if up.x < 39 { 78 - x } else { x }, y);
+    let way = s.way(&[]);
+    let reach = Reach::new(level, s.hero.at, &way);
+    let near = dens.into_iter().map(turned).filter_map(|q| Some((reach.cost(q)?, q)));
+    near.min().map(|(_, q)| q)
+}
+
 /// Goes through the rock to a square of it.
 pub async fn settle(g: &mut Game, nest: Square) -> Result<bool, Halt> {
     scout(g, 2 * COPIES, "the rock by the temple", move |g, t| {
@@ -374,6 +389,58 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
         g.replay(best.log).await?;
     }
     tracing::info!(went, ?ends, ?fates, hp = g.state.hero.hp, "a dash for the temple");
+    Ok(went)
+}
+
+/// Whether it is in his temple, or by the wall of it.
+pub fn inside(s: &State) -> bool {
+    const FAR: u8 = 4;
+    s.legs.sanctum.entered && target(s).is_some_and(|to| to.dist(s.hero.at) <= FAR)
+}
+
+/// Has the Amulet off the high priest, from inside of his temple: all or nothing, by copies that see it through. Says whether it did.
+pub async fn seize(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 8;
+    const COPIES: usize = 64;
+    let mut fates: BTreeMap<String, u32> = BTreeMap::new();
+    let mut judge = |t: &Tried<Option<Form>>| {
+        let s = &t.state;
+        let told = s.view.messages.iter().rev().find(|m| !m.contains("You die"));
+        let told = told.map_or(String::new(), |m| m.chars().take(60).collect());
+        let end = match &t.out {
+            _ if t.died() => format!("died {:?} {told}", s.hero.form),
+            Ok(_) => "there".to_owned(),
+            Err(halt) => format!("{halt:?}").chars().take(80).collect(),
+        };
+        *fates.entry(end).or_default() += 1;
+        match t.out {
+            Ok(_) if !t.died() && (s.pack.relics().amulet || stock::asked(s)) => {
+                Verdict::Worth(i64::from(s.hero.hp) + if s.hero.below(40) { 0 } else { 100 })
+            }
+            _ => Verdict::Never,
+        }
+    };
+    let mut best = None;
+    for n in 0..SETS {
+        let set = g.copies_from(n * COPIES, COPIES, "the high priest", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                let mut t = Trail::of(c, i);
+                to_amulet(c, &mut t).await?;
+                Ok(c.state.hero.form)
+            })
+        });
+        set.better(&mut best, &mut judge).await;
+        if best.is_some() {
+            break;
+        }
+    }
+    let went = best.is_some();
+    if let Some((_, best)) = best {
+        g.replay(best.log).await?;
+    }
+    tracing::info!(went, ?fates, hp = g.state.hero.hp, foes = %g.state.about(), "at the high priest");
     Ok(went)
 }
 

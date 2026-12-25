@@ -77,6 +77,7 @@ impl State {
             && self.chooses()
             && !self.charges()
             && !self.pack.relics().candelabrum
+            && !self.invoked()
             && self.pack.charges(Kind::WAN_POLYMORPH) == 1
     }
 
@@ -210,6 +211,10 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     if g.copy {
         return if chooses { zap(g, form).await } else { Ok(false) };
     }
+    if g.state.hero.form.is_none() {
+        g.state.found.flesh = 100 * g.state.hero.hp / g.state.hero.hp_max.max(1);
+    }
+    let s = &g.state;
     // A xorn has 8 to 64 HP, and the walk to the Amulet takes most of them.
     let most = if s.invoked() { 4 * COPIES } else { COPIES };
     // Whoever is struck gets no armor off, and what a second set of copies leaves on bursts. A Samurai whom a crowd met in the Valley
@@ -273,7 +278,9 @@ pub async fn renew(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 16;
     let s = &g.state;
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges() || s.hero.hunger >= Hunger::Fainting;
-    let bound = g.copy || s.hero.polymorphed || s.view.prompt.is_some() || s.view.engulfed || s.pack.relics().amulet;
+    // With the Amulet it is a rest in deep rock that takes the hero's own body.
+    let amulet = s.pack.relics().amulet;
+    let bound = g.copy || s.hero.polymorphed && !amulet || s.view.prompt.is_some() || s.view.engulfed;
     if bound || !spare || !s.chooses() || s.shifter().is_none() {
         return Ok(false);
     }
@@ -287,7 +294,9 @@ pub async fn renew(g: &mut Game) -> Result<bool, Halt> {
     let judge = |t: &Tried<bool>| {
         let h = &t.state.hero;
         match t.out {
-            Ok(true) if !t.died() && !h.polymorphed && h.hunger < Hunger::Hungry => Verdict::Worth(h.hp_max.into()),
+            Ok(true) if !t.died() && !h.polymorphed && h.hunger < Hunger::Hungry => {
+                Verdict::Worth(i64::from(h.hp_max) + i64::from(h.hp))
+            }
             _ => Verdict::Never,
         }
     };

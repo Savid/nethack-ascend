@@ -125,6 +125,13 @@ impl Trail {
         }
     }
 
+    /// For a copy of another set, which has its dice already.
+    pub fn of(g: &Game, index: usize) -> Trail {
+        let bare = Shared::new(Mutex::new(g.state.course.bare.clone().from(&g.state)));
+        let trail = Trail::new(index, Arc::new(g.state.clone()), g.clock.now(), bare);
+        Trail { waits: 0, ..trail }
+    }
+
     /// Between two moves, `left` steps from the end of the stretch: marks the moment, and ends a copy that goes nowhere.
     pub async fn mark(&mut self, g: &mut Game, left: u32) -> Result<(), Halt> {
         if self.first && g.state.hero.place != self.before.hero.place {
