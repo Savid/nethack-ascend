@@ -214,6 +214,9 @@ fn blanked(before: &State, now: &State) -> bool {
 
 /// The hero's HP in hundredths of the most it had: Death's touch takes the most HP too.
 fn share(before: &State, now: &State) -> i64 {
+    if now.hero.form.is_some() {
+        return 100;
+    }
     let most = before.hero.hp_max.max(now.hero.hp_max).max(1);
     i64::from(now.hero.hp) * 100 / i64::from(most)
 }

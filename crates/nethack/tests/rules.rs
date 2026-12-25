@@ -537,7 +537,7 @@ fn race(ruleset: &'static Ruleset) -> Race {
         feed: String::new(),
         port: 0,
     };
-    Race::new(image, Character::default(), ruleset)
+    Race::new(image, Character::default(), ruleset, ruleset.conducts)
 }
 
 fn game(s: State, seat: u16, end: u8) -> Line<State> {

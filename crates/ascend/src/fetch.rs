@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use nethack::conduct::Conducts;
 use sha2::{Digest, Sha256};
 
 use crate::attach::erase;
@@ -150,8 +151,8 @@ fn library(play: &Path) -> Result<()> {
 }
 
 /// How the game is started, which is put in its place where it is not yet. Who the hero is is the player's to `pick`, or else the
-/// game's own dice's, and it then asks nothing.
-pub fn game(pick: bool) -> Result<Command> {
+/// game's own dice's, and it then asks nothing. What she swore off may take an option from the start.
+pub fn game(pick: bool, sworn: Conducts) -> Result<Command> {
     let play = place()?;
     erase(&play, |pid| !lives(pid))?;
     let options = play.with_file_name("options");
@@ -168,9 +169,11 @@ pub fn game(pick: bool) -> Result<Command> {
     if terminals.exists() || MAC {
         game.env("TERM", TERMINAL);
     }
+    let own = sworn.iter().filter_map(|conduct| conduct.info().option);
+    let options: Vec<&str> = ["!legacy", "!tutorial"].into_iter().chain(own).collect();
     // By its way from there: NetHack takes no name of 100 letters.
     game.arg("--nethackrc=../options")
-        .env("NETHACKOPTIONS", "!legacy,!tutorial");
+        .env("NETHACKOPTIONS", options.join(","));
     let name = ["USER", "LOGNAME"].iter().find_map(|n| std::env::var(n).ok());
     let mut name = name.unwrap_or_default();
     // NetHack takes no more of it.

@@ -111,7 +111,7 @@ impl State {
         let h = &self.hero;
         let of = |w: &Want| share(self.held(w).into(), self.wanted(w).into());
         self.wants().map(of).sum::<i64>()
-            + share(h.hp_max.into(), HP.into())
+            + share(h.own_hp().1.into(), HP.into())
             + share((10 - h.ac).into(), (10 - AC).into())
             + share(h.xl.into(), XL.into())
     }

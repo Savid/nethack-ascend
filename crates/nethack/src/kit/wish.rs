@@ -129,7 +129,14 @@ impl fmt::Display for Wish {
                 "smoky potion"
             });
         }
-        if let Some(name) = self.artifact.and_then(Artifact::name) {
+        let relic = match (self.artifact, self.kind) {
+            (Some(Artifact::Quest), Kind::MIRROR) => Some("Magic Mirror of Merlin"),
+            (Some(Artifact::Quest), Kind::CREDIT_CARD) => Some("Platinum Yendorian Express Card"),
+            (Some(Artifact::Quest), Kind::CRYSTAL_BALL) => Some("Orb of Fate"),
+            (Some(Artifact::Quest), Kind::SKELETON_KEY) => Some("Master Key of Thievery"),
+            (artifact, _) => artifact.and_then(Artifact::name),
+        };
+        if let Some(name) = relic {
             return f.write_str(name);
         }
         let name = self.kind.to_string();

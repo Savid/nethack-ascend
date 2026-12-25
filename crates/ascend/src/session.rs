@@ -4,6 +4,7 @@ use std::fmt::Write;
 use std::io::{Error, Result};
 use std::time::Duration;
 
+use nethack::conduct::{Conduct, Conducts, Info};
 use nethack::geom::Place;
 use nethack::image::Character;
 use nethack::machine::Seen;
@@ -11,7 +12,7 @@ use screen::link::{LinkError, Term, Terminal, Wire};
 use screen::play::Play;
 use screen::request::{handle, parse_request};
 use screen::screen::View;
-use screen::types::{ExitCode, Reply};
+use screen::types::{End, ExitCode, Reply};
 use serde::Deserialize;
 
 use crate::eyes::{Eyes, Memory};
@@ -55,6 +56,8 @@ impl Answer {
 pub struct Session {
     play: Play<Term<Game>>,
     eyes: Eyes,
+    /// What the hero swore off: a game that breaks one of them is over.
+    sworn: Conducts,
     /// The game as it stood before it offered the Amulet, and the keys that offered it.
     eve: Option<Box<(Session, Vec<u8>)>>,
 }
@@ -62,10 +65,11 @@ pub struct Session {
 impl Session {
     /// A copy of a game somebody started, with what is remembered of it. It is looked at with [`open`](Self::open) before its first
     /// request.
-    pub fn of(game: Game, memory: Memory) -> Session {
+    pub fn of(game: Game, memory: Memory, sworn: Conducts) -> Session {
         Session {
             play: Play::new(Term::over(game)),
             eyes: Eyes::new(memory),
+            sworn,
             eve: None,
         }
     }
@@ -81,8 +85,31 @@ impl Session {
         // its story, a welcome and the question whether to learn to play.
         self.game().exchange(&[b'\x1b'; 5], 5000).map_err(failed)?;
         self.eyes.open(&mut self.play).map_err(failed)?;
+        if let Some(broken) = self.broken() {
+            let Info { name, option, .. } = broken.info();
+            return Err(Error::other(match option {
+                Some(option) => {
+                    format!("this hero is not {name}. NetHack has to be started with OPTIONS={option} for that")
+                }
+                None => format!("this hero is no longer {name}, as #conduct says"),
+            }));
+        }
         self.eyes.again();
         Ok(())
+    }
+
+    /// The conducts that the game says are kept.
+    pub fn conducts(&mut self) -> Option<Conducts> {
+        Eyes::conducts(&mut self.play)
+    }
+
+    /// The first of those that were sworn that is broken.
+    fn broken(&mut self) -> Option<Conduct> {
+        if self.sworn.is_empty() {
+            return None;
+        }
+        let kept = self.conducts()?;
+        self.sworn.without(kept).iter().next()
     }
 
     /// Who the hero is.
@@ -105,6 +132,7 @@ impl Session {
         let copy = |game| Session {
             play: self.play.fork(game),
             eyes: self.eyes.clone(),
+            sworn: self.sworn,
             eve: None,
         };
         Ok(games.into_iter().map(copy).collect())
@@ -187,11 +215,21 @@ impl Session {
             self.eve = self.before(request);
         }
         self.play.term_mut().walked.clear();
-        let reply = match parse_request(request.as_bytes()) {
+        let mut reply = match parse_request(request.as_bytes()) {
             Ok(request) => handle(&mut self.play, &request),
             Err(why) => Reply::message(ExitCode::Usage, why),
         };
         let told = self.eyes.after(&mut self.play, request, &reply);
+        if reply.code != ExitCode::Over
+            && let Some(broken) = self.broken()
+        {
+            reply = Reply::message(ExitCode::Over, "");
+            reply.facts.end = Some(End {
+                death: Some(format!("no longer {}", broken.info().name)),
+                lines: Vec::new(),
+            });
+            self.eve = None;
+        }
         Answer {
             code: reply.code as i32,
             out: serde_json::to_vec(&reply).unwrap_or_default(),

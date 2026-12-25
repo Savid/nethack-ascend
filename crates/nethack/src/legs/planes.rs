@@ -8,6 +8,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeSet, BinaryHeap};
 use std::sync::{Arc, PoisonError};
 
+use crate::conduct::Conduct;
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, CELLS, Dir, Square};
 use crate::guard::prayer_heard;
@@ -659,6 +660,22 @@ async fn drink_healing(g: &mut Game) -> Result<(), Halt> {
         Ok(_) | Err(Halt::Stopped(_)) => {}
         Err(halt) => return Err(halt),
     }
+    let sack = g.state.pack.find(|i| i.kind == Kind::OILSKIN_SACK && !i.cursed());
+    if let Some(sack) = sack.and_then(|i| i.letter).filter(|_| g.state.pack.free_hand()) {
+        // Dry they are worth more on the Astral Plane.
+        if g.state.hero.below(80)
+            && let Some(potion) = letter(&g.state, is)
+        {
+            g.keys(format!(r"q{potion}\e")).await?;
+        }
+        while let Some(potion) = letter(&g.state, is) {
+            g.keys(format!("a{sack}s{potion}")).await?;
+            if letter(&g.state, is) == Some(potion) {
+                break;
+            }
+        }
+        return Ok(());
+    }
     if let Some((letter, count)) = g.state.pack.find(is).and_then(|i| Some((i.letter?, i.count))) {
         g.keys(format!(r"q{letter}\e").repeat(count as usize)).await?;
     }
@@ -691,10 +708,12 @@ async fn wear_amulet(g: &mut Game, kind: Kind) -> Result<(), Halt> {
     };
     let Some(new) = new else { return Ok(()) };
     let off = g.state.pack.find(|i| i.on() && i.kind.class() == Class::Amulet);
-    match off.map(|i| (i.cursed(), i.letter)) {
-        Some((true, _)) => Ok(()),
-        Some((_, Some(o))) => g.keys(format!(r"R{o}P{new}\e")).await,
-        _ => g.keys(format!(r"P{new}\e")).await,
+    match off.map(Item::cursed) {
+        Some(true) => Ok(()),
+        _ => {
+            let off = g.state.pack.amulet_off();
+            g.keys(format!(r"{off}P{new}\e")).await
+        }
     }
 }
 
@@ -834,7 +853,17 @@ async fn astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         // alike.
         if !saved && t.index % 8 < 6 && !g.state.pressed(1) {
             saved = true;
-            wear_amulet(g, Kind::AMULET_OF_LIFE_SAVING).await?;
+            // With no armor half of them are better off with what turns the Angels' bolts away.
+            let turns = g.state.swore(Conduct::Nudist) && t.index.is_multiple_of(2);
+            wear_amulet(
+                g,
+                if turns {
+                    Kind::AMULET_OF_REFLECTION
+                } else {
+                    Kind::AMULET_OF_LIFE_SAVING
+                },
+            )
+            .await?;
             continue;
         }
         if defies {

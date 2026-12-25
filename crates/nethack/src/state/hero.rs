@@ -32,6 +32,12 @@ pub struct Hero {
     pub favor: Favor,
     /// Whether it wears another monster's form.
     pub polymorphed: bool,
+    /// The form it chose, if it is in one, whose hands do all that its own do. It does not count as `polymorphed` then.
+    #[serde(default)]
+    pub form: Option<Form>,
+    /// The HP and the most of them that its own body has under another one, whose HP the status line shows.
+    #[serde(default)]
+    pub under: Option<(i32, i32)>,
     /// Whether it has caught lycanthropy, which a prayer or holy water lifts.
     pub lycanthrope: bool,
     pub alignment: Alignment,
@@ -59,6 +65,31 @@ pub enum Alignment {
     Lawful,
     Neutral,
     Chaotic,
+}
+
+/// The bodies it chooses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Form {
+    /// It flies, and bites and claws four times a turn.
+    Jabberwock,
+}
+
+impl Form {
+    pub const ALL: [Form; 1] = [Form::Jabberwock];
+
+    /// What to ask for.
+    pub fn name(self) -> &'static str {
+        match self {
+            Form::Jabberwock => "jabberwock",
+        }
+    }
+
+    /// How the status line begins to call it.
+    pub fn titles(self) -> &'static [&'static str] {
+        match self {
+            Form::Jabberwock => &[" the Jabberwock"],
+        }
+    }
 }
 
 impl Alignment {
@@ -169,6 +200,8 @@ impl Default for Hero {
             conditions: Conditions::default(),
             favor: Favor::default(),
             polymorphed: false,
+            form: None,
+            under: None,
             lycanthrope: false,
             alignment: Alignment::Lawful,
             prayed: None,
@@ -215,11 +248,23 @@ impl Hero {
         self.feel(s.hp);
         self.hp_max = s.hp_max;
         self.ac = s.ac;
-        self.polymorphed = s.xl.is_none();
+        self.takes_form(s.xl.is_none());
         self.xl = s.xl.unwrap_or(self.xl);
         self.hunger = s.hunger;
         self.load = s.load;
         self.conditions = s.conditions;
+    }
+
+    pub(super) fn takes_form(&mut self, another: bool) {
+        self.form = self.form.filter(|_| another);
+        self.polymorphed = another && self.form.is_none();
+    }
+
+    /// Its own HP and the most of them, whatever body it is in.
+    pub fn own_hp(&self) -> (i32, i32) {
+        self.under
+            .filter(|_| self.form.is_some())
+            .unwrap_or((self.hp, self.hp_max))
     }
 
     pub(super) fn feel(&mut self, hp: i32) {
@@ -255,9 +300,9 @@ impl Hero {
         self.deeds.contains(&d)
     }
 
-    /// Whether HP is below `part` hundredths of its most.
+    /// Whether HP is below `part` hundredths of its most. Those of a body it chose are there to be lost: its own come after them.
     pub fn below(&self, part: i32) -> bool {
-        self.hp * 100 < self.hp_max * part
+        self.form.is_none() && self.hp * 100 < self.hp_max * part
     }
 
     pub fn is(&self, any: Conditions) -> bool {

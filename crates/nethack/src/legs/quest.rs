@@ -3,6 +3,7 @@
 use std::cmp::Reverse;
 use std::ops::RangeInclusive;
 
+use crate::conduct::{Conduct, body};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Role;
 use crate::data::{Kind, Species};
@@ -31,6 +32,9 @@ const BELL: Kind = Kind::BELL_OF_OPENING;
 pub async fn arrive(g: &mut Game) -> Result<(), Halt> {
     /// The portal stands so many levels below the Oracle, and she lives on Dlvl 5 to 9.
     const BELOW: RangeInclusive<u8> = 6..=7;
+    if g.state.swore(Conduct::Nudist) {
+        bide(g).await?;
+    }
     while !g.state.in_branch(Branch::Quest) {
         steady(g).await?;
         if g.state.in_branch(Branch::Mines) {
@@ -66,9 +70,39 @@ pub async fn arrive(g: &mut Game) -> Result<(), Halt> {
                 earn(g, before + DEEDS, 24).await?;
             }
             if g.state.on_level(outside) {
+                // On the other side she is dizzy for a while, and has company.
+                if g.state.may_change() {
+                    body::change(g).await?;
+                }
                 take_portal(g).await?;
             }
         }
+    }
+    Ok(())
+}
+
+/// Lets the turns till the leader lets anyone in pass on the second level, where little comes that hurts. In the siege of his gate a hero
+/// with no armor bled for each of them.
+async fn bide(g: &mut Game) -> Result<(), Halt> {
+    const CALM: i16 = 2;
+    /// Turns the way there takes.
+    const WAY: i64 = 60;
+    let left = |s: &State| OPEN - WAY - s.hero.turn;
+    if left(&g.state) <= WAY || !g.state.in_branch(Branch::Doom) {
+        return Ok(());
+    }
+    if g.state.depth() > CALM {
+        match jump(g, CALM).await {
+            Err(Halt::Stopped(_)) => return Ok(()),
+            came => came?,
+        }
+    }
+    for _ in 0..40 {
+        if left(&g.state) <= 0 || g.state.depth() > CALM {
+            break;
+        }
+        steady(g).await?;
+        sit_out(g, left(&g.state)).await?;
     }
     Ok(())
 }

@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::conduct::Conduct;
 use crate::data::{Class, Kind};
 use crate::geom::{Branch, Square};
 use crate::guard::prayer_heard;
@@ -245,7 +246,8 @@ impl State {
     /// Whether the hero may be restored to as it is.
     pub fn fit(&self) -> bool {
         let h = &self.hero;
-        let hale = 2 * h.hp >= h.hp_max.max(self.course.strongest);
+        let (hp, most) = h.own_hp();
+        let hale = 2 * hp >= most.max(self.course.strongest);
         let feeds = h.hunger < Hunger::Hungry || self.feeds();
         hale && !self.drained()
             && feeds
@@ -271,7 +273,8 @@ impl State {
     fn drained(&self) -> bool {
         let gains = || (self.pack.all()).any(|i| i.kind == Kind::POT_GAIN_LEVEL && !i.cursed());
         let done = self.drummed() || self.pack.relics().book || self.pack.relics().amulet || self.invoked();
-        let drums = done || self.hero.xl >= DRUMMER || !self.hero.did(Deed::Gehennom) || gains();
+        let drums =
+            done || self.hero.xl >= DRUMMER || !(self.pack.relics().bell || self.hero.did(Deed::Gehennom)) || gains();
         2 * self.hero.xl < self.course.highest || !drums
     }
 
@@ -283,7 +286,7 @@ impl State {
     /// Whether it holds the sword the route is fought with, or no longer needs one. No line of 17 races that lost it to a
     /// bullwhip or a thief on the way to the Candelabrum or the Book got there; past the invocation they fared as others.
     pub fn armed(&self) -> bool {
-        self.invoked() || self.pack.sum(|i| self.is_weapon(i)) > 0
+        self.invoked() || self.swore(Conduct::Weaponless) || self.pack.sum(|i| self.is_weapon(i)) > 0
     }
 
     /// Whether it has its sword, or may have it back: one that lies there still is picked up again, and whoever took it is in

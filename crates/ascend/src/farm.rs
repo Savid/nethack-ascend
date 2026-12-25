@@ -475,7 +475,8 @@ impl Vms for Farm {
                         if let Some(mut eve) = session.eve() {
                             if let Some(teller) = farm.teller() {
                                 teller.stands(&id, &mut eve.0);
-                                teller.won();
+                                let copy = eve.0.fork(1).ok().and_then(|mut copies| copies.pop());
+                                teller.won(copy.and_then(|mut copy| copy.conducts()).unwrap_or_default());
                             }
                             held(&farm.0.won).get_or_insert(eve);
                         }

@@ -1,5 +1,6 @@
 //! What the hero does with what it was granted: wears it, reads it, drinks it, and puts the rest in the bag.
 
+use crate::conduct::Conduct;
 use crate::copies::Verdict;
 use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
@@ -36,13 +37,16 @@ pub enum Chore {
 
 /// The classes to take, in order: the casters of the Sanctum's crowd, what priests summon, and mind flayers, which kill through an
 /// amulet of life saving. With the ants gone priests summon snakes, so those two go together. A Monk takes xorns too: her Quest is
-/// full of them. The earth elementals there no scroll takes.
-const CLASSES: [(Species, &str); 5] = [
+/// full of them. The earth elementals there no scroll takes. One who strikes with bare hands takes what turns them to stone, and one
+/// without armor what digests her in a few turns.
+const CLASSES: [(Species, &str); 7] = [
     (Species::LICH, "lich"),
     (Species::GIANT_ANT, "ant"),
     (Species::COBRA, "snake"),
     (Species::MIND_FLAYER, "humanoid"),
     (Species::XORN, "xorn"),
+    (Species::COCKATRICE, "cockatrice"),
+    (Species::PURPLE_WORM, "worm"),
 ];
 
 /// Full healing kept at hand. The bag holds the rest, out of the cold.
@@ -61,8 +65,14 @@ impl State {
         CLASSES
             .iter()
             .filter(move |(s, w)| !self.hero.genocided.contains(s) && !(own && *w == "humanoid"))
-            .filter(move |(_, w)| monk || *w != "xorn")
+            .filter(move |(_, w)| match *w {
+                "xorn" => monk,
+                "cockatrice" => self.swore(Conduct::Weaponless),
+                "worm" => self.swore(Conduct::Nudist),
+                _ => true,
+            })
             .map(|(_, w)| *w)
+            .chain(self.takes_besiegers())
     }
 
     /// Whether it is what the hero's role fights with.
@@ -103,6 +113,9 @@ impl State {
 
     /// The weapon to take in hand again, or for the first time.
     pub fn arms(&self) -> Option<Chore> {
+        if self.lays_down().is_some_and(|i| !i.cursed()) {
+            return Some(Chore::Wield('-'));
+        }
         let wielded = self.pack.wielded();
         let takes = |i: &&Item| (self.is_weapon(i) || self.stands_in(i)) && self.bears() && !self.sears(i);
         let swords = self.pack.items.iter().filter(takes).filter(|_| !self.hero.polymorphed);
@@ -160,9 +173,14 @@ impl State {
             return Some(c);
         }
         let spare = |k: Kind| self.pack.find(|i| i.kind == k && !i.cursed()).and_then(|i| i.letter);
-        if !self.pack.items.iter().any(|i| i.worn.has(Worn::AMULET))
-            && let Some(l) = spare(Kind::AMULET_OF_LIFE_SAVING)
-        {
+        let worn = self.pack.items.iter().find(|i| i.worn.has(Worn::AMULET));
+        let first = spare(Kind::AMULET_OF_REFLECTION).filter(|_| self.swore(Conduct::Nudist));
+        let next = match worn {
+            // With no armor she wears what turns rays and gazes away.
+            Some(on) => first.filter(|_| on.kind != Kind::AMULET_OF_REFLECTION && !on.cursed()),
+            None => first.or_else(|| spare(Kind::AMULET_OF_LIFE_SAVING)),
+        };
+        if let Some(l) = next {
             return Some(Chore::Amulet(l));
         }
         let hands = self
@@ -173,7 +191,11 @@ impl State {
         let free = hands.count() < 2;
         let sears = |k: Kind| self.pack.all().any(|i| i.kind == k && self.sears(i));
         let ring = |k: &Kind| !self.pack.wearing(*k) && self.pack.ring(*k) && !sears(*k);
-        let worth = [Kind::RIN_FREE_ACTION, Kind::RIN_SEE_INVISIBLE].into_iter().find(ring);
+        let fasts = self.fasts().map(|w| w.wish.kind);
+        let worth = fasts
+            .into_iter()
+            .chain([Kind::RIN_FREE_ACTION, Kind::RIN_SEE_INVISIBLE])
+            .find(ring);
         worth.filter(|_| free).map(Chore::Ring)
     }
 
@@ -189,10 +211,16 @@ impl State {
             return Some(Chore::Drink(l));
         }
         // Each heals by 400 before it raises the most HP by 8, so it does as much for a hurt hero.
-        let raises = self.equipped() && self.hero.hp_max < HP;
+        // In another body it would raise that one's.
+        let raises = self.raises() && self.hero.form.is_none();
         has(Kind::POT_FULL_HEALING, AT_HAND)
             .filter(|_| raises)
             .map(Chore::Drink)
+    }
+
+    /// Whether its potions are to raise its HP: once it is equipped, or for that where it wears nothing.
+    pub fn raises(&self) -> bool {
+        (self.equipped() || self.swore(Conduct::Nudist) && self.has_core()) && self.hero.hp_max < HP
     }
 
     fn study(&self) -> Option<Chore> {
@@ -231,7 +259,7 @@ impl State {
     fn stow(&self) -> Option<Chore> {
         // The game lets neither relic into a bag. A new game slips on the amulet (`vary`), once the other's type is known by the
         // life it saved, or on the key.
-        const OUT: [Kind; 8] = [
+        const OUT: [Kind; 9] = [
             Kind::BELL_OF_OPENING,
             Kind::CANDELABRUM_OF_INVOCATION,
             Kind::SCR_ENCHANT_ARMOR,
@@ -240,6 +268,7 @@ impl State {
             Kind::BAG_OF_HOLDING,
             Kind::AMULET_OF_MAGICAL_BREATHING,
             Kind::SKELETON_KEY,
+            Kind::OILSKIN_SACK,
         ];
         const RELICS: [Kind; 2] = [Kind::BELL_OF_OPENING, Kind::CANDELABRUM_OF_INVOCATION];
         let left = self.phase() != Phase::Stock;
@@ -254,6 +283,7 @@ impl State {
             Class::Potion | Class::Scroll | Class::Ring | Class::Amulet => true,
             Class::Food => i.kind != Kind::CORPSE,
             // A shop's keeper bars its door to a hero with a pick in hand's reach. What needs it takes it out again.
+            Class::Tool if self.guards(i) => false,
             Class::Tool if i.kind.digs() => self.in_shop() || left && self.hero.load > Load::Free,
             Class::Tool => kept(self, i) && !RELICS.contains(&i.kind),
             _ => false,
@@ -287,7 +317,7 @@ impl State {
             idle(i) && arms && !kept(self, i) || self.hero.load > Load::Free && idle(i) && !kept(self, i)
         };
         let room = !matches!(self.underfoot(), Terrain::Throne | Terrain::Stairs | Terrain::Altar) && !self.in_shop();
-        let armed = self.pack.sum(|i| self.is_weapon(i)) > 0;
+        let armed = self.armed();
         let old = self
             .pack
             .items
@@ -347,7 +377,7 @@ impl Chore {
             Chore::TakeOff(l) => format!("T{l}"),
             Chore::Wear(l) => format!("W{l}"),
             Chore::Wield(l) => format!("w{l}"),
-            Chore::Amulet(l) => format!("P{l}"),
+            Chore::Amulet(l) => format!("{}P{l}", s.pack.amulet_off()),
             Chore::ReadArmor(l) | Chore::Genocide(l, _) => format!("r{l}"),
             Chore::Drink(l) => format!("q{l}"),
             Chore::Enhance => r"#enhance\r".to_owned(),

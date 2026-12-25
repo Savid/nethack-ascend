@@ -9,6 +9,7 @@ use std::time::Duration;
 use engine::World;
 use engine::config::{Config, Forks};
 use engine::log::Row;
+use nethack::conduct::Conducts;
 use nethack::rules::Image;
 use nethack::ruleset::Ruleset;
 use nethack::state::State;
@@ -37,6 +38,8 @@ pub struct Race {
     /// The game that is to be won.
     pub theirs: Arc<Theirs>,
     pub ruleset: &'static Ruleset,
+    /// What the hero does without, by that and beside it.
+    pub sworn: Conducts,
     /// Who is shown it.
     pub shown: Shown,
     /// Whether the record gets a save of each kept moment.
@@ -90,7 +93,7 @@ async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
             .with_ansi(false);
         tracing_subscriber::registry().with(lines).with(most).init();
     }
-    let mut rules = nethack::race::Race::new(no_image(), race.theirs.hero.clone(), race.ruleset);
+    let mut rules = nethack::race::Race::new(no_image(), race.theirs.hero.clone(), race.ruleset, race.sworn);
     rules.from = race.from;
     let (log, rows) = tokio::sync::mpsc::unbounded_channel();
     let record = tokio::spawn(keeps(rows, race.note.clone(), file("events.jsonl")?));

@@ -16,9 +16,10 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-pub use hero::{Alignment, Deed, Hero, Prop};
+pub use hero::{Alignment, Deed, Form, Hero, Prop};
 pub use pack::{Artifact, Bless, Item, Pack, Relics, Wished, Worn};
 
+use crate::conduct::Conducts;
 use crate::data::role::Role;
 use crate::data::{Kind, Slot, Species};
 use crate::geom::{Branch, Place, Spot, Square};
@@ -38,6 +39,9 @@ pub struct State {
     /// What the hero may do, and what she does next.
     #[serde(serialize_with = "ruleset::write", deserialize_with = "ruleset::read")]
     pub ruleset: &'static Ruleset,
+    /// What she swore off, by the ruleset and beside it.
+    #[serde(default)]
+    pub sworn: Conducts,
     /// What the last reply showed. A state read back from JSON has none until its game's first look.
     #[serde(skip)]
     pub view: View,
@@ -356,7 +360,8 @@ impl State {
     fn fated(&self) -> Option<Bless> {
         let quest = |i: &&Item| i.artifact == Some(Artifact::Quest);
         let lucky = matches!(self.hero.role, Role::Samurai | Role::Valkyrie | Role::Barbarian);
-        self.pack.items.iter().find(quest).filter(|_| lucky).map(|i| i.bless)
+        let lucky = |i: &&Item| lucky || i.name.contains("Orb of Fate");
+        self.pack.items.iter().filter(quest).find(lucky).map(|i| i.bless)
     }
 
     /// The hero's Luck, by its own count.
@@ -758,6 +763,12 @@ impl State {
             return;
         };
         self.hero.show(&status);
+        // Its title tells what body it is in.
+        if self.hero.polymorphed
+            && let Some(form) = (Form::ALL.into_iter()).find(|f| f.titles().iter().any(|t| view.text.contains(t)))
+        {
+            (self.hero.form, self.hero.polymorphed) = (Some(form), false);
+        }
         // A hallucinating hero sees any monster as any other, and is told any name.
         let sane = !self.hero.is(Conditions::HALLUCINATING);
         if sane {
