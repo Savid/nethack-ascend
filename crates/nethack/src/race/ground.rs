@@ -13,6 +13,7 @@ use std::time::Duration;
 use crate::data::Kind;
 use crate::geom::Branch;
 use crate::kit::{Goal, Phase};
+use crate::race::trip;
 use crate::race::watch::Course;
 use crate::rules::{Archive, End, GameId, Kept, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
 use crate::state::{Bless, Relics, State};
@@ -231,20 +232,20 @@ impl<'a> Record<'a> {
     }
 
     /// The best ready point for a line that stood at `from`, of those that `may` be.
-    fn best(&self, from: &State, may: impl Fn(&Point<State>) -> bool) -> Option<(PointId, &'a Point<State>)> {
+    fn best(&self, from: &State, may: impl Fn(PointId, &Point<State>) -> bool) -> Option<(PointId, &'a Point<State>)> {
         let due = from.relics_due();
-        let of = self.ready().filter(|(_, p)| may(p));
+        let of = self.ready().filter(|(id, p)| may(*id, p));
         of.max_by_key(|(id, p)| (self.worth(*id, p, due), *id))
     }
 
     /// What the point lacks beside the line it is for, and beside the best clean point with more of some piece. Nothing is
     /// decided by it: the first races show whether a line comes up short.
-    fn short(&self, id: PointId, line: &State, may: impl Fn(&Point<State>) -> bool) -> Option<Short> {
+    fn short(&self, id: PointId, line: &State, may: impl Fn(PointId, &Point<State>) -> bool) -> Option<Short> {
         let holds = kit(&self.run.points.get(&id)?.state);
         let due = line.relics_due();
         let more = |p: &Point<State>| kit(&p.state).iter().zip(&holds).any(|((_, a), (_, b))| a > b);
         let clean = |p: &Point<State>| self.lost(p) == 0 && p.state.fit() && p.state.pack.relics().cover(due);
-        let other = self.best(line, |p| may(p) && clean(p) && more(p));
+        let other = self.best(line, |id, p| may(id, p) && clean(p) && more(p));
         let theirs = other.map(|(_, p)| kit(&p.state));
         let pieces = holds
             .iter()
@@ -307,9 +308,14 @@ pub fn again(was: &State, now: Duration) -> State {
 pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
     let mut record = Record::of(run);
     let line = &run.games.get(&ended)?.state;
-    let (id, p) = record.best(line, |_| true)?;
-    let short = record.short(id, line, |_| true);
-    Some(record.begin(id, p, short))
+    let trip = line.found.trip;
+    let (id, p) = record
+        .best(line, |id, p| trip::own(trip, id, p))
+        .or_else(|| record.best(line, |_, _| true))?;
+    let short = record.short(id, line, |_, _| true);
+    let mut restore = record.begin(id, p, short);
+    restore.state.found.trip = trip;
+    Some(restore)
 }
 
 /// A seat's first game, from the run's first view.
@@ -345,6 +351,19 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
     seats.sort_by_key(|(id, g)| (g.state.rank(), **id));
     let mut out = Vec::new();
     for (_, g) in seats {
+        let trip = g.state.found.trip;
+        if g.state.ruleset.finds_gear
+            && let Some((point, to, why)) = trip::next(run, g)
+        {
+            let mut restore = record.begin(point, &run.points[&point], None);
+            restore.state.found.trip = to;
+            out.push(Move {
+                seat: g.seat,
+                why,
+                restore,
+            });
+            continue;
+        }
         let own = g.state.amulet_at;
         // A seat may climb within its own line, however full: that adds none to it.
         let clean = |p: &Point<State>| {
@@ -353,9 +372,11 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
         let ahead = |p: &Point<State>| ahead(&p.state, &g.state) && (record.won(&p.state) || clean(p));
         // What it lacks a goal for it goes to at once. A climb is waited for.
         let due = |p: &Point<State>| p.state.rank()[0] > g.state.rank()[0] || run.now.saturating_sub(p.at) >= PATIENCE;
-        let due = record.ready().any(|(_, p)| ahead(p) && due(p));
+        let due = record
+            .ready()
+            .any(|(id, p)| trip::own(trip, id, p) && ahead(p) && due(p));
         let to = record
-            .best(&g.state, ahead)
+            .best(&g.state, |id, p| trip::own(trip, id, p) && ahead(p))
             .filter(|(id, p)| due && !record.vain(*id) && p.state.pack.relics().cover(g.state.relics_due()));
         // A seat took a point its own fork had kept on the climb, and the fork, further up with the race's first Amulet, was ended.
         let mut forks = run
@@ -364,7 +385,7 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
             .filter(|f| f.seat == g.seat && !f.seated && f.stage == Stage::Playing && !f.over);
         let to = to.filter(|(_, p)| forks.all(|f| self::ahead(&p.state, &f.state)));
         if let Some((point, p)) = to {
-            let short = record.short(point, &g.state, ahead);
+            let short = record.short(point, &g.state, |_, p| ahead(p));
             out.push(Move {
                 seat: g.seat,
                 why: format!("another line has gone further: {}", p.state.progress().summary),
@@ -415,7 +436,7 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
         return None;
     }
     let record = Record::of(run);
-    let best = record.best(state, |_| true).map(|(_, p)| &p.state);
+    let best = record.best(state, |_, _| true).map(|(_, p)| &p.state);
     let held = Relics {
         amulet: state.pack.relics().amulet,
         ..if state.invoked() {

@@ -433,6 +433,13 @@ async fn try_ring(c: &mut Game, ring: char) -> Result<Option<(char, usize)>, Hal
 }
 
 impl State {
+    /// Whether it may yet make an instrument where it stands, or have one brought.
+    pub fn makes_music(&self) -> bool {
+        let brings = |i: &Item| i.kind == Kind::WAN_CREATE_MONSTER && i.spe > 0;
+        let calls = self.pack.find(brings).is_some() && !self.found.called.contains(&self.hero.place);
+        calls || self.shifter().is_some() && !self.junk_tools().is_empty()
+    }
+
     /// The tools it can spare, by their letters.
     fn junk_tools(&self) -> Vec<char> {
         let tools = |i: &&Item| i.kind.class() == Class::Tool;

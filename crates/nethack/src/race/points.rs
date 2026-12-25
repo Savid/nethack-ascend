@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::race::ground::{Record, ahead};
+use crate::race::trip;
 use crate::rules::{Archive, GameId, Keep, Kept, Origin, PointId, Release, Stage};
 use crate::state::{Relics, State};
 
@@ -71,7 +72,7 @@ pub fn evict(run: &Archive<State>) -> Vec<Release> {
     let last = seated.map(|g| g.state.reached.len()).chain(furthest).min().unwrap_or(0);
     let old = run.points.iter().filter(|(id, p)| {
         let behind = p.state.reached.len() + 2 < last && p.state.pack.relics() == Relics::default();
-        p.stage == Kept::Ready && behind && !needed(run, **id)
+        p.stage == Kept::Ready && behind && !needed(run, **id) && !trip::keeps(&p.state)
     });
     old.map(|(id, _)| release(*id, "every seat stands well past it"))
         .collect()
