@@ -72,8 +72,10 @@ pub async fn write(g: &mut Game) -> Result<bool, Halt> {
 
 /// Reads one of them, and goes where it wants to if it has the say: a Rogue who had learned that by what he ate read four in vain.
 async fn read(g: &mut Game, l: char, portal: Option<u8>) -> Result<(), Halt> {
+    /// Above Medusa's level in every game, and no higher than the Quest's portal ever is (`dungeon.lua`).
+    const ABOVE: u8 = 11;
     g.keys(format!("r{l}")).await?;
-    g.answer("To what level", format!(r"{}\r", portal.unwrap_or(1)))
+    g.answer("To what level", format!(r"{}\r", portal.unwrap_or(ABOVE)))
         .await
         .map(|_| ())
 }
