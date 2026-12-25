@@ -26,6 +26,7 @@ use crate::proto::reply::Monster;
 use crate::push::{self, advance, care};
 use crate::scout::scout;
 use crate::state::{Bless, Form, Item, State};
+use crate::text::Conditions;
 
 /// The copies of a look for the portal, and how long that takes at the most.
 const COPIES: usize = 48;
