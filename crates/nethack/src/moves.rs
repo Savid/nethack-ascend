@@ -350,7 +350,9 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         // secret door for 170 turns.
         let tool = pick.or(wand).is_some() || bagged && s.pack.free_hand();
         let missed = hidden(first) && idle > 1 && !level.undiggable(first) && tool;
-        let digs = solid || missed || shut(first) == Some(Door::Locked) && !kicks;
+        // Luck opens a door, too, and none of a pick's strokes ask for it. A Knight whose Luck was bad pulled at one for 180 turns.
+        let sticks = s.ruleset.finds_gear && shut(first) == Some(Door::Closed) && idle > 2 && tool;
+        let digs = solid || missed || sticks || shut(first) == Some(Door::Locked) && !kicks;
         if bagged && (digs && wand.is_none() || boulders.contains(&first) && idle > 0) {
             take_out(g, |i| i.kind.digs(), 1).await?;
             continue;
@@ -454,6 +456,9 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
             }
             // A rest would end at once for a foe behind the wall.
             _ if hidden(first) => Request::search(5),
+            _ if sticks && let Some(tool) = pick.map(|p| format!("a{p}")).or(wand.map(|w| format!("z{w}"))) => {
+                Request::keys(format!("{tool}{}", dir.key()))
+            }
             // It opens as the hero walks at it, which is a turn without a step.
             (Some(_), _) => Request::keys(dir.key()),
             _ => {

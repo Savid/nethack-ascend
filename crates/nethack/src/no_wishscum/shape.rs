@@ -32,6 +32,14 @@ impl State {
         self.pack.find(wand).and_then(|i| i.letter)
     }
 
+    /// A wand of polymorph that is empty, or that nobody told the charges of. One zap in 121 has one more (`zap.c` `zappable`), and where
+    /// only wings lead on that is worth its turns: a Knight with the Bell stood before the stairs' own island for ten minutes.
+    fn strains(&self) -> Option<char> {
+        let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0 && !i.cursed();
+        let l = self.pack.find(empty)?.letter?;
+        (self.shifter().is_none() && !self.pressed(1) && self.wants_wings()).then_some(l)
+    }
+
     /// Whether it can say into what. With no such ring a zap makes it any monster, and many copies look for a body that is good for it.
     pub fn chooses(&self) -> bool {
         self.pack.ring(Kind::RIN_POLYMORPH_CONTROL)
@@ -51,9 +59,9 @@ impl State {
         self.pack.find(scroll).filter(|_| !blind).and_then(|i| i.letter)
     }
 
-    /// Whether the one charge it has left is the one that Vlad falls to.
+    /// Whether the one charge it has left is the one that Vlad falls to. In the Quest it may be the way out.
     fn keeps_last(&self) -> bool {
-        let bound = self.reached.contains(&Goal::Bell) || self.in_gehennom();
+        let bound = self.reached.contains(&Goal::Bell) && !self.in_branch(Branch::Quest) || self.in_gehennom();
         bound
             && self.chooses()
             && self.charger().is_none()
@@ -120,7 +128,7 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let s = &g.state;
     let ill = s.hero.is(ILL);
     let bound = !ill && (s.hero.form == Some(form) || s.view.engulfed) || s.view.prompt.is_some();
-    if s.shifter().is_none() || bound || !ill && s.keeps_last() {
+    if bound || s.shifter().or_else(|| s.strains()).is_none() || !ill && s.keeps_last() {
         return Ok(false);
     }
     let chooses = s.chooses();
@@ -255,6 +263,7 @@ async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
 
 /// Zaps itself and says what it is to be. Says whether it zapped.
 async fn become_a(g: &mut Game, body: &str) -> Result<bool, Halt> {
+    const ZAPS: usize = 100;
     if g.state.chooses() && !g.state.pack.wearing(Kind::RIN_POLYMORPH_CONTROL) {
         match put_on(g, Kind::RIN_POLYMORPH_CONTROL).await {
             Err(Halt::Stopped(_) | Halt::Refused(_)) => return Ok(false),
@@ -262,12 +271,19 @@ async fn become_a(g: &mut Game, body: &str) -> Result<bool, Halt> {
         }
     }
     let steers = g.state.pack.wearing(Kind::RIN_POLYMORPH_CONTROL) || !g.state.chooses();
-    let Some(wand) = g.state.shifter().filter(|_| steers) else {
+    let full = g.state.shifter();
+    let Some(wand) = full.or_else(|| g.state.strains()).filter(|_| steers) else {
         return Ok(false);
     };
-    match g.keys(format!("z{wand}.")).await {
-        Err(Halt::Refused(_)) => return Ok(false),
-        zapped => zapped?,
+    for _ in 0..if full.is_some() { 1 } else { ZAPS } {
+        // Where nothing happens it waits a turn for the dot.
+        match g.keys(format!("z{wand}.")).await {
+            Err(Halt::Refused(_)) => return Ok(false),
+            zapped => zapped?,
+        }
+        if g.state.view.prompt.is_some() || g.state.pressed(1) {
+            break;
+        }
     }
     g.answer("Become what kind of monster", format!(r"{body}\r")).await?;
     if g.state.view.prompt.is_some() || g.state.view.status.is_none() {

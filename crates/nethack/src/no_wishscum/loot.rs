@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot, Species};
-use crate::geom::Square;
+use crate::geom::{Branch, Square};
 use crate::guard::kept;
 use crate::map::Terrain;
 use crate::map::route::Reach;
@@ -925,15 +925,25 @@ pub async fn thin(g: &mut Game) -> Result<bool, Halt> {
 /// Drops what only weighs it down, once it goes slower for it. Says whether it did.
 pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
-    // Under more than a burden it hits nothing.
-    let loaded = s.hero.load > Load::Burdened && !s.pressed(1);
+    // Under more than a burden it hits nothing, and drags no iron ball.
+    let quest = s.in_branch(Branch::Quest);
+    let loaded = s.hero.load > Load::Burdened && (quest || !s.pressed(1));
     if s.hero.load == Load::Free || s.pressed(3) && !loaded || s.in_shop() {
         return Ok(false);
     }
+    let meals = |i: &Item| quest && i.kind.class() == Class::Food && i.count > 2 && i.weight() > 40;
     let useless = |i: &&Item| {
         // The guard lets go of no smoky potion either, and a hero stood still asking to drop one.
         let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i) && !i.smoky();
+        // Its way through the Quest takes one tool to dig with and a meal or two.
+        let second = i.kind.digs()
+            && s.pack
+                .items
+                .iter()
+                .any(|o| o.kind.digs() && o.id != i.id && !o.cursed());
         idle && match i.kind.class() {
+            _ if quest && second => true,
+            Class::Food if meals(i) => true,
             // Its own weapon, laid by for the pick-axe.
             Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) => false,
             // Off for a body that it does not fit, it goes on again: heroes let their mail fall in the Valley, and were sent back for it.
@@ -953,16 +963,11 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
         }
     };
     let heavy = s.pack.items.iter().filter(useless).max_by_key(|i| i.weight());
-    let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, i.count))) else {
+    let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, i.count - if meals(i) { 2 } else { 0 }))) else {
         return Ok(false);
     };
     let turn = s.hero.turn;
-    g.keys(if n > 1 {
-        format!(r"d{n}{l}\e")
-    } else {
-        format!(r"d{l}\e")
-    })
-    .await?;
+    g.keys(format!(r"d{n}{l}\e")).await?;
     Ok(g.state.hero.turn > turn)
 }
 

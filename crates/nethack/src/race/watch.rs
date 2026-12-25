@@ -419,7 +419,9 @@ impl State {
         }
         // Poison takes HP for good. Heroes that had 19 of 79 left fought on beside the nemesis for minutes, with a point on the same
         // level where they were whole.
-        let worn = 5 * h.hp_max < 3 * self.course.strongest && !h.polymorphed;
+        // Another body's HP are not its own: a Priest was sent back 25 times as a xorn, at the first step of his way.
+        let other = h.polymorphed || h.form.is_some();
+        let worn = 5 * h.hp_max < 3 * self.course.strongest && !other;
         if !bought && deep && worn && !self.pack.relics().bell {
             return Some(format!("worn down to {} HP at the most", h.hp_max));
         }
@@ -428,7 +430,7 @@ impl State {
         }
         // A lich's curse doubles what the bag weighs. The hero then takes no step, and applies neither horn nor bag.
         // Another body bears less, and does not last.
-        let brief = self.ruleset.finds_gear && h.polymorphed;
+        let brief = self.ruleset.finds_gear && other;
         if h.load == Load::Overloaded && !self.overborne() && !brief {
             return Some("a load it cannot move under".to_owned());
         }
