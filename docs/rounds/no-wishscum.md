@@ -76,4 +76,6 @@ game ends sooner if it gets no further for 10. The next version is made from wha
 [58dcb46](https://github.com/Savid/nethack-ascend/commit/58dcb46) was no clear step on from [002aef9](https://github.com/Savid/nethack-ascend/commit/002aef9), though in replays from saved moments heroes lasted twice as long. With [1265130](https://github.com/Savid/nethack-ascend/commit/1265130) they wore much better
 armor: the middle armor class at the furthest point went from 7 to 0, and lower is better. Hunger still ended lives in most games.
 
+**The stretches from starts set up by hand are too high.** Those starts were in NetHack's explore mode, where a hero whose health runs out lives on. They are mortal now, and each stretch is being measured again. The whole games were never affected.
+
 Tried and dropped: asking for more health and better armor before each depth. Heroes only fell behind, as they grow by what they meet.
