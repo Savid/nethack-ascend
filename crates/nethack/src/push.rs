@@ -234,6 +234,10 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
 
 /// Blows at what stands beside the hero, until it stands there no more.
 pub async fn strike(g: &mut Game, direction: Dir, count: u8) -> Result<(), Halt> {
+    // Frozen by its gaze, a hero is anybody's.
+    if g.state.gazes(direction) {
+        return Err(Stop::Stuck("a floating eye".to_owned()).into());
+    }
     // The pick it dug with is no weapon.
     if let Some(Chore::Wield(sword)) = g.state.arms() {
         g.keys(format!("w{sword}")).await?;

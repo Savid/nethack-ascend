@@ -187,6 +187,23 @@ impl State {
             || m.is(&[Species::GREEN_SLIME]) && !crate::guard::slime_cure(self)
     }
 
+    /// Where a floating eye is, which freezes whoever strikes it and sees.
+    pub fn gazers(&self) -> Vec<Square> {
+        let sees = !self.hero.is(Conditions::BLIND) && !self.view.engulfed && self.ruleset.finds_gear;
+        let eyes = self
+            .view
+            .monsters
+            .iter()
+            .filter(|m| sees && m.is(&[Species::FLOATING_EYE]));
+        eyes.map(|m| m.at).collect()
+    }
+
+    /// Whether one is there.
+    pub fn gazes(&self, dir: Dir) -> bool {
+        let at = self.hero.at.step(dir, 1);
+        at.is_some_and(|at| self.gazers().contains(&at))
+    }
+
     /// How many blows in a row it is safe to strike in a direction. The reader strikes on while the square shows the same letter:
     /// a peaceful roshi took a dead ninja's place there, and the blow at him made the whole Quest an enemy.
     pub fn blows(&self, dir: Dir) -> u8 {

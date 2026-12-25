@@ -16,7 +16,7 @@ use crate::proto::Request;
 use crate::state::{Bless, Form, Item, State};
 use crate::text::Conditions;
 
-/// The blank scrolls it keeps to write on, and the fewest that are worth a charge.
+/// The blank scrolls it keeps to write on, or a third of them where they are few, and the fewest that are worth a charge.
 const PAPER: u32 = 5;
 const LEAST: u32 = 3;
 /// Sets of copies in vain, after which it goes on without.
@@ -45,24 +45,32 @@ impl State {
 
 /// Makes what it goes up with, a thing at a time. Says whether it did something.
 pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
-    if !g.state.brews() {
+    // Nobody lingers where Juiblex may come: what he has swallowed is deadly ill.
+    if !g.state.brews() || g.state.may_be_swamp() && g.state.shifter().is_some() {
         return Ok(false);
+    }
+    // What takes it past the mazes comes before all else, and then the minotaurs: a Caveman whose last paper told him the portals of the
+    // Planes died of four of them.
+    let leap = g.state.pack.relics().candelabrum && !g.state.invoked();
+    let pair = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER];
+    if let Some(kind) = pair
+        .into_iter()
+        .find(|k| leap && !g.state.pack.holds(*k) && g.state.writes(*k))
+    {
+        return ink::write(g, kind).await;
+    }
+    if ink::purge(g).await? {
+        return Ok(true);
     }
     let s = &g.state;
     let sum = |is: fn(&Item) -> bool| s.pack.items.iter().filter(|i| is(i)).map(|i| i.count).sum::<u32>();
     let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
     let (water, lifts) = (sum(Item::water), sum(Item::lifts));
     let paper = s.blanks();
+    let keeps = PAPER.min(paper / 3);
     // The last charge too: each of those scrolls gives it more.
-    if bodies > 0 && paper >= PAPER + LEAST && s.pack.count(Kind::SCR_CHARGING) < 2 && s.found.scribed < VAIN {
-        return change(g, Kind::SCR_BLANK_PAPER, paper - PAPER, Kind::SCR_CHARGING).await;
-    }
-    // What takes it past the mazes comes first, and below the Castle the minotaurs before all else: ink that went on what the way up takes
-    // left none for them, and they ended most lines there.
-    let leap = s.pack.relics().candelabrum && !s.invoked();
-    let pair = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER];
-    if let Some(kind) = pair.into_iter().find(|k| leap && !s.pack.holds(*k) && s.writes(*k)) {
-        return ink::write(g, kind).await;
+    if bodies > 0 && paper >= keeps + LEAST && s.pack.count(Kind::SCR_CHARGING) < 2 && s.found.scribed < VAIN {
+        return change(g, Kind::SCR_BLANK_PAPER, paper - keeps, Kind::SCR_CHARGING).await;
     }
     // A zap down is a hole at once, where a pick takes twenty turns for each floor of Gehennom.
     let bores = |i: &Item| i.kind == Kind::WAN_DIGGING && i.spe <= 0 && !i.name.contains("unpaid");
@@ -73,13 +81,11 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     if let Some(l) = wand.filter(|_| sinks && spare) {
         return shape::charge(g, l).await.map(|()| true);
     }
-    if ink::purge(g).await? {
-        return Ok(true);
-    }
-    let s = &g.state;
     let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER).and_then(|i| i.letter);
-    // Full again it writes three such scrolls for the one it takes.
-    let refills = s.pack.count(Kind::SCR_CHARGING) > if paper > 2 { 0 } else { 1 };
+    // Full again it writes three such scrolls for the one it takes, and a map tells the way to Vlad's stairs at once, where a look for
+    // them took minutes.
+    let kept = u32::from(paper < 3 && (bodies < 3 || paper == 0));
+    let refills = s.pack.count(Kind::SCR_CHARGING) > kept;
     if let Some(l) = pen.filter(|_| s.found.dry.is_some() && !s.found.inked && refills) {
         shape::charge(g, l).await?;
         (g.state.found.inked, g.state.found.dry) = (true, None);
@@ -92,7 +98,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     }
     let lifts = lifts > 0;
     // The last paper is for a charge. Gold detection shows a confused reader the portals of the Planes.
-    let spare = paper > 1 || s.charger().is_some();
+    let spare = !leap || paper > 1 || s.charger().is_some();
     let wants = [
         (Kind::SCR_MAGIC_MAPPING, 1, spare),
         (Kind::SCR_REMOVE_CURSE, 1, up && lifts),
@@ -132,6 +138,7 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
         g.state.found.brewed += 1;
     }
     let mine = |i: &&Item| i.kind == from && (from != Kind::POT_WATER || i.water());
+    let laid = n;
     let mut lays = Vec::new();
     for i in g.state.pack.items.iter().filter(mine) {
         let few = i.count.min(n);
@@ -145,9 +152,14 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
         }
     }
     let had: Vec<(u32, u32)> = g.state.pack.items.iter().map(|i| (i.id, i.count)).collect();
-    let judge = |t: &Tried<Made>| match &t.out {
+    let (many, mut empty) = (g.state.pack.charges(Kind::WAN_POLYMORPH) > 1, false);
+    let mut judge = |t: &Tried<Made>| match &t.out {
         Ok(made) if made.count > 0 && !t.died() => Verdict::Worth(made.count.into()),
-        _ => Verdict::Never,
+        _ => {
+            // The game tells a copy whose wand has nothing left.
+            empty |= many && t.state.pack.holds(Kind::WAN_POLYMORPH) && t.state.shifter().is_none();
+            Verdict::Never
+        }
     };
     let mut best = None;
     for n in (0..SETS).map(|n| n * COPIES) {
@@ -166,13 +178,21 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
                 zapped(c, &had, to).await
             })
         });
-        set.better(&mut best, judge).await;
-        if best.is_some() {
+        set.better(&mut best, &mut judge).await;
+        // A stack of one that came right is one scroll, and the whole pile lies there but once.
+        if best.as_ref().is_some_and(|(worth, _)| 2 * worth >= i64::from(laid)) {
             break;
         }
     }
     let Some((made, log)) = best.and_then(|(_, t)| Some((t.out.ok()?, t.log))) else {
-        tracing::info!(%from, %to, "no copy made it");
+        tracing::info!(%from, %to, empty, "no copy made it");
+        if empty {
+            g.state.pack.learn(|i| {
+                if i.kind == Kind::WAN_POLYMORPH {
+                    i.spe = 0;
+                }
+            });
+        }
         // Another turn has other dice.
         return g.play(Request::search(1)).await.map(|()| true);
     };
