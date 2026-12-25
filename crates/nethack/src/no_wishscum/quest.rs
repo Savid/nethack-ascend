@@ -9,7 +9,7 @@ use super::live::{search, shifted};
 use super::{brawl, delve, flee, loot, past, shape, shots};
 use crate::copies::{Harm, Tried, Verdict, harms_between};
 use crate::data::role::Role;
-use crate::data::{Class, Kind, Species};
+use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, CELLS, Dir, Place, Spot, Square};
 use crate::guard::Refusal;
 use crate::kit::{Goal, XL};
@@ -572,11 +572,6 @@ pub fn tires(g: &mut Game) {
     }
 }
 
-/// Whether the hero is in the Quest and goes about it in this way: with no scroll to jump by.
-pub fn led(s: &State) -> bool {
-    s.in_branch(Branch::Quest) && !(s.steers() && s.pack.holds(Kind::SCR_TELEPORTATION))
-}
-
 /// Steps into the portal that is known. No copy is the first on the level behind it, so the game goes by itself.
 pub async fn enter(g: &mut Game) -> Result<(), Halt> {
     if g.state.pressed(2) {
@@ -758,6 +753,9 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     let mut log = best.log;
     log.truncate(steps);
     let same = g.replay(log).await?;
+    if g.state.pack.armor(Slot::Suit).is_none() && from.pack.armor(Slot::Suit).is_some() && from.squeezes() {
+        g.state.sheds_armor();
+    }
     let gained = g.state.stage(place.level, base) - base;
     g.state.found.slow = if gained > 200 {
         0
@@ -1172,7 +1170,8 @@ async fn step(
         c.state.legs.quest.searched.push(to);
         return none;
     }
-    if n.is_multiple_of(4) && !c.state.pressed(3) && c.state.squeezes() && loot::slim(c, SLIM).await? {
+    // Those it is only warned of may stand in the rock around: a Caveman with some thirty near him never laid down what kept him from the stairs.
+    if n.is_multiple_of(4) && !c.state.pressed(1) && c.state.squeezes() && loot::slim(c, SLIM).await? {
         return none;
     }
     // The nemesis may sit in a part of his level that no way leads to, as Lord Surtur does behind his bridges. Who falls through a
@@ -1490,6 +1489,11 @@ async fn go(c: &mut Game, to: Square, runs: bool, what: &str) -> Result<(), Halt
         let keys = keys.collect();
         let from = (s.hero.place, s.hero.at, s.hero.turn);
         c.play(Request::Steps { keys, near: None }).await?;
+        // A thing in a wall hides it, and a Knight walked at it for minutes with the Bell. The walk finds another way.
+        let held = (c.state.hero.place, c.state.hero.at, c.state.hero.turn) == from;
+        if held && !phases && c.state.view.prompt.is_none() {
+            return walk_until(c, to, what, |s| s.hero.at != from.1).await;
+        }
         if !phases || !balks(c, from, first) {
             break;
         }

@@ -8,7 +8,7 @@ use crate::guard::{self, Refusal};
 use crate::legs::stock::asked;
 use crate::machine::{Clock, Lost, Machine, Step};
 use crate::map::Dungeon;
-use crate::no_wishscum::{jump, past::Mark};
+use crate::no_wishscum::jump;
 use crate::proto::reply::Death;
 use crate::proto::seen::rows;
 use crate::proto::{Answer, Outcome, Request, Unread};
@@ -31,8 +31,6 @@ pub struct Game {
     pub(crate) heard: Arc<Mutex<Vec<Arc<Dungeon>>>>,
     /// What was played since the call began, or since the copy was made, each step with what it came to.
     log: Vec<Step>,
-    /// How a copy of a hero that finds its gear stood after each of its steps.
-    pub marks: Vec<Mark>,
     /// The step that took a copy to a level nobody had made yet. It was taken back, and the game itself plays it.
     pub(crate) brink: Option<Step>,
     /// Whether a step of a copy was taken back: its game stands elsewhere than its state says, and plays no more.
@@ -117,7 +115,6 @@ impl Game {
             thrown: false,
             heard: Arc::default(),
             log: Vec::new(),
-            marks: Vec::new(),
             brink: None,
             strayed: false,
         }
@@ -206,7 +203,7 @@ impl Game {
         }
         steps.truncate(1);
         let request = steps.first().map_or_else(String::new, |s| s.request.clone());
-        let (before, played, marked) = (self.state.clone(), self.log.len(), self.marks.len());
+        let (before, played) = (self.state.clone(), self.log.len());
         let fished = || Err(Halt::Refused(Refusal::Fishes));
         if guard::fishes(&before, &request, before.hero.place) {
             return fished();
@@ -221,7 +218,6 @@ impl Game {
             self.state = before;
             self.strayed = true;
             self.log.truncate(played);
-            self.marks.truncate(marked);
             self.brink = new.then_some(Step { request, expect: None });
             return fished();
         }
@@ -274,10 +270,6 @@ impl Game {
                     request: step.request,
                     expect: came,
                 });
-                if self.copy && self.state.ruleset.finds_gear {
-                    let mark = self.state.mark(self.log.len());
-                    self.marks.push(mark);
-                }
             }
             if let Outcome::Over(death) = outcome {
                 return Err(Halt::Over(death));

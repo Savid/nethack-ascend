@@ -479,7 +479,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if loot::beg(g).await? || loot::thin(g).await? {
         return Ok(());
     }
-    if quest::led(&g.state) {
+    if g.state.in_branch(Branch::Quest) {
         return quest::on(g).await;
     }
     if shape::shift(g).await? || past::plunge(g).await? || past::climb(g).await? || past::planes(g).await? {
