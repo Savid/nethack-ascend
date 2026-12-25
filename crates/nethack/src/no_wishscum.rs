@@ -14,7 +14,7 @@ pub mod live;
 pub mod loot;
 pub mod past;
 pub mod quest;
-mod scribe;
+pub mod scribe;
 pub mod shape;
 pub mod shots;
 pub mod tower;
@@ -119,6 +119,8 @@ pub struct Notes {
     pub scribed: u8,
     #[serde(default)]
     pub brewed: u8,
+    #[serde(default)]
+    pub charted: u8,
     /// It has filled its marker again, which takes ink once.
     #[serde(default)]
     pub inked: bool,
