@@ -19,6 +19,7 @@ pub mod shape;
 pub mod shots;
 pub mod sortie;
 pub mod tower;
+pub mod trap;
 pub mod trek;
 pub mod wand;
 
@@ -61,6 +62,9 @@ pub struct Notes {
     /// Where a trap that changes the hero into another lies, on the level it stands on: a copy stepped on it.
     #[serde(skip)]
     pub changes: Option<Square>,
+    /// Such a trap that it goes to for another body.
+    #[serde(default)]
+    pub changer: Option<Spot>,
     /// It has given up the way back to the Quest.
     #[serde(default)]
     pub quit: bool,
@@ -86,6 +90,9 @@ pub struct Notes {
     pub quested: Option<Duration>,
     #[serde(default)]
     pub quits: bool,
+    /// The chests of Vlad's that it went to, once for each time.
+    #[serde(default)]
+    pub shut: Vec<Square>,
     /// The level it is on on its way down to the Valley, since when, and whether it tried to leap from there.
     #[serde(default)]
     pub falls: Option<(Place, Duration, bool)>,
@@ -399,13 +406,10 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) < 5 && !s.charges() => CHARGES,
         _ if s.invoked() && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) && !s.writes(Kind::SCR_MAGIC_MAPPING) => MAPS,
         _ if s.invoked() => CHARGES,
-        _ if !s.found.charged && !last && !s.charges() => {
-            if writes {
-                PEN
-            } else {
-                CHARGES
-            }
-        }
+        _ if !s.found.charged && !last && !s.charges() => match () {
+            _ if writes => PEN,
+            _ => CHARGES,
+        },
         // Hurt, with something beside it, it has not the eight turns that a body and two written scrolls take: a Samurai died 25 times on
         // the chest. The wrested wish makes up for it.
         _ if !last && s.strands() && s.pressed(1) && s.hero.below(60) && !s.bears_up() => JUMPS,

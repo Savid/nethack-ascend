@@ -37,7 +37,7 @@ impl State {
     fn pen(&self, kind: Kind, nth: usize) -> Option<(char, char)> {
         let s = self;
         let hands = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
-        let sees = !s.hero.is(Conditions(Conditions::ASTRAY.0 | Conditions::BLIND.0));
+        let sees = !s.hero.is(Conditions::BLIND);
         let inked = s.found.dry.is_none_or(|dry| costs(kind) < dry) && !s.found.unwritten.contains(&kind);
         let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER)?;
         let pen = pen.letter.filter(|_| !pen.cursed() || serves(kind))?;
