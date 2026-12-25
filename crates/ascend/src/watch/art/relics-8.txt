@@ -1,0 +1,30 @@
+a fff0a0 bell
+b ffc830 bell
+c e8980c bell
+d 8a4808 bell
+e fffaf0 candelabrum
+f ffd040 candelabrum
+g f0a818 candelabrum
+h ff8c1c candelabrum
+i c07810 candelabrum
+j ffe8c4 book
+k ffc83c book
+l 8c2cd8 book
+m 54128c book
+
+..aa...h..h..h
+..bc...e..e..e
+.aabc..e..e..e
+.abbc..g..g..g
+.abbc..ii.i.fi
+aabbcc..iigii.
+dddddd....i...
+..ac.....gii..
+..............
+..mklllllkm...
+..mllkkkllm...
+..mlkllmklm...
+..mllkkkllm...
+..mklllllkm...
+..mjjjjjjjm...
+..mmmmmmmmm...

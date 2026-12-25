@@ -1,0 +1,70 @@
+a 1cfabb arrow
+b 01b870 arrow
+c 029d7b arrow
+d 036b60 arrow
+e 034518 arrow
+f 78de30 grass
+g 3bb627 grass
+h 83fde0 earth
+i 8d9ab7 earth
+j c06f32 earth
+k 576282 earth
+l 924c27 earth
+m 404d69 earth
+n 653222 earth
+o 065758 earth
+p 28364d earth
+q 037628 earth
+r 542b21 earth
+s 162337 earth
+t 034518 earth
+u 181222 earth
+
+..................bb..................
+.................bbab.................
+................bbhaab................
+...............bbhaaaab...............
+..............bbhaaaaaab..............
+.............bahaaaaaaaab.............
+............bbhaaaaaaaaaab............
+...........bbhaaaaaaaaaaaab...........
+..........bbhaaaaaaaaaaaaaab..........
+.........bbbbbbbbaaaaabbbbbb..........
+...............bbaaaaab...............
+...............bbaaaaab...............
+...............bbaaaaab...............
+...............bbaaaaab...............
+...f.f..f.f....bbaaaaab...f.f..ff.....
+.ffgffgffgf....bbaaaabb...fffeffgfffgf
+fgffffgfffgf...bbaaaabb..fgfffffffffgf
+ffgffggfgfgqi...baaaab...qqfgfgfgffgfq
+qgqqqqfqqgqtiiimbaaaabmmiitfqqqgqqqqqq
+nqrrqrqrrqqppkkpdaaaadmmmipqtrrqrqqrtr
+lrrrrlrlriiiummmdbbbbdmmmiiimrlrlrrlll
+jjllljjjsikkummpdbbbbdpkpiikmljjlljjjl
+jjjljjjlpkkkussmdbbbbdmpppkkmrjnlljjjn
+jjnnjjnlnkkksmmmdbbbbdmmmpkkpnnnlljlnn
+jrnnjlnllpmmpmmmdbbbbdmmmpkksnnjllnlnn
+rrnlljjjlukippssdccccdpppiikujjjjlrrrj
+lnnlljjnlukkupppoccccdpssiikujjjnllrll
+lllllnnnnsmmspppoccccdpppikkuljnnllrrr
+llllllnrkiiipsmpoccccdpmmkkkunnnllrrrr
+jlllllnkiiiimspspccccosmppkmsrnllrrrrr
+ljrllrrkkkkkpssppddddppsskppimllrrrrrr
+lrrnrrrkkkkks.sppddddpps.mpiimrrrrrrll
+rrrrrrnpkkkkmmpppddddpppmmpkmprrrrrjjj
+rrrrjjlnspkmpm.ppoooosspmmpkmprrlnnjjj
+rrrjjjllrppppp.ssoooossp.msppsrllljjjj
+rrrjjlllspkisp.pppooopps.piimslllnjjnn
+lllnlnnlrmkk.p.pppooppp.piiippllrrnlnn
+lllnnnnnsmkk.p.pppooppp.pikkmpprrrrnnn
+rnlllnnmiimm.s.sssppsss.pkkmpmprrjlnnn
+nrrlllsiiism.ppsssppsss.skkkpprjjjlnnn
+nrrllrpkkksm.pp.sssssss.spkppujjjlllnn
+llrnnkkpkksp.sp.ssssss.ppppssrjjllnnnn
+lllnrkkmmpus.ss......s.ppspiiprllnnrll
+lllnrpmpkiii.ss......s.ppsiiimpnnnrjjl
+lrrlllppiimm.s.........ssiikmmsnnrrnnn
+rrrnlllskmmm.s.........sskmmmmsllllnnn
+rrnnnllrkmmm.s.........sskmmpsrllllrrn
+nllnnnnskmmm.s.........sskmpprllllrrrr

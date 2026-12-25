@@ -1,12 +1,27 @@
-g ffc44d
-r ff4a5c
+a fde568
+b fd9aa3
+c fac628
+d f4b20d
+e eaa007
+f e1631b
+g d17c03
+h da1121
+i be0f1d
+j 7a0612
 
-\      /
- \    /
-  \()/
-   \/
----
-g      g
- g    g
-  grrg
-   gg
+ac.........ac
+cc.........cc
+.c........cc.
+..cc.....ac..
+...cd...cc...
+....ddaec....
+.....dde.....
+....aaddd....
+...aafjidd...
+..aafbbhjdd..
+..aajbhhjdg..
+..aejhhhjcg..
+..cejiijjcg..
+...ejjjjcg...
+....ecccg....
+.....egg.....
