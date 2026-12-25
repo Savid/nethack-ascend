@@ -367,7 +367,9 @@ impl State {
             return Some("the relic it hunts is lost".to_owned());
         }
         // A lich's curse doubles what the bag weighs. The hero then takes no step, and applies neither horn nor bag.
-        if h.load == Load::Overloaded && !self.overborne() {
+        // Another body bears less, and does not last.
+        let brief = self.ruleset.finds_gear && h.polymorphed;
+        if h.load == Load::Overloaded && !self.overborne() && !brief {
             return Some("a load it cannot move under".to_owned());
         }
         if self.pack.bag().is_none() && self.laid.iter().any(|(_, i)| i.kind == Kind::BAG_OF_HOLDING) {
