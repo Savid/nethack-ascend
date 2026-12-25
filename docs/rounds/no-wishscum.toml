@@ -80,21 +80,14 @@ changed = "A hero goes on past the Castle at any level, leaves a Quest without a
 [[stretch]]
 name = "Medusa to the wand"
 says = "From Medusa's level to the Castle's wand"
-before = "1/23"
+before = "1/24"
 now = "16/24"
 version = "00e1d17"
 
 [[stretch]]
-name = "the Quest's Bell"
-says = "The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian"
-before = "0/3"
-now = "6/9"
-version = "4351305"
-
-[[stretch]]
 name = "through the Valley"
 says = "From the wand through the Valley"
-before = "1/8"
+before = "2/8"
 now = "7/8"
 version = "4351305"
 
