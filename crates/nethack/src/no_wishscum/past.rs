@@ -10,7 +10,7 @@ use super::live::{search, shifted, stretch};
 use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
-use crate::data::{Class, Kind};
+use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, CELLS, Place, Shown, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
@@ -406,6 +406,77 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// Fights Juiblex as an arch-lich, whose cold touch ends his 88 HP (`makemon.c`) in some six blows, and he is three times as slow. He is beside
+/// whoever has the Amulet wherever it goes in his swamp, no stone or sleep holds him, and each illness of his costs a ghoul's body and the
+/// next one. While he lives nobody teleports there, either. Says whether it fought.
+async fn slay(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    const SETS: usize = 3;
+    const TURNS: usize = 20;
+    let him = |s: &State| s.foes_in(8).find(|m| m.is(&[Species::JUIBLEX])).map(|m| m.at);
+    let s = &g.state;
+    let fit = s.hero.form == Some(Form::Lich) && !s.hero.below(50) && !s.hero.is(Conditions::SICK);
+    if !fit || him(s).is_none() || s.view.prompt.is_some() || g.copy {
+        return Ok(false);
+    }
+    let judge = |t: &Tried<(bool, i64)>| match t.out {
+        Ok((dead, hits)) if !t.died() && (dead || hits > 1) && t.state.hero.form == Some(Form::Lich) => {
+            let ill = i64::from(t.state.hero.is(Conditions::SICK));
+            Verdict::Worth(1000 * i64::from(dead) + 25 * hits + i64::from(t.state.hero.hp) - 200 * ill)
+        }
+        _ => Verdict::Never,
+    };
+    let mut best = None;
+    for n in 0..SETS {
+        let set = g.copies_from(n * COPIES, COPIES, "a duel with Juiblex", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                let (mut hits, mut idle) = (0, 0);
+                for _ in 0..TURNS {
+                    if c.state.view.prompt.is_some() {
+                        c.keys(r"\e").await?;
+                    }
+                    let at = c.state.hero.at;
+                    let dir = him(&c.state).filter(|q| at.beside(*q)).and_then(|q| at.toward(q));
+                    match dir {
+                        _ if c.state.view.engulfed => c.keys("Fj").await?,
+                        Some(dir) => c.keys(format!("F{}", dir.key())).await?,
+                        None => c.play(Request::search(1)).await?,
+                    }
+                    let said = |what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
+                    if said("You kill Juiblex") || said("You destroy Juiblex") {
+                        return Ok((true, hits));
+                    }
+                    let hit = said("You hit Juiblex") || said("You touch Juiblex") || said("Juiblex is frozen");
+                    hits += i64::from(hit);
+                    idle = if hit || dir.is_some() || c.state.view.engulfed {
+                        0
+                    } else {
+                        idle + 1
+                    };
+                    let weak = c.state.hero.form != Some(Form::Lich) || c.state.hero.below(25);
+                    if idle > 3 || weak || c.state.hero.is(Conditions::SICK) {
+                        break;
+                    }
+                }
+                Ok((false, hits))
+            })
+        });
+        if set.better(&mut best, judge).await || best.as_ref().is_some_and(|(worth, _)| *worth > 700) {
+            break;
+        }
+    }
+    let Some((worth, best)) = best else {
+        tracing::info!(text = %g.state.progress().summary, "no copy stood its ground before Juiblex");
+        return Ok(false);
+    };
+    let out = best.out.as_ref().ok().copied();
+    g.replay(best.log).await?;
+    tracing::info!(worth, ?out, hp = g.state.hero.hp, ill = g.state.hero.is(Conditions::SICK), said = ?g.state.view.messages, "a duel with Juiblex");
+    Ok(true)
+}
+
 /// Waits as a cockatrice for who strikes it: its pack holds so small a body down. Says whether it is one.
 async fn crouch(g: &mut Game) -> Result<bool, Halt> {
     if g.state.hero.form != Some(Form::Cockatrice) {
@@ -517,7 +588,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         true => climb::body(&g.state),
         false => Form::Xorn,
     };
-    if petrify(g).await? {
+    if petrify(g).await? || slay(g).await? {
         return Ok(true);
     }
     // Its own HP come back only while it is in its own body, and it is that again wherever the next one ends.
@@ -557,7 +628,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     let s = &g.state;
-    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 3;
+    // With one scroll left each charge is a body for the Planes: four of a Valkyrie's six went in 60 turns before Juiblex' swamp.
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 3 && s.fills() > 1;
     let hops = s.pack.charges(Kind::WAN_TELEPORTATION) > 0 && !s.barred.contains(&s.hero.place);
     let lasts = match s.hero.form {
         // The last charges are worth more than another body to one in a whole one: it looks for the way on its feet.
@@ -1066,7 +1138,8 @@ fn lair(s: &State) -> Option<(Form, Vec<Square>)> {
     let from = level.way(false)?.at;
     let wet = || level.squares(Terrain::Water).count() >= WET;
     let (form, x) = match (s.hero.place.level, from.x, from.y) {
-        (4..=7, 1..=11, _) if wet() => (Form::Vampire, 73),
+        // One waded through it on a single charge, where the wings of three gave out over the water.
+        (4..=7, 1..=11, _) if wet() => (Form::Xorn, 73),
         // It lies turned over as often as not.
         (6..=9, 3..=9, 9..=12) => (Form::Xorn, 70),
         (6..=9, 69..=75, 9..=12) => (Form::Xorn, 8),
