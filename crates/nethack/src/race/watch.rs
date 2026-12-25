@@ -73,6 +73,9 @@ pub struct Course {
     /// The calls in which every copy of a fight died, since it last had half its HP.
     #[serde(default)]
     pub beaten: u8,
+    /// How many stretches in a row it played up to a moment of a copy that died, none having come through.
+    #[serde(default)]
+    pub vain: u8,
     #[serde(default)]
     pub bare: Bare,
     /// The most HP it could hold: Death's touch takes it for good, and a hero is hurt by what it had. And its highest XL.
@@ -130,6 +133,7 @@ impl Course {
             failed: 0,
             tried: 0,
             beaten: 0,
+            vain: 0,
             bare: state.course.bare.clone(),
             strongest: state.course.strongest.max(state.hero.hp_max),
             highest: state.course.highest.max(state.hero.xl),
@@ -305,9 +309,13 @@ impl State {
     pub fn dying(&self) -> Option<String> {
         /// Few lines in which every copy of a fight died in two calls were won, and the others took up to 30 s more to be lost.
         const BEATEN: u8 = 2;
+        /// Of heroes in the Sanctum without armor 5 of 12 came through after four sets that all died, and none of 3 after thirteen, for
+        /// which they stood there for up to 90 s. Another arrival takes some 5 s. The Astral Plane has a rule of its own.
+        const VAIN: u8 = 2;
         self.past_saving().or_else(|| {
             let why = match self.course.beaten {
                 BEATEN.. => "every copy of its fights dies",
+                _ if self.course.vain >= VAIN && !self.at_special("astral") => "every copy of its way dies",
                 _ if self.eluded() => "the relic it hunts is out of its reach",
                 _ => return None,
             };

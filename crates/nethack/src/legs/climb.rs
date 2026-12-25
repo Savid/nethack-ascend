@@ -15,7 +15,7 @@ use crate::proto::Request;
 use crate::push::{advance, care, letter, regain, rings};
 use crate::scout::{Trail, scout};
 use crate::state::{Bless, Item, State};
-use crate::text::{Conditions, Load};
+use crate::text::Conditions;
 
 /// Potions drunk in one request: few enough that frost or a thief takes little of what is out of the bag.
 const RISES: u32 = 16;
@@ -70,11 +70,6 @@ pub async fn rise(g: &mut Game) -> Result<(), Halt> {
 pub async fn to_top(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     while g.state.depth() > 1 {
         t.mark(g, TOP + g.state.depth() as u32 * LEVEL).await?;
-        let done = letter(&g.state, |i| g.state.is_done_with(i));
-        if let Some(l) = done.filter(|_| g.state.hero.load > Load::Free && !g.state.pressed(1)) {
-            g.keys(format!(r"\ed{l}\e")).await?;
-            continue;
-        }
         // The force that throws a hero back cost it the last of them, or its hands are both cursed to what they hold and open
         // no bag.
         let pack = &g.state.pack;

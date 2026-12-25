@@ -58,7 +58,7 @@ pub async fn cross(g: &mut Game) -> Result<(), Halt> {
         course.failed = course.failed.saturating_add(course.short.into());
         course.tried = course.tried.saturating_add(1);
         came
-    } else if blank(&g.state) {
+    } else if blank(&g.state) || !told(g).await? {
         // Open ground alone holds a portal (`mkmaze.c` `bad_location`), and a map shows what is open in Earth's rock.
         let mut open = Vec::new();
         if g.state.depth() == EARTH && look::map_told(g).await {
@@ -71,13 +71,22 @@ pub async fn cross(g: &mut Game) -> Result<(), Halt> {
         })
         .await
     } else {
-        if g.state.depth() < 0 && g.state.depth() != WATER && short(&g.state) {
-            clear(g).await?;
-            look::trap(g, TrapKind::MagicPortal, "the plane's portal").await?;
-        }
         scout(g, COPIES, "planes", |g, t| Box::pin(to_astral(g, t))).await
     };
     done.map(|_| ())
+}
+
+/// Has copies read for the portal where the hero is short of scrolls. Says whether it goes on without searching the plane: a hero whose
+/// copies read and saw no mark stood on Fire for 206 s.
+async fn told(g: &mut Game) -> Result<bool, Halt> {
+    if g.state.depth() > 0 || g.state.depth() == WATER || !short(&g.state) {
+        return Ok(true);
+    }
+    clear(g).await?;
+    match look::trap(g, TrapKind::MagicPortal, "the plane's portal").await {
+        Err(Halt::Stopped(Stop::NoWay(_))) => Ok(false),
+        done => done.map(|_| true),
+    }
 }
 
 /// All the way to the Astral Plane in one copy. Of 32 most come through each plane, and a set of its own for each cost a

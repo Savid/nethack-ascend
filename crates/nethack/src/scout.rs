@@ -70,6 +70,8 @@ struct Ran {
     fit: bool,
     /// Whether it died soon after. Its worth is then the turns it had left.
     doomed: bool,
+    /// Whether the copy died, soon or later.
+    died: bool,
     /// Whether it came to where no copy may go first, and the game has to.
     first: bool,
 }
@@ -126,6 +128,7 @@ impl Trail {
                 through: false,
                 fit: false,
                 doomed: false,
+                died: false,
                 first: false,
             };
             self.marks.push((turn, ran));
@@ -160,11 +163,13 @@ impl Trail {
         let good = self.marks.iter().filter(|(turn, _)| left(*turn) >= LIVED);
         // Of two alike, the first.
         let good = good.map(|(_, ran)| *ran).rev().max_by_key(|ran| ran.worth);
-        good.or_else(|| {
+        let ran = good.or_else(|| {
             let (turn, ran) = self.marks.first()?;
             let (worth, doomed) = (left(*turn), true);
             Some(Ran { worth, doomed, ..*ran })
-        })
+        })?;
+        let died = died.is_some();
+        Some(Ran { died, ..ran })
     }
 }
 
@@ -294,6 +299,8 @@ where
     let mut first = false;
     match best {
         Some(Ok((ran, mut log))) => {
+            let vain = &mut g.state.course.vain;
+            *vain = if ran.died { vain.saturating_add(1) } else { 0 };
             log.truncate(ran.steps);
             let same = g.replay(log).await?;
             first = same && ran.first;
@@ -347,6 +354,7 @@ where
                 through: true,
                 fit: left >= FLOOR,
                 doomed: false,
+                died: false,
                 first: matches!(end, Err(Halt::Refused(Refusal::Fishes))),
             };
             let ran = match &end {

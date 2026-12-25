@@ -246,7 +246,7 @@ impl<'de> Deserialize<'de> for Conducts {
 /// what no leg goes without.
 static BARE: [Want; 12] = [
     want(Wish::blessed(Kind::RIN_POLYMORPH_CONTROL), 1),
-    want(Wish::plain(Kind::WAN_POLYMORPH), 5),
+    want(Wish::plain(Kind::WAN_POLYMORPH), 4),
     want(Wish::blessed(Kind::SCR_MAGIC_MAPPING), 1),
     want(HEALS, 3),
     want(Wish::blessed(Kind::AMULET_OF_REFLECTION), 1),
@@ -334,8 +334,7 @@ impl State {
             Kind::MIRROR => role != Role::Knight,
             Kind::CREDIT_CARD => role != Role::Tourist,
             Kind::SKELETON_KEY => role != Role::Rogue,
-            // It weighs 150, under which most others walk at half their speed.
-            _ => matches!(role, Role::Barbarian | Role::Caveman),
+            _ => role != Role::Valkyrie,
         };
         let bears = self.swore(Conduct::Nudist) && self.hero.hp > BURNS;
         all.iter().filter(move |w| bears && grants(w.wish.kind))
@@ -382,10 +381,8 @@ impl State {
                 Kind::BELL_OF_OPENING | Kind::CANDELABRUM_OF_INVOCATION | Kind::SPE_BOOK_OF_THE_DEAD => true,
                 Kind::DRUM_OF_EARTHQUAKE => self.swore(Conduct::Nudist),
                 k if k.digs() => {
-                    self.pack.relics().amulet
-                        && self.swore(Conduct::Weaponless)
-                        && !i.cursed()
-                        && self.pack.charges(Kind::WAN_DIGGING) >= EARTH
+                    let zaps = self.pack.charges(Kind::WAN_DIGGING);
+                    self.swore(Conduct::Weaponless) && !i.cursed() && zaps >= EARTH
                 }
                 _ => false,
             }

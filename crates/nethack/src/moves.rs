@@ -1065,9 +1065,12 @@ pub async fn take_out(g: &mut Game, is: impl Fn(&Item) -> bool, count: u32) -> R
     };
     let before = held(&g.state);
     g.keys(format!(r"{n}{key}\r")).await?;
+    const TROUBLE: &str = " removing ";
     // "You have much trouble removing 4 potions of full healing. Continue?" One so laden left it open, and took the bag out again for each
     // potion till she was dead, with 30 of them in it.
-    g.answer(" removing ", "y").await?;
+    if g.state.view.prompt.as_deref().is_some_and(|p| p.contains(TROUBLE)) {
+        g.answer(TROUBLE, "y").await?;
+    }
     Ok(held(&g.state)
         .into_iter()
         .find(|h| !before.contains(h))

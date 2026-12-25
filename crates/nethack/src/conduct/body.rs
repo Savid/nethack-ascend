@@ -15,12 +15,8 @@ use crate::text::Conditions;
 const ASKS: &str = "Become what kind of monster";
 
 impl State {
-    /// The wand that changes her. The last charges are for the Astral Plane.
+    /// The wand that changes her.
     fn shifter(&self) -> Option<char> {
-        const KEPT: u32 = 4;
-        if self.pack.charges(Kind::WAN_POLYMORPH) <= KEPT && !self.at_special("astral") {
-            return None;
-        }
         self.pack
             .find(|i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe > 0)?
             .letter
@@ -61,16 +57,15 @@ impl State {
             }
     }
 
-    /// Whether she can take one, and has none that is worth keeping. In the crowds past the invocation a new one lasted a turn or two, and
-    /// took as many with the ring for it: there she drinks.
+    /// Whether she can take one, and has none that is worth keeping.
     pub fn may_change(&self) -> bool {
-        let (h, astral) = (&self.hero, self.at_special("astral"));
+        let h = &self.hero;
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         /// The hundredths of its HP under which a body is left for a new one.
         const SPENT: i32 = 50;
         self.swore(Conduct::Nudist)
             && !self.swore(Conduct::Polyselfless)
-            && (h.form.is_none() && !self.hurt() && (!self.invoked() || astral || !self.pressed(1))
+            && (h.form.is_none() && !self.hurt()
                 || h.form.is_some() && 100 * h.hp < SPENT * h.hp_max && !self.pressed(1))
             && !h.polymorphed
             && !h.is(Conditions::ASTRAY)
