@@ -36,9 +36,10 @@ pub fn lifts(i: &Item) -> bool {
     i.is(Kind::POT_GAIN_LEVEL, Bless::Cursed)
 }
 
-/// Goes up a level by a potion.
-pub async fn by_potion(g: &mut Game) -> Result<(), Halt> {
-    scout(g, COPIES, "rise", move |g, t| Box::pin(drink_up(g, t, 1)))
+/// Goes up by `n` of its potions, a level for each.
+pub async fn by_potions(g: &mut Game, n: u32) -> Result<(), Halt> {
+    let n = n.min(RISES).min((g.state.depth() - 1) as u32);
+    scout(g, COPIES, "rise", move |g, t| Box::pin(drink_up(g, t, n)))
         .await
         .map(|_| ())
 }
@@ -61,7 +62,7 @@ pub async fn rise(g: &mut Game) -> Result<(), Halt> {
         held
     };
     let n = spare.min(left).min(RISES);
-    // One that finds its gear has few, and drinks them where a level is hard to cross.
+    // One that finds its gear drank them before (`past.rs`).
     if n > 0 && !g.state.ruleset.finds_gear {
         match scout(g, COPIES, "rise", move |g, t| Box::pin(drink_up(g, t, n))).await {
             // No copy rose: what is left is to walk.
