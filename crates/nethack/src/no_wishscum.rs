@@ -19,6 +19,7 @@ pub mod shape;
 pub mod shots;
 pub mod sortie;
 pub mod tower;
+pub mod trap;
 pub mod trek;
 pub mod wand;
 
@@ -61,6 +62,9 @@ pub struct Notes {
     /// Where a trap that changes the hero into another lies, on the level it stands on: a copy stepped on it.
     #[serde(skip)]
     pub changes: Option<Square>,
+    /// Such a trap that it goes to for another body.
+    #[serde(default)]
+    pub changer: Option<Spot>,
     /// It has given up the way back to the Quest.
     #[serde(default)]
     pub quit: bool,
@@ -86,6 +90,9 @@ pub struct Notes {
     pub quested: Option<Duration>,
     #[serde(default)]
     pub quits: bool,
+    /// The chests of Vlad's that it went to, once for each time.
+    #[serde(default)]
+    pub shut: Vec<Square>,
     /// The level it is on on its way down to the Valley, since when, and whether it tried to leap from there.
     #[serde(default)]
     pub falls: Option<(Place, Duration, bool)>,

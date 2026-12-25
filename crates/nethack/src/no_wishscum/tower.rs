@@ -1,7 +1,7 @@
 //! The candles of the ritual: two of the six chests about Vlad's own floor hold four to eight each (`tower1.lua`). They stand in
 //! niches behind hidden doors, some with a vampire.
 
-use super::{brawl, shape, trek};
+use super::{brawl, loot, shape, trek};
 use crate::data::Kind;
 use crate::geom::{Branch, Place, Square};
 use crate::look;
@@ -18,6 +18,9 @@ impl State {
 }
 
 const NICHES: usize = 6;
+/// How often it goes to a chest that is shut still before it lets it be. Two of six hold candles, and heroes left the tower with four or
+/// none, the others marked as looked into while they were locked.
+const TRIES: usize = 6;
 
 /// Puts out the candles that a flame lit in its pack. Seven of them burned out on the way from Vlad to the Book, 600 turns after he fell.
 /// Says whether it did.
@@ -25,7 +28,7 @@ pub async fn snuff(g: &mut Game) -> Result<bool, Halt> {
     let lit = |s: &State| s.pack.find(|i: &Item| i.candle() && i.lit).and_then(|i| i.letter);
     let s = &g.state;
     let hands = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
-    let Some(l) = lit(s).filter(|_| hands && !s.invoked()) else {
+    let Some(l) = lit(s).filter(|_| hands && !s.invoked() && !s.pressed(3)) else {
         return Ok(false);
     };
     g.keys(format!("a{l}")).await?;
@@ -35,14 +38,29 @@ pub async fn snuff(g: &mut Game) -> Result<bool, Halt> {
     Ok(lit(&g.state).is_none())
 }
 
+/// Leaves Vlad's throne room by the ladder it came up, hurt or as the worm that swallowed him. That opens no chest, and where it gave out up there a
+/// hero with half its HP and no armor on stood among his guards: half of them never left the tower. Says whether it left.
+pub async fn withdraw(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let worn = s.hero.form == Some(Form::Worm) || s.hero.below(45);
+    let ladder = s.level().and_then(|l| l.way(false)).map(|w| w.at);
+    let up = s.on_level(Place::new(Branch::Vlad, 1)) && s.view.prompt.is_none() && !s.view.engulfed;
+    let Some(at) = ladder.filter(|_| worn && up && s.bound_down()) else {
+        return Ok(false);
+    };
+    match take_stairs(g, at, false).await {
+        Err(Halt::Stopped(why)) => {
+            tracing::info!(%why, text = %g.state.progress().summary, "no way down from Vlad's throne")
+        }
+        went => went?,
+    }
+    Ok(!g.state.on_level(Place::new(Branch::Vlad, 1)))
+}
+
 /// Goes from one chest to the next till it has seven candles.
 pub async fn candles(g: &mut Game) -> Result<(), Halt> {
     let top = Place::new(Branch::Vlad, 1);
-    while !g.state.on_level(top) {
-        let ladder = look::way(g, true).await?;
-        take_stairs(g, ladder, true).await?;
-    }
-    let mut shut: Vec<Square> = Vec::new();
+    let tried = |s: &State, q: Square| s.found.shut.iter().filter(|t| **t == q).count();
     while !g.state.candled() {
         // A worm opens no chest: one went to all six and took none of their candles.
         if g.state.hero.form.is_some_and(|f| !f.hands()) {
@@ -53,10 +71,26 @@ pub async fn candles(g: &mut Game) -> Result<(), Halt> {
             }
             continue;
         }
+        if !g.state.on_level(top) {
+            // It goes back up as whole as it gets.
+            mend(g, 90).await?;
+            for _ in 0..8 {
+                if !loot::dress(g).await? {
+                    break;
+                }
+            }
+            let ladder = look::way(g, true).await?;
+            take_stairs(g, ladder, true).await?;
+            continue;
+        }
+        // Up there no rest is had.
+        if g.state.hero.below(45) && withdraw(g).await? {
+            continue;
+        }
         let at = g.state.hero.at;
         let all = g.state.level().map_or(Vec::new(), |l| l.places("niche"));
         let left = all.into_iter().filter(|q| !g.state.found.niches.contains(q));
-        let Some(next) = left.min_by_key(|q| (shut.contains(q), at.dist(*q))) else {
+        let Some(next) = left.min_by_key(|q| (tried(&g.state, *q), at.dist(*q))) else {
             return Err(Stop::Lacks(Kind::WAX_CANDLE.to_string()).into());
         };
         // Through the walls to all of them, where the hidden doors of the niches held others up. In its own body it goes there whole.
@@ -67,21 +101,29 @@ pub async fn candles(g: &mut Game) -> Result<(), Halt> {
         {
             mend(g, 70).await?;
         }
+        let turn = g.state.hero.turn;
         let open = match trek::over(g, next).await {
+            // Where every copy dies the next chest is no nearer: heroes with ten HP stood there for minutes, and tried one after another.
+            Err(Halt::Stopped(_)) if g.state.hero.turn == turn && g.state.hero.below(60) => {
+                return Err(Stop::Fight.into());
+            }
             Err(Halt::Stopped(why)) => {
                 tracing::info!(%why, ?next, "no way to a chest");
                 false
             }
             went => {
                 went?;
-                open(g).await?
+                g.state.hero.at == next && open(g).await?
             }
         };
+        // It fled down the ladder on the way.
+        if !g.state.on_level(top) {
+            continue;
+        }
         // One that is still shut is come back to, after the others.
-        if open || shut.contains(&next) {
+        g.state.found.shut.push(next);
+        if open || tried(&g.state, next) >= TRIES {
             g.state.found.niches.push(next);
-        } else {
-            shut.push(next);
         }
         tracing::info!(?next, candled = g.state.candled(), here = ?g.state.view.here, said = ?g.state.view.messages, "a chest of Vlad's");
     }
