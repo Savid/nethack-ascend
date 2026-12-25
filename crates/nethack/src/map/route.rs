@@ -101,6 +101,7 @@ impl Way<'_> {
                     PLAIN
                 }
             }
+            Terrain::Floor if !self.phases && level.firm(to) => return None,
             Terrain::Floor if self.phases => if self.bold { 2 * PLAIN } else { BARE },
             Terrain::Tree if self.fells && !level.undiggable(to) => DIG,
             Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::SecretDoor | Terrain::SecretCorridor
