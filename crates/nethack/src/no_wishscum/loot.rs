@@ -7,6 +7,7 @@ use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::Square;
 use crate::guard::kept;
+use crate::kit::Goal;
 use crate::map::Terrain;
 use crate::map::route::Reach;
 use crate::moves::{SLIM, walk};
@@ -271,11 +272,38 @@ impl State {
         self.pack.items.iter().filter(food).min_by_key(|i| i.kind.info().weight)
     }
 
+    /// Where an officer fell that may have had a bugle, for a hero with nothing to play the Castle's tune on. One in three has (`makemon.c`
+    /// `m_initinv`), and its corpse lies on top of that.
+    pub fn fallen(&self) -> Option<Square> {
+        const OFFICERS: [Species; 3] = [Species::SERGEANT, Species::LIEUTENANT, Species::CAPTAIN];
+        if self.reached.contains(&Goal::Wand) || self.found.bridge.gone || self.pack.find(plays).is_some() {
+            return None;
+        }
+        let level = self.level()?;
+        let new = |at: &Square| {
+            let cell = at.cell() as u16;
+            !self.found.left.contains(&cell) && !self.found.dropped.contains(&cell) && !level.shop(*at)
+        };
+        let here = self
+            .kills
+            .iter()
+            .filter(|k| k.at.place == self.hero.place && OFFICERS.contains(&k.species));
+        let ways = Reach::new(level, self.hero.at, &self.way(&self.boulders()));
+        let near = here
+            .map(|k| k.at.at)
+            .filter(new)
+            .filter_map(|at| Some((ways.cost(at)?, at)));
+        near.filter(|(cost, _)| *cost <= FAR).min().map(|(_, at)| at)
+    }
+
     /// The nearest thing worth going for.
     fn worth_going(&self) -> Option<Square> {
         let level = self.level()?;
         if self.hero.load > Load::Burdened {
             return None;
+        }
+        if let Some(at) = self.fallen() {
+            return Some(at);
         }
         // A better weapon, armor, an instrument or something to dig with.
         const DEAR: u32 = 40;
@@ -367,8 +395,14 @@ pub async fn gather(g: &mut Game) -> Result<bool, Halt> {
     if g.state.hero.at != at {
         return Ok(true);
     }
+    let officer = g.state.fallen() == Some(at);
     g.state.found.left.insert(at.cell() as u16);
-    pick_up(g).await.map(|()| true)
+    pick_up(g).await?;
+    if officer {
+        let plays = g.state.pack.find(plays).map(|i| i.name.clone());
+        tracing::info!(copy = g.copy, ?plays, here = ?g.state.view.here, said = ?g.state.view.messages, "where an officer fell");
+    }
+    Ok(true)
 }
 
 /// Takes up what it wants of what lies underfoot.
