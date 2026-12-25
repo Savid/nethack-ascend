@@ -102,7 +102,11 @@ impl State {
         for (dir, at) in self.hero.at.around() {
             if self.monster_at(at).is_some() {
                 moves.push(format!("F{}", dir.key()));
-            } else if self.level().is_some_and(|l| l.terrain(at) == Terrain::Floor) {
+            // Over the Planes of Air and Water there is no floor, and a copy that found none waited up to 89 turns there.
+            } else if self
+                .level()
+                .is_some_and(|l| matches!(l.terrain(at), Terrain::Floor | Terrain::Air | Terrain::Cloud))
+            {
                 moves.push(dir.key().to_string());
             }
         }
