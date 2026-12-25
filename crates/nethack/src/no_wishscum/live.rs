@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, flee, loot, past, wand};
+use super::{Been, brawl, castle, delve, flee, loot, past, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Place, Square};
@@ -206,6 +206,24 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     if loot::beg(g).await? {
         return Ok(());
     }
+    // Medusa's flock never ends, and in the mazes below her what comes is best left behind.
+    let deep = g.state.level().is_some_and(|l| l.isles()) || g.state.past_medusa();
+    let sinks = deep
+        && !g.state.at_castle()
+        && !g.state.hero.polymorphed
+        && !g.state.view.engulfed
+        && g.state.onward() == On::Dig;
+    if sinks {
+        match delve::through(g).await? {
+            delve::Ended::Through => return Ok(()),
+            delve::Ended::Hard if g.state.hero.place.level >= LAST => {
+                let place = g.state.hero.place;
+                Arc::make_mut(&mut g.state.dungeon).names(place, "castle");
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
     if g.state.foes_in(1).any(|m| !g.state.spare(m)) || g.state.view.engulfed {
         return match brawl::out(g).await {
             Err(Halt::Stopped(_)) => stretch(g).await,
@@ -273,13 +291,6 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
             mend(g, 80).await?;
             take_stairs(g, at, false).await
         }
-        // The Castle, not known for it yet, has water about it too: a dig of its own tells that.
-        On::Dig
-            if g.state.level().is_some_and(|l| l.isles())
-                && !(place.level >= LAST && g.state.been(place).dry % 2 == 1) =>
-        {
-            isle(g).await
-        }
         On::Dig => {
             mend(g, 80).await?;
             let dug = dig(g).await;
@@ -304,36 +315,6 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         On::Stay | On::Camp if g.state.been(place).dry > 0 && way.is_none() && !g.state.at_castle() => search(g).await,
         On::Camp => camp(g).await,
         On::Stay => stretch(g).await,
-    }
-}
-
-/// Digs down from the little ground there is at Medusa's. Water beside it may run into the hole, so copies dig first: one that
-/// comes through is stopped short of the new level, and the game digs as it did.
-async fn isle(g: &mut Game) -> Result<(), Halt> {
-    let set = g.copies(COPIES, "a hole", |i, c| {
-        Box::pin(async move {
-            c.copy = true;
-            shifted(c, i).await?;
-            dig(c).await
-        })
-    });
-    let place = g.state.hero.place;
-    let judge = |t: &Tried<()>| match t.out {
-        Err(Halt::Refused(Refusal::Fishes)) if !t.state.hero.below(30) => Verdict::Take,
-        Ok(()) if t.state.hero.place != place => Verdict::Take,
-        _ => Verdict::Never,
-    };
-    match set.within(LONGEST).best(judge).await {
-        Some(best) => {
-            tracing::info!(copy = best.index, "a hole through Medusa's isle");
-            g.replay(best.log).await?;
-            if g.state.hero.place == place {
-                dig(g).await
-            } else {
-                Ok(())
-            }
-        }
-        None => stretch(g).await,
     }
 }
 
