@@ -68,6 +68,10 @@ impl State {
 
 /// The point that the line of game `g` begins its next trip from, once it has stood at a wall for long enough, and why.
 pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
+    // From the ritual on there is no other line to begin.
+    if g.state.invoked() || g.state.pack.relics().amulet {
+        return None;
+    }
     let trip = g.state.found.trip;
     let mine = || run.points.values().filter(|p| p.state.found.trip == trip);
     let begun = mine().map(|p| p.at).min().unwrap_or(g.born);
