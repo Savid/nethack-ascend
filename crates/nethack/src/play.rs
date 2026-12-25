@@ -175,6 +175,12 @@ impl Game {
 
     /// Types keys that only answer a question whose text holds `prompt`, and says whether they did.
     pub async fn answer(&mut self, prompt: &str, keys: impl Into<String>) -> Result<bool, Halt> {
+        // With none open the rules read the keys as commands: "master" was a throw of an item the hero did not have, and every copy that
+        // became a mind flayer without the ring was refused.
+        let view = &self.state.view;
+        if self.state.ruleset.finds_gear && view.prompt.is_none() && view.status.is_some() {
+            return Ok(false);
+        }
         self.play(Request::answer(prompt, keys)).await?;
         Ok(self.state.view.answered(prompt))
     }

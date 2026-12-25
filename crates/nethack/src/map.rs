@@ -1307,7 +1307,9 @@ impl Level {
         let tower = n.starts_with("wizard") || self.place.branch == Branch::Vlad;
         let aloft = matches!(self.place.branch, Branch::Planes | Branch::Sokoban);
         let last = self.trap_of(TrapKind::VibratingSquare).is_some();
-        !(quest || tower || aloft || last || HARD.contains(&n) || self.hard.len() >= TRIED)
+        // Chance fills the level that Vlad's Tower stands on, and no such floor is hard: a Samurai took three squares for all of it.
+        let vlads = self.ways.iter().any(|(_, to)| to.branch == Branch::Vlad) && self.place.branch == Branch::Gehennom;
+        !(quest || tower || aloft || last || HARD.contains(&n) || self.hard.len() >= TRIED && !vlads)
     }
 
     /// Whether the hero found its floor there too hard to dig through.

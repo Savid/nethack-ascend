@@ -47,6 +47,7 @@ impl State {
         let again = from.found.fled > 0 && from.hero.turn < from.found.fled + 200;
         let fled = kills == 0 && h.place != from.hero.place && again;
         hp + kept - bitten - welded - if brief { 250 } else { 0 } - if fled { 300 } else { 0 }
+            + if self.bound_down() { 150 * i64::from((self.depth() - from.depth()).signum()) } else { 0 }
             + 80 * kills
             + raised
             + worn(self)
@@ -194,7 +195,7 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
     let isle = c.state.level().is_some_and(|l| l.isles()) || c.state.hero.place == Place::new(Branch::Quest, 1);
     match index % 4 {
         0 if isle && index % 8 == 4 && flee::up(c).await? => return Ok(()),
-        1 if flee::away(c).await? => return Ok(()),
+        1 if flee::away(c, index % 8 == 5).await? => return Ok(()),
         2 if castle::shut(c).await? => {}
         2 if index % 8 == 2 && flee::blow(c, false).await? => {}
         3 if index % 8 == 7 && c.state.hero.below(50) && loot::try_out(c, index / 8).await? => {}

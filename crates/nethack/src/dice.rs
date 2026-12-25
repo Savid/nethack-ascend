@@ -5,7 +5,7 @@
 
 use crate::geom::Square;
 use crate::machine::Step;
-use crate::map::{Level, Terrain};
+use crate::map::{Level, Terrain, TrapKind};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
 use crate::state::{Form, State};
@@ -67,6 +67,14 @@ impl State {
         let clear = |at: Square| free(at) && !self.view.items.iter().any(|i| i.at == at);
         let beside = |fits: &dyn Fn(Square) -> bool| self.hero.at.around().find(|(_, at)| fits(*at));
         let (off, at) = beside(&clear).or_else(|| beside(&free))?;
+        let pit = |l: &Level| {
+            l.trap(self.hero.at)
+                .is_some_and(|t| matches!(t.kind, TrapKind::Pit | TrapKind::SpikedPit))
+        };
+        // Out of a pit it stays out: a Rogue two squares from where a blast reaches the Wizard climbed out of hers, wrote, and stepped back in.
+        if self.ruleset.finds_gear && self.level().is_some_and(pit) {
+            return Some(format!(r"{}\e{lines}", off.key()));
+        }
         let back = at.toward(self.hero.at)?;
         Some(format!(r"{}\e{lines}{}\e", off.key(), back.key()))
     }
