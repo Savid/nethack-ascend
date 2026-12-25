@@ -128,6 +128,9 @@ pub struct Notes {
     /// It has filled its marker again, which takes ink once.
     #[serde(default)]
     pub inked: bool,
+    /// How often it stepped into water to wash its scrolls blank.
+    #[serde(default)]
+    pub soaks: u8,
     /// The piles of old things that it tried to make arms of.
     #[serde(default)]
     pub piles: u8,
@@ -137,6 +140,11 @@ pub struct Notes {
     /// How far it has come with those by the stairs of the Sanctum.
     #[serde(default)]
     pub sorties: sortie::Sorties,
+    /// It has made itself invisible, and the unknown wands that copies found not to.
+    #[serde(default)]
+    pub veiled: bool,
+    #[serde(default)]
+    pub dull: BTreeSet<u32>,
     /// It has zapped itself with a wand of speed monster.
     #[serde(default)]
     pub fast: bool,

@@ -104,7 +104,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let Some(to) = g.state.errand().or(past.then_some(place)) else {
         return Ok(false);
     };
-    if loot::tidy(g).await? || shape::quicken(g).await? || past && shape::shift(g).await? {
+    if loot::tidy(g).await? || shape::quicken(g).await? || shape::veil(g).await? || past && shape::shift(g).await? {
         return Ok(true);
     }
     if jump::up(g).await? {
@@ -182,11 +182,15 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
                 went => went.map(|_| true),
             };
         }
-        if shape::quicken(g).await? {
+        if shape::quicken(g).await? || shape::veil(g).await? {
             return Ok(true);
         }
         let s = &g.state;
         if !s.legs.sanctum.entered && shape::turn(g, Form::Xorn).await? {
+            return Ok(true);
+        }
+        // One that came with a few HP of its own under a xorn's had nothing left as that gave out, before the temple and in it.
+        if !g.state.legs.sanctum.entered && hole_up(g).await? {
             return Ok(true);
         }
         // It needs all its HP among the priests. From the hall's edge it set out with half of them, a step at a time, and stood there till it was
@@ -248,10 +252,7 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         g.play(rest).await?;
         return Ok(g.state.hero.turn > turn);
     }
-    // One that came down with a few HP of its own under another body's had nothing left as that gave out, before the temple and in it. Ghosts and
-    // liches kept others from a rest down there.
-    let hollow = s.hero.polymorphed && s.found.flesh < 60 && s.pack.charges(Kind::WAN_POLYMORPH) > 3;
-    if above && shown && hollow && !s.pressed(3) && shape::renew(g).await? {
+    if above && shown && shape::veil(g).await? {
         return Ok(true);
     }
     if above && shown && scribe::arm(g).await? {
@@ -409,7 +410,7 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
-/// Gets its own HP back in the Sanctum's deep rock before it goes up with the Amulet. They come back in its own body alone, and they are what is
+/// Gets its own HP back in the Sanctum's deep rock before it goes for the Amulet, and before it goes up with it. They come back in its own body alone, and they are what is
 /// left as a body gives out: one with none died each time before its next zap, with four charges in its wand. The body it is in ends by
 /// itself after some hundred turns. Says whether it did something.
 async fn hole_up(g: &mut Game) -> Result<bool, Halt> {
@@ -436,7 +437,10 @@ async fn hole_up(g: &mut Game) -> Result<bool, Halt> {
         Some(Form::Xorn) if s.pressed(1) => return brawl::on(g).await,
         None if there && s.pressed(1) => return shape::turn(g, Form::Xorn).await,
         // To wait for its end takes some 700 turns, and heroes starved of that: a charge ends it at once, and fills the stomach.
-        Some(Form::Xorn) if s.pack.charges(Kind::WAN_POLYMORPH) > 3 => return shape::renew(g).await,
+        // And with none of its own HP left the hero dies as that body ends (`polyself.c` `rehumanize`), but for a new one of its own.
+        Some(Form::Xorn) if s.pack.charges(Kind::WAN_POLYMORPH) > if s.found.flesh < 10 { 1 } else { 3 } => {
+            return shape::renew(g).await;
+        }
         Some(Form::Xorn) => {}
         None if there && s.hero.hunger >= Hunger::Hungry && s.pack.charges(Kind::WAN_POLYMORPH) > 1 => {
             return shape::renew(g).await;
