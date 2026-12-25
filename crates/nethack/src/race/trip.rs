@@ -72,13 +72,17 @@ impl State {
 
 /// The point that the line of game `g` begins its next trip from, once it has stood at a wall for long enough, and why.
 pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
-    // From the ritual on there is no other line to begin.
-    if g.state.invoked() || g.state.pack.relics().amulet {
+    // Few come as far as Vlad's Candelabrum or the Book, and what is wanted from there on is not on the levels above. A Ranger with both and
+    // the Bell gave her place up to a save without the Book.
+    let relics = g.state.pack.relics();
+    if g.state.invoked() || relics.candelabrum || relics.book || relics.amulet {
         return None;
     }
     let trip = g.state.found.trip;
     let mine = || run.points.values().filter(|p| p.state.found.trip == trip);
-    let begun = mine().map(|p| p.at).min().unwrap_or(g.born);
+    // By its lines and not its saves: 362 died one after another of what stood beside the save they began from, and left none.
+    let lines = run.games.values().filter(|l| l.state.found.trip == trip);
+    let begun = lines.map(|l| l.born).min().unwrap_or(g.born);
     let best = mine().map(|p| p.state.come()).max();
     let further = mine().filter(|p| Some(p.state.come()) == best).map(|p| p.at).min();
     let stood = run.now.saturating_sub(further.unwrap_or(begun));
