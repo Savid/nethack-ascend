@@ -527,6 +527,11 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
             fought => return fought,
         }
     }
+    // What its copies did not find where he fell is gone, and the game itself has to look to know that. A Knight looked for the Bell for
+    // 8,000 turns, till it starved.
+    if aim == Aim::Bell && g.state.found.slow >= SLOW && !g.state.pressed(3) {
+        return quest::bell(g).await;
+    }
     // Its copies look for a way where they walk. A hidden one takes the search that finds the stairs elsewhere: an Archeologist with the
     // Bell walked about below the stairs for 20,000 turns.
     if matches!(aim, Aim::Look(_)) && g.state.found.slow >= 2 && !g.state.pressed(3) {
