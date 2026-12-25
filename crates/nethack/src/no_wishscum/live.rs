@@ -102,13 +102,17 @@ impl State {
     pub fn value(&self, from: &State) -> i64 {
         let h = &self.hero;
         let hp = 100 * i64::from(h.hp) / i64::from(h.hp_max.max(1));
-        let down = i64::from(self.level().is_some_and(|l| l.way(false).is_some()));
+        // Another level that it knew has nothing new for it: copies went up two levels to one that was well known, for the sake of that,
+        // and the hero down again, for 250 seconds.
+        let known = h.place != from.hero.place && from.dungeon.level(h.place).is_some();
+        let ground = if known { 0 } else { self.mapped() - from.mapped() };
+        let down = i64::from(!known && self.level().is_some_and(|l| l.way(false).is_some()));
         // Past the level that is asked of it armor does more for it than another.
         let (asked, more) = (
             self.grown().min(100 * i64::from(XL)),
             (self.grown() - 100 * i64::from(XL)).max(0),
         );
-        4 * asked + more + hp.min(80) + 110 * i64::from(10 - h.ac) + (self.mapped() - from.mapped()) / 3 + self.gear()
+        4 * asked + more + hp.min(80) + 110 * i64::from(10 - h.ac) + ground / 3 + self.gear()
             - self.risk() / 4
             - if h.polymorphed { 400 } else { 0 }
             - match h.hunger {
