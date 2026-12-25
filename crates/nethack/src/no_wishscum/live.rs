@@ -484,7 +484,14 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     }
     // Before it goes anywhere with its paper.
     if g.state.reached.contains(&Goal::Wand) {
-        if scribe::stock(g).await? {
+        // Among the Castle's soldiers it takes a body that stands them before it writes a word: a Ranger with her first wish granted, a wand
+        // of polymorph, piled up old scrolls beside a xorn till she died, a line after the other.
+        let beside = g.state.foes_in(1).any(|m| !g.state.spare(m));
+        let beset = beside && g.state.at_castle() && g.state.hero.form.is_none() && g.state.view.prompt.is_none();
+        if beset && g.state.hero.below(80) && g.state.shifter().is_some() && shape::turn(g, Form::Lich).await? {
+            return Ok(());
+        }
+        if !beset && scribe::stock(g).await? {
             return Ok(());
         }
         shape::refill(g).await?;

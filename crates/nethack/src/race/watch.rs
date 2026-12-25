@@ -73,6 +73,9 @@ pub struct Course {
     pub gained_turn: i64,
     /// When it last offered a moment.
     offered: Duration,
+    /// The wishes it was granted when it did.
+    #[serde(default)]
+    wishes: u32,
     /// When a turn last passed, and the moves since that changed nothing.
     passed: Duration,
     pub idle: u8,
@@ -154,6 +157,7 @@ impl Course {
             gained: now,
             gained_turn: state.hero.turn,
             offered: now,
+            wishes: state.hero.wishes,
             passed: now,
             idle: 0,
             short: false,
@@ -219,6 +223,8 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         goal,
         Some(Goal::Wand | Goal::Bell | Goal::Candelabrum | Goal::Book | Goal::Invocation | Goal::Amulet)
     );
+    // A wish is had once. A Ranger and a Caveman among the Castle's soldiers wished 58 times and died, each time from before the wish.
+    let granted = after.ruleset.finds_gear && after.hero.wishes > after.course.wishes;
     let arrived = after.hero.place != before.hero.place;
     let since = now.saturating_sub(after.course.offered);
     // Where the other seats would begin if its hero is given up is no place it stood still at.
@@ -242,17 +248,19 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         && after.hero.hp * 5 >= after.hero.hp_max * 4
         && after.foes_in(2).count() == 0;
     let plane = (arrived || winged || over) && after.ruleset.finds_gear && after.in_branch(Branch::Planes);
-    let due = goal.is_some() || plane || !stood && (arrived && since >= hurried || again);
+    let due = goal.is_some() || granted || plane || !stood && (arrived && since >= hurried || again);
     // A foe near makes a point no worse: it did as well as others in 14 races. A relic is kept in any
     // state but one past saving.
-    if !(due && passed) || !(after.fit() || relic && after.dying().is_none()) {
+    if !(due && passed)
+        || !(after.fit() || relic && after.dying().is_none() || granted && after.past_saving().is_none())
+    {
         if goal.is_some() || plane {
             // The first fit moment after it.
             after.course.offered = Duration::ZERO;
         }
         return None;
     }
-    after.course.offered = now;
+    (after.course.offered, after.course.wishes) = (now, after.hero.wishes);
     Some(Offer {
         fork: goal.is_some() || arrived && after.pack.relics().amulet,
         ..moment(after, if goal.is_some() { "leg" } else { "cell" })

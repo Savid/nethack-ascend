@@ -1227,7 +1227,7 @@ pub async fn wrest(g: &mut Game, form: Form) -> Result<(), Halt> {
         g.answer("Become what kind of monster", format!(r"{}\r", form.name()))
             .await?;
     }
-    tracing::info!(form = ?g.state.hero.form, turns = g.state.hero.turn - begun, said = ?g.state.view.messages, "wrested the wand of polymorph");
+    tracing::info!(form = ?g.state.hero.form, chooses = g.state.chooses(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), charger = ?g.state.charger(), hunger = ?g.state.hero.hunger, near = g.state.pressed(3), turns = g.state.hero.turn - begun, said = ?g.state.view.messages, "wrested the wand of polymorph");
     Ok(())
 }
 
