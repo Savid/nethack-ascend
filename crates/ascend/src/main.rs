@@ -30,6 +30,7 @@ use attach::{Attached, Theirs};
 use eyes::Memory;
 use farm::Shown;
 use game::Games;
+use nethack::conduct::{Conduct, Conducts, Info};
 use nethack::data::role::Role;
 use nethack::ruleset::{self, ANY, Ruleset};
 use nethack::state::State;
@@ -59,7 +60,12 @@ ascend --open COMMAND.. starts a NetHack as you would, which `ascend --attach`
   --themes              lists them
   --finish              with a COMMAND: ends the game too once it is won
   --rules NAME          what is allowed: any% (copies, saves and fishing for
-                        wishes) or one-life (none of it, and no win yet)
+                        wishes), unarmed-naked-vegan (the same with no weapon,
+                        no armor and nothing to eat that comes of an animal)
+                        or one-life (none of it, and no win yet)
+  --conduct NAME,...    what the hero does without beside that, by NetHack's
+                        own count: a copy that breaks one never goes on
+  --conducts            lists them
   --threads N           how many copies play at once (this machine's threads)
   --copies N            how many copies are for trying things (199). Some more
                         stand by, and on levels the hero may come back to
@@ -100,7 +106,7 @@ fn run() -> Result<bool> {
     let (mut theme, mut again, mut speed, mut moment) = (None, None, None, None);
     let threads = std::thread::available_parallelism()?.get();
     let (mut places, mut copies, mut minutes) = (threads, 199, 5);
-    let mut ruleset: &'static Ruleset = &ANY;
+    let (mut ruleset, mut conducts): (&'static Ruleset, _) = (&ANY, Conducts::default());
     let text = |arg: OsString| {
         let odd = |arg: OsString| Error::other(format!("{} is not UTF-8", arg.display()));
         arg.into_string().map_err(odd)
@@ -150,6 +156,17 @@ fn run() -> Result<bool> {
                     Error::other(format!("no rules are called {name}. There are: {}", all.join(", ")))
                 })?;
             }
+            "--conduct" => {
+                conducts = Conducts::read(&value()?)
+                    .map_err(|name| Error::other(format!("no conduct is called {name}: see `ascend --conducts`")))?;
+            }
+            "--conducts" => {
+                let mut out = std::io::stdout();
+                for Info { name, says, .. } in Conduct::ALL.map(Conduct::info) {
+                    let _ = writeln!(out, "{name:<14} {says}");
+                }
+                return Ok(true);
+            }
             "--threads" => places = count(value()?)?.max(1),
             "--copies" => copies = count(value()?)?.max(1),
             "--minutes" => minutes = count(value()?)?.clamp(1, 24 * 60),
@@ -185,6 +202,13 @@ fn run() -> Result<bool> {
         }
     }
     let theme = theme.unwrap_or_else(themes::default);
+    if !ruleset.copies && !conducts.is_empty() {
+        return Err(Error::other(format!(
+            "--conduct needs copies, and {} has none: a copy that breaks one never goes on, but a hero with one life would lose it",
+            ruleset.name
+        )));
+    }
+    let sworn = ruleset.conducts.and(conducts);
     if let Some(file) = again {
         return replay::play(&file, theme, speed.unwrap_or(1.0), moment).map(|()| true);
     }
@@ -201,7 +225,7 @@ fn run() -> Result<bool> {
         give_up_rights()?;
         own::room()?;
         // Nobody but this program has played it: there is nothing to save.
-        let game = Child::start(fetch::game(pick)?, libc::SIGKILL)?;
+        let game = Child::start(fetch::game(pick, sworn)?, libc::SIGKILL)?;
         return game.play(&[&all[..], &["--finish".to_owned()]].concat(), true, true);
     }
     let theirs = match (pid, &running()[..]) {
@@ -241,7 +265,7 @@ fn run() -> Result<bool> {
     // A copy of a player's own NetHack might write its save beside the player's.
     let saves = record.is_some() && (from.is_some() || fetch::keeps(&system::folder(theirs)?));
     let (from, memory) = from.map_or_else(Default::default, |(state, memory)| (Some(state), memory));
-    let game = Arc::new(Theirs::new(&attached, memory)?);
+    let game = Arc::new(Theirs::new(&attached, memory, sworn)?);
     let hero = &game.hero;
     let who = eyes::called(hero);
     // The copies are made of one that has the size it is to be read at.
@@ -261,6 +285,7 @@ fn run() -> Result<bool> {
             god: game.god(),
             nemesis: Role::named(&hero.role).map_or("", |role| words::boss(role.info().nemesis.info().names[0])),
             rules: ruleset,
+            sworn,
         };
         Shown::Watch(
             watch
@@ -277,6 +302,7 @@ fn run() -> Result<bool> {
         places,
         theirs: game,
         ruleset,
+        sworn,
         shown,
         saves,
         from,

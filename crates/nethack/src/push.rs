@@ -4,9 +4,11 @@
 use futures::FutureExt;
 use futures::future::BoxFuture;
 
+use crate::conduct::{Conduct, body};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Spot, Square};
 use crate::legs::fit::{Chore, dress};
+use crate::legs::planes::EARTH;
 use crate::look::toward;
 use crate::map::route::{Way, drowns, route};
 use crate::map::{Door, Terrain};
@@ -39,17 +41,36 @@ fn walk_keys(keys: String) -> Request {
 
 /// Sees to what stops any step: a question, an engulfer, a spinning head, HP, hunger. Says whether it took a move.
 pub async fn care(g: &mut Game, low: i32) -> Result<bool, Halt> {
+    /// Without armor a crowd takes half of her HP in a turn or two, and she has the potions.
+    const BARE: i32 = 60;
     let s = &g.state;
     if s.view.prompt.is_some() || s.view.status.is_none() {
         g.keys(r"\e\e").await?;
         return Ok(true);
     }
+    let low = if s.swore(Conduct::Nudist) { low.max(BARE) } else { low };
     if s.hero.below(low) && ready(heal(g).await)? {
         return Ok(true);
     }
     if g.state.pinned() {
         unburden(g).await?;
         return Ok(true);
+    }
+    if body::ready(g).await? {
+        return Ok(true);
+    }
+    // A step onto what nobody sees is a blow at it with the pick it dug with. Earth alone is dug on.
+    if g.state.lays_down().is_some() && g.state.in_branch(Branch::Planes) && g.state.depth() != EARTH {
+        if g.state.pack.wielded().is_some_and(Item::cursed) {
+            // It clings to her hand, and every blow would be one with it.
+            if g.state.pack.all().any(lifts) && !g.state.hero.is(Conditions::ASTRAY) {
+                lift_curses(g).await?;
+                return Ok(true);
+            }
+        } else {
+            g.keys("w-").await?;
+            return Ok(true);
+        }
     }
     if g.state.view.engulfed {
         break_out(g, low).await?;
@@ -226,7 +247,11 @@ pub async fn strike(g: &mut Game, direction: Dir, count: u8) -> Result<(), Halt>
     }
     // The reader strikes no blow at or under the HP it is to stop at.
     let third = g.state.hero.hp_max / 3;
-    let hp = if g.state.hero.hp > third { third } else { 0 };
+    let hp = if g.state.hero.hp > third && g.state.hero.form.is_none() {
+        third
+    } else {
+        0
+    };
     g.play(Request::Fight { direction, count, hp }).await
 }
 
@@ -679,6 +704,8 @@ pub async fn rings(g: &mut Game, wanted: &[Kind]) -> Result<(), Halt> {
             .iter()
             // What is wanted more than this one stays: with a cursed ring on, free action was in the way of levitation.
             .filter(|i| !i.cursed() && !wanted.iter().take_while(|k| **k != kind).any(|k| *k == i.kind))
+            // Without it a hero who eats nothing starves.
+            .filter(|i| g.state.fasts().is_none_or(|w| w.wish.kind != i.kind))
             // The one on the hand of a cursed weapon stays.
             .filter(|i| !(gripped && i.worn.has(Worn::RIGHT_RING)))
             // Beside monsters the guard keeps this one on.

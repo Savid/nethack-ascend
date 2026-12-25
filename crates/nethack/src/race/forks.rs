@@ -7,7 +7,7 @@
 use crate::data::Species;
 use crate::geom::Branch;
 use crate::kit::{Goal, Phase};
-use crate::rules::{Archive, Beside, End, GameId};
+use crate::rules::{Archive, Beside, End, GameId, Stage};
 use crate::state::State;
 
 /// The plan of the leg a line is on, played by each fork with dice of its own.
@@ -50,10 +50,18 @@ pub fn compare(line: &State, fork: &State) -> Beside {
 }
 
 /// The forks of a line that died on the Astral Plane, or stood there too long, stand in the same crowd: of 75 that took a dead one's seat
-/// 58 died within 20 s, and none won. Elsewhere one of 9 did.
+/// 58 died within 20 s, and none won. Elsewhere one of 9 did. Nor does a fork inherit the very moment its line had no more ideas for: one
+/// seat went through a thousand of them in three minutes.
 pub fn heir(run: &Archive<State>, ended: GameId) -> bool {
     let lost = |g: &crate::rules::Line<State>| {
         matches!(g.end, Some(End::Died(_) | End::Restore(_))) && g.state.at_special("astral")
     };
-    !run.games.get(&ended).is_some_and(lost)
+    let stuck = |g: &crate::rules::Line<State>| {
+        let mut forks = run
+            .games
+            .values()
+            .filter(|f| f.seat == g.seat && !f.seated && f.stage == Stage::Playing);
+        matches!(g.end, Some(End::Restore(_))) && forks.all(|f| f.state.hero.turn == g.state.hero.turn)
+    };
+    !run.games.get(&ended).is_some_and(|g| lost(g) || stuck(g))
 }

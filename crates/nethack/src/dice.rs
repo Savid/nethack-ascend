@@ -17,7 +17,8 @@ impl State {
     /// The keys that write `n` letters in the dust and leave the hero where it stands, `None` where it cannot write. On a throne
     /// it writes on the floor beside.
     pub fn scrawl(&self, n: usize) -> Option<String> {
-        if self.hero.floats() || self.view.engulfed || !self.pack.free_hand() {
+        // On wings she reaches the floor.
+        if self.hero.floats() && self.hero.form.is_none() || self.view.engulfed || !self.pack.free_hand() {
             return None;
         }
         // It answers whether to add to what is written there, and is taken for a letter where nothing is. The blank passes a

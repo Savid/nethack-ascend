@@ -5,6 +5,7 @@ use std::fmt;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::call::{self, Decision};
+use crate::conduct::{Conduct, Conducts};
 use crate::kit::Goal;
 use crate::one_life;
 use crate::play::Halt;
@@ -19,6 +20,8 @@ pub struct Ruleset {
     pub copies: bool,
     /// May copies be used to try for a wish, or to pick the best of many new levels?
     pub wish_fishing: bool,
+    /// What of NetHack she does without.
+    pub conducts: Conducts,
     /// What she does next. It is asked again before the move is played, without how the last one went: the move has to follow from the
     /// state alone, and how the last one went may only lead to [`Decision::Stuck`].
     pub next: fn(&State, Option<&Result<(), Halt>>) -> Decision,
@@ -101,45 +104,68 @@ const GODS: Leg = Leg {
     art: Some(Art::Gods),
 };
 
+const GEAR: Leg = Leg {
+    name: "GEAR UP",
+    says: "Copies try for wishes: armor, weapons, magic",
+    ends: Ends::With(&[Goal::Gear]),
+    steps: &[
+        (Goal::Wish, "First wish"),
+        (Goal::Xl, "Grow strong"),
+        (Goal::Kit, "Armor"),
+        (Goal::Gear, "Supplies"),
+    ],
+    art: Some(Art::Hero),
+};
+const BOSSES: Leg = Leg {
+    steps: &[
+        (Goal::Bell, "The bell"),
+        (Goal::Valley, "Into hell"),
+        (Goal::Candelabrum, "Candelabrum"),
+        (Goal::Book, "The book"),
+    ],
+    ..RELICS
+};
+const CLIMB: Leg = Leg {
+    name: "CLIMB OUT",
+    says: "Copies race the Amulet up to the surface",
+    ends: Ends::Out,
+    steps: &[],
+    art: Some(Art::Climb),
+};
+
 /// Everything goes: the fastest way there is.
 pub const ANY: Ruleset = Ruleset {
     name: "any%",
     means: "anything goes",
     copies: true,
     wish_fishing: true,
+    conducts: Conducts::of(&[]),
     next: call::next,
+    legs: &[GEAR, BOSSES, AMULET, CLIMB, GODS],
+};
+
+/// The same with bare hands, bare skin and nothing to eat that comes of an animal.
+pub const UNARMED_NAKED_VEGAN: Ruleset = Ruleset {
+    name: "unarmed-naked-vegan",
+    means: "no weapon, armor or meat",
+    conducts: Conducts::of(&[Conduct::Weaponless, Conduct::Nudist, Conduct::Vegan]),
     legs: &[
         Leg {
-            name: "GEAR UP",
-            says: "Copies try for wishes: armor, weapons, magic",
-            ends: Ends::With(&[Goal::Gear]),
+            says: "Copies try for wishes: rings, wands, potions",
             steps: &[
                 (Goal::Wish, "First wish"),
                 (Goal::Xl, "Grow strong"),
-                (Goal::Kit, "Armor"),
+                (Goal::Kit, "Magic"),
                 (Goal::Gear, "Supplies"),
             ],
-            art: Some(Art::Hero),
+            ..GEAR
         },
-        Leg {
-            steps: &[
-                (Goal::Bell, "The bell"),
-                (Goal::Valley, "Into hell"),
-                (Goal::Candelabrum, "Candelabrum"),
-                (Goal::Book, "The book"),
-            ],
-            ..RELICS
-        },
+        BOSSES,
         AMULET,
-        Leg {
-            name: "CLIMB OUT",
-            says: "Copies race the Amulet up to the surface",
-            ends: Ends::Out,
-            steps: &[],
-            art: Some(Art::Climb),
-        },
+        CLIMB,
         GODS,
     ],
+    ..ANY
 };
 
 /// One game, played once.
@@ -148,6 +174,7 @@ pub const ONE_LIFE: Ruleset = Ruleset {
     means: "no second try",
     copies: false,
     wish_fishing: false,
+    conducts: Conducts::of(&[]),
     next: one_life::next,
     legs: &[
         Leg {
@@ -171,7 +198,7 @@ pub const ONE_LIFE: Ruleset = Ruleset {
 };
 
 /// All there are: a state written down holds only the name of its own.
-pub const ALL: [&Ruleset; 2] = [&ANY, &ONE_LIFE];
+pub const ALL: [&Ruleset; 3] = [&ANY, &UNARMED_NAKED_VEGAN, &ONE_LIFE];
 
 impl Ruleset {
     pub fn named(name: &str) -> Option<&'static Ruleset> {

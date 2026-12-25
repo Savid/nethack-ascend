@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
+use crate::conduct::body;
 use crate::data::{Class, Kind};
 use crate::fight::fight;
 use crate::geom::{Branch, Dir, Place, Square};
@@ -197,6 +198,10 @@ impl Move {
     }
 
     pub async fn play(self, g: &mut Game) -> Result<(), Halt> {
+        // The one, then the other.
+        for _ in 0..2 {
+            body::ready(g).await?;
+        }
         match self {
             Move::Steady if g.state.spent() => fight(g).await,
             Move::Steady => steady(g).await,
@@ -492,9 +497,10 @@ fn opening(s: &State, owed: u16) -> String {
             .map(|(d, _)| d.key())
     };
     let writes = !s.hero.floats() && !s.view.engulfed;
-    let letters = ":".repeat(owed.into());
+    // No request takes more than 256 keys. A game that was gone back to 74 times asked for more, and stood still for good.
+    let letters = ":".repeat(owed.min(240).into());
     // Each kick and search is a turn beside whatever stands there.
-    let turns = if s.pressed(3) { (owed - 1) % 3 + 1 } else { owed };
+    let turns = if s.pressed(3) { (owed - 1) % 3 + 1 } else { owed.min(50) };
     if writes && bare(s.hero.at) {
         // The blank passes a screen that waits. A colon typed too many only looks at the floor.
         format!(r"E- {letters}\r")

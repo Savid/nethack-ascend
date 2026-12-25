@@ -5,7 +5,8 @@ use super::super::canvas::{Canvas, Colours, Shades};
 use super::super::ink::{DEAD, FAINT, GAME, GROUND, LIVE, SOFT, TEXT};
 use super::super::parts::{count, large, wide};
 use super::super::story::Story;
-use super::{W, deepest, several, who};
+use super::super::words::never;
+use super::{W, deepest, several, who, wrapped};
 
 /// The column round which the hero stands, and the rows that takes with its name and an empty one on each side.
 const HERO: usize = 11;
@@ -13,6 +14,8 @@ const HIGH: usize = 14;
 /// Where the words begin, and beside the name of a leg what is told of it.
 const WORDS: usize = 27;
 const TELLS: usize = WORDS + 13;
+/// How wide the lines at the end are.
+const ENDS: usize = W - WORDS;
 /// The row of the first leg.
 const LEGS: usize = 5;
 
@@ -33,6 +36,11 @@ pub fn page(story: &Story, shades: Shades) -> Canvas {
     } else if !copies {
         ends.push(format!("The hero lived only once, for {turns}."));
     }
+    ends.extend(
+        never(story, 2 * ENDS - 6)
+            .into_iter()
+            .flat_map(|never| wrapped(&(never + "."), ENDS)),
+    );
     let from = LEGS + legs.len() + 1;
     let mut c = Canvas::new(W, (from + ends.len() + 2).max(HIGH), TEXT, GROUND);
 

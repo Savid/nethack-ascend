@@ -166,6 +166,18 @@ impl Item {
         self.smoky() && !self.is(Kind::POT_GAIN_LEVEL, Bless::Cursed)
     }
 
+    /// Whether it is a Quest's artifact that guards whoever carries it, from magic or from blows.
+    pub fn guards(&self) -> bool {
+        const KINDS: [Kind; 4] = [Kind::MIRROR, Kind::CREDIT_CARD, Kind::CRYSTAL_BALL, Kind::SKELETON_KEY];
+        self.artifact == Some(Artifact::Quest) && KINDS.contains(&self.kind)
+    }
+
+    fn stops_magic(&self) -> bool {
+        // The Orb of Detection does, and the Orb of Fate does not.
+        let orb = || self.kind == Kind::CRYSTAL_BALL && self.name.contains("Detection");
+        self.guards() && (matches!(self.kind, Kind::MIRROR | Kind::CREDIT_CARD) || orb())
+    }
+
     /// Whether it is on the hero and gives what it gives.
     pub fn on(&self) -> bool {
         self.worn.has(Worn::ON)
@@ -451,12 +463,18 @@ impl Pack {
         self.all().filter(|i| i.kind == kind).map(|i| i.spe.max(0) as u32).sum()
     }
 
-    pub fn artifact(&self, a: Artifact) -> Option<&Item> {
-        self.all().find(|i| i.artifact == Some(a))
-    }
-
     pub fn wearing(&self, kind: Kind) -> bool {
         self.items.iter().any(|i| i.kind == kind && i.on())
+    }
+
+    /// The keys that take off the amulet worn, if any is. The game does not ask for the letter of the only thing that comes off so.
+    pub fn amulet_off(&self) -> String {
+        let on = |i: &&Item| i.on() && matches!(i.kind.class(), Class::Amulet | Class::Ring | Class::Tool);
+        let one = self.items.iter().filter(on).count() == 1;
+        let amulet = self.items.iter().find(|i| i.worn.has(Worn::AMULET));
+        amulet
+            .and_then(|i| i.letter)
+            .map_or(String::new(), |l| if one { "R".to_owned() } else { format!("R{l}") })
     }
 
     /// What is worn in an armor slot.
@@ -471,7 +489,9 @@ impl Pack {
         let sword = || self.wielded().is_some_and(|i| i.artifact == Some(Artifact::Excalibur));
         // The table has one property a kind, and this mail's is another (`do_wear.c`).
         let keeps_levels = || sword() || self.wearing(Kind::BLACK_DRAGON_SCALE_MAIL);
-        self.items.iter().any(|i| i.on() && i.kind.gives(p)) || p == Prop::DrainResistance && keeps_levels()
+        self.items.iter().any(|i| i.on() && i.kind.gives(p))
+            || p == Prop::DrainResistance && keeps_levels()
+            || p == Prop::MagicResistance && self.items.iter().any(Item::stops_magic)
     }
 
     pub fn wielded(&self) -> Option<&Item> {

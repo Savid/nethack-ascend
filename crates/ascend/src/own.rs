@@ -297,8 +297,13 @@ impl Log {
         let fields = || line.split('\t').filter_map(|field| field.split_once('='));
         let is = |name| fields().find(|(key, _)| *key == name).map(|(_, value)| value);
         let (points, turns, wishes) = (is("points")?, is("turns")?, is("wish_cnt")?);
+        // It names every voluntary challenge that was kept, some of them for want of a cause to break it.
+        let kept = is("conductX").filter(|kept| !kept.is_empty());
+        let kept = kept.map_or(String::new(), |kept| {
+            format!(". Conducts kept: {}", kept.replace(',', ", "))
+        });
         Some(format!(
-            "NetHack's own log: {}, {points} points, {turns} turns, {wishes} wishes",
+            "NetHack's own log: {}, {points} points, {turns} turns, {wishes} wishes{kept}",
             is("death")?
         ))
     }

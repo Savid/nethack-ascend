@@ -9,7 +9,7 @@ Python 3.11 and nothing else."""
 import base64, html, math, pathlib, re, sys, textwrap, tomllib
 
 DOCS = pathlib.Path(__file__).resolve().parent.parent / 'docs'
-RULESETS = 'any', 'no-wishscum', 'one-life'
+RULESETS = 'any', 'unarmed-naked-vegan', 'no-wishscum', 'one-life'
 INKS = {
     'dark': dict(ground='0b0d14', edge='3a4157', text='e4e8f2', soft='98a0b8', good='ffc44d', best='ff7a2f', rest='485069', bad='ff5868'),
     'light': dict(ground='ffffff', edge='c3cad9', text='1b2130', soft='5a6278', good='e3a600', best='cc4400', rest='c9cfdd', bad='d2233c'),

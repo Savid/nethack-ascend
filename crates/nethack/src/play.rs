@@ -133,6 +133,11 @@ impl Game {
         if let Request::Fight { direction, count, .. } = &mut r {
             *count = (*count).min(self.state.blows(*direction));
         }
+        // Whatever she dug with is in her hand, and no blow may be made with it.
+        if matches!(r, Request::Fight { .. }) && self.state.lays_down().is_some_and(|i| !i.cursed()) {
+            let request = Request::keys("w-").json();
+            self.step(vec![Step { request, expect: None }]).await?;
+        }
         let borne = |why: &Refusal| self.copy && why.borne_by_copies();
         if let Some(why) = guard::refuse(&self.state, &r).filter(|why| !borne(why)) {
             return Err(Halt::Refused(why));

@@ -11,6 +11,7 @@ use serde_json::value::{RawValue, to_raw_value};
 use serde_json::{Value, json};
 
 use crate::call;
+use crate::conduct::Conducts;
 use crate::data::role::Role;
 use crate::image::Character;
 use crate::kit::Phase;
@@ -28,17 +29,19 @@ pub struct Race {
     pub image: Image,
     hero: Character,
     ruleset: &'static Ruleset,
+    sworn: Conducts,
     /// What was known of the run's game, where it is one that was played before and saved.
     pub from: Option<State>,
 }
 
 impl Race {
     /// The rules for games of `hero`, whose machines run `image`'s commands.
-    pub fn new(image: Image, hero: Character, ruleset: &'static Ruleset) -> Race {
+    pub fn new(image: Image, hero: Character, ruleset: &'static Ruleset, sworn: Conducts) -> Race {
         Race {
             image,
             hero,
             ruleset,
+            sworn,
             from: None,
         }
     }
@@ -105,7 +108,7 @@ impl Rules for Race {
         if let Some(from) = self.from.as_ref().filter(|_| new) {
             game.state = ground::again(from, game.clock.now());
         }
-        game.state.ruleset = self.ruleset;
+        (game.state.ruleset, game.state.sworn) = (self.ruleset, self.sworn);
         let hero = Role::named(&self.hero.role);
         let playing = async move {
             let turn = call::play(game, ask, new).await;
