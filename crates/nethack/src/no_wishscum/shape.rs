@@ -289,6 +289,13 @@ async fn become_a(g: &mut Game, body: &str) -> Result<bool, Halt> {
             break;
         }
     }
+    // Nobody told it how many charges a wished wand has: a Caveman counted one more, and met Vlad 40 times with a wand that did nothing.
+    if full.is_some() && g.state.shifter().is_none() && g.state.view.prompt.is_none() {
+        refill(g).await?;
+        if let Some(l) = g.state.shifter() {
+            g.keys(format!("z{l}.")).await?;
+        }
+    }
     g.answer("Become what kind of monster", format!(r"{body}\r")).await?;
     if g.state.view.prompt.is_some() || g.state.view.status.is_none() {
         g.keys(r"\e").await?;
@@ -674,21 +681,13 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
 
 /// Charges the wand of polymorph once it is empty.
 async fn refill(g: &mut Game) -> Result<(), Halt> {
-    /// What a blessed scroll gives it at the least.
-    const LEAST: i16 = 4;
     let bound = g.state.view.engulfed || g.state.view.prompt.is_some() || g.state.recharges();
     let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe <= 0;
     let wand = g.state.pack.find(empty).and_then(|i| i.letter);
     let Some(l) = wand.filter(|_| !bound && g.state.shifter().is_none() && g.state.charges()) else {
         return Ok(());
     };
-    charge(g, l).await?;
-    g.state.pack.learn(|i| {
-        if i.letter == Some(l) {
-            i.spe = LEAST;
-        }
-    });
-    Ok(())
+    charge(g, l).await
 }
 
 /// Wrests the charge that no zap shows from a wand with none left, one time in 121 (`zap.c` `zappable`), to come to Vlad as a worm: that

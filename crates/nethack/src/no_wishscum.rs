@@ -118,6 +118,9 @@ pub struct Notes {
     /// What the scroll takes that its marker had no ink left for.
     #[serde(default)]
     pub dry: Option<u8>,
+    /// The scrolls that no copy could write, though the ink did for them.
+    #[serde(default)]
+    pub unwritten: Vec<Kind>,
     /// Its wand of wishing grants no more.
     #[serde(default)]
     pub spent: bool,
@@ -329,7 +332,7 @@ pub fn wish(s: &State) -> Option<Wish> {
         // The Amulet grants one more, and the way up with it wears out a body every few levels.
         _ if s.invoked() => SHIFTER,
         _ if !s.found.charged && !last && !s.charges() => {
-            if s.blanks() > 2 && !s.pack.holds(Kind::MAGIC_MARKER) {
+            if s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER) {
                 PEN
             } else {
                 CHARGES

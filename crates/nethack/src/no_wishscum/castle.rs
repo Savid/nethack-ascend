@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::live::{linger, shifted, stretch};
 use super::loot::blade;
-use super::{brawl, flee, loot, shots};
+use super::{brawl, flee, ink, loot, shape, shots};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
 use crate::geom::{Dir, Square};
@@ -20,7 +20,7 @@ use crate::moves::{heal, mend, walk, walk_to, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::{Item, State, Worn};
+use crate::state::{Form, Item, State, Worn};
 use crate::text::Conditions;
 
 /// What it did about the drawbridge.
@@ -315,27 +315,35 @@ impl State {
     }
 }
 
-/// Comes from anywhere above to the Valley, by the first of the trap doors at the far end of the Castle.
+/// Comes from anywhere above to the Valley, by the first of the trap doors at the far end of the Castle, or the next where that is none.
 pub async fn fall(g: &mut Game) -> Result<(), Halt> {
-    const DOOR: (i16, i16) = (40, 8);
+    const DOORS: [i16; 5] = [40, 44, 48, 52, 55];
     let lies = |s: &State| s.dungeon.special("castle").map(|p| s.dungeon.depth(p));
     let depth = lies(&g.state).ok_or_else(|| Stop::NoWay("the Castle".to_owned()))?;
     if g.state.depth() != depth {
         return walk_to(g, depth).await;
     }
     let castle = g.state.castle().ok_or_else(|| Stop::NoWay("the Castle".to_owned()))?;
+    ink::purge(g).await?;
     let from = g.state.hero.place;
+    let mut shut = 0;
     for _ in 0..60 {
+        let door = castle.at((DOORS[shut % DOORS.len()], 8));
         if g.state.hero.place != from {
             return Ok(());
         }
         match g.state.gate(castle) {
             Gate::Up => open(g, castle).await?,
-            _ => walk(g, castle.at(DOOR), "the trap doors").await?,
+            _ => walk(g, door, "the trap doors").await?,
         }
-        if g.state.hero.at == castle.at(DOOR) {
+        if g.state.hero.at == door {
+            // The dead of the Valley give it no time to take its armor off.
+            if g.state.chooses() {
+                shape::turn(g, Form::Xorn).await?;
+            }
             // One that it knows of is stepped over till it is asked for.
             g.keys(">").await?;
+            shut += usize::from(g.state.view.messages.iter().any(|m| m.contains("can't go down here")));
         }
     }
     Err(Stop::Stuck("the way to the Valley".to_owned()).into())

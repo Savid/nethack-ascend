@@ -19,7 +19,7 @@ use crate::moves::{back, beside, mend, steady, take_stairs, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::state::{Item, State};
-use crate::text::{Conditions, Hunger};
+use crate::text::{Conditions, Hunger, Load};
 
 /// The copies of a stretch, the turns one takes at the most, and the requests.
 const COPIES: usize = 32;
@@ -431,6 +431,9 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
 /// One turn of the wheel: goes on where the level is done with and the hero up to the next, and else plays a stretch.
 async fn wheel(g: &mut Game) -> Result<(), Halt> {
     shots::learn(g).await?;
+    if g.state.hero.load >= Load::Overtaxed && g.state.view.prompt.is_none() && loot::shed(g).await? {
+        return Ok(());
+    }
     if g.state.hero.skills.iter().any(|k| k.ripe) && g.state.view.prompt.is_none() {
         enhance(g).await?;
     }
