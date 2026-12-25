@@ -961,8 +961,10 @@ impl State {
             Class::Gem | Class::Other => 9,
             Class::Weapon | Class::Armor | Class::Spellbook => 8,
             Class::Tool if self.wants_kind(i.kind) == 0 && i.contents.is_empty() => 8,
-            Class::Wand if i.kind == Kind::WAN_DIGGING => 0,
-            Class::Wand if i.spe <= 0 || IDLE.iter().any(|w| i.name.contains(w)) => 7,
+            // Asleep, the priests of the Sanctum let it by, and a scroll charges the wand.
+            Class::Wand if matches!(i.kind, Kind::WAN_DIGGING | Kind::WAN_SLEEP) => 0,
+            // One zap at a pile of the others makes new ones of them.
+            Class::Wand if i.spe <= 0 || IDLE.iter().any(|w| i.name.contains(w)) => 3,
             // A magic marker writes on them.
             Class::Scroll if i.kind == Kind::SCR_BLANK_PAPER && self.blanks() <= 6 => 0,
             Class::Potion | Class::Scroll if self.found.tried.contains(&i.id) => 6,
@@ -1107,7 +1109,7 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
         let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, but_one(i)))) else {
             // The lightest thing it wears that is enough stays behind. In Gehennom no other way leads on, and what it goes on in is
             // another body.
-            let below = s.in_gehennom();
+            let below = s.in_gehennom() || most < SLIM;
             let worn = |i: &&Item| {
                 let slot = i.kind.info().slot;
                 let small = most < SLIM && matches!(slot, Some(Slot::Gloves | Slot::Shield));
