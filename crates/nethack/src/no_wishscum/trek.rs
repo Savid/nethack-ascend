@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::live::shifted;
-use super::{brawl, flee, loot, shape};
+use super::{brawl, flee, jump, loot, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Place, Square};
@@ -45,6 +45,9 @@ enum Aim {
 
 /// Goes to a level of this branch by its depth.
 pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
+    if !g.copy && jump::leap(g, depth).await? {
+        return Err(Stop::Alone.into());
+    }
     while g.state.depth() != depth {
         let aim = if depth < g.state.depth() { Aim::Up } else { Aim::Down };
         if aim == Aim::Down && g.state.dungeon.vibrating() == Some(g.state.hero.place) {

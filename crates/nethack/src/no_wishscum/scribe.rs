@@ -67,7 +67,9 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         return shape::charge(g, l).await.map(|()| true);
     }
     let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER).and_then(|i| i.letter);
-    if let Some(l) = pen.filter(|_| s.found.dry.is_some() && !s.found.inked && s.pack.count(Kind::SCR_CHARGING) > 1) {
+    // Full again it writes three such scrolls for the one it takes.
+    let refills = s.pack.count(Kind::SCR_CHARGING) > if paper > 2 { 0 } else { 1 };
+    if let Some(l) = pen.filter(|_| s.found.dry.is_some() && !s.found.inked && refills) {
         shape::charge(g, l).await?;
         (g.state.found.inked, g.state.found.dry) = (true, None);
         return Ok(true);
@@ -75,16 +77,23 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     if bodies > 1 && water >= LEAST && s.found.brewed < VAIN {
         return change(g, Kind::POT_WATER, water, Kind::POT_GAIN_LEVEL).await;
     }
-    // Gold detection shows a confused reader the portals of the Planes, and copies read for the hero, which keeps the one it has.
-    let mut wants = vec![
-        (Kind::SCR_MAGIC_MAPPING, 1),
-        (Kind::SCR_GOLD_DETECTION, 1),
-        (Kind::SCR_CONFUSE_MONSTER, 1),
+    let r = s.pack.relics();
+    // The last paper is for a charge.
+    let spare = paper > 1 || s.charger().is_some();
+    // What takes it past the mazes comes first. Gold detection shows a confused reader the portals of the Planes.
+    let wants = [
+        (Kind::SCR_TELEPORTATION, 1, r.candelabrum && !s.invoked()),
+        (Kind::SCR_CONFUSE_MONSTER, 1, r.candelabrum && !s.invoked()),
+        (Kind::SCR_MAGIC_MAPPING, 1, spare),
+        (Kind::SCR_REMOVE_CURSE, 1, sum(Item::lifts) > 0),
+        (Kind::SCR_CONFUSE_MONSTER, 2, sum(Item::lifts) > 0),
+        (Kind::SCR_GOLD_DETECTION, 1, r.book || s.invoked()),
+        (Kind::SCR_CONFUSE_MONSTER, 1, spare),
     ];
-    if sum(Item::lifts) > 0 {
-        wants.splice(1..1, [(Kind::SCR_REMOVE_CURSE, 1), (Kind::SCR_CONFUSE_MONSTER, 2)]);
-    }
-    if let Some((kind, _)) = wants.into_iter().find(|(k, n)| s.pack.count(*k) < *n && s.writes(*k)) {
+    if let Some((kind, ..)) = wants
+        .into_iter()
+        .find(|(k, n, due)| *due && s.pack.count(*k) < *n && s.writes(*k))
+    {
         return ink::write(g, kind).await;
     }
     curse(g).await

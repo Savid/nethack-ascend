@@ -155,7 +155,17 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
     let vain = g.state.found.vain.get(TOWER).cloned().unwrap_or_default();
     let here = g.state.depth();
     let left = depths(&g.state).into_iter().filter(|d| !vain.contains(d));
-    let Some(depth) = left.min_by_key(|d| (*d < here, d.abs_diff(here))) else {
+    // One that can go to any lands where a look tells most: each level of the tower tells which it is.
+    let firsts = g.state.dungeon.first_towers();
+    let firsts: Vec<i16> = firsts
+        .map(|l| g.state.dungeon.depth(Place::new(Branch::Gehennom, l)))
+        .collect();
+    let tells = |d: i16| firsts.iter().filter(|f| (**f..**f + 3).contains(&d)).count();
+    let order = |d: &i16| match g.state.leaps(*d) {
+        true => (usize::MAX - tells(*d), false, d.abs_diff(here)),
+        false => (usize::MAX, *d < here, d.abs_diff(here)),
+    };
+    let Some(depth) = left.min_by_key(order) else {
         // The blasts that failed may have been the dice's fault.
         g.state.found.vain.remove(TOWER);
         return Err(Stop::Alone.into());

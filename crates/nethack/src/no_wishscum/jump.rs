@@ -9,7 +9,9 @@ use super::{ink, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::geom::Branch;
+use crate::guard::Refusal;
 use crate::kit::Goal;
+use crate::machine::Step;
 use crate::play::{Game, Halt};
 use crate::state::{Bless, Form, State};
 use crate::text::Conditions;
@@ -45,6 +47,18 @@ impl State {
         cursed || self.pair().is_some()
     }
 
+    /// Whether it can go straight to a level of Gehennom as deep as that. The next one down is a hole away.
+    pub fn leaps(&self, depth: i16) -> bool {
+        let (r, here) = (self.pack.relics(), self.depth());
+        let bound =
+            r.candelabrum && !r.amulet && self.in_branch(Branch::Gehennom) && (depth < here || depth > here + 1);
+        let shown = self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::BLIND);
+        let bodies = self.pack.charges(Kind::WAN_POLYMORPH);
+        let tengu =
+            self.hero.form == Some(Form::Tengu) || self.chooses() && (bodies > 1 || bodies > 0 && self.charges());
+        bound && shown && tengu && (self.jumper().is_some() || self.pair().is_some() || self.unwritten().is_some())
+    }
+
     /// The scroll of the pair that it lacks and can write.
     fn unwritten(&self) -> Option<Kind> {
         // The dearer first: where the ink does not do for that, the other is of no use.
@@ -73,11 +87,11 @@ pub async fn write(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Reads one of them, and goes where it wants to if it has the say: a Rogue who had learned that by what he ate read four in vain.
-async fn read(g: &mut Game, l: char, portal: Option<u8>) -> Result<(), Halt> {
+async fn read(g: &mut Game, l: char, to: Option<i16>) -> Result<(), Halt> {
     /// Above Medusa's level in every game, and no higher than the Quest's portal ever is (`dungeon.lua`).
-    const ABOVE: u8 = 11;
+    const ABOVE: i16 = 11;
     g.keys(format!("r{l}")).await?;
-    g.answer("To what level", format!(r"{}\r", portal.unwrap_or(ABOVE)))
+    g.answer("To what level", format!(r"{}\r", to.unwrap_or(ABOVE)))
         .await
         .map(|_| ())
 }
@@ -120,7 +134,7 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
                 c.copy = true;
                 shifted(c, i).await?;
                 for l in reads {
-                    read(c, l, portal).await?;
+                    read(c, l, portal.map(i16::from)).await?;
                 }
                 Ok(())
             })
@@ -135,8 +149,63 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
             g.replay(best.log).await?;
         }
         // Once confused it has a scroll that takes it up by itself.
-        None => read(g, reads[0], portal).await?,
+        None => read(g, reads[0], portal.map(i16::from)).await?,
     }
     tracing::info!(told, ?portal, from = from.level, to = g.state.hero.place.level, text = %g.state.progress().summary, said = ?g.state.view.messages, "a jump past Medusa's level");
     Ok(true)
+}
+
+/// Goes straight to a level of Gehennom far off: a tengu says where a level teleport takes it, and is heard one time in five while it is
+/// confused (`teleport.c` `level_tele`). The mazes between the relics' levels ended most lines that walked them. Says whether it went.
+pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
+    if !g.state.leaps(depth) {
+        return Ok(false);
+    }
+    while g.state.jumper().is_none()
+        && let Some(kind) = g.state.unwritten()
+    {
+        if !ink::write(g, kind).await? {
+            return Ok(false);
+        }
+    }
+    let reads = match (g.state.jumper(), g.state.pair()) {
+        (Some(l), _) => vec![l],
+        (None, Some(pair)) => pair.to_vec(),
+        (None, None) => return Ok(false),
+    };
+    if g.state.hero.form != Some(Form::Tengu) && !shape::turn(g, Form::Tengu).await? {
+        return Ok(false);
+    }
+    let from = g.state.depth();
+    let set = g.copies(COPIES, "a leap", move |i, c| {
+        let reads = reads.clone();
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            for l in reads {
+                match read(c, l, Some(depth)).await {
+                    Err(Halt::Refused(Refusal::Fishes)) => return Ok(c.brink.take()),
+                    went => went?,
+                }
+            }
+            Ok(None)
+        })
+    });
+    // One that asks for more than there is lands on the last level but one.
+    let there = |to: i16| to == depth || depth > to && to > from.max(depth - 9);
+    let judge = |t: &Tried<Option<Step>>| match &t.out {
+        Ok(Some(_)) => Verdict::Take,
+        Ok(None) if t.state.depth() != from && there(t.state.depth()) => Verdict::Take,
+        _ => Verdict::Never,
+    };
+    let Some(best) = set.best(judge).await else {
+        tracing::info!(depth, "no copy leapt");
+        return Ok(false);
+    };
+    let mut log = best.log;
+    log.extend(best.out.ok().flatten());
+    g.replay(log).await?;
+    let went = g.state.depth() != from;
+    tracing::info!(depth, from, to = g.state.depth(), hp = g.state.hero.hp, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a leap");
+    Ok(went)
 }
