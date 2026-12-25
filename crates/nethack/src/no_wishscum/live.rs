@@ -989,6 +989,10 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
         been.turns += turns;
         been.dry = if gained < 5 { been.dry.saturating_add(1) } else { 0 };
     }
+    // Where every copy did best before its first turn, none will ever do better: a Knight in a worm's body stood so for a minute.
+    if turns == 0 && gained == 0 && !g.state.pressed(3) && g.state.view.prompt.is_none() {
+        g.play(Request::search(10)).await?;
+    }
     Ok(())
 }
 

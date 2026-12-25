@@ -159,9 +159,6 @@ async fn travel(g: &mut Game, to: Place) -> Result<(), Halt> {
     let no_way = || Stop::NoWay("Vlad's Tower".to_owned());
     let (below, _) = g.state.dungeon.way_into(Branch::Vlad).ok_or_else(no_way)?;
     while !g.state.on_level(to) {
-        if g.state.ruleset.finds_gear && g.state.in_branch(Branch::Vlad) && !g.state.pack.relics().candelabrum {
-            shape::wrest(g).await?;
-        }
         // On the way to look for him elsewhere. The Healer climbed on past him to his tower.
         if g.state.sees(VLAD, 8) {
             let here = g.state.hero.place;
