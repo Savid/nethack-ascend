@@ -278,9 +278,8 @@ pub async fn renew(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 16;
     let s = &g.state;
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges() || s.hero.hunger >= Hunger::Fainting;
-    // With the Amulet it is a rest in deep rock that takes the hero's own body.
-    let amulet = s.pack.relics().amulet;
-    let bound = g.copy || s.hero.polymorphed && !amulet || s.view.prompt.is_some() || s.view.engulfed;
+    // After the ritual it is for the rest that a body of its own takes.
+    let bound = g.copy || s.hero.polymorphed && !s.invoked() || s.view.prompt.is_some() || s.view.engulfed;
     if bound || !spare || !s.chooses() || s.shifter().is_none() {
         return Ok(false);
     }

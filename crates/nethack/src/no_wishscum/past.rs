@@ -248,6 +248,12 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         g.play(rest).await?;
         return Ok(g.state.hero.turn > turn);
     }
+    // One that came down with a few HP of its own under another body's had nothing left as that gave out, before the temple and in it. Ghosts and
+    // liches kept others from a rest down there.
+    let hollow = s.hero.polymorphed && s.found.flesh < 60 && s.pack.charges(Kind::WAN_POLYMORPH) > 3;
+    if above && shown && hollow && !s.pressed(3) && shape::renew(g).await? {
+        return Ok(true);
+    }
     if above && shown && scribe::arm(g).await? {
         return Ok(true);
     }

@@ -229,9 +229,8 @@ pub fn nest(s: &State) -> Option<Square> {
 pub fn den(s: &State) -> Option<Square> {
     let level = s.level()?;
     let up = level.up()?;
-    let right = if up.y > 10 { 4 } else { 17 };
-    // The rock at the hall's far end lies on the way to nowhere.
-    let dens = [(38, 2), (38, 19), (72, right)];
+    // The rock at the hall's far end lies on the way to nowhere, and by the graves on the other half ghosts come through it.
+    let dens = [(38, 2), (38, 19)];
     let turned = |(x, y): (u8, u8)| Square::new(if up.x < 39 { 78 - x } else { x }, y);
     let way = s.way(&[]);
     let reach = Reach::new(level, s.hero.at, &way);
@@ -281,6 +280,23 @@ async fn mended(g: &mut Game, i: usize) -> Result<bool, Halt> {
     shape::remake(g, Form::Xorn).await
 }
 
+/// Some squares between two that the `nth` way goes round.
+fn shuns(from: Square, to: Square, nth: usize) -> Vec<Square> {
+    const EACH: u64 = 6;
+    let (low, high) = (from.x.min(to.x), from.x.max(to.x));
+    let (top, deep) = (from.y.min(to.y), from.y.max(to.y));
+    let draw = |k: u64| (nth as u64 * EACH + k + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 20;
+    let one = |k: u64| {
+        let (x, y) = (
+            draw(2 * k) % u64::from(high - low + 1),
+            draw(2 * k + 1) % u64::from(deep - top + 1),
+        );
+        Square::new(low + x as u8, top + y as u8)
+    };
+    let some = (0..EACH).map(one).filter(|q| *q != from && *q != to);
+    if nth == 0 { Vec::new() } else { some.collect() }
+}
+
 /// Out of the rock and into the temple at one go, by copies alone: a hero that went a step of it at a time stood by the hall's edge till it was
 /// dead. Says whether it is there, or has the Amulet.
 pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
@@ -294,8 +310,10 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
     const LULLS: usize = 12;
     let mut ends: Vec<(u8, bool, i32, usize, usize)> = Vec::new();
     let mut fates: BTreeMap<String, u32> = BTreeMap::new();
+    let mut came = 0;
     let mut judge = |t: &Tried<bool>| {
         let s = &t.state;
+        came += u32::from(s.legs.sanctum.entered);
         let fate = match &t.out {
             _ if t.died() => {
                 let told = s.view.messages.iter().rev().find(|m| !m.contains("You die"));
@@ -324,12 +342,14 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
         let set = g.copies_from(n * COPIES, COPIES, "a dash", move |i, c| {
             Box::pin(async move {
                 c.copy = true;
-                shifted(c, i % COPIES).await?;
-                // In the rock other dice cost a turn each, so that sets part by what they do in it.
-                for _ in 0..i / COPIES {
+                // In the rock other dice cost a turn each, and each turn brings more of them back that are not calm. So copies part by the
+                // turns they wait, a few, by what they do in those, and by the way they take.
+                shifted(c, i % 8).await?;
+                for _ in 0..i / 8 % 4 {
                     let horn = letter(&c.state, |i| i.kind == Kind::UNICORN_HORN);
                     c.keys(horn.map_or("s".to_owned(), |l| format!("a{l}"))).await?;
                 }
+                let shunned: Vec<Square> = target(&c.state).map_or(Vec::new(), |to| shuns(c.state.hero.at, to, i / 32));
                 let (mut blown, mut idle, mut zaps, mut lulls) = (0, 0, 0, 0);
                 // What waits for it at the rock's edge flees first.
                 if i % 4 > 0 && flee::blow(c, false).await? {
@@ -346,7 +366,7 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
                     let s = &c.state;
                     let Some(to) = target(s) else { break };
                     let floor = s.underfoot() != Terrain::Wall && s.hero.at.dist(to) <= FLOOR;
-                    if s.legs.sanctum.entered && floor && !s.hero.below(40) {
+                    if s.legs.sanctum.entered && floor && !s.hero.below(20) {
                         return Ok(true);
                     }
                     if mended(c, i).await? {
@@ -369,7 +389,7 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
                     let cross = Way {
                         secrets: true,
                         bold: true,
-                        ..c.state.way(&[])
+                        ..c.state.way(if idle == 0 { &shunned } else { &[] })
                     };
                     let turn = c.state.hero.turn;
                     advance(c, to, cross, idle).await?;
@@ -388,7 +408,7 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
     if let Some((_, best)) = best {
         g.replay(best.log).await?;
     }
-    tracing::info!(went, ?ends, ?fates, hp = g.state.hero.hp, "a dash for the temple");
+    tracing::info!(went, came, ?ends, ?fates, hp = g.state.hero.hp, "a dash for the temple");
     Ok(went)
 }
 
@@ -415,7 +435,9 @@ pub async fn seize(g: &mut Game) -> Result<bool, Halt> {
         *fates.entry(end).or_default() += 1;
         match t.out {
             Ok(_) if !t.died() && (s.pack.relics().amulet || stock::asked(s)) => {
-                Verdict::Worth(i64::from(s.hero.hp) + if s.hero.below(40) { 0 } else { 100 })
+                // One without hands is shut in there till its body ends, for hundreds of turns.
+                let hands = if s.hero.form.is_none_or(Form::hands) { 100 } else { 0 };
+                Verdict::Worth(i64::from(s.hero.hp) + hands)
             }
             _ => Verdict::Never,
         }
@@ -432,7 +454,7 @@ pub async fn seize(g: &mut Game) -> Result<bool, Halt> {
             })
         });
         set.better(&mut best, &mut judge).await;
-        if best.is_some() {
+        if best.as_ref().is_some_and(|(worth, _)| *worth > 100 || n > 2) {
             break;
         }
     }
