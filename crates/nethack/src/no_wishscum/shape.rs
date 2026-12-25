@@ -78,6 +78,7 @@ impl State {
             && (self.chooses() || self.pile() > 1)
             && !self.charges()
             && !self.pack.relics().candelabrum
+            && !self.invoked()
             && self.pack.charges(Kind::WAN_POLYMORPH) == 1
     }
 
@@ -182,6 +183,59 @@ pub async fn quicken(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// Makes it invisible for good, by a wand of make invisible or one that copies find to be that. Whoever does not see it strikes beside it two
+/// times in three as it moves (`monmove.c` `set_apparxy`), and from the Castle on that is nearly all: soldiers, minotaurs, liches, the priests
+/// of the Sanctum and most demons. Only a shopkeeper minds. Says whether it zapped.
+pub async fn veil(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 16;
+    let s = &g.state;
+    let hands = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
+    let past = s.reached.contains(&Goal::Wand) || s.in_gehennom();
+    let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::HALLUCINATING.0));
+    if s.found.veiled || s.hero.invisible || !hands || !past || !sees || s.pressed(2) || g.copy {
+        return Ok(false);
+    }
+    let known = |i: &&Item| i.kind == Kind::WAN_MAKE_INVISIBLE && !s.found.dull.contains(&i.id);
+    let odd = |i: &&Item| {
+        let wand = i.kind.class() == Class::Wand && i.kind.is_unknown();
+        wand && !s.found.dull.contains(&i.id) && !i.name.contains("unpaid")
+    };
+    let items = || s.pack.items.iter();
+    let mut tries: Vec<(u32, char)> = items().filter(known).filter_map(|i| Some((i.id, i.letter?))).collect();
+    if tries.is_empty() {
+        tries = items().filter(odd).filter_map(|i| Some((i.id, i.letter?))).collect();
+    }
+    if tries.is_empty() {
+        return Ok(false);
+    }
+    let vanishes = |s: &State| s.view.messages.iter().any(|m| m.contains("ll of a sudden"));
+    let letters: Vec<char> = tries.iter().map(|(_, l)| *l).collect();
+    let set = g.copies(COPIES.max(letters.len()), "out of sight", move |i, c| {
+        let l = letters[i % letters.len()];
+        Box::pin(async move {
+            c.copy = true;
+            c.keys(format!("z{l}")).await?;
+            c.answer("In what direction", ".").await.map(|_| ())
+        })
+    });
+    let judge = |t: &Tried<()>| {
+        if t.out.is_ok() && !t.died() && vanishes(&t.state) {
+            Verdict::Take
+        } else {
+            Verdict::Never
+        }
+    };
+    let best = set.best(judge).await;
+    g.state.found.dull.extend(tries.iter().map(|(id, _)| *id));
+    let Some(best) = best else {
+        return Ok(false);
+    };
+    g.replay(best.log).await?;
+    g.state.found.veiled = vanishes(&g.state);
+    tracing::info!(veiled = g.state.found.veiled, text = %g.state.progress().summary, "out of sight");
+    Ok(true)
+}
+
 /// Turns it into `form`, where it has the means and is not in it. It is to be asked for again whenever the body is due: each lasts till
 /// its HP are gone. What sickens or slimes the hero is cured first, by a body that ends it. Says whether it changed.
 pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
@@ -211,6 +265,7 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     if g.copy {
         return if chooses { zap(g, form).await } else { Ok(false) };
     }
+    let s = &g.state;
     // A xorn has 8 to 64 HP, and the walk to the Amulet takes most of them.
     let most = if s.invoked() { 4 * COPIES } else { COPIES };
     // Whoever is struck gets no armor off, and what a second set of copies leaves on bursts. A Samurai whom a crowd met in the Valley
@@ -274,7 +329,8 @@ pub async fn renew(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 16;
     let s = &g.state;
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges() || s.hero.hunger >= Hunger::Fainting;
-    let bound = g.copy || s.hero.polymorphed || s.view.prompt.is_some() || s.view.engulfed || s.pack.relics().amulet;
+    // After the ritual it is for the rest that a body of its own takes.
+    let bound = g.copy || s.hero.polymorphed && !s.invoked() || s.view.prompt.is_some() || s.view.engulfed;
     if bound || !spare || !s.chooses() || s.shifter().is_none() {
         return Ok(false);
     }
@@ -288,7 +344,9 @@ pub async fn renew(g: &mut Game) -> Result<bool, Halt> {
     let judge = |t: &Tried<bool>| {
         let h = &t.state.hero;
         match t.out {
-            Ok(true) if !t.died() && !h.polymorphed && h.hunger < Hunger::Hungry => Verdict::Worth(h.hp_max.into()),
+            Ok(true) if !t.died() && !h.polymorphed && h.hunger < Hunger::Hungry => {
+                Verdict::Worth(i64::from(h.hp_max) + i64::from(h.hp))
+            }
             _ => Verdict::Never,
         }
     };

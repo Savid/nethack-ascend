@@ -26,7 +26,7 @@ const VAIN: u8 = 5;
 const LURE: i64 = 60;
 
 /// The runs for the temple that fail before it leads those who wait there to the stairs, and how often it does that.
-const RUNS: u8 = 4;
+const RUNS: u8 = 12;
 const ROUNDS: u8 = 8;
 
 /// How far it has come with those by the stairs of the Sanctum.

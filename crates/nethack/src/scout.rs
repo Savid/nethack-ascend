@@ -127,6 +127,13 @@ impl Trail {
         }
     }
 
+    /// For a copy of another set, which has its dice already.
+    pub fn of(g: &Game, index: usize) -> Trail {
+        let bare = Shared::new(Mutex::new(g.state.course.bare.clone().from(&g.state)));
+        let trail = Trail::new(index, Arc::new(g.state.clone()), g.clock.now(), bare);
+        Trail { waits: 0, ..trail }
+    }
+
     /// Between two moves, `left` steps from the end of the stretch: marks the moment, and ends a copy that goes nowhere.
     pub async fn mark(&mut self, g: &mut Game, left: u32) -> Result<(), Halt> {
         if self.first && g.state.hero.place != self.before.hero.place {
@@ -234,6 +241,10 @@ fn toll(before: &State, now: &State) -> Option<i64> {
             (Some(_), None) => 50 - 25 * share(before, now) / 100,
             _ => 15 * (100 - share(before, now)) / 100,
         };
+        let bodies = |s: &State| i64::from(s.pack.charges(Kind::WAN_POLYMORPH));
+        cost += 8 * (bodies(before) - bodies(now)).max(0);
+        let hops = |s: &State| i64::from(s.pack.charges(Kind::WAN_TELEPORTATION));
+        cost += 4 * (hops(before) - hops(now)).max(0);
     }
     let short = (50 - share(before, now)).max(0);
     // The Plane of Water turns those it reaches to water, and no win missed them.
