@@ -201,7 +201,9 @@ impl State {
         // below Vlad's Tower with hers, and was told line after line that she could not swing the pick-axe.
         match self.pack.wielded().filter(|w| w.cursed()) {
             Some(w) => w.id == i.id && i.kind.picks(),
-            None => i.kind.digs() && !i.cursed(),
+            // On its way down with the Candelabrum it needs no other weapon: a Barbarian stood shut in on the Wizard's level with a cursed pick
+            // in her pack.
+            None => i.kind.digs() && (!i.cursed() || self.bound_down()),
         }
     }
 
