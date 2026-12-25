@@ -262,6 +262,24 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     remake(g, form).await
 }
 
+/// A copy's zaps of an empty wand of polymorph, `most` of them, for its last charge and a body of `form`, where it can say into what. Says
+/// whether it has that.
+pub async fn strain(c: &mut Game, form: Form, most: usize) -> Result<bool, Halt> {
+    let wand = |s: &State| s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
+    for _ in 0..most {
+        let s = &c.state;
+        let able = s.chooses() && !s.hero.is(ILL) && s.hero.form.is_none_or(Form::hands) && s.view.prompt.is_none();
+        let Some(l) = wand(s).filter(|_| able) else { break };
+        c.keys(format!("z{l}.")).await?;
+        c.answer("Become what kind of monster", format!(r"{}\r", form.name()))
+            .await?;
+        if c.state.hero.form == Some(form) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Turns it into `form` as [`turn`] does, though it is in one already: the new one is whole, where the HP of the old come back one in twenty
 /// turns.
 pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
