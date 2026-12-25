@@ -429,7 +429,7 @@ async fn rest(g: &mut Game, barred: bool) -> Result<(), Halt> {
     if !g.state.view.menu().is_empty() {
         g.keys(r"\e").await?;
     }
-    if climb(g).await? || shape::shift(g).await? {
+    if climb(g).await? || shape::shift(g).await? || g.state.hero.hunger >= Hunger::Weak && loot::feed(g).await? {
         return Ok(());
     }
     if g.state.in_gehennom() && !g.state.pressed(2) && !g.state.may_be_swamp() {
