@@ -18,7 +18,8 @@ use crate::state::State;
 
 type Run = Archive<State>;
 
-/// How long a trip may get no further, and how long it may stand 20 floors down without what the next walls ask for.
+/// How long a trip may get no further, and how long it may stand 20 floors down without what the next walls ask for, where it can
+/// make that or have it brought.
 const PATIENCE: Duration = Duration::from_secs(120);
 const LACKING: Duration = Duration::from_secs(60);
 /// How many lines of a trip may die before one of them makes a save.
@@ -91,12 +92,8 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     let stood = run.now.saturating_sub(further.unwrap_or(begun));
     let gate = |p: &&Point<State>| p.state.in_branch(Branch::Doom) && p.state.hero.place.level >= GATE;
     let there = mine().filter(gate).map(|p| p.at).min();
-    // Before the Castle's gate nothing comes by that would help.
-    let wait = if g.state.at_castle() && !g.state.makes_music() {
-        Duration::ZERO
-    } else {
-        LACKING
-    };
+    // Little comes by there that would help: an instrument in seven minutes. A trip is back in one, and one in five brings one.
+    let wait = if g.state.makes_music() { LACKING } else { Duration::ZERO };
     let lacks = g.state.lacks() && there.is_some_and(|t| run.now.saturating_sub(t) > wait);
     if !lacks && !doomed && stood <= PATIENCE {
         return None;
