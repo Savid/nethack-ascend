@@ -121,10 +121,18 @@ pub struct Notes {
     /// How often its copies zapped its blank scrolls, and its water.
     #[serde(default)]
     pub scribed: u8,
+    /// The level it last laid paper for charges on.
+    #[serde(default)]
+    pub laid: Option<Place>,
     #[serde(default)]
     pub brewed: u8,
     #[serde(default)]
     pub charted: u8,
+    #[serde(default)]
+    pub flown: u8,
+    /// The level that it tried to leap down Gehennom from.
+    #[serde(default)]
+    pub dived: Option<Place>,
     /// The turn its rules last began on, and how often in a row.
     #[serde(skip)]
     pub still: (i64, u8),
@@ -381,6 +389,7 @@ pub fn wish(s: &State) -> Option<Wish> {
     // With what to write on it writes those itself, and what shows it each level's stairs.
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
+    let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
         // The Amulet grants one more. On the way up copies read a map of every level, and the hero keeps the scroll. A body lasts for a few
         // levels.
@@ -391,7 +400,7 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked() && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) && !s.writes(Kind::SCR_MAGIC_MAPPING) => MAPS,
         _ if s.invoked() => CHARGES,
         _ if !s.found.charged && !last && !s.charges() => {
-            if s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER) {
+            if writes {
                 PEN
             } else {
                 CHARGES
@@ -402,6 +411,8 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if !last && s.strands() && s.pressed(1) && s.hero.below(60) && !s.bears_up() => JUMPS,
         // The wand alone is a body at once, for a hero with soldiers about it, and may make the ring that chooses one.
         _ if !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
+        // A zap at its paper gave it the charges, and the pen writes the two scrolls of more than one leap: up to the Quest, down Gehennom.
+        _ if writes && (s.strands() && !s.bears_up() || s.chooses()) => PEN,
         // The Quest's Bell is still to be had, above Medusa's level.
         _ if s.strands() && !s.bears_up() => JUMPS,
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,

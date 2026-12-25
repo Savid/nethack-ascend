@@ -942,6 +942,11 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     const SETS: usize = 4;
     /// What a wand of polymorph or of digging holds then.
     const FULL: i16 = 8;
+    // Read in confusion it charges the hero instead. A Knight fresh from a leap took his ten for cursed ones that way, and went through the
+    // Quest with one body left.
+    if g.state.hero.is(Conditions::ASTRAY) {
+        return Ok(());
+    }
     if g.state.charger().is_none() {
         ink::write(g, Kind::SCR_CHARGING).await?;
     }
@@ -950,11 +955,15 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
         return read(g, l, wand).await;
     }
     let said = |s: &State, what: &str| s.view.messages.iter().any(|m| m.contains(what));
-    let judge = |t: &Tried<()>| match t.out {
+    let mut cursed = false;
+    let mut judge = |t: &Tried<()>| match t.out {
         Ok(()) if t.died() => Verdict::Never,
         Ok(()) if said(&t.state, "for a moment") => Verdict::Take,
         Ok(()) if said(&t.state, " glows briefly") => Verdict::Worth(1),
-        _ => Verdict::Never,
+        _ => {
+            cursed |= said(&t.state, "vibrates briefly") || said(&t.state, "othing happens");
+            Verdict::Never
+        }
     };
     let left = g.state.pack.letter(wand).map_or(0, |i| i.spe);
     let mut best = None;
@@ -966,13 +975,13 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
                 read(c, l, wand).await
             })
         });
-        if set.better(&mut best, judge).await {
+        if set.better(&mut best, &mut judge).await {
             break;
         }
     }
     let Some((_, best)) = best else {
         g.state.pack.learn(|i| {
-            if i.letter == Some(l) {
+            if cursed && i.letter == Some(l) {
                 i.bless = Bless::Cursed;
             }
         });
