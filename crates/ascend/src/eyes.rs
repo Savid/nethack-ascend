@@ -609,7 +609,7 @@ impl Eyes {
                 '?' => Some(Kind::unknown(Class::Scroll)),
                 '/' => Some(Kind::unknown(Class::Wand)),
                 '=' => Some(Kind::unknown(Class::Ring)),
-                '"' => Some(Kind::unknown(Class::Amulet)),
+                '"' | ',' => Some(Kind::unknown(Class::Amulet)),
                 _ => None,
             };
             let named = |words: String| Thing::read(None, &words, None, false).lying();
@@ -620,9 +620,9 @@ impl Eyes {
             // Something lies there, whatever it is, and may hide what is under it.
             let what = what.filter(|w| *w != 0).unwrap_or_else(|| {
                 let class = match mark.0 {
-                    '%' => Class::Food,
+                    '%' | ':' => Class::Food,
                     ')' => Class::Weapon,
-                    '[' => Class::Armor,
+                    '[' | ']' => Class::Armor,
                     '(' => Class::Tool,
                     _ => Class::Other,
                 };
@@ -842,8 +842,14 @@ impl Eyes {
         }
     }
 
-    /// Looks at what a glance does not tell: which trap a `^` is.
+    /// Looks at what a glance does not tell: which trap a `^` is, and which way the stairs of the Rogue level lead.
     fn study<W: Wire>(&mut self, peek: &mut Peek<W>, g: &mut Ground, news: &mut News) {
+        for at in std::mem::take(&mut news.stairs) {
+            let words = peek.farlook(shown(at)).unwrap_or_default();
+            if words.contains("stair") || words.contains("ladder") {
+                g.steps(news, at, words.contains(" up"), words.contains("ladder"));
+            }
+        }
         let unnamed: Vec<Square> = g.traps.iter().filter(|t| t.kind == 0).map(|t| t.at).collect();
         for at in unnamed {
             if peek.view().ch(shown(at)) != '^' {
