@@ -34,6 +34,15 @@ pub enum Source {
 
 pub const ASKS: &str = "For what do you wish";
 
+impl State {
+    /// Whether this may be Juiblex's level.
+    pub fn may_be_swamp(&self) -> bool {
+        let here = self.hero.place;
+        let may = here.branch == Branch::Gehennom && (4..=7).contains(&here.level);
+        may && self.dungeon.special("juiblex").is_none_or(|p| p == here)
+    }
+}
+
 /// What digs through a floor: a tool, and what it is used with.
 fn digger(s: &State) -> Option<String> {
     let pick = s.pack.find(|i| s.digs_with(i)).and_then(|i| i.letter);
@@ -48,9 +57,7 @@ fn digger(s: &State) -> Option<String> {
     let isle = s.ruleset.finds_gear && s.level().is_some_and(|l| l.isles());
     // A minotaur is through with a hero in found armor before a pick is through the floor. Every other copy trusts to the pick.
     // Juiblex comes to who stays on his level, which is one of these, and what he has swallowed dies of it.
-    let here = s.hero.place;
-    let may = here.branch == Branch::Gehennom && (4..=7).contains(&here.level);
-    let swamp = may && s.dungeon.special("juiblex").is_none_or(|p| p == here);
+    let swamp = s.may_be_swamp();
     // Down to Vlad's Tower a pick takes 20 turns or so for each floor, and what comes in them wears a body out.
     let down = !s.pack.relics().candelabrum;
     let mauls = s.ruleset.finds_gear && s.in_gehennom() && (s.pressed(7) || swamp || down);
@@ -466,6 +473,12 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
             && !boulders.contains(s)
     };
     let far = |s: &Square| near.cost(*s);
+    // In the dark each side it has not seen may be water too: of ten heroes who dug on Juiblex's level seven had their scrolls washed blank.
+    let swamp = g.state.ruleset.finds_gear && g.state.may_be_swamp();
+    let dark = |s: &Square| {
+        let sides = s.around().filter(|(_, q)| level.terrain(*q) == Terrain::Unseen);
+        if swamp { 2 * sides.count() as u32 } else { 0 }
+    };
     // Blind on a level it has not seen, it digs where it stands.
     let under = Some(g.state.hero.at)
         .filter(|s| matches!(level.terrain(*s), Terrain::Unseen | Terrain::Rock) && !level.too_hard(*s));
@@ -473,7 +486,9 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         .squares(Terrain::Floor)
         .chain(under)
         .filter(|s| fit(s) && far(s).is_some())
-        .min_by_key(|s| (beside(s, Terrain::Water), far(s)));
+        .min_by_key(|s| (beside(s, Terrain::Water), far(s).map(|f| f + dark(s))));
+    let dry = |s: Square| !beside(&s, Terrain::Water);
+    let was_dry = floor.is_some_and(dry);
     // The square of a way down, and how far it is.
     let below = Place::new(from.branch, from.level + 1);
     let holes = level
@@ -491,7 +506,7 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
     // A dig takes about as many turns.
     const DIG: u32 = 5;
     let nearer = |(steps, _): &(u32, Square)| floor.and_then(|s| near.cost(s)).is_none_or(|f| *steps <= f + DIG);
-    if let Some((_, to)) = ways.filter_map(steps).min().filter(nearer) {
+    if let Some((_, to)) = ways.filter_map(steps).min().filter(|w| digger(&g.state).is_none() || nearer(w)) {
         match walk(g, to, "a way down").await {
             // What bars the way to it, as a mold on the hole, bars no dig.
             Err(Halt::Stopped(_)) => {}
@@ -513,7 +528,8 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
     // In the dark it sees the lava beside that square only from there.
     let at = g.state.hero.at;
     let lava = |l: &Level| at.around().any(|(_, q)| l.terrain(q) == Terrain::Lava);
-    if g.state.hero.place == from && g.state.level().is_some_and(lava) {
+    let wet = |l: &Level| swamp && was_dry && at.around().any(|(_, q)| l.terrain(q) == Terrain::Water);
+    if g.state.hero.place == from && g.state.level().is_some_and(|l| lava(l) || wet(l)) {
         return Box::pin(dig(g)).await;
     }
     // Afloat she reaches no ground: a Healer dug on so for 280 turns, on Dlvl 1 and 2.

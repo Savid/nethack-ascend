@@ -749,7 +749,10 @@ impl Eyes {
             }
             Some(Label::Depth(n)) => {
                 let stair = self.levels.get(&was).and_then(|g| g.stair(from)).and_then(|w| w.to);
-                let known = stair.filter(|to| late.climbs().is_some() && self.depth_of(*to) == Some(n));
+                // The lowest level of Vlad's Tower lies as deep as the one above its stairs. A Samurai took it for that, and looked for the
+                // tower till the end.
+                let sure = was.branch != Branch::Gehennom || n > self.depth;
+                let known = stair.filter(|to| sure && late.climbs().is_some() && self.depth_of(*to) == Some(n));
                 let told = known.or_else(|| self.fell_to(late, n));
                 self.depth = n;
                 match told {

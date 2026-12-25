@@ -224,6 +224,8 @@ impl Held {
             bless: Bless::Uncursed,
             spe: match kind {
                 Kind::WAN_WISHING => 1,
+                // A hero that counts on its last one for Vlad counts on the least there may be.
+                Kind::WAN_POLYMORPH => 4,
                 Kind::BELL_OF_OPENING => 3,
                 Kind::DRUM_OF_EARTHQUAKE => 4,
                 k if k.class() == Class::Wand => WAND,

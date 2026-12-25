@@ -799,10 +799,13 @@ impl State {
         };
         self.hero.show(&status);
         // Its title tells what body it is in, one that a copy took too, or one it took in place of another it chose.
-        if (self.hero.polymorphed || self.hero.form.is_some())
-            && let Some(form) = (Form::ALL.into_iter()).find(|f| f.titles().iter().any(|t| view.text.contains(t)))
-        {
-            (self.hero.form, self.hero.polymorphed) = (Some(form), false);
+        // A lich that became a ghoul to be rid of a sickness was taken for a lich still, and fought a bat for 50 s with 16 HP.
+        let titled = || view.text.lines().any(|l| l.contains(" the ") && l.contains("St:"));
+        if self.hero.polymorphed || self.hero.form.is_some() {
+            let form = (Form::ALL.into_iter()).find(|f| f.titles().iter().any(|t| view.text.contains(t)));
+            if form.is_some() || titled() {
+                (self.hero.form, self.hero.polymorphed) = (form, form.is_none());
+            }
         }
         // A hallucinating hero sees any monster as any other, and is told any name.
         let sane = !self.hero.is(Conditions::HALLUCINATING);
