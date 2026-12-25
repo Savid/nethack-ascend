@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, delve, flee, loot, past, shots, wand};
+use super::{Been, brawl, castle, delve, flee, loot, past, shape, shots, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Place, Square};
@@ -215,6 +215,9 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
 pub async fn on(g: &mut Game) -> Result<(), Halt> {
     shots::learn(g).await?;
     if loot::beg(g).await? {
+        return Ok(());
+    }
+    if shape::shift(g).await? {
         return Ok(());
     }
     // Medusa's flock never ends, and in the mazes below her what comes is best left behind.

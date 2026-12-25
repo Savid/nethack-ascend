@@ -32,6 +32,8 @@ pub struct Game {
     log: Vec<Step>,
     /// How a copy of a hero that finds its gear stood after each of its steps.
     pub marks: Vec<Mark>,
+    /// The step that took a copy to a level nobody had made yet. It was taken back, and the game itself plays it.
+    pub(crate) brink: Option<Step>,
 }
 
 /// Why a leg cannot play on.
@@ -113,6 +115,7 @@ impl Game {
             heard: Arc::default(),
             log: Vec::new(),
             marks: Vec::new(),
+            brink: None,
         }
     }
 
@@ -196,9 +199,13 @@ impl Game {
             return fished();
         }
         let came = self.run(steps).await;
-        if guard::fishes(&before, &request, self.state.hero.place) {
+        // One that dies as it lands counts as any other that went: the hero cannot know what waits there.
+        let fell = matches!(came, Err(Halt::Over(_))) && guard::left_first(&before, &request, &self.state);
+        if fell || guard::fishes(&before, &request, self.state.hero.place) {
+            let new = fell || self.state.hero.place != before.hero.place;
             self.state = before;
             self.log.truncate(played);
+            self.brink = new.then_some(Step { request, expect: None });
             return fished();
         }
         came
@@ -242,6 +249,7 @@ impl Game {
             played += 1;
             same += usize::from(step.expect.is_none() || step.expect == came);
             if !refused {
+                self.brink = None;
                 self.log.push(Step {
                     request: step.request,
                     expect: came,

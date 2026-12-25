@@ -22,7 +22,9 @@ impl State {
         let place = self.hero.place;
         let above = Place::new(place.branch, place.level.saturating_sub(1));
         let hers = self.dungeon.level(above).is_some_and(|l| l.isles());
-        self.level().and_then(|l| l.up()).filter(|_| !hers)
+        // Those out of the Valley end before the Castle's moat, with all of the Castle to cross again.
+        let gate = place == Place::new(Branch::Gehennom, 1);
+        self.level().and_then(|l| l.up()).filter(|_| !hers && !gate)
     }
 
     /// Who stands about the hero, for the log.

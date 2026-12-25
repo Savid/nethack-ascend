@@ -6,6 +6,7 @@ use crate::copies::{Tried, Verdict};
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::Square;
+use crate::guard::kept;
 use crate::map::Terrain;
 use crate::map::route::Reach;
 use crate::moves::walk;
@@ -508,11 +509,15 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     let useless = |i: &&Item| {
-        let idle = !i.on() && !i.worn.has(Worn::WIELDED);
+        let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i);
         idle && match i.kind.class() {
             // Its own weapon, laid by for the pick-axe.
             Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) => false,
             Class::Weapon | Class::Armor | Class::Gem | Class::Spellbook | Class::Other => true,
+            // They weigh 20 each, and few of those it never tried would help it now.
+            Class::Potion => s.in_gehennom() && s.hero.load > Load::Burdened && i.kind.is_unknown(),
+            // The drawbridge is behind it.
+            Class::Tool if s.in_gehennom() && plays(i) => true,
             Class::Tool => s.wants_kind(i.kind) == 0 && !i.kind.digs() && !plays(i) && i.contents.is_empty(),
             Class::Food => i.kind.info().weight > 20,
             _ => false,

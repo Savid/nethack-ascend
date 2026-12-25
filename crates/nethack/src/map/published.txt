@@ -371,6 +371,12 @@ down 11 5
 locked 10 5
 locked 8 7
 locked 10 7
+niche 3 1
+niche 7 1
+niche 11 1
+niche 3 9
+niche 7 9
+niche 11 9
 
 = tower2 17 5
 / 48 20

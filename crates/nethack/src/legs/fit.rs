@@ -216,7 +216,13 @@ impl State {
         {
             return Some(Chore::Genocide(s.letter?, word));
         }
-        self.hero.skills.iter().find(|k| k.ripe).map(|_| Chore::Enhance)
+        let ripe = self
+            .hero
+            .skills
+            .iter()
+            .find(|k| k.ripe)
+            .filter(|_| self.hero.form.is_none());
+        ripe.map(|_| Chore::Enhance)
     }
 
     /// Whether it has a scroll of remove curse to read, and nothing in the open pack that one would spoil and no bag takes.
