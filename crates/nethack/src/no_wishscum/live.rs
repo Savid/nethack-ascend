@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, delve, flee, loot, past, shape, shots, wand};
+use super::{Been, brawl, castle, delve, flee, loot, past, quest, shape, shots, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Place, Square};
@@ -303,6 +303,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     }
     if loot::beg(g).await? {
         return Ok(());
+    }
+    if quest::led(&g.state) {
+        return quest::on(g).await;
     }
     if shape::shift(g).await? {
         return Ok(());

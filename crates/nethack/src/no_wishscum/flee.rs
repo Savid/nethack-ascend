@@ -92,7 +92,8 @@ pub async fn away(g: &mut Game) -> Result<bool, Halt> {
     if up(g).await? {
         return Ok(true);
     }
-    if !g.state.heeds() {
+    // One that is whole gains nothing behind a name. It wrote on beside a foe asleep, turn after turn.
+    if !g.state.heeds() || !g.state.hero.below(80) {
         return Ok(false);
     }
     write(g).await?;

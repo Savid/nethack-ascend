@@ -11,6 +11,7 @@ pub mod flee;
 pub mod live;
 pub mod loot;
 pub mod past;
+pub mod quest;
 pub mod shape;
 pub mod shots;
 pub mod tower;
@@ -18,12 +19,13 @@ pub mod trek;
 pub mod wand;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::call::{Decision, Move, Why};
 use crate::data::{Kind, Species};
-use crate::geom::{Place, Square};
+use crate::geom::{Place, Spot, Square};
 use crate::kit::{Goal, Wish, XL};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -68,6 +70,17 @@ pub struct Notes {
     /// When its copies last asked a god for help in vain.
     #[serde(default)]
     pub begged: i64,
+    /// Stairs down that were none: a mimic passes for them, and nobody is told where another has stood.
+    #[serde(default)]
+    pub sham: Vec<Spot>,
+    /// The legs of the Quest in a row that brought it little nearer to where it goes.
+    #[serde(default)]
+    pub slow: u8,
+    /// When it first came to the level of the Quest's portal, and whether it has given the Quest up since.
+    #[serde(default)]
+    pub quested: Option<Duration>,
+    #[serde(default)]
+    pub quits: bool,
     /// What was done on each level, for the levels it stood on.
     #[serde(with = "pairs")]
     pub levels: BTreeMap<Place, Been>,

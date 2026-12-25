@@ -9,7 +9,7 @@ use crate::geom::Square;
 use crate::guard::kept;
 use crate::map::Terrain;
 use crate::map::route::Reach;
-use crate::moves::walk;
+use crate::moves::{SLIM, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::state::{Form, Item, State, Worn};
@@ -836,7 +836,9 @@ async fn tip(c: &mut Game, at: Square) -> Result<(), Halt> {
 /// Drops what only weighs it down, once it goes slower for it. Says whether it did.
 pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
-    if s.hero.load == Load::Free || s.pressed(3) || s.in_shop() {
+    // Under more than a burden it hits nothing.
+    let loaded = s.hero.load > Load::Burdened && !s.pressed(1);
+    if s.hero.load == Load::Free || s.pressed(3) && !loaded || s.in_shop() {
         return Ok(false);
     }
     let useless = |i: &&Item| {
@@ -868,6 +870,38 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
     })
     .await?;
     Ok(g.state.hero.turn > turn)
+}
+
+/// Drops what it can spare till its pack is light enough to squeeze between two corners of rock. Says whether it is.
+pub async fn slim(g: &mut Game) -> Result<bool, Halt> {
+    while g.state.pack.weight() > SLIM {
+        let s = &g.state;
+        let digs = s.pack.items.iter().filter(|i| i.kind.digs()).count();
+        let spare = |i: &&Item| {
+            let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || i.kind.digs() && digs < 2;
+            !own && !matches!(i.kind.class(), Class::Wand | Class::Amulet | Class::Ring)
+        };
+        let heavy = s.pack.items.iter().filter(spare).max_by_key(|i| i.weight());
+        let had = s.pack.weight();
+        let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, i.count))) else {
+            // The lightest thing it wears that is enough stays behind.
+            let worn =
+                |i: &&Item| i.on() && !i.cursed() && matches!(i.kind.info().slot, Some(Slot::Helm | Slot::Boots));
+            let enough = s.pack.items.iter().filter(worn).filter(|i| had - i.weight() <= SLIM);
+            let Some(l) = enough.min_by_key(|i| i.weight()).and_then(|i| i.letter) else {
+                return Ok(false);
+            };
+            g.keys(format!(r"T{l}\e")).await?;
+            g.keys(format!(r"d{l}\e")).await?;
+            return Ok(g.state.pack.weight() <= SLIM);
+        };
+        let count = if n > 1 { n.to_string() } else { String::new() };
+        g.keys(format!(r"d{count}{l}\e")).await?;
+        if g.state.pack.weight() >= had {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Whether a corpse does no harm to eat, or less than to starve.
