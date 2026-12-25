@@ -115,10 +115,17 @@ date = 2026-12-25
 short = "stays on the chest"
 changed = """A hero with a bag in its pack stays on the Castle's chest to open it, where it used to step off each time. One with a wand of \
 polymorph makes an instrument for the drawbridge out of spare tools. After the ritual heroes know a way to the Amulet."""
-heroes = 12
-reached = [12, 7, 11, 5, 5, 3, 1, 0]
-playing = true
+heroes = 22
+reached = [21, 15, 19, 13, 13, 7, 2, 0]
 stopped = "Hunger, above Medusa and at the Castle, and the mazes of Gehennom."
+
+[[version]]
+name = "3dc6e7c"
+date = 2026-12-25
+short = "what corpses hide"
+changed = """Heroes search where people fell, whose corpses hide bugles, pick-axes and rations. Who has nothing to dig with goes to the end of the \
+Mines. The first wish of the Castle's wand is for scrolls of charging, and Vlad is swallowed whole."""
+playing = true
 
 [[stretch]]
 name = "Medusa to the wand"
