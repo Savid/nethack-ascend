@@ -886,6 +886,8 @@ async fn pursue(
                 Err(Halt::Stopped(_) | Halt::Refused(_)) | Ok(()) => marks.push(mark(c, &dealt)),
                 Err(over) => return Err(over),
             },
+            // It came to a level its game has not made: the game goes first.
+            Err(Halt::Refused(_)) if c.strayed => break,
             Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
             Err(over) => return Err(over),
         }

@@ -35,6 +35,8 @@ pub struct Game {
     pub marks: Vec<Mark>,
     /// The step that took a copy to a level nobody had made yet. It was taken back, and the game itself plays it.
     pub(crate) brink: Option<Step>,
+    /// Whether a step of a copy was taken back: its game stands elsewhere than its state says, and plays no more.
+    pub(crate) strayed: bool,
 }
 
 /// Why a leg cannot play on.
@@ -117,6 +119,7 @@ impl Game {
             log: Vec::new(),
             marks: Vec::new(),
             brink: None,
+            strayed: false,
         }
     }
 
@@ -192,9 +195,13 @@ impl Game {
         if !self.thrown || self.state.ruleset.wish_fishing {
             return self.run(steps).await;
         }
+        // Copies that fell and played on took what they saw below for the level above, and heroes looked for the Quest's portal there.
+        if self.strayed {
+            return Err(Halt::Lost("the copy's last step was taken back".to_owned()));
+        }
         steps.truncate(1);
         let request = steps.first().map_or_else(String::new, |s| s.request.clone());
-        let (before, played) = (self.state.clone(), self.log.len());
+        let (before, played, marked) = (self.state.clone(), self.log.len(), self.marks.len());
         let fished = || Err(Halt::Refused(Refusal::Fishes));
         if guard::fishes(&before, &request, before.hero.place) {
             return fished();
@@ -207,7 +214,9 @@ impl Game {
             let strays = self.state.view.messages.iter().any(|m| m.contains(jump::STRAYS));
             let new = !strays && (fell || self.state.hero.place != before.hero.place);
             self.state = before;
+            self.strayed = true;
             self.log.truncate(played);
+            self.marks.truncate(marked);
             self.brink = new.then_some(Step { request, expect: None });
             return fished();
         }
