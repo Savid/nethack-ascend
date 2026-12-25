@@ -14,13 +14,15 @@ use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
 use crate::moves::{fit_down, jump, land, put_away, take_out, walk};
 use crate::no_wishscum::live::shifted;
-use crate::no_wishscum::{flee, shape};
+use crate::no_wishscum::{flee, scribe, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::push::{advance, bide, care, holder, letter, lies, lift, rings, vanish};
+use crate::push::{advance, bide, care, holder, letter, lies, lift, rings, strike, vanish};
 use crate::scout::{Trail, scout};
+use crate::state::foes::RAY;
 use crate::state::{Artifact, Bless, Form, State};
+use crate::text::Conditions;
 
 const COPIES: usize = 32;
 /// Death rays kept for the priest and the Wizard.
@@ -57,12 +59,7 @@ pub async fn take(g: &mut Game) -> Result<(), Halt> {
             fit_down(g).await?;
         }
     }
-    let copies = match g.state.ruleset.finds_gear {
-        // Beside the high priest it wins or dies within some turns.
-        true if g.state.legs.sanctum.entered => 8 * COPIES,
-        true => 2 * COPIES,
-        false => COPIES,
-    };
+    let copies = if g.state.ruleset.finds_gear { 2 * COPIES } else { COPIES };
     scout(g, copies, "sanctum", |g, t| Box::pin(to_amulet(g, t))).await?;
     if stock::asked(&g.state)
         && let Some(wish) = g.state.next_wish()
@@ -99,6 +96,8 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
+/// How far the altar is from the hall, over the temple's wall.
+const WALL: u8 = 5;
 /// The most wands a copy zaps on its way.
 const ZAPS: usize = 6;
 
@@ -148,7 +147,13 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             left
         };
         t.mark(g, left.unwrap_or(500) + fight).await?;
+        if g.copy && g.state.ruleset.finds_gear && g.state.legs.sanctum.entered && fells(g, t.index).await? {
+            continue;
+        }
         if care(g, LOW).await? {
+            continue;
+        }
+        if g.copy && t.index % 4 < 3 && g.state.ruleset.finds_gear && scribe::soothe(g).await? {
             continue;
         }
         // All that walks there gathers where the hero is to come out of the rock.
@@ -187,10 +192,19 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         if entered && free && t.index % 4 != 3 && shape::turn(g, body).await? {
             continue;
         }
+        // Nothing but the wall is left: an arch-lich stood by it for a hundred turns, and found no door.
+        let by_wall = !entered && cost(to).is_none() && to.dist(g.state.hero.at) <= WALL;
+        if by_wall && g.state.ruleset.finds_gear && shape::turn(g, Form::Xorn).await? {
+            continue;
+        }
         // The last rays are for whoever has it: the guard refuses them to anyone else that stands on the way's end.
         let his = holder(&g.state).is_some_and(|m| m.at == to);
         let keep = if his { 0 } else { RAYS };
-        if let Some(keys) = g.state.death_ray(to, keep).filter(|_| entered) {
+        let ray = g
+            .state
+            .death_ray(to, keep)
+            .or_else(|| through(&g.state, to).filter(|_| his));
+        if let Some(keys) = ray.filter(|_| entered) {
             g.keys(keys).await?;
             continue;
         }
@@ -205,18 +219,46 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     Ok(())
 }
 
-/// The rock from which it is nearest to the altar where nothing that stands on a floor comes beside a xorn: above the temple three rows of the
-/// hall lie between.
+/// Goes for the high priest himself, whoever else stands about: a copy that a flash blinded no longer knew where he was, and one that a devil
+/// held struck at the devil till it was dead. Says whether it did something.
+async fn fells(g: &mut Game, index: usize) -> Result<bool, Halt> {
+    let s = &g.state;
+    if s.view.prompt.is_some() || s.view.engulfed || s.burrows() {
+        return Ok(false);
+    }
+    if let Some(horn) = s
+        .horn()
+        .filter(|_| s.hero.is(Conditions::BLIND) && !index.is_multiple_of(4))
+    {
+        g.keys(format!("a{horn}")).await?;
+        return Ok(true);
+    }
+    let him = holder(s).filter(|m| m.at.beside(s.hero.at) && index % 4 != 1);
+    let Some(dir) = him.and_then(|m| s.hero.at.toward(m.at)) else {
+        return Ok(false);
+    };
+    strike(g, dir, 2).await?;
+    Ok(true)
+}
+
+/// The keys that send a ray of death through whoever stands before him: it goes on past each (`zap.c` `dobuzz`).
+fn through(s: &State, him: Square) -> Option<String> {
+    let proof = s.monster_at(him).is_none_or(Monster::death_proof);
+    let near = s.hero.at.dist(him) <= RAY && s.clear_to(him) && s.ruleset.finds_gear;
+    let dir = s.hero.at.toward(him).filter(|_| near && !proof)?;
+    let wand = s.pack.find(|i| i.kind == Kind::WAN_DEATH && i.spe > 0)?;
+    Some(format!("z{}{}", wand.letter?, dir.key()))
+}
+
+/// The rock from which the least of the hall lies before the altar, where nothing that stands on a floor comes beside a xorn.
 pub fn nest(s: &State) -> Option<Square> {
-    /// What a step nearer to the altar is worth of the way there: in the hall a crowd stands about each.
-    const NEARER: u32 = 12;
     let altar = target(s)?;
     let way = s.way(&[]);
     let level = s.level()?;
-    let reach = Reach::new(level, s.hero.at, &way);
+    let (reach, hall) = (Reach::new(level, s.hero.at, &way), Reach::new(level, altar, &way));
     let all = (0..CELLS).map(Square::of_cell);
     let rock = all.filter(|q| q.y > 0 && level.buried(*q) && !level.firm(*q));
-    let near = rock.filter_map(|q| Some((reach.cost(q)? + NEARER * u32::from(q.dist(altar)), q)));
+    let near = rock.filter_map(|q| Some((reach.cost(q)? + hall.cost(q)?, q)));
     near.min().map(|(_, q)| q)
 }
 
@@ -228,7 +270,7 @@ pub async fn settle(g: &mut Game, nest: Square) -> Result<bool, Halt> {
             while g.state.hero.at != nest {
                 let cross = Way {
                     secrets: true,
-                    bold: t.index % 2 == 1,
+                    bold: t.idle > 2,
                     ..g.state.way(&[])
                 };
                 let reach = g.state.level().map(|l| Reach::new(l, g.state.hero.at, &cross));
@@ -262,6 +304,23 @@ async fn mended(g: &mut Game, i: usize) -> Result<bool, Halt> {
     shape::remake(g, Form::Xorn).await
 }
 
+/// Some squares between two that the `nth` way goes round.
+fn shuns(from: Square, to: Square, nth: usize) -> Vec<Square> {
+    const EACH: u64 = 6;
+    let (low, high) = (from.x.min(to.x), from.x.max(to.x));
+    let (top, deep) = (from.y.min(to.y), from.y.max(to.y));
+    let draw = |k: u64| (nth as u64 * EACH + k + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 20;
+    let one = |k: u64| {
+        let (x, y) = (
+            draw(2 * k) % u64::from(high - low + 1),
+            draw(2 * k + 1) % u64::from(deep - top + 1),
+        );
+        Square::new(low + x as u8, top + y as u8)
+    };
+    let some = (0..EACH).map(one).filter(|q| *q != from && *q != to);
+    if nth == 0 { Vec::new() } else { some.collect() }
+}
+
 /// Out of the rock and into the temple at one go, by copies alone: a hero that went a step of it at a time stood by the hall's edge till it was
 /// dead. Says whether it is there, or has the Amulet.
 pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
@@ -275,8 +334,10 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
     const LULLS: usize = 12;
     let mut ends: Vec<(u8, bool, i32, usize, usize)> = Vec::new();
     let mut fates: BTreeMap<String, u32> = BTreeMap::new();
+    let mut came = 0;
     let mut judge = |t: &Tried<bool>| {
         let s = &t.state;
+        came += u32::from(s.legs.sanctum.entered);
         let fate = match &t.out {
             _ if t.died() => {
                 let told = s.view.messages.iter().rev().find(|m| !m.contains("You die"));
@@ -296,7 +357,10 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
         ));
         match t.out {
             Ok(true) if s.pack.relics().amulet || stock::asked(s) => Verdict::Take,
-            Ok(true) if !t.died() => Verdict::Worth(s.hero.hp.into()),
+            // Whoever came in with no charge left died there in its own body, by the insects.
+            Ok(true) if !t.died() => {
+                Verdict::Worth(i64::from(s.hero.hp) + 40 * i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(3)))
+            }
             _ => Verdict::Never,
         }
     };
@@ -305,12 +369,14 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
         let set = g.copies_from(n * COPIES, COPIES, "a dash", move |i, c| {
             Box::pin(async move {
                 c.copy = true;
-                shifted(c, i % COPIES).await?;
-                // In the rock other dice cost a turn each, so that sets part by what they do in it.
-                for _ in 0..i / COPIES {
+                // In the rock other dice cost a turn each, and each turn brings more of them back that are not calm. So copies part by the
+                // turns they wait, a few, by what they do in those, and by the way they take.
+                shifted(c, i % 8).await?;
+                for _ in 0..i / 8 % 4 {
                     let horn = letter(&c.state, |i| i.kind == Kind::UNICORN_HORN);
                     c.keys(horn.map_or("s".to_owned(), |l| format!("a{l}"))).await?;
                 }
+                let shunned: Vec<Square> = target(&c.state).map_or(Vec::new(), |to| shuns(c.state.hero.at, to, i / 32));
                 let (mut blown, mut idle, mut zaps, mut lulls) = (0, 0, 0, 0);
                 // What waits for it at the rock's edge flees first.
                 if i % 4 > 0 && flee::blow(c, false).await? {
@@ -327,10 +393,10 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
                     let s = &c.state;
                     let Some(to) = target(s) else { break };
                     let floor = s.underfoot() != Terrain::Wall && s.hero.at.dist(to) <= FLOOR;
-                    if s.legs.sanctum.entered && floor && !s.hero.below(40) {
+                    if s.legs.sanctum.entered && floor && !s.hero.below(20) {
                         return Ok(true);
                     }
-                    if mended(c, i).await? {
+                    if scribe::soothe(c).await? || mended(c, i).await? {
                         continue;
                     }
                     if !i.is_multiple_of(8) && lulls < LULLS && flee::lull(c, i / 8 + lulls).await? {
@@ -350,7 +416,7 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
                     let cross = Way {
                         secrets: true,
                         bold: true,
-                        ..c.state.way(&[])
+                        ..c.state.way(if idle == 0 { &shunned } else { &[] })
                     };
                     let turn = c.state.hero.turn;
                     advance(c, to, cross, idle).await?;
@@ -369,7 +435,61 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
     if let Some((_, best)) = best {
         g.replay(best.log).await?;
     }
-    tracing::info!(went, ?ends, ?fates, hp = g.state.hero.hp, "a dash for the temple");
+    tracing::info!(went, came, ?ends, ?fates, hp = g.state.hero.hp, "a dash for the temple");
+    Ok(went)
+}
+
+/// Whether it is in his temple, or by the wall of it.
+pub fn inside(s: &State) -> bool {
+    const FAR: u8 = 4;
+    s.legs.sanctum.entered && target(s).is_some_and(|to| to.dist(s.hero.at) <= FAR)
+}
+
+/// Has the Amulet off the high priest, from inside of his temple: all or nothing, by copies that see it through. Says whether it did.
+pub async fn seize(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 8;
+    const COPIES: usize = 64;
+    let mut fates: BTreeMap<String, u32> = BTreeMap::new();
+    let mut judge = |t: &Tried<Option<Form>>| {
+        let s = &t.state;
+        let told = s.view.messages.iter().rev().find(|m| !m.contains("You die"));
+        let told = told.map_or(String::new(), |m| m.chars().take(60).collect());
+        let end = match &t.out {
+            _ if t.died() => format!("died {:?} {told}", s.hero.form),
+            Ok(_) => "there".to_owned(),
+            Err(halt) => format!("{halt:?}").chars().take(80).collect(),
+        };
+        *fates.entry(end).or_default() += 1;
+        match t.out {
+            Ok(_) if !t.died() && (s.pack.relics().amulet || stock::asked(s)) => {
+                // One without hands is shut in there till its body ends, for hundreds of turns.
+                let hands = if s.hero.form.is_none_or(Form::hands) { 100 } else { 0 };
+                Verdict::Worth(i64::from(s.hero.hp) + hands)
+            }
+            _ => Verdict::Never,
+        }
+    };
+    let mut best = None;
+    for n in 0..SETS {
+        let set = g.copies_from(n * COPIES, COPIES, "the high priest", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                let mut t = Trail::of(c, i);
+                to_amulet(c, &mut t).await?;
+                Ok(c.state.hero.form)
+            })
+        });
+        set.better(&mut best, &mut judge).await;
+        if best.as_ref().is_some_and(|(worth, _)| *worth > 100 || n > 2) {
+            break;
+        }
+    }
+    let went = best.is_some();
+    if let Some((_, best)) = best {
+        g.replay(best.log).await?;
+    }
+    tracing::info!(went, ?fates, hp = g.state.hero.hp, foes = %g.state.about(), "at the high priest");
     Ok(went)
 }
 
