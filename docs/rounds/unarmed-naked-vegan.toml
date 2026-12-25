@@ -21,6 +21,30 @@ Any% stands on armor: it brings the hero to the Amulet with an armor class of -2
 - **Not being seen.** Two blows in three miss a hero who is invisible, if they come from something that can't see that.
 - **Artifacts of other roles' quests.** Depending on the hero's alignment, one halves what a blow does, or keeps magic off.
 - **Time.** The Quest lets nobody in before turn 2000. In any% the hero waits at its gate, and here on the dungeon's second level, where less bites.
+
+## Without other things
+
+Ten heroes each, for up to 5 minutes. First any% without one thing:
+
+| Without | Won | A usual win |
+| --- | --- | --- |
+| another body, or a changed thing (`polyselfless`, `polyless`) | 20 of 20 | 9 s |
+| prayer (`atheist`) | 10 of 10 | 11 s |
+| animal products (`vegan`) | 10 of 10 | 13 s |
+| a pet (`petless`) | 10 of 10 | 14 s |
+| wishes for artifacts (`artiwishless`) | 10 of 10 | 15 s |
+| genocide (`genocideless`) | 10 of 10 | 15 s |
+| food (`foodless`) | 9 of 10 | 18 s |
+| a weapon (`weaponless`) | 10 of 10 | 20 s |
+| armor (`nudist`) | 10 of 10 | 25 s |
+
+Then unarmed, naked, vegan and one thing more:
+
+| Without | Won | A usual win |
+| --- | --- | --- |
+| wishes for artifacts | 10 of 10 | 33 s |
+| prayer and a pet | 9 of 10 | 30 s |
+| food | 8 of 10 | 30 s |
 """
 
 [chart]
@@ -42,12 +66,15 @@ name = "85d56fa"
 date = 2026-12-25
 changed = "A line whose copies all die goes back to an earlier moment. The program itself is faster too."
 heroes = 60
-reached = [60, 60, 59, 59, 59, 57]
-median = 37.1
-stopped = "One hunted for a stolen Candelabrum till its time was up, one died again and again on the last plane, and one race ran out of memory."
+reached = [60, 60, 59, 59, 58, 56]
+median = 32.5
+stopped = "One hunted for a stolen Candelabrum till its time was up, one died again and again on the last plane, and two races ran out of memory."
 
 [[version]]
 name = "5314765"
 date = 2026-12-25
 changed = "A line whose copies come nowhere goes back too."
-playing = true
+heroes = 60
+reached = [60, 60, 59, 59, 58, 56]
+median = 36.4
+stopped = "Four ran out of time: one hunting for the Candelabrum, one in the Sanctum and two on the last planes, where a crowd is worst without armor."

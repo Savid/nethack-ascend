@@ -27,7 +27,7 @@ Copies and wishes as in any%, but the hero never strikes a blow with a weapon, n
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="rounds/charts/unarmed-naked-vegan-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="rounds/charts/unarmed-naked-vegan-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="rounds/charts/unarmed-naked-vegan-dark.svg">
-<img src="rounds/charts/unarmed-naked-vegan-light.svg" width="100%" alt="57 of 60 heroes now win. Version 1: 47 of 60. Version 2: 57 of 60.">
+<img src="rounds/charts/unarmed-naked-vegan-light.svg" width="100%" alt="56 of 60 heroes now win. Version 1: 47 of 60. Version 2: 56 of 60. Version 3: 56 of 60.">
 </picture>
 
 [All numbers, and what was changed](rounds/unarmed-naked-vegan.md)
