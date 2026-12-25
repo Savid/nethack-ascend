@@ -783,6 +783,47 @@ fn a_seat_waits_for_its_fork_ahead() {
     }
 }
 
+/// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.
+#[test]
+fn a_seat_goes_back_to_where_it_had_its_potions() {
+    let stood = |goals, potions| {
+        let mut s = state((goals, [true; 4], 7, 0, 100, false));
+        s.reached.insert(Goal::Gear);
+        let rite = [(Kind::WAX_CANDLE, 7), (Kind::SCR_CHARGING, 1)];
+        s.pack.items.extend(rite.map(|(k, n)| item(k, n, Bless::Blessed)));
+        s.pack.items.push(item(Kind::POT_GAIN_LEVEL, potions, Bless::Cursed));
+        s
+    };
+    let (before, mut after) = (stood(1, 57), stood(1, 5));
+    nethack::race::watch::note(&before, &mut after, Duration::from_secs(9));
+    let lost = nethack::race::watch::ends(&before, &after, true, Duration::from_secs(9));
+    assert!(lost.is_some_and(|why| why.contains("potions")));
+    let point = |s: State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s),
+    };
+    let points = [stood(0, 57), stood(2, 5)].map(point);
+    let mut run = Archive {
+        now: Duration::from_secs(10),
+        dice: 0,
+        seats: 1,
+        start: None,
+        games: BTreeMap::from([(GameId(1), game(after.clone(), 1, 2))]),
+        points: (1..).map(PointId).zip(points).collect(),
+    };
+    let race = race(&ANY);
+    assert_eq!(race.loses(&run, GameId(1), &after), None);
+    let back = race.restore(&run, GameId(1)).expect("a point");
+    assert_eq!(back.point, PointId(1));
+    // With no such point it plays on.
+    run.points.remove(&PointId(1));
+    assert!(race.loses(&run, GameId(1), &after).is_some());
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(12))]
 

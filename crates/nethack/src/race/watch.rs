@@ -84,6 +84,9 @@ pub struct Course {
     /// Whether it had its sword as the call began.
     #[serde(default)]
     pub armed: bool,
+    /// Whether the call cost it the potions it climbs by.
+    #[serde(default)]
+    pub spilt: bool,
 }
 
 /// The squares of one level where a copy found no portal, or on the Astral Plane the altars it found to be another god's. Every copy that
@@ -135,6 +138,7 @@ impl Course {
             trouble: None,
             shared: false,
             armed: false,
+            spilt: false,
         }
     }
 }
@@ -158,6 +162,9 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         after.course.idle = after.course.idle.saturating_add(1);
     }
 
+    // A cursed bag loses whole stacks as it is opened. A Knight who lost 57 potions so had 45 wishes to make again, and none of the
+    // saves he went back to had them, though one from three seconds before did.
+    after.course.spilt = before.rises() && after.restocks();
     let goal = after.reached.difference(&before.reached).max().copied();
     let relic = matches!(
         goal,
@@ -215,6 +222,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
             ("Book of the Dead", due && had.book && !has.book),
             ("Amulet of Yendor", had.amulet && !has.amulet),
             ("weapon", after.lost_sword()),
+            ("stack of potions to rise by", after.course.spilt),
         ];
         let (what, _) = lost.into_iter().find(|(_, lost)| *lost)?;
         Some(format!("your {what} was lost at T{}", after.hero.turn))
