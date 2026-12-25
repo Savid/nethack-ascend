@@ -1,0 +1,113 @@
+# The versions of no-wishscum. After a change here, run scripts/rounds: it draws the charts and writes the pages.
+#
+# A version is here from before its first game, with name, date, short (at most 28 letters, for the chart) and changed. The rest comes once it's
+# known: heroes (how many games), reached (how many of them got to each of the points), playing = true while more games are to come, and stopped.
+# A stretch is played from starts that were set up by hand.
+
+title = "No wishscum"
+says = """Copies again, but the hero may not fish for wishes, and has to live off what the dungeon holds. No hero has won this way yet, so what \
+counts is how far they get."""
+# From the first to the last, which is the win. At most 16 letters each.
+points = ["hero level 10", "hero level 14", "20 floors down", "past Medusa", "at the Castle", "wand of wishing", "the Bell", "won"]
+notes = """
+## How a version is judged
+
+Random heroes play whole games from the first turn, on 2 of a machine's 4 CPUs. What counts is what a hero reached in the first 30 minutes; a
+game ends sooner if it gets no further for 10. The next version is made from what stopped the most heroes of the one before.
+
+**A dozen games is a small sample.** All kinds of heroes come up by chance, so versions differ by luck too.
+
+58dcb46 was no clear step on from 002aef9, though in replays from saved moments heroes lasted twice as long. With 1265130 they wore much better
+armor: the middle armor class at the furthest point went from 7 to 0, and lower is better. Hunger still ended lives in most games.
+
+Tried and dropped: asking for more health and better armor before each depth. Heroes only fell behind, as they grow by what they meet.
+"""
+
+[[version]]
+name = "002aef9"
+date = 2026-12-25
+short = "the first whole games"
+changed = "The first version that played whole games."
+heroes = 23
+reached = [17, 7, 3, 0, 0, 0, 0, 0]
+stopped = "They looked for hidden doors for thousands of turns, and starved."
+
+[[version]]
+name = "58dcb46"
+date = 2026-12-25
+short = "copies for more fights"
+changed = "Fights on a walk or a dig are tried in copies too. Heroes shoot and cast."
+heroes = 11
+reached = [7, 4, 2, 1, 1, 0, 0, 0]
+stopped = "Nobody told them of the food, armor and weapons they walked past."
+
+[[version]]
+name = "1265130"
+date = 2026-12-25
+short = "see what lies about"
+changed = "Heroes are told what lies on the floor."
+heroes = 22
+reached = [16, 10, 6, 1, 0, 0, 0, 0]
+stopped = "They stood on the level drawn as the game Rogue, whose stairs were taken for food, till the game ended."
+
+[[version]]
+name = "fb39376"
+date = 2026-12-25
+short = "explore without copies"
+changed = "Levels are explored without copies while nothing is near."
+heroes = 17
+reached = [15, 7, 9, 5, 5, 3, 0, 0]
+stopped = "The same level, a pack with no letter left for the wand of wishing, and nothing more to do once its wishes were spent."
+
+[[version]]
+name = "4351305"
+date = 2026-12-25
+short = "the Quest and the Valley"
+changed = "The Quest for its Bell, a way through the Valley and on to the ritual."
+
+[[version]]
+name = "00e1d17"
+date = 2026-12-25
+short = "read Rogue's level right"
+changed = "The level drawn as the game Rogue is read right. A full pack makes room."
+
+[[version]]
+name = "e22b359"
+date = 2026-12-25
+short = "go on once the wand is spent"
+changed = "A hero goes on past the Castle at any level, leaves a Quest without an errand in it, and prays when turning to stone."
+
+[[stretch]]
+name = "Medusa to the wand"
+says = "From Medusa's level to the Castle's wand"
+before = "1/23"
+now = "16/24"
+version = "00e1d17"
+
+[[stretch]]
+name = "the Quest's Bell"
+says = "The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian"
+before = "0/3"
+now = "6/9"
+version = "4351305"
+
+[[stretch]]
+name = "through the Valley"
+says = "From the wand through the Valley"
+before = "1/8"
+now = "7/8"
+version = "4351305"
+
+[[stretch]]
+name = "Book of the Dead"
+says = "The Book of the Dead"
+before = "0/10"
+now = "5/7"
+version = "4351305"
+
+[[stretch]]
+name = "the ritual"
+says = "The ritual"
+before = "0/10"
+now = "9/9"
+version = "4351305"

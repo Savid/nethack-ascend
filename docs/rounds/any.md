@@ -1,0 +1,67 @@
+<!-- Written by scripts/rounds out of any.toml. -->
+# any%
+
+[All rulesets](../rounds.md)
+
+The hero may try anything, in thousands of copies of the game, and wishes for the best gear there is. Nearly every hero wins, so each round looks for a rare place where some get stuck, and frees them.
+
+<picture>
+<source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/any-dark-phone.svg">
+<source media="(max-width: 600px)" srcset="charts/any-light-phone.svg">
+<source media="(prefers-color-scheme: dark)" srcset="charts/any-dark.svg">
+<img src="charts/any-light.svg" width="100%" alt="259 of 260 games won. Now for the few who get stuck. Round 1, write where nothing lies: tries won from a saved moment went from 3 of 20 to 19 of 20, fresh games won from 256 of 260 to 260 of 260, kept. Round 2, step into the water&#x27;s portal: tries won from a saved moment went from 7 of 20 to 17 of 20 and 4 of 20 to 20 of 20, fresh games won from 258 of 260 to 259 of 260, kept, as an exception. Round 3, go back to a better save: playing now.">
+</picture>
+
+## The rounds
+
+|  | What was tried | Won from a stuck moment | Fresh games won | Average win |  |
+| --- | --- | --- | --- | --- | --- |
+| 1 | A hero at a fountain steps aside to write only where nothing lies. A trap under it made all copies play the same dice. | 3 of 20 → **19 of 20** | 256 of 260 → **260 of 260** | 24.0 s → 22.5 s | kept |
+| 2 | A hero who breathes no water steps into the portal of the Plane of Water without being asked. She stood beside it and never said yes. | 7 of 20 → **17 of 20**<br>4 of 20 → **20 of 20** | 258 of 260 → **259 of 260** | 21.2 s → 22.4 s | kept, as an exception |
+| 3 | A hero whose game ended for want of something goes on from a moment that has it, or can still wish for it. | playing now |  |  |  |
+
+<details>
+<summary><b>More about round 1</b></summary>
+
+2026-12-24. Old: [f3814ff](https://github.com/Savid/nethack-ascend/commit/f3814ff). New: [f3814ff](https://github.com/Savid/nethack-ascend/commit/f3814ff) and the fix.
+
+All of the first 260 games were won, seven of them in more than a minute. The two that lost the most time stood at a fountain on the
+dungeon's second level.
+
+The replay was of the second of them, whose map had been seen before the fix was written. On the rules of [6405704](https://github.com/Savid/nethack-ascend/commit/6405704) it came to 5 and 19 of 20.
+
+None of the four fresh games that the old version lost was stuck at a fountain. So it is the replay that shows what the fix is good for, and
+the fresh games only show that it does no harm.
+
+</details>
+
+<details>
+<summary><b>More about round 2</b></summary>
+
+2026-12-24. Old: [e45764e](https://github.com/Savid/nethack-ascend/commit/e45764e). New: [e45764e](https://github.com/Savid/nethack-ascend/commit/e45764e) and the fix.
+
+**The fix missed the limit on time and went in as an exception.** Wins may not get 5% slower on average, which was set before the games, and
+they got 5.4% slower: a difference that chance alone makes about once in 30. It was let in because the replays are clear.
+
+The replays were of two games that nobody had looked at before the fix was written. The first starts on the climb before the Plane of Water,
+the second on the plane itself.
+
+After 65 fresh games of each version wins were 6.8% slower, too few games to tell. So 195 more of each were played, which was settled before
+they were. With the lost games counted at their five minutes both versions average 23.5 s.
+
+One of the two games that the old version lost stood on the Plane of Water for 271 s. The one that the new version lost never came there. Why
+wins were slower is not known: the changed line is used on that plane alone.
+
+</details>
+
+## How a round goes
+
+1. Whole games are played till some get stuck. The cause that costs the most games is the one to fix.
+2. The fix is tried on saved moments of other games that got stuck in the same way: 20 tries with the old version, and 20 with the new one
+   (`scripts/play-on`).
+3. Both versions play fresh games with random heroes, to see that the fix does no harm. Wins may not get 5% slower on average.
+
+A round has its line here from before its first game, and keeps it if it comes to nothing. Times are the average of the games won, on 4 CPUs.
+
+Before the first round, 528 recorded games of many older versions were searched for two places where heroes got stuck. The magic portal out of
+the Quest failed in 10 of them. In 32 there was no way to the Quest's leader, and 7 of those were lost.
