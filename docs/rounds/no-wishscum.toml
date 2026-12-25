@@ -64,12 +64,18 @@ name = "4351305"
 date = 2026-12-25
 short = "the Quest and the Valley"
 changed = "The Quest for its Bell, a way through the Valley and on to the ritual."
+heroes = 7
+reached = [7, 3, 3, 1, 1, 1, 0, 0]
+stopped = "The level drawn as Rogue still. Few games, as the next version came soon."
 
 [[version]]
 name = "00e1d17"
 date = 2026-12-25
 short = "read Rogue's level right"
 changed = "The level drawn as the game Rogue is read right. A full pack makes room."
+heroes = 6
+reached = [4, 2, 3, 2, 1, 1, 0, 0]
+stopped = "One was the first in the Valley. The rules sent it back for the Quest, which cannot be reached from there."
 
 [[version]]
 name = "e22b359"
