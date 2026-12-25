@@ -76,7 +76,7 @@ impl State {
 /// Goes on toward the Quest and through it, or by the other rulesets' way past the Castle. Says whether there was anything to do.
 pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let place = g.state.hero.place;
-    let past = g.state.grown_up() && !g.state.grants();
+    let past = g.state.grown_up();
     if !past && g.state.errand() == Some(place) {
         quest::tires(g);
     }
@@ -88,11 +88,20 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     }
     mend(g, 80).await?;
     let went = match () {
-        _ if past && g.state.at_castle() && !g.state.pack.relics().amulet => castle::fall(g).await,
+        // Whoever has no way back up to the Quest goes on down without its Bell.
+        _ if past && g.state.at_castle() && !g.state.pack.relics().amulet && g.state.errand().is_none() => {
+            castle::fall(g).await
+        }
         _ if past && g.state.pack.relics().candelabrum && g.state.wants_candles() => tower::candles(g).await,
         // Down there each leg tries its own ways in copies.
         _ if past => match call::next(&g.state, None) {
             Decision::Play(m) => {
+                let r = g.state.pack.relics();
+                let m = match m {
+                    Move::Quest if g.state.errand().is_none() && !r.candelabrum => Move::Vlad,
+                    Move::Quest if g.state.errand().is_none() && !r.book => Move::Book,
+                    m => m,
+                };
                 tracing::info!(?m, text = %g.state.progress().summary, "a leg");
                 played(m, g).await
             }

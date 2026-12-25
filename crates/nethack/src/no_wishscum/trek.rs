@@ -11,7 +11,7 @@ use crate::legs::stock::dig;
 use crate::look;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
-use crate::moves::{beside, mend};
+use crate::moves::{beside, climb, mend};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::{advance, care, strike};
@@ -121,6 +121,7 @@ impl State {
         shown
             && (bold || !self.hero.below(70) && !self.pressed(2))
             && !self.hero.is(Conditions::ASTRAY)
+            && !self.in_lava()
             && !self.weary()
     }
 }
@@ -251,21 +252,24 @@ async fn rest(g: &mut Game, barred: bool) -> Result<(), Halt> {
     if !g.state.view.menu().is_empty() {
         g.keys(r"\e").await?;
     }
-    if shape::shift(g).await? {
+    if climb(g).await? || shape::shift(g).await? {
         return Ok(());
     }
     // What a xorn's body had no room for goes on again.
     while !g.state.met(2) && loot::dress(g).await? {}
     // Stressed, it climbs no stairs, and a lich is not strong.
     while g.state.hero.load > Load::Free && loot::shed(g).await? {}
-    if g.state.hero.below(60) && !g.state.pressed(3) {
-        match mend(g, 85).await {
+    // A lich's HP come back one a turn.
+    let quick = g.state.hero.form == Some(Form::Lich);
+    let (low, whole) = if quick { (85, 95) } else { (60, 85) };
+    if g.state.hero.below(low) && !g.state.pressed(3) {
+        match mend(g, whole).await {
             Err(Halt::Stopped(_)) => {}
             done => done?,
         }
     }
     let beside = g.state.foes_in(1).filter(|m| !g.state.spare(m)).count();
-    if beside > 0 && (barred || g.state.hero.below(40)) || beside > 2 {
+    if !g.state.burrows() && beside > 0 && (barred || beside > 2 || g.state.hero.below(40)) {
         match brawl::out(g).await {
             Err(Halt::Stopped(_)) => {}
             done => done?,
@@ -379,7 +383,7 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
             left
         };
         t.mark(g, 2 * left + CROWD * crowd + gone).await?;
-        if g.state.hero.below(50) && shape::shift(g).await? || care(g, LOW).await? {
+        if climb(g).await? || g.state.hero.below(50) && shape::shift(g).await? || care(g, LOW).await? {
             continue;
         }
         if t.index % 4 == 2 && g.state.hero.below(45) && stays(quaff(g, t.index / 4 + moves).await)? {
@@ -399,7 +403,9 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
                 continue;
             }
         }
-        if bores && (way.is_none_or(|w| steps(w) > DIG) || g.state.underfoot() != Terrain::Stairs) {
+        // What waits at the foot of the stairs does not wait under a hole.
+        let hole = t.index % 4 == 2;
+        if bores && (hole || way.is_none_or(|w| steps(w) > DIG) || g.state.underfoot() != Terrain::Stairs) {
             match dig(g).await {
                 Err(Halt::Stopped(_)) => {}
                 dug => dug?,

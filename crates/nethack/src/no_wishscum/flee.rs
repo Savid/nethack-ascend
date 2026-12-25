@@ -271,10 +271,13 @@ pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
         Kind::WAN_OPENING,
         Kind::WAN_CREATE_MONSTER,
     ];
+    // Its charges are the bodies the hero goes on in, and what it hits here comes back as a dragon as well as a newt.
+    let own = s.shifter();
     let good = |i: &&Item| {
         i.kind.class() == Class::Wand
-            && i.spe != 0
             && !idle.contains(&i.kind)
+            && i.letter != own
+            && i.spe != 0
             && s.granter().is_none_or(|w| w.id != i.id)
     };
     let of = |fit: &dyn Fn(&Item) -> bool| {

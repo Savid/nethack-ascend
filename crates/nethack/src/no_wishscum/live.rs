@@ -329,8 +329,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         }
     }
     // What comes is met where it stands: a set of long copies for each step of it takes ten times as long.
-    let near = if deep { 1 } else { 4 };
-    let sieges = g.state.sieges();
+    let near = if deep || g.state.in_gehennom() { 1 } else { 4 };
+    // In rock it leaves them all behind.
+    let sieges = g.state.sieges() || g.state.burrows();
     let beside = !sieges && g.state.foes_in(1).any(|m| !g.state.spare(m));
     // What is near and stays where it is, asleep or shut off, is let be for a while.
     let bides = g.state.hero.turn < g.state.found.waited + 20;
@@ -346,12 +347,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             fought => fought,
         };
     }
-    let grew = match wand::grow(g).await {
-        // No copy lived through what a scroll sends in: later, then.
-        Err(Halt::Stopped(Stop::Fight)) => false,
-        grew => grew?,
-    };
-    if grew || past::on(g).await? || castle::storm(g).await? {
+    if wand::wish(g).await? || past::on(g).await? || castle::storm(g).await? {
         return Ok(());
     }
     // It finds nothing with its eyes shut and knows nobody in a dream, and in another body it opens no door and wears nothing.

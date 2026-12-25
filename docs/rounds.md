@@ -31,3 +31,41 @@ After 65 fresh games of each version wins were 6.8% slower, too few games to tel
 they were. With the lost games counted at their five minutes both versions average 23.5 s. One of the two games that the old version lost stood
 on the Plane of Water for 271 s, and the one that the new version lost never came there. Why wins were slower is not known: the changed line
 is used on that plane alone.
+
+## No wishscum
+
+No hero has won this way yet, so each version is judged by how far heroes get. Whole games of random heroes are played from turn 1, on 2 of a
+machine's 4 CPUs. What counts is what a hero reached in the first 30 minutes; a game ends sooner if it gets no further for 10. The next version
+is made from what stopped the most heroes of the one before. All classes come up by chance, so versions of a dozen games differ by luck too.
+
+| Version | Date | What changed | Games | Level 10 | Level 14 | Dlvl 20 | Past Medusa | At the Castle | Its wand | Bell |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 002aef9 | 2026-12-25 | the first version that played whole games | 23 | 17 | 7 | 3 | 0 | 0 | 0 | 0 |
+| 58dcb46 | 2026-12-25 | fights on a walk or a dig are tried in copies too; heroes shoot and cast | 11 | 7 | 4 | 2 | 1 | 1 | 0 | 0 |
+| 1265130 | 2026-12-25 | heroes are told what lies on the floor | 22 | 16 | 10 | 6 | 1 | 0 | 0 | 0 |
+| fb39376 | 2026-12-25 | levels are explored without copies while nothing is near | 17 | 15 | 7 | 9 | 5 | 5 | 3 | 0 |
+| 4351305 | 2026-12-25 | the Quest for its Bell, a way through the Valley and on to the ritual | playing | | | | | | | |
+| 00e1d17 | 2026-12-25 | the level drawn as the game Rogue is read right; a full pack makes room | playing | | | | | | | |
+
+58dcb46 was no clear step on from 002aef9, though in replays from saved moments heroes lasted twice as long. With 1265130 they wore much
+better armor: the middle armor class at the furthest point went from 7 to 0, and lower is better. Hunger still ended lives in most games.
+
+What stopped heroes, by version:
+
+- 002aef9: they looked for hidden doors for thousands of turns, and starved.
+- 58dcb46: nobody told them of the food, armor and weapons they walked past.
+- 1265130: they stood on the level drawn as Rogue, whose stairs were taken for food, till the game ended.
+- fb39376: the same level, a pack with no letter left for the wand of wishing, and nothing more to do once its wishes were spent.
+
+Later stretches are tried first with heroes that were **set up by hand** near them, with level 14 and good gear. Those numbers say that a way
+works, not how often a hero from turn 1 will get through.
+
+| Stretch | Before | Now | In version |
+| --- | --- | --- | --- |
+| The Quest and back out with the Bell (Samurai, Valkyrie, Barbarian) | 0 of 3 | 6 of 9 | 4351305 |
+| From Medusa's level to the Castle's wand | 1 of 23 | 16 of 24 | 00e1d17 |
+| From the wand through the Valley | 1 of 8 | 7 of 8 | 4351305 |
+| The Book of the Dead | 0 of 10 | 5 of 7 | 4351305 |
+| The ritual | 0 of 10 | 9 of 9 | 4351305 |
+
+Tried and dropped: asking for more HP and better armor before each depth. Heroes only fell behind, as they grow by what they meet.
