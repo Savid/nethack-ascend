@@ -557,6 +557,19 @@ async fn pay(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Pays an angry keeper that stands beside it: for a thousand gold pieces, or half of what he was robbed of, he makes his peace
+/// (`shk.c` `dopay`). A Healer with 2,073 of them died to one 22 times. Says whether he took any.
+pub async fn appease(g: &mut Game) -> Result<bool, Halt> {
+    const LEAST: u32 = 500;
+    let (s, gold) = (&g.state, g.state.gold());
+    if gold < LEAST || s.view.engulfed || !s.foes_in(1).any(|m| m.is(&[Species::SHOPKEEPER])) {
+        return Ok(false);
+    }
+    pay(g).await?;
+    tracing::info!(gold, left = g.state.gold(), said = ?g.state.view.messages, "it paid an angry keeper");
+    Ok(g.state.gold() < gold)
+}
+
 /// Puts on what is better than what it wears. Says whether it did something.
 pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     // Another body than those it chooses wears nothing, and what a Ranger tried on in one counted as unfit from then on.

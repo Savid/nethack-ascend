@@ -403,7 +403,7 @@ pub async fn out(g: &mut Game) -> Result<(), Halt> {
             continue;
         }
         let kills = g.state.kills.len();
-        if !loot::beg(g).await? && !on(g).await? {
+        if !loot::appease(g).await? && !loot::beg(g).await? && !on(g).await? {
             // No copy may look at the level below first, but where all of them died it is the better one.
             // What lava is beside a hole runs into it.
             let at = g.state.hero.at;
