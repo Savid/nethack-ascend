@@ -369,11 +369,6 @@ impl State {
         })
     }
 
-    /// Takes in that it left armor behind of its own will.
-    pub fn sheds_armor(&mut self) {
-        self.course.clad = self.clad();
-    }
-
     /// Why the hero is as good as dead: what ends it has no cure at hand, or nothing it can do passes a turn alive.
     pub fn past_saving(&self) -> Option<String> {
         let h = &self.hero;
