@@ -10,6 +10,7 @@ use crate::map::{Level, Terrain};
 use crate::moves::beside;
 use crate::play::{Game, Halt};
 use crate::proto::Request;
+use crate::proto::reply::Monster;
 use crate::state::{Item, State};
 use crate::text::{Conditions, Hunger};
 
@@ -45,6 +46,11 @@ impl State {
 
     fn loses(&self) -> bool {
         self.hero.below(45) && self.pressed(2) && !self.view.engulfed
+    }
+
+    /// Whether it stands on that name, and nobody beside it strikes all the same.
+    pub fn warded(&self) -> bool {
+        self.here("Elbereth") && !self.view.engulfed && !self.foes_in(1).any(Monster::defies_elbereth)
     }
 
     /// Whether what is near keeps off that name (`monmove.c` `onscary`).
@@ -166,6 +172,28 @@ pub async fn write(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Rests behind that name till it has `part` hundredths of its HP, with no blow, which would wipe it out. Says whether it did.
+pub async fn shelter(g: &mut Game, part: i32) -> Result<bool, Halt> {
+    let (turn, mut written) = (g.state.hero.turn, 0);
+    for _ in 0..60 {
+        if !g.state.hero.below(part) || g.state.hero.hunger >= Hunger::Weak {
+            break;
+        }
+        if !g.state.warded() {
+            if written >= 5 || !ward(g).await? {
+                break;
+            }
+            written += 1;
+            continue;
+        }
+        match g.play(Request::Rest { count: 20, near: None }).await {
+            Err(Halt::Refused(_)) => break,
+            rested => rested?,
+        }
+    }
+    Ok(g.state.hero.turn > turn)
+}
+
 /// Writes it where it stands, unless it reads it there or somebody near does not heed it. Says whether it did.
 pub async fn ward(g: &mut Game) -> Result<bool, Halt> {
     if g.state.here("Elbereth") || !g.state.heeds() {
@@ -188,7 +216,10 @@ pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
         Kind::WAN_CREATE_MONSTER,
     ];
     let good = |i: &&Item| {
-        i.kind.class() == Class::Wand && !idle.contains(&i.kind) && s.granter().is_none_or(|w| w.id != i.id)
+        i.kind.class() == Class::Wand
+            && i.spe != 0
+            && !idle.contains(&i.kind)
+            && s.granter().is_none_or(|w| w.id != i.id)
     };
     let wands: Vec<char> = s.pack.items.iter().filter(good).filter_map(|i| i.letter).collect();
     // A stray blow of force would break the bridge that a tune lets down and shuts.
@@ -209,7 +240,10 @@ pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
         return Ok(false);
     };
     let turn = s.hero.turn;
-    c.keys(format!("z{l}")).await?;
+    match c.keys(format!("z{l}")).await {
+        Err(Halt::Refused(_)) => return Ok(false),
+        zapped => zapped?,
+    }
     if c.state.view.prompt.as_deref().is_some_and(|p| p.contains("direction")) {
         c.keys(dir.key()).await?;
     } else if c.state.view.prompt.is_some() {

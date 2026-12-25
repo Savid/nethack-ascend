@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use super::live::{shifted, stretch};
-use super::{flee, loot};
+use super::{brawl, flee, loot};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
 use crate::geom::{Dir, Square};
@@ -17,6 +17,7 @@ use crate::map::{Door, Terrain};
 use crate::moves::{heal, mend, take_stairs, walk, walk_to, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
+use crate::proto::reply::Monster;
 use crate::state::{Item, State};
 use crate::text::Conditions;
 
@@ -454,7 +455,8 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         b.quiet + 1
     };
     let gate = g.state.gate(castle);
-    tracing::info!(tower, m.worth, same, ?gate, copy = best.index, text = %g.state.progress().summary, at = ?g.state.hero.at, foes = %g.state.about(), "a way in");
+    let killed = g.state.kills.len();
+    tracing::info!(killed, tower, m.worth, same, ?gate, copy = best.index, text = %g.state.progress().summary, at = ?g.state.hero.at, foes = %g.state.about(), "a way in");
     tracing::debug!(view = %g.state.view.text, left = left(&g.state, castle, castle.at(TOWERS[tower])), "at the Castle");
     Ok(())
 }
@@ -502,15 +504,18 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
     let mut moments: Vec<Moment> = Vec::new();
     let mut died = None;
     let mut last_left = left(&c.state, castle, to);
-    let mut wrote = i64::MIN / 2;
     for n in 0..80 {
         let zaps = n < 4 && index % 3 == 1;
         // What swims there and what comes over keep off that name in the dust, all but soldiers, and the tune is played on behind it.
-        let writes = !index.is_multiple_of(4) && c.state.hero.at == castle.at((4, 8)) && c.state.heeds();
+        let bold = |m: &Monster| m.defies_elbereth();
+        let writes = !index.is_multiple_of(4)
+            && c.state.hero.at == castle.at((4, 8))
+            && !c.state.here("Elbereth")
+            && c.state.pack.free_hand()
+            && !c.state.foes_in(1).any(bold);
         let zapped = if zaps {
             flee::zap(c, index / 3 + n).await
-        } else if writes && c.state.hero.turn > wrote + 20 {
-            wrote = c.state.hero.turn;
+        } else if writes {
             flee::write(c).await.map(|()| true)
         } else {
             Ok(false)
@@ -518,6 +523,15 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
         let done = match zapped {
             Ok(false) => step(c, castle, tower, how).await,
             zapped => zapped.map(|_| ()),
+        };
+        // It may not rest there, as beside a monster: then it fights.
+        let done = match done {
+            Err(Halt::Refused(_)) if c.state.pressed(1) && !c.state.warded() => brawl::bout(c, index + n).await,
+            Err(Halt::Refused(_)) => match flee::ward(c).await {
+                Ok(false) => c.keys("s").await,
+                wrote => wrote.map(|_| ()),
+            },
+            done => done,
         };
         if index == 0 {
             tracing::debug!(n, ?how, turn = c.state.hero.turn, at = ?c.state.hero.at, done = ?done.as_ref().map_err(ToString::to_string), said = ?c.state.view.messages, text = %c.state.view.text.lines().next().unwrap_or(""), answered = ?c.state.view.answered, "a step");
@@ -608,7 +622,16 @@ async fn step(c: &mut Game, castle: Castle, tower: usize, how: How) -> Result<()
     {
         return c.keys("<").await;
     }
-    if flee::stand(c).await? {
+    // A blow would wipe out the name that holds them off.
+    let warded = c.state.warded();
+    if !warded && flee::stand(c).await? {
+        return Ok(());
+    }
+    let hurt = c.state.hero.below(60) && !c.state.inside(castle);
+    if hurt && c.state.gate(castle) == Gate::Open && shut(c).await? {
+        return Ok(());
+    }
+    if (hurt || warded && c.state.hero.below(80)) && flee::shelter(c, 90).await? {
         return Ok(());
     }
     if loot::dress(c).await? || loot::feed(c).await? {
@@ -625,7 +648,6 @@ async fn step(c: &mut Game, castle: Castle, tower: usize, how: How) -> Result<()
         if c.state.hero.at != rest {
             return stride(c, rest, "a place to rest").await;
         }
-        flee::ward(c).await?;
         return mend(c, 90).await;
     }
     if c.state.hero.below(50) && !c.state.pressed(4) {
@@ -702,8 +724,12 @@ async fn run(c: &mut Game, castle: Castle, tower: usize) -> Result<(), Halt> {
             ..s.way(&[])
         };
         let path = s.level().and_then(|l| route(l, s.hero.at, to, &way));
+        // Who stands in the gate may hide that it is open.
+        let ahead = castle.inward();
+        let straight = s.hero.at.step(ahead, 1).filter(|_| !s.inside(castle));
         let (dir, next) = path
             .and_then(|p| p.first().copied())
+            .or_else(|| straight.map(|q| (ahead, q)))
             .ok_or_else(|| Stop::NoWay("the wand's tower".to_owned()))?;
         let (at, turn) = (s.hero.at, s.hero.turn);
         let barred = s.view.messages.iter().any(|m| m.contains("is locked"))
