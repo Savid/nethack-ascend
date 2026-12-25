@@ -25,10 +25,13 @@ const HINTS: &str = if MAC { MACOS } else { LINUX };
 const MAC: bool = cfg!(target_os = "macos");
 /// What its makefiles are told beside: macOS has all that the game is linked with, and is to need no more.
 const TOLD: &[&str] = if MAC {
-    &["CURSES_UNICODE=sys", "SHELLDIR=."]
+    &[FAST, "CURSES_UNICODE=sys", "SHELLDIR=."]
 } else {
-    &[]
+    &[FAST]
 };
+/// Its makefiles have the compiler make it as it is written, and name this in a comment beside that. It plays the same, at half the
+/// time. `scripts/release` says so too.
+const FAST: &str = "CCFLAGS=-O2 -I../nhlua/lua/src";
 
 /// The built game's folder, file by file, in a program that `scripts/release` made.
 #[cfg(feature = "whole")]

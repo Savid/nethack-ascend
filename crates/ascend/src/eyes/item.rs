@@ -1,6 +1,7 @@
 //! What a line of the pack says of a thing: "a - the blessed rustproof +3 Excalibur (weapon in right hand)".
 
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::sync::LazyLock;
 
 use nethack::data::{Class, Kind, Slot, Species};
@@ -427,6 +428,15 @@ impl Thing {
     pub fn lying(&self) -> Option<i32> {
         let kind = self.kind_known().map(|k| i32::from(k.0));
         kind.or_else(|| self.look.map(|l| -i32::from(l)))
+    }
+
+    /// All that a row lists of one ([`json`](Self::json)).
+    pub fn shown(&self, hash: &mut impl Hasher) {
+        let known = (self.kind.class(), self.kind_known(), self.look, self.art, self.of);
+        let is = (self.id, self.letter, &self.name, self.count, self.spe, self.bless);
+        (known, is, self.erode, self.worn, self.lit, self.greased).hash(hash);
+        self.contents.len().hash(hash);
+        self.contents.iter().for_each(|t| t.shown(hash));
     }
 
     /// As a row lists one: only what the hero knows of it, and what is not as of most.

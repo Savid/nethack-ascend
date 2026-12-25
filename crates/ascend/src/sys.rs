@@ -122,3 +122,49 @@ pub fn come_last() {
 pub fn give_way() {
     unsafe { libc::sched_yield() };
 }
+
+/// Keeps this thread on the core it is on for as long as this lives. A game and who plays it take turns: on one core each goes on where
+/// the other waits, while another core has to be woken for every key, which in a virtual machine takes longer than most turns.
+#[cfg(target_os = "linux")]
+pub struct Stays {
+    cores: Option<libc::cpu_set_t>,
+    pub core: usize,
+}
+
+#[cfg(target_os = "linux")]
+impl Stays {
+    pub fn here() -> Stays {
+        let (cores, core) = unsafe {
+            let mut cores: libc::cpu_set_t = std::mem::zeroed();
+            let had = libc::sched_getaffinity(0, size_of_val(&cores), &mut cores) == 0;
+            // One that is woken by what the game draws lets it play on to its wait.
+            libc::sched_setscheduler(0, libc::SCHED_BATCH, &std::mem::zeroed());
+            (had.then_some(cores), libc::sched_getcpu().max(0) as usize)
+        };
+        let stays = Stays { cores, core };
+        if cores.is_some() {
+            stays.brings(0);
+        }
+        stays
+    }
+
+    /// Has the process `pid`, or this thread if 0, run on that core alone. Without it all is played too, but slower.
+    pub fn brings(&self, pid: i32) {
+        unsafe {
+            let mut cores: libc::cpu_set_t = std::mem::zeroed();
+            if self.core < libc::CPU_SETSIZE as usize {
+                libc::CPU_SET(self.core, &mut cores);
+                libc::sched_setaffinity(pid, size_of_val(&cores), &cores);
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for Stays {
+    fn drop(&mut self) {
+        if let Some(cores) = &self.cores {
+            unsafe { libc::sched_setaffinity(0, size_of_val(cores), cores) };
+        }
+    }
+}

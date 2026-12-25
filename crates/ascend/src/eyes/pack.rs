@@ -1,7 +1,7 @@
 //! What the hero holds, as the pack's own list (`i`) and a look into its bags tell it.
 
 use std::collections::BTreeMap;
-use std::hash::{DefaultHasher, Hash, Hasher};
+use std::hash::{DefaultHasher, Hasher};
 
 use nethack::data::{Class, Kind};
 use screen::link::Wire;
@@ -182,8 +182,8 @@ impl Pack {
 
     /// Whether it holds a thing of a kind, by its name or by a look no other kind has.
     pub fn holds(&self, kind: Kind) -> bool {
-        let look = || look_of(kind.class(), kind.info().look);
-        let is = |t: &Thing| t.known && t.kind == kind || !kind.shuffled() && t.look.is_some() && t.look == look();
+        let look = look_of(kind.class(), kind.info().look).filter(|_| !kind.shuffled());
+        let is = |t: &Thing| t.known && t.kind == kind || t.look.is_some() && t.look == look;
         self.all().any(is)
     }
 
@@ -204,12 +204,11 @@ impl Pack {
     pub fn tell(&mut self, all: bool, row: &mut Row) {
         let mut new = Vec::new();
         let now = self.items.iter().map(|t| {
-            let line = t.json();
             let mut hash = DefaultHasher::new();
-            line.to_string().hash(&mut hash);
+            t.shown(&mut hash);
             let told = (t.id, hash.finish());
             if all || !self.told.contains(&told) {
-                new.push(line);
+                new.push(t.json());
             }
             told
         });
