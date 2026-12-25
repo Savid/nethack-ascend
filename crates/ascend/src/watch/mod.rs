@@ -34,7 +34,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use canvas::{Canvas, Shades};
+use canvas::{Canvas, Colours, Shades};
 use pace::Pace;
 use record::Record;
 use story::{Event, Story};
@@ -62,8 +62,8 @@ pub struct Watch {
     /// How many times as fast as is easy to follow a game without copies is shown. At 0 all of it is shown at once.
     speed: Arc<AtomicU32>,
     gathers: Option<JoinHandle<()>>,
-    /// It ends with who drew, and on how large a terminal.
-    draws: Option<JoinHandle<(Painter, [usize; 2])>>,
+    /// It ends with how large the terminal was.
+    draws: Option<JoinHandle<(usize, usize)>>,
 }
 
 fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -106,8 +106,8 @@ impl Watch {
         })
     }
 
-    /// The last page, once the terminal is given back: of a win that took so many seconds or, with why, of none.
-    pub fn close(mut self, took: f64, lost: Option<&Error>) -> String {
+    /// The last page, once the terminal is given back: of a win that took so many seconds or, with why, of none. It has no picture where it is `piped`.
+    pub fn close(mut self, took: f64, lost: Option<&Error>, piped: bool) -> String {
         let last = match lost {
             Some(why) => Event::Over(why.to_string()),
             None => Event::Won,
@@ -118,16 +118,17 @@ impl Watch {
         }
         self.teller.last(took, last);
         // The picture of the end goes by itself. If somebody had enough of it before, what was yet to be shown is over now.
-        let drawn = self.draws.take().and_then(|draws| draws.join().ok());
+        let size = self.draws.take().and_then(|draws| draws.join().ok());
         self.speed.store(0, Relaxed);
         let _ = self.gathers.take().map(JoinHandle::join);
-        let story = held(&self.story);
-        match (lost, drawn) {
-            (None, Some((mut painter, [w, h]))) => painter.leaves(&story, w, h).lines(painter.shades),
-            (None, None) => card::won(&story, story::ROWS).lines(shades()),
-            (Some(why), _) if why.kind() == ErrorKind::Interrupted => String::new(),
-            (Some(_), _) => card::lost(&story).lines(shades()),
+        if lost.is_some_and(|why| why.kind() == ErrorKind::Interrupted) {
+            return String::new();
         }
+        let (mut shades, terminal) = (shades(), (!piped).then(|| size.unwrap_or_default()));
+        if piped {
+            shades.colours = Colours::None;
+        }
+        card::page(&held(&self.story), shades, terminal).lines(shades)
     }
 }
 
@@ -181,11 +182,11 @@ fn draw(
     speed: &AtomicU32,
     began: Instant,
     mut painter: Painter,
-) -> (Painter, [usize; 2]) {
+) -> (usize, usize) {
     /// Whoever pressed a key on the way there did not see the end yet.
     const SEEN: f64 = 0.5;
     const FASTEST: u32 = 32;
-    let (mut shown, mut since, mut at) = (None::<Canvas>, None::<Instant>, [story::COLS, story::ROWS]);
+    let (mut shown, mut since, mut at) = (None::<Canvas>, None::<Instant>, (0, 0));
     // The last picture as it was drawn, which may differ by a shade from what is shown of it.
     let mut before = None::<Canvas>;
     // It gives up a while after all is over.
@@ -196,7 +197,7 @@ fn draw(
         let Ok(size) = crate::attach::size(&tty, None) else {
             break;
         };
-        at = [size.ws_col.into(), size.ws_row.into()];
+        at = (size.ws_col.into(), size.ws_row.into());
         let mut keys = [0; 64];
         let keys = tty.read(&mut keys).map_or(&[][..], |n| &keys[..n]);
         let another = keys.iter().any(|key| matches!(key, b'\r' | b'\n'));
@@ -219,7 +220,7 @@ fn draw(
             } else if let Some(shown) = shown.clone().filter(|_| story.lost.is_some() && since.is_none()) {
                 painter.fades(shown, story.now);
             }
-            let mut canvas = painter.draw(&story, at[0], at[1]);
+            let mut canvas = painter.draw(&story, at.0, at.1);
             painter.hint(&story, &mut canvas);
             let stands = match (&story.won, &story.lost) {
                 (_, Some(_)) => Some(moments::STANDS),
@@ -255,7 +256,7 @@ fn draw(
     // Keys typed at the picture are none of the game's.
     crate::sys::forget_keys(&tty);
     let _ = write(&mut tty, format!("{RESET}\x1b[2J\x1b[H").as_bytes(), LAST);
-    (painter, at)
+    at
 }
 
 /// So long a terminal has to take what gives it back. One that takes nothing till then is read by nobody.

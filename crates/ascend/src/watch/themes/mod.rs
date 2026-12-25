@@ -11,7 +11,7 @@ use rand::seq::IndexedRandom;
 
 use super::canvas::{Canvas, Shades};
 use super::story::{COLS, ROWS, Story};
-use super::{card, ink, moments};
+use super::{ink, moments};
 
 pub trait Theme: Send {
     /// Draws how the story stands on an empty canvas, never smaller than 80 by 24. A theme may keep what it drew before, but a window
@@ -26,11 +26,6 @@ pub trait Theme: Send {
     /// Draws how it ended where it was not won, for as long as `lost` is told in the story: the hero died, or the time was up.
     fn lost(&mut self, story: &Story, shades: Shades, c: &mut Canvas) {
         moments::lost(c, story, shades);
-    }
-
-    /// What stays in the terminal after a win, no larger than so many columns and rows.
-    fn leaves(&mut self, story: &Story, _: Shades, _w: usize, h: usize) -> Canvas {
-        card::won(story, h)
     }
 }
 
@@ -176,16 +171,6 @@ impl Painter {
 
     pub fn stands(&self) -> f64 {
         self.theme.stands()
-    }
-
-    /// What stays in a terminal of that size, with room for the lines that follow it.
-    pub fn leaves(&mut self, story: &Story, w: usize, h: usize) -> Canvas {
-        const FOLLOW: usize = 3;
-        if fits(w, h) {
-            self.theme.leaves(story, self.shades, w, h - FOLLOW)
-        } else {
-            card::won(story, ROWS - FOLLOW)
-        }
     }
 }
 

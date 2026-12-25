@@ -13,6 +13,9 @@ use crate::state::State;
 
 pub struct Ruleset {
     pub name: &'static str,
+    /// What it allows or not, for somebody who never heard of it. With the name it has no more than 43 letters. Past 25 of them the poster of
+    /// a game that is over leaves it out.
+    pub means: &'static str,
     /// May she play in copies, and go back to a save?
     pub copies: bool,
     /// May copies be used to try for a wish, or to pick the best of many new levels?
@@ -106,6 +109,7 @@ const GODS: Leg = Leg {
 /// Everything goes: the fastest way there is.
 pub const ANY: Ruleset = Ruleset {
     name: "any%",
+    means: "anything goes",
     copies: true,
     wish_fishing: true,
     finds_gear: false,
@@ -148,6 +152,7 @@ pub const ANY: Ruleset = Ruleset {
 /// One game, played once.
 pub const ONE_LIFE: Ruleset = Ruleset {
     name: "one-life",
+    means: "no second try",
     copies: false,
     wish_fishing: false,
     finds_gear: false,
@@ -177,6 +182,7 @@ pub const ONE_LIFE: Ruleset = Ruleset {
 /// Copies, and no wish but what a game grants by itself.
 pub const NO_WISHSCUM: Ruleset = Ruleset {
     name: "no-wishscum",
+    means: "no fishing for wishes",
     copies: true,
     wish_fishing: false,
     finds_gear: true,

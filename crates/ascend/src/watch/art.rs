@@ -58,6 +58,8 @@ pieces! {
     CLIMB_16 "climb-16",
     CLIMB_24 "climb-24",
     CLIMB_32 "climb-32",
+    DIGITS_9 "digits-9",
+    DIGITS_WIDE_9 "digits-wide-9",
     DIVE_8 "dive-8",
     DIVE_12 "dive-12",
     EARTH_7 "earth-7",
@@ -80,6 +82,7 @@ pieces! {
     RELICS_16 "relics-16",
     RELICS_24 "relics-24",
     RELICS_32 "relics-32",
+    SECONDS_3 "seconds-3",
     THRONE_8 "throne-8",
     THRONE_12 "throne-12",
     THRONE_19 "throne-19",
@@ -176,6 +179,11 @@ impl Piece {
             }
         }
         Piece { w, h, dots }
+    }
+
+    /// The dot in a column and a row of dots, two of which make a row of the screen.
+    pub fn dot(&self, x: usize, y: usize) -> Option<Dot> {
+        self.dots[y * self.w + x]
     }
 
     /// Whether any of its dots is in a cell.

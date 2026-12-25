@@ -77,6 +77,8 @@ pub async fn over(g: &mut Game, at: Square) -> Result<(), Halt> {
 async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
     let place = g.state.hero.place;
     let (mut stood, mut read) = (0, false);
+    // The crossings in a row that showed no more of the level, no way on known.
+    let mut dry = 0;
     while !there(&g.state, place, aim) {
         // Its floor may have told only now that no way leads on: heroes looked for one for minutes, the square already found.
         if aim == Aim::Down && g.state.dungeon.vibrating() == Some(place) {
@@ -110,7 +112,7 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         if stood == 0 && stroll(g, place, aim).await? {
             continue;
         }
-        let from = (g.state.hero.place, g.state.hero.at);
+        let (from, seen) = ((g.state.hero.place, g.state.hero.at), g.state.mapped());
         let went = scout(g, COPIES, "a crossing", move |g, t| Box::pin(go(g, t, aim))).await;
         // What they saw of the level counts for the next of them: a way that is shut looks the nearest till somebody stood before it.
         g.hear();
@@ -123,8 +125,16 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         tracing::debug!(view = %g.state.view.text, "after a crossing");
         // Copies that all stay where they are found no way either, though none says so: a Rogue stood by a river of lava for 90 s.
         let unmoved = from == (g.state.hero.place, g.state.hero.at) && stood > 0;
+        let barred = left.is_none_or(|n| n >= UNSEEN);
+        dry = if barred && g.state.mapped() < seen + 5 {
+            dry + 1
+        } else {
+            0
+        };
         let went = match went {
-            Ok(_) if unmoved && left.is_none_or(|n| n >= UNSEEN) => Err(Stop::NoWay("a way on".to_owned()).into()),
+            Ok(_) if unmoved && left.is_none_or(|n| n >= UNSEEN) || dry > 3 => {
+                Err(Stop::NoWay("a way on".to_owned()).into())
+            }
             went => went,
         };
         match went {
@@ -136,6 +146,12 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
             Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && round(g, aim).await? => {
                 return Err(Stop::Alone.into());
             }
+            // Rock bars no xorn from stairs that it knows of, where it has nothing that digs and no wings lead there.
+            Err(Halt::Stopped(Stop::NoWay(_)))
+                if left.is_some()
+                    && !digs(&g.state)
+                    && !g.state.wants_wings()
+                    && shape::turn(g, Form::Xorn).await? => {}
             // Where no floor is to be dug there are wings.
             Err(Halt::Stopped(Stop::NoWay(_))) if !g.state.hero.floats() && shape::turn(g, Form::Vampire).await? => {}
             Err(Halt::Stopped(why)) if stood < 3 => {
@@ -200,7 +216,11 @@ async fn round(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
             Box::pin(cross(g, Aim::At(up))).await?;
             g.keys("<").await?;
         }
-        None => dig(g).await?,
+        // Lava beside every square bars a dig, and no wing.
+        None => match dig(g).await {
+            Err(Halt::Stopped(Stop::NoWay(_))) => return Ok(false),
+            dug => dug?,
+        },
     }
     Ok(g.state.hero.place != place)
 }
@@ -454,7 +474,7 @@ async fn rest(g: &mut Game, barred: bool) -> Result<(), Halt> {
     if !g.state.view.menu().is_empty() {
         g.keys(r"\e").await?;
     }
-    if climb(g).await? || shape::shift(g).await? {
+    if climb(g).await? || shape::shift(g).await? || g.state.hero.hunger >= Hunger::Weak && loot::feed(g).await? {
         return Ok(());
     }
     if g.state.in_gehennom() && !g.state.pressed(2) && !g.state.may_be_swamp() {
@@ -615,7 +635,9 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
         // Water blanks its scrolls, those of charging too, and a shock may burst the wand that gives it its bodies.
         let washed = g.state.blanks().saturating_sub(t.before.blanks()).min(20);
         let bursts = t.before.pack.holds(Kind::WAN_POLYMORPH) && !g.state.pack.holds(Kind::WAN_POLYMORPH);
-        let lost = 3 * washed + if bursts { 100 } else { 0 };
+        // A scroll that takes it above the Castle ends the line as a death does.
+        let thrown = t.before.in_gehennom() && !g.state.in_gehennom();
+        let lost = 3 * washed + if bursts { 100 } else { 0 } + if thrown { 400 } else { 0 };
         t.mark(g, 2 * left + CROWD * crowd + gone + lost).await?;
         if climb(g).await? || g.state.hero.below(50) && shape::shift(g).await? || care(g, LOW).await? {
             continue;

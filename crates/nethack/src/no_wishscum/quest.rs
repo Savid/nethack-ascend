@@ -438,7 +438,9 @@ impl State {
     /// Whether only one that flies comes to what it is after, as over the Healer's water, Lord Surtur's lava and the moat of the Wizard's
     /// third level.
     fn hangs_over(&self) -> bool {
-        let Some(to) = self.heads_for() else {
+        // So it is in Gehennom's mazes whose walls are lava: an Archeologist stood three squares from the stairs down for six minutes.
+        let down = || self.level()?.way(false).map(|w| w.at).filter(|_| self.in_gehennom());
+        let Some(to) = self.heads_for().or_else(down) else {
             return false;
         };
         let way = Way {
@@ -886,6 +888,8 @@ async fn pursue(
                 Err(Halt::Stopped(_) | Halt::Refused(_)) | Ok(()) => marks.push(mark(c, &dealt)),
                 Err(over) => return Err(over),
             },
+            // It came to a level its game has not made: the game goes first.
+            Err(Halt::Refused(_)) if c.strayed => break,
             Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
             Err(over) => return Err(over),
         }
