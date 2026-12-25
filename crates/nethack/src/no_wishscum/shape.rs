@@ -927,7 +927,7 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     Ok(())
 }
 
-async fn read(g: &mut Game, scroll: char, wand: char) -> Result<(), Halt> {
+pub async fn read(g: &mut Game, scroll: char, wand: char) -> Result<(), Halt> {
     g.keys(format!("r{scroll}")).await?;
     g.answer("want to charge", wand).await.map(|_| ())
 }

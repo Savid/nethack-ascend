@@ -34,6 +34,24 @@ impl Item {
         self.kind == Kind::POT_WATER && self.bless == Bless::Uncursed && !self.name.contains("unpaid")
     }
 
+    /// A scroll that is of no use to it on the way to the Book.
+    fn old(&self) -> bool {
+        const USED: [Kind; 10] = [
+            Kind::SCR_BLANK_PAPER,
+            Kind::SCR_CHARGING,
+            Kind::SCR_TELEPORTATION,
+            Kind::SCR_CONFUSE_MONSTER,
+            Kind::SCR_MAGIC_MAPPING,
+            Kind::SCR_REMOVE_CURSE,
+            Kind::SCR_GOLD_DETECTION,
+            Kind::SCR_GENOCIDE,
+            Kind::SCR_TAMING,
+            Kind::SCR_FIRE,
+        ];
+        let paid = !self.name.contains("unpaid");
+        self.kind.class() == Class::Scroll && !USED.contains(&self.kind) && !self.cursed() && paid
+    }
+
     fn lifts(&self) -> bool {
         self.kind == Kind::POT_GAIN_LEVEL && !self.cursed()
     }
@@ -124,6 +142,21 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     if bodies > 0 && paper >= keeps + LEAST && s.pack.count(Kind::SCR_CHARGING) < 2 && s.found.scribed < VAIN {
         return change(g, Kind::SCR_BLANK_PAPER, paper - keeps, Kind::SCR_CHARGING).await;
     }
+    // With one or two bodies left it makes such a scroll of any old one: that is four charges for one. Heroes came to the Wizard with none,
+    // and old scrolls in their packs, and stood there till the end.
+    let few = (1..=2).contains(&bodies) && s.charger().is_none() && s.found.scribed < VAIN;
+    let old: Vec<Kind> = s.pack.items.iter().filter(|i| i.old()).map(|i| i.kind).collect();
+    // Two are for a leap where the pen may have the ink for that.
+    let keeps = if s.found.dry.is_some() || !s.pack.holds(Kind::MAGIC_MARKER) {
+        0
+    } else {
+        2
+    };
+    let blank = paper > keeps;
+    if few && s.pack.relics().candelabrum && (blank || !old.is_empty()) {
+        let is = |i: &Item| i.old() || blank && i.kind == Kind::SCR_BLANK_PAPER && !i.cursed();
+        return heap(g, is, u32::MAX, Kind::SCR_CHARGING, 1).await;
+    }
     if chart(g).await? {
         return Ok(true);
     }
@@ -133,9 +166,12 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     let sinks = s.reached.contains(&Goal::Bell) && !s.invoked() && s.digger().is_none() && !(leap && s.bears_up());
     let wand = s.pack.find(bores).and_then(|i| i.letter);
     let mapped = s.pack.holds(Kind::SCR_MAGIC_MAPPING) || !s.writes(Kind::SCR_MAGIC_MAPPING);
-    let spare = s.pack.count(Kind::SCR_CHARGING) > 2 || bodies > 1 && mapped && s.charges();
+    // With a pick-axe the scrolls are for bodies: a Caveman spent six of seven on holes, and had no charge left to wake the Wizard.
+    let picks = s.pack.all().any(|i| s.digs_with(i));
+    let spare = s.pack.count(Kind::SCR_CHARGING) > 2 || !picks && bodies > 2 && mapped && s.charges();
     if let Some(l) = wand.filter(|_| sinks && spare) {
-        return shape::charge(g, l).await.map(|()| true);
+        let turn = s.hero.turn;
+        return shape::charge(g, l).await.map(|()| g.state.hero.turn > turn);
     }
     let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER).and_then(|i| i.letter);
     // Full again it writes three such scrolls for the one it takes, and a map tells the way to Vlad's stairs at once, where a look for
@@ -193,7 +229,19 @@ pub async fn chart(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Lays so many of a kind at its feet and changes them.
-async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, Halt> {
+async fn change(g: &mut Game, from: Kind, n: u32, to: Kind) -> Result<bool, Halt> {
+    heap(
+        g,
+        |i| i.kind == from && (from != Kind::POT_WATER || i.water()),
+        n,
+        to,
+        n.div_ceil(2),
+    )
+    .await
+}
+
+/// Lays so many of what `is` at its feet and changes them, till `enough` came right in a copy.
+async fn heap(g: &mut Game, is: impl Fn(&Item) -> bool, mut n: u32, to: Kind, enough: u32) -> Result<bool, Halt> {
     let s = &g.state;
     let at = s.hero.at;
     let free = |q: Square| {
@@ -214,13 +262,12 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
         Kind::SCR_MAGIC_MAPPING => g.state.found.charted += 1,
         _ => g.state.found.brewed += 1,
     }
-    let mine = |i: &&Item| i.kind == from && (from != Kind::POT_WATER || i.water());
-    let laid = n;
-    let mut lays = Vec::new();
-    for i in g.state.pack.items.iter().filter(mine) {
+    let (mut lays, mut laid) = (Vec::new(), Vec::new());
+    for i in g.state.pack.items.iter().filter(|i| is(i)) {
         let few = i.count.min(n);
         n -= few;
         if let Some(l) = i.letter.filter(|_| few > 0) {
+            laid.push(i.id);
             lays.push(if few == i.count {
                 format!("d{l}")
             } else {
@@ -229,11 +276,12 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
         }
     }
     let had: Vec<(u32, u32)> = g.state.pack.items.iter().map(|i| (i.id, i.count)).collect();
-    let mut empty = false;
+    let (mut empty, mut cursed) = (false, false);
     let mut judge = |t: &Tried<Made>| match &t.out {
         Ok(made) if made.count > 0 && !t.died() => Verdict::Worth(made.count.into()),
         Ok(made) => {
             empty |= made.empty;
+            cursed |= made.cursed;
             Verdict::Never
         }
         _ => Verdict::Never,
@@ -257,12 +305,21 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
         });
         set.better(&mut best, &mut judge).await;
         // A stack of one that came right is one scroll, and the whole pile lies there but once.
-        if best.as_ref().is_some_and(|(worth, _)| 2 * worth >= i64::from(laid)) {
+        if best.as_ref().is_some_and(|(worth, _)| *worth >= i64::from(enough)) {
             break;
         }
     }
     let Some((made, log)) = best.and_then(|(_, t)| Some((t.out.ok()?, t.log))) else {
-        tracing::info!(%from, %to, empty, "no copy made it");
+        tracing::info!(%to, ?lays, empty, cursed, "no copy made it");
+        // What a zap makes of a cursed one is cursed too.
+        if let ([one], true) = (&laid[..], cursed) {
+            let one = *one;
+            g.state.pack.learn(|i| {
+                if i.id == one {
+                    i.bless = Bless::Cursed;
+                }
+            });
+        }
         if empty {
             g.state.pack.learn(|i| {
                 if i.kind == Kind::WAN_POLYMORPH {
@@ -276,6 +333,9 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
     let same = g.replay(log[..made.steps].to_vec()).await?;
     if same {
         learn(g, &made.letters, |i| i.kind = to);
+    }
+    if to == Kind::SCR_CHARGING {
+        g.state.found.scribed = 0;
     }
     tracing::info!(%to, count = made.count, same, said = ?g.state.view.messages, text = %g.state.progress().summary, "another pile");
     Ok(true)
@@ -593,6 +653,8 @@ struct Made {
     steps: usize,
     /// The wand it counted on had nothing left.
     empty: bool,
+    /// It came out right, and was cursed as what it was made of.
+    cursed: bool,
 }
 
 fn learn(g: &mut Game, letters: &[char], tell: impl Fn(&mut Item)) {
@@ -656,7 +718,16 @@ async fn zapped(c: &mut Game, had: &[(u32, u32)], to: Kind) -> Result<Made, Halt
         .filter_map(|i| Some((i.letter?, more(i), i.kind)))
         .collect();
     for (l, count, kind) in new {
-        if kind == to || kind.is_unknown() && proves(c, l, to).await? {
+        // One that is cursed takes the charges out of the wand.
+        let right = if to == Kind::SCR_CHARGING && (kind == to || kind.is_unknown()) {
+            shape::read(c, l, wand).await?;
+            let said = |what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
+            made.cursed |= said("vibrates") || said("othing happens");
+            said(" glows ")
+        } else {
+            kind == to || kind.is_unknown() && proves(c, l, to).await?
+        };
+        if right {
             made.letters.push(l);
             made.count += count;
         }
