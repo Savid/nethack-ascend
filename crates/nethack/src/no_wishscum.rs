@@ -73,6 +73,15 @@ pub struct Notes {
     /// What lies about on the level it stands on, by the cell: a kind it can tell, or less the number of one that looks so.
     #[serde(skip)]
     pub things: BTreeMap<u16, i32>,
+    /// The potions and scrolls whose use copies found to be none, by their numbers.
+    #[serde(default)]
+    pub tried: BTreeSet<u32>,
+    /// The armor that a copy put on and could not take off again, or was no better for.
+    #[serde(default)]
+    pub unfit: BTreeSet<u32>,
+    /// When it last waited in vain for one near it to come.
+    #[serde(skip)]
+    pub waited: i64,
     /// How many turns the ground about each square was searched in vain, in the game and its copies.
     #[serde(skip)]
     pub searched: Vec<u8>,
@@ -140,7 +149,6 @@ impl Notes {
     pub fn lies(&mut self, place: Place, whole: bool, bare: &[Square], top: &[Run]) {
         if self.at != place {
             self.changes = None;
-            self.searched.clear();
         }
         if self.at != place || whole {
             self.things.clear();

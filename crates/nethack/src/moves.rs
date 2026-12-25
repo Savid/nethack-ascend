@@ -524,6 +524,10 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
         if g.state.lost_sword() {
             return Err(Stop::Lacks("its sword".to_owned()).into());
         }
+        // One that finds its gear has nothing to heal by, and fights on in copies.
+        if g.state.ruleset.finds_gear && !g.copy && g.state.hero.below(60) && g.state.pressed(1) {
+            return Err(Stop::Hurt.into());
+        }
         // It takes 4 to 7 steps to climb out of lava, and 12 to 15 turns to go under. Two of a Monk's lines, knocked in, fought on
         // where they stood until they were gone.
         // Zapped at itself, a wand of teleportation takes one turn. With all dry squares by it taken, by ghosts, a Monk had no step.
@@ -685,12 +689,17 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
                     g.keys("FjFjFj").await?;
                     continue;
                 }
-                let hp = g.state.floor();
-                // A thief that comes up goes first, which eight blows at another would not see.
-                let count = if g.state.foes().any(|m| m.steals() && !m.still) {
-                    1
+                let careful = g.state.ruleset.finds_gear && !g.copy;
+                let hp = if careful {
+                    6 * g.state.hero.hp_max / 10
                 } else {
-                    8
+                    g.state.floor()
+                };
+                // A thief that comes up goes first, which eight blows at another would not see.
+                let count = match g.state.foes().any(|m| m.steals() && !m.still) {
+                    true => 1,
+                    _ if careful => 2,
+                    _ => 8,
                 };
                 g.play(Request::Fight {
                     direction: dir,
@@ -979,7 +988,9 @@ pub async fn eat(g: &mut Game) -> Result<bool, Halt> {
     };
     let Some(l) = letter else {
         // A god that hears a hero weak with hunger feeds it.
-        let fed = weak && prayer_heard(&g.state);
+        // One that finds its gear asks in copies first.
+        let asks = g.copy || !g.state.ruleset.finds_gear;
+        let fed = weak && asks && prayer_heard(&g.state);
         if fed {
             g.keys(r"#pray\ry").await?;
         }
