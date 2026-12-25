@@ -172,6 +172,39 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// Makes a new human of a hero that starves, by a charge: whoever chooses that comes out of it fed, for 500 turns or more (`polyself.c`
+/// `newman`). With no food left heroes stood weak and in a faint for thousands of turns. Says whether it is fed.
+pub async fn renew(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 16;
+    let s = &g.state;
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges() || s.hero.hunger >= Hunger::Fainting;
+    let bound = g.copy || s.hero.polymorphed || s.view.prompt.is_some() || s.view.engulfed || s.pack.relics().amulet;
+    if bound || !spare || !s.chooses() || s.shifter().is_none() {
+        return Ok(false);
+    }
+    let set = g.copies(COPIES, "a new body", |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            become_a(c, "human").await
+        })
+    });
+    let judge = |t: &Tried<bool>| {
+        let h = &t.state.hero;
+        match t.out {
+            Ok(true) if !t.died() && !h.polymorphed && h.hunger < Hunger::Hungry => Verdict::Worth(h.hp_max.into()),
+            _ => Verdict::Never,
+        }
+    };
+    let Some(best) = set.best(judge).await else {
+        return Ok(false);
+    };
+    g.replay(best.log).await?;
+    g.state.found.ate = g.state.hero.turn;
+    tracing::info!(text = %g.state.progress().summary, "a new body with a full stomach");
+    Ok(true)
+}
+
 /// Brings out one that sleeps or waits within 8 squares the straight way (`polyself.c` `domindblast`), through any wall. A blast reaches a mind 1 time in 10, and one that is hurt
 /// waits no longer (`monmove.c` `m_move`), so copies send them out till it comes in sight. Says whether it did.
 pub async fn rouse(g: &mut Game, foe: Species) -> Result<bool, Halt> {

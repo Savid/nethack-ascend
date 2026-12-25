@@ -1231,7 +1231,7 @@ pub async fn beg(g: &mut Game) -> Result<bool, Halt> {
     tracing::info!(turn, hungry, doomed, heard = heard.is_some(), "a prayer");
     let Some(heard) = heard else {
         g.state.found.begged = turn;
-        return Ok(false);
+        return Ok(hungry && super::shape::renew(g).await?);
     };
     g.replay(heard.log).await?;
     if hungry {
