@@ -12,7 +12,7 @@ use crate::data::role::Race;
 use crate::data::{Class, Kind as K, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::kit::{AC, Phase};
-use crate::legs::stock::ASKS;
+use crate::legs::stock::asked;
 use crate::map::{Level, Terrain};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -148,6 +148,10 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
         keys: String,
         repeat: Option<Box<Typed>>,
     }
+    // Even an Escape uses the wish up.
+    if asked(s) {
+        return true;
+    }
     let new = to != s.hero.place && s.dungeon.level(to).is_none();
     let typed = serde_json::from_str::<Typed>(request)
         .ok()
@@ -176,7 +180,7 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
             item: Some(l),
             ..
         } => grants(l),
-        Command::Answer(text) => asks(ASKS) || asks("rink from the fountain") && text.starts_with('y'),
+        Command::Answer(text) => asks("rink from the fountain") && text.starts_with('y'),
         _ => false,
     };
     new || all.flat_map(|t| commands(s, &t.keys)).any(gambles)

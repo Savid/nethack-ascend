@@ -314,7 +314,8 @@ fn no_copy_fishes_where_it_may_not() {
             let mut g = Game::new(machine, Arc::new(Time::default()), state);
             block_on(g.play(Request::Look)).expect("a look");
             g.state.view.prompt = asked.then(|| "For what do you wish, assistant?".to_owned());
-            let fishes = n < 6 && !ruleset.wish_fishing;
+            // An Escape uses the wish up as well.
+            let fishes = n != 6 && !ruleset.wish_fishing;
             let typed = request.clone();
             let mut set = g.copies(3, "a test", move |_, c| {
                 let typed = typed.clone();

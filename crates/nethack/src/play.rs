@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use crate::guard::{self, Refusal};
+use crate::legs::stock::asked;
 use crate::machine::{Clock, Lost, Machine, Step};
 use crate::map::Dungeon;
 use crate::no_wishscum::past::Mark;
@@ -201,7 +202,8 @@ impl Game {
         let came = self.run(steps).await;
         // One that dies as it lands counts as any other that went: the hero cannot know what waits there.
         let fell = matches!(came, Err(Halt::Over(_))) && guard::left_first(&before, &request, &self.state);
-        if fell || guard::fishes(&before, &request, self.state.hero.place) {
+        // A wand it did not know may be the one that grants: the game itself is asked then, or nobody.
+        if fell || asked(&self.state) || guard::fishes(&before, &request, self.state.hero.place) {
             let new = fell || self.state.hero.place != before.hero.place;
             self.state = before;
             self.log.truncate(played);
