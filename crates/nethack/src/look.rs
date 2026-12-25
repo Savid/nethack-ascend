@@ -20,7 +20,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::push::letter;
-use crate::state::{Item, State};
+use crate::state::{Deed, Item, State};
 use crate::text::Conditions;
 
 /// The copies that go, and how often anew from what the last ones saw.
@@ -285,6 +285,12 @@ where
     // How long it waits for room for copies, less for fewer sets: the Wizard's Tower is looked for twice.
     let wait = Duration::from_millis(2500) * sets as u32;
     const WHY: &str = "a look for a level";
+    // From above Gehennom a scroll goes no deeper than the Valley (`teleport.c` `level_tele`). All copies of a Priestess who had wished
+    // for new potions up there looked for Vlad's Tower in it, for four minutes.
+    if !g.state.in_gehennom() && g.state.hero.did(Deed::Gehennom) {
+        let valley = g.state.dungeon.depth(Place::new(Branch::Gehennom, 1));
+        jump(g, valley).await?;
+    }
     let began = g.clock.now();
     let mut set = 0;
     while set < MOST.min(PARTS * sets) {
