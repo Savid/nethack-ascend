@@ -322,14 +322,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if scribe::supply(g).await? {
         return Ok(true);
     }
-    if g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 0 && !g.state.view.engulfed {
-        let (turn, from) = (g.state.hero.turn, g.state.depth());
-        let went = climb::by_potions(g).await;
-        let left = g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
-        tracing::info!(?went, from, turns = g.state.hero.turn - turn, left, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "up by a potion");
-        if went.is_ok() && g.state.depth() < from {
-            return Ok(true);
-        }
+    if climb::flees(&g.state) && lift(g).await? {
+        return Ok(true);
     }
     if lighten(g).await? {
         return Ok(true);
@@ -426,14 +420,32 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Err(Halt::Stopped(Stop::NoWay(_))) if !g.state.pressed(2) => search(g).await.map(|()| true),
         // Without hands it can do nothing else, and the next body begins elsewhere in their round.
         Err(Halt::Stopped(_)) if g.state.hero.form == Some(Form::Air) => {
+            if lift(g).await? {
+                return Ok(true);
+            }
             match beside(&g.state) {
                 Some(dir) => push::strike(g, dir, 2).await?,
                 None => g.play(Request::search(5)).await?,
             }
             Ok(true)
         }
-        Err(Halt::Stopped(_)) => Ok(false),
+        Err(Halt::Stopped(_)) => lift(g).await,
         went => went.map(|()| g.state.hero.turn > turn),
+    }
+}
+
+/// Goes up by one of the cursed potions it made, off a level that is hard to cross. Says whether it did.
+async fn lift(g: &mut Game) -> Result<bool, Halt> {
+    let left = |s: &State| s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
+    if left(&g.state) == 0 || g.state.view.engulfed {
+        return Ok(false);
+    }
+    let (turn, from) = (g.state.hero.turn, g.state.depth());
+    let went = climb::by_potion(g).await;
+    tracing::info!(?went, from, turns = g.state.hero.turn - turn, left = left(&g.state), foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "up by a potion");
+    match went {
+        Err(Halt::Stopped(_)) => Ok(false),
+        went => went.map(|()| g.state.depth() < from),
     }
 }
 

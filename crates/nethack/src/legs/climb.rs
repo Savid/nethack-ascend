@@ -36,11 +36,9 @@ pub fn lifts(i: &Item) -> bool {
     i.is(Kind::POT_GAIN_LEVEL, Bless::Cursed)
 }
 
-/// Goes up by the potions it holds, but for what it keeps.
-pub async fn by_potions(g: &mut Game) -> Result<(), Halt> {
-    let held = g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
-    let n = held.min(RISES).min((g.state.depth() - 1) as u32);
-    scout(g, COPIES, "rise", move |g, t| Box::pin(drink_up(g, t, n)))
+/// Goes up a level by a potion.
+pub async fn by_potion(g: &mut Game) -> Result<(), Halt> {
+    scout(g, COPIES, "rise", move |g, t| Box::pin(drink_up(g, t, 1)))
         .await
         .map(|_| ())
 }
@@ -63,7 +61,8 @@ pub async fn rise(g: &mut Game) -> Result<(), Halt> {
         held
     };
     let n = spare.min(left).min(RISES);
-    if n > 0 {
+    // One that finds its gear has few, and drinks them where a level is hard to cross.
+    if n > 0 && !g.state.ruleset.finds_gear {
         match scout(g, COPIES, "rise", move |g, t| Box::pin(drink_up(g, t, n))).await {
             // No copy rose: what is left is to walk.
             Err(Halt::Stopped(_)) => {}
@@ -120,7 +119,7 @@ async fn drink(g: &mut Game, n: u32, shift: usize) -> Result<(), Halt> {
 }
 
 /// Whether the hero had better leave this level by a potion than cross it: a demon lord's at once, another one hale.
-fn flees(s: &State) -> bool {
+pub fn flees(s: &State) -> bool {
     let crowd = s.foes_in(1).count();
     LORDS.iter().any(|l| s.around.nearest(*l, s.hero.at).is_some())
         || !s.hero.below(LOW) && (crowd > 2 || crowd > 0 && s.hero.below(60))

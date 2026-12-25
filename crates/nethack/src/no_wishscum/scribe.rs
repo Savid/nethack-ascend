@@ -19,7 +19,7 @@ use crate::text::Conditions;
 const PAPER: u32 = 5;
 const LEAST: u32 = 3;
 /// Sets of copies in vain, after which it goes on without.
-const VAIN: u8 = 5;
+const VAIN: u8 = 8;
 const SETS: usize = 3;
 const COPIES: usize = 64;
 
