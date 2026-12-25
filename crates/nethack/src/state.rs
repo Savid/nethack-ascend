@@ -25,7 +25,7 @@ use crate::geom::{Branch, Place, Spot, Square};
 use crate::guard::kept;
 use crate::guard::keys::{self, Aim, Command, Verb};
 use crate::kit::Goal;
-use crate::legs::{Hunt, Legs};
+use crate::legs::{Holder, Hunt, Legs};
 use crate::map::{Dungeon, Level, Terrain, TrapKind};
 use crate::no_wishscum::Notes;
 use crate::proto::seen::{Monster, Thing};
@@ -545,6 +545,22 @@ impl State {
                 Said::Wielded { what, by: Some(by) } if what.contains("Tsurugi of Muramasa") => {
                     self.legs.blade = Some(by)
                 }
+                // Changed, he has the Bell all the same, and leaves it where he falls.
+                Said::Turned(Some(was), Some(is))
+                    if self.ruleset.finds_gear && was == self.foe() && !self.reached.contains(&Goal::Bell) =>
+                {
+                    let at = self.around.nearest(is, self.hero.at);
+                    let at = at.map(|at| Spot { at, ..self.spot() });
+                    let at = at.or(self.sighting(was).map(|s| s.at)).unwrap_or(self.spot());
+                    self.legs.forget(Kind::BELL_OF_OPENING);
+                    self.legs.holders.push(Holder {
+                        relic: Kind::BELL_OF_OPENING,
+                        species: is,
+                        at,
+                        stolen: false,
+                        dead: false,
+                    });
+                }
                 Said::Rose(Some(species)) => self.moves_to(species, true, turn),
                 Said::Sank(Some(species)) => self.moves_to(species, false, turn),
                 Said::Scrolled(Some(Species::VLAD_THE_IMPALER)) => {
@@ -825,6 +841,8 @@ impl State {
         let fixed = match (branch, level) {
             (Branch::Quest, 1) => Some(format!("{code}-strt")),
             (Branch::Quest, 3) => Some(format!("{code}-loca")),
+            // It has five levels or six (`dungeon.lua`).
+            (Branch::Quest, 6) if self.ruleset.finds_gear => Some(format!("{code}-goal")),
             (Branch::Vlad, n) => Some(format!("tower{n}")),
             (Branch::Gehennom, 1) => Some("valley".to_owned()),
             (Branch::Planes, n @ 1..=5) => {
@@ -891,6 +909,12 @@ impl State {
 
     pub fn killed(&self, species: Species) -> Option<&Kill> {
         self.kills.iter().rev().find(|k| k.species == species)
+    }
+
+    /// Who has the Bell in the Quest: its nemesis, or what he was changed into.
+    pub fn foe(&self) -> Species {
+        let changed = self.legs.holder(Kind::BELL_OF_OPENING).filter(|h| !h.dead);
+        changed.map_or(self.hero.role.info().nemesis, |h| h.species)
     }
 
     /// Who has a relic by the game's rules until it is won from him.
