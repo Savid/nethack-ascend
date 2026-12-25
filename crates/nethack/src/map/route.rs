@@ -27,6 +27,8 @@ pub struct Way<'a> {
     pub shy: bool,
     /// It has a wand that fells trees. No pick-axe does.
     pub fells: bool,
+    /// It has no hands, and opens no door.
+    pub handless: bool,
     /// It searches for the doors and corridors still hidden.
     pub secrets: bool,
     /// It resists magic, so a level teleporter or a polymorph trap does nothing.
@@ -107,6 +109,7 @@ impl Way<'_> {
             Terrain::SecretDoor | Terrain::SecretCorridor if self.secrets => SEARCH,
             Terrain::Water | Terrain::Raised | Terrain::Lava if self.floats => PLAIN,
             Terrain::Water | Terrain::Raised if self.wet => SWIM,
+            Terrain::Door(Door::Closed | Door::Locked) if self.handless => return None,
             // Its keeper is paid for a shop's door, or kills for it.
             Terrain::Door(Door::Locked) if to.around().any(|(_, s)| level.shop(s)) => return None,
             Terrain::Door(Door::Locked) => LOCKED,

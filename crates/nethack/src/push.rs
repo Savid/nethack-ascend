@@ -10,11 +10,12 @@ use crate::look::toward;
 use crate::map::route::{Way, drowns, route};
 use crate::map::{Door, Terrain};
 use crate::moves::{beside, drink_letter, eat, heal, land, pick_up, put_away, take_out, tried_door};
+use crate::no_wishscum::shape;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::proto::request::WAIT;
-use crate::state::{Bless, Deed, Item, State, Worn};
+use crate::state::{Bless, Deed, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 /// Steps of one request with something near, and with nothing.
@@ -38,6 +39,9 @@ fn walk_keys(keys: String) -> Request {
 
 /// Sees to what stops any step: a question, an engulfer, a spinning head, HP, hunger. Says whether it took a move.
 pub async fn care(g: &mut Game, low: i32) -> Result<bool, Halt> {
+    if shape::asked(g).await? {
+        return Ok(true);
+    }
     let s = &g.state;
     if s.view.prompt.is_some() || s.view.status.is_none() || s.ruleset.finds_gear && !s.view.menu().is_empty() {
         g.keys(r"\e\e").await?;
@@ -152,8 +156,10 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     };
     // Through a crowd that leaves no way round it.
     let on = || toward(level, at, to, &Way { avoid: &held, ..cross }).or_else(|| toward(level, at, to, &cross));
+    // An elemental flies round whatever way is open sooner than it gets past anything.
+    let unsolid = s.hero.form == Some(Form::Air);
     let path = match (straight.or_else(digs).or_else(on), round) {
-        (Some(a), Some(b)) if idle > 1 || b.len() <= a.len() + ROUND => b,
+        (Some(a), Some(b)) if idle > 1 || unsolid || b.len() <= a.len() + ROUND => b,
         (Some(a), _) => a,
         (None, Some(b)) => b,
         // One that is blind has not seen the ground about it.

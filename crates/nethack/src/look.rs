@@ -163,7 +163,7 @@ pub async fn trap(g: &mut Game, kind: TrapKind, what: &str) -> Result<Square, Ha
             obtain(g, Wish::plain(Kind::SCR_GOLD_DETECTION)).await?;
         }
         let marks = |s: &State| s.pack.all().any(|i| gold(i) && i.cursed());
-        if !marks(&g.state) && !g.state.pack.holds(Kind::POT_CONFUSION) {
+        if !marks(&g.state) && g.state.dazes() == 0 {
             obtain(g, Wish::plain(Kind::POT_CONFUSION)).await?;
         }
         // Hers is not spent for want of a copy: two lines read their last on the Plane of Air, and stood on Fire's.
@@ -212,7 +212,7 @@ pub async fn trap(g: &mut Game, kind: TrapKind, what: &str) -> Result<Square, Ha
 pub fn reads(s: &State) -> bool {
     let gold = |i: &Item| i.kind == Kind::SCR_GOLD_DETECTION;
     let cursed = |i: &Item| gold(i) && i.cursed();
-    s.pack.all().any(cursed) || s.pack.all().any(gold) && s.pack.holds(Kind::POT_CONFUSION)
+    s.pack.all().any(cursed) || s.pack.all().any(gold) && s.dazes() > 0
 }
 
 /// Finds the vibrating square with nothing to read: copies step on every square that may be it, each on its own share of them.
@@ -615,6 +615,19 @@ fn draws(index: usize) -> impl FnMut(usize) -> usize + Send {
     }
 }
 
+impl State {
+    /// How often it can confuse itself: by its potions, or in a monster's body by scrolls of confuse monster (`read.c`).
+    pub fn dazes(&self) -> u32 {
+        let monster = self.ruleset.finds_gear && self.hero.form.is_some();
+        let scrolls = if monster {
+            self.pack.count(Kind::SCR_CONFUSE_MONSTER)
+        } else {
+            0
+        };
+        self.pack.count(Kind::POT_CONFUSION) + scrolls
+    }
+}
+
 /// Reads a scroll of gold detection for the traps of this level, portals and the vibrating square among them, and answers their
 /// squares. A cursed one marks each with gold, trapped doors and chests too, and tells none from another. Any other wants the
 /// hero confused, so a potion goes before it; then the level holds each trap for what it is.
@@ -625,8 +638,14 @@ pub async fn find_traps(g: &mut Game) -> Result<Vec<Square>, Halt> {
     let cursed = g.state.pack.letter(scroll).is_some_and(Item::cursed);
     let mut drink = String::new();
     if !cursed && !g.state.hero.is(Conditions::CONFUSED) {
-        let potion = at_hand(g, Kind::POT_CONFUSION).await?;
-        drink = format!(r"q{}\e", potion.ok_or_else(|| lacks(Kind::POT_CONFUSION))?);
+        drink = match at_hand(g, Kind::POT_CONFUSION).await? {
+            Some(l) => format!(r"q{l}\e"),
+            None if g.state.dazes() > 0 => {
+                let l = letter(&g.state, |i| i.kind == Kind::SCR_CONFUSE_MONSTER);
+                l.map(|l| format!(r"r{l}\e")).unwrap_or_default()
+            }
+            None => return Err(lacks(Kind::POT_CONFUSION).into()),
+        };
     }
     // The horn does nothing one time in five.
     let horn = letter(&g.state, |i| i.kind == Kind::UNICORN_HORN && !i.cursed());

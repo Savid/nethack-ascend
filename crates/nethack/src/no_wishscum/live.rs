@@ -7,6 +7,7 @@ use super::{Been, brawl, castle, delve, flee, loot, past, quest, shape, shots, w
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Race;
 use crate::data::{Class, Kind, Slot, Species};
+use crate::dice;
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
@@ -411,7 +412,10 @@ impl State {
 
 /// Gives a copy dice of its own.
 pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
-    if i > 0 {
+    let i = i + 13 * usize::from(c.state.course.dice % 64);
+    if i > 0 && c.state.fidgets() && c.state.scrawl(i).is_none() {
+        dice::fidget(c, i).await?;
+    } else if i > 0 {
         c.play(c.state.shifted(i, r"\e")).await?;
     }
     Ok(())
@@ -807,6 +811,8 @@ pub async fn search(g: &mut Game) -> Result<(), Halt> {
         .hero
         .is(Conditions(Conditions::BLIND.0 | Conditions::CONFUSED.0))
         && !g.state.pressed(2);
+    // On the way up copies read it (`past.rs`), one for every level.
+    let reads = reads && !g.state.pack.relics().amulet;
     let map = g.state.pack.find(map).and_then(|i| i.letter);
     if let Some(l) = map.filter(|_| reads && g.state.level().is_some_and(|l| l.way(false).is_none())) {
         return g.keys(format!("r{l}")).await;
