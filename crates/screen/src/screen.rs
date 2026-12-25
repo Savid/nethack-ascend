@@ -324,6 +324,11 @@ impl View {
         if self.asking && !self.msg.is_empty() {
             return None;
         }
+        // In rock an invisible hero that has a monster's body shows as nothing at all, and an `@` near it is somebody else.
+        let changed = self.rows[ROWS - 2..].iter().any(|r| r.contains(" HD:"));
+        if changed && cursor.on_map() {
+            return Some(cursor);
+        }
         let distance = |p: Pos| p.y.abs_diff(cursor.y) as u32 + p.x.abs_diff(cursor.x) as u32;
         (0..MAP_SQUARES)
             .map(Pos::from_index)
@@ -1200,6 +1205,15 @@ mod tests {
         let blank = testkit::view(&scr("", &[]), 0, 0);
         assert_eq!(blank.hero, None);
         assert_eq!(blank.phase(), Phase::Unknown);
+    }
+
+    #[test]
+    fn an_unseen_xorn_in_rock_is_where_the_cursor_is() {
+        let status = STATUS2.replace("Xp:", "HD:");
+        let lines = screen("", &[" ---- ", " |..@| ", " ---- "], STATUS1, &status);
+        let v = testkit::view(&lines, 3, 20);
+        assert_eq!(v.hero, Some(Pos::new(3, 20)));
+        assert_eq!(v.phase(), Phase::Play);
     }
 
     #[test]

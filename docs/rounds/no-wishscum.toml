@@ -92,10 +92,18 @@ date = 2026-12-25
 short = "back up for the Bell"
 changed = """After the wand a hero jumps back up for the Bell, with a ring of polymorph control made of a junk ring. Heroes go past Medusa from \
 level 10, and run no more up and down one staircase."""
-heroes = 11
-reached = [8, 5, 8, 2, 2, 1, 1, 0]
+heroes = 20
+reached = [17, 13, 17, 10, 10, 4, 2, 0]
 playing = true
-stopped = "Two Tourists stood still for good over a credit card."
+stopped = "Standing still, mostly at the Castle. A Knight took the wand, went back up and had the Bell, the first to do so."
+
+[[version]]
+name = "e5e9618"
+date = 2026-12-25
+short = "straight down to the Castle"
+changed = """A hero with a pick-axe and something to open the Castle goes straight down from the 12th floor. A Wizard breaks the bridge by a \
+spell. Ten more classes know their way through the Quest, and nobody stands still over a credit card."""
+playing = true
 
 [[stretch]]
 name = "Medusa to the wand"
@@ -131,3 +139,10 @@ says = "The ritual"
 before = "0/10"
 now = "9/9"
 version = "4351305"
+
+[[stretch]]
+name = "Bell, ten more classes"
+says = "The Quest and back out with the Bell, as one of the ten other classes with the wand's wishes"
+before = "7/22"
+now = "14/30"
+version = "e5e9618"
