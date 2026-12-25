@@ -278,12 +278,19 @@ impl State {
     /// Whether the hero may be restored to as it is.
     pub fn fit(&self) -> bool {
         let h = &self.hero;
-        // On the way up it is mostly in a body that has few to begin with.
-        let hale = if self.ruleset.finds_gear && self.pack.relics().amulet {
-            // In a crowd the same deaths come again.
+        // Beaten out of another body it has its own HP back: none was ever kept as a xorn, whose 40 HP are less than half of its own, and
+        // a Monk began the Valley again each time.
+        let most = if h.form.is_some() {
+            h.hp_max
+        } else {
+            h.hp_max.max(self.course.strongest)
+        };
+        // On the way up it is mostly in a body that has few to begin with. In a crowd the same deaths come again.
+        let climbs = self.ruleset.finds_gear && self.pack.relics().amulet;
+        let hale = if climbs {
             3 * h.hp >= h.hp_max && !self.pressed(3)
         } else {
-            2 * h.hp >= h.hp_max.max(self.course.strongest)
+            2 * h.hp >= most
         };
         let feeds = h.hunger < Hunger::Hungry || self.feeds();
         // One that lives on what a god feeds it starves once that god is angry.

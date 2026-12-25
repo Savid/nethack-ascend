@@ -239,6 +239,8 @@ pub enum Said {
     HardWall,
     /// The wand is empty, or the thing does nothing.
     NothingHappens,
+    /// A scroll of charging gave the wand of polymorph its charges.
+    Recharged,
     ThinAir,
     DoorLocked,
     DoorOpened,
@@ -309,6 +311,7 @@ const WORDS: &[(&str, Said)] = &[
     ("glows then fades", Said::HardWall),
     ("The tree shudders but is unharmed", Said::HardWall),
     ("Nothing happens", Said::NothingHappens),
+    ("Your wand of polymorph glows", Said::Recharged),
     ("You attack thin air", Said::ThinAir),
     ("This door is locked", Said::DoorLocked),
     ("The door opens", Said::DoorOpened),

@@ -1,15 +1,17 @@
 //! The way back up past Medusa's level, for one that took the Castle before the Quest: by a scroll of teleportation that is cursed, or read
-//! in confusion. That takes it to any level down to a little below where it stands (`teleport.c` `random_teleport_level`), and copies read
-//! it for one that takes it near the Quest's portal. They tell of levels it has been on alone: where none comes to such a one, the game
-//! itself reads, and goes above hers three times in five.
+//! in confusion, which a scroll of confuse monster brings on whoever reads it in a monster's body (`read.c`). That takes it to any level
+//! down to a little below where it stands (`teleport.c` `random_teleport_level`), and copies read it for one that takes it near the
+//! Quest's portal. They tell of levels it has been on alone: where none comes to such a one, the game itself reads, and goes above hers
+//! three times in five.
 
 use super::live::shifted;
+use super::{ink, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::geom::Branch;
 use crate::kit::Goal;
 use crate::play::{Game, Halt};
-use crate::state::{Bless, State};
+use crate::state::{Bless, Form, State};
 use crate::text::Conditions;
 
 const SETS: usize = 3;
@@ -31,17 +33,67 @@ impl State {
         self.pack.find(jumps).and_then(|i| i.letter)
     }
 
+    /// The scroll that confuses it in another body, and the plain one that it reads then.
+    fn pair(&self) -> Option<[char; 2]> {
+        let letter = |kind| self.pack.find(|i| i.kind == kind).and_then(|i| i.letter);
+        Some([letter(Kind::SCR_CONFUSE_MONSTER)?, letter(Kind::SCR_TELEPORTATION)?])
+    }
+
+    /// Whether it holds what takes it up.
+    pub fn bears_up(&self) -> bool {
+        let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 0;
+        cursed || self.pair().is_some()
+    }
+
+    /// The scroll of the pair that it lacks and can write.
+    fn unwritten(&self) -> Option<Kind> {
+        // The dearer first: where the ink does not do for that, the other is of no use.
+        let kinds = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER];
+        let lacks = || kinds.into_iter().filter(|k| !self.pack.holds(*k));
+        let next = lacks().next()?;
+        (self.blanks() as usize >= lacks().count() && self.writes(next)).then_some(next)
+    }
+
     /// Whether it goes up again now: once the wand has granted all it does.
     pub fn jumps(&self) -> bool {
-        self.strands() && self.grown_up() && self.jumper().is_some()
+        let body = self.hero.form.is_some_and(Form::hands) || self.hero.form.is_none() && self.shifter().is_some();
+        let pair = body && (self.pair().is_some() || self.unwritten().is_some());
+        self.strands() && self.grown_up() && (self.jumper().is_some() || pair)
     }
+}
+
+/// Writes what it lacks of the two scrolls that take it up together. Says whether it wrote one.
+pub async fn write(g: &mut Game) -> Result<bool, Halt> {
+    match g.state.unwritten() {
+        Some(kind) if g.state.strands() && g.state.jumper().is_none() => ink::write(g, kind).await,
+        _ => Ok(false),
+    }
+}
+
+/// Reads one of them, and goes where it wants to if it has the say: a Rogue who had learned that by what he ate read four in vain.
+async fn read(g: &mut Game, l: char, portal: Option<u8>) -> Result<(), Halt> {
+    /// Above Medusa's level in every game, and no higher than the Quest's portal ever is (`dungeon.lua`).
+    const ABOVE: u8 = 11;
+    g.keys(format!("r{l}")).await?;
+    g.answer("To what level", format!(r"{}\r", portal.unwrap_or(ABOVE)))
+        .await
+        .map(|_| ())
 }
 
 /// Jumps, and stays where that takes it. Says whether it read.
 pub async fn up(g: &mut Game) -> Result<bool, Halt> {
     let blind = g.state.hero.is(Conditions::BLIND);
-    let Some(l) = g.state.jumper().filter(|_| g.state.jumps() && !blind) else {
+    if blind || !g.state.jumps() {
         return Ok(false);
+    }
+    if write(g).await? {
+        return Ok(true);
+    }
+    let reads = match (g.state.jumper(), g.state.pair()) {
+        (Some(l), _) => vec![l],
+        (None, Some(_)) if g.state.hero.form.is_none() => return shape::turn(g, Form::Lich).await,
+        (None, Some(pair)) => pair.to_vec(),
+        (None, None) => return Ok(false),
     };
     let portal = g.state.dungeon.way_into(Branch::Quest).map(|(from, _)| from.level);
     let from = g.state.hero.place;
@@ -59,24 +111,30 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
     };
     let mut best = None;
     for n in 0..if portal.is_some() { SETS } else { 0 } {
+        let reads = reads.clone();
         let set = g.copies_from(n * COPIES, COPIES, "a jump", move |i, c| {
+            let reads = reads.clone();
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
-                c.keys(format!("r{l}")).await
+                for l in reads {
+                    read(c, l, portal).await?;
+                }
+                Ok(())
             })
         });
         if set.better(&mut best, judge).await {
             break;
         }
     }
-    let read = best.is_some();
+    let told = best.is_some();
     match best {
         Some((_, best)) => {
             g.replay(best.log).await?;
         }
-        None => g.keys(format!("r{l}")).await?,
+        // Once confused it has a scroll that takes it up by itself.
+        None => read(g, reads[0], portal).await?,
     }
-    tracing::info!(read, ?portal, from = from.level, to = g.state.hero.place.level, text = %g.state.progress().summary, said = ?g.state.view.messages, "a jump past Medusa's level");
+    tracing::info!(told, ?portal, from = from.level, to = g.state.hero.place.level, text = %g.state.progress().summary, said = ?g.state.view.messages, "a jump past Medusa's level");
     Ok(true)
 }

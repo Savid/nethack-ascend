@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use nethack::data::Kind;
 use nethack::geom::{Branch, CELLS, COLS, Place, Square};
-use screen::glyphs::{BLIND, Base, Shade, is_item, is_monster, is_warning};
+use screen::glyphs::{BLIND, Base, HALLU, Shade, is_item, is_monster, is_warning};
 use screen::screen::View;
 use screen::types::Pos;
 use serde::{Deserialize, Serialize};
@@ -235,6 +235,9 @@ impl Ground {
     pub fn observe(&mut self, view: &View, news: &mut News) {
         let planes = self.place.branch == Branch::Planes;
         let blind = view.cond.contains(BLIND);
+        // One that hallucinates sees no thing, trap or monster as it is, but the ground: an arch-lich that saw none of the lava about
+        // it dug down beside it, and burned, 17 times out of 17.
+        let dazed = view.cond.contains(HALLU);
         let hero = view.hero;
         let mut boulders = Vec::new();
         for i in 0..CELLS {
@@ -245,14 +248,14 @@ impl Ground {
             let p = shown(s);
             let cell = view.grid.cell(p);
             let ch = cell.ch;
-            if ch == ' ' && !planes {
+            if ch == ' ' && !planes && !dazed {
                 // Nothing is there now of what lay here, but for what blind hands find.
                 if !self.traps.is_empty() || !self.boulders.is_empty() {
                     self.lift(news, s);
                 }
                 continue;
             }
-            if Some(p) == hero {
+            if Some(p) == hero || dazed && !matches!(ch, '.' | '#' | '|' | '-' | '}' | '{' | '<' | '>') {
                 continue;
             }
             let shade = view.shade(p);
@@ -381,6 +384,9 @@ impl Ground {
             }
         }
         // A blind hero feels only what is beside it, and one that hallucinates sees no thing as it is.
+        if dazed {
+            return;
+        }
         let old: Vec<Square> = self.boulders.clone();
         for b in old.iter().filter(|b| !boulders.contains(b)) {
             let ch = view.ch(shown(*b));

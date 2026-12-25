@@ -3,7 +3,7 @@
 
 use super::live::shifted;
 use crate::copies::{Tried, Verdict};
-use crate::data::Kind;
+use crate::data::{Kind, Species};
 use crate::play::{Game, Halt};
 use crate::state::{Form, Item, State};
 use crate::text::Conditions;
@@ -30,7 +30,7 @@ impl State {
         let s = self;
         let hands = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
         let sees = !s.hero.is(Conditions(Conditions::ASTRAY.0 | Conditions::BLIND.0));
-        let inked = s.found.dry.is_none_or(|dry| costs(kind) < dry);
+        let inked = s.found.dry.is_none_or(|dry| costs(kind) < dry) && !s.found.unwritten.contains(&kind);
         let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER)?.letter?;
         let paper = s.pack.items.iter().filter(|i| i.blank()).min_by_key(|i| i.cursed())?;
         (hands && sees && inked).then_some((pen, paper.letter?))
@@ -80,7 +80,12 @@ pub async fn write(g: &mut Game, kind: Kind) -> Result<bool, Halt> {
         }
     }
     let Some(best) = best else {
-        g.state.found.dry = Some(costs(kind));
+        // With bad Luck one that nobody has read is written 1 time in 570, whatever the ink.
+        if said.iter().any(|m| m.contains("dry") || m.contains("dries out")) {
+            g.state.found.dry = Some(costs(kind));
+        } else {
+            g.state.found.unwritten.push(kind);
+        }
         tracing::info!(%kind, ?said, "no copy wrote the scroll");
         return Ok(false);
     };
@@ -88,6 +93,35 @@ pub async fn write(g: &mut Game, kind: Kind) -> Result<bool, Halt> {
     g.replay(best.log).await?;
     learn(g, letter, kind);
     tracing::info!(%kind, copy = best.index, blanks = g.state.blanks(), said = ?g.state.view.messages, "wrote a scroll");
+    Ok(true)
+}
+
+/// Reads the minotaurs out of the world, by a scroll of genocide that it holds or writes: they ended one line in three between the Castle
+/// and Vlad. A blessed one takes the giants with them. Says whether it read.
+pub async fn purge(g: &mut Game) -> Result<bool, Halt> {
+    let scroll = |s: &State| {
+        s.pack
+            .find(|i| i.kind == Kind::SCR_GENOCIDE && !i.cursed())
+            .and_then(|i| i.letter)
+    };
+    if g.copy || g.state.hero.genocided.contains(&Species::MINOTAUR) || g.state.view.prompt.is_some() {
+        return Ok(false);
+    }
+    if scroll(&g.state).is_none() {
+        write(g, Kind::SCR_GENOCIDE).await?;
+    }
+    let Some(l) = scroll(&g.state).filter(|_| !g.state.hero.is(Conditions(Conditions::ASTRAY.0 | Conditions::BLIND.0)))
+    else {
+        return Ok(false);
+    };
+    g.keys(format!("r{l}")).await?;
+    if !g.answer("class of monsters", r"H\r").await? {
+        g.answer("type of monster", r"minotaur\r").await?;
+    }
+    if g.state.view.prompt.is_some() {
+        g.keys(r"\e").await?;
+    }
+    tracing::info!(said = ?g.state.view.messages, gone = ?g.state.hero.genocided, "read a scroll of genocide");
     Ok(true)
 }
 

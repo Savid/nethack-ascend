@@ -127,6 +127,9 @@ pub struct Notes {
     /// What the scroll takes that its marker had no ink left for.
     #[serde(default)]
     pub dry: Option<u8>,
+    /// The scrolls that no copy could write, though the ink did for them.
+    #[serde(default)]
+    pub unwritten: Vec<Kind>,
     /// Its wand of wishing grants no more.
     #[serde(default)]
     pub spent: bool,
@@ -345,7 +348,7 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked() && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) && !s.writes(Kind::SCR_MAGIC_MAPPING) => MAPS,
         _ if s.invoked() => CHARGES,
         _ if !s.found.charged && !last && !s.charges() => {
-            if s.blanks() > 2 && !s.pack.holds(Kind::MAGIC_MARKER) {
+            if s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER) {
                 PEN
             } else {
                 CHARGES
@@ -354,7 +357,7 @@ pub fn wish(s: &State) -> Option<Wish> {
         // The wand alone is a body at once, for a hero with soldiers about it, and may make the ring that chooses one.
         _ if !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
         // The Quest's Bell is still to be had, above Medusa's level.
-        _ if s.strands() && s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) == 0 => JUMPS,
+        _ if s.strands() && !s.bears_up() => JUMPS,
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
         // With it and a charge, heroes brought the Bell back in 28 of 58 games, and without in 2 of 51.
         _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
