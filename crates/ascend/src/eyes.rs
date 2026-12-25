@@ -577,6 +577,10 @@ impl Eyes {
             held,
             struck: self.now.hp < before.hp,
             blanks: &late.blanks,
+            calm: late
+                .messages
+                .iter()
+                .any(|m| m.contains("friendlier") || m.contains("more amiable")),
             anger: late.messages.iter().any(|m| ANGER.iter().any(|w| m.contains(w))),
             gods: &self.hero.gods,
         };

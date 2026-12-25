@@ -14,7 +14,7 @@ fn costs(kind: Kind) -> u8 {
         Kind::SCR_MAGIC_MAPPING | Kind::SCR_GOLD_DETECTION | Kind::SCR_FIRE => 8,
         Kind::SCR_CONFUSE_MONSTER => 12,
         Kind::SCR_CHARGING | Kind::SCR_REMOVE_CURSE => 16,
-        Kind::SCR_TELEPORTATION => 20,
+        Kind::SCR_TELEPORTATION | Kind::SCR_TAMING => 20,
         _ => 30,
     }
 }

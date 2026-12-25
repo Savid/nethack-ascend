@@ -19,7 +19,7 @@ use nethack::proto::{Request, Row, View};
 use nethack::race::Race;
 use nethack::race::watch::Course;
 use nethack::rules::*;
-use nethack::ruleset::{ANY, ONE_LIFE, Ruleset};
+use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
 use nethack::state::{Alignment, Artifact, Bless, Item, Prop, Relics, State, Tries, Worn};
 use nethack::text::{Conditions, Hunger};
 use proptest::prelude::*;
@@ -768,6 +768,60 @@ fn a_seat_waits_for_its_fork_ahead() {
         let mut run = run.clone();
         end(run.games.get_mut(&GameId(2)).expect("the fork"));
         assert_eq!(race.moves(&run).len(), 1);
+    }
+}
+
+/// A Knight with 3 of Intelligence went on from a save beside a mind flayer, and 25,900 of her lines died there within a second each. A save
+/// that lines live on from for a while is not given up so.
+#[test]
+fn a_save_where_lines_die_at_once_is_left() {
+    let stood = |xl, turn| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, xl, turn);
+        s.hero.place = Place::new(Branch::Doom, 8);
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let point = |s: &State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    let (early, mut late) = (stood(8, 4000), stood(13, 9000));
+    late.reached.extend([Goal::Xl, Goal::Bell, Goal::Wand, Goal::Castle]);
+    let race = race(&NO_WISHSCUM);
+    for (lasts, leaves) in [(1, true), (60, false)] {
+        let mut run = Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games: BTreeMap::new(),
+            points: BTreeMap::from([(PointId(1), point(&early)), (PointId(2), point(&late))]),
+        };
+        let mut from = Vec::new();
+        for n in 1..=20 {
+            let mut line = game(late.clone(), 1, 1);
+            line.origin = Origin::Restored {
+                point: PointId(2),
+                after: None,
+            };
+            line.born = run.now;
+            run.now += Duration::from_secs(lasts);
+            line.ended = Some(run.now);
+            line.end = Some(End::Died("killed by brainlessness".to_owned()));
+            line.stage = Stage::Ended;
+            run.games.insert(GameId(n), line);
+            from.push(race.restore(&run, GameId(n)).expect("a save").point);
+        }
+        assert_eq!(from[0], PointId(2));
+        assert_eq!(from[19] == PointId(1), leaves, "{lasts} s each: {from:?}");
     }
 }
 

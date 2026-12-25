@@ -93,6 +93,13 @@ impl State {
             && self.hero.hunger < Hunger::Weak
     }
 
+    /// Whether it gets its own HP back first, for the way to the Amulet: they are what is left when a body gives out, and come back in its own
+    /// alone. One went among the priests with 49 HP as a xorn and 6 of its 129 under them.
+    pub fn recovers(&self) -> bool {
+        let bound = self.invoked() && !self.pack.relics().amulet;
+        bound && self.hero.form.is_none() && self.hero.below(85) && !self.pressed(3)
+    }
+
     /// Whether it goes through rock, where few come after it: it leaves what stands beside it and fights nothing.
     pub fn burrows(&self) -> bool {
         self.hero.form == Some(Form::Xorn)
@@ -157,14 +164,39 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     if due { turn(g, Form::Lich).await } else { Ok(false) }
 }
 
+/// Makes it fast for good by a wand of speed monster, which lasts in every body. Says whether it zapped.
+pub async fn quicken(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let hands = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
+    let wand = |i: &Item| i.kind == Kind::WAN_SPEED_MONSTER && !i.name.contains("unpaid");
+    let due = !s.found.fast && hands && !s.pressed(3);
+    let Some(l) = s.pack.find(wand).filter(|_| due).and_then(|i| i.letter) else {
+        return Ok(false);
+    };
+    g.state.found.fast = true;
+    g.keys(format!("z{l}.")).await?;
+    tracing::info!(said = ?g.state.view.messages, "fast for good");
+    Ok(true)
+}
+
 /// Turns it into `form`, where it has the means and is not in it. It is to be asked for again whenever the body is due: each lasts till
 /// its HP are gone. What sickens or slimes the hero is cured first, by a body that ends it. Says whether it changed.
 pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let s = &g.state;
+    if s.hero.form == Some(form) && !s.hero.is(ILL) {
+        return Ok(false);
+    }
+    remake(g, form).await
+}
+
+/// Turns it into `form` as [`turn`] does, though it is in one already: the new one is whole, where the HP of the old come back one in twenty
+/// turns.
+pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
+    let s = &g.state;
     let ill = s.hero.is(ILL);
     // Nothing can hold an elemental inside of it.
     let shut = s.view.engulfed && form != Form::Air;
-    let bound = !ill && (s.hero.form == Some(form) || shut) || s.view.prompt.is_some();
+    let bound = !ill && shut || s.view.prompt.is_some();
     let hands = s.hero.form.is_none_or(Form::hands);
     // Where lava parts it from the only stairs it is wings or nothing: an Archeologist kept his last charge for Vlad, and stood before a
     // river of it for six minutes.
@@ -837,7 +869,9 @@ pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
 /// Charges the wand of a letter. One that glows blue for a moment is as full as it can be, one that glows briefly is not (`read.c`
 /// `recharge`), and copies read first for the former. Where none glows, the scroll is cursed: it was written on such paper.
 pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
-    const COPIES: usize = 192;
+    const COPIES: usize = 64;
+    /// One scroll in forty that is not blessed fills such a wand.
+    const SETS: usize = 4;
     /// What a wand of polymorph or of digging holds then.
     const FULL: i16 = 8;
     if g.state.charger().is_none() {
@@ -855,14 +889,20 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
         _ => Verdict::Never,
     };
     let left = g.state.pack.letter(wand).map_or(0, |i| i.spe);
-    let set = g.copies(COPIES, "a charge", move |i, c| {
-        Box::pin(async move {
-            c.copy = true;
-            shifted(c, i).await?;
-            read(c, l, wand).await
-        })
-    });
-    let Some(best) = set.best(judge).await else {
+    let mut best = None;
+    for n in 0..SETS {
+        let set = g.copies_from(n * COPIES, COPIES, "a charge", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                read(c, l, wand).await
+            })
+        });
+        if set.better(&mut best, judge).await {
+            break;
+        }
+    }
+    let Some((_, best)) = best else {
         g.state.pack.learn(|i| {
             if i.letter == Some(l) {
                 i.bless = Bless::Cursed;
@@ -871,7 +911,7 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
         return Ok(());
     };
     // A charge or two are worth no scroll while the wand has some.
-    if left > 0 && !said(&best.state, "for a moment") {
+    if left > 1 && !said(&best.state, "for a moment") {
         return Ok(());
     }
     g.replay(best.log).await?;

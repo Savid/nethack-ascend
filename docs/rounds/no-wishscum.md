@@ -9,7 +9,7 @@ Copies are allowed, but not for fishing for wishes: the hero has to live off wha
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
-<img src="charts/no-wishscum-light.svg" width="100%" alt="22 of 25 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 19 of 28, so far.">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="22 of 25 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 23 of 32, so far. Version 16: 10 of 16, so far. Version 17: 6 of 9, so far. Version 18: 5 of 9, so far.">
 </picture>
 
 ## The versions
@@ -33,6 +33,8 @@ Copies are allowed, but not for fishing for wishes: the hero has to live off wha
 | 15 | [5489cba](https://github.com/Savid/nethack-ascend/commit/5489cba) | A line that stands at a wall goes back to an early save for what the wall asks for, on other dice and through other levels. The minotaurs are written out of the world first, and candles that a flame lit are put out. | playing now |
 | 16 | [9c86f67](https://github.com/Savid/nethack-ascend/commit/9c86f67) | A hero swallows its Quest's nemesis whole as a purple worm, comes out of the Quest through the walls, and is through the Castle within seconds on its way back down with the Bell. In the mazes below fewer stand still, and a line that begins again has dice of its own. | playing now |
 | 17 | [567a7b0](https://github.com/Savid/nethack-ascend/commit/567a7b0) | A tengu says where a scroll of teleportation takes it: a hero in that body leaps past the mazes, from Vlad's Tower to the Wizard's. A copy that falls to another level plays no more, as what it saw there was written on the map of the level above. Whoever holds the Candelabrum makes no trip back. | playing now |
+| 18 | [2916626](https://github.com/Savid/nethack-ascend/commit/2916626) | The ritual is tried by copies first, which tell what is cursed, and the hero lifts it. The Wizard is swallowed, and what he stole is taken up again. Candles that burn are put out on the way, and the level of the Quest's portal is read in the game's own overview. | playing now |
+| 19 | [d75a676](https://github.com/Savid/nethack-ascend/commit/d75a676) | Heroes write maps for the mazes of Gehennom, and copies read one on every level. With the Bell they are back in the Valley within a minute, and copies swallow the Quest's nemesis wherever they meet him. | playing now |
 
 ## How far they got
 
@@ -53,7 +55,10 @@ How many heroes got to each place, from the first to the last.
 | 11 | 27 | 25 | 14 | 24 | 24 | 24 | 13 | 3 | 9 | 1 | 0 |
 | 12 | 18 | 17 | 11 | 17 | 14 | 14 | 8 | 2 | 3 | 0 | 0 |
 | 13 | 25 | 25 | 16 | 25 | 22 | 22 | 15 | 9 | 7 | 2 | 0 |
-| 15 | 28 | 28 | 22 | 26 | 20 | 19 | 16 | 12 | 8 | 1 | 0 |
+| 15 | 32 | 32 | 26 | 30 | 24 | 23 | 20 | 16 | 12 | 2 | 0 |
+| 16 | 16 | 16 | 12 | 15 | 10 | 10 | 7 | 4 | 3 | 0 | 0 |
+| 17 | 9 | 8 | 6 | 8 | 6 | 6 | 5 | 4 | 4 | 3 | 0 |
+| 18 | 9 | 9 | 5 | 8 | 5 | 5 | 4 | 3 | 2 | 0 | 0 |
 
 ## Practice on the later parts
 
