@@ -144,6 +144,12 @@ impl State {
         self.pack.find(horn)?.letter
     }
 
+    /// Whether a cursed weapon sticks to its hand, which can then hold no pick-axe.
+    pub fn clings(&self) -> bool {
+        let sticks = |i: &Item| i.cursed() && !i.kind.digs();
+        self.pack.wielded().is_some_and(sticks)
+    }
+
     /// The letter of a wand of digging, which opens rock and walls and fells trees. No pick-axe does that.
     pub fn digger(&self) -> Option<char> {
         self.pack.find(|i| i.kind == Kind::WAN_DIGGING && i.spe > 0)?.letter
@@ -237,13 +243,13 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         let level = g.state.level().ok_or_else(|| Stop::NoWay(what.to_owned()))?;
         let at = g.state.hero.at;
         let pick = g.state.pack.find(|i| i.kind.digs()).and_then(|i| i.letter);
-        let bagged = pick.is_none() && g.state.pack.all().any(|i| i.kind.digs());
+        let pick = pick.filter(|_| !g.state.clings());
+        let bagged = pick.is_none() && !g.state.clings() && g.state.pack.all().any(|i| i.kind.digs());
         // Not a wand in the Quest, where the guard refuses its zap at a wall: two walks, to Neferet and to the Dark One,
         // stood at "the Quest's walls do not dig" for 112 and 138 s.
         let digger = g.state.digger();
         // Nor its last charges where it holds a pick.
-        let clings = g.state.pack.wielded().is_some_and(|i| i.cursed() && !i.kind.digs());
-        let picks = (pick.is_some() || bagged && g.state.pack.free_hand()) && !clings;
+        let picks = pick.is_some() || bagged && g.state.pack.free_hand();
         let spare = !picks || g.state.pack.charges(Kind::WAN_DIGGING) > KEPT;
         let wand = digger.filter(|_| spare && !g.state.in_branch(Branch::Quest));
         let by = |way: Way| route(level, at, to, &way);

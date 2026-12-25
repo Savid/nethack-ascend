@@ -207,7 +207,9 @@ impl State {
 
     /// Whether it can dig down where it is.
     fn digs_here(&self) -> bool {
-        self.level().is_some_and(|l| l.digs_down()) && self.pack.all().any(|i| i.kind.digs() && !i.cursed())
+        self.level().is_some_and(|l| l.digs_down())
+            && !self.clings()
+            && self.pack.all().any(|i| i.kind.digs() && !i.cursed())
     }
 
     /// Whether no way leads to a square, by hidden doors or with the lightest pack.
@@ -632,6 +634,7 @@ async fn step(
     if let Aim::Nemesis(Some(to)) = aim
         && c.state.monster_at(to).is_none()
         && let Some(up) = c.state.level().and_then(|l| l.up())
+        && !c.state.clings()
         && c.state.pack.all().any(|i| i.kind.digs() && !i.cursed())
         && c.state.parted(to)
     {
