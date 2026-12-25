@@ -175,17 +175,29 @@ impl State {
     /// below carry bugles too. Of 12 heroes that waited there to reach the 14th level 2 were below her in four minutes, and of 12 that
     /// went on from the tenth 8.
     pub fn matches_castle(&self) -> bool {
-        const READY: u8 = 10;
         let deep = |(p, _): &(&Place, &Been)| p.branch == Branch::Doom && p.level >= WAITS;
         let waited: i64 = self.found.levels.iter().filter(deep).map(|(_, b)| b.turns).sum();
+        self.bound() && (self.opens() || waited > CAMPED / 2) || waited > 2 * CAMPED
+    }
+
+    /// Whether it is up to the way past Medusa.
+    fn bound(&self) -> bool {
+        const READY: u8 = 10;
         // There is little to eat from here on, so it goes fed, or with a meal.
         let fed = !self.waits()
             || self.meal_here().is_some()
             || self.hero.hunger < Hunger::Hungry && self.hero.turn <= self.found.ate + SOON;
         // Nothing but a hole leads off the isle it comes to there.
         let holes = !self.waits() || self.digs() || self.wrests().is_some();
-        let ready = self.hero.xl >= READY && fed && holes && (self.opens() || waited > CAMPED / 2);
-        ready || waited > 2 * CAMPED
+        self.hero.xl >= READY && fed && holes
+    }
+
+    /// Whether it goes straight down to the Castle: it has what that asks for, and each level it looks about on may be its last.
+    fn dives(&self) -> bool {
+        const FROM: u8 = 12;
+        let place = self.hero.place;
+        let down = place.branch == Branch::Doom && place.level >= FROM;
+        down && self.digs() && self.bound() && self.opens() && !self.starves()
     }
 
     /// Whether it stands where it waits to be fit for the Castle: above Medusa's. Between her and the Castle most levels are mazes, with
@@ -305,12 +317,13 @@ impl State {
             .special("castle")
             .is_none_or(|_| self.past_medusa() && self.opens());
         let last = (place.level >= LAST || self.past_medusa()) && leads && self.digs();
-        let done = done || isle || last;
+        let dives = self.dives();
+        let done = done || isle || last || dives;
         // Nor does it wait where it has nothing to eat: what lives below it has flesh on it.
         let returns = self.returns() && been.turns <= CAMPED && !self.starves();
         let waited = self.starves() || been.turns > if place.level < 10 { SHORT } else { CAMPED };
         let ready = self.waits() && self.matches_castle();
-        let fit = isle || last || (ready || self.up_to(self.depth() + 1) || waited) && !barred;
+        let fit = isle || last || (dives || ready || self.up_to(self.depth() + 1) || waited) && !barred;
         match place.branch {
             Branch::Doom if self.dungeon.special("castle") == Some(place) => {
                 if been.dry < DRY {
