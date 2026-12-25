@@ -3,15 +3,16 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, delve, flee, loot, past, shots, wand};
+use super::{Been, brawl, castle, delve, flee, loot, past, shape, shots, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::XL;
+use crate::legs::fit::enhance;
 use crate::legs::stock::dig;
 use crate::look;
-use crate::moves::{back, mend, take_stairs, walk};
+use crate::moves::{back, beside, mend, steady, take_stairs, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::state::State;
@@ -56,7 +57,7 @@ impl State {
     }
 
     /// What it is worth to stand as it does, for a choice between copies of one moment.
-    fn value(&self, from: &State) -> i64 {
+    pub fn value(&self, from: &State) -> i64 {
         let h = &self.hero;
         let hp = 100 * i64::from(h.hp) / i64::from(h.hp_max.max(1));
         let down = i64::from(self.level().is_some_and(|l| l.way(false).is_some()));
@@ -75,6 +76,8 @@ impl State {
                 _ => ((h.turn - self.found.ate - 400) / 8).clamp(0, 120),
             }
             + 40 * down
+            // What it had not tried, as a scroll that takes it off the level, may cost it all the way there.
+            - if from.in_gehennom() && !self.in_gehennom() { 5000 } else { 0 }
             - self.wronged(from)
             - (h.turn - from.hero.turn) / 10
     }
@@ -82,6 +85,9 @@ impl State {
 
 /// Turns on one level, after which the hero goes on whatever its level of experience.
 const CAMPED: i64 = 6000;
+
+/// The same on the first levels, where little comes by to grow on, and food is short.
+const SHORT: i64 = 1200;
 
 /// The last level that is always above Medusa's (`dungeon.lua`).
 const WAITS: u8 = 20;
@@ -96,6 +102,12 @@ const SOON: i64 = 500;
 /// The levels of the Mines that are looked over for a pick-axe, those above Minetown at the least.
 const MINED: u8 = 3;
 
+/// The experience level the Mines ask of it.
+const MINER: u8 = 5;
+
+/// Sets of copies that look for a hidden way in vain, after which a level has none it can find.
+const SHUT: u8 = 5;
+
 /// Where it goes once a level is done with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum On {
@@ -103,6 +115,8 @@ enum On {
     /// Through the floor.
     Dig,
     Mines(Square),
+    /// To the level above, toward the Mines.
+    Up,
     /// Out of a branch it has no more use for.
     Back,
     Stay,
@@ -150,6 +164,42 @@ impl State {
         self.digs() || self.been(Place::new(Branch::Mines, MINED)).dry >= DRY
     }
 
+    /// Whether it is up to a depth: by its level, for which good armor stands in a little where it has the HP.
+    fn up_to(&self, depth: i16) -> bool {
+        let h = &self.hero;
+        let hale = i32::from(depth) * 5 + 10 <= h.hp_max;
+        let armor = if hale { (8 - h.ac).clamp(0, 9) / 3 } else { 0 };
+        h.xl + armor as u8 >= asks(depth)
+    }
+
+    /// Whether the way into the Mines may be here, which is worth a longer look.
+    fn forks(&self) -> bool {
+        let place = self.hero.place;
+        let may = place.branch == Branch::Doom && (2..=4).contains(&place.level);
+        may && !self.mined() && self.dungeon.way_into(Branch::Mines).is_none()
+    }
+
+    /// Whether it still looks for the way down of a level that it has seen all it could of.
+    fn seeks_way(&self) -> bool {
+        let been = self.been(self.hero.place);
+        let hidden = self.level().is_some_and(|l| l.way(false).is_none());
+        (1..SHUT).contains(&been.dry) && hidden && !self.digs() && !self.at_castle()
+    }
+
+    /// Whether it goes back up for the Mines: once it is up to them, or where it has found no way down and has nothing to dig with.
+    fn for_mines(&self) -> bool {
+        const FAR: u8 = 8;
+        let place = self.hero.place;
+        if self.mined() || !(3..=FAR).contains(&place.level) {
+            return false;
+        }
+        let shut = self.been(place).dry >= SHUT && self.level().is_some_and(|l| l.way(false).is_none());
+        match self.dungeon.way_into(Branch::Mines) {
+            Some((from, _)) => from.level < place.level && (self.hero.xl >= MINER || shut),
+            None => shut && !self.digs(),
+        }
+    }
+
     fn onward(&self) -> On {
         let place = self.hero.place;
         let been = self.been(place);
@@ -163,12 +213,17 @@ impl State {
         // It waits for something to open the Castle with too: monsters carry wands, and officers bugles.
         let below = Place::new(place.branch, place.level + 1);
         let next = self.dungeon.special("castle") == Some(below);
-        let barred = !isle && (self.waits() || next) && !self.matches_castle();
-        // Any level from here on may be the Castle's, and a dig is what tells.
-        let last =
-            (place.level >= LAST || self.past_medusa()) && self.dungeon.special("castle").is_none() && self.digs();
+        let barred = !isle && (self.waits() && !self.matches_castle() || next && !self.opens());
+        // Any level from here on may be the Castle's, and a dig is what tells. Below Medusa's it does not linger once it can open that.
+        let leads = self
+            .dungeon
+            .special("castle")
+            .is_none_or(|_| self.past_medusa() && self.opens());
+        let last = (place.level >= LAST || self.past_medusa()) && leads && self.digs();
         let done = done || isle || last;
-        let fit = isle || last || self.hero.xl >= asks(self.depth() + 1) && !barred;
+        // Nor does it wait where it has nothing to eat: what lives below it has flesh on it.
+        let waited = self.starves() || been.turns > if place.level < 10 { SHORT } else { CAMPED };
+        let fit = isle || last || (self.up_to(self.depth() + 1) || waited) && !barred;
         match place.branch {
             Branch::Doom if self.dungeon.special("castle") == Some(place) => {
                 if been.dry < DRY {
@@ -177,7 +232,8 @@ impl State {
                     On::Camp
                 }
             }
-            Branch::Mines if self.mined() || self.hero.hunger >= Hunger::Weak => On::Back,
+            Branch::Mines if self.mined() => On::Back,
+            Branch::Doom if self.for_mines() => On::Up,
             Branch::Mines if done => On::Down,
             Branch::Sokoban => On::Back,
             Branch::Doom if done => {
@@ -192,9 +248,9 @@ impl State {
                     downs.last().copied().filter(|_| !known && self.stairs(false).len() > 1)
                 });
                 match mines {
-                    Some(at) if !self.mined() && self.hero.xl >= 3 => On::Mines(at),
+                    Some(at) if !self.mined() && self.hero.xl >= MINER => On::Mines(at),
                     _ if fit && self.digs() && level.is_some_and(|l| l.digs_down()) => On::Dig,
-                    _ if fit || been.turns > CAMPED && !barred => On::Down,
+                    _ if fit => On::Down,
                     _ => On::Camp,
                 }
             }
@@ -211,10 +267,27 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
     Ok(())
 }
 
-/// One turn of the wheel: goes on where the level is done with and the hero up to the next, and else plays a stretch.
+/// Goes on for a turn of the wheel. Hurt on a walk or at rest it looks in copies for a way out of that.
 pub async fn on(g: &mut Game) -> Result<(), Halt> {
+    match wheel(g).await {
+        Err(Halt::Stopped(Stop::Hurt)) => match brawl::out(g).await {
+            Err(Halt::Stopped(_)) => stretch(g).await,
+            fought => fought,
+        },
+        went => went,
+    }
+}
+
+/// One turn of the wheel: goes on where the level is done with and the hero up to the next, and else plays a stretch.
+async fn wheel(g: &mut Game) -> Result<(), Halt> {
     shots::learn(g).await?;
+    if g.state.hero.skills.iter().any(|k| k.ripe) && g.state.view.prompt.is_none() {
+        enhance(g).await?;
+    }
     if loot::beg(g).await? {
+        return Ok(());
+    }
+    if shape::shift(g).await? {
         return Ok(());
     }
     // Medusa's flock never ends, and in the mazes below her what comes is best left behind.
@@ -235,8 +308,20 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
             _ => {}
         }
     }
-    if g.state.foes_in(1).any(|m| !g.state.spare(m)) || g.state.view.engulfed {
-        return match brawl::out(g).await {
+    // What comes is met where it stands: a set of long copies for each step of it takes ten times as long.
+    let near = if deep { 1 } else { 4 };
+    let sieges = g.state.sieges();
+    let beside = !sieges && g.state.foes_in(1).any(|m| !g.state.spare(m));
+    // What is near and stays where it is, asleep or shut off, is let be for a while.
+    let bides = g.state.hero.turn < g.state.found.waited + 20;
+    let comes = beside || !sieges && !bides && g.state.foes_in(near).any(|m| !g.state.spare(m)) && g.state.met(near);
+    if comes && (near == 1 || !g.state.at_ease()) || g.state.view.engulfed || !sieges && g.state.beset() {
+        let (kills, hp) = (g.state.kills.len(), g.state.hero.hp);
+        let fought = brawl::out(g).await;
+        if !beside && kills == g.state.kills.len() && g.state.hero.hp >= hp {
+            g.state.found.waited = g.state.hero.turn;
+        }
+        return match fought {
             Err(Halt::Stopped(_)) => stretch(g).await,
             fought => fought,
         };
@@ -249,13 +334,20 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     if grew || past::on(g).await? || castle::storm(g).await? {
         return Ok(());
     }
-    // It finds nothing with its eyes shut, and in another body it opens no door and wears nothing.
-    if (g.state.hero.is(Conditions::BLIND) || g.state.hero.polymorphed) && g.state.hero.hunger < Hunger::Weak {
+    // It finds nothing with its eyes shut and knows nobody in a dream, and in another body it opens no door and wears nothing.
+    let dazed = g
+        .state
+        .hero
+        .is(Conditions(Conditions::BLIND.0 | Conditions::HALLUCINATING.0));
+    if (dazed || g.state.hero.polymorphed) && g.state.hero.hunger < Hunger::Weak {
         let turn = g.state.hero.turn;
         g.play(Request::Rest { count: 200, near: None }).await?;
         if g.state.hero.turn > turn + 3 {
             return Ok(());
         }
+    }
+    if !deep && loot::tries(g).await? {
+        return Ok(());
     }
     let place = g.state.hero.place;
     if place.branch == Branch::Doom && place.level == LOWEST && !g.state.at_castle() {
@@ -273,7 +365,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
             .filter(kept)
             .map(|i| i.name.as_str())
             .collect();
-        tracing::info!(pack = %pack.join("; "), text = %g.state.progress().summary, "a new level");
+        tracing::info!(?place, pack = %pack.join("; "), text = %g.state.progress().summary, "a new level");
         g.state.found.levels.entry(place).or_default().turns = 1;
     }
     tracing::debug!(?on, ?place, "on");
@@ -288,7 +380,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
                     if since > 300 && since % 3 == 0 && loot::settle(g).await? {
                         g.state.found.levels.entry(place).or_default().turns += 1;
                     }
-                    g.play(Request::search(40)).await?;
+                    linger(g, 40).await?;
                     if g.state.been(place).turns % 2 == 0 {
                         search(g).await
                     } else {
@@ -322,11 +414,114 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
             }
         }
         On::Back => back(g).await,
+        On::Up => past::up(g).await,
         On::Down => search(g).await,
-        On::Stay | On::Camp if g.state.been(place).dry > 0 && way.is_none() && !g.state.at_castle() => search(g).await,
+        On::Stay | On::Camp if g.state.seeks_way() => search(g).await,
         On::Camp => camp(g).await,
+        On::Stay if g.state.been(place).dry == 0 && stroll(g).await? => Ok(()),
         On::Stay => stretch(g).await,
     }
+}
+
+impl State {
+    /// Whether nothing in sight asks for a try in copies first: the hero is well, and could bear some rounds of all that comes.
+    fn at_ease(&self) -> bool {
+        const FAR: u8 = 7;
+        const ROUNDS: i32 = 4;
+        let h = &self.hero;
+        let ill = h.polymorphed || h.is(Conditions::ASTRAY) || h.is(Conditions::HELD) || h.is(Conditions::BLIND);
+        let hits: i32 = self
+            .foes_in(FAR)
+            .map(|m| m.species.map_or(40, |s| i32::from(s.info().hit)))
+            .sum();
+        let clear = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        clear && !ill && !self.danger_beside() && h.hp - ROUNDS * hits > h.hp_max / 2
+    }
+}
+
+/// Looks about with no copies, which take thirty times as long, for as long as nothing asks for them. Says whether it did something.
+async fn stroll(g: &mut Game) -> Result<bool, Halt> {
+    let (place, begun, known) = (g.state.hero.place, g.state.hero.turn, g.state.mapped());
+    if g.state.hero.below(60) && !g.state.pressed(4) && g.state.hero.hunger < Hunger::Weak {
+        mend(g, 80).await?;
+    }
+    let mut seen = Vec::new();
+    for _ in 0..ASKS {
+        if !g.state.at_ease() || g.state.hero.place != place {
+            break;
+        }
+        if let Some(direction) = beside(&g.state) {
+            // What it thought little of may hit hard.
+            let hp = 6 * g.state.hero.hp_max / 10;
+            g.play(Request::Fight {
+                direction,
+                count: 2,
+                hp,
+            })
+            .await?;
+            continue;
+        }
+        steady(g).await?;
+        if loot::tidy(g).await? || !g.state.pressed(4) && loot::unpack(g).await? {
+            continue;
+        }
+        if g.state.pressed(2) {
+            g.play(Request::search(1)).await?;
+            continue;
+        }
+        let (at, turn) = (g.state.hero.at, g.state.hero.turn);
+        g.play(Request::Explore {
+            count: 4,
+            near: Some(2),
+        })
+        .await?;
+        if (g.state.hero.at, g.state.hero.turn) != (at, turn) {
+            continue;
+        }
+        // Once it knows the way on, the corners of dark rooms are not worth the turns.
+        let on = g.state.level().is_some_and(|l| l.way(false).is_some()) || g.state.digs();
+        let Some(next) = g
+            .state
+            .unwalked()
+            .filter(|q| !seen.contains(q) && (!on || g.state.forks()))
+        else {
+            break;
+        };
+        seen.push(next);
+        match walk(g, next, "what is unseen").await {
+            Err(Halt::Stopped(_)) => break,
+            went => went?,
+        }
+        if (g.state.hero.at, g.state.hero.turn) == (at, turn) {
+            break;
+        }
+    }
+    let (turns, gained) = (g.state.hero.turn - begun, g.state.mapped() - known);
+    tracing::info!(turns, gained, ?place, text = %g.state.progress().summary, "a stroll");
+    if g.state.on_level(place) {
+        let down = g.state.level().is_some_and(|l| l.way(false).is_some());
+        let been = g.state.found.levels.entry(place).or_default();
+        been.turns += turns;
+        been.dry = match gained {
+            ..5 if down => DRY,
+            ..5 => been.dry + 1,
+            _ => 0,
+        };
+    }
+    Ok(turns > 0)
+}
+
+/// Waits some turns, a few at a time, till something is at it. The keys of one long wait went on while a hero was bitten to death.
+async fn linger(g: &mut Game, turns: i64) -> Result<(), Halt> {
+    let (until, hp) = (g.state.hero.turn + turns, g.state.hero.hp);
+    while g.state.hero.turn < until && g.state.hero.hp >= hp && !g.state.pressed(1) {
+        let turn = g.state.hero.turn;
+        g.play(Request::search(3)).await?;
+        if g.state.hero.turn == turn {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// Waits where it stands. What comes is fought in copies.
@@ -335,6 +530,9 @@ async fn camp(g: &mut Game) -> Result<(), Halt> {
     let starved = g.state.hero.hunger >= Hunger::Hungry;
     if loot::tidy(g).await? {
         return Ok(());
+    }
+    if g.state.pressed(2) && g.state.at_ease() {
+        return stroll(g).await.map(|_| ());
     }
     let idle = !g.state.eats() && !g.state.pressed(2);
     // On the stairs, which are its way out of a fight that goes badly.
@@ -352,7 +550,7 @@ async fn camp(g: &mut Game) -> Result<(), Halt> {
         .await?;
         // What is near and behind a wall never comes.
         if g.state.hero.turn < turn + 5 && !g.state.pressed(1) {
-            g.play(Request::search(20)).await?;
+            linger(g, 20).await?;
         }
     }
     let turns = g.state.hero.turn - turn;
@@ -388,12 +586,12 @@ enum Looked {
     /// It found more of the level, or by a zap a way through the floor.
     Found,
     Bored,
-    /// Nothing yet. So many steps of its log are to be played, and so many turns they take.
-    Nothing(usize, i64),
+    /// Nothing yet. So many turns it searched what lies about each square.
+    Nothing(Vec<u8>),
 }
 
-/// Looks for hidden ways in copies, and goes with the first that found more of the level. Where none did it goes with one that
-/// looked for long, as far as that went well, and looks on from there.
+/// Looks for hidden ways in copies, and goes with the first that found more of the level. Where none did, the game stays as it is and
+/// knows where they all searched in vain.
 pub async fn search(g: &mut Game) -> Result<(), Halt> {
     let map = |i: &crate::state::Item| i.kind == Kind::SCR_MAGIC_MAPPING && !i.cursed() && !i.name.contains("unpaid");
     let reads = !g
@@ -407,74 +605,86 @@ pub async fn search(g: &mut Game) -> Result<(), Halt> {
     }
     let (before, known) = (g.state.clone(), g.state.mapped());
     let tried = usize::from(g.state.been(before.hero.place).dry);
+    let vain = g.state.found.searched.clone();
     let set = g.copies(COPIES, "a search", move |i, c| {
+        let vain = vain.clone();
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
-            if i % 8 == 7 {
-                return bore(c, i / 8).await.map(|_| Looked::Bored);
+            if i % 8 == 7
+                && let Ok(_) = bore(c, i / 8).await
+            {
+                return Ok(Looked::Bored);
             }
             if i % 8 == 6 {
                 reveal(c).await?;
             }
-            Ok(look_on(c, i + COPIES * tried, known).await)
+            look_on(c, i + COPIES * tried, known, vain).await
         })
     });
+    let mut all: Vec<Vec<u8>> = Vec::new();
     let judge = |t: &Tried<Looked>| match (&t.out, t.state.hero.below(40)) {
         (Ok(Looked::Found | Looked::Bored), false) => Verdict::Take,
-        (Ok(Looked::Found | Looked::Bored), true) => Verdict::Worth(10_000 + i64::from(t.state.hero.hp)),
-        (Ok(Looked::Nothing(steps, turns)), _) if *steps > 0 => Verdict::Worth(*turns),
+        (Ok(Looked::Found | Looked::Bored), true) => Verdict::Worth(i64::from(t.state.hero.hp)),
+        (Ok(Looked::Nothing(searched)), _) => {
+            all.push(searched.clone());
+            Verdict::Never
+        }
         _ => Verdict::Never,
     };
-    let best = set.within(Duration::from_secs(12)).best(judge).await;
-    let (mut found, mut bored) = (false, false);
+    let best = set.within(3 * LOOKS).best(judge).await;
+    let found = best.is_some();
+    let bored = best.as_ref().is_some_and(|b| matches!(b.out, Ok(Looked::Bored)));
     if let Some(best) = best {
-        let mut log = best.log;
-        match best.out {
-            Ok(Looked::Nothing(steps, _)) => log.truncate(steps),
-            Ok(Looked::Bored) => (found, bored) = (true, true),
-            _ => found = true,
-        }
-        g.replay(log).await?;
+        g.replay(best.log).await?;
     }
     let turns = g.state.hero.turn - before.hero.turn;
+    let searched = std::mem::take(&mut g.state.found.searched);
+    g.state.found.searched = (0..crate::geom::CELLS)
+        .map(|c| {
+            let had = searched.get(c).copied().unwrap_or(0);
+            all.iter()
+                .fold(had, |sum, s| sum.saturating_add(s[c].saturating_sub(had)))
+        })
+        .collect();
     let been = g.state.found.levels.entry(before.hero.place).or_default();
     been.turns += turns.max(1);
     been.dry = if found { 0 } else { been.dry.saturating_add(1) };
-    tracing::info!(found, bored, turns, tried, "a search");
+    tracing::info!(found, bored, turns, tried, copies = all.len(), "a search");
     if bored && g.state.view.prompt.is_some() {
         return g.keys(">").await;
     }
+    if found {
+        return Ok(());
+    }
     // It may hold something it does not know that gets it out.
-    if found || turns > 20 { Ok(()) } else { stretch(g).await }
+    if tried % 3 == 2 {
+        stretch(g).await
+    } else {
+        g.play(Request::search(1)).await
+    }
 }
 
-/// One copy's look about, up to the last moment that is well before its death.
-async fn look_on(c: &mut Game, index: usize, known: i64) -> Looked {
-    const LIVED: i64 = 25;
-    let begun = c.state.hero.turn;
-    let mut marks: Vec<(i64, usize)> = Vec::new();
-    let mut end = i64::MAX;
-    for n in 0..20 {
-        let looked = look::roam(c, index + 7 * n, 4, None, move |s| s.mapped() > known + 8, |_| false).await;
-        match looked {
-            Ok(()) => return Looked::Found,
-            Err(Halt::Over(_)) => {
-                end = c.state.hero.turn - LIVED;
-                break;
-            }
-            Err(Halt::Lost(_)) => break,
-            Err(_) if !c.state.hero.below(40) => marks.push((c.state.hero.turn, c.log().len())),
+/// How long a copy looks for a hidden way.
+const LOOKS: Duration = Duration::from_secs(4);
+
+/// One copy's look about.
+async fn look_on(c: &mut Game, index: usize, known: i64, mut searched: Vec<u8>) -> Result<Looked, Halt> {
+    let began = c.clock.now();
+    searched.resize(crate::geom::CELLS, 0);
+    let place = c.state.hero.place;
+    for n in 0..100 {
+        let more = move |s: &State| s.mapped() > known + 8;
+        match look::roam_on(c, index + 7 * n, 6, None, more, |_| false, &mut searched).await {
+            Ok(()) => return Ok(Looked::Found),
+            Err(Halt::Over(_) | Halt::Lost(_)) => break,
             Err(_) => {}
         }
-        if marks.last().is_some_and(|m| m.0 == begun) && n > 3 {
+        if c.past(began, LOOKS) || c.state.hero.place != place || c.state.hero.hunger >= Hunger::Fainting {
             break;
         }
     }
-    let last = marks.into_iter().rev().find(|m| m.0 <= end);
-    last.map_or(Looked::Nothing(0, 0), |(turn, steps)| {
-        Looked::Nothing(steps, turn - begun)
-    })
+    Ok(Looked::Nothing(searched))
 }
 
 /// Zaps a wand that shows hidden doors, where it holds one.

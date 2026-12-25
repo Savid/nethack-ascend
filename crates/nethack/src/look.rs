@@ -15,7 +15,8 @@ use crate::legs::invoke::hop;
 use crate::legs::stock::dig;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Room, Terrain, TrapKind};
-use crate::moves::{fit_down, jump, leap, obtain, steerable, take_out, walk, walk_until};
+use crate::moves::{fit_down, jump, leap, obtain, steerable, take_out, walk, walk_to, walk_until};
+use crate::no_wishscum::trek;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -45,6 +46,9 @@ pub async fn look_about<F>(g: &mut Game, what: &str, found: F) -> Result<(), Hal
 where
     F: Fn(&State) -> bool + Clone + Send + Sync + 'static,
 {
+    if g.state.ruleset.finds_gear && g.state.in_gehennom() && !g.copy && trek::explore(g, &found).await? {
+        return Ok(());
+    }
     if !found(&g.state) {
         map_told(g).await;
     }
@@ -287,7 +291,9 @@ where
     const WHY: &str = "a look for a level";
     let began = g.clock.now();
     let mut set = 0;
-    while set < MOST.min(PARTS * sets) {
+    // No copy is the first on a level where the hero's gear is found: it goes to each itself, from the top one down.
+    let finds = g.state.ruleset.finds_gear;
+    while !finds && set < MOST.min(PARTS * sets) {
         if found(&g.state) {
             return Ok(());
         }
@@ -364,16 +370,26 @@ where
         }
     }
     // With nothing to jump by it looks on one level after another.
-    let mut gone = Vec::new();
-    while sets >= SEEKS && !found(&g.state) && !g.past(began, WHILE) {
+    let mut gone = g.state.found.vain.get(what).cloned().unwrap_or_default();
+    while (sets >= SEEKS || finds) && !found(&g.state) && (finds || !g.past(began, WHILE)) {
         let here = g.state.depth();
         let left = depths(&g.state).into_iter().filter(|d| !gone.contains(d));
-        let Some(depth) = left.min_by_key(|d| d.abs_diff(here)) else {
+        let Some(depth) = left.min_by_key(|d| {
+            if finds {
+                (*d - here).unsigned_abs() + if *d < here { 9 } else { 0 }
+            } else {
+                d.abs_diff(here)
+            }
+        }) else {
             break;
         };
-        gone.push(depth);
+        if !finds {
+            gone.push(depth);
+        }
         // A jump to the level she stands on comes to nothing.
-        if depth != here {
+        if finds && depth.abs_diff(here) <= 2 {
+            walk_to(g, depth).await?;
+        } else if depth != here {
             jump(g, depth).await?;
         }
         let is = found.clone();
@@ -381,10 +397,16 @@ where
             Err(Halt::Stopped(Stop::NoWay(_))) => {}
             looked => looked?,
         }
+        if finds && !found(&g.state) {
+            g.state.found.vain.entry(what.to_owned()).or_default().push(depth);
+            return Err(Stop::Alone.into());
+        }
     }
     if found(&g.state) {
         return Ok(());
     }
+    // Once all are looked over in vain they are looked over again.
+    g.state.found.vain.remove(what);
     Err(Stop::NoWay(what.to_owned()).into())
 }
 
@@ -504,9 +526,25 @@ pub async fn roam<F>(
 where
     F: Fn(&State) -> bool + Send,
 {
+    roam_on(g, index, stretches, toward, found, over, &mut vec![0u8; CELLS]).await
+}
+
+/// The same with what was searched so far, by the turns each square was searched for.
+pub async fn roam_on<F>(
+    g: &mut Game,
+    index: usize,
+    stretches: usize,
+    toward: Option<Square>,
+    found: F,
+    over: impl Fn(&State) -> bool + Send,
+    searched: &mut [u8],
+) -> Result<(), Halt>
+where
+    F: Fn(&State) -> bool + Send,
+{
     let place = g.state.hero.place;
     let mut draw = draws(index);
-    let (mut searches, mut searched) = (0, vec![0u8; CELLS]);
+    let mut searches = 0;
     let mut dry = false;
     for stretch in 0..stretches {
         if found(&g.state) {
@@ -539,7 +577,7 @@ where
             }
             None if searches < SEARCHES && !over(&g.state) => {
                 searches += 1;
-                let Some(spot) = g.state.hides(&searched, &mut draw) else {
+                let Some(spot) = g.state.hides(searched, &mut draw) else {
                     break;
                 };
                 match walk(g, spot, "where a way may be hidden").await {
@@ -716,6 +754,12 @@ impl State {
             hit
         };
         spots.iter().find(drawn).map(|w| w.0)
+    }
+
+    /// The nearest square with something unseen beside it that it can walk to.
+    pub fn unwalked(&self) -> Option<Square> {
+        let boulders = self.boulders();
+        brink(self.level()?, self.hero.at, self.hero.at, 0, &self.way(&boulders))
     }
 
     /// The square to go on from: one the hero can come to that has something unseen beside it, near here and near `to`, which

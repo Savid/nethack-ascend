@@ -456,7 +456,8 @@ impl super::Hero {
         }
         self.hp_max = h.hpmax.unwrap_or(self.hp_max);
         self.ac = h.ac.unwrap_or(self.ac);
-        self.xl = h.xl.unwrap_or(self.xl);
+        // Another body has none.
+        self.xl = h.xl.filter(|xl| *xl > 0).unwrap_or(self.xl);
         if let Some(hs) = h.hs {
             self.hunger = super::hero::hunger(hs);
         }
@@ -464,7 +465,9 @@ impl super::Hero {
             self.load = super::hero::load(cap);
         }
         self.conditions = h.cond.map_or(self.conditions, Conditions);
-        self.polymorphed = h.poly.map_or(self.polymorphed, |p| p >= 0);
+        if let Some(p) = h.poly {
+            self.takes_form(p >= 0);
+        }
         self.invisible = h.invis.map_or(self.invisible, |i| i != 0);
         self.alignment = match h.align {
             Some(..0) => Alignment::Chaotic,

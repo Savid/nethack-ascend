@@ -294,7 +294,7 @@ impl State {
         const CANDLES: Wish = Wish::stack(7, Bless::Blessed, K::WAX_CANDLE);
         const CHARGING: Wish = Wish::stack(2, Bless::Blessed, K::SCR_CHARGING);
         let spe = |k: Kind| self.pack.items.iter().find(|i| i.kind == k).map(|i| i.spe);
-        let candles = self.pack.count(K::WAX_CANDLE) + self.pack.count(K::TALLOW_CANDLE);
+        let candles = self.pack.sum(Item::candle);
         let left = self.reached.contains(&Goal::Gear).then_some(0);
         let on = spe(K::CANDELABRUM_OF_INVOCATION).or(left);
         let dark = on.is_some_and(|on| i32::from(on) + (candles as i32) < 7);
