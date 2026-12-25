@@ -520,7 +520,8 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
         _ if s.in_branch(Branch::Planes) => past::suits(s.depth()),
         Some(form @ (Form::Xorn | Form::Air)) => form,
         // Wings do not get out of a maze's closed part, and rock is no wall to a xorn.
-        _ if s.pack.relics().amulet && !climb::open(s, Some(Form::Air)) => Form::Xorn,
+        // The moat, Medusa's water and the rock of Earth lie ahead of one that has left Gehennom, and Medusa's gaze is nothing to it.
+        _ if s.pack.relics().amulet && !(s.in_gehennom() && climb::open(s, Some(Form::Air))) => Form::Xorn,
         _ if s.pack.relics().amulet && s.in_gehennom() => Form::Air,
         _ => Form::Lich,
     };

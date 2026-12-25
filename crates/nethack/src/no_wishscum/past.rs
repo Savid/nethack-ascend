@@ -524,7 +524,18 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // Behind the walls of the high priest's temple only what warps comes to it.
     let near = if open(&g.state) { 8 } else { 2 };
     let s = &g.state;
-    if s.hero.form.is_none() && !s.hero.polymorphed && s.hero.below(70) && !s.pressed(near) && !s.view.engulfed {
+    // The Planes let nobody rest, and little on the first levels comes for one that does.
+    let least = if s.in_branch(Branch::Doom) && s.depth() <= 4 {
+        97
+    } else {
+        70
+    };
+    let bare = s.hero.form.is_none() && !s.hero.polymorphed && s.hero.below(least) && !s.view.engulfed;
+    if bare && least > 70 && !s.pressed(1) && s.heeds() && flee::shelter(g, least).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
+    if bare && !s.pressed(near) {
         g.play(Request::search(20)).await?;
         return Ok(true);
     }
