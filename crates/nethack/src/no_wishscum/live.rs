@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use super::{Been, brawl, castle, delve, flee, loot, past, quest, shape, shots, wand};
 use crate::copies::{Tried, Verdict};
+use crate::data::role::Race;
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
@@ -85,7 +86,14 @@ impl State {
     /// What it cost to have a god turn away: none hears the hero again, and it starves.
     pub fn wronged(&self, from: &State) -> i64 {
         let angry = self.hero.favor.angry && !from.hero.favor.angry;
-        3000 * i64::from(angry) + 150 * i64::from(from.luck() - self.luck()).max(0)
+        // Minetown's watch does not forget, and its captain killed two heroes of 26.
+        let watch = |s: &State| {
+            s.foes()
+                .any(|m| m.name.contains("watchman") || m.name.contains("watch captain"))
+        };
+        3000 * i64::from(angry)
+            + 2000 * i64::from(watch(self) && !watch(from))
+            + 150 * i64::from(from.luck() - self.luck()).max(0)
     }
 
     /// What it is worth to stand as it does, for a choice between copies of one moment.
@@ -228,8 +236,14 @@ impl State {
         // Its dwarves carry the best armor there is on the first levels, beside the picks. Nothing is hidden on its levels: one with no
         // way down in sight ends the trip as well.
         let clad = self.hero.ac <= 4 || self.martial();
-        // Where it is held up on the way down it goes to their end for something to dig with.
-        let last = if !self.digs() && self.held_up() { MINES } else { MINED };
+        // It goes to their end for something to dig with, but where their dwarves are its friends, and carry it off in peace, only
+        // when nothing else leads down.
+        let friends = matches!(self.hero.race, Race::Dwarf | Race::Gnome);
+        let last = if self.digs() || friends && !self.held_up() {
+            MINED
+        } else {
+            MINES
+        };
         let far = |(p, been): (&Place, &Been)| {
             let shut = been.dry >= 2 * DRY && self.dungeon.level(*p).is_some_and(|l| l.way(false).is_none());
             p.branch == Branch::Mines && (p.level > last || p.level == last && been.dry >= DRY || shut)
@@ -357,7 +371,8 @@ impl State {
             }
             Branch::Mines if self.mined() => On::Back,
             Branch::Doom if self.for_mines() => On::Up,
-            Branch::Mines if done => On::Down,
+            Branch::Mines if done && (place.level < MINED || fit) => On::Down,
+            Branch::Mines if done => On::Camp,
             Branch::Sokoban => On::Back,
             Branch::Doom if done => {
                 let mines = level.and_then(|l| l.way_into(Branch::Mines)).or_else(|| {
