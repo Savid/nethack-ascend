@@ -19,7 +19,7 @@ mod system;
 mod watch;
 
 use std::ffi::OsString;
-use std::io::{Error, ErrorKind, Result, Write};
+use std::io::{Error, ErrorKind, IsTerminal, Result, Write};
 use std::os::unix::process::parent_id;
 use std::path::PathBuf;
 use std::process::{Command, ExitCode};
@@ -96,7 +96,7 @@ fn main() -> ExitCode {
 fn run() -> Result<bool> {
     let (mut pid, mut record, mut from) = (None, None, None::<(State, Memory)>);
     let (mut attach, mut pick, mut finish, mut plain) = (false, false, false, false);
-    let (mut front, mut command) = (None, None);
+    let (mut front, mut command, mut piped) = (None, None, false);
     let (mut theme, mut again, mut speed, mut moment) = (None, None, None, None);
     let threads = std::thread::available_parallelism()?.get();
     let (mut places, mut copies, mut minutes) = (threads, 199, 5);
@@ -141,6 +141,8 @@ fn run() -> Result<bool> {
             "--from" => from = Some(serde_json::from_slice(&std::fs::read(value()?)?)?),
             // What this program starts itself as, to win its own child.
             "--front" => front = Some(count(value()?)? as u32),
+            // What that one says then goes to no terminal.
+            "--piped" => piped = true,
             "--rules" => {
                 let name = value()?;
                 ruleset = Ruleset::named(&name).ok_or_else(|| {
@@ -228,6 +230,8 @@ fn run() -> Result<bool> {
     system::goes_first(std::process::id() as i32);
     let copies = copies.min(game::open_files()?);
     let _games = Games::open()?;
+    // With a front it is that which writes what is said here.
+    piped |= front.is_none() && !std::io::stdout().is_terminal();
     // From here on the terminal is not as it was. What ends this process waits till it is told in time to put that right.
     own::hold(libc::SIG_BLOCK);
     let mut attached = Attached::new(theirs)?;
@@ -281,7 +285,7 @@ fn run() -> Result<bool> {
     let took = began.elapsed().as_secs_f64();
     // The picture of a win may stand for long: what is to end this process ends that.
     own::hold(libc::SIG_BLOCK);
-    let card = watch.map(|watch| watch.close(took, won.as_ref().err()));
+    let card = watch.map(|watch| watch.close(took, won.as_ref().err(), piped));
     let _ = write!(std::io::stdout(), "{}", card.as_deref().unwrap_or_default());
     if front.is_some_and(|parent| parent_id() != parent) {
         // Nobody is left to do it.
@@ -321,12 +325,12 @@ fn run() -> Result<bool> {
         attached.draw(&picture);
     }
     attached.becomes(eve.game(), &keys)?;
-    // In the game's own terminal this is read once it has ended.
-    let rest = if front.is_some() {
-        who
-    } else {
-        "the Amulet is offered, and the rest is yours to read".to_owned()
-    };
-    println!("won in {took:.1} s: {rest} (ascend {})", env!("CARGO_PKG_VERSION"));
+    let version = env!("CARGO_PKG_VERSION");
+    if front.is_none() {
+        println!("won in {took:.1} s: the Amulet is offered, and the rest is yours to read (ascend {version})");
+    } else if plain {
+        // In the game's own terminal this is read once it has ended. The last page says as much by itself.
+        println!("won in {took:.1} s: {who} (ascend {version})");
+    }
     Ok(true)
 }
