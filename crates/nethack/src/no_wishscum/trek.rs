@@ -124,9 +124,15 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         // Copies that all stay where they are found no way either, though none says so: a Rogue stood by a river of lava for 90 s.
         let unmoved = from == (g.state.hero.place, g.state.hero.at) && stood > 0;
         let barred = left.is_none_or(|n| n >= UNSEEN);
-        dry = if barred && g.state.mapped() < seen + 5 { dry + 1 } else { 0 };
+        dry = if barred && g.state.mapped() < seen + 5 {
+            dry + 1
+        } else {
+            0
+        };
         let went = match went {
-            Ok(_) if unmoved && left.is_none_or(|n| n >= UNSEEN) || dry > 3 => Err(Stop::NoWay("a way on".to_owned()).into()),
+            Ok(_) if unmoved && left.is_none_or(|n| n >= UNSEEN) || dry > 3 => {
+                Err(Stop::NoWay("a way on".to_owned()).into())
+            }
             went => went,
         };
         match went {
