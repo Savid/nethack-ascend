@@ -147,16 +147,19 @@ pub enum Form {
     Lich,
     /// It flies, and its blows drain. It has half the HP of a lich, and armor counts from 0.
     Vampire,
+    /// It flies, and strikes hardest, with five tentacles. Its blast wakes what a horn or a kick leaves waiting. It has a lich's HP by half.
+    Flayer,
 }
 
 impl Form {
-    pub const ALL: [Form; 2] = [Form::Lich, Form::Vampire];
+    pub const ALL: [Form; 3] = [Form::Lich, Form::Vampire, Form::Flayer];
 
     /// What to ask for.
     pub fn name(self) -> &'static str {
         match self {
             Form::Lich => "arch-lich",
             Form::Vampire => "vampire lord",
+            Form::Flayer => "master mind flayer",
         }
     }
 
@@ -165,6 +168,7 @@ impl Form {
         match self {
             Form::Lich => " the Arch-lich",
             Form::Vampire => " the Vampire L",
+            Form::Flayer => " the Master M",
         }
     }
 }
