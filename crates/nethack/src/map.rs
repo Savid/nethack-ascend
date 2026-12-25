@@ -1237,6 +1237,11 @@ impl Level {
         self.special == "castle" && !CASTLE.holds(s) && self.inner.holds(s) && !tried
     }
 
+    /// Whether the hero tried in vain to step there.
+    pub fn balked(&self, s: Square) -> bool {
+        self.firm.contains(&(s.cell() as u16))
+    }
+
     /// Whether the rock there is known to stop even who walks through rock: where NetHack's own maps say so, past the outermost walls of
     /// the Sanctum's rooms, and where the hero has tried.
     pub fn firm(&self, s: Square) -> bool {

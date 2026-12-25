@@ -89,6 +89,8 @@ impl Way<'_> {
             | Terrain::SecretDoor
             | Terrain::SecretCorridor
             | Terrain::Door(_)
+            | Terrain::Tree
+            | Terrain::Bars
                 // Nobody stands on the map's top row.
                 if self.phases && to.y > 0 && !level.firm(to) =>
             {
@@ -99,6 +101,7 @@ impl Way<'_> {
                     PLAIN
                 }
             }
+            Terrain::Floor if !self.phases && level.balked(to) => return None,
             Terrain::Floor if self.phases => if self.bold { 2 * PLAIN } else { BARE },
             Terrain::Tree if self.fells && !level.undiggable(to) => DIG,
             Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::SecretDoor | Terrain::SecretCorridor
