@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use super::live::shifted;
 use super::{ink, loot, shape};
 use crate::copies::{Tried, Verdict};
-use crate::data::{Class, Kind};
+use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
@@ -107,7 +107,8 @@ impl State {
         let place = self.hero.place;
         let leapt = place.branch == Branch::Gehennom && place.level >= 8;
         let thin = self.blanks() < 3 && self.fills() == 0 && self.pack.charges(Kind::WAN_POLYMORPH) < 3;
-        (leapt || !self.chooses()) && (self.pack.relics().candelabrum || !thin)
+        let held = self.pack.holds(Kind::SCR_GENOCIDE);
+        held || (leapt || !self.chooses()) && (self.pack.relics().candelabrum || !thin)
     }
 
     /// Whether it has less to write on than two leaps past the mazes take.
@@ -245,9 +246,12 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
 pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     // A third of its paper gives charges to the Book, and the rest is to write on: a pair for each leap, to the Quest, to the Valley and to
-    // Vlad, a map and the minotaurs' end.
+    // Vlad, a map and the minotaurs' end. The last two are for those, but for a hero on its last charge.
     let clean = s.pack.sum(|i| i.blank() && !i.cursed());
-    let pile = s.pile() - clean.saturating_sub((clean / 3 + 1).max(3));
+    let mapped = s.pack.holds(Kind::SCR_MAGIC_MAPPING) || s.pack.relics().candelabrum;
+    let poor = s.pack.charges(Kind::WAN_POLYMORPH) < 2 && s.fills() == 0;
+    let last = if mapped || poor { 0 } else { 2 };
+    let pile = s.pile() - clean.saturating_sub((clean / 3 + 1).max(3)).max(clean.min(last));
     let due = s.shifter().is_some()
         && pile >= LEAST
         && s.fills() < 2
@@ -270,20 +274,27 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
 
 /// Makes a scroll of magic mapping of blank ones where it has no ink for that, once it is past Juiblex's water: copies read it on every
 /// level, and it is never spent. Of eight heroes without a marker five came to the depth of Vlad's stairs, and only one found them in five
-/// minutes; with one it was seven of eight. Says whether it did something.
+/// minutes; with one it was seven of eight. With paper left it makes a scroll of genocide too, for the minotaurs. Says whether it did
+/// something.
 pub async fn chart(g: &mut Game) -> Result<bool, Halt> {
-    /// The last level that Juiblex's may be (`dungeon.lua`), and the most it lays down for it.
+    /// The last level that Juiblex's may be (`dungeon.lua`), and the most it lays down for one.
     const SWAMP: u8 = 7;
-    const FEW: u32 = 4;
+    const FEW: u32 = 2;
     let s = &g.state;
-    let kind = Kind::SCR_MAGIC_MAPPING;
     let deep = s.in_branch(Branch::Gehennom) && s.hero.place.level > SWAMP && !s.pack.relics().candelabrum;
-    let lacks = !s.pack.holds(kind) && !s.writes(kind) && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
+    let able = s.pack.charges(Kind::WAN_POLYMORPH) > 1 && s.brews() && s.found.charted < VAIN;
     let paper = s.pile().min(FEW);
-    if g.copy || !deep || !lacks || paper == 0 || !s.brews() || s.found.charted >= VAIN {
+    if g.copy || !deep || !able || paper == 0 {
         return Ok(false);
     }
-    change(g, Item::sound, paper, kind).await
+    let lacks = |k: Kind| !s.pack.holds(k) && !s.writes(k);
+    let raging = !s.hero.genocided.contains(&Species::MINOTAUR);
+    match () {
+        _ if lacks(Kind::SCR_MAGIC_MAPPING) => change(g, Item::sound, paper, Kind::SCR_MAGIC_MAPPING).await,
+        // They end more lines there than all else.
+        _ if raging && lacks(Kind::SCR_GENOCIDE) => change(g, Item::sound, paper, Kind::SCR_GENOCIDE).await,
+        _ => Ok(false),
+    }
 }
 
 /// Lays so many of what `is` at its feet and changes them.
@@ -311,7 +322,7 @@ async fn change(g: &mut Game, is: fn(&Item) -> bool, mut n: u32, to: Kind) -> Re
             }
             g.state.found.scribed += 1;
         }
-        Kind::SCR_MAGIC_MAPPING => g.state.found.charted += 1,
+        Kind::SCR_MAGIC_MAPPING | Kind::SCR_GENOCIDE => g.state.found.charted += 1,
         Kind::SCR_TELEPORTATION => g.state.found.flown += 1,
         _ => g.state.found.brewed += 1,
     }
@@ -1102,6 +1113,10 @@ async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
         Kind::SCR_MAGIC_MAPPING => {
             c.keys(format!("r{l}")).await?;
             said(c, "A map coalesces in your mind")
+        }
+        Kind::SCR_GENOCIDE => {
+            c.keys(format!("r{l}")).await?;
+            c.state.view.prompt.as_deref().is_some_and(|p| p.contains("genocide"))
         }
         _ => {
             c.keys(format!("q{l}")).await?;
