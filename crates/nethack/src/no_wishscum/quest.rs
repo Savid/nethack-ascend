@@ -308,6 +308,15 @@ impl State {
         }
     }
 
+    /// Whether it is a few steps from what gets it off this level, with the HP to come there.
+    fn arrives(&self) -> bool {
+        const STEPS: u32 = 12;
+        let out = matches!(self.aim(), Some(Aim::Up(_) | Aim::Down(_) | Aim::Portal(Some(_))));
+        let boulders = self.boulders();
+        let cost = |to| Some(Reach::new(self.level()?, self.hero.at, &self.way(&boulders)).cost(to)?);
+        out && !self.hero.below(35) && self.heads_for().and_then(cost).is_some_and(|n| n <= STEPS)
+    }
+
     /// Where the Bell lies on this level: where he fell who had it. The Cyclops fell on another island of his level than his Healer stood on.
     fn bell_at(&self) -> Option<Square> {
         let holder = self.legs.holder(BELL).filter(|h| h.dead).map(|h| h.at);
@@ -375,7 +384,11 @@ impl State {
     /// that gets no nearer to him in its own body has no use for them: a Wizard kept his three for five minutes, in a crowd that he
     /// did not come through.
     fn spares(&self) -> bool {
-        let kept = if self.found.slow >= 2 { 1 } else { KEPT } + u32::from(self.hero.role == Role::Rogue);
+        // On the way there one is still for him, since few beat him in their own body. Before him it is worth as much as one of the hero's.
+        let kept = match self.found.slow {
+            0 | 1 => KEPT,
+            _ => u32::from(!self.duels()),
+        } + u32::from(self.hero.role == Role::Rogue);
         self.homeward() || self.pack.charges(Kind::WAN_POLYMORPH) > kept
     }
 
@@ -740,6 +753,8 @@ struct Mind {
     lulled: Option<i64>,
     /// It went up to fall into another part of the level below.
     falls: bool,
+    /// How often it waited on the stairs for a crowd.
+    waits: u8,
 }
 
 async fn step(
@@ -796,7 +811,7 @@ async fn step(
     {
         return none;
     }
-    if i.is_multiple_of(3) && holds(c).await? {
+    if i.is_multiple_of(3) && holds(c, &mut mind.waits).await? {
         return none;
     }
     // Another body takes what would wear down its own.
@@ -836,7 +851,8 @@ async fn step(
     // What runs only gets away from what beats it. The others fight what stands beside them.
     // Nor does one that goes through rock fight on its way.
     if (runs || c.state.burrows()) && !c.state.hero.is(Conditions::DEADLY) {
-        if flee::away(c).await? {
+        // The stairs are the best way from it. A Samurai with the Bell ran from wolves for minutes, four steps from them.
+        if !c.state.arrives() && flee::away(c).await? {
             return none;
         }
     } else if flee::stand(c).await? {
@@ -1059,7 +1075,9 @@ async fn take_stairs_on(c: &mut Game, to: Square, runs: bool) -> Result<(), Halt
 }
 
 /// Fights a crowd from the stairs up: only what stands beside the hero follows it, and it rests above. Says whether it did something.
-async fn holds(c: &mut Game) -> Result<bool, Halt> {
+async fn holds(c: &mut Game, waits: &mut u8) -> Result<bool, Halt> {
+    /// Waits for what does not come. A third of a Barbarian's copies stood there for as long as they had.
+    const WAITS: u8 = 4;
     /// How far the stairs may be, and who counts as a crowd.
     const FAR: u32 = 30;
     let s = &c.state;
@@ -1075,8 +1093,11 @@ async fn holds(c: &mut Game) -> Result<bool, Halt> {
             c.keys("<").await?;
         } else if s.foes_in(1).any(|m| !s.spare(m)) {
             flee::stand(c).await?;
-        } else {
+        } else if *waits < WAITS {
+            *waits += 1;
             c.play(Request::search(3)).await?;
+        } else {
+            return Ok(false);
         }
         return Ok(true);
     }
