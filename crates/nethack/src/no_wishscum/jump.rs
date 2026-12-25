@@ -10,7 +10,7 @@ use super::live::shifted;
 use super::{ink, loot, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
-use crate::geom::Branch;
+use crate::geom::{Branch, Place, Spot};
 use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::machine::Step;
@@ -39,9 +39,49 @@ impl State {
         self.pack.find(jumps).and_then(|i| i.letter)
     }
 
+    /// The depth that it leaps to in the Quest, over the levels between its leader and its nemesis, and back over them with the Bell. Its price
+    /// is a charge and a written pair of scrolls or a cursed one: two of those are for the way from Vlad's Tower and the Wizard's.
+    pub fn vaults(&self) -> Option<i16> {
+        // No Quest has more than seven levels, and one that names a deeper one comes to the last (`dungeon.c` `get_level`).
+        const LAST: u8 = 9;
+        const NEAR: u8 = 2;
+        const AGAIN: i64 = 300;
+        let place = self.hero.place;
+        let quest = &self.legs.quest;
+        let (home, admitted) = (self.homeward(), quest.admitted);
+        let goal = self.dungeon.bottom(Branch::Quest);
+        let to = match home {
+            true if place.level > 1 + NEAR => 1,
+            // What it cannot carry it lays down on the first level, and comes by there again.
+            false if admitted && place.level == 1 => goal.map_or(LAST, |p| p.level),
+            _ => return None,
+        };
+        let shut = quest.grounded.is_some_and(|t| self.hero.turn < t + AGAIN);
+        // One for that body, one for the nemesis if he is still to be met, and one to spare.
+        let price = if home { 2 } else { 3 };
+        let paid = self.pack.charges(Kind::WAN_POLYMORPH) >= price || self.hero.form == Some(Form::Tengu);
+        // On its way out it lays its mail down for good.
+        const SPARE: u32 = 150;
+        let light = !home || self.pack.weight() <= self.reads_under() + SPARE;
+        let calm = !self.pressed(1) && !self.hero.below(50);
+        let due = self.in_branch(Branch::Quest) && !shut && paid && light && calm && self.bears_back();
+        due.then(|| self.dungeon.depth(Place::new(Branch::Quest, to)))
+    }
+
+    /// Whether it holds a scroll to leap back out of the Quest by.
+    pub(super) fn bears_back(&self) -> bool {
+        self.spares_scroll() || self.pair().is_some()
+    }
+
+    /// Whether it holds more cursed scrolls than its later leaps take.
+    fn spares_scroll(&self) -> bool {
+        const LATER: u32 = 2;
+        self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > LATER
+    }
+
     /// The scroll that confuses it in another body, and the plain one that it reads then.
     fn pair(&self) -> Option<[char; 2]> {
-        let letter = |kind| self.pack.find(|i| i.kind == kind).and_then(|i| i.letter);
+        let letter = |kind| self.pack.find(|i| i.kind == kind && !i.cursed()).and_then(|i| i.letter);
         Some([letter(Kind::SCR_CONFUSE_MONSTER)?, letter(Kind::SCR_TELEPORTATION)?])
     }
 
@@ -53,7 +93,7 @@ impl State {
 
     /// Whether it can go straight to a level of the dungeon it is in, by its depth: with its last charge too.
     pub fn leaps(&self, depth: i16) -> bool {
-        let near = self.in_branch(Branch::Gehennom) || self.in_branch(Branch::Doom);
+        let near = self.in_branch(Branch::Gehennom) || self.in_branch(Branch::Doom) || self.in_branch(Branch::Quest);
         let bound = near && !self.pack.relics().amulet && depth != self.depth();
         let shown = self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::BLIND);
         let tengu = self.hero.form == Some(Form::Tengu) || self.chooses() && self.shifter().is_some();
@@ -62,6 +102,11 @@ impl State {
 
     /// The one scroll that takes a tengu there: a cursed one, or any while it is confused already. That passes before another body has it.
     fn obeyed(&self) -> Option<char> {
+        // In the Quest it reads none that a later leap takes.
+        let kept = self.in_branch(Branch::Quest) && !self.spares_scroll() && !self.hero.is(Conditions::CONFUSED);
+        if kept {
+            return None;
+        }
         let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 0;
         self.jumper().filter(|_| cursed || self.hero.form == Some(Form::Tengu))
     }
@@ -196,8 +241,10 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         }
     }
     let tengu = |s: &State| s.hero.form == Some(Form::Tengu);
-    if !tengu(&g.state) {
-        let most = g.state.reads_under();
+    // In the Quest copies see first whether it can: what it throws off for this is lost.
+    let quest = g.state.in_branch(Branch::Quest);
+    let most = g.state.reads_under();
+    if !quest && !tengu(&g.state) {
         if !loot::slim(g, most).await? {
             tracing::info!(most, weight = g.state.pack.weight(), "too much for a tengu");
             return Ok(false);
@@ -205,6 +252,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         // What cures it first makes something else of it.
         let turned = shape::turn(g, Form::Tengu).await?;
         if !turned || !tengu(&g.state) {
+            tracing::info!(turned, form = ?g.state.hero.form, weight = g.state.pack.weight(), said = ?g.state.view.messages, "no tengu");
             return Ok(turned);
         }
     }
@@ -217,14 +265,35 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         }
     }
     let (from, below) = (g.state.depth(), g.state.in_gehennom());
+    // The Quest's levels are asked for by their numbers on the status line (`teleport.c` `level_tele`).
+    let name = if quest {
+        depth - g.state.dungeon.depth(Place::new(Branch::Quest, 1)) + 1
+    } else {
+        depth
+    };
+    let weight = g.state.pack.weight();
+    let start = Spot {
+        place: g.state.hero.place,
+        at: g.state.hero.at,
+    };
     let set = g.copies(COPIES, "a leap", move |i, c| {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
+            if quest && !tengu(&c.state) {
+                if !loot::slim(c, most).await? || !shape::turn(c, Form::Tengu).await? {
+                    return Ok((false, None));
+                }
+                // A xorn is stronger than the hero in it.
+                let most = c.state.reads_under();
+                if !loot::slim(c, most).await? {
+                    return Ok((false, None));
+                }
+            }
             // It may have come to its senses meanwhile.
             let one = c.state.obeyed().map(|l| vec![l]);
             for l in one.or(c.state.pair().map(Vec::from)).unwrap_or_default() {
-                match read(c, l, Some(depth)).await {
+                match read(c, l, Some(name)).await {
                     // One that was beaten out of that body on the way has no say.
                     Err(Halt::Refused(Refusal::Fishes))
                         if c.state.view.prompt.as_deref().is_some_and(|p| p.contains(ASKS)) =>
@@ -264,6 +333,16 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     if went && below && g.state.in_gehennom() && g.state.depth() < depth && !g.state.invoked() {
         let here = g.state.hero.place;
         Arc::make_mut(&mut g.state.dungeon).deepest(here);
+    }
+    if went && quest {
+        g.state.sheds_armor();
+        if start.place.level == 1 && g.state.pack.weight() + 20 < weight {
+            g.state.legs.quest.pile = Some(start.at);
+        }
+    }
+    if went && quest && g.state.in_branch(Branch::Quest) && g.state.depth() > from {
+        let (here, goal) = (g.state.hero.place, format!("{}-goal", g.state.hero.role.code()));
+        Arc::make_mut(&mut g.state.dungeon).names(here, &goal);
     }
     tracing::info!(depth, from, to = g.state.depth(), hp = g.state.hero.hp, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a leap");
     Ok(went)

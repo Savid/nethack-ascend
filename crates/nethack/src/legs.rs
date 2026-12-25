@@ -552,6 +552,12 @@ pub struct Quest {
     /// When no zap of polymorph that its copies tried on the nemesis did anything to him.
     #[serde(default)]
     pub withstood: Option<i64>,
+    /// When it last found that it could not leap over levels of it.
+    #[serde(default)]
+    pub grounded: Option<i64>,
+    /// Where on its first level the hero laid down what a tengu does not carry.
+    #[serde(default)]
+    pub pile: Option<Square>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
