@@ -331,15 +331,21 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
             g.keys(dir.key()).await?;
             continue;
         }
+        // A xorn walks through all of it. A Wizard that was one dug at the walls of his Quest's last level, which no pick opens, till it starved.
+        let phases = on_foot.phases && g.state.ruleset.finds_gear;
         let shut = |s: Square| match level.terrain(s) {
-            Terrain::Door(d @ (Door::Closed | Door::Locked)) => Some(d),
+            Terrain::Door(d @ (Door::Closed | Door::Locked)) if !phases => Some(d),
             _ => None,
         };
-        let hidden = |s: Square| matches!(level.terrain(s), Terrain::SecretDoor | Terrain::SecretCorridor);
-        let solid = matches!(
-            level.terrain(first),
-            Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::Tree
-        );
+        let hidden = |s: Square| !phases && matches!(level.terrain(s), Terrain::SecretDoor | Terrain::SecretCorridor);
+        let hard = |s: Square| {
+            let rock = matches!(
+                level.terrain(s),
+                Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::Tree
+            );
+            rock && !phases
+        };
+        let solid = hard(first);
         // A leg a trap has hurt kicks nothing, nor does a hero under too much. One kicked 60 times with its pick in the bag.
         let s = &g.state;
         let fit = idle <= 6 && !s.hero.is(Conditions::WOUNDED_LEGS) && s.hero.load <= Load::Burdened;
@@ -463,14 +469,8 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
             // It opens as the hero walks at it, which is a turn without a step.
             (Some(_), _) => Request::keys(dir.key()),
             _ => {
-                let solid = |s: Square| {
-                    matches!(
-                        level.terrain(s),
-                        Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::Tree
-                    )
-                };
                 let stops = |s: Square| {
-                    shut(s).is_some() || hidden(s) || solid(s) || spared.contains(&s) || boulders.contains(&s)
+                    shut(s).is_some() || hidden(s) || hard(s) || spared.contains(&s) || boulders.contains(&s)
                 };
                 let open = path.iter().take(STEPS).take_while(|(_, s)| !stops(*s));
                 Request::Steps {

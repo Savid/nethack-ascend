@@ -398,7 +398,7 @@ async fn corner(g: &mut Game, i: usize, foe: Species) -> Result<(bool, i64), Hal
         let comes = (woken || worm && beside.is_some()) && near || unseen;
         if finds && foe == VLAD && i % 4 != 3 && comes && (worm || s.chooses() && s.shifter().is_some()) {
             // One that spent the charge for nothing is played only where no other lives.
-            return if shape::swallow(g, foe).await? {
+            return if shape::swallow(g, foe, Kind::CANDELABRUM_OF_INVOCATION, false).await? {
                 Ok((true, blows))
             } else {
                 Err(Stop::Fight.into())
