@@ -485,7 +485,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let hunted = climb::hunted(&g.state) && climb::open(&g.state, Some(Form::Air));
     // Baalzebub's lair has walls all about the stairs that lead there from below.
     let walled = hidden(&g.state) && g.state.found.walled == Some(g.state.hero.place);
+    let lair = lair(&g.state).filter(|_| hidden(&g.state)).map(|(form, _)| form);
     let body = match deep && !walled {
+        true if lair.is_some() => lair.unwrap_or(Form::Xorn),
         true if hunted => Form::Air,
         true => climb::body(&g.state),
         false => Form::Xorn,
@@ -514,6 +516,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let hops = s.pack.charges(Kind::WAN_TELEPORTATION) > 0 && !s.barred.contains(&s.hero.place);
     let lasts = match s.hero.form {
         // The last charges are worth more than another body to one in a whole one: it looks for the way on its feet.
+        Some(form @ (Form::Lich | Form::Vampire)) if lair.is_some() => form == body,
         Some(Form::Lich | Form::Vampire) if hunted || walled => false,
         Some(Form::Lich | Form::Vampire) if hops => true,
         Some(Form::Lich) => body == Form::Lich || !spare,
@@ -701,7 +704,7 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
         if g.state.level().is_some_and(|l| l.up().is_some()) {
             return Ok(true);
         }
-        let parts = g.state.level().map_or(Vec::new(), unseen);
+        let parts = parts(&g.state);
         let dark = parts.clone();
         let set = g.copies(COPIES, "a look through rock", move |i, c| {
             let mid = dark[i % dark.len()];
@@ -732,7 +735,7 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     // What stands about it kills the copies before they see enough: it goes the way of the one that came the farthest.
-    let (turn, parts) = (g.state.hero.turn, g.state.level().map_or(Vec::new(), unseen));
+    let (turn, parts) = (g.state.hero.turn, parts(&g.state));
     let went = scout(g, COPIES, "a way through rock", move |g, t| {
         let mid = parts[t.index % parts.len()];
         Box::pin(async move {
@@ -799,6 +802,40 @@ pub async fn bare(g: &mut Game) -> Result<(), Halt> {
         }
     }
     Ok(())
+}
+
+/// Where the stairs up of a demon lord's lair are by its own file (`juiblex.lua`, `asmodeus.lua`, `baalz.lua`), which any player can read, as places
+/// to look from, and the body that comes there. It tells the lairs by where the stairs are that lead to them from below.
+fn lair(s: &State) -> Option<(Form, Vec<Square>)> {
+    /// Those by which Juiblex's level passes for the swamp.
+    const WET: usize = 3;
+    let level = s.level().filter(|_| s.in_gehennom())?;
+    let from = level.way(false)?.at;
+    let wet = || level.squares(Terrain::Water).count() >= WET;
+    let (form, x) = match (s.hero.place.level, from.x, from.y) {
+        (4..=7, 1..=11, _) if wet() => (Form::Vampire, 73),
+        // It lies turned over as often as not.
+        (6..=9, 3..=9, 9..=12) => (Form::Xorn, 70),
+        (6..=9, 69..=75, 9..=12) => (Form::Xorn, 8),
+        (2..=7, 24..=26, 8..=13) => (Form::Xorn, 4),
+        (2..=7, 52..=54, 8..=13) => (Form::Xorn, 74),
+        _ => return None,
+    };
+    Some((form, [4, 10, 16].map(|y| Square::new(x, y)).to_vec()))
+}
+
+/// Where to look for the stairs up: where a lair has them, and else in all parts that nobody has seen.
+fn parts(s: &State) -> Vec<Square> {
+    let unseen = s.level().map_or(Vec::new(), unseen);
+    match lair(s) {
+        // One in some goes elsewhere, should it be another level.
+        Some((_, mut first)) => {
+            first.extend(first.clone());
+            first.extend(unseen.into_iter().take(2));
+            first
+        }
+        None => unseen,
+    }
 }
 
 /// The middles of the parts of a level that nobody has seen, each as wide and high as the Amulet's sight.
