@@ -15,7 +15,8 @@ use crate::geom::{Branch, CELLS, Place, Shown, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross};
-use crate::legs::{climb, sanctum};
+use crate::legs::climb::{self, BODY};
+use crate::legs::sanctum;
 use crate::look::map_told;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain, TrapKind};
@@ -26,7 +27,7 @@ use crate::proto::reply::Monster;
 use crate::push::{self, advance, care};
 use crate::scout::scout;
 use crate::state::{Bless, Form, Item, State};
-use crate::text::{Conditions, Hunger};
+use crate::text::Conditions;
 
 /// The copies of a look for the portal, and how long that takes at the most.
 const COPIES: usize = 48;
@@ -189,10 +190,6 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         if !s.legs.sanctum.entered && shape::turn(g, Form::Xorn).await? {
             return Ok(true);
         }
-        // One that came with a few HP of its own under a xorn's had nothing left as that gave out, before the temple and in it.
-        if !g.state.legs.sanctum.entered && hole_up(g).await? {
-            return Ok(true);
-        }
         // It needs all its HP among the priests. From the hall's edge it set out with half of them, a step at a time, and stood there till it was
         // dead: it waits in the rock above the temple, where nothing comes beside it, for a copy that goes all the way in.
         let s = &g.state;
@@ -316,8 +313,10 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     if !able || s.pack.charges(Kind::WAN_POLYMORPH) < few || near.len() < 2 && !worst {
         return Ok(false);
     }
+    let climbs = s.pack.relics().amulet;
     let judge = |t: &Tried<(usize, usize)>| match t.out {
-        Ok((some, worst)) if some > 0 && !t.died() => {
+        // On the way up its own HP and the charges are worth more than those who only stand about.
+        Ok((some, worst)) if some > 0 && (worst > 0 || !climbs) && !t.died() => {
             let hp = i64::from(if t.state.hero.form.is_some() {
                 60
             } else {
@@ -410,50 +409,6 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
-/// Gets its own HP back in the Sanctum's deep rock before it goes for the Amulet, and before it goes up with it. They come back in its own body alone, and they are what is
-/// left as a body gives out: one with none died each time before its next zap, with four charges in its wand. The body it is in ends by
-/// itself after some hundred turns. Says whether it did something.
-async fn hole_up(g: &mut Game) -> Result<bool, Halt> {
-    const WHOLE: i32 = 80;
-    let s = &g.state;
-    let bottom = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place);
-    let able = s.shifter().is_some() && s.chooses() && !s.view.engulfed;
-    let Some(den) = sanctum::den(s).filter(|_| bottom && able) else {
-        return Ok(false);
-    };
-    let there = s.hero.at == den;
-    match s.hero.form {
-        Some(Form::Xorn) if s.found.flesh >= WHOLE => return Ok(false),
-        Some(Form::Xorn) if !there => {
-            let turn = s.hero.turn;
-            let went = sanctum::settle(g, den).await;
-            tracing::info!(?went, ?den, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "to the deep rock");
-            return match went {
-                Err(Halt::Stopped(_)) => Ok(g.state.hero.turn > turn),
-                went => went.map(|_| true),
-            };
-        }
-        // Another xorn and an elemental of the earth come through the rock too, and killed heroes that waited on.
-        Some(Form::Xorn) if s.pressed(1) => return brawl::on(g).await,
-        None if there && s.pressed(1) => return shape::turn(g, Form::Xorn).await,
-        // To wait for its end takes some 700 turns, and heroes starved of that: a charge ends it at once, and fills the stomach.
-        // And with none of its own HP left the hero dies as that body ends (`polyself.c` `rehumanize`), but for a new one of its own.
-        Some(Form::Xorn) if s.pack.charges(Kind::WAN_POLYMORPH) > if s.found.flesh < 10 { 1 } else { 3 } => {
-            return shape::renew(g).await;
-        }
-        Some(Form::Xorn) => {}
-        None if there && s.hero.hunger >= Hunger::Hungry && s.pack.charges(Kind::WAN_POLYMORPH) > 1 => {
-            return shape::renew(g).await;
-        }
-        None if there && s.hero.below(WHOLE + 10) => {}
-        None if there => return shape::turn(g, Form::Xorn).await,
-        _ => return Ok(false),
-    }
-    tracing::info!(foes = %s.about(), text = %s.progress().summary, "in the deep rock");
-    g.play(Request::search(20)).await?;
-    Ok(true)
-}
-
 /// Up with the Amulet, through the rock where it can: nothing but the Wizard follows it there. Says whether there was anything to do.
 pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
@@ -481,9 +436,6 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // Vlad's Tower has stairs up from Gehennom too.
     if g.state.in_branch(Branch::Vlad) {
         return back(g).await.map(|()| true);
-    }
-    if hole_up(g).await? {
-        return Ok(true);
     }
     // An elemental does not get past a boulder or a door that shuts the only way, and a xorn does.
     let open = |s: &State| {
@@ -513,7 +465,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let deep = g.state.in_gehennom() && open(&g.state);
     let shown = g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) || g.state.level().is_some_and(|l| l.up().is_some());
     // Without eyes it finds no way that no map shows it.
-    let body = if deep && shown { Form::Air } else { Form::Xorn };
+    let body = if deep && shown { BODY } else { Form::Xorn };
     if petrify(g).await? {
         return Ok(true);
     }
@@ -521,7 +473,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // Behind the walls of the high priest's temple only what warps comes to it.
     let near = if open(&g.state) { 8 } else { 2 };
     let s = &g.state;
-    if s.hero.form.is_none() && s.hero.below(70) && !s.pressed(near) && !s.view.engulfed {
+    if s.hero.form.is_none() && !s.hero.polymorphed && s.hero.below(70) && !s.pressed(near) && !s.view.engulfed {
         g.play(Request::search(20)).await?;
         return Ok(true);
     }
@@ -533,13 +485,32 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         // What flees lets it by, and as an elemental it has no hands for the horn.
         flee::blow(g, false).await?;
     }
-    // Either lasts for more levels than one: no charge goes on changing the one for the other.
-    let lasts = matches!(g.state.hero.form, Some(Form::Xorn | Form::Air));
+    let s = &g.state;
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 3;
+    let lasts = match s.hero.form {
+        // Rock shuts one with wings in.
+        Some(form) if form == BODY => body == BODY,
+        Some(Form::Air) => true,
+        // Its HP come back too slowly to go on in it for long.
+        Some(Form::Xorn) => body == Form::Xorn || !spare,
+        _ => false,
+    };
     if !lasts && shape::turn(g, body).await? {
         return Ok(true);
     }
     let s = &g.state;
-    if matches!(s.hero.form, Some(Form::Xorn | Form::Air)) && !s.view.engulfed {
+    // Its HP come back one a turn, and one that nothing is near waits for them.
+    if s.hero.form == Some(BODY) && !s.view.engulfed {
+        if s.hero.below(30) && s.pressed(3) && shape::remake(g, BODY).await? {
+            return Ok(true);
+        }
+        if g.state.hero.below(75) && !g.state.pressed(5) {
+            g.play(Request::search(20)).await?;
+            return Ok(true);
+        }
+    }
+    let s = &g.state;
+    if s.hero.form.is_some() && !s.view.engulfed {
         // Its HP come back in the rock.
         if s.hero.below(85) && s.buried() && !s.pressed(2) || s.hero.below(60) && s.walled() && !s.pressed(1) {
             g.play(Request::search(20)).await?;
@@ -773,7 +744,7 @@ async fn look_on(c: &mut Game, mid: Square, flies: bool, idle: u16) -> Result<()
 
 /// Looks at the bare map that the game draws of what was seen (`#terrain`), which shows the stairs that a thing lies on. It takes no
 /// turn.
-async fn bare(g: &mut Game) -> Result<(), Halt> {
+pub async fn bare(g: &mut Game) -> Result<(), Halt> {
     g.keys(r"#terrain\ra").await?;
     let text = g.state.view.text.clone();
     g.keys(r"\e").await?;

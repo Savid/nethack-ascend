@@ -134,9 +134,6 @@ pub struct Notes {
     /// The piles of old things that it tried to make arms of.
     #[serde(default)]
     pub piles: u8,
-    /// The share of its own HP that it had, in hundredths, as it last took another body: they wait under that.
-    #[serde(default)]
-    pub flesh: i32,
     /// How far it has come with those by the stairs of the Sanctum.
     #[serde(default)]
     pub sorties: sortie::Sorties,

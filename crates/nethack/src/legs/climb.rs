@@ -10,7 +10,7 @@ use crate::look::{look_about, map};
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
 use crate::moves::{back, take_out};
-use crate::no_wishscum::flee;
+use crate::no_wishscum::{flee, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::{advance, care, letter, regain, rings, strike};
@@ -31,6 +31,10 @@ const KEPT: u32 = 5;
 /// The demon lords come straight to whoever holds the Amulet. Asmodeus' frost took 100 HP a turn from heroes in cloak and
 /// shield, and killed six in one race.
 const LORDS: [Species; 4] = [Species::JUIBLEX, Species::ORCUS, Species::ASMODEUS, Species::BAALZEBUB];
+
+/// The body it goes up in where no rock is in its way: it has wings and hands, and its HP come back one a turn (`allmain.c` `regen_hp`). An air
+/// elemental was four times as fast, and never had more HP than it came with.
+pub const BODY: Form = Form::Vampire;
 
 pub fn lifts(i: &Item) -> bool {
     i.is(Kind::POT_GAIN_LEVEL, Bless::Cursed)
@@ -119,10 +123,15 @@ async fn drink(g: &mut Game, n: u32, shift: usize) -> Result<(), Halt> {
     g.play(g.state.shifted(shift, &drinks)).await
 }
 
+/// Whether a demon lord is about.
+fn hunted(s: &State) -> bool {
+    LORDS.iter().any(|l| s.around.nearest(*l, s.hero.at).is_some())
+}
+
 /// Whether the hero had better leave this level by a potion than cross it: a demon lord's at once, another one hale.
 pub fn flees(s: &State) -> bool {
     let crowd = s.foes_in(1).count();
-    LORDS.iter().any(|l| s.around.nearest(*l, s.hero.at).is_some())
+    hunted(s)
         || !s.hero.below(LOW) && (crowd > 2 || crowd > 0 && s.hero.below(60))
 }
 
@@ -168,7 +177,7 @@ fn left(s: &State, to: Square) -> u32 {
 
 /// To the way up and up it, teleporting there where the level and the kit allow.
 async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
-    let (from, mut blown) = (g.state.depth(), 0);
+    let (from, mut blown, mut changed) = (g.state.depth(), 0, false);
     while g.state.depth() >= from || aside(&g.state) {
         // By stairs that nobody had taken.
         if aside(&g.state) {
@@ -185,6 +194,10 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         if g.state.pack.relics().amulet && !asked && flees(&g.state) && drink_one(g).await? {
             continue;
         }
+        // A copy whose body gave out went on in its own, and was dead in some turns.
+        if g.copy && g.state.ruleset.finds_gear && !asked && other(g, t, &mut changed).await? {
+            continue;
+        }
         if care(g, LOW).await? {
             continue;
         }
@@ -194,6 +207,25 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         by_stairs(g, t).await?;
     }
     Ok(())
+}
+
+/// Another body, for a copy that has none or is hard pressed: some go on as they are, some on the quickest wings, and some in a whole body of
+/// the kind they are in. Says whether it changed.
+async fn other(g: &mut Game, t: &Trail, changed: &mut bool) -> Result<bool, Halt> {
+    let s = &g.state;
+    let quick = if s.level().and_then(Level::up).is_some() { Form::Air } else { BODY };
+    if s.hero.form.is_none() && !s.hero.polymorphed {
+        return shape::turn(g, if t.index % 4 == 1 { quick } else { BODY }).await;
+    }
+    if *changed || t.index % 4 == 0 || !hunted(s) && !s.pressed(1) {
+        return Ok(false);
+    }
+    *changed = true;
+    match t.index % 4 {
+        1 => shape::turn(g, quick).await,
+        2 if s.hero.below(60) => shape::remake(g, BODY).await,
+        _ => Ok(false),
+    }
 }
 
 /// One move to the stairs up, or up them, or in search of them.

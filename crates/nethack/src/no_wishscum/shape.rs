@@ -264,9 +264,6 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     if g.copy {
         return if chooses { zap(g, form).await } else { Ok(false) };
     }
-    if g.state.hero.form.is_none() {
-        g.state.found.flesh = 100 * g.state.hero.hp / g.state.hero.hp_max.max(1);
-    }
     let s = &g.state;
     // A xorn has 8 to 64 HP, and the walk to the Amulet takes most of them.
     let most = if s.invoked() { 4 * COPIES } else { COPIES };

@@ -121,6 +121,8 @@ impl State {
 
     /// What the hero crosses as it is.
     pub fn way<'a>(&self, avoid: &'a [Square]) -> Way<'a> {
+        // Most bodies it did not choose are as large as a dragon's, which stood before a corner for good.
+        let large = self.hero.polymorphed || self.hero.form == Some(Form::Titan);
         Way {
             floats: self.hero.floats(),
             phases: self.burrows(),
@@ -130,7 +132,7 @@ impl State {
             resists: self.has(Prop::MagicResistance),
             mazes: self.ruleset.finds_gear,
             shy: self.ruleset.finds_gear,
-            slim: self.ruleset.finds_gear && self.pack.weight() <= SLIM,
+            slim: self.ruleset.finds_gear && !large && self.pack.weight() <= SLIM,
             avoid,
             ..Way::default()
         }

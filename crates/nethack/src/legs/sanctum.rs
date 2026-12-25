@@ -98,6 +98,8 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
+/// How far the altar is from the hall, over the temple's wall.
+const WALL: u8 = 5;
 /// The most wands a copy zaps on its way.
 const ZAPS: usize = 6;
 
@@ -186,6 +188,11 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         if entered && free && t.index % 4 != 3 && shape::turn(g, body).await? {
             continue;
         }
+        // Nothing but the wall is left: an arch-lich stood by it for a hundred turns, and found no door.
+        let by_wall = !entered && cost(to).is_none() && to.dist(g.state.hero.at) <= WALL;
+        if by_wall && g.state.ruleset.finds_gear && shape::turn(g, Form::Xorn).await? {
+            continue;
+        }
         // The last rays are for whoever has it: the guard refuses them to anyone else that stands on the way's end.
         let his = holder(&g.state).is_some_and(|m| m.at == to);
         let keep = if his { 0 } else { RAYS };
@@ -216,20 +223,6 @@ pub fn nest(s: &State) -> Option<Square> {
     let all = (0..CELLS).map(Square::of_cell);
     let rock = all.filter(|q| q.y > 0 && level.buried(*q) && !level.firm(*q));
     let near = rock.filter_map(|q| Some((reach.cost(q)? + NEARER * u32::from(q.dist(altar)), q)));
-    near.min().map(|(_, q)| q)
-}
-
-/// The nearest rock of the Sanctum with no floor within four squares of it (`sanctum.lua`): whoever warps to a xorn there comes out too far
-/// off to touch it.
-pub fn den(s: &State) -> Option<Square> {
-    let level = s.level()?;
-    let up = level.up()?;
-    // The rock at the hall's far end lies on the way to nowhere, and by the graves on the other half ghosts come through it.
-    let dens = [(38, 2), (38, 19)];
-    let turned = |(x, y): (u8, u8)| Square::new(if up.x < 39 { 78 - x } else { x }, y);
-    let way = s.way(&[]);
-    let reach = Reach::new(level, s.hero.at, &way);
-    let near = dens.into_iter().map(turned).filter_map(|q| Some((reach.cost(q)?, q)));
     near.min().map(|(_, q)| q)
 }
 

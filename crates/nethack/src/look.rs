@@ -16,7 +16,7 @@ use crate::legs::stock::dig;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Room, Terrain, TrapKind};
 use crate::moves::{fit_down, jump, leap, obtain, steerable, take_out, walk, walk_to, walk_until};
-use crate::no_wishscum::{ink, scribe, trek};
+use crate::no_wishscum::{ink, past, scribe, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -144,7 +144,17 @@ pub async fn map_told(g: &mut Game) -> bool {
     if !g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) {
         return false;
     }
-    let set = g.copies(READERS, "a map read", |_, c| Box::pin(map(c)));
+    let set = g.copies(READERS, "a map read", |_, c| {
+        Box::pin(async move {
+            map(c).await?;
+            // It draws what lies on the stairs in their place: heroes looked for those under a coin till they were dead.
+            let hides = |l: &Level| l.up().is_none() || l.way(false).is_none();
+            if c.state.ruleset.finds_gear && c.state.level().is_some_and(hides) {
+                past::bare(c).await?;
+            }
+            Ok(())
+        })
+    });
     let came = set.best(first).await.is_some();
     g.hear();
     came

@@ -236,6 +236,8 @@ fn toll(before: &State, now: &State) -> Option<i64> {
             (Some(_), None) => 50 - 25 * share(before, now) / 100,
             _ => 15 * (100 - share(before, now)) / 100,
         };
+        let bodies = |s: &State| i64::from(s.pack.charges(Kind::WAN_POLYMORPH));
+        cost += 8 * (bodies(before) - bodies(now)).max(0);
     }
     let short = (50 - share(before, now)).max(0);
     // The Plane of Water turns those it reaches to water, and no win missed them.
