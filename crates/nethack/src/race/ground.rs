@@ -29,6 +29,8 @@ const SPENT: usize = 6;
 /// a mind flayer in 20 minutes, 21 a second.
 const HOPELESS: usize = 12;
 const SUDDEN: Duration = Duration::from_secs(3);
+/// The same though some game from it gained a goal. A Monk went back to one 146 times in his five minutes, for all the relics it held.
+const WORN: usize = 15;
 /// What [`State::rank`] counts a want met in full.
 const WANT: i64 = 100;
 /// Dlvls of the climb worth a move, each being some 15 s of it.
@@ -72,10 +74,12 @@ pub struct Record<'a> {
 /// How good a point is, compared in order.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 struct Worth {
-    /// Whether games from it came to nothing [`VAIN`] times.
+    /// Whether too many games from it ended badly.
     vain: Reverse<bool>,
-    /// How many it holds of the relics the line has had and still needs. Nothing else is worth one.
+    /// How many it holds of the relics the line has had and still needs. Nothing after it is worth one.
     keeps: usize,
+    /// Whether it must wish again for the potions of its climb.
+    restocks: Reverse<bool>,
     fit: bool,
     /// A game won from it, or on its level.
     won: (bool, bool),
@@ -201,7 +205,8 @@ impl<'a> Record<'a> {
     }
 
     fn vain(&self, id: PointId) -> bool {
-        self.failed.get(&id).is_some_and(|n| *n >= VAIN) && !self.gained.contains(&id)
+        let most = if self.gained.contains(&id) { WORN } else { VAIN };
+        self.failed.get(&id).is_some_and(|n| *n >= most)
     }
 
     /// Whether nearly all games from its moment end as soon as they begin.
@@ -229,6 +234,7 @@ impl<'a> Record<'a> {
             return Worth {
                 vain: Reverse(self.hopeless(p)),
                 keeps: goals.max(0) as usize,
+                restocks: Reverse(false),
                 fit: p.fit(),
                 won: (false, false),
                 goals,
@@ -245,6 +251,7 @@ impl<'a> Record<'a> {
         Worth {
             vain: Reverse(self.vain(id)),
             keeps: p.pack.relics().of(due),
+            restocks: Reverse(p.restocks()),
             fit: p.fit(),
             won: (self.proven.contains(&id), self.won(p)),
             goals: rank[0] - (lost.max(spent) / DOOMED) as i64,
@@ -486,6 +493,13 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
         return None;
     }
     let record = Record::of(run);
+    if state.course.spilt {
+        // A point of the first levels has them all to wish for yet.
+        let holds =
+            |s: &State| s.reached.contains(&Goal::Gear) && !s.restocks() && s.pack.relics().cover(state.relics_due());
+        let has = record.ready().any(|(id, p)| holds(&p.state) && !record.vain(id));
+        return (!has).then(|| "no point of the run holds what it lost".to_owned());
+    }
     let best = record.best(state, |_, _| true).map(|(_, p)| &p.state);
     let held = Relics {
         amulet: state.pack.relics().amulet,
