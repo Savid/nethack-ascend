@@ -121,7 +121,8 @@ impl Way<'_> {
             _ => return None,
         };
         let step = step
-            + if self.shy && !self.floats && !self.wet && shore() {
+            // What lives in it bites a xorn too, and an eel drowns it: the Castle's took four of one Valkyrie's bodies.
+            + if self.shy && !self.floats && shore() {
                 SHORE
             } else {
                 0
