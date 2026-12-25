@@ -308,16 +308,22 @@ impl State {
         all.any(|p| p.branch == Branch::Doom && self.shut(*p))
     }
 
-    /// Whether it stands on such a level, with nothing left to try but another level in its place. Or on one it does not get off though
-    /// it holds a pick-axe, as in a shop whose keeper stands before a door that is locked.
+    /// Whether it stands on such a level with nothing to dig with, and nothing is left to look for above.
+    pub fn stranded(&self) -> bool {
+        let place = self.hero.place;
+        let here = place.branch == Branch::Doom && place.level < WAITS;
+        here && self.shut(place) && !self.digs() && !self.for_mines()
+    }
+
+    /// Whether nothing is left to try but another level in place of the one it stands on. That may be one it does not get off though it
+    /// holds a pick-axe, as a shop whose keeper stands before a door that is locked.
     pub fn walled_in(&self) -> bool {
-        const TRIED: u8 = 24;
+        const TRIED: u8 = 8;
         const HELD: u8 = 40;
         let place = self.hero.place;
         let dry = self.been(place).dry;
-        let shut = dry >= TRIED && self.shut(place) && !self.digs() && (self.mined() || place.level > FAR);
-        let held = dry >= HELD && self.up_to(self.depth() + 1);
-        place.branch == Branch::Doom && place.level < WAITS && (shut || held)
+        let held = dry >= 2 * HELD || dry >= HELD && self.up_to(self.depth() + 1);
+        self.stranded() && dry >= TRIED || held && place.branch == Branch::Doom && place.level < WAITS
     }
 
     /// Whether it is up to the Mines: by its level, or where it has nothing to dig with past a level that is shut.
@@ -703,7 +709,7 @@ async fn stroll(g: &mut Game) -> Result<bool, Halt> {
         been.turns += turns;
         been.dry = match gained {
             ..5 if over && down => DRY,
-            ..5 if over => been.dry + 1,
+            ..5 if over => been.dry.saturating_add(1),
             ..5 => been.dry,
             _ => 0,
         };
@@ -981,7 +987,7 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
     if g.state.on_level(before.hero.place) {
         let been = g.state.found.levels.entry(before.hero.place).or_default();
         been.turns += turns;
-        been.dry = if gained < 5 { been.dry + 1 } else { 0 };
+        been.dry = if gained < 5 { been.dry.saturating_add(1) } else { 0 };
     }
     Ok(())
 }

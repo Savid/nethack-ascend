@@ -302,6 +302,7 @@ impl State {
         let heard = !self.ruleset.finds_gear || !h.favor.angry && !h.lycanthrope;
         hale && heard
             && self.found.flights < DRIVEN_OFF / 3
+            && !(self.ruleset.finds_gear && self.stranded())
             && !self.drained()
             && feeds
             && h.hunger < Hunger::Weak
