@@ -1,12 +1,25 @@
-g ffc44d
-w e8ecf8
+a feee86
+b fcda54
+c fbc628
+d f8bb13
+e e79a06
+f d68102
+g 944501
+h 181222
 
-   __
-  /  \
- |    |
-/__()__\
----
-   gg
-  g  g
- g    g
-gggwwggg
+.....ad.....
+....ahhe....
+....chhe....
+....cbee....
+.....df.....
+...aaaddd...
+..aaadddff..
+..aaddddff..
+..aaddddff..
+..adddddff..
+.aaddddddff.
+.aaaaaddddf.
+aaggggggggef
+dggggccggggf
+.ffggccfgff.
+.....ff.....

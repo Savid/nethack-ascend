@@ -1,0 +1,28 @@
+a a0ffe8 arrow
+b 30e8b4 arrow
+c 18b48c arrow
+d 6cd020 grass
+e 389818 grass
+f b86c3c earth
+g 9c5430 earth
+h 505874 earth
+i 3c4460 earth
+j 80401f earth
+k 642c18 earth
+
+......ac......
+.....abbc.....
+....abbbbc....
+...abbbbbbc...
+..bccbbbbccc..
+.....abbc.....
+ddd..abbc..ddd
+eeeh.abbc.heee
+gkki.abbc.iggk
+kfki.abbc.ikjk
+ggki.abbc.ifgk
+gjki.abbc.igkk
+gkfi.abbc.ikfk
+kjki.abbc.iggk
+fgki.cccc.ikjk
+jkkiiiiiiiifkk

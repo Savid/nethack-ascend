@@ -1,0 +1,22 @@
+a faf9f9
+b e2e1ea
+c fee66e
+d b4b7ce
+e fccf38
+f f8bc1a
+g f59b05
+h d78303
+i f36801
+
+.....g....
+.g..gi..g.
+ggi.gi.ggi
+.i..ab..i.
+aab.ad.aab
+abd.cd.abd
+egg.gh.ccg
+.h..eg..f.
+..ffegff..
+....eg....
+...cfhh...
+..ffhhhh..
