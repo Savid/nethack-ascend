@@ -1123,6 +1123,13 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     };
     const PAPER: u32 = 3;
     let calm = !g.copy && !s.pressed(1);
+    // Of heroes with seven charges on Dlvl 1 most cross the Planes, and of those with two none. So the last scroll fills the wand in the
+    // Valley, before the Castle's moat and Medusa's sea wash it blank.
+    let valley = s.dungeon.special("valley") == Some(s.hero.place);
+    let climbs = s.pack.relics().amulet && s.in_gehennom() && !valley;
+    if climbs && s.fills() == 1 && !s.writes(Kind::SCR_CHARGING) && climb::open(s, Some(Form::Vampire)) {
+        return Ok(());
+    }
     if let Some(pen) = s
         .dried()
         .filter(|_| calm && !bound && s.charger().is_some() && s.blanks() >= PAPER)
@@ -1130,7 +1137,11 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
         return ink(g, pen).await;
     }
     // A scroll fills a wand up to 4 to 8, whatever is left in it (`read.c` `recharge`), and on the way up every charge is wanted.
-    let few = if s.pack.relics().amulet { 0 } else { FEW };
+    let few = match s.pack.relics().amulet {
+        true if valley => 1,
+        true => 0,
+        false => FEW,
+    };
     let body = if calm && s.charger().is_some() && (s.fills() > 1 || !s.saves_charges()) {
         low(Kind::WAN_POLYMORPH, few)
     } else if calm && s.charges() {
