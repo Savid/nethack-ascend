@@ -164,10 +164,13 @@ impl State {
         // It waits for something to open the Castle with too: monsters carry wands, and officers bugles.
         let below = Place::new(place.branch, place.level + 1);
         let next = self.dungeon.special("castle") == Some(below);
-        let barred = !isle && (self.waits() || next) && !self.matches_castle();
-        // Any level from here on may be the Castle's, and a dig is what tells.
-        let last =
-            (place.level >= LAST || self.past_medusa()) && self.dungeon.special("castle").is_none() && self.digs();
+        let barred = !isle && (self.waits() && !self.matches_castle() || next && !self.opens());
+        // Any level from here on may be the Castle's, and a dig is what tells. Below Medusa's it does not linger once it can open that.
+        let leads = self
+            .dungeon
+            .special("castle")
+            .is_none_or(|_| self.past_medusa() && self.opens());
+        let last = (place.level >= LAST || self.past_medusa()) && leads && self.digs();
         let done = done || isle || last;
         let fit = isle || last || self.hero.xl >= asks(self.depth() + 1) && !barred;
         match place.branch {

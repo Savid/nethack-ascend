@@ -14,7 +14,7 @@ use crate::data::{Class, Kind};
 use crate::geom::{Dir, Square};
 use crate::map::route::{Reach, Way, route};
 use crate::map::{Door, Terrain};
-use crate::moves::{heal, mend, take_stairs, walk, walk_to, walk_until};
+use crate::moves::{heal, mend, walk, walk_to, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -200,12 +200,9 @@ pub async fn storm(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     g.state.found.bridge.from.get_or_insert(castle.span.x);
-    if g.state.gate(castle) == Gate::Up && !g.state.matches_castle() {
-        // With no stairs known it looks for them, and waits here as well as above.
-        return match g.state.refuge() {
-            Some(up) => take_stairs(g, up, true).await.map(|()| true),
-            None => Ok(false),
-        };
+    // Whoever is here and can open it begins: the bridge kills for the hero, while the mazes above killed one that went back to grow.
+    if g.state.gate(castle) == Gate::Up && !g.state.opens() {
+        return Ok(false);
     }
     enter(g, castle).await.map(|()| true)
 }

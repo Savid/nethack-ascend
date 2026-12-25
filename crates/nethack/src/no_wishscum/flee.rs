@@ -184,7 +184,7 @@ pub async fn write(g: &mut Game) -> Result<(), Halt> {
 /// Rests behind that name till it has `part` hundredths of its HP, with no blow, which would wipe it out. Says whether it did.
 pub async fn shelter(g: &mut Game, part: i32) -> Result<bool, Halt> {
     let (turn, mut written, hp) = (g.state.hero.turn, 0, g.state.hero.hp);
-    for _ in 0..60 {
+    for _ in 0..80 {
         if !g.state.hero.below(part) || g.state.hero.hunger >= Hunger::Weak {
             break;
         }
@@ -200,7 +200,11 @@ pub async fn shelter(g: &mut Game, part: i32) -> Result<bool, Halt> {
             continue;
         }
         match g.play(Request::Rest { count: 20, near: None }).await {
-            Err(Halt::Refused(_)) => break,
+            // Near is not beside: a minotaur over the moat is no reason to stay hurt.
+            Err(Halt::Refused(_)) => match g.keys("ssss").await {
+                Err(Halt::Refused(_)) => break,
+                waited => waited?,
+            },
             rested => rested?,
         }
     }
