@@ -165,8 +165,8 @@ name = "5489cba"
 date = 2026-12-25
 changed = """A line that stands at a wall goes back to an early save for what the wall asks for, on other dice and through other levels. \
 The minotaurs are written out of the world first, and candles that a flame lit are put out."""
-heroes = 32
-reached = [32, 26, 30, 24, 23, 20, 16, 12, 2, 0]
+heroes = 35
+reached = [35, 29, 32, 26, 25, 22, 19, 13, 3, 0]
 stopped = """The Quest's portal. Copies had put it on the wrong level, and of 21 heroes with the wand 9 looked for it for more than 4 minutes."""
 
 [[version]]
@@ -174,8 +174,8 @@ name = "9c86f67"
 date = 2026-12-25
 changed = """A hero swallows its Quest's nemesis whole as a purple worm, comes out of the Quest through the walls, and is through the Castle within \
 seconds on its way back down with the Bell. In the mazes below fewer stand still, and a line that begins again has dice of its own."""
-heroes = 16
-reached = [16, 12, 15, 10, 10, 7, 4, 3, 0, 0]
+heroes = 17
+reached = [17, 13, 16, 11, 11, 8, 5, 4, 0, 0]
 stopped = """The mazes below the Valley, and for some heroes a way to the wand that led to the wrong part of the Castle."""
 
 [[version]]
@@ -184,8 +184,8 @@ date = 2026-12-25
 changed = """A tengu says where a scroll of teleportation takes it: a hero in that body leaps past the mazes, from Vlad's Tower to the Wizard's. \
 A copy that falls to another level plays no more, as what it saw there was written on the map of the level above. Whoever holds the Candelabrum \
 makes no trip back."""
-heroes = 12
-reached = [11, 9, 11, 9, 9, 7, 6, 5, 3, 0]
+heroes = 13
+reached = [12, 10, 12, 10, 10, 8, 7, 6, 4, 0]
 stopped = """The way from the Candelabrum to the Book. The three who had the one in time spent the rest of their game in the mazes below."""
 
 [[version]]
@@ -193,8 +193,8 @@ name = "2916626"
 date = 2026-12-25
 changed = """The ritual is tried by copies first, which tell what is cursed, and the hero lifts it. The Wizard is swallowed, and what he stole is taken \
 up again. Candles that burn are put out on the way, and the level of the Quest's portal is read in the game's own overview."""
-heroes = 28
-reached = [28, 18, 25, 18, 18, 15, 12, 9, 3, 0]
+heroes = 32
+reached = [32, 21, 28, 21, 21, 18, 13, 10, 3, 0]
 stopped = """The Wizard. All four heroes with the Candelabrum ended before him, the two that were looked at with no charge left to change into what wakes and swallows him."""
 
 [[version]]
@@ -202,8 +202,8 @@ name = "d75a676"
 date = 2026-12-25
 changed = """Heroes write maps for the mazes of Gehennom, and copies read one on every level. With the Bell they are back in the Valley within a minute, \
 and copies swallow the Quest's nemesis wherever they meet him."""
-heroes = 7
-reached = [7, 4, 6, 4, 4, 2, 0, 0, 0, 0]
+heroes = 17
+reached = [17, 14, 16, 14, 14, 12, 9, 9, 2, 0]
 playing = true
 
 [[version]]
@@ -211,6 +211,8 @@ name = "3b12325"
 date = 2026-12-25
 changed = """The priests of the Sanctum are tamed: a scroll of taming, read in confusion, comes out of a pile of old scrolls and wands that one zap changes. \
 A save on which line after line dies at once is left alone."""
+heroes = 4
+reached = [4, 4, 4, 3, 3, 2, 3, 2, 0, 0]
 playing = true
 
 [[version]]
@@ -218,6 +220,14 @@ name = "16dcf9b"
 date = 2026-12-25
 changed = """Heroes fly over the middle of the Quest where they can, and leave its relic lying. The Castle's tower is searched to its end, and a level \
 drawn in letters no longer holds anyone."""
+heroes = 11
+reached = [10, 7, 11, 8, 8, 7, 4, 4, 2, 0]
+playing = true
+
+[[version]]
+name = "b9aadd7"
+date = 2026-12-25
+changed = """The hero follows the Quest's enemy upstairs, and finds the Bell where he fell: 20 of 22 came out with it, 16 before."""
 playing = true
 
 [[stretch]]

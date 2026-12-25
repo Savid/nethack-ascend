@@ -9,7 +9,7 @@ Copies are allowed, but not for fishing for wishes: the hero has to live off wha
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
-<img src="charts/no-wishscum-light.svg" width="100%" alt="18 of 28 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 23 of 32. Version 16: 10 of 16. Version 17: 9 of 12. Version 18: 18 of 28. Version 19: 4 of 7, so far.">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="21 of 32 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 25 of 35. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17, so far. Version 20: 3 of 4, so far. Version 21: 8 of 11, so far.">
 </picture>
 
 ## The versions
@@ -37,6 +37,7 @@ Copies are allowed, but not for fishing for wishes: the hero has to live off wha
 | 19 | [d75a676](https://github.com/Savid/nethack-ascend/commit/d75a676) | Heroes write maps for the mazes of Gehennom, and copies read one on every level. With the Bell they are back in the Valley within a minute, and copies swallow the Quest's nemesis wherever they meet him. | playing now |
 | 20 | [3b12325](https://github.com/Savid/nethack-ascend/commit/3b12325) | The priests of the Sanctum are tamed: a scroll of taming, read in confusion, comes out of a pile of old scrolls and wands that one zap changes. A save on which line after line dies at once is left alone. | playing now |
 | 21 | [16dcf9b](https://github.com/Savid/nethack-ascend/commit/16dcf9b) | Heroes fly over the middle of the Quest where they can, and leave its relic lying. The Castle's tower is searched to its end, and a level drawn in letters no longer holds anyone. | playing now |
+| 22 | [b9aadd7](https://github.com/Savid/nethack-ascend/commit/b9aadd7) | The hero follows the Quest's enemy upstairs, and finds the Bell where he fell: 20 of 22 came out with it, 16 before. | playing now |
 
 ## How far they got
 
@@ -57,11 +58,13 @@ How many heroes got to each place, from the first to the last.
 | 11 | 27 | 25 | 14 | 24 | 24 | 24 | 13 | 3 | 9 | 1 | 0 |
 | 12 | 18 | 17 | 11 | 17 | 14 | 14 | 8 | 2 | 3 | 0 | 0 |
 | 13 | 25 | 25 | 16 | 25 | 22 | 22 | 15 | 9 | 7 | 2 | 0 |
-| 15 | 32 | 32 | 26 | 30 | 24 | 23 | 20 | 16 | 12 | 2 | 0 |
-| 16 | 16 | 16 | 12 | 15 | 10 | 10 | 7 | 4 | 3 | 0 | 0 |
-| 17 | 12 | 11 | 9 | 11 | 9 | 9 | 7 | 6 | 5 | 3 | 0 |
-| 18 | 28 | 28 | 18 | 25 | 18 | 18 | 15 | 12 | 9 | 3 | 0 |
-| 19 | 7 | 7 | 4 | 6 | 4 | 4 | 2 | 0 | 0 | 0 | 0 |
+| 15 | 35 | 35 | 29 | 32 | 26 | 25 | 22 | 19 | 13 | 3 | 0 |
+| 16 | 17 | 17 | 13 | 16 | 11 | 11 | 8 | 5 | 4 | 0 | 0 |
+| 17 | 13 | 12 | 10 | 12 | 10 | 10 | 8 | 7 | 6 | 4 | 0 |
+| 18 | 32 | 32 | 21 | 28 | 21 | 21 | 18 | 13 | 10 | 3 | 0 |
+| 19 | 17 | 17 | 14 | 16 | 14 | 14 | 12 | 9 | 9 | 2 | 0 |
+| 20 | 4 | 4 | 4 | 4 | 3 | 3 | 2 | 3 | 2 | 0 | 0 |
+| 21 | 11 | 10 | 7 | 11 | 8 | 8 | 7 | 4 | 4 | 2 | 0 |
 
 ## Practice on the later parts
 
