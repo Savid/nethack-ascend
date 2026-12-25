@@ -47,7 +47,10 @@ fn digger(s: &State) -> Option<String> {
     // Nor is there time for one at Medusa's, where a flock of ravens comes at a hero that finds its gear.
     let isle = s.ruleset.finds_gear && s.level().is_some_and(|l| l.isles());
     // A minotaur is through with a hero in found armor before a pick is through the floor. Every other copy trusts to the pick.
-    let swamp = s.level().is_some_and(|l| l.special == "juiblex");
+    // Juiblex comes to who stays on his level, which is one of these, and what he has swallowed dies of it.
+    let here = s.hero.place;
+    let may = here.branch == Branch::Gehennom && (4..=7).contains(&here.level);
+    let swamp = may && s.dungeon.special("juiblex").is_none_or(|p| p == here);
     let mauls = s.ruleset.finds_gear && s.in_gehennom() && (s.pressed(7) || swamp);
     if thieves || isle || mauls {
         wand.or(pick)
@@ -452,7 +455,9 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
     let near = Reach::new(level, g.state.hero.at, &g.state.way(&[]));
     // What lies beside a hole runs into it: a hero burned to a crisp in the lava, and water blanks scrolls.
     let beside = |s: &Square, of: Terrain| s.around().any(|(_, q)| level.terrain(q) == of);
-    let fit = |s: &Square| level.trap(*s).is_none() && !level.shop(*s) && !beside(s, Terrain::Lava);
+    let boulders = g.state.boulders();
+    let fit =
+        |s: &Square| level.trap(*s).is_none() && !level.shop(*s) && !beside(s, Terrain::Lava) && !boulders.contains(s);
     let far = |s: &Square| near.cost(*s);
     // Blind on a level it has not seen, it digs where it stands.
     let under = Some(g.state.hero.at).filter(|s| matches!(level.terrain(*s), Terrain::Unseen | Terrain::Rock));
@@ -508,11 +513,14 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
     if g.state.pack.find(|i| i.kind.digs()).is_none() {
         take_out(g, |i| i.kind.digs(), 1).await?;
     }
-    let keys = digger(&g.state).ok_or_else(|| Stop::Lacks(Kind::PICK_AXE.to_string()))?;
     // A dig a monster breaks off goes on from where it stopped, so the tries add up: a throne room's court broke off
     // every one after a turn, and six gave up four times on Doom 7.
+    let mut zapped = 0;
     for _ in 0..12 {
-        g.keys(keys.clone()).await?;
+        // Whoever broke the last one off is why it takes the wand now, and does not fight on with a pick in its hands.
+        let keys = digger(&g.state).ok_or_else(|| Stop::Lacks(Kind::PICK_AXE.to_string()))?;
+        let zaps = keys.starts_with('z');
+        g.keys(keys).await?;
         if g.state.hero.place != from {
             return Ok(());
         }
@@ -521,7 +529,25 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         if g.state.view.messages.iter().any(hard) {
             return Err(Stop::NoWay("a floor to dig".to_owned()).into());
         }
+        // It stands on a boulder, which its square does not show: a Samurai dug on at one for minutes.
+        if g.state.view.messages.iter().any(|m| m.contains("isn't enough room to")) {
+            let at = g.state.hero.at;
+            let aside = at
+                .around()
+                .find(|(_, q)| g.state.bare(*q) && g.state.monster_at(*q).is_none());
+            let (dir, _) = aside.ok_or_else(|| Stop::NoWay("a floor to dig".to_owned()))?;
+            g.keys(dir.key()).await?;
+            return if g.state.hero.at == at {
+                Err(Stop::Stuck("a dig down".to_owned()).into())
+            } else {
+                Box::pin(dig(g)).await
+            };
+        }
         // One in found gear fought a troll here with its pick, from 94 HP to none.
+        zapped += usize::from(zaps);
+        if zapped < 2 && !g.state.view.engulfed && digger(&g.state).is_some_and(|k| k.starts_with('z')) {
+            continue;
+        }
         if g.state.ruleset.finds_gear {
             fight(g).await?;
         } else {
