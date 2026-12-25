@@ -240,11 +240,11 @@ impl State {
         self.found.bridge.gone || self.found.bridge.down || self.opener().is_some()
     }
 
-    /// Whether it can let the bridge down. A broken one leaves a square of moat before the gate, which the army fills: of 8 real heroes
-    /// that broke it none had the wand in 5 minutes, and of 5 that let it down 4 did.
-    pub fn lowers(&self) -> bool {
-        let opening = |i: &Item| i.kind == Kind::WAN_OPENING && i.spe != 0;
-        self.found.bridge.down || self.pack.find(loot::plays).is_some() || self.pack.find(opening).is_some()
+    /// Whether it can play the bridge's tune, which shuts it on the army again too. Of 45 real heroes at the Castle 17 of the 20 with an
+    /// instrument had the wand later, and 2 of the 25 without: none of the 4 that had a wand of opening, nor of the 6 that could only break
+    /// the bridge.
+    pub fn plays(&self) -> bool {
+        self.pack.find(loot::plays).is_some()
     }
 
     /// How many are up and near, but for those that a wall keeps off the hero, and those it only senses.
