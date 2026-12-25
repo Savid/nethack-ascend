@@ -135,6 +135,12 @@ const SOON: i64 = 500;
 /// The levels of the Mines that are looked over for a pick-axe, those above Minetown at the least.
 const MINED: u8 = 3;
 
+/// The last level of the Mines at the most.
+const MINES: u8 = 8;
+
+/// The lowest level it goes back up to the Mines from.
+const FAR: u8 = 8;
+
 /// The experience level the Mines ask of it.
 const MINER: u8 = 5;
 
@@ -222,9 +228,11 @@ impl State {
         // Its dwarves carry the best armor there is on the first levels, beside the picks. Nothing is hidden on its levels: one with no
         // way down in sight ends the trip as well.
         let clad = self.hero.ac <= 4 || self.martial();
+        // Where it is held up on the way down it goes to their end for something to dig with.
+        let last = if !self.digs() && self.held_up() { MINES } else { MINED };
         let far = |(p, been): (&Place, &Been)| {
             let shut = been.dry >= 2 * DRY && self.dungeon.level(*p).is_some_and(|l| l.way(false).is_none());
-            p.branch == Branch::Mines && (p.level > MINED || p.level == MINED && been.dry >= DRY || shut)
+            p.branch == Branch::Mines && (p.level > last || p.level == last && been.dry >= DRY || shut)
         };
         self.digs() && clad || self.found.levels.iter().any(far)
     }
@@ -270,20 +278,27 @@ impl State {
         self.been(place).dry >= SHUT && self.dungeon.level(place).is_some_and(|l| l.way(false).is_none())
     }
 
+    /// Whether some level above the Castle showed no way down.
+    fn held_up(&self) -> bool {
+        let mut all = self.found.levels.keys();
+        all.any(|p| p.branch == Branch::Doom && self.shut(*p))
+    }
+
+    /// Whether it stands on such a level, with nothing left to try but another level in its place.
+    pub fn walled_in(&self) -> bool {
+        const TRIED: u8 = 24;
+        let place = self.hero.place;
+        let here = place.branch == Branch::Doom && place.level < WAITS && self.shut(place);
+        here && self.been(place).dry >= TRIED && !self.digs() && (self.mined() || place.level > FAR)
+    }
+
     /// Whether it is up to the Mines: by its level, or where it has nothing to dig with past a level that is shut.
     fn mines(&self) -> bool {
-        let stuck = || {
-            self.found
-                .levels
-                .keys()
-                .any(|p| p.branch == Branch::Doom && self.shut(*p))
-        };
-        !self.mined() && (self.hero.xl >= MINER || !self.digs() && stuck())
+        !self.mined() && (self.hero.xl >= MINER || !self.digs() && self.held_up())
     }
 
     /// Whether it goes back up for them, or to look for them on a level it has not looked well over.
     fn for_mines(&self) -> bool {
-        const FAR: u8 = 8;
         let place = self.hero.place;
         if !(3..=FAR).contains(&place.level) || !self.mines() {
             return false;
@@ -480,6 +495,10 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         g.state.found.levels.entry(place).or_default().turns = 1;
     }
     tracing::debug!(?on, ?place, "on");
+    // An Archeologist starved in a shop's door behind an acid blob, and a Priest stood in one behind a floating eye.
+    if g.state.been(place).dry >= DRY && brawl::clear(g).await? {
+        return Ok(());
+    }
     match on {
         On::Down if way.is_some() => {
             mend(g, 80).await?;
@@ -561,7 +580,7 @@ async fn stroll(g: &mut Game) -> Result<bool, Halt> {
     if g.state.hero.below(60) && !g.state.pressed(4) && g.state.hero.hunger < Hunger::Weak {
         mend(g, 80).await?;
     }
-    let mut seen = Vec::new();
+    let (mut seen, mut over) = (Vec::new(), false);
     for _ in 0..ASKS {
         if !g.state.at_ease() || g.state.hero.place != place {
             break;
@@ -601,15 +620,13 @@ async fn stroll(g: &mut Game) -> Result<bool, Halt> {
             .unwalked()
             .filter(|q| !seen.contains(q) && (!on || g.state.forks()))
         else {
+            over = true;
             break;
         };
         seen.push(next);
         match walk(g, next, "what is unseen").await {
-            Err(Halt::Stopped(_)) => break,
+            Err(Halt::Stopped(_)) => {}
             went => went?,
-        }
-        if (g.state.hero.at, g.state.hero.turn) == (at, turn) {
-            break;
         }
     }
     let (turns, gained) = (g.state.hero.turn - begun, g.state.mapped() - known);
@@ -619,12 +636,13 @@ async fn stroll(g: &mut Game) -> Result<bool, Halt> {
         let been = g.state.found.levels.entry(place).or_default();
         been.turns += turns;
         been.dry = match gained {
-            ..5 if down => DRY,
-            ..5 => been.dry + 1,
+            ..5 if over && down => DRY,
+            ..5 if over => been.dry + 1,
+            ..5 => been.dry,
             _ => 0,
         };
     }
-    Ok(turns > 0)
+    Ok(turns > 0 || over)
 }
 
 /// Waits some turns, a few at a time, till something is at it. The keys of one long wait went on while a hero was bitten to death.
