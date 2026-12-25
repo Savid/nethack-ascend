@@ -21,6 +21,8 @@ type Run = Archive<State>;
 /// How long a trip may get no further, and how long it may stand 20 floors down without what the next walls ask for.
 const PATIENCE: Duration = Duration::from_secs(120);
 const LACKING: Duration = Duration::from_secs(60);
+/// How many lines of a trip may die before one of them makes a save.
+const DOOMED: usize = 12;
 /// The level that a hero comes to with all it needs from there to the Castle.
 const GATE: u8 = 20;
 /// The deepest level that may be known where a trip begins, for one after another: what lies below is made anew, with other things on it.
@@ -48,7 +50,7 @@ impl State {
     /// lets the bridge down.
     fn lacks(&self) -> bool {
         let before = !self.reached.contains(&Goal::Wand) && self.in_branch(Branch::Doom);
-        before && self.hero.place.level >= GATE && !(self.digs() && self.plays())
+        before && self.hero.place.level >= GATE && !self.hero.polymorphed && !(self.digs() && self.plays())
     }
 
     /// How many it holds of the few things that a wall may ask for and that are not had for the asking: a save with one of them is worth
@@ -82,7 +84,8 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     let mine = || run.points.values().filter(|p| p.state.found.trip == trip);
     // By its lines and not its saves: 362 died one after another of what stood beside the save they began from, and left none.
     let lines = run.games.values().filter(|l| l.state.found.trip == trip);
-    let begun = lines.map(|l| l.born).min().unwrap_or(g.born);
+    let begun = lines.clone().map(|l| l.born).min().unwrap_or(g.born);
+    let doomed = trip.nth > 0 && mine().next().is_none() && lines.count() > DOOMED;
     let best = mine().map(|p| p.state.come()).max();
     let further = mine().filter(|p| Some(p.state.come()) == best).map(|p| p.at).min();
     let stood = run.now.saturating_sub(further.unwrap_or(begun));
@@ -95,7 +98,7 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
         LACKING
     };
     let lacks = g.state.lacks() && there.is_some_and(|t| run.now.saturating_sub(t) > wait);
-    if !lacks && stood <= PATIENCE {
+    if !lacks && !doomed && stood <= PATIENCE {
         return None;
     }
     let nth = trip.nth + 1;
@@ -106,6 +109,8 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     }
     let why = if lacks {
         "it lacks what the next wall asks for"
+    } else if doomed {
+        "its lines die where it began"
     } else {
         "it gets no further"
     };

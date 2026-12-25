@@ -15,7 +15,7 @@ use crate::geom::Branch;
 use crate::kit::{Goal, Phase};
 use crate::race::trip;
 use crate::race::watch::Course;
-use crate::rules::{Archive, End, GameId, Kept, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
+use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
 use crate::state::{Bless, Relics, State};
 
 /// Bad ends on a level that make its points count as a goal less.
@@ -299,6 +299,16 @@ impl<'a> Record<'a> {
             short,
         }
     }
+
+    /// Begins the next trip of a line, if one is due, and says why.
+    fn trip(&mut self, g: &Line<State>) -> Option<(Restore<State>, String)> {
+        let (point, to, why) = trip::next(self.run, g).filter(|_| g.state.ruleset.finds_gear)?;
+        let mut restore = self.begin(point, &self.run.points[&point], None);
+        restore.state.found.trip = to;
+        // Who stood in the Quest without the Castle's wand goes for that first.
+        restore.state.found.quits |= g.state.found.quested.is_some() && !g.state.reached.contains(&Goal::Wand);
+        Some((restore, why))
+    }
 }
 
 /// How often the `nth` game restored from one moment slips. All games of a moment read one row of dice, each from where its slips
@@ -322,7 +332,13 @@ pub fn again(was: &State, now: Duration) -> State {
 /// What the seat of a game that ended plays on from.
 pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
     let mut record = Record::of(run);
-    let line = &run.games.get(&ended)?.state;
+    let ended = run.games.get(&ended)?;
+    // Where each line dies within seconds none lives till it is moved.
+    if let Some((restore, why)) = record.trip(ended) {
+        tracing::info!(why, "the line moves");
+        return Some(restore);
+    }
+    let line = &ended.state;
     let trip = line.found.trip;
     let (id, p) = record
         .best(line, |id, p| trip::own(trip, id, p))
@@ -367,13 +383,7 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
     let mut out = Vec::new();
     for (_, g) in seats {
         let trip = g.state.found.trip;
-        if g.state.ruleset.finds_gear
-            && let Some((point, to, why)) = trip::next(run, g)
-        {
-            let mut restore = record.begin(point, &run.points[&point], None);
-            restore.state.found.trip = to;
-            // Who stood in the Quest without the Castle's wand goes for that first.
-            restore.state.found.quits |= g.state.found.quested.is_some() && !g.state.reached.contains(&Goal::Wand);
+        if let Some((restore, why)) = record.trip(g) {
             out.push(Move {
                 seat: g.seat,
                 why,
