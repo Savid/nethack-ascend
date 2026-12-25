@@ -36,7 +36,14 @@ impl State {
         let welded = 400 * i64::from(welds(self) && !welds(from));
         // One that breaks off beside its foe has only put the fight off.
         let brief = h.turn - from.hero.turn < TURNS / 2 && kills == 0 && self.pressed(1) && h.place == from.hero.place;
-        hp + kept - bitten - welded - if brief { 250 } else { 0 } + 80 * kills + raised + worn(self) + 40 * self.edge()
+        // Who goes up the stairs from the same foe over and over starves on them.
+        let again = from.found.fled > 0 && from.hero.turn < from.found.fled + 200;
+        let fled = kills == 0 && h.place != from.hero.place && again;
+        hp + kept - bitten - welded - if brief { 250 } else { 0 } - if fled { 300 } else { 0 }
+            + 80 * kills
+            + raised
+            + worn(self)
+            + 40 * self.edge()
             - self.risk()
             + if self.shut_out() { 100 } else { 0 }
             - self.wronged(from)
@@ -111,6 +118,9 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let killed = g.state.kills.len().saturating_sub(from.kills.len());
     if turns == 0 && killed == 0 {
         return Ok(false);
+    }
+    if killed == 0 && g.state.hero.place != from.hero.place {
+        g.state.found.fled = g.state.hero.turn;
     }
     tracing::info!(worth, turns, killed, copy, hp = g.state.hero.hp, foes = %g.state.about(), "a brawl");
     tracing::debug!(?log, held = ?g.state.pack.wielded().map(|w| w.name.clone()), said = ?g.state.view.messages, "blows");

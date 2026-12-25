@@ -91,6 +91,9 @@ pub struct Notes {
     /// When it last waited in vain for one near it to come.
     #[serde(skip)]
     pub waited: i64,
+    /// The turn it last left a fight by the stairs with nobody killed.
+    #[serde(default)]
+    pub fled: i64,
     /// How many turns the ground about each square was searched in vain, in the game and its copies.
     #[serde(skip)]
     pub searched: Vec<u8>,
