@@ -524,7 +524,18 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // Behind the walls of the high priest's temple only what warps comes to it.
     let near = if open(&g.state) { 8 } else { 2 };
     let s = &g.state;
-    if s.hero.form.is_none() && !s.hero.polymorphed && s.hero.below(70) && !s.pressed(near) && !s.view.engulfed {
+    // The Planes let nobody rest, and little on the first levels comes for one that does.
+    let least = if s.in_branch(Branch::Doom) && s.depth() <= 4 {
+        97
+    } else {
+        70
+    };
+    let bare = s.hero.form.is_none() && !s.hero.polymorphed && s.hero.below(least) && !s.view.engulfed;
+    if bare && least > 70 && !s.pressed(1) && s.heeds() && flee::shelter(g, least).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
+    if bare && !s.pressed(near) {
         g.play(Request::search(20)).await?;
         return Ok(true);
     }
@@ -559,8 +570,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Some(Form::Air) => true,
         // Its HP come back too slowly to go on in it for long.
         Some(Form::Xorn) => body == Form::Xorn || !spare && !s.hero.below(60),
-        // Above the Castle its own feet are quicker, and no body ends in the middle of the rock.
-        None if !s.hero.polymorphed && !s.in_gehennom() => climb::open(s, None) && !s.hero.below(60),
+        // Above the Castle its own feet are quicker, no body ends in the middle of the rock, and the Planes want every charge.
+        None if !s.hero.polymorphed && !s.in_gehennom() => climb::open(s, None),
         _ => false,
     };
     if !lasts && shape::turn(g, body).await? {
@@ -599,8 +610,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     }
     let s = &g.state;
     if s.hero.form.is_some() && !s.view.engulfed {
-        // Its HP come back in the rock.
-        if s.hero.below(85) && s.buried() && !s.pressed(2) || s.hero.below(60) && s.walled() && !s.pressed(1) {
+        // Its HP come back in the rock, one in twenty turns. By the Castle's moat sharks and eels came for the one that waited so.
+        let rests = s.in_gehennom()
+            && (s.hero.below(85) && s.buried() && !s.pressed(2) || s.hero.below(60) && s.walled() && !s.pressed(1));
+        if rests {
             g.play(Request::search(20)).await?;
             return Ok(true);
         }
