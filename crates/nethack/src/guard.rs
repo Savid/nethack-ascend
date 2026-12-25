@@ -480,6 +480,8 @@ fn zaps(s: &State, i: &Item, aim: Option<Aim>) -> Option<Refusal> {
         // The Castle's bridge is worth the turns it takes to wrest one more from these.
         (K::WAN_STRIKING | K::WAN_OPENING | K::WAN_POLYMORPH, _) if i.spe == 0 && s.ruleset.finds_gear => None,
         (kind, _) if i.spe <= 0 && kind != K::WAN_DIGGING => Some(Refusal::EmptyWand(i.name.clone())),
+        // The ray goes on past each to whoever has the Amulet.
+        (K::WAN_DEATH, Some(Aim::At(d))) if s.ruleset.finds_gear && beyond(s, d) => None,
         (K::WAN_DEATH, Some(Aim::At(d))) if foe(d).is_some_and(Monster::death_proof) => Some(Refusal::DeathProof(d)),
         (K::WAN_DEATH, Some(aim)) if last(K::WAN_DEATH, 3) && !s.pack.relics().amulet => {
             // Whoever has the Amulet too: with a red dragon as its thief every copy ended at this, for 300 s.
@@ -513,6 +515,12 @@ fn zaps(s: &State, i: &Item, aim: Option<Aim>) -> Option<Refusal> {
         (_, Some(Aim::At(d))) => shot_at(s, d),
         _ => None,
     }
+}
+
+/// Whether whoever has the Amulet stands that way, within reach of a ray.
+fn beyond(s: &State, d: Dir) -> bool {
+    let at = s.hero.at;
+    push::holder(s).is_some_and(|m| at.toward(m.at) == Some(d) && at.dist(m.at) <= RAY && !m.death_proof())
 }
 
 /// A ray, a missile or a thrown thing goes on to a friend past the foe it was meant for.

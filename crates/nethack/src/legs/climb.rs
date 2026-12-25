@@ -271,23 +271,34 @@ async fn wing(g: &mut Game, t: &Trail, hops: &mut usize) -> Result<bool, Halt> {
 /// the kind they are in. Says whether it changed.
 async fn other(g: &mut Game, t: &Trail, changed: &mut bool) -> Result<bool, Halt> {
     let s = &g.state;
-    // It has no hands for the wand, which is quicker still.
-    let flies = s.level().and_then(Level::up).is_some() && s.pack.charges(Kind::WAN_TELEPORTATION) == 0;
-    let quick = if flies { Form::Air } else { body(s) };
+    let (charges, lord) = (s.pack.charges(Kind::WAN_POLYMORPH), hunted(s));
+    // Where nobody teleports for a demon lord it is wings, or the rock of his town, in which he comes beside nobody.
+    let quick = match s.level().and_then(Level::up).is_some() {
+        true if lord && !open(s, Some(Form::Air)) => Form::Xorn,
+        // It came up four levels as one, and had 10 HP on each.
+        true if lord => Form::Air,
+        _ => body(s),
+    };
     if s.hero.form.is_none() && !s.hero.polymorphed {
-        return shape::turn(g, if t.index % 4 == 1 { quick } else { body(s) }).await;
+        let form = match t.index % 4 {
+            1 => quick,
+            2 if lord => Form::Xorn,
+            _ => body(s),
+        };
+        return shape::turn(g, form).await;
     }
-    let few = s.pack.charges(Kind::WAN_POLYMORPH) < 3;
-    if *changed || few || t.index.is_multiple_of(4) || !hunted(s) && !s.pressed(1) {
+    if s.burrows() && s.hero.below(40) && charges > 1 {
+        return shape::remake(g, Form::Xorn).await;
+    }
+    if *changed || charges < if lord { 1 } else { 3 } || t.index.is_multiple_of(4) || !lord && !s.pressed(1) {
         return Ok(false);
     }
     *changed = true;
+    let whole = body(s);
     match t.index % 4 {
         1 => shape::turn(g, quick).await,
-        2 if s.hero.below(60) => {
-            let form = body(s);
-            shape::remake(g, form).await
-        }
+        2 if lord => shape::turn(g, Form::Xorn).await,
+        _ if s.hero.below(60) => shape::remake(g, whole).await,
         _ => Ok(false),
     }
 }

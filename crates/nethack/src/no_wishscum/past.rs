@@ -314,7 +314,9 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         "minotaur",
     ];
     let s = &g.state;
-    let near: Vec<&Monster> = s.foes_in(1).filter(|m| m.petrifies()).collect();
+    // A lord of demons is beside whoever has the Amulet a turn later.
+    let far = if s.pack.relics().amulet { 4 } else { 1 };
+    let near: Vec<&Monster> = s.foes_in(far).filter(|m| m.petrifies()).collect();
     let worst = near.iter().any(|m| WORST.iter().any(|w| m.name.contains(w)));
     let able = s.hero.form.is_none_or(Form::hands) && s.chooses() && !s.view.engulfed && s.view.prompt.is_none();
     // On the way up each charge is some levels.
@@ -481,7 +483,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let deep = g.state.in_gehennom() && open(&g.state);
     // A xorn looks for stairs that no map shows as well as any other, but its HP do not come back while it does.
     let hunted = climb::hunted(&g.state) && climb::open(&g.state, Some(Form::Air));
-    let body = match deep {
+    // Baalzebub's lair has walls all about the stairs that lead there from below.
+    let walled = hidden(&g.state) && g.state.found.walled == Some(g.state.hero.place);
+    let body = match deep && !walled {
         true if hunted => Form::Air,
         true => climb::body(&g.state),
         false => Form::Xorn,
@@ -510,7 +514,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let hops = s.pack.charges(Kind::WAN_TELEPORTATION) > 0 && !s.barred.contains(&s.hero.place);
     let lasts = match s.hero.form {
         // The last charges are worth more than another body to one in a whole one: it looks for the way on its feet.
-        Some(Form::Lich | Form::Vampire) if hunted => false,
+        Some(Form::Lich | Form::Vampire) if hunted || walled => false,
         Some(Form::Lich | Form::Vampire) if hops => true,
         Some(Form::Lich) => body == Form::Lich || !spare,
         // Rock shuts one with wings in.
@@ -542,8 +546,14 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
             return Ok(true);
         }
         // To tell of a map takes no turn: it goes on at once, or passes for one that is out of ideas.
-        if hidden(s) && prospect(g).await? && hidden(&g.state) {
-            return Ok(true);
+        if hidden(s) {
+            let went = prospect(g).await?;
+            if hidden(&g.state) {
+                g.state.found.walled = Some(g.state.hero.place);
+                if went {
+                    return Ok(true);
+                }
+            }
         }
     }
     let s = &g.state;

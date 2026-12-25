@@ -18,9 +18,11 @@ use crate::no_wishscum::{flee, scribe, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::push::{advance, bide, care, holder, letter, lies, lift, rings, vanish};
+use crate::push::{advance, bide, care, holder, letter, lies, lift, rings, strike, vanish};
 use crate::scout::{Trail, scout};
+use crate::state::foes::RAY;
 use crate::state::{Artifact, Bless, Form, State};
+use crate::text::Conditions;
 
 const COPIES: usize = 32;
 /// Death rays kept for the priest and the Wizard.
@@ -145,6 +147,9 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             left
         };
         t.mark(g, left.unwrap_or(500) + fight).await?;
+        if g.copy && g.state.ruleset.finds_gear && g.state.legs.sanctum.entered && fells(g, t.index).await? {
+            continue;
+        }
         if care(g, LOW).await? {
             continue;
         }
@@ -195,7 +200,11 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         // The last rays are for whoever has it: the guard refuses them to anyone else that stands on the way's end.
         let his = holder(&g.state).is_some_and(|m| m.at == to);
         let keep = if his { 0 } else { RAYS };
-        if let Some(keys) = g.state.death_ray(to, keep).filter(|_| entered) {
+        let ray = g
+            .state
+            .death_ray(to, keep)
+            .or_else(|| through(&g.state, to).filter(|_| his));
+        if let Some(keys) = ray.filter(|_| entered) {
             g.keys(keys).await?;
             continue;
         }
@@ -208,6 +217,37 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         }
     }
     Ok(())
+}
+
+/// Goes for the high priest himself, whoever else stands about: a copy that a flash blinded no longer knew where he was, and one that a devil
+/// held struck at the devil till it was dead. Says whether it did something.
+async fn fells(g: &mut Game, index: usize) -> Result<bool, Halt> {
+    let s = &g.state;
+    if s.view.prompt.is_some() || s.view.engulfed || s.burrows() {
+        return Ok(false);
+    }
+    if let Some(horn) = s
+        .horn()
+        .filter(|_| s.hero.is(Conditions::BLIND) && !index.is_multiple_of(4))
+    {
+        g.keys(format!("a{horn}")).await?;
+        return Ok(true);
+    }
+    let him = holder(s).filter(|m| m.at.beside(s.hero.at) && index % 4 != 1);
+    let Some(dir) = him.and_then(|m| s.hero.at.toward(m.at)) else {
+        return Ok(false);
+    };
+    strike(g, dir, 2).await?;
+    Ok(true)
+}
+
+/// The keys that send a ray of death through whoever stands before him: it goes on past each (`zap.c` `dobuzz`).
+fn through(s: &State, him: Square) -> Option<String> {
+    let proof = s.monster_at(him).is_none_or(Monster::death_proof);
+    let near = s.hero.at.dist(him) <= RAY && s.clear_to(him) && s.ruleset.finds_gear;
+    let dir = s.hero.at.toward(him).filter(|_| near && !proof)?;
+    let wand = s.pack.find(|i| i.kind == Kind::WAN_DEATH && i.spe > 0)?;
+    Some(format!("z{}{}", wand.letter?, dir.key()))
 }
 
 /// The rock from which the least of the hall lies before the altar, where nothing that stands on a floor comes beside a xorn.

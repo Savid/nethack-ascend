@@ -140,6 +140,9 @@ pub struct Notes {
     /// Those that it tried to make a wand of teleportation of.
     #[serde(default)]
     pub wings: u8,
+    /// The level on which a look on foot found no stairs up.
+    #[serde(default)]
+    pub walled: Option<Place>,
     /// How far it has come with those by the stairs of the Sanctum.
     #[serde(default)]
     pub sorties: sortie::Sorties,
