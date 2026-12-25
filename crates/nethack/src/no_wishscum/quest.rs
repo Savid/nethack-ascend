@@ -88,6 +88,13 @@ impl State {
         self.pack.holds(BELL) || !errand && !self.reached.contains(&Goal::Bell) && !self.reached.contains(&Goal::Wand)
     }
 
+    /// Whether it is on the nemesis's level and still has to get the Bell from him.
+    pub(super) fn duels(&self) -> bool {
+        let last = self.dungeon.bottom(Branch::Quest) == Some(self.hero.place);
+        let goal = || self.level().is_some_and(|l| l.special.ends_with("-goal"));
+        self.in_branch(Branch::Quest) && !self.homeward() && (last || goal())
+    }
+
     fn is_out(&self) -> bool {
         self.homeward() && !self.in_branch(Branch::Quest)
     }
@@ -107,6 +114,12 @@ impl State {
         }
         let role = self.hero.role.info();
         let seen = |who| self.view.monsters.iter().find(|m| m.is(&[who])).map(|m| m.at);
+        // Who is out of sight may still stand where the hero saw him: the leader always does, though the map shows bare ground there, and a
+        // nemesis that sleeps or waits. An Archeologist looked for his everywhere else for five minutes, and a Valkyrie for the Norn.
+        let last = |who| {
+            let at = self.sighting(who).filter(|s| s.at.place == place).map(|s| s.at.at);
+            at.filter(|at| !self.legs.quest.searched.contains(at))
+        };
         if home && !self.legs.quest.admitted {
             let short = self.legs.quest.refused.is_some_and(|had| self.hero.slain.len() <= had);
             if self.hero.xl < XL || short {
@@ -115,19 +128,19 @@ impl State {
                     self.soonest(self.foes().filter(worth).map(|m| m.at).collect()),
                 ));
             }
-            return Some(Aim::Leader(seen(role.leader).or_else(|| may("leader"))));
+            return Some(Aim::Leader(
+                seen(role.leader)
+                    .or_else(|| last(role.leader))
+                    .or_else(|| may("leader")),
+            ));
         }
         let who = self.foe();
         let fell = self.legs.holder(BELL).is_some_and(|h| h.dead);
         if fell || who == role.nemesis && self.killed(who).is_some() {
             return Some(Aim::Bell);
         }
-        if self.dungeon.bottom(Branch::Quest) == Some(place) || level.special.ends_with("-goal") {
-            // He may still stand where the hero saw him, as one does that sleeps or waits: an Archeologist who had seen him from afar
-            // looked for him everywhere else, for five minutes.
-            let last = self.sighting(who).filter(|s| s.at.place == place).map(|s| s.at.at);
-            let last = last.filter(|at| !self.legs.quest.searched.contains(at));
-            return Some(Aim::Nemesis(seen(who).or(last).or_else(|| may("boss"))));
+        if self.duels() {
+            return Some(Aim::Nemesis(seen(who).or_else(|| last(who)).or_else(|| may("boss"))));
         }
         if let Some(at) = seen(who) {
             return Some(Aim::Nemesis(Some(at)));
@@ -777,7 +790,10 @@ async fn step(
     let spare = c.state.spares();
     let crowd = spare && (beset > 0 && c.state.hero.below(60) || beset > 5);
     // Nor does one that gets nowhere for long fare better as it is.
-    let due = near || crowd || spare && c.state.found.slow >= 2 || c.state.wants_wings();
+    let wrings = i % 4 == 1 && bare && c.state.strains().is_some();
+    let due = near || crowd || spare && c.state.found.slow >= 2 || wrings || c.state.wants_wings();
+    // Only some take the turns that it takes to wrest a charge from an empty wand.
+    let due = due && (wrings || c.state.shifter().is_some() || c.state.wants_wings());
     if i % 4 == 3
         && !near
         && let Some(keys) = c.state.blinks()

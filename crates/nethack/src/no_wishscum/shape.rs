@@ -32,11 +32,12 @@ impl State {
     }
 
     /// A wand of polymorph that is empty, or that nobody told the charges of. One zap in 121 has one more (`zap.c` `zappable`), and where
-    /// only wings lead on that is worth its turns: a Knight with the Bell stood before the stairs' own island for ten minutes.
-    fn strains(&self) -> Option<char> {
+    /// only wings lead on that is worth its turns: a Knight with the Bell stood before the stairs' own island for ten minutes. So it is on the
+    /// level of the Quest's nemesis, whom few beat in their own body.
+    pub(super) fn strains(&self) -> Option<char> {
         let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0 && !i.cursed();
         let l = self.pack.find(empty)?.letter?;
-        (self.shifter().is_none() && !self.pressed(1) && self.wants_wings()).then_some(l)
+        (self.shifter().is_none() && !self.pressed(1) && (self.duels() || self.wants_wings())).then_some(l)
     }
 
     /// Whether it can say into what. With no such ring a zap makes it any monster, and many copies look for a body that is good for it.
