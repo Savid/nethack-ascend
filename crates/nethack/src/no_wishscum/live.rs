@@ -356,7 +356,12 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             fought => fought,
         };
     }
-    if shape::grow(g).await? || wand::wish(g).await? || past::on(g).await? || castle::storm(g).await? {
+    if shape::forge(g).await?
+        || shape::grow(g).await?
+        || wand::wish(g).await?
+        || past::on(g).await?
+        || castle::storm(g).await?
+    {
         return Ok(());
     }
     // It finds nothing with its eyes shut and knows nobody in a dream, and in another body it opens no door and wears nothing.

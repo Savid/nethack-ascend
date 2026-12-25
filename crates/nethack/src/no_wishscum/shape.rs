@@ -3,8 +3,8 @@
 
 use super::live::shifted;
 use crate::copies::{Tried, Verdict};
-use crate::data::{Kind, Slot, Species};
-use crate::geom::Branch;
+use crate::data::{Class, Kind, Slot, Species};
+use crate::geom::{Branch, Square};
 use crate::kit::XL;
 use crate::moves::put_on;
 use crate::play::{Game, Halt};
@@ -208,6 +208,135 @@ async fn become_a(g: &mut Game, body: &str) -> Result<bool, Halt> {
         g.keys(r"\e").await?;
     }
     Ok(true)
+}
+
+impl State {
+    /// The rings it has no use for, by their letters.
+    fn junk_rings(&self) -> Vec<char> {
+        const KEPT: [Kind; 4] = [
+            Kind::RIN_FREE_ACTION,
+            Kind::RIN_LEVITATION,
+            Kind::RIN_TELEPORT_CONTROL,
+            Kind::RIN_POLYMORPH_CONTROL,
+        ];
+        let junk = |i: &&Item| {
+            i.kind.class() == Class::Ring && !i.on() && !KEPT.contains(&i.kind) && !i.name.contains("unpaid")
+        };
+        self.pack.items.iter().filter(junk).filter_map(|i| i.letter).collect()
+    }
+}
+
+/// Makes the ring of polymorph control of one it has no use for: a zap down turns a ring into any of the 28 kinds, and breaks one in eight
+/// (`zap.c` `poly_obj`). Copies zap, put on what came of it, and learn what that is as they zap themselves: only with that ring are they
+/// asked what to become. The hero plays what such a copy did up to there. Says whether it has it.
+pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 4;
+    const COPIES: usize = 64;
+    let s = &g.state;
+    let rings = s.junk_rings();
+    let free = |at: Square| {
+        let clear = !s.found.things.contains_key(&(at.cell() as u16)) && s.monster_at(at).is_none();
+        s.bare(at) && clear && !s.boulders().contains(&at)
+    };
+    let at = s.hero.at;
+    // What else lies there would change too.
+    let step = if free(at) {
+        Some(None)
+    } else {
+        at.around().find(|(_, q)| free(*q)).map(|(dir, _)| Some(dir))
+    };
+    let calm = !s.pressed(4) && !s.view.engulfed && s.view.prompt.is_none() && !s.hero.floats();
+    let charged = s.shifter().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
+    let Some(step) =
+        step.filter(|_| calm && charged && !s.chooses() && !rings.is_empty() && s.found.forged < rings.len())
+    else {
+        return Ok(false);
+    };
+    let judge = |t: &Tried<Option<(char, usize)>>| match t.out {
+        Ok(Some(_)) if !t.died() && !t.state.hero.below(20) => Verdict::Take,
+        _ => Verdict::Never,
+    };
+    let mut best = None;
+    for n in (0..SETS).map(|n| n * COPIES) {
+        let rings = rings.clone();
+        let set = g.copies_from(n, COPIES, "a ring", move |i, c| {
+            let rings = rings.clone();
+            Box::pin(async move {
+                c.copy = true;
+                if let Some(dir) = step {
+                    c.keys(dir.key()).await?;
+                }
+                shifted(c, i).await?;
+                try_ring(c, rings[i % rings.len()]).await
+            })
+        });
+        best = set.best(judge).await;
+        if best.is_some() {
+            break;
+        }
+    }
+    let Some((ring, log)) = best.and_then(|t| {
+        let (ring, steps) = t.out.ok().flatten()?;
+        let mut log = t.log;
+        log.truncate(steps);
+        Some((ring, log))
+    }) else {
+        g.state.found.forged = rings.len();
+        tracing::info!(rings = rings.len(), "no copy made the ring");
+        return Ok(false);
+    };
+    g.replay(log).await?;
+    g.state.pack.learn(|i| {
+        if i.letter == Some(ring) && i.kind.class() == Class::Ring {
+            i.kind = Kind::RIN_POLYMORPH_CONTROL;
+        }
+    });
+    tracing::info!(made = g.state.chooses(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), said = ?g.state.view.messages, "a ring");
+    Ok(true)
+}
+
+/// One copy's try with one ring: its letter, and how much of the log leads to where it is on.
+async fn try_ring(c: &mut Game, ring: char) -> Result<Option<(char, usize)>, Halt> {
+    let had: Vec<u32> = c.state.pack.items.iter().map(|i| i.id).collect();
+    c.keys(format!(r"d{ring}")).await?;
+    let Some(wand) = c.state.shifter() else { return Ok(None) };
+    c.keys(format!("z{wand}>")).await?;
+    c.keys(",").await?;
+    if !c.state.view.menu().is_empty() {
+        c.keys(r".\r").await?;
+    }
+    let made = |i: &&Item| i.kind.class() == Class::Ring && !i.on() && !had.contains(&i.id);
+    let came = c
+        .state
+        .pack
+        .items
+        .iter()
+        .find(made)
+        .or_else(|| c.state.pack.letter(ring));
+    let Some(l) = came.filter(|i| i.kind.class() == Class::Ring).and_then(|i| i.letter) else {
+        return Ok(None);
+    };
+    c.keys(format!("P{l}")).await?;
+    if c.state
+        .view
+        .prompt
+        .as_deref()
+        .is_some_and(|p| p.contains("ring-finger"))
+    {
+        c.keys("r").await?;
+    }
+    if c.state.view.prompt.is_some() || !c.state.pack.letter(l).is_some_and(Item::on) {
+        return Ok(None);
+    }
+    let steps = c.log().len();
+    c.keys(format!("z{wand}.")).await?;
+    let asked = c
+        .state
+        .view
+        .prompt
+        .as_deref()
+        .is_some_and(|p| p.contains("Become what kind"));
+    Ok(asked.then_some((l, steps)))
 }
 
 /// Makes a hero whom the Quest's leader would send away, or one that starves, a new one of its own race, by the same wand: that is of two

@@ -93,6 +93,9 @@ pub struct Notes {
     /// The chests of Vlad's floor it has been to.
     #[serde(default)]
     pub niches: Vec<Square>,
+    /// How many rings it held when no copy could make the one it wants of them.
+    #[serde(default)]
+    pub forged: usize,
     /// It has zapped the wand of wishing.
     #[serde(default)]
     pub wished: bool,
@@ -282,12 +285,10 @@ pub fn wish(s: &State) -> Option<Wish> {
     const JUMPS: Wish = Wish::stack(2, Bless::Cursed, Kind::SCR_TELEPORTATION);
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
     Some(match () {
+        // The wand alone is a body at once, for a hero with soldiers about it, and may make the ring that chooses one.
+        _ if !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
         // The Quest's Bell is still to be had, above Medusa's level.
         _ if s.strands() && s.pack.count(Kind::SCR_TELEPORTATION) == 0 => JUMPS,
-        // One wish is left then. The wand makes new humans of higher levels by itself, and the ring nothing.
-        _ if !s.reached.contains(&Goal::Bell) && s.pack.charges(Kind::WAN_POLYMORPH) == 0 => SHIFTER,
-        // Another body takes a wand and a ring. Candles for the ritual lie in Vlad's Tower.
-        // The wand alone is a body at once, for a hero with soldiers about it.
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 => SHIFTER,
         _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
         // What the deep casts at a hero kills one that does not resist it.
