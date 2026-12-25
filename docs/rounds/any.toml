@@ -68,5 +68,5 @@ wins were slower is not known: the changed line is used on that plane alone.
 date = 2026-12-25
 short = "supplies that run out"
 tried = """Heroes no longer run out of what they can't do without: they walk again to a fountain they once found no way to, don't type over the \
-name of the potions their wishes come from, don't take potions out of their bag for others, and wish for more scrolls of teleportation."""
+name of the potions their wishes come from, don't mistake potions out of their bag for others, and wish for more scrolls of teleportation."""
 old = "0.10.0"
