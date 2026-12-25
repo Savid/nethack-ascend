@@ -550,7 +550,14 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
     // every one after a turn, and six gave up four times on Doom 7.
     let mut zapped = 0;
     let begun = g.state.hero.turn;
+    let (mut turn, mut still) = (begun - 1, 0);
     for _ in 0..40 {
+        // A dragon zaps nothing, and no pick-axe goes into a hand that a cursed axe sticks to: the game says so, and no turn passes.
+        still = if g.state.hero.turn == turn { still + 1 } else { 0 };
+        turn = g.state.hero.turn;
+        if still > 3 && g.state.ruleset.finds_gear {
+            break;
+        }
         // Whoever broke the last one off is why it takes the wand now, and does not fight on with a pick in its hands.
         let keys = digger(&g.state).ok_or_else(|| Stop::Lacks(Kind::PICK_AXE.to_string()))?;
         let zaps = keys.starts_with('z');

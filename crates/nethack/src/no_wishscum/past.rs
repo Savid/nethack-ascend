@@ -125,7 +125,6 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
             castle::fall(g).await
         }
         _ if past && g.state.pack.relics().candelabrum && g.state.wants_candles() => tower::candles(g).await,
-        _ if past && dive(g).await? => return Ok(true),
         // Down there each leg tries its own ways in copies.
         _ if past => match call::next(&g.state, None) {
             Decision::Play(m) => {
@@ -163,13 +162,14 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Leaps over the first levels of Gehennom to the first that may have the stairs to Vlad's Tower: Juiblex and the minotaurs of the
-/// mazes between ended most lines that walked there. Says whether it did something for it.
-async fn dive(g: &mut Game) -> Result<bool, Halt> {
+/// mazes between ended most lines that walked there. One that came to the Valley by a leap is a tengu still, and dazed: it takes one scroll
+/// more. Says whether it did something for it.
+pub async fn dive(g: &mut Game) -> Result<bool, Halt> {
     /// The tower's stairs are on one of the five from here (`dungeon.lua`).
     const FIRST: u8 = 9;
     let s = &g.state;
     let here = s.hero.place;
-    let due = here.branch == Branch::Gehennom && here.level + 1 < FIRST && !s.pack.relics().candelabrum;
+    let due = here.branch == Branch::Gehennom && here.level + 1 < FIRST && !s.pack.relics().candelabrum && s.grown_up();
     // It needs another body where it lands.
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges();
     let depth = s.dungeon.depth(Place::new(Branch::Gehennom, FIRST));
