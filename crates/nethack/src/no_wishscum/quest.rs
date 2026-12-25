@@ -9,7 +9,7 @@ use super::{brawl, delve, flee, loot, past, shape, shots};
 use crate::copies::{Harm, Tried, Verdict, harms_between};
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Species};
-use crate::geom::{Branch, Dir, Place, Spot, Square};
+use crate::geom::{Branch, CELLS, Dir, Place, Spot, Square};
 use crate::guard::Refusal;
 use crate::kit::{Goal, XL};
 use crate::legs::{quest, stock};
@@ -230,6 +230,27 @@ impl State {
     fn digs_here(&self) -> bool {
         let picks = !self.clings() && self.pack.items.iter().any(|i| self.digs_with(i));
         self.level().is_some_and(|l| l.digs_down()) && (picks || self.digger().is_some())
+    }
+
+    /// Whether it fell onto a piece of the Quest's last level with lava or water all round, and has nothing to leave it by. A Valkyrie
+    /// stood on one at full health for 15,000 turns, and starved.
+    pub fn marooned(&self) -> bool {
+        let leaves = || {
+            let ring = self.pack.ring(Kind::RIN_LEVITATION) || self.shifter().is_some();
+            ring || self.pack.holds(Kind::SCR_TELEPORTATION) || self.pack.holds(Kind::POT_LEVITATION)
+        };
+        let Some(level) = self.level().filter(|l| self.in_branch(Branch::Quest) && l.special.ends_with("-goal")) else {
+            return false;
+        };
+        if self.hero.floats() || self.view.engulfed || leaves() {
+            return false;
+        }
+        let near = Reach::new(level, self.hero.at, &self.way(&[]));
+        let wet = |t| matches!(t, Terrain::Lava | Terrain::Water | Terrain::WaterWall);
+        let shut = |q: Square| q.around().all(|(_, n)| near.cost(n).is_some() || wet(level.terrain(n)));
+        let on = |q: &Square| near.cost(*q).is_some();
+        let leads = level.stairs.iter().any(|w| on(&w.at)) || level.places("boss").iter().any(on);
+        !leads && (0..CELLS).map(Square::of_cell).filter(on).all(shut)
     }
 
     /// Whether no way leads to a square, by hidden doors or with the lightest pack.
