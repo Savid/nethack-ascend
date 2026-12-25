@@ -96,6 +96,9 @@ pub struct Course {
     /// Whether it had the ring that says what a zap of polymorph makes of it.
     #[serde(default)]
     ringed: bool,
+    /// Whether its wand of polymorph had a charge when it last held it.
+    #[serde(default)]
+    shifted: bool,
     pub trouble: Option<Trouble>,
     /// Whether other seats keep its hero too.
     #[serde(default)]
@@ -157,6 +160,7 @@ impl Course {
             },
             clad: state.clad(),
             ringed: state.chooses(),
+            shifted: state.shifter().is_some(),
             highest: state.course.highest.max(state.hero.xl),
             trouble: None,
             shared: false,
@@ -178,6 +182,11 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     }
     after.course.clad = after.course.clad.max(after.clad());
     after.course.ringed |= after.chooses();
+    // One that it wrests is dust as it should be.
+    let dust = after.view.messages.iter().any(|m| m.contains("turns to dust"));
+    if dust || after.pack.holds(Kind::WAN_POLYMORPH) {
+        after.course.shifted = after.shifter().is_some();
+    }
     after.course.highest = after.course.highest.max(after.hero.xl);
     let passed = after.hero.turn != before.hero.turn;
     if passed {
@@ -408,10 +417,18 @@ impl State {
         {
             return Some("robbed of its armor".to_owned());
         }
-        // Nymphs live in the Rogue's Quest. The charges are worth little without the ring that says what comes of them.
-        let deep = self.in_branch(Branch::Quest) && !self.pack.relics().bell && self.shifter().is_some();
+        // Nymphs live in the Rogue's Quest, and come to the mazes. The charges are worth little without the ring that says what comes of
+        // them: a Priest stood below the Valley with six of them for four minutes.
+        let r = self.pack.relics();
+        let deep = self.in_branch(Branch::Quest) && !r.bell || self.in_branch(Branch::Gehennom) && !r.candelabrum;
+        let deep = deep && self.shifter().is_some();
         if self.course.ringed && deep && !self.chooses() {
             return Some("robbed of the ring for its other bodies".to_owned());
+        }
+        // A shock bursts it. Of forty heroes in the Valley ten had none, and hardly one of those came to Vlad.
+        let bound = self.reached.contains(&Goal::Wand) && !self.pack.relics().amulet;
+        if self.course.shifted && bound && !self.pack.holds(Kind::WAN_POLYMORPH) && !self.pack.items.is_empty() {
+            return Some("robbed of the wand for its other bodies".to_owned());
         }
         // In the Sanctum only another body gets anywhere.
         let below = self.invoked() && self.dungeon.bottom(Branch::Gehennom) == Some(h.place);
