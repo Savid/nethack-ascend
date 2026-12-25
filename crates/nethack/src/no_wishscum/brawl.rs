@@ -188,6 +188,7 @@ pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
 pub async fn out(g: &mut Game) -> Result<(), Halt> {
     let place = g.state.hero.place;
     for _ in 0..12 {
+        let (hp, kills) = (g.state.hero.hp, g.state.kills.len());
         if !loot::beg(g).await? && !on(g).await? {
             // No copy may look at the level below first, but where all of them died it is the better one.
             let down = g.state.level().is_some_and(|l| l.digs_down()) && !g.state.view.engulfed;
@@ -196,6 +197,10 @@ pub async fn out(g: &mut Game) -> Result<(), Halt> {
                 return g.keys(format!("z{l}>")).await;
             }
             return Err(Stop::Fight.into());
+        }
+        // Behind a wall they neither come nor go.
+        if !g.state.pressed(1) && g.state.hero.hp >= hp && g.state.kills.len() == kills {
+            break;
         }
         if !g.state.pressed(2) || g.state.hero.place != place {
             break;
