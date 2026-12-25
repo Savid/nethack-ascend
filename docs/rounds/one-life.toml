@@ -1,0 +1,5 @@
+# The rounds of one-life: none yet. They are written like those in any.toml, or like the versions in no-wishscum.toml, with notes at the top as
+# there. Then run scripts/rounds, and it gets a page of its own.
+
+title = "One life"
+says = "No copies, no saves and no second chance, as people play it. No hero has won this way yet, and no round has been played for it here."
