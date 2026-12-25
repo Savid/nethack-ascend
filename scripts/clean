@@ -56,9 +56,9 @@ types(f"curl -fL file://{here} -o ascend && chmod +x ascend")
 until(rb"\$ ", 60)
 began = time.time()
 types("./ascend")
-said = until(rb"(not )?won in [^\r\n]*|ascend: [^\r\n]*", 600)
+said = until(rb"NetHack's own log: [^\r\n]*|ascend: [^\r\n]*", 600)
 print(f"{image}: {said}, {time.time() - began:.0f} s in all", flush=True)
-if not said.startswith("won"):
+if not said.startswith("NetHack's own log: ascended"):
     # Where it got stuck, for whoever reads this log. The shell says a word that the line it was asked in does not hold.
     types("cat ~/.local/share/ascend/not-won.txt; echo to''ld")
     until(rb"told", 10)

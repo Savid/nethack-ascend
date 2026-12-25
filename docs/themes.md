@@ -64,7 +64,7 @@ Light falls from the left above. Terminals without that many colors, or with let
 
 ## What holds for each of them
 
-- **Nothing is made up.** A theme has no clock, no dice and no other source than the story, and every number on its last page is a fact.
+- **Nothing is made up.** A theme has no clock, no dice and no other source than the story, and every number it shows of a win is a fact.
 - **It can begin at any moment.** Enter may bring it on in the middle, and 2 seconds later it shows what it would have shown had it been on from
   the start. What it needs of the past is in the story, and it keeps no more itself than where its eye was.
 - **It draws whatever legs the ruleset has.** They stand in [`ruleset.rs`](../crates/nethack/src/ruleset.rs), each with a name, a sentence,
@@ -76,6 +76,7 @@ Light falls from the left above. Terminals without that many colors, or with let
   its own, as `lost`.
 - **A time that is written is `story.time()`**, or `story.clock(at)`. A game without copies is shown more slowly than it was played, and
   `story.now` is the time of the show.
-- **The win is seen** for 2 to 12 seconds, or till a key is pressed, and the last page fits the terminal.
+- **The win is seen** for 2 to 12 seconds, or till a key is pressed. What then stays in the terminal is the same for all themes:
+  [`card.rs`](../crates/ascend/src/watch/card.rs) draws it.
 
 `scripts/test` tries all of that for every theme in the list. The terminal, its size, the keys and the end are not a theme's to handle.

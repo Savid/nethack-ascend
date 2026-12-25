@@ -159,7 +159,7 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let hands = s.hero.form.is_none_or(Form::hands);
     // Where lava parts it from the only stairs it is wings or nothing: an Archeologist kept his last charge for Vlad, and stood before a
     // river of it for six minutes.
-    let kept = s.keeps_last() && form != Form::Vampire;
+    let kept = s.keeps_last() && !matches!(form, Form::Vampire | Form::Tengu);
     if bound || !hands || s.shifter().or_else(|| s.strains()).is_none() || !ill && kept {
         return Ok(false);
     }

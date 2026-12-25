@@ -161,10 +161,12 @@ pub enum Form {
     /// Whoever strikes it with a bare hand, a claw or a bite turns to stone, and so does whoever it touches. It is slow, has few HP, and no
     /// hands.
     Cockatrice,
+    /// It says where a teleport takes it (`monsters.h` `M1_TPORT_CNTRL`), and is good for nothing else.
+    Tengu,
 }
 
 impl Form {
-    pub const ALL: [Form; 8] = [
+    pub const ALL: [Form; 9] = [
         Form::Lich,
         Form::Vampire,
         Form::Flayer,
@@ -173,6 +175,7 @@ impl Form {
         Form::Titan,
         Form::Air,
         Form::Cockatrice,
+        Form::Tengu,
     ];
 
     /// What to ask for.
@@ -186,6 +189,7 @@ impl Form {
             Form::Titan => "titan",
             Form::Air => "air elemental",
             Form::Cockatrice => "cockatrice",
+            Form::Tengu => "tengu",
         }
     }
 
@@ -210,6 +214,7 @@ impl Form {
             Form::Titan => &[" the Titan"],
             Form::Air => &[" the Air E"],
             Form::Cockatrice => &[" the Cock"],
+            Form::Tengu => &[" the Tengu"],
         }
     }
 }
