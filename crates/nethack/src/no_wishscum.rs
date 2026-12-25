@@ -108,6 +108,9 @@ pub struct Notes {
     /// When it last waited in vain for one near it to come.
     #[serde(skip)]
     pub waited: i64,
+    /// The turn it last left a fight by the stairs with nobody killed.
+    #[serde(default)]
+    pub fled: i64,
     /// How many turns the ground about each square was searched in vain, in the game and its copies.
     #[serde(skip)]
     pub searched: Vec<u8>,
@@ -267,7 +270,8 @@ pub fn has_wand(s: &State) -> bool {
 }
 
 pub fn rank(s: &State) -> Vec<i64> {
-    vec![s.reached.len() as i64, s.grown() / 20 + s.on_way()]
+    let armor = i64::from((10 - s.hero.ac).clamp(0, 20));
+    vec![s.reached.len() as i64, s.grown() / 20 + s.on_way() + armor]
 }
 
 /// What it asks for if a wish is granted.
