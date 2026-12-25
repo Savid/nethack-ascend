@@ -1,60 +1,72 @@
-a d4e0f6
-b ffcf9c
-c fec894
-d f9bd8a
-e fcb778
-f a5b3d0
-g c5aca8
-h e4ac7b
-i ffb359
-j ffab4c
-k ff9c46
-l cd9c6a
-m fd9a39
-n 8290ae
-o fd8c32
-p c4885d
-q ea7525
-r b7794a
-s df4e2c
-t ca5c1d
-u 5d6472
-v 895c39
-w a44412
-x 72411f
+a f6f1f4
+b fae0c6
+c c5bedc
+d d8aaa6
+e fbab6b
+f 9d97c4
+g c59498
+h ce9470
+i ee8253
+j 8680b0
+k 9e7481
+l dd6b45
+m f0341e
+n 5e5887
+o b34b36
+p 903a2b
+q 423c64
+r ac131a
+s 33283e
+t 790917
+u 5c0a17
+v 3b0d10
+w 181222
 
-
-                   _ _
-                 q@@=|qp
-        _q@@@@p_J@@@'|q@
-       dWMMMMMM||S@M q@P
-       =q@@@@@p|='WP 8W|
-      _||^'db'^||_  |
-      88!W@P8M8!||  |
-     J88|qqqp==|||, |
-     !||_88ppp|`||! |
-     _____|||!___!' |
-    __J|="W,qq@@@@p_|
-   q@@p_|_="8@@@@@@@|
-   @@@MWp__+~"WWMM|M8
-  _WWWWWWWJ"_'~"WMM||
-  |MMMMMMMMb;  . '!|!'
-  ''''''''''''     '''
----
-
-                   u u
-                 aaafnfa
-        jiijkmoqaaaafnaa
-       kjiijkmoqqaaf faf
-       sdcbccdepsgaf fan
-      omdhhcdppptt  r
-      mmedddeelrtt  r
-     qomokjjmoqtttw r
-     qqqommmoqqttww r
-     tttieqqqtedrww r
-    cphrrbbccbbbbbchr
-   bbbbrvlvdbbbbbbcdh
-   bbbbbbllbebbbbcdhl
-  dbbbbbbbeekmvddhhlp
-  lhhdddcccch  l prrvv
-  rrrppppppppr     xxx
+.....abb.....................aa.......
+....abh.......................aa......
+...bbh...........aacj.........bbh.....
+...bbh..........aafcqs........bbh.....
+..bbhh.......cqaajfqqjj.......bbhh....
+..bbhhh....cccnafffqqnjjq....bbbhh....
+..bbbhee...cfnacffqqnnqjjj..bbbhhh...a
+..hhbbeee.ccnnafffwqnnnqj.bbbbbhhh...c
+..hhbbbeefcnnnajcfwqnnqqq.bebbhhh...ff
+...hhhee.cnnnnajqqwqnqqqq.heehhhh...fj
+....hhhhfjnnnnajjjwqqqqqqq.hhhhh...aff
+.....hhhjjssssajjjwwwsssqqqhhhh....ffn
+.........jaaaaffajqfffffs.........ffnn
+.......aajjajjfffqqqjaqnajjqs....ffnnn
+.......nqjjjqjfjsqqnjjqnnnqqn..fffnnnn
+....m..jqjjnjjfjjjqqjnnnnqqqq.jjfqnnnn
+....mmmm..rt..cjfq.........t.jjjqqnnnn
+....rmmmtmmrullnttooi.mmmvtt.jjqqqnnnn
+.....mmmlmmt.eweeeewelmmmmtmm.qqqqnnnn
+...immmtmmmtieweeeeweewmmmwrmm.qqjjnnn
+.lmmmmtmmm..eeweeeeweeewtmmtmmm...fjnn
+.mmttttmm.l.eeweeeeweeewlwuuttmmppwjnn
+...tummmmti.eeeeeeeeeertoitt.tt.lpp.nn
+....mmrrtt..rrreeeeerrrii.tmtttlllu.jn
+...mmmrrtruueeeeeeeeeee..urttr.ooo..jj
+..mmmtrruuutweeeeeeeee.ururrrtooo...ja
+..mmtrruddd..ueeeeee..utruurrtpuu..ff.
+..mt...bbdddk.......o.vugd.r...pp..ca.
+..m.abgbbbkddd.otuvol...ddg.gbdu......
+....bbbbgdgkd.llooplll.gggbbbbg.......
+...bgbbbbgbb.oolllllllod.bbbbgdddd....
+..bbbbbbbbbbbeeoolllooee.bbgbgbdk.....
+.bbbgdbbbbbgbbeeeolleeeeedggbgbbdd....
+bgkkdkbbkdb...eeeeleeeeeewwddbbgbd....
+..kddbbg...ileeeeeleeeeeeelwwbbdkdd...
+..ddkbg.oo.leeeeeeleeeeeeelowbgdk.....
+.bdk.b.oeelleeeeeeleeeeeellpowgddd....
+bdwk..eeelllpleelllolllllplpwwwkdd....
+ddgdeeeeel.lolllllleollllpoollp.ddd...
+..dkeeeeel.ppppopeeeeeoppp.oell.dkd...
+.dd.eleell.ooppleelleeellp.leelod.g...
+.gk.eellll..ollollllllolo..llele..g...
+dg.eeeppllss.lioeeeleell...llloeo.g...
+...eeeeeo.ss.ilieeeoeell..s.poeee.....
+...aa...l....ilwwwwwwwlo....l.........
+..aanncjn..oii.cannqcf.lpu..njaanf....
+..acnnqqq..oop.fajjqqf.puu.qqqnnnc....
+..jnnnnss..pop.fqnnq.f.puu.ssqnnnq....

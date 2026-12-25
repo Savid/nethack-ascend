@@ -2,6 +2,7 @@
 //! next on the level in a way of its own, past what stands about or through it, and the hero goes on as the one that came furthest
 //! in good health.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use super::live::{search, shifted};
@@ -9,7 +10,7 @@ use super::{brawl, delve, flee, loot, past, shape, shots};
 use crate::copies::{Harm, Tried, Verdict, harms_between};
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Species};
-use crate::geom::{Branch, Dir, Place, Spot, Square};
+use crate::geom::{Branch, CELLS, Dir, Place, Spot, Square};
 use crate::guard::Refusal;
 use crate::kit::{Goal, XL};
 use crate::legs::{quest, stock};
@@ -28,7 +29,7 @@ const BELL: Kind = Kind::BELL_OF_OPENING;
 const COPIES: usize = 24;
 /// Turns after which the nemesis, who was seen and has not come, is looked for too.
 const STALE: i64 = 300;
-const BODY: Form = Form::Lich;
+const BODY: Form = Form::Flayer;
 /// How long the copies of a leg play, and how much longer they are waited for. A leg that gains little ground is given that time once
 /// more the next time, up to so many times: a long way with a crowd on it is only crossed whole.
 const LEG: Duration = Duration::from_secs(3);
@@ -74,14 +75,15 @@ enum Left {
 impl State {
     /// Whether it has given up the Quest, and has no means since to go through it in another body.
     fn quits(&self) -> bool {
-        self.found.quits && self.shifter().is_none()
+        self.found.quits && self.shifter().is_none() && !self.reached.contains(&Goal::Wand)
     }
 
     /// Whether it is on its way out: with the Bell, or since the Quest is not its errand yet, or no more. One that stepped into the
     /// portal by chance at level 10 stood on the first level for 19 minutes.
     pub fn homeward(&self) -> bool {
         let errand = self.quests() && self.reached.contains(&Goal::Xl);
-        self.pack.holds(BELL) || !errand && !self.reached.contains(&Goal::Bell)
+        // With the wand behind it there is nothing left to do without the Bell.
+        self.pack.holds(BELL) || !errand && !self.reached.contains(&Goal::Bell) && !self.reached.contains(&Goal::Wand)
     }
 
     fn is_out(&self) -> bool {
@@ -113,16 +115,18 @@ impl State {
             }
             return Some(Aim::Leader(seen(role.leader).or_else(|| may("leader"))));
         }
-        if self.killed(role.nemesis).is_some() {
+        let who = self.foe();
+        let fell = self.legs.holder(BELL).is_some_and(|h| h.dead);
+        if fell || who == role.nemesis && self.killed(who).is_some() {
             return Some(Aim::Bell);
         }
         if self.dungeon.bottom(Branch::Quest) == Some(place) || level.special.ends_with("-goal") {
-            let last = self.sighting(role.nemesis).filter(|s| s.at.place == place);
+            let last = self.sighting(who).filter(|s| s.at.place == place);
             // Once he saw the hero he comes to it, or heals by the stairs.
             let post = || may("boss").filter(|_| last.is_none());
-            return Some(Aim::Nemesis(seen(role.nemesis).or_else(post)));
+            return Some(Aim::Nemesis(seen(who).or_else(post)));
         }
-        if let Some(at) = seen(role.nemesis) {
+        if let Some(at) = seen(who) {
             return Some(Aim::Nemesis(Some(at)));
         }
         if self.digs_here() {
@@ -186,7 +190,7 @@ impl State {
         }
         if !leaves && self.hero.place.level < deepest {
             // The nemesis is followed to where he heals.
-            let his = self.sees(self.hero.role.info().nemesis, 9);
+            let his = self.sees(self.foe(), 9);
             return if his { base + FLED } else { base - FLED };
         }
         let h = &self.hero;
@@ -232,6 +236,30 @@ impl State {
         self.level().is_some_and(|l| l.digs_down()) && (picks || self.digger().is_some())
     }
 
+    /// Whether it fell onto a piece of the Quest's last level with lava or water all round, and has nothing to leave it by. A Valkyrie
+    /// stood on one at full health for 15,000 turns, and starved.
+    pub fn marooned(&self) -> bool {
+        let leaves = || {
+            let ring = self.pack.ring(Kind::RIN_LEVITATION) || self.shifter().is_some();
+            ring || self.pack.holds(Kind::SCR_TELEPORTATION) || self.pack.holds(Kind::POT_LEVITATION)
+        };
+        let Some(level) = self
+            .level()
+            .filter(|l| self.in_branch(Branch::Quest) && l.special.ends_with("-goal"))
+        else {
+            return false;
+        };
+        if self.hero.floats() || self.view.engulfed || leaves() {
+            return false;
+        }
+        let near = Reach::new(level, self.hero.at, &self.way(&[]));
+        let wet = |t| matches!(t, Terrain::Lava | Terrain::Water | Terrain::WaterWall);
+        let shut = |q: Square| q.around().all(|(_, n)| near.cost(n).is_some() || wet(level.terrain(n)));
+        let on = |q: &Square| near.cost(*q).is_some();
+        let leads = level.stairs.iter().any(|w| on(&w.at)) || level.places("boss").iter().any(on);
+        !leads && (0..CELLS).map(Square::of_cell).filter(on).all(shut)
+    }
+
     /// Whether no way leads to a square, by hidden doors or with the lightest pack.
     fn parted(&self, to: Square) -> bool {
         let way = Way {
@@ -262,6 +290,26 @@ impl State {
         !leads(way.slim) && leads(true)
     }
 
+    /// Whether only one that flies comes to what it is after, as over the Healer's water and Lord Surtur's lava.
+    fn wants_wings(&self) -> bool {
+        let to = match self.aim() {
+            Some(
+                Aim::Down(to) | Aim::Up(to) | Aim::Leader(Some(to)) | Aim::Portal(Some(to)) | Aim::Nemesis(Some(to)),
+            ) => to,
+            _ => return false,
+        };
+        let way = Way {
+            secrets: true,
+            slim: true,
+            ..self.way(&[])
+        };
+        let leads = |floats| {
+            let way = Way { floats, ..way };
+            self.level().is_some_and(|l| route(l, self.hero.at, to, &way).is_some())
+        };
+        !way.floats && self.shifter().is_some() && !leads(false) && leads(true)
+    }
+
     /// What it is worse off by than one that is whole and has nothing about it.
     fn ails(&self) -> i64 {
         let h = &self.hero;
@@ -288,7 +336,7 @@ impl State {
         const HIS: usize = 10;
         let wand = |i: &crate::state::Item| i.kind == Kind::WAN_SLEEP && !i.name.contains(":0)");
         let l = self.pack.find(wand)?.letter?;
-        let who = self.hero.role.info().nemesis;
+        let who = self.foe();
         let falls = |m: &&Monster| {
             let proof = m.species.is_some_and(|s| s.info().resists > 60);
             let his = m.is(&[who]);
@@ -302,12 +350,23 @@ impl State {
         let best = Dir::ALL.into_iter().map(|d| (line(d), d)).max_by_key(|(n, _)| *n)?;
         (best.0 > 0).then_some((l, best.1, best.0))
     }
+
+    /// The wand of polymorph it holds and the line to the nemesis, while he is himself.
+    fn changes(&self) -> Option<(char, Dir)> {
+        const FAR: u8 = 7;
+        let wand = |i: &crate::state::Item| i.kind == Kind::WAN_POLYMORPH && i.spe > 0;
+        let l = self.pack.find(wand)?.letter?;
+        let him = self.hero.role.info().nemesis;
+        let his = |m: &&Monster| m.is(&[him]) && self.clear_to(m.at);
+        let at = self.foes_in(FAR).find(his)?.at;
+        Some((l, self.hero.at.toward(at)?))
+    }
 }
 
 /// Whether its Quest is one to walk, and it has not given it up. The Healer's is all islands, his leader's too, and he waits for the ring
-/// that floats him over.
+/// that floats him over, or a body that flies.
 pub fn walks(s: &State) -> bool {
-    !s.quits() && (s.hero.role != Role::Healer || s.pack.ring(Kind::RIN_LEVITATION))
+    !s.quits() && (s.hero.role != Role::Healer || s.pack.ring(Kind::RIN_LEVITATION) || s.shifter().is_some())
 }
 
 /// Gives the Quest up where its leader does not let the hero in for minutes, or it takes too long.
@@ -356,12 +415,25 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     if aim == Aim::Portal(None) {
         return past::portal(g).await;
     }
-    if aim == Aim::Dig && delve::through(g).await? == delve::Ended::Through {
-        return Ok(());
+    if aim == Aim::Dig {
+        match delve::through(g).await? {
+            delve::Ended::Through => return Ok(()),
+            // Of the levels below its home only the third and the last have such a floor (`dungeon.lua`). Those that did not know it there
+            // looked for a way on down for minutes, beside the nemesis.
+            delve::Ended::Hard if place.level > 4 => {
+                let goal = format!("{}-goal", g.state.hero.role.code());
+                Arc::make_mut(&mut g.state.dungeon).names(place, &goal);
+                return Ok(());
+            }
+            _ => {}
+        }
     }
     // What stands in the way for long is beaten a few turns at a time, by the best of many tries at each.
     if g.state.found.slow >= 2 && g.state.pressed(1) && !g.state.view.engulfed {
         g.state.found.slow = 1;
+        if g.state.hero.form.is_none() && shape::turn(g, BODY).await? {
+            return Ok(());
+        }
         match brawl::out(g).await {
             Err(Halt::Stopped(_)) => {}
             fought => return fought,
@@ -445,7 +517,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         g.state.legs.quest.searched = best.state.legs.quest.searched;
         g.state.legs.quest.refused = best.state.legs.quest.refused;
     }
-    tracing::info!(?aim, ?left, copy = best.index, turns = g.state.hero.turn - from.hero.turn, worth, text = %g.state.progress().summary, harms = ?harms_between(&from, &g.state), his = ?g.state.sighting(g.state.hero.role.info().nemesis).map(|s| (s.at, s.turn)), foes = %g.state.about(), "a leg of the Quest");
+    tracing::info!(?aim, ?left, copy = best.index, turns = g.state.hero.turn - from.hero.turn, worth, text = %g.state.progress().summary, harms = ?harms_between(&from, &g.state), his = ?g.state.sighting(g.state.foe()).map(|s| (s.at, s.turn)), foes = %g.state.about(), "a leg of the Quest");
     if !whole || !same || g.state.hero.place != place {
         return Ok(());
     }
@@ -574,7 +646,7 @@ async fn step(
         c.keys("FjFj").await?;
         return none;
     }
-    let who = c.state.hero.role.info().nemesis;
+    let who = c.state.foe();
     let near = c.state.sees(who, 9);
     let many = if near { 1 } else { 3 + i / 3 % 2 };
     if (lulls || near)
@@ -596,7 +668,14 @@ async fn step(
             return none;
         }
     }
-    if i % 6 == 1 && n < 4 && flee::zap(c, i / 6 + n).await? {
+    // Most of what he may turn into is weaker than he, and it falls with the Bell.
+    if i % 4 != 3
+        && let Some((l, dir)) = c.state.changes()
+    {
+        c.keys(format!("z{l}{}", dir.key())).await?;
+        return none;
+    }
+    if (i % 6 == 1 && n < 4 || near && i % 3 == 1) && flee::zap(c, i / 6 + n).await? {
         return none;
     }
     if i % 4 < 3 && c.state.hero.below(60) && shots::mend(c).await?
@@ -609,8 +688,8 @@ async fn step(
     }
     // Another body takes what would wear down its own.
     let beset = c.state.foes_in(3).count();
-    let due = near || beset > 0 && c.state.hero.below(60) || beset > 5;
-    if due && c.state.hero.form.is_none() && c.state.legs.quest.admitted && shape::turn(c, BODY).await? {
+    let due = near || beset > 0 && c.state.hero.below(60) || beset > 5 || c.state.wants_wings();
+    if due && c.state.hero.form.is_none() && shape::turn(c, BODY).await? {
         return none;
     }
     // Behind the name it is whole again in some hundred turns, whatever stands about and heeds that.
@@ -751,14 +830,16 @@ async fn step(
         },
         Aim::Look(up) => {
             let known = c.state.level().map_or(0, |l| l.known().count());
+            // One that is remembered beside it, and does not come, is no news.
+            let had = c.state.pressed(2);
             let more = move |s: &State| {
                 let now = s.level().map_or(0, |l| l.known().count());
-                now > known + 12 || s.level().is_some_and(|l| l.way(up).is_some()) || s.pressed(2)
+                now > known + 12 || s.level().is_some_and(|l| l.way(up).is_some()) || !had && s.pressed(2)
             };
             look::roam(c, i + 7 * n, 3, None, more, |_| false).await?;
         }
         Aim::Nemesis(to) => {
-            let who = c.state.hero.role.info().nemesis;
+            let who = c.state.foe();
             let him = c.state.view.monsters.iter().find(|m| m.is(&[who])).map(|m| m.at);
             let beside = him.filter(|at| at.beside(c.state.hero.at));
             // Hurt he goes to the stairs up to heal, and there he fights on with who stands on them.
@@ -790,8 +871,10 @@ async fn step(
                 lure(c, who).await?;
             } else {
                 let known = c.state.level().map_or(0, |l| l.known().count());
+                let had = c.state.pressed(1);
                 let more = move |s: &State| {
-                    s.level().map_or(0, |l| l.known().count()) > known + 8 || s.sees(who, 9) || s.pressed(1)
+                    let now = s.level().map_or(0, |l| l.known().count());
+                    now > known + 8 || s.sees(who, 9) || !had && s.pressed(1)
                 };
                 look::roam(c, i + 7 * n, 2, None, more, |_| false).await?;
             }

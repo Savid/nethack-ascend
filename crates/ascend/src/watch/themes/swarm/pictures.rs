@@ -2,14 +2,14 @@
 
 use nethack::kit::Goal;
 
-use crate::watch::art::{self, Piece, lit};
+use crate::watch::art::{self, Sizes, bare, fits, lit};
 use crate::watch::canvas::{Area, Canvas, Rgb, ease};
-use crate::watch::ink::{DEAD, FAINT, GAME, GROUND, SOFT, TEXT, sign};
+use crate::watch::ink::{DEAD, FAINT, GAME, GROUND, LINE, SOFT, TEXT, sign};
 use crate::watch::parts::{count, heading};
 use crate::watch::story::{Fate, Set, Story};
 
 /// What a picture of what is tried takes, and one of all that is to be won.
-pub const WIDE: usize = 26;
+pub const WIDE: usize = 28;
 /// The fewest rows that any of them fits in, with its heading.
 pub const LEAST: usize = 9;
 
@@ -69,11 +69,6 @@ pub fn tries(c: &mut Canvas, area: Area, story: &Story) {
     }
 }
 
-/// The largest of some sizes of a picture that has so many rows.
-fn fits(sizes: &[&'static Piece], h: usize) -> Option<&'static Piece> {
-    sizes.iter().copied().find(|piece| piece.h <= h)
-}
-
 /// What is asked for wishes. `shown` is that and since when: it stays while the copies do something else in between.
 pub fn wishing(c: &mut Canvas, area: Area, story: &Story, shown: &mut (&'static str, f64)) {
     const ALL: [&str; 3] = ["throne", "fountain", "bottle"];
@@ -88,32 +83,28 @@ pub fn wishing(c: &mut Canvas, area: Area, story: &Story, shown: &mut (&'static 
         *shown = (new, story.now);
     }
     let (what, since) = *shown;
-    let sizes: [&'static Piece; 2] = match what {
-        "throne" => [&art::THRONE_24, &art::THRONE_16],
-        "fountain" => [&art::FOUNTAIN_24, &art::FOUNTAIN_16],
-        "bottle" => [&art::BOTTLE_24, &art::BOTTLE_16],
+    let sizes = match what {
+        "throne" => art::THRONE,
+        "fountain" => art::FOUNTAIN,
+        "bottle" => art::BOTTLE,
         _ => return,
     };
     heading(c, x, y, w, "where wishes come from");
-    if let Some(piece) = fits(&sizes, h - 1) {
+    if let Some(piece) = fits(sizes, w, h - 1) {
         let (left, top) = (x + (w - piece.w) / 2, y + 1 + (h - 1 - piece.h) / 2);
         let comes = |row: usize| (story.now - since) * 3.0 - row as f64 * 0.06;
-        piece.draw(c, left, top, |_, row, ink| lit(ink, ease(comes(row))));
+        piece.draw(c, left, top, |_, row, dot| lit(dot.ink, ease(comes(row / 2))));
     }
 }
 
 /// The relics and the Amulet, dark till each is won: those that the ruleset asks for.
 pub fn prizes(c: &mut Canvas, area: Area, story: &Story) {
     let Area { x, y, w, h } = area;
-    let all: [(Goal, &str, [&'static Piece; 2]); 4] = [
-        (Goal::Bell, "the bell", [&art::BELL_12, &art::BELL_8]),
-        (
-            Goal::Candelabrum,
-            "candelabrum",
-            [&art::CANDELABRUM_12, &art::CANDELABRUM_8],
-        ),
-        (Goal::Book, "the book", [&art::BOOK_12, &art::BOOK_8]),
-        (Goal::Amulet, "the Amulet", [&art::AMULET_12, &art::AMULET_8]),
+    let all: [(Goal, &str, &Sizes); 4] = [
+        (Goal::Bell, "the bell", art::BELL),
+        (Goal::Candelabrum, "candelabrum", art::CANDELABRUM),
+        (Goal::Book, "the book", art::BOOK),
+        (Goal::Amulet, "the Amulet", art::AMULET),
     ];
     let asked = |goal: Goal| story.legs().iter().any(|leg| leg.goals().any(|own| own == goal));
     let all: Vec<_> = all.into_iter().filter(|(goal, ..)| asked(*goal)).collect();
@@ -123,15 +114,18 @@ pub fn prizes(c: &mut Canvas, area: Area, story: &Story) {
     heading(c, x, y, w, "what it is after");
     let room = (h - 1) / 2;
     for (i, (goal, name, sizes)) in all.into_iter().enumerate() {
-        let Some(piece) = fits(&sizes, room) else { return };
+        // Its name stands under it where there is room.
+        let named = fits(sizes, w / 2, room - 1).or_else(|| fits(sizes, w / 2, room));
+        let Some(piece) = named else { return };
         let (left, top) = (x + i % 2 * (w / 2), y + 1 + i / 2 * room);
         let won = story.reached(goal);
         let new = won.map_or(0.0, |at| 1.0 - ease((story.now - at) / 1.5));
-        piece.draw(c, left + (w / 2 - piece.w) / 2, top, |_, _, ink| {
-            Some(if won.is_some() {
-                ink.toward(Rgb(255, 255, 255), new)
-            } else {
-                ink.toward(GROUND, 0.7)
+        let left_over = room - usize::from(room > piece.h) - piece.h;
+        let top = top + left_over / 2;
+        piece.draw(c, left + (w / 2 - piece.w) / 2, top, |_, _, dot| {
+            Some(match won {
+                Some(_) => dot.ink.toward(Rgb(255, 255, 255), new),
+                None => bare(dot.ink, LINE),
             })
         });
         if room > piece.h {
@@ -164,13 +158,15 @@ pub fn winner(c: &mut Canvas, area: Area, story: &Story, since: f64) {
         lines.push(format!("{hp} of {most} health at the worst"));
     }
 
-    let beside = w >= 24 + 3 + LINES && h >= 17;
-    let heroes = if beside { &art::HEROES_24 } else { &art::HEROES_16 };
+    let beside = w >= 27 + 2 + LINES && h >= 17;
+    let heroes = if beside { &art::HEROES_17 } else { &art::HEROES_11 };
     let hero = art::hero(story, heroes).filter(|hero| hero.h <= h);
     if let Some(hero) = hero {
-        hero.draw(c, x, y, |_, row, ink| lit(ink, ease(since * 2.0 - row as f64 * 0.05)));
+        hero.draw(c, x, y, |_, row, dot| {
+            lit(dot.ink, ease(since * 2.0 - row as f64 * 0.025))
+        });
     }
-    let (across, high) = hero.map_or((0, 0), |hero| (hero.w + 3, hero.h));
+    let (across, high) = hero.map_or((0, 0), |hero| (hero.w + 2, hero.h));
     let left = x + across;
     let who = w.saturating_sub(across);
     c.wrap(left, y + 1, who, 3, &story.hero.is, GAME);

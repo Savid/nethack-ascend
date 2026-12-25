@@ -395,6 +395,9 @@ impl State {
         if !bought && deep && worn && !self.pack.relics().bell {
             return Some(format!("worn down to {} HP at the most", h.hp_max));
         }
+        if !bought && self.marooned() {
+            return Some("on an island with no way off it".to_owned());
+        }
         // A lich's curse doubles what the bag weighs. The hero then takes no step, and applies neither horn nor bag.
         // Another body bears less, and does not last.
         let brief = self.ruleset.finds_gear && h.polymorphed;

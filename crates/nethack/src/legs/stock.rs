@@ -513,6 +513,9 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
     // every one after a turn, and six gave up four times on Doom 7.
     for _ in 0..12 {
         g.keys(keys.clone()).await?;
+        if g.state.ruleset.finds_gear && g.state.hero.place == from && g.state.hovers() {
+            g.keys(">").await?;
+        }
         if g.state.hero.place != from {
             return Ok(());
         }
