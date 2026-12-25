@@ -3,6 +3,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 scripts/words
+scripts/rounds --check
 cargo fmt --all --check
 # The files that a macro names are not found by that.
 rustfmt --check --edition 2024 crates/ascend/src/watch/themes/*.rs

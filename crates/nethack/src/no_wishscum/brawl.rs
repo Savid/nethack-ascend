@@ -6,8 +6,8 @@ use std::time::Duration;
 use super::{castle, flee, loot, shots};
 use crate::copies::{Tried, Verdict};
 use crate::geom::{Branch, Dir, Place, Square};
-use crate::map::Terrain;
-use crate::moves::heal;
+use crate::map::{Level, Terrain};
+use crate::moves::{climb, heal};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -27,6 +27,10 @@ impl State {
         let kills = self.kills.len().saturating_sub(from.kills.len()) as i64;
         let worn = |s: &State| 110 * i64::from(10 - s.hero.ac);
         let ill = h.polymorphed || h.is(Conditions::DEADLY) || h.is(Conditions::HELD) || h.is(Conditions::BLIND);
+        // Another body ends either, and little else does: one that Juiblex has swallowed is dead in some turns.
+        let lost = h.is(Conditions(Conditions::SICK.0 | Conditions::SLIMED.0)) && self.shifter().is_none();
+        // A lich burns slowly there, and fought on till it went under.
+        let lost = lost || self.in_lava();
         let raised = 400 * i64::from(h.xl) - 400 * i64::from(from.hero.xl);
         // What a thief takes counts as much as what it wears.
         let kept = 110 * (self.wardrobe() - from.wardrobe()).min(0) + (self.gear() - from.gear()).min(0);
@@ -49,6 +53,8 @@ impl State {
             - self.wronged(from)
             - if hp < 250 { 400 } else { 0 }
             - if ill { 200 } else { 0 }
+            - if self.petrifies(1) { 300 } else { 0 }
+            - if lost { 4000 } else { 0 }
     }
 }
 
@@ -62,6 +68,20 @@ impl State {
         let path = crate::map::route::route(self.level()?, self.hero.at, at, &self.way(&avoid))?;
         let (dir, first) = *path.first()?;
         self.monster_at(first).is_none().then_some(dir)
+    }
+
+    /// The step away from a cockatrice beside it, which is half as fast.
+    fn off(&self) -> Option<Dir> {
+        let level = self.level()?;
+        let from = self.foes_in(1).find(|m| m.stones())?.at;
+        let boulders = self.boulders();
+        let free = |at: Square| {
+            let plain = level.terrain(at) == Terrain::Floor && level.trap(at).is_none() && !boulders.contains(&at);
+            plain && self.monster_at(at).is_none() && at.dist(from) > 1
+        };
+        let steps = self.hero.at.around().filter(|(_, q)| free(*q));
+        let room = |at: Square| at.around().filter(|(_, q)| level.open(*q)).count();
+        steps.max_by_key(|(_, q)| room(*q)).map(|(d, _)| d)
     }
 
     /// The step to where fewer can stand beside it.
@@ -174,6 +194,16 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
             c.keys("FjFj").await?;
             continue;
         }
+        if climb(c).await? {
+            continue;
+        }
+        // Three steps from it are three turns in which it does nothing.
+        if index % 4 == 1
+            && let Some(dir) = c.state.off()
+        {
+            c.keys(dir.key()).await?;
+            continue;
+        }
         if c.state.hero.below(60) && index % 4 < 2 && shots::mend(c).await? {
             continue;
         }
@@ -251,7 +281,10 @@ pub async fn out(g: &mut Game) -> Result<(), Halt> {
         let kills = g.state.kills.len();
         if !loot::beg(g).await? && !on(g).await? {
             // No copy may look at the level below first, but where all of them died it is the better one.
-            let down = g.state.level().is_some_and(|l| l.digs_down()) && !g.state.view.engulfed;
+            // What lava is beside a hole runs into it.
+            let at = g.state.hero.at;
+            let dry = |l: &Level| l.digs_down() && !at.around().any(|(_, q)| l.terrain(q) == Terrain::Lava);
+            let down = g.state.level().is_some_and(dry) && !g.state.view.engulfed;
             if let Some(l) = g
                 .state
                 .digger()

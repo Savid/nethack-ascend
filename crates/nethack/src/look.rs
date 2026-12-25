@@ -721,7 +721,12 @@ impl State {
                         let (dx, dy) = (x - i16::from(from.x), y - i16::from(from.y));
                         let behind = (1..=9i16).flat_map(|n| (-3..=3i16).map(move |w| (n, w)));
                         let blank = |(n, w): &(i16, i16)| unseen(x + dx * n + dy * w, y + dy * n + dx * w);
-                        if unseen(x + dx, y + dy) {
+                        // The map of a level that is the same in every game shows ground that no way leads to yet.
+                        let apart = Square::on_map(x + dx, y + dy);
+                        let apart = apart.is_some_and(|q| level.terrain(q) == Terrain::Floor && !open(q));
+                        if apart && self.ruleset.finds_gear {
+                            1.0
+                        } else if unseen(x + dx, y + dy) {
                             behind.filter(blank).count() as f64 / 63.0
                         } else {
                             0.0

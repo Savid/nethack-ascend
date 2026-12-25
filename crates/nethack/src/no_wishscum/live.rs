@@ -172,20 +172,25 @@ impl State {
     /// Whether Medusa's level lies above.
     pub fn past_medusa(&self) -> bool {
         let above = (WAITS..self.hero.place.level).map(|l| Place::new(Branch::Doom, l));
-        self.in_branch(Branch::Doom) && above.filter_map(|p| self.dungeon.level(p)).any(|l| l.isles())
+        // One that fell past her never saw her level, but the Castle and all of Gehennom are below it.
+        self.at_castle()
+            || self.in_gehennom()
+            || self.in_branch(Branch::Doom) && above.filter_map(|p| self.dungeon.level(p)).any(|l| l.isles())
     }
 
-    /// Whether it is fit for the Castle and holds what opens it. It waits above Medusa's till then, though not for ever to grow.
+    /// Whether it is fit for the Castle and holds what opens it. It waits above Medusa's till then, but not for long for that: soldiers
+    /// below carry bugles too. Of 12 heroes that waited there to reach the 14th level 2 were below her in four minutes, and of 12 that
+    /// went on from the tenth 8.
     pub fn matches_castle(&self) -> bool {
+        const READY: u8 = 10;
         let deep = |(p, _): &(&Place, &Been)| p.branch == Branch::Doom && p.level >= WAITS;
         let waited: i64 = self.found.levels.iter().filter(deep).map(|(_, b)| b.turns).sum();
-        // A tune shuts the bridge again too, and is worth some waiting for.
-        let tune = self.pack.find(loot::plays).is_some() || waited > CAMPED / 2;
         // There is little to eat from here on, so it goes fed, or with a meal.
         let fed = !self.waits()
             || self.meal_here().is_some()
             || self.hero.hunger < Hunger::Hungry && self.hero.turn <= self.found.ate + SOON;
-        self.opens() && (self.hero.xl >= XL && tune && fed || waited > 2 * CAMPED)
+        let ready = self.hero.xl >= READY && fed && (self.opens() || waited > CAMPED / 2);
+        ready || waited > 2 * CAMPED
     }
 
     /// Whether it stands where it waits to be fit for the Castle: above Medusa's. Between her and the Castle most levels are mazes, with
@@ -374,6 +379,11 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if g.state.hero.skills.iter().any(|k| k.ripe) && g.state.view.prompt.is_none() {
         enhance(g).await?;
     }
+    // The first wish comes before any fight at the chest.
+    let first = !g.state.found.wished && !g.state.view.engulfed && g.state.view.prompt.is_none();
+    if first && wand::wish(g).await? {
+        return Ok(());
+    }
     if loot::beg(g).await? || loot::thin(g).await? {
         return Ok(());
     }
@@ -387,6 +397,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     let deep = g.state.in_branch(Branch::Doom) && g.state.hero.place.level >= WAITS;
     let sinks = deep
         && !g.state.at_castle()
+        && !g.state.jumps()
         && !g.state.hero.polymorphed
         && !g.state.view.engulfed
         && g.state.onward() == On::Dig;
@@ -402,8 +413,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         }
     }
     // What comes is met where it stands: a set of long copies for each step of it takes ten times as long.
-    let near = if deep { 1 } else { NEAR };
-    let sieges = g.state.sieges();
+    let near = if deep || g.state.in_gehennom() { 1 } else { NEAR };
+    // In rock it leaves them all behind.
+    let sieges = g.state.sieges() || g.state.burrows();
     let beside = !sieges && g.state.foes_in(1).any(|m| !g.state.spare(m));
     // What is near and stays where it is, asleep or shut off, is let be for a while.
     let bides = g.state.hero.turn < g.state.found.waited + 20;
@@ -419,12 +431,12 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             fought => fought,
         };
     }
-    let grew = match wand::grow(g).await {
-        // No copy lived through what a scroll sends in: later, then.
-        Err(Halt::Stopped(Stop::Fight)) => false,
-        grew => grew?,
-    };
-    if grew || past::on(g).await? || castle::storm(g).await? {
+    if shape::forge(g).await?
+        || shape::grow(g).await?
+        || wand::wish(g).await?
+        || past::on(g).await?
+        || castle::storm(g).await?
+    {
         return Ok(());
     }
     // It finds nothing with its eyes shut and knows nobody in a dream, and in another body it opens no door and wears nothing.

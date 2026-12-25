@@ -11,7 +11,7 @@ use crate::data::role::Role;
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Dir, Place, Spot, Square};
 use crate::guard::Refusal;
-use crate::kit::XL;
+use crate::kit::{Goal, XL};
 use crate::legs::{quest, stock};
 use crate::look;
 use crate::map::route::{Reach, Way, route};
@@ -26,6 +26,8 @@ use crate::text::{Conditions, Hunger};
 const BELL: Kind = Kind::BELL_OF_OPENING;
 
 const COPIES: usize = 24;
+/// Turns after which the nemesis, who was seen and has not come, is looked for too.
+const STALE: i64 = 300;
 const BODY: Form = Form::Lich;
 /// How long the copies of a leg play, and how much longer they are waited for. A leg that gains little ground is given that time once
 /// more the next time, up to so many times: a long way with a crowd on it is only crossed whole.
@@ -75,15 +77,26 @@ impl State {
         self.found.quits && self.shifter().is_none()
     }
 
+    /// Whether it is on its way out: with the Bell, or since the Quest is not its errand yet, or no more. One that stepped into the
+    /// portal by chance at level 10 stood on the first level for 19 minutes.
+    pub fn homeward(&self) -> bool {
+        let errand = self.quests() && self.reached.contains(&Goal::Xl);
+        self.pack.holds(BELL) || !errand && !self.reached.contains(&Goal::Bell)
+    }
+
+    fn is_out(&self) -> bool {
+        self.homeward() && !self.in_branch(Branch::Quest)
+    }
+
     fn aim(&self) -> Option<Aim> {
         let level = self.level()?;
         let place = self.hero.place;
         let home = place.level == 1;
         let may = |thing: &str| self.soonest(self.may(thing));
-        if self.pack.holds(BELL) || self.quits() {
+        if self.homeward() {
             let up = self.soonest(level.ups()).or_else(|| may("up"));
             return Some(match up {
-                _ if home => Aim::Portal(self.portal_here().or_else(|| self.soonest(level.places("portal")))),
+                _ if home => Aim::Portal(self.portal_here().or_else(|| may("portal"))),
                 Some(up) => Aim::Up(up),
                 None => Aim::Look(true),
             });
@@ -166,12 +179,12 @@ impl State {
     fn stage(&self, deepest: u8, base: i64) -> i64 {
         const LEVEL: i64 = 4000;
         const FLED: i64 = 150;
-        let bell = self.pack.holds(BELL);
+        let leaves = self.homeward();
         let level = i64::from(self.hero.place.level);
         if !self.in_branch(Branch::Quest) {
-            return if bell { 20 * LEVEL } else { base - 2 * FLED };
+            return if leaves { 20 * LEVEL } else { base - 2 * FLED };
         }
-        if !bell && self.hero.place.level < deepest {
+        if !leaves && self.hero.place.level < deepest {
             // The nemesis is followed to where he heals.
             let his = self.sees(self.hero.role.info().nemesis, 9);
             return if his { base + FLED } else { base - FLED };
@@ -188,11 +201,13 @@ impl State {
                 Reach::new(l, h.at, &way)
             }),
         );
+        let known = self.level().map_or(0, |l| l.known().count() as i64);
         let off = |to: Square| {
             let cost = near.as_ref().and_then(|n| n.cost(to)).map(i64::from);
-            cost.unwrap_or(60 + 2 * i64::from(h.at.dist(to))).min(160)
+            // What no way leads to is come to by more of the level, not by going up to the wall before it.
+            let far = || 160 + (1500 - known).max(0) / 5 + i64::from(h.at.dist(to)) / 4;
+            cost.map_or_else(far, |cost| cost.min(160))
         };
-        let known = self.level().map_or(0, |l| l.known().count() as i64);
         let stage = match aim {
             Some(Aim::Leader(None)) => 300 + known.min(1500) / 3,
             Some(Aim::Leader(Some(to))) => 1000 - 10 * off(to),
@@ -208,14 +223,13 @@ impl State {
             Some(Aim::Portal(to)) => 3000 - 10 * to.map_or(100, off),
             None => 0,
         };
-        stage + LEVEL * if bell { 19 - level } else { level }
+        stage + LEVEL * if leaves { 19 - level } else { level }
     }
 
     /// Whether it can dig down where it is.
     fn digs_here(&self) -> bool {
-        self.level().is_some_and(|l| l.digs_down())
-            && !self.clings()
-            && self.pack.all().any(|i| i.kind.digs() && !i.cursed())
+        let picks = !self.clings() && self.pack.items.iter().any(|i| self.digs_with(i));
+        self.level().is_some_and(|l| l.digs_down()) && (picks || self.digger().is_some())
     }
 
     /// Whether no way leads to a square, by hidden doors or with the lightest pack.
@@ -398,7 +412,8 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
             return Verdict::Never;
         };
         // One that is through in good health is not bettered by much.
-        let left = t.out.as_ref().is_ok_and(|o| o.0 != Left::Nothing) || t.state.pack.holds(BELL) && !held;
+        let left =
+            t.out.as_ref().is_ok_and(|o| o.0 != Left::Nothing) || t.state.pack.holds(BELL) && !held || t.state.is_out();
         let sound = steps == t.log.len() && t.state.ails() <= ails + 60 && !t.state.hero.below(READY);
         if left && sound {
             Verdict::Take
@@ -488,6 +503,11 @@ async fn pursue(c: &mut Game, i: usize, until: Duration, base: i64, marks: &mut 
     let begun = c.state.hero.place;
     let (runs, lulls) = (i.is_multiple_of(2), i % 3 != 2);
     let (mut idle, mut mind) = (0, Mind::default());
+    let mark = |c: &Game| Mark {
+        turn: c.state.hero.turn,
+        worth: c.state.fares_on(begun.level, base) - lost(&first, &c.state),
+        steps: c.log().len(),
+    };
     // Some get out first, and come back for more once whole.
     if i % 8 == 5 && c.state.pressed(3) && flee::up(c).await? {
         mend(c, 90).await?;
@@ -503,17 +523,17 @@ async fn pursue(c: &mut Game, i: usize, until: Duration, base: i64, marks: &mut 
         if c.state.hero.place != place {
             c.state.legs.quest.searched.clear();
         }
-        marks.push(Mark {
-            turn: c.state.hero.turn,
-            worth: c.state.fares_on(begun.level, base) - lost(&first, &c.state),
-            steps: c.log().len(),
-        });
+        marks.push(mark(c));
+        // It is through, and would step into the portal again.
+        if c.state.is_out() {
+            break;
+        }
         match stepped {
             Ok(Left::Nothing) => {}
             Ok(left) => return Ok(left),
             // It may lead on where nobody has looked yet.
             Err(Halt::Stopped(Stop::NoWay(_))) => match look::roam(c, i + 7 * n, 2, None, |_| false, |_| false).await {
-                Err(Halt::Stopped(_) | Halt::Refused(_)) | Ok(()) => {}
+                Err(Halt::Stopped(_) | Halt::Refused(_)) | Ok(()) => marks.push(mark(c)),
                 Err(over) => return Err(over),
             },
             Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
@@ -617,7 +637,7 @@ async fn step(
         return take_portal(c).await.map(|()| Left::Nothing);
     }
     // Back from where it fled to.
-    if c.state.hero.place.level < begun.level && !c.state.pack.holds(BELL) {
+    if c.state.hero.place.level < begun.level && !c.state.homeward() {
         if mind.falls && c.state.digs_here() {
             stock::dig(c).await?;
             return none;
@@ -662,12 +682,20 @@ async fn step(
     if let Aim::Nemesis(Some(to)) = aim
         && c.state.monster_at(to).is_none()
         && let Some(up) = c.state.level().and_then(|l| l.up())
+        && c.state.pack.all().any(|i| c.state.digs_with(i))
         && !c.state.clings()
-        && c.state.pack.all().any(|i| i.kind.digs() && !i.cursed())
         && c.state.parted(to)
     {
         mind.falls = true;
         return take_stairs_on(c, up, runs).await.map(|()| Left::Nothing);
+    }
+    // Nor is the portal.
+    if let Aim::Portal(Some(to)) = aim
+        && to == c.state.hero.at
+        && c.state.portal_here().is_none()
+    {
+        c.state.legs.quest.searched.push(to);
+        return none;
     }
     // Nor are stairs where the map only may have them, once the hero stands there.
     if let Aim::Down(to) | Aim::Up(to) = aim
@@ -754,7 +782,11 @@ async fn step(
                 rest(c, 5, 1).await?;
             } else if let Some(to) = to {
                 go(c, to, runs, "the Quest's nemesis").await?;
-            } else if c.state.sighting(who).is_some() {
+            } else if c
+                .state
+                .sighting(who)
+                .is_some_and(|s| i.is_multiple_of(2) || c.state.hero.turn < s.turn + STALE)
+            {
                 lure(c, who).await?;
             } else {
                 let known = c.state.level().map_or(0, |l| l.known().count());
@@ -811,7 +843,7 @@ async fn holds(c: &mut Game) -> Result<bool, Halt> {
     let (Some(up), Some(level)) = (s.level().and_then(|l| l.up()), s.level()) else {
         return Ok(false);
     };
-    if s.hero.place.level < 2 || !s.in_branch(Branch::Quest) || crowd == 0 || s.pack.holds(BELL) {
+    if s.hero.place.level < 2 || !s.in_branch(Branch::Quest) || crowd == 0 || s.homeward() {
         return Ok(false);
     }
     if s.hero.at == up {

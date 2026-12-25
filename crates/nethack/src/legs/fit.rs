@@ -11,7 +11,7 @@ use crate::moves::ring_on;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::{lift_curses, lifts, spoils};
-use crate::state::{Bless, Form, Item, State, Worn};
+use crate::state::{Bless, Item, State, Worn};
 use crate::text::{Conditions, Load};
 
 /// One thing to see to between other moves.
@@ -336,7 +336,7 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     let Some(keys) = chore
         .and_then(|c| c.keys(s))
         // A jackal's body wears nothing, nor a xorn's what it has off.
-        .filter(|_| s.phase() != Phase::Stock && !s.hero.polymorphed && s.hero.form != Some(Form::Xorn))
+        .filter(|_| s.phase() != Phase::Stock && !s.hero.polymorphed && !s.burrows())
     else {
         return Ok(false);
     };
