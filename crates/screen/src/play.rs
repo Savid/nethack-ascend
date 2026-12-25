@@ -622,6 +622,12 @@ impl<T: Terminal> Play<T> {
 }
 
 impl<W: Wire> Play<Term<W>> {
+    /// Whether this is a copy, whose hero's death is all that is asked of its end. The game goes on from there with its tombstone and
+    /// its scores, and leaves bones, which it has another program pack: that took a third of a fight's time.
+    pub fn is_copy(&mut self, is: bool) {
+        self.exec.brief = is;
+    }
+
     /// This session as it stands, over the wire of a copy of its game.
     pub fn fork(&self, link: W) -> Self {
         Play {

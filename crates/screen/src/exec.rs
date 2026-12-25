@@ -7,8 +7,8 @@ use crate::glyphs::{Base, is_monster};
 use crate::level::{Level, Paths};
 use crate::link::{LinkError, Terminal};
 use crate::observe::{Entity, EntityKind, LookSource, Memory, sentences};
-use crate::screen::{MenuEntry, POSITION_PROMPTS, Phase, Status, View, strip_more};
-use crate::types::{Answered, MAP_BOTTOM, MAP_SQUARES, MAP_TOP, Pos, SquareSet, escape_key};
+use crate::screen::{EndKind, MenuEntry, POSITION_PROMPTS, Phase, Status, View, strip_more};
+use crate::types::{Answered, End, MAP_BOTTOM, MAP_SQUARES, MAP_TOP, Pos, SquareSet, escape_key};
 
 /// Most `--More--` pages or text windows dismissed in one go.
 pub const PAGES: u32 = 32;
@@ -193,6 +193,8 @@ pub struct Executor {
     status: Status,
     /// Squares an exploration has known or stood on.
     covered: SquareSet,
+    /// Whether the end of the game is left at its first question (`Play::is_copy`).
+    pub brief: bool,
 }
 
 impl Executor {
@@ -247,7 +249,8 @@ impl Executor {
 
     /// Pages through the end of the game, declining the disclosure questions and dismissing `--More--`, past the
     /// tombstone and the farewell to the score list, capturing each screen into `memory`; what the end shows is
-    /// end text, not messages. Each question answered is recorded. A game that goes on (life saving) completes.
+    /// end text, not messages. Each question answered is recorded. A game that goes on (life saving) completes. With `brief` a death
+    /// is left at the first question.
     pub fn finish_game(&mut self, term: &mut dyn Terminal, memory: &mut Memory) -> Outcome {
         let mut io = Io {
             term,
@@ -782,6 +785,13 @@ impl Executor {
         for _ in 0..PAGES {
             let view = io.term.view();
             let phase = view.phase();
+            let won = |end: &End| end.lines.iter().any(|l| l.starts_with("You ascend to"));
+            if self.brief
+                && view.end == Some(EndKind::Disclosure)
+                && !io.memory.end().is_some_and(won)
+            {
+                return Stop::GameOver;
+            }
             let key = match phase {
                 Phase::Play => return Stop::Completed,
                 Phase::Choice => b'n',
@@ -2249,6 +2259,36 @@ mod tests {
         // On the last screen, paging again sends nothing.
         let again = Executor::default().finish_game(&mut term, &mut memory);
         assert_eq!((again.stop, term.sent.len()), (Stop::GameOver, 6));
+    }
+
+    /// What is behind the first question is asked only of one that won, whose words for it come there.
+    #[test]
+    fn a_copys_death_is_left_at_the_first_question() {
+        for (end, more) in [
+            ("You die...--More--", vec![]),
+            (
+                "You ascend to the status of Demigod...--More--",
+                vec!["n", " ", " "],
+            ),
+        ] {
+            let (mut term, mut memory) = start(vec![
+                at(3, 400),
+                asking(end),
+                asking("Do you want your possessions identified? [ynq] (n)"),
+                tombstone(),
+                blank_page(),
+                score_list(),
+            ]);
+            let mut copy = Executor {
+                brief: true,
+                ..Executor::default()
+            };
+            assert_eq!(
+                copy.run(&mut term, &mut memory, &search(5)).stop,
+                Stop::GameOver
+            );
+            assert_eq!(sent(&term), [vec!["ms", " "], more].concat());
+        }
     }
 
     /// At the prompt it names, `at` sends the keys as any other send does.
