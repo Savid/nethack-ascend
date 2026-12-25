@@ -54,6 +54,9 @@ pub struct Notes {
     /// Where a trap that changes the hero into another lies, on the level it stands on: a copy stepped on it.
     #[serde(skip)]
     pub changes: Option<Square>,
+    /// It has given up the way back to the Quest.
+    #[serde(default)]
+    pub quit: bool,
     /// The spells it knows that strike a foe or heal, by their letters, once it has looked.
     #[serde(default)]
     pub spells: Vec<(char, String)>,
@@ -82,6 +85,21 @@ pub struct Notes {
     /// What lies about on the level it stands on, by the cell: a kind it can tell, or less the number of one that looks so.
     #[serde(skip)]
     pub things: BTreeMap<u16, i32>,
+    /// The potions and scrolls whose use copies found to be none, by their numbers.
+    #[serde(default)]
+    pub tried: BTreeSet<u32>,
+    /// The armor that a copy put on and could not take off again, or was no better for.
+    #[serde(default)]
+    pub unfit: BTreeSet<u32>,
+    /// When it last waited in vain for one near it to come.
+    #[serde(skip)]
+    pub waited: i64,
+    /// How many turns the ground about each square was searched in vain, in the game and its copies.
+    #[serde(skip)]
+    pub searched: Vec<u8>,
+    /// Where it has been to see whether what lies there hides stairs.
+    #[serde(skip)]
+    pub lifted: BTreeSet<u16>,
     #[serde(skip)]
     at: Place,
     /// Things it could not take up, or left.
@@ -145,6 +163,7 @@ impl Notes {
     /// Takes in what a view shows lying about.
     pub fn lies(&mut self, place: Place, whole: bool, bare: &[Square], top: &[Run]) {
         if self.at != place {
+            self.lifted.clear();
             self.changes = None;
         }
         if self.at != place || whole {
@@ -263,7 +282,7 @@ pub async fn play(g: &mut Game) -> Result<(), Halt> {
         // Copies of the same moment die the same deaths: the game fights on by itself, and goes back to a save if it dies.
         if matches!(why, Stop::Fight) {
             let turn = g.state.hero.turn;
-            brawl::bout(g, turn as usize % 64).await?;
+            brawl::bout(g, turn as usize % 64, 8).await?;
             return if g.state.hero.turn > turn {
                 Ok(())
             } else {

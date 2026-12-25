@@ -293,7 +293,8 @@ where
         Some(Ok((ran, mut log))) => {
             log.truncate(ran.steps);
             let same = g.replay(log).await?;
-            if same && g.state.hero.place != from {
+            // By the step that no copy may take.
+            if same && !g.state.ruleset.wish_fishing && g.state.hero.place != from {
                 return Ok(true);
             }
             first = same && ran.first;

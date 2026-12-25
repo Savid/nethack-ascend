@@ -364,6 +364,13 @@ impl Chore {
     }
 }
 
+/// Raises the first skill that may be, which takes no time.
+pub async fn enhance(g: &mut Game) -> Result<(), Halt> {
+    g.keys(Chore::Enhance.keys(&g.state).unwrap_or_default()).await?;
+    let first = g.state.view.menu().first().map(|(k, _)| *k);
+    g.keys(first.map_or(r"\e".to_owned(), String::from)).await
+}
+
 async fn see_to(g: &mut Game, c: Chore) -> Result<(), Halt> {
     let keys = c.keys(&g.state).unwrap_or_default();
     match c {
@@ -408,11 +415,7 @@ async fn see_to(g: &mut Game, c: Chore) -> Result<(), Halt> {
             g.keys(keys).await?;
             g.answer("class of monsters", format!(r"{word}\r")).await.map(|_| ())
         }
-        Chore::Enhance => {
-            g.keys(keys).await?;
-            let first = g.state.view.menu().first().map(|(k, _)| *k);
-            g.keys(first.map_or(r"\e".to_owned(), String::from)).await
-        }
+        Chore::Enhance => enhance(g).await,
         _ => g.keys(keys).await,
     }
 }
