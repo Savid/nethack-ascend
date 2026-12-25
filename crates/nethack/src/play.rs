@@ -138,6 +138,13 @@ impl Game {
             }])
             .await?;
         }
+        // Asmodeus and Baalzebub ask for a part of the gold that a hero carries, and are gone for good once they have it. An Escape is a
+        // refusal: a Valkyrie with the Amulet and 3030 gold pieces refused, and died of Asmodeus in 41 lines of 100.
+        const PRICE: &str = "How much will you offer?";
+        if let Some(price) = self.state.demanded(PRICE) {
+            let request = Request::answer(PRICE, format!(r"{price}\r")).json();
+            self.step(vec![Step { request, expect: None }]).await?;
+        }
         if let Request::Fight { direction, count, .. } = &mut r {
             *count = (*count).min(self.state.blows(*direction));
         }

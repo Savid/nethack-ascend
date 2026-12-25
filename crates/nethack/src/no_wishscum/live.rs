@@ -195,7 +195,8 @@ impl State {
     /// Medusa's, and soon on a trip for it ([`trip`](crate::race::trip)). Of 12 heroes that waited there to reach the 14th level 2 were
     /// below her in four minutes, and of 12 that went on from the tenth 8.
     pub fn matches_castle(&self) -> bool {
-        self.bound() && (self.plays() || self.reached.contains(&Goal::Wand))
+        let grown = !self.found.trip.grows || self.reached.contains(&Goal::Xl);
+        self.bound() && (self.plays() && grown || self.reached.contains(&Goal::Wand))
     }
 
     /// Whether it is up to the way past Medusa.
@@ -865,6 +866,7 @@ pub async fn search(g: &mut Game) -> Result<(), Halt> {
     }
     let (before, known) = (g.state.clone(), g.state.mapped());
     let tried = usize::from(g.state.been(before.hero.place).dry);
+    let looks = if tried < 3 { LOOKS } else { BRIEF };
     // Nor does one that is on its way up, or will be, want to fall.
     let stays = before.hero.polymorphed || before.errand().is_some() || before.returns();
     let digs = !stays && before.level().is_some_and(crate::map::Level::digs_down);
@@ -885,7 +887,7 @@ pub async fn search(g: &mut Game) -> Result<(), Halt> {
             if i % 8 == 6 {
                 reveal(c).await?;
             }
-            look_on(c, i + COPIES * tried, known, vain).await
+            look_on(c, i + COPIES * tried, known, vain, looks).await
         })
     });
     let mut all: Vec<Vec<u8>> = Vec::new();
@@ -899,7 +901,7 @@ pub async fn search(g: &mut Game) -> Result<(), Halt> {
         }
         _ => Verdict::Never,
     };
-    let best = set.within(3 * LOOKS).best(judge).await;
+    let best = set.within(3 * looks).best(judge).await;
     let found = best.is_some();
     let bored = best.as_ref().is_some_and(|b| matches!(b.out, Ok(Looked::Bored)));
     if let Some(best) = best {
@@ -932,11 +934,18 @@ pub async fn search(g: &mut Game) -> Result<(), Halt> {
     }
 }
 
-/// How long a copy looks for a hidden way.
+/// How long a copy looks for a hidden way, and how long once a few sets did in vain: of 261 ways found 246 were in the first three.
 const LOOKS: Duration = Duration::from_secs(4);
+const BRIEF: Duration = Duration::from_secs(1);
 
 /// One copy's look about.
-async fn look_on(c: &mut Game, index: usize, known: i64, mut searched: Vec<u8>) -> Result<Looked, Halt> {
+async fn look_on(
+    c: &mut Game,
+    index: usize,
+    known: i64,
+    mut searched: Vec<u8>,
+    looks: Duration,
+) -> Result<Looked, Halt> {
     let began = c.clock.now();
     searched.resize(crate::geom::CELLS, 0);
     let place = c.state.hero.place;
@@ -947,7 +956,7 @@ async fn look_on(c: &mut Game, index: usize, known: i64, mut searched: Vec<u8>) 
             Err(Halt::Over(_) | Halt::Lost(_)) => break,
             Err(_) => {}
         }
-        if c.past(began, LOOKS) || c.state.hero.place != place || c.state.hero.hunger >= Hunger::Fainting {
+        if c.past(began, looks) || c.state.hero.place != place || c.state.hero.hunger >= Hunger::Fainting {
             break;
         }
     }
