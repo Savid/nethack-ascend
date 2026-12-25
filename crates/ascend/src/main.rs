@@ -219,7 +219,7 @@ fn run() -> Result<()> {
     // A copy of a player's own NetHack might write its save beside the player's.
     let saves = record.is_some() && (from.is_some() || fetch::keeps(&system::folder(theirs)?));
     let (from, memory) = from.map_or_else(Default::default, |(state, memory)| (Some(state), memory));
-    let game = Arc::new(Theirs::new(&attached, memory)?);
+    let game = Arc::new(Theirs::new(&attached, memory, ruleset.finds_gear)?);
     let hero = &game.hero;
     let who = [&hero.align, &hero.gender, &hero.race, &hero.role]
         .map(String::as_str)
