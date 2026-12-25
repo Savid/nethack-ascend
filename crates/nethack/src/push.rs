@@ -10,6 +10,7 @@ use crate::look::toward;
 use crate::map::route::{Way, drowns, route};
 use crate::map::{Door, Terrain};
 use crate::moves::{beside, drink_letter, eat, heal, land, pick_up, put_away, take_out, tried_door};
+use crate::no_wishscum::shape;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -38,6 +39,9 @@ fn walk_keys(keys: String) -> Request {
 
 /// Sees to what stops any step: a question, an engulfer, a spinning head, HP, hunger. Says whether it took a move.
 pub async fn care(g: &mut Game, low: i32) -> Result<bool, Halt> {
+    if shape::asked(g).await? {
+        return Ok(true);
+    }
     let s = &g.state;
     if s.view.prompt.is_some() || s.view.status.is_none() || s.ruleset.finds_gear && !s.view.menu().is_empty() {
         g.keys(r"\e\e").await?;

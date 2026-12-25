@@ -51,10 +51,8 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
     let water = sum(Item::water);
     let paper = s.blanks();
-    if bodies > 1 && water >= LEAST && s.found.brewed < VAIN {
-        return change(g, Kind::POT_WATER, water, Kind::POT_GAIN_LEVEL).await;
-    }
-    if bodies > 1 && paper >= PAPER + LEAST && s.pack.count(Kind::SCR_CHARGING) < 2 && s.found.scribed < VAIN {
+    // The last charge too: each of those scrolls gives it more.
+    if bodies > 0 && paper >= PAPER + LEAST && s.pack.count(Kind::SCR_CHARGING) < 2 && s.found.scribed < VAIN {
         return change(g, Kind::SCR_BLANK_PAPER, paper - PAPER, Kind::SCR_CHARGING).await;
     }
     let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER).and_then(|i| i.letter);
@@ -62,6 +60,9 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         shape::charge(g, l).await?;
         (g.state.found.inked, g.state.found.dry) = (true, None);
         return Ok(true);
+    }
+    if bodies > 1 && water >= LEAST && s.found.brewed < VAIN {
+        return change(g, Kind::POT_WATER, water, Kind::POT_GAIN_LEVEL).await;
     }
     // Gold detection shows a confused reader the portals of the Planes, and copies read for the hero, which keeps the one it has.
     let mut wants = vec![

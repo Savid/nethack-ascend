@@ -1,13 +1,13 @@
 //! The candles of the ritual: two of the six chests about Vlad's own floor hold four to eight each (`tower1.lua`). They stand in
 //! niches behind hidden doors, some with a vampire.
 
-use super::{brawl, trek};
+use super::{brawl, shape, trek};
 use crate::data::Kind;
 use crate::geom::{Branch, Place, Square};
 use crate::look;
-use crate::moves::take_stairs;
+use crate::moves::{mend, take_stairs};
 use crate::play::{Game, Halt, Stop};
-use crate::state::State;
+use crate::state::{Form, State};
 
 impl State {
     /// Whether it stands in the tower without the candles it needs.
@@ -33,6 +33,14 @@ pub async fn candles(g: &mut Game) -> Result<(), Halt> {
         let Some(next) = left.min_by_key(|q| (shut.contains(q), at.dist(*q))) else {
             return Err(Stop::Lacks(Kind::WAX_CANDLE.to_string()).into());
         };
+        // Through the walls to all of them, where the hidden doors of the niches held others up. In its own body it goes there whole.
+        let spare = g.state.pack.charges(Kind::WAN_POLYMORPH) > 2;
+        if !(g.state.chooses() && spare && shape::turn(g, Form::Xorn).await?)
+            && g.state.hero.form.is_none()
+            && !g.state.pressed(4)
+        {
+            mend(g, 70).await?;
+        }
         let open = match trek::over(g, next).await {
             Err(Halt::Stopped(why)) => {
                 tracing::info!(%why, ?next, "no way to a chest");
