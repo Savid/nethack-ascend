@@ -743,6 +743,10 @@ pub async fn try_out(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     Ok(true)
 }
 
+fn heals(k: Kind) -> bool {
+    [Kind::POT_HEALING, Kind::POT_EXTRA_HEALING, Kind::POT_FULL_HEALING].contains(&k)
+}
+
 /// Takes what it holds for what its copies found such things to be.
 fn names(g: &mut Game) {
     g.hear();
@@ -799,6 +803,9 @@ pub async fn names_wands(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
+/// What does it good at once, and is no use to it in its pack.
+const HELPS: [Kind; 3] = [Kind::SCR_ENCHANT_ARMOR, Kind::SCR_ENCHANT_WEAPON, Kind::POT_GAIN_LEVEL];
+
 /// Tries each thing it does not know the use of in copies, once, and goes on as the best of them where one came out better for it.
 /// Says whether it did.
 pub async fn tries(g: &mut Game) -> Result<bool, Halt> {
@@ -814,7 +821,7 @@ pub async fn tries(g: &mut Game) -> Result<bool, Halt> {
             .filter(|i| i.on() && i.kind.class() == class)
             .count();
         let fits = match class {
-            Class::Potion | Class::Scroll => i.kind.is_unknown(),
+            Class::Potion | Class::Scroll => i.kind.is_unknown() || HELPS.contains(&i.kind),
             Class::Ring => rings < 2 && !i.on(),
             Class::Amulet => rings < 1,
             _ => false,
@@ -874,6 +881,7 @@ pub async fn tries(g: &mut Game) -> Result<bool, Halt> {
         g.state.found.tried.remove(&used);
     } else {
         g.state.found.tried.extend(all.iter().map(|i| i.0));
+        names(g);
     }
     tracing::info!(things = all.len(), better, text = %g.state.progress().summary, "it tried what it does not know");
     Ok(better)
@@ -1106,7 +1114,7 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
                 .any(|o| o.kind.digs() && o.id != i.id && !o.cursed());
         // What a copy tried on or drank in vain, and a second pick-axe: with these on it most heroes went slower by a quarter.
         let vain = s.found.unfit.contains(&i.id)
-            || i.kind.class() == Class::Potion && i.kind.is_unknown() && s.found.tried.contains(&i.id);
+            || i.kind.class() == Class::Potion && !heals(i.kind) && s.found.tried.contains(&i.id);
         idle && match i.kind.class() {
             _ if second || vain => true,
             Class::Food if meals(i) => true,
