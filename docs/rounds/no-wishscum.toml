@@ -126,6 +126,17 @@ short = "what corpses hide"
 changed = """Heroes search where people fell, whose corpses hide bugles, pick-axes and rations. Who has nothing to dig with goes to the end of the \
 Mines. The first wish of the Castle's wand is for scrolls of charging, and Vlad is swallowed whole. In Gehennom an \
 empty wand of digging is zapped on until its last hole comes."""
+heroes = 16
+reached = [15, 8, 15, 15, 15, 9, 2, 0]
+playing = true
+stopped = "With the wand few came back up for the Bell. The first Candelabrum was lost to an older save."
+
+[[version]]
+name = "7c9f983"
+date = 2026-12-25
+short = "a jump to the Quest"
+changed = """A hero with the wand jumps up to the Quest's own level, keeps its last wish through hunger and stays above Medusa till it has the Bell. \
+Any hero goes for the Bell once it can choose its body. A line goes on from what it won, hungry or not."""
 playing = true
 
 [[stretch]]
