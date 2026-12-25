@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::live::shifted;
-use super::{brawl, flee, ink, jump, loot, shape};
+use super::{brawl, flee, ink, jump, loot, shape, tower};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Place, Square};
@@ -637,7 +637,12 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
         let thrown = t.before.in_gehennom() && !g.state.in_gehennom();
         let lost = 3 * washed + if bursts { 100 } else { 0 } + if thrown { 400 } else { 0 };
         t.mark(g, 2 * left + CROWD * crowd + gone + lost).await?;
-        if climb(g).await? || g.state.hero.below(50) && shape::shift(g).await? || care(g, LOW).await? {
+        // A flame lights the candles of the ritual on the way, and they burned out in one crossing.
+        if climb(g).await?
+            || g.state.hero.below(50) && shape::shift(g).await?
+            || care(g, LOW).await?
+            || tower::snuff(g).await?
+        {
             continue;
         }
         if t.index % 4 == 2 && g.state.hero.below(30) && stays(quaff(g, t.index / 4 + moves).await)? {
