@@ -144,7 +144,7 @@ impl Game {
 pub async fn fight(g: &mut Game) -> Result<(), Halt> {
     // What is near and not yet beside the hero gives copies nothing to try.
     let met = g.state.view.engulfed || g.state.foes_in(1).next().is_some();
-    if g.copy || !g.state.ruleset.copies || !met || g.state.outclasses() {
+    if g.copy || !g.state.ruleset.copies || !met || g.state.outclasses() && !g.state.by_water() {
         return steady(g).await;
     }
     let first = if g.state.endangered() { TRIES } else { FIRST };

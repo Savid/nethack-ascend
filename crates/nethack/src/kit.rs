@@ -283,7 +283,8 @@ impl State {
         bottom.map_or(48, |p| self.dungeon.depth(p))
     }
 
-    /// Whether it left the first levels, and must have more for its climb before it goes for the Amulet.
+    /// Whether it left the first levels, and must have more for its climb before it goes for the Amulet. To wish for them again
+    /// takes longer than to play on from a save that has them.
     pub fn restocks(&self) -> bool {
         let below = self.reached.contains(&Goal::Gear) && !self.pack.relics().amulet && !self.invoked();
         below && !self.rises()
