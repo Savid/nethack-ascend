@@ -235,9 +235,10 @@ def coarse(colour):
 
 
 def row(line, x0):
-    paths, n = defaultdict(str), len(line)
+    # What is ground comes under all ink, though one may have the colour of the other.
+    grounds, inks, n = defaultdict(str), defaultdict(str), len(line)
 
-    def blocks(key, y, h):
+    def blocks(paths, key, y, h):
         x = 0
         while x < n:
             colour, start = key(line[x]), x
@@ -246,10 +247,10 @@ def row(line, x0):
             if colour:
                 paths[colour] += f'M{num((start + x0) * CW)} {num(y)}h{num((x - start) * CW + 0.05)}v{num(h)}H{num((start + x0) * CW)}z'
 
-    blocks(lambda c: c[2] if c[2] != GROUND else None, -UP, CH + 0.05)
-    blocks(lambda c: c[1] if c[0] in '█▀' else None, -UP, CH / 2 + 0.05)
-    blocks(lambda c: c[1] if c[0] in '█▄' else None, CH / 2 - UP, CH / 2 + 0.05)
-    out = ''.join(f'<path class="{cls(colour)}" d="{path}"/>' for colour, path in paths.items())
+    blocks(grounds, lambda c: c[2] if c[2] != GROUND else None, -UP, CH + 0.05)
+    blocks(inks, lambda c: c[1] if c[0] in '█▀' else None, -UP, CH / 2 + 0.05)
+    blocks(inks, lambda c: c[1] if c[0] in '█▄' else None, CH / 2 - UP, CH / 2 + 0.05)
+    out = ''.join(f'<path class="{cls(colour)}" d="{path}"/>' for paths in (grounds, inks) for colour, path in paths.items())
     spans, x = [], 0
     while x < n:
         ch, ink, _, bold = line[x]
