@@ -187,13 +187,12 @@ table = lambda head, lines: '\n'.join(f'| {" | ".join(cells)} |' for cells in (h
 plural = lambda n, word: f'{n} {word}{"" if n == 1 else "s"}'
 
 
-def shown(name, alt, base, link=None):
+def shown(name, alt, base):
     # A phone's come first, as the first that fits is taken. GitHub sets the others right for who has chosen its light or dark page, but would show
-    # a phone's on every screen then. It passes over those that have no space behind the colon.
+    # a phone's on every screen then. It passes over those that have no space behind the colon. In a link it shows the last one only.
     sources = [f'<source media="{media}" srcset="{base}charts/{name}-{file}.svg">' for media, file in (
         ('(max-width: 600px) and (prefers-color-scheme:dark)', 'dark-phone'), ('(max-width: 600px)', 'light-phone'), ('(prefers-color-scheme: dark)', 'dark'))]
-    picture = '\n'.join(['<picture>', *sources, f'<img src="{base}charts/{name}-light.svg" width="100%" alt="{html.escape(alt)}">', '</picture>'])
-    return f'<a href="{link}">{picture}</a>' if link else picture
+    return '\n'.join(['<picture>', *sources, f'<img src="{base}charts/{name}-light.svg" width="100%" alt="{html.escape(alt)}">', '</picture>'])
 
 
 def ruleset(name):
@@ -268,7 +267,7 @@ def ruleset(name):
         return files, part + shown(name, alt, 'rounds/') + '\n'
     files[f'rounds/{name}.md'] = (f'<!-- Written by scripts/rounds out of {name}.toml. -->\n# {title}\n\n[All rulesets](../rounds.md)\n\n{told["says"]}\n\n{shown(name, alt, "")}\n{more}'
                                   f'\n{commits(told["notes"].strip())}\n')
-    return files, f'{part}{shown(name, alt, "rounds/", f"rounds/{name}.md")}\n\n[The numbers, and what was tried](rounds/{name}.md)\n'
+    return files, f'{part}{shown(name, alt, "rounds/")}\n\n[The numbers, and what was tried](rounds/{name}.md)\n'
 
 
 files, front = {}, '''<!-- Written by scripts/rounds out of docs/rounds/*.toml. -->

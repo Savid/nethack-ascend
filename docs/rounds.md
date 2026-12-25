@@ -10,12 +10,12 @@ There are three hills, because there are three rulesets: ways to play that allow
 
 The hero may try anything, in thousands of copies of the game, and wishes for the best gear there is. Nearly every hero wins, so each round looks for a rare place where some get stuck, and frees them.
 
-<a href="rounds/any.md"><picture>
+<picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="rounds/charts/any-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="rounds/charts/any-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="rounds/charts/any-dark.svg">
 <img src="rounds/charts/any-light.svg" width="100%" alt="259 of 260 games won. Now for the few who get stuck. Round 1, write where nothing lies: tries won from a saved moment went from 3 of 20 to 19 of 20, fresh games won from 256 of 260 to 260 of 260, kept. Round 2, step into the water&#x27;s portal: tries won from a saved moment went from 7 of 20 to 17 of 20 and 4 of 20 to 20 of 20, fresh games won from 258 of 260 to 259 of 260, kept, as an exception. Round 3, go back to a better save: playing now.">
-</picture></a>
+</picture>
 
 [The numbers, and what was tried](rounds/any.md)
 
@@ -23,12 +23,12 @@ The hero may try anything, in thousands of copies of the game, and wishes for th
 
 Copies again, but the hero may not fish for wishes, and has to live off what the dungeon holds. No hero has won this way yet, so what counts is how far they get.
 
-<a href="rounds/no-wishscum.md"><picture>
+<picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="rounds/charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="rounds/charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="rounds/charts/no-wishscum-dark.svg">
 <img src="rounds/charts/no-wishscum-light.svg" width="100%" alt="Furthest yet: wand of wishing. No hero has won yet. Version 002aef9, 23 heroes, and how many got how far: hero level 10 17, hero level 14 7, 20 floors down 3. Version 58dcb46, 11 heroes, and how many got how far: hero level 10 7, hero level 14 4, 20 floors down 2, past Medusa 1, at the Castle 1. Version 1265130, 22 heroes, and how many got how far: hero level 10 16, hero level 14 10, 20 floors down 6, past Medusa 1. Version fb39376, 17 heroes, and how many got how far: hero level 10 15, hero level 14 7, 20 floors down 9, past Medusa 5, at the Castle 5, wand of wishing 3.">
-</picture></a>
+</picture>
 
 [The numbers, and what was tried](rounds/no-wishscum.md)
 
