@@ -294,7 +294,7 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Lets who stands about it strike a cockatrice: bare hands, claws and teeth turn to stone on that, a prince of demons too (`mhitu.c`
-/// `passiveum`). Copies change and wait first, and the game does so as the one that was rid of the worst. Says whether it did.
+/// `passiveum`), and so does who it touches. Copies change and wait first, and the game does so as the one that was rid of the worst. Says whether it did.
 async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     const SETS: usize = 2;
@@ -354,8 +354,13 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                     return Ok(fell);
                 }
                 for n in 0..TURNS {
-                    if n > 0 {
-                        c.play(Request::search(1)).await?;
+                    // Yeenoghu's flail does not touch it, and it touches him.
+                    let at = c.state.hero.at;
+                    let worst = c.state.foes_in(1).find(|m| WORST.iter().any(|w| m.name.contains(w)));
+                    match worst.and_then(|m| at.toward(m.at)).filter(|_| i % 4 != 0) {
+                        _ if n == 0 => {}
+                        Some(dir) => c.keys(format!("F{}", dir.key())).await?,
+                        None => c.play(Request::search(1)).await?,
                     }
                     for m in c.state.view.messages.iter().flat_map(|m| m.split("  ")) {
                         if m.contains("turns to stone") {
@@ -512,6 +517,15 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         flee::blow(g, false).await?;
     }
     let s = &g.state;
+    // Juiblex' slime makes ill, and a ghoul's body that cures it costs a charge and is good for nothing else.
+    if let Some(horn) = s
+        .horn()
+        .filter(|_| s.hero.is(Conditions::SICK) && !s.view.engulfed && s.hero.form.is_none_or(Form::hands))
+    {
+        g.keys(format!("a{horn}")).await?;
+        return Ok(true);
+    }
+    let s = &g.state;
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 3;
     let hops = s.pack.charges(Kind::WAN_TELEPORTATION) > 0 && !s.barred.contains(&s.hero.place);
     let lasts = match s.hero.form {
@@ -559,6 +573,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
             }
         }
     }
+    if !open(&g.state) && wring(g).await? {
+        return Ok(true);
+    }
     let s = &g.state;
     let (turn, from) = (s.hero.turn, (s.hero.place, s.hero.at));
     let went = climb::rise(g).await;
@@ -598,6 +615,54 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Err(Halt::Stopped(_)) => Ok(false),
         went => went.map(|()| g.state.hero.turn > turn),
     }
+}
+
+/// Wrests the last charge from an empty wand of teleportation where no way leads to the stairs, one time in 121 (`zap.c` `zappable`), and
+/// goes on as the copy that it took nearest to them. Says whether it did.
+async fn wring(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 128;
+    const ZAPS: usize = 12;
+    let s = &g.state;
+    let wand = s
+        .pack
+        .find(|i| i.kind == Kind::WAN_TELEPORTATION)
+        .and_then(|i| i.letter);
+    let calm = !s.pressed(1) && !climb::hunted(s) && !s.view.engulfed && s.view.prompt.is_none();
+    // Nobody teleports in the Valley.
+    let barred = s.barred.contains(&s.hero.place) || s.dungeon.special("valley") == Some(s.hero.place);
+    let able = calm && s.hero.form.is_none_or(Form::hands) && !barred;
+    let up = s.level().and_then(Level::up);
+    let (Some(wand), Some(up)) = (
+        wand.filter(|_| able && s.pack.charges(Kind::WAN_TELEPORTATION) == 0),
+        up,
+    ) else {
+        return Ok(false);
+    };
+    let set = g.copies(COPIES, "the last of a wand", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            for _ in 0..ZAPS {
+                let (at, place) = (c.state.hero.at, c.state.hero.place);
+                c.keys(format!("z{wand}.")).await?;
+                if c.state.hero.place != place || c.state.hero.at.dist(at) > 3 {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        })
+    });
+    let judge = |t: &Tried<bool>| match t.out {
+        Ok(true) if !t.died() && climb::open(&t.state, t.state.hero.form) => {
+            Verdict::Worth(i64::from(t.state.hero.hp) - 2 * i64::from(t.state.hero.at.dist(up)))
+        }
+        _ => Verdict::Never,
+    };
+    let best = set.best(judge).await;
+    tracing::info!(found = best.is_some(), at = ?best.as_ref().map(|t| t.state.hero.at), "wrested a wand of teleportation");
+    let Some(best) = best else { return Ok(false) };
+    g.replay(best.log).await?;
+    Ok(true)
 }
 
 /// Goes up by `n` of the cursed potions it made, a level for each. Says whether it did.

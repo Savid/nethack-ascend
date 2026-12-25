@@ -31,7 +31,13 @@ const TOP: u32 = 500;
 const KEPT: u32 = 5;
 /// The demon lords come straight to whoever holds the Amulet. Asmodeus' frost took 100 HP a turn from heroes in cloak and
 /// shield, and killed six in one race.
-const LORDS: [Species; 4] = [Species::JUIBLEX, Species::ORCUS, Species::ASMODEUS, Species::BAALZEBUB];
+const LORDS: [Species; 5] = [
+    Species::JUIBLEX,
+    Species::YEENOGHU,
+    Species::ORCUS,
+    Species::ASMODEUS,
+    Species::BAALZEBUB,
+];
 
 /// Whether its stairs up are to be come to in a body.
 pub fn open(s: &State, form: Option<Form>) -> bool {
@@ -280,6 +286,10 @@ async fn other(g: &mut Game, t: &Trail, changed: &mut bool) -> Result<bool, Halt
         _ => body(s),
     };
     if s.hero.form.is_none() && !s.hero.polymorphed {
+        // It is the set of copies before a walk that wrests the last one.
+        if charges == 0 {
+            return Ok(false);
+        }
         let form = match t.index % 4 {
             1 => quick,
             2 if lord => Form::Xorn,
