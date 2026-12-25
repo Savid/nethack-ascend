@@ -262,7 +262,7 @@ pub enum Harm {
     Lost(Kind),
     /// Armor that a succubus took off.
     Undressed(Kind),
-    /// What it goes on by ([`State::stranded`]): water got into the bag, or a blow threw it off the potions it had put down.
+    /// The potions of its climb ([`State::restocks`]): water got into the bag, or a blow threw it off the potions it had put down.
     Stranded,
 }
 
@@ -329,7 +329,7 @@ pub fn harms_between(before: &State, after: &State) -> Vec<Harm> {
             _ => {}
         }
     }
-    if after.stranded() && !before.stranded() {
+    if after.restocks() && !before.restocks() {
         harms.push(Harm::Stranded);
     }
     let armor = before

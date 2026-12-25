@@ -821,19 +821,18 @@ fn a_seat_waits_for_its_fork_ahead() {
     }
 }
 
-/// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them. Water blanked a Barbarian's scrolls.
+/// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.
 #[test]
 fn a_seat_goes_back_to_where_it_had_its_potions() {
-    let stood = |goals, potions, scrolls| {
+    let stood = |goals, potions| {
         let mut s = state((goals, [true; 4], 7, 0, 100, false));
         s.reached.insert(Goal::Gear);
         let rite = [(Kind::WAX_CANDLE, 7), (Kind::SCR_CHARGING, 1)];
         s.pack.items.extend(rite.map(|(k, n)| item(k, n, Bless::Blessed)));
         s.pack.items.push(item(Kind::POT_GAIN_LEVEL, potions, Bless::Cursed));
-        s.pack.items.push(item(Kind::SCR_TELEPORTATION, scrolls, Bless::Cursed));
         s
     };
-    let (before, mut after) = (stood(1, 57, 3), stood(1, 5, 3));
+    let (before, mut after) = (stood(1, 57), stood(1, 5));
     nethack::race::watch::note(&before, &mut after, Duration::from_secs(9));
     let lost = nethack::race::watch::ends(&before, &after, true, Duration::from_secs(9));
     assert!(lost.is_some_and(|why| why.contains("potions")));
@@ -845,7 +844,10 @@ fn a_seat_goes_back_to_where_it_had_its_potions() {
         at: Duration::ZERO,
         state: Arc::new(s),
     };
-    let points = [stood(0, 57, 3), stood(2, 5, 3), stood(3, 57, 0)].map(point);
+    // The second is of before the relic, and the third of the first levels.
+    let mut early = stood(1, 5);
+    early.reached.remove(&Goal::Gear);
+    let points = [stood(1, 57), stood(0, 57), early].map(point);
     let mut run = Archive {
         now: Duration::from_secs(10),
         dice: 0,

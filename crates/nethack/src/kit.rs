@@ -283,19 +283,11 @@ impl State {
         bottom.map_or(48, |p| self.dungeon.depth(p))
     }
 
-    /// Whether it left the first levels, and must have more for its climb before it goes for the Amulet.
+    /// Whether it left the first levels, and must have more for its climb before it goes for the Amulet. To wish for them again
+    /// takes longer than to play on from a save that has them.
     pub fn restocks(&self) -> bool {
         let below = self.reached.contains(&Goal::Gear) && !self.pack.relics().amulet && !self.invoked();
         below && !self.rises()
-    }
-
-    /// Whether it left the first levels and has run out of what takes it on before the Amulet: the potions of the climb, or on another
-    /// level than the vibrating square's the scrolls to jump by. To wish for them again takes longer than to play on from a save that
-    /// has them. Water in the bag took both from a Barbarian, and he was sent back 14 times to saves from after it.
-    pub fn stranded(&self) -> bool {
-        let below = self.reached.contains(&Goal::Gear) && !self.pack.relics().amulet && !self.invoked();
-        let there = || self.dungeon.vibrating() == Some(self.hero.place);
-        self.restocks() || below && self.pack.count(K::SCR_TELEPORTATION) == 0 && !there()
     }
 
     /// What the invocation lacks and only a wish brings: candles that burned out, or charges for a Bell rung too often. A line
