@@ -34,7 +34,6 @@ const KEPT: u32 = 2;
 const STALE: i64 = 300;
 /// Turns that he takes to come to a hero he has seen.
 const COMES: i64 = 40;
-const BODY: Form = Form::Flayer;
 /// How long the copies of a leg play, and how much longer they are waited for. A leg that gains little ground is given that time once
 /// more the next time, up to so many times: a long way with a crowd on it is only crossed whole.
 const LEG: Duration = Duration::from_secs(3);
@@ -109,6 +108,16 @@ impl State {
         let there = his.at.place.branch == Branch::Quest && his.at.place.level < last;
         let missed = self.legs.quest.missed.is_some_and(|t| his.turn <= t);
         (there && !missed && self.bell_spot().is_none()).then_some(his.at.place.level)
+    }
+
+    /// The body that it fights in here. A human in the flayer's eats the brains of his own kind, which costs 2 to 5 Luck in each turn of it
+    /// and wakes all about him for good (`eat.c` `maybe_cannibal`). These two meet human foes all through their Quest: of 18 half left it
+    /// with a Luck of -8 or less, and of 18 vampires three, with the Bell as often. The other roles keep theirs.
+    fn body(&self) -> Form {
+        match self.hero.role {
+            Role::Samurai | Role::Tourist => Form::Vampire,
+            _ => Form::Flayer,
+        }
     }
 
     fn is_out(&self) -> bool {
@@ -650,7 +659,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     // What stands in the way for long is beaten a few turns at a time, by the best of many tries at each.
     if g.state.found.slow >= 2 && g.state.pressed(1) && !g.state.view.engulfed {
         g.state.found.slow = 1;
-        if spare && g.state.hero.form.is_none() && shape::turn(g, BODY).await? {
+        if spare && g.state.hero.form.is_none() && shape::turn(g, g.state.body()).await? {
             return Ok(());
         }
         match brawl::out(g).await {
@@ -1088,7 +1097,7 @@ async fn step(
     let body = if c.state.homeward() && c.state.wants_rock() {
         Form::Xorn
     } else {
-        BODY
+        c.state.body()
     };
     if due && (bare || near && c.state.burrows() && i.is_multiple_of(2)) && shape::turn(c, body).await? {
         return none;
@@ -1163,6 +1172,7 @@ async fn step(
     if let Aim::Leader(Some(to)) | Aim::Nemesis(Some(to)) = aim
         && (to.dist(c.state.hero.at) <= 1
             || matches!(aim, Aim::Nemesis(_))
+                && !c.state.hero.is(Conditions::BLIND)
                 && c.state.clear_to(to)
                 && c.state.view.map().is_some_and(|m| m.at(to) == '.'))
         && c.state.monster_at(to).is_none()
@@ -1172,6 +1182,12 @@ async fn step(
     }
     // Those it is only warned of may stand in the rock around: a Caveman with some thirty near him never laid down what kept him from the stairs.
     if n.is_multiple_of(4) && !c.state.pressed(1) && c.state.squeezes() && loot::slim(c, SLIM).await? {
+        return none;
+    }
+    // What lies in a bag weighs too, and nobody told of that: a Cavewoman with 600 by her own count came through no gap for four minutes.
+    let told = |m: &String| m.contains("carrying too much to get through");
+    let most = SLIM.min(c.state.pack.weight()).saturating_sub(40);
+    if c.state.view.messages.iter().any(told) && !c.state.pressed(1) && loot::slim(c, most).await? {
         return none;
     }
     // The nemesis may sit in a part of his level that no way leads to, as Lord Surtur does behind his bridges. Who falls through a
