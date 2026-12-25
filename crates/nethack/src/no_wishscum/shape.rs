@@ -194,9 +194,9 @@ pub async fn veil(g: &mut Game) -> Result<bool, Halt> {
     if s.found.veiled || s.hero.invisible || !hands || !past || !sees || s.pressed(2) || g.copy {
         return Ok(false);
     }
-    let known = |i: &&Item| i.kind == Kind::WAN_MAKE_INVISIBLE && i.spe != 0;
+    let known = |i: &&Item| i.kind == Kind::WAN_MAKE_INVISIBLE && !s.found.dull.contains(&i.id);
     let odd = |i: &&Item| {
-        let wand = i.kind.class() == Class::Wand && i.kind.is_unknown() && i.spe != 0;
+        let wand = i.kind.class() == Class::Wand && i.kind.is_unknown();
         wand && !s.found.dull.contains(&i.id) && !i.name.contains("unpaid")
     };
     let items = || s.pack.items.iter();

@@ -57,12 +57,7 @@ pub async fn take(g: &mut Game) -> Result<(), Halt> {
             fit_down(g).await?;
         }
     }
-    let copies = match g.state.ruleset.finds_gear {
-        // Beside the high priest it wins or dies within some turns.
-        true if g.state.legs.sanctum.entered => 8 * COPIES,
-        true => 2 * COPIES,
-        false => COPIES,
-    };
+    let copies = if g.state.ruleset.finds_gear { 2 * COPIES } else { COPIES };
     scout(g, copies, "sanctum", |g, t| Box::pin(to_amulet(g, t))).await?;
     if stock::asked(&g.state)
         && let Some(wish) = g.state.next_wish()

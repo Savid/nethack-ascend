@@ -156,13 +156,18 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     // The last paper is for a charge. Gold detection shows a confused reader the portals of the Planes.
     let spare = !leap || paper > 1 || s.charger().is_some();
     let booked = s.pack.relics().book;
+    let priests = (booked || s.invoked()) && !s.pack.relics().amulet;
     let wants = [
         // The liches and the Wizard curse the relics, and the ritual fails.
         (Kind::SCR_REMOVE_CURSE, 1, booked && !s.invoked()),
+        // The two that calm the priests of the Sanctum: nobody got through those without them.
+        (Kind::SCR_TAMING, 1, priests),
+        (Kind::SCR_CONFUSE_MONSTER, 1, priests && !leap),
         (Kind::SCR_MAGIC_MAPPING, 1, spare),
         (Kind::SCR_REMOVE_CURSE, 1, up && lifts),
         (Kind::SCR_CONFUSE_MONSTER, 2, up && lifts),
-        (Kind::SCR_GOLD_DETECTION, 1, up),
+        // The last paper is for the scroll of confuse monster beside the one of taming.
+        (Kind::SCR_GOLD_DETECTION, 1, up && !(priests && leap)),
         (Kind::SCR_CONFUSE_MONSTER, 1, up),
     ];
     let next = wants
@@ -382,7 +387,7 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     /// A horn, four rays of sleep, or what calms a crowd.
     const LEAST: i64 = 40;
     /// The two scrolls that calm one together.
-    const GOOD: i64 = 120;
+    const GOOD: i64 = 160;
     /// The piles it zaps for them.
     const PILES: u8 = 2;
     let s = &g.state;
@@ -414,10 +419,10 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     let had = s.pack.charges(Kind::WAN_POLYMORPH);
     if had < 3 {
         let wand = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
-        if let Some(wand) = wand.filter(|_| s.charges()) {
-            shape::charge(g, wand).await?;
-        }
-        tracing::info!(had, now = g.state.pack.charges(Kind::WAN_POLYMORPH), said = ?g.state.view.messages, "a charge for new arms");
+        let Some(wand) = wand.filter(|_| s.charges()) else {
+            return Ok(false);
+        };
+        shape::charge(g, wand).await?;
         return Ok(g.state.pack.charges(Kind::WAN_POLYMORPH) > had);
     }
     let s = &g.state;
@@ -531,7 +536,7 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
 async fn tried(c: &mut Game, had: &[u32], horned: bool) -> Result<Arms, Halt> {
     /// What it says as a ray strikes the hero, what wand that was, and what a charge of it is worth.
     const RAYS: [(&str, Kind, i64); 6] = [
-        ("ll of a sudden", Kind::WAN_MAKE_INVISIBLE, 60),
+        ("ll of a sudden", Kind::WAN_MAKE_INVISIBLE, 50),
         ("harmless beam", Kind::WAN_DEATH, 20),
         ("leep", Kind::WAN_SLEEP, 10),
         ("little chill", Kind::WAN_COLD, 3),
@@ -624,7 +629,7 @@ async fn tried(c: &mut Game, had: &[u32], horned: bool) -> Result<Arms, Halt> {
         }
     }
     // Read in confusion one calms all within five squares that do not resist, and by itself those beside the hero alone.
-    let calms = 60 * calm.min(3) + 60 * calm.min(1) * i64::from(dazes);
+    let calms = 60 * calm.min(3) + 100 * calm.min(1) * i64::from(dazes);
     arms.worth += calms + 20 * i64::from(dazes);
     Ok(arms)
 }
