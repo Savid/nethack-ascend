@@ -88,6 +88,13 @@ impl State {
         self.pack.holds(BELL) || !errand && !self.reached.contains(&Goal::Bell) && !self.reached.contains(&Goal::Wand)
     }
 
+    /// Whether it is on the nemesis's level and still has to get the Bell from him.
+    pub(super) fn duels(&self) -> bool {
+        let last = self.dungeon.bottom(Branch::Quest) == Some(self.hero.place);
+        let goal = || self.level().is_some_and(|l| l.special.ends_with("-goal"));
+        self.in_branch(Branch::Quest) && !self.homeward() && (last || goal())
+    }
+
     fn is_out(&self) -> bool {
         self.homeward() && !self.in_branch(Branch::Quest)
     }
@@ -107,6 +114,12 @@ impl State {
         }
         let role = self.hero.role.info();
         let seen = |who| self.view.monsters.iter().find(|m| m.is(&[who])).map(|m| m.at);
+        // Who is out of sight may still stand where the hero saw him: the leader always does, though the map shows bare ground there, and a
+        // nemesis that sleeps or waits. An Archeologist looked for his everywhere else for five minutes, and a Valkyrie for the Norn.
+        let last = |who| {
+            let at = self.sighting(who).filter(|s| s.at.place == place).map(|s| s.at.at);
+            at.filter(|at| !self.legs.quest.searched.contains(at))
+        };
         if home && !self.legs.quest.admitted {
             let short = self.legs.quest.refused.is_some_and(|had| self.hero.slain.len() <= had);
             if self.hero.xl < XL || short {
@@ -115,19 +128,19 @@ impl State {
                     self.soonest(self.foes().filter(worth).map(|m| m.at).collect()),
                 ));
             }
-            return Some(Aim::Leader(seen(role.leader).or_else(|| may("leader"))));
+            return Some(Aim::Leader(
+                seen(role.leader)
+                    .or_else(|| last(role.leader))
+                    .or_else(|| may("leader")),
+            ));
         }
         let who = self.foe();
         let fell = self.legs.holder(BELL).is_some_and(|h| h.dead);
         if fell || who == role.nemesis && self.killed(who).is_some() {
             return Some(Aim::Bell);
         }
-        if self.dungeon.bottom(Branch::Quest) == Some(place) || level.special.ends_with("-goal") {
-            // He may still stand where the hero saw him, as one does that sleeps or waits: an Archeologist who had seen him from afar
-            // looked for him everywhere else, for five minutes.
-            let last = self.sighting(who).filter(|s| s.at.place == place).map(|s| s.at.at);
-            let last = last.filter(|at| !self.legs.quest.searched.contains(at));
-            return Some(Aim::Nemesis(seen(who).or(last).or_else(|| may("boss"))));
+        if self.duels() {
+            return Some(Aim::Nemesis(seen(who).or_else(|| last(who)).or_else(|| may("boss"))));
         }
         if let Some(at) = seen(who) {
             return Some(Aim::Nemesis(Some(at)));
@@ -289,6 +302,24 @@ impl State {
         !leads && (0..CELLS).map(Square::of_cell).filter(on).all(shut)
     }
 
+    /// The square that it is on its way to on this level.
+    fn heads_for(&self) -> Option<Square> {
+        match self.aim()? {
+            Aim::Down(to) | Aim::Up(to) | Aim::Leader(Some(to)) | Aim::Portal(Some(to)) | Aim::Nemesis(Some(to)) => {
+                Some(to)
+            }
+            _ => None,
+        }
+    }
+
+    /// The keys that put it down elsewhere on its level, where no known way leads on. The stairs of the Wizard's third level lie within five
+    /// walls, each with one hidden door (`Wiz-loca.lua`), and a Wizard with a wand of teleportation stood before the first till it starved.
+    fn blinks(&self) -> Option<String> {
+        let wand = |i: &crate::state::Item| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0;
+        let l = self.pack.find(wand)?.letter?;
+        self.parted(self.heads_for()?).then(|| format!("z{l}."))
+    }
+
     /// Whether no way leads to a square, by hidden doors or with the lightest pack.
     fn parted(&self, to: Square) -> bool {
         let way = Way {
@@ -301,11 +332,8 @@ impl State {
 
     /// Whether what it is after on this level lies behind a gap that its pack does not go through.
     fn squeezes(&self) -> bool {
-        let to = match self.aim() {
-            Some(
-                Aim::Down(to) | Aim::Up(to) | Aim::Leader(Some(to)) | Aim::Portal(Some(to)) | Aim::Nemesis(Some(to)),
-            ) => to,
-            _ => return false,
+        let Some(to) = self.heads_for() else {
+            return false;
         };
         // A boulder is pushed out of the way or dug through.
         let way = Way {
@@ -326,11 +354,8 @@ impl State {
         let Some(level) = self.level().filter(|l| !l.special.is_empty()) else {
             return false;
         };
-        let to = match self.aim() {
-            Some(
-                Aim::Down(to) | Aim::Up(to) | Aim::Leader(Some(to)) | Aim::Portal(Some(to)) | Aim::Nemesis(Some(to)),
-            ) => to,
-            _ => return false,
+        let Some(to) = self.heads_for() else {
+            return false;
         };
         // Water it cannot cross.
         let rock = Way {
@@ -353,11 +378,8 @@ impl State {
 
     /// Whether only one that flies comes to what it is after, as over the Healer's water and Lord Surtur's lava.
     pub(super) fn wants_wings(&self) -> bool {
-        let to = match self.aim() {
-            Some(
-                Aim::Down(to) | Aim::Up(to) | Aim::Leader(Some(to)) | Aim::Portal(Some(to)) | Aim::Nemesis(Some(to)),
-            ) => to,
-            _ => return false,
+        let Some(to) = self.heads_for() else {
+            return false;
         };
         let way = Way {
             secrets: true,
@@ -509,6 +531,21 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
             Err(Halt::Stopped(_)) => {}
             fought => return fought,
         }
+    }
+    // What its copies did not find where he fell is gone, and the game itself has to look to know that. A Knight looked for the Bell for
+    // 8,000 turns, till it starved.
+    if aim == Aim::Bell && g.state.found.slow >= SLOW && !g.state.pressed(3) {
+        return quest::bell(g).await;
+    }
+    // Its copies look for a way where they walk. A hidden one takes the search that finds the stairs elsewhere: an Archeologist with the
+    // Bell walked about below the stairs for 20,000 turns.
+    if matches!(aim, Aim::Look(_)) && g.state.found.slow >= 2 && !g.state.pressed(3) {
+        let known = g.state.mapped();
+        let searched = search(g).await;
+        if g.state.mapped() > known {
+            g.state.found.slow = 0;
+        }
+        return searched;
     }
     let from = g.state.clone();
     let long = LEG * u32::from(1 + g.state.found.slow);
@@ -763,7 +800,17 @@ async fn step(
     let spare = c.state.spares();
     let crowd = spare && (beset > 0 && c.state.hero.below(60) || beset > 5);
     // Nor does one that gets nowhere for long fare better as it is.
-    let due = near || crowd || spare && c.state.found.slow >= 2 || c.state.wants_wings();
+    let wrings = i % 4 == 1 && bare && c.state.strains().is_some();
+    let due = near || crowd || spare && c.state.found.slow >= 2 || wrings || c.state.wants_wings();
+    // Only some take the turns that it takes to wrest a charge from an empty wand.
+    let due = due && (wrings || c.state.shifter().is_some() || c.state.wants_wings());
+    if i % 4 == 3
+        && !near
+        && let Some(keys) = c.state.blinks()
+    {
+        c.keys(keys).await?;
+        return none;
+    }
     // Only through rock did the way up lead on from where a Rogue had the Bell, and there always was something behind the next wall.
     if bare && spare && i % 4 == 1 && !c.state.pressed(1) && c.state.wants_rock() && shape::turn(c, Form::Xorn).await? {
         return none;

@@ -120,11 +120,12 @@ reached = [21, 15, 19, 13, 13, 7, 2, 0]
 stopped = "Hunger, above Medusa and at the Castle, and the mazes of Gehennom."
 
 [[version]]
-name = "3dc6e7c"
+name = "e5399b8"
 date = 2026-12-25
 short = "what corpses hide"
 changed = """Heroes search where people fell, whose corpses hide bugles, pick-axes and rations. Who has nothing to dig with goes to the end of the \
-Mines. The first wish of the Castle's wand is for scrolls of charging, and Vlad is swallowed whole."""
+Mines. The first wish of the Castle's wand is for scrolls of charging, and Vlad is swallowed whole. In Gehennom an \
+empty wand of digging is zapped on until its last hole comes."""
 playing = true
 
 [[stretch]]
