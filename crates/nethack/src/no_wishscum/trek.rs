@@ -41,6 +41,8 @@ enum Aim {
     Up,
     /// A square of the level.
     At(Square),
+    /// A trap door of it, to fall by.
+    Door(Square),
 }
 
 /// Goes to a level of this branch by its depth.
@@ -69,6 +71,11 @@ pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Goes to a trap door of this level, or falls by one on the way there.
+pub async fn fall(g: &mut Game, door: Square) -> Result<(), Halt> {
+    cross(g, Aim::Door(door)).await
+}
+
 /// Goes to a square of this level.
 pub async fn over(g: &mut Game, at: Square) -> Result<(), Halt> {
     cross(g, Aim::At(at)).await
@@ -89,10 +96,13 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         if !falls || g.state.hero.below(50) || stood > 0 {
             rest(g, stood > 0).await?;
         }
-        if stood > 0 && lay_picks(g).await? {
+        if lay_picks(g).await? {
             continue;
         }
-        let blind = ways(&g.state, aim).is_empty() && !(aim == Aim::Down && digs(&g.state));
+        let known = ways(&g.state, aim);
+        // One that fell into a part of the level it had not seen knew the stairs and no way to them, and stood there for minutes.
+        let shut = stood > 0 && aim == Aim::Down && !known.iter().any(|w| near(&g.state, *w));
+        let blind = (known.is_empty() || shut) && !(aim == Aim::Down && digs(&g.state));
         if blind && !read {
             read = true;
             if look::map_told(g).await {
@@ -104,7 +114,8 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         }
         if blind {
             // The copies tell what they saw of it.
-            let looked = look::look_about(g, "the way on", move |s| !ways(s, aim).is_empty()).await;
+            let found = move |s: &State| ways(s, aim).iter().any(|w| !shut || near(s, *w));
+            let looked = look::look_about(g, "the way on", found).await;
             if let Err(halt @ (Halt::Over(_) | Halt::Lost(_))) = looked {
                 return Err(halt);
             }
@@ -177,8 +188,8 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
     Ok(())
 }
 
-/// Lays down what it digs with in a shop, whose keeper stands in the door before it: a Knight who fell into one stood there for good. Says
-/// whether it did.
+/// Lays down what it digs with in a shop, whose keeper stands in the door before it. A Knight who fell into one stood there for good, and an
+/// Archeologist who dug on fought the keeper and died by him. Says whether it did.
 async fn lay_picks(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let pick = s.pack.find(|i| i.kind.digs()).filter(|_| s.in_shop() && !s.pressed(1));
@@ -466,7 +477,7 @@ async fn step_off(g: &mut Game, aim: Aim) -> Result<(), Halt> {
 
 /// Whether the hero is where it went from `place` for.
 fn there(s: &State, place: Place, aim: Aim) -> bool {
-    s.hero.place != place || aim == Aim::At(s.hero.at)
+    s.hero.place != place || matches!(aim, Aim::At(at) | Aim::Door(at) if at == s.hero.at)
 }
 
 /// Sees to the hero before it goes on: beats what has it cornered, and rests where nothing comes.
@@ -522,7 +533,7 @@ fn digs(s: &State) -> bool {
 fn ways(s: &State, aim: Aim) -> Vec<Square> {
     let Some(level) = s.level() else { return Vec::new() };
     match aim {
-        Aim::At(at) => vec![at],
+        Aim::At(at) | Aim::Door(at) => vec![at],
         Aim::Up => level.ups(),
         Aim::Down => {
             let stairs = level.way(false).map(|w| w.at);
@@ -552,6 +563,11 @@ fn stays(tried: Result<bool, Halt>) -> Result<bool, Halt> {
         Err(Halt::Refused(Refusal::Fishes)) => Err(Stop::Stuck("a thing it never tried".to_owned()).into()),
         tried => tried,
     }
+}
+
+/// Whether a way there is known.
+pub fn near(s: &State, to: Square) -> bool {
+    far(s, to) < UNSEEN
 }
 
 /// The steps to a square by the way there is.
@@ -707,7 +723,8 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
     let came = match aim {
         Aim::Down => depth > t.before.depth(),
         Aim::Up => depth < t.before.depth() && depth + 2 > t.before.depth(),
-        Aim::At(at) => g.state.hero.at == at && g.state.hero.place == from,
+        Aim::Door(_) if depth > t.before.depth() => true,
+        Aim::At(at) | Aim::Door(at) => g.state.hero.at == at && g.state.hero.place == from,
     };
     if came {
         Ok(())

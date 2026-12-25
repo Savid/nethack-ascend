@@ -1107,7 +1107,7 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
         let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, but_one(i)))) else {
             // The lightest thing it wears that is enough stays behind. In Gehennom no other way leads on, and what it goes on in is
             // another body.
-            let below = s.in_gehennom();
+            let below = s.in_gehennom() || most < SLIM;
             let worn = |i: &&Item| {
                 let slot = i.kind.info().slot;
                 let small = most < SLIM && matches!(slot, Some(Slot::Gloves | Slot::Shield));
