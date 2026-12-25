@@ -104,11 +104,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let Some(to) = g.state.errand().or(past.then_some(place)) else {
         return Ok(false);
     };
-    if loot::tidy(g).await?
-        || shape::quicken(g).await?
-        || g.state.pack.relics().book && scribe::arm(g).await?
-        || past && shape::shift(g).await?
-    {
+    if loot::tidy(g).await? || shape::quicken(g).await? || past && shape::shift(g).await? {
         return Ok(true);
     }
     if jump::up(g).await? {
@@ -204,6 +200,9 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
                 return Ok(true);
             }
             let there = at == nest;
+            if g.state.buried() && scribe::calm(g).await? {
+                return Ok(true);
+            }
             let went = match there {
                 false => sanctum::settle(g, nest).await,
                 true if g.state.hero.below(80) => g.play(Request::search(20)).await.map(|()| false),

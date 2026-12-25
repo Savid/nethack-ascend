@@ -3,6 +3,7 @@
 //! hundred turns up there. So copies go down, kill one or two, and come back, and the hero does as the best of them.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use super::live::shifted;
 use super::{flee, shape, shots};
@@ -100,6 +101,12 @@ pub async fn sally(g: &mut Game) -> Result<bool, Halt> {
         g.keys(">").await?;
         return Ok(true);
     }
+    // Whoever is struck as it comes down stands beside the stairs, and takes that square for them.
+    let mut astray = false;
+    if below {
+        g.keys(":").await?;
+        astray = !g.state.view.messages.iter().any(|m| m.contains("staircase up"));
+    }
     let mut ends: Vec<(i64, bool, i32, i64)> = Vec::new();
     let mut lost: BTreeMap<String, u32> = BTreeMap::new();
     let mut judge = |t: &Tried<Trip>| {
@@ -146,6 +153,10 @@ pub async fn sally(g: &mut Game) -> Result<bool, Halt> {
                 if !below {
                     c.keys(">").await?;
                 }
+                if astray {
+                    let dir = Dir::ALL[i / 4 % 8];
+                    c.keys(dir.key()).await?;
+                }
                 strike(c, i).await
             })
         });
@@ -161,7 +172,10 @@ pub async fn sally(g: &mut Game) -> Result<bool, Halt> {
     tally.trips += 1;
     let Some((worth, best)) = best else {
         tally.vain += 1;
-        tracing::info!(vain = tally.vain, back, ?lost, ?ends, text = %from.progress().summary, "no copy came back from a sortie with anything done");
+        if astray {
+            Arc::make_mut(&mut g.state.dungeon).no_stairs(bottom, from.hero.at);
+        }
+        tracing::info!(astray, vain = tally.vain, back, ?lost, ?ends, text = %from.progress().summary, "no copy came back from a sortie with anything done");
         g.play(Request::search(if below { 1 } else { 20 })).await?;
         return Ok(true);
     };
