@@ -22,6 +22,8 @@ const INVOKED: i8 = 5;
 const AMULET: i8 = 6;
 const PLANES: i8 = 7;
 const ASTRAL: i8 = 8;
+/// How the journal tells of the real Amulet.
+const HELD: &str = "acquired The Amulet of Yendor";
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Deeds {
@@ -56,11 +58,7 @@ impl Deeds {
             self.news = true;
         }
         for all in message.split("Wiped out all ").skip(1) {
-            let all = all.split('.').next().unwrap_or(all);
-            let every = (0..Species::count()).map(Species);
-            let named = every.filter(|s| s.info().names.iter().any(|n| plural(n).eq_ignore_ascii_case(all)));
-            self.genocided.extend(named);
-            self.news = true;
+            self.wiped_out(all.split('.').next().unwrap_or(all));
         }
         if has("top of a stairwell leading down") {
             self.reach(INVOKED);
@@ -88,6 +86,37 @@ impl Deeds {
             self.done.push(deed);
             self.news = true;
         }
+    }
+
+    /// Takes in what was done before anybody looked, which the game's journal and its list of the genocided tell.
+    pub fn recall<W: Wire>(&mut self, peek: &mut Peek<W>) {
+        const DONE: [(&str, i8); 8] = [
+            ("acquired the Bell of Opening", BELL),
+            ("entered Gehennom", GEHENNOM),
+            ("acquired the Candelabrum of Invocation", CANDELABRUM),
+            ("acquired the Book of the Dead", BOOK),
+            ("performed the invocation", INVOKED),
+            (HELD, AMULET),
+            ("entered the Elemental Planes", PLANES),
+            ("entered the Astral Plane", ASTRAL),
+        ];
+        let journal = peek.read(b"v");
+        let done = DONE
+            .iter()
+            .filter(|(words, _)| journal.iter().any(|l| l.contains(words)));
+        done.for_each(|(_, deed)| self.reach(*deed));
+        for all in peek.read(b"#genocided\r") {
+            self.wiped_out(all.trim());
+        }
+    }
+
+    /// Notes that `all` of a kind, or of some that share the name, were genocided.
+    fn wiped_out(&mut self, all: &str) {
+        let every = (0..Species::count()).map(Species);
+        let named = every.filter(|s| s.info().names.iter().any(|n| plural(n).eq_ignore_ascii_case(all)));
+        let before = self.genocided.len();
+        self.genocided.extend(named);
+        self.news |= self.genocided.len() > before;
     }
 
     /// Takes in where the hero is and what it holds, and looks where something it did asks for it.
@@ -126,11 +155,7 @@ impl Deeds {
         if !self.done.contains(&AMULET)
             && let Some(id) = pack.all().find(such).map(|t| t.id)
         {
-            if peek
-                .read(b"v")
-                .iter()
-                .any(|l| l.contains("acquired The Amulet of Yendor"))
-            {
+            if peek.read(b"v").iter().any(|l| l.contains(HELD)) {
                 self.reach(AMULET);
             } else {
                 self.doubted.push(id);
@@ -179,6 +204,25 @@ pub fn character(lines: &[String]) -> Character {
         gender: if female { "female" } else { "male" }.to_owned(),
         align: align.unwrap_or("neutral").to_owned(),
     }
+}
+
+/// Who it is, as NetHack says it: "chaotic elven Priestess", "lawful male human Samurai".
+pub fn called(hero: &Character) -> String {
+    let race = match hero.race.as_str() {
+        "elf" => "elven",
+        "dwarf" => "dwarven",
+        "gnome" => "gnomish",
+        "orc" => "orcish",
+        race => race,
+    };
+    // Some roles tell the gender.
+    let role = match (hero.role.as_str(), hero.gender.as_str()) {
+        ("Caveman", "female") => "Cavewoman",
+        ("Priest", "female") => "Priestess",
+        ("Caveman" | "Priest" | "Valkyrie", _) => &hero.role,
+        (role, gender) => return format!("{} {gender} {race} {role}", hero.align),
+    };
+    format!("{} {race} {role}", hero.align)
 }
 
 /// The gods of its faith, each with its side: "You are chaotic, on a mission for Kos who is opposed by Issek (lawful) and Mog (neutral)."

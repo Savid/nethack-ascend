@@ -1,18 +1,17 @@
 //! An ordinary NetHack that somebody started: held still at its wait for a key while copies of it play, and made the one that won.
 
 use std::ffi::OsString;
-use std::fs::{File, OpenOptions};
-use std::io::{Error, Result, Write};
+use std::fs::{DirEntry, File, OpenOptions};
+use std::io::{Error, ErrorKind, Result};
 use std::os::unix::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use nethack::image::Character;
-use serde_json::json;
 
 use crate::eyes::Memory;
-use crate::game::{Dir, Game, Kept, Wires, lay_out};
+use crate::game::{Dir, Game, Games, Kept, Wires, lay_out};
 use crate::own;
 use crate::session::Session;
 use crate::system::{self, Held, folder, terminal};
@@ -46,12 +45,6 @@ impl Theirs {
             game: Mutex::new(game),
             hero,
         })
-    }
-
-    /// Who the hero is, as the rules read it.
-    pub fn app(&self) -> String {
-        let header = json!({"k": "hdr", "character": self.hero});
-        format!("{header}\n{}\n", json!({"k": "symbols"}))
     }
 
     /// Whom the hero plays for.
@@ -112,7 +105,11 @@ pub fn erase(play: &Path, gone: impl Fn(i32) -> bool) -> Result<()> {
             && let Some(pid) = first.first_chunk().map(|p| i32::from_ne_bytes(*p)).filter(|p| gone(*p))
         {
             for file in locks(play, pid)? {
-                std::fs::remove_file(play.join(file))?;
+                match std::fs::remove_file(play.join(file)) {
+                    // Another ascend was faster.
+                    Err(e) if e.kind() == ErrorKind::NotFound => {}
+                    done => done?,
+                }
             }
         }
     }
@@ -183,7 +180,7 @@ impl Attached {
         // A client of a game on another machine has none: its copies would all type into the one game there.
         if locks(&play, pid)?.is_empty() {
             return Err(Error::other(format!(
-                "process {pid} is no NetHack with a game begun on this machine"
+                "process {pid} is no NetHack 5.0 with a game begun on this machine"
             )));
         }
         if !std::fs::metadata(&tty)?.file_type().is_char_device() {
@@ -232,7 +229,12 @@ impl Attached {
     pub fn copy(&self) -> Result<Game> {
         let own = locks(&self.play, self.pid)?;
         let mut files = Vec::new();
-        for entry in std::fs::read_dir(&self.play)?.flatten() {
+        // One that writes elsewhere than where it stands has what never changes there.
+        let stands = system::stands(self.pid)?;
+        let data = (stands != self.play).then(|| std::fs::read_dir(&stands)).transpose()?;
+        let missing = |e: &DirEntry| !self.play.join(e.file_name()).exists();
+        let data = data.into_iter().flatten().flatten().filter(missing);
+        for entry in std::fs::read_dir(&self.play)?.flatten().chain(data) {
             let (name, at) = (entry.file_name(), entry.path());
             let text = name.to_string_lossy();
             let kept = if own.contains(&name) {
@@ -249,7 +251,7 @@ impl Attached {
             };
             files.push((name, kept));
         }
-        let dir = Dir::fresh();
+        let dir = Dir::fresh()?;
         let play = dir.play();
         lay_out(&files, &play)?;
         let wires = Wires::of(&OpenOptions::new().read(true).open(&self.tty)?);
@@ -260,49 +262,144 @@ impl Attached {
     /// fails, as on a full disk, the game has its own files again and is held as before.
     pub fn becomes(&self, copy: &mut Game, keys: &[u8]) -> Result<()> {
         let from = copy.play();
-        let (old, new) = (locks(&self.play, self.pid)?, locks(&from, self.pid)?);
-        // Names that no game reads.
-        let aside = |name: &OsString, end: &str| {
-            let mut name = name.clone();
-            name.push(end);
-            self.play.join(name)
-        };
-        let (kept, came) = (".kept", ".won");
-        let mut becomes = || {
-            for name in &new {
-                std::fs::copy(from.join(name), aside(name, came))?;
+        let made = || self.held.becomes(copy.made(), keys);
+        let done = Games::stand().and_then(|()| with_levels(&self.play, &from, self.pid, made));
+        done.map_err(|e| {
+            if system::stands(self.pid).is_err() {
+                return Error::other("it was won, but something ended your game meanwhile");
             }
-            for name in &old {
-                std::fs::rename(self.play.join(name), aside(name, kept))?;
-            }
-            for name in &new {
-                std::fs::rename(aside(name, came), self.play.join(name))?;
-            }
-            self.held.becomes(copy.made(), keys)
-        };
-        let done = becomes();
-        for name in &new {
-            let _ = std::fs::remove_file(aside(name, came));
-            // A level that only the winner has been on.
-            if done.is_err() && !old.contains(name) {
-                let _ = std::fs::remove_file(self.play.join(name));
-            }
-        }
-        for name in &old {
-            let _ = match done {
-                Ok(()) => std::fs::remove_file(aside(name, kept)),
-                Err(_) => std::fs::rename(aside(name, kept), self.play.join(name)),
+            let why = match e.raw_os_error() {
+                Some(libc::ESRCH) => "something ended the copy that won".to_owned(),
+                _ => e.to_string(),
             };
-        }
-        done.map_err(|e: Error| {
+            // `InvalidData` is of one whose memory is the winner's in part.
+            let now = match e.kind() {
+                ErrorKind::InvalidData => "It is broken now",
+                _ => "It goes on as it was",
+            };
             Error::other(format!(
-                "it was won, and your game could not be made the winner: {e}. It goes on as it was"
+                "it was won, and your game could not be made the winner: {why}. {now}"
             ))
         })
     }
 
-    /// Draws on its terminal.
-    pub fn draw(&self, bytes: &[u8]) -> Result<()> {
-        OpenOptions::new().write(true).open(&self.tty)?.write_all(bytes)
+    /// Draws on its terminal, as much as that takes: one that nobody reads must not keep the game held.
+    pub fn draw(&self, bytes: &[u8]) {
+        let _ = crate::watch::give_back(&self.tty, bytes);
+    }
+}
+
+/// Puts the level files of the game `pid` that lie in `from` in place of those in `play`, and does `then`. If any of that fails those in
+/// `play` are as they were.
+fn with_levels(play: &Path, from: &Path, pid: i32, then: impl FnOnce() -> Result<()>) -> Result<()> {
+    let (old, new) = (locks(play, pid)?, locks(from, pid)?);
+    // Names that no game reads.
+    let aside = |name: &OsString, end: &str| {
+        let mut name = name.clone();
+        name.push(end);
+        play.join(name)
+    };
+    let (kept, came) = (".kept", ".won");
+    // What this has moved. A name set aside may also be there from an ascend that was killed at this, and is none of this game's.
+    let (mut away, mut placed) = (Vec::new(), Vec::new());
+    let becomes = || {
+        for name in &new {
+            std::fs::copy(from.join(name), aside(name, came))?;
+        }
+        for name in &old {
+            std::fs::rename(play.join(name), aside(name, kept))?;
+            away.push(name);
+        }
+        for name in &new {
+            std::fs::rename(aside(name, came), play.join(name))?;
+            placed.push(name);
+        }
+        then()
+    };
+    let done = becomes();
+    for name in &new {
+        let _ = std::fs::remove_file(aside(name, came));
+    }
+    if done.is_err() {
+        for name in placed {
+            let _ = std::fs::remove_file(play.join(name));
+        }
+    }
+    for name in away {
+        let _ = match done {
+            Ok(()) => std::fs::remove_file(aside(name, kept)),
+            Err(_) => std::fs::rename(aside(name, kept), play.join(name)),
+        };
+    }
+    done
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A game has the winner's levels once it is that, and its own again if it could not be.
+    #[test]
+    fn a_game_keeps_its_levels_unless_it_becomes_the_winner() -> Result<()> {
+        let top = std::env::temp_dir().join(format!("ascend-swap-{}", std::process::id()));
+        let (play, from) = (top.join("play"), top.join("from"));
+        let level = |dir: &Path, n: u8, whose: &str| {
+            let text = [&7i32.to_ne_bytes()[..], whose.as_bytes()].concat();
+            std::fs::write(dir.join(format!("1ann.{n}")), text)
+        };
+        let all = |dir: &Path| -> Result<Vec<(OsString, Vec<u8>)>> {
+            let files = std::fs::read_dir(dir)?.flatten();
+            let mut files: Vec<_> = files
+                .map(|f| Ok((f.file_name(), std::fs::read(f.path())?)))
+                .collect::<Result<_>>()?;
+            files.sort();
+            Ok(files)
+        };
+        for dir in [&play, &from] {
+            std::fs::create_dir_all(dir)?;
+        }
+        for (n, dir, whose) in [
+            (0, &play, "own"),
+            (1, &play, "own"),
+            (0, &from, "won"),
+            (2, &from, "won"),
+        ] {
+            level(dir, n, whose)?;
+        }
+        let (own, won) = (all(&play)?, all(&from)?);
+        assert!(with_levels(&play, &from, 7, || Err(Error::other("no"))).is_err());
+        assert_eq!(all(&play)?, own);
+        // An ascend that was killed left a level of another game aside, and nothing may be written now.
+        let (left, full) = (play.join("1ann.1.kept"), play.join("1ann.0.won"));
+        std::fs::write(&left, "another's")?;
+        std::fs::create_dir(&full)?;
+        assert!(with_levels(&play, &from, 7, || Ok(())).is_err());
+        std::fs::remove_dir(full)?;
+        std::fs::remove_file(left)?;
+        assert_eq!(all(&play)?, own);
+        with_levels(&play, &from, 7, || Ok(()))?;
+        assert_eq!(all(&play)?, won);
+        std::fs::remove_dir_all(top)
+    }
+
+    /// A folder has the levels of several games, and only those of one are its own, or go with it.
+    #[test]
+    fn a_games_levels_are_told_from_anothers() -> Result<()> {
+        let play = std::env::temp_dir().join(format!("ascend-levels-{}", std::process::id()));
+        std::fs::create_dir_all(&play)?;
+        for (name, pid) in [("1ann.0", 11), ("1ann.7", 0), ("1bob.0", 12), ("1bob.7", 0)] {
+            std::fs::write(play.join(name), i32::to_ne_bytes(pid))?;
+        }
+        let sorted = |pid| {
+            locks(&play, pid).map(|mut names| {
+                names.sort();
+                names
+            })
+        };
+        assert_eq!(sorted(11)?, ["1ann.0", "1ann.7"]);
+        erase(&play, |pid| pid == 12)?;
+        assert_eq!((sorted(11)?.len(), sorted(12)?.len()), (2, 0));
+        assert!(!play.join("1bob.7").exists());
+        std::fs::remove_dir_all(play)
     }
 }

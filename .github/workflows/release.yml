@@ -24,6 +24,8 @@ jobs:
       - run: |
           sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get update -qq
+          # The one whose source is to be had.
+          sudo apt-get install -qq libc6-dev
       - run: scripts/release
       - uses: actions/upload-artifact@v7
         with:

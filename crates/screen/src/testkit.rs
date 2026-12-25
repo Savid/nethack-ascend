@@ -2,7 +2,7 @@
 
 use crate::link::{LinkError, Terminal};
 use crate::screen::{PromptContext, View};
-use crate::types::{COLS, Cell, Grid, Pos, ROWS, Tracked};
+use crate::types::{COLS, Cell, Grid, Pos, ROWS};
 
 /// The first status row of `screen`.
 pub const STATUS1: &str = "Hero the Stripling   St:16 Dx:12 Co:14 In:9 Wi:10 Ch:8 Lawful";
@@ -48,8 +48,6 @@ pub struct ScriptedTerm {
     pub views: Vec<View>,
     /// Every batch of keys sent.
     pub sent: Vec<Vec<u8>>,
-    /// What the wire lists of the monsters on the level.
-    pub monsters: Option<Vec<Tracked>>,
     prompts: PromptContext,
 }
 
@@ -60,7 +58,6 @@ impl ScriptedTerm {
             views,
             sent: Vec::new(),
             prompts: PromptContext::default(),
-            monsters: None,
         }
     }
 }
@@ -88,9 +85,5 @@ impl Terminal for ScriptedTerm {
 
     fn prompts(&self) -> &PromptContext {
         &self.prompts
-    }
-
-    fn monsters(&mut self) -> Option<Vec<Tracked>> {
-        self.monsters.clone()
     }
 }

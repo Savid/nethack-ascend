@@ -9,13 +9,16 @@ game=$work/nethack
 rm -rf dist "$work"
 mkdir -p dist "$work/source"
 
+# When NetHack says it was built: the same source then makes the same file.
+export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(git log -1 --format=%ct)}"
+
 # The same source that a player's own machine would build.
 said() { sed -n "s/^const $1: &str = \"\(.*\)\";/\1/p" crates/ascend/src/fetch.rs; }
 curl -fsSL --retry 3 "$(said SOURCE)" -o "$work/source/nethack-src.tgz"
 echo "$(said SUM)  $work/source/nethack-src.tgz" | sha256sum -c
 
 # Linked with all it needs, and with the folder it is started in for its own.
-docker run --rm -i -v "$work:/work" -e "OWNER=$(id -u):$(id -g)" -e "TREE=$(said TREE)" -e "HINTS=$(said LINUX)" alpine:3.23 sh -eu <<'END'
+docker run --rm -i -e "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH" -v "$work:/work" -e "OWNER=$(id -u):$(id -g)" -e "TREE=$(said TREE)" -e "HINTS=$(said LINUX)" alpine:3.23 sh -eu <<'END'
 apk add -q build-base linux-headers ncurses-dev ncurses-static ncurses-terminfo-base
 cd /tmp
 tar xzf /work/source/nethack-src.tgz
@@ -37,10 +40,10 @@ END
     echo "The GNU C Library:"
     cat /usr/share/common-licenses/LGPL-2.1
 } >"$game/NOTICE"
-(cd "$work/source" && apt-get source -qq --download-only glibc)
-tar cf dist/sources.tar -C "$work/source" .
+(cd "$work/source" && apt-get source -qq --download-only "glibc=$(dpkg-query -W -f '${source:Version}' libc6-dev)")
+tar cf dist/sources.tar --sort=name --owner=0 --group=0 --mtime="@$SOURCE_DATE_EPOCH" -C "$work/source" .
 
-ASCEND_NETHACK=$game CARGO_PROFILE_RELEASE_STRIP=true RUSTFLAGS="-C target-feature=+crt-static" \
+ASCEND_NETHACK=$game CARGO_PROFILE_RELEASE_STRIP=true RUSTFLAGS="-C target-feature=+crt-static --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo" \
     cargo build --release --locked -p ascend --features ascend/whole --target "$target"
 cp "target/$target/release/ascend" "dist/ascend-Linux-$(uname -m)"
 cp LICENSE "$game/NOTICE" dist/

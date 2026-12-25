@@ -12,7 +12,7 @@ use crate::watch::canvas::{Area, Canvas, Colours, Rgb, Shades, ease};
 use crate::watch::ink::{DEAD, FAINT, GAME, GROUND, LINE, LIVE, SOFT, TEXT};
 use crate::watch::parts::{count, heading, large, route, wide, window};
 use crate::watch::story::{Copy, Fate, ROWS, Story};
-use crate::watch::words::{ALONE, WHOLE};
+use crate::watch::words::{self, ALONE, WHOLE};
 
 /// The least that the panel beside the game takes, and the one under it.
 const SIDE: usize = 36;
@@ -168,6 +168,8 @@ impl Look {
         // Where nothing is tried, the leg itself is all there is to say.
         let (what, how) = match story.legs().get(story.leg()) {
             Some(leg) if how.is_empty() => (leg.name, what),
+            // From the second leg on what is tried changes faster than a sentence is read.
+            Some(leg) if story.leg() > 0 && (what, how) != words::RESTORED => (what, leg.says),
             _ => (what, how),
         };
         c.bold(x, y, what, ink);
@@ -228,10 +230,7 @@ impl Look {
         }
         // Nobody knows yet what this is.
         let says = if story.now < 4.0 {
-            match whole(story, WHOLE[2].len()) {
-                ALONE => ALONE.to_owned(),
-                whole => format!("It {whole}"),
-            }
+            words::telling(story).0.to_owned()
         } else {
             story.said.map_or(String::new(), |((what, _), _)| what.to_owned())
         };
@@ -241,17 +240,15 @@ impl Look {
         let at = c.bold(at + 2, y, &says, GAME);
         if spare > 1 {
             tally(c, 1, y + 1, story);
-        } else if at + 3 < c.w && story.hero.rules.copies {
+        } else if story.hero.rules.copies {
             let text = match story.won {
                 Some(_) => format!("{} copies made", count(story.made)),
-                None => format!("● {} copies playing", story.at_play().count()),
+                None => format!("● {:>3} copies playing", story.busy),
             };
-            c.text(
-                (c.w - 1).saturating_sub(text.chars().count()).max(at + 2),
-                y,
-                &text,
-                LIVE,
-            );
+            let x = c.w.saturating_sub(1 + text.chars().count());
+            if x > at + 1 {
+                c.text(x, y, &text, LIVE);
+            }
         }
     }
 
@@ -286,13 +283,14 @@ fn tally(c: &mut Canvas, x: usize, y: usize, story: &Story) {
     if !story.hero.rules.copies {
         return;
     }
+    // This one goes up and down, and is to shove nothing.
+    let playing = format!("{:>3}", if story.won.is_some() { 0 } else { story.busy });
     let all = [
-        ('●', LIVE, story.at_play().count(), "playing"),
-        ('✕', DEAD, story.died, "died"),
-        ('★', GAME, story.kept, "kept"),
-        (' ', SOFT, story.made, "made"),
+        ('●', LIVE, playing, "playing"),
+        ('✕', DEAD, count(story.died), "died"),
+        ('★', GAME, count(story.kept), "kept"),
+        (' ', SOFT, count(story.made), "made"),
     ];
-    let all = all.map(|(sign, ink, n, what)| (sign, ink, format!("{:>2}", count(n)), what));
     let wide =
         |(sign, _, n, what): &(char, Rgb, String, &str)| 2 * usize::from(*sign != ' ') + n.len() + 1 + what.len();
     // They stand closer where they would not fit, and what still has no room is left out.

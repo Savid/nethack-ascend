@@ -2,7 +2,7 @@
 
 use crate::watch::canvas::{Area, Canvas, ease};
 use crate::watch::ink::{DEAD, FAINT, GAME, GROUND, LINE, LIVE, SOFT, TEXT};
-use crate::watch::parts::{gone, real, window};
+use crate::watch::parts::{gone, real, trying, window};
 use crate::watch::story::{COLS, Fate, ROWS, Set, Story, Who};
 
 pub const FRAMED_W: usize = COLS + 2;
@@ -93,7 +93,7 @@ impl Stage {
             c.frame(x, y, FRAMED_W, FRAMED_H, LIVE.toward(GROUND, pulse));
             c.bold(x + 2, y, " ● COPIES AT PLAY ", LIVE);
             let place = story.place(story.game.depth, story.game.level).full;
-            let text = format!(" ★ your game waits on {place} ");
+            let text = format!(" ★ the game waits on {place} ");
             c.text(x + FRAMED_W - 2 - text.chars().count(), y, &text, GAME);
         }
         self.several(c, inner, set, story);
@@ -155,19 +155,12 @@ fn real_frame(c: &mut Canvas, x: usize, y: usize, story: &Story) {
         FRAMED_H,
         GAME.toward(LINE, if story.kept > 0 { flash } else { 1.0 }),
     );
-    let at = c.bold(x + 2, y, " ★ YOUR GAME ", GAME);
+    let at = c.bold(x + 2, y, " ★ THE GAME ", GAME);
     let place = story.place(story.game.depth, story.game.level).full;
     c.text(at, y, &format!("{place} "), SOFT);
-    let (here, left): (Vec<bool>, Vec<bool>) = story.at_play().partition(|here| *here);
-    let (here, left) = (here.len(), left.len());
-    if here + left > 0 && story.won.is_none() {
-        let copies = if here + left == 1 { "copy" } else { "copies" };
-        let told = match (here, left) {
-            (_, 0) => format!("{here} {copies} on this map"),
-            (0, _) => format!("{left} {copies} elsewhere"),
-            _ => format!("{here} {copies} on this map, {left} elsewhere"),
-        };
-        let text = format!(" ● {told} ");
+    let copies = trying(story, " playing");
+    if story.won.is_none() && !copies.is_empty() {
+        let text = format!(" ● {copies} ");
         c.text(x + FRAMED_W - 2 - text.chars().count(), y, &text, LIVE);
     }
     // What the signs on the map are.

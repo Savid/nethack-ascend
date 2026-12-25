@@ -301,7 +301,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if g.state.hero.skills.iter().any(|k| k.ripe) && g.state.view.prompt.is_none() {
         enhance(g).await?;
     }
-    if loot::beg(g).await? {
+    if loot::beg(g).await? || loot::thin(g).await? {
         return Ok(());
     }
     if quest::led(&g.state) {

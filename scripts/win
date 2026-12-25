@@ -170,7 +170,7 @@ end = cells(draw().rpartition('\x1b[2J\x1b[H')[2])  # what stays in the terminal
 frames = [(0, prompt(''))] + [(0.3 + i * 0.08, prompt('./ascend'[:i + 1])) for i in range(8)]
 frames += [(t, end if scene.get('card') else drawn[f'{at:.3f}']) for t, at, scene in shots[1:]]
 # Between two runs for the altar ascend goes over to copies elsewhere and back. The map of the altar stands meanwhile.
-whole = lambda frame: 'YOUR GAME Astral' in ''.join(cell[0] for cell in frame[1])
+whole = lambda frame: 'THE GAME Astral' in ''.join(cell[0] for cell in frame[1])
 other = [at for (_, at, scene), (_, frame) in zip(shots[1:], frames[-len(shots) + 1:]) if scene['view'] == ALTARS and not whole(frame)]
 for i, (t, at, scene) in enumerate(shots[1:], len(frames) - len(shots) + 1):
     if scene['view'] == ALTARS and any(-0.05 < at - then < 0.4 for then in other) and frames[i - 1]:

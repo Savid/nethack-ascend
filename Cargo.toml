@@ -3,8 +3,9 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.9.1"
+version = "0.10.0"
 edition = "2024"
+rust-version = "1.95"
 license-file = "LICENSE"
 repository = "https://github.com/Savid/nethack-ascend"
 publish = false
@@ -15,17 +16,16 @@ nethack = { path = "crates/nethack" }
 screen = { path = "crates/screen" }
 async-trait = "0.1"
 futures = "0.3"
-jiff = { version = "0.2", features = ["serde"] }
 libc = "0.2"
 proptest = { version = "1", default-features = false, features = ["std"] }
-rand = "0.9"
+rand = "0.10"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "0.11"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

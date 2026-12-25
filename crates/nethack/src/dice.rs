@@ -31,7 +31,11 @@ impl State {
         }
         let boulders = self.boulders();
         let free = |at: Square| self.bare(at) && self.monster_at(at).is_none() && !boulders.contains(&at);
-        let (off, at) = self.hero.at.around().find(|(_, at)| free(*at))?;
+        // A trap that has gone off hides under what lies on it, and the game then asks whether to step there. The Escape says no: a
+        // Knight beside one wrote nothing at his fountain, and his copies made 77,000 tries on the same few dice.
+        let clear = |at: Square| free(at) && !self.view.items.iter().any(|i| i.at == at);
+        let beside = |fits: &dyn Fn(Square) -> bool| self.hero.at.around().find(|(_, at)| fits(*at));
+        let (off, at) = beside(&clear).or_else(|| beside(&free))?;
         let back = at.toward(self.hero.at)?;
         Some(format!(r"{}\e{lines}{}\e", off.key(), back.key()))
     }

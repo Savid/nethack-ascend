@@ -9,14 +9,6 @@ const ESCAPE: u8 = 0x1b;
 /// Pages read of one window at most.
 const PAGES: usize = 12;
 
-/// What the looks of a game cost.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Cost {
-    pub keys: u64,
-    /// Writes to the terminal, each with its wait for the game.
-    pub writes: u64,
-}
-
 /// Types looks at the map's prompt. The last one's window stays open until the next look or [`Peek::done`] closes it.
 pub struct Peek<'a, W: Wire> {
     term: &'a mut Term<W>,
@@ -25,18 +17,16 @@ pub struct Peek<'a, W: Wire> {
     open: bool,
     /// Whether the terminal failed, after which nothing more is typed.
     lost: bool,
-    cost: &'a mut Cost,
 }
 
 impl<'a, W: Wire> Peek<'a, W> {
-    pub fn new(term: &'a mut Term<W>, cost: &'a mut Cost) -> Self {
+    pub fn new(term: &'a mut Term<W>) -> Self {
         let view = term.view();
         Peek {
             hero: view.hero.unwrap_or(view.cursor),
             term,
             open: false,
             lost: false,
-            cost,
         }
     }
 
@@ -47,8 +37,6 @@ impl<'a, W: Wire> Peek<'a, W> {
     fn send(&mut self, keys: &[u8]) {
         if !self.lost {
             self.lost = self.term.send(keys).is_err();
-            self.cost.keys += keys.len() as u64;
-            self.cost.writes += 1;
         }
     }
 
