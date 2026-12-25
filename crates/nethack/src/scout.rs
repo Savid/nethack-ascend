@@ -156,8 +156,14 @@ impl Trail {
             self.marks.push((turn, ran));
         }
         if self.moves == self.at && self.waits > 0 {
+            // A line in the dust takes a turn or more, and a hero in the crowd on a plane has none to lose: of 20 turns that one lived on the
+            // Astral Plane it wrote for ten.
+            let hurries =
+                g.state.ruleset.finds_gear && g.state.in_branch(Branch::Planes) && g.state.view.prompt.is_none();
             let lines = g.state.scrawl(self.waits.into());
-            if lines.is_none() && g.state.fidgets() {
+            if hurries {
+                dice::fidget(g, usize::from(self.waits) % FEW).await?;
+            } else if lines.is_none() && g.state.fidgets() {
                 dice::fidget(g, self.waits.into()).await?;
             } else {
                 let lines = lines.map(|keys| Request::keys(format!(r"\e{keys}")));
@@ -178,6 +184,9 @@ impl Trail {
         Ok(())
     }
 }
+
+/// How many ways a copy on a plane may come to other dice, at the cost of two moves.
+const FEW: usize = 90;
 
 /// Turns a copy must have lived past a moment for that to be a good one: less, and the hero is about to die there.
 const LIVED: i64 = 6;
@@ -213,6 +222,16 @@ fn toll(before: &State, now: &State) -> Option<i64> {
     // Its body may end over the lava that it flies over.
     if now.ruleset.finds_gear && now.hero.form.is_some() && now.underfoot() == Terrain::Lava {
         return None;
+    }
+    // There it dies sooner or later, and what it has is for the way: it pays 10 HP for a square, of all it has with the bodies it may take.
+    // By what is worth HP elsewhere the copy that stood still was the best one, till the hero was dead.
+    if before.ruleset.finds_gear && before.at_special("astral") {
+        const BODY: i64 = 90;
+        let life = |s: &State| {
+            let under = if s.hero.form.is_some() { s.hero.own_hp().0 } else { 0 };
+            i64::from(s.hero.hp + under) + BODY * i64::from(s.pack.charges(Kind::WAN_POLYMORPH))
+        };
+        return Some((life(before) - life(now)).max(0) / 2);
     }
     let mut cost = 0;
     for harm in harms_between(before, now) {
