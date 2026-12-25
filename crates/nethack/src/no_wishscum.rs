@@ -11,6 +11,7 @@ pub mod flee;
 pub mod live;
 pub mod loot;
 pub mod past;
+pub mod shots;
 pub mod wand;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,6 +48,17 @@ pub struct Notes {
     pub earned: i64,
     /// When it last ate of what it killed.
     pub ate: i64,
+    /// Where a trap that changes the hero into another lies, on the level it stands on: a copy stepped on it.
+    #[serde(skip)]
+    pub changes: Option<Square>,
+    /// The spells it knows that strike a foe or heal, by their letters, once it has looked.
+    #[serde(default)]
+    pub spells: Vec<(char, String)>,
+    #[serde(default)]
+    pub studied: bool,
+    /// When it last lacked the energy for a spell.
+    #[serde(skip)]
+    pub drained: i64,
     /// When its copies last asked a god for help in vain.
     #[serde(default)]
     pub begged: i64,
@@ -123,6 +135,9 @@ fn earns(s: Species) -> i64 {
 impl Notes {
     /// Takes in what a view shows lying about.
     pub fn lies(&mut self, place: Place, whole: bool, bare: &[Square], top: &[Run]) {
+        if self.at != place {
+            self.changes = None;
+        }
         if self.at != place || whole {
             self.things.clear();
             self.left.clear();
@@ -164,7 +179,7 @@ impl State {
     }
 
     /// Levels of experience in hundredths.
-    fn grown(&self) -> i64 {
+    pub fn grown(&self) -> i64 {
         let xl = self.hero.xl.max(1);
         let (low, high) = (ends(xl - 1), ends(xl));
         100 * i64::from(xl) + 100 * (self.experience() - low) / (high - low)
@@ -188,7 +203,7 @@ pub fn next(s: &State, last: Option<&Result<(), Halt>>) -> Decision {
 
 /// Whether it holds the wand out of the Castle's chest.
 pub fn has_wand(s: &State) -> bool {
-    s.pack.find(|i| s.found.bridge.wand == Some(i.id)).is_some()
+    s.granter().is_some()
 }
 
 pub fn rank(s: &State) -> Vec<i64> {

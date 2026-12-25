@@ -116,6 +116,12 @@ impl State {
         self.castle().is_some()
     }
 
+    /// Whether it has begun to go for the wand: what it does about who comes at it is for [`enter`] to say then.
+    pub fn sieges(&self) -> bool {
+        let begun = |c| self.inside(c) || self.found.bridge.tune.is_some();
+        self.granter().is_none() && self.castle().is_some_and(begun)
+    }
+
     fn inside(&self, c: Castle) -> bool {
         c.holds(self.hero.at)
     }

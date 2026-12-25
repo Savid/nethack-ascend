@@ -144,6 +144,14 @@ pub async fn fight(g: &mut Game) -> Result<(), Halt> {
     if g.copy || !g.state.ruleset.copies || !met || g.state.outclasses() {
         return steady(g).await;
     }
+    // A hero in found gear loses fights that one with all it wished for does not, so it chooses again every few turns.
+    if g.state.ruleset.finds_gear {
+        return match Box::pin(crate::no_wishscum::brawl::out(g)).await {
+            // Nothing there to strike, then.
+            Err(Halt::Stopped(Stop::Fight)) if !g.state.endangered() => steady(g).await,
+            fought => fought,
+        };
+    }
     let first = if g.state.endangered() { TRIES } else { FIRST };
     g.rehearse((first, TRIES), "fight", 0, |_| 0, |i, c| Box::pin(brawl(c, i)))
         .await
@@ -167,8 +175,8 @@ impl State {
     /// Whether the hero may fight what is near with no copy: it has HP to spare for some rounds of it, and nothing near takes
     /// more than HP.
     pub fn outclasses(&self) -> bool {
-        const ROUNDS: i32 = 3;
-        !self.view.engulfed && !self.danger_beside() && self.hero.hp - self.hit() * ROUNDS > self.low()
+        let rounds = if self.ruleset.finds_gear { 10 } else { 3 };
+        !self.view.engulfed && !self.danger_beside() && self.hero.hp - self.hit() * rounds > self.low()
     }
 
     /// Whether a fight may be lost before more copies come: it has lost half its HP, something digests or holds it, or what is near

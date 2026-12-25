@@ -1,17 +1,36 @@
 //! The way past what it grows on: the Quest first, for its Bell, while it is still above Medusa's level. No hero that has not wished
 //! for the means crosses the water there on its way back up. Then the Castle, and on from there.
 
-use super::live::{search, stretch};
-use super::loot;
-use crate::call::{self, Decision};
-use crate::geom::{Branch, Place};
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures::future::BoxFuture;
+
+use super::live::{search, shifted, stretch};
+use super::{brawl, flee, loot};
+use crate::call::{self, Decision, Move};
+use crate::copies::{Tried, Verdict};
+use crate::geom::{Branch, Place, Square};
+use crate::guard::Refusal;
 use crate::kit::Goal;
-use crate::moves::{back, mend, take_stairs};
+use crate::map::route::Reach;
+use crate::map::{Terrain, TrapKind};
+use crate::moves::{back, mend, take_stairs, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::state::State;
+use crate::text::Conditions;
+
+/// The copies of a look for the portal, and how long that takes at the most.
+const COPIES: usize = 48;
+const LONGEST: Duration = Duration::from_secs(15);
 
 impl State {
+    /// Where the level's magic portal is, once somebody has seen it.
+    pub fn portal_here(&self) -> Option<Square> {
+        Some(self.level()?.trap_of(TrapKind::MagicPortal)?.at)
+    }
+
     /// The level of the Quest's portal, while it is there that the hero goes next.
     pub fn errand(&self) -> Option<Place> {
         let due = self.reached.contains(&Goal::Xl) && !self.reached.contains(&Goal::Bell);
@@ -45,6 +64,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     }
     mend(g, 80).await?;
     let went = match () {
+        _ if !past && place == to && g.state.portal_here().is_none() => portal(g).await,
         _ if past || place == to || place.branch == Branch::Quest => leg(g).await,
         _ if place.branch != to.branch => back(g).await,
         _ if place.level < to.level => return Ok(false),
@@ -54,8 +74,8 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         // It may be that something stands in the way, or that the way is hidden.
         Err(Halt::Stopped(why)) => {
             tracing::info!(%why, text = %g.state.progress().summary, "a leg that ends");
-            if matches!(why, Stop::Fight) {
-                return Err(why.into());
+            if matches!(why, Stop::Fight) && g.state.pressed(2) {
+                return brawl::out(g).await.map(|()| true);
             }
             stretch(g).await.map(|()| true)
         }
@@ -66,12 +86,155 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
 /// The next move of the leg it stands on.
 async fn leg(g: &mut Game) -> Result<(), Halt> {
     match call::next(&g.state, None) {
-        Decision::Play(m) => {
-            tracing::info!(?m, text = %g.state.progress().summary, "a leg");
-            Box::pin(m.play(g)).await
-        }
+        Decision::Play(m) => venture(g, m).await,
         Decision::Stuck(why) => Err(Stop::Stuck(why.text()).into()),
     }
+}
+
+/// How a copy stood after a step: how good that is, and how much of its log leads there.
+#[derive(Clone, Copy, Debug)]
+pub struct Mark {
+    turn: i64,
+    worth: i64,
+    steps: usize,
+}
+
+impl State {
+    pub fn mark(&self, steps: usize) -> Mark {
+        let h = &self.hero;
+        let hp = 100 * i64::from(h.hp) / i64::from(h.hp_max.max(1));
+        let hurt = 5 * (70 - hp).max(0) + 10 * (45 - hp).max(0);
+        // What asks a question hides how it stands, and is no place to stop at.
+        let asked = self.view.prompt.is_some() || self.view.status.is_none();
+        let ill = h.is(Conditions::DEADLY) || h.polymorphed;
+        let worth = 300 * self.reached.len() as i64 + 3 * self.on_way() + self.grown() + 25 * self.kills.len() as i64
+            - hurt
+            - self.risk()
+            - if asked { 2000 } else { 0 }
+            - if ill { 400 } else { 0 };
+        Mark {
+            turn: h.turn,
+            worth,
+            steps,
+        }
+    }
+}
+
+/// A move of the other rulesets. Its type is written out, as one of them plays this very file.
+fn played(m: Move, g: &mut Game) -> BoxFuture<'_, Result<(), Halt>> {
+    Box::pin(m.play(g))
+}
+
+/// Plays a move of a leg in copies, which see to themselves on the way, and goes on as the best of them stood at its best.
+async fn venture(g: &mut Game, m: Move) -> Result<(), Halt> {
+    /// Turns that a copy must have lived past the moment it is played up to, and those it goes on for at the most.
+    const LIVED: i64 = 25;
+    const TURNS: i64 = 300;
+    /// When a copy begins nothing more, so that it is back in time.
+    const LATE: Duration = Duration::from_secs(8);
+    let from = g.state.hero.turn;
+    let until = g.clock.now() + LATE;
+    let set = g.copies(COPIES, "a leg", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            c.marks.clear();
+            for n in 0..40 {
+                if c.state.hero.turn > from + TURNS || c.clock.now() > until {
+                    break;
+                }
+                let zaps = n < 4 && i % 3 == 1 && flee::zap(c, i / 3 + n).await?;
+                if zaps || flee::stand(c).await? || loot::dress(c).await? || loot::feed(c).await? {
+                    continue;
+                }
+                if c.state.hero.below(if i % 2 == 0 { 50 } else { 75 }) && !c.state.pressed(4) {
+                    mend(c, 90).await?;
+                }
+                let next = if n == 0 {
+                    m
+                } else {
+                    match call::next(&c.state, None) {
+                        Decision::Play(m) => m,
+                        Decision::Stuck(_) => break,
+                    }
+                };
+                let turn = c.state.hero.turn;
+                match played(next, c).await {
+                    // The fight it lost patience with goes on in another way, or somewhere else.
+                    Err(Halt::Stopped(_) | Halt::Refused(_)) if c.state.hero.turn > turn => {}
+                    went => went?,
+                }
+            }
+            Ok(())
+        })
+    });
+    let best_mark = move |t: &Tried<()>| {
+        let end = if t.died() { t.state.hero.turn - LIVED } else { i64::MAX };
+        let marks = t.marks.iter().filter(|k| k.turn <= end && k.turn > from);
+        marks.max_by_key(|k| (k.worth, k.turn)).copied()
+    };
+    let judge = |t: &Tried<()>| best_mark(t).map_or(Verdict::Never, |k| Verdict::Worth(k.worth));
+    let best = set.within(LONGEST).best(judge).await.ok_or(Stop::Fight)?;
+    let mark = best_mark(&best).ok_or(Stop::Fight)?;
+    let mut log = best.log;
+    log.truncate(mark.steps);
+    g.replay(log).await?;
+    tracing::info!(?m, copy = best.index, turns = g.state.hero.turn - from, mark.worth, text = %g.state.progress().summary, foes = %g.state.about(), "a leg");
+    Ok(())
+}
+
+/// Finds the Quest's portal, which shows to nobody until it is stepped on: each copy paces a part of the floor of its own, and the
+/// hero goes the way of the one that was taken through.
+async fn portal(g: &mut Game) -> Result<(), Halt> {
+    let Some(level) = g.state.level() else {
+        return Err(Stop::NoWay("the Quest's portal".to_owned()).into());
+    };
+    let near = Reach::new(level, g.state.hero.at, &g.state.way(&g.state.boulders()));
+    let floor = level.squares(Terrain::Floor);
+    let floor: Vec<Square> = floor
+        .filter(|s| level.trap(*s).is_none() && near.cost(*s).is_some())
+        .collect();
+    let floor = Arc::new(floor);
+    let (place, all) = (g.state.hero.place, floor.len());
+    let set = g.copies(COPIES, "the Quest's portal", move |i, c| {
+        let floor = floor.clone();
+        Box::pin(async move {
+            c.copy = true;
+            let mut mine = floor[floor.len() * i / COPIES..floor.len() * (i + 1) / COPIES].to_vec();
+            for _ in 0..mine.len() {
+                let at = c.state.hero.at;
+                let Some(n) = (0..mine.len()).min_by_key(|n| mine[*n].dist(at)) else {
+                    break;
+                };
+                let to = mine.swap_remove(n);
+                match walk(c, to, "a part of the floor").await {
+                    Err(Halt::Refused(Refusal::Fishes)) => return Ok(Some(to)),
+                    Err(Halt::Stopped(_)) => {}
+                    went => went?,
+                }
+                if c.state.hero.place != place {
+                    return Ok(Some(to));
+                }
+            }
+            Ok(None)
+        })
+    });
+    let judge = |t: &Tried<Option<Square>>| match t.out {
+        Ok(Some(_)) if !t.state.hero.below(40) => Verdict::Take,
+        Ok(Some(_)) => Verdict::Worth(t.state.hero.hp.into()),
+        _ => Verdict::Never,
+    };
+    let best = set.within(LONGEST).best(judge).await;
+    tracing::info!(found = best.is_some(), all, "a look for the Quest's portal");
+    let Some((to, log)) = best.and_then(|t| Some((t.out.ok().flatten()?, t.log))) else {
+        // It is where the hero has not been yet.
+        return search(g).await;
+    };
+    g.replay(log).await?;
+    if g.state.hero.place == place {
+        walk(g, to, "the Quest's portal").await?;
+    }
+    Ok(())
 }
 
 /// Goes up a level, once it has found the way.

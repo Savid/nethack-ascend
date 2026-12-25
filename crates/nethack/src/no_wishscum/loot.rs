@@ -6,7 +6,6 @@ use crate::copies::{Tried, Verdict};
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::Square;
-use crate::guard::prayer_heard;
 use crate::map::Terrain;
 use crate::map::route::Reach;
 use crate::moves::walk;
@@ -55,26 +54,45 @@ fn told(name: &str) -> Option<Kind> {
     (18..480).map(Kind).filter(is).max_by_key(|k| k.info().name.len())
 }
 
-/// How well a Barbarian hits with a weapon, about: what a blow does to what is large, and how it is skilled with it. A pick-axe
-/// ranks below all that are meant for a fight.
-pub fn blade(kind: Kind) -> i64 {
+/// How hard a hero hits with a weapon, about: what a blow does to what is large and what is small. One that its role never learns
+/// to use misses often and hits weakly (`weapon.c`). A pick-axe ranks below all that are meant for a fight.
+pub fn blade(role: Role, kind: Kind) -> i64 {
+    use Role::{
+        Archeologist as A, Barbarian as B, Caveman as C, Healer as H, Knight as K, Priest as P, Ranger as N,
+        Rogue as R, Samurai as S, Tourist as T, Valkyrie as V, Wizard as W,
+    };
     if kind.digs() {
         return 3;
     }
     if kind.class() != Class::Weapon {
         return 0;
     }
-    match kind.info().name {
-        "two-handed sword" | "tsurugi" => 12,
-        "battle-axe" => 11,
-        "dwarvish mattock" => 9,
-        "broadsword" | "elven broadsword" => 8,
-        "axe" | "morning star" | "trident" | "crysknife" => 7,
-        "scimitar" | "silver saber" | "long sword" | "katana" | "runesword" | "mace" | "silver mace" | "flail" => 6,
-        "short sword" | "elven short sword" | "dwarvish short sword" | "orcish short sword" | "war hammer" => 5,
-        "spear" | "elven spear" | "dwarvish spear" | "orcish spear" | "silver spear" => 5,
-        _ => 0,
-    }
+    let swords: &[Role] = &[B, K, R, S, T, V];
+    let (hits, learn): (i64, &[Role]) = match kind.info().name {
+        "two-handed sword" | "tsurugi" => (12, swords),
+        "battle-axe" => (11, &[B, C, K, N, T, V, W]),
+        "axe" => (7, &[B, C, K, N, T, V, W]),
+        "broadsword" | "elven broadsword" => (8, swords),
+        "long sword" | "katana" | "runesword" => (7, swords),
+        "morning star" => (7, &[B, C, K, P, N, R, T]),
+        "trident" => (7, &[B, C, H, K, N, T, V, W]),
+        "crysknife" => (7, &[A, C, H, K, N, R, S, T, W]),
+        "scimitar" | "silver saber" => (6, &[A, B, H, K, R, S, T, V]),
+        "mace" | "silver mace" => (6, &[B, C, H, K, P, R, T, W]),
+        "flail" => (6, &[B, C, K, P, N, R, S, T]),
+        "short sword" | "elven short sword" | "dwarvish short sword" | "orcish short sword" => {
+            (5, &[A, B, H, K, N, R, S, T, V, W])
+        }
+        "war hammer" => (5, &[B, C, K, P, N, R, T, V]),
+        "spear" | "elven spear" | "dwarvish spear" | "orcish spear" | "silver spear" => {
+            (5, &[B, C, H, K, N, R, S, T, V, W])
+        }
+        "club" | "aklys" => (4, &[A, B, C, H, K, P, R, W]),
+        "quarterstaff" => (4, &[A, B, C, H, P, N, S, T, V, W]),
+        "dagger" | "elven dagger" | "silver dagger" | "athame" => (4, &[A, B, C, H, K, N, R, S, T, V, W]),
+        _ => return 0,
+    };
+    if learn.contains(&role) { hits } else { (hits - 5).max(1) }
 }
 
 impl State {
@@ -84,10 +102,18 @@ impl State {
             return None;
         }
         let one = self.pack.armor(Slot::Shield).is_some_and(Item::cursed);
-        let fit = |i: &&Item| blade(i.kind) > 0 && !i.cursed() && !i.name.contains("unpaid");
+        let fit = |i: &&Item| self.cuts(i) > 0 && !i.cursed() && !i.name.contains("unpaid");
         let own = self.pack.items.iter().filter(fit);
         own.filter(|i| !(one && i.kind.two_handed()))
-            .max_by_key(|i| blade(i.kind))
+            .max_by_key(|i| (self.cuts(i), i.worn.has(Worn::WIELDED)))
+    }
+
+    /// How hard it hits with a weapon as that is: rust eats what a blow does, down to nothing.
+    pub fn cuts(&self, i: &Item) -> i64 {
+        match blade(self.hero.role, i.kind) {
+            0 => 0,
+            hits => (hits + i64::from(i.spe) - i64::from(i.eroded)).max(1),
+        }
     }
 
     /// Whether it fights best with nothing in its hands, on its body or on its arm, as a Monk does.
@@ -100,7 +126,7 @@ impl State {
         if self.martial() {
             return 12;
         }
-        self.weapon().map_or(0, |i| blade(i.kind))
+        self.weapon().map_or(0, |i| self.cuts(i))
     }
 
     /// What taking a thing up is worth, 0 for nothing.
@@ -120,10 +146,10 @@ impl State {
                 let better = i32::from(info.ac) > worn && !(slot == Slot::Shield && self.two_handed());
                 if better && slot != Slot::Shirt { 40 } else { 0 }
             }
-            Class::Weapon if blade(kind) > self.edge() => 90,
-            Class::Weapon if info.name.contains("dagger") => {
-                let held: u32 = pack.sum(|i| i.kind.class() == Class::Weapon && i.name.contains("dagger"));
-                if held < 6 && self.hero.load == Load::Free {
+            Class::Weapon if blade(self.hero.role, kind) > self.edge() => 90,
+            Class::Weapon if self.shoots(kind) => {
+                let held: u32 = pack.sum(|i| i.kind == kind);
+                if held < if super::shots::flies(kind) { 15 } else { 60 } && self.hero.load == Load::Free {
                     15
                 } else {
                     0
@@ -412,16 +438,80 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn != turn)
 }
 
-/// Reads or drinks a thing it does not know, the `nth` of them, to see what it does. For copies alone.
+/// Steps on a trap that changes the hero into another, with nothing on that the new body could burst, and dresses again. It is tried
+/// in copies first, and says whether one came out well.
+pub async fn undressed(g: &mut Game, trap: Square) -> Result<bool, Halt> {
+    if g.state.pressed(4) || g.state.hero.polymorphed || g.state.hero.below(60) {
+        return Ok(false);
+    }
+    let from = g.state.clone();
+    let set = g.copies(48, "a change", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            super::live::shifted(c, i).await?;
+            // What lies over another comes off first.
+            const ORDER: [Slot; 6] = [
+                Slot::Cloak,
+                Slot::Suit,
+                Slot::Shield,
+                Slot::Helm,
+                Slot::Gloves,
+                Slot::Boots,
+            ];
+            for slot in ORDER {
+                let Some(l) = c.state.pack.armor(slot).filter(|a| !a.cursed()).and_then(|a| a.letter) else {
+                    continue;
+                };
+                c.keys(format!(r"T{l}\e")).await?;
+                if c.state.pressed(3) {
+                    return Ok(());
+                }
+            }
+            walk(c, trap, "a trap that changes it").await?;
+            let turn = c.state.hero.turn;
+            while c.state.hero.polymorphed && c.state.hero.turn < turn + 400 {
+                super::flee::stand(c).await?;
+                c.play(Request::Rest {
+                    count: 20,
+                    near: Some(2),
+                })
+                .await?;
+            }
+            for _ in 0..8 {
+                if !dress(c).await? {
+                    break;
+                }
+            }
+            Ok(())
+        })
+    });
+    let worth = move |s: &State| 4 * s.grown().min(1400) + 110 * i64::from(10 - s.hero.ac) + 2 * i64::from(s.hero.hp);
+    let before = worth(&from);
+    let judge = |t: &Tried<()>| match worth(&t.state) - before {
+        gain if t.out.is_ok() && !t.state.hero.polymorphed && gain > 0 => Verdict::Worth(gain),
+        _ => Verdict::Never,
+    };
+    let Some(best) = set.within(Duration::from_secs(10)).best(judge).await else {
+        return Ok(false);
+    };
+    g.replay(best.log).await?;
+    tracing::info!(copy = best.index, text = %g.state.progress().summary, "a change with its armor off");
+    Ok(true)
+}
+
+/// Reads or drinks a thing it does not know, the `nth` of them, to see what it does, or what may get it out of a fight it is
+/// losing. For copies alone.
 pub async fn try_out(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     let s = &c.state;
-    if s.pressed(4) || s.in_shop() || s.hero.polymorphed {
+    let losing = s.pressed(4) && s.hero.below(50);
+    if s.pressed(4) && !losing || s.in_shop() || s.hero.polymorphed {
         return Ok(false);
     }
     let blind = s.hero.is(Conditions::BLIND);
     let fits = |i: &&Item| {
         let class = i.kind.class();
-        i.kind.is_unknown() && (class == Class::Potion || class == Class::Scroll && !blind)
+        let new = i.kind.is_unknown() || losing && i.kind == Kind::SCR_TELEPORTATION;
+        new && (class == Class::Potion || class == Class::Scroll && !blind)
     };
     let all: Vec<&Item> = s.pack.items.iter().filter(fits).collect();
     let Some((l, class)) = all
@@ -448,7 +538,7 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
         let idle = !i.on() && !i.worn.has(Worn::WIELDED);
         idle && match i.kind.class() {
             // Its own weapon, laid by for the pick-axe.
-            Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) => false,
+            Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) => false,
             Class::Weapon | Class::Armor | Class::Gem | Class::Spellbook | Class::Other => true,
             Class::Tool => s.wants_kind(i.kind) == 0 && !i.kind.digs() && !plays(i) && i.contents.is_empty(),
             Class::Food => i.kind.info().weight > 20,
@@ -469,9 +559,10 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
-/// Whether a corpse does no harm to eat.
+/// Whether a corpse does no harm to eat, or less than to starve.
 fn wholesome(s: Species, hero: &State) -> bool {
     let i = s.info();
+    let starves = hero.hero.hunger >= Hunger::Weak;
     let bad = [
         "ZOMBIE",
         "MUMMY",
@@ -493,12 +584,11 @@ fn wholesome(s: Species, hero: &State) -> bool {
             "disenchanter",
             "nurse",
             "violet",
-            "lichen",
         ]
         .iter()
         .any(|w| named(w))
-        || !hero.has(crate::state::Prop::PoisonResistance) && s.is("M1_POIS")
-        || ["dog", "cat", "kitten"].iter().any(|w| named(w)))
+        || !starves && !hero.has(crate::state::Prop::PoisonResistance) && s.is("M1_POIS")
+        || !starves && ["dog", "cat", "kitten"].iter().any(|w| named(w)))
 }
 
 /// Eats what it just killed, or `only` such a corpse. Says whether it ate.
@@ -549,21 +639,23 @@ pub async fn devour(g: &mut Game, only: Option<Species>) -> Result<bool, Halt> {
     Ok(ate)
 }
 
-/// Prays once a copy that did was heard, weak with hunger and nothing to eat or near death, when the time since its last prayer
-/// alone does not tell whether a god hears. Says whether it did.
+/// Prays once a copy that did was heard, weak with hunger and nothing to eat or near death, as even a prayer in time may
+/// mend nothing. Says whether it did.
 pub async fn beg(g: &mut Game) -> Result<bool, Halt> {
     const AGAIN: i64 = 15;
     let s = &g.state;
     let hungry = s.hero.hunger >= Hunger::Weak && s.meal_here().is_none();
-    let dying = s.hero.hp <= s.prayer_line();
-    let asks = (hungry || dying) && !prayer_heard(s) && !s.in_gehennom() && !s.view.engulfed;
+    // Another body's HP are few, and it leaves the hero's own when they are gone.
+    let dying = s.hero.hp <= s.prayer_line() && !s.hero.polymorphed;
+    let asks = (hungry || dying) && !s.in_gehennom() && !s.view.engulfed;
     if !asks || s.view.prompt.is_some() || s.hero.turn < s.found.begged + AGAIN {
         return Ok(false);
     }
     let turn = s.hero.turn;
-    let set = g.copies(2, "a prayer", |_, c| {
+    let set = g.copies(8, "a prayer", |i, c| {
         Box::pin(async move {
             c.copy = true;
+            super::live::shifted(c, i).await?;
             c.keys(r"#pray\ry").await
         })
     });

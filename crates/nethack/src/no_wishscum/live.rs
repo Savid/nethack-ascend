@@ -3,12 +3,13 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, delve, flee, loot, past, wand};
+use super::{Been, brawl, castle, delve, flee, loot, past, shots, wand};
 use crate::copies::{Tried, Verdict};
-use crate::data::{Class, Species};
+use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::XL;
+use crate::legs::fit::enhance;
 use crate::legs::stock::dig;
 use crate::look;
 use crate::moves::{back, mend, take_stairs, walk};
@@ -49,6 +50,12 @@ impl State {
         self.level().map_or(0, |l| l.known().count() as i64)
     }
 
+    /// What it cost to have a god turn away: none hears the hero again, and it starves.
+    pub fn wronged(&self, from: &State) -> i64 {
+        let angry = self.hero.favor.angry && !from.hero.favor.angry;
+        3000 * i64::from(angry) + 150 * i64::from(from.luck() - self.luck()).max(0)
+    }
+
     /// What it is worth to stand as it does, for a choice between copies of one moment.
     fn value(&self, from: &State) -> i64 {
         let h = &self.hero;
@@ -59,7 +66,7 @@ impl State {
             self.grown().min(100 * i64::from(XL)),
             (self.grown() - 100 * i64::from(XL)).max(0),
         );
-        4 * asked + more + hp.min(80) + 60 * i64::from(10 - h.ac) + (self.mapped() - from.mapped()) / 3 + self.gear()
+        4 * asked + more + hp.min(80) + 110 * i64::from(10 - h.ac) + (self.mapped() - from.mapped()) / 3 + self.gear()
             - self.risk() / 4
             - if h.polymorphed { 400 } else { 0 }
             - match h.hunger {
@@ -69,6 +76,7 @@ impl State {
                 _ => ((h.turn - self.found.ate - 400) / 8).clamp(0, 120),
             }
             + 40 * down
+            - self.wronged(from)
             - (h.turn - from.hero.turn) / 10
     }
 }
@@ -146,7 +154,10 @@ impl State {
     fn onward(&self) -> On {
         let place = self.hero.place;
         let been = self.been(place);
-        let done = been.dry >= DRY || been.turns > 3000;
+        // The way into the Mines is on one of these, and worth a longer look.
+        let forks = place.branch == Branch::Doom && (2..=4).contains(&place.level);
+        let forks = forks && !self.mined() && self.dungeon.way_into(Branch::Mines).is_none();
+        let done = been.dry >= if forks { 3 * DRY } else { DRY } || been.turns > 3000;
         let level = self.level();
         // There is nothing for it on the island it comes to at Medusa's, and what swims there drowns it.
         let isle = level.is_some_and(|l| l.isles()) && self.digs();
@@ -203,6 +214,10 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
 
 /// One turn of the wheel: goes on where the level is done with and the hero up to the next, and else plays a stretch.
 pub async fn on(g: &mut Game) -> Result<(), Halt> {
+    shots::learn(g).await?;
+    if g.state.hero.skills.iter().any(|k| k.ripe) && g.state.view.prompt.is_none() {
+        enhance(g).await?;
+    }
     if loot::beg(g).await? {
         return Ok(());
     }
@@ -224,7 +239,8 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
             _ => {}
         }
     }
-    if g.state.foes_in(1).any(|m| !g.state.spare(m)) || g.state.view.engulfed {
+    let struck = g.state.foes_in(1).any(|m| !g.state.spare(m)) && !g.state.sieges();
+    if struck || g.state.view.engulfed {
         return match brawl::out(g).await {
             Err(Halt::Stopped(_)) => stretch(g).await,
             fought => fought,
@@ -372,9 +388,28 @@ async fn bore(c: &mut Game, nth: usize) -> Result<char, Halt> {
     Err(none().into())
 }
 
+/// How a copy's look about went.
+enum Looked {
+    /// It found more of the level, or by a zap a way through the floor.
+    Found,
+    Bored,
+    /// Nothing yet. So many steps of its log are to be played, and so many turns they take.
+    Nothing(usize, i64),
+}
+
 /// Looks for hidden ways in copies, and goes with the first that found more of the level. Where none did it goes with one that
-/// looked for long, and looks on from there.
+/// looked for long, as far as that went well, and looks on from there.
 pub async fn search(g: &mut Game) -> Result<(), Halt> {
+    let map = |i: &crate::state::Item| i.kind == Kind::SCR_MAGIC_MAPPING && !i.cursed() && !i.name.contains("unpaid");
+    let reads = !g
+        .state
+        .hero
+        .is(Conditions(Conditions::BLIND.0 | Conditions::CONFUSED.0))
+        && !g.state.pressed(2);
+    let map = g.state.pack.find(map).and_then(|i| i.letter);
+    if let Some(l) = map.filter(|_| reads && g.state.level().is_some_and(|l| l.way(false).is_none())) {
+        return g.keys(format!("r{l}")).await;
+    }
     let (before, known) = (g.state.clone(), g.state.mapped());
     let tried = usize::from(g.state.been(before.hero.place).dry);
     let set = g.copies(COPIES, "a search", move |i, c| {
@@ -382,34 +417,30 @@ pub async fn search(g: &mut Game) -> Result<(), Halt> {
             c.copy = true;
             shifted(c, i).await?;
             if i % 8 == 7 {
-                return bore(c, i / 8).await.map(Some);
+                return bore(c, i / 8).await.map(|_| Looked::Bored);
             }
-            // Each time round it looks elsewhere.
-            look::roam(
-                c,
-                i + COPIES * tried,
-                80,
-                None,
-                move |s| s.mapped() > known + 8,
-                |_| false,
-            )
-            .await?;
-            Ok(None)
+            if i % 8 == 6 {
+                reveal(c).await?;
+            }
+            Ok(look_on(c, i + COPIES * tried, known).await)
         })
     });
-    let judge = |t: &Tried<Option<char>>| match (&t.out, t.state.hero.below(40)) {
-        (Ok(_), false) => Verdict::Take,
-        (Ok(_), true) => Verdict::Worth(10_000 + i64::from(t.state.hero.hp)),
-        (Err(Halt::Stopped(_)), false) => Verdict::Worth(t.state.hero.turn - before.hero.turn),
+    let judge = |t: &Tried<Looked>| match (&t.out, t.state.hero.below(40)) {
+        (Ok(Looked::Found | Looked::Bored), false) => Verdict::Take,
+        (Ok(Looked::Found | Looked::Bored), true) => Verdict::Worth(10_000 + i64::from(t.state.hero.hp)),
+        (Ok(Looked::Nothing(steps, turns)), _) if *steps > 0 => Verdict::Worth(*turns),
         _ => Verdict::Never,
     };
     let best = set.within(Duration::from_secs(12)).best(judge).await;
-    let (found, bored) = match &best {
-        Some(t) => (t.out.is_ok(), matches!(t.out, Ok(Some(_)))),
-        None => (false, false),
-    };
+    let (mut found, mut bored) = (false, false);
     if let Some(best) = best {
-        g.replay(best.log).await?;
+        let mut log = best.log;
+        match best.out {
+            Ok(Looked::Nothing(steps, _)) => log.truncate(steps),
+            Ok(Looked::Bored) => (found, bored) = (true, true),
+            _ => found = true,
+        }
+        g.replay(log).await?;
     }
     let turns = g.state.hero.turn - before.hero.turn;
     let been = g.state.found.levels.entry(before.hero.place).or_default();
@@ -421,6 +452,43 @@ pub async fn search(g: &mut Game) -> Result<(), Halt> {
     }
     // It may hold something it does not know that gets it out.
     if found || turns > 20 { Ok(()) } else { stretch(g).await }
+}
+
+/// One copy's look about, up to the last moment that is well before its death.
+async fn look_on(c: &mut Game, index: usize, known: i64) -> Looked {
+    const LIVED: i64 = 25;
+    let begun = c.state.hero.turn;
+    let mut marks: Vec<(i64, usize)> = Vec::new();
+    let mut end = i64::MAX;
+    for n in 0..20 {
+        let looked = look::roam(c, index + 7 * n, 4, None, move |s| s.mapped() > known + 8, |_| false).await;
+        match looked {
+            Ok(()) => return Looked::Found,
+            Err(Halt::Over(_)) => {
+                end = c.state.hero.turn - LIVED;
+                break;
+            }
+            Err(Halt::Lost(_)) => break,
+            Err(_) if !c.state.hero.below(40) => marks.push((c.state.hero.turn, c.log().len())),
+            Err(_) => {}
+        }
+        if marks.last().is_some_and(|m| m.0 == begun) && n > 3 {
+            break;
+        }
+    }
+    let last = marks.into_iter().rev().find(|m| m.0 <= end);
+    last.map_or(Looked::Nothing(0, 0), |(turn, steps)| {
+        Looked::Nothing(steps, turn - begun)
+    })
+}
+
+/// Zaps a wand that shows hidden doors, where it holds one.
+async fn reveal(c: &mut Game) -> Result<(), Halt> {
+    let shows = |i: &crate::state::Item| i.kind == Kind::WAN_SECRET_DOOR_DETECTION && !i.name.contains(":0)");
+    match c.state.pack.find(shows).and_then(|i| i.letter) {
+        Some(l) => c.keys(format!("z{l}")).await,
+        None => Ok(()),
+    }
 }
 
 pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
@@ -438,12 +506,23 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
         })
     });
     // The best moment of the best copy.
-    let judge = |t: &Tried<(i64, usize)>| match t.out {
-        Ok((worth, steps)) if steps > 0 => Verdict::Worth(worth),
-        _ => Verdict::Never,
+    let mut changes = None;
+    let judge = |t: &Tried<(i64, usize)>| {
+        changes = changes.or(t.state.found.changes);
+        match t.out {
+            Ok((worth, steps)) if steps > 0 => Verdict::Worth(worth),
+            _ => Verdict::Never,
+        }
     };
     let best = set.within(LONGEST).best(judge).await.ok_or(Stop::Fight)?;
     let (worth, steps) = best.out.unwrap_or_default();
+    // A trap that changes a hero bursts what it wears.
+    if let Some(at) = changes.filter(|at| !before.found.left.contains(&(at.cell() as u16))) {
+        if loot::undressed(g, at).await? {
+            return Ok(());
+        }
+        g.state.found.left.insert(at.cell() as u16);
+    }
     let mut log = best.log;
     log.truncate(steps);
     g.replay(log).await?;
@@ -512,6 +591,13 @@ async fn step(c: &mut Game, index: usize, n: usize) -> Result<bool, Halt> {
         if c.state.hero.turn > turn {
             return Ok(true);
         }
+    }
+    if index % 4 < 2 && c.state.hero.below(60) && shots::mend(c).await? {
+        return Ok(true);
+    }
+    // Who comes is struck before it is there.
+    if index.is_multiple_of(2) && shots::shoot(c, index / 2 + n / 8).await? {
+        return Ok(true);
     }
     if flee::stand(c).await? {
         return Ok(true);

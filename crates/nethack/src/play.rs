@@ -7,6 +7,7 @@ use std::time::Duration;
 use crate::guard::{self, Refusal};
 use crate::machine::{Clock, Lost, Machine, Step};
 use crate::map::Dungeon;
+use crate::no_wishscum::past::Mark;
 use crate::proto::reply::Death;
 use crate::proto::seen::rows;
 use crate::proto::{Answer, Outcome, Request, Unread};
@@ -29,6 +30,8 @@ pub struct Game {
     pub(crate) heard: Arc<Mutex<Vec<Arc<Dungeon>>>>,
     /// What was played since the call began, or since the copy was made, each step with what it came to.
     log: Vec<Step>,
+    /// How a copy of a hero that finds its gear stood after each of its steps.
+    pub marks: Vec<Mark>,
 }
 
 /// Why a leg cannot play on.
@@ -109,6 +112,7 @@ impl Game {
             thrown: false,
             heard: Arc::default(),
             log: Vec::new(),
+            marks: Vec::new(),
         }
     }
 
@@ -242,6 +246,10 @@ impl Game {
                     request: step.request,
                     expect: came,
                 });
+                if self.copy && self.state.ruleset.finds_gear {
+                    let mark = self.state.mark(self.log.len());
+                    self.marks.push(mark);
+                }
             }
             if let Outcome::Over(death) = outcome {
                 return Err(Halt::Over(death));

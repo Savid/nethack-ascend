@@ -1,7 +1,7 @@
 //! How it gets away from a fight it is losing: up the stairs, where only what stands beside it follows, or behind a name in the
 //! dust.
 
-use super::loot::{blade, plays};
+use super::loot::plays;
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::guard::prayer_heard;
@@ -45,7 +45,8 @@ impl State {
     }
 
     fn loses(&self) -> bool {
-        self.hero.below(45) && self.pressed(2) && !self.view.engulfed
+        // One that takes a fifth of its HP a turn is left while there is HP to get away with.
+        (self.hero.below(45) || self.risk() >= 40) && self.pressed(2) && !self.view.engulfed
     }
 
     /// Whether it stands on that name, and nobody beside it strikes all the same.
@@ -104,6 +105,14 @@ pub async fn away(g: &mut Game) -> Result<bool, Halt> {
 /// Goes up the stairs, where only what stands beside it follows. Says whether it did.
 pub async fn up(g: &mut Game) -> Result<bool, Halt> {
     let from = g.state.hero.place;
+    // Out of a besieged Quest the portal is the way, and nobody follows through that but who stands beside it.
+    if from == Place::new(Branch::Quest, 1) {
+        let Some(portal) = g.state.portal_here() else {
+            return Ok(false);
+        };
+        dash(g, portal).await?;
+        return Ok(g.state.hero.place != from);
+    }
     let Some(up) = g.state.refuge().filter(|_| from.level > 1) else {
         return Ok(false);
     };
@@ -292,14 +301,14 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let held = s.pack.wielded();
     let free = held.is_none_or(|w| !w.cursed()) && !s.hero.polymorphed && !s.view.engulfed;
-    let now = held.map_or(0, |w| blade(w.kind));
+    let now = held.map_or(0, |w| s.cuts(w));
     if s.martial() && free && now > 0 && s.pressed(6) {
         g.keys("w-").await?;
         return Ok(g.state.pack.wielded().is_none());
     }
     let own = s
         .weapon()
-        .filter(|w| free && blade(w.kind) > now && s.pressed(6))
+        .filter(|w| free && s.cuts(w) > now && s.pressed(6))
         .and_then(|i| i.letter);
     let Some(l) = own else { return Ok(false) };
     g.keys(format!("w{l}")).await?;
