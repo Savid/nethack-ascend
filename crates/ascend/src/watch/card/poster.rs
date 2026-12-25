@@ -4,6 +4,7 @@ use super::super::art::{self, Dot, Piece};
 use super::super::canvas::{Canvas, Rgb};
 use super::super::ink::GAME;
 use super::super::story::Story;
+use super::super::words::never;
 use super::{W, deepest, several, wrapped};
 
 /// Its rows. One more is for each line past the third.
@@ -45,7 +46,11 @@ pub fn page(story: &Story) -> Option<Canvas> {
         Ok(depth @ 1..) => format!("One life, lost {} down", several(depth, "level")),
         _ => "One life, lost close to the gods".to_owned(),
     };
-    lines.push((way, false));
+    // What a hero swore off is more to tell than the way. Two lines of it are enough here.
+    match never(story, 2 * WIDE - 4).filter(|_| !story.hero.sworn.is_empty()) {
+        Some(never) => lines.extend(wrapped(&never, WIDE).into_iter().map(|line| (line, false))),
+        None => lines.push((way, false)),
+    }
     // What the rules mean stands there where it has room.
     let named = format!("Rules: {}", rules.name);
     let means = format!("{named} ({})", rules.means);

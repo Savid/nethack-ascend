@@ -19,9 +19,10 @@ use serde::{Deserialize, Serialize};
 pub use hero::{Alignment, Deed, Form, Hero, Prop};
 pub use pack::{Artifact, Bless, Item, Pack, Relics, Wished, Worn};
 
+use crate::conduct::Conducts;
 use crate::data::role::Role;
 use crate::data::{Kind, Slot, Species};
-use crate::geom::{Branch, Place, Spot, Square};
+use crate::geom::{Branch, Dir, Place, Spot, Square};
 use crate::guard::kept;
 use crate::guard::keys::{self, Aim, Command, Verb};
 use crate::kit::Goal;
@@ -42,6 +43,9 @@ pub struct State {
     /// What a hero that finds its gear notes.
     #[serde(default)]
     pub found: Notes,
+    /// What she swore off, by the ruleset and beside it.
+    #[serde(default)]
+    pub sworn: Conducts,
     /// What the last reply showed. A state read back from JSON has none until its game's first look.
     #[serde(skip)]
     pub view: View,
@@ -62,6 +66,9 @@ pub struct State {
     /// The square it digs at.
     #[serde(skip)]
     pub digs: Option<Square>,
+    /// The square that its last blow went to.
+    #[serde(skip)]
+    pub blow: Option<Square>,
     /// Shared with the other seats of its dungeon until one learns something.
     pub dungeon: Arc<Dungeon>,
     /// The levels the game has let the hero teleport nowhere on.
@@ -232,8 +239,25 @@ impl State {
         // A Knight killed "it", was told of Ixoth's end, and looked for him for 870 turns.
         let quest = self.hero.role.info();
         if self.killed(quest.nemesis).is_none() && self.view.messages.join(" ").contains(quest.dies) {
-            self.comes(quest.nemesis, self.hero.turn);
-            self.falls(quest.nemesis, self.hero.turn);
+            let (species, turn) = (quest.nemesis, self.hero.turn);
+            // Where he fell unseen a hero that beat him knows. A Knight looked for the Bell one square off, and it lay in the water.
+            let beat = |m: &String| m.contains("You kill it") || m.contains("You destroy it");
+            let beat = self.ruleset.finds_gear && self.view.messages.iter().any(beat);
+            if let Some(at) = self.blow.filter(|_| beat) {
+                let at = Spot {
+                    place: self.hero.place,
+                    at,
+                };
+                self.sight(Sighting {
+                    species,
+                    turn,
+                    at,
+                    peaceful: false,
+                });
+            } else {
+                self.comes(species, turn);
+            }
+            self.falls(species, turn);
         }
         self.reach();
     }
@@ -266,6 +290,7 @@ impl State {
     pub fn does(&mut self, request: &str) {
         self.used.clear();
         self.digs = None;
+        self.blow = None;
         if let Some(w) = &mut self.wished {
             w.waits();
         }
@@ -275,10 +300,19 @@ impl State {
             cmd: String,
             #[serde(default)]
             keys: String,
+            direction: Option<Dir>,
         }
-        let Some(step) = serde_json::from_str::<Keys>(request).ok().filter(|k| k.cmd == "send") else {
+        let Ok(step) = serde_json::from_str::<Keys>(request) else {
             return;
         };
+        let typed = step
+            .keys
+            .rsplit_once('F')
+            .and_then(|(_, k)| Dir::of_key(k.chars().next()?));
+        self.blow = step.direction.or(typed).and_then(|d| self.hero.at.step(d, 1));
+        if step.cmd != "send" {
+            return;
+        }
         if self
             .view
             .prompt
@@ -374,7 +408,8 @@ impl State {
     fn fated(&self) -> Option<Bless> {
         let quest = |i: &&Item| i.artifact == Some(Artifact::Quest);
         let lucky = matches!(self.hero.role, Role::Samurai | Role::Valkyrie | Role::Barbarian);
-        self.pack.items.iter().find(quest).filter(|_| lucky).map(|i| i.bless)
+        let lucky = |i: &&Item| lucky || i.name.contains("Orb of Fate");
+        self.pack.items.iter().filter(quest).find(lucky).map(|i| i.bless)
     }
 
     /// The hero's Luck, by its own count.

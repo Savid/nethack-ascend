@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
+use nethack::conduct::Conducts;
 use nethack::geom::Branch;
 use nethack::kit::Goal;
 use nethack::ruleset::{self, Ends, Leg, Ruleset};
@@ -121,6 +122,8 @@ pub enum Event {
     Wished(String),
     /// The game that is shown is over, and how, in NetHack's own words. It may be gone back to.
     Fell(String),
+    /// What the game that won did without from its first turn on, as NetHack's own `#conduct` tells it.
+    Without(Conducts),
     Won,
     /// All is over and not won, and why.
     Over(String),
@@ -240,6 +243,9 @@ pub struct Hero {
     /// What it plays by. A record that says none is of any%.
     #[serde(default, serialize_with = "ruleset::write", deserialize_with = "ruleset::read")]
     pub rules: &'static Ruleset,
+    /// What it does without, by its rules and beside them.
+    #[serde(default)]
+    pub sworn: Conducts,
 }
 
 /// The way a line went, and the nearest it came to death.
@@ -323,6 +329,8 @@ pub struct Story {
     pub won: Option<f64>,
     /// What the win took, which is told a moment after it.
     took: Option<f64>,
+    /// What the winner did without.
+    pub without: Conducts,
     /// How the hero died, till another one plays on.
     pub fell: Option<String>,
     /// When all was over without a win, and why.
@@ -977,6 +985,7 @@ impl Story {
             }
             Event::Wants { next, list } => (self.wish, self.wants) = (next, list),
             Event::Wished(wish) => self.wishes.push((wish, at)),
+            Event::Without(conducts) => self.without = conducts,
             Event::Won => self.won = Some(at),
         }
     }

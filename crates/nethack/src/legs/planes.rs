@@ -8,6 +8,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeSet, BinaryHeap};
 use std::sync::{Arc, PoisonError};
 
+use crate::conduct::Conduct;
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, CELLS, Dir, Square};
 use crate::guard::prayer_heard;
@@ -57,7 +58,7 @@ pub async fn cross(g: &mut Game) -> Result<(), Halt> {
         course.failed = course.failed.saturating_add(course.short.into());
         course.tried = course.tried.saturating_add(1);
         came
-    } else if blank(&g.state) {
+    } else if blank(&g.state) || !told(g).await? {
         // Open ground alone holds a portal (`mkmaze.c` `bad_location`), and a map shows what is open in Earth's rock.
         let mut open = Vec::new();
         if g.state.depth() == EARTH && look::map_told(g).await {
@@ -70,14 +71,23 @@ pub async fn cross(g: &mut Game) -> Result<(), Halt> {
         })
         .await
     } else {
-        if g.state.depth() < 0 && g.state.depth() != WATER && short(&g.state) {
-            clear(g).await?;
-            look::trap(g, TrapKind::MagicPortal, "the plane's portal").await?;
-        }
         let n = if g.state.ruleset.finds_gear { 2 * COPIES } else { COPIES };
         scout(g, n, "planes", |g, t| Box::pin(to_astral(g, t))).await
     };
     done.map(|_| ())
+}
+
+/// Has copies read for the portal where the hero is short of scrolls. Says whether it goes on without searching the plane: a hero whose
+/// copies read and saw no mark stood on Fire for 206 s.
+async fn told(g: &mut Game) -> Result<bool, Halt> {
+    if g.state.depth() > 0 || g.state.depth() == WATER || !short(&g.state) {
+        return Ok(true);
+    }
+    clear(g).await?;
+    match look::trap(g, TrapKind::MagicPortal, "the plane's portal").await {
+        Err(Halt::Stopped(Stop::NoWay(_))) => Ok(false),
+        done => done.map(|_| true),
+    }
 }
 
 /// All the way to the Astral Plane in one copy. Of 32 most come through each plane, and a set of its own for each cost a
@@ -665,6 +675,22 @@ async fn drink_healing(g: &mut Game) -> Result<(), Halt> {
         Ok(_) | Err(Halt::Stopped(_)) => {}
         Err(halt) => return Err(halt),
     }
+    let sack = g.state.pack.find(|i| i.kind == Kind::OILSKIN_SACK && !i.cursed());
+    if let Some(sack) = sack.and_then(|i| i.letter).filter(|_| g.state.pack.free_hand()) {
+        // Dry they are worth more on the Astral Plane.
+        if g.state.hero.below(80)
+            && let Some(potion) = letter(&g.state, is)
+        {
+            g.keys(format!(r"q{potion}\e")).await?;
+        }
+        while let Some(potion) = letter(&g.state, is) {
+            g.keys(format!("a{sack}s{potion}")).await?;
+            if letter(&g.state, is) == Some(potion) {
+                break;
+            }
+        }
+        return Ok(());
+    }
     if let Some((letter, count)) = g.state.pack.find(is).and_then(|i| Some((i.letter?, i.count))) {
         g.keys(format!(r"q{letter}\e").repeat(count as usize)).await?;
     }
@@ -697,10 +723,12 @@ async fn wear_amulet(g: &mut Game, kind: Kind) -> Result<(), Halt> {
     };
     let Some(new) = new else { return Ok(()) };
     let off = g.state.pack.find(|i| i.on() && i.kind.class() == Class::Amulet);
-    match off.map(|i| (i.cursed(), i.letter)) {
-        Some((true, _)) => Ok(()),
-        Some((_, Some(o))) => g.keys(format!(r"R{o}P{new}\e")).await,
-        _ => g.keys(format!(r"P{new}\e")).await,
+    match off.map(Item::cursed) {
+        Some(true) => Ok(()),
+        _ => {
+            let off = g.state.pack.amulet_off();
+            g.keys(format!(r"{off}P{new}\e")).await
+        }
     }
 }
 
@@ -840,7 +868,17 @@ async fn astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         // alike.
         if !saved && t.index % 8 < 6 && !g.state.pressed(1) {
             saved = true;
-            wear_amulet(g, Kind::AMULET_OF_LIFE_SAVING).await?;
+            // With no armor half of them are better off with what turns the Angels' bolts away.
+            let turns = g.state.swore(Conduct::Nudist) && t.index.is_multiple_of(2);
+            wear_amulet(
+                g,
+                if turns {
+                    Kind::AMULET_OF_REFLECTION
+                } else {
+                    Kind::AMULET_OF_LIFE_SAVING
+                },
+            )
+            .await?;
             continue;
         }
         if defies {

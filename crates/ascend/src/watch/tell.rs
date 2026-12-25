@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use engine::vms::Share;
+use nethack::conduct::Conducts;
 use nethack::geom::Branch;
 use screen::types::{Cell, ExitCode};
 use serde::Deserialize;
@@ -168,7 +169,9 @@ impl Teller {
         self.tell(Event::Kept(who));
     }
 
-    pub fn won(&self) {
+    /// The game is won, by a hero who did without all this.
+    pub fn won(&self, without: Conducts) {
+        self.tell(Event::Without(without));
         self.tell(Event::Won);
     }
 
