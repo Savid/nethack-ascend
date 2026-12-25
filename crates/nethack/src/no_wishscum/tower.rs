@@ -8,7 +8,7 @@ use crate::look;
 use crate::moves::{mend, take_stairs};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::{Form, State};
+use crate::state::{Form, Item, State};
 
 impl State {
     /// Whether it stands in the tower without the candles it needs.
@@ -18,6 +18,22 @@ impl State {
 }
 
 const NICHES: usize = 6;
+
+/// Puts out the candles that a flame lit in its pack. Seven of them burned out on the way from Vlad to the Book, 600 turns after he fell.
+/// Says whether it did.
+pub async fn snuff(g: &mut Game) -> Result<bool, Halt> {
+    let lit = |s: &State| s.pack.find(|i: &Item| i.candle() && i.lit).and_then(|i| i.letter);
+    let s = &g.state;
+    let hands = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
+    let Some(l) = lit(s).filter(|_| hands && !s.invoked()) else {
+        return Ok(false);
+    };
+    g.keys(format!("a{l}")).await?;
+    // On the Candelabrum a flame lights them again.
+    g.answer("Attach", "n").await?;
+    tracing::info!(said = ?g.state.view.messages, "put its candles out");
+    Ok(lit(&g.state).is_none())
+}
 
 /// Goes from one chest to the next till it has seven candles.
 pub async fn candles(g: &mut Game) -> Result<(), Halt> {

@@ -3,6 +3,7 @@
 pub mod forks;
 pub mod ground;
 pub mod points;
+pub mod trip;
 pub mod watch;
 
 use futures::FutureExt;
