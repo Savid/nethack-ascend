@@ -67,6 +67,8 @@ pub struct Since<'a> {
     pub blanks: &'a [Pos],
     /// Whether somebody was angered.
     pub anger: bool,
+    /// Whether some may have made their peace: by a scroll, a spell or a harp.
+    pub calm: bool,
     /// The three gods of the hero's faith, each with its side.
     pub gods: &'a [(String, &'static str)],
 }
@@ -261,7 +263,7 @@ impl Around {
         let doubted = |m: &One| {
             let turned = m.mood == Mood::Peaceful
                 && (since.anger || since.struck && hero.is_some_and(|h| h.chebyshev(m.at) <= 2));
-            since.fell.contains(&m.species) || turned
+            since.fell.contains(&m.species) || turned || since.calm && m.mood == Mood::Hostile
         };
         // A high priest on the Astral Plane is only one of three until the hero stands beside him.
         let nameless = |m: &One| {
