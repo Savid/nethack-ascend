@@ -319,10 +319,14 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if (r.book || r.candelabrum) && !s.view.engulfed {
         sanctum::unburden(g).await?;
     }
-    if scribe::supply(g).await? {
+    // Most at once: frost breaks them, and a lich's touch cost one hero six. The rest is for a level that is shut, as the lairs of the demon
+    // lords are, for one of those lords, and for when it is beaten.
+    const KEPT: u32 = 4;
+    let held = g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
+    if held > KEPT && lift(g, held - KEPT).await? {
         return Ok(true);
     }
-    if climb::flees(&g.state) && lift(g).await? {
+    if climb::flees(&g.state) && lift(g, 1).await? || scribe::supply(g).await? {
         return Ok(true);
     }
     if lighten(g).await? {
@@ -349,6 +353,14 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
                     .any(|u| reach.as_ref().is_some_and(|r| r.cost(*u).is_some()))
         })
     };
+    // The map comes first: heroes became elementals on levels whose doors shut those in.
+    let hidden = |s: &State| s.level().is_some_and(|l| l.up().is_none());
+    if hidden(&g.state) && !g.state.view.engulfed {
+        map_told(g).await;
+    }
+    if !open(&g.state) && lift(g, 1).await? {
+        return Ok(true);
+    }
     let deep = g.state.in_gehennom() && open(&g.state);
     let shown = g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) || g.state.level().is_some_and(|l| l.up().is_some());
     // Without eyes it finds no way that no map shows it.
@@ -387,7 +399,6 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
             return Ok(true);
         }
         // To tell of a map takes no turn: it goes on at once, or passes for one that is out of ideas.
-        let hidden = |s: &State| s.level().is_some_and(|l| l.up().is_none());
         if hidden(s) && prospect(g).await? && hidden(&g.state) {
             return Ok(true);
         }
@@ -398,7 +409,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let maps = g.state.pack.count(Kind::SCR_MAGIC_MAPPING);
     let charges = g.state.pack.charges(Kind::WAN_POLYMORPH);
     let (load, weight) = (g.state.hero.load, g.state.pack.weight());
-    tracing::info!(maps, charges, ?load, weight, ?went, turns = g.state.hero.turn - turn, ?from, at = ?g.state.hero.at, foes = %g.state.about(), said = ?g.state.view.messages.last(), text = %g.state.progress().summary, "up");
+    tracing::info!(maps, charges, ?load, weight, ?went, turns = g.state.hero.turn - turn, ?from, at = ?g.state.hero.at, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "up");
     // It can neither break a boulder nor get by it, and has no hands to change with: whoever comes ends the body.
     let vain = g
         .state
@@ -406,7 +417,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         .messages
         .iter()
         .any(|m| m.contains("boulder, but in vain") || m.contains("why you cannot move it"));
-    if vain && g.state.hero.form == Some(Form::Air) && went.is_ok() {
+    let shut = g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) && !open(&g.state);
+    if (vain || shut) && g.state.hero.form == Some(Form::Air) && went.is_ok() {
         for _ in 0..20 {
             if g.state.pressed(1) || g.state.hero.form != Some(Form::Air) {
                 break;
@@ -420,28 +432,25 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Err(Halt::Stopped(Stop::NoWay(_))) if !g.state.pressed(2) => search(g).await.map(|()| true),
         // Without hands it can do nothing else, and the next body begins elsewhere in their round.
         Err(Halt::Stopped(_)) if g.state.hero.form == Some(Form::Air) => {
-            if lift(g).await? {
-                return Ok(true);
-            }
             match beside(&g.state) {
                 Some(dir) => push::strike(g, dir, 2).await?,
                 None => g.play(Request::search(5)).await?,
             }
             Ok(true)
         }
-        Err(Halt::Stopped(_)) => lift(g).await,
+        Err(Halt::Stopped(_)) => Ok(false),
         went => went.map(|()| g.state.hero.turn > turn),
     }
 }
 
-/// Goes up by one of the cursed potions it made, off a level that is hard to cross. Says whether it did.
-async fn lift(g: &mut Game) -> Result<bool, Halt> {
+/// Goes up by `n` of the cursed potions it made, a level for each. Says whether it did.
+async fn lift(g: &mut Game, n: u32) -> Result<bool, Halt> {
     let left = |s: &State| s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
-    if left(&g.state) == 0 || g.state.view.engulfed {
+    if left(&g.state) < n || g.state.view.engulfed {
         return Ok(false);
     }
     let (turn, from) = (g.state.hero.turn, g.state.depth());
-    let went = climb::by_potion(g).await;
+    let went = climb::by_potions(g, n).await;
     tracing::info!(?went, from, turns = g.state.hero.turn - turn, left = left(&g.state), foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "up by a potion");
     match went {
         Err(Halt::Stopped(_)) => Ok(false),
