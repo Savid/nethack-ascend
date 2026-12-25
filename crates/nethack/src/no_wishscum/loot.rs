@@ -704,9 +704,11 @@ pub async fn try_out(c: &mut Game, nth: usize) -> Result<bool, Halt> {
         return Ok(false);
     }
     let blind = s.hero.is(Conditions::BLIND);
+    // That is its way up to the Bell, and no way out of a fight.
+    let jump = s.jumper().filter(|_| s.strands());
     let fits = |i: &&Item| {
         let class = i.kind.class();
-        let new = i.kind.is_unknown() || losing && i.kind == Kind::SCR_TELEPORTATION;
+        let new = i.kind.is_unknown() || losing && i.kind == Kind::SCR_TELEPORTATION && i.letter != jump;
         new && (class == Class::Potion || class == Class::Scroll && !blind)
     };
     let all: Vec<&Item> = s.pack.items.iter().filter(fits).collect();
@@ -1003,7 +1005,10 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
     let meals = |i: &Item| quest && i.kind.class() == Class::Food && i.count > 2 && i.weight() > 40;
     let useless = |i: &&Item| {
         // The guard lets go of no smoky potion either, and a hero stood still asking to drop one.
-        let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i) && !i.smoky();
+        // A xorn has its armor off, and wants it back.
+        let bare = |slot| s.hero.form.is_some() && s.pack.armor(slot).is_none();
+        let laid_by = i.kind.info().slot.is_some_and(bare);
+        let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i) && !i.smoky() && !laid_by;
         // Its way through the Quest takes one tool to dig with and a meal or two.
         let second = i.kind.digs()
             && s.pack

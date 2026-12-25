@@ -193,12 +193,15 @@ impl<'a> Record<'a> {
         let rank = p.rank();
         if p.ruleset.finds_gear {
             // What a hero grew into is not given up for the deaths on the level it stands on: they count for less the farther on it is.
+            // Nor is what it won for its hunger or its wounds there: a Monk that had Vlad's Candelabrum, and was weak, went on from
+            // before the tower when a dragon killed it.
+            let goals = rank[0] - (spent / SPENT) as i64;
             return Worth {
                 vain: Reverse(false),
-                keeps: 0,
+                keeps: goals.max(0) as usize,
                 fit: p.fit(),
                 won: (false, false),
-                goals: rank[0] - (spent / SPENT) as i64,
+                goals,
                 armed: true,
                 // One that got nowhere on a level of its Quest begins from the one before, whole, and comes back to it sooner.
                 stock: rank[1] - (4 * spent * spent + if p.in_branch(Branch::Quest) { 25 } else { 3 } * lost) as i64,
