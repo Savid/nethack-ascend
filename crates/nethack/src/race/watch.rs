@@ -334,9 +334,12 @@ impl State {
             let (hp, most) = h.own_hp();
             2 * hp >= most.max(self.course.strongest)
         };
-        let feeds = h.hunger < Hunger::Hungry || self.feeds();
+        // A charge makes a new hero with a full stomach, whatever its god thinks of it: a Monk came to Dlvl 42 four times with his god angry,
+        // and began again on Dlvl 17 each time.
+        let renews = self.ruleset.finds_gear && self.chooses() && self.shifter().is_some();
+        let feeds = h.hunger < Hunger::Hungry || self.feeds() || renews;
         // One that lives on what a god feeds it starves once that god is angry.
-        let heard = !self.ruleset.finds_gear || !h.favor.angry && !h.lycanthrope;
+        let heard = !self.ruleset.finds_gear || (!h.favor.angry || renews) && !h.lycanthrope;
         hale && heard
             && self.found.flights < DRIVEN_OFF / 3
             && !(self.ruleset.finds_gear && self.stranded())
