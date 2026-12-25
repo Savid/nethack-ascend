@@ -186,7 +186,7 @@ pub fn next(s: &State, last: Option<&Result<(), Halt>>) -> Decision {
 
 /// Whether it holds the wand out of the Castle's chest.
 pub fn has_wand(s: &State) -> bool {
-    s.pack.find(|i| s.found.bridge.wand == Some(i.id)).is_some()
+    s.granter().is_some()
 }
 
 pub fn rank(s: &State) -> Vec<i64> {
