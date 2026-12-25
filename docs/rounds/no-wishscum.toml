@@ -105,7 +105,9 @@ date = 2026-12-25
 short = "straight down to the Castle"
 changed = """A hero with a pick-axe and something to open the Castle goes straight down from the 12th floor. A Wizard breaks the bridge by a \
 spell. Ten more classes know their way through the Quest, and nobody stands still over a credit card."""
-playing = true
+heroes = 11
+reached = [11, 3, 11, 8, 8, 1, 0, 0]
+stopped = "The Castle. Who broke its bridge stood before the gate."
 
 [[version]]
 name = "699a4b5"
@@ -113,7 +115,10 @@ date = 2026-12-25
 short = "stays on the chest"
 changed = """A hero with a bag in its pack stays on the Castle's chest to open it, where it used to step off each time. One with a wand of \
 polymorph makes an instrument for the drawbridge out of spare tools. After the ritual heroes know a way to the Amulet."""
+heroes = 12
+reached = [12, 7, 11, 5, 5, 3, 1, 0]
 playing = true
+stopped = "Hunger, above Medusa and at the Castle, and the mazes of Gehennom."
 
 [[stretch]]
 name = "Medusa to the wand"
