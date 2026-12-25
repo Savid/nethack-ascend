@@ -15,7 +15,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::{advance, care, strike};
 use crate::scout::{Trail, scout};
-use crate::state::{Item, State};
+use crate::state::{Form, Item, State};
 use crate::text::{Conditions, Load};
 
 const COPIES: usize = 32;
@@ -88,6 +88,8 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
                 dig(g).await?;
                 return Err(Stop::Alone.into());
             }
+            // Where no floor is to be dug there are wings.
+            Err(Halt::Stopped(Stop::NoWay(_))) if !g.state.hero.floats() && shape::turn(g, Form::Vampire).await? => {}
             Err(Halt::Stopped(why)) if stood < 3 => {
                 g.play(Request::Look).await?;
                 tracing::info!(%why, view = %g.state.view.text, "no crossing");
@@ -134,6 +136,7 @@ async fn stroll(g: &mut Game, place: Place, aim: Aim) -> Result<bool, Halt> {
                     ..g.state.way(&[])
                 };
                 match advance(g, way, on_foot, idle).await {
+                    Err(Halt::Stopped(Stop::NoWay(_))) if clear(g).await? => Ok(()),
                     // Known, with no way to it known yet.
                     Err(Halt::Stopped(Stop::NoWay(_))) => {
                         let goes = move |s: &State| far(s, way) < UNSEEN;
@@ -197,6 +200,33 @@ pub async fn explore(g: &mut Game, found: impl Fn(&State) -> bool) -> Result<boo
         };
     }
     Ok(found(&g.state))
+}
+
+/// Goes to fight one that stands where nobody has seen the floor: such a square counts for rock, and a ghost shut the only way through the
+/// Valley with it. Says whether it did.
+async fn clear(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let Some(level) = s.level() else { return Ok(false) };
+    let at = s.hero.at;
+    let way = Way {
+        secrets: true,
+        ..s.way(&[])
+    };
+    let reach = Reach::new(level, at, &way);
+    let hides = |q: Square| matches!(level.terrain(q), Terrain::Unseen | Terrain::Rock | Terrain::Wall);
+    let foes = s.view.monsters.iter().filter(|m| m.hostile() && hides(m.at));
+    let beside = foes.flat_map(|m| m.at.around().map(move |(_, q)| (q, m.at)));
+    let near = beside.filter_map(|(q, foe)| Some((if q == at { 0 } else { reach.cost(q)? }, q, foe)));
+    let Some((_, stand, foe)) = near.min_by_key(|(cost, q, _)| (*cost, q.cell())) else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    if stand != at {
+        advance(g, stand, way, 0).await?;
+    } else if let Some(dir) = at.toward(foe) {
+        strike(g, dir, 4).await?;
+    }
+    Ok(g.state.hero.turn > turn)
 }
 
 /// Takes the way on that it stands on.
@@ -348,6 +378,7 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
             ..g.state.way(&[])
         };
         match advance(g, to, on_foot, t.idle).await {
+            Err(Halt::Stopped(Stop::NoWay(_))) if clear(g).await? => {}
             Err(Halt::Stopped(Stop::NoWay(_))) if way.is_some() => {
                 let Some(next) = g.state.brink(to, 1).filter(|q| *q != at) else {
                     return Err(Stop::NoWay("a way on".to_owned()).into());

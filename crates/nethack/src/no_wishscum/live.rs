@@ -75,6 +75,8 @@ impl State {
                 _ => ((h.turn - self.found.ate - 400) / 8).clamp(0, 120),
             }
             + 40 * down
+            // What it had not tried, as a scroll that takes it off the level, may cost it all the way there.
+            - if from.in_gehennom() && !self.in_gehennom() { 5000 } else { 0 }
             - self.wronged(from)
             - (h.turn - from.hero.turn) / 10
     }
