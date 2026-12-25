@@ -2,7 +2,7 @@
 //! for the means crosses the water there on its way back up. Then the Castle, and on from there.
 
 use super::live::{search, stretch};
-use super::loot;
+use super::{brawl, loot};
 use crate::call::{self, Decision};
 use crate::geom::{Branch, Place};
 use crate::kit::Goal;
@@ -54,8 +54,8 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         // It may be that something stands in the way, or that the way is hidden.
         Err(Halt::Stopped(why)) => {
             tracing::info!(%why, text = %g.state.progress().summary, "a leg that ends");
-            if matches!(why, Stop::Fight) {
-                return Err(why.into());
+            if matches!(why, Stop::Fight) && g.state.pressed(2) {
+                return brawl::out(g).await.map(|()| true);
             }
             stretch(g).await.map(|()| true)
         }
