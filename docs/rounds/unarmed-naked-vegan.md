@@ -17,6 +17,7 @@ Copies and wishes as in any%, but the hero never strikes a blow with a weapon, n
 |  | Version | What was changed | What stopped most heroes |
 | --- | --- | --- | --- |
 | 1 | [a2bcbb5](https://github.com/Savid/nethack-ascend/commit/a2bcbb5) | The first version. | Five never took the Amulet, and most others were killed again and again on the first floors of the way back up. |
+| 2 | [85d56fa](https://github.com/Savid/nethack-ascend/commit/85d56fa) | A line whose copies all die goes back to an earlier moment. The program itself is faster too. | playing now |
 
 ## How far they got
 
