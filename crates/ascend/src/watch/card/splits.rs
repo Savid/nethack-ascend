@@ -1,7 +1,7 @@
 //! The hero, how long it took, and how long each leg did, as stairs. It reads as well without colours.
 
 use super::super::art;
-use super::super::canvas::{Canvas, Shades};
+use super::super::canvas::{Canvas, Colours, Shades};
 use super::super::ink::{DEAD, FAINT, GAME, GROUND, LIVE, SOFT, TEXT};
 use super::super::parts::{count, large, wide};
 use super::super::story::Story;
@@ -44,7 +44,12 @@ pub fn page(story: &Story, shades: Shades) -> Canvas {
         c.text(HERO - name.chars().count() / 2, 1 + hero.h, &name, TEXT);
     }
 
-    let ink = if won { GAME } else { DEAD };
+    let ink = match shades.colours {
+        // By its light a red one would be made of shade.
+        Colours::None => TEXT,
+        _ if won => GAME,
+        _ => DEAD,
+    };
     let took = format!("{:.1}", story.time());
     /// The room that the words beside the time take.
     const BESIDE: usize = 34;
