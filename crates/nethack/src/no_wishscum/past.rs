@@ -7,7 +7,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use super::live::{search, shifted, stretch};
-use super::{brawl, flee, loot};
+use super::{brawl, flee, loot, quest};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
 use crate::geom::{Branch, Place, Square};
@@ -33,7 +33,7 @@ impl State {
 
     /// The level of the Quest's portal, while it is there that the hero goes next.
     pub fn errand(&self) -> Option<Place> {
-        let due = self.reached.contains(&Goal::Xl) && !self.reached.contains(&Goal::Bell);
+        let due = self.reached.contains(&Goal::Xl) && !self.reached.contains(&Goal::Bell) && quest::walks(self);
         let (outside, _) = self.dungeon.way_into(Branch::Quest).filter(|_| due)?;
         (!self.past_medusa()).then_some(outside)
     }
@@ -44,7 +44,7 @@ impl State {
         match self.errand() {
             _ if self.reached.contains(&Goal::Wand) => 1000 + self.along(),
             Some(_) if place.branch == Branch::Quest => {
-                400 + 10 * i64::from(place.level) + if self.legs.quest.admitted { 50 } else { 0 }
+                400 + 60 * i64::from(place.level) + if self.legs.quest.admitted { 100 } else { 0 }
             }
             Some(to) => 250 - 5 * i64::from((self.dungeon.depth(to) - self.depth()).abs()),
             None => 5 * i64::from(self.depth()) + self.siege(),
@@ -65,7 +65,8 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     mend(g, 80).await?;
     let went = match () {
         _ if !past && place == to && g.state.portal_here().is_none() => portal(g).await,
-        _ if past || place == to || place.branch == Branch::Quest => leg(g).await,
+        _ if !past && place == to => quest::enter(g).await,
+        _ if past || place.branch == Branch::Quest => leg(g).await,
         _ if place.branch != to.branch => back(g).await,
         _ if place.level < to.level => return Ok(false),
         _ => up(g).await,
@@ -185,7 +186,7 @@ async fn venture(g: &mut Game, m: Move) -> Result<(), Halt> {
 
 /// Finds the Quest's portal, which shows to nobody until it is stepped on: each copy paces a part of the floor of its own, and the
 /// hero goes the way of the one that was taken through.
-async fn portal(g: &mut Game) -> Result<(), Halt> {
+pub async fn portal(g: &mut Game) -> Result<(), Halt> {
     let Some(level) = g.state.level() else {
         return Err(Stop::NoWay("the Quest's portal".to_owned()).into());
     };

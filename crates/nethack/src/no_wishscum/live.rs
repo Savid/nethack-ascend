@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, delve, flee, loot, past, shots, wand};
+use super::{Been, brawl, castle, delve, flee, loot, past, quest, shots, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Place, Square};
@@ -216,6 +216,9 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     shots::learn(g).await?;
     if loot::beg(g).await? {
         return Ok(());
+    }
+    if quest::led(&g.state) {
+        return quest::on(g).await;
     }
     // Medusa's flock never ends, and in the mazes below her what comes is best left behind.
     let deep = g.state.in_branch(Branch::Doom) && g.state.hero.place.level >= WAITS;
