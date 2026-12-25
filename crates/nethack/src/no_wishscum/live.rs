@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, delve, flee, loot, past, quest, shape, shots, wand};
+use super::{Been, brawl, castle, delve, flee, jump, loot, past, quest, shape, shots, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Race;
 use crate::data::{Class, Kind, Slot, Species};
@@ -445,6 +445,11 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     let first =
         (!g.state.found.wished || g.state.recharges()) && !g.state.view.engulfed && g.state.view.prompt.is_none();
     if first && wand::wish(g).await? {
+        return Ok(());
+    }
+    // It leaves the army behind before it fights what comes to the chest.
+    let leaves = g.state.grants() && !g.state.view.engulfed && g.state.view.prompt.is_none();
+    if leaves && jump::up(g).await? {
         return Ok(());
     }
     if loot::beg(g).await? || loot::thin(g).await? {
