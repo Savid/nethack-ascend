@@ -143,11 +143,12 @@ reached = [7, 5, 7, 6, 6, 4, 0, 1, 0, 0]
 playing = true
 
 [[version]]
-name = "0ef5a97"
+name = "c535d38"
 date = 2026-12-25
 short = "a magic marker"
 changed = """The first wish is for a magic marker. With it a hero writes scrolls of charging, of genocide against the minotaurs, and the two for the jump \
-up to its Quest. Every hero goes to the end of the Mines first, and straight down to the Castle with an instrument alone."""
+up to its Quest. Every hero goes to the end of the Mines first, and straight down to the Castle with an instrument alone. \
+From here on a machine makes 82% more copies a second."""
 playing = true
 
 [[stretch]]

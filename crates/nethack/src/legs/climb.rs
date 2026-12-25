@@ -7,15 +7,15 @@ use crate::data::{Kind, Species};
 use crate::geom::{Branch, Square};
 use crate::legs::planes::to_astral;
 use crate::look::{look_about, map};
-use crate::map::route::Way;
+use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
 use crate::moves::{back, take_out};
 use crate::no_wishscum::flee;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::push::{advance, care, letter, regain, rings};
+use crate::push::{advance, care, letter, regain, rings, strike};
 use crate::scout::{Trail, scout};
-use crate::state::{Bless, Item, State};
+use crate::state::{Bless, Form, Item, State};
 use crate::text::Conditions;
 
 /// Potions drunk in one request: few enough that frost or a thief takes little of what is out of the bag.
@@ -36,6 +36,14 @@ pub fn lifts(i: &Item) -> bool {
     i.is(Kind::POT_GAIN_LEVEL, Bless::Cursed)
 }
 
+/// Goes up by `n` of its potions, a level for each.
+pub async fn by_potions(g: &mut Game, n: u32) -> Result<(), Halt> {
+    let n = n.min(RISES).min((g.state.depth() - 1) as u32);
+    scout(g, COPIES, "rise", move |g, t| Box::pin(drink_up(g, t, n)))
+        .await
+        .map(|_| ())
+}
+
 /// Goes up as far as one set of copies takes it: to the Astral Plane where there are potions for the whole climb.
 pub async fn rise(g: &mut Game) -> Result<(), Halt> {
     let held = g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
@@ -54,7 +62,8 @@ pub async fn rise(g: &mut Game) -> Result<(), Halt> {
         held
     };
     let n = spare.min(left).min(RISES);
-    if n > 0 {
+    // One that finds its gear drank them before (`past.rs`).
+    if n > 0 && !g.state.ruleset.finds_gear {
         match scout(g, COPIES, "rise", move |g, t| Box::pin(drink_up(g, t, n))).await {
             // No copy rose: what is left is to walk.
             Err(Halt::Stopped(_)) => {}
@@ -63,7 +72,8 @@ pub async fn rise(g: &mut Game) -> Result<(), Halt> {
     }
     // She came down by holes and jumps, and has seen few stairs.
     look_about(g, "the stairs up", |s| s.level().and_then(Level::up).is_some()).await?;
-    scout(g, COPIES, "stairs up", |g, t| Box::pin(walk_up(g, t))).await?;
+    let n = if g.state.ruleset.finds_gear { 2 * COPIES } else { COPIES };
+    scout(g, n, "stairs up", |g, t| Box::pin(walk_up(g, t))).await?;
     Ok(())
 }
 
@@ -110,7 +120,7 @@ async fn drink(g: &mut Game, n: u32, shift: usize) -> Result<(), Halt> {
 }
 
 /// Whether the hero had better leave this level by a potion than cross it: a demon lord's at once, another one hale.
-fn flees(s: &State) -> bool {
+pub fn flees(s: &State) -> bool {
     let crowd = s.foes_in(1).count();
     LORDS.iter().any(|l| s.around.nearest(*l, s.hero.at).is_some())
         || !s.hero.below(LOW) && (crowd > 2 || crowd > 0 && s.hero.below(60))
@@ -135,8 +145,25 @@ fn aside(s: &State) -> bool {
 
 /// The stairs up. Where two are seen, and nobody knows which are the way out, every other copy takes the others.
 fn way_up(s: &State, index: usize) -> Option<Square> {
-    let ups = s.level()?.ups();
+    let mut ups = s.level()?.ups();
+    if s.ruleset.finds_gear && ups.len() > 1 {
+        // A map shows those inside of the Wizard's Tower too, which nothing leads to.
+        let reach = Reach::new(s.level()?, s.hero.at, &s.way(&[]));
+        if ups.iter().any(|u| reach.cost(*u).is_some()) {
+            ups.retain(|u| reach.cost(*u).is_some());
+        }
+    }
     ups.get(index % ups.len().max(1)).copied()
+}
+
+/// How far it is to a square. In a maze the way there may begin away from it.
+fn left(s: &State, to: Square) -> u32 {
+    let straight = u32::from(s.hero.at.dist(to));
+    if !s.ruleset.finds_gear {
+        return straight;
+    }
+    let reach = s.level().map(|l| Reach::new(l, s.hero.at, &s.way(&[])));
+    reach.and_then(|r| r.cost(to)).unwrap_or(2 * straight).min(200)
 }
 
 /// To the way up and up it, teleporting there where the level and the kit allow.
@@ -152,7 +179,7 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             return Err(Stop::Stuck("the climb".to_owned()).into());
         }
         let up = way_up(&g.state, t.index);
-        let left = up.map_or(100, |at| u32::from(g.state.hero.at.dist(at)));
+        let left = up.map_or(100, |at| left(&g.state, at));
         t.mark(g, TOP + left + from as u32 * LEVEL).await?;
         let asked = g.state.view.prompt.is_some() || g.state.view.engulfed;
         if g.state.pack.relics().amulet && !asked && flees(&g.state) && drink_one(g).await? {
@@ -181,6 +208,7 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
     // kept for her copies has no other use by now.
     if up.is_none()
         && t.idle == 0
+        && !g.state.ruleset.finds_gear
         && g.state.pack.holds(Kind::SCR_MAGIC_MAPPING)
         && !g.state.hero.is(Conditions::ASTRAY)
     {
@@ -193,6 +221,11 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
     };
     if hop(g).await? {
         return Ok(());
+    }
+    // An elemental has no eyes for what stands on the stairs, and turned about before them for minutes.
+    let next = g.state.hero.at.around().find(|(_, q)| *q == up);
+    if let Some((dir, _)) = next.filter(|_| g.state.hero.form == Some(Form::Air) && t.idle % 2 == 1) {
+        return strike(g, dir, 3).await;
     }
     let way = g.state.way(&[]);
     let Err(halt) = advance(g, up, Way { secrets: true, ..way }, t.idle).await else {

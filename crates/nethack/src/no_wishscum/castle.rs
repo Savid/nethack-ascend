@@ -55,6 +55,8 @@ const SPAN: (i16, i16) = (5, 8);
 /// Where the hero plays its tune: beside the bridge, and out of the line of all that shoots and zaps through the gate. From straight
 /// before it a soldier's wand of striking broke the bridge in every third game.
 const BANK: (i16, i16) = (4, 7);
+/// The turns it is at the Castle before it breaks the bridge after all.
+const PATIENCE: i64 = 6000;
 /// Spells it casts at the bridge before it gives that up: in an iron helmet and iron shoes most of a Wizard's fail.
 const CASTS: u8 = 60;
 const TOWERS: [(i16, i16); 4] = [(4, 2), (4, 14), (58, 2), (58, 14)];
@@ -145,17 +147,29 @@ impl State {
             all.find(|i| rank(i) && i.spe != 0)
                 .and_then(|i| Some(Opener::Wand(i.letter?, i.id)))
         };
+        let empty = |kind: Kind| {
+            let spent = self.pack.find(|i: &Item| i.spe == 0 && i.kind == kind)?;
+            Some(Opener::Empty(spent.letter?))
+        };
         let horn = self.pack.find(loot::plays);
         // A tune shuts the bridge again too.
         horn.and_then(|i| Some(Opener::Horn(i.letter?)))
             .or_else(|| wand(|i| i.kind == Kind::WAN_OPENING))
+            .or_else(|| wand(|i| i.kind.is_unknown()))
+            .or_else(|| empty(Kind::WAN_OPENING))
             .or_else(|| wand(|i| i.kind == Kind::WAN_STRIKING))
             .or_else(|| self.bolt().filter(|_| b.casts < CASTS).map(Opener::Spell))
-            .or_else(|| wand(|i| i.kind.is_unknown()))
-            .or_else(|| {
-                let empty = |i: &Item| i.spe == 0 && matches!(i.kind, Kind::WAN_OPENING | Kind::WAN_STRIKING);
-                Some(Opener::Empty(self.pack.find(empty)?.letter?))
-            })
+            .or_else(|| empty(Kind::WAN_STRIKING))
+    }
+
+    /// Whether all it has for the bridge would break it.
+    fn breaks(&self) -> bool {
+        let force = |l: char| self.pack.letter(l).is_some_and(|i| i.kind == Kind::WAN_STRIKING);
+        match self.opener() {
+            Some(Opener::Spell(_)) => true,
+            Some(Opener::Wand(l, _) | Opener::Empty(l)) => force(l),
+            _ => false,
+        }
     }
 }
 
@@ -220,6 +234,13 @@ pub async fn storm(g: &mut Game) -> Result<bool, Halt> {
     g.state.found.bridge.from.get_or_insert(castle.span.x);
     // Whoever is here and can open it begins: the bridge kills for the hero, while the mazes above killed one that went back to grow.
     if g.state.gate(castle) == Gate::Up && !g.state.opens() {
+        return Ok(false);
+    }
+    // The bridge is not broken while there is time to come by a tune: the army fills the gate behind it then, and the hero gets in no
+    // more. Officers fall here too. Of 13 real heroes that came without an instrument 3 had a bugle in 8 minutes and 2 of them the
+    // wand, and with the bridge broken 2 had a bugle and none the wand.
+    let here = g.state.been(g.state.hero.place).turns;
+    if g.state.gate(castle) == Gate::Up && g.state.breaks() && here < PATIENCE {
         return Ok(false);
     }
     enter(g, castle).await.map(|()| true)
@@ -523,9 +544,12 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         })
     });
     // What one of them found counts for all, whatever became of it.
-    let mut empty = Vec::new();
+    let (mut empty, mut broke) = (Vec::new(), Vec::new());
     let judge = |t: &Tried<(usize, Option<Moment>)>| {
         empty.extend(t.state.found.bridge.empty.iter().copied());
+        if t.state.found.bridge.gone && !before.found.bridge.gone {
+            broke.extend(t.state.found.bridge.vain.last().copied());
+        }
         match &t.out {
             Ok((tower, Some(m))) => {
                 tracing::debug!(copy = t.index, tower, m.worth, m.turn, at = ?t.state.hero.at, turn = t.state.hero.turn, hp = t.state.hero.hp, "a try");
@@ -540,6 +564,7 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     tracing::debug!(?empty, "towers");
     g.state.found.bridge.empty.clone_from(&empty);
     let Some(best) = best else {
+        g.state.found.bridge.vain.extend(broke);
         return stretch(g).await;
     };
     let Ok((tower, Some(m))) = best.out else {
@@ -557,6 +582,7 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         g.state.found.ate = m.ate;
         g.state.found.left = m.left;
     }
+    g.state.found.bridge.vain.extend(broke);
     g.state.found.bridge.tries += 1;
     // Stragglers come for ever.
     let killed = g.state.kills.len() >= before.kills.len() + 2;
@@ -688,6 +714,10 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
         };
         if index == 0 {
             tracing::debug!(n, ?how, turn = c.state.hero.turn, at = ?c.state.hero.at, done = ?done.as_ref().map_err(ToString::to_string), said = ?c.state.view.messages, text = %c.state.view.text.lines().next().unwrap_or(""), answered = ?c.state.view.answered, "a step");
+        }
+        // By a wand it did not know: the game knows then what that does, and leaves the bridge whole.
+        if c.state.found.bridge.gone && !from.found.bridge.gone && !from.breaks() {
+            break;
         }
         if let Err(Halt::Over(how_it_died)) = &done {
             tracing::debug!(index, n, ?how, turn = c.state.hero.turn, at = ?c.state.hero.at, by = ?how_it_died, about = %c.state.about(), "a death");

@@ -559,7 +559,7 @@ fn takes_off(s: &State, i: &Item) -> Option<Refusal> {
             && !s.at_special("water")
             && matches!(
                 over,
-                Terrain::Water | Terrain::Lava | Terrain::WaterWall | Terrain::Raised | Terrain::Air
+                Terrain::Water | Terrain::Lava | Terrain::LavaWall | Terrain::WaterWall | Terrain::Raised | Terrain::Air
             ) =>
         {
             Some(Refusal::LiftOff(over))

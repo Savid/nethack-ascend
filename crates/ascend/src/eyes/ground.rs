@@ -308,6 +308,20 @@ impl Ground {
                 '<' | '>' => {
                     let ladder = base == Base::Brown && !bright;
                     self.steps(news, s, ch == '<', ladder);
+                    // Those that leave this branch of the dungeon are yellow (`defsym.h` `S_brupstair`).
+                    let aside = match self.place.branch {
+                        // Those of its first level lead out.
+                        _ if self.place.level == 1 => None,
+                        Branch::Gehennom => Some(Place::new(Branch::Vlad, 3)),
+                        Branch::Doom => Some(Place::new(Branch::Sokoban, 4)),
+                        _ => None,
+                    };
+                    if let Some(to) = aside.filter(|_| ch == '<' && base == Base::Brown && bright)
+                        && let Some(w) = self.stairs.iter_mut().find(|w| w.at == s && w.to.is_none())
+                    {
+                        w.to = Some(to);
+                        news.ways = true;
+                    }
                     (if ladder { LADDER } else { STAIRS }, 0)
                 }
                 '_' => (ALTAR, whose(shade)),

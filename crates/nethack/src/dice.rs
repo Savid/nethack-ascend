@@ -4,20 +4,29 @@
 //! 100 waits.
 
 use crate::geom::Square;
+use crate::machine::Step;
 use crate::map::{Level, Terrain};
+use crate::play::{Game, Halt};
 use crate::proto::Request;
-use crate::state::State;
+use crate::state::{Form, State};
 
 /// The most letters of a line: the game takes no more than 80 characters.
 const LINE: usize = 77;
 /// The most dice a request passes before its keys, of which it holds 256. The lines and the steps beside them take 22, and four sits 20.
 pub const MOST: usize = 226;
 
+/// Gives a copy `n` other dice in a body that cannot write, past the guard, which knows no names.
+pub async fn fidget(c: &mut Game, n: usize) -> Result<(), Halt> {
+    let request = Request::keys(c.state.fidget(n) + r"\e").json();
+    c.replay(vec![Step { request, expect: None }]).await.map(|_| ())
+}
+
 impl State {
     /// The keys that write `n` letters in the dust and leave the hero where it stands, `None` where it cannot write. On a throne
     /// it writes on the floor beside.
     pub fn scrawl(&self, n: usize) -> Option<String> {
-        if self.hero.floats() || self.view.engulfed || !self.pack.free_hand() {
+        let hands = self.hero.form.is_none_or(Form::hands);
+        if self.hero.floats() || self.view.engulfed || !self.pack.free_hand() || !hands {
             return None;
         }
         // It answers whether to add to what is written there, and is taken for a letter where nothing is. The blank passes a
@@ -53,5 +62,34 @@ impl State {
             Some(lines) => Request::keys(lines + keys),
             None => Request::after(n as u16, keys),
         }
+    }
+
+    /// Whether it does so for want of a floor to write on.
+    pub fn fidgets(&self) -> bool {
+        self.ruleset.finds_gear && self.hero.form.is_some() && self.view.prompt.is_none()
+    }
+
+    /// Other dice for a body that cannot write and has no turn to lose: slips of the tongue as it names a thing after the artifact of
+    /// its kind, which take no time, and where those are too many or there is no such thing, a step or a blow this way or that.
+    pub fn fidget(&self, n: usize) -> String {
+        const KEYS: usize = 180;
+        let slip = self.slips_on().map(|(letter, name)| format!(r"Ci{letter}{name}\r\e\e"));
+        let slips = slip.as_ref().map_or(1, |s| KEYS / s.len() + 1);
+        let mut keys = slip.unwrap_or_default().repeat(n % slips);
+        let mut left = n / slips;
+        let mut moves = vec!["s".to_owned()];
+        for (dir, at) in self.hero.at.around() {
+            if self.monster_at(at).is_some() {
+                moves.push(format!("F{}", dir.key()));
+            } else if self.level().is_some_and(|l| l.terrain(at) == Terrain::Floor) {
+                moves.push(dir.key().to_string());
+            }
+        }
+        while left > 0 {
+            left -= 1;
+            keys += &moves[left % moves.len()];
+            left /= moves.len();
+        }
+        keys
     }
 }
