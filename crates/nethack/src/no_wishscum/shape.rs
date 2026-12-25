@@ -84,7 +84,7 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     refill(g).await?;
     let s = &g.state;
     // A worm has no hands, and is a hero again after some hundred turns or once it is beaten.
-    if s.hero.form == Some(Form::Worm) && !s.pressed(2) && s.view.prompt.is_none() {
+    if s.hero.form == Some(Form::Worm) && !s.invoked() && !s.pressed(2) && s.view.prompt.is_none() {
         rest(g, 20, 3).await?;
         return Ok(true);
     }
@@ -107,8 +107,9 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
         spare && (s.pressed(6) || s.hero.below(60))
     };
     let bare = s.hero.form.is_none() && (need || deep);
-    // The Castle's soldiers are about it still when it has its wishes.
-    let due = (s.in_gehennom() || s.at_castle()) && (bare || s.hero.is(ILL));
+    // The Castle's soldiers are about it still when it has its wishes. The ways to the Amulet and up with it lead through rock (`past.rs`).
+    let burrows = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) || s.pack.relics().amulet;
+    let due = (s.in_gehennom() || s.at_castle()) && (bare && !burrows || s.hero.is(ILL));
     if due { turn(g, Form::Lich).await } else { Ok(false) }
 }
 
@@ -125,7 +126,9 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     if g.copy {
         return if chooses { zap(g, form).await } else { Ok(false) };
     }
-    let (sets, copies) = if chooses { (1, COPIES) } else { (BLIND, 64) };
+    // A xorn has 8 to 64 HP, and the walk to the Amulet takes most of them.
+    let most = if s.invoked() { 4 * COPIES } else { COPIES };
+    let (sets, copies) = if chooses { (1, most) } else { (BLIND, 64) };
     let judge = |t: &Tried<bool>| match t.out {
         Ok(true) if !t.died() => Verdict::Worth(i64::from(t.state.hero.hp) - 5 * i64::from(t.state.hero.ac)),
         _ => Verdict::Never,
@@ -208,9 +211,11 @@ async fn blast(c: &mut Game, foe: Species) -> Result<bool, Halt> {
     Ok(c.state.sees(foe, u8::MAX))
 }
 
-/// Takes off what a body too large or too small for it would burst or drop. Says whether it is off.
+/// Takes off what a body too large or too small for it would burst or drop. Says whether it is off, or need not be.
 async fn undress(g: &mut Game) -> Result<bool, Halt> {
-    for slot in [Slot::Cloak, Slot::Suit] {
+    // A blow stops it. After the ritual no armor is worth what waiting for it costs, and what is left on bursts.
+    let tries = if g.state.invoked() { 3 } else { 1 };
+    for slot in [Slot::Cloak, Slot::Suit].repeat(tries) {
         let Some(l) = g.state.pack.armor(slot).and_then(|a| a.letter) else {
             continue;
         };
@@ -218,7 +223,7 @@ async fn undress(g: &mut Game) -> Result<bool, Halt> {
             Err(Halt::Refused(_)) => {}
             off => off?,
         }
-        if g.state.pack.armor(slot).is_some() {
+        if g.state.pack.armor(slot).is_some() && !g.state.invoked() {
             return Ok(false);
         }
     }

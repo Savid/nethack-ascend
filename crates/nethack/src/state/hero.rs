@@ -151,7 +151,8 @@ pub enum Form {
     Flayer,
     /// It walks through rock and walls, where little can follow. It wears no suit and no cloak.
     Xorn,
-    /// It swallows whole all that is smaller than a giant, whatever its HP. It has no hands, and what armor it wears bursts or falls off.
+    /// It swallows whoever is smaller than a giant whole, and one bite is his death (`uhitm.c` `gulpum`). It has no hands, so no zap
+    /// changes it back: only its HP running out do.
     Worm,
 }
 

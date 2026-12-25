@@ -307,6 +307,8 @@ pub fn wish(s: &State) -> Option<Wish> {
     const CHARGES: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_CHARGING);
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
     Some(match () {
+        // The Amulet grants one more, and the way up with it wears out a body every few levels.
+        _ if s.invoked() => SHIFTER,
         _ if !s.pack.holds(Kind::WAN_POLYMORPH) && !s.found.charged && !last => CHARGES,
         // The wand alone is a body at once, for a hero with soldiers about it, and may make the ring that chooses one.
         _ if !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
