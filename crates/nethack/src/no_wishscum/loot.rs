@@ -412,6 +412,74 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn != turn)
 }
 
+/// Steps on a trap that changes the hero into another, with nothing on that the new body could burst, and dresses again. It is tried
+/// in copies first, and says whether one came out well.
+pub async fn undressed(g: &mut Game, trap: Square) -> Result<bool, Halt> {
+    let worn = |s: &State| {
+        s.pack
+            .items
+            .iter()
+            .filter(|i| i.on() && i.kind.class() == Class::Armor)
+            .count()
+    };
+    if worn(&g.state) < 3 || g.state.pressed(4) || g.state.hero.polymorphed || g.state.hero.below(60) {
+        return Ok(false);
+    }
+    let from = g.state.clone();
+    let set = g.copies(48, "a change", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            super::live::shifted(c, i).await?;
+            // What lies over another comes off first.
+            const ORDER: [Slot; 6] = [
+                Slot::Cloak,
+                Slot::Suit,
+                Slot::Shield,
+                Slot::Helm,
+                Slot::Gloves,
+                Slot::Boots,
+            ];
+            for slot in ORDER {
+                let Some(l) = c.state.pack.armor(slot).filter(|a| !a.cursed()).and_then(|a| a.letter) else {
+                    continue;
+                };
+                c.keys(format!(r"T{l}\e")).await?;
+                if c.state.pressed(3) {
+                    return Ok(());
+                }
+            }
+            walk(c, trap, "a trap that changes it").await?;
+            let turn = c.state.hero.turn;
+            while c.state.hero.polymorphed && c.state.hero.turn < turn + 400 {
+                super::flee::stand(c).await?;
+                c.play(Request::Rest {
+                    count: 20,
+                    near: Some(2),
+                })
+                .await?;
+            }
+            for _ in 0..8 {
+                if !dress(c).await? {
+                    break;
+                }
+            }
+            Ok(())
+        })
+    });
+    let worth = move |s: &State| 4 * s.grown().min(1400) + 60 * i64::from(10 - s.hero.ac) + 2 * i64::from(s.hero.hp);
+    let before = worth(&from);
+    let judge = |t: &Tried<()>| match worth(&t.state) - before {
+        gain if t.out.is_ok() && !t.state.hero.polymorphed && gain > 0 => Verdict::Worth(gain),
+        _ => Verdict::Never,
+    };
+    let Some(best) = set.within(Duration::from_secs(10)).best(judge).await else {
+        return Ok(false);
+    };
+    g.replay(best.log).await?;
+    tracing::info!(copy = best.index, text = %g.state.progress().summary, "a change with its armor off");
+    Ok(true)
+}
+
 /// Reads or drinks a thing it does not know, the `nth` of them, to see what it does. For copies alone.
 pub async fn try_out(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     let s = &c.state;

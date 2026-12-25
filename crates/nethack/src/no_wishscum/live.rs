@@ -43,7 +43,26 @@ fn asks(depth: i16) -> u8 {
     }
 }
 
+/// The HP and the armor class a depth asks for, beside the level: a Wizard of level 8 has half of what a Barbarian has.
+fn hardy(depth: i16) -> (i32, i32) {
+    match depth {
+        ..=4 => (0, 10),
+        5..=6 => (35, 8),
+        7..=9 => (50, 6),
+        10..=12 => (65, 4),
+        13..=16 => (80, 3),
+        _ => (90, 2),
+    }
+}
+
 impl State {
+    /// Whether the hero is up to a depth. Where it only waits to be, it does not wait for ever.
+    fn up_to(&self, depth: i16) -> bool {
+        let (hp, ac) = hardy(depth);
+        let waited = self.been(self.hero.place).turns > 1500;
+        self.hero.xl >= asks(depth) && (self.hero.hp_max >= hp && self.hero.ac <= ac || waited)
+    }
+
     /// Squares of the level that are known.
     fn mapped(&self) -> i64 {
         self.level().map_or(0, |l| l.known().count() as i64)
@@ -140,13 +159,17 @@ impl State {
 
     /// Whether the Mines hold nothing more for it.
     fn mined(&self) -> bool {
-        self.digs() || self.been(Place::new(Branch::Mines, MINED)).dry >= DRY
+        // Its dwarves carry the best armor there is on the first levels, beside the picks.
+        self.digs() && (self.hero.ac <= 4 || self.martial()) || self.been(Place::new(Branch::Mines, MINED)).dry >= DRY
     }
 
     fn onward(&self) -> On {
         let place = self.hero.place;
         let been = self.been(place);
-        let done = been.dry >= DRY || been.turns > 3000;
+        // The way into the Mines is on one of these, and worth a longer look.
+        let forks = place.branch == Branch::Doom && (2..=4).contains(&place.level);
+        let forks = forks && !self.mined() && self.dungeon.way_into(Branch::Mines).is_none();
+        let done = been.dry >= if forks { 3 * DRY } else { DRY } || been.turns > 3000;
         let level = self.level();
         // There is nothing for it on the island it comes to at Medusa's, and what swims there drowns it.
         let isle = level.is_some_and(|l| l.isles()) && self.digs();
@@ -158,7 +181,7 @@ impl State {
         let last =
             (place.level >= LAST || self.past_medusa()) && self.dungeon.special("castle").is_none() && self.digs();
         let done = done || isle || last;
-        let fit = isle || last || self.hero.xl >= asks(self.depth() + 1) && !barred;
+        let fit = isle || last || self.up_to(self.depth() + 1) && !barred;
         match place.branch {
             Branch::Doom if self.dungeon.special("castle") == Some(place) => {
                 if been.dry < DRY {
@@ -486,6 +509,12 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
     };
     let best = set.within(LONGEST).best(judge).await.ok_or(Stop::Fight)?;
     let (worth, steps) = best.out.unwrap_or_default();
+    // A trap that changes a hero bursts what it wears.
+    if let Some(at) = best.state.found.changes
+        && loot::undressed(g, at).await?
+    {
+        return Ok(());
+    }
     let mut log = best.log;
     log.truncate(steps);
     g.replay(log).await?;

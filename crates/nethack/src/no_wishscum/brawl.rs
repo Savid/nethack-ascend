@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use super::{castle, flee, loot};
 use crate::copies::{Tried, Verdict};
-use crate::geom::{Dir, Square};
+use crate::geom::{Branch, Dir, Place, Square};
 use crate::map::Terrain;
 use crate::moves::heal;
 use crate::play::{Game, Halt, Stop};
@@ -95,7 +95,7 @@ async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
         }
     }
     // At Medusa's a flock of ravens comes at once, and no dig is done among them.
-    let isle = c.state.level().is_some_and(|l| l.isles());
+    let isle = c.state.level().is_some_and(|l| l.isles()) || c.state.hero.place == Place::new(Branch::Quest, 1);
     match index % 4 {
         0 if isle && index % 8 == 4 && flee::up(c).await? => return Ok(()),
         1 if flee::away(c).await? => return Ok(()),

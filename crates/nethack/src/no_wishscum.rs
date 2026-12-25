@@ -46,6 +46,15 @@ pub struct Notes {
     pub earned: i64,
     /// When it last ate of what it killed.
     pub ate: i64,
+    /// Where a trap that changes the hero into another lies, on the level it stands on: a copy stepped on it.
+    #[serde(skip)]
+    pub changes: Option<Square>,
+    /// When it first set out for the Quest, in seconds of the run, 0 before that.
+    #[serde(default)]
+    pub errand: u64,
+    /// It has given the Quest up for now.
+    #[serde(default)]
+    pub quit: bool,
     /// When its copies last asked a god for help in vain.
     #[serde(default)]
     pub begged: i64,
@@ -122,6 +131,9 @@ fn earns(s: Species) -> i64 {
 impl Notes {
     /// Takes in what a view shows lying about.
     pub fn lies(&mut self, place: Place, whole: bool, bare: &[Square], top: &[Run]) {
+        if self.at != place {
+            self.changes = None;
+        }
         if self.at != place || whole {
             self.things.clear();
             self.left.clear();
