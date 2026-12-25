@@ -403,10 +403,10 @@ fn a_death_is_paged_to_its_end_and_nothing_is_typed_after_it() {
     assert_eq!(died.code, ExitCode::Over);
     assert_eq!(died.facts.msgs, ["You die..."]);
     assert_eq!(
-        died.facts.answered[1].prompt,
+        died.facts.answered[0].prompt,
         "Do you want your possessions identified? [ynq] (n)"
     );
-    assert_eq!(died.facts.answered[1].key, "n");
+    assert_eq!(died.facts.answered[0].key, "n");
     let end = died.facts.end.unwrap();
     // The stone leaves the circumstances out; the score list has them.
     assert_eq!(

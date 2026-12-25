@@ -395,6 +395,21 @@ impl Executor {
                 let next = keys[i + 1..action.lead].iter().position(|&k| k == ESCAPE);
                 end = next.map_or(action.lead, |k| i + 1 + k).min(i + action.unit);
             }
+            // Nothing shows of a prefix before the key it is for.
+            if phase == Phase::Play
+                && end == i + 1
+                && matches!(keys[i], b'm' | b'F')
+                && keys.get(end).is_some_and(|&k| k != ESCAPE)
+            {
+                end += 1;
+            }
+            // The Escape behind a wait is for what may have come up. Where nothing did it changes nothing.
+            let waited = keys[..i].ends_with(b"ms") || keys[..i].ends_with(b"m.");
+            if waited && keys[i] == ESCAPE && phase == Phase::Play && view.msg.is_empty() {
+                io.outcome.steps += 1;
+                i += 1;
+                continue;
+            }
             if question(view) {
                 let prompt = strip_more(&view.msg).trim();
                 // A guard keeps a choice from being answered yes; `n` and escape decline it and still go, or a
@@ -1565,8 +1580,8 @@ mod tests {
             asking("But wait...  Your medallion begins to glow!--More--"),
             room(3, 16, 401, "You feel much better!", None),
         ]);
-        let outcome = Executor::default().run(&mut term, &mut memory, &keys(b"Fl"));
-        assert_eq!(sent(&term), ["F", "l", " ", " "]);
+        let outcome = Executor::default().run(&mut term, &mut memory, &keys(b"\x04l"));
+        assert_eq!(sent(&term), ["\u{4}", "l", " ", " "]);
         assert_eq!(outcome.stop, Stop::Completed);
         assert_eq!(outcome.answered, [answer("In what direction?", "l")]);
         assert_eq!(
@@ -1610,21 +1625,21 @@ mod tests {
         assert_eq!(outcome.stop, Stop::Completed);
     }
 
-    /// A repeat's keys go in writes of up to its unit where the game waits at play, an Escape only at the start
-    /// of one, so a `--More--` the search raised is paged before the Escape as it is for keys sent one by one.
+    /// A repeat's keys go in writes of up to its unit where the game waits at play, and a `--More--` the search raised is paged. The
+    /// Escape behind a wait is typed only where something is left on the message line.
     #[test]
-    fn a_repeat_is_written_a_unit_at_a_time_and_pages_before_its_escape() {
+    fn a_repeat_is_written_a_unit_at_a_time_and_its_escape_where_it_is_of_use() {
         let (mut term, mut memory) = start(vec![
             at(3, 400),
             asking("You find a hidden door.--More--"),
             at(3, 401),
-            at(3, 402),
+            room(3, 12, 402, "You hear a door open.", None),
             at(3, 402),
             at(3, 402),
         ]);
         let action = guarded_keys(b"q", Some((b"ms\x1b", 2)), &[], &[]);
         Executor::default().run(&mut term, &mut memory, &action);
-        assert_eq!(sent(&term), ["ms", " ", "\u{1b}ms", "\u{1b}", "q"]);
+        assert_eq!(sent(&term), ["ms", " ", "ms", "\u{1b}", "q"]);
     }
 
     /// A prompt the escape did close takes no second one.
