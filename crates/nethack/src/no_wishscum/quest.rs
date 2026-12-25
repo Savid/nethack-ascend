@@ -261,7 +261,12 @@ impl State {
             return false;
         }
         let near = Reach::new(level, self.hero.at, &self.way(&[]));
-        let wet = |t| matches!(t, Terrain::Lava | Terrain::Water | Terrain::WaterWall);
+        let wet = |t| {
+            matches!(
+                t,
+                Terrain::Lava | Terrain::LavaWall | Terrain::Water | Terrain::WaterWall
+            )
+        };
         let shut = |q: Square| q.around().all(|(_, n)| near.cost(n).is_some() || wet(level.terrain(n)));
         let on = |q: &Square| near.cost(*q).is_some();
         let leads = level.stairs.iter().any(|w| on(&w.at)) || level.places("boss").iter().any(on);

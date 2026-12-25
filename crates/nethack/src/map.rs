@@ -660,6 +660,8 @@ pub enum Terrain {
     Water,
     /// The Plane's walls of water.
     WaterWall,
+    /// Lava that stands to the ceiling: nobody flies over it (`hack.c` `swim_move_danger`).
+    LavaWall,
     Lava,
     Bars,
     Door(Door),
@@ -741,7 +743,8 @@ impl Cell {
             16 | 17 => Terrain::Water,
             18 => Terrain::WaterWall,
             19 => Terrain::Raised,
-            20 | 21 => Terrain::Lava,
+            20 => Terrain::Lava,
+            21 => Terrain::LavaWall,
             22 => Terrain::Bars,
             23 => Terrain::Door(match self.flags {
                 f if f & Cell::LOCKED != 0 => Door::Locked,

@@ -13,6 +13,7 @@ pub mod live;
 pub mod loot;
 pub mod past;
 pub mod quest;
+mod scribe;
 pub mod shape;
 pub mod shots;
 pub mod tower;
@@ -102,6 +103,9 @@ pub struct Notes {
     /// The horn it has tried.
     #[serde(default)]
     pub blown: Option<u32>,
+    /// How far it came in looking for a map among its scrolls: copies read them, and a zap made others of them.
+    #[serde(default)]
+    pub scribed: u8,
     /// It has zapped the wand of wishing.
     #[serde(default)]
     pub wished: bool,
@@ -288,6 +292,9 @@ pub fn has_wand(s: &State) -> bool {
 }
 
 pub fn rank(s: &State) -> Vec<i64> {
+    if s.pack.relics().amulet {
+        return vec![s.reached.len() as i64, 10 * i64::from(60 - s.depth())];
+    }
     let armor = i64::from((10 - s.hero.ac).clamp(0, 20));
     vec![s.reached.len() as i64, s.grown() / 20 + s.on_way() + armor]
 }
@@ -299,10 +306,11 @@ pub fn wish(s: &State) -> Option<Wish> {
     const CONTROL: Wish = Wish::blessed(Kind::RIN_POLYMORPH_CONTROL);
     const SHIFTER: Wish = Wish::blessed(Kind::WAN_POLYMORPH);
     const JUMPS: Wish = Wish::stack(2, Bless::Cursed, Kind::SCR_TELEPORTATION);
+    const MAPS: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_MAGIC_MAPPING);
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
     Some(match () {
-        // The Amulet grants one more, and the way up with it wears out a body every few levels.
-        _ if s.invoked() => SHIFTER,
+        // The Amulet grants one more. On the way up copies read a map of every level, and the hero keeps the scroll.
+        _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) > 0 => MAPS,
         // The wand alone is a body at once, for a hero with soldiers about it, and may make the ring that chooses one.
         _ if !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
         // The Quest's Bell is still to be had, above Medusa's level.

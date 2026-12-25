@@ -14,7 +14,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::proto::request::WAIT;
-use crate::state::{Bless, Deed, Item, State, Worn};
+use crate::state::{Bless, Deed, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 /// Steps of one request with something near, and with nothing.
@@ -152,8 +152,10 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     };
     // Through a crowd that leaves no way round it.
     let on = || toward(level, at, to, &Way { avoid: &held, ..cross }).or_else(|| toward(level, at, to, &cross));
+    // An elemental flies round whatever way is open sooner than it gets past anything.
+    let unsolid = s.hero.form == Some(Form::Air);
     let path = match (straight.or_else(digs).or_else(on), round) {
-        (Some(a), Some(b)) if idle > 1 || b.len() <= a.len() + ROUND => b,
+        (Some(a), Some(b)) if idle > 1 || unsolid || b.len() <= a.len() + ROUND => b,
         (Some(a), _) => a,
         (None, Some(b)) => b,
         // One that is blind has not seen the ground about it.

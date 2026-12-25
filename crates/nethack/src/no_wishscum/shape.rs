@@ -65,8 +65,11 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
 pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let s = &g.state;
     let ill = s.hero.is(ILL);
-    let bound = !ill && (s.hero.form == Some(form) || s.view.engulfed) || s.view.prompt.is_some();
-    if s.shifter().is_none() || bound {
+    // Nothing can hold an elemental inside of it.
+    let shut = s.view.engulfed && form != Form::Air;
+    let bound = !ill && (s.hero.form == Some(form) || shut) || s.view.prompt.is_some();
+    let hands = s.hero.form.is_none_or(Form::hands);
+    if s.shifter().is_none() || bound || !hands {
         return Ok(false);
     }
     let chooses = s.chooses();

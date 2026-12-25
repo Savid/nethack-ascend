@@ -59,6 +59,9 @@ pub struct Course {
     /// How often it slips before it plays. A restored or forked game has the dice of the moment it was copied, and would
     /// play it out the same: 13 of 17 games restored from one point lost the Amulet on the same turn.
     pub vary: u16,
+    /// How many dice more its copies pass first, in a game restored among foes that would be on it by the time it had slipped itself.
+    #[serde(default)]
+    pub dice: u16,
     /// The furthest it stood, and when it got there, by the clock and by the game's turns.
     best: Vec<i64>,
     gained: Duration,
@@ -128,6 +131,7 @@ impl Course {
     pub fn begun(state: &State, now: Duration, vary: u16) -> Course {
         Course {
             vary,
+            dice: 0,
             best: state.rank(),
             gained: now,
             gained_turn: state.hero.turn,
@@ -168,6 +172,10 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     let passed = after.hero.turn != before.hero.turn;
     if passed {
         after.course.passed = now;
+        // A restored game knows no turn before its first look.
+        if before.hero.turn > 0 {
+            after.course.dice = 0;
+        }
     }
     if passed || !after.view.same(&before.view) {
         after.course.idle = 0;
@@ -185,7 +193,9 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // Where the other seats would begin if its hero is given up is no place it stood still at.
     let stood = after.course.shared && after.course.gained <= after.course.offered;
     // A hero that finds its gear walks a thousand turns in a second.
-    let (hurried, every) = if after.ruleset.finds_gear {
+    let (hurried, every) = if after.ruleset.finds_gear && after.pack.relics().amulet {
+        (Duration::from_millis(500), EVERY)
+    } else if after.ruleset.finds_gear {
         (HURRIED / 5, EVERY / 5)
     } else {
         (HURRIED, EVERY)
@@ -268,7 +278,13 @@ impl State {
     /// Whether the hero may be restored to as it is.
     pub fn fit(&self) -> bool {
         let h = &self.hero;
-        let hale = 2 * h.hp >= h.hp_max.max(self.course.strongest);
+        // On the way up it is mostly in a body that has few to begin with.
+        let hale = if self.ruleset.finds_gear && self.pack.relics().amulet {
+            // In a crowd the same deaths come again.
+            3 * h.hp >= h.hp_max && !self.pressed(3)
+        } else {
+            2 * h.hp >= h.hp_max.max(self.course.strongest)
+        };
         let feeds = h.hunger < Hunger::Hungry || self.feeds();
         // One that lives on what a god feeds it starves once that god is angry.
         let heard = !self.ruleset.finds_gear || !h.favor.angry && !h.lycanthrope;
@@ -426,7 +442,7 @@ impl State {
         }
         // A lich's curse doubles what the bag weighs. The hero then takes no step, and applies neither horn nor bag.
         // Another body bears less, and does not last.
-        let brief = self.ruleset.finds_gear && h.polymorphed;
+        let brief = self.ruleset.finds_gear && (h.polymorphed || h.form.is_some());
         if h.load == Load::Overloaded && !self.overborne() && !brief {
             return Some("a load it cannot move under".to_owned());
         }

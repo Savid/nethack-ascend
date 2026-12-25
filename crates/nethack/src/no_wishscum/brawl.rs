@@ -369,7 +369,8 @@ pub async fn out(g: &mut Game) -> Result<(), Halt> {
             // What lava is beside a hole runs into it.
             let at = g.state.hero.at;
             let dry = |l: &Level| l.digs_down() && !at.around().any(|(_, q)| l.terrain(q) == Terrain::Lava);
-            let down = g.state.level().is_some_and(dry) && !g.state.view.engulfed;
+            let bound = g.state.view.engulfed || g.state.pack.relics().amulet;
+            let down = g.state.level().is_some_and(dry) && !bound;
             if let Some(l) = g
                 .state
                 .digger()

@@ -124,6 +124,7 @@ impl State {
         Way {
             floats: self.hero.floats(),
             phases: self.burrows(),
+            handless: self.hero.form.is_some_and(|f| !f.hands()),
             // It does not breathe (`trap.c` `drown`). What the water spoils is of no more use then.
             wet: self.burrows() && self.pack.relics().amulet,
             resists: self.has(Prop::MagicResistance),

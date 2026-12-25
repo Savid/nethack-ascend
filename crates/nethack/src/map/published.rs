@@ -68,7 +68,8 @@ fn drawn(c: u8) -> Option<Terrain> {
         b'H' => Terrain::SecretCorridor,
         b'}' | b'P' => Terrain::Water,
         b'W' => Terrain::WaterWall,
-        b'L' | b'Z' => Terrain::Lava,
+        b'L' => Terrain::Lava,
+        b'Z' => Terrain::LavaWall,
         b'F' => Terrain::Bars,
         b'+' => Terrain::Door(Door::Closed),
         b'\\' => Terrain::Throne,
@@ -99,7 +100,7 @@ fn against(drawn: Terrain, seen: Terrain) -> u32 {
     use Terrain::*;
     let sort = |t| match t {
         Rock | Wall | Tree | SecretDoor | SecretCorridor | Bars => 0,
-        Water | WaterWall | Raised | Lava => 1,
+        Water | WaterWall | Raised | Lava | LavaWall => 1,
         Air | Cloud => 2,
         Stairs | Altar => 3,
         _ => 4,
