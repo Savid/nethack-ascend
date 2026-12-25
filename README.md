@@ -30,6 +30,8 @@ NetHack gives you one life. `ascend` gives its hero thousands.
 This isn't a fair way to play: it's save-scumming, done very fast. The game itself is plain, unchanged NetHack 5.0.1, and `ascend` only knows
 what's on the screen, in the game and its copies.
 
+[Round by round](docs/rounds.md), its rules get better at it.
+
 Have a NetHack 5.0 of your own? `./ascend nethack` wins that one.
 
 <sub>[NetHack's General Public License](LICENSE), because the rules hold maps and tables that come from NetHack.</sub>
