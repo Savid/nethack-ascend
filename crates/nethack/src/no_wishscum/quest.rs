@@ -2,6 +2,7 @@
 //! next on the level in a way of its own, past what stands about or through it, and the hero goes on as the one that came furthest
 //! in good health.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use super::live::{search, shifted};
@@ -414,8 +415,18 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     if aim == Aim::Portal(None) {
         return past::portal(g).await;
     }
-    if aim == Aim::Dig && delve::through(g).await? == delve::Ended::Through {
-        return Ok(());
+    if aim == Aim::Dig {
+        match delve::through(g).await? {
+            delve::Ended::Through => return Ok(()),
+            // Of the levels below its home only the third and the last have such a floor (`dungeon.lua`). Those that did not know it there
+            // looked for a way on down for minutes, beside the nemesis.
+            delve::Ended::Hard if place.level > 4 => {
+                let goal = format!("{}-goal", g.state.hero.role.code());
+                Arc::make_mut(&mut g.state.dungeon).names(place, &goal);
+                return Ok(());
+            }
+            _ => {}
+        }
     }
     // What stands in the way for long is beaten a few turns at a time, by the best of many tries at each.
     if g.state.found.slow >= 2 && g.state.pressed(1) && !g.state.view.engulfed {

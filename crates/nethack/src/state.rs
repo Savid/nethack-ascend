@@ -841,6 +841,8 @@ impl State {
         let fixed = match (branch, level) {
             (Branch::Quest, 1) => Some(format!("{code}-strt")),
             (Branch::Quest, 3) => Some(format!("{code}-loca")),
+            // It has five levels or six (`dungeon.lua`).
+            (Branch::Quest, 6) if self.ruleset.finds_gear => Some(format!("{code}-goal")),
             (Branch::Vlad, n) => Some(format!("tower{n}")),
             (Branch::Gehennom, 1) => Some("valley".to_owned()),
             (Branch::Planes, n @ 1..=5) => {
