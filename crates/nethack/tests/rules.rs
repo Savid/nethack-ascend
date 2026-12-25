@@ -775,8 +775,10 @@ fn a_seat_waits_for_its_fork_ahead() {
 /// And a line with the Candelabrum went back to a save from before it.
 #[test]
 fn a_trip_that_dies_where_it_began_ends() {
-    let mut s = State::default();
-    s.ruleset = &NO_WISHSCUM;
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
     (s.hero.hp, s.hero.hp_max, s.hero.xl) = (50, 50, 8);
     s.hero.place = Place::new(Branch::Doom, 8);
     s.course = Course::begun(&s, Duration::ZERO, 0);
