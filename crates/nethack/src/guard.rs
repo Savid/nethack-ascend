@@ -445,8 +445,10 @@ fn reads(s: &State, i: &Item) -> Option<Refusal> {
         }
         K::SCR_TELEPORTATION if i.cursed() => {
             let steered = s.has(Prop::TeleportControl) && !s.hero.is(Conditions::ASTRAY);
-            // Anywhere else may be better than here.
-            (!steered && !s.hurt() && !(s.ruleset.finds_gear && s.strands())).then_some(Refusal::JumpsUncontrolled)
+            // Anywhere else may be better than here, as past the hard floor of the Quest's third level.
+            let quest = s.in_branch(Branch::Quest) && s.hero.place.level > 1;
+            let any = s.ruleset.finds_gear && (s.strands() || quest);
+            (!steered && !s.hurt() && !any).then_some(Refusal::JumpsUncontrolled)
         }
         K::SPE_BOOK_OF_THE_DEAD if !vibrates(s) => Some(Refusal::RelicEarly(i.name.clone())),
         _ => None,
