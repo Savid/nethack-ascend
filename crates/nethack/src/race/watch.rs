@@ -221,7 +221,9 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     };
     // One that stands on the Astral Plane may be stuck in the crowd there, and its seat would come back into that.
     let again = since >= every && !after.at_special("astral");
-    let due = goal.is_some() || !stood && (arrived && since >= hurried || again);
+    // It is over each plane in a second or so.
+    let plane = arrived && after.ruleset.finds_gear && after.in_branch(Branch::Planes);
+    let due = goal.is_some() || plane || !stood && (arrived && since >= hurried || again);
     // A foe near makes a point no worse: it did as well as others in 14 races. A relic is kept in any
     // state but one past saving.
     if !(due && passed) || !(after.fit() || relic && after.dying().is_none()) {
@@ -299,8 +301,19 @@ impl State {
         let h = &self.hero;
         // On the way up it is mostly in a body that has few to begin with. In a crowd the same deaths come again.
         let climbs = self.ruleset.finds_gear && self.pack.relics().amulet;
+        // Somebody always stands about where it comes to a plane, and most come there with their heads spinning from the scroll that showed
+        // the portal: no such moment was ever kept, and whoever died on the fourth plane began again on Dlvl 1.
+        let plane = climbs && self.in_branch(Branch::Planes);
         let hale = if climbs {
-            3 * h.hp >= h.hp_max && !self.pressed(3)
+            // Beaten out of the body it comes in it has its own HP, all of them.
+            let (own, most) = h.own_hp();
+            let hale = 3 * h.hp >= h.hp_max || plane && h.form.is_some() && 2 * own >= most;
+            let near = if plane {
+                self.foes_in(1).count() > 1
+            } else {
+                self.pressed(3)
+            };
+            hale && !near
         } else if self.ruleset.finds_gear && h.form.is_some() {
             // Beaten out of another body it has its own HP back: none was ever kept as a xorn, whose 40 HP are less than half of its own,
             // and a Monk began the Valley again each time.
@@ -319,7 +332,7 @@ impl State {
             && feeds
             && h.hunger < Hunger::Weak
             && !h.is(Conditions::DEADLY)
-            && !h.is(Conditions::ASTRAY)
+            && (plane || !h.is(Conditions::ASTRAY))
     }
 
     /// Whether the game has got nowhere for so long that its seat had better go on from a point.
@@ -386,6 +399,11 @@ impl State {
             };
             Some(why.to_owned())
         })
+    }
+
+    /// Takes in that it left armor behind of its own will.
+    pub fn sheds_armor(&mut self) {
+        self.course.clad = self.clad();
     }
 
     /// Why the hero is as good as dead: what ends it has no cure at hand, or nothing it can do passes a turn alive.

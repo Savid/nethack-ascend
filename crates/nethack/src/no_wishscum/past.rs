@@ -143,7 +143,6 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         },
         _ if !past && place == to && g.state.portal_here().is_none() => portal(g).await,
         _ if !past && place == to => quest::enter(g).await,
-        _ if place.branch == Branch::Quest => leg(g).await,
         _ if place.branch != to.branch => back(g).await,
         _ if place.level < to.level => return Ok(false),
         _ => up(g).await,
@@ -752,7 +751,7 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     // A xorn drops out of the air, and burns in the lava.
     let falls = s.burrows() && body != Form::Xorn;
-    if (s.hero.form.is_none() || falls) && shape::turn(g, body).await? {
+    if (s.hero.form.is_none() || falls) && (steady(g).await? || shape::turn(g, body).await?) {
         return Ok(true);
     }
     let (turn, at) = (g.state.hero.turn, g.state.hero.at);
@@ -762,6 +761,53 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
         Err(Halt::Stopped(_)) => Ok(false),
         went => went.map(|()| g.state.hero.turn > turn),
     }
+}
+
+/// Waits out the dizziness that a portal leaves for three turns, on the plane behind it: till then no ring says what a zap makes of a hero,
+/// and it goes where it does not want to. Says whether it did.
+async fn steady(g: &mut Game) -> Result<bool, Halt> {
+    const TURNS: usize = 8;
+    let s = &g.state;
+    // A unicorn's horn cures it at once, most times.
+    let horn = |s: &State| {
+        let is = |i: &Item| i.kind == Kind::UNICORN_HORN && !i.cursed();
+        s.pack.find(is).and_then(|i| i.letter)
+    };
+    let gains = s.shifter().is_some() || horn(s).is_some();
+    if !s.in_branch(Branch::Planes) || !s.hero.is(Conditions::STUNNED) || !gains {
+        return Ok(false);
+    }
+    let set = g.copies(COPIES, "a steady head", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i / 4).await?;
+            for _ in 0..TURNS {
+                if !c.state.hero.is(Conditions::STUNNED) {
+                    return Ok(());
+                }
+                let near = beside(&c.state);
+                let keys = horn(&c.state).map(|l| format!(r"a{l}\e"));
+                match (i % 4, near) {
+                    (0 | 3, _) if let Some(keys) = keys => c.keys(keys).await?,
+                    (0, _) | (_, None) => c.play(Request::search(1)).await?,
+                    (1, Some(dir)) => push::strike(c, dir, 1).await?,
+                    // Any way is as good as another to one that sees double.
+                    (n, Some(_)) => c.keys(["h", "l", "j", "k"][(n + i / 4) % 4]).await?,
+                }
+            }
+            Err(Stop::Stuck("a steady head".to_owned()).into())
+        })
+    });
+    let judge = |t: &Tried<()>| match t.out {
+        Ok(()) if !t.died() => Verdict::Worth(i64::from(t.state.hero.hp) - 10 * t.state.foes_in(1).count() as i64),
+        _ => Verdict::Never,
+    };
+    let Some(best) = set.within(LONGEST).best(judge).await else {
+        return Ok(false);
+    };
+    let same = g.replay(best.log).await?;
+    tracing::info!(same, hp = g.state.hero.hp, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a steady head");
+    Ok(true)
 }
 
 impl State {
@@ -964,104 +1010,9 @@ fn unseen(level: &Level) -> Vec<Square> {
     if dark.is_empty() { mids } else { dark }
 }
 
-/// The next move of the leg it stands on.
-async fn leg(g: &mut Game) -> Result<(), Halt> {
-    match call::next(&g.state, None) {
-        Decision::Play(m) => venture(g, m).await,
-        Decision::Stuck(why) => Err(Stop::Stuck(why.text()).into()),
-    }
-}
-
-/// How a copy stood after a step: how good that is, and how much of its log leads there.
-#[derive(Clone, Copy, Debug)]
-pub struct Mark {
-    turn: i64,
-    worth: i64,
-    steps: usize,
-}
-
-impl State {
-    pub fn mark(&self, steps: usize) -> Mark {
-        let h = &self.hero;
-        let hp = 100 * i64::from(h.hp) / i64::from(h.hp_max.max(1));
-        let hurt = 5 * (70 - hp).max(0) + 10 * (45 - hp).max(0);
-        // What asks a question hides how it stands, and is no place to stop at.
-        let asked = self.view.prompt.is_some() || self.view.status.is_none();
-        let ill = h.is(Conditions::DEADLY) || h.polymorphed;
-        let worth = 300 * self.reached.len() as i64 + 3 * self.on_way() + self.grown() + 25 * self.kills.len() as i64
-            - hurt
-            - self.risk()
-            - if asked { 2000 } else { 0 }
-            - if ill { 400 } else { 0 };
-        Mark {
-            turn: h.turn,
-            worth,
-            steps,
-        }
-    }
-}
-
 /// A move of the other rulesets. Its type is written out, as one of them plays this very file.
 fn played(m: Move, g: &mut Game) -> BoxFuture<'_, Result<(), Halt>> {
     Box::pin(m.play(g))
-}
-
-/// Plays a move of a leg in copies, which see to themselves on the way, and goes on as the best of them stood at its best.
-async fn venture(g: &mut Game, m: Move) -> Result<(), Halt> {
-    /// Turns that a copy must have lived past the moment it is played up to, and those it goes on for at the most.
-    const LIVED: i64 = 25;
-    const TURNS: i64 = 300;
-    /// When a copy begins nothing more, so that it is back in time.
-    const LATE: Duration = Duration::from_secs(8);
-    let from = g.state.hero.turn;
-    let until = g.clock.now() + LATE;
-    let set = g.copies(COPIES, "a leg", move |i, c| {
-        Box::pin(async move {
-            c.copy = true;
-            shifted(c, i).await?;
-            c.marks.clear();
-            for n in 0..40 {
-                if c.state.hero.turn > from + TURNS || c.clock.now() > until {
-                    break;
-                }
-                let zaps = n < 4 && i % 3 == 1 && flee::zap(c, i / 3 + n).await?;
-                if zaps || flee::stand(c).await? || loot::dress(c).await? || loot::feed(c).await? {
-                    continue;
-                }
-                if c.state.hero.below(if i % 2 == 0 { 50 } else { 75 }) && !c.state.pressed(4) {
-                    mend(c, 90).await?;
-                }
-                let next = if n == 0 {
-                    m
-                } else {
-                    match call::next(&c.state, None) {
-                        Decision::Play(m) => m,
-                        Decision::Stuck(_) => break,
-                    }
-                };
-                let turn = c.state.hero.turn;
-                match played(next, c).await {
-                    // The fight it lost patience with goes on in another way, or somewhere else.
-                    Err(Halt::Stopped(_) | Halt::Refused(_)) if c.state.hero.turn > turn => {}
-                    went => went?,
-                }
-            }
-            Ok(())
-        })
-    });
-    let best_mark = move |t: &Tried<()>| {
-        let end = if t.died() { t.state.hero.turn - LIVED } else { i64::MAX };
-        let marks = t.marks.iter().filter(|k| k.turn <= end && k.turn > from);
-        marks.max_by_key(|k| (k.worth, k.turn)).copied()
-    };
-    let judge = |t: &Tried<()>| best_mark(t).map_or(Verdict::Never, |k| Verdict::Worth(k.worth));
-    let best = set.within(LONGEST).best(judge).await.ok_or(Stop::Fight)?;
-    let mark = best_mark(&best).ok_or(Stop::Fight)?;
-    let mut log = best.log;
-    log.truncate(mark.steps);
-    g.replay(log).await?;
-    tracing::info!(?m, copy = best.index, turns = g.state.hero.turn - from, mark.worth, text = %g.state.progress().summary, foes = %g.state.about(), "a leg");
-    Ok(())
 }
 
 /// Finds the Quest's portal, which shows to nobody until it is stepped on: each copy paces a part of the floor of its own, and the

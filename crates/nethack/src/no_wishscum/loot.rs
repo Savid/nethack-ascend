@@ -1113,7 +1113,8 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
         let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, but_one(i)))) else {
             // The lightest thing it wears that is enough stays behind. In Gehennom no other way leads on, and what it goes on in is
             // another body.
-            let below = s.in_gehennom() || most < SLIM;
+            // Nor does one through the Caveman's Quest: in plate mail he stood before a gap in the rock till he starved.
+            let below = s.in_gehennom() || most < SLIM || s.in_branch(Branch::Quest) && s.found.slow >= 3;
             let worn = |i: &&Item| {
                 let slot = i.kind.info().slot;
                 let small = most < SLIM && matches!(slot, Some(Slot::Gloves | Slot::Shield));
