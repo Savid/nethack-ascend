@@ -748,7 +748,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
             }
             zapped => zapped.map(|_| ()),
         };
-        let fell = matches!(done, Err(Halt::Refused(Refusal::Fishes))) || c.state.in_gehennom();
+        let fell = tower >= TOWERS && (matches!(done, Err(Halt::Refused(Refusal::Fishes))) || c.state.in_gehennom());
         // It may not rest there, as beside a monster: then it fights.
         let done = match done {
             _ if fell => Ok(()),
@@ -773,7 +773,6 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
         }
         // Up the stairs it rests, and comes back.
         let above = c.state.hero.place != place;
-        let fell = fell && tower >= TOWERS;
         if above && !fell && c.state.hero.place.branch == place.branch && c.state.hero.place.level + 1 == place.level {
             if let Err(Halt::Over(_)) = mend(c, 90).await {
                 died = Some(c.state.hero.turn);
@@ -1048,11 +1047,13 @@ async fn rush(c: &mut Game, castle: Castle, to: Square) -> Result<(), Halt> {
         let barred = s.view.messages.iter().any(|m| m.contains("is locked"))
             || s.level()
                 .is_some_and(|l| l.terrain(next) == Terrain::Door(Door::Locked));
-        let hidden = s.level().is_some_and(|l| l.terrain(next) == Terrain::SecretDoor);
+        // Beyond the throne room's hidden door lie the trap doors, which is no way to a tower.
+        let falls = GOALS[TOWERS..].iter().any(|d| castle.at(*d) == to);
+        let hidden = falls && s.level().is_some_and(|l| l.terrain(next) == Terrain::SecretDoor);
         if s.monster_at(next).is_some() {
             c.keys(format!("F{}", dir.key())).await?;
         } else if hidden {
-            // The throne room's door to the trap doors is one, and heroes ran against the wall there for minutes.
+            // Heroes ran against the wall there for minutes.
             c.play(Request::search(5)).await?;
         } else if barred {
             // Each blow at the lock takes a turn.

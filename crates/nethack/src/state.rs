@@ -197,6 +197,20 @@ impl State {
         if self.ruleset.finds_gear && self.view.messages.iter().any(|m| m.contains("a polymorph trap!")) {
             self.found.changes = Some(self.hero.at);
         }
+        // It learns of the curse when it is to swing something else: a Barbarian tried its pick-axe so for minutes.
+        if self
+            .view
+            .messages
+            .iter()
+            .any(|m| m.contains("your weapon is welded to your"))
+        {
+            let held = self.pack.wielded().map(|i| i.id);
+            self.pack.learn(|i| {
+                if Some(i.id) == held {
+                    i.bless = Bless::Cursed;
+                }
+            });
+        }
         const LASTS: [&str; 3] = ["burned into", "melted into", "engraved "];
         if (self.view.messages.iter()).any(|m| m.contains(" here") && LASTS.iter().any(|l| m.contains(l))) {
             self.found.scorched = Some((self.hero.place, self.hero.at));

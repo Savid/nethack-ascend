@@ -17,7 +17,7 @@ use crate::legs::{quest, stock};
 use crate::look;
 use crate::map::route::{Reach, Way, route};
 use crate::map::{Door, Terrain};
-use crate::moves::{clear_head, mend, rest, take_portal, take_stairs, walk_until};
+use crate::moves::{SLIM, clear_head, mend, rest, take_portal, take_stairs, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -438,7 +438,9 @@ impl State {
     /// Whether only one that flies comes to what it is after, as over the Healer's water, Lord Surtur's lava and the moat of the Wizard's
     /// third level.
     fn hangs_over(&self) -> bool {
-        let Some(to) = self.heads_for() else {
+        // So it is in Gehennom's mazes whose walls are lava: an Archeologist stood three squares from the stairs down for six minutes.
+        let down = || self.level()?.way(false).map(|w| w.at).filter(|_| self.in_gehennom());
+        let Some(to) = self.heads_for().or_else(down) else {
             return false;
         };
         let way = Way {
@@ -886,6 +888,8 @@ async fn pursue(
                 Err(Halt::Stopped(_) | Halt::Refused(_)) | Ok(()) => marks.push(mark(c, &dealt)),
                 Err(over) => return Err(over),
             },
+            // It came to a level its game has not made: the game goes first.
+            Err(Halt::Refused(_)) if c.strayed => break,
             Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
             Err(over) => return Err(over),
         }
@@ -1073,7 +1077,7 @@ async fn step(
         c.state.legs.quest.searched.push(to);
         return none;
     }
-    if n.is_multiple_of(4) && !c.state.pressed(3) && c.state.squeezes() && loot::slim(c).await? {
+    if n.is_multiple_of(4) && !c.state.pressed(3) && c.state.squeezes() && loot::slim(c, SLIM).await? {
         return none;
     }
     // The nemesis may sit in a part of his level that no way leads to, as Lord Surtur does behind his bridges. Who falls through a
