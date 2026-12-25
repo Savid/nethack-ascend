@@ -15,13 +15,14 @@ pub struct Overview {
 }
 
 /// What it says of a level, and what a row calls that.
-const NOTES: [(&str, &str); 6] = [
+const NOTES: [(&str, &str); 7] = [
     ("Oracle of Delphi", "oracle"),
     ("The castle", "castle"),
     ("Valley of the Dead", "valley"),
     ("Moloch's Sanctum", "msanctum"),
     ("Gateway to Moloch's Sanctum", "vibrating_square"),
     ("Given quest by", "questing"),
+    ("Summoned by", "summons"),
 ];
 
 const NAMES: [(&str, Branch); 9] = [
