@@ -1,6 +1,6 @@
-mono.woff2 and mono-bold.woff2 hold the letters of the README's picture, and win.svg and win-still.svg hold the same. They were put together
-for it under a name of their own, "T": most letters are of JetBrains Mono NL 2.304, and a few signs of DejaVu Sans Mono. The first of these
-licenses is for both files. The second asks to be kept with the signs of DejaVu.
+mono.woff2 and mono-bold.woff2 hold the letters of the README's picture, and win.svg, win-still.svg and the charts in rounds/charts hold the
+same. They were put together for it under a name of their own, "T": most letters are of JetBrains Mono NL 2.304, and a few signs of DejaVu
+Sans Mono. The first of these licenses is for both files. The second asks to be kept with the signs of DejaVu.
 
 ====================================================================================================
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)

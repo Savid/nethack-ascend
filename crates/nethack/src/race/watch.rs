@@ -80,6 +80,9 @@ pub struct Course {
     /// The most HP it could hold: Death's touch takes it for good, and a hero is hurt by what it had. And its highest XL.
     strongest: i32,
     highest: u8,
+    /// The most that the armor it wore was good for.
+    #[serde(default)]
+    clad: i64,
     pub trouble: Option<Trouble>,
     /// Whether other seats keep its hero too.
     #[serde(default)]
@@ -137,6 +140,7 @@ impl Course {
                 None => state.course.strongest.max(state.hero.hp_max),
                 Some(_) => state.course.strongest,
             },
+            clad: state.clad(),
             highest: state.course.highest.max(state.hero.xl),
             trouble: None,
             shared: false,
@@ -156,6 +160,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     if after.hero.form.is_none() {
         after.course.strongest = after.course.strongest.max(after.hero.hp_max);
     }
+    after.course.clad = after.course.clad.max(after.clad());
     after.course.highest = after.course.highest.max(after.hero.xl);
     let passed = after.hero.turn != before.hero.turn;
     if passed {
@@ -263,7 +268,7 @@ impl State {
         let hale = 2 * h.hp >= h.hp_max.max(self.course.strongest);
         let feeds = h.hunger < Hunger::Hungry || self.feeds();
         // One that lives on what a god feeds it starves once that god is angry.
-        let heard = !self.ruleset.finds_gear || !h.favor.angry;
+        let heard = !self.ruleset.finds_gear || !h.favor.angry && !h.lycanthrope;
         hale && heard
             && !self.drained()
             && feeds
@@ -345,6 +350,14 @@ impl State {
         }
         if self.drained() && !self.in_branch(Branch::Planes) {
             return Some(format!("drained to XL {} of {}", h.xl, self.course.highest));
+        }
+        // A nymph takes in a few turns what it took thousands to find.
+        const ROBBED: i64 = 5;
+        if self.ruleset.finds_gear && self.wardrobe() + ROBBED <= self.course.clad && !self.pack.items.is_empty() {
+            return Some("robbed of its armor".to_owned());
+        }
+        if self.ruleset.finds_gear && h.lycanthrope && self.found.begged > 0 && h.turn < self.found.begged + 50 {
+            return Some("bitten by a were, and no god cures it".to_owned());
         }
         // Its seat is at the invocation from another point in seconds. In 14 races no line ever went back up to wish. The Bell's
         // last ring holds for five turns more, and a line that could read again in them is given up all the same: it is rare,

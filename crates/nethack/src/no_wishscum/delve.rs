@@ -61,11 +61,14 @@ pub async fn through(g: &mut Game) -> Result<Ended, Halt> {
         })
     });
     let place = g.state.hero.place;
-    let judge = |t: &Tried<Ended>| match t.out {
-        Err(Halt::Refused(Refusal::Fishes)) if !t.state.hero.below(20) => Verdict::Take,
-        Ok(Ended::Through) => Verdict::Take,
-        Ok(Ended::Hard) => Verdict::Worth(1),
-        _ => Verdict::Never,
+    let judge = |t: &Tried<Ended>| {
+        tracing::debug!(copy = t.index, out = ?t.out, steps = t.log.len(), turn = t.state.hero.turn, hp = t.state.hero.hp, at = ?t.state.hero.at, said = ?t.state.view.messages.last(), about = %t.state.about(), "a delve");
+        match t.out {
+            Err(Halt::Refused(Refusal::Fishes)) if !t.state.hero.below(20) => Verdict::Take,
+            Ok(Ended::Through) => Verdict::Take,
+            Ok(Ended::Hard) => Verdict::Worth(1),
+            _ => Verdict::Never,
+        }
     };
     let Some(best) = set.within(LONGEST).best(judge).await else {
         return Ok(Ended::Not);
