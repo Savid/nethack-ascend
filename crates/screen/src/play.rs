@@ -1031,7 +1031,6 @@ mod tests {
                 .filter(|keys| "hjklyubnm".contains(&keys[..1]))
                 .collect()
         };
-        let _first = |reply: &Reply| reply.text.lines().next().unwrap().to_owned();
         let mut all = play(vec![
             at(2, 2, 400, "", None),
             at(3, 2, 401, "", None),
@@ -1135,11 +1134,6 @@ mod tests {
     }
 
     #[test]
-    fn frontier_skips_the_rock_beside_a_known_corridor() {
-        let _play = play(vec![map("", &["", "   @#####"], 2, 3)]);
-    }
-
-    #[test]
     fn game_over_prompt_is_shown_with_its_choices_and_ends_commands() {
         let mut play = play(vec![map(
             "Do you want your possessions identified? [ynq] (n)",
@@ -1226,7 +1220,7 @@ mod tests {
     }
 
     #[test]
-    fn a_monster_drawn_blank_on_remembered_ground_is_listed_named_and_named_beside_the_hero() {
+    fn a_monster_drawn_blank_on_remembered_ground_is_listed_and_named() {
         let floor = [" ------- ", " |..@..| ", " |.....| ", " ------- "];
         let ghost = [" ------- ", " |..@ .| ", " |.....| ", " ------- "];
         let mut play = play(vec![
@@ -1235,17 +1229,19 @@ mod tests {
             map("         ghost (Jay's ghost)", &ghost, 2, 4),
         ]);
         play.memory.ingest(&map("", &floor, 2, 4));
-        play.look();
+        let monsters = play.look().facts.monsters;
         assert_eq!(sent(&play), [";", "@l.", ":"]);
-        // The game refuses a search beside it; the rest names it.
-        let refused = "You already found a monster.  Use 'm' prefix to force another search.";
-        play.term.views.push(map(refused, &ghost, 2, 4));
-        play.rest(5, None);
+        let named: Vec<_> = monsters
+            .iter()
+            .map(|m| (m.name.as_deref(), m.x, m.y))
+            .collect();
+        assert_eq!(named, [(Some("Jay's ghost"), 5, 2)]);
         // A screen that blanks more remembered squares than monsters could, as after the map was forgotten,
         // shows none.
         let gone = [" ------- ", " |  @  | ", " |     | ", " ------- "];
         let mut forgot = Play::new(ScriptedTerm::new(vec![map("", &gone, 2, 4)]));
         forgot.memory.ingest(&map("", &floor, 2, 4));
+        assert_eq!(forgot.show().facts.monsters, []);
     }
 
     #[test]
@@ -1260,9 +1256,11 @@ mod tests {
             map("          can be many things (stone)", &stone, 2, 4),
         ]);
         play.memory.ingest(&map("", &floor, 2, 4));
-        play.look();
+        assert_eq!(play.look().facts.monsters, []);
         play.term.views.push(map("", &stone, 2, 4));
         play.go(Pos::new(2, 6), Ground::Dry, None, &SquareSet::new());
+        let last = play.last.as_ref().unwrap();
+        assert_eq!(last.route, [Pos::new(2, 5), Pos::new(2, 6)]);
     }
 
     #[test]
@@ -1399,6 +1397,7 @@ mod tests {
         ]);
         play.show();
         play.fight(b'l', 5, 4);
+        assert_eq!(attacks(&play), 1);
 
         // The pet stepping in where the jackal stood draws the same `d`, highlighted.
         let mut pet = fighting("You kill the jackal!", 'd', 12);
@@ -1412,7 +1411,8 @@ mod tests {
         play.show();
         let reply = play.fight(b'l', 5, 4);
         assert_eq!(reply.code, ExitCode::Failed);
-        play.fight(b'h', 5, 4);
+        let reply = play.fight(b'h', 5, 4);
+        assert_eq!(reply.code, ExitCode::Failed);
 
         let mut play = self::play(vec![fighting("", 'd', 4)]);
         play.show();
