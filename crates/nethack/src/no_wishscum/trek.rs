@@ -1,5 +1,5 @@
-//! From one level of Gehennom to the next with found gear alone. Each level is crossed in copies first: a hero that beats all that comes
-//! dies there, and one that is seen to be cut off goes another way.
+//! From one level to the next with found gear alone, in Gehennom and on the way down to the Castle with the Bell. Each level is crossed in
+//! copies first: a hero that beats all that comes dies there, and one that is seen to be cut off goes another way.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,7 +13,7 @@ use crate::guard::Refusal;
 use crate::legs::stock::{ashore, dig};
 use crate::look;
 use crate::map::route::{Reach, Way};
-use crate::map::{Level, Terrain};
+use crate::map::{Level, Terrain, Trap, TrapKind};
 use crate::moves::{beside, climb, mend};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -455,9 +455,15 @@ fn ways(s: &State, aim: Aim) -> Vec<Square> {
     match aim {
         Aim::At(at) => vec![at],
         Aim::Up => level.ups(),
-        Aim::Down => level
-            .way(false)
-            .map_or_else(|| level.places("down"), |way| vec![way.at]),
+        Aim::Down => {
+            let stairs = level.way(false).map(|w| w.at);
+            // It has been down here before, and the holes it dug then are still open.
+            let falls = |t: &&Trap| matches!(t.kind, TrapKind::Hole | TrapKind::TrapDoor);
+            let holes = level.traps.iter().filter(falls).map(|t| t.at);
+            let mut all: Vec<Square> = stairs.into_iter().chain(holes).collect();
+            all.sort_by_key(|q| (far(s, *q), q.cell()));
+            if all.is_empty() { level.places("down") } else { all }
+        }
     }
 }
 

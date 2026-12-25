@@ -1396,7 +1396,8 @@ pub async fn seek(
 /// 900 turns through a maze to its stairs, and was all but dead at them.
 pub async fn walk_to(g: &mut Game, to: i16) -> Result<(), Halt> {
     let last = |s: &State| s.dungeon.vibrating() == Some(s.hero.place);
-    if g.state.ruleset.finds_gear && g.state.in_branch(Branch::Gehennom) && !g.copy {
+    let treks = g.state.in_branch(Branch::Gehennom) || g.state.in_branch(Branch::Doom) && to > g.state.depth();
+    if g.state.ruleset.finds_gear && treks && !g.copy {
         return Box::pin(trek::to(g, to)).await;
     }
     while g.state.depth() != to {
