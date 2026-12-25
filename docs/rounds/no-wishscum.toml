@@ -165,8 +165,8 @@ name = "5489cba"
 date = 2026-12-25
 changed = """A line that stands at a wall goes back to an early save for what the wall asks for, on other dice and through other levels. \
 The minotaurs are written out of the world first, and candles that a flame lit are put out."""
-heroes = 28
-reached = [28, 22, 26, 20, 19, 16, 12, 8, 1, 0]
+heroes = 32
+reached = [32, 26, 30, 24, 23, 20, 16, 12, 2, 0]
 playing = true
 
 [[version]]
@@ -174,6 +174,8 @@ name = "9c86f67"
 date = 2026-12-25
 changed = """A hero swallows its Quest's nemesis whole as a purple worm, comes out of the Quest through the walls, and is through the Castle within \
 seconds on its way back down with the Bell. In the mazes below fewer stand still, and a line that begins again has dice of its own."""
+heroes = 16
+reached = [16, 12, 15, 10, 10, 7, 4, 3, 0, 0]
 playing = true
 
 [[version]]
@@ -182,6 +184,24 @@ date = 2026-12-25
 changed = """A tengu says where a scroll of teleportation takes it: a hero in that body leaps past the mazes, from Vlad's Tower to the Wizard's. \
 A copy that falls to another level plays no more, as what it saw there was written on the map of the level above. Whoever holds the Candelabrum \
 makes no trip back."""
+heroes = 9
+reached = [8, 6, 8, 6, 6, 5, 4, 4, 3, 0]
+playing = true
+
+[[version]]
+name = "2916626"
+date = 2026-12-25
+changed = """The ritual is tried by copies first, which tell what is cursed, and the hero lifts it. The Wizard is swallowed, and what he stole is taken \
+up again. Candles that burn are put out on the way, and the level of the Quest's portal is read in the game's own overview."""
+heroes = 9
+reached = [9, 5, 8, 5, 5, 4, 3, 2, 0, 0]
+playing = true
+
+[[version]]
+name = "d75a676"
+date = 2026-12-25
+changed = """Heroes write maps for the mazes of Gehennom, and copies read one on every level. With the Bell they are back in the Valley within a minute, \
+and copies swallow the Quest's nemesis wherever they meet him."""
 playing = true
 
 [[stretch]]
