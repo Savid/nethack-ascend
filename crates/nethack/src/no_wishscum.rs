@@ -451,7 +451,11 @@ pub async fn play(g: &mut Game) -> Result<(), Halt> {
         // Copies of the same moment die the same deaths: the game fights on by itself, and goes back to a save if it dies.
         if matches!(why, Stop::Fight) {
             let turn = g.state.hero.turn;
-            brawl::bout(g, turn as usize % 64, 8).await?;
+            match brawl::bout(g, turn as usize % 64, 8).await {
+                // Asked for again on the same turn it is refused again: a Samurai stood so for a quarter of an hour of her game.
+                Err(Halt::Refused(_)) => {}
+                fought => fought?,
+            }
             return if g.state.hero.turn > turn {
                 Ok(())
             } else {
