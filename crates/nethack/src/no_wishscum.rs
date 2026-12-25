@@ -96,6 +96,12 @@ pub struct Notes {
     /// How many rings it held when no copy could make the one it wants of them.
     #[serde(default)]
     pub forged: usize,
+    /// How many tools it could spare when no copy could make an instrument of them.
+    #[serde(default)]
+    pub tuned: usize,
+    /// The horn it has tried.
+    #[serde(default)]
+    pub blown: Option<u32>,
     /// It has zapped the wand of wishing.
     #[serde(default)]
     pub wished: bool,

@@ -416,7 +416,8 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             fought => fought,
         };
     }
-    if shape::forge(g).await?
+    if shape::tune(g).await?
+        || shape::forge(g).await?
         || shape::grow(g).await?
         || wand::wish(g).await?
         || past::on(g).await?

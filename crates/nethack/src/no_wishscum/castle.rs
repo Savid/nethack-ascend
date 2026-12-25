@@ -32,7 +32,7 @@ pub struct Bridge {
     /// The column it came to the level at.
     from: Option<u8>,
     /// It is broken down.
-    gone: bool,
+    pub gone: bool,
     /// It was seen let down.
     down: bool,
     /// The wands zapped at it in vain.
@@ -670,7 +670,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
                 died = Some(c.state.hero.turn);
                 break;
             }
-        } else if above || matches!(done, Err(Halt::Lost(_))) {
+        } else if above || matches!(done, Err(Halt::Lost(_) | Halt::Stopped(Stop::Lacks(_)))) {
             break;
         }
         let s = &c.state;
@@ -998,7 +998,7 @@ async fn make_room(g: &mut Game) -> Result<(), Halt> {
 async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
     let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
     let place = g.state.hero.at;
-    for _ in 0..4 {
+    for n in 0..4 {
         if fights {
             flee::stand(g).await?;
         }
@@ -1009,6 +1009,10 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
         g.keys(":").await?;
         let lies = g.state.here(" wand");
         if !lies && !g.state.here("chest") {
+            // What a lock is bashed in with breaks one chest in three to bits, and the wand with one of three of those.
+            if n > 0 {
+                return Err(Stop::Lacks("the wand of its chest".to_owned()).into());
+            }
             if !g.state.hero.is(Conditions::BLIND) {
                 g.state.found.bridge.empty.push(tower);
             }

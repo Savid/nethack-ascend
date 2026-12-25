@@ -36,8 +36,8 @@ pub const PLAYS: [Kind; 8] = [
 /// Whether an item plays a tune, as far as its look tells. A real hero blew an empty horn of plenty before the Castle till its time was up.
 pub fn plays(i: &Item) -> bool {
     let named = |w: &str| i.name.contains(w);
-    PLAYS.contains(&i.kind)
-        || ["horn", "flute", "harp", "bugle"].iter().any(|w| named(w)) && !named("unicorn") && !named("plenty")
+    let tuneful = ["horn", "flute", "harp", "bugle"].iter().any(|w| named(w)) && !named("unicorn") && !named("plenty");
+    i.kind != Kind::HORN_OF_PLENTY && (PLAYS.contains(&i.kind) || tuneful)
 }
 
 /// The kind a mark on the map stands for, as far as its look tells.
@@ -244,6 +244,8 @@ impl State {
             Class::Tool => match kind {
                 Kind::UNICORN_HORN | Kind::MAGIC_MARKER => 80,
                 Kind::BAG_OF_HOLDING | Kind::SACK | Kind::OILSKIN_SACK => 20,
+                // A wand of polymorph makes an instrument of any.
+                _ if info.weight <= 60 && pack.holds(Kind::WAN_POLYMORPH) && pack.find(plays).is_none() => 20,
                 _ => 0,
             },
             _ => 0,
