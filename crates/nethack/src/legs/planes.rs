@@ -624,18 +624,29 @@ async fn water(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             Err(halt) => return Err(halt),
         }
     }
+    let finds = g.state.ruleset.finds_gear;
+    // Where the last copy that saw it did.
+    let seen = |s: &State| {
+        let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
+        shared.of(s).and_then(|squares| squares.first().copied())
+    };
+    to = seen(&g.state).filter(|_| finds).unwrap_or(to);
     drink_healing(g).await?;
     while g.state.depth() == WATER {
         let at = g.state.hero.at;
         // It drifts out of sight, and is seen again from inside its bubble: the plane's one trap, whether or not she knows its kind.
         if let Some(near) = g.state.shown('^').first().copied() {
             to = near;
+            if finds && let Some(squares) = t.bare.lock().unwrap_or_else(PoisonError::into_inner).of(&g.state) {
+                *squares = BTreeSet::from([near]);
+            }
         } else if at.dist(to) <= 1 {
             // The hero looks here and there for it.
             looked += t.index + 1;
             to = Square::new(across + (looked * 11 % 28) as u8, 2 + (looked * 7 % 18) as u8);
         }
-        t.mark(g, at.dist(to).into()).await?;
+        let left = u32::from(at.dist(to));
+        t.mark(g, if finds { 5 * left } else { left }).await?;
         // With its head spinning it can read no scroll for an amulet that is stuck.
         let stuck = |i: &Item| i.on() && i.cursed() && i.kind.class() == Class::Amulet;
         let waits = dulled(&g.state) && g.state.pack.items.iter().any(stuck);

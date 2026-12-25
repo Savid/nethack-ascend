@@ -549,6 +549,9 @@ pub async fn swim(g: &mut Game, to: Square, held: u16) -> Result<(), Halt> {
         let (dx, dy) = (i32::from(sq.x.abs_diff(to.x)), i32::from(sq.y.abs_diff(to.y)));
         dx * dx + dy * dy
     });
+    if !breathes && let Some(dir) = hop(&g.state, to) {
+        return g.keys(format!("m{}", dir.key())).await;
+    }
     let (dir, sq) = ways[usize::from(held / 2) % ways.len()];
     if g.state.monster_at(sq).is_some_and(|m| m.hostile()) {
         return strike(g, dir, 2).await;
@@ -572,6 +575,31 @@ pub async fn swim(g: &mut Game, to: Square, held: u16) -> Result<(), Halt> {
         format!("m{dir}")
     })
     .await
+}
+
+/// The way of a leap over one square of water to the next bubble. On the Plane of Water whoever goes under crawls out unhurt onto any dry
+/// square beside (`trap.c` `drown`), and one in a few is on the far side.
+fn hop(s: &State, to: Square) -> Option<Dir> {
+    let level = s.level().filter(|_| s.ruleset.finds_gear)?;
+    let at = s.hero.at;
+    let dry = |q: Square| level.terrain(q) == Terrain::Air && s.monster_at(q).is_none();
+    let wet = |q: Square| matches!(level.terrain(q), Terrain::Water | Terrain::WaterWall) && s.monster_at(q).is_none();
+    let near = at.around().filter(|(_, q)| dry(*q)).map(|(_, q)| q.dist(to)).min();
+    // What a wait or a step would do as well is no leap.
+    let least = near.map_or(at.dist(to), |n| n.min(at.dist(to)));
+    let odds = |q: Square| {
+        let (all, far) = q
+            .around()
+            .filter(|(_, r)| *r == at || dry(*r))
+            .fold((0, 0), |(all, far), (_, r)| {
+                (all + 1, far + i32::from(r != at && r.dist(to) < least))
+            });
+        (far > 0).then(|| 100 * far / all)
+    };
+    let ways = at.around().filter(|(_, q)| wet(*q));
+    ways.filter_map(|(dir, q)| Some((odds(q)?, dir)))
+        .max_by_key(|(odds, _)| *odds)
+        .map(|(_, dir)| dir)
 }
 
 /// One move toward a thief or what he let fall.
