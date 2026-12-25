@@ -1,12 +1,18 @@
 # The rounds of any%. After a change here, run scripts/rounds: it draws the charts and writes the pages.
 #
-# A round is here from before its first game, with date, short (at most 28 letters, for the chart), tried and old. The rest comes once it's known:
-# new, replays (old and new, for each saved moment), fresh and seconds (old and new), kept ("yes", "no" or "as an exception") and notes.
-# A round that was given up early has kept = "no" and leaves out what was never played.
+# A round is here from before its first game, with date, short (at most 28 letters, for the chart: where heroes got stuck, in words for somebody
+# who has never played NetHack), tried and old. The rest comes once it's known: new, replays (old and new, for each saved moment), fresh (games won
+# of all, old and new), two_minutes and one_minute (how many of the same games were won within that time), seconds (the average win, old and new),
+# kept ("yes" or "no", and why after a comma if that needs a word) and notes. A round that was given up early has kept = "no" and leaves out what
+# was never played.
 
 title = "any%"
-says = """The hero may try anything, in thousands of copies of the game, and wishes for the best gear there is. Nearly every hero wins, so each \
-round looks for a rare place where some get stuck, and frees them."""
+says = """The hero may try everything in thousands of copies of the game, and goes on as the copy that did best. Nearly every hero wins that way, \
+so each round looks for a place where a few got stuck, and gets them out. That a fix works is tested at that very place. The whole games below show \
+that nothing else got worse."""
+# The chart counts the games that were won within this time: "two minutes" or "one minute".
+limit = "two minutes"
+goal = "The goal is 1,000 games without a red square, and then the same within one minute."
 notes = """
 ## How a round goes
 
@@ -15,7 +21,8 @@ notes = """
    (`scripts/play-on`).
 3. Both versions play fresh games with random heroes, to see that the fix does no harm. Wins may not get 5% slower on average.
 
-A round has its line here from before its first game, and keeps it if it comes to nothing. Times are the average of the games won, on 4 CPUs.
+A round has its line here from before its first game, and keeps it if it comes to nothing. Times are the average of the games won, on 4 CPUs, from
+the start of the program to its end. Between two rounds other things change too, so a round need not start from where the last one ended.
 
 Before the first round, 528 recorded games of many older versions were searched for two places where heroes got stuck. The magic portal out of
 the Quest failed in 10 of them. In 32 there was no way to the Quest's leader, and 7 of those were lost.
@@ -23,12 +30,14 @@ the Quest failed in 10 of them. In 32 there was no way to the Quest's leader, an
 
 [[round]]
 date = 2026-12-24
-short = "write where nothing lies"
-tried = "A hero at a fountain steps aside to write only where nothing lies. A trap under it made all copies play the same dice."
+short = "stuck at a fountain"
+tried = "When a hero stood on a trap beside a fountain, every copy of the game rolled the same dice, so trying again was no use. Now the hero steps to a bare spot first."
 old = "f3814ff"
 new = "f3814ff and the fix"
 replays = [["3/20", "19/20"]]
 fresh = ["256/260", "260/260"]
+two_minutes = ["254/260", "260/260"]
+one_minute = ["252/260", "256/260"]
 seconds = [24.0, 22.5]
 kept = "yes"
 notes = """
@@ -43,14 +52,16 @@ the fresh games only show that it does no harm.
 
 [[round]]
 date = 2026-12-24
-short = "step into the water's portal"
-tried = "A hero who breathes no water steps into the portal of the Plane of Water without being asked. She stood beside it and never said yes."
+short = "stuck at the last portal"
+tried = "The last level but one is under water, and the game asks heroes who can't breathe there whether to step into its portal. Some never said yes. Now they step in."
 old = "e45764e"
 new = "e45764e and the fix"
 replays = [["7/20", "17/20"], ["4/20", "20/20"]]
 fresh = ["258/260", "259/260"]
+two_minutes = ["258/260", "259/260"]
+one_minute = ["257/260", "258/260"]
 seconds = [21.2, 22.4]
-kept = "as an exception"
+kept = "yes, though wins got slower than allowed"
 notes = """
 **The fix missed the limit on time and went in as an exception.** Wins may not get 5% slower on average, which was set before the games, and
 they got 5.4% slower: a difference that chance alone makes about once in 30. It was let in because the replays are clear.
@@ -67,13 +78,15 @@ wins were slower is not known: the changed line is used on that plane alone.
 
 [[round]]
 date = 2026-12-25
-short = "supplies that run out"
-tried = """Heroes no longer run out of what they can't do without: they walk again to a fountain they once found no way to, don't type over the \
-name of the potions their wishes come from, don't mistake potions out of their bag for others, and wish for more scrolls of teleportation."""
+short = "running out of supplies"
+tried = """Some heroes ran out of things they can't do without. They gave up on a fountain too soon, lost track of their own potions, or had too few \
+scrolls to teleport with. All of that is fixed."""
 old = "0.10.0"
 new = "0.10.0 and the fixes"
 replays = [["1/20", "20/20"], ["9/20", "20/20"], ["0/20", "20/20"]]
 fresh = ["258/260", "259/260"]
+two_minutes = ["256/260", "259/260"]
+one_minute = ["256/260", "257/260"]
 seconds = [21.4, 20.5]
 kept = "yes"
 notes = """
@@ -92,7 +105,8 @@ The replays are of the first and the third, from the very games in which the fau
 often they came up. The first try at the bag won 16 of 20 from the second moment. It covered up the fault, and was taken out again.
 
 The third moment is of the one fresh game that the new version lost: her potions were diluted, which the fix did not see yet. It does now. That,
-and a smaller change to how fountains are counted, came after the fresh games. With them all of 39 more games were won.
+and a smaller change to how fountains are counted, came after the fresh games. With them all of 39 more games were won, and all of 26 with a
+build just before that. Of 24 games of 0.10.0, played while looking for causes, 23 were won.
 
 Wins were no slower: the difference of 0.9 s is one that chance makes easily. The slowest win took 208 s with the old version, and 74 s with
 the new one.
@@ -100,7 +114,7 @@ the new one.
 
 [[round]]
 date = 2026-12-25
-short = "holes, candles, lost potions"
-tried = """Heroes take a hole or a trap door for a way down, know their candles again once others join them, and go back to a save that still \
-has the potions they climb by when a curse has cost them those."""
+short = "lost supplies, missed ways"
+tried = """Some heroes left their potions behind after a blow, or fell into water and spoiled them, and then went on without. Others overlooked a hole \
+as a way down, or didn't recognise their own candles. All of that is fixed."""
 old = "0.10.0 and the fixes of round 3"
