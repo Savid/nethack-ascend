@@ -322,6 +322,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     let deep = g.state.in_branch(Branch::Doom) && g.state.hero.place.level >= WAITS;
     let sinks = deep
         && !g.state.at_castle()
+        && !g.state.jumps()
         && !g.state.hero.polymorphed
         && !g.state.view.engulfed
         && g.state.onward() == On::Dig;

@@ -11,7 +11,7 @@ use crate::data::role::Role;
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Dir, Place, Spot, Square};
 use crate::guard::Refusal;
-use crate::kit::XL;
+use crate::kit::{Goal, XL};
 use crate::legs::{quest, stock};
 use crate::look;
 use crate::map::route::{Reach, Way, route};
@@ -75,12 +75,23 @@ impl State {
         self.found.quits && self.shifter().is_none()
     }
 
+    /// Whether it is on its way out: with the Bell, or since the Quest is not its errand yet, or no more. One that stepped into the
+    /// portal by chance at level 10 stood on the first level for 19 minutes.
+    fn homeward(&self) -> bool {
+        let errand = self.quests() && self.reached.contains(&Goal::Xl);
+        self.pack.holds(BELL) || !errand && !self.reached.contains(&Goal::Bell)
+    }
+
+    fn is_out(&self) -> bool {
+        self.homeward() && !self.in_branch(Branch::Quest)
+    }
+
     fn aim(&self) -> Option<Aim> {
         let level = self.level()?;
         let place = self.hero.place;
         let home = place.level == 1;
         let may = |thing: &str| self.soonest(self.may(thing));
-        if self.pack.holds(BELL) || self.quits() {
+        if self.homeward() {
             let up = self.soonest(level.ups()).or_else(|| may("up"));
             return Some(match up {
                 _ if home => Aim::Portal(self.portal_here().or_else(|| self.soonest(level.places("portal")))),
@@ -166,12 +177,12 @@ impl State {
     fn stage(&self, deepest: u8, base: i64) -> i64 {
         const LEVEL: i64 = 4000;
         const FLED: i64 = 150;
-        let bell = self.pack.holds(BELL);
+        let leaves = self.homeward();
         let level = i64::from(self.hero.place.level);
         if !self.in_branch(Branch::Quest) {
-            return if bell { 20 * LEVEL } else { base - 2 * FLED };
+            return if leaves { 20 * LEVEL } else { base - 2 * FLED };
         }
-        if !bell && self.hero.place.level < deepest {
+        if !leaves && self.hero.place.level < deepest {
             // The nemesis is followed to where he heals.
             let his = self.sees(self.hero.role.info().nemesis, 9);
             return if his { base + FLED } else { base - FLED };
@@ -208,7 +219,7 @@ impl State {
             Some(Aim::Portal(to)) => 3000 - 10 * to.map_or(100, off),
             None => 0,
         };
-        stage + LEVEL * if bell { 19 - level } else { level }
+        stage + LEVEL * if leaves { 19 - level } else { level }
     }
 
     /// Whether it can dig down where it is.
@@ -398,7 +409,8 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
             return Verdict::Never;
         };
         // One that is through in good health is not bettered by much.
-        let left = t.out.as_ref().is_ok_and(|o| o.0 != Left::Nothing) || t.state.pack.holds(BELL) && !held;
+        let left =
+            t.out.as_ref().is_ok_and(|o| o.0 != Left::Nothing) || t.state.pack.holds(BELL) && !held || t.state.is_out();
         let sound = steps == t.log.len() && t.state.ails() <= ails + 60 && !t.state.hero.below(READY);
         if left && sound {
             Verdict::Take
@@ -508,6 +520,10 @@ async fn pursue(c: &mut Game, i: usize, until: Duration, base: i64, marks: &mut 
             worth: c.state.fares_on(begun.level, base) - lost(&first, &c.state),
             steps: c.log().len(),
         });
+        // It is through, and would step into the portal again.
+        if c.state.is_out() {
+            break;
+        }
         match stepped {
             Ok(Left::Nothing) => {}
             Ok(left) => return Ok(left),
@@ -617,7 +633,7 @@ async fn step(
         return take_portal(c).await.map(|()| Left::Nothing);
     }
     // Back from where it fled to.
-    if c.state.hero.place.level < begun.level && !c.state.pack.holds(BELL) {
+    if c.state.hero.place.level < begun.level && !c.state.homeward() {
         if mind.falls && c.state.digs_here() {
             stock::dig(c).await?;
             return none;
@@ -811,7 +827,7 @@ async fn holds(c: &mut Game) -> Result<bool, Halt> {
     let (Some(up), Some(level)) = (s.level().and_then(|l| l.up()), s.level()) else {
         return Ok(false);
     };
-    if s.hero.place.level < 2 || !s.in_branch(Branch::Quest) || crowd == 0 || s.pack.holds(BELL) {
+    if s.hero.place.level < 2 || !s.in_branch(Branch::Quest) || crowd == 0 || s.homeward() {
         return Ok(false);
     }
     if s.hero.at == up {
