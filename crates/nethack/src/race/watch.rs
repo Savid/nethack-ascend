@@ -369,7 +369,9 @@ impl State {
         self.past_saving().or_else(|| {
             let why = match self.course.beaten {
                 BEATEN.. => "every copy of its fights dies",
-                _ if self.course.vain >= VAIN && !self.at_special("astral") => "every copy of its way dies",
+                _ if self.course.vain >= VAIN && !self.at_special("astral") && !self.ruleset.finds_gear => {
+                    "every copy of its way dies"
+                }
                 _ if self.eluded() => "the relic it hunts is out of its reach",
                 _ => return None,
             };

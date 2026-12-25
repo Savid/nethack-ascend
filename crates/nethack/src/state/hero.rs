@@ -359,9 +359,14 @@ impl Hero {
         self.deeds.contains(&d)
     }
 
-    /// Whether HP is below `part` hundredths of its most. Those of a body it chose are there to be lost: its own come after them.
+    /// Whether the HP shown are those of a jabberwock, which are there to be lost: its own come after them. Another body it leaves in time.
+    pub fn spends_body(&self) -> bool {
+        self.form == Some(Form::Jabberwock)
+    }
+
+    /// Whether HP is below `part` hundredths of its most.
     pub fn below(&self, part: i32) -> bool {
-        self.form.is_none() && self.hp * 100 < self.hp_max * part
+        !self.spends_body() && self.hp * 100 < self.hp_max * part
     }
 
     pub fn is(&self, any: Conditions) -> bool {

@@ -265,7 +265,7 @@ pub async fn strike(g: &mut Game, direction: Dir, count: u8) -> Result<(), Halt>
     }
     // The reader strikes no blow at or under the HP it is to stop at.
     let third = g.state.hero.hp_max / 3;
-    let hp = if g.state.hero.hp > third && g.state.hero.form.is_none() {
+    let hp = if g.state.hero.hp > third && !g.state.hero.spends_body() {
         third
     } else {
         0

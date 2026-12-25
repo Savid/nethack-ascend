@@ -43,7 +43,7 @@ impl State {
     /// The HP under which the hero heals or leaves before it does anything else. The potions left in Gehennom must last to
     /// the Sanctum; with the Amulet there is nothing to save them for.
     pub fn low(&self) -> i32 {
-        if self.hero.form.is_some() {
+        if self.hero.spends_body() {
             return 0;
         }
         let thrifty = self.in_gehennom() && !self.pack.relics().amulet;
