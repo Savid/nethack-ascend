@@ -9,7 +9,7 @@ Copies again, but the hero may not fish for wishes, and has to live off what the
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
-<img src="charts/no-wishscum-light.svg" width="100%" alt="Furthest yet: the Bell. No hero has won yet. Version 002aef9, 23 heroes, and how many got how far: hero level 10 17, hero level 14 7, 20 floors down 3. Version 58dcb46, 11 heroes, and how many got how far: hero level 10 7, hero level 14 4, 20 floors down 2, past Medusa 1, at the Castle 1. Version 1265130, 22 heroes, and how many got how far: hero level 10 16, hero level 14 10, 20 floors down 6, past Medusa 1. Version fb39376, 17 heroes, and how many got how far: hero level 10 15, hero level 14 7, 20 floors down 9, past Medusa 5, at the Castle 5, wand of wishing 3. Version 4351305, 7 heroes, and how many got how far: hero level 10 7, hero level 14 3, 20 floors down 3, past Medusa 1, at the Castle 1, wand of wishing 1. Version 00e1d17, 6 heroes, and how many got how far: hero level 10 4, hero level 14 2, 20 floors down 3, past Medusa 2, at the Castle 1, wand of wishing 1. Version e22b359, 22 heroes, and how many got how far: hero level 10 22, hero level 14 10, 20 floors down 19, past Medusa 6, at the Castle 6, wand of wishing 1, the Bell 1. Version 7e81b22, 20 heroes, and how many got how far: hero level 10 17, hero level 14 13, 20 floors down 17, past Medusa 10, at the Castle 10, wand of wishing 4, the Bell 2.">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="Furthest yet: the Bell. No hero has won yet. Version 002aef9, 23 heroes, and how many got how far: hero level 10 17, hero level 14 7, 20 floors down 3. Version 58dcb46, 11 heroes, and how many got how far: hero level 10 7, hero level 14 4, 20 floors down 2, past Medusa 1, at the Castle 1. Version 1265130, 22 heroes, and how many got how far: hero level 10 16, hero level 14 10, 20 floors down 6, past Medusa 1. Version fb39376, 17 heroes, and how many got how far: hero level 10 15, hero level 14 7, 20 floors down 9, past Medusa 5, at the Castle 5, wand of wishing 3. Version 4351305, 7 heroes, and how many got how far: hero level 10 7, hero level 14 3, 20 floors down 3, past Medusa 1, at the Castle 1, wand of wishing 1. Version 00e1d17, 6 heroes, and how many got how far: hero level 10 4, hero level 14 2, 20 floors down 3, past Medusa 2, at the Castle 1, wand of wishing 1. Version e22b359, 22 heroes, and how many got how far: hero level 10 22, hero level 14 10, 20 floors down 19, past Medusa 6, at the Castle 6, wand of wishing 1, the Bell 1. Version 7e81b22, 24 heroes, and how many got how far: hero level 10 21, hero level 14 16, 20 floors down 20, past Medusa 12, at the Castle 11, wand of wishing 4, the Bell 3. Version e5e9618, 11 heroes, and how many got how far: hero level 10 11, hero level 14 3, 20 floors down 11, past Medusa 8, at the Castle 8, wand of wishing 1. Version 699a4b5, 12 heroes, and how many got how far: hero level 10 12, hero level 14 7, 20 floors down 11, past Medusa 5, at the Castle 5, wand of wishing 3, the Bell 1.">
 </picture>
 
 ## The versions
@@ -24,7 +24,8 @@ Copies again, but the hero may not fish for wishes, and has to live off what the
 | [00e1d17](https://github.com/Savid/nethack-ascend/commit/00e1d17) | The level drawn as the game Rogue is read right. A full pack makes room. | One was the first in the Valley. The rules sent it back for the Quest, which cannot be reached from there. |
 | [e22b359](https://github.com/Savid/nethack-ascend/commit/e22b359) | A hero goes on past the Castle at any level, leaves a Quest without an errand in it, and prays when turning to stone. | Fights on the way from 15 to 20 floors down, at level 10 to 13. One had the first Bell of a whole game. |
 | [7e81b22](https://github.com/Savid/nethack-ascend/commit/7e81b22) | After the wand a hero jumps back up for the Bell, with a ring of polymorph control made of a junk ring. Heroes go past Medusa from level 10, and run no more up and down one staircase. | Standing still, mostly at the Castle. A Knight took the wand, went back up and had the Bell, the first to do so. |
-| [e5e9618](https://github.com/Savid/nethack-ascend/commit/e5e9618) | A hero with a pick-axe and something to open the Castle goes straight down from the 12th floor. A Wizard breaks the bridge by a spell. Ten more classes know their way through the Quest, and nobody stands still over a credit card. | playing now |
+| [e5e9618](https://github.com/Savid/nethack-ascend/commit/e5e9618) | A hero with a pick-axe and something to open the Castle goes straight down from the 12th floor. A Wizard breaks the bridge by a spell. Ten more classes know their way through the Quest, and nobody stands still over a credit card. | The Castle. Who broke its bridge stood before the gate. |
+| [699a4b5](https://github.com/Savid/nethack-ascend/commit/699a4b5) | A hero with a bag in its pack stays on the Castle's chest to open it, where it used to step off each time. One with a wand of polymorph makes an instrument for the drawbridge out of spare tools. After the ritual heroes know a way to the Amulet. | Hunger, above Medusa and at the Castle, and the mazes of Gehennom. |
 
 <details>
 <summary><b>All numbers</b></summary>
@@ -38,30 +39,31 @@ Copies again, but the hero may not fish for wishes, and has to live off what the
 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) | 2026-12-25 | 7 | 7 | 3 | 3 | 1 | 1 | 1 | 0 | 0 |
 | [00e1d17](https://github.com/Savid/nethack-ascend/commit/00e1d17) | 2026-12-25 | 6 | 4 | 2 | 3 | 2 | 1 | 1 | 0 | 0 |
 | [e22b359](https://github.com/Savid/nethack-ascend/commit/e22b359) | 2026-12-25 | 22 | 22 | 10 | 19 | 6 | 6 | 1 | 1 | 0 |
-| [7e81b22](https://github.com/Savid/nethack-ascend/commit/7e81b22) | 2026-12-25 | 20 | 17 | 13 | 17 | 10 | 10 | 4 | 2 | 0 |
-| [e5e9618](https://github.com/Savid/nethack-ascend/commit/e5e9618) | 2026-12-25 | playing now |  |  |  |  |  |  |  |  |
+| [7e81b22](https://github.com/Savid/nethack-ascend/commit/7e81b22) | 2026-12-25 | 24 | 21 | 16 | 20 | 12 | 11 | 4 | 3 | 0 |
+| [e5e9618](https://github.com/Savid/nethack-ascend/commit/e5e9618) | 2026-12-25 | 11 | 11 | 3 | 11 | 8 | 8 | 1 | 0 | 0 |
+| [699a4b5](https://github.com/Savid/nethack-ascend/commit/699a4b5) | 2026-12-25 | 12 | 12 | 7 | 11 | 5 | 5 | 3 | 1 | 0 |
 
 </details>
 
 ## Practice, from starts set up by hand
 
-The later stretches are tried first with heroes that were put near them, at level 14 and with good gear. This says that a way works, not how often a hero from the first turn will get through.
+The later stretches are tried first with heroes that were put near them, at level 14 and with good gear. One that dies goes on from a save, as in the whole games. This says that a way works, not how often a hero from the first turn will get through.
 
 <picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-by-hand-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-by-hand-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-by-hand-dark.svg">
-<img src="charts/no-wishscum-by-hand-light.svg" width="100%" alt="Starts set up by hand. From Medusa&#x27;s level to the Castle&#x27;s wand: 1 of 23 before, 16 of 24 now. The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian: 0 of 3 before, 12 of 12 now. From the wand through the Valley: 1 of 8 before, 7 of 8 now. The Book of the Dead: 0 of 10 before, 5 of 7 now. The ritual: 0 of 10 before, 9 of 9 now. The Quest and back out with the Bell, as one of the ten other classes with the wand&#x27;s wishes: 7 of 22 before, 14 of 30 now.">
+<img src="charts/no-wishscum-by-hand-light.svg" width="100%" alt="Starts set up by hand. From Medusa&#x27;s level to the Castle&#x27;s wand: 1 of 24 before, 16 of 24 now. The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian: 0 of 3 before, 9 of 14 now. From the wand through the Valley: 2 of 8 before, 7 of 8 now. The Book of the Dead: 0 of 10 before, 5 of 7 now. The ritual: 0 of 10 before, 9 of 9 now. From the ritual to the Amulet of Yendor: 0 of 8 before, 4 of 8 now.">
 </picture>
 
 | Stretch | Before | Now | In version |
 | --- | --- | --- | --- |
-| From Medusa's level to the Castle's wand | 1 of 23 | 16 of 24 | [00e1d17](https://github.com/Savid/nethack-ascend/commit/00e1d17) |
-| The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian | 0 of 3 | 12 of 12 | [7e81b22](https://github.com/Savid/nethack-ascend/commit/7e81b22) |
-| From the wand through the Valley | 1 of 8 | 7 of 8 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
+| From Medusa's level to the Castle's wand | 1 of 24 | 16 of 24 | [00e1d17](https://github.com/Savid/nethack-ascend/commit/00e1d17) |
+| The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian | 0 of 3 | 9 of 14 | [5b1402b](https://github.com/Savid/nethack-ascend/commit/5b1402b) |
+| From the wand through the Valley | 2 of 8 | 7 of 8 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
 | The Book of the Dead | 0 of 10 | 5 of 7 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
 | The ritual | 0 of 10 | 9 of 9 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
-| The Quest and back out with the Bell, as one of the ten other classes with the wand's wishes | 7 of 22 | 14 of 30 | [e5e9618](https://github.com/Savid/nethack-ascend/commit/e5e9618) |
+| From the ritual to the Amulet of Yendor | 0 of 8 | 4 of 8 | [699a4b5](https://github.com/Savid/nethack-ascend/commit/699a4b5) |
 
 ## How a version is judged
 
@@ -72,5 +74,7 @@ game ends sooner if it gets no further for 10. The next version is made from wha
 
 [58dcb46](https://github.com/Savid/nethack-ascend/commit/58dcb46) was no clear step on from [002aef9](https://github.com/Savid/nethack-ascend/commit/002aef9), though in replays from saved moments heroes lasted twice as long. With [1265130](https://github.com/Savid/nethack-ascend/commit/1265130) they wore much better
 armor: the middle armor class at the furthest point went from 7 to 0, and lower is better. Hunger still ended lives in most games.
+
+In practice the ten classes that go for the Castle's wand first brought the Bell back in 17 of 30 tries with [5b1402b](https://github.com/Savid/nethack-ascend/commit/5b1402b), with a wand of polymorph in the pack.
 
 Tried and dropped: asking for more health and better armor before each depth. Heroes only fell behind, as they grow by what they meet.

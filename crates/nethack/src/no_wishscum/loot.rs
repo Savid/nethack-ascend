@@ -7,12 +7,13 @@ use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Square};
 use crate::guard::kept;
+use crate::kit::Goal;
 use crate::map::Terrain;
 use crate::map::route::Reach;
 use crate::moves::{SLIM, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::{Item, State, Worn};
+use crate::state::{Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 /// How far it goes for a thing.
@@ -32,6 +33,11 @@ pub const PLAYS: [Kind; 8] = [
     Kind::MAGIC_HARP,
     Kind::BUGLE,
 ];
+
+/// Whether it is one of the soldiers that may have a bugle.
+pub fn officer(species: Species) -> bool {
+    [Species::SERGEANT, Species::LIEUTENANT, Species::CAPTAIN].contains(&species)
+}
 
 /// Whether an item plays a tune, as far as its look tells. A real hero blew an empty horn of plenty before the Castle till its time was up.
 pub fn plays(i: &Item) -> bool {
@@ -225,7 +231,12 @@ impl State {
             }
             Class::Food => {
                 let light = info.weight <= 20 && !matches!(kind, Kind::EGG | Kind::TIN | Kind::CORPSE);
-                if light && self.hero.load == Load::Free { 10 } else { 0 }
+                match self.larder() {
+                    // Whoever has nothing to eat takes a ration however much it carries.
+                    ..2 if light && self.hero.load <= Load::Burdened => 50,
+                    _ if light && self.hero.load == Load::Free => 10,
+                    _ => 0,
+                }
             }
             Class::Tool if kind.digs() => {
                 if pack.all().any(|i| i.kind.digs()) {
@@ -271,11 +282,58 @@ impl State {
         self.pack.items.iter().filter(food).min_by_key(|i| i.kind.info().weight)
     }
 
+    /// How many meals it carries that keep.
+    fn larder(&self) -> u32 {
+        let light = |i: &Item| {
+            let odd = matches!(i.kind, Kind::CORPSE | Kind::TIN | Kind::EGG);
+            i.kind.class() == Class::Food && !odd && !i.name.contains("unpaid")
+        };
+        self.pack.sum(light)
+    }
+
+    /// Where one fell that may have carried something. Its corpse lies on top of that, and the map shows no more: heroes walked past two in
+    /// three of the bugles that officers dropped, past the pick-axes of dwarves, and starved beside dead soldiers, half of whom have rations
+    /// (`makemon.c` `m_initinv`).
+    pub fn fallen(&self) -> Option<Square> {
+        /// How far it goes for less than a bugle.
+        const NEAR: u32 = 10;
+        let done = self.reached.contains(&Goal::Wand) || self.found.bridge.gone || self.at_castle();
+        if done && self.larder() > 0 {
+            return None;
+        }
+        let level = self.level()?;
+        let new = |at: &Square| {
+            let cell = at.cell() as u16;
+            !self.found.left.contains(&cell) && !self.found.dropped.contains(&cell) && !level.shop(*at)
+        };
+        const PEOPLES: [&str; 5] = ["M2_HUMAN", "M2_DWARF", "M2_ELF", "M2_GNOME", "M2_ORC"];
+        let carries = |s: Species| !s.is("M2_UNDEAD") && PEOPLES.iter().any(|p| s.is(p));
+        let silent = self.pack.find(plays).is_none();
+        let ways = Reach::new(level, self.hero.at, &self.way(&self.boulders()));
+        let here = self
+            .kills
+            .iter()
+            .filter(|k| k.at.place == self.hero.place && new(&k.at.at));
+        let near = here.filter_map(|k| {
+            let far = match k.species {
+                s if silent && officer(s) => FAR,
+                s if carries(s) => NEAR,
+                _ => return None,
+            };
+            let cost = ways.cost(k.at.at).filter(|c| *c <= far)?;
+            Some((cost, k.at.at))
+        });
+        near.min().map(|(_, at)| at)
+    }
+
     /// The nearest thing worth going for.
     fn worth_going(&self) -> Option<Square> {
         let level = self.level()?;
         if self.hero.load > Load::Burdened {
             return None;
+        }
+        if let Some(at) = self.fallen() {
+            return Some(at);
         }
         // A better weapon, armor, an instrument or something to dig with.
         const DEAR: u32 = 40;
@@ -367,8 +425,14 @@ pub async fn gather(g: &mut Game) -> Result<bool, Halt> {
     if g.state.hero.at != at {
         return Ok(true);
     }
+    let officer = g.state.fallen() == Some(at);
     g.state.found.left.insert(at.cell() as u16);
-    pick_up(g).await.map(|()| true)
+    pick_up(g).await?;
+    if officer {
+        let plays = g.state.pack.find(plays).map(|i| i.name.clone());
+        tracing::info!(copy = g.copy, ?plays, here = ?g.state.view.here, said = ?g.state.view.messages, "where an officer fell");
+    }
+    Ok(true)
 }
 
 /// Takes up what it wants of what lies underfoot.
@@ -433,7 +497,9 @@ pub async fn give_back(g: &mut Game) -> Result<bool, Halt> {
 
 /// Settles with a keeper who stands in the shop's one door over a debt: sells him what he takes, and pays. Says whether it could try.
 pub async fn settle(g: &mut Game) -> Result<bool, Halt> {
-    if !g.state.in_shop() {
+    // One it fell into is not always known for a shop.
+    let keeper = g.state.around.nearest(Species::SHOPKEEPER, g.state.hero.at);
+    if !g.state.in_shop() && keeper.is_none_or(|k| k.dist(g.state.hero.at) > 3) {
         return Ok(false);
     }
     let sells = |i: &&Item| {
@@ -453,7 +519,10 @@ pub async fn settle(g: &mut Game) -> Result<bool, Halt> {
         .collect();
     pay(g).await?;
     for l in all {
-        g.keys(format!("d{l}")).await?;
+        match g.keys(format!("d{l}")).await {
+            Err(Halt::Refused(_)) => continue,
+            laid => laid?,
+        }
         for _ in 0..3 {
             let asked = g.state.view.prompt.clone().unwrap_or_default();
             let keys = match () {
@@ -486,7 +555,7 @@ async fn pay(g: &mut Game) -> Result<(), Halt> {
 
 /// Puts on what is better than what it wears. Says whether it did something.
 pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
-    if g.state.pressed(6) || g.state.hero.is(Conditions::BLIND) || g.state.burrows() {
+    if g.state.pressed(6) || g.state.hero.is(Conditions::BLIND) || !g.state.hero.form.is_none_or(Form::dresses) {
         return Ok(false);
     }
     const SLOTS: [Slot; 6] = [
@@ -949,6 +1018,10 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
             Class::Food if meals(i) => true,
             // Its own weapon, laid by for the pick-axe.
             Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) => false,
+            // Off for a body that it does not fit, it goes on again: heroes let their mail fall in the Valley, and were sent back for it.
+            Class::Armor if i.kind.info().slot.is_some_and(|slot| s.pack.armor(slot).is_none()) => {
+                s.hero.form.is_none_or(Form::dresses) && s.hero.load > Load::Burdened
+            }
             Class::Weapon | Class::Armor | Class::Gem | Class::Spellbook | Class::Other => true,
             // They weigh 20 each, and few of those it never tried would help it now.
             Class::Potion => s.in_gehennom() && s.hero.load > Load::Burdened && i.kind.is_unknown(),
@@ -982,13 +1055,24 @@ pub async fn slim(g: &mut Game) -> Result<bool, Halt> {
         let heavy = s.pack.items.iter().filter(spare).max_by_key(|i| i.weight());
         let had = s.pack.weight();
         let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, i.count))) else {
-            // The lightest thing it wears that is enough stays behind.
-            let worn =
-                |i: &&Item| i.on() && !i.cursed() && matches!(i.kind.info().slot, Some(Slot::Helm | Slot::Boots));
+            // The lightest thing it wears that is enough stays behind. In Gehennom no other way leads on, and what it goes on in is
+            // another body.
+            let below = s.in_gehennom();
+            let worn = |i: &&Item| {
+                let slot = i.kind.info().slot;
+                let off = matches!(slot, Some(Slot::Helm | Slot::Boots)) || below && slot == Some(Slot::Suit);
+                i.on() && !i.cursed() && off
+            };
             let enough = s.pack.items.iter().filter(worn).filter(|i| had - i.weight() <= SLIM);
-            let Some(l) = enough.min_by_key(|i| i.weight()).and_then(|i| i.letter) else {
+            let Some((l, suit)) = enough
+                .min_by_key(|i| i.weight())
+                .and_then(|i| Some((i.letter?, i.kind.info().slot == Some(Slot::Suit))))
+            else {
                 return Ok(false);
             };
+            if let Some(cloak) = s.pack.armor(Slot::Cloak).filter(|_| suit).and_then(|c| c.letter) {
+                g.keys(format!(r"T{cloak}\e")).await?;
+            }
             g.keys(format!(r"T{l}\e")).await?;
             g.keys(format!(r"d{l}\e")).await?;
             return Ok(g.state.pack.weight() <= SLIM);

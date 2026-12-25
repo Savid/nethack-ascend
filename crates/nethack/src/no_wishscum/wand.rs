@@ -1,6 +1,7 @@
-//! What the Castle's wand is for: another body to go on in, by a ring and a wand. It is good for one wish and one more that is wrested.
+//! What the Castle's wand is for: another body to go on in, by a wand and a ring. It is good for one wish, one more once it is charged and one
+//! that is wrested.
 
-use super::loot;
+use super::{loot, shape};
 use crate::moves::{mend, steady};
 use crate::play::{Game, Halt};
 use crate::text::Hunger;
@@ -12,6 +13,10 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
     };
     if !g.state.pressed(3) {
         mend(g, 60).await?;
+    }
+    if g.state.recharges() {
+        shape::charge(g, wand).await?;
+        g.state.found.charged = true;
     }
     // The game itself asks for the one wish: no copy sees what comes of it.
     g.state.found.wished = true;
