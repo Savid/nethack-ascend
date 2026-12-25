@@ -387,7 +387,13 @@ impl State {
                 });
                 match mines {
                     Some(at) if self.mines() => On::Mines(at),
-                    _ if fit && (isle || self.digs()) && !returns && level.is_some_and(|l| l.digs_down()) => On::Dig,
+                    _ if fit
+                        && (isle || self.digs() && !self.clings())
+                        && !returns
+                        && level.is_some_and(|l| l.digs_down()) =>
+                    {
+                        On::Dig
+                    }
                     _ if fit && returns && level.is_none_or(|l| l.way(false).is_none()) => On::Camp,
                     _ if fit => On::Down,
                     _ => On::Camp,
