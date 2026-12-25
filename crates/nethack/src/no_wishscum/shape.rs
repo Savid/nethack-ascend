@@ -39,7 +39,9 @@ impl State {
     pub(super) fn strains(&self) -> Option<char> {
         let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0 && !i.cursed();
         let l = self.pack.find(empty)?.letter?;
-        let due = || self.duels() || self.wants_wings() || self.homeward() && self.wants_rock();
+        // Few cross the Valley on foot.
+        let valley = || self.dungeon.special("valley") == Some(self.hero.place) && self.chooses();
+        let due = || self.duels() || self.wants_wings() || valley() || self.homeward() && self.wants_rock();
         (self.shifter().is_none() && !self.pressed(1) && due()).then_some(l)
     }
 

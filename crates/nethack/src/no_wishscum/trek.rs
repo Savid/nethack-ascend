@@ -128,7 +128,13 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
                 return Err(Stop::Alone.into());
             }
             // Where no floor is to be dug there are wings.
-            Err(Halt::Stopped(Stop::NoWay(_))) if !g.state.hero.floats() && shape::turn(g, Form::Vampire).await? => {}
+            Err(Halt::Stopped(Stop::NoWay(_)))
+                if !g.state.hero.floats()
+                    && (left.is_none() || g.state.wants_wings())
+                    && shape::turn(g, Form::Vampire).await? => {}
+            // Nor does rock bar a xorn from stairs that it knows of, where a hero has nothing that digs.
+            Err(Halt::Stopped(Stop::NoWay(_)))
+                if left.is_some() && !digs(&g.state) && shape::turn(g, Form::Xorn).await? => {}
             Err(Halt::Stopped(why)) if stood < 3 => {
                 g.play(Request::Look).await?;
                 tracing::info!(%why, view = %g.state.view.text, "no crossing");
@@ -176,7 +182,11 @@ async fn round(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
             Box::pin(cross(g, Aim::At(up))).await?;
             g.keys("<").await?;
         }
-        None => dig(g).await?,
+        // Lava beside every square bars a dig, and no wing.
+        None => match dig(g).await {
+            Err(Halt::Stopped(Stop::NoWay(_))) => return Ok(false),
+            dug => dug?,
+        },
     }
     Ok(g.state.hero.place != place)
 }
@@ -589,7 +599,9 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
         // Water blanks its scrolls, those of charging too, and a shock may burst the wand that gives it its bodies.
         let washed = g.state.blanks().saturating_sub(t.before.blanks()).min(20);
         let bursts = t.before.pack.holds(Kind::WAN_POLYMORPH) && !g.state.pack.holds(Kind::WAN_POLYMORPH);
-        let lost = 3 * washed + if bursts { 100 } else { 0 };
+        // A scroll that takes it above the Castle ends the line as a death does.
+        let thrown = t.before.in_gehennom() && !g.state.in_gehennom();
+        let lost = 3 * washed + if bursts { 100 } else { 0 } + if thrown { 400 } else { 0 };
         t.mark(g, 2 * left + CROWD * crowd + gone + lost).await?;
         if climb(g).await? || g.state.hero.below(50) && shape::shift(g).await? || care(g, LOW).await? {
             continue;
