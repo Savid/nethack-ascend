@@ -35,15 +35,15 @@ impl State {
     }
 
     /// A wand of polymorph that is empty, or that nobody told the charges of. One zap in 121 has one more (`zap.c` `zappable`), and where
-    /// only wings lead on that is worth its turns: a Knight with the Bell stood before the stairs' own island for ten minutes. So it is on the
-    /// level of the Quest's nemesis, whom few beat in their own body, and where the way out with the Bell leads through rock.
+    /// only wings lead on that is worth its turns: a Knight with the Bell stood before the stairs' own island for ten minutes. The wand is
+    /// dust after it, so that is for Gehennom alone, and for a hero that cannot charge it: of forty in the Valley ten had lost theirs.
     pub(super) fn strains(&self) -> Option<char> {
         let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0;
         let l = self.pack.find(empty)?.letter?;
         // Few cross the Valley on foot.
         let valley = || self.dungeon.special("valley") == Some(self.hero.place) && self.chooses();
-        let due = || self.duels() || self.wants_wings() || valley() || self.homeward() && self.wants_rock();
-        (self.shifter().is_none() && !self.pressed(1) && due()).then_some(l)
+        let due = || self.in_gehennom() && (self.wants_wings() || valley());
+        (self.shifter().is_none() && !self.pressed(1) && !self.charges() && due()).then_some(l)
     }
 
     /// Whether it can say into what. With no such ring a zap makes it any monster, and many copies look for a body that is good for it.
@@ -70,11 +70,12 @@ impl State {
         self.charger().is_some() || self.writes(Kind::SCR_CHARGING)
     }
 
-    /// Whether the one charge it has left is the one that Vlad falls to. In the Quest it may be the way out.
+    /// Whether the one charge it has left is the one that Vlad falls to, or makes scrolls of charging of its old ones. In the Quest it may
+    /// be the way out.
     fn keeps_last(&self) -> bool {
         let bound = self.reached.contains(&Goal::Bell) && !self.in_branch(Branch::Quest) || self.in_gehennom();
         bound
-            && self.chooses()
+            && (self.chooses() || self.pile() > 1)
             && !self.charges()
             && !self.pack.relics().candelabrum
             && self.pack.charges(Kind::WAN_POLYMORPH) == 1
@@ -932,10 +933,17 @@ async fn read(g: &mut Game, scroll: char, wand: char) -> Result<(), Halt> {
     g.answer("want to charge", wand).await.map(|_| ())
 }
 
-/// Charges the wand of polymorph once it is empty, and by a scroll it has while the wand is nearly so: heroes came to Juiblex's water with
-/// four of them, which washed them blank. With a scroll to spare it charges the wand of digging of one that has nothing else to dig with:
+/// Fills a dry marker again, which takes ink once.
+pub async fn ink(g: &mut Game, pen: char) -> Result<(), Halt> {
+    charge(g, pen).await?;
+    (g.state.found.inked, g.state.found.dry) = (true, None);
+    Ok(())
+}
+
+/// Charges the wand of polymorph before it is empty, and by a scroll it has while the wand is nearly so: heroes came to Juiblex's water with
+/// four of them, which washed them blank. With paper to write on a dry marker comes first. With a scroll to spare it charges the wand of digging of one that has nothing else to dig with:
 /// a Valkyrie with the Bell looked for the stairs of four levels for as long as the Quest had taken her.
-async fn refill(g: &mut Game) -> Result<(), Halt> {
+pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     const FEW: i16 = 3;
     let s = &g.state;
     let bound = s.view.engulfed || s.view.prompt.is_some() || s.recharges();
@@ -943,14 +951,23 @@ async fn refill(g: &mut Game) -> Result<(), Halt> {
         let is = move |i: &Item| i.kind == kind && i.spe <= most;
         s.pack.find(is).and_then(|i| i.letter)
     };
-    let soon = !g.copy && s.charger().is_some() && !s.pressed(1) && !s.saves_charges();
-    let body = if soon {
+    const PAPER: u32 = 3;
+    let calm = !g.copy && !s.pressed(1);
+    if let Some(pen) = s
+        .dried()
+        .filter(|_| calm && !bound && s.charger().is_some() && s.blanks() >= PAPER)
+    {
+        return ink(g, pen).await;
+    }
+    let body = if calm && s.charger().is_some() && (s.fills() > 1 || !s.saves_charges()) {
         low(Kind::WAN_POLYMORPH, FEW)
+    } else if calm && s.charges() {
+        low(Kind::WAN_POLYMORPH, 1)
     } else {
         low(Kind::WAN_POLYMORPH, 0).filter(|_| s.shifter().is_none() && s.charges())
     };
     let digs = s.digger().is_some() || s.pack.all().any(|i| s.digs_with(i));
-    let spare = s.pack.count(Kind::SCR_CHARGING) > 1 && !s.pressed(3);
+    let spare = s.fills() > 1 && !s.pressed(3);
     let dig = || low(Kind::WAN_DIGGING, 0).filter(|_| !digs && spare && s.reached.contains(&Goal::Wand));
     match body.or_else(dig).filter(|_| !bound) {
         Some(wand) => charge(g, wand).await,

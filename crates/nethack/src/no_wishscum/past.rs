@@ -86,6 +86,14 @@ impl State {
 
 /// Goes on toward the Quest and through it, or by the other rulesets' way past the Castle. Says whether there was anything to do.
 pub async fn on(g: &mut Game) -> Result<bool, Halt> {
+    // Whatever says that it did something and did not is asked again on the same turn, for ever: two heroes of twenty stood so for a minute.
+    const SAME: u8 = 8;
+    let (turn, (last, times)) = (g.state.hero.turn, g.state.found.still);
+    g.state.found.still = (turn, if last == turn { times.saturating_add(1) } else { 0 });
+    if g.state.found.still.1 > SAME && g.state.view.prompt.is_none() {
+        g.play(Request::search(1)).await?;
+        return Ok(true);
+    }
     if tower::snuff(g).await? {
         return Ok(true);
     }

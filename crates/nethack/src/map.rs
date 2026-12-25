@@ -197,8 +197,12 @@ impl Dungeon {
         any
     }
 
-    /// Takes in that no jump goes deeper than a level: it has the vibrating square.
+    /// Takes in that no jump goes deeper than a level: it has the vibrating square. That is on the 19th of Gehennom at the least
+    /// (`dungeon.lua`): a jump that strayed up to the Valley had it there, and an Archeologist went no further for three minutes.
     pub fn deepest(&mut self, place: Place) {
+        if place.level < 19 {
+            return;
+        }
         self.meet(Met {
             place,
             special: String::new(),
