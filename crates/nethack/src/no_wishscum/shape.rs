@@ -1179,7 +1179,9 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
         return ink(g, pen).await;
     }
     // A scroll fills a wand up to 4 to 8, whatever is left in it (`read.c` `recharge`), and on the way up every charge is wanted.
+    // On the Planes there is no later: a Valkyrie took it there unread with one charge left, and it caught fire on Air.
     let few = match s.pack.relics().amulet {
+        true if s.depth() <= 1 => FEW,
         true if valley => 1,
         true => 0,
         false => FEW,
