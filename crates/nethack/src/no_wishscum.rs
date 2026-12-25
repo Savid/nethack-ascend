@@ -85,6 +85,9 @@ pub struct Notes {
     pub quested: Option<Duration>,
     #[serde(default)]
     pub quits: bool,
+    /// The level it is on on its way down to the Valley, since when, and whether it tried to leap from there.
+    #[serde(default)]
+    pub falls: Option<(Place, Duration, bool)>,
     /// The trip it is on, back from a wall it did not get past.
     #[serde(default)]
     pub trip: Trip,

@@ -387,10 +387,11 @@ impl State {
             return Some(format!("drained to XL {} of {}", h.xl, self.course.highest));
         }
         // A nymph takes in a few turns what it took thousands to find. In Gehennom another body matters more, and some armor is left behind
-        // for a way on.
+        // for a way on. One with the Bell is on its way there: a Wizard was called back from the Castle 11 times.
         const ROBBED: i64 = 5;
         if self.ruleset.finds_gear
             && !self.in_gehennom()
+            && !self.reached.contains(&Goal::Bell)
             && !self.invoked()
             && self.wardrobe() + ROBBED <= self.course.clad
             && !self.pack.items.is_empty()
