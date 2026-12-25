@@ -8,9 +8,9 @@ that is in the window is what ascend itself draws of that win at a moment, which
 here, out of the record and with ascend's own pictures, because that lasts some thousandths of a second. The window says how much the win is
 slowed or sped up.
 
-A win is good for it when at its beginning up to 24 copies opened the same bottle, one of them had a wish of it and the game went on as that
-one, which is so in most. It moves by CSS alone, for a README runs no scripts. Its end is beside it as docs/win-still.svg, for who wants no
-movement: a browser doesn't tell that to a picture in a page."""
+A win is good for it when at its beginning up to 24 copies opened the same bottle, nearly all of them to its end, one of them had a wish of
+it and the game went on as that one. About one win in four is, and this says so of any other. It moves by CSS alone, for a README runs no
+scripts. Its end is beside it as docs/win-still.svg, for who wants no movement: a browser doesn't tell that to a picture in a page."""
 import base64, fcntl, html, json, math, os, pty, re, struct, sys, termios
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
