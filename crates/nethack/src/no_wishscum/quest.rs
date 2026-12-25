@@ -236,10 +236,10 @@ impl State {
             ) => to,
             _ => return false,
         };
-        let boulders = self.boulders();
+        // A boulder is pushed out of the way or dug through.
         let way = Way {
             secrets: true,
-            ..self.way(&boulders)
+            ..self.way(&[])
         };
         let leads = |slim| {
             let way = Way { slim, ..way };
