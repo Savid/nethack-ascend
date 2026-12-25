@@ -12,6 +12,7 @@ use crate::kit::XL;
 use crate::legs::fit::enhance;
 use crate::legs::stock::dig;
 use crate::look;
+use crate::map::route::Reach;
 use crate::moves::{back, beside, mend, steady, take_stairs, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -179,11 +180,25 @@ impl State {
         may && !self.mined() && self.dungeon.way_into(Branch::Mines).is_none()
     }
 
+    /// The nearest thing or boulder that nobody looked under yet, on a level whose stairs are not all known. The map shows what lies
+    /// on a stair in its place: heroes searched the walls of a level they had seen all of for a quarter of an hour.
+    fn covers(&self) -> Option<Square> {
+        let level = self.level()?;
+        if level.way(false).is_some() && level.up().is_some() {
+            return None;
+        }
+        let ways = Reach::new(level, self.hero.at, &self.way(&[]));
+        let things = self.found.things.keys().map(|c| Square::of_cell((*c).into()));
+        let all = things.chain(self.boulders());
+        let new = all.filter(|q| !self.found.lifted.contains(&(q.cell() as u16)) && *q != self.hero.at);
+        new.filter_map(|q| Some((ways.cost(q)?, q))).min().map(|w| w.1)
+    }
+
     /// Whether it still looks for the way down of a level that it has seen all it could of.
     fn seeks_way(&self) -> bool {
         let been = self.been(self.hero.place);
         let hidden = self.level().is_some_and(|l| l.way(false).is_none());
-        (1..SHUT).contains(&been.dry) && hidden && !self.digs() && !self.at_castle()
+        (1..SHUT).contains(&been.dry) && hidden && (!self.digs() || self.returns()) && !self.at_castle()
     }
 
     /// Whether it goes back up for the Mines: once it is up to them, or where it has found no way down and has nothing to dig with.
@@ -222,6 +237,7 @@ impl State {
         let last = (place.level >= LAST || self.past_medusa()) && leads && self.digs();
         let done = done || isle || last;
         // Nor does it wait where it has nothing to eat: what lives below it has flesh on it.
+        let returns = self.returns() && been.turns <= CAMPED && !self.starves();
         let waited = self.starves() || been.turns > if place.level < 10 { SHORT } else { CAMPED };
         let fit = isle || last || (self.up_to(self.depth() + 1) || waited) && !barred;
         match place.branch {
@@ -249,7 +265,8 @@ impl State {
                 });
                 match mines {
                     Some(at) if !self.mined() && self.hero.xl >= MINER => On::Mines(at),
-                    _ if fit && self.digs() && level.is_some_and(|l| l.digs_down()) => On::Dig,
+                    _ if fit && self.digs() && !returns && level.is_some_and(|l| l.digs_down()) => On::Dig,
+                    _ if fit && returns && level.is_none_or(|l| l.way(false).is_none()) => On::Camp,
                     _ if fit => On::Down,
                     _ => On::Camp,
                 }
@@ -602,6 +619,15 @@ pub async fn search(g: &mut Game) -> Result<(), Halt> {
     let map = g.state.pack.find(map).and_then(|i| i.letter);
     if let Some(l) = map.filter(|_| reads && g.state.level().is_some_and(|l| l.way(false).is_none())) {
         return g.keys(format!("r{l}")).await;
+    }
+    if let Some(at) = g.state.covers() {
+        g.state.found.lifted.insert(at.cell() as u16);
+        let went = walk(g, at, "what may lie on the stairs").await;
+        tracing::info!(?at, stood = g.state.hero.at == at, "a look under a thing");
+        return match went {
+            Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => Ok(()),
+            went => went,
+        };
     }
     let (before, known) = (g.state.clone(), g.state.mapped());
     let tried = usize::from(g.state.been(before.hero.place).dry);

@@ -54,6 +54,9 @@ pub struct Notes {
     /// Where a trap that changes the hero into another lies, on the level it stands on: a copy stepped on it.
     #[serde(skip)]
     pub changes: Option<Square>,
+    /// It has given up the way back to the Quest.
+    #[serde(default)]
+    pub quit: bool,
     /// The spells it knows that strike a foe or heal, by their letters, once it has looked.
     #[serde(default)]
     pub spells: Vec<(char, String)>,
@@ -94,6 +97,9 @@ pub struct Notes {
     /// How many turns the ground about each square was searched in vain, in the game and its copies.
     #[serde(skip)]
     pub searched: Vec<u8>,
+    /// Where it has been to see whether what lies there hides stairs.
+    #[serde(skip)]
+    pub lifted: BTreeSet<u16>,
     #[serde(skip)]
     at: Place,
     /// Things it could not take up, or left.
@@ -157,6 +163,7 @@ impl Notes {
     /// Takes in what a view shows lying about.
     pub fn lies(&mut self, place: Place, whole: bool, bare: &[Square], top: &[Run]) {
         if self.at != place {
+            self.lifted.clear();
             self.changes = None;
         }
         if self.at != place || whole {
