@@ -51,6 +51,9 @@ const STILL: Duration = Duration::from_secs(60);
 const TRIED: u8 = 2;
 const MOVES: u8 = 8;
 
+/// Looks for the way over a plane that leave a hero where it stood, till its line gives up.
+const SHUT: u16 = 8;
+
 /// Flights up the stairs with nobody killed after which a hero does better on other dice.
 const DRIVEN_OFF: u8 = 8;
 
@@ -67,6 +70,9 @@ pub struct Course {
     /// nothing took the same wings from its first set each time, and died with them on the same turn.
     #[serde(default)]
     pub nth: u16,
+    /// How many looks for the way over a plane have left it where it stood, one after another.
+    #[serde(default)]
+    pub shut: u16,
     /// The furthest it stood, and when it got there, by the clock and by the game's turns.
     best: Vec<i64>,
     gained: Duration,
@@ -125,6 +131,9 @@ pub struct Course {
 pub struct Bare {
     level: String,
     squares: BTreeSet<Square>,
+    /// Where one saw the plane's portal.
+    #[serde(default)]
+    pub portal: Option<Square>,
 }
 
 impl Bare {
@@ -133,16 +142,20 @@ impl Bare {
         if self.of(s).is_none() {
             self = Bare {
                 level: s.level().map_or(String::new(), |l| l.id.clone()),
-                squares: BTreeSet::new(),
+                ..Bare::default()
             };
         }
         self
     }
 
+    /// Whether it says anything of the level the hero is on.
+    pub fn here(&self, s: &State) -> bool {
+        s.level().is_some_and(|l| l.id == self.level)
+    }
+
     /// Those of the level the hero is on, if it is this one.
     pub fn of(&mut self, s: &State) -> Option<&mut BTreeSet<Square>> {
-        let here = s.level().is_some_and(|l| l.id == self.level);
-        here.then_some(&mut self.squares)
+        self.here(s).then_some(&mut self.squares)
     }
 }
 
@@ -153,6 +166,7 @@ impl Course {
             vary,
             dice: 0,
             nth: 0,
+            shut: 0,
             best: state.rank(),
             gained: now,
             gained_turn: state.hero.turn,
@@ -315,9 +329,12 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
         (seated && after.course.failed >= TRIED)
             .then(|| "too few copies found no way over the Astral Plane, twice".to_owned())
     };
+    // Whoever is ringed in over Air as an elemental lives on there for minutes, made whole by what stands about it, and gets nowhere.
+    let ringed = || (after.course.shut >= SHUT).then(|| "it is shut in on a plane".to_owned());
     after
         .dying()
         .or_else(lost)
+        .or_else(ringed)
         .or_else(stalled)
         .or_else(crowded)
         .or_else(failed)
@@ -460,6 +477,7 @@ impl State {
         if self.ruleset.finds_gear
             && !self.in_gehennom()
             && !self.reached.contains(&Goal::Bell)
+            && !self.in_branch(Branch::Planes)
             && !self.invoked()
             && self.wardrobe() + ROBBED <= self.course.clad
             && !self.pack.items.is_empty()
