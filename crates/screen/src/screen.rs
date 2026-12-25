@@ -3,6 +3,7 @@
 
 use crate::glyphs::{self, Conditions, Shade, contains_ignore_case, find_word, is_word};
 use crate::types::{COLS, Grid, MAP_SQUARES, Pos, ROWS};
+use crate::vt::ALL_ROWS;
 
 /// What the game is waiting for, judged from the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,6 +92,8 @@ pub struct View {
     pub grid: Grid,
     /// Each row's 80 characters.
     pub rows: [String; ROWS],
+    /// What each row says by itself.
+    pub(crate) signs: [Signs; ROWS],
     pub cursor: Pos,
     /// The message: row 0 plus up to two wrapped continuation rows, trimmed.
     pub msg: String,
@@ -169,6 +172,48 @@ const LOCATIONS: [(&str, bool); 9] = [
 /// Alignment words of the first status line.
 const ALIGNMENTS: [&str; 4] = ["Lawful", "Neutral", "Chaotic", "Unaligned"];
 
+/// What a row says by itself, whatever stands on the others.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Signs {
+    /// It holds a `--More--`.
+    more: bool,
+    /// It ends in a menu's footer.
+    footer: bool,
+    /// It takes leave of the hero.
+    farewell: bool,
+    /// It takes leave of one who ascended.
+    demigod: bool,
+    /// The word of the tombstone's `REST`, `IN` and `PEACE` that is carved first on it, counted from 1.
+    carved: u8,
+    /// It heads the list of scores.
+    scores: bool,
+}
+
+impl Signs {
+    fn of(row: &str) -> Signs {
+        let text = row.trim();
+        let name = farewell(text);
+        let word = text
+            .split(|c: char| c.is_whitespace() || matches!(c, '/' | '\\' | '|'))
+            .find(|w| !w.is_empty());
+        Signs {
+            more: text.contains("--More--"),
+            footer: footer(text).is_some(),
+            farewell: name.is_some_and(names_role) || text.starts_with("Be seeing you..."),
+            demigod: name.is_some_and(|f| {
+                f.contains(" the Demigod...") || f.contains(" the Demigoddess...")
+            }),
+            carved: match word {
+                Some("REST") => 1,
+                Some("IN") => 2,
+                Some("PEACE") => 3,
+                _ => 0,
+            },
+            scores: text.starts_with("No  Points     Name") && text.ends_with("Hp [max]"),
+        }
+    }
+}
+
 impl View {
     pub fn parse(grid: &Grid, cursor: Pos) -> View {
         let mut view = View::default();
@@ -178,20 +223,29 @@ impl View {
 
     /// Re-parses into this view, reusing its buffers.
     pub fn reparse(&mut self, grid: &Grid, cursor: Pos) {
-        self.grid.clone_from(grid);
-        for (r, row) in self.rows.iter_mut().enumerate() {
-            grid.row_text(r, row);
+        self.redraw(grid, cursor, ALL_ROWS);
+    }
+
+    /// Takes in the screen that this one became by what was written to the rows `drawn`, a bit each. A key changes a row or two, and
+    /// what the others say is known.
+    pub fn redraw(&mut self, grid: &Grid, cursor: Pos, drawn: u32) {
+        for r in (0..ROWS).filter(|r| drawn & 1 << r != 0) {
+            self.grid.cells[r] = grid.cells[r];
+            grid.row_text(r, &mut self.rows[r]);
+            self.signs[r] = Signs::of(&self.rows[r]);
         }
         self.cursor = cursor;
         self.parse_message();
-        self.more = self.rows.iter().any(|r| r.contains("--More--"));
-        self.menu = self.rows.iter().any(|r| footer(r).is_some());
+        self.more = self.signs.iter().any(|s| s.more);
+        self.menu = self.signs.iter().any(|s| s.footer);
         // A question is live only while the cursor waits on the message rows; once answered, its text can stay on
         // screen but must not be answered again.
         self.asking = (cursor.y as usize) < self.message_rows as usize && !self.more;
         self.parse_prompts();
         self.parse_end();
-        self.parse_status();
+        if drawn & (0b11 << (ROWS - 2)) != 0 {
+            self.parse_status();
+        }
         self.prompt = self.more
             || self.menu
             || self.yn.is_some()
@@ -245,29 +299,19 @@ impl View {
 
     fn parse_end(&mut self) {
         let msg = self.msg.as_str();
-        let rows = || self.rows.iter().map(|r| r.trim_start());
-        let farewells = || rows().filter_map(farewell);
         let ascended = msg.starts_with("You ascend to the status of Demigod...")
             || msg.starts_with("You ascend to the status of Demigoddess...")
-            || farewells()
-                .any(|f| f.contains(" the Demigod...") || f.contains(" the Demigoddess..."));
+            || self.signs.iter().any(|s| s.demigod);
         // The tombstone carves `REST`, `IN` and `PEACE` first on three consecutive rows.
-        let carved = |row: &str, word| {
-            row.split(|c: char| c.is_whitespace() || c == '/' || c == '\\' || c == '|')
-                .find(|w| !w.is_empty())
-                == Some(word)
-        };
-        let tombstone = self
-            .rows
-            .windows(3)
-            .any(|w| carved(&w[0], "REST") && carved(&w[1], "IN") && carved(&w[2], "PEACE"));
+        let carved = |w: &[Signs]| w.iter().map(|s| s.carved).eq([1, 2, 3]);
+        let tombstone = self.signs.windows(3).any(carved);
         self.end = if ascended {
             Some(EndKind::Ascended)
         } else if tombstone {
             Some(EndKind::Tombstone)
-        } else if farewells().any(names_role) || rows().any(|r| r.starts_with("Be seeing you...")) {
+        } else if self.signs.iter().any(|s| s.farewell) {
             Some(EndKind::Farewell)
-        } else if self.scores_header().is_some() {
+        } else if self.signs.iter().any(|s| s.scores) {
             Some(EndKind::Scores)
         } else if DISCLOSURE_QUESTIONS.iter().any(|q| msg.contains(q))
             || (msg.contains("Do you want a list of") && msg.contains("species"))
@@ -429,10 +473,7 @@ impl View {
 
     /// The row of the score list's column header, ` No  Points     Name` with `Hp [max]` at its end.
     pub fn scores_header(&self) -> Option<usize> {
-        self.rows.iter().position(|row| {
-            row.trim_start().starts_with("No  Points     Name")
-                && row.trim_end().ends_with("Hp [max]")
-        })
+        self.signs.iter().position(|s| s.scores)
     }
 
     /// The lines of a text window that ends in `--More--`, appended to `out`; false when `--More--` follows a

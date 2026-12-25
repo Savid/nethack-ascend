@@ -8,7 +8,7 @@ title = "No wishscum"
 says = """Copies again, but the hero may not fish for wishes, and has to live off what the dungeon holds. No hero has won this way yet, so what \
 counts is how far they get."""
 # From the first to the last, which is the win. At most 16 letters each.
-points = ["hero level 10", "hero level 14", "20 floors down", "past Medusa", "at the Castle", "wand of wishing", "the Bell", "won"]
+points = ["hero level 10", "hero level 14", "20 floors down", "past Medusa", "at the Castle", "wand of wishing", "the Bell", "the Valley", "the Candelabrum", "won"]
 notes = """
 ## How a version is judged
 
@@ -20,8 +20,8 @@ game ends sooner if it gets no further for 10. The next version is made from wha
 58dcb46 was no clear step on from 002aef9, though in replays from saved moments heroes lasted twice as long. With 1265130 they wore much better
 armor: the middle armor class at the furthest point went from 7 to 0, and lower is better. Hunger still ended lives in most games.
 
-In practice the ten classes that go for the Castle's wand first brought the Bell back in 17 of 30 tries with 5b1402b, with a wand of polymorph in \
-the pack.
+In practice, from starts set up by hand, a Samurai, a Valkyrie or a Barbarian brought the Bell back in 9 of 14 tries with 5b1402b, and the ten other \
+classes in 17 of 30, with a wand of polymorph in the pack. One Valkyrie who has a horn got from the ritual to the Amulet in 4 of 8 tries with 699a4b5.
 
 Tried and dropped: asking for more health and better armor before each depth. Heroes only fell behind, as they grow by what they meet.
 """
@@ -32,7 +32,7 @@ date = 2026-12-25
 short = "the first whole games"
 changed = "The first version that played whole games."
 heroes = 23
-reached = [17, 7, 3, 0, 0, 0, 0, 0]
+reached = [17, 7, 3, 0, 0, 0, 0, 0, 0, 0]
 stopped = "They looked for hidden doors for thousands of turns, and starved."
 
 [[version]]
@@ -41,7 +41,7 @@ date = 2026-12-25
 short = "copies for more fights"
 changed = "Fights on a walk or a dig are tried in copies too. Heroes shoot and cast."
 heroes = 11
-reached = [7, 4, 2, 1, 1, 0, 0, 0]
+reached = [7, 4, 2, 1, 1, 0, 0, 0, 0, 0]
 stopped = "Nobody told them of the food, armor and weapons they walked past."
 
 [[version]]
@@ -50,7 +50,7 @@ date = 2026-12-25
 short = "see what lies about"
 changed = "Heroes are told what lies on the floor."
 heroes = 22
-reached = [16, 10, 6, 1, 0, 0, 0, 0]
+reached = [16, 10, 6, 1, 0, 0, 0, 0, 0, 0]
 stopped = "They stood on the level drawn as the game Rogue, whose stairs were taken for food, till the game ended."
 
 [[version]]
@@ -59,7 +59,7 @@ date = 2026-12-25
 short = "explore without copies"
 changed = "Levels are explored without copies while nothing is near."
 heroes = 17
-reached = [15, 7, 9, 5, 5, 3, 0, 0]
+reached = [15, 7, 9, 5, 5, 3, 0, 0, 0, 0]
 stopped = "The same level, a pack with no letter left for the wand of wishing, and nothing more to do once its wishes were spent."
 
 [[version]]
@@ -68,7 +68,7 @@ date = 2026-12-25
 short = "the Quest and the Valley"
 changed = "The Quest for its Bell, a way through the Valley and on to the ritual."
 heroes = 7
-reached = [7, 3, 3, 1, 1, 1, 0, 0]
+reached = [7, 3, 3, 1, 1, 1, 0, 0, 0, 0]
 stopped = "The level drawn as Rogue still. Few games, as the next version came soon."
 
 [[version]]
@@ -76,8 +76,8 @@ name = "00e1d17"
 date = 2026-12-25
 short = "read Rogue's level right"
 changed = "The level drawn as the game Rogue is read right. A full pack makes room."
-heroes = 6
-reached = [4, 2, 3, 2, 1, 1, 0, 0]
+heroes = 7
+reached = [5, 3, 4, 3, 2, 1, 0, 1, 0, 0]
 stopped = "One was the first in the Valley. The rules sent it back for the Quest, which cannot be reached from there."
 
 [[version]]
@@ -86,7 +86,7 @@ date = 2026-12-25
 short = "go on once the wand is spent"
 changed = "A hero goes on past the Castle at any level, leaves a Quest without an errand in it, and prays when turning to stone."
 heroes = 22
-reached = [22, 10, 19, 6, 6, 1, 1, 0]
+reached = [22, 10, 19, 6, 6, 1, 1, 1, 0, 0]
 stopped = "Fights on the way from 15 to 20 floors down, at level 10 to 13. One had the first Bell of a whole game."
 
 [[version]]
@@ -95,8 +95,8 @@ date = 2026-12-25
 short = "back up for the Bell"
 changed = """After the wand a hero jumps back up for the Bell, with a ring of polymorph control made of a junk ring. Heroes go past Medusa from \
 level 10, and run no more up and down one staircase."""
-heroes = 24
-reached = [21, 16, 20, 12, 11, 4, 3, 0]
+heroes = 25
+reached = [22, 17, 21, 13, 12, 4, 3, 1, 0, 0]
 stopped = "Standing still, mostly at the Castle. A Knight took the wand, went back up and had the Bell, the first to do so."
 
 [[version]]
@@ -106,7 +106,7 @@ short = "straight down to the Castle"
 changed = """A hero with a pick-axe and something to open the Castle goes straight down from the 12th floor. A Wizard breaks the bridge by a \
 spell. Ten more classes know their way through the Quest, and nobody stands still over a credit card."""
 heroes = 11
-reached = [11, 3, 11, 8, 8, 1, 0, 0]
+reached = [11, 3, 11, 8, 8, 1, 0, 1, 0, 0]
 stopped = "The Castle. Who broke its bridge stood before the gate."
 
 [[version]]
@@ -115,8 +115,8 @@ date = 2026-12-25
 short = "stays on the chest"
 changed = """A hero with a bag in its pack stays on the Castle's chest to open it, where it used to step off each time. One with a wand of \
 polymorph makes an instrument for the drawbridge out of spare tools. After the ritual heroes know a way to the Amulet."""
-heroes = 22
-reached = [21, 15, 19, 13, 13, 7, 2, 0]
+heroes = 26
+reached = [25, 16, 23, 17, 17, 7, 2, 6, 0, 0]
 stopped = "Hunger, above Medusa and at the Castle, and the mazes of Gehennom."
 
 [[version]]
@@ -125,7 +125,29 @@ date = 2026-12-25
 short = "what corpses hide"
 changed = """Heroes search where people fell, whose corpses hide bugles, pick-axes and rations. Who has nothing to dig with goes to the end of the \
 Mines. The first wish of the Castle's wand is for scrolls of charging, and Vlad is swallowed whole. In Gehennom an \
-empty wand of digging is zapped on until its last hole comes."""
+empty wand of digging is zapped on until its last hole comes. \
+Heroes of 3dc6e7c are counted here too: they play the same up to the Valley."""
+heroes = 27
+reached = [25, 14, 24, 24, 24, 13, 3, 9, 1, 0]
+playing = true
+stopped = "With the wand few came back up for the Bell. The first Candelabrum was lost to an older save."
+
+[[version]]
+name = "7c9f983"
+date = 2026-12-25
+short = "a jump to the Quest"
+changed = """A hero with the wand jumps up to the Quest's own level, keeps its last wish through hunger and stays above Medusa till it has the Bell. \
+Any hero goes for the Bell once it can choose its body. A line goes on from what it won, hungry or not."""
+heroes = 8
+reached = [7, 5, 7, 6, 6, 4, 0, 1, 0, 0]
+playing = true
+
+[[version]]
+name = "0ef5a97"
+date = 2026-12-25
+short = "a magic marker"
+changed = """The first wish is for a magic marker. With it a hero writes scrolls of charging, of genocide against the minotaurs, and the two for the jump \
+up to its Quest. Every hero goes to the end of the Mines first, and straight down to the Castle with an instrument alone."""
 playing = true
 
 [[stretch]]
@@ -134,13 +156,6 @@ says = "From Medusa's level to the Castle's wand"
 before = "1/24"
 now = "16/24"
 version = "00e1d17"
-
-[[stretch]]
-name = "the Quest's Bell"
-says = "The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian"
-before = "0/3"
-now = "9/14"
-version = "5b1402b"
 
 [[stretch]]
 name = "through the Valley"
@@ -162,10 +177,3 @@ says = "The ritual"
 before = "0/10"
 now = "9/9"
 version = "4351305"
-
-[[stretch]]
-name = "the Amulet"
-says = "From the ritual to the Amulet of Yendor"
-before = "0/8"
-now = "4/8"
-version = "699a4b5"

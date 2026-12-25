@@ -27,7 +27,7 @@ struct Attr {
 }
 
 /// Every row's bit in a touched mask.
-const ALL_ROWS: u32 = (1 << ROWS) - 1;
+pub const ALL_ROWS: u32 = (1 << ROWS) - 1;
 
 /// Stands in for a non-ASCII character inside an escape sequence, which no sequence uses.
 const FOREIGN: u8 = 0x80;
@@ -88,6 +88,8 @@ pub struct Vt {
     utf8_len: usize,
     complete: bool,
     touched: u32,
+    /// The rows written since they were last taken (`take_drawn`).
+    drawn: u32,
 }
 
 impl Default for Vt {
@@ -115,6 +117,7 @@ impl Vt {
             utf8_len: 0,
             complete: false,
             touched: ALL_ROWS,
+            drawn: ALL_ROWS,
         }
     }
 
@@ -125,9 +128,38 @@ impl Vt {
 
     /// Interprets terminal output. UTF-8 split across calls is carried over; invalid UTF-8 becomes U+FFFD.
     pub fn feed(&mut self, bytes: &[u8]) {
-        for &b in bytes {
-            self.byte(b);
+        let mut rest = bytes;
+        while let Some((&b, after)) = rest.split_first() {
+            // Most of it is plain text on one row.
+            let room = COLS - 1 - usize::from(self.cursor.x);
+            let plain = !(self.escaping || self.wrap || self.dec) && self.utf8_len == 0;
+            let most = if plain { room.min(rest.len()) } else { 0 };
+            let text = rest[..most].iter().take_while(|b| matches!(b, b' '..=b'~'));
+            let n = text.count();
+            if n > 0 {
+                self.text(&rest[..n]);
+                rest = &rest[n..];
+            } else {
+                self.byte(b);
+                rest = after;
+            }
         }
+    }
+
+    /// Writes characters that end before the last column.
+    fn text(&mut self, text: &[u8]) {
+        let (y, x) = (usize::from(self.cursor.y), usize::from(self.cursor.x));
+        let Attr { fg, bold, rev } = self.attr;
+        for (cell, &b) in self.grid.cells[y][x..].iter_mut().zip(text) {
+            *cell = Cell {
+                ch: char::from(b),
+                fg,
+                bold,
+                rev,
+            };
+        }
+        self.touch(y);
+        self.cursor.x += text.len() as u8;
     }
 
     pub fn grid(&self) -> &Grid {
@@ -141,6 +173,11 @@ impl Vt {
     /// Whether the whole screen has been cleared since the last reset, so every cell is current.
     pub fn complete(&self) -> bool {
         self.complete
+    }
+
+    /// The rows written since this was last asked, a bit each.
+    pub fn take_drawn(&mut self) -> u32 {
+        std::mem::take(&mut self.drawn)
     }
 
     pub fn clear_touched(&mut self) {
@@ -207,6 +244,7 @@ impl Vt {
 
     fn touch(&mut self, row: usize) {
         self.touched |= 1 << row;
+        self.drawn |= 1 << row;
     }
 
     fn move_to(&mut self, y: usize, x: usize) {
@@ -430,6 +468,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+    use crate::screen::View;
 
     fn line(vt: &Vt, r: usize) -> String {
         let mut out = String::new();
@@ -683,15 +722,21 @@ mod tests {
             let mut whole = Vt::new();
             whole.feed(&bytes);
             let mut parts = Vt::new();
+            let mut view = View::default();
             let mut rest = bytes.as_slice();
             for size in sizes.into_iter().cycle() {
                 let (part, after) = rest.split_at(size.min(rest.len()));
                 parts.feed(part);
+                let drawn = parts.take_drawn();
+                view.redraw(parts.grid(), parts.cursor(), drawn);
                 rest = after;
                 if rest.is_empty() {
                     break;
                 }
             }
+            // A view that took in each part as it came is the one of the whole.
+            let all = View::parse(whole.grid(), whole.cursor());
+            prop_assert_eq!(format!("{view:?}"), format!("{all:?}"));
             // What follows shows the attributes, margins and unfinished sequences they were left with.
             for vt in [&mut whole, &mut parts] {
                 vt.feed(b"m`x\r\n\n\n");

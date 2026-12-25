@@ -273,7 +273,14 @@ impl State {
     /// Whether the hero may be restored to as it is.
     pub fn fit(&self) -> bool {
         let h = &self.hero;
-        let hale = 2 * h.hp >= h.hp_max.max(self.course.strongest);
+        // Beaten out of another body it has its own HP back: none was ever kept as a xorn, whose 40 HP are less than half of its own, and
+        // a Monk began the Valley again each time.
+        let most = if h.form.is_some() {
+            h.hp_max
+        } else {
+            h.hp_max.max(self.course.strongest)
+        };
+        let hale = 2 * h.hp >= most;
         let feeds = h.hunger < Hunger::Hungry || self.feeds();
         // One that lives on what a god feeds it starves once that god is angry.
         let heard = !self.ruleset.finds_gear || !h.favor.angry && !h.lycanthrope;

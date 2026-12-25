@@ -7,7 +7,7 @@ use std::time::Duration;
 use super::live::shifted;
 use super::{brawl, flee, loot, shape};
 use crate::copies::{Tried, Verdict};
-use crate::data::{Class, Kind};
+use crate::data::{Class, Kind, Species};
 use crate::geom::{Place, Square};
 use crate::guard::Refusal;
 use crate::legs::stock::{ashore, dig};
@@ -66,20 +66,33 @@ pub async fn over(g: &mut Game, at: Square) -> Result<(), Halt> {
 
 async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
     let place = g.state.hero.place;
-    let mut stood = 0;
+    let (mut stood, mut read) = (0, false);
     while !there(&g.state, place, aim) {
         // Its floor may have told only now that no way leads on: heroes looked for one for minutes, the square already found.
         if aim == Aim::Down && g.state.dungeon.vibrating() == Some(place) {
             return Err(Stop::Alone.into());
         }
-        rest(g, stood > 0).await?;
+        // Whoever has a hole at hand is gone before what is about comes, and rests further on.
+        let falls = aim == Aim::Down && g.state.pack.charges(Kind::WAN_DIGGING) > 0 && digs(&g.state);
+        if !falls || g.state.hero.below(50) || stood > 0 {
+            rest(g, stood > 0).await?;
+        }
         let blind = ways(&g.state, aim).is_empty() && !(aim == Aim::Down && digs(&g.state));
+        if blind && !read {
+            read = true;
+            if look::map_told(g).await {
+                continue;
+            }
+        }
         if blind && (hop(g, aim).await? || aim == Aim::Down && wrest(g).await?) {
             continue;
         }
         if blind {
             // The copies tell what they saw of it.
-            let _ = look::look_about(g, "the way on", move |s| !ways(s, aim).is_empty()).await;
+            let looked = look::look_about(g, "the way on", move |s| !ways(s, aim).is_empty()).await;
+            if let Err(halt @ (Halt::Over(_) | Halt::Lost(_))) = looked {
+                return Err(halt);
+            }
         }
         if stood == 0 && stroll(g, place, aim).await? {
             continue;
@@ -100,10 +113,7 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
             // A Knight in plate mail stood before the one gap for 365 crossings.
             Err(Halt::Stopped(Stop::NoWay(_))) if pinched(&g.state) && loot::slim(g).await? => {}
             // A river of lava parts many a maze. The stairs up from the level below end on its other side, or a fall there does.
-            Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && digs(&g.state) => {
-                tracing::info!("round by the level below");
-                rest(g, true).await?;
-                dig(g).await?;
+            Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && round(g, aim).await? => {
                 return Err(Stop::Alone.into());
             }
             // Where no floor is to be dug there are wings.
@@ -119,11 +129,45 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         } else {
             0
         };
+        // A boulder shuts the way of one with nothing to dig with: a Samurai stood 8 squares from Vlad's stairs for 90 s. Rock shuts no xorn's.
+        let spare = g.state.pack.charges(Kind::WAN_POLYMORPH) > 2 || g.state.charges();
+        if stood == 2 && aim != Aim::Down && g.state.chooses() && spare && !g.state.burrows() {
+            shape::turn(g, Form::Xorn).await?;
+        }
         if stood > 4 {
             return Err(Stop::Stuck("a crossing".to_owned()).into());
         }
     }
     Ok(())
+}
+
+/// Goes round by the level below, or by the one above where the floor is too hard: a fall lands anywhere. A few times for each level: a
+/// Monk who came up by the same stairs went round 60 times, two levels below Vlad's stairs. Says whether it left the level.
+async fn round(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
+    const MOST: usize = 3;
+    let place = g.state.hero.place;
+    if g.state.found.rounds.iter().filter(|p| **p == place).count() >= MOST {
+        return Ok(false);
+    }
+    let bores = digs(&g.state);
+    let ups = g.state.level().map_or(Vec::new(), Level::ups);
+    let up = ups
+        .into_iter()
+        .find(|q| aim != Aim::At(*q) && far(&g.state, *q) < UNSEEN);
+    if !bores && (up.is_none() || aim == Aim::Up) {
+        return Ok(false);
+    }
+    tracing::info!(bores, ?up, "round by another level");
+    g.state.found.rounds.push(place);
+    rest(g, true).await?;
+    match up.filter(|_| !bores) {
+        Some(up) => {
+            Box::pin(cross(g, Aim::At(up))).await?;
+            g.keys("<").await?;
+        }
+        None => dig(g).await?,
+    }
+    Ok(g.state.hero.place != place)
 }
 
 /// Wrests the last hole from a wand of digging that is spent, one time in 121 (`zap.c` `zappable`), where nothing is near: a Valkyrie with
@@ -291,6 +335,10 @@ pub async fn explore(g: &mut Game, found: impl Fn(&State) -> bool) -> Result<boo
         }
         let s = &g.state;
         let shown = s.view.prompt.is_none() && s.view.status.is_some();
+        // What kills in a few turns is for copies to meet first.
+        if s.foes_in(4).any(|m| m.is(&[Species::MINOTAUR])) {
+            break;
+        }
         if found(s) || !shown || s.hero.place != place || dry > 1 || s.hero.below(50) || s.hero.is(Conditions::ASTRAY) {
             break;
         }
@@ -304,7 +352,7 @@ pub async fn explore(g: &mut Game, found: impl Fn(&State) -> bool) -> Result<boo
         let (at, turn) = (s.hero.at, s.hero.turn);
         g.play(Request::Explore {
             count: 30,
-            near: Some(1),
+            near: Some(if g.state.hero.form.is_some() { 1 } else { 3 }),
         })
         .await?;
         dry = if (at, turn) == (g.state.hero.at, g.state.hero.turn) {
@@ -504,6 +552,10 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
         } else {
             left
         };
+        // Who drank to float in the air stands over the stairs till that ends.
+        let adrift =
+            aim == Aim::Down && g.state.hero.is(Conditions::LEVITATING) && !t.before.hero.is(Conditions::LEVITATING);
+        let left = if adrift { left + UNSEEN } else { left };
         t.mark(g, 2 * left + CROWD * crowd + gone).await?;
         if climb(g).await? || g.state.hero.below(50) && shape::shift(g).await? || care(g, LOW).await? {
             continue;

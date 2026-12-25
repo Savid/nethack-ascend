@@ -442,6 +442,12 @@ impl State {
                     }
                 }),
                 Said::NothingHappens | Said::Deafening => self.spent_out(),
+                // A blessed scroll gives it 4 at the least.
+                Said::Recharged => self.pack.learn(|i| {
+                    if i.kind == Kind::WAN_POLYMORPH {
+                        i.spe = i.spe.max(4);
+                    }
+                }),
                 Said::HardWall => {
                     if let Some(at) = self.digs {
                         Arc::make_mut(&mut self.dungeon).holds(self.hero.place, at);

@@ -51,7 +51,9 @@ fn digger(s: &State) -> Option<String> {
     let here = s.hero.place;
     let may = here.branch == Branch::Gehennom && (4..=7).contains(&here.level);
     let swamp = may && s.dungeon.special("juiblex").is_none_or(|p| p == here);
-    let mauls = s.ruleset.finds_gear && s.in_gehennom() && (s.pressed(7) || swamp);
+    // Down to Vlad's Tower a pick takes 20 turns or so for each floor, and what comes in them wears a body out.
+    let down = !s.pack.relics().candelabrum;
+    let mauls = s.ruleset.finds_gear && s.in_gehennom() && (s.pressed(7) || swamp || down);
     if thieves || isle || mauls {
         wand.or(pick)
     } else {
@@ -522,7 +524,8 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
     // A dig a monster breaks off goes on from where it stopped, so the tries add up: a throne room's court broke off
     // every one after a turn, and six gave up four times on Doom 7.
     let mut zapped = 0;
-    for _ in 0..12 {
+    let begun = g.state.hero.turn;
+    for _ in 0..40 {
         // Whoever broke the last one off is why it takes the wand now, and does not fight on with a pick in its hands.
         let keys = digger(&g.state).ok_or_else(|| Stop::Lacks(Kind::PICK_AXE.to_string()))?;
         let zaps = keys.starts_with('z');
@@ -564,10 +567,14 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         if zapped < 2 && !g.state.view.engulfed && digger(&g.state).is_some_and(|k| k.starts_with('z')) {
             continue;
         }
-        if g.state.ruleset.finds_gear {
-            fight(g).await?;
-        } else {
+        // In a body with HP to spare it digs on whatever strikes it. On Juiblex's level those who fought between two strokes died of him.
+        if !g.state.ruleset.finds_gear {
             steady(g).await?;
+        } else if g.state.hero.is(Conditions(Conditions::SICK.0 | Conditions::SLIMED.0)) && g.state.shifter().is_some()
+        {
+            return Err(Stop::Alone.into());
+        } else if !g.state.presses_on() || g.state.hero.turn > begun + 60 {
+            fight(g).await?;
         }
     }
     Err(Stop::Stuck("a dig down".to_owned()).into())
