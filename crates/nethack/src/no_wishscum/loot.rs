@@ -33,10 +33,11 @@ pub const PLAYS: [Kind; 8] = [
     Kind::BUGLE,
 ];
 
-/// Whether an item plays a tune, as far as its look tells.
+/// Whether an item plays a tune, as far as its look tells. A real hero blew an empty horn of plenty before the Castle till its time was up.
 pub fn plays(i: &Item) -> bool {
     let named = |w: &str| i.name.contains(w);
-    PLAYS.contains(&i.kind) || ["horn", "flute", "harp", "bugle"].iter().any(|w| named(w)) && !named("unicorn")
+    PLAYS.contains(&i.kind)
+        || ["horn", "flute", "harp", "bugle"].iter().any(|w| named(w)) && !named("unicorn") && !named("plenty")
 }
 
 /// The kind a mark on the map stands for, as far as its look tells.

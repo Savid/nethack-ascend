@@ -7,7 +7,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use super::live::{search, shifted, stretch};
-use super::{brawl, castle, flee, loot, quest, shape, tower};
+use super::{brawl, castle, flee, jump, loot, quest, shape, tower};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Role;
@@ -49,9 +49,10 @@ impl State {
 
     /// The level of the Quest's portal, while it is there that the hero goes next.
     pub fn errand(&self) -> Option<Place> {
-        let due = self.quests() && self.reached.contains(&Goal::Xl);
+        let back = self.jumps();
+        let due = self.quests() && (back || self.reached.contains(&Goal::Xl));
         let (outside, _) = self.dungeon.way_into(Branch::Quest).filter(|_| due)?;
-        (!self.past_medusa()).then_some(outside)
+        (back || !self.past_medusa()).then_some(outside)
     }
 
     /// How far on it is with what it goes for, beside what it has grown to.
@@ -71,7 +72,9 @@ impl State {
 /// Goes on toward the Quest and through it, or by the other rulesets' way past the Castle. Says whether there was anything to do.
 pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let place = g.state.hero.place;
-    let past = g.state.grown_up();
+    // One that lacks the Bell and is above Medusa's level again grows there till the Quest takes it.
+    let bound = !g.state.quests() || g.state.past_medusa();
+    let past = g.state.grown_up() && g.state.errand().is_none() && bound;
     if !past && g.state.errand() == Some(place) {
         quest::tires(g);
     }
@@ -79,6 +82,9 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     };
     if loot::tidy(g).await? || past && shape::shift(g).await? {
+        return Ok(true);
+    }
+    if jump::up(g).await? {
         return Ok(true);
     }
     mend(g, 80).await?;

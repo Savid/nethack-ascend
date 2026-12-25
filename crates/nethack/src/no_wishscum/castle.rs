@@ -137,7 +137,8 @@ impl State {
                 .items
                 .iter()
                 .filter(|i| i.kind.class() == Class::Wand && !b.vain.contains(&i.id) && !i.name.contains(":0)"));
-            all.find(|i| rank(i)).and_then(|i| Some(Opener::Wand(i.letter?, i.id)))
+            all.find(|i| rank(i) && i.spe != 0)
+                .and_then(|i| Some(Opener::Wand(i.letter?, i.id)))
         };
         let horn = self.pack.find(loot::plays);
         // A tune shuts the bridge again too.
@@ -145,11 +146,17 @@ impl State {
             .or_else(|| wand(|i| i.kind == Kind::WAN_OPENING))
             .or_else(|| wand(|i| i.kind == Kind::WAN_STRIKING))
             .or_else(|| wand(|i| i.kind.is_unknown()))
+            .or_else(|| {
+                let empty = |i: &Item| i.spe == 0 && matches!(i.kind, Kind::WAN_OPENING | Kind::WAN_STRIKING);
+                Some(Opener::Empty(self.pack.find(empty)?.letter?))
+            })
     }
 }
 
 enum Opener {
     Wand(char, u32),
+    /// Its last charge is still to be wrested from it.
+    Empty(char),
     Horn(char),
 }
 
@@ -323,7 +330,7 @@ pub async fn fall(g: &mut Game) -> Result<(), Halt> {
 async fn open(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     let by = g.state.opener().ok_or_else(|| Stop::NoWay("the Castle".to_owned()))?;
     // A zap reaches it from out of the eels' reach. A tune is heard on the squares beside it alone.
-    let stand = castle.at(if matches!(by, Opener::Wand(..)) { (1, 8) } else { BANK });
+    let stand = castle.at(if !matches!(by, Opener::Horn(_)) { (1, 8) } else { BANK });
     if g.state.hero.at != stand {
         return stride(g, stand, "the drawbridge").await;
     }
@@ -340,6 +347,24 @@ async fn open(g: &mut Game, castle: Castle) -> Result<(), Halt> {
             g.state.found.bridge.gone |= said.contains("portcullis") || said.contains("collapses");
             g.state.found.bridge.down |= said.contains("coming down");
             g.state.found.bridge.vain.push(id);
+        }
+        Opener::Empty(letter) => {
+            // One zap in 121 has one more (`zap.c` `zappable`), and what comes meanwhile keeps off the name in the dust.
+            flee::ward(g).await?;
+            let hp = g.state.hero.hp;
+            for _ in 0..40 {
+                g.keys(format!("z{letter}")).await?;
+                if g.state.view.prompt.is_some() {
+                    g.keys(castle.inward().key()).await?;
+                    let said = g.state.view.messages.join(" ");
+                    g.state.found.bridge.gone |= said.contains("portcullis") || said.contains("collapses");
+                    g.state.found.bridge.down |= said.contains("coming down");
+                    break;
+                }
+                if g.state.hero.hp < hp - 10 || g.state.pressed(1) && !g.state.warded() {
+                    break;
+                }
+            }
         }
         Opener::Horn(letter) => {
             let bridge = &g.state.found.bridge;
@@ -392,6 +417,9 @@ const TURNS: i64 = 120;
 const LIVED: i64 = 25;
 /// The turns of a fight between two moments of a copy.
 const BOUT: i64 = 3;
+/// The steps of a copy with the wand in its pack, on its way out: a real hero took it with a captain beside it, and died there before it could
+/// wish.
+const HELD: usize = 12;
 /// The turns after which it blows its horn again.
 const BLOWN: i64 = 15;
 
@@ -559,6 +587,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
     let place = c.state.hero.place;
     let mut moments: Vec<Moment> = Vec::new();
     let mut died = None;
+    let mut held = 0;
     let mut blown = i64::MIN / 2;
     let (mut volleys, mut fired) = (0, i64::MIN / 2);
     let mut last_left = left(&c.state, castle, to);
@@ -648,11 +677,13 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
         let hp = 100 * i64::from(s.hero.hp) / i64::from(s.hero.hp_max.max(1));
         let hurt = 5 * (70 - hp).max(0) + 10 * (45 - hp).max(0);
         let turns = s.hero.turn - from.hero.turn;
+        // With the wand it has nothing more to come to.
+        let has = s.granter().is_some();
         if !above {
-            last_left = left(s, castle, to);
+            last_left = if has { 0 } else { left(s, castle, to) };
         }
         let kills = s.kills.len().saturating_sub(from.kills.len()) as i64;
-        let there = !above && s.hero.at.dist(to) <= 1;
+        let there = has || !above && s.hero.at.dist(to) <= 1;
         moments.push(Moment {
             turn: s.hero.turn,
             hp,
@@ -665,7 +696,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
                 - if s.starves() { 200 } else { 0 }
                 + 20 * s.edge()
                 + if there { 200 } else { 0 }
-                + if s.granter().is_some() { 5000 } else { 0 }
+                + if has { 5000 } else { 0 }
                 + if s.found.bridge.grinds() && s.shut_out() {
                     250
                 } else {
@@ -677,7 +708,8 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
             left: s.found.left.clone(),
         });
         let there = s.found.bridge.empty.contains(&tower);
-        if above || there || s.granter().is_some() || turns > TURNS {
+        held += usize::from(s.granter().is_some());
+        if above || there || held > HELD || turns > TURNS {
             break;
         }
         if let Err(why) = &done {
@@ -695,6 +727,13 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
 }
 
 async fn step(c: &mut Game, castle: Castle, tower: usize, how: How, rouses: bool) -> Result<(), Halt> {
+    if c.state.granter().is_some() {
+        return match () {
+            _ if c.state.inside(castle) && c.state.leaves(castle) => retreat(c, castle).await,
+            _ if shut(c).await? || flee::shelter(c, 90).await? => Ok(()),
+            _ => flee::stand(c).await.map(|_| ()),
+        };
+    }
     let to = castle.at(TOWERS[tower]);
     // One that has just found the tune uses it.
     let grinds = c.state.found.bridge.grinds()
