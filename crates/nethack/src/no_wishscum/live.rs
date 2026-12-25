@@ -143,7 +143,7 @@ const WAITS: u8 = 20;
 
 /// The highest level the Castle lies on, and the lowest (`dungeon.lua`).
 const LAST: u8 = 25;
-const LOWEST: u8 = 29;
+pub const LOWEST: u8 = 29;
 
 /// How long after a meal it still goes down to the Castle with nothing to eat in its pack.
 const SOON: i64 = 500;

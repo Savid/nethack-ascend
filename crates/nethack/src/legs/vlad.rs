@@ -20,6 +20,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::request::WAIT;
 use crate::state::{Bless, Form, Prop, State};
+use crate::text::Hunger;
 
 /// A jump from the Dungeons that asks for a level past their last lands in the Valley, and one from Gehennom above the Sanctum.
 pub const DEEPEST: i16 = 60;
@@ -131,6 +132,12 @@ pub async fn candelabrum(g: &mut Game) -> Result<(), Halt> {
                 look::more_stairs(g, look::SHORT).await;
             }
             mend(g, 80).await?;
+            // A stuffed worm swallows nobody (`uhitm.c` `gulpum`): a Tourist fought him as a lich and died of that eight times. A new body's
+            // stomach is but full.
+            let s = &g.state;
+            if s.ruleset.finds_gear && s.hero.hunger == Hunger::Satiated && s.pack.charges(Kind::WAN_POLYMORPH) > 2 {
+                shape::renew(g).await?;
+            }
             // He may have died in that already. A line then waited for him 200 turns, and something took what he left.
             if g.state.fell(VLAD).is_none() {
                 vlad(g).await?;
@@ -308,6 +315,7 @@ pub async fn at_stairs(g: &mut Game, foe: Species, fights: usize) -> Result<bool
             }
             _ => 0,
         };
+        let turn = g.state.hero.turn;
         let met = g
             .rehearse((copies, copies), "a fight at its stairs", kill, gain, move |i, c| {
                 Box::pin(corner(c, i, foe))
@@ -323,6 +331,10 @@ pub async fn at_stairs(g: &mut Game, foe: Species, fights: usize) -> Result<bool
         }
         if met.is_some_and(|(met, _)| !met) {
             return Ok(false);
+        }
+        // The best of them had not moved, and the next ones would not either: a Tourist stood so for a minute, Vlad out of sight.
+        if finds && g.state.hero.turn == turn && g.state.view.prompt.is_none() {
+            g.play(Request::search(5)).await?;
         }
     }
     Err(Stop::Stuck(format!("the fight with {foe}")).into())

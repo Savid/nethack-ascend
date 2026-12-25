@@ -21,7 +21,7 @@ use crate::moves::{SLIM, clear_head, mend, rest, take_portal, take_stairs, walk_
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::{Form, Sighting, State};
+use crate::state::{Bless, Form, Sighting, State};
 use crate::text::{Conditions, Hunger};
 
 const BELL: Kind = Kind::BELL_OF_OPENING;
@@ -29,7 +29,7 @@ const BELL: Kind = Kind::BELL_OF_OPENING;
 const COPIES: usize = 24;
 const DUELISTS: usize = 64;
 /// Charges of the wand of polymorph that are kept for the nemesis.
-const KEPT: u32 = 3;
+const KEPT: u32 = 2;
 /// Turns after which the nemesis, who was seen and has not come, is looked for too.
 const STALE: i64 = 300;
 /// Turns that he takes to come to a hero he has seen.
@@ -397,7 +397,7 @@ impl State {
         let kept = match self.found.slow {
             0 | 1 => KEPT,
             _ => u32::from(!self.duels() || his),
-        } + u32::from(matches!(self.hero.role, Role::Rogue | Role::Wizard));
+        } + u32::from(self.hero.role == Role::Rogue);
         self.homeward() || self.pack.charges(Kind::WAN_POLYMORPH) > kept
     }
 
@@ -410,6 +410,12 @@ impl State {
             Archeologist | Knight | Tourist => self.legs.quest.withstood.is_some(),
             _ => false,
         }
+    }
+
+    /// The charges that its way out takes: only a xorn comes from there to the Rogue's stairs up, and only one that flies over the moat round
+    /// the Wizard's.
+    fn fare(&self) -> u32 {
+        u32::from(matches!(self.hero.role, Role::Rogue | Role::Wizard))
     }
 
     /// Whether a purple worm swallows its nemesis: not a dragon, nor a giant.
@@ -502,8 +508,7 @@ impl State {
     /// 121 has a charge more, and where nothing happens the direction is a blow at him.
     fn changes(&self, strains: bool) -> Option<(char, Dir)> {
         const FAR: u8 = 7;
-        // Only a xorn comes from there to the Rogue's stairs up, and only one that flies over the moat round the Wizard's.
-        let last = i16::from(matches!(self.hero.role, Role::Rogue | Role::Wizard));
+        let last = self.fare() as i16;
         let wand = |i: &crate::state::Item| i.kind == Kind::WAN_POLYMORPH && (i.spe > last || strains && i.spe == 0);
         let l = self.pack.find(wand)?.letter?;
         let him = self.hero.role.info().nemesis;
@@ -583,6 +588,24 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
                 return Ok(());
             }
             _ => {}
+        }
+    }
+    // Past a level with a hard floor a cursed scroll takes it one time in two (`teleport.c` `random_teleport_level`). A Priest with four walked
+    // about the graves of his third level for five minutes. The last two are for the leap from Vlad's Tower, if it gets on without them.
+    let spare = g.state.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 2 || g.state.found.slow >= SLOW;
+    let calm = g.state.view.prompt.is_none() && !g.state.view.engulfed && !g.state.hero.is(Conditions::BLIND);
+    if matches!(aim, Aim::Down(_) | Aim::Look(false))
+        && g.state.found.slow >= 2
+        && spare
+        && place.level > 1
+        && calm
+        && let Some(l) = g.state.jumper()
+    {
+        g.keys(format!(r"r{l}")).await?;
+        tracing::info!(from = place.level, to = g.state.hero.place.level, said = ?g.state.view.messages, "a jump in the Quest");
+        g.state.found.slow = 0;
+        if g.state.hero.place != place {
+            return Ok(());
         }
     }
     // What stands in the way for long is beaten a few turns at a time, by the best of many tries at each.
@@ -753,8 +776,9 @@ async fn transform(g: &mut Game) -> Result<bool, Halt> {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
-            if swallows && (proof || i % 4 > 0 || c.state.shifter().is_none()) {
-                return Ok(shape::swallow(c, him, BELL, i % 8 != 1).await? || done(&c.state));
+            let zaps = !proof && i % 4 < 2 && c.state.pack.charges(Kind::WAN_POLYMORPH) > c.state.fare();
+            if swallows && !zaps {
+                return Ok(shape::swallow(c, him, BELL, i % 4 != 2).await? || done(&c.state));
             }
             for _ in 0..STEPS {
                 if let Some((l, dir)) = c.state.changes(false) {
@@ -788,7 +812,8 @@ async fn transform(g: &mut Game) -> Result<bool, Halt> {
         match t.out {
             Ok(true) if t.died() => Verdict::Never,
             Ok(true) if s.killed(him).is_some() => Verdict::Worth(5000 - worse),
-            Ok(true) => Verdict::Worth(-worse - 60 * i64::from(foe.level) - 10 * i64::from(foe.hit)),
+            // A Barbarian let his mail burst to swallow him, where a zap made a newt of him, and did not come home without it.
+            Ok(true) => Verdict::Worth(5000 - worse - 150 * i64::from(foe.level) - 10 * i64::from(foe.hit)),
             _ => Verdict::Never,
         }
     };
@@ -911,6 +936,8 @@ struct Mind {
     falls: bool,
     /// How often it waited on the stairs for a crowd.
     waits: u8,
+    /// It has tried to swallow the nemesis.
+    gaped: bool,
 }
 
 async fn step(
@@ -977,13 +1004,24 @@ async fn step(
     let crowd = spare && (beset > 0 && c.state.hero.below(60) || beset > 5);
     // Nor does one that gets nowhere for long fare better as it is.
     let wrings = i % 4 == 1 && bare && c.state.strains().is_some();
+    // The nemesis comes to who has no way to him, and the last charge is his: a Monk spent it to fly over lava, and fell to Master Kaen.
+    let waits = c.state.duels() && c.state.shifter().is_some() && !spare && c.state.found.slow < SLOW;
+    let wings = !waits && c.state.wants_wings();
     let due = near && (spare || c.state.keeps_shape() && !c.state.swallows())
         || crowd
         || spare && c.state.found.slow >= 2
         || wrings
-        || c.state.wants_wings();
+        || wings;
     // Only some take the turns that it takes to wrest a charge from an empty wand.
-    let due = due && (wrings || c.state.shifter().is_some() || c.state.wants_wings());
+    let due = due && (wrings || c.state.shifter().is_some() || wings);
+    // One that came to him by itself swallows him there: the Dark One waits behind three doors, and few that saw him came back to tell.
+    let whole = c.state.shifter().is_some() && c.state.foe() == c.state.hero.role.info().nemesis;
+    if near && whole && i % 4 != 3 && c.state.duels() && c.state.swallows() && !mind.gaped {
+        mind.gaped = true;
+        if shape::swallow(c, who, BELL, i % 4 != 1).await? {
+            return none;
+        }
+    }
     if i % 4 == 3
         && !near
         && let Some(keys) = c.state.blinks()
@@ -1110,6 +1148,11 @@ async fn step(
     {
         c.state.legs.quest.searched.push(to);
         return none;
+    }
+    // What it cannot do without hands it does once it has them again.
+    let shut = |s: &State| s.hero.form == Some(Form::Worm) && s.heads_for().is_some_and(|to| s.parted(to));
+    if shut(&c.state) && !c.state.pressed(2) {
+        return rest(c, 20, 2).await.map(|()| Left::Nothing);
     }
     match aim {
         Aim::Leader(to) => {

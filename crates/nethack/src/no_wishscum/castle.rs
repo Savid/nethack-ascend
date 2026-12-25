@@ -7,17 +7,17 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use super::live::{linger, shifted, stretch};
+use super::live::{LOWEST, linger, shifted, stretch};
 use super::loot::blade;
-use super::{brawl, delve, flee, ink, loot, shape, shots, trek};
+use super::{brawl, delve, flee, ink, jump, loot, shape, shots, trek};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
-use crate::geom::{Dir, Square};
+use crate::geom::{Branch, Dir, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::map::route::{Reach, Way, route};
 use crate::map::{Door, Level, Terrain};
-use crate::moves::{heal, mend, walk, walk_to, walk_until};
+use crate::moves::{heal, mend, take_portal, walk, walk_to, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -353,8 +353,16 @@ impl State {
 /// Comes from anywhere above to the Valley, by the first of the trap doors at the far end of the Castle, or the next where that is none.
 pub async fn fall(g: &mut Game) -> Result<(), Halt> {
     const DOORS: [i16; 5] = [40, 44, 48, 52, 55];
+    // One that has not seen it goes down till it does: a Monk stood by the Quest's portal for minutes.
     let lies = |s: &State| s.dungeon.special("castle").map(|p| s.dungeon.depth(p));
-    let depth = lies(&g.state).ok_or_else(|| Stop::NoWay("the Castle".to_owned()))?;
+    let depth = lies(&g.state).unwrap_or(i16::from(LOWEST));
+    // A vault's portal took one there, where he stood for four minutes: back is by the one he stands before.
+    if g.state.in_branch(Branch::Ludios) {
+        return take_portal(g).await;
+    }
+    if leap(g, depth).await? {
+        return Ok(());
+    }
     if g.state.depth() != depth {
         // Off the isle it comes to at Medusa's leads nothing but a hole.
         let isle = g.state.level().is_some_and(Level::isles);
@@ -375,7 +383,20 @@ pub async fn fall(g: &mut Game) -> Result<(), Halt> {
         match g.state.gate(castle) {
             // The bridge crushes for it whoever waits in there, as on its way to the wand.
             _ if g.state.plays() && g.state.hero.at != door => {
-                enter(g, castle).await?;
+                // It fell into a part of the maze about the Castle that boulders shut: every copy stood still there.
+                let (bank, at) = (castle.at(BANK), g.state.hero.at);
+                let mut lost = !g.state.inside(castle) && !trek::near(&g.state, bank);
+                if !lost {
+                    enter(g, castle).await?;
+                    lost = g.state.hero.at == at && at != bank && !g.state.inside(castle);
+                }
+                if lost && g.state.hero.place == from {
+                    // This way through the maze takes a wand of digging too.
+                    match walk(g, bank, "the drawbridge").await {
+                        Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => trek::over(g, bank).await?,
+                        went => went?,
+                    }
+                }
                 return if g.state.hero.place == from {
                     Err(Stop::Alone.into())
                 } else {
@@ -383,7 +404,7 @@ pub async fn fall(g: &mut Game) -> Result<(), Halt> {
                 };
             }
             Gate::Up => open(g, castle).await?,
-            _ => trek::over(g, door).await?,
+            _ => trek::fall(g, door).await?,
         }
         if g.state.hero.at == door {
             // The dead of the Valley give it no time to take its armor off.
@@ -396,6 +417,33 @@ pub async fn fall(g: &mut Game) -> Result<(), Halt> {
         }
     }
     Err(Stop::Stuck("the way to the Valley".to_owned()).into())
+}
+
+/// Leaps past Medusa and the Castle into the Valley, which is where a level teleport ends that is told of any depth below the Castle. The
+/// last charge is kept for Vlad, but by a hero that is stuck on its way there. Says whether it did something for it.
+async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
+    const BELOW: i16 = 60;
+    const LONG: Duration = Duration::from_secs(90);
+    let (here, now) = (g.state.hero.place, g.clock.now());
+    let falls = g.state.found.falls.filter(|(at, ..)| *at == here);
+    let (_, since, tried) = *g.state.found.falls.insert(falls.unwrap_or((here, now, false)));
+    let s = &g.state;
+    let (charges, long) = (s.pack.charges(Kind::WAN_POLYMORPH), now > since + LONG);
+    let spare = s.depth() != depth && (charges > 1 || s.charges());
+    if tried || g.copy || !(long || spare) {
+        return Ok(false);
+    }
+    let empty = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
+    if let Some(wand) = empty.filter(|_| charges == 0 && s.chooses() && s.charges()) {
+        shape::charge(g, wand).await?;
+    }
+    if !g.state.leaps(BELOW) {
+        return Ok(false);
+    }
+    let went = jump::leap(g, BELOW).await?;
+    tracing::info!(went, long, charges, secs = (now - since).as_secs(), text = %g.state.progress().summary, "a leap to the Valley");
+    g.state.found.falls = Some((here, since, !went));
+    Ok(went)
 }
 
 /// Opens the drawbridge, or goes to where that is done from.

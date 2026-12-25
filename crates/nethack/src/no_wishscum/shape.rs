@@ -14,7 +14,7 @@ use crate::moves::{pick_up, put_on, rest};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
 use crate::state::{Bless, Form, Item, State, Worn};
-use crate::text::{Conditions, Hunger};
+use crate::text::{Conditions, Hunger, Load};
 
 const COPIES: usize = 12;
 /// Sets of 64 for one that has no choice: eight or so of the 280 monsters that a zap may make of it will do.
@@ -146,7 +146,11 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
         && !s.saves_charges()
         && spare
         && s.hero.below(60);
-    let bare = s.hero.form.is_none() && (need || deep) || worn;
+    // The body that rids it of a sickness is none to go on in: as a ghoul of 20 HP a Rogue could not lift her pack out of Juiblex's water,
+    // and starved in it twice with four charges in her wand. But where he is about it is the one body that he makes no iller.
+    let stays = s.hero.polymorphed && s.may_be_swamp() && s.hero.load < Load::Strained;
+    let weak = s.hero.polymorphed && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
+    let bare = s.hero.form.is_none() && (need || deep || weak) && !stays || worn;
     // The Castle's soldiers are about it still when it has its wishes. The ways to the Amulet and up with it lead through rock (`past.rs`).
     let burrows = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) || s.pack.relics().amulet;
     let due = (s.in_gehennom() || s.at_castle()) && (bare && !burrows || s.hero.is(ILL));
