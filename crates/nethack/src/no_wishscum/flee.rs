@@ -239,18 +239,18 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let held = s.pack.wielded();
     let free = held.is_none_or(|w| !w.cursed()) && !s.hero.polymorphed && !s.view.engulfed;
-    let now = held.map_or(0, |w| blade(w.kind));
+    let now = held.map_or(0, |w| blade(s.hero.role, w.kind));
     if s.martial() && free && now > 0 && s.pressed(6) {
         g.keys("w-").await?;
         return Ok(g.state.pack.wielded().is_none());
     }
     let own = s
         .weapon()
-        .filter(|w| free && blade(w.kind) > now && s.pressed(6))
+        .filter(|w| free && blade(s.hero.role, w.kind) > now && s.pressed(6))
         .and_then(|i| i.letter);
     let Some(l) = own else { return Ok(false) };
     g.keys(format!("w{l}")).await?;
-    Ok(g.state.pack.wielded().is_some_and(|w| !w.kind.digs()))
+    Ok(g.state.pack.wielded().is_some_and(|w| w.letter == Some(l)))
 }
 
 /// Fights what stands beside the hero, and gets away from it when that goes badly.
