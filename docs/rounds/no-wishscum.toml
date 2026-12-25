@@ -82,6 +82,9 @@ name = "e22b359"
 date = 2026-12-25
 short = "go on once the wand is spent"
 changed = "A hero goes on past the Castle at any level, leaves a Quest without an errand in it, and prays when turning to stone."
+heroes = 11
+reached = [11, 4, 8, 2, 2, 1, 1, 0]
+stopped = "Fights on the way from 15 to 20 floors down, at level 10 to 13. One had the first Bell of a whole game."
 
 [[stretch]]
 name = "Medusa to the wand"

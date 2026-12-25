@@ -9,7 +9,7 @@ Copies again, but the hero may not fish for wishes, and has to live off what the
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
-<img src="charts/no-wishscum-light.svg" width="100%" alt="Furthest yet: wand of wishing. No hero has won yet. Version 002aef9, 23 heroes, and how many got how far: hero level 10 17, hero level 14 7, 20 floors down 3. Version 58dcb46, 11 heroes, and how many got how far: hero level 10 7, hero level 14 4, 20 floors down 2, past Medusa 1, at the Castle 1. Version 1265130, 22 heroes, and how many got how far: hero level 10 16, hero level 14 10, 20 floors down 6, past Medusa 1. Version fb39376, 17 heroes, and how many got how far: hero level 10 15, hero level 14 7, 20 floors down 9, past Medusa 5, at the Castle 5, wand of wishing 3. Version 4351305, 7 heroes, and how many got how far: hero level 10 7, hero level 14 3, 20 floors down 3, past Medusa 1, at the Castle 1, wand of wishing 1. Version 00e1d17, 6 heroes, and how many got how far: hero level 10 4, hero level 14 2, 20 floors down 3, past Medusa 2, at the Castle 1, wand of wishing 1.">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="Furthest yet: the Bell. No hero has won yet. Version 002aef9, 23 heroes, and how many got how far: hero level 10 17, hero level 14 7, 20 floors down 3. Version 58dcb46, 11 heroes, and how many got how far: hero level 10 7, hero level 14 4, 20 floors down 2, past Medusa 1, at the Castle 1. Version 1265130, 22 heroes, and how many got how far: hero level 10 16, hero level 14 10, 20 floors down 6, past Medusa 1. Version fb39376, 17 heroes, and how many got how far: hero level 10 15, hero level 14 7, 20 floors down 9, past Medusa 5, at the Castle 5, wand of wishing 3. Version 4351305, 7 heroes, and how many got how far: hero level 10 7, hero level 14 3, 20 floors down 3, past Medusa 1, at the Castle 1, wand of wishing 1. Version 00e1d17, 6 heroes, and how many got how far: hero level 10 4, hero level 14 2, 20 floors down 3, past Medusa 2, at the Castle 1, wand of wishing 1. Version e22b359, 11 heroes, and how many got how far: hero level 10 11, hero level 14 4, 20 floors down 8, past Medusa 2, at the Castle 2, wand of wishing 1, the Bell 1.">
 </picture>
 
 ## The versions
@@ -22,7 +22,7 @@ Copies again, but the hero may not fish for wishes, and has to live off what the
 | [fb39376](https://github.com/Savid/nethack-ascend/commit/fb39376) | Levels are explored without copies while nothing is near. | The same level, a pack with no letter left for the wand of wishing, and nothing more to do once its wishes were spent. |
 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) | The Quest for its Bell, a way through the Valley and on to the ritual. | The level drawn as Rogue still. Few games, as the next version came soon. |
 | [00e1d17](https://github.com/Savid/nethack-ascend/commit/00e1d17) | The level drawn as the game Rogue is read right. A full pack makes room. | One was the first in the Valley. The rules sent it back for the Quest, which cannot be reached from there. |
-| [e22b359](https://github.com/Savid/nethack-ascend/commit/e22b359) | A hero goes on past the Castle at any level, leaves a Quest without an errand in it, and prays when turning to stone. | playing now |
+| [e22b359](https://github.com/Savid/nethack-ascend/commit/e22b359) | A hero goes on past the Castle at any level, leaves a Quest without an errand in it, and prays when turning to stone. | Fights on the way from 15 to 20 floors down, at level 10 to 13. One had the first Bell of a whole game. |
 
 <details>
 <summary><b>All numbers</b></summary>
@@ -35,7 +35,7 @@ Copies again, but the hero may not fish for wishes, and has to live off what the
 | [fb39376](https://github.com/Savid/nethack-ascend/commit/fb39376) | 2026-12-25 | 17 | 15 | 7 | 9 | 5 | 5 | 3 | 0 | 0 |
 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) | 2026-12-25 | 7 | 7 | 3 | 3 | 1 | 1 | 1 | 0 | 0 |
 | [00e1d17](https://github.com/Savid/nethack-ascend/commit/00e1d17) | 2026-12-25 | 6 | 4 | 2 | 3 | 2 | 1 | 1 | 0 | 0 |
-| [e22b359](https://github.com/Savid/nethack-ascend/commit/e22b359) | 2026-12-25 | playing now |  |  |  |  |  |  |  |  |
+| [e22b359](https://github.com/Savid/nethack-ascend/commit/e22b359) | 2026-12-25 | 11 | 11 | 4 | 8 | 2 | 2 | 1 | 1 | 0 |
 
 </details>
 
