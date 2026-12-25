@@ -89,6 +89,9 @@ pub struct Course {
     /// The most that the armor it wore was good for.
     #[serde(default)]
     clad: i64,
+    /// Whether it had the ring that says what a zap of polymorph makes of it.
+    #[serde(default)]
+    ringed: bool,
     pub trouble: Option<Trouble>,
     /// Whether other seats keep its hero too.
     #[serde(default)]
@@ -148,6 +151,7 @@ impl Course {
                 Some(_) => state.course.strongest,
             },
             clad: state.clad(),
+            ringed: state.chooses(),
             highest: state.course.highest.max(state.hero.xl),
             trouble: None,
             shared: false,
@@ -168,6 +172,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         after.course.strongest = after.course.strongest.max(after.hero.hp_max);
     }
     after.course.clad = after.course.clad.max(after.clad());
+    after.course.ringed |= after.chooses();
     after.course.highest = after.course.highest.max(after.hero.xl);
     let passed = after.hero.turn != before.hero.turn;
     if passed {
@@ -297,6 +302,7 @@ impl State {
         let heard = !self.ruleset.finds_gear || !h.favor.angry && !h.lycanthrope;
         hale && heard
             && self.found.flights < DRIVEN_OFF / 3
+            && !(self.ruleset.finds_gear && self.stranded())
             && !self.drained()
             && feeds
             && h.hunger < Hunger::Weak
@@ -388,6 +394,11 @@ impl State {
             && !self.pack.items.is_empty()
         {
             return Some("robbed of its armor".to_owned());
+        }
+        // Nymphs live in the Rogue's Quest. The charges are worth little without the ring that says what comes of them.
+        let deep = self.in_branch(Branch::Quest) && !self.pack.relics().bell && self.shifter().is_some();
+        if self.course.ringed && deep && !self.chooses() {
+            return Some("robbed of the ring for its other bodies".to_owned());
         }
         // In the Sanctum only another body gets anywhere.
         let below = self.invoked() && self.dungeon.bottom(Branch::Gehennom) == Some(h.place);

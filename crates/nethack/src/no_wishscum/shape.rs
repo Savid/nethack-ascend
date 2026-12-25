@@ -34,11 +34,12 @@ impl State {
 
     /// A wand of polymorph that is empty, or that nobody told the charges of. One zap in 121 has one more (`zap.c` `zappable`), and where
     /// only wings lead on that is worth its turns: a Knight with the Bell stood before the stairs' own island for ten minutes. So it is on the
-    /// level of the Quest's nemesis, whom few beat in their own body.
+    /// level of the Quest's nemesis, whom few beat in their own body, and where the way out with the Bell leads through rock.
     pub(super) fn strains(&self) -> Option<char> {
         let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0 && !i.cursed();
         let l = self.pack.find(empty)?.letter?;
-        (self.shifter().is_none() && !self.pressed(1) && (self.duels() || self.wants_wings())).then_some(l)
+        let due = || self.duels() || self.wants_wings() || self.homeward() && self.wants_rock();
+        (self.shifter().is_none() && !self.pressed(1) && due()).then_some(l)
     }
 
     /// Whether it can say into what. With no such ring a zap makes it any monster, and many copies look for a body that is good for it.
@@ -169,6 +170,39 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     g.replay(best.log).await?;
     let h = &g.state.hero;
     tracing::info!(form = ?h.form, hp = h.hp, ac = h.ac, said = ?g.state.view.messages.first(), "another body");
+    Ok(true)
+}
+
+/// Makes a new human of a hero that starves, by a charge: whoever chooses that comes out of it fed, for 500 turns or more (`polyself.c`
+/// `newman`). With no food left heroes stood weak and in a faint for thousands of turns. Says whether it is fed.
+pub async fn renew(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 16;
+    let s = &g.state;
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges() || s.hero.hunger >= Hunger::Fainting;
+    let bound = g.copy || s.hero.polymorphed || s.view.prompt.is_some() || s.view.engulfed || s.pack.relics().amulet;
+    if bound || !spare || !s.chooses() || s.shifter().is_none() {
+        return Ok(false);
+    }
+    let set = g.copies(COPIES, "a new body", |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            become_a(c, "human").await
+        })
+    });
+    let judge = |t: &Tried<bool>| {
+        let h = &t.state.hero;
+        match t.out {
+            Ok(true) if !t.died() && !h.polymorphed && h.hunger < Hunger::Hungry => Verdict::Worth(h.hp_max.into()),
+            _ => Verdict::Never,
+        }
+    };
+    let Some(best) = set.best(judge).await else {
+        return Ok(false);
+    };
+    g.replay(best.log).await?;
+    g.state.found.ate = g.state.hero.turn;
+    tracing::info!(text = %g.state.progress().summary, "a new body with a full stomach");
     Ok(true)
 }
 
@@ -692,7 +726,7 @@ pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
 /// `recharge`), and copies read first for the former. Where none glows, the scroll is cursed: it was written on such paper.
 pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     const COPIES: usize = 64;
-    /// What a wand that is zapped somewhere holds then.
+    /// What a wand of polymorph or of digging holds then.
     const FULL: i16 = 8;
     if g.state.charger().is_none() {
         ink::write(g, Kind::SCR_CHARGING).await?;
@@ -726,7 +760,7 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     g.replay(best.log).await?;
     let full = said(&g.state, "for a moment");
     g.state.pack.learn(|i| {
-        if i.letter == Some(wand) && [Kind::WAN_POLYMORPH, Kind::WAN_DIGGING].contains(&i.kind) {
+        if i.letter == Some(wand) && matches!(i.kind, Kind::WAN_POLYMORPH | Kind::WAN_DIGGING) {
             i.spe = if full { FULL } else { i.spe.max(1) };
         }
     });
@@ -739,15 +773,23 @@ async fn read(g: &mut Game, scroll: char, wand: char) -> Result<(), Halt> {
     g.answer("want to charge", wand).await.map(|_| ())
 }
 
-/// Charges the wand of polymorph once it is empty.
+/// Charges the wand of polymorph once it is empty, and with a scroll to spare the wand of digging of one that has nothing else to dig with:
+/// a Valkyrie with the Bell looked for the stairs of four levels for as long as the Quest had taken her.
 async fn refill(g: &mut Game) -> Result<(), Halt> {
-    let bound = g.state.view.engulfed || g.state.view.prompt.is_some() || g.state.recharges();
-    let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe <= 0;
-    let wand = g.state.pack.find(empty).and_then(|i| i.letter);
-    let Some(l) = wand.filter(|_| !bound && g.state.shifter().is_none() && g.state.charges()) else {
-        return Ok(());
+    let s = &g.state;
+    let bound = s.view.engulfed || s.view.prompt.is_some() || s.recharges();
+    let empty = |kind: Kind| {
+        let is = move |i: &Item| i.kind == kind && i.spe <= 0;
+        s.pack.find(is).and_then(|i| i.letter)
     };
-    charge(g, l).await
+    let body = empty(Kind::WAN_POLYMORPH).filter(|_| s.shifter().is_none() && s.charges());
+    let digs = s.digger().is_some() || s.pack.all().any(|i| s.digs_with(i));
+    let spare = s.pack.count(Kind::SCR_CHARGING) > 1 && !s.pressed(3);
+    let dig = || empty(Kind::WAN_DIGGING).filter(|_| !digs && spare && s.reached.contains(&Goal::Wand));
+    match body.or_else(dig).filter(|_| !bound) {
+        Some(wand) => charge(g, wand).await,
+        None => Ok(()),
+    }
 }
 
 /// Wrests the charge that no zap shows from a wand with none left, one time in 121 (`zap.c` `zappable`), to come to Vlad as a worm: that
