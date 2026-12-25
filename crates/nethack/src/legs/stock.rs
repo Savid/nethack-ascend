@@ -456,11 +456,17 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
     // What lies beside a hole runs into it: a hero burned to a crisp in the lava, and water blanks scrolls.
     let beside = |s: &Square, of: Terrain| s.around().any(|(_, q)| level.terrain(q) == of);
     let boulders = g.state.boulders();
-    let fit =
-        |s: &Square| level.trap(*s).is_none() && !level.shop(*s) && !beside(s, Terrain::Lava) && !boulders.contains(s);
+    let fit = |s: &Square| {
+        level.trap(*s).is_none()
+            && !level.too_hard(*s)
+            && !level.shop(*s)
+            && !beside(s, Terrain::Lava)
+            && !boulders.contains(s)
+    };
     let far = |s: &Square| near.cost(*s);
     // Blind on a level it has not seen, it digs where it stands.
-    let under = Some(g.state.hero.at).filter(|s| matches!(level.terrain(*s), Terrain::Unseen | Terrain::Rock));
+    let under = Some(g.state.hero.at)
+        .filter(|s| matches!(level.terrain(*s), Terrain::Unseen | Terrain::Rock) && !level.too_hard(*s));
     let floor = level
         .squares(Terrain::Floor)
         .chain(under)
@@ -530,6 +536,10 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         // A Knight who did not know the Wizard's levels by name dug on at each for 20 turns.
         let hard = |m: &String| Said::read(m).any(|s| s == Said::HardFloor);
         if g.state.view.messages.iter().any(hard) {
+            let at = g.state.hero.at;
+            if g.state.ruleset.finds_gear {
+                Arc::make_mut(&mut g.state.dungeon).hard(from, at);
+            }
             return Err(Stop::NoWay("a floor to dig".to_owned()).into());
         }
         if g.state.view.messages.iter().any(|m| m.contains("Turbulence torpedoes")) {
@@ -565,7 +575,7 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
 
 /// Walks out of water. A body that does not breathe goes on under it, where it sees no further than a step and digs nothing, and drowns
 /// as it becomes a hero again.
-async fn ashore(g: &mut Game) -> Result<(), Halt> {
+pub async fn ashore(g: &mut Game) -> Result<(), Halt> {
     const STEPS: usize = 40;
     let from = g.state.hero.at;
     let dry = |s: &State| -> Vec<Square> {
@@ -574,6 +584,7 @@ async fn ashore(g: &mut Game) -> Result<(), Halt> {
             l.squares(Terrain::Floor).filter(|q| *q != from).collect()
         })
     };
+    let mut shut: Option<Square> = None;
     for _ in 0..STEPS {
         let (at, dry) = (g.state.hero.at, dry(&g.state));
         if dry.contains(&at) {
@@ -588,17 +599,16 @@ async fn ashore(g: &mut Game) -> Result<(), Halt> {
                 .state
                 .level()
                 .is_some_and(|l| matches!(l.terrain(q), Terrain::Wall | Terrain::Lava));
-            !hard && g.state.monster_at(q).is_none()
+            !hard && g.state.monster_at(q).is_none() && shut != Some(q)
         };
         let next = at
             .around()
             .filter(|(_, q)| free(*q))
             .min_by_key(|(_, q)| (q.dist(to), q.cell()));
-        let Some((dir, _)) = next else { break };
+        let Some((dir, to)) = next else { break };
         g.keys(format!("m{}", dir.key())).await?;
-        if g.state.hero.at == at {
-            break;
-        }
+        // Something unseen may swim there.
+        shut = (g.state.hero.at == at).then_some(to);
     }
     Ok(())
 }
