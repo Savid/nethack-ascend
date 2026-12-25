@@ -11,6 +11,7 @@ pub mod flee;
 pub mod live;
 pub mod loot;
 pub mod past;
+pub mod shots;
 pub mod wand;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -50,12 +51,14 @@ pub struct Notes {
     /// Where a trap that changes the hero into another lies, on the level it stands on: a copy stepped on it.
     #[serde(skip)]
     pub changes: Option<Square>,
-    /// When it first set out for the Quest, in seconds of the run, 0 before that.
+    /// The spells it knows that strike a foe or heal, by their letters, once it has looked.
     #[serde(default)]
-    pub errand: u64,
-    /// It has given the Quest up for now.
+    pub spells: Vec<(char, String)>,
     #[serde(default)]
-    pub quit: bool,
+    pub studied: bool,
+    /// When it last lacked the energy for a spell.
+    #[serde(skip)]
+    pub drained: i64,
     /// When its copies last asked a god for help in vain.
     #[serde(default)]
     pub begged: i64,

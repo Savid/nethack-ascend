@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use super::{castle, flee, loot};
+use super::{castle, flee, loot, shots};
 use crate::copies::{Tried, Verdict};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::map::Terrain;
@@ -24,10 +24,11 @@ impl State {
         let h = &self.hero;
         let hp = 1000 * i64::from(h.hp) / i64::from(h.hp_max.max(1));
         let kills = self.kills.len().saturating_sub(from.kills.len()) as i64;
-        let worn = |s: &State| 40 * i64::from(10 - s.hero.ac);
+        let worn = |s: &State| 110 * i64::from(10 - s.hero.ac);
         let ill = h.polymorphed || h.is(Conditions::DEADLY) || h.is(Conditions::HELD) || h.is(Conditions::BLIND);
         let raised = 400 * i64::from(h.xl) - 400 * i64::from(from.hero.xl);
         hp + 80 * kills + raised + worn(self) + 40 * self.edge() - self.risk() + if self.shut_out() { 100 } else { 0 }
+            - self.wronged(from)
             - if hp < 250 { 400 } else { 0 }
             - if ill { 200 } else { 0 }
     }
@@ -100,6 +101,7 @@ pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
         0 if isle && index % 8 == 4 && flee::up(c).await? => return Ok(()),
         1 if flee::away(c).await? => return Ok(()),
         2 if castle::shut(c).await? => {}
+        3 if index % 8 == 7 && c.state.hero.below(50) && loot::try_out(c, index / 8).await? => {}
         3 if flee::zap(c, index / 4).await? => {}
         _ => {}
     }
@@ -121,6 +123,9 @@ pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
             c.keys("FjFj").await?;
             continue;
         }
+        if c.state.hero.below(60) && index % 4 < 2 && shots::mend(c).await? {
+            continue;
+        }
         if c.state.hurt() {
             match heal(c).await {
                 Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
@@ -129,6 +134,9 @@ pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
                     continue;
                 }
             }
+        }
+        if index.is_multiple_of(2) && shots::shoot(c, index / 2 + n / 6).await? {
+            continue;
         }
         if n == 0 && flee::arm(c).await? {
             continue;
@@ -166,6 +174,7 @@ pub async fn bout(c: &mut Game, index: usize) -> Result<(), Halt> {
                     vain.push(direction);
                 }
             }
+            None if shots::shoot(c, index / 2 + n).await? => {}
             None if c.state.pressed(4) => c.play(Request::search(1)).await?,
             None => break,
         }
@@ -178,6 +187,12 @@ pub async fn out(g: &mut Game) -> Result<(), Halt> {
     let place = g.state.hero.place;
     for _ in 0..12 {
         if !loot::beg(g).await? && !on(g).await? {
+            // No copy may look at the level below first, but where all of them died it is the better one.
+            let down = g.state.level().is_some_and(|l| l.digs_down()) && !g.state.view.engulfed;
+            if let Some(l) = g.state.digger().filter(|_| down && g.state.hero.below(50)) {
+                tracing::info!(foes = %g.state.about(), "out through the floor");
+                return g.keys(format!("z{l}>")).await;
+            }
             return Err(Stop::Fight.into());
         }
         if !g.state.pressed(2) || g.state.hero.place != place {

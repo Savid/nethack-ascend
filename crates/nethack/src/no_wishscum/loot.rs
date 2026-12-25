@@ -6,7 +6,6 @@ use crate::copies::{Tried, Verdict};
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::Square;
-use crate::guard::prayer_heard;
 use crate::map::Terrain;
 use crate::map::route::Reach;
 use crate::moves::walk;
@@ -121,9 +120,9 @@ impl State {
                 if better && slot != Slot::Shirt { 40 } else { 0 }
             }
             Class::Weapon if blade(kind) > self.edge() => 90,
-            Class::Weapon if info.name.contains("dagger") => {
-                let held: u32 = pack.sum(|i| i.kind.class() == Class::Weapon && i.name.contains("dagger"));
-                if held < 6 && self.hero.load == Load::Free {
+            Class::Weapon if self.shoots(kind) => {
+                let held: u32 = pack.sum(|i| i.kind == kind);
+                if held < if super::shots::flies(kind) { 15 } else { 60 } && self.hero.load == Load::Free {
                     15
                 } else {
                     0
@@ -415,14 +414,7 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
 /// Steps on a trap that changes the hero into another, with nothing on that the new body could burst, and dresses again. It is tried
 /// in copies first, and says whether one came out well.
 pub async fn undressed(g: &mut Game, trap: Square) -> Result<bool, Halt> {
-    let worn = |s: &State| {
-        s.pack
-            .items
-            .iter()
-            .filter(|i| i.on() && i.kind.class() == Class::Armor)
-            .count()
-    };
-    if worn(&g.state) < 3 || g.state.pressed(4) || g.state.hero.polymorphed || g.state.hero.below(60) {
+    if g.state.pressed(4) || g.state.hero.polymorphed || g.state.hero.below(60) {
         return Ok(false);
     }
     let from = g.state.clone();
@@ -466,7 +458,7 @@ pub async fn undressed(g: &mut Game, trap: Square) -> Result<bool, Halt> {
             Ok(())
         })
     });
-    let worth = move |s: &State| 4 * s.grown().min(1400) + 60 * i64::from(10 - s.hero.ac) + 2 * i64::from(s.hero.hp);
+    let worth = move |s: &State| 4 * s.grown().min(1400) + 110 * i64::from(10 - s.hero.ac) + 2 * i64::from(s.hero.hp);
     let before = worth(&from);
     let judge = |t: &Tried<()>| match worth(&t.state) - before {
         gain if t.out.is_ok() && !t.state.hero.polymorphed && gain > 0 => Verdict::Worth(gain),
@@ -480,16 +472,19 @@ pub async fn undressed(g: &mut Game, trap: Square) -> Result<bool, Halt> {
     Ok(true)
 }
 
-/// Reads or drinks a thing it does not know, the `nth` of them, to see what it does. For copies alone.
+/// Reads or drinks a thing it does not know, the `nth` of them, to see what it does, or what may get it out of a fight it is
+/// losing. For copies alone.
 pub async fn try_out(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     let s = &c.state;
-    if s.pressed(4) || s.in_shop() || s.hero.polymorphed {
+    let losing = s.pressed(4) && s.hero.below(50);
+    if s.pressed(4) && !losing || s.in_shop() || s.hero.polymorphed {
         return Ok(false);
     }
     let blind = s.hero.is(Conditions::BLIND);
     let fits = |i: &&Item| {
         let class = i.kind.class();
-        i.kind.is_unknown() && (class == Class::Potion || class == Class::Scroll && !blind)
+        let new = i.kind.is_unknown() || losing && i.kind == Kind::SCR_TELEPORTATION;
+        new && (class == Class::Potion || class == Class::Scroll && !blind)
     };
     let all: Vec<&Item> = s.pack.items.iter().filter(fits).collect();
     let Some((l, class)) = all
@@ -516,7 +511,7 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
         let idle = !i.on() && !i.worn.has(Worn::WIELDED);
         idle && match i.kind.class() {
             // Its own weapon, laid by for the pick-axe.
-            Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) => false,
+            Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) => false,
             Class::Weapon | Class::Armor | Class::Gem | Class::Spellbook | Class::Other => true,
             Class::Tool => s.wants_kind(i.kind) == 0 && !i.kind.digs() && !plays(i) && i.contents.is_empty(),
             Class::Food => i.kind.info().weight > 20,
@@ -537,9 +532,10 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
-/// Whether a corpse does no harm to eat.
+/// Whether a corpse does no harm to eat, or less than to starve.
 fn wholesome(s: Species, hero: &State) -> bool {
     let i = s.info();
+    let starves = hero.hero.hunger >= Hunger::Weak;
     let bad = [
         "ZOMBIE",
         "MUMMY",
@@ -561,12 +557,11 @@ fn wholesome(s: Species, hero: &State) -> bool {
             "disenchanter",
             "nurse",
             "violet",
-            "lichen",
         ]
         .iter()
         .any(|w| named(w))
-        || !hero.has(crate::state::Prop::PoisonResistance) && s.is("M1_POIS")
-        || ["dog", "cat", "kitten"].iter().any(|w| named(w)))
+        || !starves && !hero.has(crate::state::Prop::PoisonResistance) && s.is("M1_POIS")
+        || !starves && ["dog", "cat", "kitten"].iter().any(|w| named(w)))
 }
 
 /// Eats what it just killed, or `only` such a corpse. Says whether it ate.
@@ -617,21 +612,23 @@ pub async fn devour(g: &mut Game, only: Option<Species>) -> Result<bool, Halt> {
     Ok(ate)
 }
 
-/// Prays once a copy that did was heard, weak with hunger and nothing to eat or near death, when the time since its last prayer
-/// alone does not tell whether a god hears. Says whether it did.
+/// Prays once a copy that did was heard, weak with hunger and nothing to eat or near death, as even a prayer in time may
+/// mend nothing. Says whether it did.
 pub async fn beg(g: &mut Game) -> Result<bool, Halt> {
     const AGAIN: i64 = 15;
     let s = &g.state;
     let hungry = s.hero.hunger >= Hunger::Weak && s.meal_here().is_none();
-    let dying = s.hero.hp <= s.prayer_line();
-    let asks = (hungry || dying) && !prayer_heard(s) && !s.in_gehennom() && !s.view.engulfed;
+    // Another body's HP are few, and it leaves the hero's own when they are gone.
+    let dying = s.hero.hp <= s.prayer_line() && !s.hero.polymorphed;
+    let asks = (hungry || dying) && !s.in_gehennom() && !s.view.engulfed;
     if !asks || s.view.prompt.is_some() || s.hero.turn < s.found.begged + AGAIN {
         return Ok(false);
     }
     let turn = s.hero.turn;
-    let set = g.copies(2, "a prayer", |_, c| {
+    let set = g.copies(8, "a prayer", |i, c| {
         Box::pin(async move {
             c.copy = true;
+            super::live::shifted(c, i).await?;
             c.keys(r"#pray\ry").await
         })
     });

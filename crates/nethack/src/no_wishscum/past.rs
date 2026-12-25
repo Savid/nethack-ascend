@@ -21,11 +21,6 @@ use crate::proto::Request;
 use crate::state::State;
 use crate::text::Conditions;
 
-/// The armor class the Quest asks, and how long the hero tries. It goes on to the Castle without the Bell after that, and may be back
-/// the stronger for it.
-const FIT: i32 = 0;
-const TRIES: u64 = 240;
-
 /// The copies of a look for the portal, and how long that takes at the most.
 const COPIES: usize = 48;
 const LONGEST: Duration = Duration::from_secs(15);
@@ -38,10 +33,7 @@ impl State {
 
     /// The level of the Quest's portal, while it is there that the hero goes next.
     pub fn errand(&self) -> Option<Place> {
-        let due = self.reached.contains(&Goal::Xl) && !self.reached.contains(&Goal::Bell) && !self.found.quit;
-        // In poor armor its guards beat a hero of the 14th level each time.
-        let fit = self.hero.ac <= FIT && self.hero.hp_max >= 90 || self.in_branch(Branch::Quest);
-        let due = due && fit;
+        let due = self.reached.contains(&Goal::Xl) && !self.reached.contains(&Goal::Bell);
         let (outside, _) = self.dungeon.way_into(Branch::Quest).filter(|_| due)?;
         (!self.past_medusa()).then_some(outside)
     }
@@ -67,17 +59,6 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let Some(to) = g.state.errand().or(past.then_some(place)) else {
         return Ok(false);
     };
-    if g.state.errand().is_some() {
-        let now = g.clock.now().as_secs().max(1);
-        if g.state.found.errand == 0 {
-            g.state.found.errand = now;
-        }
-        if now > g.state.found.errand + TRIES && !g.state.in_branch(Branch::Quest) {
-            g.state.found.quit = true;
-            tracing::info!(text = %g.state.progress().summary, "the Quest is given up for now");
-            return Ok(false);
-        }
-    }
     if loot::tidy(g).await? {
         return Ok(true);
     }
@@ -158,11 +139,6 @@ async fn venture(g: &mut Game, m: Move) -> Result<(), Halt> {
             c.copy = true;
             shifted(c, i).await?;
             c.marks.clear();
-            // Some get out first, rest where few follow, and come back for more.
-            if i % 4 == 3 && c.state.pressed(3) && flee::up(c).await? {
-                flee::stand(c).await?;
-                mend(c, 90).await?;
-            }
             for n in 0..40 {
                 if c.state.hero.turn > from + TURNS || c.clock.now() > until {
                     break;

@@ -247,7 +247,10 @@ impl State {
         let h = &self.hero;
         let hale = 2 * h.hp >= h.hp_max.max(self.course.strongest);
         let feeds = h.hunger < Hunger::Hungry || self.feeds();
-        hale && !self.drained()
+        // One that lives on what a god feeds it starves once that god is angry.
+        let heard = !self.ruleset.finds_gear || !h.favor.angry;
+        hale && heard
+            && !self.drained()
             && feeds
             && h.hunger < Hunger::Weak
             && !h.is(Conditions::DEADLY)
