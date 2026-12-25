@@ -1,17 +1,38 @@
-f ff8a2a
-g ffc44d
-w e8ecf8
+a fefdfa
+b fefbd2
+c fce9c3
+d fdee85
+e cfb3a0
+f fedb29
+g fdca0c
+h f6a904
+i e89301
+j fa6902
+k d58101
+l b36501
+m 9d5801
 
- '    '    '
- |    |    |
- |    |    |
- \____|____/
-      |
-   ___|___
----
- f    f    f
- w    w    w
- w    w    w
- ggggggggggg
-      g
-   ggggggg
+.........j........
+........jj........
+.......jjjj.......
+..j....jgfj....jj.
+.jjj....gb....jjj.
+.jfj....aa....jfj.
+.gbg....ace...fbg.
+..d.....ace....d..
+.aab....ace...aab.
+.ace....ace...ace.
+.ace....aee...ace.
+.ace...fdgk...ace.
+gbggi..mmmm..gbggi
+.mmm....hl....mmm.
+.kim....hl....iim.
+..mm....bg....lm..
+..iggdhfbgmhdhgk..
+...llll.mm.lmmm...
+........hk........
+........kl........
+.......gbgk.......
+.....figikmkh.....
+....kkbahbbgmm....
+.....iifhhhmm.....

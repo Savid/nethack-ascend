@@ -1,16 +1,40 @@
-v a884ff
-w e8ecf8
+a fcecc4
+b e6cfb0
+c fce753
+d caad9d
+e c354df
+f a98d87
+g fab706
+h 9f32bb
+i d98a04
+j 6b1483
+k a05b04
+l 540e6a
+m 5d2d22
+n 350847
+o 230a31
 
-  ___  ___
- /   \/   \
-| == || == |
-| == || == |
-|    ||    |
- \___/\___/
----
-  vvv  vvv
- v   vv   v
-v ww vv ww v
-v ww vv ww v
-v    vv    v
- vvvvvvvvvv
+...............acg.......
+............eehggg.......
+.........eejjjjjjgg......
+....cgggjjjjjjjjjlll.....
+...lgggmjjjjjgjjglll.....
+.eenggljjjgjjijjglll.....
+.jeengkjjjjgjlgggllll....
+ljjenhjjjjjcgggggglll....
+lljagnjjjjggljgllgggll...
+nljggkejjcgcjjgllgillll..
+nniglhnjjjkgglgggklllll..
+.kijjenejjjlkkkkllglllgg.
+.koljjenejjjjljgjjglllggg
+.knljjenejjjgjjgjjjllgggg
+..nnljagljjjjjjjljjhhgmnn
+...nlgggnmggjjjjhhhnnfff.
+...nkinjengggihhnnnfffd..
+....kkjjenggnnfoffffdaa..
+....koljjenfffffdaadddal.
+.....nllenfffddaddddablj.
+.....nnhnffaddaadanjll...
+......njnffaadnlllln.....
+.......lnobjllj..........
+.......lnnnn.............

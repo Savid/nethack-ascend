@@ -10,6 +10,7 @@ use crate::watch::ink::{DEAD, FAINT, GAME, GRASS, GROUND, LIVE, SKY, SOFT, TEXT}
 use crate::watch::parts::{centred, eased, large, live, middle, names, paragraph, tall, trying};
 use crate::watch::story::{Fate, Set, Story, Trail};
 use crate::watch::words::{GOAL, came, how, passing, trick, who};
+use crate::watch::{art, pictures};
 
 pub const SAYS: &str = "the way down to the Amulet and up to the gods, as one line";
 
@@ -18,6 +19,8 @@ const DEEPEST: f64 = 51.0;
 const EARTH: Rgb = Rgb(32, 24, 26);
 /// What a leg takes at the end to say under its name what came of it.
 const LEAST: usize = 16;
+/// The rows of a small picture.
+const SMALL: usize = 6;
 /// The goals that are marked on the way.
 const MARKS: [(&str, &str); 4] = [
     ("bell", "the bell"),
@@ -249,13 +252,21 @@ struct Cut {
     legs: f64,
     /// The row of the surface.
     surface: usize,
+    /// Whether there is room for pictures.
+    roomy: bool,
 }
 
 impl Cut {
     fn new(story: &Story, area: Area) -> Cut {
-        let surface = area.y + (area.h / 6).max(3);
+        let roomy = area.w >= 110 && area.h >= 24;
+        let surface = area.y + (area.h / 6).max(if roomy { SMALL } else { 3 });
         let legs = story.legs().len() as f64;
-        Cut { area, legs, surface }
+        Cut {
+            area,
+            legs,
+            surface,
+            roomy,
+        }
     }
 
     /// Where a place is in dots, two to a column and four to a row.
@@ -346,8 +357,8 @@ impl Cut {
         self.cell((0.0, f64::from(story.depth(entered) - 1))).1
     }
 
-    /// All of it but the colours. No name stands where something else is to come.
-    fn draw(&self, c: &mut Canvas, story: &Story, taken: Option<Area>) {
+    /// All of it but the colours. No name and no picture stands where something else is or is to come.
+    fn draw(&self, c: &mut Canvas, story: &Story, shades: Shades, taken: &[Area]) {
         let Area { x: left, y: top, w, h } = self.area;
         let bottom = top + h - 1;
         let way = Way::of(story);
@@ -379,18 +390,36 @@ impl Cut {
             }
         }
 
+        let free = |c: &mut Canvas, x: usize, y: usize| {
+            let taken = taken
+                .iter()
+                .any(|t| (t.x..t.x + t.w).contains(&x) && (t.y..t.y + t.h).contains(&y));
+            !taken && c.at(x, y).is_some_and(|cell| cell.ch == ' ')
+        };
         // Names stand only where nothing else does.
         let name = |c: &mut Canvas, x: usize, y: usize, text: &str, ink: Rgb| {
             let ends = x + text.chars().count();
-            let free = taken.is_none_or(|t| y < t.y || y >= t.y + t.h || ends <= t.x || x >= t.x + t.w);
+            let free = taken
+                .iter()
+                .all(|t| y < t.y || y >= t.y + t.h || ends <= t.x || x >= t.x + t.w);
             let clear = free && (x..ends).all(|x| c.at(x, y).is_some_and(|cell| cell.ch == ' '));
             if clear {
                 c.text(x, y, text, ink);
             }
             clear
         };
+        // Who goes stands where the way begins, and where it ends is what it is all for.
+        let sky = self.surface - top;
+        let mut end = left + w - 1;
+        if self.roomy && sky >= SMALL {
+            let legs = story.legs().len();
+            pictures::draw(c, Area::new(left + 5, top, 11, sky), 0, story, shades);
+            if pictures::draw(c, Area::new(end - 11, top, 11, sky), legs - 1, story, shades) {
+                end -= 13;
+            }
+        }
         let gods = "the gods";
-        name(c, left + w - gods.len() - 1, top, gods, SKY);
+        name(c, end - gods.len(), top, gods, SKY);
         for (text, at, when) in &way.marks {
             // Its name comes once the hero is there.
             let comes = eased(story.now, *when + 0.2, 0.4);
@@ -401,6 +430,35 @@ impl Cut {
             let (x, y) = self.cell(*at);
             let amulet = *text == AMULET;
             c.put(x, y, '◆', if amulet { DEAD } else { GAME });
+            let sizes = match *text {
+                AMULET => art::AMULET,
+                "the bell" => art::BELL,
+                "the book" => art::BOOK,
+                _ => art::CANDELABRUM,
+            };
+            // Its picture stands left of the way that goes on from there, or else over that, with its name under it.
+            if let Some(piece) = art::fits(sizes, 11, SMALL).filter(|_| self.roomy) {
+                let (across, high) = (piece.w.max(text.len()), piece.h + usize::from(!amulet));
+                let rows = [y + 1, (y + 1).saturating_sub(high / 2), y.saturating_sub(high)];
+                let columns = (2..12)
+                    .step_by(3)
+                    .map(|gap| x.saturating_sub(across + gap))
+                    .chain([x + 2]);
+                let mut places = columns.flat_map(|x| rows.map(|y| (x, y)));
+                let place = places.find(|(from, y)| {
+                    let mut cells = (*y..y + high).flat_map(|y| (*from..from + across).map(move |x| (x, y)));
+                    *from > left && *y > self.surface && y + high <= top + h && cells.all(|(x, y)| free(c, x, y))
+                });
+                if let Some((from, y)) = place {
+                    piece.draw(c, from + (across - piece.w) / 2, y, |_, _, dot| {
+                        Some(EARTH.toward(dot.ink.toward(Rgb(255, 255, 255), 1.0 - comes), comes))
+                    });
+                    if !amulet {
+                        name(c, from + (across - text.len()) / 2, y + piece.h, text, named);
+                    }
+                    continue;
+                }
+            }
             if amulet {
                 continue;
             }
@@ -419,6 +477,14 @@ impl Cut {
             let text = "◆ the Amulet is down here";
             let x = left + (w - text.chars().count()) / 2;
             name(c, x, bottom, text, FAINT.toward(TEXT, 0.25));
+            // It is the end of the way down, for all to see from the first moment on.
+            let under = taken.iter().map(|t| t.y + t.h).max().unwrap_or(self.surface);
+            let room = bottom.saturating_sub(under + 1);
+            if let Some(piece) = art::fits(art::AMULET, 24, room.min(12)).filter(|_| self.roomy) {
+                piece.draw(c, left + (w - piece.w) / 2, bottom - piece.h, |_, _, dot| {
+                    Some(EARTH.toward(dot.ink, 0.85))
+                });
+            }
         }
         let (x, y) = self.cell(hero);
         c.bold(x, y, "@", GAME);
@@ -512,7 +578,7 @@ fn page(story: &Story, shades: Shades, w: usize, h: usize, after: f64) -> Canvas
     let y = cut.surface + 2;
     let shown = eased(after, 0.35, 0.4);
     let word = Area::new(w / 2 - 10 * scale, y, 20 * scale, tall(scale));
-    cut.draw(&mut c, story, (shown > 0.0).then_some(word));
+    cut.draw(&mut c, story, shades, &[word]);
     if shown > 0.0 {
         large(&mut c, shades, (w / 2, y), scale, "WON", GAME, shown);
         let took = format!("in {:.1} seconds", story.time());
@@ -579,7 +645,9 @@ impl Theme for Look {
         c.text(1, 0, GOAL, SOFT);
         let clock = format!("{:.1} s", story.time());
         c.bold(c.w - 1 - clock.len(), 0, &clock, TEXT);
-        cut.draw(c, story, None);
+        // The words of the leg stand over the window.
+        let words = Area::new(area.x, cut.surface, area.w, area.y - cut.surface);
+        cut.draw(c, story, shades, &[area, words]);
 
         let leg = story.leg();
         const BEGINS: f64 = 2.5;

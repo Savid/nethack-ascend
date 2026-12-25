@@ -1,0 +1,20 @@
+a ffc420 rays
+b fff4b0 sun
+c ffd83c sun
+d ff9c14 sun
+e ffffff altar
+f dcdcf4 altar
+g a4a8d4 altar
+
+.a..aa..a.
+..a.bd.a..
+...bccd...
+aa.dccd.aa
+..a.dd.a..
+.a......a.
+..........
+.feggggeg.
+..gggggg..
+..gggggg..
+..gggggg..
+fggggggggg

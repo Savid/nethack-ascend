@@ -1,0 +1,40 @@
+a f9f2f2
+b c9c5e7
+c fdeb64
+d fdc18b
+e a39ee1
+f fdc421
+g 827dc8
+h ed8347
+i f6a011
+j 216dfc
+k 5555a4
+l bd6c18
+m 1240c3
+n 8d4818
+o 0b2576
+p 181231
+q 181222
+
+..a.............a....
+..aa............a....
+.aaa...........aaa...
+.aaaa....ag...aaaa...
+..aaaa.agagke.aaa....
+.aaaaa.ggaekkaaaaa...
+.aagaakggggkkeaaaa.ae
+..aaaakakakkkkaga..ae
+..aaeefifakiiigaa.abk
+...aafflfekpliia..akk
+...aaiihdaghfhaa..eke
+.....cfdqddqdi....gk.
+....cchdqddqdhi...ai.
+...cnnddddddddii..ci.
+...nnccidddd.cci..c..
+...ciciihhhhiii...h..
+..cilccfjhhhjcc...n..
+.c.jjcimjjdjmffmmhn..
+..jjjccfjmalficfmh...
+.jjoofi.jmfhfccfmh...
+jjojjclmmmg.mii.hnm..
+jojjmciibaaee.cfhnm..

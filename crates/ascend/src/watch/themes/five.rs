@@ -1,19 +1,25 @@
 //! Five pictures, or as many as the ruleset has legs: all that a win takes, there from the first moment on, each lit once it is done. Over them the live game.
 
-mod art;
-
 use super::Theme;
 use crate::watch::canvas::{Area, Canvas, Rgb, Shades};
-use crate::watch::ink::{GAME, GROUND, LINE, LIVE, SOFT, TEXT};
+use crate::watch::ink::{FAINT, GAME, GROUND, LINE, LIVE, SOFT, TEXT};
 use crate::watch::parts::{centred, dim, eased, large, live, middle, names, paragraph, span, tall, trying, wide};
+use crate::watch::pictures;
 use crate::watch::story::{COLS, Story};
 use crate::watch::words::{GOAL, came, down, how, passing, who};
 
 pub const SAYS: &str = "five pictures of what it takes, each lit once it is done";
 
+/// The rows of the smallest pictures.
+const H: usize = 8;
 /// When the first picture says what came of it once all is won, and how long after that all have.
 const TELLS: f64 = 0.7;
 const ALL: f64 = 1.75;
+
+/// How wide a picture is at most.
+fn across(scale: usize) -> usize {
+    (13 * scale).max(14)
+}
 
 #[derive(Default)]
 pub struct Look;
@@ -37,15 +43,15 @@ struct Plan {
 impl Plan {
     fn of(story: &Story, w: usize, h: usize) -> Plan {
         let (roomy, legs) = (h >= 34, story.legs().len());
-        let has_room = |scale: &usize| h >= 23 + scale * art::H && w >= legs * (scale * art::W + 2);
+        let has_room = |scale: &usize| h >= 23 + scale * H && w >= legs * (across(*scale) + 1);
         let scale = (2..=4).rev().find(has_room).unwrap_or(1);
         let words = if roomy { 6 } else { 2 };
         // Under the pictures are their names, the times where there is room, and the signs.
-        let under = art::H * scale + 2 + usize::from(roomy);
+        let under = H * scale + 2 + usize::from(roomy);
         let map = Area::new(0, 1, w, (h - 1 - words - under).min(21));
-        let most = w / (art::W * scale + 2);
+        let most = w / (across(scale) + 1);
         let seen = legs.min(most);
-        let each = (w / seen).min(art::W * scale + 12);
+        let each = (w / seen).min(across(scale) + 12);
         // The row moves on with the legs.
         let [was, is] = [story.before(), story.leg()].map(|leg| (span(legs, leg, most).start * each) as f64);
         let gone = was + (is - was) * eased(story.now, story.began(), 0.5);
@@ -74,6 +80,21 @@ impl Plan {
     }
 }
 
+/// Draws the picture of a leg round a column, or its number where there is none.
+fn picture(c: &mut Canvas, x: usize, scale: usize, leg: usize, story: &Story, shades: Shades) {
+    let area = Area::new(x - across(scale) / 2, 0, across(scale), H * scale);
+    if pictures::draw(c, area, leg, story, shades) {
+        return;
+    }
+    let ink = match story.ended(leg) {
+        Some(at) => LIVE.toward(GAME, eased(story.now, at, 0.4)),
+        None if story.leg() == leg => FAINT.toward(LIVE, eased(story.now, story.began(), 0.4)),
+        None => FAINT,
+    };
+    let middle = (x, (H * scale - tall(2 * scale)) / 2);
+    large(c, shades, middle, 2 * scale, &(leg + 1).to_string(), ink, 1.0);
+}
+
 /// All of them with what came of each, as that stands some seconds after the win. The pictures come from where they were.
 fn page(story: &Story, shades: Shades, (w, h): (usize, usize), after: f64) -> Canvas {
     let mut c = Canvas::new(w, h, TEXT, GROUND);
@@ -93,15 +114,14 @@ fn page(story: &Story, shades: Shades, (w, h): (usize, usize), after: f64) -> Ca
     let was = plan.pictures as f64;
     let now = (was + (y as f64 - was) * eased(after, 0.0, 0.5)).round() as usize;
 
-    let high = art::H * plan.scale;
+    let high = H * plan.scale;
     let (mut row, columns) = plan.row(story, high + 1);
     let (mut told, _) = plan.row(story, h);
     let room = (plan.each - 2).min(24);
     let first = plan.gone / plan.each;
     let mut most = 0;
     for (leg, x) in columns {
-        let left = x - art::W * plan.scale / 2;
-        art::draw(&mut row, left, 0, plan.scale, leg, story, shades);
+        picture(&mut row, x, plan.scale, leg, story, shades);
         centred(&mut row, x, high, story.legs()[leg].name, GAME, true);
         // One after the other, for each to be read.
         let at = TELLS + ALL * leg.saturating_sub(first) as f64 * plan.each as f64 / plan.wide as f64;
@@ -184,11 +204,10 @@ impl Theme for Look {
             (0..c.w).for_each(|x| c.put(x, y, '─', LINE));
             middle(c, y + 1, says, GROUND.toward(TEXT, comes(since)), true);
         }
-        let high = art::H * plan.scale;
+        let high = H * plan.scale;
         let (mut row, columns) = plan.row(story, high + 2);
         for (leg, x) in columns.iter().copied() {
-            let left = x - art::W * plan.scale / 2;
-            art::draw(&mut row, left, 0, plan.scale, leg, story, shades);
+            picture(&mut row, x, plan.scale, leg, story, shades);
             if let Some(took) = story.took(leg).filter(|_| plan.roomy) {
                 centred(&mut row, x, high + 1, &format!("{took:.1} s"), SOFT, false);
             }

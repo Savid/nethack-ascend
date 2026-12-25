@@ -2,7 +2,7 @@
 
 use std::sync::OnceLock;
 
-use super::art::{self, GOLD, Heroes, Piece, STEEL, lettering, lit, put};
+use super::art::{self, GOLD, Heroes, Piece, STEEL, lettering, lit};
 use super::canvas::{Canvas, Rgb, Shades, ease};
 use super::hud::over;
 use super::ink::{DEAD, FAINT, GAME, GROUND, LIVE, SOFT, TEXT};
@@ -39,9 +39,11 @@ fn title(c: &mut Canvas, story: &Story, places: &Places) {
         let (left, top) = places.title;
         let far = |x: usize| 0.4 * x as f64 / piece.w as f64;
         let shown = |x: usize| glide((story.now - 0.1 - far(x)) * 5.0).min(glide((1.6 + far(x) - story.now) * 4.0));
-        return piece.draw(c, left, top, |x, _, ink| lit(ink, shown(x)));
+        return piece.draw(c, left, top, |x, _, dot| lit(dot.ink, shown(x)));
     }
-    let mut parts: Vec<usize> = (0..piece.cells.len()).filter(|i| piece.cells[*i].is_some()).collect();
+    let mut parts: Vec<usize> = (0..piece.w * piece.h)
+        .filter(|i| piece.covers(i % piece.w, i / piece.w))
+        .collect();
     // In an order of no order, and always the same.
     parts.sort_by_key(|i| (i * 7919) % 1009);
     let last = story.lives.get(parts.len() - 1).map(|life| life.born + FLIES);
@@ -50,7 +52,6 @@ fn title(c: &mut Canvas, story: &Story, places: &Places) {
     }
     let (left, top) = places.title;
     for (life, i) in story.lives.iter().zip(parts) {
-        let Some((ch, ink)) = piece.cells[i] else { continue };
         let (x, y) = (left + i % piece.w, top + i / piece.w);
         let age = story.now - life.born;
         if age < FLIES {
@@ -63,15 +64,9 @@ fn title(c: &mut Canvas, story: &Story, places: &Places) {
                 1.0 - (story.now - t - STANDS - 0.3 * (i % piece.w) as f64 / piece.w as f64) / 0.3
             });
             let new = 1.0 - (age - FLIES) * 4.0;
-            if leaves > 0.0 {
-                put(
-                    c,
-                    x,
-                    y,
-                    ch,
-                    GROUND.toward(ink.toward(Rgb(255, 255, 255), new * 0.7), leaves),
-                );
-            }
+            piece.cell(c, (x, y), (i % piece.w, i / piece.w), |_, _, dot| {
+                lit(dot.ink.toward(Rgb(255, 255, 255), new * 0.7), leaves)
+            });
         }
     }
 }
@@ -152,7 +147,7 @@ pub fn show(c: &mut Canvas, story: &Story, places: &Places) {
         };
         let (x, y) = places.moment;
         let goes = ((MOMENT - (story.now - t)) * 4.0).min(1.0).min(next);
-        piece.draw(c, x, y, |_, row, ink| lit(ink, comes(t, row).min(goes)));
+        piece.draw(c, x, y, |_, row, dot| lit(dot.ink, comes(t, row / 2).min(goes)));
         if c.h >= 34 {
             let mid = |text: &str| x + (piece.w.saturating_sub(text.chars().count())) / 2;
             let shown = comes(t, piece.h).min(goes).max(0.0);
@@ -163,10 +158,10 @@ pub fn show(c: &mut Canvas, story: &Story, places: &Places) {
     let Some(first) = first.filter(|_| there) else { return };
     let newest = first.iter().rposition(Option::is_some).unwrap_or(0);
     let worlds = [
-        ("earth", &art::EARTH_20),
-        ("air", &art::AIR_20),
-        ("fire", &art::FIRE_20),
-        ("water", &art::WATER_20),
+        ("earth", &art::EARTH_7),
+        ("air", &art::AIR_7),
+        ("fire", &art::FIRE_7),
+        ("water", &art::WATER_7),
     ];
     for (i, (name, piece)) in worlds.into_iter().enumerate() {
         let stays = match first[4].filter(|_| places.instead) {
@@ -183,22 +178,24 @@ pub fn show(c: &mut Canvas, story: &Story, places: &Places) {
             None => continue,
         };
         let still = if newest == i || newest == 4 { 1.0 } else { 0.72 };
-        piece.draw(c, x, y, |_, row, ink| lit(ink, comes(t, row) * still * stays * out));
+        piece.draw(c, x, y, |_, row, dot| {
+            lit(dot.ink, comes(t, row / 2) * still * stays * out)
+        });
         let n = story.focus().map_or(0, |s| {
             s.copies
                 .iter()
                 .filter(|k| k.fate == Fate::Playing && k.stand.depth == -(i as i16))
                 .count()
         });
-        let at = over(c, x + 1, y + piece.h - 1, name, GROUND.toward(GAME, stays * out), true);
+        let at = over(c, x + 1, y + piece.h, name, GROUND.toward(GAME, stays * out), true);
         if n > 0 && stays * out > 0.9 {
-            over(c, at + 1, y + piece.h - 1, &format!("@{n}"), LIVE, true);
+            over(c, at + 1, y + piece.h, &format!("@{n}"), LIVE, true);
         }
     }
     if let Some(t) = first[4] {
         let ((x, y), piece) = places.altar;
         let after = if places.instead { 0.15 } else { 0.0 };
-        piece.draw(c, x, y, |_, row, ink| lit(ink, comes(t + after, row) * out));
+        piece.draw(c, x, y, |_, row, dot| lit(dot.ink, comes(t + after, row / 2) * out));
     }
 }
 
@@ -224,21 +221,22 @@ pub fn win(c: &mut Canvas, story: &Story, since: f64, at: &Win) {
                 (dx * dx + dy * dy).sqrt() < wide - 1.0
             })
         };
-        hero.draw(c, px, py, |x, y, ink| {
+        hero.draw(c, px, py, |x, dot_y, dot| {
             // Then its light goes over it once, from the crown to the breast.
-            let glint = 1.0 - (y as f64 - 1.5 - (since - 1.3) * 34.0 + x as f64 * 0.25).abs() / 2.5;
-            let ink = ink.toward(Rgb(255, 255, 255), glint.max(0.0) * 0.55);
-            lit(ink, glide((since - 0.25) * 2.4 - 0.9 * y as f64 / hero.h as f64)).filter(|_| seen(x, y))
+            let y = dot_y as f64 / 2.0;
+            let glint = 1.0 - (y - 1.5 - (since - 1.3) * 34.0 + x as f64 * 0.25).abs() / 2.5;
+            let ink = dot.ink.toward(Rgb(255, 255, 255), glint.max(0.0) * 0.55);
+            lit(ink, glide((since - 0.25) * 2.4 - 0.9 * y / hero.h as f64)).filter(|_| seen(x, dot_y / 2))
         });
     }
     let ((x, y), across) = (at.words, at.across);
     let won = lettering("WON", across, GOLD);
     // From left to right, and the time after it.
     let comes = |after: f64, col: usize| glide((since - after) * 4.5 - col as f64 * 0.02);
-    won.draw(c, x, y, |col, _, ink| lit(ink, comes(0.45, col)));
+    won.draw(c, x, y, |col, _, dot| lit(dot.ink, comes(0.45, col)));
     let took = lettering(&format!("{:.1}s", story.time()), across, STEEL);
-    let (left, top) = if at.beside { (x + won.w + 2, y) } else { (x, y + 8) };
-    took.draw(c, left, top, |col, _, ink| lit(ink, comes(0.7, col)));
+    let (left, top) = if at.beside { (x + won.w + 1, y) } else { (x, y + 8) };
+    took.draw(c, left, top, |col, _, dot| lit(dot.ink, comes(0.7, col)));
     let top = top + 8 + usize::from(across > 1);
     let more = across > 1;
     let (made, this) = if story.hero.rules.copies {
@@ -271,8 +269,8 @@ pub fn lost(c: &mut Canvas, story: &Story, shades: Shades) {
     const NAMES: usize = 15;
     let Some((at, why)) = &story.lost else { return };
     let since = story.now - at;
-    let large_one = c.w >= 46 + 4 + WORDS + 4 && c.h >= 36;
-    let heroes = if large_one { &art::HEROES_46 } else { &art::HEROES_24 };
+    let large_one = c.w >= 51 + 4 + WORDS + 4 && c.h >= 36;
+    let heroes = if large_one { &art::HEROES_32 } else { &art::HEROES_17 };
     let portrait = art::hero(story, heroes);
     let (across, high) = portrait.map_or((0, 0), |hero| (hero.w, hero.h));
     let left = c.w.saturating_sub(across + 4 + WORDS) / 2;
@@ -283,8 +281,8 @@ pub fn lost(c: &mut Canvas, story: &Story, shades: Shades) {
             let light = ((u32::from(r) * 3 + u32::from(g) * 6 + u32::from(b)) / 10) as u8;
             Rgb(light, light, light).toward(GROUND, 0.45)
         };
-        hero.draw(c, left, (c.h - high) / 2, |_, y, ink| {
-            Some(ink.toward(grey(ink), gone(y)))
+        hero.draw(c, left, (c.h - high) / 2, |_, y, dot| {
+            Some(dot.ink.toward(grey(dot.ink), gone(y / 2)))
         });
     }
 
