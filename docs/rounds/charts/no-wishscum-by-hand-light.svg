@@ -58,4 +58,11 @@
 <text x="90" y="577.8" fill="#a65f00" stroke="#ffffff" text-anchor="middle" font-size="17">7/22</text>
 <text x="185.4" y="524.7" fill="#a65f00" stroke="#ffffff" text-anchor="start" font-size="17" class="b">14/30</text>
 <text x="72" y="678" fill="#1b2130" stroke="#ffffff" text-anchor="start" font-size="17" class="b">Bell, ten more</text>
-<text x="72" y="701" fill="#1b2130" stroke="#ffffff" text-anchor="start" font-size="17" class="b">classes</text></g></svg>
+<text x="72" y="701" fill="#1b2130" stroke="#ffffff" text-anchor="start" font-size="17" class="b">classes</text>
+<path d="M274.4 626L358.8 511V626H274.4z" fill="url(#hero)"/>
+<path d="M274.4 626L358.8 511" fill="none" stroke="#a65f00" stroke-width="3" stroke-dasharray="7 5" class="r"/>
+<circle cx="274.4" cy="626" r="5.5" fill="#ffffff" stroke="#a65f00" stroke-width="2.5"/>
+<circle cx="358.8" cy="511" r="6.5" fill="#a65f00"/>
+<text x="274.4" y="651" fill="#a65f00" stroke="#ffffff" text-anchor="middle" font-size="17">0/8</text>
+<text x="369.8" y="517" fill="#a65f00" stroke="#ffffff" text-anchor="start" font-size="17" class="b">4/8</text>
+<text x="256.4" y="678" fill="#1b2130" stroke="#ffffff" text-anchor="start" font-size="17" class="b">the Amulet</text></g></svg>

@@ -92,9 +92,8 @@ date = 2026-12-25
 short = "back up for the Bell"
 changed = """After the wand a hero jumps back up for the Bell, with a ring of polymorph control made of a junk ring. Heroes go past Medusa from \
 level 10, and run no more up and down one staircase."""
-heroes = 20
-reached = [17, 13, 17, 10, 10, 4, 2, 0]
-playing = true
+heroes = 24
+reached = [21, 16, 20, 12, 11, 4, 3, 0]
 stopped = "Standing still, mostly at the Castle. A Knight took the wand, went back up and had the Bell, the first to do so."
 
 [[version]]
@@ -103,6 +102,14 @@ date = 2026-12-25
 short = "straight down to the Castle"
 changed = """A hero with a pick-axe and something to open the Castle goes straight down from the 12th floor. A Wizard breaks the bridge by a \
 spell. Ten more classes know their way through the Quest, and nobody stands still over a credit card."""
+playing = true
+
+[[version]]
+name = "699a4b5"
+date = 2026-12-25
+short = "stays on the chest"
+changed = """A hero with a bag in its pack stays on the Castle's chest to open it, where it used to step off each time. One with a wand of \
+polymorph makes an instrument for the drawbridge out of spare tools. After the ritual heroes know a way to the Amulet."""
 playing = true
 
 [[stretch]]
@@ -146,3 +153,10 @@ says = "The Quest and back out with the Bell, as one of the ten other classes wi
 before = "7/22"
 now = "14/30"
 version = "e5e9618"
+
+[[stretch]]
+name = "the Amulet"
+says = "From the ritual to the Amulet of Yendor"
+before = "0/8"
+now = "4/8"
+version = "699a4b5"
