@@ -574,7 +574,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         None if !s.hero.polymorphed && !s.in_gehennom() => climb::open(s, None),
         _ => false,
     };
-    if !lasts && shape::turn(g, body).await? {
+    // The last charge is the xorn that comes to the Plane of Earth.
+    let keeps = !g.state.in_gehennom() && g.state.pack.charges(Kind::WAN_POLYMORPH) == 1 && g.state.chooses();
+    if !lasts && !keeps && shape::turn(g, body).await? {
         return Ok(true);
     }
     // A trap that copies stepped on gives a body for no charge.
@@ -786,6 +788,19 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     let falls = s.burrows() && body != Form::Xorn;
     if (s.hero.form.is_none() || falls) && (steady(g).await? || shape::turn(g, body).await?) {
         return Ok(true);
+    }
+    // One zap in 121 gets the last charge out, and nothing hurries it on Dlvl 1: a set of copies finds it nine times in ten.
+    const SETS: usize = 6;
+    if depth == 1 && g.state.hero.form.is_none() && g.state.strains().is_some() {
+        for _ in 0..SETS {
+            if shape::turn(g, body).await? {
+                return Ok(true);
+            }
+            if g.state.strains().is_none() {
+                break;
+            }
+            g.play(Request::search(2)).await?;
+        }
     }
     let (turn, at) = (g.state.hero.turn, g.state.hero.at);
     let went = cross(g).await;
