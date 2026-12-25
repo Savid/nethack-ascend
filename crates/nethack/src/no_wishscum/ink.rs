@@ -54,7 +54,7 @@ impl State {
 }
 
 impl Item {
-    fn blank(&self) -> bool {
+    pub fn blank(&self) -> bool {
         self.kind == Kind::SCR_BLANK_PAPER && !self.name.contains("unpaid")
     }
 }
