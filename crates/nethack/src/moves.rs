@@ -1529,7 +1529,12 @@ pub async fn back(g: &mut Game) -> Result<(), Halt> {
 pub fn tried_door(g: &mut Game, place: Place, at: Square) {
     let told = |m: &String| Said::read(m).any(|said| said == Said::DoorLocked);
     if g.state.view.messages.iter().any(told) {
-        Arc::make_mut(&mut g.state.dungeon).locked(place, at);
+        let dungeon = Arc::make_mut(&mut g.state.dungeon);
+        dungeon.locked(place, at);
+        // Its keeper kills whoever breaks it and has not 400 gold pieces for it: one Wizard died so in all of eight games.
+        if g.state.ruleset.finds_gear && g.state.hero.turn <= g.state.found.closed + 1 {
+            dungeon.firm(place, at);
+        }
     }
 }
 
