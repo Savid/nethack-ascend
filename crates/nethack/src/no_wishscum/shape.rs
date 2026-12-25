@@ -37,7 +37,7 @@ impl State {
     /// only wings lead on that is worth its turns: a Knight with the Bell stood before the stairs' own island for ten minutes. So it is on the
     /// level of the Quest's nemesis, whom few beat in their own body, and where the way out with the Bell leads through rock.
     pub(super) fn strains(&self) -> Option<char> {
-        let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0 && !i.cursed();
+        let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0;
         let l = self.pack.find(empty)?.letter?;
         // Few cross the Valley on foot.
         let valley = || self.dungeon.special("valley") == Some(self.hero.place) && self.chooses();
@@ -907,9 +907,10 @@ pub async fn wrest(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
-/// A copy's try at Vlad, who comes to it: as a purple worm, which swallows him whole at one blow of two, whatever his HP, where it is not
-/// stuffed. Then it takes up what fell off it, and what he had. Says whether it has the Candelabrum.
-pub async fn swallow(c: &mut Game, foe: Species) -> Result<bool, Halt> {
+/// A copy's try at one who has a `relic` and comes to it, as Vlad: as a purple worm, which swallows him whole at one blow of two, whatever his
+/// HP, where it is not stuffed. Then it takes up what fell off it, and what he had. One that is `hasty` lets its suit and cloak burst: the
+/// Master of Thieves took 90 HP off a Tourist in the turns that they take to come off. Says whether it has the relic.
+pub async fn swallow(c: &mut Game, foe: Species, relic: Kind, hasty: bool) -> Result<bool, Halt> {
     const TURNS: usize = 20;
     // Down the stairs all that falls off it would fall on.
     let aside = |s: &State| {
@@ -922,7 +923,12 @@ pub async fn swallow(c: &mut Game, foe: Species) -> Result<bool, Halt> {
     {
         c.keys(dir.key()).await?;
     }
-    if c.state.hero.form != Some(Form::Worm) && !zap(c, Form::Worm).await? {
+    let changed = match c.state.hero.form {
+        Some(Form::Worm) => true,
+        _ if hasty => change(c, Form::Worm).await?,
+        _ => zap(c, Form::Worm).await?,
+    };
+    if !changed {
         return Ok(false);
     }
     for _ in 0..TURNS {
@@ -943,8 +949,13 @@ pub async fn swallow(c: &mut Game, foe: Species) -> Result<bool, Halt> {
         }
         c.keys(r",.\r\e").await?;
         c.keys(dir.key()).await?;
-        pick_up(c, &["candelabrum"]).await?;
-        if c.state.pack.relics().candelabrum {
+        let name = if relic == Kind::BELL_OF_OPENING {
+            "bell"
+        } else {
+            "candelabrum"
+        };
+        pick_up(c, &[name]).await?;
+        if c.state.pack.holds(relic) {
             c.state.slain(foe);
             return Ok(true);
         }

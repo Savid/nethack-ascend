@@ -10,7 +10,7 @@ use futures::future::{BoxFuture, Either, select};
 use crate::copies::{Harm, harms_between};
 use crate::data::{Class, Kind, Slot};
 use crate::dice;
-use crate::geom::Place;
+use crate::geom::{Branch, Place};
 use crate::guard::Refusal;
 use crate::legs::planes::{EARTH, WATER, readings};
 use crate::machine::Step;
@@ -29,6 +29,18 @@ const MOVES: u16 = 320;
 /// all that made for the portal's far corner ending on the way with two thirds of their HP.
 const ROCK: u16 = 640;
 const LONGEST: Duration = Duration::from_secs(25);
+/// The same on a level of the Dungeons that a hero comes back down through: it goes on from the best moment there is, and does not wait for a
+/// whole way. An Archeologist stood on one for 100 s, each set taking 20 to 25.
+const PASSED: Duration = Duration::from_secs(5);
+
+fn longest(s: &State) -> Duration {
+    if s.ruleset.finds_gear && s.in_branch(Branch::Doom) {
+        PASSED
+    } else {
+        LONGEST
+    }
+}
+
 /// How much longer its last request may take.
 const GRACE: Duration = Duration::from_secs(2);
 /// Moves in a row that pass no turn. A fast hero makes some, and more are a way that does not open.
@@ -150,7 +162,7 @@ impl Trail {
         self.idle = if turn == self.turn { self.idle + 1 } else { 0 };
         self.turn = turn;
         let most = if g.state.depth() == EARTH { ROCK } else { MOVES };
-        if self.idle > IDLE || self.moves - self.level.1 > most || g.past(self.began, LONGEST) {
+        if self.idle > IDLE || self.moves - self.level.1 > most || g.past(self.began, longest(&self.before)) {
             return Err(Stop::Stuck("the way through".to_owned()).into());
         }
         Ok(())
@@ -282,7 +294,7 @@ where
     let mut first = None;
     let bare = Shared::new(Mutex::new(g.state.course.bare.clone().from(&g.state)));
     let most = TRIES.max(2 * n);
-    while tried < most && first.is_none_or(|first| !g.past(first, LONGEST)) {
+    while tried < most && first.is_none_or(|first| !g.past(first, longest(&g.state))) {
         let room = g.machine().room(why);
         let short = room < n.min(FEWEST);
         let wait = match (room, g.state.course.short) {
@@ -399,7 +411,7 @@ where
         })
     });
     // One that never answers held a small set for 45 s.
-    let mut set = set.within(LONGEST + GRACE);
+    let mut set = set.within(longest(&g.state) + GRACE);
     let (mut landed, mut through) = (false, 0);
     let mut patience = None;
     loop {

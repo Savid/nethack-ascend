@@ -980,7 +980,11 @@ pub async fn thin(g: &mut Game) -> Result<bool, Halt> {
     if !s.crowded() || s.pressed(1) || s.in_shop() || s.hero.polymorphed || s.view.prompt.is_some() {
         return Ok(false);
     }
-    let junk = s.pack.items.iter().filter(|i| i.letter.is_some() && s.junk(i) > 0);
+    let junk = s
+        .pack
+        .items
+        .iter()
+        .filter(|i| i.letter.is_some() && s.junk(i) > 0 && !s.laid_by(i));
     let Some(i) = junk.max_by_key(|i| (s.junk(i), i.weight())) else {
         return Ok(false);
     };
@@ -998,6 +1002,14 @@ pub async fn thin(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
+impl State {
+    /// Whether it took a piece of armor off to be a xorn, and wants it back. A Healer dropped its splint mail where no zap had come of it.
+    fn laid_by(&self, i: &Item) -> bool {
+        let bare = |slot| self.pack.armor(slot).is_none();
+        (self.hero.form.is_some() || self.chooses()) && i.kind.info().slot.is_some_and(bare)
+    }
+}
+
 /// Drops what only weighs it down, once it goes slower for it. Says whether it did.
 pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
@@ -1012,9 +1024,7 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
     let meals = |i: &Item| quest && i.kind.class() == Class::Food && i.count > 2 && i.weight() > 40;
     let useless = |i: &&Item| {
         // The guard lets go of no smoky potion either, and a hero stood still asking to drop one.
-        // A xorn has its armor off, and wants it back.
-        let bare = |slot| s.hero.form.is_some() && s.pack.armor(slot).is_none();
-        let laid_by = i.kind.info().slot.is_some_and(bare);
+        let laid_by = s.laid_by(i);
         let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i) && !i.smoky() && !laid_by;
         // Its way through the Quest takes one tool to dig with and a meal or two.
         let second = i.kind.digs()
@@ -1070,7 +1080,7 @@ pub async fn slim(g: &mut Game) -> Result<bool, Halt> {
         let s = &g.state;
         let digs = s.pack.items.iter().filter(|i| i.kind.digs()).count();
         let spare = |i: &&Item| {
-            let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || i.kind.digs() && digs < 2;
+            let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || s.laid_by(i) || i.kind.digs() && digs < 2;
             !own && !matches!(i.kind.class(), Class::Wand | Class::Amulet | Class::Ring)
         };
         let heavy = s
