@@ -256,6 +256,9 @@ impl State {
             if notes.contains_key("questing") {
                 self.legs.quest.admitted = true;
             }
+            if notes.contains_key("summons") {
+                dungeon.calls(place);
+            }
             if notes.contains_key("vibrating_square") {
                 dungeon.deepest(place);
             }
