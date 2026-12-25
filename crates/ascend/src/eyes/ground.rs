@@ -447,9 +447,31 @@ impl Ground {
         news.ways |= self.stairs.len() != before;
     }
 
+    /// The stairs on a square, or else beside it: no level has two that go the same way side by side.
+    pub fn beside(&self, at: Square, up: bool) -> Option<Stair> {
+        let near = |w: &&Stair| w.up == up && w.at.dist(at) <= 1;
+        self.stair(at)
+            .filter(|w| w.up == up)
+            .or_else(|| self.stairs.iter().find(near).copied())
+    }
+
+    /// Takes in stairs that are seen on a square, or told of.
     pub fn steps(&mut self, news: &mut News, at: Square, up: bool, ladder: bool) {
         if self.stair(at).is_none_or(|w| (w.up, w.ladder) != (up, ladder)) {
-            self.came_by(news, at, up, ladder, None);
+            // The hero was taken to have come by those it stood beside.
+            let taken = self.beside(at, up).filter(|w| w.at != at);
+            if let Some(w) = taken {
+                self.no_steps(news, w.at);
+            }
+            self.came_by(news, at, up, ladder, taken.and_then(|w| w.to));
+        }
+    }
+
+    /// Takes in that a square has no stairs.
+    pub fn no_steps(&mut self, news: &mut News, at: Square) {
+        if self.stair(at).is_some() {
+            self.set(news, at, ROOM, 0);
+            self.lift(news, at);
         }
     }
 
@@ -617,6 +639,22 @@ mod tests {
         let cells: Vec<usize> = beside(corner).map(|(_, p)| square(p).cell()).collect();
         assert_eq!(cells.len(), 3);
         assert!(cells.iter().all(|c| *c < CELLS && c % COLS != 0));
+    }
+
+    /// A monster stood on the stairs that a Tourist came up by, and he came out beside them. The second stairs were taken for the way into
+    /// the Mines, and he went down and up between two levels for as long as he had food.
+    #[test]
+    fn stairs_the_hero_comes_out_beside_are_one() {
+        let (below, mut news) = (Place::new(Branch::Doom, 3), News::default());
+        let mut ground = Ground::new(Place::new(Branch::Doom, 2));
+        ground.came_by(&mut news, Square::new(44, 8), false, false, Some(below));
+        ground.steps(&mut news, Square::new(43, 9), false, false);
+        let known: Vec<_> = ground.stairs.iter().map(|w| (w.at, w.to)).collect();
+        assert_eq!(known, [(Square::new(43, 9), Some(below))]);
+        assert_eq!(
+            ground.beside(Square::new(42, 8), false).map(|w| w.at),
+            Some(Square::new(43, 9))
+        );
     }
 
     /// Heroes took the stairs there for food, and searched the walls for them until their games ended.

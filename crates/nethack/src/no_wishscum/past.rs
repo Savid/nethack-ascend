@@ -7,7 +7,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use super::live::{search, shifted, stretch};
-use super::{brawl, castle, flee, loot, quest, shape, tower};
+use super::{brawl, castle, flee, jump, loot, quest, shape, tower};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Role;
@@ -49,19 +49,26 @@ impl State {
 
     /// The level of the Quest's portal, while it is there that the hero goes next.
     pub fn errand(&self) -> Option<Place> {
-        let due = self.quests() && self.reached.contains(&Goal::Xl);
+        let back = self.jumps();
+        let due = self.quests() && (back || self.reached.contains(&Goal::Xl));
         let (outside, _) = self.dungeon.way_into(Branch::Quest).filter(|_| due)?;
-        (!self.past_medusa()).then_some(outside)
+        // One that turned back in the Valley was taken for thrown out of Gehennom, and sent there again from a save.
+        (back || !self.past_medusa() && !self.in_gehennom()).then_some(outside)
     }
 
     /// How far on it is with what it goes for, beside what it has grown to.
     pub fn on_way(&self) -> i64 {
         let place = self.hero.place;
-        match self.errand() {
-            _ if self.reached.contains(&Goal::Wand) => 1000 + 10 * self.along(),
-            Some(_) if place.branch == Branch::Quest => {
-                400 + 60 * i64::from(place.level) + if self.legs.quest.admitted { 100 } else { 0 }
+        // One that gave the Quest up is further on than it was in there, or its seat would go back into it for ever.
+        let done = if self.found.quit || self.found.quits { 3000 } else { 0 };
+        done + match self.errand() {
+            // On the way back each level nearer the portal is a gain, and to be out of it one more.
+            _ if place.branch == Branch::Quest && self.homeward() => -20 * i64::from(place.level),
+            _ if place.branch == Branch::Quest => {
+                let beaten = self.killed(self.hero.role.info().nemesis).is_some();
+                2000 + 20 * i64::from(place.level) + 100 * (i64::from(self.legs.quest.admitted) + i64::from(beaten))
             }
+            _ if self.reached.contains(&Goal::Wand) => 1000 + 10 * self.along(),
             Some(to) => 250 - 5 * i64::from((self.dungeon.depth(to) - self.depth()).abs()),
             None => 5 * i64::from(self.depth()) + self.siege(),
         }
@@ -71,7 +78,9 @@ impl State {
 /// Goes on toward the Quest and through it, or by the other rulesets' way past the Castle. Says whether there was anything to do.
 pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let place = g.state.hero.place;
-    let past = g.state.grown_up();
+    // One that lacks the Bell and is above Medusa's level again grows there till the Quest takes it.
+    let bound = !g.state.quests() || g.state.past_medusa();
+    let past = g.state.grown_up() && g.state.errand().is_none() && bound;
     if !past && g.state.errand() == Some(place) {
         quest::tires(g);
     }
@@ -81,10 +90,13 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     if loot::tidy(g).await? || past && shape::shift(g).await? {
         return Ok(true);
     }
+    if jump::up(g).await? {
+        return Ok(true);
+    }
     mend(g, 80).await?;
     let went = match () {
         // Whoever has no way back up to the Quest goes on down without its Bell.
-        _ if past && g.state.at_castle() && !g.state.pack.relics().amulet && g.state.errand().is_none() => {
+        _ if past && g.state.in_branch(Branch::Doom) && !g.state.pack.relics().amulet && g.state.errand().is_none() => {
             castle::fall(g).await
         }
         _ if past && g.state.pack.relics().candelabrum && g.state.wants_candles() => tower::candles(g).await,

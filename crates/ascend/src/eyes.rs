@@ -118,7 +118,15 @@ struct Late {
 impl Late {
     /// Whether the hero took stairs last, and those up.
     fn climbs(&self) -> Option<bool> {
-        let fell = |m: &String| ["through", "You fall", "trap door"].iter().any(|w| m.contains(w));
+        // One who tears through a web on the way there, or falls down the stairs, takes them all the same.
+        const FELL: [&str; 5] = [
+            "You fall through",
+            "opens up under you",
+            "gaping hole",
+            "shaft!",
+            "through the trap door!",
+        ];
+        let fell = |m: &String| FELL.iter().any(|w| m.contains(w));
         let last = self.keys.chars().rev().find(|c| matches!(c, '<' | '>'))?;
         (!self.messages.iter().any(fell)).then_some(last == '<')
     }
@@ -533,12 +541,13 @@ impl Eyes {
             let up = is("case up") || is("ladder up");
             (up || is("case down") || is("ladder down")).then_some((up, ladder))
         };
-        if let Some((up, ladder)) = late.messages.iter().filter_map(way).next_back()
-            && g.stair(self.now.at).is_none()
-        {
-            let beside = g.stairs.iter().find(|w| w.up == up && w.at.dist(self.now.at) <= 1);
-            let to = beside.and_then(|w| w.to);
-            g.came_by(&mut news, self.now.at, up, ladder, to);
+        if let Some((up, ladder)) = late.messages.iter().filter_map(way).next_back() {
+            g.steps(&mut news, self.now.at, up, ladder);
+        }
+        // It came out beside them, then.
+        let none = |m: &String| m.contains("can't go up here") || m.contains("can't go down here");
+        if !new_level && late.keys.ends_with(['<', '>']) && late.messages.last().is_some_and(none) {
+            g.no_steps(&mut news, self.now.at);
         }
         let gone = |m: &String| VANISHED.iter().any(|words| m.contains(words));
         if !new_level && late.messages.iter().any(gone) {
@@ -820,7 +829,9 @@ impl Eyes {
         };
         let ladder = || self.levels.get(&came.from)?.stair(came.at).map(|w| w.ladder);
         if let Some(up) = came.stairs {
-            g.came_by(news, self.now.at, !up, ladder().unwrap_or(false), Some(came.from));
+            // Who comes to stairs that a monster stands on may end up beside them.
+            let known = g.beside(self.now.at, !up).map_or(self.now.at, |w| w.at);
+            g.came_by(news, known, !up, ladder().unwrap_or(false), Some(came.from));
         } else if self.place.branch != came.from.branch && came.from.branch != Branch::Planes {
             // A portal's other end is one too.
             if [Branch::Quest, Branch::Ludios]

@@ -30,6 +30,9 @@ const CORNERED: u8 = 3;
 /// them, and 29 s in the newest.
 const STALL: Duration = Duration::from_secs(300);
 const DRY: Duration = Duration::from_secs(180);
+/// The same on a level of the Quest, for a hero that finds its gear. Those that came back with the Bell were through in 18 to 90 s in most
+/// games. The others wore themselves out there, among more and more of what comes for them.
+const QUEST: Duration = Duration::from_secs(75);
 /// The same on the Astral Plane. Of 326 plays of these rules from the arrival there three ran for longer, and none of them won: one
 /// stood in a crowd for 240 sets of copies. A set has to be made that often first: on 8 cores the games of a race waited 30 s and more
 /// for their first, and the seats of those given up made more.
@@ -77,6 +80,9 @@ pub struct Course {
     /// The most HP it could hold: Death's touch takes it for good, and a hero is hurt by what it had. And its highest XL.
     strongest: i32,
     highest: u8,
+    /// The most that the armor it wore was good for.
+    #[serde(default)]
+    clad: i64,
     pub trouble: Option<Trouble>,
     /// Whether other seats keep its hero too.
     #[serde(default)]
@@ -134,6 +140,7 @@ impl Course {
                 None => state.course.strongest.max(state.hero.hp_max),
                 Some(_) => state.course.strongest,
             },
+            clad: state.clad(),
             highest: state.course.highest.max(state.hero.xl),
             trouble: None,
             shared: false,
@@ -153,6 +160,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     if after.hero.form.is_none() {
         after.course.strongest = after.course.strongest.max(after.hero.hp_max);
     }
+    after.course.clad = after.course.clad.max(after.clad());
     after.course.highest = after.course.highest.max(after.hero.xl);
     let passed = after.hero.turn != before.hero.turn;
     if passed {
@@ -260,7 +268,7 @@ impl State {
         let hale = 2 * h.hp >= h.hp_max.max(self.course.strongest);
         let feeds = h.hunger < Hunger::Hungry || self.feeds();
         // One that lives on what a god feeds it starves once that god is angry.
-        let heard = !self.ruleset.finds_gear || !h.favor.angry;
+        let heard = !self.ruleset.finds_gear || !h.favor.angry && !h.lycanthrope;
         hale && heard
             && !self.drained()
             && feeds
@@ -274,6 +282,7 @@ impl State {
         let c = &self.course;
         let stands = c.idle >= MOVES && now.saturating_sub(c.passed) > STILL;
         let most = match self.phase() {
+            _ if self.ruleset.finds_gear && self.in_branch(Branch::Quest) => QUEST,
             Phase::Stock if c.shared => ALONE,
             Phase::Stock => DRY,
             _ => STALL,
@@ -341,6 +350,14 @@ impl State {
         }
         if self.drained() && !self.in_branch(Branch::Planes) {
             return Some(format!("drained to XL {} of {}", h.xl, self.course.highest));
+        }
+        // A nymph takes in a few turns what it took thousands to find.
+        const ROBBED: i64 = 5;
+        if self.ruleset.finds_gear && self.wardrobe() + ROBBED <= self.course.clad && !self.pack.items.is_empty() {
+            return Some("robbed of its armor".to_owned());
+        }
+        if self.ruleset.finds_gear && h.lycanthrope && self.found.begged > 0 && h.turn < self.found.begged + 50 {
+            return Some("bitten by a were, and no god cures it".to_owned());
         }
         // Its seat is at the invocation from another point in seconds. In 14 races no line ever went back up to wish. The Bell's
         // last ring holds for five turns more, and a line that could read again in them is given up all the same: it is rare,

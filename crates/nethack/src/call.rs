@@ -516,7 +516,7 @@ fn opening(s: &State, owed: u16) -> String {
     let letters = ":".repeat(owed.into());
     // Each kick and search is a turn beside whatever stands there.
     let turns = if s.pressed(3) { (owed - 1) % 3 + 1 } else { owed };
-    if writes && bare(s.hero.at) {
+    if writes && bare(s.hero.at) && !s.here("burned into") {
         // The blank passes a screen that waits. A colon typed too many only looks at the floor.
         format!(r"E- {letters}\r")
     } else if let Some(off) = beside(&bare).filter(|_| writes) {

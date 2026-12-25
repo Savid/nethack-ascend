@@ -1,0 +1,71 @@
+<!-- Written by scripts/rounds out of no-wishscum.toml. -->
+# No wishscum
+
+[All rulesets](../rounds.md)
+
+Copies again, but the hero may not fish for wishes, and has to live off what the dungeon holds. No hero has won this way yet, so what counts is how far they get.
+
+<picture>
+<source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
+<source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
+<source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="Furthest yet: the Bell. No hero has won yet. Version 002aef9, 23 heroes, and how many got how far: hero level 10 17, hero level 14 7, 20 floors down 3. Version 58dcb46, 11 heroes, and how many got how far: hero level 10 7, hero level 14 4, 20 floors down 2, past Medusa 1, at the Castle 1. Version 1265130, 22 heroes, and how many got how far: hero level 10 16, hero level 14 10, 20 floors down 6, past Medusa 1. Version fb39376, 17 heroes, and how many got how far: hero level 10 15, hero level 14 7, 20 floors down 9, past Medusa 5, at the Castle 5, wand of wishing 3. Version 4351305, 7 heroes, and how many got how far: hero level 10 7, hero level 14 3, 20 floors down 3, past Medusa 1, at the Castle 1, wand of wishing 1. Version 00e1d17, 6 heroes, and how many got how far: hero level 10 4, hero level 14 2, 20 floors down 3, past Medusa 2, at the Castle 1, wand of wishing 1. Version e22b359, 11 heroes, and how many got how far: hero level 10 11, hero level 14 4, 20 floors down 8, past Medusa 2, at the Castle 2, wand of wishing 1, the Bell 1.">
+</picture>
+
+## The versions
+
+| Version | What changed | What stopped most heroes |
+| --- | --- | --- |
+| [002aef9](https://github.com/Savid/nethack-ascend/commit/002aef9) | The first version that played whole games. | They looked for hidden doors for thousands of turns, and starved. |
+| [58dcb46](https://github.com/Savid/nethack-ascend/commit/58dcb46) | Fights on a walk or a dig are tried in copies too. Heroes shoot and cast. | Nobody told them of the food, armor and weapons they walked past. |
+| [1265130](https://github.com/Savid/nethack-ascend/commit/1265130) | Heroes are told what lies on the floor. | They stood on the level drawn as the game Rogue, whose stairs were taken for food, till the game ended. |
+| [fb39376](https://github.com/Savid/nethack-ascend/commit/fb39376) | Levels are explored without copies while nothing is near. | The same level, a pack with no letter left for the wand of wishing, and nothing more to do once its wishes were spent. |
+| [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) | The Quest for its Bell, a way through the Valley and on to the ritual. | The level drawn as Rogue still. Few games, as the next version came soon. |
+| [00e1d17](https://github.com/Savid/nethack-ascend/commit/00e1d17) | The level drawn as the game Rogue is read right. A full pack makes room. | One was the first in the Valley. The rules sent it back for the Quest, which cannot be reached from there. |
+| [e22b359](https://github.com/Savid/nethack-ascend/commit/e22b359) | A hero goes on past the Castle at any level, leaves a Quest without an errand in it, and prays when turning to stone. | Fights on the way from 15 to 20 floors down, at level 10 to 13. One had the first Bell of a whole game. |
+
+<details>
+<summary><b>All numbers</b></summary>
+
+| Version | Date | Heroes | hero level 10 | hero level 14 | 20 floors down | past Medusa | at the Castle | wand of wishing | the Bell | won |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| [002aef9](https://github.com/Savid/nethack-ascend/commit/002aef9) | 2026-12-25 | 23 | 17 | 7 | 3 | 0 | 0 | 0 | 0 | 0 |
+| [58dcb46](https://github.com/Savid/nethack-ascend/commit/58dcb46) | 2026-12-25 | 11 | 7 | 4 | 2 | 1 | 1 | 0 | 0 | 0 |
+| [1265130](https://github.com/Savid/nethack-ascend/commit/1265130) | 2026-12-25 | 22 | 16 | 10 | 6 | 1 | 0 | 0 | 0 | 0 |
+| [fb39376](https://github.com/Savid/nethack-ascend/commit/fb39376) | 2026-12-25 | 17 | 15 | 7 | 9 | 5 | 5 | 3 | 0 | 0 |
+| [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) | 2026-12-25 | 7 | 7 | 3 | 3 | 1 | 1 | 1 | 0 | 0 |
+| [00e1d17](https://github.com/Savid/nethack-ascend/commit/00e1d17) | 2026-12-25 | 6 | 4 | 2 | 3 | 2 | 1 | 1 | 0 | 0 |
+| [e22b359](https://github.com/Savid/nethack-ascend/commit/e22b359) | 2026-12-25 | 11 | 11 | 4 | 8 | 2 | 2 | 1 | 1 | 0 |
+
+</details>
+
+## Practice, from starts set up by hand
+
+The later stretches are tried first with heroes that were put near them, at level 14 and with good gear. This says that a way works, not how often a hero from the first turn will get through.
+
+<picture>
+<source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-by-hand-dark-phone.svg">
+<source media="(max-width: 600px)" srcset="charts/no-wishscum-by-hand-light-phone.svg">
+<source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-by-hand-dark.svg">
+<img src="charts/no-wishscum-by-hand-light.svg" width="100%" alt="Starts set up by hand. From Medusa&#x27;s level to the Castle&#x27;s wand: 1 of 23 before, 16 of 24 now. The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian: 0 of 3 before, 6 of 9 now. From the wand through the Valley: 1 of 8 before, 7 of 8 now. The Book of the Dead: 0 of 10 before, 5 of 7 now. The ritual: 0 of 10 before, 9 of 9 now.">
+</picture>
+
+| Stretch | Before | Now | In version |
+| --- | --- | --- | --- |
+| From Medusa's level to the Castle's wand | 1 of 23 | 16 of 24 | [00e1d17](https://github.com/Savid/nethack-ascend/commit/00e1d17) |
+| The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian | 0 of 3 | 6 of 9 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
+| From the wand through the Valley | 1 of 8 | 7 of 8 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
+| The Book of the Dead | 0 of 10 | 5 of 7 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
+| The ritual | 0 of 10 | 9 of 9 | [4351305](https://github.com/Savid/nethack-ascend/commit/4351305) |
+
+## How a version is judged
+
+Random heroes play whole games from the first turn, on 2 of a machine's 4 CPUs. What counts is what a hero reached in the first 30 minutes; a
+game ends sooner if it gets no further for 10. The next version is made from what stopped the most heroes of the one before.
+
+**A dozen games is a small sample.** All kinds of heroes come up by chance, so versions differ by luck too.
+
+[58dcb46](https://github.com/Savid/nethack-ascend/commit/58dcb46) was no clear step on from [002aef9](https://github.com/Savid/nethack-ascend/commit/002aef9), though in replays from saved moments heroes lasted twice as long. With [1265130](https://github.com/Savid/nethack-ascend/commit/1265130) they wore much better
+armor: the middle armor class at the furthest point went from 7 to 0, and lower is better. Hunger still ended lives in most games.
+
+Tried and dropped: asking for more health and better armor before each depth. Heroes only fell behind, as they grow by what they meet.
