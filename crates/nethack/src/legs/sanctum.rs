@@ -3,13 +3,15 @@
 //! The level is made as the hero first comes to it, so copies that wait before they go down each find another. The first to
 //! hold the Amulet is the one the game plays, which draws a good arrival with no rule for what one is.
 
+use crate::copies::{Tried, Verdict};
 use crate::data::{Kind, Species};
-use crate::geom::{Branch, Place, Square};
+use crate::geom::{Branch, CELLS, Place, Square};
 use crate::guard::hurt_down;
 use crate::legs::stock;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
 use crate::moves::{fit_down, jump, land, put_away, take_out, walk};
+use crate::no_wishscum::live::shifted;
 use crate::no_wishscum::{flee, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -44,6 +46,9 @@ pub async fn take(g: &mut Game) -> Result<(), Halt> {
         if !holds_jump(&g.state) || g.state.hero.floats() {
             let stairs = stairs.ok_or_else(|| Stop::NoWay("the stairs to the Sanctum".to_owned()))?;
             walk(g, stairs.at, "the stairs to the Sanctum").await?;
+            if g.state.sallies() {
+                return Ok(());
+            }
         }
         // The guard lets no copy go down hurt.
         if hurt_down(&g.state) {
@@ -195,6 +200,154 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         }
     }
     Ok(())
+}
+
+/// The rock from which it is nearest to the altar where nothing that stands on a floor comes beside a xorn: above the temple three rows of the
+/// hall lie between.
+pub fn nest(s: &State) -> Option<Square> {
+    /// What a step nearer to the altar is worth of the way there: in the hall a crowd stands about each.
+    const NEARER: u32 = 12;
+    let altar = target(s)?;
+    let way = s.way(&[]);
+    let level = s.level()?;
+    let reach = Reach::new(level, s.hero.at, &way);
+    let all = (0..CELLS).map(Square::of_cell);
+    let rock = all.filter(|q| q.y > 0 && level.buried(*q) && !level.firm(*q));
+    let near = rock.filter_map(|q| Some((reach.cost(q)? + NEARER * u32::from(q.dist(altar)), q)));
+    near.min().map(|(_, q)| q)
+}
+
+/// Goes through the rock to a square of it.
+pub async fn settle(g: &mut Game, nest: Square) -> Result<bool, Halt> {
+    scout(g, 2 * COPIES, "the rock by the temple", move |g, t| {
+        Box::pin(async move {
+            let mut blown = 0;
+            while g.state.hero.at != nest {
+                let cross = Way {
+                    secrets: true,
+                    bold: t.index % 2 == 1,
+                    ..g.state.way(&[])
+                };
+                let reach = g.state.level().map(|l| Reach::new(l, g.state.hero.at, &cross));
+                let left = reach.and_then(|r| r.cost(nest));
+                t.mark(g, left.unwrap_or(500)).await?;
+                if mended(g, t.index).await? {
+                    continue;
+                }
+                if g.state.hero.form != Some(Form::Xorn) {
+                    return Err(Stop::Hurt.into());
+                }
+                if t.index.is_multiple_of(4) || !flee::scare(g, &mut blown).await? {
+                    advance(g, nest, cross, t.idle).await?;
+                }
+            }
+            Ok(())
+        })
+    })
+    .await
+}
+
+/// Another xorn's body for one that is nearly worn through, or is gone: each zap is as many HP as it had at first.
+async fn mended(g: &mut Game, i: usize) -> Result<bool, Halt> {
+    let s = &g.state;
+    let gone = s.hero.form.is_none();
+    let worn = s.hero.form == Some(Form::Xorn) && s.hero.below(if i.is_multiple_of(2) { 50 } else { 30 });
+    let able = s.shifter().is_some() && !s.view.engulfed;
+    if !able || !gone && !worn {
+        return Ok(false);
+    }
+    shape::remake(g, Form::Xorn).await
+}
+
+/// Out of the rock and into the temple at one go, by copies alone: a hero that went a step of it at a time stood by the hall's edge till it was
+/// dead. Says whether it is there, or has the Amulet.
+pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 2;
+    const COPIES: usize = 64;
+    /// The steps from the altar that are the temple's floor.
+    const FLOOR: u8 = 3;
+    const MOVES: usize = 60;
+    /// The most rays of sleep.
+    const LULLS: usize = 12;
+    let mut ends: Vec<(u8, bool, i32, usize, usize)> = Vec::new();
+    let mut judge = |t: &Tried<bool>| {
+        let s = &t.state;
+        let off = target(s).map_or(u8::MAX, |to| to.dist(s.hero.at));
+        ends.push((
+            off,
+            s.legs.sanctum.entered,
+            if t.died() { 0 } else { s.hero.hp },
+            s.foes_in(5).filter(|m| m.still).count(),
+            s.foes_in(5).count(),
+        ));
+        match t.out {
+            Ok(true) if s.pack.relics().amulet || stock::asked(s) => Verdict::Take,
+            Ok(true) if !t.died() => Verdict::Worth(s.hero.hp.into()),
+            _ => Verdict::Never,
+        }
+    };
+    let mut best = None;
+    for n in 0..SETS {
+        let set = g.copies_from(n * COPIES, COPIES, "a dash", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                let (mut blown, mut idle, mut zaps, mut lulls) = (0, 0, 0, 0);
+                // What waits for it at the rock's edge flees first.
+                if i % 4 > 0 && flee::blow(c, false).await? {
+                    blown = c.state.hero.turn;
+                }
+                for _ in 0..MOVES {
+                    let s = &c.state;
+                    if s.pack.relics().amulet || stock::asked(s) {
+                        return Ok(true);
+                    }
+                    let Some(to) = target(s) else { break };
+                    let floor = s.underfoot() != Terrain::Wall && s.hero.at.dist(to) <= FLOOR;
+                    if s.legs.sanctum.entered && floor && !s.hero.below(40) {
+                        return Ok(true);
+                    }
+                    if mended(c, i).await? {
+                        continue;
+                    }
+                    if !i.is_multiple_of(8) && lulls < LULLS && flee::lull(c, i / 8 + lulls).await? {
+                        lulls += 1;
+                        continue;
+                    }
+                    if i % 4 > 0 && flee::scare(c, &mut blown).await? {
+                        continue;
+                    }
+                    let crowd = c.state.foes_in(2).filter(|m| m.hostile()).count() > 1;
+                    if i % 4 > 1 && crowd && zaps < ZAPS {
+                        zaps += 1;
+                        if flee::zap(c, i / 4 + zaps).await? {
+                            continue;
+                        }
+                    }
+                    let cross = Way {
+                        secrets: true,
+                        bold: true,
+                        ..c.state.way(&[])
+                    };
+                    let turn = c.state.hero.turn;
+                    advance(c, to, cross, idle).await?;
+                    idle = if c.state.hero.turn > turn { 0 } else { idle + 1 };
+                }
+                Ok(false)
+            })
+        });
+        if set.better(&mut best, &mut judge).await || best.is_some() {
+            break;
+        }
+    }
+    ends.sort_unstable();
+    ends.truncate(6);
+    let went = best.is_some();
+    if let Some((_, best)) = best {
+        g.replay(best.log).await?;
+    }
+    tracing::info!(went, ?ends, hp = g.state.hero.hp, "a dash for the temple");
+    Ok(went)
 }
 
 /// Drinks a potion of invisibility where another is left for the Planes: one does not last so long.

@@ -7,7 +7,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use super::live::{search, shifted, stretch};
-use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, tower};
+use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
@@ -104,7 +104,11 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let Some(to) = g.state.errand().or(past.then_some(place)) else {
         return Ok(false);
     };
-    if loot::tidy(g).await? || past && shape::shift(g).await? {
+    if loot::tidy(g).await?
+        || shape::quicken(g).await?
+        || g.state.pack.relics().book && scribe::arm(g).await?
+        || past && shape::shift(g).await?
+    {
         return Ok(true);
     }
     if jump::up(g).await? {
@@ -162,17 +166,63 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
     // copies whole, which see to themselves, and only where none gets anywhere does it fight.
     let below = s.invoked() && !s.pack.relics().amulet && s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place);
     if below && s.view.prompt.is_none() && s.view.status.is_some() {
-        if !s.legs.sanctum.entered && shape::turn(g, Form::Xorn).await? {
+        let home = s.level().and_then(Level::up).is_some_and(|up| up == s.hero.at);
+        if home && !s.view.engulfed && s.sallies() && sortie::sally(g).await? {
             return Ok(true);
         }
         let s = &g.state;
-        // Its HP come back in the rock, and it needs them all among the priests. Near those a crowd waited for it by the time it was hale.
-        const FAR: u32 = 35;
-        let far = sanctum::away(s).is_none_or(|n| n > FAR);
-        if far && s.burrows() && s.hero.below(90) && s.walled() && !s.pressed(1) && !s.legs.sanctum.entered {
-            g.play(Request::search(20)).await?;
+        let up = s
+            .level()
+            .and_then(Level::up)
+            .filter(|_| s.found.sorties.leads && s.burrows());
+        if let Some(up) = up.filter(|_| !s.legs.sanctum.entered && !s.view.engulfed) {
+            let went = sanctum::settle(g, up).await;
+            tracing::info!(?went, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "back to the stairs");
+            return match went {
+                Err(Halt::Stopped(_)) => {
+                    g.state.found.sorties.leads = false;
+                    Ok(true)
+                }
+                went => went.map(|_| true),
+            };
+        }
+        if shape::quicken(g).await? {
             return Ok(true);
         }
+        let s = &g.state;
+        if !s.legs.sanctum.entered && shape::turn(g, Form::Xorn).await? {
+            return Ok(true);
+        }
+        // It needs all its HP among the priests. From the hall's edge it set out with half of them, a step at a time, and stood there till it was
+        // dead: it waits in the rock above the temple, where nothing comes beside it, for a copy that goes all the way in.
+        let s = &g.state;
+        let fit = s.burrows() && !s.legs.sanctum.entered && !s.view.engulfed;
+        if let Some(nest) = sanctum::nest(s).filter(|_| fit) {
+            let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 2 || s.charges();
+            let (turn, at) = (s.hero.turn, s.hero.at);
+            if s.buried() && s.hero.below(80) && spare && shape::remake(g, Form::Xorn).await? {
+                return Ok(true);
+            }
+            let there = at == nest;
+            let went = match there {
+                false => sanctum::settle(g, nest).await,
+                true if g.state.hero.below(80) => g.play(Request::search(20)).await.map(|()| false),
+                true => sanctum::dash(g).await,
+            };
+            tracing::info!(there, ?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, ?nest, foes = %g.state.about(), text = %g.state.progress().summary, "in the rock by the temple");
+            match went {
+                Ok(false) if there && g.state.hero.turn == turn => {
+                    g.state.found.sorties.failed();
+                    g.play(Request::search(3)).await?;
+                }
+                Ok(_) => {}
+                Err(Halt::Stopped(_)) if g.state.hero.turn == turn => return Ok(false),
+                Err(Halt::Stopped(_)) => {}
+                Err(halt) => return Err(halt),
+            }
+            return Ok(true);
+        }
+        let s = &g.state;
         let (turn, at) = (s.hero.turn, s.hero.at);
         let went = sanctum::take(g).await;
         tracing::info!(?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "toward the temple");
@@ -185,6 +235,21 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
     let above = s.invoked() && !s.pack.relics().amulet && s.dungeon.vibrating() == Some(s.hero.place);
     let on = s.level().and_then(|l| l.way(false)).is_some_and(|w| w.at == s.hero.at);
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    if above && shown && scribe::arm(g).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
+    if above && on && shown && s.sallies() {
+        // Who came up after it is met there.
+        if s.pressed(1) {
+            return Ok(false);
+        }
+        sanctum::unburden(g).await?;
+        if sortie::sally(g).await? {
+            return Ok(true);
+        }
+    }
+    let s = &g.state;
     if !above || !on || !shown || s.hero.below(60) && !s.pressed(3) {
         return Ok(false);
     }

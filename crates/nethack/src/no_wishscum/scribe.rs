@@ -4,7 +4,7 @@
 //! and read or drink one of what came of it, and the hero zaps as the copy did that has what it wants.
 
 use super::live::shifted;
-use super::{ink, shape};
+use super::{ink, loot, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
 use crate::geom::Square;
@@ -13,7 +13,7 @@ use crate::kit::Goal;
 use crate::machine::Step;
 use crate::play::{Game, Halt};
 use crate::proto::Request;
-use crate::state::{Bless, Form, Item, State};
+use crate::state::{Bless, Form, Item, State, Worn};
 use crate::text::Conditions;
 
 /// The blank scrolls it keeps to write on, or half of them where they are few, and the fewest that are worth a charge.
@@ -252,6 +252,175 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
     }
     tracing::info!(%to, count = made.count, same, said = ?g.state.view.messages, text = %g.state.progress().summary, "another pile");
     Ok(true)
+}
+
+/// What a copy made of its old wands and tools: what each new one is, what they are worth, and how much of the log leads there.
+struct Arms {
+    kinds: Vec<(char, Kind, i16)>,
+    worth: i64,
+    steps: usize,
+}
+
+/// Makes arms out of wands and tools it needs no more, by one zap at all of them. Priests by the dozen stand between the stairs of the Sanctum
+/// and the Amulet: a horn sends them running, a ray of death or of sleep goes through them all, and with neither no hero got past them.
+/// Copies zap and try what comes of it. Says whether it did something.
+pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    const SETS: usize = 4;
+    /// A horn, or four rays of sleep.
+    const LEAST: i64 = 40;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+    let able = shown && sees && !s.hero.floats() && s.hero.form.is_none_or(Form::hands);
+    let able = able && s.foes_in(1).count() < 2;
+    if !able || s.found.armed || !s.chooses() || s.pack.charges(Kind::WAN_POLYMORPH) < 3 {
+        return Ok(false);
+    }
+    // What each of these does is worth more than what a zap may make of it.
+    let holes = s.pack.all().filter(|i| s.digs_with(i)).count();
+    let kept = |i: &Item| match i.kind {
+        Kind::WAN_POLYMORPH
+        | Kind::WAN_WISHING
+        | Kind::WAN_DEATH
+        | Kind::WAN_SLEEP
+        | Kind::WAN_COLD
+        | Kind::WAN_FIRE => true,
+        Kind::WAN_DIGGING | Kind::WAN_TELEPORTATION | Kind::WAN_LIGHTNING => i.spe != 0,
+        Kind::MAGIC_MARKER | Kind::UNICORN_HORN | Kind::CANDELABRUM_OF_INVOCATION | Kind::BELL_OF_OPENING => true,
+        k if k.digs() => holes < 2 && !s.invoked(),
+        _ => {
+            loot::plays(i) || i.candle() || !i.contents.is_empty() || i.name.contains("unpaid") || i.artifact.is_some()
+        }
+    };
+    let old = |i: &&Item| {
+        let stuck = i.cursed() && i.worn.has(Worn::WIELDED);
+        matches!(i.kind.class(), Class::Wand | Class::Tool) && !kept(i) && !stuck
+    };
+    let lays: Vec<String> = s
+        .pack
+        .items
+        .iter()
+        .filter(old)
+        .filter_map(|i| Some(format!("d{}", i.letter?)))
+        .collect();
+    if lays.is_empty() {
+        return Ok(false);
+    }
+    let free = |q: Square| s.bare(q) && !s.found.things.contains_key(&(q.cell() as u16)) && s.monster_at(q).is_none();
+    let at = s.hero.at;
+    if !(s.bare(at) && !s.found.things.contains_key(&(at.cell() as u16))) {
+        let Some((dir, _)) = at.around().find(|(_, q)| free(*q)) else {
+            return Ok(false);
+        };
+        let turn = s.hero.turn;
+        return g.keys(dir.key()).await.map(|()| g.state.hero.turn > turn);
+    }
+    let had: Vec<u32> = s.pack.items.iter().map(|i| i.id).collect();
+    let horned = s.pack.find(loot::plays).is_some();
+    let judge = |t: &Tried<Option<Arms>>| match &t.out {
+        Ok(Some(a)) if !t.died() && a.worth >= LEAST => Verdict::Worth(a.worth),
+        _ => Verdict::Never,
+    };
+    let mut best = None;
+    for n in 0..SETS {
+        let (lays, had) = (lays.clone(), had.clone());
+        let set = g.copies_from(n * COPIES, COPIES, "new arms", move |i, c| {
+            let (lays, had) = (lays.clone(), had.clone());
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                for keys in lays {
+                    let request = Request::keys(keys).json();
+                    c.replay(vec![Step { request, expect: None }]).await?;
+                }
+                let Some(wand) = c.state.shifter() else { return Ok(None) };
+                c.keys(format!("z{wand}>")).await?;
+                take_up(c).await?;
+                tried(c, &had, horned).await.map(Some)
+            })
+        });
+        if set.better(&mut best, judge).await || best.is_some() {
+            break;
+        }
+    }
+    g.state.found.armed = true;
+    let Some((arms, log)) = best.and_then(|(_, t)| Some((t.out.ok()??, t.log))) else {
+        tracing::info!("no copy made arms");
+        return Ok(true);
+    };
+    let same = g.replay(log[..arms.steps].to_vec()).await?;
+    if same {
+        for (l, kind, rays) in &arms.kinds {
+            learn(g, &[*l], |i| (i.kind, i.spe) = (*kind, *rays));
+        }
+    }
+    tracing::info!(same, worth = arms.worth, kinds = ?arms.kinds, text = %g.state.progress().summary, "new arms");
+    Ok(true)
+}
+
+/// A copy tries all that is new in its pack: each wand at itself, as a lich, whom death does nothing.
+async fn tried(c: &mut Game, had: &[u32], horned: bool) -> Result<Arms, Halt> {
+    /// What it says as a ray strikes the hero, what wand that was, and what a charge of it is worth.
+    const RAYS: [(&str, Kind, i64); 5] = [
+        ("harmless beam", Kind::WAN_DEATH, 20),
+        ("leep", Kind::WAN_SLEEP, 10),
+        ("little chill", Kind::WAN_COLD, 3),
+        ("afire", Kind::WAN_FIRE, 3),
+        ("shock yourself", Kind::WAN_LIGHTNING, 2),
+    ];
+    const MOST: i16 = 8;
+    let mut arms = Arms {
+        kinds: Vec::new(),
+        worth: 0,
+        steps: c.log().len(),
+    };
+    let new: Vec<(char, Kind, bool)> = c
+        .state
+        .pack
+        .items
+        .iter()
+        .filter(|i| !had.contains(&i.id))
+        .filter_map(|i| Some((i.letter?, i.kind, loot::plays(i))))
+        .collect();
+    let mut lich = false;
+    for (l, kind, plays) in new {
+        let mut kind = kind;
+        if plays && !horned {
+            c.keys(format!("a{l}")).await?;
+            c.answer("Improvise", "y").await?;
+            let said = |w: &str| c.state.view.messages.iter().any(|m| m.contains(w));
+            if said("grave sound") || said("deafening row") {
+                arms.worth += 60;
+            }
+        } else if kind.class() == Class::Wand && (kind.is_unknown() || RAYS.iter().any(|(_, k, _)| *k == kind)) {
+            if !lich {
+                lich = c.state.hero.form == Some(Form::Lich) || shape::turn(c, Form::Lich).await?;
+            }
+            if !lich {
+                break;
+            }
+            // A zap at a pile leaves each wand the charges it had, and one had made two wands of sleep of empty ones.
+            let mut rays = 0;
+            while rays < MOST {
+                c.keys(format!("z{l}")).await?;
+                if !c.answer("In what direction", ".").await? {
+                    break;
+                }
+                let said = |w: &str| c.state.view.messages.iter().any(|m| m.contains(w));
+                let Some((_, k, _)) = RAYS.iter().find(|(w, ..)| said(w)) else {
+                    break;
+                };
+                (kind, rays) = (*k, rays + 1);
+            }
+            if rays > 0 || !kind.is_unknown() {
+                arms.kinds.push((l, kind, rays));
+            }
+            let each = RAYS.iter().find(|(_, k, _)| *k == kind).map_or(0, |(.., worth)| *worth);
+            arms.worth += each * i64::from(rays);
+        }
+    }
+    Ok(arms)
 }
 
 /// What a copy made of a pile: where that is in its pack, how many, and how much of the log leads there.

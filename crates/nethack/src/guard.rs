@@ -300,7 +300,9 @@ fn climbs(s: &State) -> Option<Refusal> {
     match branch {
         Branch::Doom if level == 1 && !amulet => Some(Refusal::LeavesTheDungeon),
         // Hurt, the hero may rest above.
-        Branch::Gehennom if lowest() == Some(level) && !amulet && !s.hero.below(50) => Some(Refusal::UpWithoutAmulet),
+        Branch::Gehennom if lowest() == Some(level) && !amulet && !s.hero.below(50) && !s.sallies() => {
+            Some(Refusal::UpWithoutAmulet)
+        }
         // From above the Valley one in found gear is sent back to a save: a Rogue fled up there 14 times in 5 minutes.
         Branch::Gehennom if level == 1 && s.ruleset.finds_gear && !amulet => Some(Refusal::UpWithoutAmulet),
         // The force acts above the four lowest levels (`do.c`).

@@ -278,6 +278,41 @@ pub async fn scare(c: &mut Game, blown: &mut i64) -> Result<bool, Halt> {
     blow(c, false).await
 }
 
+/// Zaps a ray of sleep, or else of death or cold, the way where most that are awake stand in line: priests have nothing against sleep but
+/// their luck, and lie for some eighty turns (`zap.c` `sleep_monst`). The `nth` best way, for copies alone.
+pub async fn lull(c: &mut Game, nth: usize) -> Result<bool, Halt> {
+    const FAR: u8 = 8;
+    let s = &c.state;
+    let kinds = [Kind::WAN_SLEEP, Kind::WAN_DEATH, Kind::WAN_COLD];
+    let wand = |k: &Kind| s.pack.find(|i| i.kind == *k && i.spe != 0).and_then(|i| i.letter);
+    let Some(l) = kinds
+        .iter()
+        .find_map(wand)
+        .filter(|_| !s.view.engulfed && s.view.prompt.is_none())
+    else {
+        return Ok(false);
+    };
+    let at = s.hero.at;
+    let awake = |m: &&Monster| m.hostile() && !m.still && m.at.dist(at) <= FAR;
+    let mut ways: Vec<(usize, Dir)> = Vec::new();
+    // In the rock a ray turns back at once.
+    for m in s.view.monsters.iter().filter(awake).filter(|m| s.clear_to(m.at)) {
+        let Some(dir) = at.toward(m.at) else { continue };
+        match ways.iter_mut().find(|w| w.1 == dir) {
+            Some(w) => w.0 += 1,
+            None => ways.push((1, dir)),
+        }
+    }
+    ways.sort_by_key(|w| std::cmp::Reverse(w.0));
+    let beside = s.foes_in(1).any(|m| awake(&m));
+    let Some((_, dir)) = ways.get(nth % 2).or(ways.first()).filter(|w| w.0 > 1 || beside) else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    c.keys(format!("z{l}{}", dir.key())).await?;
+    Ok(c.state.hero.turn > turn)
+}
+
 /// Zaps a wand at who comes, the `nth` of all it may be good for: most of them it does not know till then. For copies alone.
 pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     let s = &c.state;

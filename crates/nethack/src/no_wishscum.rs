@@ -17,6 +17,7 @@ pub mod quest;
 pub mod scribe;
 pub mod shape;
 pub mod shots;
+pub mod sortie;
 pub mod tower;
 pub mod trek;
 pub mod wand;
@@ -122,6 +123,15 @@ pub struct Notes {
     /// It has filled its marker again, which takes ink once.
     #[serde(default)]
     pub inked: bool,
+    /// It has made arms out of its old wands and tools, or tried to.
+    #[serde(default)]
+    pub armed: bool,
+    /// How far it has come with those by the stairs of the Sanctum.
+    #[serde(default)]
+    pub sorties: sortie::Sorties,
+    /// It has zapped itself with a wand of speed monster.
+    #[serde(default)]
+    pub fast: bool,
     /// It has zapped the wand of wishing.
     #[serde(default)]
     pub wished: bool,
