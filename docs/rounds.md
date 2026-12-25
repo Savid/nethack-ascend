@@ -13,6 +13,7 @@ CPUs.
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 2026-12-24 | a hero at a fountain steps aside to write only where nothing lies: a trap under it made all copies play the same dice | f3814ff | f3814ff and the fix | 3, 19 | 256, 260 of 260 | 24.0 s, 22.5 s | yes |
 | 2 | 2026-12-24 | a hero who breathes no water steps into the portal of the Plane of Water without being asked: she stood beside it and never said yes | e45764e | e45764e and the fix | 7, 17 and 4, 20 | 258, 259 of 260 | 21.2 s, 22.4 s | yes, as an exception |
+| 3 | 2026-12-25 | a seat whose game ended for want of something goes on from a moment that has it, or can still wish for it | 0.10.0 | | | | | |
 
 Before the first round, 528 recorded games of many older versions were searched for two places where heroes got stuck. The magic portal out of
 the Quest failed in 10 of them. In 32 there was no way to the Quest's leader, and 7 of those were lost.
