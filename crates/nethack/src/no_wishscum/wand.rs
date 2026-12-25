@@ -39,7 +39,11 @@ async fn wrest(g: &mut Game, wand: char) -> Result<(), Halt> {
         if loot::feed(g).await? {
             continue;
         }
-        if g.state.hero.turn - begun > MOST || g.state.hero.hunger >= Hunger::Fainting {
+        // Three in four gave it up as they fainted, a few turns before a god fed them, and went down without the Bell for want of the wish.
+        if g.state.hero.hunger >= Hunger::Weak && loot::beg(g).await? {
+            continue;
+        }
+        if g.state.hero.turn - begun > MOST {
             g.state.found.spent = true;
             break;
         }

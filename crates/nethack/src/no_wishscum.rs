@@ -322,7 +322,7 @@ pub fn wish(s: &State) -> Option<Wish> {
         // The wand alone is a body at once, for a hero with soldiers about it, and may make the ring that chooses one.
         _ if !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
         // The Quest's Bell is still to be had, above Medusa's level.
-        _ if s.strands() && s.pack.count(Kind::SCR_TELEPORTATION) == 0 => JUMPS,
+        _ if s.strands() && s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) == 0 => JUMPS,
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 => SHIFTER,
         _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
         // What the deep casts at a hero kills one that does not resist it.

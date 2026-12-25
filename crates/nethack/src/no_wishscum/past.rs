@@ -10,7 +10,6 @@ use super::live::{search, shifted, stretch};
 use super::{brawl, castle, flee, jump, loot, quest, shape, tower};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
-use crate::data::role::Role;
 use crate::geom::{Branch, CELLS, Place, Shown, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
@@ -38,11 +37,15 @@ impl State {
         Some(self.level()?.trap_of(TrapKind::MagicPortal)?.at)
     }
 
-    /// Whether it takes the Bell before the Castle, as those do whose nemesis is no worse than what guards the wand.
+    /// Whether it goes for the Bell now: once it has had the Castle's wand, or before that with what decides the Quest, a wand of polymorph
+    /// and the ring to choose the body. With both 28 of 58 real heroes came back with the Bell, and without 2 of 51, whatever their class
+    /// and armor.
     pub fn quests(&self) -> bool {
-        const FIRST: [Role; 3] = [Role::Samurai, Role::Valkyrie, Role::Barbarian];
-        let first = FIRST.contains(&self.hero.role) || self.reached.contains(&Goal::Wand);
-        first && !self.reached.contains(&Goal::Bell) && !self.found.quit && quest::walks(self)
+        let fit = self.chooses() && self.shifter().is_some();
+        // One that was let in goes on when its charges are gone.
+        let inside = self.in_branch(Branch::Quest) && self.legs.quest.admitted;
+        let bound = fit || self.reached.contains(&Goal::Wand) || inside;
+        bound && !self.reached.contains(&Goal::Bell) && !self.found.quit && quest::walks(self)
     }
 
     /// Whether it will come back up from the level below, and so has to come to that by the stairs.

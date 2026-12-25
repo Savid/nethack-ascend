@@ -9,6 +9,7 @@ use crate::data::role::Race;
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
+use crate::kit::Goal;
 use crate::kit::XL;
 use crate::legs::fit::enhance;
 use crate::legs::stock::dig;
@@ -206,12 +207,20 @@ impl State {
         self.hero.xl >= READY && fed && holes
     }
 
+    /// Whether it has the Castle behind it and grows till the Quest takes it, on the portal's level or below. A Ranger that had jumped up
+    /// from the Castle for the Bell dug itself all the way down again.
+    fn fetches(&self) -> bool {
+        let portal = self.dungeon.way_into(Branch::Quest).map(|(from, _)| from.level);
+        let below = portal.is_none_or(|p| self.hero.place.level >= p);
+        self.reached.contains(&Goal::Wand) && self.quests() && !self.strands() && below
+    }
+
     /// Whether it goes straight down to the Castle: it has what that asks for, and each level it looks about on may be its last.
     fn dives(&self) -> bool {
         const FROM: u8 = 12;
         let place = self.hero.place;
         let down = place.branch == Branch::Doom && place.level >= FROM;
-        down && self.digs() && self.bound() && self.lowers() && !self.starves()
+        down && !self.fetches() && self.digs() && self.bound() && self.lowers() && !self.starves()
     }
 
     /// Whether it stands where it waits to be fit for the Castle: above Medusa's. Between her and the Castle most levels are mazes, with
@@ -347,7 +356,7 @@ impl State {
         // It waits for something to open the Castle with too: monsters carry wands, and officers bugles.
         let below = Place::new(place.branch, place.level + 1);
         let next = self.dungeon.special("castle") == Some(below);
-        let barred = !isle && (self.waits() && !self.matches_castle() || next && !self.opens());
+        let barred = !isle && (self.waits() && !self.matches_castle() || next && !self.opens() || self.fetches());
         // Any level from here on may be the Castle's, and a dig is what tells. Below Medusa's it does not linger once it can open that.
         let leads = self
             .dungeon
@@ -453,6 +462,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     let sinks = deep
         && !g.state.at_castle()
         && !g.state.jumps()
+        && !(g.state.strands() && g.state.grants() && g.state.reached.contains(&Goal::Wand))
         && !g.state.hero.polymorphed
         && !g.state.view.engulfed
         && g.state.onward() == On::Dig;
