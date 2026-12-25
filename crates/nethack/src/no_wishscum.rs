@@ -14,6 +14,7 @@ pub mod live;
 pub mod loot;
 pub mod past;
 pub mod quest;
+mod scribe;
 pub mod shape;
 pub mod shots;
 pub mod tower;
@@ -109,6 +110,14 @@ pub struct Notes {
     /// The horn it has tried.
     #[serde(default)]
     pub blown: Option<u32>,
+    /// How often its copies zapped its blank scrolls, and its water.
+    #[serde(default)]
+    pub scribed: u8,
+    #[serde(default)]
+    pub brewed: u8,
+    /// It has filled its marker again, which takes ink once.
+    #[serde(default)]
+    pub inked: bool,
     /// It has zapped the wand of wishing.
     #[serde(default)]
     pub wished: bool,
@@ -309,6 +318,9 @@ pub fn has_wand(s: &State) -> bool {
 }
 
 pub fn rank(s: &State) -> Vec<i64> {
+    if s.pack.relics().amulet {
+        return vec![s.reached.len() as i64, 10 * i64::from(60 - s.depth())];
+    }
     let armor = i64::from((10 - s.hero.ac).clamp(0, 20));
     vec![s.reached.len() as i64, s.grown() / 20 + s.on_way() + armor]
 }
@@ -321,6 +333,7 @@ pub fn wish(s: &State) -> Option<Wish> {
     const SHIFTER: Wish = Wish::blessed(Kind::WAN_POLYMORPH);
     const DIG: Wish = Wish::blessed(Kind::WAN_DIGGING);
     const JUMPS: Wish = Wish::stack(2, Bless::Cursed, Kind::SCR_TELEPORTATION);
+    const MAPS: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_MAGIC_MAPPING);
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
     // One of them gives the wand of wishing its charge back, once in its life, and the others are 4 to 8 bodies each. The last wish of a
     // wand leaves no wand to charge.
@@ -329,8 +342,11 @@ pub fn wish(s: &State) -> Option<Wish> {
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
     Some(match () {
-        // The Amulet grants one more, and the way up with it wears out a body every few levels.
-        _ if s.invoked() => SHIFTER,
+        // The Amulet grants one more. On the way up copies read a map of every level, and the hero keeps the scroll. A body lasts for a few
+        // levels.
+        _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
+        _ if s.invoked() && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) && !s.writes(Kind::SCR_MAGIC_MAPPING) => MAPS,
+        _ if s.invoked() => CHARGES,
         _ if !s.found.charged && !last && !s.charges() => {
             if s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER) {
                 PEN

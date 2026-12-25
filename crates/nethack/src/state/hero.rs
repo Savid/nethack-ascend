@@ -154,10 +154,26 @@ pub enum Form {
     /// It swallows whoever is smaller than a giant whole, and one bite is his death (`uhitm.c` `gulpum`). It has no hands, so no zap
     /// changes it back: only its HP running out do.
     Worm,
+    /// It flies at twice a xorn's speed, and has the HP of a lich by two thirds. It is too big for anything to swallow.
+    Titan,
+    /// It flies four times as fast as a xorn, faster than anything else. It has no eyes, and no hands.
+    Air,
+    /// Whoever strikes it with a bare hand, a claw or a bite turns to stone, and so does whoever it touches. It is slow, has few HP, and no
+    /// hands.
+    Cockatrice,
 }
 
 impl Form {
-    pub const ALL: [Form; 5] = [Form::Lich, Form::Vampire, Form::Flayer, Form::Xorn, Form::Worm];
+    pub const ALL: [Form; 8] = [
+        Form::Lich,
+        Form::Vampire,
+        Form::Flayer,
+        Form::Xorn,
+        Form::Worm,
+        Form::Titan,
+        Form::Air,
+        Form::Cockatrice,
+    ];
 
     /// What to ask for.
     pub fn name(self) -> &'static str {
@@ -167,17 +183,20 @@ impl Form {
             Form::Flayer => "master mind flayer",
             Form::Xorn => "xorn",
             Form::Worm => "purple worm",
+            Form::Titan => "titan",
+            Form::Air => "air elemental",
+            Form::Cockatrice => "cockatrice",
         }
     }
 
     /// Whether it wears all a man does.
     pub fn dresses(self) -> bool {
-        !matches!(self, Form::Xorn | Form::Worm)
+        matches!(self, Form::Lich | Form::Vampire | Form::Flayer)
     }
 
     /// Whether it holds and uses things.
     pub fn hands(self) -> bool {
-        self != Form::Worm
+        !matches!(self, Form::Worm | Form::Air | Form::Cockatrice)
     }
 
     /// How the status line begins to call it, or one much like it.
@@ -188,6 +207,9 @@ impl Form {
             Form::Flayer => &[" the Master M", " the Mind F"],
             Form::Xorn => &[" the Xorn"],
             Form::Worm => &[" the Purple W"],
+            Form::Titan => &[" the Titan"],
+            Form::Air => &[" the Air E"],
+            Form::Cockatrice => &[" the Cock"],
         }
     }
 }

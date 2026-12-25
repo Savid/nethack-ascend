@@ -9,10 +9,12 @@ use futures::future::{BoxFuture, Either, select};
 
 use crate::copies::{Harm, harms_between};
 use crate::data::{Class, Kind, Slot};
+use crate::dice;
 use crate::geom::Place;
 use crate::guard::Refusal;
 use crate::legs::planes::{EARTH, WATER, readings};
 use crate::machine::Step;
+use crate::map::Terrain;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Death;
@@ -94,11 +96,12 @@ const ASCENDED: i64 = 1 << 20;
 
 impl Trail {
     fn new(index: usize, before: Arc<State>, began: Duration, bare: Shared) -> Trail {
+        let dice = 13 * usize::from(before.course.dice % 64);
         Trail {
             level: (before.hero.place, 0),
             before,
             index,
-            waits: (index % 8 + usize::from(index >= 8) + 8 * (index / 32)) as u16,
+            waits: (index % 8 + usize::from(index >= 8) + 8 * (index / 32) + dice) as u16,
             at: (index % 32 / 8 * 3) as u16,
             moves: 0,
             turn: 0,
@@ -132,9 +135,13 @@ impl Trail {
         }
         if self.moves == self.at && self.waits > 0 {
             let lines = g.state.scrawl(self.waits.into());
-            let lines = lines.map(|keys| Request::keys(format!(r"\e{keys}")));
-            g.play(lines.unwrap_or_else(|| Request::after(self.waits - 1, WAIT)))
-                .await?;
+            if lines.is_none() && g.state.fidgets() {
+                dice::fidget(g, self.waits.into()).await?;
+            } else {
+                let lines = lines.map(|keys| Request::keys(format!(r"\e{keys}")));
+                g.play(lines.unwrap_or_else(|| Request::after(self.waits - 1, WAIT)))
+                    .await?;
+            }
         }
         if g.state.hero.place != self.level.0 {
             self.level = (g.state.hero.place, self.moves);
@@ -179,6 +186,10 @@ fn toll(before: &State, now: &State) -> Option<i64> {
     if robbed || rung || now.dying().is_some() && before.dying().is_none() {
         return None;
     }
+    // Its body may end over the lava that it flies over.
+    if now.ruleset.finds_gear && now.hero.form.is_some() && now.underfoot() == Terrain::Lava {
+        return None;
+    }
     let mut cost = 0;
     for harm in harms_between(before, now) {
         cost += match harm {
@@ -198,6 +209,13 @@ fn toll(before: &State, now: &State) -> Option<i64> {
             Harm::Lost(k) | Harm::Undressed(k) if before.ruleset.finds_gear && k.class() == Class::Armor => 60,
             _ if harm.grave(before.pack.relics()) => 20,
             _ => 0,
+        };
+    }
+    // On the way up a body is a charge of the wand, of which there are few, and nothing gives its HP back.
+    if before.ruleset.finds_gear && before.pack.relics().amulet {
+        cost += match (before.hero.form, now.hero.form) {
+            (Some(_), None) => 50 - 25 * share(before, now) / 100,
+            _ => 15 * (100 - share(before, now)) / 100,
         };
     }
     let short = (50 - share(before, now)).max(0);

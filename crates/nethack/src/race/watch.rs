@@ -59,6 +59,9 @@ pub struct Course {
     /// How often it slips before it plays. A restored or forked game has the dice of the moment it was copied, and would
     /// play it out the same: 13 of 17 games restored from one point lost the Amulet on the same turn.
     pub vary: u16,
+    /// How many dice more its copies pass first, in a game restored among foes that would be on it by the time it had slipped itself.
+    #[serde(default)]
+    pub dice: u16,
     /// The furthest it stood, and when it got there, by the clock and by the game's turns.
     best: Vec<i64>,
     gained: Duration,
@@ -86,6 +89,9 @@ pub struct Course {
     /// The most that the armor it wore was good for.
     #[serde(default)]
     clad: i64,
+    /// Whether it had the ring that says what a zap of polymorph makes of it.
+    #[serde(default)]
+    ringed: bool,
     pub trouble: Option<Trouble>,
     /// Whether other seats keep its hero too.
     #[serde(default)]
@@ -128,6 +134,7 @@ impl Course {
     pub fn begun(state: &State, now: Duration, vary: u16) -> Course {
         Course {
             vary,
+            dice: 0,
             best: state.rank(),
             gained: now,
             gained_turn: state.hero.turn,
@@ -144,6 +151,7 @@ impl Course {
                 Some(_) => state.course.strongest,
             },
             clad: state.clad(),
+            ringed: state.chooses(),
             highest: state.course.highest.max(state.hero.xl),
             trouble: None,
             shared: false,
@@ -164,10 +172,15 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         after.course.strongest = after.course.strongest.max(after.hero.hp_max);
     }
     after.course.clad = after.course.clad.max(after.clad());
+    after.course.ringed |= after.chooses();
     after.course.highest = after.course.highest.max(after.hero.xl);
     let passed = after.hero.turn != before.hero.turn;
     if passed {
         after.course.passed = now;
+        // A restored game knows no turn before its first look.
+        if before.hero.turn > 0 {
+            after.course.dice = 0;
+        }
     }
     if passed || !after.view.same(&before.view) {
         after.course.idle = 0;
@@ -185,7 +198,9 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // Where the other seats would begin if its hero is given up is no place it stood still at.
     let stood = after.course.shared && after.course.gained <= after.course.offered;
     // A hero that finds its gear walks a thousand turns in a second.
-    let (hurried, every) = if after.ruleset.finds_gear {
+    let (hurried, every) = if after.ruleset.finds_gear && after.pack.relics().amulet {
+        (Duration::from_millis(500), EVERY)
+    } else if after.ruleset.finds_gear {
         (HURRIED / 5, EVERY / 5)
     } else {
         (HURRIED, EVERY)
@@ -275,12 +290,19 @@ impl State {
         } else {
             h.hp_max.max(self.course.strongest)
         };
-        let hale = 2 * h.hp >= most;
+        // On the way up it is mostly in a body that has few to begin with. In a crowd the same deaths come again.
+        let climbs = self.ruleset.finds_gear && self.pack.relics().amulet;
+        let hale = if climbs {
+            3 * h.hp >= h.hp_max && !self.pressed(3)
+        } else {
+            2 * h.hp >= most
+        };
         let feeds = h.hunger < Hunger::Hungry || self.feeds();
         // One that lives on what a god feeds it starves once that god is angry.
         let heard = !self.ruleset.finds_gear || !h.favor.angry && !h.lycanthrope;
         hale && heard
             && self.found.flights < DRIVEN_OFF / 3
+            && !(self.ruleset.finds_gear && self.stranded())
             && !self.drained()
             && feeds
             && h.hunger < Hunger::Weak
@@ -372,6 +394,11 @@ impl State {
             && !self.pack.items.is_empty()
         {
             return Some("robbed of its armor".to_owned());
+        }
+        // Nymphs live in the Rogue's Quest. The charges are worth little without the ring that says what comes of them.
+        let deep = self.in_branch(Branch::Quest) && !self.pack.relics().bell && self.shifter().is_some();
+        if self.course.ringed && deep && !self.chooses() {
+            return Some("robbed of the ring for its other bodies".to_owned());
         }
         // In the Sanctum only another body gets anywhere.
         let below = self.invoked() && self.dungeon.bottom(Branch::Gehennom) == Some(h.place);

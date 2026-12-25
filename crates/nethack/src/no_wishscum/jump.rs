@@ -54,11 +54,13 @@ impl State {
         (self.blanks() as usize >= lacks().count() && self.writes(next)).then_some(next)
     }
 
-    /// Whether it goes up again now: once the wand has granted all it does.
+    /// Whether it goes up again now: once all that is left in the wand is the wish to be wrested. That takes some 120 zaps, and heroes died
+    /// at them in the Castle's tower with the scrolls for the way out unread.
     pub fn jumps(&self) -> bool {
+        let granted = self.reached.contains(&Goal::Wand) && self.found.wished && !self.recharges();
         let body = self.hero.form.is_some_and(Form::hands) || self.hero.form.is_none() && self.shifter().is_some();
         let pair = body && (self.pair().is_some() || self.unwritten().is_some());
-        self.strands() && self.grown_up() && (self.jumper().is_some() || pair)
+        self.strands() && (self.grown_up() || granted) && (self.jumper().is_some() || pair)
     }
 }
 
