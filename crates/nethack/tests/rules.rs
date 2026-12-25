@@ -1,15 +1,17 @@
 //! What must hold of the rules, whatever the game shows and whatever a run's games came to.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
 use nethack::call::{Decision, Move};
 use nethack::data::{Class, Kind, Species};
-use nethack::geom::{Branch, CELLS, COLS, Dir, Place, Square};
+use nethack::geom::{Branch, CELLS, COLS, Dir, Place, Spot, Square};
 use nethack::guard::keys::commands;
 use nethack::image::Character;
 use nethack::kit::{Goal, Wish};
+use nethack::legs::stock::Buy;
 use nethack::map::Dungeon;
 use nethack::map::route::{Way, route};
 use nethack::proto::reply::Thing;
@@ -18,7 +20,7 @@ use nethack::race::Race;
 use nethack::race::watch::Course;
 use nethack::rules::*;
 use nethack::ruleset::{ANY, ONE_LIFE, Ruleset};
-use nethack::state::{Alignment, Artifact, Bless, Item, Prop, Relics, State, Worn};
+use nethack::state::{Alignment, Artifact, Bless, Item, Prop, Relics, State, Tries, Worn};
 use nethack::text::{Conditions, Hunger};
 use proptest::prelude::*;
 
@@ -601,6 +603,35 @@ fn a_hero_steps_aside_to_write_where_nothing_lies() {
     // Where something lies all around, that is no reason not to try.
     s.view.items = at.around().map(|(_, q)| lies(q)).collect();
     assert_eq!(s.scrawl(3), Some(west));
+}
+
+/// Copies told a Wizard of three fountains and not of the doors they had broken open on the way. He walked to each once, and gave it up
+/// for good, also the one he stood three steps from.
+#[test]
+fn a_fountain_no_walk_came_to_is_gone_to_by_a_way_that_is_known() {
+    let (at, fountain) = (Square::new(30, 10), Square::new(40, 10));
+    let mut s = State::default();
+    let floor = |xs: Range<u8>| {
+        let cells: Vec<_> = xs.map(|x| Square::new(x, 10).cell().to_string()).collect();
+        format!("[{},19]", cells.join(",19],["))
+    };
+    let land = |xs| format!(r#""land":[{},[{},37]]"#, floor(xs), fountain.cell());
+    let hero = r#""whole":1,"hero":{"x":30,"y":10,"dn":0,"dl":2,"dep":2}"#;
+    s.take(view(5, &format!("{hero},{}", land(30..33))));
+    s.hero.at = at;
+    assert_eq!(s.buy(), Some(Buy::At(fountain)));
+    let at = Spot {
+        place: s.hero.place,
+        at: fountain,
+    };
+    s.wishes.tries.push(Tries {
+        at,
+        count: 150,
+        turn: 5,
+    });
+    assert_ne!(s.buy(), Some(Buy::At(fountain)));
+    s.take(view(6, &land(30..40)));
+    assert_eq!(s.buy(), Some(Buy::At(fountain)));
 }
 
 /// A potion broke on a hero as it wrote in the dust, and the question what to call it took the next line: its potions of gain level
