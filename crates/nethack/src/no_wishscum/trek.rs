@@ -333,7 +333,7 @@ fn left_to(s: &State, to: Square) -> u32 {
         ..s.way(&[])
     };
     let dug = s.level().and_then(|l| Reach::new(l, s.hero.at, &way).cost(to));
-    dug.unwrap_or(2 * u32::from(s.hero.at.dist(to))).min(UNSEEN)
+    dug.unwrap_or(UNSEEN + 2 * u32::from(s.hero.at.dist(to)))
 }
 
 /// A copy's whole way. One that comes to a level nobody has seen ends there as if it had come through. To a square of its own level that

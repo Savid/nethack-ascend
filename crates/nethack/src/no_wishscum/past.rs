@@ -102,7 +102,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         // It may be that something stands in the way, or that the way is hidden.
         Err(Halt::Stopped(why)) => {
             tracing::info!(%why, text = %g.state.progress().summary, "a leg that ends");
-            if matches!(why, Stop::Fight) && g.state.pressed(2) {
+            if matches!(why, Stop::Fight | Stop::Hurt) && g.state.pressed(2) {
                 return brawl::out(g).await.map(|()| true);
             }
             stretch(g).await.map(|()| true)

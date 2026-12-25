@@ -840,7 +840,8 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     let useless = |i: &&Item| {
-        let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i);
+        // The guard lets go of no smoky potion either, and a hero stood still asking to drop one.
+        let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i) && !i.smoky();
         idle && match i.kind.class() {
             // Its own weapon, laid by for the pick-axe.
             Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) => false,

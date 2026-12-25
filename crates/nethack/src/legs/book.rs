@@ -173,6 +173,10 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
             return Ok(());
         }
     }
+    // Heroes who came to neither square left his level for the next, and looked for a way down till the end.
+    if stood < 2 {
+        return Err(Stop::Stuck("the way to where a blast reaches the Wizard".to_owned()).into());
+    }
     g.state.found.vain.entry(TOWER.to_owned()).or_default().push(depth);
     Err(Stop::Alone.into())
 }
