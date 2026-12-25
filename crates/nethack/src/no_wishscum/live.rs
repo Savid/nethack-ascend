@@ -79,7 +79,7 @@ impl State {
     }
 
     /// Squares of the level that are known.
-    fn mapped(&self) -> i64 {
+    pub(super) fn mapped(&self) -> i64 {
         self.level().map_or(0, |l| l.known().count() as i64)
     }
 
