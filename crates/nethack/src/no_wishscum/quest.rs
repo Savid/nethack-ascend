@@ -27,6 +27,8 @@ use crate::text::{Conditions, Hunger};
 const BELL: Kind = Kind::BELL_OF_OPENING;
 
 const COPIES: usize = 24;
+/// Charges of the wand of polymorph that are kept for the nemesis.
+const KEPT: u32 = 3;
 /// Turns after which the nemesis, who was seen and has not come, is looked for too.
 const STALE: i64 = 300;
 const BODY: Form = Form::Flayer;
@@ -129,7 +131,10 @@ impl State {
         if let Some(at) = seen(who) {
             return Some(Aim::Nemesis(Some(at)));
         }
-        if self.digs_here() {
+        // The Rogue's last level is in parts that nobody walks between (`Rog-goal.lua`). Those that fell into one had the Bell there, and
+        // no way out with it: the stairs lead to the part that has them.
+        let parts = self.hero.role == Role::Rogue && place.level > 3;
+        if self.digs_here() && !parts {
             return Some(Aim::Dig);
         }
         Some(self.descent())
@@ -177,7 +182,10 @@ impl State {
     /// How well it stands on its way through the Quest, for a hero that was on level `deepest` of it. One that fled from there is
     /// a little worse off than at its start, which was worth `base`.
     fn fares_on(&self, deepest: u8, base: i64) -> i64 {
-        self.stage(deepest, base) - self.ails()
+        // The nemesis is as good as beaten once he is another.
+        const CHANGED: i64 = 1500;
+        let changed = !self.homeward() && self.foe() != self.hero.role.info().nemesis;
+        self.stage(deepest, base) - self.ails() + if changed { CHANGED } else { 0 }
     }
 
     fn stage(&self, deepest: u8, base: i64) -> i64 {
@@ -290,6 +298,30 @@ impl State {
         !leads(way.slim) && leads(true)
     }
 
+    /// Whether it has a long way to go on a level that is no plain one. A xorn goes it through the rock, where few come after it: no wall
+    /// of the Quest is closed to one (`dat/*-strt.lua` and so on).
+    fn wants_rock(&self) -> bool {
+        const LONG: u32 = 25;
+        let Some(level) = self.level().filter(|l| !l.special.is_empty()) else {
+            return false;
+        };
+        let to = match self.aim() {
+            Some(
+                Aim::Down(to) | Aim::Up(to) | Aim::Leader(Some(to)) | Aim::Portal(Some(to)) | Aim::Nemesis(Some(to)),
+            ) => to,
+            _ => return false,
+        };
+        // Water it cannot cross.
+        let rock = Way {
+            phases: true,
+            ..self.way(&[])
+        };
+        let on_foot = route(level, self.hero.at, to, &self.way(&[]));
+        self.chooses()
+            && on_foot.is_none_or(|p| p.len() as u32 > LONG)
+            && route(level, self.hero.at, to, &rock).is_some()
+    }
+
     /// Whether only one that flies comes to what it is after, as over the Healer's water and Lord Surtur's lava.
     fn wants_wings(&self) -> bool {
         let to = match self.aim() {
@@ -307,7 +339,7 @@ impl State {
             let way = Way { floats, ..way };
             self.level().is_some_and(|l| route(l, self.hero.at, to, &way).is_some())
         };
-        !way.floats && self.shifter().is_some() && !leads(false) && leads(true)
+        !way.floats && !way.phases && self.chooses() && !leads(false) && leads(true)
     }
 
     /// What it is worse off by than one that is whole and has nothing about it.
@@ -366,7 +398,8 @@ impl State {
 /// Whether its Quest is one to walk, and it has not given it up. The Healer's is all islands, his leader's too, and he waits for the ring
 /// that floats him over, or a body that flies.
 pub fn walks(s: &State) -> bool {
-    !s.quits() && (s.hero.role != Role::Healer || s.pack.ring(Kind::RIN_LEVITATION) || s.shifter().is_some())
+    !s.quits()
+        && (s.hero.role != Role::Healer || s.pack.ring(Kind::RIN_LEVITATION) || s.shifter().is_some() && s.chooses())
 }
 
 /// Gives the Quest up where its leader does not let the hero in for minutes, or it takes too long.
@@ -415,6 +448,12 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     if aim == Aim::Portal(None) {
         return past::portal(g).await;
     }
+    // A xorn has few HP to lose in the open before it is in the rock.
+    let near = g.state.pressed(4) || g.state.sees(g.state.foe(), 9);
+    let spare = g.state.pack.charges(Kind::WAN_POLYMORPH) > KEPT || g.state.homeward();
+    if g.state.hero.form.is_none() && !near && spare && g.state.wants_rock() && shape::turn(g, Form::Xorn).await? {
+        return Ok(());
+    }
     if aim == Aim::Dig {
         match delve::through(g).await? {
             delve::Ended::Through => return Ok(()),
@@ -431,7 +470,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     // What stands in the way for long is beaten a few turns at a time, by the best of many tries at each.
     if g.state.found.slow >= 2 && g.state.pressed(1) && !g.state.view.engulfed {
         g.state.found.slow = 1;
-        if g.state.hero.form.is_none() && shape::turn(g, BODY).await? {
+        if spare && g.state.hero.form.is_none() && shape::turn(g, BODY).await? {
             return Ok(());
         }
         match brawl::out(g).await {
@@ -517,7 +556,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         g.state.legs.quest.searched = best.state.legs.quest.searched;
         g.state.legs.quest.refused = best.state.legs.quest.refused;
     }
-    tracing::info!(?aim, ?left, copy = best.index, turns = g.state.hero.turn - from.hero.turn, worth, text = %g.state.progress().summary, harms = ?harms_between(&from, &g.state), his = ?g.state.sighting(g.state.foe()).map(|s| (s.at, s.turn)), foes = %g.state.about(), "a leg of the Quest");
+    tracing::info!(?aim, ?left, foe = ?g.state.foe(), shapes = g.state.pack.charges(Kind::WAN_POLYMORPH), form = ?g.state.hero.form, copy = best.index, turns = g.state.hero.turn - from.hero.turn, worth, text = %g.state.progress().summary, harms = ?harms_between(&from, &g.state), his = ?g.state.sighting(g.state.foe()).map(|s| (s.at, s.turn)), foes = %g.state.about(), "a leg of the Quest");
     if !whole || !same || g.state.hero.place != place {
         return Ok(());
     }
@@ -688,8 +727,12 @@ async fn step(
     }
     // Another body takes what would wear down its own.
     let beset = c.state.foes_in(3).count();
-    let due = near || beset > 0 && c.state.hero.below(60) || beset > 5 || c.state.wants_wings();
-    if due && c.state.hero.form.is_none() && shape::turn(c, BODY).await? {
+    let bare = c.state.hero.form.is_none();
+    // The last charges are for the nemesis: one hero had spent seven of eight on its way to him.
+    let spare = c.state.pack.charges(Kind::WAN_POLYMORPH) > KEPT || c.state.homeward();
+    let crowd = spare && (beset > 0 && c.state.hero.below(60) || beset > 5);
+    let due = near || crowd || c.state.wants_wings();
+    if due && (bare || near && c.state.burrows() && i.is_multiple_of(2)) && shape::turn(c, BODY).await? {
         return none;
     }
     // Behind the name it is whole again in some hundred turns, whatever stands about and heeds that.
@@ -697,7 +740,8 @@ async fn step(
         return none;
     }
     // What runs only gets away from what beats it. The others fight what stands beside them.
-    if runs && !c.state.hero.is(Conditions::DEADLY) {
+    // Nor does one that goes through rock fight on its way.
+    if (runs || c.state.burrows()) && !c.state.hero.is(Conditions::DEADLY) {
         if flee::away(c).await? {
             return none;
         }

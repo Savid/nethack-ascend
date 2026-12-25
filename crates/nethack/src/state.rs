@@ -614,7 +614,12 @@ impl State {
     fn falls(&mut self, species: Species, turn: i64) {
         const FRESH: i64 = 20;
         let place = self.hero.place;
-        let last = || self.sighting(species).filter(|s| s.at.place == place).map(|s| s.at.at);
+        // A hero blinded by Master Kaen beat him to death beside itself, and looked for the Bell where it had last seen him, for 11,000 turns.
+        let fresh = |s: &Sighting| !self.ruleset.finds_gear || s.turn + 3 >= turn;
+        let last = || {
+            let seen = self.sighting(species).filter(|s| s.at.place == place && fresh(s));
+            seen.map(|s| s.at.at)
+        };
         let at = self.around.nearest(species, self.hero.at).or_else(last);
         let mut at = Spot {
             place,
