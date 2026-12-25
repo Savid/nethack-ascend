@@ -1,0 +1,43 @@
+a ffffff
+b fdfdfe
+c fdfab5
+d e58cfc
+e cc5ffc
+f a1fb7c
+g fec404
+h a226f9
+i a126f9
+j 5cf027
+k cf6f01
+l f31031
+m 5c05a1
+n 13ab28
+o 710b2f
+p 046f1e
+q 220e3c
+r 024b1b
+
+.....cgg....
+...ccgokkg..
+..ckkolgggg.
+..kgggoggkg.
+..kmbiimkkk.
+..daahhaam..
+.ddaqhhqaim.
+ddiaqhhqaiim
+diihhhhhhiim
+iddiimddiimm
+iiiiimiiiimm
+.immimmmmmm.
+..iiiiiimm..
+....iiiim...
+....eimm....
+...eem......
+....ee......
+....fej.....
+....jpp.....
+...fnppj....
+..fcnnnpj...
+..jnnnnrj...
+..jrrrrr....
+...jjjj.....

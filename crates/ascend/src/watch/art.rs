@@ -1,21 +1,28 @@
-//! Pictures made of characters, which any theme may draw. Each was drawn for this: every cell has the character whose shape is most
-//! like what was drawn there.
+//! Pictures of blocks, which any theme may draw. A cell has two dots, one over the other, each about as wide as it is high and of any colour.
 //!
-//! A piece is a file in `art/` and a line in the list below, one for each size. The file has the piece's colours, a letter for each,
-//! then its characters and, below a line of `---`, the letters of their colours in the same places.
+//! A piece is a file in `art/` and a line in the list below, one for each size, which is its number of rows. The file has the piece's
+//! colours, a letter for each, and then its dots, two lines to a row: the letter of a dot's colour, or `.` where the picture ends. After a
+//! colour may stand which part of the picture it is of, for a theme that lights one after another.
 
-use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use super::canvas::{Canvas, Rgb};
 use super::ink::GROUND;
 use super::story::Story;
 
+/// A dot of a picture: its colour, and the part it is of.
+#[derive(Clone, Copy)]
+pub struct Dot {
+    pub ink: Rgb,
+    pub of: &'static str,
+}
+
 pub struct Piece {
     pub w: usize,
+    /// In rows of cells.
     pub h: usize,
-    /// What is in each cell, and nothing where the picture ends.
-    pub cells: Vec<Option<(char, Rgb)>>,
+    /// Two rows for each of cells, and nothing where the picture ends.
+    pub dots: Vec<Option<Dot>>,
 }
 
 macro_rules! pieces {
@@ -25,32 +32,82 @@ macro_rules! pieces {
 }
 
 pieces! {
-    AIR_20 "air-20",
-    ALTAR_20 "altar-20",
-    ALTAR_30 "altar-30",
-    ALTAR_40 "altar-40",
+    AIR_7 "air-7",
+    ALTAR_8 "altar-8",
+    ALTAR_12 "altar-12",
+    ALTAR_17 "altar-17",
+    AMULET_6 "amulet-6",
     AMULET_8 "amulet-8",
     AMULET_12 "amulet-12",
-    AMULET_20 "amulet-20",
-    AMULET_30 "amulet-30",
+    AMULET_16 "amulet-16",
+    AMULET_24 "amulet-24",
+    AMULET_32 "amulet-32",
+    BELL_6 "bell-6",
     BELL_8 "bell-8",
     BELL_12 "bell-12",
+    BOOK_6 "book-6",
     BOOK_8 "book-8",
     BOOK_12 "book-12",
-    BOTTLE_16 "bottle-16",
-    BOTTLE_24 "bottle-24",
+    BOTTLE_8 "bottle-8",
+    BOTTLE_12 "bottle-12",
+    BOTTLE_19 "bottle-19",
+    CANDELABRUM_6 "candelabrum-6",
     CANDELABRUM_8 "candelabrum-8",
     CANDELABRUM_12 "candelabrum-12",
-    DIVE_20 "dive-20",
-    DIVE_30 "dive-30",
-    EARTH_20 "earth-20",
-    FIRE_20 "fire-20",
-    FOUNTAIN_16 "fountain-16",
-    FOUNTAIN_24 "fountain-24",
-    THRONE_16 "throne-16",
-    THRONE_24 "throne-24",
-    WATER_20 "water-20",
+    CLIMB_8 "climb-8",
+    CLIMB_16 "climb-16",
+    CLIMB_24 "climb-24",
+    CLIMB_32 "climb-32",
+    DIVE_8 "dive-8",
+    DIVE_12 "dive-12",
+    EARTH_7 "earth-7",
+    FIRE_7 "fire-7",
+    FOUNTAIN_8 "fountain-8",
+    FOUNTAIN_12 "fountain-12",
+    FOUNTAIN_17 "fountain-17",
+    GODS_6 "gods-6",
+    GODS_8 "gods-8",
+    GODS_16 "gods-16",
+    GODS_24 "gods-24",
+    GODS_32 "gods-32",
+    HERO_6 "hero-6",
+    HERO_8 "hero-8",
+    HERO_10 "hero-10",
+    HERO_16 "hero-16",
+    HERO_24 "hero-24",
+    HERO_32 "hero-32",
+    RELICS_8 "relics-8",
+    RELICS_16 "relics-16",
+    RELICS_24 "relics-24",
+    RELICS_32 "relics-32",
+    THRONE_8 "throne-8",
+    THRONE_12 "throne-12",
+    THRONE_19 "throne-19",
+    WATER_7 "water-7",
 }
+
+/// The same picture in some sizes, the largest first.
+pub type Sizes = [&'static LazyLock<Piece>];
+
+/// The largest of them that fits in so many columns and rows.
+pub fn fits(sizes: &Sizes, w: usize, h: usize) -> Option<&'static Piece> {
+    sizes
+        .iter()
+        .map(|piece| &***piece)
+        .find(|piece| piece.w <= w && piece.h <= h)
+}
+
+pub static BELL: &Sizes = &[&BELL_12, &BELL_8, &BELL_6];
+pub static CANDELABRUM: &Sizes = &[&CANDELABRUM_12, &CANDELABRUM_8, &CANDELABRUM_6];
+pub static BOOK: &Sizes = &[&BOOK_12, &BOOK_8, &BOOK_6];
+pub static AMULET: &Sizes = &[&AMULET_32, &AMULET_24, &AMULET_16, &AMULET_12, &AMULET_8, &AMULET_6];
+pub static THRONE: &Sizes = &[&THRONE_19, &THRONE_12, &THRONE_8];
+pub static FOUNTAIN: &Sizes = &[&FOUNTAIN_17, &FOUNTAIN_12, &FOUNTAIN_8];
+pub static BOTTLE: &Sizes = &[&BOTTLE_19, &BOTTLE_12, &BOTTLE_8];
+pub static HERO: &Sizes = &[&HERO_32, &HERO_24, &HERO_16, &HERO_10, &HERO_8, &HERO_6];
+pub static RELICS: &Sizes = &[&RELICS_32, &RELICS_24, &RELICS_16, &RELICS_8];
+pub static CLIMB: &Sizes = &[&CLIMB_32, &CLIMB_24, &CLIMB_16, &CLIMB_8];
+pub static GODS: &Sizes = &[&GODS_32, &GODS_24, &GODS_16, &GODS_8, &GODS_6];
 
 /// The heroes by their role, all of one size.
 pub type Heroes = [(&'static str, LazyLock<Piece>); 13];
@@ -67,10 +124,10 @@ macro_rules! heroes {
 }
 
 heroes! {
-    HEROES_16 "16",
+    HEROES_11 "11",
+    HEROES_17 "17",
     HEROES_24 "24",
-    HEROES_34 "34",
-    HEROES_46 "46",
+    HEROES_32 "32",
 }
 
 /// The hero who plays, by its role.
@@ -86,50 +143,65 @@ pub fn hero(story: &Story, heroes: &'static Heroes) -> Option<&'static Piece> {
 }
 
 impl Piece {
-    fn read(file: &str) -> Piece {
+    fn read(file: &'static str) -> Piece {
         let part = |hex: &str, i: usize| {
             hex.get(i..i + 2)
                 .and_then(|two| u8::from_str_radix(two, 16).ok())
                 .unwrap_or(0)
         };
-        let (colours, rest) = file.split_once("\n\n").unwrap_or_default();
-        let (signs, inks) = rest.split_once("\n---\n").unwrap_or_default();
-        let colours: HashMap<char, Rgb> = colours
-            .lines()
-            .filter_map(|line| line.split_once(' '))
-            .filter_map(|(letter, hex)| Some((letter.chars().next()?, Rgb(part(hex, 0), part(hex, 2), part(hex, 4)))))
-            .collect();
-        let (w, h) = (
-            signs.lines().map(|line| line.chars().count()).max().unwrap_or(0),
-            signs.lines().count(),
-        );
-        let mut cells = vec![None; w * h];
-        for (y, (signs, inks)) in signs.lines().zip(inks.lines()).enumerate() {
-            for (x, (ch, ink)) in signs.chars().zip(inks.chars()).enumerate() {
-                cells[y * w + x] = colours.get(&ink).map(|ink| (ch, *ink));
-            }
-        }
-        Piece { w, h, cells }
-    }
-
-    /// Draws it, each cell in the ink that `shows` makes of its column, its row and its own ink, or not at all.
-    pub fn draw(&self, c: &mut Canvas, x: usize, y: usize, shows: impl Fn(usize, usize, Rgb) -> Option<Rgb>) {
-        for (i, cell) in self.cells.iter().enumerate() {
-            let (col, row) = (i % self.w, i / self.w);
-            if let Some((ch, ink)) = *cell
-                && let Some(ink) = shows(col, row, ink)
+        let (colours, rows) = file.split_once("\n\n").unwrap_or_default();
+        let mut inks = [None; 128];
+        for line in colours.lines() {
+            let mut words = line.split(' ');
+            let (letter, hex) = (words.next().unwrap_or_default(), words.next().unwrap_or_default());
+            if let Some(ink) = letter
+                .bytes()
+                .next()
+                .and_then(|letter| inks.get_mut(usize::from(letter)))
             {
-                put(c, x + col, y + row, ch, ink);
+                *ink = Some(Dot {
+                    ink: Rgb(part(hex, 0), part(hex, 2), part(hex, 4)),
+                    of: words.next().unwrap_or_default(),
+                });
             }
         }
+        let (w, h) = (
+            rows.lines().map(str::len).max().unwrap_or(0),
+            rows.lines().count().div_ceil(2),
+        );
+        let mut dots = vec![None; w * h * 2];
+        for (y, row) in rows.lines().enumerate() {
+            for (x, letter) in row.bytes().enumerate() {
+                dots[y * w + x] = inks.get(usize::from(letter)).copied().flatten();
+            }
+        }
+        Piece { w, h, dots }
     }
-}
 
-/// A character on a ground of its own colour, but darker: that makes a surface of many.
-pub fn put(c: &mut Canvas, x: usize, y: usize, ch: char, ink: Rgb) {
-    if let Some(at) = c.at(x, y) {
-        (at.ch, at.ink, at.ground) = (ch, ink, GROUND.toward(ink, 0.30));
-        (at.bold, at.filled) = (false, false);
+    /// Whether any of its dots is in a cell.
+    pub fn covers(&self, col: usize, row: usize) -> bool {
+        [2 * row, 2 * row + 1]
+            .iter()
+            .any(|y| self.dots[y * self.w + col].is_some())
+    }
+
+    /// Draws it, each dot in the ink that `shows` makes of its column, its row of dots and what it is, or not at all.
+    pub fn draw(&self, c: &mut Canvas, x: usize, y: usize, shows: impl Fn(usize, usize, Dot) -> Option<Rgb>) {
+        for (row, col) in (0..self.h).flat_map(|row| (0..self.w).map(move |col| (row, col))) {
+            self.cell(c, (x + col, y + row), (col, row), &shows);
+        }
+    }
+
+    /// Draws one of its cells at a place of the screen.
+    pub fn cell(
+        &self,
+        c: &mut Canvas,
+        (x, y): (usize, usize),
+        (col, row): (usize, usize),
+        shows: impl Fn(usize, usize, Dot) -> Option<Rgb>,
+    ) {
+        let dot = |y: usize| self.dots[y * self.w + col].and_then(|dot| shows(col, y, dot));
+        c.halves(x, y, dot(2 * row), dot(2 * row + 1));
     }
 }
 
@@ -138,49 +210,64 @@ pub fn lit(ink: Rgb, part: f64) -> Option<Rgb> {
     (part > 0.0).then(|| GROUND.toward(ink, part))
 }
 
-/// Large letters of characters, with a shadow: a dot is as many cells wide as `across`.
+/// What a thing looks like that is not there yet: its shape, and a little of its light.
+pub fn bare(Rgb(r, g, b): Rgb, ink: Rgb) -> Rgb {
+    let light = (f64::from(r) * 0.3 + f64::from(g) * 0.5 + f64::from(b) * 0.2) / 255.0;
+    GROUND.toward(ink, 0.45 + 0.9 * light)
+}
+
+/// Large letters with a shadow, light on their upper edges: a dot of a letter is one row high and as many cells wide as `across`.
 pub fn lettering(text: &str, across: usize, inks: [Rgb; 3]) -> Piece {
     let (w, h) = (super::light::width(text) * across + 1, 8);
-    let mut cells = vec![None; w * h];
-    let dots = || super::light::letters(text).flat_map(|(x, y)| (0..across).map(move |i| (x * across + i, y)));
-    for (x, y) in dots() {
-        cells[(y + 1) * w + x + 1] = Some((':', inks[2].toward(GROUND, 0.45)));
+    let mut dots = vec![None; w * h * 2];
+    let mut set = |x: usize, y: usize, ink: Rgb| dots[y * w + x] = Some(Dot { ink, of: "" });
+    let all: Vec<(usize, usize)> = super::light::letters(text).collect();
+    let each = || {
+        all.iter()
+            .flat_map(|(x, y)| (0..2 * across).map(move |i| (x * across + i % across, y * 2 + i / across)))
+    };
+    for (x, y) in each() {
+        set(x + 1, y + 1, inks[2].toward(GROUND, 0.78));
     }
-    for (x, y) in dots() {
-        let part = y as f64 / 6.0;
+    for (x, y) in each() {
+        let part = y as f64 / 13.0;
         let ink = if part < 0.5 {
             inks[0].toward(inks[1], part * 2.0)
         } else {
             inks[1].toward(inks[2], part * 2.0 - 1.0)
         };
-        cells[y * w + x] = Some((['@', '@', '#', '#', '%', '%', '#'][y], ink));
+        let edge = y % 2 == 0 && (y == 0 || !all.contains(&(x / across, y / 2 - 1)));
+        set(x, y, ink.toward(Rgb(255, 255, 255), if edge { 0.6 } else { 0.0 }));
     }
-    Piece { w, h, cells }
+    Piece { w, h, dots }
 }
 
-pub const GOLD: [Rgb; 3] = [Rgb(255, 250, 214), Rgb(255, 196, 77), Rgb(232, 122, 30)];
-pub const STEEL: [Rgb; 3] = [Rgb(255, 255, 255), Rgb(196, 212, 246), Rgb(122, 146, 206)];
+pub const GOLD: [Rgb; 3] = [Rgb(255, 232, 130), Rgb(255, 190, 60), Rgb(232, 112, 30)];
+pub const STEEL: [Rgb; 3] = [Rgb(236, 242, 255), Rgb(176, 198, 246), Rgb(104, 128, 206)];
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// They may be changed by hand: a character whose colour is missing would just not be there.
+    /// They may be changed by hand: a dot whose colour is missing would just not be there, and a row that is too short would end early.
     #[test]
     #[allow(clippy::unwrap_used)]
-    fn every_character_of_a_piece_has_its_colour() {
+    fn every_dot_of_a_piece_has_its_colour() {
         for file in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/watch/art")).unwrap() {
             let path = file.unwrap().path();
-            let file = std::fs::read_to_string(&path).unwrap();
-            let signs = file.split("\n---\n").next().unwrap().split_once("\n\n").unwrap().1;
-            let drawn = |c: char| !c.is_whitespace();
-            let piece = Piece::read(&file);
-            assert!(signs.is_ascii(), "{}", path.display());
+            let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
+            let file: &'static str = std::fs::read_to_string(&path).unwrap().leak();
+            let rows = file.split_once("\n\n").unwrap().1;
+            let piece = Piece::read(file);
+            assert!(
+                rows.is_ascii() && rows.lines().all(|row| row.len() == piece.w),
+                "{name}"
+            );
+            assert!(name.ends_with(&format!("-{}", piece.h)), "{name} has {} rows", piece.h);
             assert_eq!(
-                piece.cells.iter().flatten().filter(|(ch, _)| drawn(*ch)).count(),
-                signs.chars().filter(|ch| drawn(*ch)).count(),
-                "{}",
-                path.display()
+                piece.dots.iter().flatten().count(),
+                rows.bytes().filter(|dot| *dot != b'.' && *dot != b'\n').count(),
+                "{name}"
             );
         }
     }

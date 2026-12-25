@@ -9,7 +9,7 @@ The hero may try anything, in thousands of copies of the game, and wishes for th
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/any-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/any-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/any-dark.svg">
-<img src="charts/any-light.svg" width="100%" alt="259 of 260 games won. Now for the few who get stuck. Round 1, write where nothing lies: tries won from a saved moment went from 3 of 20 to 19 of 20, fresh games won from 256 of 260 to 260 of 260, kept. Round 2, step into the water&#x27;s portal: tries won from a saved moment went from 7 of 20 to 17 of 20 and 4 of 20 to 20 of 20, fresh games won from 258 of 260 to 259 of 260, kept, as an exception. Round 3, supplies that run out: playing now.">
+<img src="charts/any-light.svg" width="100%" alt="259 of 260 games won. Now for the few who get stuck. Round 1, write where nothing lies: tries won from a saved moment went from 3 of 20 to 19 of 20, fresh games won from 256 of 260 to 260 of 260, kept. Round 2, step into the water&#x27;s portal: tries won from a saved moment went from 7 of 20 to 17 of 20 and 4 of 20 to 20 of 20, fresh games won from 258 of 260 to 259 of 260, kept, as an exception. Round 3, supplies that run out: tries won from a saved moment went from 1 of 20 to 20 of 20 and 9 of 20 to 20 of 20 and 0 of 20 to 20 of 20, fresh games won from 258 of 260 to 259 of 260, kept.">
 </picture>
 
 ## The rounds
@@ -18,7 +18,7 @@ The hero may try anything, in thousands of copies of the game, and wishes for th
 | --- | --- | --- | --- | --- | --- |
 | 1 | A hero at a fountain steps aside to write only where nothing lies. A trap under it made all copies play the same dice. | 3 of 20 → **19 of 20** | 256 of 260 → **260 of 260** | 24.0 s → 22.5 s | kept |
 | 2 | A hero who breathes no water steps into the portal of the Plane of Water without being asked. She stood beside it and never said yes. | 7 of 20 → **17 of 20**<br>4 of 20 → **20 of 20** | 258 of 260 → **259 of 260** | 21.2 s → 22.4 s | kept, as an exception |
-| 3 | Heroes no longer run out of what they can't do without: they walk again to a fountain they once found no way to, don't type over the name of the potions their wishes come from, don't mistake potions out of their bag for others, and wish for more scrolls of teleportation. | playing now |  |  |  |
+| 3 | Heroes no longer run out of what they can't do without: they walk again to a fountain they once found no way to, don't type over the name of the potions their wishes come from, don't mistake potions out of their bag for others, and wish for more scrolls of teleportation. | 1 of 20 → **20 of 20**<br>9 of 20 → **20 of 20**<br>0 of 20 → **20 of 20** | 258 of 260 → **259 of 260** | 21.4 s → 20.5 s | kept |
 
 <details>
 <summary><b>More about round 1</b></summary>
@@ -51,6 +51,33 @@ they were. With the lost games counted at their five minutes both versions avera
 
 One of the two games that the old version lost stood on the Plane of Water for 271 s. The one that the new version lost never came there. Why
 wins were slower is not known: the changed line is used on that plane alone.
+
+</details>
+
+<details>
+<summary><b>More about round 3</b></summary>
+
+2026-12-25. Old: 0.10.0. New: 0.10.0 and the fixes.
+
+Four things made heroes run out, and all four fixes were played together:
+
+- **Fountains.** One walk that failed ruled a fountain out for the rest of the game. A Wizard stood three steps from one, knew two more, and had
+  no wish in 300 s.
+- **The names of potions.** A question for a potion's name came between two sits on a throne, and the next `#sit` became the name of all eight
+  smoky potions. The Healer took them for gone.
+- **Potions in the bag.** While a bag may be cursed, what leaves it is counted instead of looked up, and it was counted to the wrong stack.
+  A Valkyrie with 58 potions to rise by was told that she held none.
+- **Scrolls of teleportation.** Heroes wish for five more. Of the games that got to the vibrating square 29 of 253 had one or none left when that
+  leg began, and 2 of 255 have now.
+
+The replays are of the first and the third, from the very games in which the faults were found, so they show that the faults are gone and not how
+often they came up. The first try at the bag won 16 of 20 from the second moment. It covered up the fault, and was taken out again.
+
+The third moment is of the one fresh game that the new version lost: her potions were diluted, which the fix did not see yet. It does now. That,
+and a smaller change to how fountains are counted, came after the fresh games. With them all of 39 more games were won.
+
+Wins were no slower: the difference of 0.9 s is one that chance makes easily. The slowest win took 208 s with the old version, and 74 s with
+the new one.
 
 </details>
 
