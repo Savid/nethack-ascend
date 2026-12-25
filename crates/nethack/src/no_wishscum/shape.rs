@@ -155,7 +155,10 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let shut = s.view.engulfed && form != Form::Air;
     let bound = !ill && (s.hero.form == Some(form) || shut) || s.view.prompt.is_some();
     let hands = s.hero.form.is_none_or(Form::hands);
-    if bound || !hands || s.shifter().or_else(|| s.strains()).is_none() || !ill && s.keeps_last() {
+    // Where lava parts it from the only stairs it is wings or nothing: an Archeologist kept his last charge for Vlad, and stood before a
+    // river of it for six minutes.
+    let kept = s.keeps_last() && form != Form::Vampire;
+    if bound || !hands || s.shifter().or_else(|| s.strains()).is_none() || !ill && kept {
         return Ok(false);
     }
     let chooses = s.chooses();

@@ -67,6 +67,8 @@ pub async fn over(g: &mut Game, at: Square) -> Result<(), Halt> {
 async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
     let place = g.state.hero.place;
     let (mut stood, mut read) = (0, false);
+    // The crossings in a row that showed no more of the level, no way on known.
+    let mut dry = 0;
     while !there(&g.state, place, aim) {
         // Its floor may have told only now that no way leads on: heroes looked for one for minutes, the square already found.
         if aim == Aim::Down && g.state.dungeon.vibrating() == Some(place) {
@@ -97,7 +99,7 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         if stood == 0 && stroll(g, place, aim).await? {
             continue;
         }
-        let from = (g.state.hero.place, g.state.hero.at);
+        let (from, seen) = ((g.state.hero.place, g.state.hero.at), g.state.mapped());
         let went = scout(g, COPIES, "a crossing", move |g, t| Box::pin(go(g, t, aim))).await;
         // What they saw of the level counts for the next of them: a way that is shut looks the nearest till somebody stood before it.
         g.hear();
@@ -110,8 +112,10 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         tracing::debug!(view = %g.state.view.text, "after a crossing");
         // Copies that all stay where they are found no way either, though none says so: a Rogue stood by a river of lava for 90 s.
         let unmoved = from == (g.state.hero.place, g.state.hero.at) && stood > 0;
+        let barred = left.is_none_or(|n| n >= UNSEEN);
+        dry = if barred && g.state.mapped() < seen + 5 { dry + 1 } else { 0 };
         let went = match went {
-            Ok(_) if unmoved && left.is_none_or(|n| n >= UNSEEN) => Err(Stop::NoWay("a way on".to_owned()).into()),
+            Ok(_) if unmoved && left.is_none_or(|n| n >= UNSEEN) || dry > 3 => Err(Stop::NoWay("a way on".to_owned()).into()),
             went => went,
         };
         match went {

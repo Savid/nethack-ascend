@@ -126,14 +126,14 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
         }
     }
     let ids: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
-    let (many, mut empty) = (g.state.pack.charges(Kind::WAN_POLYMORPH) > 1, false);
+    let mut empty = false;
     let mut judge = |t: &Tried<Made>| match &t.out {
         Ok(made) if made.count > 0 && !t.died() => Verdict::Worth(made.count.into()),
-        _ => {
-            // The game tells a copy whose wand has nothing left.
-            empty |= many && t.state.pack.holds(Kind::WAN_POLYMORPH) && t.state.shifter().is_none();
+        Ok(made) => {
+            empty |= made.empty;
             Verdict::Never
         }
+        _ => Verdict::Never,
     };
     let mut best = None;
     for n in (0..SETS).map(|n| n * COPIES) {
@@ -184,6 +184,8 @@ struct Made {
     letters: Vec<char>,
     count: u32,
     steps: usize,
+    /// The wand it counted on had nothing left.
+    empty: bool,
 }
 
 fn learn(g: &mut Game, letters: &[char], tell: impl Fn(&mut Item)) {
@@ -215,7 +217,15 @@ async fn zapped(c: &mut Game, had: &[u32], to: Kind) -> Result<Made, Halt> {
     let Some(wand) = c.state.shifter() else {
         return Ok(Made::default());
     };
-    c.keys(format!("z{wand}>")).await?;
+    c.keys(format!("z{wand}")).await?;
+    if c.state.view.prompt.is_none() {
+        let empty = c.state.view.messages.iter().any(|m| m.contains("othing happens"));
+        return Ok(Made {
+            empty,
+            ..Made::default()
+        });
+    }
+    c.keys(">").await?;
     take_up(c).await?;
     let mut made = Made {
         steps: c.log().len(),
