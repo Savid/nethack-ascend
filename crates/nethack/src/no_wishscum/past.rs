@@ -88,8 +88,8 @@ impl State {
 /// Goes on toward the Quest and through it, or by the other rulesets' way past the Castle. Says whether there was anything to do.
 pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let place = g.state.hero.place;
-    // As soon as the wand has granted what it does: deeper down nothing leaves it the turns.
-    if g.state.grown_up() && !g.state.jumps() && !g.state.at_castle() && scribe::supply(g).await? {
+    // As soon as the wand has granted what it does, but for one that goes up from there first: deeper down nothing leaves it the turns.
+    if g.state.grown_up() && !g.state.jumps() && scribe::supply(g).await? {
         return Ok(true);
     }
     // One that lacks the Bell and is above Medusa's level again grows there till the Quest takes it.

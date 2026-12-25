@@ -405,6 +405,10 @@ async fn vary(g: &mut Game) -> Result<(), Halt> {
     let handless = g.state.hero.form.is_some_and(|f| !f.hands());
     if g.state.ruleset.finds_gear && (handless || g.state.pressed(3)) && g.state.slips_on().is_none() {
         g.state.course.dice = owed.div_ceil(4);
+        // Not every fight gives its copies those, and a worm died the same death 21 times. A move or two has others for the game itself.
+        if handless {
+            crate::dice::fidget(g, owed.into()).await?;
+        }
         return Ok(());
     }
     let came = match slip(g, owed).await {

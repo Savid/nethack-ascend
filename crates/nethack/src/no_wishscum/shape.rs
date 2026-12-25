@@ -199,12 +199,14 @@ pub async fn rouse(g: &mut Game, foe: Species) -> Result<bool, Halt> {
 async fn blast(c: &mut Game, foe: Species) -> Result<bool, Halt> {
     /// Each takes 10 points of energy.
     const BLASTS: usize = 12;
+    /// Who is awake comes beside it. A blind one with a mind like that sees him asleep in his tower, and stood before that for minutes.
+    const BESIDE: u8 = 4;
     /// The turns he takes to come.
     const COMES: usize = 4;
     let said = |s: &State, what: &str| s.view.messages.iter().any(|m| m.contains(what));
     let mut shaped = false;
     for _ in 0..BLASTS {
-        if c.state.sees(foe, u8::MAX) {
+        if c.state.sees(foe, BESIDE) {
             return Ok(true);
         }
         c.keys(r"#monster\r").await?;
@@ -217,14 +219,14 @@ async fn blast(c: &mut Game, foe: Species) -> Result<bool, Halt> {
         }
         if said(&c.state, "lock in on") {
             for _ in 0..COMES {
-                if c.state.sees(foe, u8::MAX) {
+                if c.state.sees(foe, BESIDE) {
                     return Ok(true);
                 }
                 c.play(Request::search(1)).await?;
             }
         }
     }
-    Ok(c.state.sees(foe, u8::MAX))
+    Ok(c.state.sees(foe, BESIDE))
 }
 
 /// Takes off what a body too large or too small for it would burst or drop. Says whether it is off, or need not be.

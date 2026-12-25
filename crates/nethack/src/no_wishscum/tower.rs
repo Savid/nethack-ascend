@@ -7,6 +7,7 @@ use crate::geom::{Branch, Place, Square};
 use crate::look;
 use crate::moves::{mend, take_stairs};
 use crate::play::{Game, Halt, Stop};
+use crate::proto::Request;
 use crate::state::{Form, State};
 
 impl State {
@@ -27,6 +28,15 @@ pub async fn candles(g: &mut Game) -> Result<(), Halt> {
     }
     let mut shut: Vec<Square> = Vec::new();
     while !g.state.candled() {
+        // A worm opens no chest: one went to all six and took none of their candles.
+        if g.state.hero.form.is_some_and(|f| !f.hands()) {
+            if g.state.pressed(2) {
+                brawl::out(g).await?;
+            } else {
+                g.play(Request::search(20)).await?;
+            }
+            continue;
+        }
         let at = g.state.hero.at;
         let all = g.state.level().map_or(Vec::new(), |l| l.places("niche"));
         let left = all.into_iter().filter(|q| !g.state.found.niches.contains(q));

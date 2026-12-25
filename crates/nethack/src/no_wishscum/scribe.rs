@@ -9,6 +9,7 @@ use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
 use crate::geom::Square;
 use crate::guard::Refusal;
+use crate::machine::Step;
 use crate::play::{Game, Halt};
 use crate::proto::Request;
 use crate::state::{Bless, Form, Item, State};
@@ -71,7 +72,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         (Kind::SCR_CONFUSE_MONSTER, 1),
     ];
     if sum(Item::lifts) > 0 {
-        wants.splice(..0, [(Kind::SCR_REMOVE_CURSE, 1), (Kind::SCR_CONFUSE_MONSTER, 2)]);
+        wants.splice(1..1, [(Kind::SCR_REMOVE_CURSE, 1), (Kind::SCR_CONFUSE_MONSTER, 2)]);
     }
     if let Some((kind, _)) = wants.into_iter().find(|(k, n)| s.pack.count(*k) < *n && s.writes(*k)) {
         return ink::write(g, kind).await;
@@ -128,8 +129,10 @@ async fn change(g: &mut Game, from: Kind, mut n: u32, to: Kind) -> Result<bool, 
                 c.copy = true;
                 // Nobody writes in the dust under a pile, so that comes first.
                 shifted(c, i).await?;
+                // Past the guard, which keeps what may be holy.
                 for keys in lays {
-                    c.keys(keys).await?;
+                    let request = Request::keys(keys).json();
+                    c.replay(vec![Step { request, expect: None }]).await?;
                 }
                 zapped(c, &ids, to).await
             })
@@ -174,8 +177,14 @@ async fn take_up(g: &mut Game) -> Result<(), Halt> {
     if !g.state.view.menu().is_empty() {
         g.keys(r".\r").await?;
     }
-    // So much is heavy.
-    g.answer("Continue?", "y").await?;
+    // So much is heavy, and it asks for each.
+    for _ in 0..4 {
+        let heavy = |p: &str| ["trouble", "difficulty", "Continue"].iter().any(|w| p.contains(w));
+        if !g.state.view.prompt.as_deref().is_some_and(heavy) {
+            break;
+        }
+        g.keys("y").await?;
+    }
     Ok(())
 }
 
