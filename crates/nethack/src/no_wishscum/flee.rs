@@ -289,19 +289,34 @@ pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
         Kind::WAN_WISHING,
         Kind::WAN_OPENING,
         Kind::WAN_CREATE_MONSTER,
+        Kind::WAN_SPEED_MONSTER,
+    ];
+    // Nor do these stop anybody. A Caveman with three wands of sleep among fifteen was killed by minotaurs in game after game.
+    const TAME: [&str; 8] = [
+        "light",
+        "nothing",
+        "enlightenment",
+        "secret door detection",
+        "locking",
+        "probing",
+        "undead turning",
+        "make invisible",
     ];
     // Its charges are the bodies the hero goes on in, and what it hits here comes back as a dragon as well as a newt.
     let own = s.shifter();
     let good = |i: &&Item| {
         i.kind.class() == Class::Wand
             && !idle.contains(&i.kind)
+            && !TAME.contains(&i.kind.info().name)
             && i.letter != own
             && i.spe != 0
             && s.granter().is_none_or(|w| w.id != i.id)
     };
     let of = |fit: &dyn Fn(&Item) -> bool| {
         let all = s.pack.items.iter().filter(good).filter(|i| fit(i));
-        all.filter_map(|i| i.letter).collect()
+        let mut all: Vec<&Item> = all.collect();
+        all.sort_by_key(|i| (i.kind != Kind::WAN_SLEEP, i.kind.is_unknown()));
+        all.into_iter().filter_map(|i| i.letter).collect()
     };
     // Its force is kept for the Castle by one with nothing to play a tune on: a real hero stood there with an empty wand. And a stray
     // blow of it would break the bridge that a tune lets down and shuts.
