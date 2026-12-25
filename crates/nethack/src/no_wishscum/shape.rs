@@ -6,7 +6,8 @@ use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Square};
 use crate::kit::{Goal, XL};
-use crate::moves::{pick_up, put_on};
+use crate::map::Terrain;
+use crate::moves::{pick_up, put_on, rest};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
 use crate::state::{Form, Item, State};
@@ -84,7 +85,7 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     // A worm has no hands, and is a hero again after some hundred turns or once it is beaten.
     if s.hero.form == Some(Form::Worm) && !s.pressed(2) && s.view.prompt.is_none() {
-        g.play(Request::search(20)).await?;
+        rest(g, 20, 3).await?;
         return Ok(true);
     }
     // Rock is the safest way through the Valley, whose walls no tool opens.
@@ -494,6 +495,17 @@ pub async fn wrest(g: &mut Game) -> Result<(), Halt> {
 /// stuffed. Then it takes up what fell off it, and what he had. Says whether it has the Candelabrum.
 pub async fn swallow(c: &mut Game, foe: Species) -> Result<bool, Halt> {
     const TURNS: usize = 20;
+    // Down the stairs all that falls off it would fall on.
+    let aside = |s: &State| {
+        let free = |q: Square| s.bare(q) && s.monster_at(q).is_none();
+        s.hero.at.around().find(|(_, q)| free(*q)).map(|(dir, _)| dir)
+    };
+    if c.state.hero.form != Some(Form::Worm)
+        && c.state.underfoot() == Terrain::Stairs
+        && let Some(dir) = aside(&c.state)
+    {
+        c.keys(dir.key()).await?;
+    }
     if c.state.hero.form != Some(Form::Worm) && !zap(c, Form::Worm).await? {
         return Ok(false);
     }

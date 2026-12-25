@@ -934,6 +934,10 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
         idle && match i.kind.class() {
             // Its own weapon, laid by for the pick-axe.
             Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) => false,
+            // Off for a body that it does not fit, it goes on again: heroes let their mail fall in the Valley, and were sent back for it.
+            Class::Armor if i.kind.info().slot.is_some_and(|slot| s.pack.armor(slot).is_none()) => {
+                s.hero.form.is_none_or(Form::dresses) && s.hero.load > Load::Burdened
+            }
             Class::Weapon | Class::Armor | Class::Gem | Class::Spellbook | Class::Other => true,
             // They weigh 20 each, and few of those it never tried would help it now.
             Class::Potion => s.in_gehennom() && s.hero.load > Load::Burdened && i.kind.is_unknown(),

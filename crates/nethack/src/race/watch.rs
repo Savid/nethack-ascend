@@ -355,9 +355,14 @@ impl State {
         if self.drained() && !self.in_branch(Branch::Planes) {
             return Some(format!("drained to XL {} of {}", h.xl, self.course.highest));
         }
-        // A nymph takes in a few turns what it took thousands to find.
+        // A nymph takes in a few turns what it took thousands to find. In Gehennom another body matters more, and some armor is left behind
+        // for a way on.
         const ROBBED: i64 = 5;
-        if self.ruleset.finds_gear && self.wardrobe() + ROBBED <= self.course.clad && !self.pack.items.is_empty() {
+        if self.ruleset.finds_gear
+            && !self.in_gehennom()
+            && self.wardrobe() + ROBBED <= self.course.clad
+            && !self.pack.items.is_empty()
+        {
             return Some("robbed of its armor".to_owned());
         }
         if self.ruleset.finds_gear && h.lycanthrope && self.found.begged > 0 && h.turn < self.found.begged + 50 {

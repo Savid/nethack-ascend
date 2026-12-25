@@ -301,6 +301,8 @@ fn climbs(s: &State) -> Option<Refusal> {
         Branch::Doom if level == 1 && !amulet => Some(Refusal::LeavesTheDungeon),
         // Hurt, the hero may rest above.
         Branch::Gehennom if lowest() == Some(level) && !amulet && !s.hero.below(50) => Some(Refusal::UpWithoutAmulet),
+        // From above the Valley one in found gear is sent back to a save: a Rogue fled up there 14 times in 5 minutes.
+        Branch::Gehennom if level == 1 && s.ruleset.finds_gear && !amulet => Some(Refusal::UpWithoutAmulet),
         // The force acts above the four lowest levels (`do.c`).
         Branch::Gehennom if lowest().is_some_and(|l| level + 3 < l) && amulet => Some(Refusal::ForceAbove),
         _ => None,
@@ -718,7 +720,7 @@ impl fmt::Display for Refusal {
             SitsAtVlads => f.write_str("the throne here is on Vlad's square"),
             DownHurt => f.write_str("going down under half HP: rest or drink first"),
             DownWithAmulet => f.write_str("with the Amulet the way out is up"),
-            UpWithoutAmulet => f.write_str("the Amulet is on this level, and the Wizard waits above"),
+            UpWithoutAmulet => f.write_str("the hero goes up from here with the Amulet alone"),
             ForceAbove => f.write_str("a mysterious force may throw you back down from here"),
             FloatKept => f.write_str("with the Amulet it carries you over water and traps to the stairs up"),
             Unstocked { short } => write!(f, "this deep the line still lacks {short}"),

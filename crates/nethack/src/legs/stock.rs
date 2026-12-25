@@ -532,6 +532,9 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         if g.state.view.messages.iter().any(hard) {
             return Err(Stop::NoWay("a floor to dig".to_owned()).into());
         }
+        if g.state.view.messages.iter().any(|m| m.contains("Turbulence torpedoes")) {
+            return ashore(g).await;
+        }
         // It stands on a boulder, which its square does not show: a Samurai dug on at one for minutes.
         if g.state.view.messages.iter().any(|m| m.contains("isn't enough room to")) {
             let at = g.state.hero.at;
@@ -558,6 +561,46 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         }
     }
     Err(Stop::Stuck("a dig down".to_owned()).into())
+}
+
+/// Walks out of water. A body that does not breathe goes on under it, where it sees no further than a step and digs nothing, and drowns
+/// as it becomes a hero again.
+async fn ashore(g: &mut Game) -> Result<(), Halt> {
+    const STEPS: usize = 40;
+    let from = g.state.hero.at;
+    let dry = |s: &State| -> Vec<Square> {
+        let level = s.level();
+        level.map_or(Vec::new(), |l| {
+            l.squares(Terrain::Floor).filter(|q| *q != from).collect()
+        })
+    };
+    for _ in 0..STEPS {
+        let (at, dry) = (g.state.hero.at, dry(&g.state));
+        if dry.contains(&at) {
+            break;
+        }
+        let to = dry
+            .into_iter()
+            .min_by_key(|q| q.dist(at))
+            .unwrap_or(Square::new(40, 10));
+        let free = |q: Square| {
+            let hard = g
+                .state
+                .level()
+                .is_some_and(|l| matches!(l.terrain(q), Terrain::Wall | Terrain::Lava));
+            !hard && g.state.monster_at(q).is_none()
+        };
+        let next = at
+            .around()
+            .filter(|(_, q)| free(*q))
+            .min_by_key(|(_, q)| (q.dist(to), q.cell()));
+        let Some((dir, _)) = next else { break };
+        g.keys(format!("m{}", dir.key())).await?;
+        if g.state.hero.at == at {
+            break;
+        }
+    }
+    Ok(())
 }
 
 impl Source {
