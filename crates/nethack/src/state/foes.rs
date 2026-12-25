@@ -40,6 +40,11 @@ impl Monster {
         self.class() == "NYMPH" || self.is(&[Species::LEPRECHAUN]) || self.name.contains("monkey")
     }
 
+    /// Whether it lives in the water, and drowns who stands beside that.
+    pub fn swims(&self) -> bool {
+        self.class() == "EEL"
+    }
+
     pub fn rider(&self) -> bool {
         self.is(&[Species::DEATH, Species::PESTILENCE, Species::FAMINE])
     }
@@ -148,7 +153,7 @@ impl State {
     }
 
     /// Whether a blow at it costs Luck, alignment or a friend: a pet, a peaceful one, or a unicorn of the hero's own
-    /// kind. Or the hero's life: a green slime, with no fire at hand.
+    /// kind. Or the hero's life: a green slime, with no fire at hand, and what drowns whoever stands by its water for the blow.
     pub fn spare(&self, m: &Monster) -> bool {
         // A hallucinating hero cannot tell the peaceful ones. What strikes it is not one of them.
         let struck = self.hero.struck.is_some_and(|t| self.hero.turn <= t + 3);
@@ -158,6 +163,7 @@ impl State {
         unsure
             || !m.hostile()
             || self.own_unicorn(m)
+            || self.ruleset.finds_gear && m.swims() && !self.hero.is(Conditions::HELD)
             || m.is(&[Species::GREEN_SLIME]) && !crate::guard::slime_cure(self)
     }
 

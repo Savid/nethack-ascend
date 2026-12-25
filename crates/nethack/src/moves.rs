@@ -121,6 +121,7 @@ impl State {
             floats: self.hero.floats(),
             resists: self.has(Prop::MagicResistance),
             mazes: self.ruleset.finds_gear,
+            shy: self.ruleset.finds_gear,
             avoid,
             ..Way::default()
         }

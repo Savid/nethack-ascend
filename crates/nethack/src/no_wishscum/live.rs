@@ -207,7 +207,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         return Ok(());
     }
     // Medusa's flock never ends, and in the mazes below her what comes is best left behind.
-    let deep = g.state.level().is_some_and(|l| l.isles()) || g.state.past_medusa();
+    let deep = g.state.in_branch(Branch::Doom) && g.state.hero.place.level >= WAITS;
     let sinks = deep
         && !g.state.at_castle()
         && !g.state.hero.polymorphed
@@ -509,7 +509,11 @@ async fn live(c: &mut Game, index: usize, from: &State) -> (i64, usize) {
     let mut marks: Vec<(i64, i64, usize)> = Vec::new();
     let mut died = None;
     for n in 0..ASKS {
-        let done = step(c, index, n).await;
+        let mut done = step(c, index, n).await;
+        // What ends before a key is played is no try at all: heroes stood where every copy's did.
+        if matches!(done, Err(Halt::Stopped(_))) && c.log().is_empty() {
+            done = c.play(Request::search(10)).await.map(|()| true);
+        }
         match done {
             Err(Halt::Over(_)) => {
                 died = Some(c.state.hero.turn);

@@ -17,6 +17,8 @@ pub struct Way<'a> {
     pub digs: bool,
     /// It digs through the maze about the Castle too.
     pub mazes: bool,
+    /// It keeps off the water's edge, where what swims there may drown it.
+    pub shy: bool,
     /// It has a wand that fells trees. No pick-axe does.
     pub fells: bool,
     /// It searches for the doors and corridors still hidden.
@@ -38,6 +40,7 @@ const LOCKED: u32 = 4;
 const DIG: u32 = 6;
 const SEARCH: u32 = 12;
 const SWAP: u32 = 10;
+const SHORE: u32 = 5;
 const TRAP: u32 = 8;
 const BAD_TRAP: u32 = 40;
 
@@ -85,6 +88,7 @@ impl Way<'_> {
             Terrain::Sink | Terrain::Altar | Terrain::Grave | Terrain::Ice | Terrain::Air | Terrain::Cloud => PLAIN,
             _ => return None,
         };
+        let step = step + if self.shy && !self.floats && shore() { SHORE } else { 0 };
         Some(step + trap.map_or(Some(0), |t| self.trap(t))?)
     }
 }
