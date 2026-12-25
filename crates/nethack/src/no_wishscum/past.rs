@@ -839,6 +839,8 @@ async fn wings(g: &mut Game) -> Result<bool, Halt> {
                 c.keys(format!("z{wand}")).await?;
                 if c.state.view.prompt.is_some() {
                     c.keys(".").await?;
+                    // With the ring it asks into what.
+                    shape::asked(c).await?;
                     break;
                 }
                 if c.state.hero.form.is_none() && c.state.hero.below(25) {
