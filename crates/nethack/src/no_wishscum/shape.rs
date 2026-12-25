@@ -44,9 +44,10 @@ impl State {
         // Few cross the Valley on foot.
         let valley = || self.dungeon.special("valley") == Some(self.hero.place) && self.chooses();
         // Out of charges with the Amulet nothing else opens the closed parts of a maze: forty of a Valkyrie's games ended in one on Dlvl 30.
-        // Above Gehennom it is kept for the Planes: with no body there nobody came through Earth and Air.
-        let climbs = || self.pack.relics().amulet && self.chooses() && (self.in_gehennom() || self.depth() <= 1);
-        let due = || climbs() || self.in_gehennom() && (self.wants_wings() || valley());
+        let deep = self.in_gehennom() && self.dungeon.special("valley") != Some(self.hero.place);
+        // From the Valley up it is kept for the Planes: with no body there nobody came through Earth and Air.
+        let climbs = || self.pack.relics().amulet && self.chooses() && (deep || self.depth() <= 1);
+        let due = || climbs() || self.in_gehennom() && (self.wants_wings() || valley() && !self.pack.relics().amulet);
         (self.shifter().is_none() && !self.pressed(1) && !self.charges() && due()).then_some(l)
     }
 
