@@ -11,7 +11,7 @@ use crate::moves::beside;
 use crate::play::{Game, Halt};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::{Item, State};
+use crate::state::{Form, Item, State};
 use crate::text::{Conditions, Hunger};
 
 /// How far the stairs may be.
@@ -263,6 +263,19 @@ pub async fn blow(c: &mut Game, wakes: bool) -> Result<bool, Halt> {
         c.keys(keys).await?;
     }
     Ok(c.state.hero.turn > turn)
+}
+
+/// Blows a horn where a crowd stands about a hero that finds its gear, and none was blown for some turns. What flees strikes no blow.
+pub async fn scare(c: &mut Game, blown: &mut i64) -> Result<bool, Halt> {
+    /// One in 25 that flee stops at it each turn (`monmove.c` `m_move`), and others come.
+    const LASTS: i64 = 8;
+    let s = &c.state;
+    let hands = s.hero.form != Some(Form::Worm);
+    if !s.ruleset.finds_gear || !hands || s.hero.turn < *blown + LASTS || s.foes_in(2).count() < 2 {
+        return Ok(false);
+    }
+    *blown = s.hero.turn;
+    blow(c, false).await
 }
 
 /// Zaps a wand at who comes, the `nth` of all it may be good for: most of them it does not know till then. For copies alone.

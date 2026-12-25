@@ -1,6 +1,8 @@
 //! Through a crowd: a few steps a request along the shortest way, and blows only at what stands on it. What stands beside
 //! it is left behind, not beaten.
 
+use std::sync::Arc;
+
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Square};
 use crate::legs::fit::{Chore, dress};
@@ -210,9 +212,17 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
         .take(most)
         .take_while(|(d, sq)| *d == dir && (*sq == next || open(*sq)));
     let keys: String = run.map(|(d, _)| d.key()).collect();
+    // Nobody steps into water that it sees but after `m` (`hack.c` `swim_move_danger`).
+    let wades = cross.wet && !cross.floats && drowns(level.terrain(next));
+    let keys = if wades { format!("m{}", dir.key()) } else { keys };
     let place = s.hero.place;
     step(g, keys).await?;
     tried_door(g, place, next);
+    // Rock that lets nobody through says nothing.
+    let s = &g.state;
+    if cross.phases && idle > 2 && s.hero.at == at && s.hero.place == place && s.monster_at(next).is_none() {
+        Arc::make_mut(&mut g.state.dungeon).firm(place, next);
+    }
     Ok(())
 }
 
@@ -484,7 +494,8 @@ pub async fn sharpen(g: &mut Game) -> Result<(), Halt> {
 /// taken only after `m`, and drowns a hero that cannot breathe it: that one waits for a bubble. `held` is how often it moved
 /// nothing before.
 pub async fn swim(g: &mut Game, to: Square, held: u16) -> Result<(), Halt> {
-    let breathes = g.state.pack.wearing(Kind::AMULET_OF_MAGICAL_BREATHING);
+    // None of the bodies it chooses for the way breathes.
+    let breathes = g.state.pack.wearing(Kind::AMULET_OF_MAGICAL_BREATHING) || g.state.hero.form.is_some();
     if !breathes && dulled(&g.state) {
         return sharpen(g).await;
     }

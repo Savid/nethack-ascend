@@ -19,6 +19,8 @@ pub struct Way<'a> {
     pub digs: bool,
     /// It walks through rock, walls and doors, and keeps to them where it can.
     pub phases: bool,
+    /// It minds the open less, where the way through the rock is a longer one.
+    pub bold: bool,
     /// It digs through the maze about the Castle too.
     pub mazes: bool,
     /// It keeps off the water's edge, where what swims there may drown it.
@@ -39,8 +41,9 @@ pub struct Way<'a> {
 
 /// What a step costs, in plain steps. A trap costs the detour worth taking round it.
 const PLAIN: u32 = 1;
-/// A step in the open, for one that is safer in the rock.
-const BARE: u32 = 3;
+/// A step in the open, for one that is safer in the rock, and one in the rock where what stands in the open still reaches it.
+const BARE: u32 = 9;
+const EDGE: u32 = 6;
 const SWIM: u32 = 4;
 const LOCKED: u32 = 4;
 const DIG: u32 = 6;
@@ -61,6 +64,8 @@ impl Way<'_> {
             TrapKind::MagicPortal | TrapKind::Hole | TrapKind::TrapDoor => None,
             TrapKind::LevelTeleport | TrapKind::Polymorph if !self.resists => None,
             TrapKind::LevelTeleport | TrapKind::Polymorph | TrapKind::VibratingSquare => Some(0),
+            // No fire burns a xorn.
+            TrapKind::Fire if self.phases => Some(0),
             TrapKind::Web | TrapKind::SqueakyBoard | TrapKind::Bear | TrapKind::Rust => Some(TRAP),
             _ => Some(BAD_TRAP),
         }
@@ -83,11 +88,16 @@ impl Way<'_> {
             | Terrain::SecretCorridor
             | Terrain::Door(_)
                 // Nobody stands on the map's top row.
-                if self.phases && to.y > 0 =>
+                if self.phases && to.y > 0 && !level.firm(to) =>
             {
-                PLAIN
+                let open = |s| matches!(level.terrain(s), Terrain::Floor | Terrain::Door(_));
+                if !self.bold && to.around().any(|(_, s)| open(s)) {
+                    EDGE
+                } else {
+                    PLAIN
+                }
             }
-            Terrain::Floor if self.phases => BARE,
+            Terrain::Floor if self.phases => if self.bold { 2 * PLAIN } else { BARE },
             Terrain::Tree if self.fells && !level.undiggable(to) => DIG,
             Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::SecretDoor | Terrain::SecretCorridor
                 if self.digs && (!level.undiggable(to) || self.mazes && level.castle_maze(to)) =>
@@ -106,7 +116,12 @@ impl Way<'_> {
             Terrain::Sink | Terrain::Altar | Terrain::Grave | Terrain::Ice | Terrain::Air | Terrain::Cloud => PLAIN,
             _ => return None,
         };
-        let step = step + if self.shy && !self.floats && shore() { SHORE } else { 0 };
+        let step = step
+            + if self.shy && !self.floats && !self.wet && shore() {
+                SHORE
+            } else {
+                0
+            };
         Some(step + trap.map_or(Some(0), |t| self.trap(t))?)
     }
 }

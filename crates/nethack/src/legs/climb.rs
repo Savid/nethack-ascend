@@ -10,6 +10,7 @@ use crate::look::{look_about, map};
 use crate::map::route::Way;
 use crate::map::{Level, Terrain};
 use crate::moves::{back, take_out};
+use crate::no_wishscum::flee;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::{advance, care, letter, regain, rings};
@@ -140,7 +141,7 @@ fn way_up(s: &State, index: usize) -> Option<Square> {
 
 /// To the way up and up it, teleporting there where the level and the kit allow.
 async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
-    let from = g.state.depth();
+    let (from, mut blown) = (g.state.depth(), 0);
     while g.state.depth() >= from || aside(&g.state) {
         // By stairs that nobody had taken.
         if aside(&g.state) {
@@ -160,7 +161,7 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         if care(g, LOW).await? {
             continue;
         }
-        if regain(g, t.idle).await? {
+        if regain(g, t.idle).await? || t.index % 2 == 1 && flee::scare(g, &mut blown).await? {
             continue;
         }
         by_stairs(g, t).await?;
