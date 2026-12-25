@@ -9,13 +9,14 @@ use serde::{Deserialize, Serialize};
 
 use super::live::{linger, shifted, stretch};
 use super::loot::blade;
-use super::{brawl, flee, ink, loot, shape, shots};
+use super::{brawl, delve, flee, ink, loot, shape, shots, trek};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
 use crate::geom::{Dir, Square};
+use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::map::route::{Reach, Way, route};
-use crate::map::{Door, Terrain};
+use crate::map::{Door, Level, Terrain};
 use crate::moves::{heal, mend, walk, walk_to, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -42,7 +43,7 @@ pub struct Bridge {
     casts: u8,
     /// The wand out of its chest.
     pub wand: Option<u32>,
-    /// The towers whose chest is not there, by [`TOWERS`].
+    /// The towers whose chest is not there, by [`GOALS`].
     empty: Vec<usize>,
     /// Stretches of the way in.
     pub tries: u16,
@@ -59,7 +60,20 @@ const BANK: (i16, i16) = (4, 7);
 const PATIENCE: i64 = 6000;
 /// Spells it casts at the bridge before it gives that up: in an iron helmet and iron shoes most of a Wizard's fail.
 const CASTS: u8 = 60;
-const TOWERS: [(i16, i16); 4] = [(4, 2), (4, 14), (58, 2), (58, 14)];
+/// Where it goes in there: the four towers, of which one has the wand's chest, then the trap doors to the Valley.
+const GOALS: [(i16, i16); 9] = [
+    (4, 2),
+    (4, 14),
+    (58, 2),
+    (58, 14),
+    (40, 8),
+    (44, 8),
+    (48, 8),
+    (52, 8),
+    (55, 8),
+];
+/// How many of them are towers.
+const TOWERS: usize = 4;
 
 /// How the Castle lies: its bridge, and whether it is turned over.
 #[derive(Clone, Copy, Debug)]
@@ -342,6 +356,11 @@ pub async fn fall(g: &mut Game) -> Result<(), Halt> {
     let lies = |s: &State| s.dungeon.special("castle").map(|p| s.dungeon.depth(p));
     let depth = lies(&g.state).ok_or_else(|| Stop::NoWay("the Castle".to_owned()))?;
     if g.state.depth() != depth {
+        // Off the isle it comes to at Medusa's leads nothing but a hole.
+        let isle = g.state.level().is_some_and(Level::isles);
+        if isle && g.state.bores() && delve::through(g).await? == delve::Ended::Through {
+            return Ok(());
+        }
         return walk_to(g, depth).await;
     }
     let castle = g.state.castle().ok_or_else(|| Stop::NoWay("the Castle".to_owned()))?;
@@ -354,8 +373,17 @@ pub async fn fall(g: &mut Game) -> Result<(), Halt> {
             return Ok(());
         }
         match g.state.gate(castle) {
+            // The bridge crushes for it whoever waits in there, as on its way to the wand.
+            _ if g.state.plays() && g.state.hero.at != door => {
+                enter(g, castle).await?;
+                return if g.state.hero.place == from {
+                    Err(Stop::Alone.into())
+                } else {
+                    Ok(())
+                };
+            }
             Gate::Up => open(g, castle).await?,
-            _ => walk(g, door, "the trap doors").await?,
+            _ => trek::over(g, door).await?,
         }
         if g.state.hero.at == door {
             // The dead of the Valley give it no time to take its armor off.
@@ -482,6 +510,8 @@ struct Moment {
     /// In hundredths of its HP.
     hp: i64,
     steps: usize,
+    /// Whether its next step leads to the Valley, where no copy goes first.
+    fell: bool,
     bridge: Bridge,
     ate: i64,
     left: BTreeSet<u16>,
@@ -501,7 +531,14 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         return Ok(());
     }
     let before = g.state.clone();
-    let towers: Vec<usize> = (0..TOWERS.len())
+    // Once it had the wand it goes for the first trap door from either side.
+    let all = if before.reached.contains(&Goal::Wand) {
+        vec![TOWERS, GOALS.len() - 1]
+    } else {
+        (0..TOWERS).collect()
+    };
+    let towers: Vec<usize> = all
+        .into_iter()
         .filter(|t| !before.found.bridge.empty.contains(t))
         .collect();
     if towers.is_empty() {
@@ -553,7 +590,11 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         match &t.out {
             Ok((tower, Some(m))) => {
                 tracing::debug!(copy = t.index, tower, m.worth, m.turn, at = ?t.state.hero.at, turn = t.state.hero.turn, hp = t.state.hero.hp, "a try");
-                Verdict::Worth(m.worth)
+                if m.fell && m.hp >= 40 {
+                    Verdict::Take
+                } else {
+                    Verdict::Worth(m.worth)
+                }
             }
             _ => Verdict::Never,
         }
@@ -577,6 +618,10 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     let mut log = best.log;
     log.truncate(m.steps);
     let same = g.replay(log).await?;
+    // The very step that the copy fell by, on the same dice.
+    if m.fell && same {
+        return rush(g, castle, castle.at(GOALS[tower])).await;
+    }
     if same {
         g.state.found.bridge = Bridge { empty, ..m.bridge };
         g.state.found.ate = m.ate;
@@ -598,7 +643,7 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     let gate = g.state.gate(castle);
     let killed = g.state.kills.len();
     tracing::info!(killed, tower, m.worth, same, ?gate, copy = best.index, text = %g.state.progress().summary, at = ?g.state.hero.at, foes = %g.state.about(), "a way in");
-    tracing::debug!(view = %g.state.view.text, left = left(&g.state, castle, castle.at(TOWERS[tower])), "at the Castle");
+    tracing::debug!(view = %g.state.view.text, left = left(&g.state, castle, castle.at(GOALS[tower])), "at the Castle");
     Ok(())
 }
 
@@ -640,7 +685,7 @@ enum How {
 
 /// One copy's way to a tower, up to its best moment.
 async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize, from: &State) -> Option<Moment> {
-    let to = castle.at(TOWERS[tower]);
+    let to = castle.at(GOALS[tower]);
     let place = c.state.hero.place;
     let mut moments: Vec<Moment> = Vec::new();
     let mut died = None;
@@ -703,8 +748,10 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
             }
             zapped => zapped.map(|_| ()),
         };
+        let fell = matches!(done, Err(Halt::Refused(Refusal::Fishes))) || c.state.in_gehennom();
         // It may not rest there, as beside a monster: then it fights.
         let done = match done {
+            _ if fell => Ok(()),
             Err(Halt::Refused(_)) if c.state.pressed(1) && !c.state.warded() => brawl::bout(c, index + n, BOUT).await,
             Err(Halt::Refused(_)) => match flee::ward(c).await {
                 Ok(false) => c.keys("s").await,
@@ -726,12 +773,13 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
         }
         // Up the stairs it rests, and comes back.
         let above = c.state.hero.place != place;
-        if above && c.state.hero.place.branch == place.branch && c.state.hero.place.level + 1 == place.level {
+        let fell = fell && tower >= TOWERS;
+        if above && !fell && c.state.hero.place.branch == place.branch && c.state.hero.place.level + 1 == place.level {
             if let Err(Halt::Over(_)) = mend(c, 90).await {
                 died = Some(c.state.hero.turn);
                 break;
             }
-        } else if above || matches!(done, Err(Halt::Lost(_) | Halt::Stopped(Stop::Lacks(_)))) {
+        } else if above && !fell || matches!(done, Err(Halt::Lost(_) | Halt::Stopped(Stop::Lacks(_)))) {
             break;
         }
         let s = &c.state;
@@ -739,7 +787,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
         let hurt = 5 * (70 - hp).max(0) + 10 * (45 - hp).max(0);
         let turns = s.hero.turn - from.hero.turn;
         // With the wand it has nothing more to come to.
-        let has = s.granter().is_some();
+        let has = tower < TOWERS && s.granter().is_some() || fell;
         if !above {
             last_left = if has { 0 } else { left(s, castle, to) };
         }
@@ -764,13 +812,14 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
                     0
                 },
             steps: c.log().len(),
+            fell,
             bridge: s.found.bridge.clone(),
             ate: s.found.ate,
             left: s.found.left.clone(),
         });
         let there = s.found.bridge.empty.contains(&tower);
-        held += usize::from(s.granter().is_some());
-        if above || there || held > HELD || turns > TURNS {
+        held += usize::from(has);
+        if fell || above || there || held > HELD || turns > TURNS {
             break;
         }
         if let Err(why) = &done {
@@ -784,18 +833,20 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
         // One in good health may do better the next time.
         m.worth -= (1000 + 20 * (m.turn - last)) * (110 - m.hp) / 110;
     }
-    moments.into_iter().filter(|m| m.steps > 0).max_by_key(|m| m.worth)
+    // Steps that take no turn get nowhere: a Priest stood there for ever, and the same copy won 250 times.
+    let went = |m: &Moment| m.turn > from.hero.turn || m.fell;
+    moments.into_iter().filter(went).max_by_key(|m| m.worth)
 }
 
 async fn step(c: &mut Game, castle: Castle, tower: usize, how: How, rouses: bool) -> Result<(), Halt> {
-    if c.state.granter().is_some() {
+    if tower < TOWERS && c.state.granter().is_some() {
         return match () {
             _ if c.state.inside(castle) && c.state.leaves(castle) => retreat(c, castle).await,
             _ if shut(c).await? || flee::shelter(c, 90).await? => Ok(()),
             _ => flee::stand(c).await.map(|_| ()),
         };
     }
-    let to = castle.at(TOWERS[tower]);
+    let to = castle.at(GOALS[tower]);
     // One that has just found the tune uses it.
     let grinds = c.state.found.bridge.grinds()
         || how == How::Run && !c.state.inside(castle) && c.state.found.bridge.tune.is_some();
@@ -896,7 +947,7 @@ async fn step(c: &mut Game, castle: Castle, tower: usize, how: How, rouses: bool
         Gate::Open => {}
     }
     if c.state.hero.at == to {
-        return unlock(c, tower, true).await;
+        return finish(c, tower, true).await;
     }
     stride(c, to, "the wand's tower").await
 }
@@ -951,12 +1002,12 @@ async fn retreat(c: &mut Game, castle: Castle) -> Result<(), Halt> {
 
 /// Runs for a tower, some squares at a time: it strikes only what stands in its way.
 async fn run(c: &mut Game, castle: Castle, tower: usize) -> Result<(), Halt> {
-    let to = castle.at(TOWERS[tower]);
+    let to = castle.at(GOALS[tower]);
     if c.state.gate(castle) == Gate::Up {
         return open(c, castle).await;
     }
     if c.state.hero.at == to {
-        return unlock(c, tower, false).await;
+        return finish(c, tower, false).await;
     }
     rush(c, castle, to).await
 }
@@ -997,13 +1048,21 @@ async fn rush(c: &mut Game, castle: Castle, to: Square) -> Result<(), Halt> {
         let barred = s.view.messages.iter().any(|m| m.contains("is locked"))
             || s.level()
                 .is_some_and(|l| l.terrain(next) == Terrain::Door(Door::Locked));
+        let hidden = s.level().is_some_and(|l| l.terrain(next) == Terrain::SecretDoor);
         if s.monster_at(next).is_some() {
             c.keys(format!("F{}", dir.key())).await?;
+        } else if hidden {
+            // The throne room's door to the trap doors is one, and heroes ran against the wall there for minutes.
+            c.play(Request::search(5)).await?;
         } else if barred {
             // Each blow at the lock takes a turn.
             c.keys(format!(r"\x04{}", dir.key())).await?;
         } else {
             c.keys(dir.key()).await?;
+        }
+        // It knows the trap doors from its way to the wand, and the game asks before a step into one.
+        if next == to {
+            c.answer("Really step", "y").await?;
         }
         if c.state.view.prompt.is_some() {
             c.keys(r"\e").await?;
@@ -1052,6 +1111,15 @@ async fn make_room(g: &mut Game) -> Result<(), Halt> {
         g.keys(format!(r"d{l}\e")).await?;
     }
     Ok(())
+}
+
+/// Does what it came to a tower or a trap door for. Of a trap door that it knows it asks to fall.
+async fn finish(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
+    if tower < TOWERS {
+        unlock(g, tower, fights).await
+    } else {
+        g.keys(">").await
+    }
 }
 
 /// Forces the chest underfoot and takes the wand out of it, or off the floor where the chest broke. Its look is new to the hero,
@@ -1144,7 +1212,7 @@ mod tests {
     fn a_hero_in_a_tower_by_the_bridge_is_inside() {
         for (span, turned) in [(Square::new(7, 11), false), (Square::new(66, 11), true)] {
             let c = Castle { span, turned };
-            assert!(TOWERS.iter().all(|t| c.holds(c.at(*t))), "{c:?}");
+            assert!(GOALS[..TOWERS].iter().all(|t| c.holds(c.at(*t))), "{c:?}");
             assert!(c.holds(c.at((6, 8))), "its gate");
             for bank in [(4, 8), (1, 8), (0, 6), (4, 10), (-1, 2)] {
                 assert!(!c.holds(c.at(bank)), "{bank:?} of {c:?}");

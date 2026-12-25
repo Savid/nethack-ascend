@@ -159,6 +159,13 @@ date = 2026-12-25
 short = "out of the Castle first"
 changed = """A hero leaves the Castle as soon as it has its two wishes, and wrests the last one above Medusa. Blank scrolls become scrolls of charging. \
 One that starves makes a new body of itself, and one with the Bell finds its way out of the Quest."""
+
+[[version]]
+name = "5489cba"
+date = 2026-12-25
+short = "trips back"
+changed = """A line that stands at a wall goes back to an early save for what the wall asks for, on other dice and through other levels. \
+The minotaurs are written out of the world first, and candles that a flame lit are put out."""
 playing = true
 
 [[stretch]]

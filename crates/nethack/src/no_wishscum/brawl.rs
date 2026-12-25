@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use super::{castle, flee, loot, shots};
+use super::{castle, flee, loot, shape, shots};
 use crate::copies::{Tried, Verdict};
 use crate::data::Species;
 use crate::geom::{Branch, Dir, Place, Square};
@@ -59,6 +59,8 @@ impl State {
             - if sick { 1500 } else { 0 }
             - if self.petrifies(1) { 300 } else { 0 }
             - if lost { 4000 } else { 0 }
+            // A Monk fell from the Castle into the Valley with one wish to come, and zapped for it among the crowd there till the end.
+            - if from.at_castle() && from.grants() && self.in_gehennom() { 4000 } else { 0 }
     }
 }
 
@@ -367,6 +369,10 @@ pub async fn clear(g: &mut Game) -> Result<bool, Halt> {
 pub async fn out(g: &mut Game) -> Result<(), Halt> {
     let place = g.state.hero.place;
     for _ in 0..12 {
+        // Its own body is worn down as fast as the last one, and no copy of a fight takes another.
+        if g.state.in_gehennom() && !g.copy && g.state.hero.form.is_none() && shape::shift(g).await? {
+            continue;
+        }
         let kills = g.state.kills.len();
         if !loot::beg(g).await? && !on(g).await? {
             // No copy may look at the level below first, but where all of them died it is the better one.
