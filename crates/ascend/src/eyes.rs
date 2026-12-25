@@ -80,6 +80,8 @@ pub struct Eyes {
     deeds: Deeds,
     /// Whether anything was ever stolen from the hero.
     robbed: bool,
+    /// Whether the Quest's leader called to the hero since the overview was read, which says on which level.
+    called: bool,
     /// Whether it looks at what lies about.
     seeks: bool,
     /// What a request with a window or a question left open keeps for later.
@@ -491,6 +493,10 @@ impl Eyes {
         let turns = self.now.turn - before.turn;
         let from = self.place;
         let new_level = self.travel(peek, &late, before.at, row);
+        // Whoever plays on from an older save may know a false level.
+        if self.called || whole {
+            self.overview(peek, row);
+        }
         peek.close();
         let mut news = News::default();
         let mut ground = self
@@ -711,6 +717,7 @@ impl Eyes {
                 Said::CursedItems => self.pack.doubted = true,
                 Said::CursesLifted => self.pack.doubted = false,
                 Said::Stole { .. } => self.robbed = true,
+                Said::QuestCalled => self.called = true,
                 _ => {}
             }
             if let Said::Killed(Some(who)) | Said::Died(Some(who)) = said {
@@ -758,24 +765,31 @@ impl Eyes {
                 match told {
                     Some(place) => self.place = place,
                     None => {
-                        let over = Overview::read(&peek.read(b"\x0f"));
-                        self.first.extend(over.first.iter().copied());
+                        let over = self.overview(peek, row);
                         self.place = over
                             .here
                             .unwrap_or(Place::new(was.branch, u8::try_from(n).unwrap_or(1)));
-                        let note = |(p, note): &(Place, &str)| {
-                            let depth = self.depth_of(*p).unwrap_or(n);
-                            json!([u8::from(p.branch), p.level, depth, {*note: 1}])
-                        };
-                        if !over.notes.is_empty() {
-                            row.insert("over".to_owned(), over.notes.iter().map(note).collect());
-                        }
                     }
                 }
             }
             None => return false,
         }
         true
+    }
+
+    /// Reads the overview, and tells what it notes of the levels.
+    fn overview<W: Wire>(&mut self, peek: &mut Peek<W>, row: &mut Row) -> Overview {
+        let over = Overview::read(&peek.read(b"\x0f"));
+        self.called = false;
+        self.first.extend(over.first.iter().copied());
+        let note = |(p, note): &(Place, &str)| {
+            let depth = self.depth_of(*p).unwrap_or(self.depth);
+            json!([u8::from(p.branch), p.level, depth, {*note: 1}])
+        };
+        if !over.notes.is_empty() {
+            row.insert("over".to_owned(), over.notes.iter().map(note).collect());
+        }
+        over
     }
 
     fn depth_of(&self, p: Place) -> Option<i16> {
