@@ -8,7 +8,7 @@ use crate::guard::{self, Refusal};
 use crate::legs::stock::asked;
 use crate::machine::{Clock, Lost, Machine, Step};
 use crate::map::Dungeon;
-use crate::no_wishscum::past::Mark;
+use crate::no_wishscum::{jump, past::Mark};
 use crate::proto::reply::Death;
 use crate::proto::seen::rows;
 use crate::proto::{Answer, Outcome, Request, Unread};
@@ -204,8 +204,7 @@ impl Game {
         let fell = matches!(came, Err(Halt::Over(_))) && guard::left_first(&before, &request, &self.state);
         // A wand it did not know may be the one that grants: the game itself is asked then, or nobody.
         if fell || asked(&self.state) || guard::fishes(&before, &request, self.state.hero.place) {
-            // Confused, a tengu may land somewhere else than it asked for, and is told so before it goes.
-            let strays = self.state.view.messages.iter().any(|m| m.contains("Oops..."));
+            let strays = self.state.view.messages.iter().any(|m| m.contains(jump::STRAYS));
             let new = !strays && (fell || self.state.hero.place != before.hero.place);
             self.state = before;
             self.log.truncate(played);

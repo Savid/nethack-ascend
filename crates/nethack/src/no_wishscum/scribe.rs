@@ -20,7 +20,7 @@ use crate::text::Conditions;
 const PAPER: u32 = 5;
 const LEAST: u32 = 3;
 /// Sets of copies in vain, after which it goes on without.
-const VAIN: u8 = 8;
+const VAIN: u8 = 3;
 const SETS: usize = 3;
 const COPIES: usize = 64;
 
@@ -51,21 +51,32 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let sum = |is: fn(&Item) -> bool| s.pack.items.iter().filter(|i| is(i)).map(|i| i.count).sum::<u32>();
     let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
-    let water = sum(Item::water);
+    let (water, lifts) = (sum(Item::water), sum(Item::lifts));
     let paper = s.blanks();
     // The last charge too: each of those scrolls gives it more.
     if bodies > 0 && paper >= PAPER + LEAST && s.pack.count(Kind::SCR_CHARGING) < 2 && s.found.scribed < VAIN {
         return change(g, Kind::SCR_BLANK_PAPER, paper - PAPER, Kind::SCR_CHARGING).await;
     }
+    // What takes it past the mazes comes first, and below the Castle the minotaurs before all else: ink that went on what the way up takes
+    // left none for them, and they ended most lines there.
+    let leap = s.pack.relics().candelabrum && !s.invoked();
+    let pair = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER];
+    if let Some(kind) = pair.into_iter().find(|k| leap && !s.pack.holds(*k) && s.writes(*k)) {
+        return ink::write(g, kind).await;
+    }
     // A zap down is a hole at once, where a pick takes twenty turns for each floor of Gehennom.
     let bores = |i: &Item| i.kind == Kind::WAN_DIGGING && i.spe <= 0 && !i.name.contains("unpaid");
-    let sinks = s.reached.contains(&Goal::Bell) && !s.invoked() && s.digger().is_none();
+    let sinks = s.reached.contains(&Goal::Bell) && !s.invoked() && s.digger().is_none() && !(leap && s.bears_up());
     let wand = s.pack.find(bores).and_then(|i| i.letter);
     let mapped = s.pack.holds(Kind::SCR_MAGIC_MAPPING) || !s.writes(Kind::SCR_MAGIC_MAPPING);
     let spare = s.pack.count(Kind::SCR_CHARGING) > 2 || bodies > 1 && mapped && s.charges();
     if let Some(l) = wand.filter(|_| sinks && spare) {
         return shape::charge(g, l).await.map(|()| true);
     }
+    if ink::purge(g).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
     let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER).and_then(|i| i.letter);
     // Full again it writes three such scrolls for the one it takes.
     let refills = s.pack.count(Kind::SCR_CHARGING) > if paper > 2 { 0 } else { 1 };
@@ -74,29 +85,28 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         (g.state.found.inked, g.state.found.dry) = (true, None);
         return Ok(true);
     }
-    if bodies > 1 && water >= LEAST && s.found.brewed < VAIN {
+    // What it goes up with can wait till it has the Book: at the start of the way down that took a hero half a minute.
+    let up = s.pack.relics().book || s.pack.relics().amulet || s.invoked();
+    if up && bodies > 1 && water >= LEAST && s.found.brewed < VAIN {
         return change(g, Kind::POT_WATER, water, Kind::POT_GAIN_LEVEL).await;
     }
-    let r = s.pack.relics();
-    // The last paper is for a charge.
+    let lifts = lifts > 0;
+    // The last paper is for a charge. Gold detection shows a confused reader the portals of the Planes.
     let spare = paper > 1 || s.charger().is_some();
-    // What takes it past the mazes comes first. Gold detection shows a confused reader the portals of the Planes.
     let wants = [
-        (Kind::SCR_TELEPORTATION, 1, r.candelabrum && !s.invoked()),
-        (Kind::SCR_CONFUSE_MONSTER, 1, r.candelabrum && !s.invoked()),
         (Kind::SCR_MAGIC_MAPPING, 1, spare),
-        (Kind::SCR_REMOVE_CURSE, 1, sum(Item::lifts) > 0),
-        (Kind::SCR_CONFUSE_MONSTER, 2, sum(Item::lifts) > 0),
-        (Kind::SCR_GOLD_DETECTION, 1, r.book || s.invoked()),
-        (Kind::SCR_CONFUSE_MONSTER, 1, spare),
+        (Kind::SCR_REMOVE_CURSE, 1, up && lifts),
+        (Kind::SCR_CONFUSE_MONSTER, 2, up && lifts),
+        (Kind::SCR_GOLD_DETECTION, 1, up),
+        (Kind::SCR_CONFUSE_MONSTER, 1, up),
     ];
-    if let Some((kind, ..)) = wants
+    let next = wants
         .into_iter()
-        .find(|(k, n, due)| *due && s.pack.count(*k) < *n && s.writes(*k))
-    {
+        .find(|(k, n, due)| *due && s.pack.count(*k) < *n && s.writes(*k));
+    if let Some((kind, ..)) = next {
         return ink::write(g, kind).await;
     }
-    curse(g).await
+    if up { curse(g).await } else { Ok(false) }
 }
 
 /// Lays so many of a kind at its feet and changes them.

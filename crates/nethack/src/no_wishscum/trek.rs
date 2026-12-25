@@ -45,7 +45,9 @@ enum Aim {
 
 /// Goes to a level of this branch by its depth.
 pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
-    if !g.copy && jump::leap(g, depth).await? {
+    // The mazes between Vlad's Tower and the Wizard's ended most lines that walked them. One level down is a hole away.
+    let far = depth < g.state.depth() || depth > g.state.depth() + 1;
+    if far && !g.copy && g.state.pack.relics().candelabrum && jump::leap(g, depth).await? {
         return Err(Stop::Alone.into());
     }
     while g.state.depth() != depth {

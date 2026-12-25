@@ -16,6 +16,8 @@ use crate::play::{Game, Halt};
 use crate::state::{Bless, Form, State};
 use crate::text::Conditions;
 
+/// What a confused hero reads when it lands somewhere else than it asked for, before it goes.
+pub const STRAYS: &str = "Oops...";
 const SETS: usize = 3;
 const COPIES: usize = 64;
 
@@ -47,11 +49,10 @@ impl State {
         cursed || self.pair().is_some()
     }
 
-    /// Whether it can go straight to a level of Gehennom as deep as that. The next one down is a hole away.
+    /// Whether it can go straight to a level of the dungeon it is in, by its depth.
     pub fn leaps(&self, depth: i16) -> bool {
-        let (r, here) = (self.pack.relics(), self.depth());
-        let bound =
-            r.candelabrum && !r.amulet && self.in_branch(Branch::Gehennom) && (depth < here || depth > here + 1);
+        let near = self.in_branch(Branch::Gehennom) || self.in_branch(Branch::Doom);
+        let bound = near && !self.pack.relics().amulet && depth != self.depth();
         let shown = self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::BLIND);
         let bodies = self.pack.charges(Kind::WAN_POLYMORPH);
         let tengu =
@@ -155,8 +156,9 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
-/// Goes straight to a level of Gehennom far off: a tengu says where a level teleport takes it, and is heard one time in five while it is
-/// confused (`teleport.c` `level_tele`). The mazes between the relics' levels ended most lines that walked them. Says whether it went.
+/// Goes straight to a level of the dungeon it is in, by its depth: a tengu says where a level teleport takes it, and is heard one time in
+/// five while it is confused (`teleport.c` `level_tele`). It takes a charge for the body, and a scroll of teleportation that is cursed or
+/// one of confuse monster beside it, which it writes if it lacks them. Says whether it went.
 pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     if !g.state.leaps(depth) {
         return Ok(false);
@@ -191,11 +193,11 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
             Ok(None)
         })
     });
-    // One that asks for more than there is lands on the last level but one.
-    let there = |to: i16| to == depth || depth > to && to > from.max(depth - 9);
     let judge = |t: &Tried<Option<Step>>| match &t.out {
         Ok(Some(_)) => Verdict::Take,
-        Ok(None) if t.state.depth() != from && there(t.state.depth()) => Verdict::Take,
+        Ok(None) if t.state.depth() != from && !t.state.view.messages.iter().any(|m| m.contains(STRAYS)) => {
+            Verdict::Take
+        }
         _ => Verdict::Never,
     };
     let Some(best) = set.best(judge).await else {
