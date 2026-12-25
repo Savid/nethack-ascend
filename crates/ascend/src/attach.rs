@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use nethack::conduct::Conducts;
 use nethack::image::Character;
 
 use crate::eyes::Memory;
@@ -37,8 +38,8 @@ pub struct Theirs {
 }
 
 impl Theirs {
-    pub fn new(game: &Attached, memory: Memory, seeks: bool) -> Result<Theirs> {
-        let mut game = Session::of(game.copy()?, memory, seeks);
+    pub fn new(game: &Attached, memory: Memory, sworn: Conducts, seeks: bool) -> Result<Theirs> {
+        let mut game = Session::of(game.copy()?, memory, sworn, seeks);
         game.open()?;
         let hero = game.hero().clone();
         Ok(Theirs {

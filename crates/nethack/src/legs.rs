@@ -64,6 +64,9 @@ pub struct Legs {
     pub vlad: Vlad,
     pub book: Book,
     pub sanctum: Sanctum,
+    /// Till which turn she moves faster for a potion she drank.
+    #[serde(default)]
+    pub hasty: i64,
 }
 
 /// Looks on this level for a relic under any of `names`: where its holder fell, then on what shows a thing of its kind, the

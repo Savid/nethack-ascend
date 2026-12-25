@@ -44,8 +44,11 @@ const SOON: Duration = Duration::from_millis(500);
 /// How long for the rest of them, once the first have all died.
 const SHORT: Duration = Duration::from_secs(3);
 
-/// HP in hundredths of the most.
+/// HP in hundredths of the most. A body she chose is worth something beside her own.
 fn share(s: &State) -> i64 {
+    if s.hero.form.is_some() {
+        return 100 + i64::from(s.hero.hp) * 50 / i64::from(s.hero.hp_max.max(1));
+    }
     i64::from(s.hero.hp) * 100 / i64::from(s.hero.hp_max.max(1))
 }
 

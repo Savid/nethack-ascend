@@ -6,6 +6,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::conduct::Conduct;
 use crate::data::{Class, Kind};
 use crate::geom::{Branch, Square};
 use crate::guard::prayer_heard;
@@ -81,6 +82,9 @@ pub struct Course {
     /// The calls in which every copy of a fight died, since it last had half its HP.
     #[serde(default)]
     pub beaten: u8,
+    /// How many stretches in a row none of its copies came through, and it played up to a moment of one that died, or not a turn.
+    #[serde(default)]
+    pub vain: u8,
     #[serde(default)]
     pub bare: Bare,
     /// The most HP it could hold: Death's touch takes it for good, and a hero is hurt by what it had. And its highest XL.
@@ -145,6 +149,7 @@ impl Course {
             failed: 0,
             tried: 0,
             beaten: 0,
+            vain: 0,
             bare: state.course.bare.clone(),
             strongest: match state.hero.form {
                 None => state.course.strongest.max(state.hero.hp_max),
@@ -283,19 +288,17 @@ impl State {
     /// Whether the hero may be restored to as it is.
     pub fn fit(&self) -> bool {
         let h = &self.hero;
-        // Beaten out of another body it has its own HP back: none was ever kept as a xorn, whose 40 HP are less than half of its own, and
-        // a Monk began the Valley again each time.
-        let most = if h.form.is_some() {
-            h.hp_max
-        } else {
-            h.hp_max.max(self.course.strongest)
-        };
         // On the way up it is mostly in a body that has few to begin with. In a crowd the same deaths come again.
         let climbs = self.ruleset.finds_gear && self.pack.relics().amulet;
         let hale = if climbs {
             3 * h.hp >= h.hp_max && !self.pressed(3)
+        } else if self.ruleset.finds_gear && h.form.is_some() {
+            // Beaten out of another body it has its own HP back: none was ever kept as a xorn, whose 40 HP are less than half of its own,
+            // and a Monk began the Valley again each time.
+            2 * h.hp >= h.hp_max
         } else {
-            2 * h.hp >= most
+            let (hp, most) = h.own_hp();
+            2 * hp >= most.max(self.course.strongest)
         };
         let feeds = h.hunger < Hunger::Hungry || self.feeds();
         // One that lives on what a god feeds it starves once that god is angry.
@@ -328,7 +331,8 @@ impl State {
     fn drained(&self) -> bool {
         let gains = || (self.pack.all()).any(|i| i.kind == Kind::POT_GAIN_LEVEL && !i.cursed());
         let done = self.drummed() || self.pack.relics().book || self.pack.relics().amulet || self.invoked();
-        let drums = done || self.hero.xl >= DRUMMER || !self.hero.did(Deed::Gehennom) || gains();
+        let drums =
+            done || self.hero.xl >= DRUMMER || !(self.pack.relics().bell || self.hero.did(Deed::Gehennom)) || gains();
         2 * self.hero.xl < self.course.highest || !drums
     }
 
@@ -340,7 +344,7 @@ impl State {
     /// Whether it holds the sword the route is fought with, or no longer needs one. No line of 17 races that lost it to a
     /// bullwhip or a thief on the way to the Candelabrum or the Book got there; past the invocation they fared as others.
     pub fn armed(&self) -> bool {
-        self.invoked() || self.pack.sum(|i| self.is_weapon(i)) > 0
+        self.invoked() || self.swore(Conduct::Weaponless) || self.pack.sum(|i| self.is_weapon(i)) > 0
     }
 
     /// Whether it has its sword, or may have it back: one that lies there still is picked up again, and whoever took it is in
@@ -359,9 +363,13 @@ impl State {
     pub fn dying(&self) -> Option<String> {
         /// Few lines in which every copy of a fight died in two calls were won, and the others took up to 30 s more to be lost.
         const BEATEN: u8 = 2;
+        /// Of heroes in the Sanctum without armor 5 of 12 came through after four sets that all died, and none of 3 after thirteen, for
+        /// which they stood there for up to 90 s. Another arrival takes some 5 s. The Astral Plane has a rule of its own.
+        const VAIN: u8 = 2;
         self.past_saving().or_else(|| {
             let why = match self.course.beaten {
                 BEATEN.. => "every copy of its fights dies",
+                _ if self.course.vain >= VAIN && !self.at_special("astral") => "every copy of its way dies",
                 _ if self.eluded() => "the relic it hunts is out of its reach",
                 _ => return None,
             };

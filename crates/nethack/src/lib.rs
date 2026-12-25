@@ -19,7 +19,7 @@
 //! - What is known of a game: [`state`], its hero, pack and foes; [`map`], its levels and the ways over them; [`standing`], how far
 //!   on it is; [`kit`], what to hold and to wish for.
 //! - What is known of NetHack: [`data`], its tables, [`text`], its words, and `map::published`, its fixed levels.
-//! - What to do: [`ruleset`], [`call`], [`legs`] from the first wish to the last altar, [`moves`], [`push`] through a crowd, and
+//! - What to do: [`ruleset`], what a hero does without by [`conduct`], [`call`], [`legs`] from the first wish to the last altar, [`moves`], [`push`] through a crowd, and
 //!   [`look`] for what nobody has seen.
 //! - How to try it: [`copies`], [`scout`], [`fight`], and [`dice`], by which copies differ.
 //! - Many games at once: [`race`], which says what to save, and which save a lost game goes on from.
@@ -27,6 +27,7 @@
 //! A comment that tells of a hero's death tells of a game that was played: it is why the rule is there.
 
 pub mod call;
+pub mod conduct;
 pub mod copies;
 pub mod data;
 pub mod dice;

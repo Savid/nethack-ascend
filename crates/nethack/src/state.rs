@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 pub use hero::{Alignment, Deed, Form, Hero, Prop};
 pub use pack::{Artifact, Bless, Item, Pack, Relics, Wished, Worn};
 
+use crate::conduct::Conducts;
 use crate::data::role::Role;
 use crate::data::{Kind, Slot, Species};
 use crate::geom::{Branch, Place, Spot, Square};
@@ -42,6 +43,9 @@ pub struct State {
     /// What a hero that finds its gear notes.
     #[serde(default)]
     pub found: Notes,
+    /// What she swore off, by the ruleset and beside it.
+    #[serde(default)]
+    pub sworn: Conducts,
     /// What the last reply showed. A state read back from JSON has none until its game's first look.
     #[serde(skip)]
     pub view: View,
@@ -374,7 +378,8 @@ impl State {
     fn fated(&self) -> Option<Bless> {
         let quest = |i: &&Item| i.artifact == Some(Artifact::Quest);
         let lucky = matches!(self.hero.role, Role::Samurai | Role::Valkyrie | Role::Barbarian);
-        self.pack.items.iter().find(quest).filter(|_| lucky).map(|i| i.bless)
+        let lucky = |i: &&Item| lucky || i.name.contains("Orb of Fate");
+        self.pack.items.iter().filter(quest).find(lucky).map(|i| i.bless)
     }
 
     /// The hero's Luck, by its own count.

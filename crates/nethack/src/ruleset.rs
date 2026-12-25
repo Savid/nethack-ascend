@@ -5,6 +5,7 @@ use std::fmt;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::call::{self, Decision};
+use crate::conduct::{Conduct, Conducts};
 use crate::kit::Goal;
 use crate::no_wishscum;
 use crate::one_life;
@@ -24,6 +25,8 @@ pub struct Ruleset {
     pub finds_gear: bool,
     /// What the hero works toward, in order.
     pub goals: &'static [Goal],
+    /// What of NetHack she does without.
+    pub conducts: Conducts,
     /// What she does next. It is asked again before the move is played, without how the last one went: the move has to follow from the
     /// state alone, and how the last one went may only lead to [`Decision::Stuck`].
     pub next: fn(&State, Option<&Result<(), Halt>>) -> Decision,
@@ -106,6 +109,35 @@ const GODS: Leg = Leg {
     art: Some(Art::Gods),
 };
 
+const GEAR: Leg = Leg {
+    name: "GEAR UP",
+    says: "Copies try for wishes: armor, weapons, magic",
+    ends: Ends::With(&[Goal::Gear]),
+    steps: &[
+        (Goal::Wish, "First wish"),
+        (Goal::Xl, "Grow strong"),
+        (Goal::Kit, "Armor"),
+        (Goal::Gear, "Supplies"),
+    ],
+    art: Some(Art::Hero),
+};
+const BOSSES: Leg = Leg {
+    steps: &[
+        (Goal::Bell, "The bell"),
+        (Goal::Valley, "Into hell"),
+        (Goal::Candelabrum, "Candelabrum"),
+        (Goal::Book, "The book"),
+    ],
+    ..RELICS
+};
+const CLIMB: Leg = Leg {
+    name: "CLIMB OUT",
+    says: "Copies race the Amulet up to the surface",
+    ends: Ends::Out,
+    steps: &[],
+    art: Some(Art::Climb),
+};
+
 /// Everything goes: the fastest way there is.
 pub const ANY: Ruleset = Ruleset {
     name: "any%",
@@ -114,39 +146,33 @@ pub const ANY: Ruleset = Ruleset {
     wish_fishing: true,
     finds_gear: false,
     goals: &Goal::ALL,
+    conducts: Conducts::of(&[]),
     next: call::next,
+    legs: &[GEAR, BOSSES, AMULET, CLIMB, GODS],
+};
+
+/// The same with bare hands, bare skin and nothing to eat that comes of an animal.
+pub const UNARMED_NAKED_VEGAN: Ruleset = Ruleset {
+    name: "unarmed-naked-vegan",
+    means: "no weapon, armor or meat",
+    conducts: Conducts::of(&[Conduct::Weaponless, Conduct::Nudist, Conduct::Vegan]),
     legs: &[
         Leg {
-            name: "GEAR UP",
-            says: "Copies try for wishes: armor, weapons, magic",
-            ends: Ends::With(&[Goal::Gear]),
+            says: "Copies try for wishes: rings, wands, potions",
             steps: &[
                 (Goal::Wish, "First wish"),
                 (Goal::Xl, "Grow strong"),
-                (Goal::Kit, "Armor"),
+                (Goal::Kit, "Magic"),
                 (Goal::Gear, "Supplies"),
             ],
-            art: Some(Art::Hero),
+            ..GEAR
         },
-        Leg {
-            steps: &[
-                (Goal::Bell, "The bell"),
-                (Goal::Valley, "Into hell"),
-                (Goal::Candelabrum, "Candelabrum"),
-                (Goal::Book, "The book"),
-            ],
-            ..RELICS
-        },
+        BOSSES,
         AMULET,
-        Leg {
-            name: "CLIMB OUT",
-            says: "Copies race the Amulet up to the surface",
-            ends: Ends::Out,
-            steps: &[],
-            art: Some(Art::Climb),
-        },
+        CLIMB,
         GODS,
     ],
+    ..ANY
 };
 
 /// One game, played once.
@@ -157,6 +183,7 @@ pub const ONE_LIFE: Ruleset = Ruleset {
     wish_fishing: false,
     finds_gear: false,
     goals: &Goal::ALL,
+    conducts: Conducts::of(&[]),
     next: one_life::next,
     legs: &[
         Leg {
@@ -187,6 +214,7 @@ pub const NO_WISHSCUM: Ruleset = Ruleset {
     wish_fishing: false,
     finds_gear: true,
     goals: &no_wishscum::GOALS,
+    conducts: Conducts::of(&[]),
     next: no_wishscum::next,
     legs: &[
         Leg {
@@ -217,7 +245,7 @@ pub const NO_WISHSCUM: Ruleset = Ruleset {
 };
 
 /// All there are: a state written down holds only the name of its own.
-pub const ALL: [&Ruleset; 3] = [&ANY, &ONE_LIFE, &NO_WISHSCUM];
+pub const ALL: [&Ruleset; 4] = [&ANY, &UNARMED_NAKED_VEGAN, &NO_WISHSCUM, &ONE_LIFE];
 
 impl Ruleset {
     pub fn named(name: &str) -> Option<&'static Ruleset> {
