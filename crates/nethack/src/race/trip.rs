@@ -18,9 +18,11 @@ use crate::state::State;
 
 type Run = Archive<State>;
 
-/// How long a trip may get no further, and how long it may stand 20 floors down without what the next walls ask for, where it can
-/// make that or have it brought.
-const PATIENCE: Duration = Duration::from_secs(120);
+/// How long a trip may get no further with the Castle's wand behind it, and how long before. Of 26 heroes 22 took it that gave up after one
+/// minute, and 16 after four, but no more of them came to the Candelabrum.
+const PATIENCE: Duration = Duration::from_secs(240);
+const BEFORE: Duration = Duration::from_secs(60);
+/// How long it may stand 20 floors down without what the next walls ask for, where it can make that or have it brought.
 const LACKING: Duration = Duration::from_secs(60);
 /// How many lines of a trip may die before one of them makes a save.
 const DOOMED: usize = 12;
@@ -95,7 +97,8 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     // Little comes by there that would help: an instrument in seven minutes. A trip is back in one, and one in five brings one.
     let wait = if g.state.makes_music() { LACKING } else { Duration::ZERO };
     let lacks = g.state.lacks() && there.is_some_and(|t| run.now.saturating_sub(t) > wait);
-    if !lacks && !doomed && stood <= PATIENCE {
+    let wand = g.state.reached.contains(&Goal::Wand);
+    if !lacks && !doomed && stood <= if wand { PATIENCE } else { BEFORE } {
         return None;
     }
     let nth = trip.nth + 1;
@@ -111,7 +114,6 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     } else {
         "it gets no further"
     };
-    let wand = g.state.reached.contains(&Goal::Wand);
     let to = Trip {
         nth,
         start: start.0,
