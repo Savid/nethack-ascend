@@ -1,9 +1,9 @@
 //! How it gets away from a fight it is losing: up the stairs, where only what stands beside it follows, or behind a name in the
 //! dust.
 
-use super::loot::blade;
+use super::loot::{blade, plays};
 use crate::data::{Class, Kind, Species};
-use crate::geom::{Branch, Place, Square};
+use crate::geom::{Branch, Dir, Place, Square};
 use crate::guard::prayer_heard;
 use crate::map::route::route;
 use crate::map::{Level, Terrain};
@@ -174,9 +174,13 @@ pub async fn write(g: &mut Game) -> Result<(), Halt> {
 
 /// Rests behind that name till it has `part` hundredths of its HP, with no blow, which would wipe it out. Says whether it did.
 pub async fn shelter(g: &mut Game, part: i32) -> Result<bool, Halt> {
-    let (turn, mut written) = (g.state.hero.turn, 0);
+    let (turn, mut written, hp) = (g.state.hero.turn, 0, g.state.hero.hp);
     for _ in 0..60 {
         if !g.state.hero.below(part) || g.state.hero.hunger >= Hunger::Weak {
+            break;
+        }
+        // Somebody strikes it all the same.
+        if g.state.hero.hp < hp - 15 {
             break;
         }
         if !g.state.warded() {
@@ -201,6 +205,37 @@ pub async fn ward(g: &mut Game) -> Result<bool, Halt> {
     }
     write(g).await?;
     Ok(true)
+}
+
+/// Blows an instrument at who comes, with no tune in mind. What a horn sends to flight for tens of turns is all within some eleven
+/// squares, soldiers and minotaurs too (`music.c`). The hero does not know which horn, flute or harp it holds. A bugle only `wakes` soldiers. For copies alone.
+pub async fn blow(c: &mut Game, wakes: bool) -> Result<bool, Halt> {
+    let s = &c.state;
+    let plain = [Kind::BUGLE, Kind::WOODEN_FLUTE, Kind::WOODEN_HARP];
+    let bugle = |i: &Item| i.name.contains("bugle");
+    let loud = |i: &Item| plays(i) && (wakes && bugle(i) || !plain.contains(&i.kind) && !bugle(i));
+    let near = s.foes_in(7).min_by_key(|m| m.at.dist(s.hero.at));
+    let dir = near.and_then(|m| s.hero.at.toward(m.at)).unwrap_or(Dir::J);
+    let Some(l) = s.pack.find(loud).and_then(|i| i.letter).filter(|_| !s.view.engulfed) else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    match c.keys(format!("a{l}")).await {
+        Err(Halt::Refused(_)) => return Ok(false),
+        taken => taken?,
+    }
+    for _ in 0..3 {
+        let Some(asked) = c.state.view.prompt.clone() else {
+            break;
+        };
+        let keys = match () {
+            _ if asked.contains("Improvise") => "y".to_owned(),
+            _ if asked.contains("direction") => dir.key().to_string(),
+            _ => r"\e".to_owned(),
+        };
+        c.keys(keys).await?;
+    }
+    Ok(c.state.hero.turn > turn)
 }
 
 /// Zaps a wand at who comes, the `nth` of all it may be good for: most of them it does not know till then. For copies alone.

@@ -107,6 +107,7 @@ async fn delve(c: &mut Game, index: usize) -> Result<Ended, Halt> {
     let place = c.state.hero.place;
     let writes = !index.is_multiple_of(4);
     let mut wrote: Option<(Square, i32)> = None;
+    let mut blown = i64::MIN / 2;
     for n in 0..STEPS {
         if c.state.hero.place != place {
             return Ok(Ended::Through);
@@ -126,6 +127,12 @@ async fn delve(c: &mut Game, index: usize) -> Result<Ended, Halt> {
                     healed?;
                     continue;
                 }
+            }
+        }
+        if index % 4 == 1 && c.state.pressed(2) && c.state.hero.turn > blown + 15 {
+            blown = c.state.hero.turn;
+            if flee::blow(c, false).await? {
+                continue;
             }
         }
         if index % 4 == 3 && n < 4 && flee::zap(c, index / 4 + n).await? {

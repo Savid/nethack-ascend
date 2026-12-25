@@ -47,6 +47,9 @@ pub struct Bridge {
 
 /// Squares by the Castle's own map: its columns from the bank inwards.
 const SPAN: (i16, i16) = (5, 8);
+/// Where the hero plays its tune: beside the bridge, and out of the line of all that shoots and zaps through the gate. From straight
+/// before it a soldier's wand of striking broke the bridge in every third game.
+const BANK: (i16, i16) = (4, 7);
 const TOWERS: [(i16, i16); 4] = [(4, 2), (4, 14), (58, 2), (58, 14)];
 
 /// How the Castle lies: its bridge, and whether it is turned over.
@@ -56,6 +59,8 @@ struct Castle {
     turned: bool,
 }
 
+/// How many that come at the hero within the walls are more than it fights there.
+const CROWD: usize = 3;
 /// Sets of copies in a row that found nobody left to crush, after which it goes in.
 const QUIET: u8 = 2;
 
@@ -214,6 +219,13 @@ impl State {
         self.found.bridge.gone || self.found.bridge.down || self.opener().is_some()
     }
 
+    /// How many are up and near, but for those that a wall keeps off the hero, and those it only senses.
+    fn crowd(&self) -> usize {
+        self.foes_in(8)
+            .filter(|m| m.species.is_some() && !self.spare(m))
+            .count()
+    }
+
     /// How far it has come with the Castle: who of its court and guard is dead, and what it knows of the bridge and the towers.
     pub fn siege(&self) -> i64 {
         let at = self.dungeon.special("castle");
@@ -294,7 +306,7 @@ pub async fn fall(g: &mut Game) -> Result<(), Halt> {
 async fn open(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     let by = g.state.opener().ok_or_else(|| Stop::NoWay("the Castle".to_owned()))?;
     // A zap reaches it from out of the eels' reach. A tune is heard on the squares beside it alone.
-    let stand = castle.at(if matches!(by, Opener::Wand(..)) { (1, 8) } else { (4, 8) });
+    let stand = castle.at(if matches!(by, Opener::Wand(..)) { (1, 8) } else { BANK });
     if g.state.hero.at != stand {
         return stride(g, stand, "the drawbridge").await;
     }
@@ -359,13 +371,19 @@ async fn play(g: &mut Game, horn: char, notes: [u8; 5]) -> Result<String, Halt> 
 const COPIES: usize = 64;
 const LONGEST: Duration = Duration::from_secs(12);
 /// Turns a copy goes on for at the most, and those it must have lived past the moment it is played up to.
-const TURNS: i64 = 250;
+const TURNS: i64 = 120;
 const LIVED: i64 = 25;
+/// The turns of a fight between two moments of a copy.
+const BOUT: i64 = 3;
+/// The turns after which it blows its horn again.
+const BLOWN: i64 = 15;
 
 /// A moment of a copy: how good it was, how much of its log leads there, and what it knew of the bridge.
 struct Moment {
     turn: i64,
     worth: i64,
+    /// In hundredths of its HP.
+    hp: i64,
     steps: usize,
     bridge: Bridge,
     ate: i64,
@@ -374,6 +392,17 @@ struct Moment {
 
 /// Goes for the towers in copies, each for another, and plays what the best of them played, as far as it went well.
 async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
+    // The game rests by itself: copies would only do the same, each for itself.
+    if g.state.hero.below(75) && !g.state.inside(castle) {
+        let shut = g.state.gate(castle) != Gate::Open || shut(g).await?;
+        if shut && flee::shelter(g, 90).await? {
+            tracing::info!(text = %g.state.progress().summary, "a rest at the Castle");
+            return Ok(());
+        }
+    }
+    if !g.state.pressed(2) && loot::feed(g).await? {
+        return Ok(());
+    }
     let before = g.state.clone();
     let towers: Vec<usize> = (0..TOWERS.len())
         .filter(|t| !before.found.bridge.empty.contains(t))
@@ -437,6 +466,10 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     let Ok((tower, Some(m))) = best.out else {
         return Err(Stop::Fight.into());
     };
+    // It walked to a tower that has no chest: with that known they all set out again.
+    if empty.contains(&tower) {
+        return Ok(());
+    }
     let mut log = best.log;
     log.truncate(m.steps);
     let same = g.replay(log).await?;
@@ -447,9 +480,11 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     }
     g.state.found.bridge.tries += 1;
     // Stragglers come for ever.
-    let killed = g.state.kills.len() >= before.kills.len() + 4;
+    let killed = g.state.kills.len() >= before.kills.len() + 2;
+    // Its court is up and after the hero: the bridge has work again.
+    let chased = g.state.inside(castle) && g.state.crowd() >= CROWD;
     let b = &mut g.state.found.bridge;
-    b.quiet = if killed || b.tune.is_none() || before.hero.below(85) {
+    b.quiet = if killed || chased || b.tune.is_none() || before.hero.below(85) {
         0
     } else {
         b.quiet + 1
@@ -477,9 +512,9 @@ fn left(s: &State, castle: Castle, to: Square) -> i64 {
     };
     match s.gate(castle) {
         Gate::Open => reach(to),
-        Gate::Broken => 160 + reach(castle.at((4, 8))),
-        Gate::Up if s.found.bridge.tune.is_some() => 70 + reach(castle.at((4, 8))),
-        Gate::Up => 320 - 8 * s.found.bridge.played.len().min(12) as i64 + reach(castle.at((4, 8))),
+        Gate::Broken => 160 + reach(castle.at(BANK)),
+        Gate::Up if s.found.bridge.tune.is_some() => 70 + reach(castle.at(BANK)),
+        Gate::Up => 320 - 8 * s.found.bridge.played.len().min(12) as i64 + reach(castle.at(BANK)),
     }
 }
 
@@ -503,30 +538,56 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
     let place = c.state.hero.place;
     let mut moments: Vec<Moment> = Vec::new();
     let mut died = None;
+    let mut blown = i64::MIN / 2;
+    let (mut volleys, mut fired) = (0, i64::MIN / 2);
     let mut last_left = left(&c.state, castle, to);
-    for n in 0..80 {
+    for n in 0..60 {
+        // From here the game rests.
+        let hurt = c.state.hero.below(60) && !c.state.inside(castle) && !c.state.pressed(1);
+        if n > 0 && hurt && c.state.gate(castle) == Gate::Up {
+            break;
+        }
         let zaps = n < 4 && index % 3 == 1;
         // What swims there and what comes over keep off that name in the dust, all but soldiers, and the tune is played on behind it.
         let bold = |m: &Monster| m.defies_elbereth();
         let writes = !index.is_multiple_of(4)
-            && c.state.hero.at == castle.at((4, 8))
+            && c.state.hero.at == castle.at(BANK)
             && !c.state.here("Elbereth")
             && c.state.pack.free_hand()
             && !c.state.foes_in(1).any(bold);
         let zapped = if zaps {
             flee::zap(c, index / 3 + n).await
+        } else if index % 2 == 1 && c.state.hero.turn >= blown + BLOWN && c.state.pressed(2) {
+            blown = c.state.hero.turn;
+            flee::blow(c, false).await
         } else if writes {
             flee::write(c).await.map(|()| true)
+        } else if volleys < 4 && c.state.hero.turn >= fired + 8 {
+            let went = volley(c, castle).await;
+            if matches!(went, Ok(true)) {
+                (volleys, fired) = (volleys + 1, c.state.hero.turn);
+            }
+            went
         } else {
             Ok(false)
         };
         let done = match zapped {
-            Ok(false) => step(c, castle, tower, how).await,
+            // A blow at a time, so that a fight has good moments before it goes badly.
+            Ok(false) if c.state.foes_in(1).any(|m| !c.state.spare(m)) && !c.state.warded() && !c.state.pinned() => {
+                brawl::bout(c, index / 4 * 4 + n % 4, BOUT).await
+            }
+            Ok(false) => {
+                let rouses = index % 8 == 2 && c.state.hero.turn >= blown + 40;
+                if rouses {
+                    blown = c.state.hero.turn;
+                }
+                step(c, castle, tower, how, rouses).await
+            }
             zapped => zapped.map(|_| ()),
         };
         // It may not rest there, as beside a monster: then it fights.
         let done = match done {
-            Err(Halt::Refused(_)) if c.state.pressed(1) && !c.state.warded() => brawl::bout(c, index + n).await,
+            Err(Halt::Refused(_)) if c.state.pressed(1) && !c.state.warded() => brawl::bout(c, index + n, BOUT).await,
             Err(Halt::Refused(_)) => match flee::ward(c).await {
                 Ok(false) => c.keys("s").await,
                 wrote => wrote.map(|_| ()),
@@ -536,7 +597,8 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
         if index == 0 {
             tracing::debug!(n, ?how, turn = c.state.hero.turn, at = ?c.state.hero.at, done = ?done.as_ref().map_err(ToString::to_string), said = ?c.state.view.messages, text = %c.state.view.text.lines().next().unwrap_or(""), answered = ?c.state.view.answered, "a step");
         }
-        if let Err(Halt::Over(_)) = done {
+        if let Err(Halt::Over(how_it_died)) = &done {
+            tracing::debug!(index, n, ?how, turn = c.state.hero.turn, at = ?c.state.hero.at, by = ?how_it_died, about = %c.state.about(), "a death");
             died = Some(c.state.hero.turn);
             break;
         }
@@ -561,6 +623,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
         let there = !above && s.hero.at.dist(to) <= 1;
         moments.push(Moment {
             turn: s.hero.turn,
+            hp,
             worth: 2 * s.grown() + 25 * kills
                 - 4 * last_left
                 - hurt
@@ -593,12 +656,13 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
     // A moment soon before a death is a bad one, however good it looked.
     let last = died.map_or(i64::MAX, |end| end - LIVED);
     for m in moments.iter_mut().filter(|m| m.turn > last) {
-        m.worth -= 1000 + 20 * (m.turn - last);
+        // One in good health may do better the next time.
+        m.worth -= (1000 + 20 * (m.turn - last)) * (110 - m.hp) / 110;
     }
     moments.into_iter().filter(|m| m.steps > 0).max_by_key(|m| m.worth)
 }
 
-async fn step(c: &mut Game, castle: Castle, tower: usize, how: How) -> Result<(), Halt> {
+async fn step(c: &mut Game, castle: Castle, tower: usize, how: How, rouses: bool) -> Result<(), Halt> {
     let to = castle.at(TOWERS[tower]);
     // One that has just found the tune uses it.
     let grinds = c.state.found.bridge.grinds()
@@ -657,12 +721,15 @@ async fn step(c: &mut Game, castle: Castle, tower: usize, how: How) -> Result<()
         Gate::Up if c.state.hero.below(85) && !c.state.pressed(3) => return mend(c, 90).await,
         Gate::Up => return open(c, castle).await,
         Gate::Broken => {
-            let bank = castle.at((4, 8));
+            let bank = castle.at(BANK);
             if c.state.hero.at != bank {
                 return walk(c, bank, "where the bridge hung").await;
             }
             // Whoever falls in crawls out on any free square beside the water, and so in the gate now and then.
-            c.keys(format!("m{}", castle.inward().key())).await?;
+            let Some(dir) = bank.toward(castle.span) else {
+                return Ok(());
+            };
+            c.keys(format!("m{}", dir.key())).await?;
             if c.state.view.prompt.is_some() {
                 c.keys("y").await?;
             }
@@ -682,12 +749,20 @@ async fn step(c: &mut Game, castle: Castle, tower: usize, how: How) -> Result<()
                 _ => c.play(Request::search(8)).await,
             };
         }
+        // They follow it out, onto the bridge.
+        Gate::Open if how == How::Crush && grinds && c.state.inside(castle) => {
+            return stride(c, castle.at(BANK), "the drawbridge").await;
+        }
         Gate::Open if how == How::Crush && !c.state.inside(castle) => {
             let horn = c.state.pack.find(loot::plays).and_then(|i| i.letter);
-            let by = castle.at((4, 8));
+            let by = castle.at(BANK);
             if let (Some(horn), Some(tune)) = (horn, c.state.found.bridge.tune) {
                 if c.state.hero.at != by {
                     return walk(c, by, "the drawbridge").await;
+                }
+                // Those asleep in there come once something wakes them.
+                if rouses && !c.state.pressed(6) && flee::blow(c, true).await? {
+                    return Ok(());
                 }
                 return play(c, horn, tune).await.map(|_| ());
             }
@@ -698,6 +773,30 @@ async fn step(c: &mut Game, castle: Castle, tower: usize, how: How) -> Result<()
         return unlock(c, tower).await;
     }
     stride(c, to, "the wand's tower").await
+}
+
+/// Zaps a wand that sleeps or harms all in its line through the open gate, where two stand in that. Says whether it did.
+async fn volley(c: &mut Game, castle: Castle) -> Result<bool, Halt> {
+    const RAYS: [Kind; 4] = [Kind::WAN_SLEEP, Kind::WAN_COLD, Kind::WAN_FIRE, Kind::WAN_LIGHTNING];
+    let s = &c.state;
+    let row = castle.span.y;
+    if s.hero.at.y != row || s.inside(castle) && s.hero.at.dist(castle.span) > 12 || s.gate(castle) != Gate::Open {
+        return Ok(false);
+    }
+    let ahead = castle.inward();
+    let line = s
+        .foes_in(9)
+        .filter(|m| s.hero.at.toward(m.at) == Some(ahead) && m.at.y == row);
+    let ray = |k: &Kind| s.pack.find(|i| i.kind == *k && i.spe > 0)?.letter;
+    let Some(l) = RAYS.iter().find_map(ray).filter(|_| line.count() > 1) else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    match c.keys(format!("z{l}{}", ahead.key())).await {
+        Err(Halt::Refused(_)) => return Ok(false),
+        zapped => zapped?,
+    }
+    Ok(c.state.hero.turn > turn)
 }
 
 /// Runs for a tower, some squares at a time: it strikes only what stands in its way.
@@ -725,7 +824,12 @@ async fn run(c: &mut Game, castle: Castle, tower: usize) -> Result<(), Halt> {
         };
         let path = s.level().and_then(|l| route(l, s.hero.at, to, &way));
         // Who stands in the gate may hide that it is open.
-        let ahead = castle.inward();
+        let ahead = if s.hero.at.x == castle.span.x {
+            None
+        } else {
+            s.hero.at.toward(castle.span)
+        };
+        let ahead = ahead.unwrap_or(castle.inward());
         let straight = s.hero.at.step(ahead, 1).filter(|_| !s.inside(castle));
         let (dir, next) = path
             .and_then(|p| p.first().copied())
