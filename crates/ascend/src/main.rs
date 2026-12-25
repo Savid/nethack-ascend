@@ -288,7 +288,8 @@ fn run() -> Result<bool> {
         attached.draw(own::LEAVES.as_bytes());
     } else if won.is_err() {
         // The player goes on where the game was taken over. At a --More-- it draws nothing anew.
-        let own = attached.copy()?.picture()?.filter(|picture| {
+        let own = attached.copy().and_then(|mut copy| copy.picture());
+        let own = own.ok().flatten().filter(|picture| {
             let mut screen = Vt::new();
             screen.feed(picture);
             // The line above the map and the two below it may stand there without it.
@@ -315,7 +316,7 @@ fn run() -> Result<bool> {
         keys.extend(eve.game().typed_as(&[b'\r'; LAST]));
     }
     // The game goes on from the winner's picture.
-    if let Some(picture) = eve.game().picture()? {
+    if let Ok(Some(picture)) = eve.game().picture() {
         attached.draw(&picture);
     }
     attached.becomes(eve.game(), &keys)?;

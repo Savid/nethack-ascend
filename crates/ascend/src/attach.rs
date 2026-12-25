@@ -260,11 +260,15 @@ impl Attached {
         let from = copy.play();
         let done = with_levels(&self.play, &from, self.pid, || self.held.becomes(copy.made(), keys));
         done.map_err(|e| {
-            if e.raw_os_error() == Some(libc::ESRCH) {
+            if system::stands(self.pid).is_err() {
                 return Error::other("it was won, but something ended your game meanwhile");
             }
+            let why = match e.raw_os_error() {
+                Some(libc::ESRCH) => "something ended the copy that won".to_owned(),
+                _ => e.to_string(),
+            };
             Error::other(format!(
-                "it was won, and your game could not be made the winner: {e}. It goes on as it was"
+                "it was won, and your game could not be made the winner: {why}. It goes on as it was"
             ))
         })
     }
