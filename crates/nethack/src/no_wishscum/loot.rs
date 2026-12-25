@@ -12,7 +12,7 @@ use crate::map::route::Reach;
 use crate::moves::{SLIM, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::{Form, Item, State, Worn};
+use crate::state::{Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 /// How far it goes for a thing.
@@ -483,7 +483,7 @@ async fn pay(g: &mut Game) -> Result<(), Halt> {
 
 /// Puts on what is better than what it wears. Says whether it did something.
 pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
-    if g.state.pressed(6) || g.state.hero.is(Conditions::BLIND) || g.state.hero.form == Some(Form::Xorn) {
+    if g.state.pressed(6) || g.state.hero.is(Conditions::BLIND) || g.state.burrows() {
         return Ok(false);
     }
     const SLOTS: [Slot; 6] = [
@@ -1023,16 +1023,15 @@ fn wholesome(s: Species, hero: &State) -> bool {
         || !starves && ["dog", "cat", "kitten"].iter().any(|w| named(w)))
 }
 
-/// Eats what it just killed, or `only` such a corpse. Says whether it ate.
-pub async fn devour(g: &mut Game, only: Option<Species>) -> Result<bool, Halt> {
+/// Eats what it just killed. Says whether it ate.
+async fn devour(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let lies = |at: Square| s.found.things.get(&(at.cell() as u16)) == Some(&Kind::CORPSE.0.into());
-    let fit = |k: Species| only.map_or_else(|| wholesome(k, s), |o| k == o);
     let fresh = s.kills.iter().rev().take(8).find(|k| {
         let near = k.at.place == s.hero.place && k.at.at.dist(s.hero.at) < 14;
         // What dies in a shop is its keeper's.
         let free = !s.level().is_some_and(|l| l.shop(k.at.at)) && !s.in_shop();
-        k.turn + 40 > s.hero.turn && near && free && fit(k.species) && lies(k.at.at)
+        k.turn + 40 > s.hero.turn && near && free && wholesome(k.species, s) && lies(k.at.at)
     });
     let Some((at, name)) = fresh.map(|k| (k.at.at, k.species.info().names[0])) else {
         return Ok(false);
@@ -1085,10 +1084,20 @@ pub async fn beg(g: &mut Game) -> Result<bool, Halt> {
     let hungry = s.hero.hunger >= Hunger::Weak && s.meal_here().is_none();
     // Another body's HP are few, and it leaves the hero's own when they are gone.
     let dying = s.hero.hp <= s.prayer_line() && !s.hero.polymorphed;
+    // What kills it in a few turns whatever its HP: a cockatrice's hiss turned more heroes to stone than its touch.
+    const DOOM: Conditions = Conditions(
+        Conditions::STONING.0
+            | Conditions::SLIMED.0
+            | Conditions::STRANGLED.0
+            | Conditions::ILL.0
+            | Conditions::FOOD_POISONED.0,
+    );
+    let doomed = s.hero.is(DOOM);
     // The beast it turns into cannot bear its load, and is weak.
     let beast = s.hero.lycanthrope;
-    let asks = (hungry || dying || beast) && !s.in_gehennom() && !s.view.engulfed;
-    if !asks || s.view.prompt.is_some() || s.hero.turn < s.found.begged + AGAIN {
+    let asks = (hungry || dying || beast || doomed) && !s.in_gehennom() && !s.view.engulfed;
+    let wait = if doomed { 1 } else { AGAIN };
+    if !asks || s.view.prompt.is_some() || s.hero.turn < s.found.begged + wait {
         return Ok(false);
     }
     let turn = s.hero.turn;
@@ -1102,6 +1111,7 @@ pub async fn beg(g: &mut Game) -> Result<bool, Halt> {
     let judge = |t: &Tried<()>| {
         let h = &t.state.hero;
         let helped = match () {
+            _ if doomed => !h.is(DOOM),
             _ if hungry => h.hunger < Hunger::Hungry,
             _ if dying => !h.below(90),
             _ => !h.lycanthrope,
@@ -1113,7 +1123,7 @@ pub async fn beg(g: &mut Game) -> Result<bool, Halt> {
         }
     };
     let heard = set.within(Duration::from_secs(3)).best(judge).await;
-    tracing::info!(turn, hungry, heard = heard.is_some(), "a prayer");
+    tracing::info!(turn, hungry, doomed, heard = heard.is_some(), "a prayer");
     let Some(heard) = heard else {
         g.state.found.begged = turn;
         return Ok(false);
@@ -1135,7 +1145,7 @@ pub async fn feed(g: &mut Game) -> Result<bool, Halt> {
     if !due || s.pressed(2) || s.hero.polymorphed {
         return Ok(false);
     }
-    if devour(g, None).await? {
+    if devour(g).await? {
         return Ok(true);
     }
     if !hungry {
