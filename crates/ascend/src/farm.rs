@@ -2,6 +2,7 @@
 //! and a snapshot is a fork that nobody plays, so no game is ever saved.
 
 use std::collections::BTreeMap;
+use std::io::ErrorKind;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -79,6 +80,16 @@ fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn refused(e: impl std::fmt::Display) -> VmError {
     VmError::Refused(e.to_string())
+}
+
+/// Why a game was not copied.
+fn unmade(e: std::io::Error) -> VmError {
+    match e.kind() {
+        ErrorKind::BrokenPipe => {
+            VmError::Gone("something ended the copy it is made of, as Linux does where memory runs out".into())
+        }
+        _ => refused(e),
+    }
 }
 
 fn gone(what: &str) -> VmError {
@@ -275,7 +286,7 @@ impl Farm {
         let source = source.as_mut().ok_or_else(|| refused("another took its game"))?;
         let made = source.fork(count);
         self.0.note.copies(&made);
-        made.map_err(refused)
+        made.map_err(unmade)
     }
 
     fn copy(&self, slot: &Slot) -> Result<Session, VmError> {
@@ -369,7 +380,7 @@ impl From<Answer> for Reply {
 #[async_trait]
 impl Vms for Farm {
     async fn begin(&self) -> Result<(Id, Vec<u8>), VmError> {
-        let game = self.work(|farm| farm.0.theirs.copy().map_err(refused)).await?;
+        let game = self.work(|farm| farm.0.theirs.copy().map_err(unmade)).await?;
         let id = self.add(game, Past::default(), vec![0], None);
         // A request that is refused, and plays nothing: its answer brings the view alone.
         let (farm, vm) = (self.clone(), id.clone());

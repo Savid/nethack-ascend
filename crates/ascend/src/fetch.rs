@@ -172,7 +172,9 @@ pub fn game(pick: bool) -> Result<Command> {
     game.arg("--nethackrc=../options")
         .env("NETHACKOPTIONS", "!legacy,!tutorial");
     let name = ["USER", "LOGNAME"].iter().find_map(|n| std::env::var(n).ok());
-    let name = name.unwrap_or_default();
+    let mut name = name.unwrap_or_default();
+    // NetHack takes no more of it.
+    name.truncate(name.floor_char_boundary(31));
     if NOBODY.contains(&&*name) || !pick && !saves(&play, &name).is_empty() {
         game.env("USER", OWN_NAME);
     }
@@ -198,9 +200,14 @@ pub fn game(pick: bool) -> Result<Command> {
 fn saves(play: &Path, name: &str) -> Vec<PathBuf> {
     // SAFETY: it takes nothing and cannot fail.
     #[allow(unsafe_code)]
-    let own = format!("{}{name}", unsafe { libc::getuid() });
+    let own = format!("{}{name}", unsafe { libc::getuid() }).replace(['.', '/', ' '], "_");
     let saves = std::fs::read_dir(play.join("save")).into_iter().flatten().flatten();
-    let its = saves.filter(|e| e.file_name().to_string_lossy().starts_with(&own));
+    // One that is packed, or was found broken, has an ending.
+    let its = |file: &str| {
+        file.strip_prefix(&own)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+    };
+    let its = saves.filter(|e| its(&e.file_name().to_string_lossy()));
     its.map(|e| e.path()).collect()
 }
 

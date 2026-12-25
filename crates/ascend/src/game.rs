@@ -3,7 +3,7 @@
 
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::{Error, Result};
+use std::io::{Error, ErrorKind, Result};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -175,14 +175,20 @@ impl Game {
         }
     }
 
-    /// `n` copies of the game as it waits now, each with pipes and a directory of its own.
+    /// `n` copies of the game as it waits now, each with pipes and a directory of its own. The error `BrokenPipe` is of a game that has
+    /// ended, of which there will never be any.
     pub fn fork(&mut self, n: usize) -> Result<Vec<Game>> {
+        let ended = || Error::new(ErrorKind::BrokenPipe, "the game has ended");
         if self.exited {
-            return Err(std::io::Error::other("the game has exited"));
+            return Err(ended());
         }
         let dirs: Vec<Dir> = (0..n).map(|_| Dir::fresh()).collect();
         let to: Vec<PathBuf> = dirs.iter().map(Dir::play).collect();
-        let made = self.made.fork(&self.play(), &to)?;
+        let made = self.made.fork(&self.play(), &to).map_err(|e| {
+            // Its screen closes as it ends.
+            self.drain();
+            if self.exited { ended() } else { e }
+        })?;
         let over = |(dir, made)| Game::over(made, dir, self.wires);
         Ok(dirs.into_iter().zip(made).map(over).collect())
     }

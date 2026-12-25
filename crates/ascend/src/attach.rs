@@ -283,27 +283,32 @@ fn with_levels(play: &Path, from: &Path, pid: i32, then: impl FnOnce() -> Result
         play.join(name)
     };
     let (kept, came) = (".kept", ".won");
+    // What this has moved. A name set aside may also be there from an ascend that was killed at this, and is none of this game's.
+    let (mut away, mut placed) = (Vec::new(), Vec::new());
     let becomes = || {
         for name in &new {
             std::fs::copy(from.join(name), aside(name, came))?;
         }
         for name in &old {
             std::fs::rename(play.join(name), aside(name, kept))?;
+            away.push(name);
         }
         for name in &new {
             std::fs::rename(aside(name, came), play.join(name))?;
+            placed.push(name);
         }
         then()
     };
     let done = becomes();
     for name in &new {
         let _ = std::fs::remove_file(aside(name, came));
-        // A level that only the winner has been on.
-        if done.is_err() && !old.contains(name) {
+    }
+    if done.is_err() {
+        for name in placed {
             let _ = std::fs::remove_file(play.join(name));
         }
     }
-    for name in &old {
+    for name in away {
         let _ = match done {
             Ok(()) => std::fs::remove_file(aside(name, kept)),
             Err(_) => std::fs::rename(aside(name, kept), play.join(name)),
@@ -346,6 +351,14 @@ mod tests {
         }
         let (own, won) = (all(&play)?, all(&from)?);
         assert!(with_levels(&play, &from, 7, || Err(Error::other("no"))).is_err());
+        assert_eq!(all(&play)?, own);
+        // An ascend that was killed left a level of another game aside, and nothing may be written now.
+        let (left, full) = (play.join("1ann.1.kept"), play.join("1ann.0.won"));
+        std::fs::write(&left, "another's")?;
+        std::fs::create_dir(&full)?;
+        assert!(with_levels(&play, &from, 7, || Ok(())).is_err());
+        std::fs::remove_dir(full)?;
+        std::fs::remove_file(left)?;
         assert_eq!(all(&play)?, own);
         with_levels(&play, &from, 7, || Ok(()))?;
         assert_eq!(all(&play)?, won);

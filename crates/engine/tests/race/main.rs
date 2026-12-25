@@ -231,6 +231,18 @@ fn a_race_that_gets_nowhere_is_over_soon() {
     }
 }
 
+/// The system may end the copies that all others are made of. Nothing is waited for then that cannot come.
+#[test]
+fn a_race_with_nothing_left_to_play_is_over_at_once() {
+    let fake = Fake::new(0, 0);
+    fake.state().begins = 1;
+    fake.state().pace = Some(Duration::from_millis(300));
+    fake.plan(&["walk", "walk", "die"], &[Keeps::Lost]);
+    let by = race(&fake, CONFIG, Duration::from_secs(30));
+    assert_eq!(by, "no other game can be made: it has ended");
+    check(&fake).unwrap();
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: cases(20), failure_persistence: None, ..ProptestConfig::default() })]
 

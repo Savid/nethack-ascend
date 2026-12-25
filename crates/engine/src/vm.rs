@@ -478,7 +478,7 @@ mod tests {
 
     /// A fork that won stood for 45 s on the Plane of Water, where it was offered 8 copies.
     #[tokio::test(start_paused = true)]
-    async fn forks_have_half_a_seats_copies_whatever_its_own_game_holds() {
+    async fn forks_have_half_the_copies_whatever_the_lines_own_game_holds() {
         let (own, fork) = games(32, 0);
         let mine = join_all(own.fork(12, "fish")).await;
         assert_eq!((own.room("fish"), fork.room("fish")), (20, 16));
@@ -492,9 +492,9 @@ mod tests {
         assert_eq!((own.room("fish"), fork.room("fish")), (32, 16));
     }
 
-    /// A game that waits for too long plays on without copies, which loses it, and one that nobody lets go on loses its seat.
+    /// A game that waits for too long plays on without copies, which loses it, and one that nobody lets go on is given up.
     #[tokio::test(start_paused = true)]
-    async fn a_host_is_kept_for_the_game_that_is_furthest_on_for_as_long_as_that_goes_on() {
+    async fn the_game_furthest_on_goes_first_for_as_long_as_it_goes_on() {
         let (one, two) = games(32, 0);
         let does = |game: &Handle| match &game.part {
             Part::Own { doing, .. } => doing.clone(),
@@ -533,7 +533,7 @@ mod tests {
 
     /// One race lost seconds of its last win to a game that lingered.
     #[tokio::test(start_paused = true)]
-    async fn a_game_that_lingers_on_the_planes_keeps_no_host() {
+    async fn a_game_that_lingers_on_the_planes_goes_first_no_longer() {
         let (one, two) = games(32, 0);
         let Part::Own { doing, .. } = &one.part else { return };
         assert_eq!((two.room("climb"), one.room("climb")), (16, 0));

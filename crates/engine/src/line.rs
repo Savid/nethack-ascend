@@ -362,11 +362,14 @@ impl<R: Rules> Run<R> {
         }
     }
 
-    /// The point a game was to go on from was released as it was asked for.
+    /// What a game was to be made of is gone: a point that was released as it was asked for, or whose copy the system ended. Without the
+    /// first copy there is no other game either.
     pub(crate) fn unborn(&mut self, game: GameId, why: &str) {
         if let Origin::Restored { point, .. } = self.archive.games[&game].origin {
             self.fail(point, why);
             self.end(game, "its point could not be restored", why.to_owned());
+        } else {
+            self.stop(format!("no other game can be made: {why}"));
         }
     }
 

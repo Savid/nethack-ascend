@@ -44,7 +44,7 @@ struct State {
     held: Option<Instant>,
 }
 
-/// How long a game that plays nothing still goes first on its host, and how long another waits at most, for the same one in all and
+/// How long a game that plays nothing still goes first, and how long another waits at most, for the same one in all and
 /// at a stretch for any. In 33 races 90 of 100 winners took 6.2 s or less from their first climb, and of eleven games that others
 /// waited 8 s for three won.
 pub const IDLE: Duration = Duration::from_secs(4);
@@ -52,11 +52,11 @@ pub const LONGEST: Duration = Duration::from_secs(6);
 
 /// How long a game on the Planes still goes first. The climb's copies play to the end of nearly every winning line: of 311 wins in
 /// one day five asked for copies before the Astral Plane, and 301 came within this of their first there. In one race the last
-/// seat's own game waited for 8 s behind a fork that stood on the Plane of Fire, and then won in 5 s.
+/// line's own game waited for 8 s behind a fork that stood on the Plane of Fire, and then won in 5 s.
 pub const LINGERS: Duration = Duration::from_secs(3);
 
-/// The one of a seat's games that is furthest on, from the Sanctum on. Once it climbs the others, whose copies share its host, wait with
-/// their [`LAST`] sets. In eleven pairs of races from the same starts the first win came 1.7 s sooner after the first Amulet with this.
+/// The game that is furthest on, from the Sanctum on. Once it climbs the others, whose copies share its cores, wait with their
+/// [`LAST`] sets. In eleven pairs of races from the same starts the first win came 1.7 s sooner after the first Amulet with this.
 #[derive(Default)]
 pub struct Lead(Mutex<Option<First>>);
 
@@ -101,7 +101,7 @@ impl Lead {
         false
     }
 
-    /// Whether a set for `why` is one of the two that the seat's win waits for, of the game that is furthest on: through the Sanctum and
+    /// Whether a set for `why` is one of the two that the win waits for, of the game that is furthest on: through the Sanctum and
     /// up from it.
     pub fn first(&self, game: &Arc<Doing>, why: &str) -> bool {
         let lead = self.0.lock().unwrap_or_else(PoisonError::into_inner);

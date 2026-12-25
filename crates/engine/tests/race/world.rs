@@ -38,6 +38,8 @@ pub struct State {
     pub strict: bool,
     /// How many games were begun, and how many forks and snapshots were asked for.
     pub begun: usize,
+    /// How many may be begun, before what they are made of is gone.
+    pub begins: usize,
     pub made_of: usize,
     /// How many games play now.
     pub playing: usize,
@@ -71,6 +73,7 @@ impl Fake {
             alone: false,
             strict: false,
             begun: 0,
+            begins: usize::MAX,
             made_of: 0,
             playing: 0,
         })))
@@ -145,7 +148,13 @@ impl Fake {
 impl Vms for Fake {
     async fn begin(&self) -> Result<(Id, Vec<u8>), VmError> {
         self.late().await?;
-        self.state().begun += 1;
+        {
+            let mut state = self.state();
+            if state.begun == state.begins {
+                return Err(VmError::Gone("it has ended".into()));
+            }
+            state.begun += 1;
+        }
         Ok((self.add(1), VIEW.to_vec()))
     }
 

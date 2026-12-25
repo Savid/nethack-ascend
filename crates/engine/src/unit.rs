@@ -101,7 +101,6 @@ async fn boot<R: Rules>(cx: &Cx<R>, game: GameId, from: Boot) -> Arc<Vm> {
     };
     loop {
         let (fleet, from) = (cx.fleet.clone(), from.clone());
-        let is_point = from.is_some();
         let made = own(async move {
             let (id, opening) = match from {
                 Some(snapshot) => (fleet.vms.restore(&snapshot).await?, Vec::new()),
@@ -113,7 +112,7 @@ async fn boot<R: Rules>(cx: &Cx<R>, game: GameId, from: Boot) -> Arc<Vm> {
             Ok(vm) => return vm,
             Err(e) => {
                 tracing::error!(unit = cx.name(game), error = %e, "a game did not come up; making another");
-                if let (true, VmError::Gone(why)) = (is_point, e) {
+                if let VmError::Gone(why) = e {
                     cx.post(Msg::Unborn { game, why });
                 }
             }
