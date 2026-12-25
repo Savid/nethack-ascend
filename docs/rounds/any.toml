@@ -118,3 +118,31 @@ short = "lost supplies, missed ways"
 tried = """Some heroes left their potions behind after a blow, or fell into water and spoiled them, and then went on without. Others overlooked a hole \
 as a way down, or didn't recognise their own candles. All of that is fixed."""
 old = "0.10.0 and the fixes of round 3"
+new = "0.14.0 and the fixes"
+replays = [["0/10", "10/10"]]
+fresh = ["259/260", "260/260"]
+two_minutes = ["259/260", "260/260"]
+one_minute = ["257/260", "260/260"]
+seconds = [20.5, 16.1]
+kept = "yes"
+notes = """
+This round went after every game that was lost or took more than two minutes, however rare its cause. **The old numbers are those of the round
+before**, whose new version is this one's old. NetHack itself got faster in between, so the seconds don't show what the fixes did.
+
+- **Holes.** A hole or a trap door is a way down too. One lay right behind the only door on, and a Healer looked for stairs on the first level
+  for 300 s. The replays are of that moment.
+- **Potions left behind.** Under a cursed bag a hero lays the potions she rises by on the floor. A blow threw two Knights and a Priestess off
+  that square, and they went on without 56 to 60 potions. Now they go back for them.
+- **Water.** A dragon threw a Barbarian into water, which spoiled what was in his bag, and he took 243 s. Fights beside water are now tried in
+  copies first, and a hero who has lost those potions goes back to a save that has them.
+- **Two stacks that look the same.** A Monk drank one potion, and it was counted off the wrong stack: he was told that none of his 57 were left.
+- **Candles.** Those that a Knight had lost track of stayed unknown even when others joined them.
+- **The wrong level.** A jump that landed short was taken for the last level but one, and a Valkyrie looked for a way down where there is none.
+
+Not every fix is proven alone. From the Knight's saved moment nobody won, 0 of 10 with both versions, since his potions were gone by then. Nor did
+the Priestess win from hers, 0 of 5 with both. What shows that these fixes hold is the whole games.
+
+Versions on the way here lost one of 81 games, the Monk's, and won one of 283 too late, the Barbarian's. Each time the cause was fixed and the
+count began again. The last but one won 520 of 520, all within two minutes. A review then found that it could send a hero back for having read her
+last scroll, which was fixed too. The 260 games are of the version after that, and the slowest took 45 s.
+"""
