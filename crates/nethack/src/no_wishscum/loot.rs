@@ -514,6 +514,10 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
             // Its own weapon, laid by for the pick-axe.
             Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) => false,
             Class::Weapon | Class::Armor | Class::Gem | Class::Spellbook | Class::Other => true,
+            // They weigh 20 each, and few of those it never tried would help it now.
+            Class::Potion => s.in_gehennom() && s.hero.load > Load::Burdened && i.kind.is_unknown(),
+            // The drawbridge is behind it.
+            Class::Tool if s.in_gehennom() && plays(i) => true,
             Class::Tool => s.wants_kind(i.kind) == 0 && !i.kind.digs() && !plays(i) && i.contents.is_empty(),
             Class::Food => i.kind.info().weight > 20,
             _ => false,

@@ -78,6 +78,7 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         g.hear();
         let left = ways(&g.state, aim).first().map(|w| far(&g.state, *w));
         tracing::info!(?aim, ?went, at = ?g.state.hero.at, ?left, foes = %g.state.about(), text = %g.state.progress().summary, "a crossing");
+        tracing::debug!(view = %g.state.view.text, "after a crossing");
         match went {
             Ok(_) => {}
             // A river of lava parts many a maze. The stairs up from the level below end on its other side, or a fall there does.
@@ -106,10 +107,10 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
 }
 
 impl State {
-    /// Whether nothing is near a hero that is hale enough to go on alone, or it is a lich, which little hurts. Copies cost many times what they save it there.
+    /// Whether nothing is near a hero that is hale enough to go on alone, or it wears a body that little hurts. Copies cost many times what they save it there.
     fn calm(&self) -> bool {
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
-        let bold = self.hero.lich && !self.hero.below(60);
+        let bold = self.hero.form.is_some() && !self.hero.below(60);
         shown
             && (bold || !self.hero.below(70) && !self.pressed(2))
             && !self.hero.is(Conditions::ASTRAY)

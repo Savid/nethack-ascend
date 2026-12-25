@@ -42,7 +42,7 @@ impl State {
     pub fn on_way(&self) -> i64 {
         let place = self.hero.place;
         match self.errand() {
-            _ if self.reached.contains(&Goal::Wand) => 1000 + self.along(),
+            _ if self.reached.contains(&Goal::Wand) => 1000 + 10 * self.along(),
             Some(_) if place.branch == Branch::Quest => {
                 400 + 10 * i64::from(place.level) + if self.legs.quest.admitted { 50 } else { 0 }
             }

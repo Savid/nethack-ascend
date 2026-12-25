@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-pub use hero::{Alignment, Deed, Hero, Prop};
+pub use hero::{Alignment, Deed, Form, Hero, Prop};
 pub use pack::{Artifact, Bless, Item, Pack, Relics, Wished, Worn};
 
 use crate::data::role::Role;
@@ -763,6 +763,12 @@ impl State {
             return;
         };
         self.hero.show(&status);
+        // Its title tells what body it is in, one that a copy took too.
+        if self.hero.polymorphed
+            && let Some(form) = Form::ALL.into_iter().find(|f| view.text.contains(f.title()))
+        {
+            (self.hero.form, self.hero.polymorphed) = (Some(form), false);
+        }
         // A hallucinating hero sees any monster as any other, and is told any name.
         let sane = !self.hero.is(Conditions::HALLUCINATING);
         if sane {

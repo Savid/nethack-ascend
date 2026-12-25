@@ -128,7 +128,7 @@ impl State {
         // One that knows where to go is ahead of one that has yet to look.
         // A hero that walks there has come so far as it is deep.
         let deep = if self.ruleset.finds_gear {
-            i64::from(self.hero.place.level.min(12))
+            3 * i64::from(self.hero.place.level.min(12))
         } else {
             0
         };
