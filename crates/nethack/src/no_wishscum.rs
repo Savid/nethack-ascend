@@ -406,7 +406,9 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) < 5 && !s.charges() => CHARGES,
         _ if s.invoked() && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) && !s.writes(Kind::SCR_MAGIC_MAPPING) => MAPS,
         _ if s.invoked() => CHARGES,
+        // A zap at its old and blank scrolls makes the charges, for one wish more.
         _ if !s.found.charged && !last && !s.charges() => match () {
+            _ if s.pile() > 2 && s.shifter().is_none() => SHIFTER,
             _ if writes => PEN,
             _ => CHARGES,
         },
@@ -415,13 +417,13 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if !last && s.strands() && s.pressed(1) && s.hero.below(60) && !s.bears_up() => JUMPS,
         // The wand alone is a body at once, for a hero with soldiers about it, and may make the ring that chooses one.
         _ if !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
-        // A zap at its paper gave it the charges, and the pen writes the two scrolls of more than one leap: up to the Quest, down Gehennom.
-        _ if writes && (s.strands() && !s.bears_up() || s.chooses()) => PEN,
         // The Quest's Bell is still to be had, above Medusa's level.
         _ if s.strands() && !s.bears_up() => JUMPS,
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
         // With it and a charge, heroes brought the Bell back in 28 of 58 games, and without in 2 of 51.
         _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
+        // It writes a map, what else takes it over the mazes, and the minotaurs' end.
+        _ if writes => PEN,
         // Eight mazes lie before Vlad's Tower.
         _ if !s.pack.relics().candelabrum && s.digger().is_none() && !s.pack.all().any(|i| s.digs_with(i)) => DIG,
         // A tengu says where they take it: from Vlad to the Wizard, whom no real hero had come to through the mazes, and on to the square.
