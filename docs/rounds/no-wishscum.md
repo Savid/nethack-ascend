@@ -30,6 +30,7 @@ Copies again, but the hero may not fish for wishes, and has to live off what the
 | [7c9f983](https://github.com/Savid/nethack-ascend/commit/7c9f983) | A hero with the wand jumps up to the Quest's own level, keeps its last wish through hunger and stays above Medusa till it has the Bell. Any hero goes for the Bell once it can choose its body. A line goes on from what it won, hungry or not. | playing now |
 | [c535d38](https://github.com/Savid/nethack-ascend/commit/c535d38) | The first wish is for a magic marker. With it a hero writes scrolls of charging, of genocide against the minotaurs, and the two for the jump up to its Quest. Every hero goes to the end of the Mines first, and straight down to the Castle with an instrument alone. From here on a machine makes 82% more copies a second, and a game may take 18 minutes where it took 30. | playing now |
 | [2873a46](https://github.com/Savid/nethack-ascend/commit/2873a46) | A hero leaves the Castle as soon as it has its two wishes, and wrests the last one above Medusa. Blank scrolls become scrolls of charging. One that starves makes a new body of itself, and one with the Bell finds its way out of the Quest. | playing now |
+| [5489cba](https://github.com/Savid/nethack-ascend/commit/5489cba) | A line that stands at a wall goes back to an early save for what the wall asks for, on other dice and through other levels. The minotaurs are written out of the world first, and candles that a flame lit are put out. | playing now |
 
 <details>
 <summary><b>All numbers</b></summary>
@@ -50,6 +51,7 @@ Copies again, but the hero may not fish for wishes, and has to live off what the
 | [7c9f983](https://github.com/Savid/nethack-ascend/commit/7c9f983) | 2026-12-25 | 18 | 17 | 11 | 17 | 14 | 14 | 8 | 2 | 3 | 0 | 0 |
 | [c535d38](https://github.com/Savid/nethack-ascend/commit/c535d38) | 2026-12-25 | 11 | 11 | 5 | 11 | 10 | 10 | 7 | 1 | 0 | 0 | 0 |
 | [2873a46](https://github.com/Savid/nethack-ascend/commit/2873a46) | 2026-12-25 | playing now |  |  |  |  |  |  |  |  |  |  |
+| [5489cba](https://github.com/Savid/nethack-ascend/commit/5489cba) | 2026-12-25 | playing now |  |  |  |  |  |  |  |  |  |  |
 
 </details>
 
