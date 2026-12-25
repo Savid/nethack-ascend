@@ -696,7 +696,9 @@ async fn fish(g: &Game, from: Source, wish: Wish, had: u32) -> Fished {
     let n = (g.state.odds(from) * g.machine().hosts().min(2) / apart).min((dice::MOST - gambles * 3) / apart);
     let guarded = |r: Request| match r {
         Request::Send { keys, repeat, at, .. } => {
-            let guard = vec![ASKS.to_owned()];
+            // A potion thrown at a hero on a throne asks for its name, and the next sit named eight smoky ones "#sit": to her they
+            // were gone.
+            let guard = vec![ASKS.to_owned(), "Call ".to_owned()];
             Request::Send {
                 keys,
                 repeat,
