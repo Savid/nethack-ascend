@@ -561,6 +561,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             fought => fought,
         };
     }
+    loot::names_wands(g).await?;
     if shape::tune(g).await?
         || shape::summon(g).await?
         || shape::forge(g).await?

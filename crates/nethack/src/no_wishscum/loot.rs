@@ -743,6 +743,62 @@ pub async fn try_out(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// Takes what it holds for what its copies found such things to be.
+fn names(g: &mut Game) {
+    g.hear();
+    let looks = g.state.dungeon.looks.clone();
+    g.state.pack.learn(|i| {
+        if i.kind.is_unknown()
+            && let Some(kind) = looks.get(&i.known_by())
+        {
+            i.kind = *kind;
+        }
+    });
+}
+
+/// Has copies zap each wand it does not know, once, at themselves and at the floor: the game names most kinds then, and no charge of its
+/// own goes on that. Of 75 heroes that never came to level 14, 73 held such wands, and all 33 that did had one of polymorph.
+pub async fn names_wands(g: &mut Game) -> Result<(), Halt> {
+    const EACH: usize = 4;
+    const MOST: usize = 32;
+    let s = &g.state;
+    let new = |i: &&Item| {
+        let told = !i.kind.is_unknown() || i.spe == 0 || i.name.contains("unpaid");
+        i.kind.class() == Class::Wand && !told && !s.found.tried.contains(&i.id)
+    };
+    let all: Vec<(u32, char)> = (s.pack.items.iter().filter(new))
+        .filter_map(|i| Some((i.id, i.letter?)))
+        .collect();
+    let ill = s.hero.is(Conditions::BLIND) || s.hero.is(Conditions::ASTRAY) || s.hero.polymorphed;
+    let shut = s.view.engulfed || s.view.prompt.is_some();
+    if g.copy || all.is_empty() || ill || shut || s.pressed(2) || s.hero.below(50) {
+        return Ok(());
+    }
+    let each = all.clone();
+    let set = g.copies((EACH * all.len()).min(MOST), "what a wand is", move |i, c| {
+        let (l, way) = (each[i % each.len()].1, if i / each.len() % 4 == 1 { '>' } else { '.' });
+        Box::pin(async move {
+            c.copy = true;
+            c.keys(format!("z{l}")).await?;
+            let asked = c.state.view.prompt.as_deref();
+            if asked.is_some_and(|p| p.contains("direction")) {
+                c.keys(way.to_string()).await?;
+            }
+            Ok(())
+        })
+    });
+    // Each tells what it saw, whatever it came to.
+    let _ = set
+        .within(Duration::from_secs(3))
+        .best(|_: &Tried<()>| Verdict::Never)
+        .await;
+    names(g);
+    g.state.found.tried.extend(all.iter().map(|w| w.0));
+    let told = |w: &(u32, char)| g.state.pack.letter(w.1).map(|i| i.kind);
+    tracing::info!(kinds = ?all.iter().filter_map(told).collect::<Vec<_>>(), text = %g.state.progress().summary, "what its wands are");
+    Ok(())
+}
+
 /// Tries each thing it does not know the use of in copies, once, and goes on as the best of them where one came out better for it.
 /// Says whether it did.
 pub async fn tries(g: &mut Game) -> Result<bool, Halt> {
