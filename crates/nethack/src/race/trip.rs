@@ -74,10 +74,10 @@ impl State {
 
 /// The point that the line of game `g` begins its next trip from, once it has stood at a wall for long enough, and why.
 pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
-    // From the ritual on there is no other line to begin, nor for one that holds the Candelabrum: the first Ranger with all that the ritual
-    // takes went back to a save without the Book.
+    // Few come as far as Vlad's Candelabrum or the Book, and what is wanted from there on is not on the levels above. A Ranger with both and
+    // the Bell gave her place up to a save without the Book.
     let relics = g.state.pack.relics();
-    if g.state.invoked() || relics.amulet || relics.candelabrum || relics.book {
+    if g.state.invoked() || relics.candelabrum || relics.book || relics.amulet {
         return None;
     }
     let trip = g.state.found.trip;

@@ -3,22 +3,24 @@
 
 [All rulesets](../rounds.md)
 
-The hero may try anything, in thousands of copies of the game, and wishes for the best gear there is. Nearly every hero wins, so each round looks for a rare place where some get stuck, and frees them.
+The hero may try everything in thousands of copies of the game, and goes on as the copy that did best. Nearly every hero wins that way, so each round looks for a place where a few got stuck, and gets them out. That a fix works is tested at that very place. The whole games below show that nothing else got worse.
 
 <picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/any-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/any-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/any-dark.svg">
-<img src="charts/any-light.svg" width="100%" alt="259 of 260 games won. Now for the few who get stuck. Round 1, write where nothing lies: tries won from a saved moment went from 3 of 20 to 19 of 20, fresh games won from 256 of 260 to 260 of 260, kept. Round 2, step into the water&#x27;s portal: tries won from a saved moment went from 7 of 20 to 17 of 20 and 4 of 20 to 20 of 20, fresh games won from 258 of 260 to 259 of 260, kept, as an exception. Round 3, supplies that run out: tries won from a saved moment went from 1 of 20 to 20 of 20 and 9 of 20 to 20 of 20 and 0 of 20 to 20 of 20, fresh games won from 258 of 260 to 259 of 260, kept.">
+<img src="charts/any-light.svg" width="100%" alt="259 of 260 games won within two minutes. Round 1, stuck at a fountain: 6 of 260 missed that before, and 0 of 260 after. Round 2, stuck at the last portal: 2 of 260 missed that before, and 1 of 260 after. Round 3, running out of supplies: 4 of 260 missed that before, and 1 of 260 after.">
 </picture>
 
 ## The rounds
 
-|  | What was tried | Won from a stuck moment | Fresh games won | Average win |  |
-| --- | --- | --- | --- | --- | --- |
-| 1 | A hero at a fountain steps aside to write only where nothing lies. A trap under it made all copies play the same dice. | 3 of 20 → **19 of 20** | 256 of 260 → **260 of 260** | 24.0 s → 22.5 s | kept |
-| 2 | A hero who breathes no water steps into the portal of the Plane of Water without being asked. She stood beside it and never said yes. | 7 of 20 → **17 of 20**<br>4 of 20 → **20 of 20** | 258 of 260 → **259 of 260** | 21.2 s → 22.4 s | kept, as an exception |
-| 3 | Heroes no longer run out of what they can't do without: they walk again to a fountain they once found no way to, don't type over the name of the potions their wishes come from, don't mistake potions out of their bag for others, and wish for more scrolls of teleportation. | 1 of 20 → **20 of 20**<br>9 of 20 → **20 of 20**<br>0 of 20 → **20 of 20** | 258 of 260 → **259 of 260** | 21.4 s → 20.5 s | kept |
+|  | What was changed | Games won | Within two minutes | Within one minute | Average win | Won from a saved moment | Kept |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | When a hero stood on a trap beside a fountain, every copy of the game rolled the same dice, so trying again was no use. Now the hero steps to a bare spot first. | 256 of 260 → **260 of 260** | 254 of 260 → **260 of 260** | 252 of 260 → **256 of 260** | 24.0 s → 22.5 s | 3 of 20 → **19 of 20** | yes |
+| 2 | The last level but one is under water, and the game asks heroes who can't breathe there whether to step into its portal. Some never said yes. Now they step in. | 258 of 260 → **259 of 260** | 258 of 260 → **259 of 260** | 257 of 260 → **258 of 260** | 21.2 s → 22.4 s | 7 of 20 → **17 of 20**<br>4 of 20 → **20 of 20** | yes, though wins got slower than allowed |
+| 3 | Some heroes ran out of things they can't do without. They gave up on a fountain too soon, lost track of their own potions, or had too few scrolls to teleport with. All of that is fixed. | 258 of 260 → **259 of 260** | 256 of 260 → **259 of 260** | 256 of 260 → **257 of 260** | 21.4 s → 20.5 s | 1 of 20 → **20 of 20**<br>9 of 20 → **20 of 20**<br>0 of 20 → **20 of 20** | yes |
+
+**Games won** counts whole games with random heroes, played with the old version and with the new one. **Won from a saved moment** is another test: a game is saved where its hero was stuck, and played on from there 20 times with each version. It shows that the fix works, not how often it is needed.
 
 <details>
 <summary><b>More about round 1</b></summary>
@@ -74,7 +76,8 @@ The replays are of the first and the third, from the very games in which the fau
 often they came up. The first try at the bag won 16 of 20 from the second moment. It covered up the fault, and was taken out again.
 
 The third moment is of the one fresh game that the new version lost: her potions were diluted, which the fix did not see yet. It does now. That,
-and a smaller change to how fountains are counted, came after the fresh games. With them all of 39 more games were won.
+and a smaller change to how fountains are counted, came after the fresh games. With them all of 39 more games were won, and all of 26 with a
+build just before that. Of 24 games of 0.10.0, played while looking for causes, 23 were won.
 
 Wins were no slower: the difference of 0.9 s is one that chance makes easily. The slowest win took 208 s with the old version, and 74 s with
 the new one.
@@ -88,7 +91,8 @@ the new one.
    (`scripts/play-on`).
 3. Both versions play fresh games with random heroes, to see that the fix does no harm. Wins may not get 5% slower on average.
 
-A round has its line here from before its first game, and keeps it if it comes to nothing. Times are the average of the games won, on 4 CPUs.
+A round has its line here from before its first game, and keeps it if it comes to nothing. Times are the average of the games won, on 4 CPUs, from
+the start of the program to its end. Between two rounds other things change too, so a round need not start from where the last one ended.
 
 Before the first round, 528 recorded games of many older versions were searched for two places where heroes got stuck. The magic portal out of
 the Quest failed in 10 of them. In 32 there was no way to the Quest's leader, and 7 of those were lost.
