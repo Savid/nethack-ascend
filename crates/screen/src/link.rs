@@ -81,7 +81,8 @@ pub struct Term<W: Wire> {
 impl<W: Wire> Term<W> {
     /// A terminal over `link`; nothing is read until `sync`.
     pub fn over(link: W) -> Term<W> {
-        let vt = Vt::new();
+        let mut vt = Vt::new();
+        vt.take_drawn();
         let view = View::parse(vt.grid(), vt.cursor());
         Term {
             link,
@@ -144,7 +145,8 @@ impl<W: Wire> Term<W> {
         }
         if keys.is_some() || !self.link.output().is_empty() {
             self.vt.feed(self.link.output());
-            self.view.reparse(self.vt.grid(), self.vt.cursor());
+            let drawn = self.vt.take_drawn();
+            self.view.redraw(self.vt.grid(), self.vt.cursor(), drawn);
             self.prompts.observe(&mut self.view);
             let moved = self.view.hero.filter(|at| self.walked.last() != Some(at));
             self.walked.extend(moved);

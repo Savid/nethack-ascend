@@ -6,7 +6,7 @@ use crate::glyphs::{
 };
 use crate::level::{Inspection, Level, Plus, plus_kind};
 use crate::screen::{EndKind, Phase, View, strip_more};
-use crate::types::{End, MAP_SQUARES, Pos};
+use crate::types::{End, Pos};
 
 /// Messages kept for the view.
 pub const MESSAGES: usize = 20;
@@ -246,8 +246,8 @@ impl Memory {
         let level = self.current();
         let sighted = !view.cond.contains(BLIND);
         let mut blanks = 0;
-        for pos in (0..MAP_SQUARES).map(Pos::from_index) {
-            let glyph = view.ch(pos);
+        for (pos, cell) in view.grid.map() {
+            let glyph = cell.ch;
             let blank = glyph == ' '
                 && sighted
                 && level.is_some_and(|l| {
