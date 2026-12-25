@@ -1074,14 +1074,21 @@ fn turns(i: &Item) -> bool {
     matches!(i.kind.class(), Class::Potion | Class::Scroll)
 }
 
-/// Drops what it can spare till its pack is light enough to squeeze between two corners of rock. Says whether it is.
-pub async fn slim(g: &mut Game) -> Result<bool, Halt> {
-    while g.state.pack.weight() > SLIM {
+/// Drops what it can spare till its pack weighs no more than `most`: `SLIM` squeezes between two corners of rock. Says whether it does.
+pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
+    while g.state.pack.weight() > most {
         let s = &g.state;
         let digs = s.pack.items.iter().filter(|i| i.kind.digs()).count();
+        // Heroes that dropped all their food fainted some hundred turns on.
+        let food = |i: &Item| i.kind.class() == Class::Food;
+        let meals = s.pack.sum(food);
         let spare = |i: &&Item| {
-            let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || s.laid_by(i) || i.kind.digs() && digs < 2;
-            !own && !matches!(i.kind.class(), Class::Wand | Class::Amulet | Class::Ring)
+            let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2;
+            let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || most >= SLIM && s.laid_by(i) || needed;
+            !own && !matches!(
+                i.kind.class(),
+                Class::Wand | Class::Amulet | Class::Ring | Class::Scroll
+            )
         };
         let heavy = s
             .pack
@@ -1090,18 +1097,26 @@ pub async fn slim(g: &mut Game) -> Result<bool, Halt> {
             .filter(spare)
             .max_by_key(|i| (!turns(i), i.weight()));
         let had = s.pack.weight();
-        let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, i.count))) else {
+        let but_one = |i: &Item| i.count - u32::from(food(i) && i.count == meals);
+        let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, but_one(i)))) else {
             // The lightest thing it wears that is enough stays behind. In Gehennom no other way leads on, and what it goes on in is
             // another body.
             let below = s.in_gehennom();
             let worn = |i: &&Item| {
                 let slot = i.kind.info().slot;
-                let off = matches!(slot, Some(Slot::Helm | Slot::Boots)) || below && slot == Some(Slot::Suit);
+                let small = most < SLIM && matches!(slot, Some(Slot::Gloves | Slot::Shield));
+                let off = small || matches!(slot, Some(Slot::Helm | Slot::Boots)) || below && slot == Some(Slot::Suit);
                 i.on() && !i.cursed() && off
             };
-            let enough = s.pack.items.iter().filter(worn).filter(|i| had - i.weight() <= SLIM);
+            let worn: Vec<&Item> = s.pack.items.iter().filter(worn).collect();
+            let enough = worn
+                .iter()
+                .filter(|i| had - i.weight() <= most)
+                .min_by_key(|i| i.weight());
+            // A body that carries next to nothing wears next to nothing.
+            let heaviest = worn.iter().filter(|_| most < SLIM).max_by_key(|i| i.weight());
             let Some((l, suit)) = enough
-                .min_by_key(|i| i.weight())
+                .or(heaviest)
                 .and_then(|i| Some((i.letter?, i.kind.info().slot == Some(Slot::Suit))))
             else {
                 return Ok(false);
@@ -1111,7 +1126,10 @@ pub async fn slim(g: &mut Game) -> Result<bool, Halt> {
             }
             g.keys(format!(r"T{l}\e")).await?;
             g.keys(format!(r"d{l}\e")).await?;
-            return Ok(g.state.pack.weight() <= SLIM);
+            if g.state.pack.weight() >= had {
+                return Ok(false);
+            }
+            continue;
         };
         let count = if n > 1 { n.to_string() } else { String::new() };
         g.keys(format!(r"d{count}{l}\e")).await?;

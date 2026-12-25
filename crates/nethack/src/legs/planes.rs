@@ -74,7 +74,8 @@ pub async fn cross(g: &mut Game) -> Result<(), Halt> {
             clear(g).await?;
             look::trap(g, TrapKind::MagicPortal, "the plane's portal").await?;
         }
-        scout(g, COPIES, "planes", |g, t| Box::pin(to_astral(g, t))).await
+        let n = if g.state.ruleset.finds_gear { 2 * COPIES } else { COPIES };
+        scout(g, n, "planes", |g, t| Box::pin(to_astral(g, t))).await
     };
     done.map(|_| ())
 }
