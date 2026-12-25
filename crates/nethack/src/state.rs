@@ -21,7 +21,7 @@ pub use pack::{Artifact, Bless, Item, Pack, Relics, Wished, Worn};
 
 use crate::conduct::Conducts;
 use crate::data::role::Role;
-use crate::data::{Kind, Slot, Species};
+use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Place, Spot, Square};
 use crate::guard::kept;
 use crate::guard::keys::{self, Aim, Command, Verb};
@@ -437,6 +437,17 @@ impl State {
                         i.bless = Bless::Cursed;
                     }
                 }),
+                // A Priest took 58 that had broken for lying there, and was not given up: he walked about the Sanctum for three minutes.
+                Said::Shattered => {
+                    let known = self.pack.all().chain(self.laid.iter().map(|(_, i)| i));
+                    let potions: Vec<u32> = known
+                        .filter(|i| i.kind.class() == Class::Potion)
+                        .map(|i| i.id)
+                        .collect();
+                    let broke = |u: &mut Used| matches!(u.how, Use::Drop) && potions.contains(&u.id);
+                    let broke: Vec<u32> = self.used.extract_if(.., broke).map(|u| u.id).collect();
+                    self.laid.retain(|(_, i)| !broke.contains(&i.id));
+                }
                 // Monsters curse what she holds untold. An Archeologist and a Barbarian asked the bag again and again till they were
                 // given up.
                 Said::HandsStuck => self.pack.learn(|i| {

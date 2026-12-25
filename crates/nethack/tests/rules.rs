@@ -317,6 +317,24 @@ fn the_hero_knows_its_things_by_the_words_of_its_wishes() {
     }
 }
 
+/// Half of all stacks laid on the hot ground of Gehennom break. A Priest thought 58 that had were still there, blind or not.
+#[test]
+fn potions_that_broke_on_the_ground_are_no_longer_hers() {
+    let gain = Kind::POT_GAIN_LEVEL;
+    for text in [
+        "They shatter from the heat!",
+        "You hear a shattering noise.",
+        "You hear a door open.",
+    ] {
+        let mut s = State::default();
+        s.take(holds(&s, &[(1, gain, 58)]));
+        s.does(&Request::keys("db").json());
+        s.take(says(1, text));
+        s.take(view(1, r#""less":[1]"#));
+        assert_eq!(s.laid.is_empty(), text.contains("shatter"), "{text}");
+    }
+}
+
 /// The game calls wax and tallow ones both candles. Those a hero wished for joined some she knew nothing of, and she knew none of them.
 #[test]
 fn candles_that_were_wished_for_tell_what_the_others_are() {

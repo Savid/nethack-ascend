@@ -150,6 +150,8 @@ pub enum Said {
     CursedItems,
     /// A scroll of remove curse did its work.
     CursesLifted,
+    /// Potions broke on the hot ground of Gehennom as they were put down.
+    Shattered,
     /// The Book of the Dead is cursed: nothing of it can be read on the vibrating square.
     Scrambled,
     /// No bag opens: the weapon and the shield are both cursed to the hero's hands.
@@ -263,6 +265,8 @@ const WORDS: &[(&str, Said)] = &[
     ("black glow surround", Said::CursedItems),
     ("You feel like someone is helping you", Said::CursesLifted),
     ("You feel in touch with the Universal Oneness", Said::CursesLifted),
+    ("from the heat!", Said::Shattered),
+    ("a shattering noise", Said::Shattered),
     ("runes appear scrambled", Said::Scrambled),
     ("You have no free hand", Said::HandsStuck),
     ("Book seems to be ignoring you", Said::Scrambled),
