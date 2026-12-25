@@ -18,6 +18,7 @@ mod sys;
 mod system;
 mod watch;
 
+use std::ffi::OsString;
 use std::io::{Error, ErrorKind, Result, Write};
 use std::os::unix::process::parent_id;
 use std::path::PathBuf;
@@ -100,7 +101,11 @@ fn run() -> Result<bool> {
     let threads = std::thread::available_parallelism()?.get();
     let (mut places, mut copies, mut minutes) = (threads, 199, 5);
     let mut ruleset: &'static Ruleset = &ANY;
-    let all: Vec<String> = std::env::args().skip(1).collect();
+    let text = |arg: OsString| {
+        let odd = |arg: OsString| Error::other(format!("{} is not UTF-8", arg.display()));
+        arg.into_string().map_err(odd)
+    };
+    let all: Vec<String> = std::env::args_os().skip(1).map(text).collect::<Result<_>>()?;
     let mut args = all.iter().cloned();
     while let Some(arg) = args.next() {
         let at = all.len() - args.len();
@@ -240,7 +245,8 @@ fn run() -> Result<bool> {
     let attached = Arc::new(attached);
     let mut watch = None;
     if let Some(dir) = &record {
-        std::fs::create_dir_all(dir)?;
+        let at = |e| Error::other(format!("--record {}: {e}", dir.display()));
+        std::fs::create_dir_all(dir).map_err(at)?;
     }
     let told = record.as_ref().map(|dir| dir.join("watch.jsonl"));
     let shown = if plain {

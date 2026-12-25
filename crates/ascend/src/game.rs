@@ -2,10 +2,10 @@
 #![allow(unsafe_code)]
 
 use std::ffi::OsString;
-use std::fs::File;
+use std::fs::{File, OpenOptions};
 use std::io::{Error, ErrorKind, Result};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -111,9 +111,11 @@ impl Games {
         Ok(Games { _lock: lock })
     }
 
-    /// Removes a folder of games that nobody holds.
+    /// Removes a folder of games that nobody holds. Anybody may leave something else by such a name, and a pipe would be waited at for ever.
     fn clear(old: &Path) {
-        if File::open(old).is_ok_and(|old| old.try_lock().is_ok()) {
+        let folder = libc::O_DIRECTORY | libc::O_NOFOLLOW;
+        let held = OpenOptions::new().read(true).custom_flags(folder).open(old);
+        if held.is_ok_and(|old| old.try_lock().is_ok()) {
             let _ = std::fs::remove_dir_all(old);
         }
     }
@@ -360,7 +362,12 @@ mod tests {
         std::fs::create_dir_all(&play)?;
         std::os::unix::fs::symlink(&others, play.join("record"))?;
 
+        let pipe = std::env::temp_dir().join("ascend-2147483647");
+        let _ = std::fs::remove_file(&pipe);
+        assert!(std::process::Command::new("mkfifo").arg(&pipe).status()?.success());
+
         let games = Games::open()?;
+        std::fs::remove_file(pipe)?;
         lay_out(&[("record".into(), Kept::File(b"ours".to_vec()))], &play)?;
         let mode = std::fs::metadata(root())?.permissions().mode();
         let left = std::fs::read(&others)?;
