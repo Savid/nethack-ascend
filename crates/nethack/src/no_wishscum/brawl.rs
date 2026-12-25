@@ -59,6 +59,21 @@ impl State {
 }
 
 impl State {
+    /// Whether it killed all who were near, where it stood, for a tenth of its HP at the most and with nothing lost.
+    fn cleared(&self, from: &State) -> bool {
+        let (h, was) = (&self.hero, &from.hero);
+        let whole = h.hp + h.hp_max / 10 >= was.hp && h.ac <= was.ac && h.conditions == was.conditions;
+        let holds = self.wardrobe() >= from.wardrobe() && self.gear() >= from.gear();
+        let bitten = h.lycanthrope && !was.lycanthrope;
+        self.kills.len() > from.kills.len()
+            && h.place == was.place
+            && !self.pressed(5)
+            && whole
+            && holds
+            && !bitten
+            && self.wronged(from) == 0
+    }
+
     /// The first step of the way to the nearest that may harm it.
     fn toward_foe(&self) -> Option<Dir> {
         let foes = self.foes_in(6).filter(|m| !self.spare(m));
@@ -125,6 +140,8 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         _ if t.died() || t.log.is_empty() => Verdict::Never,
         // One in which no time passed has all its HP, and has done nothing.
         _ if t.state.hero.turn == from.hero.turn && t.state.kills.len() == from.kills.len() => Verdict::Never,
+        // It could hardly come out better: whoever was near is dead, and that cost next to nothing.
+        _ if t.state.cleared(&from) => Verdict::Take,
         _ => Verdict::Worth(t.state.fares(&from)),
     };
     let Some(best) = set.within(LONGEST).best(judge).await else {
