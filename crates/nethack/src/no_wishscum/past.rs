@@ -56,6 +56,9 @@ impl State {
 pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let place = g.state.hero.place;
     let past = g.state.grown_up() && !g.state.grants();
+    if !past && g.state.errand() == Some(place) {
+        quest::tires(g);
+    }
     let Some(to) = g.state.errand().or(past.then_some(place)) else {
         return Ok(false);
     };

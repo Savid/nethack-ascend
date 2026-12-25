@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use super::live::{search, shifted};
-use super::{brawl, delve, flee, loot, past, shots};
+use super::{brawl, delve, flee, loot, past, shape, shots};
 use crate::copies::{Harm, Tried, Verdict, harms_between};
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Species};
@@ -20,12 +20,13 @@ use crate::moves::{clear_head, mend, rest, take_portal, take_stairs, walk_until}
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::State;
+use crate::state::{Form, State};
 use crate::text::{Conditions, Hunger};
 
 const BELL: Kind = Kind::BELL_OF_OPENING;
 
 const COPIES: usize = 24;
+const BODY: Form = Form::Lich;
 /// How long the copies of a leg play, and how much longer they are waited for. A leg that gains little ground is given that time once
 /// more the next time, up to so many times: a long way with a crowd on it is only crossed whole.
 const LEG: Duration = Duration::from_secs(3);
@@ -69,12 +70,17 @@ enum Left {
 }
 
 impl State {
+    /// Whether it has given up the Quest, and has no means since to go through it in another body.
+    fn quits(&self) -> bool {
+        self.found.quits && self.shifter().is_none()
+    }
+
     fn aim(&self) -> Option<Aim> {
         let level = self.level()?;
         let place = self.hero.place;
         let home = place.level == 1;
         let may = |thing: &str| self.nearest(self.may(thing));
-        if self.pack.holds(BELL) {
+        if self.pack.holds(BELL) || self.quits() {
             let up = self.nearest(level.ups()).or_else(|| may("up"));
             return Some(match up {
                 _ if home => Aim::Portal(self.portal_here().or_else(|| self.nearest(level.places("portal")))),
@@ -254,7 +260,8 @@ impl State {
         let lulls = i64::from(self.pack.charges(Kind::WAN_SLEEP).min(4));
         // A god asked too often takes Luck.
         let blest = 150 * i64::from(h.favor.luck.min(0));
-        90 * i64::from(h.ac) - blest - if digs { 300 } else { 0 } - 150 * lulls + hurt + self.risk()
+        let bodies = i64::from(self.shifter().map_or(0, |_| self.pack.charges(Kind::WAN_POLYMORPH)));
+        90 * i64::from(h.ac) - blest - if digs { 300 } else { 0 } - 150 * lulls - 200 * bodies + hurt + self.risk()
             - 40 * self.kills.len() as i64
             + if ill { 600 } else { 0 }
             + if asked { 3000 } else { 0 }
@@ -283,9 +290,23 @@ impl State {
     }
 }
 
-/// Whether its Quest is one to walk. The Healer's is all islands, his leader's too, and he waits for the ring that floats him over.
+/// Whether its Quest is one to walk, and it has not given it up. The Healer's is all islands, his leader's too, and he waits for the ring
+/// that floats him over.
 pub fn walks(s: &State) -> bool {
-    s.hero.role != Role::Healer || s.pack.ring(Kind::RIN_LEVITATION)
+    !s.quits() && (s.hero.role != Role::Healer || s.pack.ring(Kind::RIN_LEVITATION))
+}
+
+/// Gives the Quest up where its leader does not let the hero in for minutes, or it takes too long.
+pub fn tires(g: &mut Game) {
+    const LET_IN: Duration = Duration::from_mins(4);
+    const DONE: Duration = Duration::from_mins(12);
+    let now = g.clock.now();
+    let since = *g.state.found.quested.get_or_insert(now);
+    let long = if g.state.legs.quest.admitted { DONE } else { LET_IN };
+    if now > since + long && !g.state.found.quits && !g.state.pack.holds(BELL) {
+        tracing::info!(text = %g.state.progress().summary, "it gives up the Quest");
+        g.state.found.quits = true;
+    }
 }
 
 /// Whether the hero is in the Quest and goes about it in this way: with no scroll to jump by.
@@ -303,6 +324,7 @@ pub async fn enter(g: &mut Game) -> Result<(), Halt> {
 
 /// Goes on through the Quest.
 pub async fn on(g: &mut Game) -> Result<(), Halt> {
+    tires(g);
     let place = g.state.hero.place;
     let Some(aim) = g.state.aim() else {
         return Err(Stop::NoWay("the Quest's next goal".to_owned()).into());
@@ -563,6 +585,12 @@ async fn step(
         return none;
     }
     if i.is_multiple_of(3) && holds(c).await? {
+        return none;
+    }
+    // Another body takes what would wear down its own.
+    let beset = c.state.foes_in(3).count();
+    let due = near || beset > 0 && c.state.hero.below(60) || beset > 5;
+    if due && c.state.hero.form.is_none() && c.state.legs.quest.admitted && shape::turn(c, BODY).await? {
         return none;
     }
     // Behind the name it is whole again in some hundred turns, whatever stands about and heeds that.

@@ -19,6 +19,7 @@ pub mod trek;
 pub mod wand;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -72,6 +73,11 @@ pub struct Notes {
     /// The legs of the Quest in a row that brought it little nearer to where it goes.
     #[serde(default)]
     pub slow: u8,
+    /// When it first came to the level of the Quest's portal, and whether it has given the Quest up since.
+    #[serde(default)]
+    pub quested: Option<Duration>,
+    #[serde(default)]
+    pub quits: bool,
     /// What was done on each level, for the levels it stood on.
     #[serde(with = "pairs")]
     pub levels: BTreeMap<Place, Been>,

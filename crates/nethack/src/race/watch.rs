@@ -130,7 +130,10 @@ impl Course {
             tried: 0,
             beaten: 0,
             bare: state.course.bare.clone(),
-            strongest: state.course.strongest.max(state.hero.hp_max),
+            strongest: match state.hero.form {
+                None => state.course.strongest.max(state.hero.hp_max),
+                Some(_) => state.course.strongest,
+            },
             highest: state.course.highest.max(state.hero.xl),
             trouble: None,
             shared: false,
@@ -146,7 +149,10 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         after.course.best = rank;
         (after.course.gained, after.course.gained_turn) = (now, after.hero.turn);
     }
-    after.course.strongest = after.course.strongest.max(after.hero.hp_max);
+    // Another body's HP are not its own.
+    if after.hero.form.is_none() {
+        after.course.strongest = after.course.strongest.max(after.hero.hp_max);
+    }
     after.course.highest = after.course.highest.max(after.hero.xl);
     let passed = after.hero.turn != before.hero.turn;
     if passed {
