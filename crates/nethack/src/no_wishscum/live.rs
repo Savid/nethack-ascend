@@ -169,17 +169,19 @@ impl State {
         self.in_branch(Branch::Doom) && above.filter_map(|p| self.dungeon.level(p)).any(|l| l.isles())
     }
 
-    /// Whether it is fit for the Castle and holds what opens it. It waits above Medusa's till then, though not for ever to grow.
+    /// Whether it is fit for the Castle and holds what opens it. It waits above Medusa's till then, but not for long for that: soldiers
+    /// below carry bugles too. Of 12 heroes that waited there to reach the 14th level 2 were below her in four minutes, and of 12 that
+    /// went on from the tenth 8.
     pub fn matches_castle(&self) -> bool {
+        const READY: u8 = 10;
         let deep = |(p, _): &(&Place, &Been)| p.branch == Branch::Doom && p.level >= WAITS;
         let waited: i64 = self.found.levels.iter().filter(deep).map(|(_, b)| b.turns).sum();
-        // A tune shuts the bridge again too, and is worth some waiting for.
-        let tune = self.pack.find(loot::plays).is_some() || waited > CAMPED / 2;
         // There is little to eat from here on, so it goes fed, or with a meal.
         let fed = !self.waits()
             || self.meal_here().is_some()
             || self.hero.hunger < Hunger::Hungry && self.hero.turn <= self.found.ate + SOON;
-        self.opens() && (self.hero.xl >= XL && tune && fed || waited > 2 * CAMPED)
+        let ready = self.hero.xl >= READY && fed && (self.opens() || waited > CAMPED / 2);
+        ready || waited > 2 * CAMPED
     }
 
     /// Whether it stands where it waits to be fit for the Castle: above Medusa's. Between her and the Castle most levels are mazes, with
