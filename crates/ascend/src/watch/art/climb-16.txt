@@ -1,0 +1,50 @@
+a 1dfbbb arrow
+b 01b672 arrow
+c 05615c arrow
+d 76dc2e grass
+e 83fde0 earth
+f 94a0bc earth
+g 7a86a6 earth
+h c06f32 earth
+i 515c7b earth
+j 924c27 earth
+k 36445f earth
+l 05615c earth
+m 623121 earth
+n 037728 earth
+o 4e2922 earth
+p 1d293e earth
+q 034815 earth
+
+...........bbb...........
+...........bab...........
+.........bbaaabb.........
+........bbeaaaabb........
+.......bbeaaaaaabb.......
+.......beaaaaaaaab.......
+......bbbbbaaabbbbb......
+..........baaab..........
+..........baaab..........
+..d.......baaab......d...
+dddddddd..baaab..dddddddd
+dddddddd..baaab.fnddddddn
+nnnnnnnqfikaaakifqnnnnnno
+moooooffiikaaakikffmmoooj
+hjjhhjiikkpbbbkipiiohjhhj
+hhhhmjiikkkbbbkkpiimmjhjm
+omjjhjiikkkbbbkkfiimhjmmm
+omjhhjiipkkbbbkpffihhjjmj
+jjjmmmkkpkkbbbkkpiijmjjmm
+jjjjmfffkkkbbbkkpiimjjomm
+jojooiiikppccckkkkfkjoomo
+ooommiiikppcccppkkikommmj
+omhhjoikkpplllppkkikmjmhh
+mmhhjjigp.plllpppfiojjhhm
+jjmmmoiip.pplppppfipjommm
+mjjmmfki..pppppppiikoommm
+mojjffikpppppppppiiphhjmm
+jomogiik.ppppppppkkhhjjmm
+jjmgkkggpp....pppggijjmoj
+jojjkgggpp.....pffiimmomm
+oomjjgii.......pgiiijjjom
+ojmmmiikp......pgikojjooo

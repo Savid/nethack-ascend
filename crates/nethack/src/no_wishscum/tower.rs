@@ -121,7 +121,7 @@ async fn open(g: &mut Game) -> Result<bool, Halt> {
         let pick = g
             .state
             .pack
-            .find(|i| i.kind.digs() && !i.cursed())
+            .find(|i| g.state.digs_with(i))
             .filter(|i| i.kind != Kind::WAN_DIGGING);
         if let Some(l) = pick.and_then(|i| i.letter) {
             g.keys(format!("w{l}")).await?;

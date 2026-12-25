@@ -82,9 +82,20 @@ name = "e22b359"
 date = 2026-12-25
 short = "go on once the wand is spent"
 changed = "A hero goes on past the Castle at any level, leaves a Quest without an errand in it, and prays when turning to stone."
-heroes = 11
-reached = [11, 4, 8, 2, 2, 1, 1, 0]
+heroes = 22
+reached = [22, 10, 19, 6, 6, 1, 1, 0]
 stopped = "Fights on the way from 15 to 20 floors down, at level 10 to 13. One had the first Bell of a whole game."
+
+[[version]]
+name = "7e81b22"
+date = 2026-12-25
+short = "back up for the Bell"
+changed = """After the wand a hero jumps back up for the Bell, with a ring of polymorph control made of a junk ring. Heroes go past Medusa from \
+level 10, and run no more up and down one staircase."""
+heroes = 11
+reached = [8, 5, 8, 2, 2, 1, 1, 0]
+playing = true
+stopped = "Two Tourists stood still for good over a credit card."
 
 [[stretch]]
 name = "Medusa to the wand"
@@ -97,8 +108,8 @@ version = "00e1d17"
 name = "the Quest's Bell"
 says = "The Quest and back out with the Bell, as a Samurai, a Valkyrie or a Barbarian"
 before = "0/3"
-now = "6/9"
-version = "4351305"
+now = "12/12"
+version = "7e81b22"
 
 [[stretch]]
 name = "through the Valley"

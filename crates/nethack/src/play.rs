@@ -232,7 +232,10 @@ impl Game {
             let answer = match Answer::read(&reply) {
                 Ok(a) => a,
                 // Asked again it would be refused again.
-                Err(Unread::Malformed(why)) => return Err(Stop::Stuck(format!("a request ({why})")).into()),
+                Err(Unread::Malformed(why)) => {
+                    let request: String = step.request.chars().take(80).collect();
+                    return Err(Stop::Stuck(format!("a request ({why}: {request})")).into());
+                }
                 Err(Unread::Silent(_)) => {
                     self.state.may_have_done(&step.request);
                     // They come but once, and what was wished for is known by the words noted above.

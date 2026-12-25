@@ -1,0 +1,18 @@
+a fffaf0
+b ffd040
+c ffc830
+d ff7a14
+e e8980c
+
+....b....
+b...d...b
+d...a...d
+a...a...a
+a...a...a
+e...e...e
+cc..c..ee
+.cccceee.
+....c....
+....c....
+...cee...
+..cceee..

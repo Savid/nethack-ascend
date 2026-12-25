@@ -1,59 +1,73 @@
-a fbe7e8
-b ffecb1
-c ffe1a3
-d ffdf90
-e b0d5e7
-f febeae
-g fea2bf
-h fbd67b
-i f79ab0
-j fe8cb5
-k fdaf8d
-l f57ca7
-m fdbf59
-n dab576
-o dd799e
-p eb8366
-q 8794b3
-r d15788
-s be4274
-t 6f5f78
-u 505b73
-v a32259
-w 72513c
+a fcfbfb
+b fae3d7
+c b2ade4
+d fdbe87
+e cb9da7
+f fee413
+g fdd615
+h f6a820
+i f27c4d
+j 996d75
+k 75728f
+l ee2639
+m 8b605e
+n d71f34
+o 544c83
+p 96432b
+q bb182e
+r 9c1229
+s 383365
+t 771a23
+u 56221e
+v 1f1c3c
+w 3d1415
+x 181222
 
-
-
-         _qppp_
-        JWWWWWW|
-    __q~________ p__
-  ,@WWMPTTSTTTTTTMWMb,
-        |TT8PTT|
-        {WWP8MM|
-         TTqp||
-          '=P'
-       __<JT__p___
-    _pM'p8JWW|88J@p_
-   J"'MWp,"___Jq@@@@|
-   |=_J!'==$@@M<p|888
-   !!|T''''|WW|=!^||__
-  ! ' `` __|MM8TW@!|"T
-  ''''''''''''''''''''
----
-
-
-         wbbcdw
-        dbbbcdhn
-    wwbkpkfccfpp dww
-  hdccbbbbbbcccdddhhnp
-        aeeaaeea
-        ffffffff
-         kkaakp
-          pppp
-       ttkkkkkhwww
-    ggggjgkkkkmlimgo
-   gfogggjjiijghmaeel
-   qqqqqqnqgggfchkfio
-   ttaeqtuuggfkmpmioaa
-  i t tq ttjjllkhhosga
-  srrrrrrrrrrrrsssvvvv
+...............aaaaaab.............
+.............aaaaabbbbbb...........
+...........aaaaaabbbbeebb..........
+..........aaaaaabbbbbbeebb.........
+..........aaaaabbbbbbbeeee.........
+..........aassssvvvvvbbeeee........
+..........ssssssvvvvvvvvvee........
+........aaaaaaaaavvvvvvvvvs........
+......aaaaaaaaaabbbbbbavvvv........
+....aaammm.uu...abbbbbbbbbb........
+...aammmm.ppwwpuwu.abbbbbbbbb......
+..ammmmm..ptpppwxpuu.n.bbbbbbbbb...
+.bjmmjj.uppppppipppwii.uu..bbbbbb..
+.dejjjj.upppppxipppdddduuu..mmmmbb.
+.eemjjjjppp.....pp......ttt.mmmmjb.
+..eeejjjw.p.aasv...asvv.utu.mmjjee.
+...eeejjj.w.cvvv.i.vvvv....jjeeee..
+....eeeej.iivvvvdddvvvv.id.eeeee...
+......eee.iidv..dddd...iideeeee....
+........eedddddddddddddideeee......
+............ddddddddddd..e.........
+.............ddddddddd.............
+............lq.ddddd.rn............
+...........lll.i...iirnn...........
+.........lffll.iiiiiillllq.........
+.......lllfffllddiidilllllnq.......
+......llllffffnxddddxlfflnqlll.....
+....llffllffflllddddllffg.llll.....
+....llfffff..llllddllg..qllffll....
+...lfffffffqs.tlldxllt.sqllfffff...
+...lfffnfffnooqfffllrroslfffffff...
+..lllnfnffnloofffflrggoonfffnfffl..
+..lllffffffl.offf.q.ggonnnfffffll..
+..llnffffffllo...acc.qsnnnffffflll.
+.lllllqrnnnnnaacckakccc.nnnfffffll.
+.fffllnqnnnqnoosaaxccss.gnnqtqllll.
+lllltlrqnnnnroosasxxcss.gnnqrqllqll
+llllnqrnqqgnqooxaxxsc.s.ggnrqlll..l
+.riiiqq.qqffqoovcvvscss.gggqrr.iir.
+..iiii.ggffffoosvcccvvs.qgnn.iiii..
+..ddiipgggggfosss...sssqnnqqxiidd..
+..dddi.qqgnqghqr.rrrrrrqnnqqxiddd..
+.ddddi.qggggggqrrqnrqqqggqqqxidddd.
+.ddddi.qgggggnnnraannnngggggxiiddd.
+.dddi.qqnrgggnnnqnqnnnggggggq.iddd.
+..ddi.qqqrqgnqnnqqqqqgggqggrr.idd..
+......qqrrqqqqqqraarqqgqqgggq......
+..........qqqqqqrqqqqqqgg..........

@@ -84,7 +84,8 @@ pub async fn bell(g: &mut Game) -> Result<(), Halt> {
         return Ok(());
     }
     g.state.hunts(BELL);
-    if g.state.killed(who).is_none() {
+    let changed = g.state.legs.holder(BELL).is_some_and(|h| h.dead || h.species != who);
+    if g.state.killed(who).is_none() && !(changed && g.state.ruleset.finds_gear) {
         // Hurt, he may take the stairs up. One came back beside a hero that looked for him on the level below, and cut it in two.
         let his = g.state.sighting(who).map(|s| s.at.place);
         let his = his.filter(|p| p.branch == Branch::Quest);

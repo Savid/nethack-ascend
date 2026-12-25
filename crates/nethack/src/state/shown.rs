@@ -29,7 +29,7 @@ pub struct Shown {
     /// The last messages told, by a hash of each and its turn: a whole view repeats as many.
     said: VecDeque<u64>,
     /// The turn of the last row that told of a level come to.
-    arrived: i64,
+    pub arrived: i64,
     /// Whether the message being heard was lost with the row that told where the hero was as it came.
     pub(super) unsure: bool,
 }
