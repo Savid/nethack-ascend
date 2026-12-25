@@ -4,11 +4,13 @@
     scripts/win target/release/ascend DIR/watch.jsonl docs/win.svg
 
 It is a window with `ascend` in its theme swarm, a camera that goes to what matters, and words for somebody who never heard of NetHack. All
-that is in the window is what ascend itself draws of that win at a moment, which --at prints. Only the small games of the copies that fight
-are drawn here, out of the record, because they last some thousandths of a second. The window says how much the win is slowed or sped up.
+that is in the window is what ascend itself draws of that win at a moment, which --at prints. Only the copies that open a bottle are drawn
+here, out of the record and with ascend's own pictures, because that lasts some thousandths of a second. The window says how much the win is
+slowed or sped up.
 
-A win is good for it when 8 copies fought something at its beginning, one of them died, and one went on. It moves by CSS alone, for a README
-runs no scripts. Its end is beside it as docs/win-still.svg, for who wants no movement: a browser doesn't tell that to a picture in a page."""
+A win is good for it when at its beginning up to 24 copies opened the same bottle, one of them had a wish of it and the game went on as that
+one, which is so in most. It moves by CSS alone, for a README runs no scripts. Its end is beside it as docs/win-still.svg, for who wants no
+movement: a browser doesn't tell that to a picture in a page."""
 import base64, fcntl, html, json, math, os, pty, re, struct, sys, termios
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
@@ -66,7 +68,7 @@ def cells(text):
     return (rows + [((' ', TEXT, GROUND, False),) * COLS] * ROWS)[:ROWS]
 
 
-# What the record says of the fight
+# What the record says of the bottle
 
 def read(path):
     """Each event as (when, what, its value, the screen it left)."""
@@ -104,45 +106,50 @@ for at, name, value, _ in events:
     elif name == 'Won':
         won = at
 lost = lambda n: sum(who[0] == n for who in died)
-fights = [n for n, (_, why, count) in sets.items() if why == 'fight' and count == 8 and lost(n) and n in kept]
-if not fights:
-    sys.exit('no 8 copies fought at the beginning of this win so that one died and one went on: record another')
-fight = fights[0]
-best = kept[fight][1]
+tries, wishes, over = defaultdict(set), defaultdict(set), set()
+for at, name, value, screen in events:
+    if name == 'Dropped':
+        over.add(tuple(value))
+    elif name == 'Played' and value['who'] and tuple(value['who']) not in over:
+        n, copy = value['who']
+        # A bottle is drunk with q and its letter. With y it would be a fountain.
+        if re.search(r'q[a-xzA-Z]$', value['keys']):
+            tries[n].add(copy)
+            if any('do you wish' in ''.join(ch for ch, _ in line) for line in screen[:3]):
+                wishes[n].add(copy)
+# Some may not have come to the end of it as the wish was there, and nobody knows what they would have had.
+good = [n for n, (_, why, count) in sets.items() if why == 'fish' and count <= 24 and len(tries[n]) > 0.8 * count and n in kept and wishes[n] == {kept[n][1]}]
+if not good:
+    sys.exit('at the beginning of this win no copies opened the same bottle so that one had a wish and went on: record another')
+bottle = good[0]
+opened, best = sets[bottle][2], kept[bottle][1]
 runs_ = [n for n, (_, why, _) in sets.items() if why == 'astral']
 made = sum(count for _, _, count in sets.values())
-before = [(value['stand'], screen) for at, name, value, screen in events if name == 'Played' and not value['who'] and at < sets[fight][0]][-1]
-tries, over = {n: before for n in range(8)}, set()
-for at, name, value, screen in events:
-    if name == 'Played' and value['who'] and value['who'][0] == fight and value['who'][1] not in over:
-        tries[value['who'][1]] = (value['stand'], screen)
-    elif name == 'Dropped' and value[0] == fight:
-        over.add(value[1])
+before = [(value['stand'], screen) for at, name, value, screen in events if name == 'Played' and not value['who'] and at < sets[bottle][0]][-1]
 
 
 # The story: how long, what is seen of the win from when to when, where the camera is, and what is said
 
 ALL, HERO, WAY, ALTARS, CARD, PROMPT = (-2.7, 0, 147.4), (82.5, 8.9, 64), (79.3, 27.4, 63), (25, 3.4, 53), (-1, -0.6, 84), (-1, -0.5, 36)
-FIRST, ROOM = 'the first room', 'the room of the fight'
-begins = sets[fight][0]
+FIRST, ROOM = 'the first room', 'the room of the bottle'
+begins = sets[bottle][0]
 deep = max(value['stand']['depth'] for at, name, value, _ in events if name == 'Played' and not value['who'] and at <= goals['amulet'])
-name_of = re.sub(r'^(an?|the) ', '', next(cause for who, (_, cause) in died.items() if who[0] == fight))
 SCENES = [
     dict(long=1.9, view=PROMPT, says=['One command.', 'Then you just watch.']),
     dict(long=2.6, at=0.01, view=FIRST, says=['This is NetHack.', '@ is the hero.']),
     dict(long=4.6, at=0.01, view=FIRST, says=[f'Fetch the Amulet, {deep} levels down,', 'and take it up to the gods.'], quest=True),
     dict(long=2.5, at=begins - 0.02, view=ROOM, says=['But there is only one life.', 'Die once, and it is over.']),
-    dict(long=2.0, at=begins - 0.02, view=ROOM, says=['So ascend copies the game', '8 times, while it runs.'], copies=True),
-    dict(long=2.0, at=begins - 0.02, view=ROOM, says=[f'8 copies fight the same {name_of}.', 'One dies.' if lost(fight) == 1 else f'{lost(fight)} die.'], copies=True),
-    dict(long=2.5, at=kept[fight][0] + 0.03, view=ROOM, says=['The best one goes on.', 'The others are thrown away.'], copies=True),
-    dict(long=1.2, at=kept[fight][0] + 0.03, to=1.0, fps=8, view=ALL, says=['Copies try for wishes, too.', 'The lucky one goes on.']),
-    dict(long=3.2, to=goals['gear'] - 0.1, fps=9, view=HERO, says=['Copies try for wishes, too.', 'The lucky one goes on.']),
+    dict(long=2.0, at=begins - 0.02, view=ROOM, says=['So ascend copies the game', f'{opened} times, while it runs.'], copies=True),
+    dict(long=2.8, at=begins - 0.02, view=ROOM, says=[f'{opened} copies open the same bottle.', 'One finds a djinni in it.'], copies=True),
+    dict(long=2.5, at=kept[bottle][0] + 0.03, view=ROOM, says=['That one gets a wish and goes on.', 'The others are thrown away.'], copies=True),
+    dict(long=1.2, at=kept[bottle][0] + 0.03, to=1.0, fps=8, view=ALL, says=['Every wish is won like that:', 'armor, weapons, magic.']),
+    dict(long=3.2, to=goals['gear'] - 0.1, fps=9, view=HERO, says=['Every wish is won like that:', 'armor, weapons, magic.']),
     dict(long=3.4, to=goals['amulet'], fps=12, view=WAY, says=['Again and again:', 'down for the Amulet,']),
     dict(long=2.4, to=sets[runs_[0]][0], fps=12, view=WAY, says=['and back up with it.', 'Copies race ahead.']),
 ]
 for i, n in enumerate(runs_):
     first, end = i == 0, i == len(runs_) - 1
-    says = [f'{sets[n][2]} copies run for the gods.' if first else f'{sets[n][2]} more try.', 'One gets there.' if end else f'{lost(n)} die.']
+    says = [f'{sets[n][2]} copies run for the gods.' if first else f'{sets[n][2]} more try.', f'{lost(n)} die. One gets there.' if end and lost(n) else 'One gets there.' if end else f'{lost(n)} die.']
     until = won if end else sets[runs_[i + 1]][0]
     SCENES.append(dict(long=max(1.6, (until - sets[n][0]) * 1.05), to=until, fps=12, view=ALTARS, says=says))
 SCENES += [
@@ -219,7 +226,7 @@ classes = {}
 
 
 def cls(colour):
-    return classes.setdefault(colour, 'c' + 'abcdefghijklmnopqrstuvwxyz'[len(classes) // 26 % 26] * (len(classes) >= 26) + 'abcdefghijklmnopqrstuvwxyz'[len(classes) % 26])
+    return classes.setdefault(colour, f'c{len(classes)}')
 
 
 def coarse(colour):
@@ -331,58 +338,70 @@ for y in range(ROWS):
 
 # The copies' small games
 
+def picture_of(name, x, y, size):
+    """One of ascend's own, in the middle of a place: its colours, a letter for each, and then its dots."""
+    colours, rows = open(os.path.join(HERE, f'../crates/ascend/src/watch/art/{name}.txt'), encoding='utf-8').read().split('\n\n')
+    inks, rows = {line[0]: line.split()[1] for line in colours.split('\n')}, rows.split()
+    x, y = x - len(rows[0]) * size / 2, y - len(rows) * size / 2
+    paths = defaultdict(str)
+    for i, line in enumerate(rows):
+        for same in re.finditer(r'([^.])\1*', line):
+            paths[same[1]] += f'M{num(x + same.start() * size)} {num(y + i * size)}h{num(len(same[0]) * size)}v{num(size)}h-{num(len(same[0]) * size)}z'
+    return ''.join(f'<path fill="#{inks[ink]}" d="{path}"/>' for ink, path in paths.items())
+
+
 def games():
     out = []
     size = 17 / CW  # of a small game's letters against the terminal's
     big = AREA / (NEAR * CW) / size
-    begin = next(scene['begins'] for scene in SCENES if scene.get('copies'))
-    fought = begin + 2.0
-    chosen, back = fought + 2.0, fought + 3.35
-    done = fought + 4.5
+    begin, opens, chosen = (scene['begins'] for scene in SCENES if scene.get('copies'))
+    back, done = chosen + 1.35, chosen + 2.5
     home = ((CORNER[0] + off[0] - room[0]) * AREA / NEAR, (CORNER[1] + off[1] - room[1]) * AREA / NEAR / CW * CH)
     margin = ((CARD_W - SMALL[0] * 17) / 2, 30)
     whole = f'translate({num(home[0] - margin[0] * big)}px,{num(home[1] - margin[1] * big)}px) scale({big:.4f})'
     middle = f'translate({num((AREA - CARD_W * 1.4) / 2)}px,{num((VIEW - CARD_H * 1.4) / 2)}px) scale(1.4)'
+    # As many beside each other as make them the largest.
     gap = 8
-    left, top = (AREA - 4 * CARD_W - 3 * gap) / 2, (VIEW - 2 * CARD_H - gap) / 2
-    out.append(f'<g {shown(begin, done, 0.1)}><path d="M0 0h{AREA}v{VIEW}H0z" fill="#{GROUND}"/>')
+    fits = lambda across: min((AREA - 4) / (across * (CARD_W + gap)), (VIEW - 4) / (math.ceil(opened / across) * (CARD_H + gap)))
+    across = max(range(1, opened + 1), key=fits)
+    k, down = fits(across), math.ceil(opened / across)
     stand, screen = before
     at = (stand['at'][1], stand['at'][0])
-    for n in [n for n in range(8) if n != best] + [best]:
-        x, y = left + n % 4 * (CARD_W + gap), top + n // 4 * (CARD_H + gap)
-        place = f'translate({num(x)}px,{num(y)}px) scale(1)'
-        deal, tells = begin + 0.75 + n * 0.07, fought + 0.3 + n * 0.1
+    within = [(r, c) for r in range(CORNER[1], CORNER[1] + SMALL[1]) for c in range(CORNER[0], CORNER[0] + SMALL[0]) if (r, c) != at]
+    game = ''.join(f'<tspan x="{num((c - CORNER[0]) * CW)}" y="{num((r - CORNER[1]) * CH + UP)}" fill="#{screen[r][c][1]}">{html.escape(screen[r][c][0])}</tspan>'
+                   for r, c in within if screen[r][c][0] != ' ')
+    hx, hy = (at[1] - CORNER[0]) * CW, (at[0] - CORNER[1]) * CH
+    hero_on = lambda ink, more='': f'<path d="M{num(hx)} {num(hy)}h{CW}v{CH}h-{CW}z" fill="#{ink}" {more}/>'
+    out.append(f'<g {shown(begin, done, 0.1)}><path d="M0 0h{AREA}v{VIEW}H0z" fill="#{GROUND}"/>')
+    out.append(f'<defs><g id="game" transform="translate({num(margin[0])} {margin[1]}) scale({size:.4f})"><text>{game}</text></g><g id="bottle">{picture_of("bottle-8", CARD_W / 2, 136, 11)}</g></defs>')
+    for n in [n for n in range(opened) if n != best] + [best]:
+        row, col = divmod(n, across)
+        inrow = across if row < down - 1 else opened - across * (down - 1)
+        x = AREA / 2 + ((col - inrow / 2) * (CARD_W + gap) + gap / 2) * k
+        y = VIEW / 2 + ((row - down / 2) * (CARD_H + gap) + gap / 2) * k
+        place = f'translate({num(x)}px,{num(y)}px) scale({k:.4f})'
+        deal, tells = begin + 0.7 + n * 0.9 / opened, opens + (1.7 if n == best else 0.5 + (n * 7 % opened) * 0.9 / opened)
         way = [(0, whole), (begin + 0.1, whole), (begin + 0.6, middle), (deal, middle), (deal + 0.4, place)]
         if n == best:
             way += [(back, place), (back + 0.45, middle), (back + 0.6, middle), (back + 1.05, whole)]
         out.append(f'<g {move(way, "transform", "cubic-bezier(.4,0,.2,1)")}><path d="M0 0h{CARD_W}v{CARD_H}H0z" fill="#{GROUND}"/>')
-        dead = (fight, n) in died
-        for ink, more in ((DEAD, move([(0, 0), (tells, 0), (tells + 0.1, 1)])), (LIVE, move([(0, 1), (tells, 1), (tells + 0.1, 0)]))) if dead else (
-                (GAME, move([(0, 0), (chosen, 0), (chosen + 0.15, 1)])), (LIVE, move([(0, 1), (chosen, 1), (chosen + 0.15, 0)]))) if n == best else ((LIVE, ''),):
+        turns = [(LIVE, move([(0, 1), (tells, 1), (tells + 0.15, 0)])), (GAME, move([(0, 0), (tells, 0), (tells + 0.15, 1)]))] if n == best else [(LIVE, '')]
+        for ink, more in turns:
             title = f'copy {n + 1}'
             out.append(f'<g {more}><path d="M20 12H9V{CARD_H - 8}H{CARD_W - 9}V12H{34 + len(title) * 14.4:.0f}" stroke="#{ink}" stroke-width="2.4" fill="none"/>'
                        f'<text x="27" y="20" font-size="24" fill="#{ink}">{title}</text></g>')
-        out.append(f'<g {move([(0, 1), (tells, 1), (tells + 0.2, 0.3)])}>' if dead else '<g>')
-        then, now = tries[n]
-        within = [(r, c) for r in range(CORNER[1], CORNER[1] + SMALL[1]) for c in range(CORNER[0], CORNER[0] + SMALL[0])]
-        changed = [p for p in within if screen[p[0]][p[1]] != now[p[0]][p[1]] and p != at]
-        put = lambda points, of: ''.join(
-            f'<tspan x="{num((c - CORNER[0]) * CW)}" y="{num((r - CORNER[1]) * CH + UP)}" fill="#{of[r][c][1]}">{html.escape(of[r][c][0])}</tspan>' for r, c in points if of[r][c][0] != ' ')
-        out.append(f'<g transform="translate({num(margin[0])} {margin[1]}) scale({size:.4f})"><text>{put([p for p in within if p not in changed and p != at], screen)}</text>')
-        if changed:
-            out.append(f'<text {move([(0, 1), (tells, 1), (tells + 0.05, 0)])}>{put(changed, screen)}</text><text {move([(0, 0), (tells, 0), (tells + 0.05, 1)])}>{put(changed, now)}</text>')
-        hx, hy = (at[1] - CORNER[0]) * CW, (at[0] - CORNER[1]) * CH
-        out.append(f'<path d="M{num(hx)} {num(hy)}h{CW}v{CH}h-{CW}z" fill="#{LIVE}"/>')
+        # Its game, then the bottle over that, and what was in it.
+        gone = [(0, 1), (opens, 1), (opens + 0.15, 0)] + [(back, 0), (back + 0.3, 1)] * (n == best)
+        out.append(f'<g {move(gone)}><use href="#game"/><g transform="translate({num(margin[0])} {margin[1]}) scale({size:.4f})">{hero_on(GAME if n == best else LIVE)}'
+                   + (hero_on(LIVE, move([(0, 1), (opens, 1), (opens + 0.15, 0)])) if n == best else '')
+                   + f'<text class="B" x="{num(hx)}" y="{num(hy + UP)}" fill="#{GROUND}">@</text></g></g>')
+        out.append(f'<use href="#bottle" {shown(opens, tells + 0.15 if n == best else done, 0.15)}/>')
         if n == best:
-            out.append(f'<path d="M{num(hx)} {num(hy)}h{CW}v{CH}h-{CW}z" fill="#{GAME}" {move([(0, 0), (chosen, 0), (chosen + 0.15, 1)])}/>')
-        out.append(f'<text class="B" x="{num(hx)}" y="{num(hy + UP)}" fill="#{GROUND}">@</text></g>')
-        for hp, a, b in ((stand['hp'], 0, tells + 0.1), (0 if dead else then['hp'], tells, LONG)):
-            out.append(f'<g {shown(a, b, 0.1)}><text class="B" x="20" y="{CARD_H - 20}" font-size="27" fill="#{DEAD if hp <= stand["hp_max"] / 3 else TEXT}">health {hp}</text></g>')
-        out.append('</g>')
-        if dead:
-            out.append(f'<path d="M{CARD_W / 2 - 48} 82l96 96m0 -96l-96 96" stroke="#{DEAD}" stroke-width="17" {move([(0, 0), (tells, 0), (tells + 0.12, 1)])}/>')
+            out.append(f'<g {shown(tells, back + 0.3, 0.15)}>{picture_of("bottle-12", CARD_W / 2, 136, 8.6)}</g>')
+        text, ink = ('a wish!', GAME) if n == best else ('no wish' if n in tries[bottle] else '', SOFT)
+        out.append(f'<text class="B" x="{CARD_W / 2}" y="{CARD_H - 20}" text-anchor="middle" font-size="29" fill="#{ink}" {shown(tells, back + 0.3 if n == best else done, 0.1)}>{text}</text>')
         if n != best:
-            out.append(f'<path d="M0 0h{CARD_W}v{CARD_H}H0z" fill="#{GROUND}" {move([(0, 0), (chosen, 0), (chosen + 0.35, 0.72), (back, 0.72), (back + 0.3, 1)])}/>')
+            out.append(f'<path d="M0 0h{CARD_W}v{CARD_H}H0z" fill="#{GROUND}" {move([(0, 0), (tells, 0), (tells + 0.3, 0.45), (chosen, 0.45), (chosen + 0.35, 0.8), (back, 0.8), (back + 0.3, 1)])}/>')
         out.append('</g>')
     return ''.join(out) + '</g>'
 
@@ -415,9 +434,8 @@ def quest():
     out += dots([(x0, level(0)), (x0, level(9)), (430, level(9)), (430, level(24)), (515, level(24)), (515, bottom), (x1 - 34, bottom)], 11, GAME, down, 1.3, 7)
     out += dots([(x1 + 34, bottom), (765, bottom), (765, level(18)), (820, level(18)), (820, level(0)), (x2, level(0)), (x2, 78)], 11, TEXT, up, 1.2, 7)
     out += f'<path d="M{x2} 34l17 30h-34z" fill="#{TEXT}" {move([(0, 0), (up + 1.2, 0), (up + 1.3, 1)])}/>'
-    out += (f'<g transform="translate({x1} {num(bottom)})" stroke-linejoin="miter"><circle r="40" fill="#{DEAD}" opacity=".22"/><path d="M-20-30v12h10v10h20v-10h10v-12" stroke="#{GAME}" stroke-width="7" fill="none"/>'
-            f'<path d="M-14-8h28v28h-28z" fill="#{GAME}"/><path d="M-7-1h14v14h-14z" fill="#{DEAD}"/></g>')
-    out += letters(x1, bottom - 52, 'the Amulet', 32, GAME)
+    out += f'<circle cx="{x1}" cy="{num(bottom)}" r="46" fill="#{DEAD}" opacity=".22"/>' + picture_of('amulet-8', x1, bottom, 5)
+    out += letters(x1, bottom - 56, 'the Amulet', 32, GAME)
     out += f'<path d="M{x0 - 15} {level(0) - 57}h30v56h-30z" fill="#{GAME}"/>' + letters(x0, level(0) - 17, '@', 46, GROUND)
     return out + '</g>'
 
