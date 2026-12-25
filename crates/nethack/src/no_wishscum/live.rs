@@ -166,7 +166,10 @@ impl State {
     /// Whether Medusa's level lies above.
     pub fn past_medusa(&self) -> bool {
         let above = (WAITS..self.hero.place.level).map(|l| Place::new(Branch::Doom, l));
-        self.in_branch(Branch::Doom) && above.filter_map(|p| self.dungeon.level(p)).any(|l| l.isles())
+        // One that fell past her never saw her level, but the Castle and all of Gehennom are below it.
+        self.at_castle()
+            || self.in_gehennom()
+            || self.in_branch(Branch::Doom) && above.filter_map(|p| self.dungeon.level(p)).any(|l| l.isles())
     }
 
     /// Whether it is fit for the Castle and holds what opens it. It waits above Medusa's till then, but not for long for that: soldiers
@@ -361,6 +364,11 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if g.state.hero.skills.iter().any(|k| k.ripe) && g.state.view.prompt.is_none() {
         enhance(g).await?;
     }
+    // The first wish comes before any fight at the chest.
+    let first = !g.state.found.wished && !g.state.view.engulfed && g.state.view.prompt.is_none();
+    if first && wand::wish(g).await? {
+        return Ok(());
+    }
     if loot::beg(g).await? || loot::thin(g).await? {
         return Ok(());
     }
@@ -408,7 +416,12 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             fought => fought,
         };
     }
-    if wand::wish(g).await? || past::on(g).await? || castle::storm(g).await? {
+    if shape::forge(g).await?
+        || shape::grow(g).await?
+        || wand::wish(g).await?
+        || past::on(g).await?
+        || castle::storm(g).await?
+    {
         return Ok(());
     }
     // It finds nothing with its eyes shut and knows nobody in a dream, and in another body it opens no door and wears nothing.
