@@ -110,6 +110,9 @@ pub struct Notes {
     /// The turn it last left a fight by the stairs with nobody killed.
     #[serde(default)]
     pub fled: i64,
+    /// How often it did so, less those it killed since.
+    #[serde(default)]
+    pub flights: u8,
     /// How many turns the ground about each square was searched in vain, in the game and its copies.
     #[serde(skip)]
     pub searched: Vec<u8>,

@@ -119,8 +119,11 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     if turns == 0 && killed == 0 {
         return Ok(false);
     }
+    let flights = g.state.found.flights;
     if killed == 0 && g.state.hero.place != from.hero.place {
-        g.state.found.fled = g.state.hero.turn;
+        (g.state.found.fled, g.state.found.flights) = (g.state.hero.turn, flights.saturating_add(1));
+    } else {
+        g.state.found.flights = flights.saturating_sub(killed as u8);
     }
     tracing::info!(worth, turns, killed, copy, hp = g.state.hero.hp, foes = %g.state.about(), "a brawl");
     tracing::debug!(?log, held = ?g.state.pack.wielded().map(|w| w.name.clone()), said = ?g.state.view.messages, "blows");
