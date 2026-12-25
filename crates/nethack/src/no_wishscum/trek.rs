@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::live::shifted;
-use super::{brawl, flee, loot, shape};
+use super::{brawl, flee, ink, loot, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Place, Square};
@@ -106,12 +106,19 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
             ashore(g).await?;
         }
         let left = ways(&g.state, aim).first().map(|w| far(&g.state, *w));
-        tracing::info!(?aim, ?went, at = ?g.state.hero.at, ?left, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a crossing");
+        tracing::info!(?aim, ?went, calm = g.state.calm(), at = ?g.state.hero.at, ?left, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a crossing");
         tracing::debug!(view = %g.state.view.text, "after a crossing");
+        // Copies that all stay where they are found no way either, though none says so: a Rogue stood by a river of lava for 90 s.
+        let unmoved = from == (g.state.hero.place, g.state.hero.at) && stood > 0;
+        let went = match went {
+            Ok(_) if unmoved && left.is_none_or(|n| n >= UNSEEN) => Err(Stop::NoWay("a way on".to_owned()).into()),
+            went => went,
+        };
         match went {
             Ok(_) => {}
             // A Knight in plate mail stood before the one gap for 365 crossings.
             Err(Halt::Stopped(Stop::NoWay(_))) if pinched(&g.state) && loot::slim(g).await? => {}
+            Err(Halt::Stopped(Stop::NoWay(_))) if hop(g, aim).await? => {}
             // A river of lava parts many a maze. The stairs up from the level below end on its other side, or a fall there does.
             Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && round(g, aim).await? => {
                 return Err(Stop::Alone.into());
@@ -342,7 +349,10 @@ pub async fn explore(g: &mut Game, found: impl Fn(&State) -> bool) -> Result<boo
         if found(s) || !shown || s.hero.place != place || dry > 1 || s.hero.below(50) || s.hero.is(Conditions::ASTRAY) {
             break;
         }
-        if s.view.engulfed || s.foes_in(1).any(|m| !s.spare(m)) {
+        // In a body with HP to spare it goes on whatever comes along: no blow hurts a shade, and a Samurai fought one for 90 s.
+        let beside = s.foes_in(1).filter(|m| !s.spare(m)).count();
+        let goes = s.presses_on() && beside < 3;
+        if s.view.engulfed || beside > 0 && !goes {
             match brawl::out(g).await {
                 Err(Halt::Stopped(_)) => break,
                 fought => fought?,
@@ -350,11 +360,12 @@ pub async fn explore(g: &mut Game, found: impl Fn(&State) -> bool) -> Result<boo
             continue;
         }
         let (at, turn) = (s.hero.at, s.hero.turn);
-        g.play(Request::Explore {
-            count: 30,
-            near: Some(if g.state.hero.form.is_some() { 1 } else { 3 }),
-        })
-        .await?;
+        let (count, near) = match (beside, s.hero.form) {
+            (0, Some(_)) => (30, Some(1)),
+            (0, None) => (30, Some(3)),
+            _ => (6, None),
+        };
+        g.play(Request::Explore { count, near }).await?;
         dry = if (at, turn) == (g.state.hero.at, g.state.hero.turn) {
             dry + 1
         } else {
@@ -417,6 +428,9 @@ async fn rest(g: &mut Game, barred: bool) -> Result<(), Halt> {
     if climb(g).await? || shape::shift(g).await? {
         return Ok(());
     }
+    if g.state.in_gehennom() && !g.state.pressed(2) && !g.state.may_be_swamp() {
+        ink::purge(g).await?;
+    }
     // What a xorn's body had no room for goes on again.
     while !g.state.met(2) && loot::dress(g).await? {}
     // Stressed, it climbs no stairs, and a lich is not strong.
@@ -424,7 +438,9 @@ async fn rest(g: &mut Game, barred: bool) -> Result<(), Halt> {
     // A lich's HP come back one a turn.
     let quick = g.state.hero.form == Some(Form::Lich);
     let (low, whole) = if quick { (85, 95) } else { (60, 85) };
-    if g.state.hero.below(low) && !g.state.pressed(3) {
+    // Whoever rests on Juiblex's level wakes in him: a Samurai did so nine times.
+    let flees = g.state.may_be_swamp() && digs(&g.state);
+    if g.state.hero.below(low) && !g.state.pressed(3) && !flees {
         match mend(g, whole).await {
             Err(Halt::Stopped(_)) => {}
             done => done?,
@@ -446,7 +462,11 @@ fn digs(s: &State) -> bool {
         .all()
         .any(|i| s.digs_with(i) || i.kind == Kind::WAN_DIGGING && i.spe > 0);
     let hands = s.hero.form.is_none_or(Form::hands);
-    hands && tool && s.level().is_some_and(Level::digs_down)
+    // A hole that is there already wants no tool: a Knight with none stood 80 s in Baalzebub's lair, a trap door 7 squares off.
+    let hole = |t: &Trap| {
+        matches!(t.kind, TrapKind::Hole | TrapKind::TrapDoor) && t.at.around().any(|(_, q)| far(s, q) < UNSEEN)
+    };
+    hands && (tool && s.level().is_some_and(Level::digs_down) || s.level().is_some_and(|l| l.traps.iter().any(hole)))
 }
 
 /// The squares that lead on, by what was seen or by the maps of the levels that always look alike.
@@ -562,11 +582,15 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
         let adrift =
             aim == Aim::Down && g.state.hero.is(Conditions::LEVITATING) && !t.before.hero.is(Conditions::LEVITATING);
         let left = if adrift { left + UNSEEN } else { left };
-        t.mark(g, 2 * left + CROWD * crowd + gone).await?;
+        // Water blanks its scrolls, those of charging too, and a shock may burst the wand that gives it its bodies.
+        let washed = g.state.blanks().saturating_sub(t.before.blanks()).min(20);
+        let bursts = t.before.pack.holds(Kind::WAN_POLYMORPH) && !g.state.pack.holds(Kind::WAN_POLYMORPH);
+        let lost = 3 * washed + if bursts { 100 } else { 0 };
+        t.mark(g, 2 * left + CROWD * crowd + gone + lost).await?;
         if climb(g).await? || g.state.hero.below(50) && shape::shift(g).await? || care(g, LOW).await? {
             continue;
         }
-        if t.index % 4 == 2 && g.state.hero.below(45) && stays(quaff(g, t.index / 4 + moves).await)? {
+        if t.index % 4 == 2 && g.state.hero.below(30) && stays(quaff(g, t.index / 4 + moves).await)? {
             continue;
         }
         // One in four beats what stands beside it while it is hale, and another zaps what it knows not at a crowd.

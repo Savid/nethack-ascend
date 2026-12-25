@@ -11,7 +11,7 @@ use crate::text::Conditions;
 /// What a scroll that it writes takes at the most (`write.c` `cost`).
 fn costs(kind: Kind) -> u8 {
     match kind {
-        Kind::SCR_MAGIC_MAPPING | Kind::SCR_GOLD_DETECTION => 8,
+        Kind::SCR_MAGIC_MAPPING | Kind::SCR_GOLD_DETECTION | Kind::SCR_FIRE => 8,
         Kind::SCR_CONFUSE_MONSTER => 12,
         Kind::SCR_CHARGING | Kind::SCR_REMOVE_CURSE => 16,
         Kind::SCR_TELEPORTATION => 20,
