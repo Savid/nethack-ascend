@@ -455,7 +455,7 @@ fn reads(s: &State, i: &Item) -> Option<Refusal> {
             // the Bell threw herself out of the Valley 9 times.
             let quest = s.in_branch(Branch::Quest) && s.hero.place.level > 1;
             let better = s.hurt() && !(s.ruleset.finds_gear && s.in_gehennom())
-                || s.ruleset.finds_gear && (s.strands() || quest);
+                || s.ruleset.finds_gear && (s.strands() || quest || s.found.dares);
             (!steered && !better).then_some(Refusal::JumpsUncontrolled)
         }
         K::SPE_BOOK_OF_THE_DEAD if !vibrates(s) => Some(Refusal::RelicEarly(i.name.clone())),
@@ -555,7 +555,7 @@ fn digs_down(s: &State) -> Option<Refusal> {
 fn applies(s: &State, i: &Item, aim: Option<Aim>) -> Option<Refusal> {
     match i.kind {
         k if k.class() == Class::Wand => Some(Refusal::BreaksWand(i.name.clone())),
-        k if k.digs() && aim == Some(Aim::Down) => digs_down(s),
+        k if k.picks() && aim == Some(Aim::Down) => digs_down(s),
         // Each burns down, or loses a charge, before the square.
         K::BELL_OF_OPENING | K::CANDELABRUM_OF_INVOCATION if !vibrates(s) && !i.lit => {
             Some(Refusal::RelicEarly(i.name.clone()))

@@ -171,7 +171,7 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     held.extend(s.view.monsters.iter().map(|m| m.at).filter(|m| *m != to));
     held.extend(s.boulders());
     let round = route(level, at, to, &Way { avoid: &held, ..cross });
-    let pick = letter(s, |i| i.kind.digs());
+    let pick = s.pick();
     // Out of a pocket by the pick, unless the hero has yet to float over what shuts it.
     let sinks = idle < 2 && !s.hero.floats() && s.pack.ring(Kind::RIN_LEVITATION);
     let digs = || {
@@ -215,7 +215,10 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
         );
     // Off the ground it has no hold to push or kick.
     let loose = s.hero.floats() && (boulder || locked);
-    if (rock || loose || idle > 1 && boulder)
+    // A way that another line had there may have been one that something dug. A Caveman at the Castle searched before a wall for 4,000 turns.
+    let hidden = !cross.phases && matches!(level.terrain(next), Terrain::SecretDoor | Terrain::SecretCorridor);
+    let digs = s.ruleset.finds_gear && (!level.undiggable(next) || cross.mazes && level.castle_maze(next));
+    if (rock || loose || idle > 1 && boulder || hidden && digs)
         && let Some(pick) = pick
     {
         return g.keys(format!(r"a{pick}{}\e", dir.key())).await;
@@ -226,7 +229,7 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     if locked {
         return g.play(walk_keys(format!(r"\x04{}", dir.key()))).await;
     }
-    if !cross.phases && matches!(level.terrain(next), Terrain::SecretDoor | Terrain::SecretCorridor) {
+    if hidden {
         return g.play(Request::search(5)).await;
     }
     // Straight on only: a blow in place of a step then leaves the hero short of the way, not off it.
