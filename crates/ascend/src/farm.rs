@@ -53,23 +53,32 @@ struct Past {
     of: Option<(Id, u64)>,
     /// What it played, of a copy alone.
     played: Vec<(String, Answer)>,
+    /// Whether somebody plays it now.
+    playing: bool,
     /// Itself as it came to each level, and how much it had played then. NetHack rolls fresh dice there, so a game that is to play
     /// only a part of what the copy did cannot come there by the same keys.
     came: Vec<(usize, Session)>,
 }
 
 impl Past {
-    /// How many of `steps` a copy played that played the first `len` of what this one did, and nothing else. A step that was refused
-    /// played nothing, and a replay leaves it out.
+    /// How many of `steps` a copy played that played the first `len` of what this one did, and nothing else, and saw what they expect. A step
+    /// that was refused played nothing, and a replay leaves it out. Of two copies that took the same stairs each came out elsewhere, and the
+    /// game went on as the one that was not chosen.
     fn plays(&self, len: usize, steps: &[Step]) -> Option<usize> {
         let played = self.played[..len].iter().filter(|(_, answer)| !answer.refused());
-        let requests = played.map(|(request, _)| request);
-        let same = requests.clone().count();
-        (same > 0 && same <= steps.len() && requests.eq(steps[..same].iter().map(|s| &s.request))).then_some(same)
+        let same = played.clone().count();
+        let fits = |(step, (request, answer)): (&Step, &(String, Answer))| {
+            step.request == *request && step.expect.is_none_or(|expect| answer.seen == expect)
+        };
+        (same > 0 && same <= steps.len() && steps[..same].iter().zip(played).all(fits)).then_some(same)
     }
 
-    /// The most of `steps` that it played, itself or as it came to a level: how many, and which of those it was.
+    /// The most of `steps` that it played, itself or as it came to a level: how many, and which of those it was. None while it is
+    /// at a step: a set of copies ends without waiting for all, and such a one plays on by a step that nobody asks for.
     fn best(&self, steps: &[Step]) -> Option<(usize, Option<usize>)> {
+        if self.playing {
+            return None;
+        }
         let whole = self.plays(self.played.len(), steps).map(|same| (same, None));
         let came = self.came.iter().enumerate();
         let came = came.filter_map(|(i, (len, _))| Some((self.plays(*len, steps)?, Some(i))));
@@ -132,7 +141,7 @@ const STANDS: Duration = Duration::from_millis(50);
 fn step(session: &mut Session, step: &Step) -> (Answer, bool) {
     let answer = session.call(&step.request);
     let on = match step.expect {
-        Some(expect) => answer.goes_on() && session.seen() == expect,
+        Some(expect) => answer.goes_on() && answer.seen == expect,
         None => answer.code == 0,
     };
     (answer, on)
@@ -243,20 +252,23 @@ impl Farm {
         let best = copies
             .filter_map(|copy| {
                 let past = held(&copy.past);
-                let (same, came) = (past.of.as_ref() == Some(&now)).then(|| past.best(steps))??;
-                Some((same, came, copy))
+                let best = (past.of.as_ref() == Some(&now)).then(|| past.best(steps))?;
+                best.map(|(same, _)| (same, copy))
             })
-            .max_by_key(|(same, ..)| *same);
-        let (same, came, copy) = best?;
-        // One that is still played is somebody else's.
-        let mut game = copy.game.try_lock().ok()?;
-        let mut past = held(&copy.past);
+            .max_by_key(|(same, _)| *same);
+        let (same, copy) = best?;
+        let (game, past, who) = (copy.game.clone(), copy.past.clone(), copy.who);
+        // Whoever plays it may look into the others.
+        drop(vms);
+        let (mut game, mut past) = (held(&game), held(&past));
+        // It may have played on just before it was held.
+        let (_, came) = past.best(steps).filter(|(now, _)| *now == same)?;
         let session = match came {
             Some(i) => past.came.swap_remove(i).1,
             None => game.take()?,
         };
         let played = past.played.iter().map(|(_, a)| a).filter(|a| !a.refused());
-        Some((session, played.take(same).cloned().collect(), copy.who))
+        Some((session, played.take(same).cloned().collect(), who))
     }
 
     /// Works on a thread that may wait.
@@ -474,7 +486,9 @@ impl Vms for Farm {
         };
         let (farm, id) = (self.clone(), vm.to_owned());
         let played = self.within(vm, move |session| {
+            held(&past).playing = true;
             let played = farm.play(&id, &past, session, steps);
+            held(&past).playing = false;
             if held(&past).of.is_none() {
                 match played.last() {
                     Some(last) if last.code == ExitCode::Over as i32 => {
@@ -526,7 +540,18 @@ impl Vms for Farm {
 
 #[cfg(test)]
 mod tests {
+    use nethack::machine::Seen;
+
     use super::*;
+
+    fn at(x: i16) -> Seen {
+        Seen {
+            turn: 1,
+            hp: 9,
+            x,
+            y: 2,
+        }
+    }
 
     /// A copy stands in for its source only as far as it played what that is asked for. A step that was refused does not count.
     #[test]
@@ -536,8 +561,9 @@ mod tests {
             out: Vec::new(),
             rows: Vec::new(),
             end: None,
+            seen: at(5),
         };
-        let past = Past {
+        let mut past = Past {
             played: vec![
                 ("a".to_owned(), answer(0)),
                 ("no".to_owned(), answer(ExitCode::Usage as i32)),
@@ -545,15 +571,42 @@ mod tests {
             ],
             ..Past::default()
         };
-        let asked = |steps: &[&str]| {
+        let asked = |past: &Past, steps: &[&str]| {
             let step = |s: &&str| Step {
                 request: (*s).to_owned(),
                 expect: None,
             };
             past.best(&steps.iter().map(step).collect::<Vec<_>>())
         };
-        assert_eq!(asked(&["a", "b", "c"]), Some((2, None)));
-        assert_eq!(asked(&["a", "c"]), None);
-        assert_eq!(asked(&["a"]), None);
+        assert_eq!(asked(&past, &["a", "b", "c"]), Some((2, None)));
+        assert_eq!(asked(&past, &["a", "c"]), None);
+        assert_eq!(asked(&past, &["a"]), None);
+        // Nor does one that is played at the time.
+        past.playing = true;
+        assert_eq!(asked(&past, &["a", "b", "c"]), None);
+    }
+
+    /// Of two copies that played the same, each of which came out elsewhere, the game goes on as the one that was chosen.
+    #[test]
+    fn the_chosen_one_of_two_stands_in() {
+        let came = |x| Past {
+            played: vec![(
+                "<".to_owned(),
+                Answer {
+                    code: 0,
+                    out: Vec::new(),
+                    rows: Vec::new(),
+                    end: None,
+                    seen: at(x),
+                },
+            )],
+            ..Past::default()
+        };
+        let chosen = [Step {
+            request: "<".to_owned(),
+            expect: Some(at(5)),
+        }];
+        let fit = [6, 5, 6].map(|x| came(x).best(&chosen));
+        assert_eq!(fit, [None, Some((1, None)), None]);
     }
 }
