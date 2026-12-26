@@ -409,7 +409,10 @@ async fn vary(g: &mut Game) -> Result<(), Halt> {
     g.state.course = Course::begun(&g.state, g.clock.now(), 0);
     g.state.course.nth = owed.div_ceil(4);
     let handless = g.state.hero.form.is_some_and(|f| !f.hands());
-    if g.state.ruleset.finds_gear && (handless || g.state.pressed(3)) && g.state.slips_on().is_none() {
+    // After the ritual there is no turn to lose: on the stairs below Orcus one kicked at the air four times more in each life, and 400 of those
+    // were over before its first move.
+    let hurried = handless || g.state.pressed(3) || g.state.invoked() && g.state.in_gehennom();
+    if g.state.ruleset.finds_gear && hurried && g.state.slips_on().is_none() {
         g.state.course.dice = owed.div_ceil(4);
         // Not every fight gives its copies those: a worm died the same death 21 times, and an Archeologist with the Bell 17 times, in the
         // very same turns. A move or two has others for the game itself.

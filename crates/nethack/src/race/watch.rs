@@ -288,7 +288,9 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         after.found.means = Some(before.means());
     }
     let poor = seeks && after.found.means.is_some_and(|had| after.means() < had.min(least));
-    let beset = after.ruleset.finds_gear && below && !after.pack.relics().amulet || poor;
+    // Nor on the stairs beside a lord of demons, or among three: a third of the lives of one trial began so, and ended in their first turns.
+    let mobbed = seeks && after.pack.relics().amulet && (climb::hunted(after) || after.foes_in(2).count() > 2);
+    let beset = after.ruleset.finds_gear && below && !after.pack.relics().amulet || poor || mobbed;
     // To fill its wand took one 25 seconds at the start of each life, till a save had it full.
     let charges = |s: &State| s.pack.charges(Kind::WAN_POLYMORPH);
     let filled = seeks && before.fills() > after.fills() && charges(after) > charges(before);
