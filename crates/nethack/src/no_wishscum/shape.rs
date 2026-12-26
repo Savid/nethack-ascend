@@ -112,12 +112,14 @@ impl State {
     /// be the way out.
     fn keeps_last(&self) -> bool {
         let bound = self.reached.contains(&Goal::Bell) && !self.in_branch(Branch::Quest) || self.in_gehennom();
-        bound
-            && (self.chooses() || self.pile() > 1)
-            && !self.charges()
-            && !self.pack.relics().candelabrum
-            && !self.invoked()
-            && self.pack.charges(Kind::WAN_POLYMORPH) == 1
+        let relics = self.pack.relics();
+        // With the Candelabrum it is for the scroll that takes the Wizard's curse off a relic.
+        let needs = if relics.candelabrum {
+            self.pile() > 0 && (!relics.book || self.hexed())
+        } else {
+            self.chooses() || self.pile() > 1
+        };
+        bound && needs && !self.charges() && !self.invoked() && self.pack.charges(Kind::WAN_POLYMORPH) == 1
     }
 
     /// Whether it goes on down through Gehennom whoever stands about it, in a body with HP to spare. For each that one of them killed
@@ -451,7 +453,8 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let hands = s.hero.form.is_none_or(Form::hands);
     // Where lava parts it from the only stairs it is wings or nothing: an Archeologist kept his last charge for Vlad, and stood before a
     // river of it for six minutes.
-    let kept = s.keeps_last() && !matches!(form, Form::Vampire | Form::Tengu);
+    let wakes = form == Form::Flayer && s.pack.relics().candelabrum;
+    let kept = s.keeps_last() && !matches!(form, Form::Vampire | Form::Tengu) && !wakes;
     if bound || !hands || s.shifter().or_else(|| s.strains()).is_none() || !ill && kept {
         return Ok(false);
     }
