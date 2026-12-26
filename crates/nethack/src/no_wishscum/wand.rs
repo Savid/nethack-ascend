@@ -1,0 +1,75 @@
+//! What the Castle's wand is for: another body to go on in, by a wand and a ring. It is good for one wish, one more once it is charged and one
+//! that is wrested.
+
+use super::{ink, jump, loot, shape};
+use crate::data::Kind;
+use crate::moves::{mend, steady};
+use crate::play::{Game, Halt};
+use crate::text::{Conditions, Hunger};
+
+/// Uses the wand, once it is held, for what is most wanted. Says whether there was anything to do.
+pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
+    let Some(wand) = g.state.granter().and_then(|i| i.letter).filter(|_| g.state.grants()) else {
+        return Ok(false);
+    };
+    if !g.state.pressed(3) {
+        mend(g, 60).await?;
+    }
+    // A marker that was found may be dry, so it writes before it counts on it.
+    if !g.state.found.wished && g.state.charger().is_none() {
+        ink::write(g, Kind::SCR_CHARGING).await?;
+    }
+    // What it writes for the way up it need not wish for.
+    if g.state.found.charged && g.state.shifter().is_some() && jump::write(g).await? {
+        return Ok(true);
+    }
+    if g.state.recharges() {
+        if g.state.hero.is(Conditions::ASTRAY) {
+            return Ok(false);
+        }
+        shape::charge(g, wand).await?;
+        g.state.found.charged = true;
+    }
+    // The game itself asks for the one wish: no copy sees what comes of it.
+    g.state.found.wished = true;
+    g.keys(format!("z{wand}")).await?;
+    if g.state.view.messages.iter().any(|m| m.contains("othing happens")) {
+        wrest(g, wand).await?;
+    }
+    tracing::info!(said = ?g.state.view.messages, asked = ?g.state.view.prompt, "a zap of the wand");
+    steady(g).await?;
+    Ok(true)
+}
+
+/// Wrests the last wish from a wand with no charge left, which a zap does 1 time in 121 (`zap.c` `zappable`). The game itself zaps
+/// on for it, a turn each, and no copy does.
+async fn wrest(g: &mut Game, wand: char) -> Result<(), Halt> {
+    const MOST: i64 = 700;
+    let (begun, hp) = (g.state.hero.turn, g.state.hero.hp);
+    while g.state.view.prompt.is_none() {
+        // A Wizard with food in its pack gave its second wish up as it grew hungry.
+        if loot::feed(g).await? {
+            continue;
+        }
+        // Three in four gave it up as they fainted, a few turns before a god fed them, and went down without the Bell for want of the wish.
+        if g.state.hero.hunger >= Hunger::Weak && loot::beg(g).await? {
+            continue;
+        }
+        if g.state.hero.turn - begun > MOST {
+            g.state.found.spent = true;
+            break;
+        }
+        // On its name in the dust few strike it: a Samurai zapped once in two seconds there, for what stood about and never came.
+        if g.state.pressed(2) && g.state.hero.hp < hp - g.state.hero.hp_max / 8 {
+            // It is held on to, for later.
+            return Ok(());
+        }
+        g.keys(format!("z{wand}")).await?;
+    }
+    tracing::info!(
+        turns = g.state.hero.turn - begun,
+        spent = g.state.found.spent,
+        "wrested the wand"
+    );
+    Ok(())
+}

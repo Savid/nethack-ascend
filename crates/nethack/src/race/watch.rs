@@ -31,6 +31,9 @@ const CORNERED: u8 = 3;
 /// them, and 29 s in the newest.
 const STALL: Duration = Duration::from_secs(300);
 const DRY: Duration = Duration::from_secs(180);
+/// The same on a level of the Quest, for a hero that finds its gear. Those that came back with the Bell were through in 18 to 90 s in most
+/// games. The others wore themselves out there, among more and more of what comes for them.
+const QUEST: Duration = Duration::from_secs(75);
 /// The same on the Astral Plane. Of 326 plays of these rules from the arrival there three ran for longer, and none of them won: one
 /// stood in a crowd for 240 sets of copies. A set has to be made that often first: on 8 cores the games of a race waited 30 s and more
 /// for their first, and the seats of those given up made more.
@@ -48,12 +51,22 @@ const STILL: Duration = Duration::from_secs(60);
 const TRIED: u8 = 2;
 const MOVES: u8 = 8;
 
+/// Flights up the stairs with nobody killed after which a hero does better on other dice.
+const DRIVEN_OFF: u8 = 8;
+
 /// What the run's rules note of a game. Times are since the run began.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Course {
     /// How often it slips before it plays. A restored or forked game has the dice of the moment it was copied, and would
     /// play it out the same: 13 of 17 games restored from one point lost the Amulet on the same turn.
     pub vary: u16,
+    /// How many dice more its copies pass first, in a game restored among foes that would be on it by the time it had slipped itself.
+    #[serde(default)]
+    pub dice: u16,
+    /// Which of the games restored from one moment it is, for copies that come to other dice at the cost of a move or none: a body that names
+    /// nothing took the same wings from its first set each time, and died with them on the same turn.
+    #[serde(default)]
+    pub nth: u16,
     /// The furthest it stood, and when it got there, by the clock and by the game's turns.
     best: Vec<i64>,
     gained: Duration,
@@ -81,6 +94,15 @@ pub struct Course {
     /// The most HP it could hold: Death's touch takes it for good, and a hero is hurt by what it had. And its highest XL.
     strongest: i32,
     highest: u8,
+    /// The most that the armor it wore was good for.
+    #[serde(default)]
+    clad: i64,
+    /// Whether it had the ring that says what a zap of polymorph makes of it.
+    #[serde(default)]
+    ringed: bool,
+    /// Whether its wand of polymorph had a charge when it last held it.
+    #[serde(default)]
+    shifted: bool,
     pub trouble: Option<Trouble>,
     /// Whether other seats keep its hero too.
     #[serde(default)]
@@ -126,6 +148,8 @@ impl Course {
     pub fn begun(state: &State, now: Duration, vary: u16) -> Course {
         Course {
             vary,
+            dice: 0,
+            nth: 0,
             best: state.rank(),
             gained: now,
             gained_turn: state.hero.turn,
@@ -138,7 +162,13 @@ impl Course {
             beaten: 0,
             vain: 0,
             bare: state.course.bare.clone(),
-            strongest: state.course.strongest.max(state.hero.hp_max),
+            strongest: match state.hero.form {
+                None => state.course.strongest.max(state.hero.hp_max),
+                Some(_) => state.course.strongest,
+            },
+            clad: state.clad(),
+            ringed: state.chooses(),
+            shifted: state.shifter().is_some(),
             highest: state.course.highest.max(state.hero.xl),
             trouble: None,
             shared: false,
@@ -155,11 +185,25 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         after.course.best = rank;
         (after.course.gained, after.course.gained_turn) = (now, after.hero.turn);
     }
-    after.course.strongest = after.course.strongest.max(after.hero.hp_max);
+    // Another body's HP are not its own.
+    if after.hero.form.is_none() {
+        after.course.strongest = after.course.strongest.max(after.hero.hp_max);
+    }
+    after.course.clad = after.course.clad.max(after.clad());
+    after.course.ringed |= after.chooses();
+    // One that it wrests is dust as it should be.
+    let dust = after.view.messages.iter().any(|m| m.contains("turns to dust"));
+    if dust || after.pack.holds(Kind::WAN_POLYMORPH) {
+        after.course.shifted = after.shifter().is_some();
+    }
     after.course.highest = after.course.highest.max(after.hero.xl);
     let passed = after.hero.turn != before.hero.turn;
     if passed {
         after.course.passed = now;
+        // A restored game knows no turn before its first look.
+        if before.hero.turn > 0 {
+            after.course.dice = 0;
+        }
     }
     if passed || !after.view.same(&before.view) {
         after.course.idle = 0;
@@ -173,19 +217,36 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     let goal = after.reached.difference(&before.reached).max().copied();
     let relic = matches!(
         goal,
-        Some(Goal::Bell | Goal::Candelabrum | Goal::Book | Goal::Invocation | Goal::Amulet)
+        Some(Goal::Wand | Goal::Bell | Goal::Candelabrum | Goal::Book | Goal::Invocation | Goal::Amulet)
     );
     let arrived = after.hero.place != before.hero.place;
     let since = now.saturating_sub(after.course.offered);
     // Where the other seats would begin if its hero is given up is no place it stood still at.
     let stood = after.course.shared && after.course.gained <= after.course.offered;
+    // A hero that finds its gear walks a thousand turns in a second.
+    let (hurried, every) = if after.ruleset.finds_gear && after.pack.relics().amulet {
+        (Duration::from_millis(500), EVERY)
+    } else if after.ruleset.finds_gear {
+        (HURRIED / 5, EVERY / 5)
+    } else {
+        (HURRIED, EVERY)
+    };
     // One that stands on the Astral Plane may be stuck in the crowd there, and its seat would come back into that.
-    let again = since >= EVERY && !after.at_special("astral");
-    let due = goal.is_some() || !stood && (arrived && since >= HURRIED || again);
+    let again = since >= every && (!after.at_special("astral") || after.course.offered.is_zero());
+    // It is over each plane in a second or so.
+    // Nor are wings won again so soon, where only a wand's last charge gave them.
+    let winged = after.hero.floats() && !before.hero.floats();
+    // Halfway over Water with its HP it has done the most of what is hard there.
+    let over = since >= Duration::from_secs(1)
+        && after.at_special("water")
+        && after.hero.hp * 5 >= after.hero.hp_max * 4
+        && after.foes_in(2).count() == 0;
+    let plane = (arrived || winged || over) && after.ruleset.finds_gear && after.in_branch(Branch::Planes);
+    let due = goal.is_some() || plane || !stood && (arrived && since >= hurried || again);
     // A foe near makes a point no worse: it did as well as others in 14 races. A relic is kept in any
     // state but one past saving.
     if !(due && passed) || !(after.fit() || relic && after.dying().is_none()) {
-        if goal.is_some() {
+        if goal.is_some() || plane {
             // The first fit moment after it.
             after.course.offered = Duration::ZERO;
         }
@@ -258,14 +319,43 @@ impl State {
     /// Whether the hero may be restored to as it is.
     pub fn fit(&self) -> bool {
         let h = &self.hero;
-        let (hp, most) = h.own_hp();
-        let hale = 2 * hp >= most.max(self.course.strongest);
-        let feeds = h.hunger < Hunger::Hungry || self.feeds();
-        hale && !self.drained()
+        // On the way up it is mostly in a body that has few to begin with. In a crowd the same deaths come again.
+        let climbs = self.ruleset.finds_gear && self.pack.relics().amulet;
+        // Somebody always stands about where it comes to a plane, and most come there with their heads spinning from the scroll that showed
+        // the portal: no such moment was ever kept, and whoever died on the fourth plane began again on Dlvl 1.
+        let plane = climbs && self.in_branch(Branch::Planes);
+        let hale = if climbs {
+            // Beaten out of the body it comes in it has its own HP, all of them.
+            let (own, most) = h.own_hp();
+            let hale = 3 * h.hp >= h.hp_max || plane && h.form.is_some() && 2 * own >= most;
+            let near = if plane {
+                self.foes_in(1).count() > 1
+            } else {
+                self.pressed(3)
+            };
+            hale && !near
+        } else if self.ruleset.finds_gear && h.form.is_some() {
+            // Beaten out of another body it has its own HP back: none was ever kept as a xorn, whose 40 HP are less than half of its own,
+            // and a Monk began the Valley again each time.
+            2 * h.hp >= h.hp_max
+        } else {
+            let (hp, most) = h.own_hp();
+            2 * hp >= most.max(self.course.strongest)
+        };
+        // A charge makes a new hero with a full stomach, whatever its god thinks of it: a Monk came to Dlvl 42 four times with his god angry,
+        // and began again on Dlvl 17 each time.
+        let renews = self.ruleset.finds_gear && self.chooses() && self.shifter().is_some();
+        let feeds = h.hunger < Hunger::Hungry || self.feeds() || renews;
+        // One that lives on what a god feeds it starves once that god is angry.
+        let heard = !self.ruleset.finds_gear || (!h.favor.angry || renews) && !h.lycanthrope;
+        hale && heard
+            && self.found.flights < DRIVEN_OFF / 3
+            && !(self.ruleset.finds_gear && self.stranded())
+            && !self.drained()
             && feeds
             && h.hunger < Hunger::Weak
             && !h.is(Conditions::DEADLY)
-            && !h.is(Conditions::ASTRAY)
+            && (plane || !h.is(Conditions::ASTRAY))
     }
 
     /// Whether the game has got nowhere for so long that its seat had better go on from a point.
@@ -273,6 +363,7 @@ impl State {
         let c = &self.course;
         let stands = c.idle >= MOVES && now.saturating_sub(c.passed) > STILL;
         let most = match self.phase() {
+            _ if self.ruleset.finds_gear && self.in_branch(Branch::Quest) => QUEST,
             Phase::Stock if c.shared => ALONE,
             Phase::Stock => DRY,
             _ => STALL,
@@ -323,7 +414,9 @@ impl State {
         self.past_saving().or_else(|| {
             let why = match self.course.beaten {
                 BEATEN.. => "every copy of its fights dies",
-                _ if self.course.vain >= VAIN && !self.at_special("astral") => "every copy of its way dies",
+                _ if self.course.vain >= VAIN && !self.at_special("astral") && !self.ruleset.finds_gear => {
+                    "every copy of its way dies"
+                }
                 _ if self.eluded() => "the relic it hunts is out of its reach",
                 _ => return None,
             };
@@ -331,24 +424,88 @@ impl State {
         })
     }
 
+    /// Takes in that it left armor behind of its own will.
+    pub fn sheds_armor(&mut self) {
+        self.course.clad = self.clad();
+    }
+
     /// Why the hero is as good as dead: what ends it has no cure at hand, or nothing it can do passes a turn alive.
     pub fn past_saving(&self) -> Option<String> {
         let h = &self.hero;
         let holds = |kinds: &[Kind]| self.pack.all().any(|i| kinds.contains(&i.kind));
-        if self.drained() && !self.in_branch(Branch::Planes) {
+        // A trap that throws it out of Gehennom leaves it all of the way there to go again.
+        let out = self.ruleset.finds_gear && self.reached.contains(&Goal::Valley) && !self.pack.relics().amulet;
+        if out
+            && self.in_branch(Branch::Doom)
+            && self.dungeon.special("castle").is_some_and(|c| c.level >= h.place.level)
+        {
+            return Some("thrown out of Gehennom".to_owned());
+        }
+        // In Gehennom other bodies fight for one that finds its gear: a Caveman whom new ones had cost levels was sent back 28 times.
+        let borrows = self.ruleset.finds_gear && self.in_gehennom() && self.chooses();
+        if self.drained() && !borrows && !self.in_branch(Branch::Planes) {
             return Some(format!("drained to XL {} of {}", h.xl, self.course.highest));
+        }
+        // A nymph takes in a few turns what it took thousands to find. In Gehennom another body matters more, and some armor is left behind
+        // for a way on. One with the Bell is on its way there: a Wizard was called back from the Castle 11 times.
+        const ROBBED: i64 = 5;
+        if self.ruleset.finds_gear
+            && !self.in_gehennom()
+            && !self.reached.contains(&Goal::Bell)
+            && !self.invoked()
+            && self.wardrobe() + ROBBED <= self.course.clad
+            && !self.pack.items.is_empty()
+        {
+            return Some("robbed of its armor".to_owned());
+        }
+        // Nymphs live in the Rogue's Quest, and come to the mazes. The charges are worth little without the ring that says what comes of
+        // them: a Priest stood below the Valley with six of them for four minutes.
+        let r = self.pack.relics();
+        let deep = self.in_branch(Branch::Quest) && !r.bell || self.in_branch(Branch::Gehennom) && !r.candelabrum;
+        let deep = deep && self.shifter().is_some();
+        if self.course.ringed && deep && !self.chooses() {
+            return Some("robbed of the ring for its other bodies".to_owned());
+        }
+        // A shock bursts it. Of forty heroes in the Valley ten had none, and hardly one of those came to Vlad.
+        let bound = self.reached.contains(&Goal::Wand) && !self.pack.relics().amulet;
+        if self.course.shifted && bound && !self.pack.holds(Kind::WAN_POLYMORPH) && !self.pack.items.is_empty() {
+            return Some("robbed of the wand for its other bodies".to_owned());
+        }
+        // In the Sanctum only another body gets anywhere.
+        let below = self.invoked() && self.dungeon.bottom(Branch::Gehennom) == Some(h.place);
+        if self.ruleset.finds_gear
+            && below
+            && !self.pack.relics().amulet
+            && h.form.is_none()
+            && (self.shifter().is_none() || h.below(15) && self.pressed(1))
+        {
+            return Some("no other body to go on in".to_owned());
+        }
+        if self.ruleset.finds_gear && h.lycanthrope && self.found.begged > 0 && h.turn < self.found.begged + 50 {
+            return Some("bitten by a were, and no god cures it".to_owned());
+        }
+        // A werewolf at the foot of the stairs called wolves for as long as a Caveman came back down to them.
+        if self.ruleset.finds_gear && self.found.flights >= DRIVEN_OFF && self.reached.is_empty() {
+            return Some("driven off a level again and again".to_owned());
+        }
+        // Two of 13 games stood on such a level for minutes. From a save above it the game makes another.
+        if self.ruleset.finds_gear && self.walled_in() {
+            return Some("no way down from its level".to_owned());
         }
         // Its seat is at the invocation from another point in seconds. In 14 races no line ever went back up to wish. The Bell's
         // last ring holds for five turns more, and a line that could read again in them is given up all the same: it is rare,
         // as the ritual is played in copies whole. A stack counts beside a throne too, which `buy` names first.
         let wishes = || matches!(self.buy(), Some(Buy::Here(_))) || self.pack.smoky().next().is_some();
-        if self.unready().is_some() && !wishes() {
+        // A hero that finds its gear has to do without wishes all the way.
+        let bought = !self.ruleset.finds_gear;
+        if bought && self.unready().is_some() && !wishes() {
             return Some("it lacks what the invocation takes, with no wish at hand".to_owned());
         }
         // Every leg from the Quest on jumps. A seat went back to such a point 12 times of 12.
         let gloved = self.pack.items.iter().any(|i| i.cursed() && gloves(i));
         let steered = self.has(Prop::TeleportControl) || self.invoked();
-        if gloved
+        if bought
+            && gloved
             && !steered
             && self.phase() == Phase::Below
             && !self.in_branch(Branch::Doom)
@@ -359,14 +516,27 @@ impl State {
         }
         // One asked for a scroll there 120 times in 900 turns.
         let deep = self.in_branch(Branch::Quest) && self.hero.place.level > 1;
-        if deep && self.pack.count(Kind::SCR_TELEPORTATION) == 0 && !wishes() {
+        if bought && deep && self.pack.count(Kind::SCR_TELEPORTATION) == 0 && !wishes() {
             return Some("no scroll to leave the Quest by, with no wish at hand".to_owned());
         }
         if self.lost_relic() {
             return Some("the relic it hunts is lost".to_owned());
         }
+        // Poison takes HP for good. Heroes that had 19 of 79 left fought on beside the nemesis for minutes, with a point on the same
+        // level where they were whole.
+        // Another body's HP are not its own: a Priest was sent back 25 times as a xorn, at the first step of his way.
+        let other = h.polymorphed || h.form.is_some();
+        let worn = 5 * h.hp_max < 3 * self.course.strongest && !other;
+        if !bought && deep && worn && !self.pack.relics().bell {
+            return Some(format!("worn down to {} HP at the most", h.hp_max));
+        }
+        if !bought && self.marooned() {
+            return Some("on an island with no way off it".to_owned());
+        }
         // A lich's curse doubles what the bag weighs. The hero then takes no step, and applies neither horn nor bag.
-        if h.load == Load::Overloaded && !self.overborne() {
+        // Another body bears less, and does not last.
+        let brief = self.ruleset.finds_gear && other;
+        if h.load == Load::Overloaded && !self.overborne() && !brief {
             return Some("a load it cannot move under".to_owned());
         }
         if self.pack.bag().is_none() && self.laid.iter().any(|(_, i)| i.kind == Kind::BAG_OF_HOLDING) {
@@ -390,7 +560,9 @@ impl State {
         let theirs = || self.foes().any(|m| self.took(m).is_some());
         let fell = || self.dropped.iter().any(|(at, _)| at.place == self.hero.place);
         let told = || self.pack.bag().is_none_or(|b| !b.contents.is_empty());
-        if self.in_branch(Branch::Gehennom) && self.invoked() && short() && told() && !theirs() && !fell() {
+        // One that finds its gear never had any, and walks: every ritual its copies finished was thrown away for that.
+        let rises = bought && self.in_branch(Branch::Gehennom) && self.invoked();
+        if rises && short() && told() && !theirs() && !fell() {
             return Some("too few potions are left to rise out of Gehennom by".to_owned());
         }
         if self.spurned() {
@@ -398,9 +570,13 @@ impl State {
         }
         let why = if h.is(Conditions::STONING) && !self.holds_lizard() {
             "turning to stone with no cure at hand"
-        } else if h.is(Conditions::SLIMED) && !holds(&[Kind::WAN_FIRE, Kind::SCR_FIRE]) && self.to_fire().is_none() {
+        } else if h.is(Conditions::SLIMED)
+            && !holds(&[Kind::WAN_FIRE, Kind::SCR_FIRE])
+            && self.to_fire().is_none()
+            && self.shifter().is_none()
+        {
             "turning to slime with no fire at hand"
-        } else if h.hunger >= Hunger::Fainting && !self.feeds() {
+        } else if h.hunger >= Hunger::Fainting && !self.feeds() && !self.ruleset.finds_gear {
             "fainting with no food"
         } else if self.course.idle >= CORNERED && self.hurt() && self.pressed(3) {
             return Some(format!(

@@ -9,10 +9,12 @@ use futures::future::{BoxFuture, Either, select};
 
 use crate::copies::{Harm, harms_between};
 use crate::data::{Class, Kind, Slot};
-use crate::geom::Place;
+use crate::dice;
+use crate::geom::{Branch, Place};
 use crate::guard::Refusal;
 use crate::legs::planes::{EARTH, WATER, readings};
 use crate::machine::Step;
+use crate::map::Terrain;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Death;
@@ -27,6 +29,18 @@ const MOVES: u16 = 320;
 /// all that made for the portal's far corner ending on the way with two thirds of their HP.
 const ROCK: u16 = 640;
 const LONGEST: Duration = Duration::from_secs(25);
+/// The same on a level of the Dungeons that a hero comes back down through: it goes on from the best moment there is, and does not wait for a
+/// whole way. An Archeologist stood on one for 100 s, each set taking 20 to 25.
+const PASSED: Duration = Duration::from_secs(5);
+
+fn longest(s: &State) -> Duration {
+    if s.ruleset.finds_gear && s.in_branch(Branch::Doom) {
+        PASSED
+    } else {
+        LONGEST
+    }
+}
+
 /// How much longer its last request may take.
 const GRACE: Duration = Duration::from_secs(2);
 /// Moves in a row that pass no turn. A fast hero makes some, and more are a way that does not open.
@@ -96,11 +110,12 @@ const ASCENDED: i64 = 1 << 20;
 
 impl Trail {
     fn new(index: usize, before: Arc<State>, began: Duration, bare: Shared) -> Trail {
+        let dice = 13 * usize::from(before.course.dice % 64);
         Trail {
             level: (before.hero.place, 0),
             before,
             index,
-            waits: (index % 8 + usize::from(index >= 8) + 8 * (index / 32)) as u16,
+            waits: (index % 8 + usize::from(index >= 8) + 8 * (index / 32) + dice) as u16,
             at: (index % 32 / 8 * 3) as u16,
             moves: 0,
             turn: 0,
@@ -110,6 +125,13 @@ impl Trail {
             bare,
             first: false,
         }
+    }
+
+    /// For a copy of another set, which has its dice already.
+    pub fn of(g: &Game, index: usize) -> Trail {
+        let bare = Shared::new(Mutex::new(g.state.course.bare.clone().from(&g.state)));
+        let trail = Trail::new(index, Arc::new(g.state.clone()), g.clock.now(), bare);
+        Trail { waits: 0, ..trail }
     }
 
     /// Between two moves, `left` steps from the end of the stretch: marks the moment, and ends a copy that goes nowhere.
@@ -134,10 +156,21 @@ impl Trail {
             self.marks.push((turn, ran));
         }
         if self.moves == self.at && self.waits > 0 {
+            // A line in the dust takes a turn or more, and a hero in the crowd on a plane has none to lose: of 20 turns that one lived on the
+            // Astral Plane it wrote for ten.
+            let hurries =
+                g.state.ruleset.finds_gear && g.state.in_branch(Branch::Planes) && g.state.view.prompt.is_none();
             let lines = g.state.scrawl(self.waits.into());
-            let lines = lines.map(|keys| Request::keys(format!(r"\e{keys}")));
-            g.play(lines.unwrap_or_else(|| Request::after(self.waits - 1, WAIT)))
-                .await?;
+            if hurries {
+                let nth = 13 * usize::from(g.state.course.nth);
+                dice::fidget(g, (usize::from(self.waits) + nth) % FEW).await?;
+            } else if lines.is_none() && g.state.fidgets() {
+                dice::fidget(g, self.waits.into()).await?;
+            } else {
+                let lines = lines.map(|keys| Request::keys(format!(r"\e{keys}")));
+                g.play(lines.unwrap_or_else(|| Request::after(self.waits - 1, WAIT)))
+                    .await?;
+            }
         }
         if g.state.hero.place != self.level.0 {
             self.level = (g.state.hero.place, self.moves);
@@ -146,12 +179,15 @@ impl Trail {
         self.idle = if turn == self.turn { self.idle + 1 } else { 0 };
         self.turn = turn;
         let most = if g.state.depth() == EARTH { ROCK } else { MOVES };
-        if self.idle > IDLE || self.moves - self.level.1 > most || g.past(self.began, LONGEST) {
+        if self.idle > IDLE || self.moves - self.level.1 > most || g.past(self.began, longest(&self.before)) {
             return Err(Stop::Stuck("the way through".to_owned()).into());
         }
         Ok(())
     }
 }
+
+/// How many ways a copy on a plane may come to other dice, at the cost of two moves.
+const FEW: usize = 90;
 
 /// Turns a copy must have lived past a moment for that to be a good one: less, and the hero is about to die there.
 const LIVED: i64 = 6;
@@ -184,6 +220,20 @@ fn toll(before: &State, now: &State) -> Option<i64> {
     if robbed || rung || now.dying().is_some() && before.dying().is_none() {
         return None;
     }
+    // Its body may end over the lava that it flies over.
+    if now.ruleset.finds_gear && now.hero.form.is_some() && now.underfoot() == Terrain::Lava {
+        return None;
+    }
+    // There it dies sooner or later, and what it has is for the way: it pays 10 HP for a square, of all it has with the bodies it may take.
+    // By what is worth HP elsewhere the copy that stood still was the best one, till the hero was dead.
+    if before.ruleset.finds_gear && (before.at_special("astral") || before.at_special("water")) {
+        const BODY: i64 = 90;
+        let life = |s: &State| {
+            let under = if s.hero.form.is_some() { s.hero.own_hp().0 } else { 0 };
+            i64::from(s.hero.hp + under) + BODY * i64::from(s.pack.charges(Kind::WAN_POLYMORPH))
+        };
+        return Some((life(before) - life(now)).max(0) / 2);
+    }
     let mut cost = 0;
     for harm in harms_between(before, now) {
         cost += match harm {
@@ -193,9 +243,36 @@ fn toll(before: &State, now: &State) -> Option<i64> {
             Harm::Drained(n) => 15 * i64::from(n),
             // One holds the breath of the Plane of Water off, the others a ring on.
             Harm::Cursed(k) if k.class() == Class::Amulet || k.info().slot == Some(Slot::Gloves) => 30,
+            // After the ritual one goes on in bodies that armor has no room on.
+            Harm::Lost(k) | Harm::Undressed(k)
+                if before.invoked() && before.ruleset.finds_gear && k.class() == Class::Armor =>
+            {
+                0
+            }
+            // One came to the ritual first as a cockatrice, out of all its armor, and went for the Amulet at AC 10.
+            Harm::Lost(k) | Harm::Undressed(k) if before.ruleset.finds_gear && k.class() == Class::Armor => 60,
             _ if harm.grave(before.pack.relics()) => 20,
             _ => 0,
         };
+    }
+    // On the way up a body is a charge of the wand, of which there are few, and nothing gives its HP back.
+    if before.ruleset.finds_gear && before.pack.relics().amulet {
+        cost += match (before.hero.form, now.hero.form) {
+            (Some(_), None) => 50 - 25 * share(before, now) / 100,
+            _ => 15 * (100 - share(before, now)) / 100,
+        };
+        let bodies = |s: &State| i64::from(s.pack.charges(Kind::WAN_POLYMORPH));
+        cost += 8 * (bodies(before) - bodies(now)).max(0);
+        // A nymph by the Castle's stairs took a Valkyrie's ring, and with it every body that she would have asked for on the Planes.
+        if before.chooses() && !now.pack.holds(Kind::RIN_POLYMORPH_CONTROL) {
+            cost += 250;
+        }
+        // Who stands beside it on the stairs comes along: a lich of Dlvl 29 killed heroes in the Valley.
+        if now.depth() < before.depth() {
+            cost += 25 * now.foes_in(1).count() as i64;
+        }
+        let hops = |s: &State| i64::from(s.pack.charges(Kind::WAN_TELEPORTATION));
+        cost += 4 * (hops(before) - hops(now)).max(0);
     }
     let short = (50 - share(before, now)).max(0);
     // The Plane of Water turns those it reaches to water, and no win missed them.
@@ -219,7 +296,7 @@ fn blanked(before: &State, now: &State) -> bool {
 
 /// The hero's HP in hundredths of the most it had: Death's touch takes the most HP too.
 fn share(before: &State, now: &State) -> i64 {
-    if now.hero.form.is_some() {
+    if now.hero.spends_body() {
         return 100;
     }
     let most = before.hero.hp_max.max(now.hero.hp_max).max(1);
@@ -264,7 +341,7 @@ where
     let mut first = None;
     let bare = Shared::new(Mutex::new(g.state.course.bare.clone().from(&g.state)));
     let most = TRIES.max(2 * n);
-    while tried < most && first.is_none_or(|first| !g.past(first, LONGEST)) {
+    while tried < most && first.is_none_or(|first| !g.past(first, longest(&g.state))) {
         let room = g.machine().room(why);
         let short = room < n.min(FEWEST);
         let wait = match (room, g.state.course.short) {
@@ -296,15 +373,20 @@ where
             g.clock.sleep(SOON).await;
         }
     }
-    let (turn, vain, mut first) = (g.state.hero.turn, g.state.course.vain, false);
+    let (turn, from) = (g.state.hero.turn, g.state.hero.place);
+    let (vain, mut first) = (g.state.course.vain, false);
     // Sets of few copies say little of the way.
     let failed = vain.saturating_add(u8::from(!g.state.course.short));
     match best {
         Some(Ok((ran, mut log))) => {
             log.truncate(ran.steps);
             let same = g.replay(log).await?;
-            let on = ran.through || !ran.died && g.state.hero.turn > turn;
+            let on = ran.through || g.state.hero.place != from || !ran.died && g.state.hero.turn > turn;
             g.state.course.vain = if on { 0 } else { failed };
+            // By the step that no copy may take.
+            if same && !g.state.ruleset.wish_fishing && g.state.hero.place != from {
+                return Ok(true);
+            }
             first = same && ran.first;
             if !first {
                 return Ok(same && ran.through);
@@ -355,7 +437,8 @@ where
             let left = share(&trail.before, &c.state);
             let through = |worth| Ran {
                 worth,
-                steps: c.log().len(),
+                // The step off the level is the game's own to play.
+                steps: c.log().len() + usize::from(c.brink.is_some()),
                 through: true,
                 fit: left >= FLOOR,
                 doomed: false,
@@ -376,14 +459,15 @@ where
                 Err(Halt::Over(_)) => trail.best(Some(c.state.hero.turn)),
                 Err(_) => trail.best(None),
             };
-            ran.ok_or(match end {
+            let brink = c.brink.take();
+            ran.map(|ran| (ran, brink)).ok_or(match end {
                 Err(halt @ Halt::Stopped(_)) => halt,
                 _ => Stop::Stuck(why.to_owned()).into(),
             })
         })
     });
     // One that never answers held a small set for 45 s.
-    let mut set = set.within(LONGEST + GRACE);
+    let mut set = set.within(longest(&g.state) + GRACE);
     let (mut landed, mut through) = (false, 0);
     let mut patience = None;
     loop {
@@ -400,19 +484,21 @@ where
         if 8 * set.len() <= n {
             set.hurry();
         }
-        let ran = match t.out {
-            Ok(ran) => ran,
+        let (ran, brink) = match t.out {
+            Ok((ran, brink)) => (ran, brink),
             Err(halt) => {
                 best.get_or_insert(Err(halt));
                 continue;
             }
         };
         if !matches!(best, Some(Ok((b, _))) if b.rank() >= ran.rank()) {
-            *best = Some(Ok((ran, t.log)));
+            let mut log = t.log;
+            log.extend(brink);
+            *best = Some(Ok((ran, log)));
         }
         // Enough is the first that came through at little cost, or a few that did at more.
         through += usize::from(ran.through);
-        if ran.through {
+        if ran.through && (ran.fit || !g.state.ruleset.finds_gear) {
             set.hurry();
         }
         let cheap = ran.through && ran.worth >= THROUGH - CHEAP;

@@ -12,7 +12,7 @@ use crate::moves::ring_on;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::{lift_curses, lifts, spoils};
-use crate::state::{Bless, Item, State, Worn};
+use crate::state::{Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Load};
 
 /// One thing to see to between other moves.
@@ -244,7 +244,13 @@ impl State {
         {
             return Some(Chore::Genocide(s.letter?, word));
         }
-        self.hero.skills.iter().find(|k| k.ripe).map(|_| Chore::Enhance)
+        let ripe = self
+            .hero
+            .skills
+            .iter()
+            .find(|k| k.ripe)
+            .filter(|_| self.hero.form.is_none());
+        ripe.map(|_| Chore::Enhance)
     }
 
     /// Whether it has a scroll of remove curse to read, and nothing in the open pack that one would spoil and no bag takes.
@@ -359,8 +365,8 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     let chore = chore.filter(|c| able && back(c) && s.lets(c));
     let Some(keys) = chore
         .and_then(|c| c.keys(s))
-        // A jackal's body wears nothing.
-        .filter(|_| s.phase() != Phase::Stock && !s.hero.polymorphed)
+        // A jackal's body wears nothing, nor a xorn's what it has off.
+        .filter(|_| s.phase() != Phase::Stock && !s.hero.polymorphed && s.hero.form.is_none_or(Form::dresses))
     else {
         return Ok(false);
     };
@@ -386,6 +392,13 @@ impl Chore {
             Chore::Ring(_) | Chore::LiftCurses => return None,
         })
     }
+}
+
+/// Raises the first skill that may be, which takes no time.
+pub async fn enhance(g: &mut Game) -> Result<(), Halt> {
+    g.keys(Chore::Enhance.keys(&g.state).unwrap_or_default()).await?;
+    let first = g.state.view.menu().first().map(|(k, _)| *k);
+    g.keys(first.map_or(r"\e".to_owned(), String::from)).await
 }
 
 async fn see_to(g: &mut Game, c: Chore) -> Result<(), Halt> {
@@ -432,11 +445,7 @@ async fn see_to(g: &mut Game, c: Chore) -> Result<(), Halt> {
             g.keys(keys).await?;
             g.answer("class of monsters", format!(r"{word}\r")).await.map(|_| ())
         }
-        Chore::Enhance => {
-            g.keys(keys).await?;
-            let first = g.state.view.menu().first().map(|(k, _)| *k);
-            g.keys(first.map_or(r"\e".to_owned(), String::from)).await
-        }
+        Chore::Enhance => enhance(g).await,
         _ => g.keys(keys).await,
     }
 }

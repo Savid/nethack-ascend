@@ -61,8 +61,9 @@ ascend --open COMMAND.. starts a NetHack as you would, which `ascend --attach`
   --finish              with a COMMAND: ends the game too once it is won
   --rules NAME          what is allowed: any% (copies, saves and fishing for
                         wishes), unarmed-naked-vegan (the same with no weapon,
-                        no armor and nothing to eat that comes of an animal)
-                        or one-life (none of it, and no win yet)
+                        no armor and nothing to eat that comes of an animal),
+                        no-wishscum (copies and saves, but no wish fished for,
+                        and no win yet) or one-life (none of it, and no win yet)
   --conduct NAME,...    what the hero does without beside that, by NetHack's
                         own count: a copy that breaks one never goes on
   --conducts            lists them
@@ -265,7 +266,7 @@ fn run() -> Result<bool> {
     // A copy of a player's own NetHack might write its save beside the player's.
     let saves = record.is_some() && (from.is_some() || fetch::keeps(&system::folder(theirs)?));
     let (from, memory) = from.map_or_else(Default::default, |(state, memory)| (Some(state), memory));
-    let game = Arc::new(Theirs::new(&attached, memory, sworn)?);
+    let game = Arc::new(Theirs::new(&attached, memory, sworn, ruleset.finds_gear)?);
     let hero = &game.hero;
     let who = eyes::called(hero);
     // The copies are made of one that has the size it is to be read at.

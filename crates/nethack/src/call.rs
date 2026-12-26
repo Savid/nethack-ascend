@@ -15,6 +15,7 @@ use crate::legs::stock::{Buy, Source};
 use crate::machine::Step;
 use crate::map::Terrain;
 use crate::moves::{heal, sit_out, steady};
+use crate::no_wishscum;
 use crate::one_life;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -65,6 +66,8 @@ pub enum Move {
     Heal,
     /// Over what is left to see of this level, and then down.
     Delve,
+    /// The next stretch of a hero that finds its gear.
+    Forage,
 }
 
 /// Why the rules have no good move.
@@ -185,7 +188,7 @@ impl Move {
         let tool = match self {
             Move::Steady | Move::Fit | Move::Wait | Move::Gamble(..) | Move::Seek(_) => "play",
             Move::Valley | Move::Vlad | Move::Regain(_) | Move::Book | Move::Invoke => "play",
-            Move::Sanctum | Move::Climb | Move::Planes | Move::Delve => "play",
+            Move::Sanctum | Move::Climb | Move::Planes | Move::Delve | Move::Forage => "play",
             Move::Quest | Move::Bell => "quest",
             Move::Away => "away",
             Move::Flee => "flee",
@@ -222,6 +225,7 @@ impl Move {
             Move::Flee => stuck::flee(g).await,
             Move::Heal => heal(g).await,
             Move::Delve => one_life::delve(g).await,
+            Move::Forage => no_wishscum::play(g).await,
             // Luck comes back as the turn passes a multiple of 600.
             Move::Wait => sit_out(g, 601 - g.state.hero.turn % 600).await,
         }
@@ -403,6 +407,15 @@ async fn vary(g: &mut Game) -> Result<(), Halt> {
     }
     // A fork has the time of its own that a restored game has.
     g.state.course = Course::begun(&g.state, g.clock.now(), 0);
+    g.state.course.nth = owed.div_ceil(4);
+    let handless = g.state.hero.form.is_some_and(|f| !f.hands());
+    if g.state.ruleset.finds_gear && (handless || g.state.pressed(3)) && g.state.slips_on().is_none() {
+        g.state.course.dice = owed.div_ceil(4);
+        // Not every fight gives its copies those: a worm died the same death 21 times, and an Archeologist with the Bell 17 times, in the
+        // very same turns. A move or two has others for the game itself.
+        let moves = if handless { owed } else { owed.div_ceil(4) };
+        return crate::dice::fidget(g, moves.into()).await;
+    }
     let came = match slip(g, owed).await {
         Ok(false) => g.replay(vec![typed(opening(&g.state, owed))]).await,
         came => came,
@@ -428,13 +441,15 @@ fn typed(keys: String) -> Step {
 
 /// Names a thing after the artifact of its kind so often. The game has the hand slip, and scuffs the name by its dice. Says
 /// whether it did. The name is typed only once the game asks for one: at any other prompt, or none, it is commands.
-async fn slip(g: &mut Game, times: u16) -> Result<bool, Halt> {
-    /// Slips to a send of [`KEYS`].
-    const SEND: u16 = 10;
+pub(crate) async fn slip(g: &mut Game, times: u16) -> Result<bool, Halt> {
     let Some((letter, name)) = g.state.slips_on() else {
         return Ok(false);
     };
     let (open, named) = (format!("Ci{letter}"), format!(r"{name}\r\e\e"));
+    // The slips to a send, of which the reader takes 256 keys at the most. Three of a slip's are written with two characters.
+    let send = u16::try_from(256 / (open.len() + named.len() - 3))
+        .unwrap_or(1)
+        .clamp(1, 10);
     g.replay(vec![typed(open.clone())]).await?;
     // In the whole reply: a question that fills the terminal's line is told of as a message, and not as the prompt.
     let view = &g.state.view;
@@ -448,10 +463,10 @@ async fn slip(g: &mut Game, times: u16) -> Result<bool, Halt> {
         g.replay(vec![typed(r"\e\e".to_owned())]).await?;
         return Ok(false);
     }
-    let first = named.clone() + &format!("{open}{named}").repeat(usize::from(times.min(SEND) - 1));
+    let first = named.clone() + &format!("{open}{named}").repeat(usize::from(times.min(send) - 1));
     let mut sends = vec![typed(first)];
-    for at in (SEND..times).step_by(SEND.into()) {
-        let n = (times - at).min(SEND);
+    for at in (send..times).step_by(send.into()) {
+        let n = (times - at).min(send);
         sends.push(typed(format!("{open}{named}").repeat(n.into())));
     }
     // A blank takes the name off again, so that the next game's question is short.
@@ -475,6 +490,23 @@ impl State {
         on(unknown, "EyeoftheAethiopica")
             .or_else(|| on(|i| i.kind == Kind::KATANA && i.artifact.is_none(), "Snickersnee"))
             .or_else(|| on(|i| i.kind == Kind::LONG_SWORD && i.artifact.is_none(), "VorpalBlade"))
+            .or_else(|| {
+                // What a hero that finds its gear begins with or comes by soon.
+                const FOUND: [(Kind, &str); 7] = [
+                    (Kind::MACE, "SceptreofMight"),
+                    (Kind::BOW, "LongbowofDiana"),
+                    (Kind::CREDIT_CARD, "PlatinumYendorianExpressCard"),
+                    (Kind::MIRROR, "MagicMirrorofMerlin"),
+                    (Kind::ORCISH_DAGGER, "Grimtooth"),
+                    (Kind::MORNING_STAR, "Trollsbane"),
+                    (Kind::WAR_HAMMER, "Mjollnir"),
+                ];
+                let found = FOUND.iter().filter(|_| self.ruleset.finds_gear);
+                found.clone().find_map(|(kind, name)| {
+                    let plain = |i: &&Item| i.kind == *kind && i.artifact.is_none() && i.letter.is_some();
+                    Some((self.pack.items.iter().find(plain)?.letter?, *name))
+                })
+            })
             .or_else(|| on(|i| i.kind == Kind::BATTLE_AXE && i.artifact.is_none(), "Cleaver"))
             .or_else(|| {
                 on(
@@ -497,11 +529,12 @@ fn opening(s: &State, owed: u16) -> String {
             .map(|(d, _)| d.key())
     };
     let writes = !s.hero.floats() && !s.view.engulfed;
-    // No request takes more than 256 keys. A game that was gone back to 74 times asked for more, and stood still for good.
-    let letters = ":".repeat(owed.min(240).into());
+    // A line takes no more of them, and from the 20th game of a moment on all would write the same.
+    const LINE: u16 = 77;
+    let letters = ":".repeat(if owed > LINE { owed % LINE } else { owed }.into());
     // Each kick and search is a turn beside whatever stands there.
     let turns = if s.pressed(3) { (owed - 1) % 3 + 1 } else { owed.min(50) };
-    if writes && bare(s.hero.at) {
+    if writes && bare(s.hero.at) && !s.here("burned into") {
         // The blank passes a screen that waits. A colon typed too many only looks at the floor.
         format!(r"E- {letters}\r")
     } else if let Some(off) = beside(&bare).filter(|_| writes) {

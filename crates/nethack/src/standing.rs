@@ -5,6 +5,7 @@ use serde::Serialize;
 use crate::data::Species;
 use crate::geom::{Branch, Place};
 use crate::kit::{AC, Goal, HP, Phase, Want, XL};
+use crate::no_wishscum;
 use crate::rules::Progress;
 use crate::state::{Deed, State};
 use crate::text::Hunger;
@@ -47,6 +48,7 @@ impl Goal {
             Goal::Invocation => "the invocation",
             Goal::Amulet => "the Amulet",
             Goal::Ascension => "ascension",
+            Goal::Wand => "the Castle's wand",
         }
     }
 }
@@ -93,6 +95,9 @@ struct Facts<'a> {
 impl State {
     /// Compared in order, higher first: the goals reached, how near the next is, then what is held for it.
     pub fn rank(&self) -> Vec<i64> {
+        if self.ruleset.finds_gear {
+            return no_wishscum::rank(self);
+        }
         let way = self.along();
         let held = self.ready();
         let first = if self.phase() == Phase::Stock {
@@ -117,11 +122,17 @@ impl State {
     }
 
     /// How far along the leg to its goal it stands. Every level nearer counts one, and what cannot be walked past more.
-    fn along(&self) -> i64 {
+    pub fn along(&self) -> i64 {
         let d = &self.dungeon;
         let depth = i64::from(self.depth());
         // One that knows where to go is ahead of one that has yet to look.
-        let near = |p: Option<Place>| p.map_or(-50, |p| -(i64::from(d.depth(p)) - depth).abs());
+        // A hero that walks there has come so far as it is deep.
+        let deep = if self.ruleset.finds_gear {
+            3 * i64::from(self.hero.place.level.min(12))
+        } else {
+            0
+        };
+        let near = |p: Option<Place>| p.map_or(deep - 50, |p| -(i64::from(d.depth(p)) - depth).abs());
         let level = i64::from(self.hero.place.level);
         let slain = |s: Species| 10 * i64::from(self.killed(s).is_some());
         match self.goal() {
@@ -145,12 +156,12 @@ impl State {
             name: key.name(),
             reached: self.reached.contains(&key),
             open: key == goal,
-            priority: Goal::ALL.len() - n,
+            priority: self.ruleset.goals.len() - n,
             decayed: false,
         };
         let row = Row {
             standing: self.rank(),
-            goals: Goal::ALL.into_iter().enumerate().map(entry).collect(),
+            goals: self.ruleset.goals.iter().copied().enumerate().map(entry).collect(),
             goal,
             goal_since: self.course.gained_turn,
             goal_decay_turns: DECAY,

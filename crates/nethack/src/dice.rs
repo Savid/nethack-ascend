@@ -4,30 +4,60 @@
 //! 100 waits.
 
 use crate::geom::Square;
-use crate::map::{Level, Terrain};
+use crate::machine::Step;
+use crate::map::{Level, Terrain, TrapKind};
+use crate::play::{Game, Halt};
 use crate::proto::Request;
-use crate::state::State;
+use crate::state::{Form, State};
 
 /// The most letters of a line: the game takes no more than 80 characters.
 const LINE: usize = 77;
 /// The most dice a request passes before its keys, of which it holds 256. The lines and the steps beside them take 22, and four sits 20.
 pub const MOST: usize = 226;
 
+/// Gives a copy `n` other dice in a body that cannot write, past the guard, which knows no names.
+pub async fn fidget(c: &mut Game, n: usize) -> Result<(), Halt> {
+    let request = Request::keys(c.state.fidget(n) + r"\e").json();
+    c.replay(vec![Step { request, expect: None }]).await.map(|_| ())
+}
+
+/// The lines that tell `n` where something strikes the hero. A blow stops the hand after the ten letters of a turn (`engrave.c`), and of 64
+/// copies all but the first ten then had the same dice: they wrote no scroll and took no other body, again and again. So no line has more,
+/// and a second and a third one make up the rest.
+fn quick(n: usize) -> impl Iterator<Item = usize> {
+    const TURN: usize = 10;
+    let mut left = n;
+    std::iter::from_fn(move || {
+        let letters = left.checked_sub(1)? % TURN + 1;
+        left = (left - letters) / TURN;
+        Some(letters)
+    })
+}
+
 impl State {
     /// The keys that write `n` letters in the dust and leave the hero where it stands, `None` where it cannot write. On a throne
     /// it writes on the floor beside.
     pub fn scrawl(&self, n: usize) -> Option<String> {
+        let hands = self.hero.form.is_none_or(Form::hands);
         // On wings she reaches the floor.
-        if self.hero.floats() && self.hero.form.is_none() || self.view.engulfed || !self.pack.free_hand() {
+        let afloat = self.hero.floats() && self.hero.form.is_none();
+        if afloat || self.view.engulfed || !self.pack.free_hand() || !hands {
             return None;
         }
         // It answers whether to add to what is written there, and is taken for a letter where nothing is. The blank passes a
         // screen that waits. An Escape ends whatever a line or a step brought: a question takes the next line for its answer. A
         // potion broke on a hero as it wrote, was named "E-n ::::", and five seats of its race stood before a bag it never came
         // out of again.
-        let line = |from: usize| format!(r"E-n {}\r\e", ":".repeat(LINE.min(n - from)));
-        let lines: String = (0..n).step_by(LINE).map(line).collect();
-        if self.bare(self.hero.at) {
+        let line = |letters: usize| format!(r"E-n {}\r\e", ":".repeat(letters));
+        let lines: String = if self.ruleset.finds_gear && self.pressed(1) {
+            quick(n).map(line).collect()
+        } else {
+            (0..n).step_by(LINE).map(|from| line(LINE.min(n - from))).collect()
+        };
+        // Over what is burned into the floor no dust takes a letter: every copy made on the Castle's chest had the same dice, and so did
+        // those of a Samurai that stood on some words in Gehennom for a minute.
+        let burned = self.here("burned into") || self.found.scorched == Some((self.hero.place, self.hero.at));
+        if self.bare(self.hero.at) && !burned {
             return Some(lines);
         }
         let boulders = self.boulders();
@@ -37,6 +67,14 @@ impl State {
         let clear = |at: Square| free(at) && !self.view.items.iter().any(|i| i.at == at);
         let beside = |fits: &dyn Fn(Square) -> bool| self.hero.at.around().find(|(_, at)| fits(*at));
         let (off, at) = beside(&clear).or_else(|| beside(&free))?;
+        let pit = |l: &Level| {
+            l.trap(self.hero.at)
+                .is_some_and(|t| matches!(t.kind, TrapKind::Pit | TrapKind::SpikedPit))
+        };
+        // Out of a pit it stays out: a Rogue two squares from where a blast reaches the Wizard climbed out of hers, wrote, and stepped back in.
+        if self.ruleset.finds_gear && self.level().is_some_and(pit) {
+            return Some(format!(r"{}\e{lines}", off.key()));
+        }
         let back = at.toward(self.hero.at)?;
         Some(format!(r"{}\e{lines}{}\e", off.key(), back.key()))
     }
@@ -53,5 +91,38 @@ impl State {
             Some(lines) => Request::keys(lines + keys),
             None => Request::after(n as u16, keys),
         }
+    }
+
+    /// Whether it does so for want of a floor to write on.
+    pub fn fidgets(&self) -> bool {
+        self.ruleset.finds_gear && self.hero.form.is_some() && self.view.prompt.is_none()
+    }
+
+    /// Other dice for a body that cannot write and has no turn to lose: slips of the tongue as it names a thing after the artifact of
+    /// its kind, which take no time, and where those are too many or there is no such thing, a step or a blow this way or that.
+    pub fn fidget(&self, n: usize) -> String {
+        const KEYS: usize = 180;
+        let slip = self.slips_on().map(|(letter, name)| format!(r"Ci{letter}{name}\r\e\e"));
+        let slips = slip.as_ref().map_or(1, |s| KEYS / s.len() + 1);
+        let mut keys = slip.unwrap_or_default().repeat(n % slips);
+        let mut left = n / slips;
+        let mut moves = vec!["s".to_owned()];
+        for (dir, at) in self.hero.at.around() {
+            if self.monster_at(at).is_some() {
+                moves.push(format!("F{}", dir.key()));
+            // Over the Planes of Air and Water there is no floor, and a copy that found none waited up to 89 turns there.
+            } else if self
+                .level()
+                .is_some_and(|l| matches!(l.terrain(at), Terrain::Floor | Terrain::Air | Terrain::Cloud))
+            {
+                moves.push(dir.key().to_string());
+            }
+        }
+        while left > 0 {
+            left -= 1;
+            keys += &moves[left % moves.len()];
+            left /= moves.len();
+        }
+        keys
     }
 }

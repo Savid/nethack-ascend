@@ -15,18 +15,20 @@ use crate::geom::{Branch, Dir, Place, Spot, Square};
 use crate::guard::{self, Refusal, prayer_heard};
 use crate::kit::{Phase, Wish};
 use crate::legs::book::by_water;
+use crate::legs::climb;
 use crate::legs::fit::{Chore, dress};
 use crate::legs::stock::{Buy, answer, asked, dig, gamble, round};
 use crate::look::{self, look_about, toward};
 use crate::map::route::{Reach, Way, drowns, route};
-use crate::map::{Door, Dungeon, Stairs, Terrain, TrapKind};
+use crate::map::{Door, Dungeon, Stairs, Terrain, Trap, TrapKind};
+use crate::no_wishscum::{shape, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::proto::request::{STEPS, WAIT};
 use crate::push::{HANDS, gloves, held, lift_curses, lifts, step, unburden, uncurse};
 use crate::state::foes::RAY;
-use crate::state::{Artifact, Bless, Item, Prop, State, Worn};
+use crate::state::{Artifact, Bless, Form, Item, Pack, Prop, State, Worn};
 use crate::text::{Conditions, Hunger, Load, Said};
 
 /// The charges of its wand of digging that a hero with a pick keeps for the trees before a Ranger's leader and the rock of the Plane
@@ -35,11 +37,14 @@ use crate::text::{Conditions, Hunger, Load, Said};
 const KEPT: u32 = 4;
 const DRINKS: [Kind; 3] = [Kind::POT_FULL_HEALING, Kind::POT_EXTRA_HEALING, Kind::POT_HEALING];
 
+/// The most a pack weighs that squeezes between two corners of rock.
+pub const SLIM: u32 = 600;
+
 impl State {
     /// The HP under which the hero heals or leaves before it does anything else. The potions left in Gehennom must last to
     /// the Sanctum; with the Amulet there is nothing to save them for.
     pub fn low(&self) -> i32 {
-        if self.hero.form.is_some() {
+        if self.hero.spends_body() {
             return 0;
         }
         let thrifty = self.in_gehennom() && !self.pack.relics().amulet;
@@ -64,7 +69,7 @@ impl State {
     }
 
     /// The most HP a god heals (`critically_low_hp` in pray.c). It counts no more HP than 15 a level.
-    fn prayer_line(&self) -> i32 {
+    pub fn prayer_line(&self) -> i32 {
         let xl = i32::from(self.hero.xl);
         let part = match xl {
             ..=5 => 5,
@@ -122,12 +127,37 @@ impl State {
 
     /// What the hero crosses as it is.
     pub fn way<'a>(&self, avoid: &'a [Square]) -> Way<'a> {
+        let way = self.gait(avoid);
+        Way {
+            phases: way.phases && !self.surfaces(),
+            ..way
+        }
+    }
+
+    /// What its body crosses.
+    pub fn gait<'a>(&self, avoid: &'a [Square]) -> Way<'a> {
+        // Most bodies it did not choose are as large as a dragon's, which stood before a corner for good.
+        let large = self.hero.polymorphed || self.hero.form == Some(Form::Titan);
         Way {
             floats: self.hero.floats(),
+            phases: self.burrows(),
+            handless: self.hero.form.is_some_and(|f| !f.hands()),
+            // It does not breathe (`trap.c` `drown`). What the water spoils is of no more use then.
+            wet: self.burrows() && self.pack.relics().amulet,
             resists: self.has(Prop::MagicResistance),
+            mazes: self.ruleset.finds_gear,
+            shy: self.ruleset.finds_gear,
+            slim: self.ruleset.finds_gear && !large && self.pack.weight() <= SLIM,
             avoid,
             ..Way::default()
         }
+    }
+
+    /// Whether a xorn with the Amulet keeps to the floor: above the Castle its own HP are whole more often than not, and three that lost the
+    /// body in the middle of the rock on Dlvl 5 never came out.
+    fn surfaces(&self) -> bool {
+        let seen = || self.level().is_some_and(|l| l.up().is_some());
+        self.pack.relics().amulet && self.in_branch(Branch::Doom) && seen() && climb::open(self, None)
     }
 
     /// The squares of the monsters a walk goes round: those to spare, and those that only hurt who hits them.
@@ -140,6 +170,49 @@ impl State {
     pub fn horn(&self) -> Option<char> {
         let horn = |i: &Item| i.kind == Kind::UNICORN_HORN && !i.cursed() && self.hero.load < Load::Overtaxed;
         self.pack.find(horn)?.letter
+    }
+
+    /// Whether a cursed weapon sticks to its hand, which can then hold no pick-axe.
+    pub fn clings(&self) -> bool {
+        let sticks = |i: &Item| i.cursed() && !i.kind.digs() && !self.digs_with(i);
+        self.pack.wielded().is_some_and(sticks)
+    }
+
+    /// The letter of what it digs with.
+    pub fn pick(&self) -> Option<char> {
+        self.pack.find(|i| self.swings(i))?.letter
+    }
+
+    /// Whether it would dig with that. A cursed bow in its hands keeps the pick out of them: a Monk tried it so for minutes.
+    fn swings(&self, i: &Item) -> bool {
+        if self.ruleset.finds_gear {
+            self.digs_with(i)
+        } else {
+            i.kind.digs()
+        }
+    }
+
+    /// Whether it digs with that: a cursed tool sticks to the hand, and is taken only by one that finds its gear and holds it already.
+    pub fn digs_with(&self, i: &Item) -> bool {
+        if !self.ruleset.finds_gear {
+            return i.kind.digs() && !i.cursed();
+        }
+        // Of two pick-axes the cursed one in its hand is the one that digs. So does a mattock that sticks there: a Ranger stood in a pocket
+        // below Vlad's Tower with hers, and was told line after line that she could not swing the pick-axe.
+        match self.pack.wielded().filter(|w| w.cursed()) {
+            Some(w) => w.id == i.id && i.kind.picks(),
+            None => i.kind.digs() && !i.cursed(),
+        }
+    }
+
+    /// Whether it flies over a hole, which it goes down only as if by stairs. One dug on beside its own hole till its wand was empty.
+    pub fn hovers(&self) -> bool {
+        let hole = |t: Trap| matches!(t.kind, TrapKind::Hole | TrapKind::TrapDoor);
+        // The hero stands on it, and the map shows the hero.
+        // It gets no deeper than a pit that it does not go into, either: an Archeologist with a pick-axe dug one after another for 1,800 turns.
+        let told = ["dig a hole through", "over your pit", "the bottom of the pit"];
+        let dug = || self.view.messages.iter().any(|m| told.iter().any(|t| m.contains(t)));
+        self.hero.floats() && (self.level().and_then(|l| l.trap(self.hero.at)).is_some_and(hole) || dug())
     }
 
     /// The letter of a wand of digging, which opens rock and walls and fells trees. No pick-axe does that.
@@ -176,8 +249,10 @@ impl State {
 
     /// The most of any weapon it may throw: one it holds many of, and not in its hand.
     pub fn missile(&self) -> Option<char> {
+        // A hero that finds its gear throws what there is.
+        let few = self.ruleset.finds_gear;
         let spare = |i: &&Item| i.kind.class() == Class::Weapon && !i.worn.has(Worn::WIELDED) && i.artifact.is_none();
-        let all = self.pack.items.iter().filter(spare).filter(|i| i.count > 1);
+        let all = self.pack.items.iter().filter(spare).filter(|i| few || i.count > 1);
         all.max_by_key(|i| i.count)?.letter
     }
 
@@ -232,14 +307,16 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         let blocked = [&quiet[..], &stubborn, &boulders].concat();
         let level = g.state.level().ok_or_else(|| Stop::NoWay(what.to_owned()))?;
         let at = g.state.hero.at;
-        let pick = g.state.pack.find(|i| i.kind.digs()).and_then(|i| i.letter);
-        let bagged = pick.is_none() && g.state.pack.all().any(|i| i.kind.digs());
+        let pick = g.state.pick();
+        // Nor does one without hands. A worm with the Bell applied its pick to the rock round it till the hero starved.
+        let hands = !g.state.ruleset.finds_gear || g.state.hero.form.is_none_or(Form::hands);
+        let pick = pick.filter(|_| !g.state.clings() && hands);
+        let bagged = pick.is_none() && hands && !g.state.clings() && g.state.pack.all().any(|i| g.state.swings(i));
         // Not a wand in the Quest, where the guard refuses its zap at a wall: two walks, to Neferet and to the Dark One,
         // stood at "the Quest's walls do not dig" for 112 and 138 s.
-        let digger = g.state.digger();
+        let digger = g.state.digger().filter(|_| hands);
         // Nor its last charges where it holds a pick.
-        let clings = g.state.pack.wielded().is_some_and(|i| i.cursed() && !i.kind.digs());
-        let picks = (pick.is_some() || bagged && g.state.pack.free_hand()) && !clings;
+        let picks = pick.is_some() || bagged && g.state.pack.free_hand();
         let spare = !picks || g.state.pack.charges(Kind::WAN_DIGGING) > KEPT;
         let wand = digger.filter(|_| spare && !g.state.in_branch(Branch::Quest));
         let by = |way: Way| route(level, at, to, &way);
@@ -301,15 +378,21 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
             g.keys(dir.key()).await?;
             continue;
         }
+        // A xorn walks through all of it. A Wizard that was one dug at the walls of his Quest's last level, which no pick opens, till it starved.
+        let phases = on_foot.phases && g.state.ruleset.finds_gear;
         let shut = |s: Square| match level.terrain(s) {
-            Terrain::Door(d @ (Door::Closed | Door::Locked)) => Some(d),
+            Terrain::Door(d @ (Door::Closed | Door::Locked)) if !phases => Some(d),
             _ => None,
         };
-        let hidden = |s: Square| matches!(level.terrain(s), Terrain::SecretDoor | Terrain::SecretCorridor);
-        let solid = matches!(
-            level.terrain(first),
-            Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::Tree
-        );
+        let hidden = |s: Square| !phases && matches!(level.terrain(s), Terrain::SecretDoor | Terrain::SecretCorridor);
+        let hard = |s: Square| {
+            let rock = matches!(
+                level.terrain(s),
+                Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::Tree
+            );
+            rock && !phases
+        };
+        let solid = hard(first);
         // A leg a trap has hurt kicks nothing, nor does a hero under too much. One kicked 60 times with its pick in the bag.
         let s = &g.state;
         let fit = idle <= 6 && !s.hero.is(Conditions::WOUNDED_LEGS) && s.hero.load <= Load::Burdened;
@@ -321,7 +404,9 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         // secret door for 170 turns.
         let tool = pick.or(wand).is_some() || bagged && s.pack.free_hand();
         let missed = hidden(first) && idle > 1 && !level.undiggable(first) && tool;
-        let digs = solid || missed || shut(first) == Some(Door::Locked) && !kicks;
+        // Luck opens a door, too, and none of a pick's strokes ask for it. A Knight whose Luck was bad pulled at one for 180 turns.
+        let sticks = s.ruleset.finds_gear && shut(first) == Some(Door::Closed) && idle > 2 && tool;
+        let digs = solid || missed || sticks || shut(first) == Some(Door::Locked) && !kicks;
         if bagged && (digs && wand.is_none() || boulders.contains(&first) && idle > 0) {
             take_out(g, |i| i.kind.digs(), 1).await?;
             continue;
@@ -344,7 +429,9 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         }
         // No peaceful monster swaps places with a hero on a trap. A neanderthal between a pit and a Caveman on an arrow trap, in a
         // passage one wide, stood there for 50 turns: off it, the hero lets him by.
+        let sits = g.state.ruleset.finds_gear && g.state.monster_at(first).is_some_and(Monster::quiet);
         if spared.contains(&first)
+            && !sits
             && !caught
             && level.trap(at).is_some()
             && let Some(back) = clear_of(&g.state, first)
@@ -368,7 +455,14 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
                 let s = &g.state;
                 let gaze = s.monster_at(first).is_some_and(|m| m.is(&[Species::FLOATING_EYE]))
                     && !(s.has(Prop::Reflection) || s.has(Prop::FreeAction));
-                if gaze || s.hero.hp < 40 {
+                // The most that a mold or an acid blob takes for a blow (`monst.c`). A young hero with nothing to throw found no way past.
+                const STING: i32 = 24;
+                let bears = s.ruleset.finds_gear && s.hero.hp_max > STING + 4 && !gaze;
+                if bears && s.hero.hp <= STING && !s.pressed(1) {
+                    (g.play(Request::Rest { count: 100, near: None })).await?;
+                    continue;
+                }
+                if gaze || s.hero.hp < 40 && !(bears && s.hero.hp > STING) {
                     // Nothing it does reaches who throws at it. A floating eye filled the only corridor to the stairs.
                     let missile = s.missile().ok_or_else(|| Stop::NoWay(what.to_owned()))?;
                     g.keys(format!(r"t{missile}{}\e", dir.key()).repeat(3)).await?;
@@ -376,8 +470,8 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
                 }
                 Request::Fight {
                     direction: dir,
-                    count: 8,
-                    hp: g.state.low(),
+                    count: if bears { 1 } else { 8 },
+                    hp: if bears { STING } else { g.state.low() },
                 }
             }
             // A shop's keeper leaves its door to a hero that has nothing to pay for and nothing to dig with. A step at a unicorn of
@@ -416,17 +510,14 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
             }
             // A rest would end at once for a foe behind the wall.
             _ if hidden(first) => Request::search(5),
+            _ if sticks && let Some(tool) = pick.map(|p| format!("a{p}")).or(wand.map(|w| format!("z{w}"))) => {
+                Request::keys(format!("{tool}{}", dir.key()))
+            }
             // It opens as the hero walks at it, which is a turn without a step.
             (Some(_), _) => Request::keys(dir.key()),
             _ => {
-                let solid = |s: Square| {
-                    matches!(
-                        level.terrain(s),
-                        Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::Tree
-                    )
-                };
                 let stops = |s: Square| {
-                    shut(s).is_some() || hidden(s) || solid(s) || spared.contains(&s) || boulders.contains(&s)
+                    shut(s).is_some() || hidden(s) || hard(s) || spared.contains(&s) || boulders.contains(&s)
                 };
                 let open = path.iter().take(STEPS).take_while(|(_, s)| !stops(*s));
                 Request::Steps {
@@ -436,8 +527,13 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
             }
         };
         let pushed = boulders.contains(&first) && g.state.monster_at(first).is_none();
+        let turn = g.state.hero.turn;
         g.play(request).await?;
         tried_door(g, place, first);
+        if phases && balks(g, (place, at, turn), first) {
+            tried.pop();
+            continue;
+        }
         // A mimic the hero senses is not told from a statue of one until it walks into it. In three races of seven they stood in the
         // way to Vlad and to the drum's square, and the walks went into each 9 to 28 times and stopped.
         let bumped = |s: &State| s.view.messages.iter().any(|m| m.contains("You move right into"));
@@ -469,6 +565,20 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
     Ok(())
 }
 
+/// Whether rock let the hero not through that walks through it, which it does without a word and with no turn passed. That is kept in mind.
+/// What lies past the edge of NetHack's own map of a level is so (`sp_lev.c` `solidify_map`).
+pub fn balks(g: &mut Game, (place, at, turn): (Place, Square, i64), next: Square) -> bool {
+    let h = &g.state.hero;
+    // The reader stops short of whoever comes near: a Ranger with the Bell took the rock about her for firm, and stood in it for good.
+    let held = (h.place, h.at, h.turn) == (place, at, turn) && !g.state.pressed(3);
+    let rock = g.state.level().is_some_and(|l| l.terrain(next) != Terrain::Floor);
+    if held && rock && g.state.view.prompt.is_none() {
+        Arc::make_mut(&mut g.state.dungeon).firm(place, next);
+        return true;
+    }
+    false
+}
+
 /// Answers whether to step there. The route goes round every trap that would hurt: one it crosses is meant, and so is a cloud, but
 /// for one of gas that poisons, which is waited out.
 async fn step_on(g: &mut Game) -> Result<(), Halt> {
@@ -498,6 +608,14 @@ pub async fn steady(g: &mut Game) -> Result<(), Halt> {
     done
 }
 
+/// A step out of the lava it is in. Says whether it took one.
+pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
+    match g.state.sinks() {
+        Some(out) => g.keys(format!("m{}", out.key())).await.map(|()| true),
+        None => Ok(false),
+    }
+}
+
 async fn settle(g: &mut Game) -> Result<(), Halt> {
     // Blind or stunned beside the Quest's nemesis, a line walked on under his blade.
     let (mut cures, mut bodies) = (4, 3);
@@ -509,12 +627,19 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
             answer(g, wish).await?;
             continue;
         }
+        if shape::asked(g).await? {
+            continue;
+        }
         if g.state.view.prompt.is_some() || g.state.view.status.is_none() {
             g.keys(r"\e").await?;
             continue;
         }
         if g.state.lost_sword() {
             return Err(Stop::Lacks("its sword".to_owned()).into());
+        }
+        // One that finds its gear has nothing to heal by, and fights on in copies.
+        if g.state.ruleset.finds_gear && !g.copy && g.state.hero.below(60) && g.state.pressed(1) {
+            return Err(Stop::Hurt.into());
         }
         // It takes 4 to 7 steps to climb out of lava, and 12 to 15 turns to go under. Two of a Monk's lines, knocked in, fought on
         // where they stood until they were gone.
@@ -530,8 +655,7 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
             g.keys(format!("z{l}.")).await?;
             continue;
         }
-        if let Some(out) = g.state.sinks() {
-            g.keys(format!("m{}", out.key())).await?;
+        if climb(g).await? {
             continue;
         }
         // One came out of the portal to the Quest in her own body, too dizzy to take another, and bled for it.
@@ -682,12 +806,17 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
                     g.keys("FjFjFj").await?;
                     continue;
                 }
-                let hp = g.state.floor();
-                // A thief that comes up goes first, which eight blows at another would not see.
-                let count = if g.state.foes().any(|m| m.steals() && !m.still) {
-                    1
+                let careful = g.state.ruleset.finds_gear && !g.copy;
+                let hp = if careful {
+                    6 * g.state.hero.hp_max / 10
                 } else {
-                    8
+                    g.state.floor()
+                };
+                // A thief that comes up goes first, which eight blows at another would not see.
+                let count = match g.state.foes().any(|m| m.steals() && !m.still) {
+                    true => 1,
+                    _ if careful => 2,
+                    _ => 8,
                 };
                 g.play(Request::Fight {
                     direction: dir,
@@ -817,7 +946,7 @@ impl State {
 
     /// Whether the hero is in lava. One that pulled itself to the edge no longer sinks, and is in it all the same: a Monk came to the
     /// edge three times, fought on there, and went under.
-    fn in_lava(&self) -> bool {
+    pub fn in_lava(&self) -> bool {
         self.hero.is(Conditions::IN_LAVA) || self.underfoot() == Terrain::Lava && !self.hero.floats()
     }
 
@@ -977,7 +1106,9 @@ pub async fn eat(g: &mut Game) -> Result<bool, Halt> {
     };
     let Some(l) = letter else {
         // A god that hears a hero weak with hunger feeds it.
-        let fed = weak && prayer_heard(&g.state);
+        // One that finds its gear asks in copies first.
+        let asks = g.copy || !g.state.ruleset.finds_gear;
+        let fed = weak && asks && prayer_heard(&g.state);
         if fed {
             g.keys(r"#pray\ry").await?;
         }
@@ -1132,7 +1263,7 @@ async fn slip_on(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
             return Err(Stop::Stuck(format!("putting on {kind} under cursed gauntlets")).into());
         }
     }
-    let sound = |i: &Item| i.kind == kind && !i.cursed();
+    let sound = |i: &Item| i.kind == kind && (!i.cursed() || kind == Pack::STAYS);
     let letter = match g.state.pack.find(sound).and_then(|i| i.letter) {
         Some(l) => l,
         None => take_out(g, sound, 1)
@@ -1252,6 +1383,10 @@ pub async fn jump(g: &mut Game, depth: i16) -> Result<(), Halt> {
         back(g).await?;
     }
     let cursed = |i: &Item| i.is(Kind::SCR_TELEPORTATION, Bless::Cursed);
+    // With no wish to have scrolls by, it walks.
+    if g.state.ruleset.finds_gear && !(g.state.pack.all().any(cursed) && g.state.steers()) {
+        return walk_to(g, depth).await;
+    }
     if g.state.in_gehennom() && !g.state.pack.all().any(cursed) {
         obtain(g, Wish::stack(3, Bless::Cursed, Kind::SCR_TELEPORTATION)).await?;
         if !g.state.pack.all().any(cursed) {
@@ -1337,6 +1472,10 @@ pub async fn seek(
 /// 900 turns through a maze to its stairs, and was all but dead at them.
 pub async fn walk_to(g: &mut Game, to: i16) -> Result<(), Halt> {
     let last = |s: &State| s.dungeon.vibrating() == Some(s.hero.place);
+    let treks = g.state.in_branch(Branch::Gehennom) || g.state.in_branch(Branch::Doom) && to > g.state.depth();
+    if g.state.ruleset.finds_gear && treks && !g.copy {
+        return Box::pin(trek::to(g, to)).await;
+    }
     while g.state.depth() != to {
         // No way leads on from the vibrating square before the invocation.
         if to > g.state.depth() && last(&g.state) {
@@ -1344,7 +1483,7 @@ pub async fn walk_to(g: &mut Game, to: i16) -> Result<(), Halt> {
         }
         let up = to < g.state.depth();
         let soft = g.state.level().is_some_and(|l| l.digs_down());
-        if !up && soft && g.state.pack.all().any(|i| i.kind.digs() && !i.cursed()) {
+        if !up && soft && g.state.pack.all().any(|i| g.state.digs_with(i)) {
             land(g).await?;
             fit_down(g).await?;
             match dig(g).await {
@@ -1390,7 +1529,12 @@ pub async fn back(g: &mut Game) -> Result<(), Halt> {
 pub fn tried_door(g: &mut Game, place: Place, at: Square) {
     let told = |m: &String| Said::read(m).any(|said| said == Said::DoorLocked);
     if g.state.view.messages.iter().any(told) {
-        Arc::make_mut(&mut g.state.dungeon).locked(place, at);
+        let dungeon = Arc::make_mut(&mut g.state.dungeon);
+        dungeon.locked(place, at);
+        // Its keeper kills whoever breaks it and has not 400 gold pieces for it: one Wizard died so in all of eight games.
+        if g.state.ruleset.finds_gear && g.state.hero.turn <= g.state.found.closed + 1 {
+            dungeon.firm(place, at);
+        }
     }
 }
 
@@ -1530,6 +1674,9 @@ fn aslant(s: &State) -> Option<Dir> {
 /// Walks to a square, afloat where only that leads there. Water and walls shut in the stairs to Vlad's Tower on one level, and
 /// a hero that would either float or dig stood before them for 300 turns.
 pub async fn cross(g: &mut Game, to: Square, what: &str) -> Result<(), Halt> {
+    if g.state.ruleset.finds_gear && g.state.in_gehennom() && !g.copy {
+        return Box::pin(trek::over(g, to)).await;
+    }
     float_to(g, to).await?;
     walk(g, to, what).await
 }
@@ -1564,7 +1711,7 @@ pub async fn float_by_water(g: &mut Game) -> Result<(), Halt> {
 pub async fn float_to(g: &mut Game, to: Square) -> Result<(), Halt> {
     let s = &g.state;
     let boulders = s.boulders();
-    let tools = s.pack.all().any(|i| i.kind.digs());
+    let tools = s.pick().is_some() || s.pack.all().any(|i| i.kind.digs());
     let leads = |floats: bool, opens: bool| {
         let way = Way {
             floats,
@@ -1750,7 +1897,11 @@ pub async fn take_stairs(g: &mut Game, at: Square, up: bool) -> Result<(), Halt>
     // Afloat, the hero goes up stairs but not down.
     if !up {
         land(g).await?;
-        fit_down(g).await?;
+        // On the way out of Vlad's Tower it leaves what stands about the ladder where it is.
+        let leaves = g.state.ruleset.finds_gear && from.branch == Branch::Vlad;
+        if !leaves || !g.state.pressed(3) && g.state.hero.below(60) {
+            fit_down(g).await?;
+        }
     }
     // It carries more afloat, by all that a strong back lacks of the most there is. Ixoth's curses took the blessing off a Knight's
     // bag, whose 14 things then weighed 1,034, and six games of two races stood under Vlad's stairs.

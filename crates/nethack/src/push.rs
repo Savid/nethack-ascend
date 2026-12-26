@@ -1,6 +1,8 @@
 //! Through a crowd: a few steps a request along the shortest way, and blows only at what stands on it. What stands beside
 //! it is left behind, not beaten.
 
+use std::sync::Arc;
+
 use futures::FutureExt;
 use futures::future::BoxFuture;
 
@@ -13,11 +15,12 @@ use crate::look::toward;
 use crate::map::route::{Way, drowns, route};
 use crate::map::{Door, Terrain};
 use crate::moves::{beside, drink_letter, eat, heal, land, pick_up, put_away, take_out, tried_door, walk};
+use crate::no_wishscum::shape;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::proto::request::WAIT;
-use crate::state::{Bless, Deed, Item, State, Worn};
+use crate::state::{Bless, Deed, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 /// Steps of one request with something near, and with nothing.
@@ -43,8 +46,11 @@ fn walk_keys(keys: String) -> Request {
 pub async fn care(g: &mut Game, low: i32) -> Result<bool, Halt> {
     /// Without armor a crowd takes half of her HP in a turn or two, and she has the potions.
     const BARE: i32 = 60;
+    if shape::asked(g).await? {
+        return Ok(true);
+    }
     let s = &g.state;
-    if s.view.prompt.is_some() || s.view.status.is_none() {
+    if s.view.prompt.is_some() || s.view.status.is_none() || s.ruleset.finds_gear && !s.view.menu().is_empty() {
         g.keys(r"\e\e").await?;
         return Ok(true);
     }
@@ -165,7 +171,7 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     held.extend(s.view.monsters.iter().map(|m| m.at).filter(|m| *m != to));
     held.extend(s.boulders());
     let round = route(level, at, to, &Way { avoid: &held, ..cross });
-    let pick = letter(s, |i| i.kind.digs());
+    let pick = s.pick();
     // Out of a pocket by the pick, unless the hero has yet to float over what shuts it.
     let sinks = idle < 2 && !s.hero.floats() && s.pack.ring(Kind::RIN_LEVITATION);
     let digs = || {
@@ -174,8 +180,10 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     };
     // Through a crowd that leaves no way round it.
     let on = || toward(level, at, to, &Way { avoid: &held, ..cross }).or_else(|| toward(level, at, to, &cross));
+    // An elemental flies round whatever way is open sooner than it gets past anything.
+    let unsolid = s.hero.form == Some(Form::Air);
     let path = match (straight.or_else(digs).or_else(on), round) {
-        (Some(a), Some(b)) if idle > 1 || b.len() <= a.len() + ROUND => b,
+        (Some(a), Some(b)) if idle > 1 || unsolid || b.len() <= a.len() + ROUND => b,
         (Some(a), _) => a,
         (None, Some(b)) => b,
         // One that is blind has not seen the ground about it.
@@ -198,15 +206,19 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
         }
         return strike(g, dir, 3).await;
     }
-    let boulder = s.boulders().contains(&next);
-    let locked = level.terrain(next) == Terrain::Door(Door::Locked);
-    let rock = matches!(
-        level.terrain(next),
-        Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::Tree
-    );
+    let boulder = !cross.phases && s.boulders().contains(&next);
+    let locked = !cross.phases && level.terrain(next) == Terrain::Door(Door::Locked);
+    let rock = !cross.phases
+        && matches!(
+            level.terrain(next),
+            Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::Tree
+        );
     // Off the ground it has no hold to push or kick.
     let loose = s.hero.floats() && (boulder || locked);
-    if (rock || loose || idle > 1 && boulder)
+    // A way that another line had there may have been one that something dug. A Caveman at the Castle searched before a wall for 4,000 turns.
+    let hidden = !cross.phases && matches!(level.terrain(next), Terrain::SecretDoor | Terrain::SecretCorridor);
+    let digs = s.ruleset.finds_gear && (!level.undiggable(next) || cross.mazes && level.castle_maze(next));
+    if (rock || loose || idle > 1 && boulder || hidden && digs)
         && let Some(pick) = pick
     {
         return g.keys(format!(r"a{pick}{}\e", dir.key())).await;
@@ -217,7 +229,7 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     if locked {
         return g.play(walk_keys(format!(r"\x04{}", dir.key()))).await;
     }
-    if matches!(level.terrain(next), Terrain::SecretDoor | Terrain::SecretCorridor) {
+    if hidden {
         return g.play(Request::search(5)).await;
     }
     // Straight on only: a blow in place of a step then leaves the hero short of the way, not off it.
@@ -227,27 +239,47 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
         // The key of a second step south-east says no to a question that the first one opens, past the reader's guard.
         _ => 1,
     };
-    let open = |sq: Square| !matches!(level.terrain(sq), Terrain::Door(Door::Closed | Door::Locked));
+    let open = |sq: Square| cross.phases || !matches!(level.terrain(sq), Terrain::Door(Door::Closed | Door::Locked));
     let run = path
         .iter()
         .take(most)
         .take_while(|(d, sq)| *d == dir && (*sq == next || open(*sq)));
     let keys: String = run.map(|(d, _)| d.key()).collect();
-    let place = s.hero.place;
+    // Nobody steps into water that it sees but after `m` (`hack.c` `swim_move_danger`).
+    let wades = cross.wet && !cross.floats && drowns(level.terrain(next));
+    let keys = if wades { format!("m{}", dir.key()) } else { keys };
+    let (place, turn) = (s.hero.place, s.hero.turn);
     step(g, keys).await?;
     tried_door(g, place, next);
+    let s = &g.state;
+    // A thing may lie in a wall, and that passes no time and says nothing either: a Valkyrie with the Amulet stood under a box by a doorway.
+    let still = s.hero.at == at && s.hero.place == place && s.hero.turn == turn && s.view.messages.is_empty();
+    let bare = s.level().is_some_and(|l| l.terrain(next) == Terrain::Floor);
+    let walks = s.ruleset.finds_gear && !cross.phases && !s.in_branch(Branch::Planes);
+    if walks && idle > 0 && still && bare && s.monster_at(next).is_none() && s.view.prompt.is_none() {
+        Arc::make_mut(&mut g.state.dungeon).firm(place, next);
+    }
+    // Rock that lets nobody through says nothing.
+    let s = &g.state;
+    if cross.phases && idle > 2 && s.hero.at == at && s.hero.place == place && s.monster_at(next).is_none() {
+        Arc::make_mut(&mut g.state.dungeon).firm(place, next);
+    }
     Ok(())
 }
 
 /// Blows at what stands beside the hero, until it stands there no more.
 pub async fn strike(g: &mut Game, direction: Dir, count: u8) -> Result<(), Halt> {
+    // Frozen by its gaze, a hero is anybody's.
+    if g.state.gazes(direction) {
+        return Err(Stop::Stuck("a floating eye".to_owned()).into());
+    }
     // The pick it dug with is no weapon.
     if let Some(Chore::Wield(sword)) = g.state.arms() {
         g.keys(format!("w{sword}")).await?;
     }
     // The reader strikes no blow at or under the HP it is to stop at.
     let third = g.state.hero.hp_max / 3;
-    let hp = if g.state.hero.hp > third && g.state.hero.form.is_none() {
+    let hp = if g.state.hero.hp > third && !g.state.hero.spends_body() {
         third
     } else {
         0
@@ -526,7 +558,8 @@ pub async fn sharpen(g: &mut Game) -> Result<(), Halt> {
 /// taken only after `m`, and drowns a hero that cannot breathe it: that one waits for a bubble. `held` is how often it moved
 /// nothing before.
 pub async fn swim(g: &mut Game, to: Square, held: u16) -> Result<(), Halt> {
-    let breathes = g.state.pack.wearing(Kind::AMULET_OF_MAGICAL_BREATHING);
+    // None of the bodies it chooses for the way breathes.
+    let breathes = g.state.pack.wearing(Kind::AMULET_OF_MAGICAL_BREATHING) || g.state.hero.form.is_some();
     if !breathes && dulled(&g.state) {
         return sharpen(g).await;
     }
@@ -537,6 +570,9 @@ pub async fn swim(g: &mut Game, to: Square, held: u16) -> Result<(), Halt> {
         let (dx, dy) = (i32::from(sq.x.abs_diff(to.x)), i32::from(sq.y.abs_diff(to.y)));
         dx * dx + dy * dy
     });
+    if !breathes && let Some(dir) = hop(&g.state, to) {
+        return g.keys(format!("m{}", dir.key())).await;
+    }
     let (dir, sq) = ways[usize::from(held / 2) % ways.len()];
     if g.state.monster_at(sq).is_some_and(|m| m.hostile()) {
         return strike(g, dir, 2).await;
@@ -560,6 +596,31 @@ pub async fn swim(g: &mut Game, to: Square, held: u16) -> Result<(), Halt> {
         format!("m{dir}")
     })
     .await
+}
+
+/// The way of a leap over one square of water to the next bubble. On the Plane of Water whoever goes under crawls out unhurt onto any dry
+/// square beside (`trap.c` `drown`), and one in a few is on the far side.
+fn hop(s: &State, to: Square) -> Option<Dir> {
+    let level = s.level().filter(|_| s.ruleset.finds_gear)?;
+    let at = s.hero.at;
+    let dry = |q: Square| level.terrain(q) == Terrain::Air && s.monster_at(q).is_none();
+    let wet = |q: Square| matches!(level.terrain(q), Terrain::Water | Terrain::WaterWall) && s.monster_at(q).is_none();
+    let near = at.around().filter(|(_, q)| dry(*q)).map(|(_, q)| q.dist(to)).min();
+    // What a wait or a step would do as well is no leap.
+    let least = near.map_or(at.dist(to), |n| n.min(at.dist(to)));
+    let odds = |q: Square| {
+        let (all, far) = q
+            .around()
+            .filter(|(_, r)| *r == at || dry(*r))
+            .fold((0, 0), |(all, far), (_, r)| {
+                (all + 1, far + i32::from(r != at && r.dist(to) < least))
+            });
+        (far > 0).then(|| 100 * far / all)
+    };
+    let ways = at.around().filter(|(_, q)| wet(*q));
+    ways.filter_map(|(dir, q)| Some((odds(q)?, dir)))
+        .max_by_key(|(odds, _)| *odds)
+        .map(|(_, dir)| dir)
 }
 
 /// One move toward a thief or what he let fall.

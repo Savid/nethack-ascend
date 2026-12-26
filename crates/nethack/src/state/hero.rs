@@ -67,31 +67,6 @@ pub enum Alignment {
     Chaotic,
 }
 
-/// The bodies it chooses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Form {
-    /// It flies, and bites and claws four times a turn.
-    Jabberwock,
-}
-
-impl Form {
-    pub const ALL: [Form; 1] = [Form::Jabberwock];
-
-    /// What to ask for.
-    pub fn name(self) -> &'static str {
-        match self {
-            Form::Jabberwock => "jabberwock",
-        }
-    }
-
-    /// How the status line begins to call it.
-    pub fn titles(self) -> &'static [&'static str] {
-        match self {
-            Form::Jabberwock => &[" the Jabberwock"],
-        }
-    }
-}
-
 impl Alignment {
     /// The game's number for it.
     pub fn number(self) -> i8 {
@@ -164,6 +139,90 @@ impl Prop {
             Prop::MagicalBreathing => "MAGICAL_BREATHING",
             Prop::SlowDigestion => "SLOW_DIGESTION",
             Prop::LifeSaving => "LIFESAVED",
+        }
+    }
+}
+
+/// The bodies it chooses. Armor stays on but where it says so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Form {
+    /// The hardest to kill: 25 levels, and armor counts from -6. It is slow and weak.
+    Lich,
+    /// It flies, and its blows drain. It has half the HP of a lich, and armor counts from 0.
+    Vampire,
+    /// It flies, and strikes hardest, with five tentacles. Its blast wakes what a horn or a kick leaves waiting. It has a lich's HP by half.
+    Flayer,
+    /// It walks through rock and walls, where little can follow. It wears no suit and no cloak.
+    Xorn,
+    /// It swallows whoever is smaller than a giant whole, and one bite is his death (`uhitm.c` `gulpum`). It has no hands, so no zap
+    /// changes it back: only its HP running out do.
+    Worm,
+    /// It flies at twice a xorn's speed, and has the HP of a lich by two thirds. It is too big for anything to swallow.
+    Titan,
+    /// It flies four times as fast as a xorn, faster than anything else. It has no eyes, and no hands.
+    Air,
+    /// Whoever strikes it with a bare hand, a claw or a bite turns to stone, and so does whoever it touches. It is slow, has few HP, and no
+    /// hands.
+    Cockatrice,
+    /// It says where a teleport takes it (`monsters.h` `M1_TPORT_CNTRL`), and is good for nothing else.
+    Tengu,
+    /// It flies, and bites and claws four times a turn.
+    Jabberwock,
+}
+
+impl Form {
+    pub const ALL: [Form; 10] = [
+        Form::Lich,
+        Form::Vampire,
+        Form::Flayer,
+        Form::Xorn,
+        Form::Worm,
+        Form::Titan,
+        Form::Air,
+        Form::Cockatrice,
+        Form::Tengu,
+        Form::Jabberwock,
+    ];
+
+    /// What to ask for.
+    pub fn name(self) -> &'static str {
+        match self {
+            Form::Lich => "arch-lich",
+            Form::Vampire => "vampire lord",
+            Form::Flayer => "master mind flayer",
+            Form::Xorn => "xorn",
+            Form::Worm => "purple worm",
+            Form::Titan => "titan",
+            Form::Air => "air elemental",
+            Form::Cockatrice => "cockatrice",
+            Form::Tengu => "tengu",
+            Form::Jabberwock => "jabberwock",
+        }
+    }
+
+    /// Whether it wears all a man does.
+    pub fn dresses(self) -> bool {
+        matches!(self, Form::Lich | Form::Vampire | Form::Flayer)
+    }
+
+    /// Whether it holds and uses things.
+    pub fn hands(self) -> bool {
+        !matches!(self, Form::Worm | Form::Air | Form::Cockatrice)
+    }
+
+    /// How the status line begins to call it, or one much like it.
+    pub fn titles(self) -> &'static [&'static str] {
+        match self {
+            Form::Lich => &[" the Arch-lich", " the Master L", " the Demilich"],
+            Form::Vampire => &[" the Vampire"],
+            Form::Flayer => &[" the Master M", " the Mind F"],
+            Form::Xorn => &[" the Xorn"],
+            Form::Worm => &[" the Purple W"],
+            Form::Titan => &[" the Titan"],
+            Form::Air => &[" the Air E"],
+            Form::Cockatrice => &[" the Cock"],
+            Form::Tengu => &[" the Tengu"],
+            Form::Jabberwock => &[" the Jabberwock"],
         }
     }
 }
@@ -300,9 +359,14 @@ impl Hero {
         self.deeds.contains(&d)
     }
 
-    /// Whether HP is below `part` hundredths of its most. Those of a body it chose are there to be lost: its own come after them.
+    /// Whether the HP shown are those of a jabberwock, which are there to be lost: its own come after them. Another body it leaves in time.
+    pub fn spends_body(&self) -> bool {
+        self.form == Some(Form::Jabberwock)
+    }
+
+    /// Whether HP is below `part` hundredths of its most.
     pub fn below(&self, part: i32) -> bool {
-        self.form.is_none() && self.hp * 100 < self.hp_max * part
+        !self.spends_body() && self.hp * 100 < self.hp_max * part
     }
 
     pub fn is(&self, any: Conditions) -> bool {

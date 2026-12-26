@@ -10,7 +10,7 @@ use futures::future::{BoxFuture, FutureExt, ready};
 use nethack::conduct::{Conduct, Conducts};
 use nethack::data::{Class, Kind, Species};
 use nethack::geom::{COLS, Square};
-use nethack::guard::Refusal;
+use nethack::guard::{Refusal, fishes};
 use nethack::image::Character;
 use nethack::kit::Goal;
 use nethack::machine::{Clock, Lost, Machine, Reply, Step};
@@ -341,11 +341,19 @@ fn no_copy_fishes_where_it_may_not() {
             let mut g = Game::new(machine, Arc::new(Time::default()), state);
             block_on(g.play(Request::Look)).expect("a look");
             g.state.view.prompt = asked.then(|| "For what do you wish, assistant?".to_owned());
-            let fishes = n < 6 && !ruleset.wish_fishing;
+            // An Escape uses the wish up as well.
+            let fishes = n != 6 && !ruleset.wish_fishing;
             let typed = request.clone();
             let mut set = g.copies(3, "a test", move |_, c| {
                 let typed = typed.clone();
-                Box::pin(async move { c.play(typed).await })
+                Box::pin(async move {
+                    let came = c.play(typed).await;
+                    // One that is on a level its state knows nothing of plays no more: what it saw there it took for the level above.
+                    if note == DOWN && came.is_err() {
+                        assert!(c.keys("s").await.is_err());
+                    }
+                    came
+                })
             });
             while let Some(t) = block_on(set.next()) {
                 let came = if fishes {
@@ -365,6 +373,29 @@ fn no_copy_fishes_where_it_may_not() {
             assert_eq!(block_on(g.play(request.clone())), Ok(()));
         }
     }
+}
+
+/// The last wish of a wand is wrested by a zap in 121. No copy zaps for it, or writes with that wand, whatever comes of it.
+#[test]
+fn no_copy_tries_the_wand_that_grants() {
+    let machine = Arc::new(Fake {
+        world: Mutex::new(World::new(FLOOR, NOTE)),
+        copies: None,
+        copy: false,
+    });
+    let state = State {
+        ruleset: &HONEST,
+        ..State::default()
+    };
+    let mut g = Game::new(machine, Arc::new(Time::default()), state);
+    block_on(g.play(Request::Look)).expect("a look");
+    let place = g.state.hero.place;
+    let tries = [format!("z{POTION}"), format!("ssz{POTION}"), format!("E{POTION}")].map(|k| Request::keys(k).json());
+    assert!(tries.iter().all(|r| !fishes(&g.state, r, place)));
+    g.state.found.bridge.wand = g.state.pack.items.first().map(|i| i.id);
+    assert!(tries.iter().all(|r| fishes(&g.state, r, place)));
+    let dust = Request::keys("E-").json();
+    assert!(!fishes(&g.state, &dust, place));
 }
 
 /// Those that a player reads in `#conduct` are kept, and no other. The game leaves out what a stricter one implies.

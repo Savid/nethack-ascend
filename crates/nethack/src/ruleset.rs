@@ -7,6 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::call::{self, Decision};
 use crate::conduct::{Conduct, Conducts};
 use crate::kit::Goal;
+use crate::no_wishscum;
 use crate::one_life;
 use crate::play::Halt;
 use crate::state::State;
@@ -20,6 +21,10 @@ pub struct Ruleset {
     pub copies: bool,
     /// May copies be used to try for a wish, or to pick the best of many new levels?
     pub wish_fishing: bool,
+    /// Is the hero's gear what is found on the way, with no wish to count on?
+    pub finds_gear: bool,
+    /// What the hero works toward, in order.
+    pub goals: &'static [Goal],
     /// What of NetHack she does without.
     pub conducts: Conducts,
     /// What she does next. It is asked again before the move is played, without how the last one went: the move has to follow from the
@@ -139,6 +144,8 @@ pub const ANY: Ruleset = Ruleset {
     means: "anything goes",
     copies: true,
     wish_fishing: true,
+    finds_gear: false,
+    goals: &Goal::ALL,
     conducts: Conducts::of(&[]),
     next: call::next,
     legs: &[GEAR, BOSSES, AMULET, CLIMB, GODS],
@@ -174,6 +181,8 @@ pub const ONE_LIFE: Ruleset = Ruleset {
     means: "no second try",
     copies: false,
     wish_fishing: false,
+    finds_gear: false,
+    goals: &Goal::ALL,
     conducts: Conducts::of(&[]),
     next: one_life::next,
     legs: &[
@@ -197,8 +206,46 @@ pub const ONE_LIFE: Ruleset = Ruleset {
     ],
 };
 
+/// Copies, and no wish but what a game grants by itself.
+pub const NO_WISHSCUM: Ruleset = Ruleset {
+    name: "no-wishscum",
+    means: "no fishing for wishes",
+    copies: true,
+    wish_fishing: false,
+    finds_gear: true,
+    goals: &no_wishscum::GOALS,
+    conducts: Conducts::of(&[]),
+    next: no_wishscum::next,
+    legs: &[
+        Leg {
+            name: "GROW STRONG",
+            says: "The hero lives off what the dungeon holds",
+            ends: Ends::With(&[Goal::Xl]),
+            steps: &[],
+            art: Some(Art::Hero),
+        },
+        Leg {
+            name: "THE CASTLE",
+            says: "A chest in one of its towers holds a wand",
+            ends: Ends::With(&[Goal::Wand]),
+            steps: &[],
+            art: None,
+        },
+        RELICS,
+        AMULET,
+        Leg {
+            name: "CLIMB OUT",
+            says: "Copies race the Amulet up to the surface",
+            ends: Ends::Out,
+            steps: &[],
+            art: Some(Art::Climb),
+        },
+        GODS,
+    ],
+};
+
 /// All there are: a state written down holds only the name of its own.
-pub const ALL: [&Ruleset; 3] = [&ANY, &UNARMED_NAKED_VEGAN, &ONE_LIFE];
+pub const ALL: [&Ruleset; 4] = [&ANY, &UNARMED_NAKED_VEGAN, &NO_WISHSCUM, &ONE_LIFE];
 
 impl Ruleset {
     pub fn named(name: &str) -> Option<&'static Ruleset> {

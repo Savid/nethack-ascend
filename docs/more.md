@@ -63,6 +63,12 @@ For a game of your own, start it with `OPTIONS=nudist` if the hero is to wear no
 you see it slowed down, in about a minute, and Space shows it faster. The time on the screen is the real one.
 With a game of your own it plays a copy: when the hero dies, your game still stands where it was.
 
+## No wishscum
+
+`./ascend --rules no-wishscum` plays with copies and saves, but no copy may try for a wish or pick the best of many new levels. The hero has
+to live off what the dungeon holds. **No hero has won a whole game that way in one go yet.** Most get to the Castle and take its wand of
+wishing, and some come back with the Candelabrum. Give it time with `--minutes 30`, for which it takes up to 2 GB of memory.
+
 ## When a game gets stuck
 
 It gives up after 5 minutes, or sooner if the hero gets nowhere, and tells you where to find `not-won.txt`. That's a short file about where

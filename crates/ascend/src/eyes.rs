@@ -17,8 +17,8 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use nethack::conduct::Conducts;
-use nethack::data::Species;
 use nethack::data::role::Role;
+use nethack::data::{Class, Kind, Species};
 use nethack::geom::{Branch, Place, Square};
 use nethack::image::Character;
 use nethack::text::{Conditions, Hunger, Load, Said};
@@ -81,6 +81,10 @@ pub struct Eyes {
     deeds: Deeds,
     /// Whether anything was ever stolen from the hero.
     robbed: bool,
+    /// Whether the Quest's leader called to the hero since the overview was read, which says on which level.
+    called: bool,
+    /// Whether it looks at what lies about.
+    seeks: bool,
     /// What a request with a window or a question left open keeps for later.
     late: Late,
     again: bool,
@@ -117,7 +121,15 @@ struct Late {
 impl Late {
     /// Whether the hero took stairs last, and those up.
     fn climbs(&self) -> Option<bool> {
-        let fell = |m: &String| ["through", "You fall", "trap door"].iter().any(|w| m.contains(w));
+        // One who tears through a web on the way there, or falls down the stairs, takes them all the same.
+        const FELL: [&str; 5] = [
+            "You fall through",
+            "opens up under you",
+            "gaping hole",
+            "shaft!",
+            "through the trap door!",
+        ];
+        let fell = |m: &String| FELL.iter().any(|w| m.contains(w));
         let last = self.keys.chars().rev().find(|c| matches!(c, '<' | '>'))?;
         (!self.messages.iter().any(fell)).then_some(last == '<')
     }
@@ -209,8 +221,9 @@ pub struct Memory {
 }
 
 impl Eyes {
-    /// Those of a game that is looked at for the first time, by whoever remembers this of it.
-    pub fn new(memory: Memory) -> Eyes {
+    /// Those of a game that is looked at for the first time, by whoever remembers this of it. For a hero that finds its gear
+    /// (`seeks`) they look at each thing that comes to lie on the map.
+    pub fn new(memory: Memory, seeks: bool) -> Eyes {
         let levels = memory.levels.into_iter().map(|g| (g.place, g)).collect();
         Eyes {
             place: memory.place,
@@ -222,6 +235,7 @@ impl Eyes {
             deeds: memory.deeds,
             heard: memory.heard,
             robbed: memory.robbed,
+            seeks,
             ..Eyes::default()
         }
     }
@@ -492,6 +506,10 @@ impl Eyes {
         let turns = self.now.turn - before.turn;
         let from = self.place;
         let new_level = self.travel(peek, &late, before.at, row);
+        // Whoever plays on from an older save may know a false level.
+        if self.called || whole {
+            self.overview(peek, row);
+        }
         peek.close();
         let mut news = News::default();
         let mut ground = self
@@ -509,7 +527,7 @@ impl Eyes {
             };
             self.arrive(g, &mut news, self.open.then_some(came));
         }
-        if !self.now.swallowed && !peek.view().cond.contains(screen::glyphs::HALLU) {
+        if !self.now.swallowed {
             g.observe(peek.view(), &mut news);
         }
         for message in late.messages.iter().filter(|_| !new_level) {
@@ -542,12 +560,13 @@ impl Eyes {
             let up = is("case up") || is("ladder up");
             (up || is("case down") || is("ladder down")).then_some((up, ladder))
         };
-        if let Some((up, ladder)) = late.messages.iter().filter_map(way).next_back()
-            && g.stair(self.now.at).is_none()
-        {
-            let beside = g.stairs.iter().find(|w| w.up == up && w.at.dist(self.now.at) <= 1);
-            let to = beside.and_then(|w| w.to);
-            g.came_by(&mut news, self.now.at, up, ladder, to);
+        if let Some((up, ladder)) = late.messages.iter().filter_map(way).next_back() {
+            g.steps(&mut news, self.now.at, up, ladder);
+        }
+        // It came out beside them, then.
+        let none = |m: &String| m.contains("can't go up here") || m.contains("can't go down here");
+        if !new_level && late.keys.ends_with(['<', '>']) && late.messages.last().is_some_and(none) {
+            g.no_steps(&mut news, self.now.at);
         }
         let gone = |m: &String| VANISHED.iter().any(|words| m.contains(words));
         if !new_level && late.messages.iter().any(gone) {
@@ -571,6 +590,10 @@ impl Eyes {
             held,
             struck: self.now.hp < before.hp,
             blanks: &late.blanks,
+            calm: late
+                .messages
+                .iter()
+                .any(|m| m.contains("friendlier") || m.contains("more amiable")),
             anger: late.messages.iter().any(|m| ANGER.iter().any(|w| m.contains(w))),
             gods: &self.hero.gods,
         };
@@ -583,6 +606,9 @@ impl Eyes {
                     .map(|words| Thing::read(None, &words, None, false));
                 news.lies(at, thing.and_then(|t| t.lying()));
             }
+        }
+        if self.seeks {
+            self.seek(peek, g, &mut news);
         }
         if late.pack || !self.pack.read {
             self.pack
@@ -599,6 +625,44 @@ impl Eyes {
         self.around.tell(blurred, row);
         self.pack.tell(whole, row);
         self.deeds.tell(whole, row);
+    }
+
+    /// Looks at what lies about anew. The letter alone tells the class of a thing, which is all that is asked of most.
+    fn seek<W: Wire>(&self, peek: &mut Peek<W>, g: &mut Ground, news: &mut News) {
+        if self.now.swallowed || self.now.conditions & Conditions::HALLUCINATING.0 != 0 {
+            return;
+        }
+        peek.close();
+        let new = g.new_things(peek.view(), news);
+        for (at, mark) in new {
+            let class = match mark.0 {
+                '$' => Some(Kind::GOLD_PIECE),
+                '!' => Some(Kind::unknown(Class::Potion)),
+                '?' => Some(Kind::unknown(Class::Scroll)),
+                '/' => Some(Kind::unknown(Class::Wand)),
+                '=' => Some(Kind::unknown(Class::Ring)),
+                '"' | ',' => Some(Kind::unknown(Class::Amulet)),
+                _ => None,
+            };
+            let named = |words: String| Thing::read(None, &words, None, false).lying();
+            let what = match class {
+                Some(kind) => Some(i32::from(kind.0)),
+                None => peek.farlook(shown(at)).and_then(named),
+            };
+            // Something lies there, whatever it is, and may hide what is under it.
+            let what = what.filter(|w| *w != 0).unwrap_or_else(|| {
+                let class = match mark.0 {
+                    '%' | ':' => Class::Food,
+                    ')' => Class::Weapon,
+                    '[' | ']' => Class::Armor,
+                    '(' => Class::Tool,
+                    _ => Class::Other,
+                };
+                i32::from(Kind::unknown(class).0)
+            });
+            g.things.insert(at.cell() as u16, (mark, what));
+            news.lies(at, Some(what));
+        }
     }
 
     fn read_status(&mut self, view: &View) {
@@ -670,6 +734,7 @@ impl Eyes {
                 Said::CursedItems => self.pack.doubted = true,
                 Said::CursesLifted => self.pack.doubted = false,
                 Said::Stole { .. } => self.robbed = true,
+                Said::QuestCalled => self.called = true,
                 _ => {}
             }
             if let Said::Killed(Some(who)) | Said::Died(Some(who)) = said {
@@ -708,30 +773,40 @@ impl Eyes {
             }
             Some(Label::Depth(n)) => {
                 let stair = self.levels.get(&was).and_then(|g| g.stair(from)).and_then(|w| w.to);
-                let known = stair.filter(|to| late.climbs().is_some() && self.depth_of(*to) == Some(n));
+                // The lowest level of Vlad's Tower lies as deep as the one above its stairs. A Samurai took it for that, and looked for the
+                // tower till the end.
+                let sure = was.branch != Branch::Gehennom || n > self.depth;
+                let known = stair.filter(|to| sure && late.climbs().is_some() && self.depth_of(*to) == Some(n));
                 let told = known.or_else(|| self.fell_to(late, n));
                 self.depth = n;
                 match told {
                     Some(place) => self.place = place,
                     None => {
-                        let over = Overview::read(&peek.read(b"\x0f"));
-                        self.first.extend(over.first.iter().copied());
+                        let over = self.overview(peek, row);
                         self.place = over
                             .here
                             .unwrap_or(Place::new(was.branch, u8::try_from(n).unwrap_or(1)));
-                        let note = |(p, note): &(Place, &str)| {
-                            let depth = self.depth_of(*p).unwrap_or(n);
-                            json!([u8::from(p.branch), p.level, depth, {*note: 1}])
-                        };
-                        if !over.notes.is_empty() {
-                            row.insert("over".to_owned(), over.notes.iter().map(note).collect());
-                        }
                     }
                 }
             }
             None => return false,
         }
         true
+    }
+
+    /// Reads the overview, and tells what it notes of the levels.
+    fn overview<W: Wire>(&mut self, peek: &mut Peek<W>, row: &mut Row) -> Overview {
+        let over = Overview::read(&peek.read(b"\x0f"));
+        self.called = false;
+        self.first.extend(over.first.iter().copied());
+        let note = |(p, note): &(Place, &str)| {
+            let depth = self.depth_of(*p).unwrap_or(self.depth);
+            json!([u8::from(p.branch), p.level, depth, {*note: 1}])
+        };
+        if !over.notes.is_empty() {
+            row.insert("over".to_owned(), over.notes.iter().map(note).collect());
+        }
+        over
     }
 
     fn depth_of(&self, p: Place) -> Option<i16> {
@@ -788,7 +863,9 @@ impl Eyes {
         };
         let ladder = || self.levels.get(&came.from)?.stair(came.at).map(|w| w.ladder);
         if let Some(up) = came.stairs {
-            g.came_by(news, self.now.at, !up, ladder().unwrap_or(false), Some(came.from));
+            // Who comes to stairs that a monster stands on may end up beside them.
+            let known = g.beside(self.now.at, !up).map_or(self.now.at, |w| w.at);
+            g.came_by(news, known, !up, ladder().unwrap_or(false), Some(came.from));
         } else if self.place.branch != came.from.branch && came.from.branch != Branch::Planes {
             // A portal's other end is one too.
             if [Branch::Quest, Branch::Ludios]
@@ -810,8 +887,14 @@ impl Eyes {
         }
     }
 
-    /// Looks at what a glance does not tell: which trap a `^` is.
+    /// Looks at what a glance does not tell: which trap a `^` is, and which way the stairs of the Rogue level lead.
     fn study<W: Wire>(&mut self, peek: &mut Peek<W>, g: &mut Ground, news: &mut News) {
+        for at in std::mem::take(&mut news.stairs) {
+            let words = peek.farlook(shown(at)).unwrap_or_default();
+            if words.contains("stair") || words.contains("ladder") {
+                g.steps(news, at, words.contains(" up"), words.contains("ladder"));
+            }
+        }
         let unnamed: Vec<Square> = g.traps.iter().filter(|t| t.kind == 0).map(|t| t.at).collect();
         for at in unnamed {
             if peek.view().ch(shown(at)) != '^' {
@@ -943,7 +1026,7 @@ mod tests {
     #[test]
     fn a_saved_moment_loads_with_what_was_known() {
         let place = Place::new(Branch::Gehennom, 3);
-        let (mut eyes, mut state) = (Eyes::new(Memory::default()), State::default());
+        let (mut eyes, mut state) = (Eyes::new(Memory::default(), false), State::default());
         (eyes.place, eyes.depth, eyes.location, eyes.robbed) = (place, 28, "Dlvl:28".to_owned(), true);
         eyes.first.insert(Branch::Gehennom, 26);
         eyes.heard.push_back((7, "You hear a door open.".into()));
@@ -963,7 +1046,7 @@ mod tests {
 
         let text = serde_json::to_string(&(&state, eyes.memory())).expect("a text");
         let (known, memory): (State, Memory) = serde_json::from_str(&text).expect("the same");
-        let loaded = Eyes::new(memory);
+        let loaded = Eyes::new(memory, false);
         assert_eq!((known.hero.place, known.saved_life), (place, 1));
         assert_eq!(
             (loaded.place, loaded.depth, &*loaded.location, loaded.robbed),

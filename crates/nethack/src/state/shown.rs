@@ -9,7 +9,7 @@ use super::{Alignment, Item, State, Wished};
 use crate::data::role::{Gender, Race, Role};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Place, Spot, Square};
-use crate::map::{Cell, Stairs, Terrain, Trap, TrapKind};
+use crate::map::{Cell, Level, Stairs, Terrain, Trap, TrapKind};
 use crate::proto::seen::{Known, Row, Said, Side, Thing};
 use crate::text::Conditions;
 
@@ -29,7 +29,7 @@ pub struct Shown {
     /// The last messages told, by a hash of each and its turn: a whole view repeats as many.
     said: VecDeque<u64>,
     /// The turn of the last row that told of a level come to.
-    arrived: i64,
+    pub arrived: i64,
     /// Whether the message being heard was lost with the row that told where the hero was as it came.
     pub(super) unsure: bool,
 }
@@ -256,6 +256,9 @@ impl State {
             if notes.contains_key("questing") {
                 self.legs.quest.admitted = true;
             }
+            if notes.contains_key("summons") {
+                dungeon.calls(place);
+            }
             if notes.contains_key("vibrating_square") {
                 dungeon.deepest(place);
             }
@@ -344,6 +347,12 @@ impl State {
                 g.bare.push(at);
             }
         }
+        // The game gives a floor for the ground under a xorn, rock or not.
+        let rock = |l: &Level| matches!(l.terrain(to.at), Terrain::Unseen | Terrain::Rock | Terrain::Wall);
+        if self.burrows() && self.dungeon.level(place).is_none_or(|l| rock(l)) {
+            let under = to.at.cell() as u16;
+            g.cells.retain(|(i, c)| *i != under || c.terrain() != Terrain::Floor);
+        }
         for run in &row.top {
             for i in run.cell..run.cell + run.length {
                 let at = Square::of_cell(i.into());
@@ -367,6 +376,9 @@ impl State {
             });
             stairs.collect()
         });
+        if self.ruleset.finds_gear {
+            self.found.lies(place, row.whole != 0, &g.bare, &row.top);
+        }
         let h = &self.hero;
         let id = format!(
             "{}/{place:?}/T{}/{}/{},{}",
@@ -456,7 +468,7 @@ impl super::Hero {
         }
         self.hp_max = h.hpmax.unwrap_or(self.hp_max);
         self.ac = h.ac.unwrap_or(self.ac);
-        // Whoever first sees her in another body does not see her level.
+        // Another body has none, and whoever first sees her in one does not see her level.
         self.xl = h.xl.filter(|xl| *xl > 0).unwrap_or(self.xl);
         if let Some(hs) = h.hs {
             self.hunger = super::hero::hunger(hs);
@@ -465,7 +477,9 @@ impl super::Hero {
             self.load = super::hero::load(cap);
         }
         self.conditions = h.cond.map_or(self.conditions, Conditions);
-        self.takes_form(h.poly.map_or(self.polymorphed || self.form.is_some(), |p| p >= 0));
+        if let Some(p) = h.poly {
+            self.takes_form(p >= 0);
+        }
         self.invisible = h.invis.map_or(self.invisible, |i| i != 0);
         self.alignment = match h.align {
             Some(..0) => Alignment::Chaotic,

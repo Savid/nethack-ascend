@@ -34,9 +34,18 @@ pub enum Source {
 
 pub const ASKS: &str = "For what do you wish";
 
+impl State {
+    /// Whether this may be Juiblex's level.
+    pub fn may_be_swamp(&self) -> bool {
+        let here = self.hero.place;
+        let may = here.branch == Branch::Gehennom && (4..=7).contains(&here.level);
+        may && self.dungeon.special("juiblex").is_none_or(|p| p == here)
+    }
+}
+
 /// What digs through a floor: a tool, and what it is used with.
 fn digger(s: &State) -> Option<String> {
-    let pick = s.pack.find(|i| i.kind.digs() && !i.cursed()).and_then(|i| i.letter);
+    let pick = s.pack.find(|i| s.digs_with(i)).and_then(|i| i.letter);
     let wand = s
         .pack
         .find(|i| i.kind == Kind::WAN_DIGGING && i.spe > 0)
@@ -44,7 +53,15 @@ fn digger(s: &State) -> Option<String> {
     let (pick, wand) = (pick.map(|p| format!("a{p}>")), wand.map(|w| format!("z{w}>")));
     // A pick takes five turns and more, and the wand one. A Knight dug on among a dozen nymphs asleep, till they had his sword.
     let thieves = s.view.monsters.iter().any(|m| m.hostile() && m.steals());
-    if thieves { wand.or(pick) } else { pick.or(wand) }
+    // Nor is there time for one at Medusa's, where a flock of ravens comes at a hero that finds its gear.
+    let isle = s.ruleset.finds_gear && s.level().is_some_and(|l| l.isles());
+    // Down in Gehennom a pick takes 20 turns or so for each floor, and what comes in them wears a body out.
+    let mauls = s.ruleset.finds_gear && s.in_gehennom();
+    if thieves || isle || mauls {
+        wand.or(pick)
+    } else {
+        pick.or(wand)
+    }
 }
 
 /// How the line comes to its next wish on the first levels.
@@ -67,6 +84,9 @@ const WELLS: i16 = 4;
 impl State {
     /// How it comes to its next wish, `None` when none is worth its price any more.
     pub fn buy(&self) -> Option<Buy> {
+        if self.ruleset.finds_gear {
+            return None;
+        }
         let smoky = self.pack.items.iter().filter(|i| i.djinni()).max_by_key(|i| i.bless);
         let stack = smoky.and_then(|i| i.letter).map(|l| Buy::Here(Source::Smoky(l)));
         // The guard keeps some: a potion that is the climb's, or one it could not drink.
@@ -444,15 +464,36 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
     let near = Reach::new(level, g.state.hero.at, &g.state.way(&[]));
     // What lies beside a hole runs into it: a hero burned to a crisp in the lava, and water blanks scrolls.
     let beside = |s: &Square, of: Terrain| s.around().any(|(_, q)| level.terrain(q) == of);
-    let fit = |s: &Square| level.trap(*s).is_none() && !level.shop(*s) && !beside(s, Terrain::Lava);
+    let boulders = g.state.boulders();
+    let clear =
+        |s: &Square| level.trap(*s).is_none() && !level.too_hard(*s) && !level.shop(*s) && !boulders.contains(s);
+    let fit = |s: &Square| clear(s) && !beside(s, Terrain::Lava);
     let far = |s: &Square| near.cost(*s);
+    // In the dark each side it has not seen may be water too: of ten heroes who dug on Juiblex's level seven had their scrolls washed blank.
+    let swamp = g.state.ruleset.finds_gear && g.state.may_be_swamp();
+    let dark = |s: &Square| {
+        let sides = s.around().filter(|(_, q)| level.terrain(*q) == Terrain::Unseen);
+        if swamp { 2 * sides.count() as u32 } else { 0 }
+    };
     // Blind on a level it has not seen, it digs where it stands.
-    let under = Some(g.state.hero.at).filter(|s| matches!(level.terrain(*s), Terrain::Unseen | Terrain::Rock));
+    let under = Some(g.state.hero.at)
+        .filter(|s| matches!(level.terrain(*s), Terrain::Unseen | Terrain::Rock) && !level.too_hard(*s));
     let floor = level
         .squares(Terrain::Floor)
         .chain(under)
         .filter(|s| fit(s) && far(s).is_some())
-        .min_by_key(|s| (beside(s, Terrain::Water), far(s)));
+        .min_by_key(|s| (beside(s, Terrain::Water), far(s).map(|f| f + dark(s))));
+    // One with lava on `n` sides stays open 1 time in `n` + 1 (`dig.c` `fillholetyp`), and the game digs as a copy did that fell through.
+    // A Priest among mazes of it went about for an hour, a pick-axe in his pack.
+    let molten = |s: &Square| s.around().filter(|(_, q)| level.terrain(*q) == Terrain::Lava).count();
+    let brim = || {
+        let open = level.squares(Terrain::Floor).filter(|s| clear(s) && far(s).is_some());
+        open.min_by_key(|s| (molten(s), far(s)))
+    };
+    let burns = floor.is_none() && g.copy && g.state.ruleset.finds_gear;
+    let floor = floor.or_else(|| brim().filter(|_| burns));
+    let dry = |s: Square| !beside(&s, Terrain::Water);
+    let was_dry = floor.is_some_and(dry);
     // The square of a way down, and how far it is.
     let below = Place::new(from.branch, from.level + 1);
     let holes = level
@@ -470,7 +511,11 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
     // A dig takes about as many turns.
     const DIG: u32 = 5;
     let nearer = |(steps, _): &(u32, Square)| floor.and_then(|s| near.cost(s)).is_none_or(|f| *steps <= f + DIG);
-    if let Some((_, to)) = ways.filter_map(steps).min().filter(nearer) {
+    if let Some((_, to)) = ways
+        .filter_map(steps)
+        .min()
+        .filter(|w| digger(&g.state).is_none() || nearer(w))
+    {
         match walk(g, to, "a way down").await {
             // What bars the way to it, as a mold on the hole, bars no dig.
             Err(Halt::Stopped(_)) => {}
@@ -489,18 +534,41 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         "a floor to dig",
     )
     .await?;
+    // In the dark it sees the lava beside that square only from there.
+    let at = g.state.hero.at;
+    let lava = |l: &Level| !burns && at.around().any(|(_, q)| l.terrain(q) == Terrain::Lava);
+    let wet = |l: &Level| swamp && was_dry && at.around().any(|(_, q)| l.terrain(q) == Terrain::Water);
+    if g.state.hero.place == from && g.state.level().is_some_and(|l| lava(l) || wet(l)) {
+        return Box::pin(dig(g)).await;
+    }
     // Afloat she reaches no ground: a Healer dug on so for 280 turns, on Dlvl 1 and 2.
     land(g).await?;
     if g.state.pack.find(|i| i.kind.digs()).is_none() {
         take_out(g, |i| i.kind.digs(), 1).await?;
     }
-    let keys = digger(&g.state).ok_or_else(|| Stop::Lacks(Kind::PICK_AXE.to_string()))?;
     // A dig a monster breaks off goes on from where it stopped, so the tries add up: a throne room's court broke off
     // every one after a turn, and six gave up four times on Doom 7.
-    for _ in 0..12 {
-        g.keys(keys.clone()).await?;
+    let mut zapped = 0;
+    let begun = g.state.hero.turn;
+    let (mut turn, mut still) = (begun - 1, 0);
+    for _ in 0..40 {
+        // A dragon zaps nothing, and no pick-axe goes into a hand that a cursed axe sticks to: the game says so, and no turn passes.
+        still = if g.state.hero.turn == turn { still + 1 } else { 0 };
+        turn = g.state.hero.turn;
+        if still > 3 && g.state.ruleset.finds_gear {
+            break;
+        }
+        // Whoever broke the last one off is why it takes the wand now, and does not fight on with a pick in its hands.
+        let keys = digger(&g.state).ok_or_else(|| Stop::Lacks(Kind::PICK_AXE.to_string()))?;
+        let zaps = keys.starts_with('z');
+        g.keys(keys).await?;
         // On wings she hangs over the hole.
-        if g.state.hero.form.is_some() && g.state.hero.place == from {
+        let hangs = if g.state.ruleset.finds_gear {
+            g.state.hovers()
+        } else {
+            g.state.hero.form.is_some()
+        };
+        if hangs && g.state.hero.place == from {
             g.keys(">").await?;
         }
         if g.state.hero.place != from {
@@ -509,11 +577,85 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         // A Knight who did not know the Wizard's levels by name dug on at each for 20 turns.
         let hard = |m: &String| Said::read(m).any(|s| s == Said::HardFloor);
         if g.state.view.messages.iter().any(hard) {
+            let at = g.state.hero.at;
+            if g.state.ruleset.finds_gear {
+                Arc::make_mut(&mut g.state.dungeon).hard(from, at);
+            }
             return Err(Stop::NoWay("a floor to dig".to_owned()).into());
         }
-        steady(g).await?;
+        if g.state.view.messages.iter().any(|m| m.contains("Turbulence torpedoes")) {
+            return ashore(g).await;
+        }
+        // It stands on a boulder, which its square does not show: a Samurai dug on at one for minutes.
+        if g.state.view.messages.iter().any(|m| m.contains("isn't enough room to")) {
+            let at = g.state.hero.at;
+            let aside = at
+                .around()
+                .find(|(_, q)| g.state.bare(*q) && g.state.monster_at(*q).is_none());
+            let (dir, _) = aside.ok_or_else(|| Stop::NoWay("a floor to dig".to_owned()))?;
+            g.keys(dir.key()).await?;
+            return if g.state.hero.at == at {
+                Err(Stop::Stuck("a dig down".to_owned()).into())
+            } else {
+                Box::pin(dig(g)).await
+            };
+        }
+        // One in found gear fought a troll here with its pick, from 94 HP to none.
+        zapped += usize::from(zaps);
+        if zapped < 2 && !g.state.view.engulfed && digger(&g.state).is_some_and(|k| k.starts_with('z')) {
+            continue;
+        }
+        // In a body with HP to spare it digs on whatever strikes it. On Juiblex's level those who fought between two strokes died of him.
+        if !g.state.ruleset.finds_gear {
+            steady(g).await?;
+        } else if g.state.hero.is(Conditions(Conditions::SICK.0 | Conditions::SLIMED.0)) && g.state.shifter().is_some()
+        {
+            return Err(Stop::Alone.into());
+        } else if !g.state.presses_on() || g.state.hero.turn > begun + 60 {
+            fight(g).await?;
+        }
     }
     Err(Stop::Stuck("a dig down".to_owned()).into())
+}
+
+/// Walks out of water. A body that does not breathe goes on under it, where it sees no further than a step and digs nothing, and drowns
+/// as it becomes a hero again.
+pub async fn ashore(g: &mut Game) -> Result<(), Halt> {
+    const STEPS: usize = 40;
+    let from = g.state.hero.at;
+    let dry = |s: &State| -> Vec<Square> {
+        let level = s.level();
+        level.map_or(Vec::new(), |l| {
+            l.squares(Terrain::Floor).filter(|q| *q != from).collect()
+        })
+    };
+    let mut shut: Option<Square> = None;
+    for _ in 0..STEPS {
+        let (at, dry) = (g.state.hero.at, dry(&g.state));
+        if dry.contains(&at) {
+            break;
+        }
+        let to = dry
+            .into_iter()
+            .min_by_key(|q| q.dist(at))
+            .unwrap_or(Square::new(40, 10));
+        let free = |q: Square| {
+            let hard = g
+                .state
+                .level()
+                .is_some_and(|l| matches!(l.terrain(q), Terrain::Wall | Terrain::Lava));
+            !hard && g.state.monster_at(q).is_none() && shut != Some(q)
+        };
+        let next = at
+            .around()
+            .filter(|(_, q)| free(*q))
+            .min_by_key(|(_, q)| (q.dist(to), q.cell()));
+        let Some((dir, to)) = next else { break };
+        g.keys(format!("m{}", dir.key())).await?;
+        // Something unseen may swim there.
+        shut = (g.state.hero.at == at).then_some(to);
+    }
+    Ok(())
 }
 
 impl Source {
@@ -862,7 +1004,12 @@ fn count(s: &State, wish: Wish) -> u32 {
 /// Answers the open wish: in copies first, each in other words, and then in the game as the one that brought most.
 pub async fn answer(g: &mut Game, wish: Wish) -> Result<u32, Halt> {
     let had = count(&g.state, wish);
-    let asks = Arc::new(wish.asks(false));
+    // Where no copy may try the words out, one way of putting it is all.
+    let mut asks = wish.asks(false);
+    if !g.state.ruleset.wish_fishing {
+        asks.truncate(1);
+    }
+    let asks = Arc::new(asks);
     let mut best = 0;
     if asks.len() > 1 {
         let words = asks.clone();

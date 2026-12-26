@@ -250,7 +250,7 @@ impl State {
 
     /// Takes up the hunt for a relic, unless it is on already. One that went on for too long starts anew: no point holds what the
     /// hero does, and the line goes on.
-    fn hunts(&mut self, relic: Kind) {
+    pub fn hunts(&mut self, relic: Kind) {
         if self.legs.hunt.is_none_or(|h| h.relic != relic) || self.eluded() {
             self.legs.hunt = Some(Hunt {
                 relic,
@@ -283,7 +283,16 @@ impl State {
         let now = self.hero.turn;
         let seen = |who| self.sighting(who).map_or(i64::MIN, |s| s.turn);
         let short = |h: &Hunt| h.relic == Kind::SPE_BOOK_OF_THE_DEAD && !self.sees_wizard();
-        let long = |h: &Hunt| now > h.since + if short(h) { BOOK } else { LONGEST };
+        // On foot each level takes hundreds.
+        const ON_FOOT: i64 = 6000;
+        let long = |h: &Hunt| {
+            let most = match () {
+                _ if self.ruleset.finds_gear => ON_FOOT,
+                _ if short(h) => BOOK,
+                _ => LONGEST,
+            };
+            now > h.since + most
+        };
         let gone = |t: i64| now > t + AWAY && seen(Species::VLAD_THE_IMPALER) <= t;
         self.hunt().is_some_and(|h| long(&h) || h.scrolled.is_some_and(gone))
     }
@@ -463,7 +472,7 @@ async fn to_stairs(g: &mut Game, holder: Species) -> Result<bool, Halt> {
 
 /// Gives up a relic that no search found. Its seat goes on from a point. One whose hunt took too long may yet be found, and only a
 /// line that no point can replace goes on for it.
-fn lose(g: &mut Game, relic: Kind) -> Halt {
+pub(crate) fn lose(g: &mut Game, relic: Kind) -> Halt {
     let late = g.state.eluded();
     if let Some(h) = g.state.legs.hunt.as_mut().filter(|_| !late) {
         h.lost = true;
@@ -474,7 +483,7 @@ fn lose(g: &mut Game, relic: Kind) -> Halt {
 /// Gives up a relic whose level was `sought` in vain: its seat finds that sooner from another point.
 fn sought(g: &mut Game, relic: Kind, sought: Result<(), Halt>) -> Result<(), Halt> {
     match sought {
-        Err(Halt::Stopped(Stop::NoWay(_))) => {
+        Err(Halt::Stopped(Stop::NoWay(_))) if !g.state.ruleset.finds_gear => {
             g.state.hunts(relic);
             Err(lose(g, relic))
         }
@@ -543,6 +552,12 @@ pub struct Quest {
     /// Where the hero stood then.
     #[serde(default)]
     pub blinked_from: Option<Spot>,
+    /// When no zap of polymorph that its copies tried on the nemesis did anything to him.
+    #[serde(default)]
+    pub withstood: Option<i64>,
+    /// When the nemesis was seen on a level above his own, where the hero then did not find him.
+    #[serde(default)]
+    pub missed: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

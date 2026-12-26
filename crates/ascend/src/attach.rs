@@ -38,8 +38,8 @@ pub struct Theirs {
 }
 
 impl Theirs {
-    pub fn new(game: &Attached, memory: Memory, sworn: Conducts) -> Result<Theirs> {
-        let mut game = Session::of(game.copy()?, memory, sworn);
+    pub fn new(game: &Attached, memory: Memory, sworn: Conducts, seeks: bool) -> Result<Theirs> {
+        let mut game = Session::of(game.copy()?, memory, sworn, seeks);
         game.open()?;
         let hero = game.hero().clone();
         Ok(Theirs {

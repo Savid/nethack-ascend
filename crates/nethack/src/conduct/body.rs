@@ -15,13 +15,6 @@ use crate::text::Conditions;
 const ASKS: &str = "Become what kind of monster";
 
 impl State {
-    /// The wand that changes her.
-    fn shifter(&self) -> Option<char> {
-        self.pack
-            .find(|i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe > 0)?
-            .letter
-    }
-
     /// Whether she is to drink speed now. A blessed potion lasts 160 turns at the least.
     pub fn hastes(&self) -> bool {
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;

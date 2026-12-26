@@ -1,0 +1,1435 @@
+//! What it takes up, wears and eats of what it finds.
+
+use std::time::Duration;
+
+use crate::copies::{Tried, Verdict};
+use crate::data::role::Role;
+use crate::data::{Class, Kind, Slot, Species};
+use crate::geom::{Branch, Square};
+use crate::guard::kept;
+use crate::kit::Goal;
+use crate::map::Terrain;
+use crate::map::route::Reach;
+use crate::moves::{SLIM, walk};
+use crate::play::{Game, Halt, Stop};
+use crate::proto::Request;
+use crate::state::{Form, Item, State, Worn};
+use crate::text::{Conditions, Hunger, Load};
+
+/// How far it goes for a thing.
+const FAR: u32 = 40;
+
+/// The gold it goes for a shop's goods with: what a wand of striking or of opening is asked for at the least.
+const CHEAP: u32 = 150;
+
+/// What may open a drawbridge: any instrument that plays a tune.
+pub const PLAYS: [Kind; 8] = [
+    Kind::TOOLED_HORN,
+    Kind::FROST_HORN,
+    Kind::FIRE_HORN,
+    Kind::WOODEN_FLUTE,
+    Kind::MAGIC_FLUTE,
+    Kind::WOODEN_HARP,
+    Kind::MAGIC_HARP,
+    Kind::BUGLE,
+];
+
+/// Whether it is one of the soldiers that may have a bugle.
+pub fn officer(species: Species) -> bool {
+    [Species::SERGEANT, Species::LIEUTENANT, Species::CAPTAIN].contains(&species)
+}
+
+/// Whether an item plays a tune, as far as its look tells. A real hero blew an empty horn of plenty before the Castle till its time was up.
+pub fn plays(i: &Item) -> bool {
+    let named = |w: &str| i.name.contains(w);
+    let tuneful = ["horn", "flute", "harp", "bugle"].iter().any(|w| named(w)) && !named("unicorn") && !named("plenty");
+    i.kind != Kind::HORN_OF_PLENTY && (PLAYS.contains(&i.kind) || tuneful)
+}
+
+/// The kind a mark on the map stands for, as far as its look tells.
+fn of(what: i32) -> Option<Kind> {
+    const LAST: u16 = 480;
+    Some(Kind(u16::try_from(what.unsigned_abs()).ok()?)).filter(|k| k.0 < LAST)
+}
+
+/// The kind a name in a list tells, or one that looks so.
+fn told(name: &str) -> Option<Kind> {
+    let is = |k: &Kind| {
+        let i = k.info();
+        let word = |w: &str| w.len() > 3 && w != "NONE" && name.contains(w);
+        matches!(i.class, Class::Weapon | Class::Armor | Class::Tool | Class::Food) && (word(i.name) || word(i.look))
+    };
+    (18..480).map(Kind).filter(is).max_by_key(|k| k.info().name.len())
+}
+
+/// How well a role hits with a weapon, about: what a blow does, and a third of that where it can learn nothing of it (`u_init.c`). A
+/// pick-axe ranks below all that are meant for a fight, but for those who are born to it.
+pub fn blade(role: Role, kind: Kind) -> i64 {
+    use Role::{
+        Archeologist, Barbarian, Caveman, Healer, Knight, Priest, Ranger, Rogue, Samurai, Tourist, Valkyrie, Wizard,
+    };
+    if kind.digs() {
+        return if role == Archeologist { 6 } else { 3 };
+    }
+    if kind.class() != Class::Weapon {
+        return 0;
+    }
+    let most: &[Role] = &[Barbarian, Knight, Rogue, Samurai, Tourist, Valkyrie];
+    let (blow, taught): (i64, &[Role]) = match kind.info().name {
+        "two-handed sword" | "tsurugi" => (12, most),
+        "battle-axe" => (11, &[Barbarian, Caveman, Knight, Ranger, Tourist, Valkyrie, Wizard]),
+        "dwarvish mattock" => (
+            11,
+            &[Archeologist, Barbarian, Caveman, Knight, Ranger, Tourist, Valkyrie],
+        ),
+        "broadsword" | "elven broadsword" | "runesword" => (8, most),
+        "long sword" | "katana" => (7, most),
+        "axe" => (6, &[Barbarian, Caveman, Knight, Ranger, Tourist, Valkyrie, Wizard]),
+        "morning star" => (6, &[Barbarian, Caveman, Knight, Priest, Ranger, Rogue, Tourist]),
+        "trident" => (
+            6,
+            &[
+                Barbarian, Caveman, Healer, Knight, Priest, Ranger, Tourist, Valkyrie, Wizard,
+            ],
+        ),
+        "scimitar" | "silver saber" => (
+            6,
+            &[
+                Archeologist,
+                Barbarian,
+                Healer,
+                Knight,
+                Rogue,
+                Samurai,
+                Tourist,
+                Valkyrie,
+            ],
+        ),
+        "mace" | "silver mace" => (6, &[Barbarian, Caveman, Healer, Knight, Priest, Rogue, Tourist, Wizard]),
+        "flail" => (
+            6,
+            &[Barbarian, Caveman, Knight, Priest, Ranger, Rogue, Samurai, Tourist],
+        ),
+        "crysknife" => (7, &[]),
+        "short sword" | "elven short sword" | "dwarvish short sword" | "orcish short sword" => (
+            5,
+            &[
+                Archeologist,
+                Barbarian,
+                Healer,
+                Knight,
+                Ranger,
+                Rogue,
+                Samurai,
+                Tourist,
+                Valkyrie,
+                Wizard,
+            ],
+        ),
+        "spear" | "elven spear" | "dwarvish spear" | "orcish spear" | "silver spear" => (
+            5,
+            &[
+                Barbarian, Caveman, Healer, Knight, Priest, Ranger, Rogue, Samurai, Tourist, Valkyrie, Wizard,
+            ],
+        ),
+        "war hammer" => (
+            4,
+            &[Barbarian, Caveman, Knight, Priest, Ranger, Rogue, Tourist, Valkyrie],
+        ),
+        "club" | "aklys" => (
+            4,
+            &[Archeologist, Barbarian, Caveman, Healer, Knight, Priest, Rogue, Wizard],
+        ),
+        "quarterstaff" => (
+            4,
+            &[
+                Archeologist,
+                Barbarian,
+                Caveman,
+                Healer,
+                Priest,
+                Ranger,
+                Samurai,
+                Tourist,
+                Valkyrie,
+                Wizard,
+            ],
+        ),
+        name if name.contains("dagger") => (3, &[]),
+        "knife" | "scalpel" | "stiletto" => (2, &[]),
+        "bullwhip" => (1, &[]),
+        _ => return 0,
+    };
+    // A priest's god minds an edge.
+    let blunt = ["mace", "morning star", "flail", "hammer", "club", "aklys", "staff"];
+    match role {
+        Priest if !blunt.iter().any(|w| kind.info().name.contains(w)) => 0,
+        _ if taught.is_empty() || taught.contains(&role) => blow,
+        _ => (blow / 3).max(1),
+    }
+}
+
+impl State {
+    /// The best weapon it holds to fight with.
+    pub fn weapon(&self) -> Option<&Item> {
+        if self.martial() {
+            return None;
+        }
+        let one = self.pack.armor(Slot::Shield).is_some_and(Item::cursed);
+        let fit = |i: &&Item| self.cuts(i) > 0 && !i.cursed() && !i.name.contains("unpaid");
+        let own = self.pack.items.iter().filter(fit);
+        own.filter(|i| !(one && i.kind.two_handed()))
+            .max_by_key(|i| (self.cuts(i), i.worn.has(Worn::WIELDED)))
+    }
+
+    /// How hard it hits with a weapon as that is: rust eats what a blow does, down to nothing.
+    pub fn cuts(&self, i: &Item) -> i64 {
+        match blade(self.hero.role, i.kind) {
+            0 => 0,
+            hits => (hits + i64::from(i.spe) - i64::from(i.eroded)).max(1),
+        }
+    }
+
+    /// Whether it fights best with nothing in its hands, on its body or on its arm, as a Monk does.
+    pub fn martial(&self) -> bool {
+        self.hero.role == Role::Monk
+    }
+
+    /// How well it is armed.
+    pub fn edge(&self) -> i64 {
+        if self.martial() {
+            return 12;
+        }
+        self.weapon().map_or(0, |i| self.cuts(i))
+    }
+
+    /// What taking a thing up is worth, 0 for nothing.
+    fn wants_kind(&self, kind: Kind) -> u32 {
+        let pack = &self.pack;
+        let info = kind.info();
+        match kind.class() {
+            Class::Wand | Class::Amulet | Class::Ring => 60,
+            _ if kind == Kind::GOLD_PIECE => 5,
+            Class::Potion if self.hero.load > Load::Free => 0,
+            Class::Potion | Class::Scroll => 30,
+            Class::Armor => {
+                let Some(slot) = info.slot else { return 0 };
+                if self.martial() && matches!(slot, Slot::Suit | Slot::Shield) {
+                    return 0;
+                }
+                let worn = pack.armor(slot).map_or(0, Item::ac);
+                let better = i32::from(info.ac) > worn && !(slot == Slot::Shield && self.two_handed());
+                if better && slot != Slot::Shirt { 40 } else { 0 }
+            }
+            Class::Weapon if blade(self.hero.role, kind) > self.edge() => 90,
+            Class::Weapon if self.shoots(kind) => {
+                let held: u32 = pack.sum(|i| i.kind == kind);
+                if held < if super::shots::flies(kind) { 15 } else { 60 } && self.hero.load == Load::Free {
+                    15
+                } else {
+                    0
+                }
+            }
+            Class::Food => {
+                let light = info.weight <= 20 && !matches!(kind, Kind::EGG | Kind::TIN | Kind::CORPSE);
+                match self.larder() {
+                    // Whoever has nothing to eat takes a ration however much it carries.
+                    ..2 if light && self.hero.load <= Load::Burdened => 50,
+                    _ if light && self.hero.load == Load::Free => 10,
+                    _ => 0,
+                }
+            }
+            Class::Tool if kind.digs() => {
+                if pack.all().any(|i| i.kind.digs()) {
+                    0
+                } else {
+                    100
+                }
+            }
+            Class::Tool if PLAYS.contains(&kind) => {
+                if pack.all().any(|i| PLAYS.contains(&i.kind)) {
+                    0
+                } else {
+                    80
+                }
+            }
+            Class::Tool => match kind {
+                Kind::UNICORN_HORN | Kind::MAGIC_MARKER => 80,
+                Kind::BAG_OF_HOLDING | Kind::SACK | Kind::OILSKIN_SACK => 20,
+                // A wand of polymorph makes an instrument of any.
+                _ if info.weight <= 60 && pack.holds(Kind::WAN_POLYMORPH) && pack.find(plays).is_none() => 20,
+                _ => 0,
+            },
+            _ => 0,
+        }
+    }
+
+    /// Whether its best weapon takes both hands, in hand or not.
+    fn two_handed(&self) -> bool {
+        self.weapon().is_some_and(|i| i.kind.two_handed())
+    }
+
+    /// Whether it is hungry with nothing to eat in its pack.
+    pub fn starves(&self) -> bool {
+        self.hero.hunger >= Hunger::Hungry && self.meal_here().is_none()
+    }
+
+    /// What it eats next of what it carries: what spoils or feeds little goes first.
+    pub fn meal_here(&self) -> Option<&Item> {
+        let food = |i: &&Item| {
+            let odd = matches!(i.kind, Kind::CORPSE | Kind::TIN | Kind::EGG);
+            i.kind.class() == Class::Food && !odd && !i.kind.is_unknown() && !i.name.contains("unpaid")
+        };
+        self.pack.items.iter().filter(food).min_by_key(|i| i.kind.info().weight)
+    }
+
+    /// How many meals it carries that keep.
+    fn larder(&self) -> u32 {
+        let light = |i: &Item| {
+            let odd = matches!(i.kind, Kind::CORPSE | Kind::TIN | Kind::EGG);
+            i.kind.class() == Class::Food && !odd && !i.name.contains("unpaid")
+        };
+        self.pack.sum(light)
+    }
+
+    /// Where one fell that may have carried something. Its corpse lies on top of that, and the map shows no more: heroes walked past two in
+    /// three of the bugles that officers dropped, past the pick-axes of dwarves, and starved beside dead soldiers, half of whom have rations
+    /// (`makemon.c` `m_initinv`).
+    pub fn fallen(&self) -> Option<Square> {
+        /// How far it goes for less than a bugle.
+        const NEAR: u32 = 10;
+        let done = self.reached.contains(&Goal::Wand) || self.found.bridge.gone || self.at_castle();
+        if done && self.larder() > 0 {
+            return None;
+        }
+        let level = self.level()?;
+        let new = |at: &Square| {
+            let cell = at.cell() as u16;
+            !self.found.left.contains(&cell) && !self.found.dropped.contains(&cell) && !level.shop(*at)
+        };
+        const PEOPLES: [&str; 5] = ["M2_HUMAN", "M2_DWARF", "M2_ELF", "M2_GNOME", "M2_ORC"];
+        let carries = |s: Species| !s.is("M2_UNDEAD") && PEOPLES.iter().any(|p| s.is(p));
+        let silent = self.pack.find(plays).is_none();
+        let ways = Reach::new(level, self.hero.at, &self.way(&self.boulders()));
+        let here = self
+            .kills
+            .iter()
+            .filter(|k| k.at.place == self.hero.place && new(&k.at.at));
+        let near = here.filter_map(|k| {
+            let far = match k.species {
+                s if silent && officer(s) => FAR,
+                s if carries(s) => NEAR,
+                _ => return None,
+            };
+            let cost = ways.cost(k.at.at).filter(|c| *c <= far)?;
+            Some((cost, k.at.at))
+        });
+        near.min().map(|(_, at)| at)
+    }
+
+    /// The nearest thing worth going for.
+    fn worth_going(&self) -> Option<Square> {
+        let level = self.level()?;
+        if self.hero.load > Load::Burdened {
+            return None;
+        }
+        if let Some(at) = self.fallen() {
+            return Some(at);
+        }
+        // A better weapon, armor, an instrument or something to dig with.
+        const DEAR: u32 = 40;
+        let choosy = self.choosy();
+        // What a keeper watches over is not free.
+        let keeper = self.around.nearest(Species::SHOPKEEPER, self.hero.at);
+        let kept = |at: Square| level.shop(at) || keeper.is_some_and(|k| k.dist(at) <= 10);
+        let buys = |k: Kind| self.gold() >= CHEAP && (k.class() == Class::Wand || PLAYS.contains(&k));
+        let boulders = self.boulders();
+        let ways = Reach::new(level, self.hero.at, &self.way(&boulders));
+        let new = self
+            .found
+            .things
+            .iter()
+            .filter(|(cell, _)| !self.found.left.contains(cell) && !self.found.dropped.contains(cell));
+        let worth = new.filter_map(|(cell, what)| {
+            let at = Square::of_cell((*cell).into());
+            let kind = of(*what).filter(|k| !kept(at) || buys(*k));
+            let worth = kind.map_or(0, |k| self.wants_kind(k));
+            let worth = if choosy && worth < DEAR { 0 } else { worth };
+            let cost = ways
+                .cost(at)
+                .filter(|_| worth > 0 && level.terrain(at) != Terrain::Water)?;
+            (cost <= FAR).then_some((cost, at))
+        });
+        worth.min().map(|w| w.1)
+    }
+
+    /// The nearest thing of a kind that lies where it can come to and is no shop's.
+    fn nearest(&self, is: impl Fn(Kind) -> bool) -> Option<Square> {
+        let level = self.level()?;
+        let boulders = self.boulders();
+        let ways = Reach::new(level, self.hero.at, &self.way(&boulders));
+        let all = self.found.things.iter().filter(|(cell, what)| {
+            let free = !level.shop(Square::of_cell((**cell).into())) && !self.found.left.contains(cell);
+            free && of(**what).is_some_and(&is)
+        });
+        let near = all.filter_map(|(cell, _)| Some((ways.cost(Square::of_cell((*cell).into()))?, *cell)));
+        near.min().map(|(_, cell)| Square::of_cell(cell.into()))
+    }
+
+    pub fn gold(&self) -> u32 {
+        self.pack.sum(|i| i.kind == Kind::GOLD_PIECE)
+    }
+
+    /// What its gear is worth beside what it wears: what may open the Castle above all.
+    pub fn gear(&self) -> i64 {
+        let any = |is: &dyn Fn(&Item) -> bool| i64::from(self.pack.all().any(is));
+        let mine = |i: &Item| !i.name.contains("unpaid");
+        let wands = self.pack.sum(|i| i.kind.class() == Class::Wand && mine(i));
+        let papers = self
+            .pack
+            .sum(|i| matches!(i.kind.class(), Class::Potion | Class::Scroll) && mine(i));
+        50 * self.edge()
+            + 50 * i64::from(wands)
+            + 60 * any(&|i| plays(i) && mine(i))
+            + 100 * any(&|i| i.kind.digs() && mine(i))
+            + 4 * i64::from(papers.min(10))
+            + i64::from(self.gold() / 40).min(30)
+    }
+
+    /// Whether a line of a list names something it wants.
+    fn wants_name(&self, name: &str) -> bool {
+        if name.contains("for sale") || name.contains("zorkmid") {
+            return name.contains(" wand") || ["horn", "flute", "harp", "bugle"].iter().any(|w| name.contains(w));
+        }
+        const WORDS: [&str; 7] = ["gold piece", "scroll", "potion", " wand", " ring", "amulet", "ration"];
+        let has = |w: &str| name.contains(w);
+        if has("corpse") || has("statue") || has("boulder") || has("ring mail") && !has(" ring ") {
+            return told(name).is_some_and(|k| k.class() == Class::Armor && self.wants_kind(k) > 0);
+        }
+        let any = WORDS.iter().any(|w| has(w)) && (!self.choosy() || has(" wand") || has(" ring") || has("amulet"));
+        any || told(name).is_some_and(|k| self.wants_kind(k) > 0)
+    }
+}
+
+/// Goes for the nearest thing worth it and takes it up. Says whether there was one.
+pub async fn gather(g: &mut Game) -> Result<bool, Halt> {
+    let Some(at) = g.state.worth_going() else {
+        return Ok(false);
+    };
+    match walk(g, at, "what lies there").await {
+        Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => {
+            g.state.found.left.insert(at.cell() as u16);
+            return Ok(true);
+        }
+        went => went?,
+    }
+    if g.state.hero.at != at {
+        return Ok(true);
+    }
+    let officer = g.state.fallen() == Some(at);
+    g.state.found.left.insert(at.cell() as u16);
+    pick_up(g).await?;
+    if officer {
+        let plays = g.state.pack.find(plays).map(|i| i.name.clone());
+        tracing::info!(copy = g.copy, ?plays, here = ?g.state.view.here, said = ?g.state.view.messages, "where an officer fell");
+    }
+    Ok(true)
+}
+
+/// Takes up what it wants of what lies underfoot.
+async fn pick_up(g: &mut Game) -> Result<(), Halt> {
+    g.keys(",").await?;
+    let menu: Vec<(char, String)> = g
+        .state
+        .view
+        .menu()
+        .into_iter()
+        .map(|(k, n)| (k, n.to_owned()))
+        .collect();
+    if !menu.is_empty() {
+        let keys: String = menu
+            .iter()
+            .filter(|(_, n)| g.state.wants_name(n))
+            .map(|(k, _)| *k)
+            .collect();
+        g.keys(format!(r"{keys}\r")).await?;
+    }
+    if g.state.view.prompt.is_some() {
+        g.keys(r"\e").await?;
+    }
+    Ok(())
+}
+
+/// Sees to itself where nothing is near: eats, dresses, and takes up what lies there. Says whether it did something.
+pub async fn tidy(g: &mut Game) -> Result<bool, Halt> {
+    if g.state.hero.hunger >= Hunger::Weak && feed(g).await? {
+        return Ok(true);
+    }
+    if g.state.pressed(4) || g.state.hero.polymorphed {
+        return Ok(false);
+    }
+    Ok(give_back(g).await? || feed(g).await? || dress(g).await? || shed(g).await? || gather(g).await?)
+}
+
+/// Sets down what a shop would have it pay for: its keeper stands in the door till then.
+pub async fn give_back(g: &mut Game) -> Result<bool, Halt> {
+    let unpaid = |i: &Item| i.name.contains("unpaid") || i.name.contains("no charge");
+    let Some((l, on, name)) = g
+        .state
+        .pack
+        .find(unpaid)
+        .and_then(|i| Some((i.letter?, i.on(), i.name.clone())))
+    else {
+        return Ok(false);
+    };
+    let price = name
+        .split("unpaid, ")
+        .nth(1)
+        .and_then(|p| p.split(' ').next()?.parse::<u32>().ok());
+    let wanted = name.contains(" wand") || g.state.pack.letter(l).is_some_and(plays);
+    if wanted && price.is_some_and(|p| p <= g.state.gold()) {
+        pay(g).await?;
+        if g.state.pack.letter(l).is_some_and(|i| !unpaid(i)) {
+            tracing::info!(copy = g.copy, %name, "it bought");
+            return Ok(true);
+        }
+    }
+    g.keys(if on { format!(r"T{l}\e") } else { format!(r"d{l}\r\e") })
+        .await?;
+    Ok(true)
+}
+
+/// Settles with a keeper who stands in the shop's one door over a debt: sells him what he takes, and pays. Says whether it could try.
+pub async fn settle(g: &mut Game) -> Result<bool, Halt> {
+    // One it fell into is not always known for a shop.
+    let keeper = g.state.around.nearest(Species::SHOPKEEPER, g.state.hero.at);
+    if !g.state.in_shop() && keeper.is_none_or(|k| k.dist(g.state.hero.at) > 3) {
+        return Ok(false);
+    }
+    let sells = |i: &&Item| {
+        let class = matches!(
+            i.kind.class(),
+            Class::Ring | Class::Wand | Class::Gem | Class::Scroll | Class::Potion
+        );
+        class && !i.on() && !i.name.contains("unpaid")
+    };
+    let all: Vec<char> = g
+        .state
+        .pack
+        .items
+        .iter()
+        .filter(sells)
+        .filter_map(|i| i.letter)
+        .collect();
+    pay(g).await?;
+    for l in all {
+        match g.keys(format!("d{l}")).await {
+            Err(Halt::Refused(_)) => continue,
+            laid => laid?,
+        }
+        for _ in 0..3 {
+            let asked = g.state.view.prompt.clone().unwrap_or_default();
+            let keys = match () {
+                _ if asked.is_empty() => break,
+                _ if asked.contains("ell") => "y",
+                _ => r"\r",
+            };
+            g.keys(keys).await?;
+        }
+        pay(g).await?;
+    }
+    tracing::info!(said = ?g.state.view.messages, gold = g.state.gold(), "it settled with a keeper");
+    Ok(true)
+}
+
+async fn pay(g: &mut Game) -> Result<(), Halt> {
+    g.keys("p").await?;
+    for _ in 0..5 {
+        let asked = g.state.view.prompt.clone().unwrap_or_default();
+        let keys = match () {
+            _ if asked.contains("Pay?") || asked.contains("temized") => "y",
+            _ if !g.state.view.menu().is_empty() => r",\r",
+            _ if asked.is_empty() => break,
+            _ => r"\e",
+        };
+        g.keys(keys).await?;
+    }
+    Ok(())
+}
+
+/// Pays an angry keeper that stands beside it: for a thousand gold pieces, or half of what he was robbed of, he makes his peace
+/// (`shk.c` `dopay`). A Healer with 2,073 of them died to one 22 times. Says whether he took any.
+pub async fn appease(g: &mut Game) -> Result<bool, Halt> {
+    const LEAST: u32 = 500;
+    let (s, gold) = (&g.state, g.state.gold());
+    if gold < LEAST || s.view.engulfed || !s.foes_in(1).any(|m| m.is(&[Species::SHOPKEEPER])) {
+        return Ok(false);
+    }
+    pay(g).await?;
+    tracing::info!(gold, left = g.state.gold(), said = ?g.state.view.messages, "it paid an angry keeper");
+    Ok(g.state.gold() < gold)
+}
+
+/// Puts on what is better than what it wears. Says whether it did something.
+pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
+    // Another body than those it chooses wears nothing, and what a Ranger tried on in one counted as unfit from then on.
+    let dresses = (g.state.hero.form).map_or(!g.state.hero.polymorphed, Form::dresses);
+    // A Ranger in a pocket in the rock carried her shoes and her cloak past what she felt on the other side of it, at AC 10 till she died.
+    if g.state.met(6) || g.state.hero.is(Conditions::BLIND) || !dresses {
+        return Ok(false);
+    }
+    const SLOTS: [Slot; 6] = [
+        Slot::Helm,
+        Slot::Gloves,
+        Slot::Boots,
+        Slot::Suit,
+        Slot::Cloak,
+        Slot::Shield,
+    ];
+    let s = &g.state;
+    let shield = s
+        .pack
+        .armor(Slot::Shield)
+        .filter(|i| s.two_handed() && !i.cursed())
+        .and_then(|i| i.letter);
+    let keys = SLOTS.into_iter().find_map(|slot| {
+        let sound = |i: &&Item| {
+            let left = s.found.unfit.contains(&i.id);
+            !i.on() && !i.cursed() && !left && !i.name.contains("unpaid")
+        };
+        let fits = |i: &&Item| i.kind.info().slot == Some(slot) && sound(i);
+        if s.martial() && matches!(slot, Slot::Suit | Slot::Shield) {
+            return None;
+        }
+        let new = s.pack.items.iter().filter(fits).max_by_key(|i| i.ac())?;
+        let old = s.pack.armor(slot);
+        if old.is_some_and(|o| o.cursed() || o.ac() >= new.ac()) || slot == Slot::Shield && s.two_handed() {
+            return None;
+        }
+        if slot == Slot::Gloves && s.pack.wielded().is_some_and(Item::cursed) {
+            return None;
+        }
+        let cloak = s.pack.armor(Slot::Cloak).filter(|_| slot == Slot::Suit);
+        match cloak.or(old) {
+            Some(o) if o.cursed() => None,
+            Some(o) => Some(format!(r"T{}\e", o.letter?)),
+            None => Some(format!(r"W{}\e", new.letter?)),
+        }
+    });
+    let keys = shield.map(|l| format!(r"T{l}\e")).or(keys);
+    let Some(keys) = keys else { return Ok(false) };
+    const TRIES: usize = 3;
+    // What nobody knows to be free of a curse a copy puts on and takes off again.
+    if !g.copy
+        && let Some(l) = keys.strip_prefix('W').and_then(|k| k.chars().next())
+        && let Some((id, name)) = g.state.pack.letter(l).map(|i| (i.id, i.name.clone()))
+        && !["uncursed", "blessed"].iter().any(|w| name.contains(w))
+    {
+        let (put, ac) = (keys.clone(), g.state.hero.ac);
+        let set = g.copies(1, "a fitting", move |_, c| {
+            let put = put.clone();
+            Box::pin(async move {
+                c.copy = true;
+                let on = |c: &Game| c.state.pack.letter(l).is_some_and(Item::on);
+                // What comes into view breaks either off, and it goes on from there.
+                for _ in 0..TRIES {
+                    if !on(c) {
+                        c.keys(put.clone()).await?;
+                    }
+                }
+                let better = c.state.hero.ac < ac;
+                for _ in 0..TRIES {
+                    if on(c) {
+                        c.keys(format!(r"T{l}\e")).await?;
+                    }
+                }
+                Ok(better && !on(c))
+            })
+        });
+        let fit = |t: &Tried<bool>| {
+            if matches!(t.out, Ok(false)) {
+                Verdict::Take
+            } else {
+                Verdict::Never
+            }
+        };
+        if set.within(Duration::from_secs(2)).best(fit).await.is_some() {
+            tracing::info!(%name, "it does not fit");
+            g.state.found.unfit.insert(id);
+            return Ok(true);
+        }
+    }
+    let turn = g.state.hero.turn;
+    g.keys(keys).await?;
+    Ok(g.state.hero.turn != turn)
+}
+
+/// Steps on a trap that changes the hero into another, with nothing on that the new body could burst, and dresses again. It is tried
+/// in copies first, and says whether one came out well.
+pub async fn undressed(g: &mut Game, trap: Square) -> Result<bool, Halt> {
+    if g.state.pressed(4) || g.state.hero.polymorphed || g.state.hero.below(60) {
+        return Ok(false);
+    }
+    let from = g.state.clone();
+    let set = g.copies(48, "a change", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            super::live::shifted(c, i).await?;
+            // What lies over another comes off first.
+            const ORDER: [Slot; 6] = [
+                Slot::Cloak,
+                Slot::Suit,
+                Slot::Shield,
+                Slot::Helm,
+                Slot::Gloves,
+                Slot::Boots,
+            ];
+            for slot in ORDER {
+                let Some(l) = c.state.pack.armor(slot).filter(|a| !a.cursed()).and_then(|a| a.letter) else {
+                    continue;
+                };
+                c.keys(format!(r"T{l}\e")).await?;
+                if c.state.pressed(3) {
+                    return Ok(());
+                }
+            }
+            walk(c, trap, "a trap that changes it").await?;
+            let turn = c.state.hero.turn;
+            while c.state.hero.polymorphed && c.state.hero.turn < turn + 400 {
+                super::flee::stand(c).await?;
+                c.play(Request::Rest {
+                    count: 20,
+                    near: Some(2),
+                })
+                .await?;
+            }
+            for _ in 0..8 {
+                if !dress(c).await? {
+                    break;
+                }
+            }
+            Ok(())
+        })
+    });
+    let worth = move |s: &State| 4 * s.grown().min(1400) + 110 * i64::from(10 - s.hero.ac) + 2 * i64::from(s.hero.hp);
+    let before = worth(&from);
+    let judge = |t: &Tried<()>| match worth(&t.state) - before {
+        gain if t.out.is_ok() && !t.state.hero.polymorphed && gain > 0 => Verdict::Worth(gain),
+        _ => Verdict::Never,
+    };
+    let Some(best) = set.within(Duration::from_secs(10)).best(judge).await else {
+        return Ok(false);
+    };
+    g.replay(best.log).await?;
+    tracing::info!(copy = best.index, text = %g.state.progress().summary, "a change with its armor off");
+    Ok(true)
+}
+
+/// Reads or drinks a thing it does not know, the `nth` of them, to see what it does, or what may get it out of a fight it is
+/// losing. For copies alone.
+pub async fn try_out(c: &mut Game, nth: usize) -> Result<bool, Halt> {
+    let s = &c.state;
+    let losing = s.pressed(4) && s.hero.below(50);
+    if s.pressed(4) && !losing || s.in_shop() || s.hero.polymorphed {
+        return Ok(false);
+    }
+    let blind = s.hero.is(Conditions::BLIND);
+    // That is its way up to the Bell, and no way out of a fight.
+    let jump = s.jumper().filter(|_| s.strands() || s.in_gehennom());
+    let fits = |i: &&Item| {
+        let class = i.kind.class();
+        let new = i.kind.is_unknown() || losing && i.kind == Kind::SCR_TELEPORTATION && i.letter != jump;
+        new && (class == Class::Potion || class == Class::Scroll && !blind)
+    };
+    let all: Vec<&Item> = s.pack.items.iter().filter(fits).collect();
+    let Some((l, class)) = all
+        .get(nth % all.len().max(1))
+        .and_then(|i| Some((i.letter?, i.kind.class())))
+    else {
+        return Ok(false);
+    };
+    if class == Class::Scroll {
+        c.keys(format!("r{l}")).await?;
+    } else {
+        crate::moves::drink_letter(c, l).await?;
+    }
+    Ok(true)
+}
+
+fn heals(k: Kind) -> bool {
+    [Kind::POT_HEALING, Kind::POT_EXTRA_HEALING, Kind::POT_FULL_HEALING].contains(&k)
+}
+
+/// Takes what it holds for what its copies found such things to be.
+fn names(g: &mut Game) {
+    g.hear();
+    let looks = g.state.dungeon.looks.clone();
+    g.state.pack.learn(|i| {
+        if i.kind.is_unknown()
+            && let Some(kind) = looks.get(&i.known_by())
+        {
+            i.kind = *kind;
+        }
+    });
+}
+
+/// Has copies zap each wand it does not know, once, at themselves and at the floor: the game names most kinds then, and no charge of its
+/// own goes on that. Of 75 heroes that never came to level 14, 73 held such wands, and all 33 that did had one of polymorph.
+pub async fn names_wands(g: &mut Game) -> Result<(), Halt> {
+    const EACH: usize = 4;
+    const MOST: usize = 32;
+    let s = &g.state;
+    let new = |i: &&Item| {
+        let told = !i.kind.is_unknown() || i.spe == 0 || i.name.contains("unpaid");
+        i.kind.class() == Class::Wand && !told && !s.found.tried.contains(&i.id)
+    };
+    let all: Vec<(u32, char)> = (s.pack.items.iter().filter(new))
+        .filter_map(|i| Some((i.id, i.letter?)))
+        .collect();
+    let ill = s.hero.is(Conditions::BLIND) || s.hero.is(Conditions::ASTRAY) || s.hero.polymorphed;
+    let shut = s.view.engulfed || s.view.prompt.is_some();
+    if g.copy || all.is_empty() || ill || shut || s.pressed(2) || s.hero.below(50) {
+        return Ok(());
+    }
+    let each = all.clone();
+    let set = g.copies((EACH * all.len()).min(MOST), "what a wand is", move |i, c| {
+        let (l, way) = (each[i % each.len()].1, if i / each.len() % 4 == 1 { '>' } else { '.' });
+        Box::pin(async move {
+            c.copy = true;
+            c.keys(format!("z{l}")).await?;
+            let asked = c.state.view.prompt.as_deref();
+            if asked.is_some_and(|p| p.contains("direction")) {
+                c.keys(way.to_string()).await?;
+            }
+            Ok(())
+        })
+    });
+    // Each tells what it saw, whatever it came to.
+    let _ = set
+        .within(Duration::from_secs(3))
+        .best(|_: &Tried<()>| Verdict::Never)
+        .await;
+    names(g);
+    g.state.found.tried.extend(all.iter().map(|w| w.0));
+    let told = |w: &(u32, char)| g.state.pack.letter(w.1).map(|i| i.kind);
+    tracing::info!(kinds = ?all.iter().filter_map(told).collect::<Vec<_>>(), text = %g.state.progress().summary, "what its wands are");
+    Ok(())
+}
+
+/// What does it good at once, and is no use to it in its pack.
+const HELPS: [Kind; 3] = [Kind::SCR_ENCHANT_ARMOR, Kind::SCR_ENCHANT_WEAPON, Kind::POT_GAIN_LEVEL];
+
+/// Tries each thing it does not know the use of in copies, once, and goes on as the best of them where one came out better for it.
+/// Says whether it did.
+pub async fn tries(g: &mut Game) -> Result<bool, Halt> {
+    const EACH: usize = 4;
+    const MOST: usize = 24;
+    let s = &g.state;
+    let new = |i: &&Item| {
+        let (class, mine) = (i.kind.class(), !i.name.contains("unpaid"));
+        let rings = s
+            .pack
+            .items
+            .iter()
+            .filter(|i| i.on() && i.kind.class() == class)
+            .count();
+        let fits = match class {
+            Class::Potion | Class::Scroll => i.kind.is_unknown() || HELPS.contains(&i.kind),
+            Class::Ring => rings < 2 && !i.on(),
+            Class::Amulet => rings < 1,
+            _ => false,
+        };
+        fits && mine && !s.found.tried.contains(&i.id)
+    };
+    let all: Vec<(u32, char, Class)> = (s.pack.items.iter().filter(new))
+        .filter_map(|i| Some((i.id, i.letter?, i.kind.class())))
+        .collect();
+    let ill = s.hero.is(Conditions::BLIND) || s.hero.is(Conditions::ASTRAY) || s.hero.polymorphed;
+    if all.is_empty() || ill || s.pressed(6) || s.in_shop() || s.hero.below(70) {
+        return Ok(false);
+    }
+    let from = s.clone();
+    let count = (EACH * all.len()).min(MOST);
+    let each = all.clone();
+    let set = g.copies(count, "what it does not know", move |i, c| {
+        let (_, l, class) = each[i % each.len()];
+        Box::pin(async move {
+            c.copy = true;
+            super::live::shifted(c, i / 4).await?;
+            match class {
+                Class::Scroll => c.keys(format!("r{l}")).await?,
+                Class::Potion => crate::moves::drink_letter(c, l).await?,
+                _ => {
+                    c.keys(format!("P{l}")).await?;
+                    if c.state
+                        .view
+                        .prompt
+                        .as_deref()
+                        .is_some_and(|p| p.contains("ight or left"))
+                    {
+                        c.keys("r").await?;
+                    }
+                }
+            }
+            crate::moves::steady(c).await?;
+            // What it did to the hero shows in a while.
+            c.play(Request::Rest {
+                count: 20,
+                near: Some(3),
+            })
+            .await
+        })
+    });
+    let stands = |s: &State| s.value(&from) + 10 * i64::from(s.hero.hp_max);
+    let before = stands(&from) + 10;
+    let judge = |t: &Tried<()>| match (&t.out, stands(&t.state)) {
+        (Ok(()), worth) if worth > before && !t.state.hero.is(Conditions::BLIND) => Verdict::Worth(worth),
+        _ => Verdict::Never,
+    };
+    let best = set.within(Duration::from_secs(3)).best(judge).await;
+    let better = best.is_some();
+    if let Some(best) = best {
+        let used = all[best.index % all.len()].0;
+        g.replay(best.log).await?;
+        g.state.found.tried.remove(&used);
+    } else {
+        g.state.found.tried.extend(all.iter().map(|i| i.0));
+        names(g);
+    }
+    tracing::info!(things = all.len(), better, text = %g.state.progress().summary, "it tried what it does not know");
+    Ok(better)
+}
+
+/// Opens the nearest box it can come to: copies force the lock, kick at it and tip it out, and the hero goes on as one that got the most
+/// out of it whole. Says whether there was one.
+pub async fn unpack(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 8;
+    let Some(at) = g.state.nearest(|k| matches!(k, Kind::CHEST | Kind::LARGE_BOX)) else {
+        return Ok(false);
+    };
+    match walk(g, at, "a box").await {
+        Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => {
+            g.state.found.left.insert(at.cell() as u16);
+            return Ok(true);
+        }
+        went => went?,
+    }
+    if g.state.hero.at != at {
+        return Ok(true);
+    }
+    g.state.found.left.insert(at.cell() as u16);
+    let had = g.state.pack.sum(|i| i.kind != Kind::GOLD_PIECE);
+    let set = g.copies(COPIES, "a box", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            super::live::shifted(c, i).await?;
+            tip(c, at).await
+        })
+    });
+    let judge = |t: &Tried<()>| match t.state.pack.sum(|i| i.kind != Kind::GOLD_PIECE) {
+        now if t.out.is_ok() && now > had => Verdict::Worth(20 * i64::from(now) + i64::from(t.state.hero.hp)),
+        _ => Verdict::Never,
+    };
+    let best = set.within(Duration::from_secs(3)).best(judge).await;
+    let got = best
+        .as_ref()
+        .map(|b| b.state.pack.sum(|i| i.kind != Kind::GOLD_PIECE) - had);
+    tracing::info!(got, text = %g.state.progress().summary, "a box");
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+    }
+    Ok(true)
+}
+
+/// Gets out what is in the box underfoot, and takes it up.
+async fn tip(c: &mut Game, at: Square) -> Result<(), Halt> {
+    const TRIES: usize = 12;
+    let aside = c
+        .state
+        .hero
+        .at
+        .around()
+        .find(|(_, q)| c.state.bare(*q) && c.state.monster_at(*q).is_none());
+    for _ in 0..TRIES {
+        if c.state.pressed(2) {
+            return Err(Stop::Fight.into());
+        }
+        c.keys(r"#tip\r").await?;
+        for _ in 0..8 {
+            let asked = c.state.view.prompt.clone().unwrap_or_default();
+            let menu: Vec<(char, String)> = (c.state.view.menu().into_iter())
+                .map(|(k, n)| (k, n.to_owned()))
+                .collect();
+            let out = menu.iter().find(|(_, n)| n.contains("on the floor"));
+            let keys = match out {
+                Some((k, _)) => k.to_string(),
+                None if asked.contains("tip it") => "y".to_owned(),
+                None if asked.is_empty() && menu.is_empty() => break,
+                None => r"\e".to_owned(),
+            };
+            c.keys(keys).await?;
+        }
+        let locked = c.state.view.messages.iter().any(|m| m.contains("locked"));
+        if !locked {
+            return pick_up(c).await;
+        }
+        let armed = c
+            .state
+            .pack
+            .wielded()
+            .is_some_and(|i| i.kind.class() == Class::Weapon || i.kind.digs());
+        match aside {
+            // With nothing in its hands to pry with it kicks.
+            Some((dir, beside)) if !armed => {
+                let Some(back) = beside.toward(at).map(|d| d.key()) else {
+                    return Ok(());
+                };
+                c.keys(dir.key()).await?;
+                for _ in 0..4 {
+                    c.keys(format!(r"\x04{back}")).await?;
+                }
+                walk(c, at, "a box").await?;
+            }
+            _ => {
+                c.keys(r"#force\r").await?;
+                for _ in 0..3 {
+                    let asked = c.state.view.prompt.clone().unwrap_or_default();
+                    if asked.is_empty() {
+                        break;
+                    }
+                    c.keys(if asked.contains("force its lock") { "y" } else { r"\e" })
+                        .await?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+impl State {
+    /// Whether its pack has few letters left. One has 52, and a hero stood on the wand of wishing for a quarter of an hour with all of
+    /// them taken.
+    pub fn crowded(&self) -> bool {
+        const MOST: usize = 47;
+        self.letters() > MOST
+    }
+
+    fn letters(&self) -> usize {
+        let lettered = |i: &&Item| i.letter.is_some_and(char::is_alphabetic);
+        self.pack.items.iter().filter(lettered).count()
+    }
+
+    /// Whether it takes up only what it needs most, so that it does not take up again what it dropped to make room.
+    fn choosy(&self) -> bool {
+        const FEW: usize = 42;
+        self.letters() > FEW
+    }
+
+    /// How well it would do without a thing, 0 for one that it had better keep.
+    fn junk(&self, i: &Item) -> i64 {
+        let held = i.on() || i.worn.has(Worn::WIELDED) || kept(self, i) || i.smoky() || i.artifact.is_some();
+        let mine = self.granter().is_some_and(|w| w.id == i.id) || self.weapon().is_some_and(|w| w.id == i.id);
+        if held || mine || self.shoots(i.kind) || i.kind.digs() || plays(i) || i.candle() {
+            return 0;
+        }
+        const IDLE: [&str; 8] = [
+            "light",
+            "nothing",
+            "enlightenment",
+            "probing",
+            "make invisible",
+            "undead turning",
+            "speed monster",
+            "secret door detection",
+        ];
+        let twin = self
+            .pack
+            .items
+            .iter()
+            .any(|o| o.id < i.id && o.kind == i.kind && o.look == i.look);
+        match i.kind.class() {
+            Class::Gem | Class::Other => 9,
+            Class::Weapon | Class::Armor | Class::Spellbook => 8,
+            Class::Tool if self.wants_kind(i.kind) == 0 && i.contents.is_empty() => 8,
+            // Asleep, the priests of the Sanctum let it by, and a scroll charges the wand.
+            Class::Wand if matches!(i.kind, Kind::WAN_DIGGING | Kind::WAN_SLEEP) => 0,
+            // One zap at a pile of the others makes new ones of them.
+            Class::Wand if i.spe <= 0 || IDLE.iter().any(|w| i.name.contains(w)) => 3,
+            // A magic marker writes on them.
+            Class::Scroll if i.kind == Kind::SCR_BLANK_PAPER && self.blanks() <= 6 => 0,
+            Class::Potion | Class::Scroll if self.found.tried.contains(&i.id) => 6,
+            Class::Ring | Class::Amulet => 5,
+            Class::Potion | Class::Scroll if i.kind.is_unknown() => 4,
+            Class::Food if i.kind.info().weight <= 5 => 3,
+            _ if twin => 2,
+            _ => 0,
+        }
+    }
+}
+
+/// Drops what it can best do without, where its pack has few letters left. Says whether it did.
+pub async fn thin(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    if !s.crowded() || s.pressed(1) || s.in_shop() || s.hero.polymorphed || s.view.prompt.is_some() {
+        return Ok(false);
+    }
+    let junk = s
+        .pack
+        .items
+        .iter()
+        .filter(|i| i.letter.is_some() && s.junk(i) > 0 && !s.laid_by(i));
+    let Some(i) = junk.max_by_key(|i| (s.junk(i), i.weight())) else {
+        return Ok(false);
+    };
+    let Some(l) = i.letter else { return Ok(false) };
+    tracing::info!(name = %i.name, "it makes room in its pack");
+    let turn = s.hero.turn;
+    let at = s.hero.at.cell() as u16;
+    g.keys(if i.count > 1 {
+        format!(r"d{}{l}\e", i.count)
+    } else {
+        format!(r"d{l}\e")
+    })
+    .await?;
+    g.state.found.dropped.insert(at);
+    Ok(g.state.hero.turn > turn)
+}
+
+impl State {
+    /// Whether it took a piece of armor off to be a xorn, and wants it back. A Healer dropped its splint mail where no zap had come of it.
+    fn laid_by(&self, i: &Item) -> bool {
+        let bare = |slot| self.pack.armor(slot).is_none();
+        (self.hero.form.is_some() || self.chooses()) && i.kind.info().slot.is_some_and(bare)
+    }
+}
+
+/// Drops what only weighs it down, once it goes slower for it. Says whether it did.
+pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    // Under more than a burden it hits nothing, and drags no iron ball.
+    let quest = s.in_branch(Branch::Quest);
+    // Both legs hurt, a Samurai could not lift an arm, and stood so among five for minutes.
+    let crushed = s.hero.load >= Load::Overtaxed;
+    let loaded = s.hero.load > Load::Burdened && (quest || !s.pressed(1)) || crushed;
+    if s.hero.load == Load::Free || s.pressed(3) && !loaded || s.in_shop() {
+        return Ok(false);
+    }
+    let meals = |i: &Item| quest && i.kind.class() == Class::Food && i.count > 2 && i.weight() > 40;
+    let useless = |i: &&Item| {
+        // The guard lets go of no smoky potion either, and a hero stood still asking to drop one.
+        let laid_by = s.laid_by(i);
+        let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i) && !i.smoky() && !laid_by;
+        // Its way through the Quest takes one tool to dig with and a meal or two.
+        let second = i.kind.digs()
+            && s.pack
+                .items
+                .iter()
+                .any(|o| o.kind.digs() && o.id != i.id && !o.cursed());
+        // What a copy tried on or drank in vain, and a second pick-axe: with these on it most heroes went slower by a quarter.
+        let vain = s.found.unfit.contains(&i.id)
+            || i.kind.class() == Class::Potion && !heals(i.kind) && s.found.tried.contains(&i.id);
+        idle && match i.kind.class() {
+            _ if second || vain => true,
+            Class::Food if meals(i) => true,
+            Class::Food | Class::Potion if crushed => true,
+            // Its own weapon, laid by for the pick-axe.
+            Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) => false,
+            // Off for a body that it does not fit, it goes on again: heroes let their mail fall in the Valley, and were sent back for it.
+            Class::Armor if i.kind.info().slot.is_some_and(|slot| s.pack.armor(slot).is_none()) => {
+                s.hero.form.is_none_or(Form::dresses) && s.hero.load > Load::Burdened
+            }
+            Class::Weapon | Class::Armor | Class::Gem | Class::Spellbook | Class::Other => true,
+            // They weigh 20 each, and few of those it never tried would help it now.
+            Class::Potion => s.in_gehennom() && s.hero.load > Load::Burdened && i.kind.is_unknown(),
+            // The ritual takes seven.
+            Class::Tool if i.candle() => false,
+            // The drawbridge is behind it.
+            Class::Tool if s.in_gehennom() && plays(i) => true,
+            Class::Tool => s.wants_kind(i.kind) == 0 && !i.kind.digs() && !plays(i) && i.contents.is_empty(),
+            Class::Food => i.kind.info().weight > 20,
+            _ => false,
+        }
+    };
+    let heavy = s
+        .pack
+        .items
+        .iter()
+        .filter(useless)
+        .max_by_key(|i| (!turns(i), i.weight()));
+    let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, i.count - if meals(i) { 2 } else { 0 }))) else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    let at = s.hero.at.cell() as u16;
+    g.keys(format!(r"d{n}{l}\e")).await?;
+    g.state.found.dropped.insert(at);
+    Ok(g.state.hero.turn > turn)
+}
+
+/// Whether a zap makes something better of it: a stack of blank scrolls so many that charge, and water what lifts it up a level. It goes
+/// last of all that is dropped.
+fn turns(i: &Item) -> bool {
+    matches!(i.kind.class(), Class::Potion | Class::Scroll)
+}
+
+/// Drops what it can spare till its pack weighs no more than `most`: `SLIM` squeezes between two corners of rock. Says whether it does.
+pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
+    while g.state.pack.weight() > most {
+        let s = &g.state;
+        let digs = s.pack.items.iter().filter(|i| i.kind.digs()).count();
+        // Heroes that dropped all their food fainted some hundred turns on.
+        let food = |i: &Item| i.kind.class() == Class::Food;
+        let meals = s.pack.sum(food);
+        let spare = |i: &&Item| {
+            // A marker weighs next to nothing: a Caveman left hers before her leap to the Valley, filled a minute before.
+            let pen = i.kind == Kind::MAGIC_MARKER;
+            // What Asmodeus and Baalzebub let it by for.
+            let gold = i.kind.class() == Class::Coin;
+            let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2 || pen || gold;
+            let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || most >= SLIM && s.laid_by(i) || needed;
+            !own && !matches!(
+                i.kind.class(),
+                Class::Wand | Class::Amulet | Class::Ring | Class::Scroll
+            )
+        };
+        let heavy = s
+            .pack
+            .items
+            .iter()
+            .filter(spare)
+            .max_by_key(|i| (!turns(i), i.weight()));
+        let had = s.pack.weight();
+        let but_one = |i: &Item| i.count - u32::from(food(i) && i.count == meals);
+        let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, but_one(i)))) else {
+            // The lightest thing it wears that is enough stays behind. In Gehennom no other way leads on, and what it goes on in is
+            // another body.
+            // Nor does one through the Caveman's Quest: in plate mail he stood before a gap in the rock till he starved.
+            let below = s.in_gehennom() || most < SLIM || s.in_branch(Branch::Quest) && s.found.slow >= 3;
+            let worn = |i: &&Item| {
+                let slot = i.kind.info().slot;
+                let small = most < SLIM && matches!(slot, Some(Slot::Gloves | Slot::Shield));
+                let off = small || matches!(slot, Some(Slot::Helm | Slot::Boots)) || below && slot == Some(Slot::Suit);
+                i.on() && !i.cursed() && off
+            };
+            let worn: Vec<&Item> = s.pack.items.iter().filter(worn).collect();
+            let enough = worn
+                .iter()
+                .filter(|i| had - i.weight() <= most)
+                .min_by_key(|i| i.weight());
+            // A body that carries next to nothing wears next to nothing.
+            let heaviest = worn.iter().filter(|_| most < SLIM).max_by_key(|i| i.weight());
+            let Some((l, suit)) = enough
+                .or(heaviest)
+                .and_then(|i| Some((i.letter?, i.kind.info().slot == Some(Slot::Suit))))
+            else {
+                return Ok(false);
+            };
+            if let Some(cloak) = s.pack.armor(Slot::Cloak).filter(|_| suit).and_then(|c| c.letter) {
+                g.keys(format!(r"T{cloak}\e")).await?;
+            }
+            g.keys(format!(r"T{l}\e")).await?;
+            g.keys(format!(r"d{l}\e")).await?;
+            if g.state.pack.letter(l).is_some_and(Item::cursed) {
+                continue;
+            }
+            if g.state.pack.weight() >= had {
+                return Ok(false);
+            }
+            continue;
+        };
+        let count = if n > 1 { n.to_string() } else { String::new() };
+        g.keys(format!(r"d{count}{l}\e")).await?;
+        if g.state.pack.weight() >= had {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether a corpse does no harm to eat, or less than to starve.
+fn wholesome(s: Species, hero: &State) -> bool {
+    let i = s.info();
+    let starves = hero.hero.hunger >= Hunger::Weak;
+    let bad = [
+        "ZOMBIE",
+        "MUMMY",
+        "VAMPIRE",
+        "COCKATRICE",
+        "BAT",
+        "LICH",
+        "GHOST",
+        "GOLEM",
+        "MIMIC",
+    ];
+    let named = |w: &str| i.names.iter().any(|n| n.contains(w));
+    !(bad.contains(&i.class)
+        || [
+            "were",
+            "Medusa",
+            "slime",
+            "doppelganger",
+            "disenchanter",
+            "nurse",
+            "violet",
+        ]
+        .iter()
+        .any(|w| named(w))
+        || !starves && !hero.has(crate::state::Prop::PoisonResistance) && s.is("M1_POIS")
+        || !starves && ["dog", "cat", "kitten"].iter().any(|w| named(w)))
+}
+
+/// Eats what it just killed. Says whether it ate.
+async fn devour(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let lies = |at: Square| s.found.things.get(&(at.cell() as u16)) == Some(&Kind::CORPSE.0.into());
+    let fresh = s.kills.iter().rev().take(8).find(|k| {
+        let near = k.at.place == s.hero.place && k.at.at.dist(s.hero.at) < 14;
+        // What dies in a shop is its keeper's.
+        let free = !s.level().is_some_and(|l| l.shop(k.at.at)) && !s.in_shop();
+        k.turn + 40 > s.hero.turn && near && free && wholesome(k.species, s) && lies(k.at.at)
+    });
+    let Some((at, name)) = fresh.map(|k| (k.at.at, k.species.info().names[0])) else {
+        return Ok(false);
+    };
+    match walk(g, at, "a meal").await {
+        Err(Halt::Stopped(_)) => return Ok(false),
+        went => went?,
+    }
+    if g.state.hero.at != at {
+        return Ok(false);
+    }
+    let ask = format!("{name} corpse here; eat it?");
+    let turn = g.state.hero.turn;
+    g.keys("e").await?;
+    for _ in 0..6 {
+        let Some(asked) = g.state.view.prompt.clone() else {
+            break;
+        };
+        if asked.contains(&ask) {
+            match g.answer("eat it?", "y").await {
+                // One of its own race, as a soldier is to a human: asked for again and again it held heroes at the Castle for good.
+                Err(Halt::Refused(_)) => g.keys(r"\e").await?,
+                eaten => {
+                    eaten?;
+                }
+            }
+        } else if asked.contains("eat it?") || asked.contains("eat one?") {
+            g.answer("eat", "n").await?;
+        } else {
+            g.keys(r"\e").await?;
+        }
+    }
+    let ate = g.state.hero.turn > turn;
+    // A meal that was broken off is gone on with.
+    let done = g.state.view.messages.iter().any(|m| m.contains("finish eating"));
+    if ate && (done || g.state.hero.turn > turn + 40) {
+        g.state.found.ate = g.state.hero.turn;
+    } else if !ate {
+        // There is none after all.
+        g.state.found.things.remove(&(at.cell() as u16));
+    }
+    Ok(ate)
+}
+
+/// Prays once a copy that did was heard, weak with hunger and nothing to eat or near death, as even a prayer in time may
+/// mend nothing. Says whether it did.
+pub async fn beg(g: &mut Game) -> Result<bool, Halt> {
+    const AGAIN: i64 = 25;
+    let s = &g.state;
+    let hungry = s.hero.hunger >= Hunger::Weak && s.meal_here().is_none();
+    // Another body's HP are few, and it leaves the hero's own when they are gone.
+    let dying = s.hero.hp <= s.prayer_line() && !s.hero.polymorphed;
+    // What kills it in a few turns whatever its HP: a cockatrice's hiss turned more heroes to stone than its touch.
+    const DOOM: Conditions = Conditions(
+        Conditions::STONING.0
+            | Conditions::SLIMED.0
+            | Conditions::STRANGLED.0
+            | Conditions::ILL.0
+            | Conditions::FOOD_POISONED.0,
+    );
+    let doomed = s.hero.is(DOOM);
+    // The beast it turns into cannot bear its load, and is weak.
+    let beast = s.hero.lycanthrope;
+    // What sticks to its hand keeps that off the pick it carries. One stood before a wall for minutes with a cursed mace.
+    let bound = s.clings() && s.pack.all().any(|i| i.kind.digs());
+    let asks = (hungry || dying || beast || doomed || bound) && !s.in_gehennom() && !s.view.engulfed;
+    let wait = if doomed { 1 } else { AGAIN };
+    if !asks || s.view.prompt.is_some() || s.hero.turn < s.found.begged + wait {
+        return Ok(false);
+    }
+    let turn = s.hero.turn;
+    let set = g.copies(8, "a prayer", |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            super::live::shifted(c, i).await?;
+            c.keys(r"#pray\ry").await
+        })
+    });
+    let judge = |t: &Tried<()>| {
+        let h = &t.state.hero;
+        let helped = match () {
+            _ if doomed => !h.is(DOOM),
+            _ if hungry => h.hunger < Hunger::Hungry,
+            _ if dying => !h.below(90),
+            _ if beast => !h.lycanthrope,
+            _ => !t.state.clings(),
+        };
+        if t.out.is_ok() && helped {
+            Verdict::Take
+        } else {
+            Verdict::Never
+        }
+    };
+    let heard = set.within(Duration::from_secs(3)).best(judge).await;
+    tracing::info!(turn, hungry, doomed, heard = heard.is_some(), "a prayer");
+    let Some(heard) = heard else {
+        g.state.found.begged = turn;
+        return Ok(hungry && super::shape::renew(g).await?);
+    };
+    g.replay(heard.log).await?;
+    if hungry {
+        g.state.found.ate = g.state.hero.turn;
+    }
+    Ok(true)
+}
+
+/// Eats when hungry: what it just killed, else what it carries. Says whether it ate.
+pub async fn feed(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    // It eats what it killed before it has to: the food it carries is all it has for the long way down.
+    const SOON: i64 = 60;
+    let hungry = s.hero.hunger >= Hunger::Hungry;
+    let due = hungry || s.hero.hunger != Hunger::Satiated && s.hero.turn > s.found.ate + SOON;
+    // Another body eats what it carries as well: a Valkyrie with the Candelabrum fainted in a worm's, a ration in her pack.
+    let starves = s.hero.hunger >= Hunger::Weak;
+    let near = if s.hero.hunger >= Hunger::Fainting { 1 } else { 2 };
+    if !due || s.pressed(near) || s.hero.polymorphed && !starves {
+        return Ok(false);
+    }
+    if !s.hero.polymorphed && devour(g).await? {
+        return Ok(true);
+    }
+    if !hungry {
+        return Ok(false);
+    }
+    let meal = g.state.meal_here();
+    let Some(l) = meal.and_then(|i| i.letter) else {
+        return Ok(false);
+    };
+    g.keys("me").await?;
+    g.answer("What do you want to eat", l).await?;
+    g.state.found.ate = g.state.hero.turn;
+    Ok(true)
+}
+
+/// Asked of a request that may be refused for what it is.
+pub fn quiet(done: Result<(), Halt>) -> Result<(), Halt> {
+    match done {
+        Err(Halt::Refused(_)) => Ok(()),
+        done => done,
+    }
+}
+
+pub fn look() -> Request {
+    Request::Look
+}
