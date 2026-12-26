@@ -38,6 +38,9 @@ const QUEST: Duration = Duration::from_secs(75);
 /// stood in a crowd for 240 sets of copies. A set has to be made that often first: on 8 cores the games of a race waited 30 s and more
 /// for their first, and the seats of those given up made more.
 const ASTRAL: Duration = Duration::from_secs(30);
+/// The same for one without armor, who gains a turn a second once a crowd is about her. Of 32 plays that came there 3 of the 14 that won
+/// stood there for longer than 4 s, and 17 of the 18 that did not.
+const BARE: Duration = Duration::from_secs(5);
 const SETS: u8 = 3;
 /// The same while one hero stocks up for every seat, which all wait for it. In 9 races none went 4 s without a gain.
 const ALONE: Duration = Duration::from_secs(30);
@@ -300,7 +303,8 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
     };
     // Kept all the same while no point holds the Amulet.
     let crowded = || {
-        (after.course.tried >= SETS && now.saturating_sub(after.course.gained) > ASTRAL)
+        let most = if after.swore(Conduct::Nudist) { BARE } else { ASTRAL };
+        (after.course.tried >= SETS && now.saturating_sub(after.course.gained) > most)
             .then(|| "it found no way over the Astral Plane".to_owned())
     };
     let failed = || {
@@ -461,7 +465,10 @@ impl State {
         // Nymphs live in the Rogue's Quest, and come to the mazes. The charges are worth little without the ring that says what comes of
         // them: a Priest stood below the Valley with six of them for four minutes.
         let r = self.pack.relics();
-        let deep = self.in_branch(Branch::Quest) && !r.bell || self.in_branch(Branch::Gehennom) && !r.candelabrum;
+        // One without armor goes nowhere without it. A Healer lost it with the Bell in hand, the point she was sent back to had no ring
+        // either, and she stood below the Valley with 13 charges till her time was up.
+        let quest = self.in_branch(Branch::Quest) && (!r.bell || self.swore(Conduct::Nudist));
+        let deep = quest || self.in_branch(Branch::Gehennom) && !r.candelabrum;
         let deep = deep && self.shifter().is_some();
         if self.course.ringed && deep && !self.chooses() {
             return Some("robbed of the ring for its other bodies".to_owned());
