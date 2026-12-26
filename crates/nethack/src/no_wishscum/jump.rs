@@ -67,7 +67,11 @@ impl State {
         let shown = self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::BLIND);
         let tengu = self.hero.form == Some(Form::Tengu) || self.chooses() && self.shifter().is_some();
         let alone = || self.forgets() && self.pack.holds(Kind::SCR_TELEPORTATION);
+        // Where only a leap leads that its load keeps it from it goes on foot: a Samurai went up and down one stair 1,770 times, because from
+        // below alone the level above seemed a leap away.
+        let light = self.found.heavy.is_none_or(|w| self.pack.weight() < w);
         bound
+            && light
             && shown
             && tengu
             && (self.obeyed().is_some() || self.pair().is_some() || alone() || self.unwritten().is_some())
@@ -318,6 +322,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     if !tengu(&g.state) {
         let most = g.state.reads_under();
         if !loot::slim(g, most).await? {
+            g.state.found.heavy = Some(g.state.pack.weight());
             tracing::info!(most, weight = g.state.pack.weight(), "too much for a tengu");
             return Ok(false);
         }
@@ -331,6 +336,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     while g.state.hero.load >= Load::Overtaxed {
         let had = g.state.pack.weight();
         if had == 0 || !loot::slim(g, had - 1).await? {
+            g.state.found.heavy = Some(had);
             tracing::info!(had, load = ?g.state.hero.load, "too much for a tengu still");
             return Ok(false);
         }
