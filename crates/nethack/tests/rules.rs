@@ -14,7 +14,7 @@ use nethack::kit::{Goal, Wish};
 use nethack::legs::stock::Buy;
 use nethack::map::Dungeon;
 use nethack::map::route::{Way, route};
-use nethack::proto::reply::Thing;
+use nethack::proto::reply::{Monster, Mood, Thing};
 use nethack::proto::{Request, Row, View};
 use nethack::race::Race;
 use nethack::race::watch::Course;
@@ -843,6 +843,30 @@ fn of_two_amulets_the_one_named_first_is_the_wish() {
     s.take(view(9, &format!(r#""said":{said},"inv":[{found},{wished}]"#)));
     let kinds: Vec<Kind> = s.pack.items.iter().map(|i| i.kind).collect();
     assert_eq!(kinds, [Kind::unknown(Class::Amulet), Kind::AMULET_OF_MAGICAL_BREATHING]);
+}
+
+/// A goblin with a wand of striking takes up to 24 HP across a room. A Tourist fished for wishes in its sight at 10, and died 21 times.
+#[test]
+fn one_shot_from_a_foe_in_sight_may_be_the_death_of_a_weak_hero() {
+    let shot = |hp: i32, across: u8, down: u8| {
+        let mut s = state((0, [false; 4], 1, 0, hp, false));
+        s.ruleset = &ANY;
+        s.hero.at = Square::new(20, 8);
+        s.view.monsters.push(Monster {
+            species: Species::named("goblin"),
+            name: "goblin".to_owned(),
+            glyph: 'o',
+            at: Square::new(20 + across, 8 + down),
+            mood: Mood::Hostile,
+            still: false,
+        });
+        s.may_be_shot()
+    };
+    assert!(shot(10, 6, 0) && shot(24, 6, 0));
+    assert!(!shot(25, 6, 0));
+    assert!(!shot(10, 9, 0), "too far off");
+    // Row 10 is rock.
+    assert!(shot(10, 1, 1) && !shot(10, 0, 4));
 }
 
 /// It is given up after 25 s with four copies at once. A healthy one needs longer with fewer, and is not to be thrown away.
