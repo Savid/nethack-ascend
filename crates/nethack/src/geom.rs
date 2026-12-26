@@ -73,6 +73,17 @@ impl Square {
         Dir::ALL.into_iter().find(|d| d.delta() == to)
     }
 
+    /// The keys that move the game's cursor from here to `o`: eight squares for a capital.
+    pub fn cursor_to(self, o: Square) -> String {
+        let moves = |by: i16, back: [&str; 2], on: [&str; 2]| {
+            let [far, one] = if by < 0 { back } else { on };
+            let n = usize::from(by.unsigned_abs());
+            far.repeat(n / 8) + &one.repeat(n % 8)
+        };
+        let (dx, dy) = (i16::from(o.x) - i16::from(self.x), i16::from(o.y) - i16::from(self.y));
+        moves(dx, ["H", "h"], ["L", "l"]) + &moves(dy, ["K", "k"], ["J", "j"])
+    }
+
     pub fn cell(self) -> usize {
         usize::from(self.y) * COLS + usize::from(self.x)
     }

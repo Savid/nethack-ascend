@@ -114,6 +114,9 @@ pub async fn to_astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             WATER => water(g, t).await?,
             _ => to_portal(g, t).await?,
         }
+        if lurks(&g.state) {
+            return Ok(());
+        }
     }
     Ok(())
 }
@@ -236,6 +239,45 @@ fn portal(s: &State) -> Option<Square> {
     Some(s.level()?.trap_of(TrapKind::MagicPortal)?.at)
 }
 
+/// The same, or where a copy of a hero that finds its gear saw it.
+fn spotted(s: &State, t: &Trail) -> Option<Square> {
+    let own = portal(s);
+    let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
+    if !s.ruleset.finds_gear || !shared.here(s) {
+        return own;
+    }
+    shared.portal = own.or(shared.portal);
+    shared.portal
+}
+
+/// Whether a xorn stands beside Earth's portal with the Wizard alive. He appears as it comes to Earth and follows whoever has the Amulet
+/// through each portal, from wherever he is, but dead (`dog.c` `keepdogs`): of 204 that had him about them on Air none got to Fire. Here it
+/// needs no xorn's body any more, so one charge turns him to stone, and the last one is its wings.
+pub fn lurks(s: &State) -> bool {
+    let xorn = s.ruleset.finds_gear && s.depth() == EARTH && s.hero.form == Some(Form::Xorn);
+    xorn && s.chooses() && s.shifter().is_some() && haunted(s) && leaves(s) && !s.course.slips
+}
+
+/// Whether it stands beside the portal of its plane, as far as it or a copy of it saw that.
+pub fn leaves(s: &State) -> bool {
+    let bare = &s.course.bare;
+    let seen = portal(s).or(if bare.here(s) { bare.portal } else { None });
+    seen.is_some_and(|p| s.hero.at.dist(p) == 1)
+}
+
+/// Whether the Wizard was seen since one fell last.
+fn haunted(s: &State) -> bool {
+    const WIZARD: Species = Species::WIZARD_OF_YENDOR;
+    s.sighting(WIZARD)
+        .is_some_and(|w| s.killed(WIZARD).is_none_or(|k| w.turn > k.turn))
+}
+
+/// How near Earth's portal a hero is that looks for the square beside it.
+const CHANGES: u8 = 8;
+
+/// How often a copy zaps an empty wand of polymorph beside Earth's portal.
+const STRAINS: usize = 12;
+
 /// How often a copy tries its rings on.
 const DRESSED: u8 = 4;
 
@@ -253,11 +295,15 @@ async fn to_portal(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
 /// have left of theirs, till it steps into it. Those where a copy of an earlier set found none are left out: far ones took a line on
 /// Earth 130 s, few copies coming so far through the crowd.
 async fn sweep(g: &mut Game, t: &mut Trail, marks: Vec<Square>) -> Result<(), Halt> {
+    if g.state.ruleset.finds_gear && spotted(&g.state, t).is_some() {
+        uncurse(g).await?;
+        return over(g, t, Vec::new(), Vec::new()).await;
+    }
     let level = g.state.level().ok_or_else(|| Stop::NoWay("a plane".to_owned()))?;
     let far = |s: &Square| match g.state.depth() {
         // Air's is in the third across from where the hero comes in, off the edge.
-        AIR if level.entry.x < 40 => (56..79).contains(&s.x) && (1..21).contains(&s.y),
-        AIR => s.x <= 24 && (1..21).contains(&s.y),
+        AIR if level.entry.x < 40 => (56..79).contains(&s.x) && (1..20).contains(&s.y),
+        AIR => s.x <= 24 && (1..20).contains(&s.y),
         _ => marks.is_empty() || marks.contains(s),
     };
     let mut squares: Vec<Square> = (0..CELLS)
@@ -292,7 +338,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         EARTH => Kind::RIN_FREE_ACTION,
         _ => Kind::RIN_LEVITATION,
     };
-    let (mut dressed, mut toolless) = (0, Vec::new());
+    let (mut dressed, mut toolless, mut strained) = (0, Vec::new(), false);
     while g.state.depth() == plane {
         let at = g.state.hero.at;
         let level = g.state.level();
@@ -312,10 +358,39 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         }
         let side = |m: &Square| m.x % 3 != 1 && level.is_some_and(|l| solid(l, *m));
         let mark = marks.iter().copied().min_by_key(|m| (side(m), at.dist(*m), m.x, m.y));
-        let to = portal(&g.state).or(mark);
+        let seen = spotted(&g.state, t);
+        let to = seen.or(mark);
         let to = to.ok_or_else(|| Stop::NoWay("the plane's portal".to_owned()))?;
-        t.mark(g, ahead(plane) + u32::from(at.dist(to)) + marks.len() as u32)
-            .await?;
+        let rest = if seen.is_some() && g.state.ruleset.finds_gear {
+            0
+        } else {
+            marks.len() as u32
+        };
+        t.mark(g, ahead(plane) + u32::from(at.dist(to)) + rest).await?;
+        // The Wizard is turned to stone beside the portal. With a charge left it goes through as it is: an elemental that takes its body at home
+        // has three times the HP (`polyself.c` `polymon`), and that one lasts over Air, Fire and Water. An empty wand it zaps here, where it is not
+        // dizzy: some copy gets the last charge out. An elemental goes blind, and finds the portals by where copies walked.
+        let changes = g.state.ruleset.finds_gear
+            && plane == EARTH
+            && seen.is_some()
+            && at.dist(to) <= CHANGES
+            && g.state.hero.form != Some(Form::Air)
+            && g.state.chooses()
+            && g.state.pack.holds(Kind::WAN_POLYMORPH);
+        if changes && at.dist(to) == 1 {
+            g.state
+                .course
+                .bare
+                .clone_from(&t.bare.lock().unwrap_or_else(PoisonError::into_inner));
+            if lurks(&g.state) {
+                return Ok(());
+            }
+            if g.copy && !strained && g.state.shifter().is_none() {
+                strained = true;
+                shape::strain(g, Form::Air, STRAINS).await?;
+                continue;
+            }
+        }
         if care(g, LOW).await? {
             continue;
         }
@@ -343,7 +418,25 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         if plane == EARTH && !g.state.burrows() && tunnel(g, to).await? {
             continue;
         }
-        advance(g, to, g.state.way(&[]), t.idle).await?;
+        // A step at a time, not to run past that square.
+        let idle = if changes { t.idle.max(2) } else { t.idle };
+        // One that has no eyes stops before whatever it runs into, turn after turn: all copies of a set died so on one square of Air. It strikes
+        // that, or goes round.
+        let blocked = |m: &String| m.contains("something there you can't see");
+        if g.state.ruleset.finds_gear && g.state.hero.is(Conditions::BLIND) && g.state.view.messages.iter().any(blocked)
+        {
+            let mut near: Vec<(Dir, Square)> = at.around().collect();
+            near.sort_by_key(|(_, s)| s.dist(to));
+            let nth = (t.index + g.log().len()) % 4;
+            if let Some((dir, _)) = near.get(nth) {
+                match nth {
+                    0 => strike(g, *dir, 2).await?,
+                    _ => step(g, dir.key().to_string()).await?,
+                }
+                continue;
+            }
+        }
+        advance(g, to, g.state.way(&[]), idle).await?;
     }
     Ok(())
 }
@@ -626,19 +719,15 @@ async fn water(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     }
     let finds = g.state.ruleset.finds_gear;
     // Where the last copy that saw it did.
-    let seen = |s: &State| {
-        let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
-        shared.of(s).and_then(|squares| squares.first().copied())
-    };
-    to = seen(&g.state).filter(|_| finds).unwrap_or(to);
+    to = spotted(&g.state, t).filter(|_| finds).unwrap_or(to);
     drink_healing(g).await?;
     while g.state.depth() == WATER {
         let at = g.state.hero.at;
         // It drifts out of sight, and is seen again from inside its bubble: the plane's one trap, whether or not she knows its kind.
         if let Some(near) = g.state.shown('^').first().copied() {
             to = near;
-            if finds && let Some(squares) = t.bare.lock().unwrap_or_else(PoisonError::into_inner).of(&g.state) {
-                *squares = BTreeSet::from([near]);
+            if finds {
+                t.bare.lock().unwrap_or_else(PoisonError::into_inner).portal = Some(near);
             }
         } else if at.dist(to) <= 1 {
             // The hero looks here and there for it.

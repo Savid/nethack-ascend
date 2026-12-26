@@ -18,7 +18,7 @@ use nethack::play::{Game, Halt};
 use nethack::proto::Request;
 use nethack::race::Race;
 use nethack::rules::{self, Image, Next, Rules, Seat};
-use nethack::ruleset::{ANY, ONE_LIFE, Ruleset};
+use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
 use nethack::state::State;
 use serde_json::{Value, json};
 
@@ -375,7 +375,43 @@ fn no_copy_fishes_where_it_may_not() {
     }
 }
 
-/// The last wish of a wand is wrested by a zap in 121. No copy zaps for it, or writes with that wand, whatever comes of it.
+/// A no-wishscum hero asks no fountain for a wish, and no throne but Vlad's.
+#[test]
+fn the_hero_herself_begs_of_no_other_throne() {
+    for (note, keys) in [(THRONE, r"#sit\r"), (FOUNTAIN, "qy")] {
+        for ruleset in [&ANY, &NO_WISHSCUM] {
+            let machine = Arc::new(Fake {
+                world: Mutex::new(World {
+                    seen: 30,
+                    ..World::new(note, NOTE)
+                }),
+                copies: None,
+                copy: false,
+            });
+            let state = State {
+                ruleset,
+                ..State::default()
+            };
+            let mut g = Game::new(machine, Arc::new(Time::default()), state);
+            block_on(g.play(Request::Look)).expect("a look");
+            let begs = ruleset.name == NO_WISHSCUM.name;
+            let came = if begs {
+                Err(Halt::Refused(Refusal::Begs))
+            } else {
+                Ok(())
+            };
+            assert_eq!(
+                block_on(g.play(Request::keys(keys))),
+                came,
+                "{keys} by {}",
+                ruleset.name
+            );
+        }
+    }
+}
+
+/// No copy zaps the wand that grants while it has a charge, or writes with it. Its last wish pays out once, so copies may zap for that one, and
+/// for nothing else: a fountain, a throne and a smoky potion could be tried again and again.
 #[test]
 fn no_copy_tries_the_wand_that_grants() {
     let machine = Arc::new(Fake {
@@ -394,6 +430,15 @@ fn no_copy_tries_the_wand_that_grants() {
     assert!(tries.iter().all(|r| !fishes(&g.state, r, place)));
     g.state.found.bridge.wand = g.state.pack.items.first().map(|i| i.id);
     assert!(tries.iter().all(|r| fishes(&g.state, r, place)));
+    g.state.found.bridge.dry = true;
+    let [zap, waits, writes] = &tries;
+    assert!(!fishes(&g.state, zap, place) && !fishes(&g.state, waits, place));
+    let breaks = Request::keys(format!("a{POTION}")).json();
+    assert!(fishes(&g.state, writes, place) && fishes(&g.state, &breaks, place));
+    // The wish itself is still the game's to answer.
+    g.state.view.prompt = Some("For what do you wish, assistant?".to_owned());
+    assert!(fishes(&g.state, zap, place));
+    g.state.view.prompt = None;
     let dust = Request::keys("E-").json();
     assert!(!fishes(&g.state, &dust, place));
 }

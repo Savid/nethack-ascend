@@ -220,6 +220,11 @@ impl Dungeon {
         });
     }
 
+    /// Puts the stairs on a square before all others of its level, where it knows of more than one that go the same way.
+    pub fn first_stairs(&mut self, place: Place, at: Square) {
+        self.look(place, |level| level.stairs.sort_by_key(|s| s.at != at));
+    }
+
     /// Forgets on which level a branch begins, but for what the stairs there themselves tell.
     pub fn unlearn(&mut self, branch: Branch) {
         for m in &mut self.met {
@@ -478,7 +483,12 @@ impl Dungeon {
             // hero went about its halls for 20 minutes.
             (Branch::Doom, 21..=24) => &["medusa"],
             (Branch::Doom, 25..) => &["medusa", "castle"],
-            (Branch::Gehennom, 9..) => &["wizard1", "wizard2", "wizard3", "fakewiz1", "fakewiz2"],
+            // The stairs down of these two lie behind hidden doors: a Caveman with nothing to dig with stood four minutes in Asmodeus' lair.
+            (Branch::Gehennom, 2..=5) => &["asmodeus"],
+            (Branch::Gehennom, 6..=7) => &["asmodeus", "baalz"],
+            (Branch::Gehennom, 8) => &["baalz"],
+            (Branch::Gehennom, 9) => &["baalz", "wizard1", "wizard2", "wizard3", "fakewiz1", "fakewiz2"],
+            (Branch::Gehennom, 10..) => &["wizard1", "wizard2", "wizard3", "fakewiz1", "fakewiz2"],
             (Branch::Quest, 5..) => &[&goal],
             _ => return,
         };
@@ -1091,6 +1101,16 @@ impl Level {
         published::places(&self.fits(), thing)
     }
 
+    /// Whether a square of the Sanctum that looks like floor is none, by NetHack's own map: what lies on the altar hides that, and whoever
+    /// stands in a wall. Copies wrote in the dust on the altar for other dice, which had none and made Moloch angry.
+    pub fn veiled(&self, at: Square) -> bool {
+        if self.special != "sanctum" {
+            return false;
+        }
+        let fits = self.fits();
+        published::places(&fits, "altar").contains(&at) || published::agreed(&fits, at) == Some(Terrain::Wall)
+    }
+
     /// The level as it is if a thing of it is at a square.
     pub fn supposing(&self, thing: &str, at: Square) -> Level {
         let mut level = self.clone();
@@ -1136,8 +1156,10 @@ impl Level {
             // on past such a square, and two lines were given up there.
             let blank = self.cells[i].terrain() == Terrain::Rock && told.is_some_and(|t| !Cell::drawn(Some(t)).solid());
             if self.saw(i) && !blank {
-                // It passes for wall or rock until it is found.
-                if hides && self.cells[i].solid() {
+                // It passes for wall or rock until it is found. And what a copy broke through is no hidden way: a Caveman searched for a door in
+                // the outer wall of Asmodeus' lair, where there is none.
+                let secret = matches!(self.cells[i].terrain(), Terrain::SecretDoor | Terrain::SecretCorridor);
+                if hides && self.cells[i].solid() || secret && told == Some(Terrain::Wall) {
                     self.cells[i] = Cell::drawn(told);
                 }
                 continue;

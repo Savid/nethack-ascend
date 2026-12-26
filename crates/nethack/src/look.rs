@@ -16,12 +16,12 @@ use crate::legs::stock::dig;
 use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Room, Terrain, Trap, TrapKind};
 use crate::moves::{fit_down, jump, leap, obtain, steerable, take_out, walk, walk_to, walk_until};
-use crate::no_wishscum::{ink, past, scribe, trek};
+use crate::no_wishscum::{past, scribe, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::push::letter;
-use crate::state::{Deed, Item, State};
+use crate::state::{Bless, Deed, Item, State};
 use crate::text::Conditions;
 
 /// The copies that go, and how often anew from what the last ones saw.
@@ -129,43 +129,63 @@ const READERS: usize = 2;
 const READINGS: usize = 8;
 const SOON: Duration = Duration::from_millis(250);
 
-/// Has a copy read the magic mapping the hero holds or can write, if it does, and takes in what it saw. The hero keeps the scroll.
-/// Says whether one came back.
+/// Has a copy read the magic mapping the hero holds, if it does, and else make one of its own, and takes in what it saw. The hero keeps the
+/// scroll. Says whether one came back.
 pub async fn map_told(g: &mut Game) -> bool {
-    if g.state.in_gehennom() && !g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) {
-        // One that comes to nothing is as none.
-        let _ = ink::write(g, Kind::SCR_MAGIC_MAPPING).await;
-        for _ in 0..3 {
-            if !matches!(scribe::chart(g).await, Ok(true)) {
-                break;
-            }
+    let scroll = |i: &Item| i.kind == Kind::SCR_MAGIC_MAPPING;
+    let finds = g.state.ruleset.finds_gear;
+    if g.state.pack.all().any(|i| scroll(i) && !(finds && i.cursed())) {
+        let set = g.copies(READERS, "a map read", |_, c| {
+            Box::pin(async move {
+                let whole = map(c).await?;
+                // It draws what lies on the stairs in their place: heroes looked for those under a coin till they were dead.
+                let deep = c.state.in_gehennom();
+                let hides = |l: &Level| l.up().is_none() || l.way(false).is_none() || deep && l.stairs.len() < 3;
+                if c.state.ruleset.finds_gear && c.state.level().is_some_and(hides) {
+                    past::bare(c).await?;
+                }
+                Ok(whole)
+            })
+        });
+        let told = set.best(first).await.and_then(|t| t.out.ok());
+        g.hear();
+        match told {
+            Some(Some(true)) => mapped(g),
+            // A cursed one shows one square in seven: a Monk with it looked for Vlad's Tower on five levels for five minutes.
+            Some(Some(false)) if finds && !g.state.hero.is(Conditions::CONFUSED) => g.state.pack.learn(|i| {
+                if scroll(i) && i.bless == Bless::Uncursed {
+                    i.bless = Bless::Cursed;
+                }
+            }),
+            _ => {}
+        }
+        if !finds || told != Some(Some(false)) {
+            return told.is_some();
         }
     }
-    if !g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) {
-        return false;
+    let told = finds && matches!(scribe::trace(g).await, Ok(true));
+    if told {
+        mapped(g);
     }
-    let set = g.copies(READERS, "a map read", |_, c| {
-        Box::pin(async move {
-            map(c).await?;
-            // It draws what lies on the stairs in their place: heroes looked for those under a coin till they were dead.
-            let hides = |l: &Level| l.up().is_none() || l.way(false).is_none();
-            if c.state.ruleset.finds_gear && c.state.level().is_some_and(hides) {
-                past::bare(c).await?;
-            }
-            Ok(())
-        })
-    });
-    let came = set.best(first).await.is_some();
-    g.hear();
-    came
+    told
 }
 
-/// Reads a scroll of magic mapping, if it holds one.
-pub async fn map(c: &mut Game) -> Result<(), Halt> {
+/// Takes in that all of the level is known from a map.
+fn mapped(g: &mut Game) {
+    let place = g.state.hero.place;
+    let read = &mut g.state.found.mapped;
+    if !read.contains(&place) {
+        read.push(place);
+    }
+}
+
+/// Reads a scroll of magic mapping, if it holds one. Says whether it showed the whole level, once it showed any: the blind read none.
+pub async fn map(c: &mut Game) -> Result<Option<bool>, Halt> {
     if let Some(scroll) = at_hand(c, Kind::SCR_MAGIC_MAPPING).await? {
         c.keys(format!(r"r{scroll}\e")).await?;
     }
-    Ok(())
+    let said = |what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
+    Ok(said("map coalesces in your mind").then(|| !said("can't grasp the details")))
 }
 
 /// Finds the trap of a kind on this level. A copy reads the hero's scroll of gold detection, confused by her potion, and tells what
@@ -398,7 +418,11 @@ where
     let mut gone = g.state.found.vain.get(what).cloned().unwrap_or_default();
     while (sets >= SEEKS || finds) && !found(&g.state) && (finds || !g.past(began, WHILE)) {
         let here = g.state.depth();
-        let left = depths(&g.state).into_iter().filter(|d| !gone.contains(d));
+        // What is not on a map that was read is not there: heroes went back up to levels that they had one of.
+        let read = |s: &State, d: i16| s.found.mapped.iter().any(|p| s.dungeon.depth(*p) == d);
+        let left = depths(&g.state)
+            .into_iter()
+            .filter(|d| !gone.contains(d) && !read(&g.state, *d));
         let Some(depth) = left.min_by_key(|d| {
             if finds {
                 (*d - here).unsigned_abs() + if *d < here { 9 } else { 0 }
@@ -418,9 +442,14 @@ where
             jump(g, depth).await?;
         }
         let is = found.clone();
-        match look_about(g, what, move |s| is(s) || enough(s)).await {
-            Err(Halt::Stopped(Stop::NoWay(_))) => {}
-            looked => looked?,
+        if finds && !found(&g.state) {
+            map_told(g).await;
+        }
+        if !read(&g.state, g.state.depth()) {
+            match look_about(g, what, move |s| is(s) || enough(s)).await {
+                Err(Halt::Stopped(Stop::NoWay(_))) => {}
+                looked => looked?,
+            }
         }
         if finds && !found(&g.state) {
             g.state.found.vain.entry(what.to_owned()).or_default().push(depth);

@@ -206,7 +206,8 @@ pub const ONE_LIFE: Ruleset = Ruleset {
     ],
 };
 
-/// Copies, and no wish but what a game grants by itself.
+/// Copies, and no wish but what a game grants by itself. Copies may help with what pays out once in a game: the last wish of the Castle's wand,
+/// Excalibur and the first gift at an altar. They never help with what can be tried again and again for more.
 pub const NO_WISHSCUM: Ruleset = Ruleset {
     name: "no-wishscum",
     means: "no fishing for wishes",

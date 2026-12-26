@@ -12,6 +12,8 @@ use crate::geom::{Branch, Square};
 use crate::guard::prayer_heard;
 use crate::kit::{Goal, Phase};
 use crate::legs::book::DRUMMER;
+use crate::legs::climb;
+use crate::legs::sanctum;
 use crate::legs::stock::Buy;
 use crate::push::gloves;
 use crate::rules::Offer;
@@ -51,6 +53,9 @@ const STILL: Duration = Duration::from_secs(60);
 const TRIED: u8 = 2;
 const MOVES: u8 = 8;
 
+/// Looks for the way over a plane that leave a hero where it stood, till its line gives up.
+const SHUT: u16 = 8;
+
 /// Flights up the stairs with nobody killed after which a hero does better on other dice.
 const DRIVEN_OFF: u8 = 8;
 
@@ -67,12 +72,21 @@ pub struct Course {
     /// nothing took the same wings from its first set each time, and died with them on the same turn.
     #[serde(default)]
     pub nth: u16,
+    /// How many looks for the way over a plane have left it where it stood, one after another.
+    #[serde(default)]
+    pub shut: u16,
+    /// Whether it goes on from beside Earth's portal with the Wizard alive.
+    #[serde(default)]
+    pub slips: bool,
     /// The furthest it stood, and when it got there, by the clock and by the game's turns.
     best: Vec<i64>,
     gained: Duration,
     pub gained_turn: i64,
     /// When it last offered a moment.
     offered: Duration,
+    /// The wishes it was granted when it did.
+    #[serde(default)]
+    wishes: u32,
     /// When a turn last passed, and the moves since that changed nothing.
     passed: Duration,
     pub idle: u8,
@@ -102,7 +116,10 @@ pub struct Course {
     ringed: bool,
     /// Whether its wand of polymorph had a charge when it last held it.
     #[serde(default)]
-    shifted: bool,
+    pub shifted: bool,
+    /// Whether its wand of wishing had a wish left when it last held it.
+    #[serde(default)]
+    pub wishing: bool,
     pub trouble: Option<Trouble>,
     /// Whether other seats keep its hero too.
     #[serde(default)]
@@ -122,6 +139,9 @@ pub struct Course {
 pub struct Bare {
     level: String,
     squares: BTreeSet<Square>,
+    /// Where one saw the plane's portal.
+    #[serde(default)]
+    pub portal: Option<Square>,
 }
 
 impl Bare {
@@ -130,16 +150,20 @@ impl Bare {
         if self.of(s).is_none() {
             self = Bare {
                 level: s.level().map_or(String::new(), |l| l.id.clone()),
-                squares: BTreeSet::new(),
+                ..Bare::default()
             };
         }
         self
     }
 
+    /// Whether it says anything of the level the hero is on.
+    pub fn here(&self, s: &State) -> bool {
+        s.level().is_some_and(|l| l.id == self.level)
+    }
+
     /// Those of the level the hero is on, if it is this one.
     pub fn of(&mut self, s: &State) -> Option<&mut BTreeSet<Square>> {
-        let here = s.level().is_some_and(|l| l.id == self.level);
-        here.then_some(&mut self.squares)
+        self.here(s).then_some(&mut self.squares)
     }
 }
 
@@ -150,10 +174,13 @@ impl Course {
             vary,
             dice: 0,
             nth: 0,
+            shut: 0,
+            slips: false,
             best: state.rank(),
             gained: now,
             gained_turn: state.hero.turn,
             offered: now,
+            wishes: state.hero.wishes,
             passed: now,
             idle: 0,
             short: false,
@@ -169,6 +196,7 @@ impl Course {
             clad: state.clad(),
             ringed: state.chooses(),
             shifted: state.shifter().is_some(),
+            wishing: state.grants(),
             highest: state.course.highest.max(state.hero.xl),
             trouble: None,
             shared: false,
@@ -191,10 +219,11 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     }
     after.course.clad = after.course.clad.max(after.clad());
     after.course.ringed |= after.chooses();
-    // One that it wrests is dust as it should be.
-    let dust = after.view.messages.iter().any(|m| m.contains("turns to dust"));
-    if dust || after.pack.holds(Kind::WAN_POLYMORPH) {
+    if after.pack.holds(Kind::WAN_POLYMORPH) {
         after.course.shifted = after.shifter().is_some();
+    }
+    if after.granter().is_some() {
+        after.course.wishing = after.grants();
     }
     after.course.highest = after.course.highest.max(after.hero.xl);
     let passed = after.hero.turn != before.hero.turn;
@@ -219,6 +248,12 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         goal,
         Some(Goal::Wand | Goal::Bell | Goal::Candelabrum | Goal::Book | Goal::Invocation | Goal::Amulet)
     );
+    // A wish is had once. A Ranger and a Caveman among the Castle's soldiers wished 58 times and died, each time from before the wish.
+    let granted = after.ruleset.finds_gear && after.hero.wishes > after.course.wishes;
+    // Each stack of the ritual's candles is as much to come back to as a wish.
+    let candles = |s: &State| s.pack.sum(crate::state::Item::candle);
+    let granted =
+        granted || after.ruleset.finds_gear && after.in_branch(Branch::Vlad) && candles(after) > candles(before);
     let arrived = after.hero.place != before.hero.place;
     let since = now.saturating_sub(after.course.offered);
     // Where the other seats would begin if its hero is given up is no place it stood still at.
@@ -242,17 +277,48 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         && after.hero.hp * 5 >= after.hero.hp_max * 4
         && after.foes_in(2).count() == 0;
     let plane = (arrived || winged || over) && after.ruleset.finds_gear && after.in_branch(Branch::Planes);
-    let due = goal.is_some() || plane || !stood && (arrived && since >= hurried || again);
+    // From the stairs above it the Sanctum is made anew, and who has come far into it is surrounded there: a Monk went on from beside the same
+    // eight monsters fifteen times.
+    let below = after.invoked() && after.dungeon.bottom(Branch::Gehennom) == Some(after.hero.place);
+    // Nor is a visit there that cost its bodies: a Monk came back up without a charge, and spent 1,300 seconds of 1,500 on lives from there.
+    // Below Orcus it is the same: 25 lives of 27 began under him with nothing left to come past him by, 40 seconds from a save that had it.
+    let seeks = after.ruleset.finds_gear && after.invoked() && after.in_gehennom();
+    let least = match after.pack.relics().amulet {
+        false => u32::MAX,
+        true if climb::beneath_orcus(after) => 2,
+        true => 0,
+    };
+    if seeks && after.found.means.is_none() {
+        after.found.means = Some(before.means());
+    }
+    let poor = seeks && after.found.means.is_some_and(|had| after.means() < had.min(least));
+    // Nor on the stairs beside a lord of demons, or among three: a third of the lives of one trial began so, and ended in their first turns.
+    let mobbed = seeks && after.pack.relics().amulet && (climb::hunted(after) || after.foes_in(2).count() > 2);
+    let beset = after.ruleset.finds_gear && below && !after.pack.relics().amulet || poor || mobbed;
+    // To fill its wand took one 25 seconds at the start of each life, till a save had it full.
+    let charges = |s: &State| s.pack.charges(Kind::WAN_POLYMORPH);
+    let filled = seeks && before.fills() > after.fills() && charges(after) > charges(before);
+    let due =
+        goal.is_some() || granted || plane || !stood && !beset && (arrived && since >= hurried || again || filled);
     // A foe near makes a point no worse: it did as well as others in 14 races. A relic is kept in any
     // state but one past saving.
-    if !(due && passed) || !(after.fit() || relic && after.dying().is_none()) {
+    // Hurt as it comes off the high priest's altar or up a level, it is still so much further than it was: of ten heroes that took the Amulet
+    // five were dead before one of those moments was fit, and began again before the Sanctum.
+    let climbs = after.ruleset.finds_gear && after.pack.relics().amulet && !after.in_branch(Branch::Planes);
+    let gained = climbs && (goal.is_some() || arrived && after.depth() < before.depth() && !after.pressed(1));
+    if !(due && passed)
+        || !(after.fit() || relic && after.dying().is_none() || (granted || gained) && after.past_saving().is_none())
+    {
         if goal.is_some() || plane {
             // The first fit moment after it.
             after.course.offered = Duration::ZERO;
         }
         return None;
     }
-    after.course.offered = now;
+    (after.course.offered, after.course.wishes) = (now, after.hero.wishes);
+    if seeks {
+        after.found.means = Some(after.means());
+    }
     Some(Offer {
         fork: goal.is_some() || arrived && after.pack.relics().amulet,
         ..moment(after, if goal.is_some() { "leg" } else { "cell" })
@@ -307,9 +373,12 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
         (seated && after.course.failed >= TRIED)
             .then(|| "too few copies found no way over the Astral Plane, twice".to_owned())
     };
+    // Whoever is ringed in over Air as an elemental lives on there for minutes, made whole by what stands about it, and gets nowhere.
+    let ringed = || (after.course.shut >= SHUT).then(|| "it is shut in on a plane".to_owned());
     after
         .dying()
         .or_else(lost)
+        .or_else(ringed)
         .or_else(stalled)
         .or_else(crowded)
         .or_else(failed)
@@ -347,7 +416,7 @@ impl State {
         let renews = self.ruleset.finds_gear && self.chooses() && self.shifter().is_some();
         let feeds = h.hunger < Hunger::Hungry || self.feeds() || renews;
         // One that lives on what a god feeds it starves once that god is angry.
-        let heard = !self.ruleset.finds_gear || (!h.favor.angry || renews) && !h.lycanthrope;
+        let heard = !self.ruleset.finds_gear || (!h.favor.angry || renews) && (climbs || !h.lycanthrope);
         hale && heard
             && self.found.flights < DRIVEN_OFF / 3
             && !(self.ruleset.finds_gear && self.stranded())
@@ -431,6 +500,7 @@ impl State {
 
     /// Why the hero is as good as dead: what ends it has no cure at hand, or nothing it can do passes a turn alive.
     pub fn past_saving(&self) -> Option<String> {
+        const BALKED: u8 = 2;
         let h = &self.hero;
         let holds = |kinds: &[Kind]| self.pack.all().any(|i| kinds.contains(&i.kind));
         // A trap that throws it out of Gehennom leaves it all of the way there to go again.
@@ -452,6 +522,7 @@ impl State {
         if self.ruleset.finds_gear
             && !self.in_gehennom()
             && !self.reached.contains(&Goal::Bell)
+            && !self.in_branch(Branch::Planes)
             && !self.invoked()
             && self.wardrobe() + ROBBED <= self.course.clad
             && !self.pack.items.is_empty()
@@ -471,17 +542,36 @@ impl State {
         if self.course.shifted && bound && !self.pack.holds(Kind::WAN_POLYMORPH) && !self.pack.items.is_empty() {
             return Some("robbed of the wand for its other bodies".to_owned());
         }
-        // In the Sanctum only another body gets anywhere.
+        // A captain's lightning burst a Knight's with the wish in it that takes the hero up to the Quest, and he went down without the Bell.
+        if self.ruleset.finds_gear
+            && self.course.wishing
+            && bound
+            && self.granter().is_none()
+            && !self.pack.items.is_empty()
+        {
+            return Some("robbed of its last wish".to_owned());
+        }
+        // In the Sanctum only another body gets anywhere, for a hero that has what gives one: a Monk who came there without was called back 25
+        // times in the turn that she went down.
         let below = self.invoked() && self.dungeon.bottom(Branch::Gehennom) == Some(h.place);
         if self.ruleset.finds_gear
             && below
             && !self.pack.relics().amulet
             && h.form.is_none()
-            && (self.shifter().is_none() || h.below(15) && self.pressed(1))
+            && (self.shifter().is_none() && self.pack.holds(Kind::WAN_POLYMORPH) && h.below(50)
+                || h.below(15) && self.pressed(1))
         {
             return Some("no other body to go on in".to_owned());
         }
-        if self.ruleset.finds_gear && h.lycanthrope && self.found.begged > 0 && h.turn < self.found.begged + 50 {
+        // Of 2,459 visits 64 had it, 49 of those by their second set of copies, and all that came after took as long again for the other 15. One
+        // that stands in the temple has a try at the high priest yet.
+        let there = self.found.balked == BALKED && sanctum::inside(self);
+        if self.ruleset.finds_gear && below && !self.pack.relics().amulet && self.found.balked >= BALKED && !there {
+            return Some("every copy of its way to the Amulet dies".to_owned());
+        }
+        // With the Amulet it is not far from the end of its game: four heroes were given up for it on Dlvl 3.
+        let bitten = h.lycanthrope && !self.pack.relics().amulet;
+        if self.ruleset.finds_gear && bitten && self.found.begged > 0 && h.turn < self.found.begged + 50 {
             return Some("bitten by a were, and no god cures it".to_owned());
         }
         // A werewolf at the foot of the stairs called wolves for as long as a Caveman came back down to them.

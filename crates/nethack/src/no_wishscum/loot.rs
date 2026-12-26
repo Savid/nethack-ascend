@@ -10,7 +10,7 @@ use crate::guard::kept;
 use crate::kit::Goal;
 use crate::map::Terrain;
 use crate::map::route::Reach;
-use crate::moves::{SLIM, walk};
+use crate::moves::{SLIM, walk, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::state::{Form, Item, State, Worn};
@@ -19,8 +19,19 @@ use crate::text::{Conditions, Hunger, Load};
 /// How far it goes for a thing.
 const FAR: u32 = 40;
 
-/// The gold it goes for a shop's goods with: what a wand of striking or of opening is asked for at the least.
+/// How many scrolls it wants by the Castle, where each may become one of charging, and how far it goes for one. Of 32 heroes with the wand
+/// those with 14 came eight levels deeper in the same time than those with 3.
+pub const PAPERS: u32 = 16;
+const PAPER_FAR: u32 = 120;
+
+/// The gold it goes for a shop's goods with: what a wand of striking or of opening is asked for at the least, and what most scrolls are.
 const CHEAP: u32 = 150;
+const PAPER_CHEAP: u32 = 80;
+/// How far it goes for the one instrument it needs: of 215 heroes that came to Dlvl 20 101 of the 105 with one were at the Castle soon, and 71 of
+/// the 110 without.
+const MUSIC_FAR: u32 = 600;
+/// And with for an instrument, which only the Castle's bridge asks for: a horn, a flute or a bugle is 5 to 20.
+const MUSIC_CHEAP: u32 = 10;
 
 /// What may open a drawbridge: any instrument that plays a tune.
 pub const PLAYS: [Kind; 8] = [
@@ -41,9 +52,13 @@ pub fn officer(species: Species) -> bool {
 
 /// Whether an item plays a tune, as far as its look tells. A real hero blew an empty horn of plenty before the Castle till its time was up.
 pub fn plays(i: &Item) -> bool {
-    let named = |w: &str| i.name.contains(w);
-    let tuneful = ["horn", "flute", "harp", "bugle"].iter().any(|w| named(w)) && !named("unicorn") && !named("plenty");
-    i.kind != Kind::HORN_OF_PLENTY && (PLAYS.contains(&i.kind) || tuneful)
+    i.kind != Kind::HORN_OF_PLENTY && (PLAYS.contains(&i.kind) || tuneful(&i.name))
+}
+
+/// Whether a name is an instrument's. A horn may be one of plenty, which only a tune tells.
+fn tuneful(name: &str) -> bool {
+    let named = |w: &str| name.contains(w);
+    ["horn", "flute", "harp", "bugle"].iter().any(|w| named(w)) && !named("unicorn") && !named("plenty")
 }
 
 /// The kind a mark on the map stands for, as far as its look tells.
@@ -210,6 +225,8 @@ impl State {
         match kind.class() {
             Class::Wand | Class::Amulet | Class::Ring => 60,
             _ if kind == Kind::GOLD_PIECE => 5,
+            Class::Scroll if self.wants_paper() => 90,
+            Class::Scroll if self.papers() < PAPERS => 40,
             Class::Potion if self.hero.load > Load::Free => 0,
             Class::Potion | Class::Scroll => 30,
             Class::Armor => {
@@ -277,7 +294,8 @@ impl State {
     /// What it eats next of what it carries: what spoils or feeds little goes first.
     pub fn meal_here(&self) -> Option<&Item> {
         let food = |i: &&Item| {
-            let odd = matches!(i.kind, Kind::CORPSE | Kind::TIN | Kind::EGG);
+            // A lichen's never spoils.
+            let odd = matches!(i.kind, Kind::CORPSE | Kind::TIN | Kind::EGG) && !i.name.contains("lichen corpse");
             i.kind.class() == Class::Food && !odd && !i.kind.is_unknown() && !i.name.contains("unpaid")
         };
         self.pack.items.iter().filter(food).min_by_key(|i| i.kind.info().weight)
@@ -342,7 +360,16 @@ impl State {
         // What a keeper watches over is not free.
         let keeper = self.around.nearest(Species::SHOPKEEPER, self.hero.at);
         let kept = |at: Square| level.shop(at) || keeper.is_some_and(|k| k.dist(at) <= 10);
-        let buys = |k: Kind| self.gold() >= CHEAP && (k.class() == Class::Wand || PLAYS.contains(&k));
+        // For anything but the one instrument that opens the Castle it does not part with what it digs with: a Ranger laid hers down before a
+        // shop, bought a scroll, and went on without it.
+        let lays = self.pack.items.iter().any(|i| i.kind.digs());
+        let buys = |k: Kind| match k.class() {
+            _ if lays && (self.plays() || !PLAYS.contains(&k)) => false,
+            Class::Scroll => self.gold() >= PAPER_CHEAP && self.papers() < PAPERS,
+            _ if PLAYS.contains(&k) => self.gold() >= MUSIC_CHEAP,
+            class => self.gold() >= CHEAP && class == Class::Wand,
+        };
+        let done = self.reached.contains(&Goal::Wand);
         let boulders = self.boulders();
         let ways = Reach::new(level, self.hero.at, &self.way(&boulders));
         let new = self
@@ -352,15 +379,32 @@ impl State {
             .filter(|(cell, _)| !self.found.left.contains(cell) && !self.found.dropped.contains(cell));
         let worth = new.filter_map(|(cell, what)| {
             let at = Square::of_cell((*cell).into());
-            let kind = of(*what).filter(|k| !kept(at) || buys(*k));
-            let worth = kind.map_or(0, |k| self.wants_kind(k));
+            let kind = of(*what).filter(|k| !kept(at) || buys(*k))?;
+            let worth = self.wants_kind(kind);
             let worth = if choosy && worth < DEAR { 0 } else { worth };
             let cost = ways
                 .cost(at)
                 .filter(|_| worth > 0 && level.terrain(at) != Terrain::Water)?;
-            (cost <= FAR).then_some((cost, at))
+            let far = match kind.class() {
+                // What it laid down before a shop it comes back for from anywhere.
+                _ if kind.digs() => u32::MAX,
+                _ if done => FAR,
+                _ if PLAYS.contains(&kind) => MUSIC_FAR,
+                Class::Scroll if worth >= DEAR => PAPER_FAR,
+                _ => FAR,
+            };
+            (cost <= far).then_some((cost, at, kind.digs()))
         });
-        worth.min().map(|w| w.1)
+        let worth: Vec<(u32, Square, bool)> = worth.collect();
+        // What it digs with lies before a shop till it has bought what it wants there: with that no keeper lets it in.
+        let shops = worth.iter().any(|w| level.shop(w.1));
+        worth.into_iter().filter(|w| !(shops && w.2)).min().map(|w| w.1)
+    }
+
+    /// The scrolls that it has.
+    pub fn papers(&self) -> u32 {
+        self.pack
+            .sum(|i| i.kind.class() == Class::Scroll && !i.cursed() && !i.name.contains("unpaid"))
     }
 
     /// The nearest thing of a kind that lies where it can come to and is no shop's.
@@ -385,26 +429,31 @@ impl State {
         let any = |is: &dyn Fn(&Item) -> bool| i64::from(self.pack.all().any(is));
         let mine = |i: &Item| !i.name.contains("unpaid");
         let wands = self.pack.sum(|i| i.kind.class() == Class::Wand && mine(i));
-        let papers = self
-            .pack
-            .sum(|i| matches!(i.kind.class(), Class::Potion | Class::Scroll) && mine(i));
+        let potions = self.pack.sum(|i| i.kind.class() == Class::Potion && mine(i));
         50 * self.edge()
             + 50 * i64::from(wands)
-            + 60 * any(&|i| plays(i) && mine(i))
+            + 400 * any(&|i| plays(i) && mine(i))
             + 100 * any(&|i| i.kind.digs() && mine(i))
-            + 4 * i64::from(papers.min(10))
+            - 100 * i64::from(self.wants_paper())
+            + 4 * i64::from(potions.min(10))
+            + 40 * i64::from(self.papers().min(PAPERS))
             + i64::from(self.gold() / 40).min(30)
     }
 
     /// Whether a line of a list names something it wants.
     fn wants_name(&self, name: &str) -> bool {
         if name.contains("for sale") || name.contains("zorkmid") {
-            return name.contains(" wand") || ["horn", "flute", "harp", "bugle"].iter().any(|w| name.contains(w));
+            let paper = name.contains("scroll") && self.papers() < PAPERS;
+            return paper || name.contains(" wand") || tuneful(name) && !self.plays();
         }
         const WORDS: [&str; 7] = ["gold piece", "scroll", "potion", " wand", " ring", "amulet", "ration"];
         let has = |w: &str| name.contains(w);
         if has("corpse") || has("statue") || has("boulder") || has("ring mail") && !has(" ring ") {
             return told(name).is_some_and(|k| k.class() == Class::Armor && self.wants_kind(k) > 0);
+        }
+        // Of what looks like a horn the longest name is that of plenty, and heroes left them lying.
+        if has("scroll") && self.wants_paper() || tuneful(name) && !self.plays() {
+            return true;
         }
         let any = WORDS.iter().any(|w| has(w)) && (!self.choosy() || has(" wand") || has(" ring") || has("amulet"));
         any || told(name).is_some_and(|k| self.wants_kind(k) > 0)
@@ -416,6 +465,17 @@ pub async fn gather(g: &mut Game) -> Result<bool, Halt> {
     let Some(at) = g.state.worth_going() else {
         return Ok(false);
     };
+    let shop = g.state.level().is_some_and(|l| l.shop(at)) && !g.state.in_shop();
+    if let Some(l) = g
+        .state
+        .pack
+        .find(|i| i.kind.digs())
+        .filter(|_| shop)
+        .and_then(|i| i.letter)
+    {
+        g.keys(format!(r"d{l}\e")).await?;
+        return Ok(true);
+    }
     match walk(g, at, "what lies there").await {
         Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => {
             g.state.found.left.insert(at.cell() as u16);
@@ -468,6 +528,9 @@ pub async fn tidy(g: &mut Game) -> Result<bool, Halt> {
     if g.state.pressed(4) || g.state.hero.polymorphed {
         return Ok(false);
     }
+    if super::shape::quicken(g).await? {
+        return Ok(true);
+    }
     Ok(give_back(g).await? || feed(g).await? || dress(g).await? || shed(g).await? || gather(g).await?)
 }
 
@@ -486,7 +549,8 @@ pub async fn give_back(g: &mut Game) -> Result<bool, Halt> {
         .split("unpaid, ")
         .nth(1)
         .and_then(|p| p.split(' ').next()?.parse::<u32>().ok());
-    let wanted = name.contains(" wand") || g.state.pack.letter(l).is_some_and(plays);
+    let paper = name.contains("scroll") && g.state.papers() < PAPERS;
+    let wanted = paper || name.contains(" wand") || g.state.pack.letter(l).is_some_and(plays);
     if wanted && price.is_some_and(|p| p <= g.state.gold()) {
         pay(g).await?;
         if g.state.pack.letter(l).is_some_and(|i| !unpaid(i)) {
@@ -522,6 +586,48 @@ pub async fn settle(g: &mut Game) -> Result<bool, Halt> {
         .filter_map(|i| i.letter)
         .collect();
     pay(g).await?;
+    // Nor does he let anybody by who holds a pick-axe. But he grabs the pack of one that falls through his floor only over a debt (`shk.c`
+    // `shopdig`), and a Rogue who owed him nothing sold him five wands, and stood there till he was given up.
+    if g.state.view.messages.iter().any(|m| m.contains("do not owe")) {
+        const DIGS: usize = 30;
+        let place = g.state.hero.place;
+        let floor = |s: &State| s.underfoot() == Terrain::Floor && s.level().is_some_and(|l| l.digs_down());
+        for _ in 0..DIGS {
+            let keys = crate::legs::stock::digger(&g.state).filter(|_| floor(&g.state));
+            let Some(keys) = keys.filter(|_| g.state.hero.place == place && !g.state.pressed(1)) else {
+                break;
+            };
+            quiet(g.keys(keys).await)?;
+        }
+        if g.state.hero.place != place {
+            tracing::info!("it dug its way out of a shop");
+            return Ok(true);
+        }
+        // It is off at once, or it takes up again what it laid down.
+        let mut laid = 0;
+        while super::trek::lay_picks(g).await? {
+            laid += 1;
+        }
+        let to = g
+            .state
+            .level()
+            .and_then(|l| l.way(false))
+            .map_or(g.state.hero.at, |w| w.at);
+        // He stands before the door, and steps aside at times while the hero is in line with him (`shk.c` `shk_move`).
+        const TRIES: usize = 40;
+        for _ in 0..TRIES {
+            let Some(out) = g.state.brink(to, 1).filter(|_| g.state.in_shop()) else {
+                break;
+            };
+            match walk_until(g, out, "out of a shop", |s| !s.in_shop()).await {
+                Err(Halt::Stopped(_)) => g.play(Request::search(1)).await?,
+                went => went?,
+            }
+        }
+        let keeper = g.state.around.nearest(Species::SHOPKEEPER, g.state.hero.at);
+        tracing::info!(laid, out = !g.state.in_shop(), at = ?g.state.hero.at, ?keeper, brink = ?g.state.brink(to, 1), "it left a shop");
+        return Ok(true);
+    }
     for l in all {
         match g.keys(format!("d{l}")).await {
             Err(Halt::Refused(_)) => continue,
@@ -570,6 +676,27 @@ pub async fn appease(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.gold() < gold)
 }
 
+/// Whether it is armor that hinders whoever wears it. A Valkyrie put boots on that lifted her off the floor of the first level, where no
+/// stairs took her down for 8,000 turns.
+fn hampers(i: &Item) -> bool {
+    matches!(
+        i.kind,
+        Kind::LEVITATION_BOOTS
+            | Kind::FUMBLE_BOOTS
+            | Kind::GAUNTLETS_OF_FUMBLING
+            | Kind::HELM_OF_OPPOSITE_ALIGNMENT
+            | Kind::DUNCE_CAP
+    )
+}
+
+impl State {
+    /// What hinders it that it wears, and can take off.
+    pub fn hampered(&self) -> Option<char> {
+        let worn = |i: &&Item| i.on() && !i.cursed() && hampers(i);
+        self.pack.items.iter().find(worn)?.letter
+    }
+}
+
 /// Puts on what is better than what it wears. Says whether it did something.
 pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     // Another body than those it chooses wears nothing, and what a Ranger tried on in one counted as unfit from then on.
@@ -595,9 +722,9 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     let keys = SLOTS.into_iter().find_map(|slot| {
         let sound = |i: &&Item| {
             let left = s.found.unfit.contains(&i.id);
-            !i.on() && !i.cursed() && !left && !i.name.contains("unpaid")
+            !i.on() && !i.cursed() && !left && !hampers(i) && !i.name.contains("unpaid")
         };
-        let fits = |i: &&Item| i.kind.info().slot == Some(slot) && sound(i);
+        let fits = |i: &&Item| i.slot() == Some(slot) && sound(i);
         if s.martial() && matches!(slot, Slot::Suit | Slot::Shield) {
             return None;
         }
@@ -616,7 +743,7 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
             None => Some(format!(r"W{}\e", new.letter?)),
         }
     });
-    let keys = shield.map(|l| format!(r"T{l}\e")).or(keys);
+    let keys = s.hampered().or(shield).map(|l| format!(r"T{l}\e")).or(keys);
     let Some(keys) = keys else { return Ok(false) };
     const TRIES: usize = 3;
     // What nobody knows to be free of a curse a copy puts on and takes off again.
@@ -625,7 +752,7 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
         && let Some((id, name)) = g.state.pack.letter(l).map(|i| (i.id, i.name.clone()))
         && !["uncursed", "blessed"].iter().any(|w| name.contains(w))
     {
-        let (put, ac) = (keys.clone(), g.state.hero.ac);
+        let (put, ac, floats) = (keys.clone(), g.state.hero.ac, g.state.hero.floats());
         let set = g.copies(1, "a fitting", move |_, c| {
             let put = put.clone();
             Box::pin(async move {
@@ -637,7 +764,7 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
                         c.keys(put.clone()).await?;
                     }
                 }
-                let better = c.state.hero.ac < ac;
+                let better = c.state.hero.ac < ac && (floats || !c.state.hero.floats());
                 for _ in 0..TRIES {
                     if on(c) {
                         c.keys(format!(r"T{l}\e")).await?;
@@ -1099,7 +1226,7 @@ impl State {
     /// Whether it took a piece of armor off to be a xorn, and wants it back. A Healer dropped its splint mail where no zap had come of it.
     fn laid_by(&self, i: &Item) -> bool {
         let bare = |slot| self.pack.armor(slot).is_none();
-        (self.hero.form.is_some() || self.chooses()) && i.kind.info().slot.is_some_and(bare)
+        (self.hero.form.is_some() || self.chooses()) && i.slot().is_some_and(bare)
     }
 }
 
@@ -1135,7 +1262,7 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
             // Its own weapon, laid by for the pick-axe.
             Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) => false,
             // Off for a body that it does not fit, it goes on again: heroes let their mail fall in the Valley, and were sent back for it.
-            Class::Armor if i.kind.info().slot.is_some_and(|slot| s.pack.armor(slot).is_none()) => {
+            Class::Armor if i.slot().is_some_and(|slot| s.pack.armor(slot).is_none()) => {
                 s.hero.form.is_none_or(Form::dresses) && s.hero.load > Load::Burdened
             }
             Class::Weapon | Class::Armor | Class::Gem | Class::Spellbook | Class::Other => true,
@@ -1185,7 +1312,9 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
             let pen = i.kind == Kind::MAGIC_MARKER;
             // What Asmodeus and Baalzebub let it by for.
             let gold = i.kind.class() == Class::Coin;
-            let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2 || pen || gold;
+            // Half of all heroes find no instrument, and a Priest who was born with a harp left it behind on Dlvl 3.
+            let tune = plays(i) && !s.reached.contains(&Goal::Wand);
+            let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2 || pen || gold || tune;
             let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || most >= SLIM && s.laid_by(i) || needed;
             !own && !matches!(
                 i.kind.class(),
@@ -1206,7 +1335,7 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
             // Nor does one through the Caveman's Quest: in plate mail he stood before a gap in the rock till he starved.
             let below = s.in_gehennom() || most < SLIM || s.in_branch(Branch::Quest) && s.found.slow >= 3;
             let worn = |i: &&Item| {
-                let slot = i.kind.info().slot;
+                let slot = i.slot();
                 let small = most < SLIM && matches!(slot, Some(Slot::Gloves | Slot::Shield));
                 let off = small || matches!(slot, Some(Slot::Helm | Slot::Boots)) || below && slot == Some(Slot::Suit);
                 i.on() && !i.cursed() && off
@@ -1220,7 +1349,7 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
             let heaviest = worn.iter().filter(|_| most < SLIM).max_by_key(|i| i.weight());
             let Some((l, suit)) = enough
                 .or(heaviest)
-                .and_then(|i| Some((i.letter?, i.kind.info().slot == Some(Slot::Suit))))
+                .and_then(|i| Some((i.letter?, i.slot() == Some(Slot::Suit))))
             else {
                 return Ok(false);
             };
@@ -1244,6 +1373,43 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
         }
     }
     Ok(true)
+}
+
+/// Drops the heaviest thing that is of no use on the way up with the Amulet. Says whether it did.
+pub async fn cast(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let welded = s.pack.items.iter().any(|i| i.cursed() && i.worn.has(Worn::WIELDED));
+    let spare = |i: &&Item| {
+        let held = i.cursed() && (i.on() || i.worn.has(Worn::WIELDED)) || welded && i.slot() == Some(Slot::Gloves);
+        let used = match i.kind.class() {
+            Class::Amulet | Class::Ring | Class::Coin => true,
+            Class::Potion => i.cursed(),
+            _ => matches!(
+                i.kind,
+                Kind::WAN_POLYMORPH | Kind::WAN_TELEPORTATION | Kind::SCR_CHARGING
+            ),
+        };
+        !held && !used
+    };
+    let mut spares: Vec<&Item> = s.pack.items.iter().filter(spare).collect();
+    spares.sort_by_key(|i| (i.kind.class() == Class::Wand, std::cmp::Reverse(i.weight())));
+    let spares: Vec<_> = spares
+        .iter()
+        .filter_map(|i| Some((i.letter?, i.on(), i.count)))
+        .collect();
+    let had = s.pack.weight();
+    for (l, on, n) in spares {
+        // What is cursed stays on, and only a try tells of some.
+        if on {
+            g.keys(format!(r"T{l}\e")).await?;
+        }
+        let count = if n > 1 { n.to_string() } else { String::new() };
+        g.keys(format!(r"d{count}{l}\e")).await?;
+        if g.state.pack.weight() < had {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether a corpse does no harm to eat, or less than to starve.
@@ -1420,6 +1586,38 @@ pub async fn feed(g: &mut Game) -> Result<bool, Halt> {
     g.answer("What do you want to eat", l).await?;
     g.state.found.ate = g.state.hero.turn;
     Ok(true)
+}
+
+/// Eats what it carries in the Sanctum and on the way up from there, in any body, where nothing would strike it: of 65 lines that a Barbarian
+/// lost with the Amulet 43 ended in a faint, with three meals in her pack. Says whether it ate.
+pub async fn dine(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let near = match s.hero.hunger {
+        Hunger::Satiated | Hunger::Fed => return Ok(false),
+        Hunger::Hungry => 2,
+        _ => 1,
+    };
+    // One that faints is struck all the same.
+    let beset = s.hero.hunger < Hunger::Fainting && s.foes_in(near).next().is_some();
+    let calm = !beset && !s.view.engulfed;
+    let Some(l) = s.meal_here().and_then(|i| i.letter).filter(|_| calm) else {
+        // With nothing left to eat a charge feeds it, where it has others.
+        let more = s.fills() > 0 || s.pack.charges(Kind::WAN_POLYMORPH) > 2;
+        let feeds = calm && more && s.hero.hunger >= Hunger::Weak && s.meal_here().is_none();
+        return Ok(feeds && super::shape::renew(g).await?);
+    };
+    let turn = s.hero.turn;
+    match g.keys("me").await {
+        Err(Halt::Refused(_)) => return Ok(false),
+        asked => asked?,
+    }
+    g.answer("What do you want to eat", l).await?;
+    if g.state.view.prompt.is_some() {
+        g.keys(r"\e").await?;
+    }
+    g.state.found.ate = g.state.hero.turn;
+    tracing::info!(turns = g.state.hero.turn - turn, hunger = ?g.state.hero.hunger, said = ?g.state.view.messages, "a meal");
+    Ok(g.state.hero.turn > turn)
 }
 
 /// Asked of a request that may be refused for what it is.

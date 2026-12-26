@@ -32,7 +32,7 @@ impl State {
     pub fn bound_down(&self) -> bool {
         let relics = self.pack.relics();
         let there = matches!(self.hero.place.branch, Branch::Vlad | Branch::Gehennom);
-        there && relics.candelabrum && !relics.amulet && !self.invoked()
+        there && relics.candelabrum && !relics.amulet && !self.invoked() && !self.climbs_back()
     }
 
     /// Who stands about the hero, for the log.
@@ -125,6 +125,24 @@ pub async fn away(g: &mut Game, rises: bool) -> Result<bool, Halt> {
         }
     }
     Ok(true)
+}
+
+/// Zaps a wand of digging at the floor of a fight that it is losing till turn `end`, an empty one, too: one zap in 121 has a charge more
+/// (`zap.c` `zappable`). Heroes came to the mazes with all their wands spent, and nothing else gets one away from a minotaur.
+pub async fn wrest(c: &mut Game, end: i64) -> Result<(), Halt> {
+    let place = c.state.hero.place;
+    let wand = |s: &State| {
+        let hands = s.hero.form.is_none_or(Form::hands) && s.view.prompt.is_none();
+        let bores = hands && s.level().is_some_and(Level::digs_down) && !s.pack.relics().amulet;
+        s.pack
+            .find(|i| i.kind == Kind::WAN_DIGGING)
+            .filter(|_| bores && s.loses() && s.hero.turn < end && s.hero.place == place)
+            .and_then(|i| i.letter)
+    };
+    while let Some(l) = wand(&c.state) {
+        c.keys(format!("z{l}>")).await?;
+    }
+    Ok(())
 }
 
 /// Goes up the stairs, where only what stands beside it follows. Says whether it did.
@@ -338,7 +356,13 @@ pub async fn lull(c: &mut Game, nth: usize) -> Result<bool, Halt> {
         return Ok(false);
     };
     let turn = s.hero.turn;
-    c.keys(format!("z{l}{}", dir.key())).await?;
+    match c.keys(format!("z{l}{}", dir.key())).await {
+        Err(Halt::Refused(_)) => {}
+        zapped => zapped?,
+    }
+    if c.state.view.prompt.is_some() {
+        c.keys(r"\e").await?;
+    }
     Ok(c.state.hero.turn > turn)
 }
 
@@ -386,8 +410,13 @@ pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
         zapped => zapped?,
     }
     if c.state.view.prompt.as_deref().is_some_and(|p| p.contains("direction")) {
-        c.keys(dir.key()).await?;
-    } else if c.state.view.prompt.is_some() {
+        // The last rays of death are kept for others than who stands there.
+        match c.keys(dir.key()).await {
+            Err(Halt::Refused(_)) => {}
+            zapped => zapped?,
+        }
+    }
+    if c.state.view.prompt.is_some() {
         c.keys(r"\e").await?;
     }
     Ok(c.state.hero.turn > turn)
@@ -415,7 +444,8 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
         g.keys(format!("w{l}")).await?;
         return Ok(g.state.pack.wielded().is_some());
     }
-    if s.martial() && free && now > 0 && s.pressed(6) {
+    // A bow is no weapon either: two Monks beat about them with theirs at half of all their saves.
+    if s.martial() && free && held.is_some() && s.pressed(6) {
         g.keys("w-").await?;
         return Ok(g.state.pack.wielded().is_none());
     }

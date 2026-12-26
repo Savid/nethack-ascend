@@ -266,6 +266,8 @@ pub enum Said {
     Flickered,
     /// The ritual failed for something that is cursed.
     Amiss,
+    /// It failed with the candles lit, for the Bell.
+    Jinxed,
 }
 
 /// Each message is searched for these in order. The first stands.
@@ -279,6 +281,7 @@ const WORDS: &[(&str, Said)] = &[
     ("a shattering noise", Said::Shattered),
     ("for a moment, then die", Said::Flickered),
     ("something is amiss", Said::Amiss),
+    ("one of your relics is cursed", Said::Jinxed),
     ("runes appear scrambled", Said::Scrambled),
     ("You have no free hand", Said::HandsStuck),
     ("Book seems to be ignoring you", Said::Scrambled),
@@ -364,7 +367,7 @@ impl Said {
         if let Some(who) = word("You kill ").or_else(|| word("You destroy ")) {
             return Some(Said::Killed(species(who)));
         }
-        for dies in [" is killed", " is destroyed", " is disintegrated"] {
+        for dies in [" is killed", " is destroyed", " is disintegrated", " turns to stone"] {
             if let Some((who, _)) = s.split_once(dies) {
                 return Some(Said::Died(species(who)));
             }

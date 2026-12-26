@@ -70,7 +70,7 @@ pub async fn invoke(g: &mut Game) -> Result<(), Halt> {
     }
     if square(&g.state) == Some(g.state.hero.at) {
         ready(g).await?;
-        if g.state.ruleset.finds_gear && !cursed(&g.state) && probe(g).await? {
+        if g.state.ruleset.finds_gear && probe(g).await? {
             clean(g).await?;
         }
     }
@@ -213,8 +213,8 @@ fn cursor(from: Square, to: Square) -> String {
     along(from.x, to.x, "h", "l") + &along(from.y, to.y, "k", "j")
 }
 
-/// Whether a curse spoils the ritual, by copies that try it. A Ranger with all it takes rang her Bell empty over a Candelabrum whose candles
-/// went out as she lit them.
+/// Whether a curse spoils the ritual, by copies that try it, and on which relic it lies: the candles of a cursed Candelabrum go out as they
+/// are lit, the runes of the Book are scrambled, and past those it is the Bell. A Ranger with all it takes rang her Bell empty.
 async fn probe(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 16;
     let set = g.copies(COPIES, "the ritual tried", |_, c| {
@@ -223,28 +223,107 @@ async fn probe(g: &mut Game) -> Result<bool, Halt> {
             ritual(c).await
         })
     });
-    let mut told = false;
-    let mut dark = false;
+    let mut bound: Vec<Kind> = Vec::new();
     let judge = |t: &Tried<()>| {
-        told |= cursed(&t.state);
-        dark |= t.state.pack.items.iter().any(|i| i.kind == RELICS[0] && i.cursed());
+        for i in t
+            .state
+            .pack
+            .items
+            .iter()
+            .filter(|i| i.cursed() && RELICS.contains(&i.kind))
+        {
+            if !bound.contains(&i.kind) {
+                bound.push(i.kind);
+            }
+        }
         if t.state.invoked() {
             Verdict::Take
         } else {
             Verdict::Never
         }
     };
-    if set.best(judge).await.is_some() || !told {
+    if set.best(judge).await.is_some() || bound.is_empty() {
         return Ok(false);
     }
-    tracing::info!(dark, "a relic is cursed");
-    g.state.hero.cursed_turn = Some(g.state.hero.turn);
+    tracing::info!(?bound, "a relic is cursed");
     g.state.pack.learn(|i| {
-        if dark && i.kind == RELICS[0] {
+        if bound.contains(&i.kind) {
             i.bless = Bless::Cursed;
         }
     });
     Ok(true)
+}
+
+/// Whether a relic is cursed, as a copy uses it away from the square.
+pub async fn spoils(c: &mut Game, relic: Kind) -> Result<bool, Halt> {
+    let says = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
+    let find = |c: &Game| c.state.pack.find(|i| i.kind == relic).cloned();
+    // What it knew of it may be over: the candles tell anew.
+    c.state.pack.learn(|i| {
+        if i.kind == relic {
+            i.bless = Bless::Uncursed;
+        }
+    });
+    if relic == RELICS[0] && find(c).is_some_and(|i| i.spe <= 0) {
+        candles(c).await?;
+    }
+    let Some(it) = find(c) else { return Ok(true) };
+    let letter = it.letter.ok_or_else(|| Stop::Lacks(relic.to_string()))?;
+    let near = |c: &Game| c.state.foes_in(2).count();
+    let foes = near(c);
+    Ok(match relic {
+        Kind::SPE_BOOK_OF_THE_DEAD => {
+            c.keys(format!("r{letter}")).await?;
+            says(c, "You raised the dead")
+        }
+        Kind::BELL_OF_OPENING => {
+            c.keys(format!(r"a{letter}\e\e\e")).await?;
+            it.spe > 0 && !says(c, "othing happens") && !says(c, "opens") && near(c) > foes
+        }
+        _ => {
+            if !it.lit {
+                c.keys(format!(r"a{letter}\e\e\e")).await?;
+            }
+            find(c).is_some_and(|i| i.cursed())
+        }
+    })
+}
+
+/// Finds out which relics are cursed, by copies that use them away from the square: the candles of a cursed Candelabrum go out as they are lit,
+/// a cursed Book raises the dead (`spell.c` `deadbook`), and so does a cursed Bell with a charge, where another opens something or nothing
+/// (`apply.c` `use_bell`).
+pub async fn tell(g: &mut Game) -> Result<(), Halt> {
+    const COPIES: usize = 12;
+    if !RELICS.iter().all(|k| g.state.pack.holds(*k)) {
+        return Ok(());
+    }
+    let set = g.copies(COPIES, "the relics tried", |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            // One of the three each, as the dead that one raises break off the next.
+            spoils(c, RELICS[i % 3]).await
+        })
+    });
+    // As many say so as say no, for each of them.
+    let mut votes = [0i32; 3];
+    let judge = |t: &Tried<bool>| {
+        if let Ok(bad) = t.out {
+            votes[t.index % 3] += if bad { 1 } else { -1 };
+        }
+        Verdict::Never
+    };
+    set.best(judge).await;
+    let bound: Vec<Kind> = (RELICS.into_iter().zip(votes))
+        .filter(|(_, n)| *n > 0)
+        .map(|(k, _)| k)
+        .collect();
+    tracing::info!(?bound, ?votes, "the relics tried");
+    g.state.pack.learn(|i| {
+        if bound.contains(&i.kind) {
+            i.bless = Bless::Cursed;
+        }
+    });
+    Ok(())
 }
 
 /// Whether a relic is cursed, or may be since something cursed what the hero carries.
@@ -304,7 +383,7 @@ async fn clean(g: &mut Game) -> Result<(), Halt> {
 
 /// Reads a scroll of remove curse that it holds or writes. One that is not blessed frees what is worn or wielded alone (`read.c`
 /// `seffect_remove_curse`), so it takes a relic in hand. Says whether it read.
-async fn lift(g: &mut Game) -> Result<bool, Halt> {
+pub async fn lift(g: &mut Game) -> Result<bool, Halt> {
     let scroll = |s: &State| {
         s.pack
             .find(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed())

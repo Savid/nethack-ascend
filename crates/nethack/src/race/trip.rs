@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::geom::Branch;
 use crate::kit::Goal;
+use crate::no_wishscum::ready::Part;
 use crate::rules::{Archive, Kept, Line, Point, PointId};
 use crate::state::State;
 
@@ -49,11 +50,11 @@ pub fn own(trip: Trip, id: PointId, p: &Point<State>) -> bool {
 }
 
 impl State {
-    /// Whether it lacks the least that the way from 20 floors down to the Castle's wand asks for: something to dig with, and something that
-    /// lets the bridge down.
+    /// Whether it stands 20 floors down without the least that the way from there to the Castle's wand asks for.
     fn lacks(&self) -> bool {
         let before = !self.reached.contains(&Goal::Wand) && self.in_branch(Branch::Doom);
-        before && self.hero.place.level >= GATE && !self.hero.polymorphed && !(self.digs() && self.plays())
+        let deep = before && self.hero.place.level >= GATE && !self.hero.polymorphed;
+        deep && self.ready_for(Part::Castle).barred
     }
 
     /// How many it holds of the few things that a wall may ask for and that are not had for the asking: a save with one of them is worth
