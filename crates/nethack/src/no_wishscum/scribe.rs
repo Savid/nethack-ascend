@@ -1053,6 +1053,8 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
         | Kind::WAN_COLD
         | Kind::WAN_FIRE => true,
         Kind::WAN_DIGGING | Kind::WAN_TELEPORTATION | Kind::WAN_LIGHTNING => i.spe != 0,
+        // They open the Sanctum's hidden doors.
+        Kind::WAN_STRIKING | Kind::WAN_OPENING | Kind::WAN_SECRET_DOOR_DETECTION => i.spe != 0,
         Kind::MAGIC_MARKER | Kind::UNICORN_HORN | Kind::CANDELABRUM_OF_INVOCATION | Kind::BELL_OF_OPENING => true,
         k if k.digs() => holes < 2 && !s.invoked(),
         Kind::SCR_TAMING | Kind::SCR_CONFUSE_MONSTER | Kind::SCR_CHARGING | Kind::SCR_GENOCIDE => true,
