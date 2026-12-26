@@ -11,8 +11,8 @@ import base64, html, math, pathlib, re, sys, textwrap, tomllib
 DOCS = pathlib.Path(__file__).resolve().parent.parent / 'docs'
 RULESETS = 'any', 'unarmed-naked-vegan', 'no-wishscum', 'one-life'
 INKS = {
-    'dark': dict(ground='0b0d14', edge='3a4157', text='e4e8f2', soft='98a0b8', good='ffc44d', best='ff7a2f', rest='485069', bad='ff5868'),
-    'light': dict(ground='ffffff', edge='c3cad9', text='1b2130', soft='5a6278', good='e3a600', best='cc4400', rest='c9cfdd', bad='d2233c'),
+    'dark': dict(ground='0b0d14', edge='3a4157', text='e4e8f2', soft='98a0b8', good='ffc44d', best='ff7a2f', going='46d6c8', bare='566182', rest='485069', bad='ff5868'),
+    'light': dict(ground='ffffff', edge='c3cad9', text='1b2130', soft='5a6278', good='e3a600', best='cc4400', going='1fb5a8', bare='ffffff', rest='c9cfdd', bad='d2233c'),
 }
 SIZE, LETTER, LINE, EDGE = 17, 10.2, 23, 22  # the letters of a chart, how wide one is, a line of them, and the space around it all
 FACES = ''.join(f'@font-face{{font-family:T;font-weight:{weight};src:url(data:font/woff2;base64,{base64.b64encode((DOCS / name).read_bytes()).decode()})}}'
@@ -106,15 +106,66 @@ def draw(name, title, says, cells, notes, most):
                 y += LINE
                 foot.append(say(EDGE, y, part, 'soft'))
         high = round(y + EDGE)
-        picture = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {wide} {high}" font-family="T,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace"><!-- Drawn by scripts/rounds. The letters are of JetBrains Mono, (c) The JetBrains Mono Project Authors, SIL Open Font License 1.1, and a few signs of DejaVu Sans Mono. --><style>{FACES}text{{white-space:pre}}</style>
-<rect x="1" y="1" width="{wide - 2}" height="{high - 2}" rx="12" fill="ground" stroke="edge" stroke-width="1.5"/>
-{chr(10).join(head)}
-<g transform="translate(0 {num(top)})">{chr(10).join(body)}</g>
-{chr(10).join(foot)}</svg>
-"""
-        for mode, inks in INKS.items():
-            files[f'rounds/charts/{name}-{mode}{size}.svg'] = re.sub(r'(fill|stroke)="(\w+)"', lambda m: f'{m[1]}="#{inks[m[2]]}"' if m[2] in inks else m[0], picture)
+        files |= sheet(name, size, wide, high, [*head, f'<g transform="translate(0 {num(top)})">{chr(10).join(body)}</g>', *foot])
     return files
+
+
+def sheet(name, size, wide, high, drawn):
+    """A picture as its two files, for GitHub's light and dark pages."""
+    picture = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {wide} {high}" font-family="T,ui-monospace,SFMono-Regular,Menlo,Consolas,monospace"><!-- Drawn by scripts/rounds. The letters are of JetBrains Mono, (c) The JetBrains Mono Project Authors, SIL Open Font License 1.1, and a few signs of DejaVu Sans Mono. --><style>{FACES}text{{white-space:pre}}</style>
+<rect x="1" y="1" width="{wide - 2}" height="{num(high - 2)}" rx="12" fill="ground" stroke="edge" stroke-width="1.5"/>
+{chr(10).join(drawn)}</svg>
+"""
+    return {f'rounds/charts/{name}-{mode}{size}.svg': re.sub(r'(fill|stroke)="(\w+)"', lambda m: f'{m[1]}="#{inks[m[2]]}"' if m[2] in inks else m[0], picture)
+            for mode, inks in INKS.items()}
+
+
+# The two pictures of the first page
+
+def way(x, y, wide, step, usual, best):
+    """The way to the win, on stairs down through the dungeon to the Amulet and up again: yellow if most games go all of it, or else green as
+    far as most get, and fainter as far as the best one got. Both are parts of the whole way. Says how high it is, too."""
+    floors, sky, pad = 7, 34, 22
+    high, side = sky + floors * step + 38, (wide - 2 * pad) / 2 / (floors + 0.5)
+    out = [f'<rect x="{num(x)}" y="{num(y)}" width="{num(wide)}" height="{num(high)}" rx="8" fill="soft" fill-opacity="0.07"/>']
+    for n in range(floors + 1):  # the deeper, the darker, and hell is red
+        top, low = y + sky + n * step, step if n < floors else 38
+        hell = 2 * n > floors
+        out.append(f'<path d="M{num(x)} {num(top)}h{num(wide)}v{num(low - (8 if n == floors else 0))}{f"q0 8 -8 8h{num(16 - wide)}q-8 0 -8 -8" if n == floors else f"h{num(-wide)}"}z" '
+                   f'fill="{"bad" if hell else "soft"}" fill-opacity="{0.05 + 0.035 * n:.3f}"/>')
+    spots = [(x + pad, y + sky)]
+    for _ in range(floors):
+        spots += [(spots[-1][0] + side, spots[-1][1]), (spots[-1][0] + side, spots[-1][1] + step)]
+    spots += [(2 * x + wide - a, b) for a, b in reversed(spots)]
+    ends = [0]
+    for (a, b), (c, d) in zip(spots, spots[1:]):
+        ends.append(ends[-1] + abs(c - a) + abs(d - b))
+
+    def stairs(part):
+        """The way as far as a part of it."""
+        at = part * ends[-1]
+        n = max(k for k, end in enumerate(ends[:-1]) if end <= at)
+        (a, b), (c, d), more = spots[n], spots[n + 1], (at - ends[n]) / (ends[n + 1] - ends[n])
+        return [*spots[:n + 1], (a + (c - a) * more, b + (d - b) * more)]
+
+    line = lambda some, ink, more='': (f'<path d="M{"L".join(f"{num(a)} {num(b)}" for a, b in some)}" fill="none" stroke="{ink}" stroke-width="9"{more} '
+                                     'stroke-linejoin="round" stroke-linecap="round"/>')
+    mid, low, won = x + wide / 2, y + sky + floors * step, usual == 1
+    out.append(line(spots, 'bare'))
+    if usual:
+        out += [line(stairs(best), 'going', ' stroke-opacity="0.45"'), line(stairs(usual), 'good' if won else 'going')]
+    out += [f'<circle cx="{num(mid)}" cy="{num(low)}" r="9" fill="ground" stroke="{"good" if won else "going" if best >= 0.5 else "soft"}" stroke-width="5"/>', say(mid - 3 * 7.8, low + 29, 'Amulet', size=13),
+            say(x + 10, low + 29, 'hell', size=13), say(x + 10, y + 18, 'start', size=13), say(x + wide - 38 - 3 * 7.8 - 6, y + 18, 'win', size=13)]
+    for part, word, ink in [(part, word, ink) for part, word, ink in ((usual, 'most', 'going'), (best, 'best', 'ground')) if 0 < part < 1]:
+        a, b = stairs(part)[-1]
+        fits = a + 15 + len(word) * 7.8 < x + wide  # near the win its word stands inside, above the stairs
+        left, under = part < 0.5 or not fits, 14 if part < 0.5 or fits else -3
+        out += [f'<circle cx="{num(a)}" cy="{num(b)}" r="8" fill="{ink}" stroke="text" stroke-width="2.5"/>',
+                f'<text x="{num(a + (-15 if left else 15))}" y="{num(b + under)}" fill="text" font-size="13" text-anchor="{"end" if left else "start"}">{word}</text>']
+    a, b = spots[-1][0] - 2, spots[-1][1] - 6
+    star = ' '.join(f'{num(a + r * math.sin(k * math.pi / 5))} {num(b - r * math.cos(k * math.pi / 5))}' for k in range(10) for r in [(18, 8)[k % 2]])
+    out.append(f'<polygon points="{star}" fill="{"good" if best == 1 else "ground"}" stroke="{"text" if best == 1 else "soft"}" stroke-width="2" stroke-linejoin="round"/>')
+    return out, high
 
 
 # The pages
@@ -186,12 +237,12 @@ def played(rounds, told):
 
 def reached(versions, told):
     """The same of a ruleset whose heroes seldom win, or never: how many of each version's got to one place."""
-    points, chart, cells, alt, notes = told['points'], told['chart'], [], [], []
+    points, chart, cells, alt, notes, dropped, begun = told['points'], told['chart'], [], [], [], [], []
     at = points.index(chart['point'])
     beyond = points.index(chart['further']) if 'further' in chart else None
     for n, one in enumerate(versions, 1):
         if 'heroes' not in one:
-            notes.append(f'Version {n} was dropped early.' if 'stopped' in one else f'Version {n} is being played now.')
+            (dropped if 'stopped' in one else begun).append(n)
             continue
         heroes, counts = one['heroes'], one['reached']
         assert len(counts) == len(points) and max(counts) <= heroes, f'{one["name"]}: a number for each of the points'
@@ -199,13 +250,16 @@ def reached(versions, told):
         assert on <= got, f'{one["name"]}: who got to {chart["further"]} came by {chart["point"]}'
         if 'since' in one:
             notes.append(f'From version {n} on, {one["since"]}')
-        under = [(str(got), 'text', True), (f'of {heroes}', 'text', False), (f'v{n}', 'soft', False)]
+        under = [(str(got), 'text', True), (f'of {heroes}', 'text', False), (f'v{n}{"*" if one.get("playing") else ""}', 'soft', False)]
         if 'median' in one:
             under.append((f'{one["median"]:.0f} s', 'soft', False))
-        if one.get('playing'):
-            under.append(('so far', 'soft', False))
         cells.append(dict(over=[], apart='since' in one, walls=[([(on, 'best'), (got - on, 'good'), (heroes - got, 'rest')], under)]))
         alt.append(f'Version {n}: {got} of {heroes}{", so far" if one.get("playing") else ""}.')
+    for some, one, more in (dropped, 'was dropped early', 'were dropped early'), (begun, 'is being played now', 'are being played now'):
+        if some:
+            notes.append(f'Version{"s" if some[1:] else ""} {listed(some)} {more if some[1:] else one}.')
+    if any('heroes' in one and one.get('playing') for one in versions):
+        notes.append('* So far: some of its games still play.')
     done = [one for one in versions if 'heroes' in one and not one.get('playing')]
     title, says = 'The first heroes are off', []
     if done:
@@ -225,37 +279,218 @@ def reached(versions, told):
 
 
 def ruleset(name):
-    """The files of a ruleset, its own page among them, and its part of the first page."""
-    told = tomllib.loads((DOCS / f'rounds/{name}.toml').read_text(encoding='utf-8'))
-    part = f'\n## {told["title"]}\n\n{told["says"]}\n'
+    """The files of a ruleset: its own page and its chart. One without games has none."""
+    told = ALL[name]
     if 'round' in told:
         title, says, cells, notes, most, alt, more = played(told['round'], told)
     elif 'version' in told:
         title, says, cells, notes, most, alt, more = reached(told['version'], told)
     else:
-        return {}, part
-    files, picture = {}, lambda base: ''
+        return {}
+    files, picture = {}, ''
     if cells:
         files = draw(name, title, says, cells, notes, most)
-        picture = lambda base: f'\n{shown(name, " ".join([f"{title}.", *alt]), base)}\n'
-    files[f'rounds/{name}.md'] = (f'<!-- Written by scripts/rounds out of {name}.toml. -->\n# {told["title"]}\n\n[All rulesets](../rounds.md)\n\n{told["says"]}\n{picture("")}{more}'
+        picture = f'\n{shown(name, " ".join([f"{title}.", *alt]), "")}\n'
+    files[f'rounds/{name}.md'] = (f'<!-- Written by scripts/rounds out of {name}.toml. -->\n# {told["title"]}\n\n[All rulesets](../rounds.md)\n\n{told["says"]}\n{picture}{more}'
                                   f'\n{commits(told["notes"].strip())}\n')
-    return files, f'{part}{picture("rounds/")}\n[All numbers, and what was changed](rounds/{name}.md)\n'
+    return files
 
 
-files, front = {}, f"""<!-- Written by scripts/rounds out of docs/rounds/*.toml. -->
-# Is it getting better?
+def counts(told, point):
+    """The games of a ruleset from the first to the newest, each time as how many of them got to a point, and of how many. What still plays isn't
+    there. In rounds a point is what they count: fresh, which is won, or one_minute."""
+    if 'round' in told:
+        key = 'fresh' if point == 'won' else point
+        games = [(one['date'], share(one[key][1])) for one in told['round'] if one.get('kept', 'no').startswith('yes')]
+        if 'run' in told:
+            games.append((told['run']['date'], share(told['run'][key])))
+        return [share(told['first'][key]), *(got for _, got in sorted(games, key=lambda one: one[0]))]
+    if 'version' not in told:
+        return []
+    at = told['points'].index(point)
+    return [(one['reached'][at], one['heroes']) for one in told['version'] if 'heroes' in one and not one.get('playing')]
 
-NetHack is a dungeon game that few people ever win, and `ascend` plays it by itself. **To make it better, one thing in its rules is changed, many
-games are played, and the change stays if it helps.** Then comes the next one. What came to nothing is listed here too.
 
-There are {('no', 'one', 'two', 'three', 'four', 'five', 'six')[len(RULESETS)]} rulesets, from the one that allows the hero the most to the one that allows the least.
-"""
+def few(games):
+    """Some fifty games or more, from the first of them on: a version alone may have had only a handful."""
+    got = of = 0
+    for some, more in games:
+        got, of = got + some, of + more
+        if of >= 50:
+            break
+    return got, of
+
+
+def standing(told):
+    """What the first page says of a ruleset: its result, in large, what that counts, a line more, and how far most games and the best one get."""
+    front, games = told['front'], counts(told, 'won')
+    if not games:
+        return 'No win yet', '', front['note'], 0, 0
+    got, of = few(reversed(games))
+    big, small = (f'{got:,} of {of:,}', 'games won') if got else (front.get('won', 'No win yet'), 'in a whole game')
+    if 2 * got > of:
+        return big, small, told['run']['says'] if 'run' in told and games[-1] == share(told['run']['fresh']) else '', 1, 1
+    assert 'way' in front, f'{told["title"]}: most games are lost, so the first page needs the way there, as in no-wishscum.toml'
+    usual, words = 0.1, 'only a few floors down'
+    for point, part, where in front['way']:
+        got, of = few(reversed(counts(told, point)))
+        if 2 * got > of:
+            usual, words = part, where
+    best = dict(part=1, says='') if won_yet(told) else front['best']
+    return big, small, f'Most games get {words}. {best["says"]}'.strip(), usual, best['part']
+
+
+def won_yet(told):
+    """Whether a whole game was ever won, counted or not."""
+    return 'won' in told['front'] or any(won for won, _ in counts(told, 'won'))
+
+
+def cards(all_told, wide):
+    """The first picture: a card for each ruleset, from the easiest to the hardest."""
+    out, phone = [], wide < 600
+    letter = lambda size: size * 0.6
+    fit = lambda text, room, size: textwrap.wrap(text, int(room / letter(size)))
+    for told in all_told:
+        front = told['front']
+        assert len(fit(front['name'], 198, 20)) <= 2 and len(fit(front['rule'], 198, 15)) <= 4, f'{front["name"]}: two lines for the name of the rules, and four for the rules'
+    gap, top = 14, 58
+    if phone:
+        y = EDGE + 14
+        out += [say(EDGE, y, 'from the easiest to the hardest', 'soft', size=15), f'<path d="M{wide - EDGE - 8} {num(y - 12)}v16m-7 -7l7 7l7 -7" fill="none" stroke="soft" stroke-width="2"/>']
+        y += 12
+        for told in all_told:
+            front, (big, small, note, usual, best) = told['front'], standing(told)
+            y += 26
+            out.append(say(EDGE, y, front['name'], bold=True, size=20))
+            for part in fit(front['rule'], wide - 2 * EDGE, 15):
+                y += 21
+                out.append(say(EDGE, y, part, size=15))
+            y += 34
+            drawn, tall = way(EDGE, y - 14, 170, 10, usual, best)
+            out += drawn
+            left, down = EDGE + 184, y + 8
+            out.append(say(left, down, big, bold=True, size=20))
+            for part in [*([small] if small else []), *fit(note, wide - EDGE - left, 14)]:
+                down += 20
+                out.append(say(left, down, part, 'soft', size=14))
+            y = max(y + tall + 12, down + 26)
+            if told is not all_told[-1]:
+                out.append(f'<path d="M{EDGE} {num(y - 10)}H{wide - EDGE}" stroke="edge" stroke-width="1.5"/>')
+            y += 6
+        return out, y - 4
+    each = (wide - 2 * EDGE - 3 * gap) / len(all_told)
+    y = EDGE + 14
+    out += [say(EDGE, y, 'easiest', 'soft'), say(wide - EDGE - 7 * LETTER, y, 'hardest', 'soft'),
+            f'<path d="M{num(EDGE + 8 * LETTER)} {num(y - 6)}H{num(wide - EDGE - 8.4 * LETTER)}m-9 -7l9 7l-9 7" fill="none" stroke="soft" stroke-width="2"/>']
+    lows = []
+    for n, told in enumerate(all_told):
+        x, front, (big, small, note, usual, best) = EDGE + n * (each + gap), told['front'], standing(told)
+        inner, y = each - 28, top + 32
+        lines = [say(x + 14, y + k * 25, part, bold=True, size=20) for k, part in enumerate(fit(front['name'], inner, 20))]
+        y += 2 * 25 + 12
+        lines += [say(x + 14, y, big, bold=True, size=min(24, inner / len(big) / 0.6)), say(x + 14, y + 22, small, 'soft', size=15)]
+        y += 22 + 34
+        lines += [say(x + 14, y + k * 21, part, size=15) for k, part in enumerate(fit(front['rule'], inner, 15))]
+        y += 4 * 21
+        drawn, tall = way(x + 10, y - 8, each - 20, 15, usual, best)
+        lines += drawn
+        y += tall - 4
+        for part in fit(note, inner, 15):
+            y += 22
+            lines.append(say(x + 14, y, part, 'soft', size=15))
+        out.append((x, lines))
+        lows.append(y + 20)
+    low = max(lows)
+    flat = []
+    for one in out:
+        flat += [one] if isinstance(one, str) else [f'<rect x="{num(one[0])}" y="{top}" width="{num(each)}" height="{num(low - top)}" rx="10" fill="none" stroke="edge" stroke-width="1.5"/>', *one[1]]
+    return flat, low + EDGE - 6
+
+
+def bars(all_told, wide):
+    """The second picture: the first games of each ruleset beside its newest. What isn't a win isn't yellow."""
+    out, phone, y = [], wide < 600, EDGE
+    left, right = (EDGE, 0) if phone else (330, 230)
+    for told in all_told:
+        front, games = told['front'], counts(told, told['front'].get('measure', 'won'))
+        won = 'measure' not in front or 'round' in told
+        y += 24
+        out.append(say(EDGE, y, front['name'], bold=True, size=18))
+        (got, of), (got2, of2) = pair = (few(games), few(reversed(games))) if games else ((0, 0), (0, 0))
+        what = 'not measured yet' if not games else front.get('measured', 'games won')
+        if games and got2 * of > got * of2 and luck(of - got, of, of2 - got2, of2):
+            what += ' (the gain may be luck)'
+        if games and not won_yet(told):
+            what = f'none has won yet, so these are the {what}'
+        what = textwrap.wrap(what, 38 if phone else 32)
+        out += [say(EDGE, y + 23 + k * 20, part, size=15) for k, part in enumerate(what)]
+        if not games:
+            y += 46
+            continue
+        low = y + 23 + 20 * len(what)
+        y += 14 + 20 * len(what) if phone else -14
+        for when, (got, of), ink in zip(('first', 'now'), pair, ('soft', 'good' if won else 'going')):
+            says = f'{got:,} of {of:,} {front.get("each", "won")}'
+            if phone:
+                out += [say(left, y + 16, when, 'soft', size=15), say(left + 60, y + 16, says, bold=True, size=16)]
+                y += 22
+                at, room = left, wide - 2 * EDGE
+            else:
+                out.append(say(left, y + 17, when, 'soft', size=15))
+                at, room = left + 54, wide - EDGE - left - 54 - right
+                out.append(say(at + room + 14, y + 17, says, bold=True, size=16))
+            out.append(f'<rect x="{num(at)}" y="{num(y)}" width="{num(room)}" height="22" rx="4" fill="rest" fill-opacity="0.6"/>')
+            if got:
+                out.append(f'<rect x="{num(at)}" y="{num(y)}" width="{num(room * got / of)}" height="22" rx="4" fill="{ink}"/>')
+            y += 30
+        y = max(y + 16, low)
+    return out, y - 16 + EDGE
+
+
+ALL = {name: tomllib.loads((DOCS / f'rounds/{name}.toml').read_text(encoding='utf-8')) for name in RULESETS}
+files = {}
 for name in RULESETS:
-    drawn, part = ruleset(name)
-    files |= drawn
-    front += part
-files['rounds.md'] = front
+    files |= ruleset(name)
+for name, drawn in (('now', cards), ('better', bars)):
+    for size, wide in (('', 1000), ('-phone', 400)):
+        body, high = drawn(list(ALL.values()), wide)
+        files |= sheet(name, size, wide, round(high), body)
+
+# The sentences of the first page that the numbers could make untrue.
+won, of = counts(ALL['any'], 'won')[-1]
+assert won > 0.95 * of and not won_yet(ALL['one-life']), 'the first page says that it wins nearly every game of any%, and none of one life: change that here'
+lines, clear, then_now = [], [], []
+for told in ALL.values():
+    big, small, note, *_ = standing(told)
+    lines.append(f'{told["front"]["name"]}: {f"{big} {small}".strip()}. {told["front"]["rule"]} {note}'.strip())
+for told in ALL.values():
+    if games := counts(told, told['front'].get('measure', 'won')):
+        (won, of), (won2, of2) = few(games), few(reversed(games))
+        name = told['front']['name']
+        then_now.append(f'{name}, {told["front"].get("measured", "games won")}: {won:,} of {of:,} at first, {won2:,} of {of2:,} now.')
+        if not luck(of - won, of, of2 - won2, of2):
+            clear.append(won2 * of > won * of2)
+files['rounds.md'] = f"""<!-- Written by scripts/rounds out of docs/rounds/*.toml. -->
+# Can a program win NetHack?
+
+NetHack is a dungeon game that few people ever win. The hero must go down some 50 floors, take the Amulet and carry it all the way back up. `ascend` is a program that plays it by itself.
+
+**With retries and wishes it wins nearly every game. With one life, the way people play, it hasn't won yet.**
+
+{shown('now', ' '.join(lines), 'rounds/')}
+
+## Is it getting better?
+
+{'**Yes.** ' if clear and all(clear) else ''}These are the first games counted under each set of rules, from {min(one['date'] for told in ALL.values() for one in told.get('round', told.get('version', []))):%-d %B %Y} on, and the newest.
+
+{shown('better', ' '.join(then_now), 'rounds/')}
+
+## The details
+
+What was changed on the way, and all the numbers:
+
+{chr(10).join(f'- [{told["front"]["name"]}](rounds/{name}.md) ({told["title"][0].lower() + told["title"][1:]})' for name, told in ALL.items() if f'rounds/{name}.md' in files)}
+"""
 if sys.argv[1:] == ['--check']:
     old = [name for name, text in files.items() if not (DOCS / name).exists() or (DOCS / name).read_text(encoding='utf-8') != text]
     sys.exit(f'run scripts/rounds: {", ".join(old)} is not what the numbers say' if old else 0)

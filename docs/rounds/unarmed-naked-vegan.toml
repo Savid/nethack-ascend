@@ -47,6 +47,11 @@ Then unarmed, naked, vegan and one thing more:
 | food | 8 of 10 | 30 s |
 """
 
+# What the first page, docs/rounds.md, shows of these rules. no-wishscum.toml says more.
+[front]
+name = "No weapons, armor or meat"
+rule = "The same retries and wishes, but the hero is bare-handed, naked and vegan."
+
 [chart]
 point = "won"
 title = "heroes now win"

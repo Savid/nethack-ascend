@@ -76,7 +76,8 @@ On the way up with the Amulet the hero may become a tengu, and copies wait for i
 only moves the hero, and the turns it waits pass in the game.
 
 **One hero has won a whole game that way so far,** in three hours. Most get to the Castle and take its wand of wishing, and some come back
-with the Candelabrum. Give it time with `--minutes 30`, for which it takes up to 2 GB of memory.
+with the Candelabrum. Give it time with `--minutes 30`, for which it takes up to 2 GB of memory. A longer game needs more
+and more: one had 4 GB after two hours.
 
 ## When a game gets stuck
 
