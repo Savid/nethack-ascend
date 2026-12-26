@@ -664,7 +664,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     if aim == Aim::Portal(None) {
         return past::portal(g).await;
     }
-    if jump::home(g).await? {
+    if jump::home(g).await? || jump::into(g).await? {
         g.state.found.slow = 0;
         return Ok(());
     }

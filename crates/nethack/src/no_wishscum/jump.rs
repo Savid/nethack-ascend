@@ -341,6 +341,25 @@ pub async fn warp(g: &mut Game, to: Square) -> Result<bool, Halt> {
     Ok(g.state.hero.at == to)
 }
 
+/// Goes down from the Quest's first level by such a scroll, once the leader lets it, for one that has another for its way back: one to three levels
+/// four times in five (`teleport.c` `random_teleport_level`). Nobody has seen those, so the hero reads by itself. Says whether it read.
+pub async fn into(g: &mut Game) -> Result<bool, Halt> {
+    /// Deeper than any Quest goes, for one that has the say.
+    const LAST: i16 = 9;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && !s.view.engulfed && !s.hero.is(Conditions::BLIND);
+    let due = s.in_branch(Branch::Quest) && s.hero.place.level == 1 && s.legs.quest.admitted && !s.homeward();
+    let cursed = s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
+    let plain = s.pack.count(Kind::SCR_TELEPORTATION) - cursed;
+    let held = cursed + plain.min(s.pack.count(Kind::SCR_CONFUSE_MONSTER));
+    let Some(l) = s.jumper().filter(|_| due && shown && held > 1 && !g.copy) else {
+        return Ok(false);
+    };
+    read(g, l, Some(LAST)).await?;
+    tracing::info!(to = ?g.state.hero.place, said = ?g.state.view.messages, text = %g.state.progress().summary, "down into the Quest");
+    Ok(true)
+}
+
 /// Goes from deep in the Quest back to its first level with the Bell, by a scroll of teleportation that is cursed or read in confusion. No say is
 /// needed: from its last level one reading in ten comes out there (`teleport.c` `random_teleport_level`), and copies find one, the nearer to the
 /// portal the better. They come to no level that the hero has not seen. Says whether it went.
