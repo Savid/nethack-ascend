@@ -80,6 +80,8 @@ pub struct Record<'a> {
     sudden: BTreeMap<(Place, i64), (usize, usize)>,
     /// How many games in a row began on a level with so many goals, and ended badly no further on.
     stuck: BTreeMap<(&'a str, usize), usize>,
+    /// By what games ended for want of, the number of goals reached that each began with, and the points they began from.
+    lacks: BTreeMap<&'a str, Vec<(usize, Option<PointId>)>>,
     /// The points a game went on from to another goal.
     gained: BTreeSet<PointId>,
     /// How many seats play on with the Amulet taken at each turn.
@@ -93,7 +95,7 @@ pub struct Record<'a> {
 struct Worth {
     /// Whether too many games from it ended badly.
     vain: Reverse<bool>,
-    /// Not one without armor who lacks what the way up takes, where a game came to nothing from it.
+    /// Not one that lacks what the way on takes, where a game came to nothing from it, nor one that only led to the same lack again.
     worn: Reverse<bool>,
     /// How many it holds of the relics the line has had and still needs. Nothing after it is worth one.
     keeps: usize,
@@ -128,6 +130,15 @@ fn bad(end: &End) -> bool {
     matches!(end, End::Died(_) | End::Restore(_))
 }
 
+/// What a game ended for want of, or could find no way about: no other dice mend that, as they may what killed it.
+fn lack(line: &Line<State>) -> Option<&str> {
+    const LACKS: [&str; 3] = ["out of ideas: ", "it lacks ", "the relic it hunts "];
+    match &line.end {
+        Some(End::Restore(why)) if LACKS.iter().any(|l| why.starts_with(l)) => Some(why),
+        _ => None,
+    }
+}
+
 impl<'a> Record<'a> {
     pub fn of(run: &'a Run) -> Record<'a> {
         let mut r = Record {
@@ -142,6 +153,7 @@ impl<'a> Record<'a> {
             beaten: BTreeMap::new(),
             sudden: BTreeMap::new(),
             stuck: BTreeMap::new(),
+            lacks: BTreeMap::new(),
             gained: BTreeSet::new(),
             lines: BTreeMap::new(),
             live: BTreeMap::new(),
@@ -156,6 +168,16 @@ impl<'a> Record<'a> {
             let failed = g.end.as_ref().is_some_and(bad);
             if failed && let Some(taken) = g.state.amulet_at {
                 *r.beaten.entry(taken).or_default() += 1;
+            }
+            if let Some(what) = lack(g) {
+                let from = match g.origin {
+                    Origin::Restored { point, .. } => Some(point),
+                    _ => None,
+                };
+                let goals = from
+                    .and_then(|id| run.points.get(&id))
+                    .map_or(0, |p| p.state.reached.len());
+                r.lacks.entry(what).or_default().push((goals, from));
             }
             // Whatever ended it so soon, a fault of the engine's too, may well come again.
             let brief = g.ended.is_some_and(|t| t.saturating_sub(g.born) < BRIEF);
@@ -252,6 +274,20 @@ impl<'a> Record<'a> {
         s.swore(Conduct::Nudist) && beaten.is_some_and(|n| *n >= TIMES)
     }
 
+    /// Whether a point leads to nothing but the same lack again. A Tourist began over 40 times from the vibrating square and stopped for want of
+    /// one ring each time: it was in a bag that nothing came out of, and that was so since before the Quest. Of 1,819 recorded games that began
+    /// where two had ended for one such reason before, 9 came further than any had. The point's own game ended so, or one that began from it,
+    /// and two did in all that had reached no more when they began.
+    fn dead_end(&self, id: PointId, p: &Point<State>) -> bool {
+        const TWICE: usize = 2;
+        let made = self.run.games.get(&p.game).and_then(lack);
+        let goals = p.state.reached.len();
+        self.lacks.iter().any(|(what, from)| {
+            let touched = made == Some(*what) || from.iter().any(|(_, point)| *point == Some(id));
+            touched && from.iter().filter(|(n, _)| *n <= goals).count() >= TWICE
+        })
+    }
+
     /// Whether nearly all games from its moment end as soon as they begin.
     fn hopeless(&self, s: &State) -> bool {
         let (soon, all) = self.sudden.get(&moment(s)).copied().unwrap_or_default();
@@ -318,7 +354,9 @@ impl<'a> Record<'a> {
         Worth {
             vain: Reverse(self.vain(id)),
             worn: Reverse(
-                (p.bare_of_all() || p.poor()) && self.failed.get(&id).is_some_and(|n| *n > 0) || self.tired(p),
+                (p.bare_of_all() || p.poor()) && self.failed.get(&id).is_some_and(|n| *n > 0)
+                    || self.tired(p)
+                    || self.dead_end(id, point),
             ),
             keeps: p.pack.relics().of(due),
             restocks: Reverse(p.restocks()),
@@ -607,7 +645,9 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
             state.pack.relics()
         }
     };
-    if held != Relics::default() && !best.is_some_and(|b| b.pack.relics().cover(held)) {
+    // What only leads to the same lack again is as good as lost too.
+    let spent = |(id, p): (PointId, &Point<State>)| p.state.pack.relics().cover(held) && record.dead_end(id, p);
+    if held != Relics::default() && !best.is_some_and(|b| b.pack.relics().cover(held)) && !record.ready().any(spent) {
         return Some("no point of the run holds the relics you do".to_owned());
     }
     // One that lost a relic goes back to a point that holds it. That leaves a sword lost.
