@@ -582,6 +582,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         return Ok(());
     }
     let calm = !g.state.pressed(4) && !g.state.view.engulfed && !g.state.hero.polymorphed && !g.state.hero.below(40);
+    if calm && g.state.hampered().is_some() && loot::dress(g).await? {
+        return Ok(());
+    }
     if calm && (g.state.fallen().is_some() || g.state.wants_paper()) && loot::gather(g).await? {
         return Ok(());
     }

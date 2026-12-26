@@ -631,6 +631,14 @@ fn hampers(i: &Item) -> bool {
     )
 }
 
+impl State {
+    /// What hinders it that it wears, and can take off.
+    pub fn hampered(&self) -> Option<char> {
+        let worn = |i: &&Item| i.on() && !i.cursed() && hampers(i);
+        self.pack.items.iter().find(worn)?.letter
+    }
+}
+
 /// Puts on what is better than what it wears. Says whether it did something.
 pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     // Another body than those it chooses wears nothing, and what a Ranger tried on in one counted as unfit from then on.
@@ -677,9 +685,7 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
             None => Some(format!(r"W{}\e", new.letter?)),
         }
     });
-    let hampered = s.pack.items.iter().find(|i| i.on() && !i.cursed() && hampers(i));
-    let off = hampered.and_then(|i| i.letter).or(shield);
-    let keys = off.map(|l| format!(r"T{l}\e")).or(keys);
+    let keys = s.hampered().or(shield).map(|l| format!(r"T{l}\e")).or(keys);
     let Some(keys) = keys else { return Ok(false) };
     const TRIES: usize = 3;
     // What nobody knows to be free of a curse a copy puts on and takes off again.
