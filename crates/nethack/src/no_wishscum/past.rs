@@ -693,11 +693,13 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // Behind the walls of the high priest's temple only what warps comes to it.
     let near = if open(&g.state) { 8 } else { 2 };
     let s = &g.state;
-    // The Planes let nobody rest, and little on the first levels comes for one that does.
-    let least = if s.in_branch(Branch::Doom) && s.depth() <= 4 {
-        97
-    } else {
-        70
+    let valley = s.dungeon.special("valley") == Some(s.hero.place);
+    let least = match () {
+        // The Planes let nobody rest, and little on the first levels comes for one that does.
+        () if s.in_branch(Branch::Doom) && s.depth() <= 4 => 97,
+        // Only ghosts come into the closet of the stairs there.
+        () if valley => 90,
+        () => 70,
     };
     let bare = s.hero.form.is_none() && !s.hero.polymorphed && s.hero.below(least) && !s.view.engulfed;
     if bare && least > 70 && !s.pressed(1) && s.heeds() && flee::shelter(g, least).await? {
@@ -747,6 +749,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Some(Form::Xorn) => body == Form::Xorn || !spare && !s.hero.below(60),
         // Above the Castle its own feet are quicker, no body ends in the middle of the rock, and the Planes want every charge.
         None if !s.hero.polymorphed && !s.in_gehennom() => climb::open(s, None),
+        // Its own HP are those of two bodies or three: of 20 that went over the Valley so 9 came to Air and 3 to the Astral Plane, and 6 and none of
+        // 20 that spent charges on it.
+        None if !s.hero.polymorphed && valley => climb::open(s, None) && !s.hero.below(40),
         None if !s.hero.polymorphed => climb::saves(s),
         _ => false,
     };
