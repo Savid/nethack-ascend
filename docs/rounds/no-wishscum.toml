@@ -12,8 +12,8 @@ to the Castle, on through hell below it, and all the way back up.
 **The first hero has ascended, but not in a whole game.** Several versions played a dwarf Valkyrie on from save to save, over many hours. No version has
 won a game from its first turn to its last yet.
 
-**Three heroes of version 28 and one of version 29 have done the ritual in whole games,** the first in under four minutes. After it come
-the Amulet of Yendor, one floor further down, and the long way back up. Two of version 28 were cut off for lack of memory, and the other two still play."""
+**Three heroes of version 28 and two of version 29 have done the ritual in whole games,** the first in under four minutes. After it come
+the Amulet of Yendor, one floor further down, and the long way back up. Two of version 28 were cut off for lack of memory, and the other three still play."""
 # From the first to the last, which is the win. At most 16 letters each.
 points = ["hero level 10", "hero level 14", "20 floors down", "past Medusa", "at the Castle", "wand of wishing", "the Bell", "the Valley", "the Candelabrum", "the Book", "the Amulet", "won"]
 notes = """
@@ -298,14 +298,24 @@ playing = true
 name = "f2c8f3a"
 date = 2026-12-26
 changed = """A hero without the ritual's candles goes back to Vlad's Tower for them, and copies tell which relic is cursed, so that the hero can free it."""
-heroes = 15
-reached = [15, 12, 15, 13, 13, 11, 11, 9, 5, 3, 0, 0]
+heroes = 27
+reached = [27, 24, 27, 25, 25, 22, 23, 19, 14, 9, 0, 0]
 playing = true
 
 [[version]]
 name = "bb3a9ff"
 date = 2026-12-26
 changed = """A hero who has done the ritual goes for the Amulet at once in a lich's body, and eats on the way up."""
+heroes = 12
+reached = [12, 12, 12, 12, 12, 11, 10, 9, 5, 1, 0, 0]
+stopped = "It was closed early, after 12 finished games, as version 31 can go on from the ritual to the Amulet."
+
+[[version]]
+name = "d790521"
+date = 2026-12-26
+changed = """In tries from saves, a hero who had done the ritual got the Amulet 4 times out of 5. It climbs on past Orcus as a black dragon. Games of a1fa582, which only changes the way up with the Amulet, count here too."""
+heroes = 12
+reached = [12, 10, 12, 9, 9, 9, 9, 8, 3, 0, 0, 0]
 playing = true
 
 [[stretch]]

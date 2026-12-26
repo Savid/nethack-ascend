@@ -199,13 +199,13 @@ def reached(versions, told):
         assert on <= got, f'{one["name"]}: who got to {chart["further"]} came by {chart["point"]}'
         if 'since' in one:
             notes.append(f'From version {n} on, {one["since"]}')
-        under = [(str(got), 'text', True), (f'of {heroes}', 'text', False), (f'v{n}', 'soft', False)]
+        under = [(str(got), 'text', True), (f'of {heroes}', 'text', False), (f'v{n}{"*" if one.get("playing") else ""}', 'soft', False)]
         if 'median' in one:
             under.append((f'{one["median"]:.0f} s', 'soft', False))
-        if one.get('playing'):
-            under.append(('so far', 'soft', False))
         cells.append(dict(over=[], apart='since' in one, walls=[([(on, 'best'), (got - on, 'good'), (heroes - got, 'rest')], under)]))
         alt.append(f'Version {n}: {got} of {heroes}{", so far" if one.get("playing") else ""}.')
+    if any('heroes' in one and one.get('playing') for one in versions):
+        notes.append('* So far: some of its games still play.')
     done = [one for one in versions if 'heroes' in one and not one.get('playing')]
     title, says = 'The first heroes are off', []
     if done:
