@@ -701,6 +701,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Some(Form::Air) => true,
         Some(Form::Titan) => s.may_be_swamp() || !s.hero.below(50),
         // Its HP come back too slowly to go on in it for long.
+        Some(Form::Xorn) if climb::beneath_medusa(s) => !s.hero.below(25),
         Some(Form::Xorn) => body == Form::Xorn || !spare && !s.hero.below(60),
         // Above the Castle its own feet are quicker, no body ends in the middle of the rock, and the Planes want every charge.
         None if !s.hero.polymorphed && !s.in_gehennom() => climb::open(s, None),
@@ -803,7 +804,14 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     let at_stairs = g.state.level().and_then(Level::up) == Some(g.state.hero.at);
-    if at_stairs && climb::wades(&g.state) && !g.state.view.engulfed && shape::turn(g, Form::Titan).await? {
+    let wears = match () {
+        _ if climb::wades(&g.state) => Some(Form::Titan),
+        _ if climb::stares(&g.state) => Some(Form::Xorn),
+        _ => None,
+    };
+    if let Some(body) = wears.filter(|_| at_stairs && !g.state.view.engulfed)
+        && shape::turn(g, body).await?
+    {
         return Ok(true);
     }
     let s = &g.state;

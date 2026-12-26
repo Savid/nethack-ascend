@@ -196,6 +196,22 @@ pub fn wades(s: &State) -> bool {
     able && s.below_swamp() && s.pack.relics().amulet && !s.hero.form.is_some_and(Form::huge)
 }
 
+/// Whether Medusa may stand by the stairs that it comes up, one to four levels above the Castle (`dungeon.lua`): her gaze does nothing to what
+/// is of stone, and an orc met it in five lines of seven.
+pub fn beneath_medusa(s: &State) -> bool {
+    let above = s.hero.place.level.saturating_sub(1);
+    let last = s.dungeon.bottom(Branch::Doom).map_or(above, |p| p.level);
+    let may = s.in_branch(Branch::Doom) && (last.saturating_sub(4)..last).contains(&above);
+    may && s.dungeon.special("medusa").is_none_or(|p| p.level == above)
+}
+
+/// Whether it needs a body of stone before it goes up.
+pub fn stares(s: &State) -> bool {
+    let able = s.chooses() && s.pack.charges(Kind::WAN_POLYMORPH) > 0 && s.pack.relics().amulet;
+    let proof = matches!(s.hero.form, Some(Form::Xorn | Form::Air));
+    able && beneath_medusa(s) && !proof && !s.hero.is(Conditions::BLIND)
+}
+
 /// The stairs up. Where two are seen, and nobody knows which are the way out, every other copy takes the others.
 fn way_up(s: &State, index: usize) -> Option<Square> {
     let mut ups = s.level()?.ups();
@@ -239,7 +255,8 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         }
         let up = way_up(&g.state, t.index);
         // The hero takes its body on the stairs itself.
-        if g.copy && up == Some(g.state.hero.at) && g.state.hero.turn > begun && wades(&g.state) {
+        let dresses = wades(&g.state) || stares(&g.state);
+        if g.copy && up == Some(g.state.hero.at) && g.state.hero.turn > begun && dresses {
             return Ok(());
         }
         let left = up.map_or(100, |at| left(&g.state, at));

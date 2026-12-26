@@ -383,7 +383,7 @@ async fn clean(g: &mut Game) -> Result<(), Halt> {
 
 /// Reads a scroll of remove curse that it holds or writes. One that is not blessed frees what is worn or wielded alone (`read.c`
 /// `seffect_remove_curse`), so it takes a relic in hand. Says whether it read.
-async fn lift(g: &mut Game) -> Result<bool, Halt> {
+pub async fn lift(g: &mut Game) -> Result<bool, Halt> {
     let scroll = |s: &State| {
         s.pack
             .find(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed())
