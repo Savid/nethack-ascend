@@ -21,8 +21,11 @@ he knew, we found none that a copy had come to first. A dwarf Valkyrie ascended 
 the Amulet of Yendor, one floor further down, and the long way back up. Two of version 28 were cut off for lack of memory. We ended the
 other three games ourselves after two and a half hours or more, to play newer versions.
 
-**A Knight of version 35 was the first to take the Amulet in a whole game,** 22 minutes after its first turn. He has carried it all the way up and out of the dungeon,
-to the Plane of Earth, the first of the last five levels, where he still plays. A Samurai of version 34 has it too."""
+**A Knight of version 35 was the first to take the Amulet in a whole game,** 22 minutes after its first turn. He carried it all the way up and out of the dungeon
+and got to the Plane of Air, the second of the last five levels, but had not won when his game ended after eight and a half hours.
+
+**In version 46 about half the heroes do the ritual within an hour:** 16 of its first 31, where it was 3 of 29 in version 41. Six of them had the Amulet \
+within that hour. None has won yet. Those with the Amulet play on."""
 # From the first to the last, which is the win. At most 16 letters each.
 points = ["hero level 10", "hero level 14", "20 floors down", "past Medusa", "at the Castle", "wand of wishing", "the Bell", "the Valley", "the Candelabrum", "the Book", "the Amulet", "won"]
 notes = """
@@ -34,7 +37,7 @@ time. 8 of the 25 games of c535d38 began with the old limits, and are counted as
 less counted as getting further, so some of their games ended sooner. The next version is made from what stopped the most heroes of the one before.
 
 A hero with the Candelabrum plays on for as long as it gets further, but only what it reached in its first 18 minutes is counted. A game that has
-done the ritual may go on for three hours without getting further. A game was cut off once it held too much memory, 4 GB for most, which ended a few of those
+done the ritual may go on for three hours without getting further, and since version 41 one with the Amulet for as long as it takes. A game was cut off once it held too much memory, 4 GB for most, which ended a few of those
 that got far. In games begun since then, a hero with the Book goes on from its newest save instead.
 
 **A dozen games is a small sample.** All kinds of heroes come up by chance, so versions differ by luck too. While a version still plays, its counts start low, as
@@ -364,15 +367,17 @@ name = "de55ec6"
 date = 2026-12-26
 since = "copies may help with things that pay out only once in a game: the last wish of the Castle's wand, Excalibur and the first gift at an altar. The hero uses only the first so far. Versions before had no such help."
 changed = """Copies wrest the last wish of the Castle's wand, and a hero who was refused something with nobody near waits before it asks again."""
-playing = true
+heroes = 4
+reached = [4, 4, 4, 4, 4, 4, 4, 4, 3, 2, 0, 0]
+stopped = "Two had the Book of the Dead in time. A Samurai took the Amulet later, and we ended his game without a win."
 
 [[version]]
 name = "211fce7"
 date = 2026-12-26
 changed = """Heroes go further for scrolls, buy them and look behind each door for them, wear armor whose name they don't know, and are fast sooner."""
-heroes = 8
-reached = [7, 7, 7, 6, 6, 6, 6, 6, 4, 1, 0, 0]
-playing = true
+heroes = 9
+reached = [8, 8, 8, 7, 7, 7, 7, 7, 5, 2, 0, 0]
+stopped = "The way from the Valley to the Book. Its Knight was the first to take the Amulet in a whole game, and to come out of the dungeon with it."
 
 [[version]]
 name = "e6dc698"
@@ -384,7 +389,9 @@ stopped = "One finished game, as version 37 came soon. Its Barbarian had the Boo
 name = "d46f3c4"
 date = 2026-12-26
 changed = """All spare paper becomes scrolls of charging where there's no ink, and a hero takes off boots that make it float. Games of c152b85, which only changes what a dragon does and the way up with the Amulet, count here too."""
-playing = true
+heroes = 3
+reached = [3, 3, 3, 2, 2, 2, 2, 2, 2, 1, 0, 0]
+stopped = "Only three finished games, as version 38 came soon."
 
 [[version]]
 name = "f10f140"
@@ -396,19 +403,55 @@ stopped = "Not counted. Heroes put their pick-axe down before a shop and didn't 
 name = "99a72f1"
 date = 2026-12-26
 changed = """Heroes keep their pick-axe near shops, and know a scroll that lifts curses among those they made. Games of 82ba911, in which a hero notices the vibrating square as it steps on it, count here too."""
-playing = true
+stopped = "One finished game, as version 40 came soon. Its Ranger came into the Valley."
 
 [[version]]
 name = "a699baa"
 date = 2026-12-26
 since = "on the way up with the Amulet, copies may also wait for a tengu's own teleport on levels the hero already knows. It moves the hero there and gives it nothing else."
 changed = """A hero with charges to spare climbs out of hell as a tengu, which teleports by itself, and gives up a bad visit to the Amulet's floor sooner, to begin it again."""
-playing = true
+stopped = "One finished game, as version 41 came soon. Its Healer had the Candelabrum in time."
 
 [[version]]
 name = "13e4095"
 date = 2026-12-26
 changed = """A hero shut in a part of a maze digs its way out, a stretch at a time, and uses a cursed pick-axe or a mattock when it has nothing better. 71c6221, which only mends lives lost on the way up with the Amulet, is of this version too."""
+heroes = 29
+reached = [29, 26, 29, 28, 28, 24, 24, 25, 17, 13, 2, 0]
+stopped = "The way from the Book to the ritual. Given more time 18 had the Book, 4 did the ritual, and 3 of those took the Amulet. Two of them still play."
+
+[[version]]
+name = "b54747f"
+date = 2026-12-26
+changed = """In hell a hero goes back to the save that holds the most for the way: its charges, its scrolls, its body and its health. Before, only what it had reached counted. It played side by side with version 41, which is the same without this."""
+heroes = 17
+reached = [17, 17, 17, 17, 17, 17, 17, 17, 12, 6, 1, 0]
+stopped = "The same as version 41. Given more time 12 had the Book, 6 did the ritual, and 5 of those took the Amulet. Four of its games still play."
+
+[[version]]
+name = "1771988"
+date = 2026-12-26
+changed = """A hero with the Amulet climbs as a tengu that teleports at will, and lives no life twice with the same dice. On the Plane of Air it becomes an air elemental, with three times the health. Three small changes to it count here too."""
+stopped = "Two games, played beside versions 41 and 42 for the way up. Not counted."
+
+[[version]]
+name = "1a7864f"
+date = 2026-12-26
+changed = """A hero with the Book reads two scrolls for the vibrating square, where the ritual is done: one that shows it, and one that takes the hero there. One that comes past Orcus goes on as the copy that did. Games of 28d64da, in which a long game takes far less memory, count here too."""
+stopped = "Not counted, as we ended most of its games within the hour for version 45. Seven had the Book by then."
+
+[[version]]
+name = "87f590d"
+date = 2026-12-26
+changed = """A hero asks a wish for as many of a thing as it wants. With the Amulet it climbs by cursed maps, and by potions that lift it through the ceiling."""
+stopped = "Not counted, as version 46 came minutes later."
+
+[[version]]
+name = "07e7b89"
+date = 2026-12-26
+changed = """All of versions 42 to 45 together."""
+heroes = 29
+reached = [29, 28, 29, 27, 27, 26, 25, 24, 19, 17, 3, 0]
 playing = true
 
 [[stretch]]
