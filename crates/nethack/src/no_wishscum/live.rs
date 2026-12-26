@@ -518,6 +518,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if g.state.hero.skills.iter().any(|k| k.ripe) && g.state.view.prompt.is_none() {
         enhance(g).await?;
     }
+    if trek::sink(g).await? {
+        return Ok(());
+    }
     // Before it goes anywhere with its paper.
     if g.state.reached.contains(&Goal::Wand) {
         // Among the Castle's soldiers it takes a body that stands them before it fights or writes a word: a Ranger with her first wish
@@ -555,7 +558,6 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         return quest::on(g).await;
     }
     if past::dive(g).await?
-        || trek::outrun(g).await?
         || shape::shift(g).await?
         || past::plunge(g).await?
         || past::climb(g).await?

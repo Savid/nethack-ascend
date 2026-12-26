@@ -116,6 +116,9 @@ pub struct Notes {
     /// What its pack weighed when it was too much for a tengu, whatever it left behind.
     #[serde(default)]
     pub heavy: Option<u32>,
+    /// When no copy last came down from Juiblex's level.
+    #[serde(skip)]
+    pub mired: Option<i64>,
     /// How often it came back there for candles.
     #[serde(default)]
     pub refetched: u8,

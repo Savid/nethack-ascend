@@ -262,7 +262,7 @@ fn toll(before: &State, now: &State) -> Option<i64> {
             _ => 15 * (100 - share(before, now)) / 100,
         };
         let bodies = |s: &State| i64::from(s.pack.charges(Kind::WAN_POLYMORPH));
-        cost += 30 * (bodies(before) - bodies(now)).max(0);
+        cost += 50 * (bodies(before) - bodies(now)).max(0);
         // One went on as a copy whose last scroll of charging was gone, which is most of the bodies that the Planes ask for.
         let scrolls = |s: &State| i64::from(s.pack.count(Kind::SCR_CHARGING));
         if bodies(now) <= bodies(before) {

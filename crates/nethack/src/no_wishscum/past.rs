@@ -7,7 +7,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use super::live::{apart, search, shifted, stretch};
-use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower, trek};
+use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
@@ -113,11 +113,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let Some(to) = g.state.errand().or(past.then_some(place)) else {
         return Ok(false);
     };
-    if loot::tidy(g).await?
-        || shape::quicken(g).await?
-        || shape::veil(g).await?
-        || past && (trek::outrun(g).await? || shape::shift(g).await?)
-    {
+    if loot::tidy(g).await? || shape::quicken(g).await? || shape::veil(g).await? || past && shape::shift(g).await? {
         return Ok(true);
     }
     if jump::up(g).await? {
@@ -648,7 +644,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // A xorn looks for stairs that no map shows as well as any other, but its HP do not come back while it does.
     let hunted = climb::hunted(&g.state) && climb::open(&g.state, Some(Form::Air));
     // Baalzebub's lair has walls all about the stairs that lead there from below.
-    let walled = hidden(&g.state) && g.state.found.walled == Some(g.state.hero.place);
+    let walled = g.state.found.walled == Some(g.state.hero.place);
     let lair = lair(&g.state).filter(|_| hidden(&g.state)).map(|(form, _)| form);
     let body = match deep && !walled {
         true if lair.is_some() => lair.unwrap_or(Form::Xorn),
@@ -708,9 +704,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         // Rock shuts one with wings in.
         Some(Form::Vampire) => body != Form::Xorn,
         Some(Form::Air) => true,
-        Some(Form::Titan) if lair.is_some() => body == Form::Titan,
         Some(Form::Titan) => s.may_be_swamp() || !s.hero.below(50),
         // Its HP come back too slowly to go on in it for long.
+        Some(Form::Xorn) if climb::beneath_medusa(s) => !s.hero.below(25),
         Some(Form::Xorn) => body == Form::Xorn || !spare && !s.hero.below(60),
         // Above the Castle its own feet are quicker, no body ends in the middle of the rock, and the Planes want every charge.
         None if !s.hero.polymorphed && !s.in_gehennom() => climb::open(s, None),
@@ -779,6 +775,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
                 if went {
                     return Ok(true);
                 }
+            } else {
+                g.state.found.walled = None;
             }
         }
     }
@@ -811,7 +809,14 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     let at_stairs = g.state.level().and_then(Level::up) == Some(g.state.hero.at);
-    if at_stairs && climb::wades(&g.state) && !g.state.view.engulfed && shape::turn(g, Form::Titan).await? {
+    let wears = match () {
+        _ if climb::wades(&g.state) => Some(Form::Titan),
+        _ if climb::stares(&g.state) => Some(Form::Xorn),
+        _ => None,
+    };
+    if let Some(body) = wears.filter(|_| at_stairs && !g.state.view.engulfed)
+        && shape::turn(g, body).await?
+    {
         return Ok(true);
     }
     let s = &g.state;
@@ -829,6 +834,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         .messages
         .iter()
         .any(|m| m.contains("boulder, but in vain") || m.contains("why you cannot move it"));
+    // Nor does any other body past two of them in the one passage, but for the xorn beside it: a Monk pushed there till her line was over.
+    if vain && g.state.hero.at == from.1 && g.state.hero.place == from.0 {
+        g.state.found.walled = Some(from.0);
+    }
     let shut = g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) && !open(&g.state);
     if (vain || shut) && g.state.hero.form == Some(Form::Air) && went.is_ok() {
         for _ in 0..20 {
