@@ -15,14 +15,16 @@ he knew, we found none that a copy had come to first. A dwarf Valkyrie ascended 
 the Amulet of Yendor, one floor further down, and the long way back up. Two of version 28 were cut off for lack of memory. We ended the
 other three games ourselves after two and a half hours or more, to play newer versions.
 
-**A Knight of version 35 was the first to take the Amulet in a whole game,** 22 minutes after its first turn. He has carried it all the way up and out of the dungeon,
-to the Plane of Earth, the first of the last five levels, where he still plays. A Samurai of version 34 has it too.
+**A Knight of version 35 was the first to take the Amulet in a whole game,** 22 minutes after its first turn. He carried it all the way up and out of the dungeon
+and got to the Plane of Air, the second of the last five levels, but had not won when his game ended after eight and a half hours.
+
+**In version 46 about half the heroes do the ritual within an hour:** 16 of its first 31, where it was 3 of 29 in version 41. Six of them had the Amulet within that hour. None has won yet. Those with the Amulet play on.
 
 <picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
-<img src="charts/no-wishscum-light.svg" width="100%" alt="5 of 5 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 28 of 30. Version 28: 25 of 28. Version 29: 27 of 29. Version 30: 13 of 13. Version 31: 22 of 25. Version 32: 14 of 15. Version 33: 5 of 5. Version 35: 6 of 8, so far.">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="17 of 17 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 28 of 30. Version 28: 25 of 28. Version 29: 27 of 29. Version 30: 13 of 13. Version 31: 22 of 25. Version 32: 14 of 15. Version 33: 5 of 5. Version 34: 4 of 4. Version 35: 7 of 9. Version 37: 2 of 3. Version 41: 28 of 29. Version 42: 17 of 17. Version 46: 27 of 29, so far.">
 </picture>
 
 ## The versions
@@ -62,14 +64,19 @@ to the Plane of Earth, the first of the last five levels, where he still plays. 
 | 31 | [d790521](https://github.com/Savid/nethack-ascend/commit/d790521) | In tries from saves, a hero who had done the ritual got the Amulet 4 times out of 5. It climbs on past Orcus as a black dragon. Games of a1fa582, which only changes the way up with the Amulet, count here too. | Too few charges of polymorph for hell: 19 heroes came into the Valley, and 7 of them had the Candelabrum in time. A Priest did the ritual, and found no way to the Amulet in three hours. |
 | 32 | [16f5ba1](https://github.com/Savid/nethack-ascend/commit/16f5ba1) | The way from the Valley to Vlad's Tower takes fewer charges, and a hero whom Juiblex made ill gets off his level before the cure. Games of 9de08fb, which lifts the curse from a relic sooner, count here too. | Too few charges still: 11 heroes came into the Valley, and 5 of them had the Candelabrum in time. |
 | 33 | [bc3d939](https://github.com/Savid/nethack-ascend/commit/bc3d939) | A hero digs down from Juiblex's level at once, and one that is a vampire keeps its pick-axe. | Four of its five heroes had the Bell, and two the Candelabrum in time. A Valkyrie did the ritual after 43 minutes and found no way to the Amulet in four and a half hours, when we ended her game. |
-| 34 | [de55ec6](https://github.com/Savid/nethack-ascend/commit/de55ec6) | Copies wrest the last wish of the Castle's wand, and a hero who was refused something with nobody near waits before it asks again. | playing now |
-| 35 | [211fce7](https://github.com/Savid/nethack-ascend/commit/211fce7) | Heroes go further for scrolls, buy them and look behind each door for them, wear armor whose name they don't know, and are fast sooner. | playing now |
+| 34 | [de55ec6](https://github.com/Savid/nethack-ascend/commit/de55ec6) | Copies wrest the last wish of the Castle's wand, and a hero who was refused something with nobody near waits before it asks again. | Two had the Book of the Dead in time. A Samurai took the Amulet later, and we ended his game without a win. |
+| 35 | [211fce7](https://github.com/Savid/nethack-ascend/commit/211fce7) | Heroes go further for scrolls, buy them and look behind each door for them, wear armor whose name they don't know, and are fast sooner. | The way from the Valley to the Book. Its Knight was the first to take the Amulet in a whole game, and to come out of the dungeon with it. |
 | 36 | [e6dc698](https://github.com/Savid/nethack-ascend/commit/e6dc698) | Copies count the charges of the wand of polymorph, which heroes often took for one more than there were, and a hero with charges left asks the Amulet for potions that lift it up through the levels. | One finished game, as version 37 came soon. Its Barbarian had the Book of the Dead after two and a half minutes, and never did the ritual. |
-| 37 | [d46f3c4](https://github.com/Savid/nethack-ascend/commit/d46f3c4) | All spare paper becomes scrolls of charging where there's no ink, and a hero takes off boots that make it float. Games of c152b85, which only changes what a dragon does and the way up with the Amulet, count here too. | playing now |
+| 37 | [d46f3c4](https://github.com/Savid/nethack-ascend/commit/d46f3c4) | All spare paper becomes scrolls of charging where there's no ink, and a hero takes off boots that make it float. Games of c152b85, which only changes what a dragon does and the way up with the Amulet, count here too. | Only three finished games, as version 38 came soon. |
 | 38 | [f10f140](https://github.com/Savid/nethack-ascend/commit/f10f140) | A hero who owes a shop nothing digs its way out through the floor. Games of f9c6af5 are of this version too, in which a game always goes on as the copy that was chosen. | Not counted. Heroes put their pick-axe down before a shop and didn't come back for it, so one in six had nothing to dig with 20 floors down. One of its Healers is the first hero to win a whole game. |
-| 39 | [99a72f1](https://github.com/Savid/nethack-ascend/commit/99a72f1) | Heroes keep their pick-axe near shops, and know a scroll that lifts curses among those they made. Games of 82ba911, in which a hero notices the vibrating square as it steps on it, count here too. | playing now |
-| 40 | [a699baa](https://github.com/Savid/nethack-ascend/commit/a699baa) | A hero with charges to spare climbs out of hell as a tengu, which teleports by itself, and gives up a bad visit to the Amulet's floor sooner, to begin it again. | playing now |
-| 41 | [13e4095](https://github.com/Savid/nethack-ascend/commit/13e4095) | A hero shut in a part of a maze digs its way out, a stretch at a time, and uses a cursed pick-axe or a mattock when it has nothing better. 71c6221, which only mends lives lost on the way up with the Amulet, is of this version too. | playing now |
+| 39 | [99a72f1](https://github.com/Savid/nethack-ascend/commit/99a72f1) | Heroes keep their pick-axe near shops, and know a scroll that lifts curses among those they made. Games of 82ba911, in which a hero notices the vibrating square as it steps on it, count here too. | One finished game, as version 40 came soon. Its Ranger came into the Valley. |
+| 40 | [a699baa](https://github.com/Savid/nethack-ascend/commit/a699baa) | A hero with charges to spare climbs out of hell as a tengu, which teleports by itself, and gives up a bad visit to the Amulet's floor sooner, to begin it again. | One finished game, as version 41 came soon. Its Healer had the Candelabrum in time. |
+| 41 | [13e4095](https://github.com/Savid/nethack-ascend/commit/13e4095) | A hero shut in a part of a maze digs its way out, a stretch at a time, and uses a cursed pick-axe or a mattock when it has nothing better. 71c6221, which only mends lives lost on the way up with the Amulet, is of this version too. | The way from the Book to the ritual. Given more time 18 had the Book, 4 did the ritual, and 3 of those took the Amulet. Two of them still play. |
+| 42 | [b54747f](https://github.com/Savid/nethack-ascend/commit/b54747f) | In hell a hero goes back to the save that holds the most for the way: its charges, its scrolls, its body and its health. Before, only what it had reached counted. It played side by side with version 41, which is the same without this. | The same as version 41. Given more time 12 had the Book, 6 did the ritual, and 5 of those took the Amulet. Four of its games still play. |
+| 43 | [1771988](https://github.com/Savid/nethack-ascend/commit/1771988) | A hero with the Amulet climbs as a tengu that teleports at will, and lives no life twice with the same dice. On the Plane of Air it becomes an air elemental, with three times the health. Three small changes to it count here too. | Two games, played beside versions 41 and 42 for the way up. Not counted. |
+| 44 | [1a7864f](https://github.com/Savid/nethack-ascend/commit/1a7864f) | A hero with the Book reads two scrolls for the vibrating square, where the ritual is done: one that shows it, and one that takes the hero there. One that comes past Orcus goes on as the copy that did. Games of 28d64da, in which a long game takes far less memory, count here too. | Not counted, as we ended most of its games within the hour for newer versions. Seven had the Book by then. |
+| 45 | [87f590d](https://github.com/Savid/nethack-ascend/commit/87f590d) | A hero asks a wish for as many of a thing as it wants. With the Amulet it climbs by cursed maps, and by potions that lift it through the ceiling. | Not counted, as version 46 came minutes later. |
+| 46 | [07e7b89](https://github.com/Savid/nethack-ascend/commit/07e7b89) | All of versions 42 to 45 together. | playing now |
 
 ## How far they got
 
@@ -109,7 +116,12 @@ How many heroes got to each place, from the first to the last.
 | 31 | 25 | 25 | 23 | 25 | 22 | 22 | 21 | 20 | 19 | 7 | 1 | 0 | 0 |
 | 32 | 15 | 15 | 13 | 15 | 14 | 14 | 13 | 13 | 11 | 5 | 3 | 0 | 0 |
 | 33 | 5 | 5 | 4 | 5 | 5 | 5 | 4 | 4 | 3 | 2 | 0 | 0 | 0 |
-| 35 | 8 | 7 | 7 | 7 | 6 | 6 | 6 | 6 | 6 | 4 | 1 | 0 | 0 |
+| 34 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 4 | 3 | 2 | 0 | 0 |
+| 35 | 9 | 8 | 8 | 8 | 7 | 7 | 7 | 7 | 7 | 5 | 2 | 0 | 0 |
+| 37 | 3 | 3 | 3 | 3 | 2 | 2 | 2 | 2 | 2 | 2 | 1 | 0 | 0 |
+| 41 | 29 | 29 | 26 | 29 | 28 | 28 | 24 | 24 | 25 | 17 | 13 | 2 | 0 |
+| 42 | 17 | 17 | 17 | 17 | 17 | 17 | 17 | 17 | 17 | 12 | 6 | 1 | 0 |
+| 46 | 29 | 29 | 28 | 29 | 27 | 27 | 26 | 25 | 24 | 19 | 17 | 3 | 0 |
 
 ## Practice on the later parts
 
@@ -130,7 +142,7 @@ time. 8 of the 25 games of [c535d38](https://github.com/Savid/nethack-ascend/com
 less counted as getting further, so some of their games ended sooner. The next version is made from what stopped the most heroes of the one before.
 
 A hero with the Candelabrum plays on for as long as it gets further, but only what it reached in its first 18 minutes is counted. A game that has
-done the ritual may go on for three hours without getting further. A game was cut off once it held too much memory, 4 GB for most, which ended a few of those
+done the ritual may go on for three hours without getting further, and since the afternoon of 26 December one with the Amulet for as long as it takes. A game was cut off once it held too much memory, 4 GB for most, which ended a few of those
 that got far. In games begun since then, a hero with the Book goes on from its newest save instead.
 
 **A dozen games is a small sample.** All kinds of heroes come up by chance, so versions differ by luck too. While a version still plays, its counts start low, as
