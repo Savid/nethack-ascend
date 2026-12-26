@@ -1196,7 +1196,8 @@ fn a_hero_in_gehennom_goes_back_to_what_it_held() {
 }
 
 /// A Rogue on the stairs of Orcus' Town had shades beside her. They came along wherever she went, and she died of them one level further down in
-/// 223 lines, each of which had kept that moment anew. After the ritual such a moment is not given up, as nothing before it is worth more.
+/// 223 lines, each of which had kept that moment anew. After the ritual such a moment is not given up, as nothing before it is worth more, nor is
+/// the Amulet, however soon the lines die.
 #[test]
 fn a_moment_wears_out_however_often_it_is_kept() {
     let stood = |level, turn, charges, goals: &[Goal]| {
@@ -1213,6 +1214,9 @@ fn a_moment_wears_out_however_often_it_is_kept() {
         if s.reached.contains(&Goal::Invocation) {
             s.hero.deeds.insert(Deed::Invoked);
         }
+        if s.reached.contains(&Goal::Amulet) {
+            s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        }
         // Whoever holds it goes on no trip.
         s.pack
             .items
@@ -1224,12 +1228,18 @@ fn a_moment_wears_out_however_often_it_is_kept() {
         s.course = Course::begun(&s, Duration::ZERO, 0);
         s
     };
-    let rite = [Goal::Candelabrum, Goal::Book, Goal::Square, Goal::Invocation];
-    for (before, goals, stays) in [(&rite[..2], &rite[..2], false), (&rite[..3], &rite[..], true)] {
+    let rite = [
+        Goal::Candelabrum,
+        Goal::Book,
+        Goal::Square,
+        Goal::Invocation,
+        Goal::Amulet,
+    ];
+    for (before, goals, secs, stays) in [(2, 2, 5, false), (3, 4, 5, true), (4, 5, 5, true), (4, 5, 1, true)] {
         let (early, late, fell) = (
-            stood(1, 20000, 1, before),
-            stood(12, 21000, 6, goals),
-            stood(13, 21005, 6, goals),
+            stood(1, 20000, 1, &rite[..before]),
+            stood(12, 21000, 6, &rite[..goals]),
+            stood(13, 21005, 6, &rite[..goals]),
         );
         let point = |of, s: &State| Point {
             game: GameId(of),
@@ -1255,7 +1265,7 @@ fn a_moment_wears_out_however_often_it_is_kept() {
                 after: None,
             };
             line.born = run.now;
-            run.now += Duration::from_secs(5);
+            run.now += Duration::from_secs(secs);
             line.ended = Some(run.now);
             line.end = Some(End::Died("killed by a shade".to_owned()));
             line.stage = Stage::Ended;
@@ -1265,7 +1275,11 @@ fn a_moment_wears_out_however_often_it_is_kept() {
             from = race(&NO_WISHSCUM).restore(&run, GameId(n)).expect("a save").point;
             back += usize::from(run.points[&from].state.hero.turn == 20000);
         }
-        assert_eq!(back == 0, stays, "{back} of 40 lines went back");
+        assert_eq!(
+            back == 0,
+            stays,
+            "{back} of 40 lines of {secs} s went back from {goals} goals"
+        );
     }
 }
 

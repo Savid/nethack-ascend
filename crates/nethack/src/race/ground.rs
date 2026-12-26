@@ -486,7 +486,11 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
         return Some(record.begin(id, p, None));
     }
     let trip = line.found.trip;
-    let leads = |p: &Point<State>| !record.hopeless(&p.state) && !record.stuck(&p.state);
+    // However many lines are lost from them, saves with the Amulet lose to each other alone: a line from before it seldom comes to it again.
+    let holds = |p: &Point<State>| p.state.pack.relics().amulet;
+    let climbs = line.ruleset.finds_gear && record.ready().any(|(_, p)| holds(p));
+    let may = |p: &Point<State>| !climbs || holds(p);
+    let leads = |p: &Point<State>| may(p) && !record.hopeless(&p.state) && !record.stuck(&p.state);
     let (id, p) = record
         .best(line, |id, p| trip::own(trip, id, p) && leads(p))
         .or_else(|| record.best(line, |_, p| leads(p)))
@@ -496,10 +500,10 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
             let shut = line.ruleset.finds_gear && line.walled_in();
             let there = record
                 .ready()
-                .filter(|(_, p)| shut && p.state.hero.place == line.hero.place);
+                .filter(|(_, p)| shut && may(p) && p.state.hero.place == line.hero.place);
             there.min_by_key(|(id, p)| (p.state.hero.turn, *id))
         })
-        .or_else(|| record.best(line, |_, _| true))?;
+        .or_else(|| record.best(line, |_, p| may(p)))?;
     let short = record.short(id, line, |_, _| true);
     let mut restore = record.begin(id, p, short);
     restore.state.found.trip = trip;
