@@ -397,18 +397,24 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
             .is_some_and(|(p, t)| p == s.hero.place && s.hero.turn < t);
     let tengu = s.hero.form == Some(Form::Tengu);
     // Beneath Orcus two are kept for him and his town.
-    let kept = if beneath_orcus(s) { 2 } else { 1 };
+    let ghosts = warps(s) && (ghostly(s, Some(s.hero.place)) || at_stairs(s) && ghostly(s, above(s)));
+    // Nothing else takes it over his town once he is dead: of 76 Knights that came there on their feet, or on wings, 4 left it.
+    let kept = match beneath_orcus(s) {
+        true => 2,
+        false if ghosts => 0,
+        false => 1,
+    };
     let able = s.chooses() && s.in_gehennom() && s.hero.form.is_none_or(Form::hands);
     let turns = tengu || able && s.pack.charges(Kind::WAN_POLYMORPH) > kept;
     let far = s
         .level()
         .and_then(Level::up)
         .is_some_and(|up| tengu || left(s, up) > NEAR);
-    let far = far || at_stairs(s) && ghostly(s, above(s)) && warps(s);
+    let far = far || ghosts;
     // Copies look first whether a lord of demons is about up there.
-    let beneath = at_stairs(s) && above(s).is_some() && s.found.lorded != Some((s.hero.place, false));
+    let beneath = !ghosts && at_stairs(s) && above(s).is_some() && s.found.lorded != Some((s.hero.place, false));
     // It has some 25 HP, and two beside it have them before the first teleport.
-    let beset = !tengu && s.foes_in(2).count() > if warps(s) { 3 } else { 1 };
+    let beset = !tengu && !ghosts && s.foes_in(2).count() > if warps(s) { 3 } else { 1 };
     if !bound || shut || !turns || !far || beneath || beset {
         return Ok(false);
     }
@@ -479,6 +485,11 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
 fn ghostly(s: &State, at: Option<Place>) -> bool {
     let town = at.is_some_and(|p| p.branch == Branch::Gehennom && (TOWN..TOWN + 6).contains(&p.level));
     town && s.kills.iter().any(|k| k.species == Species::ORCUS)
+}
+
+/// Whether its last charge is the tengu that crosses the town of a dead Orcus, right above.
+pub fn saves(s: &State) -> bool {
+    s.pack.charges(Kind::WAN_POLYMORPH) == 1 && warps(s) && ghostly(s, above(s)) && open(s, None) && !s.hero.below(40)
 }
 
 /// Whether it has the power for a tengu's teleport at will (`teleport.c` `dotele`). The last one is for Orcus' town, once he is dead: heroes slew
