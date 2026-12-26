@@ -8,8 +8,9 @@ use std::collections::BTreeMap;
 use crate::copies::{Tried, Verdict};
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, CELLS, Place, Square};
-use crate::guard::hurt_down;
+use crate::guard::{Refusal, hurt_down};
 use crate::legs::stock;
+use crate::machine::Step;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
 use crate::moves::{fit_down, jump, land, put_away, take_out, walk};
@@ -547,21 +548,21 @@ pub async fn seize(g: &mut Game) -> Result<bool, Halt> {
     const SETS: usize = 8;
     const COPIES: usize = 64;
     let mut fates: BTreeMap<String, u32> = BTreeMap::new();
-    let mut judge = |t: &Tried<Option<Form>>| {
+    let mut judge = |t: &Tried<Option<Step>>| {
         let s = &t.state;
         let told = s.view.messages.iter().rev().find(|m| !m.contains("You die"));
         let told = told.map_or(String::new(), |m| m.chars().take(60).collect());
         let end = match &t.out {
             _ if t.died() => format!("died {:?} {} {told}", s.hero.form, felled(s)),
-            Ok(_) => "there".to_owned(),
+            Ok(lift) => if lift.is_some() { "lifts" } else { "there" }.to_owned(),
             Err(halt) => format!("{halt:?}").chars().take(80).collect(),
         };
         *fates.entry(end).or_default() += 1;
         match t.out {
-            Ok(_) if !t.died() => {
+            Ok(ref lift) if !t.died() => {
                 // One without hands is shut in there till its body ends, for hundreds of turns.
                 let hands = if s.hero.form.is_none_or(Form::hands) { 100 } else { 0 };
-                let has = if s.pack.relics().amulet || stock::asked(s) {
+                let has = if s.pack.relics().amulet || lift.is_some() {
                     1000
                 } else {
                     0
@@ -578,8 +579,11 @@ pub async fn seize(g: &mut Game) -> Result<bool, Halt> {
                 c.copy = true;
                 apart(c, i).await?;
                 let mut t = Trail::of(c, i);
-                to_amulet(c, &mut t).await?;
-                Ok(c.state.hero.form)
+                match to_amulet(c, &mut t).await {
+                    // It lifts the Amulet, which is the game's own to do: sets of copies in which a hundred did so were taken for lost.
+                    Err(Halt::Refused(Refusal::Fishes)) if c.brink.is_some() => Ok(c.brink.take()),
+                    went => went.map(|()| None),
+                }
             })
         });
         set.better(&mut best, &mut judge).await;
@@ -589,7 +593,9 @@ pub async fn seize(g: &mut Game) -> Result<bool, Halt> {
     }
     let went = best.is_some();
     if let Some((_, best)) = best {
-        g.replay(best.log).await?;
+        let mut log = best.log;
+        log.extend(best.out.ok().flatten());
+        g.replay(log).await?;
     }
     tracing::info!(went, ?fates, hp = g.state.hero.hp, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), fills = g.state.charges(), felled = felled(&g.state), foes = %g.state.about(), "at the high priest");
     Ok(went)

@@ -695,6 +695,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         // Rock shuts one with wings in.
         Some(Form::Vampire) => body != Form::Xorn,
         Some(Form::Air) => true,
+        Some(Form::Titan) => s.may_be_swamp() || !s.hero.below(50),
         // Its HP come back too slowly to go on in it for long.
         Some(Form::Xorn) => body == Form::Xorn || !spare && !s.hero.below(60),
         // Above the Castle its own feet are quicker, no body ends in the middle of the rock, and the Planes want every charge.
@@ -783,6 +784,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     }
     climb::peek(g).await?;
     if climb::through(g).await? {
+        return Ok(true);
+    }
+    let at_stairs = g.state.level().and_then(Level::up) == Some(g.state.hero.at);
+    if at_stairs && climb::wades(&g.state) && !g.state.view.engulfed && shape::turn(g, Form::Titan).await? {
         return Ok(true);
     }
     let s = &g.state;
@@ -1233,8 +1238,8 @@ fn lair(s: &State) -> Option<(Form, Vec<Square>)> {
     let from = level.way(false)?.at;
     let wet = || level.squares(Terrain::Water).count() >= WET;
     let (form, x) = match (s.hero.place.level, from.x, from.y) {
-        // One waded through it on a single charge, where the wings of three gave out over the water.
-        (4..=7, 1..=11, _) if wet() => (Form::Xorn, 73),
+        // The wings of three vampires gave out over the water, once Juiblex had swallowed them.
+        (4..=7, 1..=11, _) if wet() => (Form::Titan, 73),
         // It lies turned over as often as not.
         (6..=9, 3..=9, 9..=12) => (Form::Xorn, 70),
         (6..=9, 69..=75, 9..=12) => (Form::Xorn, 8),

@@ -228,7 +228,9 @@ impl Game {
         // A wand it did not know may be the one that grants: the game itself is asked then, or nobody.
         if fell || asked(&self.state) || guard::fishes(&before, &request, self.state.hero.place) {
             let strays = self.state.view.messages.iter().any(|m| m.contains(jump::STRAYS));
-            let new = !strays && (fell || self.state.hero.place != before.hero.place);
+            // Whoever lifts the Amulet first is granted a wish for certain, and the game itself goes on to lift it.
+            let lifts = before.invoked() && asked(&self.state);
+            let new = !strays && (fell || self.state.hero.place != before.hero.place) || lifts;
             self.state = before;
             self.strayed = true;
             self.log.truncate(played);

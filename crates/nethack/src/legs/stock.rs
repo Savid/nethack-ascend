@@ -41,6 +41,13 @@ impl State {
         let may = here.branch == Branch::Gehennom && (4..=7).contains(&here.level);
         may && self.dungeon.special("juiblex").is_none_or(|p| p == here)
     }
+
+    /// Whether the level above may be that one.
+    pub fn below_swamp(&self) -> bool {
+        let above = self.hero.place.level.saturating_sub(1);
+        let may = self.in_branch(Branch::Gehennom) && (4..=7).contains(&above);
+        may && self.dungeon.special("juiblex").is_none_or(|p| p.level == above)
+    }
 }
 
 /// What digs through a floor: a tool, and what it is used with.

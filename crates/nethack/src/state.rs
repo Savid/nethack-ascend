@@ -543,11 +543,17 @@ impl State {
                 }),
                 Said::NothingHappens | Said::Deafening => self.spent_out(),
                 // A blessed scroll gives it 4 at the least.
-                Said::Recharged => self.pack.learn(|i| {
-                    if i.kind == Kind::WAN_POLYMORPH {
-                        i.spe = i.spe.max(4);
+                Said::Recharged => {
+                    let wand = self.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).map(|i| i.id);
+                    if let Some(id) = wand {
+                        *self.found.refills.entry(id).or_default() += 1;
                     }
-                }),
+                    self.pack.learn(|i| {
+                        if Some(i.id) == wand {
+                            i.spe = i.spe.max(4);
+                        }
+                    });
+                }
                 Said::ShopClosed => self.found.closed = turn,
                 Said::HardWall => {
                     if let Some(at) = self.digs {

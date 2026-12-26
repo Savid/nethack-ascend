@@ -13,7 +13,7 @@ use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::kit::XL;
 use crate::legs::fit::enhance;
-use crate::legs::stock::dig;
+use crate::legs::stock::{self, dig};
 use crate::look;
 use crate::map::Terrain;
 use crate::map::route::Reach;
@@ -468,7 +468,9 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
 /// naming. Orcus took 97 HP from a lich in the turns that it wrote in the dust.
 pub async fn apart(c: &mut Game, i: usize) -> Result<(), Halt> {
     let n = i + 13 * usize::from(c.state.course.dice % 8);
-    if n == 0 || c.state.pressed(3) && crate::call::slip(c, n as u16).await? {
+    // Ten names to a send: more than some sends took a set of copies a minute.
+    const MOST: usize = 128;
+    if n == 0 || n <= MOST && c.state.pressed(3) && crate::call::slip(c, n as u16).await? {
         return Ok(());
     }
     shifted(c, i).await
@@ -487,6 +489,15 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
 
 /// One turn of the wheel: goes on where the level is done with and the hero up to the next, and else plays a stretch.
 async fn wheel(g: &mut Game) -> Result<(), Halt> {
+    // The Amulet asks what for, whichever way it came to the hero. Of four that took it one let two of those wishes go with an Escape.
+    if stock::asked(&g.state)
+        && g.state.invoked()
+        && let Some(wish) = g.state.next_wish()
+    {
+        g.answer(stock::ASKS, format!(r"{wish}\r")).await?;
+        tracing::info!(%wish, said = ?g.state.view.messages, "the Amulet's wish");
+        return Ok(());
+    }
     shots::learn(g).await?;
     if g.state.hero.load >= Load::Overtaxed && g.state.view.prompt.is_none() && loot::shed(g).await? {
         return Ok(());

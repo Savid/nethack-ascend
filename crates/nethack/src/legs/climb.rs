@@ -47,7 +47,7 @@ const LORDS: [Species; 5] = [
 pub fn open(s: &State, form: Option<Form>) -> bool {
     let held: Vec<Square> = s.boulders();
     let way = Way {
-        floats: matches!(form, Some(Form::Vampire | Form::Air)),
+        floats: matches!(form, Some(Form::Vampire | Form::Air | Form::Titan)),
         phases: false,
         wet: false,
         handless: form == Some(Form::Air),
@@ -188,6 +188,13 @@ fn aside(s: &State) -> bool {
     s.in_branch(Branch::Sokoban) || s.in_branch(Branch::Vlad)
 }
 
+/// Whether it needs a body too large for Juiblex before it goes up: he comes beside whoever holds the Amulet and swallows it, and what he
+/// has swallowed is dead of it in thirty turns.
+pub fn wades(s: &State) -> bool {
+    let able = s.chooses() && (s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charger().is_some());
+    able && s.below_swamp() && s.pack.relics().amulet && !s.hero.form.is_some_and(Form::huge)
+}
+
 /// The stairs up. Where two are seen, and nobody knows which are the way out, every other copy takes the others.
 fn way_up(s: &State, index: usize) -> Option<Square> {
     let mut ups = s.level()?.ups();
@@ -217,6 +224,7 @@ fn left(s: &State, to: Square) -> u32 {
 /// To the way up and up it, teleporting there where the level and the kit allow.
 async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     let (mut from, mut blown, mut changed, mut hops) = (g.state.depth(), 0, false, 0);
+    let begun = g.state.hero.turn;
     while g.state.depth() >= from || aside(&g.state) {
         // By stairs that nobody had taken.
         if aside(&g.state) {
@@ -229,6 +237,10 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             return Err(Stop::Stuck("the climb".to_owned()).into());
         }
         let up = way_up(&g.state, t.index);
+        // The hero takes its body on the stairs itself.
+        if g.copy && up == Some(g.state.hero.at) && g.state.hero.turn > begun && wades(&g.state) {
+            return Ok(());
+        }
         let left = up.map_or(100, |at| left(&g.state, at));
         t.mark(g, TOP + left + from as u32 * LEVEL).await?;
         let asked = g.state.view.prompt.is_some() || g.state.view.engulfed;

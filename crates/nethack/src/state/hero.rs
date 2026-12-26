@@ -214,6 +214,11 @@ impl Form {
         !matches!(self, Form::Worm | Form::Air | Form::Cockatrice | Form::Dragon)
     }
 
+    /// Whether it is too large to be swallowed (`mhitm.c` `engulf_target`).
+    pub fn huge(self) -> bool {
+        matches!(self, Form::Worm | Form::Titan | Form::Air | Form::Dragon)
+    }
+
     /// How the status line begins to call it, or one much like it.
     pub fn titles(self) -> &'static [&'static str] {
         match self {

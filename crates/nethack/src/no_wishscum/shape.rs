@@ -500,17 +500,30 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
             break;
         }
     }
-    let Some(best) = best else {
-        // Copies alone zapped it, and the game told them that nothing happens.
-        if empty {
-            g.state.pack.learn(|i| {
-                if i.kind == Kind::WAN_POLYMORPH {
-                    i.spe = 0;
-                }
-            });
+    let lost = best
+        .as_ref()
+        .is_some_and(|t| fills && !t.state.pack.holds(Kind::WAN_POLYMORPH));
+    // Copies alone zapped it, and the game told them that nothing happens.
+    if empty && (best.is_none() || lost) {
+        g.state.pack.learn(|i| {
+            if i.kind == Kind::WAN_POLYMORPH {
+                i.spe = 0;
+            }
+        });
+        // It fills an empty wand before it wrests the last charge and is left with dust and three scrolls.
+        let wand = g
+            .state
+            .pack
+            .find(|i| i.kind == Kind::WAN_POLYMORPH)
+            .and_then(|i| i.letter);
+        if let Some(l) = wand.filter(|_| lost) {
+            charge(g, l).await?;
+            if g.state.shifter().is_some() {
+                return Box::pin(remake(g, form)).await;
+            }
         }
-        return Ok(false);
-    };
+    }
+    let Some(best) = best else { return Ok(false) };
     g.replay(best.log).await?;
     let h = &g.state.hero;
     tracing::info!(form = ?h.form, hp = h.hp, ac = h.ac, said = ?g.state.view.messages.first(), "another body");
@@ -1306,17 +1319,24 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     }
     let Some(l) = g.state.charger() else { return Ok(()) };
     if g.copy || g.state.pack.letter(wand).is_some_and(|i| i.kind == Kind::WAN_WISHING) {
-        return read(g, l, wand).await;
+        read(g, l, wand).await?;
+        // Copies whose wand burst went up the stairs, and a hero with two more scrolls was played on as one of them.
+        let burst = g.copy && g.state.view.messages.iter().any(|m| m.contains("explodes"));
+        return if burst { Err(Stop::Hurt.into()) } else { Ok(()) };
     }
     let said = |s: &State, what: &str| s.view.messages.iter().any(|m| m.contains(what));
     let (mut cursed, mut burst) = (false, false);
     let mut judge = |t: &Tried<()>| match t.out {
         Ok(()) if t.died() => Verdict::Never,
+        // The burst of a wand of polymorph is followed by a moment as well: 33 of 61 wands that heroes charged with the Amulet were lost so.
+        Ok(()) if said(&t.state, "explodes") => {
+            burst = true;
+            Verdict::Never
+        }
         Ok(()) if said(&t.state, "for a moment") => Verdict::Take,
         Ok(()) if said(&t.state, " glows briefly") => Verdict::Worth(1),
         _ => {
             cursed |= said(&t.state, "vibrates briefly") || said(&t.state, "othing happens");
-            burst |= said(&t.state, "explodes");
             Verdict::Never
         }
     };
@@ -1350,7 +1370,14 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     }
     g.replay(best.log).await?;
     let full = said(&g.state, "for a moment");
-    if let Some(id) = g.state.pack.letter(wand).map(|i| i.id) {
+    // Its wand of polymorph is counted as the game tells of it, whoever read the scroll.
+    let other = g
+        .state
+        .pack
+        .letter(wand)
+        .filter(|i| i.kind != Kind::WAN_POLYMORPH)
+        .map(|i| i.id);
+    if let Some(id) = other {
         *g.state.found.refills.entry(id).or_default() += 1;
     }
     g.state.pack.learn(|i| {
