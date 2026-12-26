@@ -343,6 +343,33 @@ pub async fn settle(g: &mut Game, nest: Square) -> Result<bool, Halt> {
     .await
 }
 
+/// Goes to a square of the level past whoever stands about it, by copies that fight only who bars the way.
+pub async fn hurry(g: &mut Game, to: Square) -> Result<bool, Halt> {
+    scout(g, 2 * COPIES, "the stairs down", move |g, t| {
+        Box::pin(async move {
+            let (place, mut blown) = (g.state.hero.place, 0);
+            while g.state.hero.at != to {
+                if g.state.hero.place != place {
+                    return Err(Stop::Alone.into());
+                }
+                let cross = Way {
+                    secrets: true,
+                    ..g.state.way(&[])
+                };
+                let reach = g.state.level().map(|l| Reach::new(l, g.state.hero.at, &cross));
+                let left = reach.and_then(|r| r.cost(to));
+                t.mark(g, left.unwrap_or(500)).await?;
+                if care(g, LOW).await? || t.index % 4 > 1 && flee::scare(g, &mut blown).await? {
+                    continue;
+                }
+                advance(g, to, cross, t.idle).await?;
+            }
+            Ok(())
+        })
+    })
+    .await
+}
+
 /// Another xorn's body for one that is nearly worn through, or is gone: each zap is as many HP as it had at first.
 async fn mended(g: &mut Game, i: usize) -> Result<bool, Halt> {
     let s = &g.state;
