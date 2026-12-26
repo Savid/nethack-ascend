@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use super::{Been, brawl, castle, delve, flee, jump, loot, past, quest, scribe, shape, shots, trek, wand};
 use crate::copies::{Tried, Verdict};
-use crate::data::role::Race;
+use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::dice;
 use crate::geom::{Branch, Place, Square};
@@ -203,11 +203,15 @@ impl State {
     /// Whether it is up to the way past Medusa.
     fn bound(&self) -> bool {
         const READY: u8 = 10;
+        // These strike too weakly for the minotaurs and soldiers there: they took four minutes from the Castle to its wand, where the
+        // others took one, and half as long once they were grown.
+        let weak = matches!(self.hero.role, Role::Rogue | Role::Priest) && !self.reached.contains(&Goal::Xl);
+        let ready = if weak { XL } else { READY };
         // There is little to eat from here on, so it goes fed, or with a meal.
         let fed = !self.waits() || self.provided();
         // Nothing but a hole leads off the isle it comes to there.
         let holes = !self.waits() || self.bores();
-        self.hero.xl >= READY && fed && holes
+        self.hero.xl >= ready && fed && holes
     }
 
     /// Whether it has the Castle behind it and grows till the Quest takes it, on the portal's level or below. A Ranger that had jumped up
