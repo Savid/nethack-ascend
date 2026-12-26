@@ -12,8 +12,8 @@ to the Castle, on through hell below it, and all the way back up.
 **The first hero has ascended, but not in a whole game.** Several versions played a dwarf Valkyrie on from save to save, over many hours. No version has
 won a game from its first turn to its last yet.
 
-**Two heroes of version 28 and one of version 29 have done the ritual in whole games,** the first in under four minutes. After it come
-the Amulet of Yendor, one floor further down, and the long way back up. One of version 28 was cut off for lack of memory, and the other two still play."""
+**Three heroes of version 28 and one of version 29 have done the ritual in whole games,** the first in under four minutes. After it come
+the Amulet of Yendor, one floor further down, and the long way back up. Two of version 28 were cut off for lack of memory, and the other two still play."""
 # From the first to the last, which is the win. At most 16 letters each.
 points = ["hero level 10", "hero level 14", "20 floors down", "past Medusa", "at the Castle", "wand of wishing", "the Bell", "the Valley", "the Candelabrum", "the Book", "the Amulet", "won"]
 notes = """
@@ -298,8 +298,8 @@ playing = true
 name = "f2c8f3a"
 date = 2026-12-26
 changed = """A hero without the ritual's candles goes back to Vlad's Tower for them, and copies tell which relic is cursed, so that the hero can free it."""
-heroes = 11
-reached = [11, 9, 11, 10, 10, 8, 8, 6, 2, 2, 0, 0]
+heroes = 15
+reached = [15, 12, 15, 13, 13, 11, 11, 9, 5, 3, 0, 0]
 playing = true
 
 [[version]]
