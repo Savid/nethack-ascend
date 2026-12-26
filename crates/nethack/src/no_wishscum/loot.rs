@@ -852,9 +852,11 @@ pub async fn try_out(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     let blind = s.hero.is(Conditions::BLIND);
     // That is its way up to the Bell, and no way out of a fight.
     let jump = s.jumper().filter(|_| s.strands() || s.in_gehennom());
+    // Nor are those that it made for its leaps: a Rogue gave five charges for them in the Valley, and read all three in the next fight.
+    let leaps = s.in_gehennom() && !s.invoked();
     let fits = |i: &&Item| {
         let class = i.kind.class();
-        let new = i.kind.is_unknown() || losing && i.kind == Kind::SCR_TELEPORTATION && i.letter != jump;
+        let new = i.kind.is_unknown() || losing && !leaps && i.kind == Kind::SCR_TELEPORTATION && i.letter != jump;
         new && (class == Class::Potion || class == Class::Scroll && !blind)
     };
     let all: Vec<&Item> = s.pack.items.iter().filter(fits).collect();
