@@ -3,7 +3,7 @@
 
 use super::{ink, jump, loot, shape};
 use crate::data::Kind;
-use crate::moves::{mend, steady};
+use crate::moves::{mend, pick_up, steady};
 use crate::play::{Game, Halt, Stop};
 use crate::text::{Conditions, Hunger};
 
@@ -39,6 +39,15 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
     tracing::info!(said = ?g.state.view.messages, asked = ?g.state.view.prompt, "a zap of the wand");
     let had = g.state.hero.wishes;
     steady(g).await?;
+    // A full pack drops what is granted. A Barbarian left the five scrolls that take him back up to the Quest on the floor so.
+    let lines = g.state.view.messages.iter().flat_map(|m| m.split("  "));
+    let fell = lines
+        .filter(|m| m.ends_with("to the floor!"))
+        .find_map(|m| m.strip_prefix("The ")?.split_once(" drop"));
+    if let Some(name) = fell.map(|(name, _)| name.to_owned()) {
+        pick_up(g, &[&name]).await?;
+        tracing::info!(%name, said = ?g.state.view.messages, "took up what was granted");
+    }
     // What it was granted is a moment to come back to.
     if g.state.hero.wishes > had {
         return Err(Stop::Alone.into());
