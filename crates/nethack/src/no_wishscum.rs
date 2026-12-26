@@ -113,6 +113,9 @@ pub struct Notes {
     /// The chests of Vlad's floor it has been to.
     #[serde(default)]
     pub niches: Vec<Square>,
+    /// How often it came back there for candles.
+    #[serde(default)]
+    pub refetched: u8,
     /// How many rings it held when no copy could make the one it wants of them.
     #[serde(default)]
     pub forged: usize,
@@ -424,6 +427,8 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) < 5 && !s.charges() => CHARGES,
         _ if s.invoked() && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) && !s.writes(Kind::SCR_MAGIC_MAPPING) => MAPS,
         _ if s.invoked() => CHARGES,
+        // Without them there is no ritual, and they are all the way back up in Vlad's Tower.
+        _ if s.pack.relics().candelabrum && !s.candled() => CANDLES,
         // A zap at its old and blank scrolls makes the charges, for one wish more.
         _ if !s.found.charged && !last && !s.charges() => match () {
             _ if s.pile() > 2 && s.shifter().is_none() => SHIFTER,

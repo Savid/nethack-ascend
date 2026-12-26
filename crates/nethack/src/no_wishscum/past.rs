@@ -125,7 +125,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         _ if past && g.state.in_branch(Branch::Doom) && !g.state.pack.relics().amulet && g.state.errand().is_none() => {
             castle::fall(g).await
         }
-        _ if past && g.state.pack.relics().candelabrum && g.state.wants_candles() => tower::candles(g).await,
+        _ if past && g.state.wants_candles() => tower::candles(g).await,
         // Down there each leg tries its own ways in copies.
         _ if past => match call::next(&g.state, None) {
             Decision::Play(m) => {

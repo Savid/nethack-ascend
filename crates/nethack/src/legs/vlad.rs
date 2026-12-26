@@ -162,7 +162,7 @@ impl State {
 }
 
 /// Goes to a level of his tower or of Gehennom.
-async fn travel(g: &mut Game, to: Place) -> Result<(), Halt> {
+pub async fn travel(g: &mut Game, to: Place) -> Result<(), Halt> {
     let no_way = || Stop::NoWay("Vlad's Tower".to_owned());
     let (below, _) = g.state.dungeon.way_into(Branch::Vlad).ok_or_else(no_way)?;
     while !g.state.on_level(to) {

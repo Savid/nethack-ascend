@@ -244,6 +244,10 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     );
     // A wish is had once. A Ranger and a Caveman among the Castle's soldiers wished 58 times and died, each time from before the wish.
     let granted = after.ruleset.finds_gear && after.hero.wishes > after.course.wishes;
+    // Each stack of the ritual's candles is as much to come back to as a wish.
+    let candles = |s: &State| s.pack.sum(crate::state::Item::candle);
+    let granted =
+        granted || after.ruleset.finds_gear && after.in_branch(Branch::Vlad) && candles(after) > candles(before);
     let arrived = after.hero.place != before.hero.place;
     let since = now.saturating_sub(after.course.offered);
     // Where the other seats would begin if its hero is given up is no place it stood still at.
