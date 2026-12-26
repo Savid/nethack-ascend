@@ -34,7 +34,7 @@ Copies and wishes as in any%, but the hero never strikes a blow with a weapon, n
 
 ## No wishscum
 
-Copies are allowed, but not for fishing for wishes: the hero has to live off what the dungeon holds. From version 34 on, copies may help with what pays out once in a game, like the last wish of the Castle's wand, and never with what can be tried again and again for more. They may also wait for a teleport on a level the hero already knows, as that only moves it. The way to win leads down past Medusa to the Castle, on through hell below it, and all the way back up.
+Copies are allowed, but not for fishing for wishes: the hero has to live off what the dungeon holds. From version 34 on, copies may help with what pays out once in a game, like the last wish of the Castle's wand, and never with what can be tried again and again for more. On the way up with the Amulet, a hero may turn into a tengu, which teleports by itself now and then. Copies may wait for that too, on levels the hero already knows, as it only moves the hero. The way to win leads down past Medusa to the Castle, on through hell below it, and all the way back up.
 
 **The first hero has ascended, but not in a whole game.** Several versions played a dwarf Valkyrie on from save to save, over many hours. No version has
 won a game from its first turn to its last yet.
