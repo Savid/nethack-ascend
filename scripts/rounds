@@ -264,7 +264,7 @@ def reached(versions, told):
     title, says = 'The first heroes are off', []
     if done:
         title = f'{done[-1]["reached"][at]} of {done[-1]["heroes"]} {chart["title"]}'
-        wins = any(one['reached'][-1] for one in versions if 'heroes' in one)
+        wins = won_yet(told)
         says = [f'One square is one hero. {chart["says"]}{"" if wins else " No whole game is won yet."}']
         notes.insert(0, 'Versions with few squares had few games, so their numbers jump about by luck.')
     more = ('\n## The versions\n\n' + table(['', 'Version', 'What was changed', 'What stopped most heroes'],
