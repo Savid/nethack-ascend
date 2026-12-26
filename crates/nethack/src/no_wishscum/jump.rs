@@ -160,14 +160,16 @@ impl State {
         self.carries_free() * 3 / 2
     }
 
+    /// What the status line says of an ability.
+    pub fn ability(&self, name: &str) -> Option<u32> {
+        let (_, rest) = self.view.text.split_once(name)?;
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse().ok()
+    }
+
     /// What a tengu carries at no cost.
     fn carries_free(&self) -> u32 {
-        let ability = |name: &str| {
-            let (_, rest) = self.view.text.split_once(name)?;
-            let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-            digits.parse::<u32>().ok()
-        };
-        let whole = 25 * (ability("St:").unwrap_or(16).min(18) + ability("Co:").unwrap_or(14)) + 50;
+        let whole = 25 * (self.ability("St:").unwrap_or(16).min(18) + self.ability("Co:").unwrap_or(14)) + 50;
         whole.min(1000) * 300 / 1450
     }
 

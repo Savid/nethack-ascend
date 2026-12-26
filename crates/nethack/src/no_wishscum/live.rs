@@ -87,6 +87,16 @@ impl State {
         self.level().map_or(0, |l| l.known().count() as i64)
     }
 
+    /// What a mind flayer ate of its Intelligence, which no later save gives back. At 3 the next bite kills (`uhitm.c` `mhitm_ad_drin`): that
+    /// ended one line of play in 64, and a Monk lost some sixty in Vlad's Tower to it.
+    pub fn dulled(&self, from: &State) -> i64 {
+        const LEAST: u32 = 3;
+        let (Some(had), Some(left)) = (from.ability("In:"), self.ability("In:")) else {
+            return 0;
+        };
+        1200 * i64::from(had.saturating_sub(left)) / i64::from(left.max(LEAST) - LEAST + 1)
+    }
+
     /// What it cost to have a god turn away: none hears the hero again, and it starves.
     pub fn wronged(&self, from: &State) -> i64 {
         let angry = self.hero.favor.angry && !from.hero.favor.angry;
@@ -127,6 +137,7 @@ impl State {
             // What it had not tried, as a scroll that takes it off the level, may cost it all the way there.
             - if from.in_gehennom() && !self.in_gehennom() { 5000 } else { 0 }
             - self.wronged(from)
+            - self.dulled(from)
             - 1500 * i64::from(h.lycanthrope && !from.hero.lycanthrope)
             - (h.turn - from.hero.turn) / 10
     }

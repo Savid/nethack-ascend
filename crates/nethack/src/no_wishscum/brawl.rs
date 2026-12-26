@@ -76,6 +76,7 @@ impl State {
             - self.risk()
             + if self.shut_out() { 100 } else { 0 }
             - self.wronged(from)
+            - self.dulled(from)
             - if hp < 250 { 400 } else { 0 }
             - if ill { 200 } else { 0 }
             - if sick { 1500 } else { 0 }
