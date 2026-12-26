@@ -235,12 +235,11 @@ impl State {
     /// teleportation that is not cursed. Those made in the Valley, for a leap down Gehennom, cost six charges and brought nobody further.
     fn provides(&self) -> Option<(Is, Kind)> {
         const RICH: u32 = 3;
+        // Of 32 heroes with the Book and no leap in hand two did the ritual, and of 53 with one 25.
+        const TRIES: u8 = 2 * VAIN;
         let relics = self.pack.relics();
         let due = relics.candelabrum && !relics.book && !self.invoked();
         let able = self.pack.charges(Kind::WAN_POLYMORPH) >= RICH || self.shifter().is_some() && self.fills() > 1;
-        if !due || !able || self.found.brewed >= VAIN {
-            return None;
-        }
         let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
         let plain = self.pack.count(Kind::SCR_TELEPORTATION) - cursed;
         // The Orb of Fate leaps for no scroll, tired or not.
@@ -250,10 +249,13 @@ impl State {
             1u32.saturating_sub(cursed)
         };
         let leaps = self.leaps_held() > 0;
+        if !due || !able || self.found.brewed >= if leaps { VAIN } else { TRIES } {
+            return None;
+        }
         // One that charges is paper to a zap as well, for the leap alone.
         let paper: Is = match () {
             () if self.pile() > 0 => Item::sound,
-            () if self.fills() >= RICH && !leaps => Item::charges,
+            () if !leaps && self.fills() + plain.min(1) > 1 => Item::charges,
             () => return None,
         };
         let kind = match () {
