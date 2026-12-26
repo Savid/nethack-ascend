@@ -300,7 +300,9 @@ impl<'a> Record<'a> {
         }
         Worth {
             vain: Reverse(self.vain(id)),
-            worn: Reverse(p.bare_of_all() && self.failed.get(&id).is_some_and(|n| *n > 0) || self.tired(p)),
+            worn: Reverse(
+                (p.bare_of_all() || p.poor()) && self.failed.get(&id).is_some_and(|n| *n > 0) || self.tired(p),
+            ),
             keeps: p.pack.relics().of(due),
             restocks: Reverse(p.restocks()),
             fit: p.fit(),
@@ -601,9 +603,18 @@ impl State {
         self.swore(Conduct::Nudist) && self.reached.contains(&Goal::Bell) && left < LEAST
     }
 
-    /// Whether she has all she wished for, and nothing behind her yet: the moment before the Quest. She has the Amulet some 6 s after it.
+    /// Whether a hero has lost nearly all potions of full healing on the way to the Amulet. A Rogue whose bag was gone and a Priest who had
+    /// 16 of them one goal before and then none each began some 20 times from such a point, for more than a minute, with a whole one a goal
+    /// or two behind it. Of 398 lines that began again on that way 388 did so with two at the most, and no other point had fewer than six.
+    fn poor(&self) -> bool {
+        const FEW: u32 = 4;
+        let on_its_way = self.reached.contains(&Goal::Bell) && !self.pack.relics().amulet;
+        on_its_way && self.pack.count(Kind::POT_FULL_HEALING) < FEW
+    }
+
+    /// Whether a hero has all it wished for, and nothing behind it yet: the moment before the Quest. It has the Amulet some 6 s after it.
     pub(super) fn begins_whole(&self) -> bool {
-        self.swore(Conduct::Nudist) && self.reached.contains(&Goal::Gear) && !self.reached.contains(&Goal::Bell)
+        !self.ruleset.finds_gear && self.reached.contains(&Goal::Gear) && !self.reached.contains(&Goal::Bell)
     }
 
     /// The relics the line has had and still needs. The invocation spends its three.
