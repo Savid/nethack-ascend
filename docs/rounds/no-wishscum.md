@@ -9,7 +9,7 @@ Copies are allowed, but not for fishing for wishes: the hero has to live off wha
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
-<img src="charts/no-wishscum-light.svg" width="100%" alt="25 of 30 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 25 of 30.">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="23 of 25 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 23 of 25.">
 </picture>
 
 ## The versions
@@ -41,8 +41,9 @@ Copies are allowed, but not for fishing for wishes: the hero has to live off wha
 | 23 | [2f064f4](https://github.com/Savid/nethack-ascend/commit/2f064f4) | Blank and old scrolls become scrolls of charging right after the Castle, and copies read a scroll of genocide before the hero does. | Nine of 16 never came to the Valley. |
 | 24 | [d46bf20](https://github.com/Savid/nethack-ascend/commit/d46bf20) | A line that stands 20 floors down without an instrument goes back at once. Heroes pay Asmodeus what he asks. | It had only ten games, as the next version came soon. |
 | 25 | [a7f222d](https://github.com/Savid/nethack-ascend/commit/a7f222d) | Heroes keep a save on each plane they come to, and five standstills in the Quest are gone. | It had only nine games, as the next version came soon. |
-| 26 | [41da165](https://github.com/Savid/nethack-ascend/commit/41da165) | A hero in the Valley leaps straight to the levels that may have Vlad's Tower. | Of 18 heroes in the Valley 9 got the Candelabrum in time. |
-| 27 | [bfbf6ca](https://github.com/Savid/nethack-ascend/commit/bfbf6ca) | Vlad's Tower and the Wizard cost fewer charges, and heroes cross the Plane of Water by leaps from bubble to bubble. | playing now |
+| 26 | [41da165](https://github.com/Savid/nethack-ascend/commit/41da165) | A hero in the Valley leaps straight to the levels that may have Vlad's Tower. | Of 20 heroes in the Valley 10 got the Candelabrum in time. |
+| 27 | [bfbf6ca](https://github.com/Savid/nethack-ascend/commit/bfbf6ca) | Vlad's Tower and the Wizard cost fewer charges, and heroes cross the Plane of Water by leaps from bubble to bubble. | Of 16 heroes in the Valley 10 got the Candelabrum in time, and 3 the Book. |
+| 28 | [5aaccba](https://github.com/Savid/nethack-ascend/commit/5aaccba) | A hero with the Castle's wand fights soldiers there in a lich's body, and keeps each wish it was granted. | playing now |
 
 ## How far they got
 
@@ -74,7 +75,8 @@ How many heroes got to each place, from the first to the last.
 | 23 | 16 | 16 | 12 | 15 | 14 | 13 | 12 | 10 | 7 | 2 | 0 |
 | 24 | 10 | 10 | 10 | 10 | 10 | 10 | 9 | 9 | 8 | 3 | 0 |
 | 25 | 9 | 9 | 7 | 9 | 9 | 9 | 7 | 7 | 7 | 2 | 0 |
-| 26 | 30 | 30 | 27 | 30 | 26 | 25 | 23 | 21 | 18 | 9 | 0 |
+| 26 | 34 | 34 | 31 | 34 | 30 | 29 | 27 | 23 | 20 | 10 | 0 |
+| 27 | 25 | 24 | 21 | 24 | 23 | 23 | 22 | 18 | 16 | 10 | 0 |
 
 ## Practice on the later parts
 
@@ -100,5 +102,9 @@ less counted as getting further, so some of their games ended sooner. The next v
 armor: the middle armor class at the furthest point went from 7 to 0, and lower is better. Hunger still ended lives in most games.
 
 In practice, from starts set up by hand, a Samurai, a Valkyrie or a Barbarian brought the Bell back in 9 of 14 tries with [5b1402b](https://github.com/Savid/nethack-ascend/commit/5b1402b), and the ten other classes in 17 of 30, with a wand of polymorph in the pack. One Valkyrie who has a horn got from the ritual to the Amulet in 4 of 8 tries with [699a4b5](https://github.com/Savid/nethack-ascend/commit/699a4b5).
+
+**The first hero ascended on 26 December 2026, but not in one sitting.** A dwarf Valkyrie began a random game with [5489cba](https://github.com/Savid/nethack-ascend/commit/5489cba), which brought her to the
+Book of the Dead. Later versions played her on, from save to save, and she offered the Amulet on turn 19,936. No single version has won a whole game
+yet, so the chart still shows none won.
 
 Tried and dropped: asking for more health and better armor before each depth. Heroes only fell behind, as they grow by what they meet.

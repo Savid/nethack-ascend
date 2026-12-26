@@ -26,6 +26,10 @@ armor: the middle armor class at the furthest point went from 7 to 0, and lower 
 In practice, from starts set up by hand, a Samurai, a Valkyrie or a Barbarian brought the Bell back in 9 of 14 tries with 5b1402b, and the ten other \
 classes in 17 of 30, with a wand of polymorph in the pack. One Valkyrie who has a horn got from the ritual to the Amulet in 4 of 8 tries with 699a4b5.
 
+**The first hero ascended on 26 December 2026, but not in one sitting.** A dwarf Valkyrie began a random game with 5489cba, which brought her to the
+Book of the Dead. Later versions played her on, from save to save, and she offered the Amulet on turn 19,936. No single version has won a whole game
+yet, so the chart still shows none won.
+
 Tried and dropped: asking for more health and better armor before each depth. Heroes only fell behind, as they grow by what they meet.
 """
 
@@ -260,14 +264,22 @@ stopped = "It had only nine games, as the next version came soon."
 name = "41da165"
 date = 2026-12-25
 changed = """A hero in the Valley leaps straight to the levels that may have Vlad's Tower."""
-heroes = 30
-reached = [30, 27, 30, 26, 25, 23, 21, 18, 9, 0]
-stopped = "Of 18 heroes in the Valley 9 got the Candelabrum in time."
+heroes = 34
+reached = [34, 31, 34, 30, 29, 27, 23, 20, 10, 0]
+stopped = "Of 20 heroes in the Valley 10 got the Candelabrum in time."
 
 [[version]]
 name = "bfbf6ca"
 date = 2026-12-25
 changed = """Vlad's Tower and the Wizard cost fewer charges, and heroes cross the Plane of Water by leaps from bubble to bubble."""
+stopped = "Of 16 heroes in the Valley 10 got the Candelabrum in time, and 3 the Book."
+heroes = 25
+reached = [24, 21, 24, 23, 23, 22, 18, 16, 10, 0]
+
+[[version]]
+name = "5aaccba"
+date = 2026-12-26
+changed = """A hero with the Castle's wand fights soldiers there in a lich's body, and keeps each wish it was granted."""
 playing = true
 
 [[stretch]]
