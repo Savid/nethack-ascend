@@ -31,6 +31,9 @@ const VAIN: u8 = 3;
 const SETS: usize = 8;
 const COPIES: usize = 64;
 
+/// Which scrolls or potions it lays down for a zap.
+type Is = fn(&Item) -> bool;
+
 impl Item {
     fn water(&self) -> bool {
         self.kind == Kind::POT_WATER && self.bless == Bless::Uncursed && !self.name.contains("unpaid")
@@ -116,12 +119,11 @@ impl State {
     }
 
     /// What it gives for a scroll that it needs one of, and how many: old and blank ones, or one of so `many` that charge, which are paper
-    /// to a zap as well.
-    fn sheets(&self, many: u32) -> Option<(fn(&Item) -> bool, u32)> {
+    /// to a zap as well. Else it takes one of the reserve down to the `last`.
+    fn sheets(&self, many: u32, last: u32) -> Option<(Is, u32)> {
         match self.pile().saturating_sub(self.reserve()) {
             0 if self.fills() >= many => Some((Item::charges, 1)),
-            // One relic takes one sheet, and the minotaurs end more heroes than two cursed ones do.
-            0 if self.pile() > 1 => Some((Item::sound, 1)),
+            0 if self.pile() > last => Some((Item::sound, 1)),
             0 => None,
             n => Some((Item::sound, n.min(LEAST))),
         }
@@ -368,7 +370,7 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let raging = !s.hero.genocided.contains(&Species::MINOTAUR) && !s.pack.holds(Kind::SCR_GENOCIDE);
     let rich = s.pack.charges(Kind::WAN_POLYMORPH) > 1 && s.fills() > 0 && !s.pressed(1);
     if let Some((paper, n)) = s
-        .sheets(3)
+        .sheets(3, 1)
         .filter(|_| raging && rich && (s.found.charted < VAIN || elsewhere))
     {
         return change(g, paper, n, Kind::SCR_GENOCIDE).await;
@@ -394,21 +396,26 @@ pub async fn chart(g: &mut Game) -> Result<bool, Halt> {
     let deep = s.in_branch(Branch::Gehennom) && s.hero.place.level > SWAMP && !s.pack.relics().candelabrum;
     let untried = s.found.charted < VAIN || s.found.laid != Some(s.hero.place);
     let able = s.pack.charges(Kind::WAN_POLYMORPH) > 1 && s.brews() && untried;
-    let Some((paper, n)) = s.sheets(2).filter(|_| !g.copy && deep && able) else {
+    if g.copy || !deep || !able {
         return Ok(false);
-    };
+    }
     let lacks = |k: Kind| !s.pack.holds(k) && !s.writes(k);
     let raging = !s.hero.genocided.contains(&Species::MINOTAUR);
-    match () {
-        _ if lacks(Kind::SCR_MAGIC_MAPPING) => change(g, paper, n, Kind::SCR_MAGIC_MAPPING).await,
+    let (to, sheets) = match () {
+        // There is no Book without the Candelabrum, so the last sheet goes for that.
+        () if lacks(Kind::SCR_MAGIC_MAPPING) => (Kind::SCR_MAGIC_MAPPING, s.sheets(2, 0)),
         // They end more lines there than all else.
-        _ if raging && lacks(Kind::SCR_GENOCIDE) => change(g, paper, n, Kind::SCR_GENOCIDE).await,
-        _ => Ok(false),
+        () if raging && lacks(Kind::SCR_GENOCIDE) => (Kind::SCR_GENOCIDE, s.sheets(3, 1)),
+        () => return Ok(false),
+    };
+    match sheets {
+        Some((paper, n)) => change(g, paper, n, to).await,
+        None => Ok(false),
     }
 }
 
 /// Lays so many of what `is` at its feet and changes them.
-async fn change(g: &mut Game, is: fn(&Item) -> bool, mut n: u32, to: Kind) -> Result<bool, Halt> {
+async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt> {
     let s = &g.state;
     let at = s.hero.at;
     let free = |q: Square| {
