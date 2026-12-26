@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, delve, flee, jump, loot, past, quest, scribe, shape, shots, wand};
+use super::{Been, brawl, castle, delve, flee, jump, loot, past, quest, scribe, shape, shots, trek, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Race;
 use crate::data::{Class, Kind, Slot, Species};
@@ -552,6 +552,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         return quest::on(g).await;
     }
     if past::dive(g).await?
+        || trek::outrun(g).await?
         || shape::shift(g).await?
         || past::plunge(g).await?
         || past::climb(g).await?

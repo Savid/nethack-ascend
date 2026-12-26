@@ -187,7 +187,10 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     }
     // Rock is the safest way through the Valley, whose walls no tool opens.
     let valley = s.dungeon.special("valley") == Some(s.hero.place) && !s.hero.is(ILL);
-    if valley && s.chooses() && turn(g, Form::Xorn).await? {
+    // An arch-lich that is whole walks through it, and has most of its HP left below: fourteen of them spent 12 charges to two levels down, where
+    // they had spent 23 as xorns, and 15 lines, not 25.
+    let whole = matches!(s.hero.form, Some(Form::Lich | Form::Vampire)) && !s.hero.below(40);
+    if valley && !whole && s.chooses() && turn(g, Form::Xorn).await? {
         return Ok(true);
     }
     let s = &g.state;

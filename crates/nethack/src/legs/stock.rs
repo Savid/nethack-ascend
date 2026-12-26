@@ -48,6 +48,13 @@ impl State {
         let may = self.in_branch(Branch::Gehennom) && (4..=7).contains(&above);
         may && self.dungeon.special("juiblex").is_none_or(|p| p.level == above)
     }
+
+    /// Whether it stands on what looks like his: of the other mazes only those of ice have water.
+    pub fn swamped(&self) -> bool {
+        let has = |l: &Level, t| l.squares(t).next().is_some();
+        let water = |l: &Level| has(l, Terrain::Water) && !has(l, Terrain::Ice);
+        self.may_be_swamp() && self.level().is_some_and(water)
+    }
 }
 
 /// What digs through a floor: a tool, and what it is used with.
@@ -64,7 +71,11 @@ fn digger(s: &State) -> Option<String> {
     let isle = s.ruleset.finds_gear && s.level().is_some_and(|l| l.isles());
     // Down in Gehennom a pick takes 20 turns or so for each floor, and what comes in them wears a body out.
     let mauls = s.ruleset.finds_gear && s.in_gehennom();
-    if thieves || isle || mauls {
+    // The last charge is for Juiblex's level, where who stays 20 turns falls ill, and a cure takes two charges of the other wand.
+    let at = s.hero.place;
+    let ahead = at.level < 8 && !s.swamped();
+    let kept = ahead && at.branch == Branch::Gehennom && s.pack.charges(Kind::WAN_DIGGING) == 1 && !s.pressed(2);
+    if thieves || isle || mauls && !(kept && pick.is_some()) {
         wand.or(pick)
     } else {
         pick.or(wand)

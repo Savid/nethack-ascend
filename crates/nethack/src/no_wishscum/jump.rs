@@ -304,9 +304,30 @@ pub async fn down(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.place != from)
 }
 
+/// Makes a tengu of a copy that can read as one: with a pack that is light enough. Says whether it is.
+async fn flit(c: &mut Game) -> Result<bool, Halt> {
+    if c.state.hero.form != Some(Form::Tengu) {
+        let most = c.state.reads_under();
+        // What cures it first makes something else of it.
+        let turned = loot::slim(c, most).await? && shape::turn(c, Form::Tengu).await?;
+        if !turned || c.state.hero.form != Some(Form::Tengu) {
+            return Ok(false);
+        }
+    }
+    // A bag that nobody looked into weighs more than it seems, and the load it shows is what counts.
+    while c.state.hero.load >= Load::Overtaxed {
+        let had = c.state.pack.weight();
+        if had == 0 || !loot::slim(c, had - 1).await? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Goes straight to a level of the dungeon it is in, by its depth: a tengu says where a level teleport takes it, and is heard one time in
 /// five while it is confused (`teleport.c` `level_tele`). It takes a charge for the body, and a scroll of teleportation that is cursed or
-/// one of confuse monster beside it, which it writes if it lacks them. Says whether it went.
+/// one of confuse monster beside it, which it writes if it lacks them. Copies do all of that first: of 44 heroes that changed before a copy had
+/// read, 6 leapt, and the rest had lost the charge, and most of them their lives in a body of 25 HP. Says whether it went.
 pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     if !g.state.leaps(depth) {
         return Ok(false);
@@ -318,34 +339,14 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
             return Ok(false);
         }
     }
-    let tengu = |s: &State| s.hero.form == Some(Form::Tengu);
-    if !tengu(&g.state) {
-        let most = g.state.reads_under();
-        if !loot::slim(g, most).await? {
-            g.state.found.heavy = Some(g.state.pack.weight());
-            tracing::info!(most, weight = g.state.pack.weight(), "too much for a tengu");
-            return Ok(false);
-        }
-        // What cures it first makes something else of it.
-        let turned = shape::turn(g, Form::Tengu).await?;
-        if !turned || !tengu(&g.state) {
-            return Ok(turned);
-        }
-    }
-    // A bag that nobody looked into weighs more than it seems, and the load it shows is what counts.
-    while g.state.hero.load >= Load::Overtaxed {
-        let had = g.state.pack.weight();
-        if had == 0 || !loot::slim(g, had - 1).await? {
-            g.state.found.heavy = Some(had);
-            tracing::info!(had, load = ?g.state.hero.load, "too much for a tengu still");
-            return Ok(false);
-        }
-    }
     let (from, below) = (g.state.depth(), g.state.in_gehennom());
     let set = g.copies(COPIES, "a leap", move |i, c| {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
+            if !flit(c).await? {
+                return Ok((false, None));
+            }
             for _ in 0..3 {
                 if c.state.obeyed().is_none() && c.state.pair().is_none() && c.state.forgets() {
                     c.keys(r"Za\e").await?;
@@ -372,18 +373,22 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         })
     });
     let strays = |s: &State| s.view.messages.iter().any(|m| m.contains(STRAYS));
-    let mut last = String::new();
+    let (mut last, mut light) = (String::new(), false);
     let judge = |t: &Tried<(bool, Option<Step>)>| match t.out {
         Ok((true, Some(_))) => Verdict::Take,
         Ok((true, None)) if t.state.depth() != from && !strays(&t.state) => Verdict::Take,
         _ => {
+            light |= t.state.hero.form == Some(Form::Tengu) && t.state.hero.load < Load::Overtaxed;
             last = format!("{:?} {:?} {:?}", t.out, t.state.view.answered, t.state.view.messages);
             Verdict::Never
         }
     };
     let Some(best) = set.best(judge).await else {
-        let h = &g.state.hero;
-        tracing::info!(depth, last, load = ?h.load, weight = g.state.pack.weight(), most = g.state.reads_under(), view = %g.state.view.text, "no copy leapt");
+        let weight = g.state.pack.weight();
+        if !light {
+            g.state.found.heavy = Some(weight);
+        }
+        tracing::info!(depth, last, light, weight, most = g.state.reads_under(), text = %g.state.progress().summary, "no copy leapt");
         return Ok(false);
     };
     let mut log = best.log;
