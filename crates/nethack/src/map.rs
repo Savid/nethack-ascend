@@ -227,6 +227,14 @@ impl Dungeon {
         self.look(place, |level| level.stairs.sort_by_key(|s| s.at != at));
     }
 
+    /// Takes in where another line stood on the vibrating square of the very level it is on.
+    pub fn vibrates_at(&mut self, place: Place, trap: Trap) {
+        self.look(place, |level| {
+            level.heard.push(trap);
+            level.shows([]);
+        });
+    }
+
     /// Forgets on which level a branch begins, but for what the stairs there themselves tell.
     pub fn unlearn(&mut self, branch: Branch) {
         for m in &mut self.met {
