@@ -244,6 +244,16 @@ fn a_race_that_gets_nowhere_is_over_soon() {
     }
 }
 
+/// A hero may begin beside what kills her. One that got away in none of her first lines still may.
+#[test]
+fn a_race_that_begins_badly_is_played_on() {
+    let fake = Fake::new(0, 0);
+    fake.plan(&["restore"; 22], &[Keeps::Well; 200]);
+    let by = race(&fake, CONFIG, Duration::from_secs(60));
+    assert!(!by.starts_with("it gets nowhere"), "{by}");
+    check(&fake).unwrap();
+}
+
 /// The system may end the copies that all others are made of. Nothing is waited for then that cannot come.
 #[test]
 fn a_race_with_nothing_left_to_play_is_over_at_once() {
