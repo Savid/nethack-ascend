@@ -278,8 +278,12 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     let due = goal.is_some() || granted || plane || !stood && !beset && (arrived && since >= hurried || again);
     // A foe near makes a point no worse: it did as well as others in 14 races. A relic is kept in any
     // state but one past saving.
+    // Hurt as it comes off the high priest's altar or up a level, it is still so much further than it was: of ten heroes that took the Amulet
+    // five were dead before one of those moments was fit, and began again before the Sanctum.
+    let climbs = after.ruleset.finds_gear && after.pack.relics().amulet && !after.in_branch(Branch::Planes);
+    let gained = climbs && (goal.is_some() || arrived && after.depth() < before.depth() && !after.pressed(1));
     if !(due && passed)
-        || !(after.fit() || relic && after.dying().is_none() || granted && after.past_saving().is_none())
+        || !(after.fit() || relic && after.dying().is_none() || (granted || gained) && after.past_saving().is_none())
     {
         if goal.is_some() || plane {
             // The first fit moment after it.
@@ -385,7 +389,7 @@ impl State {
         let renews = self.ruleset.finds_gear && self.chooses() && self.shifter().is_some();
         let feeds = h.hunger < Hunger::Hungry || self.feeds() || renews;
         // One that lives on what a god feeds it starves once that god is angry.
-        let heard = !self.ruleset.finds_gear || (!h.favor.angry || renews) && !h.lycanthrope;
+        let heard = !self.ruleset.finds_gear || (!h.favor.angry || renews) && (climbs || !h.lycanthrope);
         hale && heard
             && self.found.flights < DRIVEN_OFF / 3
             && !(self.ruleset.finds_gear && self.stranded())
@@ -522,7 +526,8 @@ impl State {
             && below
             && !self.pack.relics().amulet
             && h.form.is_none()
-            && (self.shifter().is_none() && self.pack.holds(Kind::WAN_POLYMORPH) || h.below(15) && self.pressed(1))
+            && (self.shifter().is_none() && self.pack.holds(Kind::WAN_POLYMORPH) && h.below(50)
+                || h.below(15) && self.pressed(1))
         {
             return Some("no other body to go on in".to_owned());
         }
@@ -531,7 +536,9 @@ impl State {
         if self.ruleset.finds_gear && below && !self.pack.relics().amulet && self.found.balked >= BALKED {
             return Some("every copy of its way to the Amulet dies".to_owned());
         }
-        if self.ruleset.finds_gear && h.lycanthrope && self.found.begged > 0 && h.turn < self.found.begged + 50 {
+        // With the Amulet it is not far from the end of its game: four heroes were given up for it on Dlvl 3.
+        let bitten = h.lycanthrope && !self.pack.relics().amulet;
+        if self.ruleset.finds_gear && bitten && self.found.begged > 0 && h.turn < self.found.begged + 50 {
             return Some("bitten by a were, and no god cures it".to_owned());
         }
         // A werewolf at the foot of the stairs called wolves for as long as a Caveman came back down to them.

@@ -15,6 +15,7 @@ use crate::guard::Refusal;
 use crate::legs::planes::{EARTH, WATER, readings};
 use crate::machine::Step;
 use crate::map::Terrain;
+use crate::no_wishscum::live;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Death;
@@ -161,12 +162,7 @@ impl Trail {
             let hurries =
                 g.state.ruleset.finds_gear && g.state.in_branch(Branch::Planes) && g.state.view.prompt.is_none();
             let lines = g.state.scrawl(self.waits.into());
-            // Among the crowds after the ritual a line in the dust costs turns, and a name costs none.
-            let named = g.state.ruleset.finds_gear
-                && g.state.invoked()
-                && !hurries
-                && g.state.view.prompt.is_none()
-                && crate::call::slip(g, self.waits % SLIPS + 1).await?;
+            let named = !hurries && live::parted(g, self.waits.into()).await?;
             if named {
                 // It has its dice.
             } else if hurries {
@@ -193,9 +189,6 @@ impl Trail {
         Ok(())
     }
 }
-
-/// The most names that a copy gives a thing to come to other dice.
-const SLIPS: u16 = 64;
 
 /// How many ways a copy on a plane may come to other dice, at the cost of two moves.
 const FEW: usize = 90;
