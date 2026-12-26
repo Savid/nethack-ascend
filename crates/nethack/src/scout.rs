@@ -69,6 +69,8 @@ pub struct Trail {
     pub bare: Shared,
     /// Whether the game goes by itself, where no copy may go first: only to the next level.
     first: bool,
+    /// Whether nothing but the whole way is played: no moment of it is marked.
+    pub whole: bool,
 }
 
 type Shared = Arc<Mutex<Bare>>;
@@ -125,6 +127,7 @@ impl Trail {
             marks: Vec::new(),
             bare,
             first: false,
+            whole: false,
         }
     }
 
@@ -142,7 +145,8 @@ impl Trail {
         }
         let turn = g.state.hero.turn;
         // Standing still is no way on.
-        if turn > self.before.hero.turn
+        if !self.whole
+            && turn > self.before.hero.turn
             && let Some(worth) = toll(&self.before, &g.state).map(|cost| -i64::from(left) - cost)
         {
             let ran = Ran {
