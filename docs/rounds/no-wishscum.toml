@@ -18,7 +18,8 @@ won a game from its first turn to its last yet.
 the Amulet of Yendor, one floor further down, and the long way back up. Two of version 28 were cut off for lack of memory. We ended the
 other three games ourselves after two and a half hours or more, to play newer versions.
 
-**A Knight of version 35 is the first to take the Amulet in a whole game,** 22 minutes after its first turn. The way back up is still ahead of him."""
+**A Knight of version 35 is the first to take the Amulet in a whole game,** 22 minutes after its first turn. He has carried it out of hell and past the Castle, where he still
+plays. A Samurai of version 34 and a Healer of version 38 have it too."""
 # From the first to the last, which is the win. At most 16 letters each.
 points = ["hero level 10", "hero level 14", "20 floors down", "past Medusa", "at the Castle", "wand of wishing", "the Bell", "the Valley", "the Candelabrum", "the Book", "the Amulet", "won"]
 notes = """
@@ -319,17 +320,17 @@ stopped = "It was closed early, after 13 finished games, as version 31 can go on
 name = "d790521"
 date = 2026-12-26
 changed = """In tries from saves, a hero who had done the ritual got the Amulet 4 times out of 5. It climbs on past Orcus as a black dragon. Games of a1fa582, which only changes the way up with the Amulet, count here too."""
-heroes = 24
-reached = [24, 22, 24, 21, 21, 20, 19, 18, 6, 0, 0, 0]
-playing = true
+heroes = 25
+reached = [25, 23, 25, 22, 22, 21, 20, 19, 7, 1, 0, 0]
+stopped = "Too few charges of polymorph for hell: 19 heroes came into the Valley, and 7 of them had the Candelabrum in time. A Priest did the ritual, and found no way to the Amulet in three hours."
 
 [[version]]
 name = "16f5ba1"
 date = 2026-12-26
 changed = """The way from the Valley to Vlad's Tower takes fewer charges, and a hero whom Juiblex made ill gets off his level before the cure. Games of 9de08fb, which lifts the curse from a relic sooner, count here too."""
-heroes = 14
-reached = [14, 12, 14, 13, 13, 12, 12, 10, 4, 2, 0, 0]
-playing = true
+heroes = 15
+reached = [15, 13, 15, 14, 14, 13, 13, 11, 5, 3, 0, 0]
+stopped = "Too few charges still: 11 heroes came into the Valley, and 5 of them had the Candelabrum in time."
 
 [[version]]
 name = "bc3d939"
@@ -350,6 +351,8 @@ playing = true
 name = "211fce7"
 date = 2026-12-26
 changed = """Heroes go further for scrolls, buy them and look behind each door for them, wear armor whose name they don't know, and are fast sooner."""
+heroes = 8
+reached = [7, 7, 7, 6, 6, 6, 6, 6, 4, 1, 0, 0]
 playing = true
 
 [[version]]
@@ -362,6 +365,25 @@ playing = true
 name = "d46f3c4"
 date = 2026-12-26
 changed = """All spare paper becomes scrolls of charging where there's no ink, and a hero takes off boots that make it float. Games of c152b85, which only changes what a dragon does and the way up with the Amulet, count here too."""
+playing = true
+
+[[version]]
+name = "f10f140"
+date = 2026-12-26
+changed = """A hero who owes a shop nothing digs its way out through the floor. Games of f9c6af5 are of this version too, in which a game always goes on as the copy that was chosen."""
+stopped = "Not counted. Heroes put their pick-axe down before a shop and didn't come back for it, so one in six had nothing to dig with 20 floors down. One of its Healers is the third hero to take the Amulet in a whole game, and still plays."
+
+[[version]]
+name = "99a72f1"
+date = 2026-12-26
+changed = """Heroes keep their pick-axe near shops, and know a scroll that lifts curses among those they made. Games of 82ba911, in which a hero notices the vibrating square as it steps on it, count here too."""
+playing = true
+
+[[version]]
+name = "a699baa"
+date = 2026-12-26
+since = "on the way up with the Amulet, copies may also wait for a tengu's own teleport on levels the hero already knows. It moves the hero there and gives it nothing else."
+changed = """A hero with charges to spare climbs out of hell as a tengu, which teleports by itself, and gives up a bad visit to the Amulet's floor sooner, to begin it again."""
 playing = true
 
 [[stretch]]
