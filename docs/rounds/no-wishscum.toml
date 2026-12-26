@@ -25,8 +25,8 @@ time. 8 of the 25 games of c535d38 began with the old limits, and are counted as
 less counted as getting further, so some of their games ended sooner. The next version is made from what stopped the most heroes of the one before.
 
 A hero with the Candelabrum plays on for as long as it gets further, but only what it reached in its first 18 minutes is counted. A game that has
-done the ritual may go on for three hours without getting further. Up to 5aaccba a game was cut off once it held 4 GB of memory, which ended a few of those
-that got far. Newer games go on from their newest save instead.
+done the ritual may go on for three hours without getting further. A game was cut off once it held too much memory, 4 GB for most, which ended a few of those
+that got far. In games begun since then, a hero with the Book goes on from its newest save instead.
 
 **A dozen games is a small sample.** All kinds of heroes come up by chance, so versions differ by luck too.
 
@@ -283,7 +283,7 @@ date = 2026-12-25
 changed = """Vlad's Tower and the Wizard cost fewer charges, and heroes cross the Plane of Water by leaps from bubble to bubble."""
 heroes = 30
 reached = [29, 26, 29, 28, 28, 27, 23, 21, 15, 8, 0, 0]
-stopped = "Eight of 30 heroes got the Book, and none did the ritual: at least three stood where it is done without the candles for it."
+stopped = "Eight of 30 heroes got the Book in time, and none did the ritual: at least three stood where it is done without the candles for it."
 
 [[version]]
 name = "5aaccba"

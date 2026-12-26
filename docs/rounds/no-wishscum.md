@@ -48,7 +48,7 @@ the Amulet of Yendor, one floor further down, and the long way back up. One of v
 | 24 | [d46bf20](https://github.com/Savid/nethack-ascend/commit/d46bf20) | A line that stands 20 floors down without an instrument goes back at once. Heroes pay Asmodeus what he asks. | It had only ten games, as the next version came soon. |
 | 25 | [a7f222d](https://github.com/Savid/nethack-ascend/commit/a7f222d) | Heroes keep a save on each plane they come to, and five standstills in the Quest are gone. | It had only nine games, as the next version came soon. |
 | 26 | [41da165](https://github.com/Savid/nethack-ascend/commit/41da165) | A hero in the Valley leaps straight to the levels that may have Vlad's Tower. | Of 20 heroes in the Valley 10 got the Candelabrum in time. |
-| 27 | [bfbf6ca](https://github.com/Savid/nethack-ascend/commit/bfbf6ca) | Vlad's Tower and the Wizard cost fewer charges, and heroes cross the Plane of Water by leaps from bubble to bubble. | Eight of 30 heroes got the Book, and none did the ritual: at least three stood where it is done without the candles for it. |
+| 27 | [bfbf6ca](https://github.com/Savid/nethack-ascend/commit/bfbf6ca) | Vlad's Tower and the Wizard cost fewer charges, and heroes cross the Plane of Water by leaps from bubble to bubble. | Eight of 30 heroes got the Book in time, and none did the ritual: at least three stood where it is done without the candles for it. |
 | 28 | [5aaccba](https://github.com/Savid/nethack-ascend/commit/5aaccba) | A hero with the Castle's wand fights soldiers there in a lich's body, and keeps each wish it was granted. | playing now |
 | 29 | [f2c8f3a](https://github.com/Savid/nethack-ascend/commit/f2c8f3a) | A hero without the ritual's candles goes back to Vlad's Tower for them, and copies tell which relic is cursed, so that the hero can free it. | playing now |
 
@@ -105,8 +105,8 @@ time. 8 of the 25 games of [c535d38](https://github.com/Savid/nethack-ascend/com
 less counted as getting further, so some of their games ended sooner. The next version is made from what stopped the most heroes of the one before.
 
 A hero with the Candelabrum plays on for as long as it gets further, but only what it reached in its first 18 minutes is counted. A game that has
-done the ritual may go on for three hours without getting further. Up to [5aaccba](https://github.com/Savid/nethack-ascend/commit/5aaccba) a game was cut off once it held 4 GB of memory, which ended a few of those
-that got far. Newer games go on from their newest save instead.
+done the ritual may go on for three hours without getting further. A game was cut off once it held too much memory, 4 GB for most, which ended a few of those
+that got far. In games begun since then, a hero with the Book goes on from its newest save instead.
 
 **A dozen games is a small sample.** All kinds of heroes come up by chance, so versions differ by luck too.
 
