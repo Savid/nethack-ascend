@@ -13,7 +13,7 @@ use crate::legs::vlad::DEEPEST;
 use crate::map::Terrain;
 use crate::map::route::{Reach, Way};
 use crate::moves::{pick_up, put_on, rest};
-use crate::play::{Game, Halt};
+use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::state::{Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
@@ -159,6 +159,9 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
             return Ok(true);
         }
     }
+    if physic(g).await? {
+        return Ok(true);
+    }
     let s = &g.state;
     // A worm has no hands, and is a hero again after some hundred turns or once it is beaten.
     // The one that swallowed the high priest lay shut in his temple, and searched its walls for a way out.
@@ -204,6 +207,49 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     let burrows = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) || s.pack.relics().amulet;
     let due = (s.in_gehennom() || s.at_castle()) && (bare && !burrows || s.hero.is(ILL));
     if due { turn(g, Form::Lich).await } else { Ok(false) }
+}
+
+/// Cures an illness by its unicorn's horn, where another body would cost a charge that the Planes want: some of the turns that it leaves do,
+/// and copies tell how many. Says whether it is well.
+async fn physic(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    const TURNS: usize = 12;
+    let s = &g.state;
+    let ill = s.hero.is(Conditions::SICK) && !s.hero.is(Conditions::SLIMED) && s.pack.relics().amulet;
+    let able = ill && !g.copy && !s.view.engulfed && s.view.prompt.is_none() && s.hero.form.is_none_or(Form::hands);
+    let Some(horn) = s.horn().filter(|_| able) else {
+        return Ok(false);
+    };
+    let set = g.copies(COPIES, "a cure by a horn", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            for _ in 0..TURNS {
+                if !c.state.hero.is(Conditions::SICK) {
+                    return Ok(());
+                }
+                c.keys(format!("a{horn}")).await?;
+            }
+            Err(Stop::Stuck("a cure".to_owned()).into())
+        })
+    });
+    let judge = |t: &Tried<()>| match t.out {
+        Ok(()) if !t.died() => Verdict::Worth(i64::from(t.state.hero.hp)),
+        _ => Verdict::Never,
+    };
+    let best = set.best(judge).await;
+    tracing::info!(cured = best.is_some(), text = %g.state.progress().summary, "a cure by a horn");
+    let Some(best) = best else {
+        // One that helps nobody in so many turns is cursed. A Valkyrie had two of them, and asked the first one for good.
+        g.state.pack.learn(|i| {
+            if i.letter == Some(horn) {
+                i.bless = Bless::Cursed;
+            }
+        });
+        return Ok(false);
+    };
+    g.replay(best.log).await?;
+    Ok(true)
 }
 
 /// Makes it fast for good by a wand of speed monster, which lasts in every body. Says whether it zapped.
@@ -1115,13 +1161,14 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
         return read(g, l, wand).await;
     }
     let said = |s: &State, what: &str| s.view.messages.iter().any(|m| m.contains(what));
-    let mut cursed = false;
+    let (mut cursed, mut burst) = (false, false);
     let mut judge = |t: &Tried<()>| match t.out {
         Ok(()) if t.died() => Verdict::Never,
         Ok(()) if said(&t.state, "for a moment") => Verdict::Take,
         Ok(()) if said(&t.state, " glows briefly") => Verdict::Worth(1),
         _ => {
             cursed |= said(&t.state, "vibrates briefly") || said(&t.state, "othing happens");
+            burst |= said(&t.state, "explodes");
             Verdict::Never
         }
     };
@@ -1140,6 +1187,8 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
         }
     }
     let Some((_, best)) = best else {
+        let shifts = g.state.pack.letter(wand).is_some_and(|i| i.kind == Kind::WAN_POLYMORPH);
+        g.state.found.sated |= shifts && burst && !cursed;
         g.state.pack.learn(|i| {
             if cursed && i.letter == Some(l) {
                 i.bless = Bless::Cursed;
@@ -1209,7 +1258,9 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
         return ink(g, pen).await;
     }
     // A scroll fills a wand up to 4 to 8, whatever is left in it (`read.c` `recharge`), and on the way up every charge is wanted.
+    // On the Planes there is no later: a Valkyrie took it there unread with one charge left, and it caught fire on Air.
     let few = match s.pack.relics().amulet {
+        true if s.depth() <= 1 => FEW,
         true if valley => 1,
         true => 0,
         // What is left in it is lost if it bursts.
@@ -1226,6 +1277,7 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     let digs = s.digger().is_some() || s.pack.all().any(|i| s.digs_with(i));
     let spare = s.fills() > 1 && !s.pressed(3);
     let dig = || low(Kind::WAN_DIGGING, 0).filter(|_| !digs && spare && s.reached.contains(&Goal::Wand));
+    let body = body.filter(|_| !s.found.sated);
     match body.or_else(dig).filter(|_| !bound) {
         Some(wand) => charge(g, wand).await,
         None => Ok(()),

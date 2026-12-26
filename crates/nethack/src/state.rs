@@ -575,10 +575,7 @@ impl State {
                 // In Gehennom only the Valley, the three levels of the Wizard and the vibrating square's have such a floor, and his end on
                 // 18 at the lowest (`dungeon.lua`). A Knight with no scroll of teleportation left dug at that one in five places, and was
                 // given up.
-                Said::HardFloor if self.in_branch(Branch::Gehennom) && !self.invoked() && !self.shown.unsure => {
-                    let here = self.hero.place;
-                    Arc::make_mut(&mut self.dungeon).deepest(here);
-                }
+                Said::HardFloor if !self.shown.unsure => self.floor_is_hard(),
                 Said::Infidel => self.legs.sanctum.entered = true,
                 Said::PickedUp { what, by: Some(by) } => {
                     let at = self.spot();
@@ -1044,6 +1041,14 @@ impl State {
     /// Whether the hero stands at a special level, by the game's name for it.
     pub fn at_special(&self, name: &str) -> bool {
         self.dungeon.special(name) == Some(self.hero.place)
+    }
+
+    /// Takes in that no dig goes through the floor of its level, which in the depths of Gehennom is the vibrating square's.
+    pub fn floor_is_hard(&mut self) {
+        if self.in_branch(Branch::Gehennom) && !self.invoked() {
+            let here = self.hero.place;
+            Arc::make_mut(&mut self.dungeon).deepest(here);
+        }
     }
 
     pub fn invoked(&self) -> bool {
