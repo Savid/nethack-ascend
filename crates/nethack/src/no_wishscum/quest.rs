@@ -621,10 +621,13 @@ pub async fn enter(g: &mut Game) -> Result<(), Halt> {
 }
 
 impl Role {
-    /// Whether its Quest's relic does something for whoever carries it: it leaps, charges, heals or steers a leap, or keeps off magic or blows
-    /// (`artilist.h`).
+    /// Whether its Quest's relic does something for whoever carries it: it leaps, charges or steers a leap, sets foes at each other, or keeps off
+    /// magic or blows (`artilist.h`). A Healer's would heal, and with it none of 20 came to the Book, where 6 did without.
     fn values_relic(self) -> bool {
-        !matches!(self, Role::Samurai | Role::Priest | Role::Ranger | Role::Barbarian)
+        !matches!(
+            self,
+            Role::Samurai | Role::Priest | Role::Ranger | Role::Barbarian | Role::Healer
+        )
     }
 }
 
@@ -689,8 +692,6 @@ async fn keepsake(g: &mut Game) -> Result<bool, Halt> {
 /// Goes from the Quest straight to the Castle by the Eye of the Aethiopica: invoked, it opens a portal to the deepest level that its Wizard has been
 /// to in the dungeon he names (`artifact.c` `invoke_create_portal`). Says whether he went.
 async fn portal(g: &mut Game) -> Result<bool, Halt> {
-    /// The turns that it is tired for, half the time.
-    const RESTS: i64 = 100;
     let s = &g.state;
     let eye = |i: &Item| i.name.contains("Eye of the Aethiopica") && !i.on();
     let shown = s.view.prompt.is_none() && !s.view.engulfed && !s.hero.is(Conditions::BLIND);
@@ -701,7 +702,7 @@ async fn portal(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     };
     let from = s.hero.place;
-    g.state.found.tired = s.hero.turn + RESTS;
+    g.state.found.tired = s.hero.turn + shape::RESTS;
     g.keys(format!(r"#invoke\r{l}")).await?;
     let named = |(k, name): (char, &str)| name.contains("Dungeons of Doom").then_some(k);
     let doom = g.state.view.menu().into_iter().find_map(named);
