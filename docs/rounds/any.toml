@@ -148,8 +148,34 @@ last scroll, which was fixed too. The 260 games are of the version after that, a
 """
 
 [[round]]
-date = 2026-12-25
-short = "potions broke on the floor"
-tried = """A curse can make a hero's bag too heavy to carry. Heroes put their potions on the floor to lift the curse, and on hot ground half of them break. \
-Now they dip the bag into holy water, and nothing is put down."""
+date = 2026-12-26
+short = "broken potions, a wrong turn"
+tried = """A curse can make a hero's bag too heavy to carry. Heroes put their potions on the floor to lift it, and on hot ground half of them break. \
+Another hero walked into a magic portal before he had all his supplies, and went on without them. Both are fixed."""
 old = "0.15.0"
+new = "0.15.0, newer master and the fixes"
+replays = [["1/5", "20/20"]]
+fresh = ["82/83", "260/260"]
+two_minutes = ["81/83", "260/260"]
+one_minute = ["80/83", "260/260"]
+seconds = [15.0, 15.6]
+kept = "yes"
+notes = """
+The first 1,000 games were begun on 0.15.0, and **ended at the 22nd: a Priest won, but took 206 s**. A Barbarian then lost one of 60 games played
+elsewhere. The old numbers are those of both runs. They were played on two computers, and one was a little faster.
+
+- **Potions on hot ground.** To lift a curse from his bag the Priest laid 58 potions to rise by beside it. In Gehennom half of all stacks that are
+  put down break. He was blind, took them for lying there still, and walked about the Sanctum for three minutes. Now a hero who has holy water dips
+  the bag into it, and one whose potions broke knows it.
+- **The Quest too soon.** The Barbarian dug down for the next throne, and stepped on the Quest's portal, which nobody sees before. In the Quest his
+  supplies counted as complete. He went on with no potions to rise by and no drum to wake the Wizard with. Now such a hero goes back out.
+- **Blind heroes.** What lies underfoot was looked at after a step. A blind hero feels for it instead, which takes a move, and monsters strike
+  meanwhile. She no longer does.
+
+The replays are of the Barbarian's game, won within two minutes. The Priest's fight was played again too. 0.15.0 won 20 of 20, but three took 24 to
+66 s. With the fixes it was 60 of 60, none over 17 s. Only Priests start with holy water, so 80 more were played without it: 79 took less than
+18 s, and one 87 s, for a reason that isn't known.
+
+Before the newer master came in, the first and the third fix alone had won 260 of 260 games as well, the slowest in 58 s. With all of it the slowest
+of the 260 took 54 s.
+"""
