@@ -302,17 +302,23 @@ impl Thing {
             contents: Vec::new(),
         };
         let mut worn = false;
-        while let Some((head, last)) = s.strip_suffix(')').and_then(|s| s.rsplit_once(" (")) {
-            let charge = |last: &str| last.split_once(':')?.1.parse::<i16>().ok();
+        // The edge of the screen cuts a long line off, and the last remark then counts for what it begins to say: a cursed axe in both
+        // hands was taken for none.
+        while let Some((head, last)) = s.rsplit_once(" (") {
+            let (last, cut) = last.strip_suffix(')').map_or((last, true), |last| (last, false));
+            if last.contains(')') {
+                break;
+            }
+            let says = |what: &str| last.starts_with(what) || cut && !last.is_empty() && what.starts_with(last);
+            let charge = |last: &str| last.split_once(':')?.1.parse::<i16>().ok().filter(|_| !cut);
             match last {
-                _ if last.starts_with("being ") => worn = true,
-                _ if last.starts_with("on left ") => t.worn |= LEFT,
-                _ if last.starts_with("on right ") => t.worn |= RIGHT,
-                _ if last.starts_with("alternate weapon") || last.starts_with("wielded in left") => t.worn |= 0x400,
-                _ if last.starts_with("weapon in") || last.starts_with("wielded") || last.starts_with("tethered") => {
-                    t.worn |= 0x100;
-                }
-                _ if last.starts_with("in quiver") || last == "at the ready" => t.worn |= 0x200,
+                _ if says("being") => worn = true,
+                _ if says("on left") => t.worn |= LEFT,
+                _ if says("on right") => t.worn |= RIGHT,
+                _ if says("weapon in") => t.worn |= 0x100,
+                _ if says("alternate weapon") || last.starts_with("wielded in left") => t.worn |= 0x400,
+                _ if says("wielded") || says("tethered") => t.worn |= 0x100,
+                _ if says("in quiver") || last == "at the ready" => t.worn |= 0x200,
                 _ if last.contains(" of 7 candle") => {}
                 _ => t.spe = charge(last).or(t.spe),
             }

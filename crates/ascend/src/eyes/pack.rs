@@ -355,6 +355,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_line_cut_off_at_the_edge_of_the_screen_tells_what_is_worn_and_wielded() {
+        let read = |line: &str| Thing::read(None, line, None, false);
+        for (name, remark) in [
+            (
+                "a cursed thoroughly rusty thoroughly corroded double-headed axe",
+                "weapon in hands",
+            ),
+            ("an uncursed greased +3 gray dragon scale mail", "being worn"),
+            ("a cursed ring of teleportation", "on right hand"),
+            ("a +1 orcish bow", "alternate weapon; not wielded"),
+            ("54 +2 orcish arrows", "in quiver"),
+        ] {
+            let whole = read(&format!("{name} ({remark})"));
+            assert_ne!(whole.worn, 0, "{remark}");
+            for end in 4..=remark.len() {
+                let cut = read(&format!("{name} ({}", &remark[..end]));
+                assert_eq!((cut.worn, cut.kind), (whole.worn, whole.kind), "{}", cut.name);
+            }
+        }
+        // A number that is cut off is none.
+        assert_eq!(read("a wand of digging (0:12)").spe, Some(12));
+        assert_eq!(read("a wand of digging (0:1").spe, None);
+    }
+
+    #[test]
     fn what_came_out_of_a_bag_is_counted_to_the_stack_it_looks_like() {
         let thing = |id, letter, name| Thing {
             id,

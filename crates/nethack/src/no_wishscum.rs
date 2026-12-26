@@ -470,23 +470,26 @@ pub async fn play(g: &mut Game) -> Result<(), Halt> {
     if flee::guarded(&g.state) {
         return g.keys(r"Croesus\r").await;
     }
+    let turn = g.state.hero.turn;
     let went = live::on(g).await;
     if let Err(Halt::Stopped(why)) = &went {
         tracing::info!(%why, view = %g.state.view.text, "it stopped");
-        // Copies of the same moment die the same deaths: the game fights on by itself, and goes back to a save if it dies.
-        if matches!(why, Stop::Fight) {
-            let turn = g.state.hero.turn;
-            match brawl::bout(g, turn as usize % 64, 8).await {
-                // Asked for again on the same turn it is refused again: a Samurai stood so for a quarter of an hour of her game.
-                Err(Halt::Refused(_)) => {}
-                fought => fought?,
-            }
-            return if g.state.hero.turn > turn {
-                Ok(())
-            } else {
-                g.play(Request::search(3)).await
-            };
+    }
+    // What is asked for again on the same turn is refused again: a Ranger with nothing in her hands stood beside a cockatrice for minutes.
+    let refused = matches!(went, Err(Halt::Refused(_))) && g.state.hero.turn == turn && g.state.pressed(1);
+    // Copies of the same moment die the same deaths: the game fights on by itself, and goes back to a save if it dies.
+    if refused || matches!(went, Err(Halt::Stopped(Stop::Fight))) {
+        let turn = g.state.hero.turn;
+        match brawl::bout(g, turn as usize % 64, 8).await {
+            // A Samurai asked for the same scroll for a quarter of an hour of her game.
+            Err(Halt::Refused(_)) => {}
+            fought => fought?,
         }
+        return if g.state.hero.turn > turn {
+            Ok(())
+        } else {
+            g.play(Request::search(3)).await
+        };
     }
     went
 }
