@@ -351,7 +351,11 @@ impl State {
         // What a keeper watches over is not free.
         let keeper = self.around.nearest(Species::SHOPKEEPER, self.hero.at);
         let kept = |at: Square| level.shop(at) || keeper.is_some_and(|k| k.dist(at) <= 10);
+        // For anything but the one instrument that opens the Castle it does not part with what it digs with: a Ranger laid hers down before a
+        // shop, bought a scroll, and went on without it.
+        let lays = self.pack.items.iter().any(|i| i.kind.digs());
         let buys = |k: Kind| match k.class() {
+            _ if lays && (self.plays() || !PLAYS.contains(&k)) => false,
             Class::Scroll => self.gold() >= PAPER_CHEAP && self.papers() < PAPERS,
             class => self.gold() >= CHEAP && (class == Class::Wand || PLAYS.contains(&k)),
         };
@@ -371,10 +375,11 @@ impl State {
             let cost = ways
                 .cost(at)
                 .filter(|_| worth > 0 && level.terrain(at) != Terrain::Water)?;
-            let far = if kind.class() == Class::Scroll && worth >= DEAR && !done {
-                PAPER_FAR
-            } else {
-                FAR
+            let far = match kind.class() {
+                // What it laid down before a shop it comes back for from anywhere.
+                _ if kind.digs() => u32::MAX,
+                Class::Scroll if worth >= DEAR && !done => PAPER_FAR,
+                _ => FAR,
             };
             (cost <= far).then_some((cost, at, kind.digs()))
         });
