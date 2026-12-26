@@ -212,6 +212,31 @@ async fn staff(g: &mut Game) -> Result<bool, Halt> {
     Ok(!tired)
 }
 
+/// Sets a crowd of Gehennom at each other by the Sceptre of Might, a Caveman's own, whose conflict lasts till he ends it and makes nobody hungry
+/// (`artifact.c` `arti_invoke`, `eat.c` `gethungry`). In the Sanctum it is over: the priests that a scroll calms would fight again.
+async fn riot(g: &mut Game) -> Result<(), Halt> {
+    const MANY: usize = 2;
+    let s = &g.state;
+    let last = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place);
+    let due = match s.found.riots {
+        true => last,
+        false => s.in_gehennom() && !last && s.foes_in(3).count() >= MANY,
+    };
+    let Some(l) = s.relic("Sceptre of Might").filter(|_| due && !g.copy) else {
+        return Ok(());
+    };
+    let turn = s.hero.turn;
+    g.keys(format!(r"#invoke\r{l}")).await?;
+    let said = |what: &str| g.state.view.messages.iter().any(|m| m.contains(what));
+    let (on, off) = (said("rabble-rouser"), said("tension decrease"));
+    if on || off {
+        g.state.found.riots = on;
+    }
+    g.state.found.tired = turn + if on { 0 } else { RESTS / 3 };
+    tracing::info!(on, off, said = ?g.state.view.messages, foes = %g.state.about(), "conflict by the Sceptre");
+    Ok(())
+}
+
 /// Sees to the body it goes through Gehennom in, once it is in need of it. Says whether it changed.
 pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // The worm that swallows the Wizard puts no ring on, and with this one it leaps as it is once it has the Book.
@@ -229,6 +254,7 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     if staff(g).await? {
         return Ok(true);
     }
+    riot(g).await?;
     refill(g).await?;
     // Fire burns off slime too, where a body takes two charges, one for that and one for the next. With no body to be had it writes a scroll of
     // that, which takes little ink.
