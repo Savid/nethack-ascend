@@ -146,6 +146,8 @@ pub struct Notes {
     pub charted: u8,
     #[serde(default)]
     pub flown: u8,
+    #[serde(default)]
+    pub cancels: u8,
     /// The turn of the last curse after which its copies tried each relic.
     #[serde(default)]
     pub proved: Option<i64>,
