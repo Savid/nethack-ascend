@@ -302,7 +302,13 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // town, and had to slay him again.
     let slew = |s: &State| s.kills.iter().any(|k| k.species == Species::ORCUS);
     let freed = seeks && after.pack.relics().amulet && slew(after) && !slew(before);
+    // Whoever lifts the Amulet has it before a turn passes, as it asks what is wished for, and some were dead by the end of the next call. At the
+    // next look it is no goal newly reached, and nobody that was hurt by then was kept: of 114 heroes that lifted it 14 never had a save with it.
+    let holds = seeks && after.pack.relics().amulet;
+    let lifted = holds && goal.is_some() && after.view.prompt.is_none() && before.hero.turn > 0;
+    let owed = holds && after.course.offered.is_zero();
     let due = goal.is_some()
+        || owed
         || granted
         || plane
         || freed
@@ -312,8 +318,9 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // Hurt as it comes off the high priest's altar or up a level, it is still so much further than it was: of ten heroes that took the Amulet
     // five were dead before one of those moments was fit, and began again before the Sanctum.
     let climbs = after.ruleset.finds_gear && after.pack.relics().amulet && !after.in_branch(Branch::Planes);
-    let gained = climbs && (goal.is_some() || freed || arrived && after.depth() < before.depth() && !after.pressed(1));
-    if !(due && passed)
+    let gained =
+        climbs && (goal.is_some() || owed || freed || arrived && after.depth() < before.depth() && !after.pressed(1));
+    if !(due && (passed || lifted))
         || !(after.fit() || relic && after.dying().is_none() || (granted || gained) && after.past_saving().is_none())
     {
         if goal.is_some() || plane {
@@ -327,7 +334,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         after.found.means = Some(after.means());
     }
     Some(Offer {
-        fork: goal.is_some() || freed || arrived && after.pack.relics().amulet,
+        fork: goal.is_some() || owed || freed || arrived && after.pack.relics().amulet,
         ..moment(after, if goal.is_some() { "leg" } else { "cell" })
     })
 }
