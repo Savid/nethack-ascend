@@ -477,6 +477,8 @@ fn zaps(s: &State, i: &Item, aim: Option<Aim>) -> Option<Refusal> {
     let down = matches!(aim, Some(Aim::Down));
     match (i.kind, aim) {
         (K::WAN_WISHING, _) => None,
+        // One that nobody has named is known by its chest: a Wizard was refused the zaps that wrest its last wish 864 times.
+        _ if i.kind.is_unknown() && s.granter().is_some_and(|w| w.id == i.id) => None,
         // The Castle's bridge is worth the turns it takes to wrest one more from these, and so is the way out of a maze's closed part.
         (K::WAN_STRIKING | K::WAN_OPENING | K::WAN_POLYMORPH | K::WAN_TELEPORTATION, _)
             if i.spe == 0 && s.ruleset.finds_gear =>
