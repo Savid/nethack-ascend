@@ -69,7 +69,12 @@ impl Pack {
             // Only a bag of holding does so. Heroes stood on the Astral Plane with 20 potions of full healing in an oilskin sack, and drank none.
             let risky = !matches!(bag.kind_known(), Some(Kind::SACK | Kind::OILSKIN_SACK))
                 && (bag.bless == Some(-1) || self.doubted && bag.bless.is_none());
-            if same && !opened && !changed || risky {
+            let keeps = same && !opened && !changed || risky;
+            let letter = bag.letter.filter(|_| !keeps);
+            let lines = letter.map(|l| peek.read(format!("a{l}:").as_bytes()));
+            // Under too much the game lets nothing be applied, and shows none of it. A Tourist's 59 cursed potions of gain level were forgotten
+            // so. As she saw them again they were like any others, and she went up from Dlvl 47 by the stairs, till her time was up.
+            let Some(lines) = lines.filter(|l| l.iter().any(|l| l.contains("Contents of "))) else {
                 bag.contents = was.map(|w| w.contents.clone()).unwrap_or_default();
                 // What the hero took out or put in is counted, the first thing in a bag that nobody had looked into too.
                 if opened || was.is_some_and(|w| w.holds != bag.holds) {
@@ -77,9 +82,7 @@ impl Pack {
                 }
                 taken.extend(bag.contents.iter().map(|c| c.id));
                 continue;
-            }
-            let Some(letter) = bag.letter else { continue };
-            let lines = peek.read(format!("a{letter}:").as_bytes());
+            };
             let held = lines.iter().skip_while(|l| !l.contains("Contents of ")).skip(1);
             let held = held.map(|l| l.trim()).filter(|l| !l.is_empty() && *l != "(end)");
             bag.contents = held.map(|l| Thing::read(None, l, None, priest)).collect();
@@ -400,6 +403,12 @@ mod tests {
             _ => " b - an oilskin sack containing 1 item\r\n (end)",
         });
         assert_eq!(sack, potions);
+        // One that the game does not open holds what it did.
+        let shut = shown("an oilskin sack", |keys| match keys.last() {
+            Some(b':') => "You cannot do that while carrying so much stuff.",
+            _ => " b - an oilskin sack containing 1 item\r\n (end)",
+        });
+        assert_eq!(shut, potions);
         // What went into a bag that may be one of holding is counted.
         let bag = shown("a bag", |_| " b - a bag containing 1 item\r\n (end)");
         assert_eq!(bag, potions);
