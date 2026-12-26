@@ -129,6 +129,9 @@ pub struct Notes {
     /// The turn before which the relic it invoked is tired.
     #[serde(default)]
     pub tired: i64,
+    /// Whether its relic sets all about it at each other.
+    #[serde(default)]
+    pub riots: bool,
     /// How often its copies went for the relic of its own Quest.
     #[serde(default)]
     pub touched: u8,
