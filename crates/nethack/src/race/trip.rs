@@ -154,12 +154,13 @@ fn begin(run: &Run, nth: u16, lacks: bool) -> Option<PointId> {
             .filter(|(_, s)| early(s) && s.deepest() <= deepest + if s.plays() { 4 } else { 0 });
         all.max_by_key(|(id, s)| (worth(*id, s), s.rank(), *id))
     };
+    let blind = lacks && run.games.values().max_by_key(|g| g.born).is_some_and(|g| !g.state.digs());
     let after = FROM
         .into_iter()
         .cycle()
         // Officers with bugles come from Dlvl 14 on: a mute hero won an instrument there in every 32nd level it saw, and in every 57th from the
         // fifth to the thirteenth.
-        .skip(if lacks { 0 } else { usize::from(nth - 1) % FROM.len() })
+        .skip(if blind { 2 } else if lacks { 0 } else { usize::from(nth - 1) % FROM.len() })
         .take(FROM.len());
     let best = before.or_else(|| after.into_iter().find_map(above));
     best.map(|(id, _)| *id).or(run.start)
