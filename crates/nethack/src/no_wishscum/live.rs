@@ -285,15 +285,6 @@ impl State {
         may && !self.mined() && self.dungeon.way_into(Branch::Mines).is_none()
     }
 
-    /// Whether it looks behind each door though it knows the way on: it wants more scrolls, and no foe up here is its end. Heroes saw 30 to 160
-    /// squares of each level from the 5th to the 12th, of the 330 of the 2nd, and came to the Castle with half of the scrolls they could use.
-    fn combs(&self) -> bool {
-        const LAST: u8 = 10;
-        let place = self.hero.place;
-        let on = place.branch == Branch::Doom && place.level <= LAST && !self.reached.contains(&Goal::Wand);
-        on && self.papers() < loot::PAPERS && self.up_to(self.depth())
-    }
-
     /// The nearest thing or boulder that nobody looked under yet, on a level whose stairs are not all known. The map shows what lies
     /// on a stair in its place: heroes searched the walls of a level they had seen all of for a quarter of an hour.
     fn covers(&self) -> Option<Square> {
@@ -800,7 +791,7 @@ async fn stroll(g: &mut Game) -> Result<bool, Halt> {
         let Some(next) = g
             .state
             .unwalked()
-            .filter(|q| !seen.contains(q) && (!on || g.state.forks() || g.state.combs()))
+            .filter(|q| !seen.contains(q) && (!on || g.state.forks()))
         else {
             over = true;
             break;
