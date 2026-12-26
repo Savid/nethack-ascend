@@ -114,6 +114,9 @@ pub async fn to_astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             WATER => water(g, t).await?,
             _ => to_portal(g, t).await?,
         }
+        if lurks(&g.state) {
+            return Ok(());
+        }
     }
     Ok(())
 }
@@ -247,6 +250,28 @@ fn spotted(s: &State, t: &Trail) -> Option<Square> {
     shared.portal
 }
 
+/// Whether a xorn stands beside Earth's portal with the Wizard alive. He appears as it comes to Earth and follows whoever has the Amulet
+/// through each portal, from wherever he is, but dead (`dog.c` `keepdogs`): of 204 that had him about them on Air none got to Fire. Here it
+/// needs no xorn's body any more, so one charge turns him to stone, and the last one is its wings.
+pub fn lurks(s: &State) -> bool {
+    let xorn = s.ruleset.finds_gear && s.depth() == EARTH && s.hero.form == Some(Form::Xorn);
+    xorn && s.chooses() && s.shifter().is_some() && haunted(s) && leaves(s)
+}
+
+/// Whether it stands beside the portal of its plane, as far as it or a copy of it saw that.
+pub fn leaves(s: &State) -> bool {
+    let bare = &s.course.bare;
+    let seen = portal(s).or(if bare.here(s) { bare.portal } else { None });
+    seen.is_some_and(|p| s.hero.at.dist(p) == 1)
+}
+
+/// Whether the Wizard was seen since one fell last.
+fn haunted(s: &State) -> bool {
+    const WIZARD: Species = Species::WIZARD_OF_YENDOR;
+    s.sighting(WIZARD)
+        .is_some_and(|w| s.killed(WIZARD).is_none_or(|k| w.turn > k.turn))
+}
+
 /// How near Earth's portal a hero is that looks for the square beside it.
 const CHANGES: u8 = 8;
 
@@ -352,6 +377,13 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
             && g.state.chooses()
             && g.state.pack.holds(Kind::WAN_POLYMORPH);
         if changes && at.dist(to) == 1 {
+            g.state
+                .course
+                .bare
+                .clone_from(&t.bare.lock().unwrap_or_else(PoisonError::into_inner));
+            if lurks(&g.state) {
+                return Ok(());
+            }
             if shape::turn(g, Form::Air).await? {
                 continue;
             }
