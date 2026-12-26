@@ -445,11 +445,12 @@ pub fn wish(s: &State) -> Option<Wish> {
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
-        // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there. One
-        // without a charge has more of the next wand, till trials say otherwise.
+        // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there.
+        // Without a charge the next wand takes more of them on: 5 of 21 came to Dlvl 41 with that, and 1 of 11 with the potions.
         _ if s.invoked()
             && s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place)
             && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0
+            && !s.worn_wand()
             && (s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charges()) =>
         {
             RISES
