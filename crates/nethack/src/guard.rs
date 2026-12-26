@@ -701,7 +701,7 @@ fn answers(s: &State, text: &str) -> Option<Refusal> {
         _ if prompt.contains("Continue eating") => Some(Refusal::Chokes),
         _ if prompt.contains("eat it?") || prompt.contains("eat one?") => eats(s, None),
         _ if prompt.contains("no return") => climbs(s),
-        _ if prompt.contains("Really attack") && !(prompt.contains("peaceful dwarf?") && s.victim().is_some()) => {
+        _ if prompt.contains("Really attack") && !s.victim().is_some_and(|m| prompt.contains(&m.name)) => {
             let who = prompt
                 .trim_start_matches("Really attack ")
                 .split('?')
