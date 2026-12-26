@@ -65,7 +65,9 @@ pub async fn invoke(g: &mut Game) -> Result<(), Halt> {
         found?;
     }
     // Copies that played the ritual whole went a step in four seconds from the far side of the maze.
-    if let Some(to) = square(&g.state).filter(|q| g.state.ruleset.finds_gear && *q != g.state.hero.at) {
+    if let Some(to) = square(&g.state).filter(|q| g.state.ruleset.finds_gear && *q != g.state.hero.at)
+        && (!scribe::lands(g, to).await? || g.state.hero.at != to)
+    {
         Box::pin(trek::over(g, to)).await?;
     }
     if square(&g.state) == Some(g.state.hero.at) {
@@ -220,7 +222,7 @@ pub async fn hop(g: &mut Game, to: Square) -> Result<(), Halt> {
 }
 
 /// The keys that move the game's cursor between two squares, eight a capital.
-fn cursor(from: Square, to: Square) -> String {
+pub fn cursor(from: Square, to: Square) -> String {
     let along = |a: u8, b: u8, less: &str, more: &str| {
         let (n, key) = (usize::from(a.abs_diff(b)), if b < a { less } else { more });
         key.to_uppercase().repeat(n / 8) + &key.repeat(n % 8)
