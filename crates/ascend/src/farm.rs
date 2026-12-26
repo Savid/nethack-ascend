@@ -454,6 +454,7 @@ impl Vms for Farm {
     }
 
     async fn delete(&self, vm: &str) {
+        let mut slot = None;
         let gone = {
             let mut vms = held(&self.0.vms);
             let gone = vms.remove(vm);
@@ -468,6 +469,7 @@ impl Vms for Farm {
             let of = gone.as_ref().and_then(|copy| held(&copy.past).of.clone());
             match of.and_then(|(of, asked)| vms.get_mut(&of).filter(|source| held(&source.past).asked == asked)) {
                 Some(source) => {
+                    slot = gone.as_ref().map(|copy| copy.game.clone());
                     source.spare.extend(gone);
                     let over = source.spare.len().saturating_sub(SPARES);
                     source.spare.drain(..over).collect()
@@ -475,8 +477,16 @@ impl Vms for Farm {
                 None => Vec::from_iter(gone),
             }
         };
-        // Their processes end with them.
-        let _ = tokio::task::spawn_blocking(|| drop(gone)).await;
+        let rest = move || {
+            // Their processes end with them.
+            drop(gone);
+            if let Some(slot) = slot
+                && let Some(spare) = held(&slot).as_mut()
+            {
+                spare.rests();
+            }
+        };
+        let _ = tokio::task::spawn_blocking(rest).await;
     }
 
     async fn run(&self, vm: &str, steps: Vec<Step>) -> Result<Vec<Reply>, VmError> {
