@@ -18,7 +18,9 @@ use crate::proto::reply::{Monster, Mood};
 use crate::state::{Form, State};
 use crate::text::Conditions;
 
-const COPIES: usize = 64;
+/// Fights take half of all the time up to the Castle's wand. With 64 copies 49 of 78 heroes had it in a quarter of an hour and 22 the Book in twenty
+/// minutes, and with 32 of them 66 and 36, though a third more lives ended.
+const COPIES: usize = 32;
 /// The turns a copy fights for.
 const TURNS: i64 = 8;
 const LONGEST: Duration = Duration::from_secs(3);
