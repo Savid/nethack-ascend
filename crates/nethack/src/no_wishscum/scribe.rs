@@ -168,6 +168,16 @@ impl State {
         self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed()) > 0
     }
 
+    /// Whether it looks for any scroll that lies about: a zap makes one of remove curse of it, and it may be one. Three heroes of four stood on
+    /// the vibrating square with a relic cursed and nothing to free it with.
+    pub fn wants_paper(&self) -> bool {
+        let frees = self
+            .pack
+            .find(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed())
+            .is_some();
+        self.hexed() && !frees && !self.writes(Kind::SCR_REMOVE_CURSE) && self.pile() == 0
+    }
+
     /// What it makes of its old scrolls once it has the Book, where it can write no more, and of how many. A leap over the mazes below the
     /// Wizard's Tower is worth three charges: a Monk with eight of them fought there for 180 lines. And the ritual fails with a relic that the
     /// Wizard has cursed.

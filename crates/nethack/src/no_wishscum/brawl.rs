@@ -238,6 +238,10 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
         if climb(c).await? {
             continue;
         }
+        if index % 4 < 3 && c.state.wanes() {
+            shape::flitted(c).await?;
+            continue;
+        }
         // Three steps from it are three turns in which it does nothing.
         if index % 4 == 1
             && let Some(dir) = c.state.off()

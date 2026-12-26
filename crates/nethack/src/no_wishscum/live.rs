@@ -542,7 +542,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         return Ok(());
     }
     let calm = !g.state.pressed(4) && !g.state.view.engulfed && !g.state.hero.polymorphed && !g.state.hero.below(40);
-    if calm && g.state.fallen().is_some() && loot::gather(g).await? {
+    if calm && (g.state.fallen().is_some() || g.state.wants_paper()) && loot::gather(g).await? {
         return Ok(());
     }
     // Medusa's flock never ends, and in the mazes below her what comes is best left behind.

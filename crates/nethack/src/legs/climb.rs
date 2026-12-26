@@ -57,10 +57,15 @@ pub fn open(s: &State, form: Option<Form>) -> bool {
         .is_some_and(|l| l.ups().is_empty() || l.ups().iter().any(near))
 }
 
-/// The body it goes up in where no rock is in its way. The HP of either come back one a turn (`allmain.c` `regen_hp`), and an air elemental,
-/// four times as fast, never had more than it came with. A lich has twice those of a vampire, and only the vampire has wings.
+/// The body it goes up in where no rock is in its way. An air elemental, four times as fast, never had more HP than it came with. A lich has
+/// twice those of a vampire, but the vampire has wings, and all its HP again whenever it wants them.
 pub fn body(s: &State) -> Form {
-    if open(s, None) { Form::Lich } else { Form::Vampire }
+    // The last charge is for that one: it outlasts any crowd that it can leave.
+    if s.pack.charges(Kind::WAN_POLYMORPH) > 1 && open(s, None) {
+        Form::Lich
+    } else {
+        Form::Vampire
+    }
 }
 
 pub fn lifts(i: &Item) -> bool {

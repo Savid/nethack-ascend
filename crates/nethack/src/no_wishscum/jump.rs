@@ -392,7 +392,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     tracing::info!(depth, from, to = g.state.depth(), hp = g.state.hero.hp, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a leap");
     // A tengu has some 25 HP, and the liches that want the Book land beside it.
     if went && g.state.pack.relics().book {
-        shape::turn(g, Form::Lich).await?;
+        shape::turn(g, Form::Vampire).await?;
     }
     Ok(went)
 }

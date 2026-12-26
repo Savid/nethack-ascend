@@ -356,7 +356,13 @@ pub async fn lull(c: &mut Game, nth: usize) -> Result<bool, Halt> {
         return Ok(false);
     };
     let turn = s.hero.turn;
-    c.keys(format!("z{l}{}", dir.key())).await?;
+    match c.keys(format!("z{l}{}", dir.key())).await {
+        Err(Halt::Refused(_)) => {}
+        zapped => zapped?,
+    }
+    if c.state.view.prompt.is_some() {
+        c.keys(r"\e").await?;
+    }
     Ok(c.state.hero.turn > turn)
 }
 
@@ -404,8 +410,13 @@ pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
         zapped => zapped?,
     }
     if c.state.view.prompt.as_deref().is_some_and(|p| p.contains("direction")) {
-        c.keys(dir.key()).await?;
-    } else if c.state.view.prompt.is_some() {
+        // The last rays of death are kept for others than who stands there.
+        match c.keys(dir.key()).await {
+            Err(Halt::Refused(_)) => {}
+            zapped => zapped?,
+        }
+    }
+    if c.state.view.prompt.is_some() {
         c.keys(r"\e").await?;
     }
     Ok(c.state.hero.turn > turn)
