@@ -281,6 +281,11 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     // A thing may lie in a wall, and that passes no time and says nothing either: a Valkyrie with the Amulet stood under a box by a doorway.
     let still = s.hero.at == at && s.hero.place == place && s.hero.turn == turn && s.view.messages.is_empty();
     let bare = s.level().is_some_and(|l| l.terrain(next) == Terrain::Floor);
+    // What lies in a doorway hides it, and nobody steps through one aslant: 487 copies of one game pushed so at a temple's on the Astral Plane.
+    if still && dir.diagonal() && !cross.phases && s.monster_at(next).is_none() && s.view.prompt.is_none() {
+        Arc::make_mut(&mut g.state.dungeon).refused(place, at, dir);
+        return Ok(());
+    }
     // A push in vain takes a turn, so nothing told that it came to nothing: a Rogue with three wands of striking pushed at one boulder for a
     // whole game. It is dug through or broken, or else the way is another one.
     let vain = |m: &String| m.contains("to move the boulder") || m.contains("why you cannot move it");
