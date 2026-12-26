@@ -368,6 +368,10 @@ pub async fn lull(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     Ok(c.state.hero.turn > turn)
 }
 
+/// The charges of a wand of striking that no fight has: the hidden doors around the Amulet open to its force. Fights that had none of it cost
+/// ten of 62 heroes the Castle's wand, and those that leave two cost none.
+const SPARED: i16 = 2;
+
 /// Zaps a wand at who comes, the `nth` of all it may be good for: most of them it does not know till then. For copies alone.
 pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     let s = &c.state;
@@ -387,6 +391,7 @@ pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
             && !idle.contains(&i.kind)
             && i.letter != own
             && i.spe != 0
+            && (i.kind != Kind::WAN_STRIKING || i.spe > SPARED)
             && s.granter().is_none_or(|w| w.id != i.id)
     };
     let of = |fit: &dyn Fn(&Item) -> bool| {
