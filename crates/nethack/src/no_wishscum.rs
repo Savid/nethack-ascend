@@ -126,6 +126,9 @@ pub struct Notes {
     /// How many rings it held when no copy could make the one it wants of them.
     #[serde(default)]
     pub forged: usize,
+    /// The turn before which the relic it invoked is tired.
+    #[serde(default)]
+    pub tired: i64,
     /// How often its copies went for the relic of its own Quest.
     #[serde(default)]
     pub touched: u8,
