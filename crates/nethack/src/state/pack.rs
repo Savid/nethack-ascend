@@ -208,8 +208,11 @@ impl Item {
         if info.class != Class::Armor {
             return 0;
         }
-        let worn_away = i32::from(self.eroded).min(i32::from(info.ac));
-        i32::from(info.ac) + i32::from(self.spe) - worn_away
+        // The looks of cloaks change places each game, and all but one of them takes off 1.
+        let untold = self.kind.is_unknown() && self.likely().shuffled();
+        let base = if untold { 1 } else { i32::from(info.ac) };
+        let worn_away = i32::from(self.eroded).min(base);
+        base + i32::from(self.spe) - worn_away
     }
 
     pub fn weight(&self) -> u32 {
