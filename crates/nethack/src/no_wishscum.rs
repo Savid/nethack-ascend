@@ -162,7 +162,7 @@ pub struct Notes {
     /// The level where they made none.
     #[serde(default)]
     pub anvil: Option<Place>,
-    /// How many tools it could spare when no copy could make an instrument of them.
+    /// How many tools it could spare when no copy could make what it needs of them.
     #[serde(default)]
     pub tuned: usize,
     /// The levels where no officer that its copies called had a bugle.

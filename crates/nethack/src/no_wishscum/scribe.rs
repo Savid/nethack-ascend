@@ -776,18 +776,27 @@ pub async fn chart(g: &mut Game) -> Result<bool, Halt> {
     }
 }
 
-/// Lays so many of what `is` at its feet and changes them.
-async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt> {
+/// Goes to the nearest bare floor to lay a pile on. Says whether it went or found none, and nothing where it stands on some.
+pub(super) async fn to_floor(g: &mut Game) -> Result<Option<bool>, Halt> {
     let Some(floor) = g.state.spread() else {
         tracing::info!(at = ?g.state.hero.at, "no floor for a pile");
-        return Ok(false);
+        return Ok(Some(false));
     };
-    if floor != g.state.hero.at {
-        let turn = g.state.hero.turn;
-        return match walk(g, floor, "floor for a pile").await {
-            Err(Halt::Stopped(_)) => Ok(g.state.hero.turn > turn),
-            went => went.map(|()| g.state.hero.turn > turn),
-        };
+    if floor == g.state.hero.at {
+        return Ok(None);
+    }
+    let turn = g.state.hero.turn;
+    match walk(g, floor, "floor for a pile").await {
+        Err(Halt::Stopped(_)) => {}
+        went => went?,
+    }
+    Ok(Some(g.state.hero.turn > turn))
+}
+
+/// Lays so many of what `is` at its feet and changes them.
+async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt> {
+    if let Some(went) = to_floor(g).await? {
+        return Ok(went);
     }
     let here = Some(g.state.hero.place);
     if g.state.found.laid != here {
@@ -1276,7 +1285,7 @@ async fn cancel(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Puts things down past the guard, which keeps the relics.
-async fn lay(c: &mut Game, all: &[char]) -> Result<(), Halt> {
+pub(super) async fn lay(c: &mut Game, all: &[char]) -> Result<(), Halt> {
     for l in all {
         let request = Request::keys(format!("d{l}")).json();
         c.replay(vec![Step { request, expect: None }]).await?;

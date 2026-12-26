@@ -10,8 +10,8 @@ use crate::geom::{Branch, Dir, Square};
 use crate::kit::{Goal, XL};
 use crate::legs::climb;
 use crate::legs::vlad::DEEPEST;
-use crate::map::Terrain;
 use crate::map::route::{Reach, Way};
+use crate::map::{Level, Terrain};
 use crate::moves::{pick_up, put_on, rest};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -1317,8 +1317,6 @@ impl State {
 /// tune takes four heroes in five to the Castle's wand, and a wand of striking hardly one. Copies zap, and an empty wand too, which has
 /// one more charge in one zap of 121 (`zap.c` `zappable`). Says whether it has one now.
 pub async fn tune(g: &mut Game) -> Result<bool, Halt> {
-    const SETS: usize = 3;
-    const COPIES: usize = 64;
     let s = &g.state;
     let tools = s.junk_tools();
     let b = &s.found.bridge;
@@ -1353,15 +1351,59 @@ pub async fn tune(g: &mut Game) -> Result<bool, Halt> {
     let Some(wand) = wand.filter(|_| needs && calm && bare && !s.in_shop() && tools.len() > s.found.tuned) else {
         return Ok(false);
     };
+    recast(g, "an instrument", wand, tools, |n| {
+        let plays = ["horn", "flute", "harp", "bugle"].iter().any(|w| n.contains(w));
+        plays && !n.contains("unicorn") && !n.contains("plenty")
+    })
+    .await
+}
+
+/// Makes a pick-axe of tools it can spare, for a hero in Gehennom with nothing to dig with: one tool in 50 comes out as one. It walks the
+/// mazes else: a Samurai and a Rogue stood shut in one for four minutes each, with charges for ten bodies. Says whether it has one now.
+pub async fn pick(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let tools = s.junk_tools();
+    let digs = s
+        .pack
+        .all()
+        .any(|i| s.digs_with(i) || i.kind == Kind::WAN_DIGGING && i.spe > 0);
+    let needs =
+        s.in_branch(Branch::Gehennom) && !s.pack.relics().book && !digs && s.level().is_some_and(Level::digs_down);
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges() && s.shifter().is_some();
+    let calm = !s.pressed(2) && !s.view.engulfed && s.view.prompt.is_none() && s.hero.reaches_floor();
+    // What clings to its hand lets it apply no other.
+    let hands = s.hero.form.is_none_or(Form::hands) && !s.pack.wielded().is_some_and(Item::cursed);
+    let Some(wand) = s
+        .shifter()
+        .filter(|_| needs && spare && calm && hands && tools.len() > s.found.tuned)
+    else {
+        return Ok(false);
+    };
+    if let Some(went) = super::scribe::to_floor(g).await? {
+        return Ok(went);
+    }
+    recast(g, "a pick-axe", wand, tools, |n| n.contains("pick-axe")).await
+}
+
+/// Has copies change those tools by a zap down, and goes on as one that got what is `wanted`, by its name. Says whether one did.
+async fn recast(
+    g: &mut Game,
+    what: &'static str,
+    wand: char,
+    tools: Vec<char>,
+    wanted: fn(&str) -> bool,
+) -> Result<bool, Halt> {
+    const SETS: usize = 3;
+    const COPIES: usize = 64;
     let spare = tools.len();
     for n in (0..SETS).map(|n| n * COPIES) {
         let tools = tools.clone();
-        let set = g.copies_from(n, COPIES, "an instrument", move |i, c| {
+        let set = g.copies_from(n, COPIES, what, move |i, c| {
             let tools = tools.clone();
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
-                try_tools(c, wand, &tools).await
+                try_tools(c, wand, &tools, wanted).await
             })
         });
         let judge = |t: &Tried<bool>| match t.out {
@@ -1370,12 +1412,12 @@ pub async fn tune(g: &mut Game) -> Result<bool, Halt> {
         };
         if let Some(best) = set.best(judge).await {
             g.replay(best.log).await?;
-            tracing::info!(spare, said = ?g.state.view.messages, plays = g.state.pack.find(loot::plays).is_some(), "an instrument");
+            tracing::info!(spare, said = ?g.state.view.messages, what, "a tool of another");
             return Ok(true);
         }
     }
     g.state.found.tuned = spare;
-    tracing::info!(spare, "no copy made an instrument");
+    tracing::info!(spare, what, "no copy made that tool");
     Ok(false)
 }
 
@@ -1446,14 +1488,12 @@ async fn duel(c: &mut Game, wand: char, index: usize) -> Result<bool, Halt> {
     Ok(false)
 }
 
-/// One copy's try: drops some of the tools, changes them, and picks up what plays.
-async fn try_tools(c: &mut Game, wand: char, tools: &[char]) -> Result<bool, Halt> {
+/// One copy's try: drops some of the tools, changes them, and picks up what is wanted.
+async fn try_tools(c: &mut Game, wand: char, tools: &[char], wanted: fn(&str) -> bool) -> Result<bool, Halt> {
     const PILE: usize = 4;
     /// The zaps of an empty wand.
     const ZAPS: usize = 40;
-    for l in tools.iter().take(PILE) {
-        c.keys(format!(r"d{l}\e")).await?;
-    }
+    super::scribe::lay(c, &tools[..tools.len().min(PILE)]).await?;
     for _ in 0..ZAPS {
         c.keys(format!("z{wand}")).await?;
         if c.state.view.prompt.is_some() {
@@ -1465,8 +1505,6 @@ async fn try_tools(c: &mut Game, wand: char, tools: &[char]) -> Result<bool, Hal
     }
     c.keys(">").await?;
     c.keys(",").await?;
-    let plays = |n: &str| ["horn", "flute", "harp", "bugle"].iter().any(|w| n.contains(w));
-    let wanted = |n: &str| plays(n) && !n.contains("unicorn") && !n.contains("plenty");
     let menu = c.state.view.menu();
     if !menu.is_empty() {
         let keys: String = menu.iter().filter(|(_, n)| wanted(n)).map(|(k, _)| *k).collect();
@@ -1480,7 +1518,8 @@ async fn try_tools(c: &mut Game, wand: char, tools: &[char]) -> Result<bool, Hal
     if c.state.view.prompt.is_some() {
         c.keys(r"\e").await?;
     }
-    Ok(c.state.pack.find(loot::plays).is_some())
+    let had = |i: &Item| wanted(&i.name) && i.kind.class() == Class::Tool;
+    Ok(c.state.pack.find(had).is_some())
 }
 
 /// Makes a hero whom the Quest's leader would send away, or one that starves, a new one of its own race, by the same wand: that is of two
