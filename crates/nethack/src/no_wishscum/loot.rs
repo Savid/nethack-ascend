@@ -547,7 +547,8 @@ pub async fn scatter(g: &mut Game) -> Result<(), Halt> {
         if g.copy || !shown || !due || had >= LETTERS {
             return Ok(());
         }
-        let stack = |i: &&Item| i.count > 1 && i.kind.class() != Class::Coin && !i.lit && !i.on();
+        // Not its candles: a flame lights them all, and each letter takes a turn to put out while the others burn down.
+        let stack = |i: &&Item| i.count > 1 && i.kind.class() != Class::Coin && !i.candle() && !i.on();
         let stack = s.pack.items.iter().filter(stack).filter(|i| !i.worn.has(Worn::WIELDED));
         let from = stack.max_by_key(|i| i.count).and_then(|i| i.letter);
         let taken = |l: char| s.pack.letter(l).is_some();
