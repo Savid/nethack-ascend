@@ -148,8 +148,8 @@ pub struct Copied {
 pub struct Vm {
     pub id: Id,
     pub fleet: Arc<Fleet>,
-    /// Held by a copy.
-    _slot: Option<Slot>,
+    /// Held by a copy that plays.
+    slot: Mutex<Option<Slot>>,
     /// How many runs it was asked for.
     asked: AtomicU64,
     /// What the player is shown of a new game, which its first reply brings.
@@ -170,7 +170,7 @@ impl Vm {
         Arc::new(Self {
             id,
             fleet,
-            _slot: None,
+            slot: Mutex::default(),
             asked: AtomicU64::new(0),
             opening: Mutex::new(opening),
             gone: CancellationToken::new(),
@@ -212,7 +212,7 @@ impl Vm {
                 Arc::new(Self {
                     id,
                     fleet: source.fleet.clone(),
-                    _slot: Some(slot),
+                    slot: Mutex::new(Some(slot)),
                     asked: AtomicU64::new(0),
                     opening: Mutex::default(),
                     gone: CancellationToken::new(),
@@ -321,6 +321,10 @@ impl Machine for Handle {
             Ok(replies?)
         }
         .boxed()
+    }
+
+    fn lands(&self) {
+        drop(self.vm.slot.lock().unwrap_or_else(PoisonError::into_inner).take());
     }
 
     fn fork(&self, n: usize, why: &'static str) -> Vec<BoxFuture<'static, Result<Arc<dyn Machine>, Lost>>> {

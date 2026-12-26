@@ -31,6 +31,9 @@ pub struct Tried<T> {
     pub out: Result<T, Halt>,
     pub state: State,
     pub log: Vec<Step>,
+    /// The copy itself, there for the game to go on as for as long as this is held. The best of a set was let go of with the rest once
+    /// some hundred more had come, and its keys led elsewhere: 72 of 274 heroes lost the copy that had come past Orcus so.
+    _copy: Arc<dyn Machine>,
 }
 
 /// A set of copies, each playing the same leg from its own dice: a stream of what they come to, in the order they land.
@@ -90,12 +93,20 @@ impl Game {
                 let mut game = Game::new(machine, clock, (*stands).clone());
                 game.thrown = true;
                 let out = leg(index, &mut game).await;
+                let copy = game.machine().clone();
+                copy.lands();
                 let (state, log) = game.into_log();
                 heard
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .push(state.dungeon.clone());
-                let _ = done.send(Tried { index, out, state, log });
+                let _ = done.send(Tried {
+                    index,
+                    out,
+                    state,
+                    log,
+                    _copy: copy,
+                });
             }));
             Box::pin(async move {
                 work.await;

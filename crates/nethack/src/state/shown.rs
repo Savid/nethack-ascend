@@ -9,7 +9,7 @@ use super::{Alignment, Item, State, Wished};
 use crate::data::role::{Gender, Race, Role};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Place, Spot, Square};
-use crate::map::{Cell, Level, Stairs, Terrain, Trap, TrapKind};
+use crate::map::{Cell, Dungeon, Level, Stairs, Terrain, Trap, TrapKind};
 use crate::proto::seen::{Known, Row, Said, Side, Thing};
 use crate::text::Conditions;
 
@@ -339,6 +339,11 @@ impl State {
                 if TRAPS.contains(&run.what) {
                     // The kinds of trap come in the order of their marks.
                     let kind = TrapKind::of((run.what - TRAPS.start() + 1) as u8);
+                    // A long worm's tail is drawn as that square is, and one on the 7th level of Gehennom made that the last to a hero.
+                    let last = place.branch == Branch::Gehennom && place.level >= Dungeon::LAST;
+                    if kind == TrapKind::VibratingSquare && !last {
+                        continue;
+                    }
                     g.traps.push(Trap { at, kind, to: None });
                     continue;
                 }

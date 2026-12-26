@@ -51,8 +51,16 @@ impl State {
         // Who goes up the stairs from the same foe over and over starves on them.
         let again = from.found.fled > 0 && from.hero.turn < from.found.fled + 200;
         let fled = kills == 0 && h.place != from.hero.place && again;
+        // With the Book each stair up is one to go down again, among the same foes: a Knight took one of them up and down for four minutes.
+        let back = if self.pack.relics().book { 600 } else { 150 };
+        let down = match (self.depth() - from.depth()).signum() {
+            _ if !self.bound_down() => 0,
+            1 => 150,
+            -1 => -back,
+            _ => 0,
+        };
         hp + kept - bitten - welded - if brief { 250 } else { 0 } - if fled { 300 } else { 0 }
-            + if self.bound_down() { 150 * i64::from((self.depth() - from.depth()).signum()) } else { 0 }
+            + down
             + 80 * kills
             + raised
             + worn(self)

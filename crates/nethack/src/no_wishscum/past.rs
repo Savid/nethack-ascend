@@ -98,6 +98,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         g.play(Request::search(1)).await?;
         return Ok(true);
     }
+    loot::scatter(g).await?;
     if tower::snuff(g).await? || tower::enthrone(g).await? || tower::withdraw(g).await? {
         return Ok(true);
     }
@@ -133,6 +134,8 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
             Decision::Play(m) => {
                 let r = g.state.pack.relics();
                 let m = match m {
+                    Move::Steady if g.state.presses_on() && r.book => Move::Invoke,
+                    Move::Steady if g.state.presses_on() && r.candelabrum => Move::Book,
                     Move::Steady if g.state.presses_on() => Move::Vlad,
                     Move::Quest if g.state.errand().is_none() && !r.candelabrum => Move::Vlad,
                     Move::Quest if g.state.errand().is_none() && !r.book => Move::Book,
@@ -185,7 +188,7 @@ pub async fn dive(g: &mut Game) -> Result<bool, Halt> {
         return Ok(went);
     }
     let depth = s.dungeon.depth(Place::new(Branch::Gehennom, FIRST));
-    if g.copy || !due || !spare || s.found.dived == Some(here) || !s.leaps(depth) {
+    if g.copy || !due || !spare || s.keeps_leap() || s.found.dived == Some(here) || !s.leaps(depth) {
         return Ok(false);
     }
     g.state.found.dived = Some(here);
@@ -625,8 +628,6 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     }
     // The crowd outside of the temple had each copy that left it in ten turns.
     let below = g.state.dungeon.bottom(Branch::Gehennom) == Some(g.state.hero.place);
-    // One that has a single potion and bodies to go in keeps it for Orcus: with one 17 trials of 17 came past him, and with one charge 2 of 11.
-    let below = below && (held > 1 || g.state.pack.charges(Kind::WAN_POLYMORPH) < 2);
     if (below || climb::flees(&g.state)) && lift(g, 1).await? || scribe::supply(g).await? {
         return Ok(true);
     }
@@ -746,6 +747,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Some(Form::Xorn) => body == Form::Xorn || !spare && !s.hero.below(60),
         // Above the Castle its own feet are quicker, no body ends in the middle of the rock, and the Planes want every charge.
         None if !s.hero.polymorphed && !s.in_gehennom() => climb::open(s, None),
+        None if !s.hero.polymorphed => climb::saves(s),
         _ => false,
     };
     // The last charge is the xorn that comes to the Plane of Earth.

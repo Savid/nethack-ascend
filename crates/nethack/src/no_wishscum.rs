@@ -117,6 +117,12 @@ pub struct Notes {
     /// What its pack weighed when it was too much for a tengu, whatever it left behind.
     #[serde(default)]
     pub heavy: Option<u32>,
+    /// The squares that copies stood on as they looked for the vibrating one, and the level.
+    #[serde(skip)]
+    pub trodden: Option<(Place, BTreeSet<u16>)>,
+    /// When no copy last leapt.
+    #[serde(skip)]
+    pub unleapt: Option<i64>,
     /// When no copy last came down from Juiblex's level.
     #[serde(skip)]
     pub mired: Option<i64>,
@@ -481,7 +487,6 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked()
             && s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place)
             && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0
-            && !s.worn_wand()
             && (s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charges()) =>
         {
             RISES

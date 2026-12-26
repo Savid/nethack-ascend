@@ -380,8 +380,11 @@ impl State {
             self.used.push(Used { id: i.id, how });
         }
         for u in &self.used {
-            // A wand is not empty until the game says so.
+            // A wand is not empty until the game says so, or its last charge was counted (`shape.rs` `sound`): a Caveman went up through rock with
+            // one that was gone, and 320 copies of his zapped it for a map of each level.
+            let refills = self.found.refills.get(&u.id).copied().unwrap_or(0);
             let least = match u.how {
+                Use::Zap if self.found.counted.contains(&(u.id, refills, true)) => 0,
                 Use::Zap => 1,
                 Use::Apply => 0,
                 Use::Lift { .. } | Use::Cure | Use::Drop => continue,
