@@ -64,8 +64,8 @@ ascend --open COMMAND.. starts a NetHack as you would, which `ascend --attach`
                         no armor and nothing to eat that comes of an animal),
                         no-wishscum (copies and saves, but no wish fished for:
                         copies help only with what pays out once, like the last
-                        wish of the Castle's wand; one win so far, in hours) or
-                        one-life (none of it, and no win yet)
+                        wish of the Castle's wand; wins are rare, and take
+                        hours) or one-life (none of it, and no win yet)
   --conduct NAME,...    what the hero does without beside that, by NetHack's
                         own count: a copy that breaks one never goes on
   --conducts            lists them
