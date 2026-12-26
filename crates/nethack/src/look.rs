@@ -859,10 +859,18 @@ impl State {
         };
         let digs = self.pack.all().any(|i| i.kind.digs());
         let at = self.hero.at;
-        brink(level, at, to, pull, &on_foot).or_else(|| {
-            let past = Way { digs: true, ..on_foot };
-            digs.then(|| brink(level, at, to, pull, &past))?
-        })
+        brink(level, at, to, pull, &on_foot)
+            .or_else(|| {
+                let past = Way { digs: true, ..on_foot };
+                digs.then(|| brink(level, at, to, pull, &past))?
+            })
+            // The traps of a room full of them lead each to a square of its own, and that may be the only way on.
+            .or_else(|| {
+                let ways = Reach::new(level, at, &on_foot);
+                let new = |t: &&Trap| t.kind == TrapKind::Teleport && t.at != at && !level.sent(t.at);
+                let traps = level.traps.iter().filter(new);
+                traps.filter_map(|t| Some((ways.cost(t.at)?, t.at))).min().map(|t| t.1)
+            })
     }
 }
 

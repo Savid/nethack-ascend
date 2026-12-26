@@ -553,6 +553,18 @@ impl Dungeon {
         }
     }
 
+    /// Takes in where a teleportation trap took the hero. In a room full of them (`themerms.lua`) each leads to the same square every time,
+    /// and is no way anywhere else: one lay before a door, and a Knight's copies stepped onto it over and over for 300 s.
+    pub fn sent(&mut self, place: Place, trap: Square, to: Square) {
+        if let Some(level) = self.levels.get_mut(&place).map(Arc::make_mut) {
+            if level.sent.contains(&(trap, to)) {
+                level.firm.insert(trap.cell() as u16);
+            } else {
+                level.sent.push((trap, to));
+            }
+        }
+    }
+
     /// Takes in that the floor there is too hard to dig through.
     pub fn hard(&mut self, place: Place, at: Square) {
         if let Some(level) = self.levels.get_mut(&place) {
@@ -658,6 +670,9 @@ pub struct Level {
     /// The squares of rock that would not let a xorn through.
     #[serde(default)]
     firm: BTreeSet<u16>,
+    /// Its teleportation traps that the hero stepped onto, and where each took it.
+    #[serde(default)]
+    sent: Vec<(Square, Square)>,
     /// Those whose floor the hero found too hard to dig through.
     #[serde(default)]
     hard: BTreeSet<u16>,
@@ -965,6 +980,7 @@ impl Level {
             ways: Vec::new(),
             shops: Vec::new(),
             firm: BTreeSet::new(),
+            sent: Vec::new(),
             hard: BTreeSet::new(),
             inner: Room {
                 low: Square::new(2, 1),
@@ -1268,6 +1284,11 @@ impl Level {
     /// Whether the hero tried in vain to step there.
     pub fn balked(&self, s: Square) -> bool {
         self.firm.contains(&(s.cell() as u16))
+    }
+
+    /// Whether the hero knows where the teleportation trap there leads.
+    pub fn sent(&self, trap: Square) -> bool {
+        self.sent.iter().any(|(t, _)| *t == trap)
     }
 
     /// Whether the rock there is known to stop even who walks through rock: where NetHack's own maps say so, past the outermost walls of

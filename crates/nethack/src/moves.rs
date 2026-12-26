@@ -428,7 +428,7 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
             land(g).await?;
             g.keys(dir.key()).await?;
             // A boulder lay on the Quest's portal, and the keys for the ring were typed at the question whether to step in there.
-            step_on(g).await?;
+            step_on(g, &path).await?;
             if g.state.hero.place == place {
                 put_on(g, Kind::RIN_LEVITATION).await?;
             }
@@ -572,7 +572,7 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         if g.state.hero.at == at && pushed && idle > 0 && pick.is_none() && !bagged {
             refused.push((at, dir));
         }
-        step_on(g).await?;
+        step_on(g, &path).await?;
     }
     Ok(())
 }
@@ -593,14 +593,23 @@ pub fn balks(g: &mut Game, (place, at, turn): (Place, Square, i64), next: Square
 
 /// Answers whether to step there. The route goes round every trap that would hurt: one it crosses is meant, and so is a cloud, but
 /// for one of gas that poisons, which is waited out.
-async fn step_on(g: &mut Game) -> Result<(), Halt> {
+async fn step_on(g: &mut Game, path: &[(Dir, Square)]) -> Result<(), Halt> {
     const ASKS: &str = "to that ";
     let asked = |s: &State, what: &str| s.view.prompt.as_deref().is_some_and(|p| p.contains(what));
     if asked(&g.state, "poison gas") && !g.state.has(Prop::PoisonResistance) {
         g.keys(r"\e").await?;
         rest(g, 5, 1).await?;
     } else if asked(&g.state, ASKS) {
+        let (place, at) = (g.state.hero.place, g.state.hero.at);
+        let sends = |s: &&(Dir, Square)| {
+            let trap = g.state.level().and_then(|l| l.trap(s.1));
+            s.1.beside(at) && trap.is_some_and(|t| t.kind == TrapKind::Teleport)
+        };
+        let trap = path.iter().find(sends).map(|s| s.1);
         g.answer(ASKS, "y").await?;
+        if let Some(trap) = trap.filter(|_| g.state.hero.place == place && g.state.hero.at != at) {
+            Arc::make_mut(&mut g.state.dungeon).sent(place, trap, g.state.hero.at);
+        }
     }
     Ok(())
 }
