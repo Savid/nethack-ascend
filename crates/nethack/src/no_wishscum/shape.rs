@@ -1385,6 +1385,32 @@ pub async fn pick(g: &mut Game) -> Result<bool, Halt> {
     recast(g, "a pick-axe", wand, tools, |n| n.contains("pick-axe")).await
 }
 
+/// Makes a candle that the ritual lacks of a tool it can spare, one for each zap: some three in a hundred come out as one. Of 58 heroes with the
+/// Book who were short of them half lacked one to three, and of 214 returns to Vlad's Tower for more 19 brought any. Says whether it did.
+pub async fn wick(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let relics = s.pack.relics();
+    // Up there his chests hold them.
+    let needs = relics.candelabrum && !s.candled() && !s.invoked() && (relics.book || !s.in_branch(Branch::Vlad));
+    let calm = !s.pressed(2) && !s.view.engulfed && s.view.prompt.is_none() && s.hero.reaches_floor();
+    let hands = s.hero.form.is_none_or(Form::hands);
+    let tools = s.junk_tools();
+    let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
+    // The way to the ritual takes bodies as well.
+    let able = tools.len() >= s.wicks() && (bodies as usize > s.wicks() || s.charges());
+    let Some(wand) = s.shifter().filter(|_| !g.copy && needs && calm && hands && able) else {
+        return Ok(false);
+    };
+    if let Some(went) = super::scribe::to_floor(g).await? {
+        return Ok(went);
+    }
+    let one = tools[..1].to_vec();
+    recast(g, "a candle", wand, one, |n| {
+        n.contains("candle") && !n.contains("candelabrum")
+    })
+    .await
+}
+
 /// Has copies change those tools by a zap down, and goes on as one that got what is `wanted`, by its name. Says whether one did.
 async fn recast(
     g: &mut Game,
@@ -1493,6 +1519,8 @@ async fn try_tools(c: &mut Game, wand: char, tools: &[char], wanted: fn(&str) ->
     const PILE: usize = 4;
     /// The zaps of an empty wand.
     const ZAPS: usize = 40;
+    let held = |s: &State| s.pack.sum(|i| wanted(&i.name) && i.kind.class() == Class::Tool);
+    let had = held(&c.state);
     super::scribe::lay(c, &tools[..tools.len().min(PILE)]).await?;
     for _ in 0..ZAPS {
         c.keys(format!("z{wand}")).await?;
@@ -1518,8 +1546,7 @@ async fn try_tools(c: &mut Game, wand: char, tools: &[char], wanted: fn(&str) ->
     if c.state.view.prompt.is_some() {
         c.keys(r"\e").await?;
     }
-    let had = |i: &Item| wanted(&i.name) && i.kind.class() == Class::Tool;
-    Ok(c.state.pack.find(had).is_some())
+    Ok(held(&c.state) > had)
 }
 
 /// Makes a hero whom the Quest's leader would send away, or one that starves, a new one of its own race, by the same wand: that is of two

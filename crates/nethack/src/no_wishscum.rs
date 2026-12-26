@@ -421,12 +421,17 @@ impl State {
 
     /// Whether it has the seven candles of the ritual, on the Candelabrum or off it.
     pub fn candled(&self) -> bool {
+        self.wicks() == 0
+    }
+
+    /// How many of them it lacks.
+    pub fn wicks(&self) -> usize {
         let loose = self.pack.sum(crate::state::Item::candle);
         let on = self
             .pack
             .find(|i| i.kind == Kind::CANDELABRUM_OF_INVOCATION)
             .map_or(0, |i| i.spe);
-        loose as i32 + i32::from(on) >= 7
+        7usize.saturating_sub(loose as usize + usize::try_from(on).unwrap_or(0))
     }
 
     /// Its experience: what its kills earned, within what its level says.

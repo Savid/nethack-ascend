@@ -123,6 +123,9 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     mend(g, 80).await?;
+    if past && shape::wick(g).await? {
+        return Ok(true);
+    }
     let went = match () {
         // Whoever has no way back up to the Quest goes on down without its Bell.
         _ if past && g.state.in_branch(Branch::Doom) && !g.state.pack.relics().amulet && g.state.errand().is_none() => {
