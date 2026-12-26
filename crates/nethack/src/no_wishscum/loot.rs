@@ -10,7 +10,7 @@ use crate::guard::kept;
 use crate::kit::Goal;
 use crate::map::Terrain;
 use crate::map::route::Reach;
-use crate::moves::{SLIM, walk};
+use crate::moves::{SLIM, walk, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::state::{Form, Item, State, Worn};
@@ -351,7 +351,11 @@ impl State {
         // What a keeper watches over is not free.
         let keeper = self.around.nearest(Species::SHOPKEEPER, self.hero.at);
         let kept = |at: Square| level.shop(at) || keeper.is_some_and(|k| k.dist(at) <= 10);
+        // For anything but the one instrument that opens the Castle it does not part with what it digs with: a Ranger laid hers down before a
+        // shop, bought a scroll, and went on without it.
+        let lays = self.pack.items.iter().any(|i| i.kind.digs());
         let buys = |k: Kind| match k.class() {
+            _ if lays && (self.plays() || !PLAYS.contains(&k)) => false,
             Class::Scroll => self.gold() >= PAPER_CHEAP && self.papers() < PAPERS,
             class => self.gold() >= CHEAP && (class == Class::Wand || PLAYS.contains(&k)),
         };
@@ -371,10 +375,11 @@ impl State {
             let cost = ways
                 .cost(at)
                 .filter(|_| worth > 0 && level.terrain(at) != Terrain::Water)?;
-            let far = if kind.class() == Class::Scroll && worth >= DEAR && !done {
-                PAPER_FAR
-            } else {
-                FAR
+            let far = match kind.class() {
+                // What it laid down before a shop it comes back for from anywhere.
+                _ if kind.digs() => u32::MAX,
+                Class::Scroll if worth >= DEAR && !done => PAPER_FAR,
+                _ => FAR,
             };
             (cost <= far).then_some((cost, at, kind.digs()))
         });
@@ -570,6 +575,48 @@ pub async fn settle(g: &mut Game) -> Result<bool, Halt> {
         .filter_map(|i| i.letter)
         .collect();
     pay(g).await?;
+    // Nor does he let anybody by who holds a pick-axe. But he grabs the pack of one that falls through his floor only over a debt (`shk.c`
+    // `shopdig`), and a Rogue who owed him nothing sold him five wands, and stood there till he was given up.
+    if g.state.view.messages.iter().any(|m| m.contains("do not owe")) {
+        const DIGS: usize = 30;
+        let place = g.state.hero.place;
+        let floor = |s: &State| s.underfoot() == Terrain::Floor && s.level().is_some_and(|l| l.digs_down());
+        for _ in 0..DIGS {
+            let keys = crate::legs::stock::digger(&g.state).filter(|_| floor(&g.state));
+            let Some(keys) = keys.filter(|_| g.state.hero.place == place && !g.state.pressed(1)) else {
+                break;
+            };
+            quiet(g.keys(keys).await)?;
+        }
+        if g.state.hero.place != place {
+            tracing::info!("it dug its way out of a shop");
+            return Ok(true);
+        }
+        // It is off at once, or it takes up again what it laid down.
+        let mut laid = 0;
+        while super::trek::lay_picks(g).await? {
+            laid += 1;
+        }
+        let to = g
+            .state
+            .level()
+            .and_then(|l| l.way(false))
+            .map_or(g.state.hero.at, |w| w.at);
+        // He stands before the door, and steps aside at times while the hero is in line with him (`shk.c` `shk_move`).
+        const TRIES: usize = 40;
+        for _ in 0..TRIES {
+            let Some(out) = g.state.brink(to, 1).filter(|_| g.state.in_shop()) else {
+                break;
+            };
+            match walk_until(g, out, "out of a shop", |s| !s.in_shop()).await {
+                Err(Halt::Stopped(_)) => g.play(Request::search(1)).await?,
+                went => went?,
+            }
+        }
+        let keeper = g.state.around.nearest(Species::SHOPKEEPER, g.state.hero.at);
+        tracing::info!(laid, out = !g.state.in_shop(), at = ?g.state.hero.at, ?keeper, brink = ?g.state.brink(to, 1), "it left a shop");
+        return Ok(true);
+    }
     for l in all {
         match g.keys(format!("d{l}")).await {
             Err(Halt::Refused(_)) => continue,
@@ -1254,7 +1301,9 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
             let pen = i.kind == Kind::MAGIC_MARKER;
             // What Asmodeus and Baalzebub let it by for.
             let gold = i.kind.class() == Class::Coin;
-            let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2 || pen || gold;
+            // Half of all heroes find no instrument, and a Priest who was born with a harp left it behind on Dlvl 3.
+            let tune = plays(i) && !s.reached.contains(&Goal::Wand);
+            let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2 || pen || gold || tune;
             let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || most >= SLIM && s.laid_by(i) || needed;
             !own && !matches!(
                 i.kind.class(),

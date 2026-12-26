@@ -207,7 +207,7 @@ impl State {
     /// Wizard's Tower is worth three charges: a Monk with eight of them fought there for 180 lines. And the ritual fails with a relic that the
     /// Wizard has cursed.
     fn barters(&self, leap: bool) -> Option<(Kind, u32)> {
-        const LEAP: u32 = 5;
+        const LEAP: u32 = 3;
         let bodies = self.pack.charges(Kind::WAN_POLYMORPH);
         if self.jinxed() {
             return None;
@@ -411,7 +411,11 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     } else {
         0
     };
-    let pile = s.pile().saturating_sub(writes);
+    // Once Vlad's stairs are found the map that led there is worth a charge or more: ten of eighteen heroes came down from him with one, and with
+    // an empty wand.
+    let found = s.dungeon.way_into(Branch::Vlad).is_some() && !s.invoked() && s.fills() == 0;
+    let is: Is = if found { |i| i.sound() || i.map() } else { Item::sound };
+    let pile = s.pack.sum(is).saturating_sub(writes);
     let elsewhere = s.found.laid != Some(s.hero.place);
     // One sheet is worth the charge that the zap takes, and a wand bursts before it has used up so many scrolls.
     let most = if s.booked() { 4 } else { 2 };
@@ -421,7 +425,7 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     if due {
-        return change(g, Item::sound, pile, Kind::SCR_CHARGING).await;
+        return change(g, is, pile, Kind::SCR_CHARGING).await;
     }
     // One sheet and one charge end the minotaurs, and no ink: a zap makes a scroll of genocide as often as one that charges. With the marker
     // wished for last seven heroes in eight met them, and 171 of the 1,875 lines of those ended there.
@@ -1511,6 +1515,17 @@ async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
             // One of cursed paper sends in more of them, and asks the same.
             ink::wipe(c, l).await?;
             c.state.hero.genocided.contains(&Species::MINOTAUR)
+        }
+        // Copies drank these two, so where nobody knew their labels none of 512 made one: eleven heroes of thirty with the Book tried for two
+        // minutes each, their relics cursed.
+        Kind::SCR_REMOVE_CURSE => {
+            c.keys(format!("r{l}")).await?;
+            let helps = said(c, "someone is helping you") || said(c, "Universal Oneness");
+            helps && !said(c, "scroll disintegrates")
+        }
+        Kind::SCR_CONFUSE_MONSTER => {
+            c.keys(format!("r{l}")).await?;
+            said(c, "begin to glow") || said(c, "glow a brilliant") || said(c, "feel confused")
         }
         _ => {
             c.keys(format!("q{l}")).await?;

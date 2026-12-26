@@ -57,7 +57,8 @@ pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
     }
     let s = &g.state;
     // It needs another body where it lands.
-    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges();
+    // With the Book a leap takes it past two floors that no pick opens and all the mazes below, which cost more bodies than one.
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges() || s.pack.relics().book;
     let leaps = far && spare && s.pack.relics().candelabrum && s.leaps(depth);
     tracing::info!(depth, spare, leaps, blanks = s.blanks(), text = %s.progress().summary, "to another level");
     if leaps && !g.copy && jump::leap(g, depth).await? {
@@ -285,7 +286,7 @@ impl State {
 
 /// Lays down what it digs with in a shop, whose keeper stands in the door before it. A Knight who fell into one stood there for good, and an
 /// Archeologist who dug on fought the keeper and died by him. Says whether it did.
-async fn lay_picks(g: &mut Game) -> Result<bool, Halt> {
+pub async fn lay_picks(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let pick = s.pack.find(|i| i.kind.digs()).filter(|_| s.in_shop() && !s.pressed(1));
     let Some(l) = pick.and_then(|i| i.letter) else {

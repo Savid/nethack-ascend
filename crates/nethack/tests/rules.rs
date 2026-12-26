@@ -1303,3 +1303,22 @@ fn armor_goes_where_it_looks_to_go() {
     // What nobody can tell the look of goes nowhere.
     assert_eq!(of("").slot(), None);
 }
+
+/// A keeper bars his door to a hero with a pick-axe, and the guard kept heroes from laying theirs down: they stood in shops till they were given up.
+#[test]
+fn a_hero_without_wishes_may_lay_down_its_pick_axe() {
+    let barred = |ruleset| {
+        let mut s = State {
+            ruleset,
+            ..State::default()
+        };
+        let pick = item(Kind::PICK_AXE, 1, Bless::Uncursed);
+        s.pack.items.push(Item {
+            letter: Some('a'),
+            ..pick
+        });
+        nethack::guard::refuse(&s, &Request::keys("da")).is_some()
+    };
+    assert!(!barred(&NO_WISHSCUM));
+    assert!(barred(&ANY));
+}
