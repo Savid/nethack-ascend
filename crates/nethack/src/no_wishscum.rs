@@ -274,6 +274,9 @@ pub struct Notes {
     /// When it last tried to clear a way that something harmless bars.
     #[serde(skip)]
     pub cleared: i64,
+    /// When its copies last tried to take what a peaceful dwarf digs with.
+    #[serde(skip)]
+    pub robbed: i64,
     /// The turn it last left a fight by the stairs with nobody killed.
     #[serde(default)]
     pub fled: i64,

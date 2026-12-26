@@ -261,7 +261,7 @@ pub fn strikes(s: &State, m: &Monster, close: bool) -> Option<Refusal> {
     if s.own_unicorn(m) {
         return Some(Refusal::StrikesOwnUnicorn);
     }
-    if !m.hostile() {
+    if !m.hostile() && !s.robs(m) {
         return Some(Refusal::StrikesFriend(m.name.clone()));
     }
     // With the only one dead, the next harassment makes a new one awake beside whoever holds the Book or the Amulet.
@@ -701,7 +701,7 @@ fn answers(s: &State, text: &str) -> Option<Refusal> {
         _ if prompt.contains("Continue eating") => Some(Refusal::Chokes),
         _ if prompt.contains("eat it?") || prompt.contains("eat one?") => eats(s, None),
         _ if prompt.contains("no return") => climbs(s),
-        _ if prompt.contains("Really attack") => {
+        _ if prompt.contains("Really attack") && !(prompt.contains("peaceful dwarf?") && s.victim().is_some()) => {
             let who = prompt
                 .trim_start_matches("Really attack ")
                 .split('?')
