@@ -71,7 +71,9 @@ impl State {
         let armed = [Kind::WAN_DEATH, Kind::WAN_SLEEP]
             .iter()
             .any(|k| self.pack.charges(*k) > 3);
-        let whole = self.strides() && t.trips == 0 && self.hero.form.is_some() && self.hero.hp > 80;
+        // Five of six that made a trip first never came to him, and seven of nine that went straight there had the Amulet.
+        let whole = self.hero.form.is_some() && self.hero.hp > 80;
+        let whole = self.strides() && (whole || self.shifter().is_some() || self.charges());
         let most = if self.hero.form == Some(Form::Vampire) {
             8 * TRIPS
         } else {

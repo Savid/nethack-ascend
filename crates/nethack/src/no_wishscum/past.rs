@@ -695,7 +695,6 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         // Rock shuts one with wings in.
         Some(Form::Vampire) => body != Form::Xorn,
         Some(Form::Air) => true,
-        Some(Form::Titan) if lair.is_some() => body == Form::Titan,
         Some(Form::Titan) => s.may_be_swamp() || !s.hero.below(50),
         // Its HP come back too slowly to go on in it for long.
         Some(Form::Xorn) => body == Form::Xorn || !spare && !s.hero.below(60),

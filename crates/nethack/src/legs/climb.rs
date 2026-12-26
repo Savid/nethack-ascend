@@ -563,20 +563,32 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
     if let Some((dir, _)) = next.filter(|_| g.state.hero.form == Some(Form::Air) && t.idle % 2 == 1) {
         return strike(g, dir, 3).await;
     }
+    /// The steps that the way round is worth.
+    const ROUND: u32 = 40;
     // Round the boulders, where a way leads there: one that would not move held a Monk on Dlvl 45 for ten minutes, a turn at each look.
-    let held = if g.state.ruleset.finds_gear {
-        g.state.boulders()
-    } else {
-        Vec::new()
-    };
+    let s = &g.state;
+    let mut held = Vec::new();
+    if s.ruleset.finds_gear {
+        held.extend(s.boulders());
+        // And in the rock out of the reach of those in a passage: a xorn went along the wall of a full one, and lost four bodies there.
+        if s.burrows() {
+            let foes = s.view.monsters.iter().filter(|m| m.hostile());
+            held.extend(foes.flat_map(|m| m.at.around().map(|(_, q)| q)).filter(|q| *q != up));
+        }
+    }
     let round = Way {
         secrets: true,
         ..g.state.way(&held)
     };
-    let reach = g.state.level().map(|l| Reach::new(l, g.state.hero.at, &round));
-    let way = match reach.and_then(|r| r.cost(up)) {
-        Some(_) => round,
-        None => Way { avoid: &[], ..round },
+    let plain = Way { avoid: &[], ..round };
+    let cost = |way: &Way| {
+        let reach = g.state.level().map(|l| Reach::new(l, g.state.hero.at, way));
+        reach.and_then(|r| r.cost(up))
+    };
+    let way = match (cost(&round), cost(&plain)) {
+        (Some(far), Some(near)) if far > near + ROUND => plain,
+        (Some(_), _) => round,
+        _ => plain,
     };
     let Err(halt) = advance(g, up, way, t.idle).await else {
         return Ok(());
