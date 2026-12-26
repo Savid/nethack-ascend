@@ -143,7 +143,7 @@ impl State {
     /// What its body crosses.
     pub fn gait<'a>(&self, avoid: &'a [Square]) -> Way<'a> {
         // Most bodies it did not choose are as large as a dragon's, which stood before a corner for good.
-        let large = self.hero.polymorphed || matches!(self.hero.form, Some(Form::Titan | Form::Dragon));
+        let large = self.hero.polymorphed || matches!(self.hero.form, Some(Form::Titan | Form::Dragon | Form::Hulk));
         Way {
             floats: self.hero.floats(),
             phases: self.burrows(),

@@ -129,9 +129,9 @@ pub struct Notes {
     /// How often it charged each wand.
     #[serde(default)]
     pub refills: BTreeMap<u32, u8>,
-    /// The wand of polymorph that copies counted the charges of, how often it had been charged, and whether they counted the last one.
+    /// The wands of polymorph that copies counted the charges of, how often each had been charged, and whether they counted its last one.
     #[serde(default)]
-    pub sounded: Option<(u32, u8, bool)>,
+    pub counted: Vec<(u32, u8, bool)>,
     /// How many times no copy had the Amulet off the high priest, or came a step nearer to him.
     #[serde(default)]
     pub balked: u8,

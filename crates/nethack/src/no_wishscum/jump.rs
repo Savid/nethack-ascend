@@ -87,13 +87,23 @@ impl State {
     /// The most that it can carry as a tengu and read: that is small, and one that is overtaxed does nothing (`hack.c` `weight_cap`,
     /// `check_capacity`).
     fn reads_under(&self) -> u32 {
+        self.carries_free() * 5 / 2 - 3
+    }
+
+    /// The most that it can carry as a tengu and go up a stair.
+    pub fn climbs_under(&self) -> u32 {
+        self.carries_free() * 3 / 2
+    }
+
+    /// What a tengu carries at no cost.
+    fn carries_free(&self) -> u32 {
         let ability = |name: &str| {
             let (_, rest) = self.view.text.split_once(name)?;
             let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
             digits.parse::<u32>().ok()
         };
         let whole = 25 * (ability("St:").unwrap_or(16).min(18) + ability("Co:").unwrap_or(14)) + 50;
-        whole.min(1000) * 300 / 1450 * 5 / 2 - 3
+        whole.min(1000) * 300 / 1450
     }
 
     /// The scroll of the pair that it lacks and can write.
