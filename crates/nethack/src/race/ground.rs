@@ -76,8 +76,9 @@ pub struct Record<'a> {
     failed: BTreeMap<PointId, usize>,
     /// The bad ends of games that held the Amulet taken on a turn.
     beaten: BTreeMap<i64, usize>,
-    /// How many games from a moment ended as soon as they began, and how many badly. Each line that begins again keeps its moment anew.
-    sudden: BTreeMap<(Place, i64), (usize, usize)>,
+    /// How many games from a moment ended as soon as they began, how many badly, and how many so or soon. Each line that begins again keeps
+    /// its moment anew.
+    sudden: BTreeMap<(Place, i64), (usize, usize, usize)>,
     /// How many games in a row began on a level with so many goals, and ended badly no further on.
     stuck: BTreeMap<(&'a str, usize), usize>,
     /// By what games ended for want of, the number of goals reached that each began with, and the points they began from.
@@ -187,9 +188,10 @@ impl<'a> Record<'a> {
                 *r.failed.entry(point).or_default() += usize::from(failed);
                 let sudden = g.ended.is_some_and(|t| t.saturating_sub(g.born) < SUDDEN);
                 if let Some(p) = run.points.get(&point) {
-                    let (soon, all) = r.sudden.entry(moment(&p.state)).or_default();
+                    let (soon, all, spent) = r.sudden.entry(moment(&p.state)).or_default();
                     *soon += usize::from(failed && sudden);
                     *all += usize::from(failed);
+                    *spent += usize::from(failed || brief);
                 }
                 let from = run.points.get(&point).map(|p| &p.state);
                 let on = from.is_some_and(|p| g.state.reached.len() > p.reached.len());
@@ -290,7 +292,7 @@ impl<'a> Record<'a> {
 
     /// Whether nearly all games from its moment end as soon as they begin.
     fn hopeless(&self, s: &State) -> bool {
-        let (soon, all) = self.sudden.get(&moment(s)).copied().unwrap_or_default();
+        let (soon, all, _) = self.sudden.get(&moment(s)).copied().unwrap_or_default();
         soon >= HOPELESS && 4 * soon > 3 * all
     }
 
@@ -306,6 +308,11 @@ impl<'a> Record<'a> {
         let spent = self.spent.get(&id).copied().unwrap_or(0);
         let rank = p.rank();
         if p.ruleset.finds_gear {
+            let fetches = p.invoked() && !p.pack.relics().amulet;
+            // Counted by point, a moment that each line keeps anew never wears out: in 83 long games 1,107 such lines took four hours and came to
+            // three goals. Who has done the ritual stays there all the same, as a line from before it seldom comes to the Amulet.
+            let of = self.sudden.get(&moment(p)).filter(|_| !fetches);
+            let spent = of.map_or(spent, |(_, _, n)| *n);
             // The way up is walked in bodies, a charge of the wand each, which take it some two levels.
             let bodies = if p.pack.relics().amulet {
                 5 * i64::from(p.pack.charges(Kind::WAN_POLYMORPH).min(20))
@@ -318,11 +325,7 @@ impl<'a> Record<'a> {
             // A visit to the Sanctum takes half a minute, one in fifteen has the Amulet, and before the ritual lies nothing that would help but
             // the wand for one that lost it.
             let able = p.pack.holds(Kind::WAN_POLYMORPH) && p.chooses();
-            let most = if p.invoked() && !p.pack.relics().amulet && able {
-                5 * SPENT
-            } else {
-                SPENT
-            };
+            let most = if fetches && able { 5 * SPENT } else { SPENT };
             let goals = rank[0] - (spent / most) as i64;
             // One that got nowhere on a level of its Quest begins from the one before, whole, and comes back to it sooner.
             let there = if p.in_branch(Branch::Quest) { 25 } else { 3 } * lost;
