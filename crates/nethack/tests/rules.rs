@@ -851,6 +851,34 @@ fn a_look_is_known_by_the_wish_that_brought_it() {
     assert_eq!(found("", 3, 1, "").kind, Kind::POT_WATER);
 }
 
+/// Of two stairs up in Gehennom one leads into Vlad's Tower. A Valkyrie had both down for the level above, and went up neither.
+#[test]
+fn both_stairs_up_under_vlads_tower_are_tried_till_one_leads_there() {
+    let (one, other) = (Square::new(13, 16), Square::new(52, 4));
+    let ways = |marked: &[Square]| {
+        let mut s = State::default();
+        let to = |at: &Square| if marked.contains(at) { r#","to":[1,8]"# } else { "" };
+        let ways: Vec<_> = [one, other]
+            .map(|at| format!(r#"{{"i":{},"up":1{}}}"#, at.cell(), to(&at)))
+            .into();
+        let land = format!(
+            "[{},19],[{},19],[{},19]",
+            one.cell(),
+            other.cell(),
+            Square::new(30, 10).cell()
+        );
+        let hero = r#"{"x":30,"y":10,"dn":1,"dl":9,"dep":36}"#;
+        s.take(view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{land}],"ways":[{}]"#, ways.join(",")),
+        ));
+        nethack::legs::vlad::ways_up(&s)
+    };
+    assert_eq!(ways(&[]), [one, other]);
+    assert_eq!(ways(&[one]), [other]);
+    assert_eq!(ways(&[one, other]), [one, other]);
+}
+
 /// A hero without armor that gains nothing for 20 s with four copies at once seldom does later. One with armor is left more time, and so is one
 /// with fewer copies.
 #[test]
@@ -912,6 +940,13 @@ fn a_curse_that_is_known_stays_known() {
     s.take(view(6, r#""less":[1]"#));
     s.take(view(7, &format!(r#""inv":[{}]"#, potions(3, 56, &dark))));
     assert_eq!(rise(&s), 56);
+    // One that doesn't fish for wishes makes them out of water, and those aren't cursed.
+    let mut own = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    own.take(view(7, &format!(r#""whole":1,"inv":[{}]"#, potions(3, 56, &dark))));
+    assert_eq!((rise(&own), own.pack.count(gain)), (0, 56));
     // A few that are found are like any others.
     s.take(view(8, &format!(r#""inv":[{}]"#, potions(4, 3, &dark))));
     assert_eq!(rise(&s), 56);

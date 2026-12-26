@@ -362,13 +362,15 @@ impl Pack {
     pub const STAYS: Kind = Kind::RIN_POLYMORPH_CONTROL;
 
     /// Reads the pack that comes after `self`. A thing keeps its number, and what the hero took it for. A new one was wished
-    /// for, or split off a stack. What a look stands for is in `looks`, as far as the hero has learned.
+    /// for, or split off a stack. What a look stands for is in `looks`, as far as the hero has learned. One that `fishes` for wishes has what it
+    /// rises by from there, and one that doesn't makes it out of water.
     pub fn next(
         &self,
         items: Vec<Thing>,
         robbed: &[Item],
         wished: &mut Option<Wished>,
         looks: &BTreeMap<String, Kind>,
+        fishes: bool,
     ) -> Pack {
         fn counts(items: &[Thing], into: &mut BTreeMap<u32, u32>) {
             for o in items {
@@ -449,7 +451,7 @@ impl Pack {
             // Nobody finds more than a few of these: so many are what she wished for to rise by, under another number. In 5 of 1,194 recorded
             // games she took them for others then, which lift nobody.
             const FEW: u32 = 8;
-            if found.kind == Kind::POT_GAIN_LEVEL && o.quan > FEW {
+            if fishes && found.kind == Kind::POT_GAIN_LEVEL && o.quan > FEW {
                 found.bless = Bless::Cursed;
             }
             match wished.as_ref().filter(is).filter(|w| !w.after(o, &new)) {

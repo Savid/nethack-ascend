@@ -39,9 +39,9 @@ pub async fn valley(g: &mut Game) -> Result<(), Halt> {
 /// The levels of Gehennom Vlad's Tower may rise from (`dungeon.lua`).
 const BELOW: RangeInclusive<u8> = 9..=13;
 
-/// The stairs of this level that lead up to it, or the two that may: only one of them leads to the level above. A Valkyrie had both down for that,
-/// and looked for the way up for a minute.
-fn ways_up(s: &State) -> Vec<Square> {
+/// The stairs of this level that lead up to it, or the two that may, those first that lead nowhere yet: only one of them leads to the level above.
+/// A Valkyrie had both down for that, and looked for the way up for a minute.
+pub fn ways_up(s: &State) -> Vec<Square> {
     let below = s
         .dungeon
         .way_into(Branch::Vlad)
@@ -52,14 +52,13 @@ fn ways_up(s: &State) -> Vec<Square> {
     if let Some(known) = level.way_into(Branch::Vlad) {
         return vec![known];
     }
-    let mut ups: Vec<Square> = level
-        .stairs
-        .iter()
-        .filter(|w| w.up && !w.ladder)
-        .map(|w| w.at)
-        .collect();
-    ups.sort_unstable();
-    if ups.len() > 1 { ups } else { Vec::new() }
+    let mut ups: Vec<_> = level.stairs.iter().filter(|w| w.up && !w.ladder).collect();
+    ups.sort_unstable_by_key(|w| (w.to.is_some(), w.at));
+    if ups.len() > 1 {
+        ups.into_iter().map(|w| w.at).collect()
+    } else {
+        Vec::new()
+    }
 }
 
 fn rises(s: &State) -> bool {
