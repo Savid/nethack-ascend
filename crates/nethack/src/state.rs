@@ -487,11 +487,19 @@ impl State {
                 Said::Gained(p) => drop(self.hero.own.insert(p)),
                 Said::Djinni => self.wishes.djinn += 1,
                 Said::LifeSaved => self.saved_life += 1,
-                Said::CursedItems => self.hero.cursed_turn = Some(turn),
+                Said::CursedItems => {
+                    self.hero.cursed_turn = Some(turn);
+                    self.found.plain.clear();
+                }
                 Said::CursesLifted => self.uncursed(),
                 Said::Amiss => self.hero.cursed_turn = Some(turn),
                 Said::Flickered => self.pack.learn(|i| {
                     if i.kind == Kind::CANDELABRUM_OF_INVOCATION {
+                        i.bless = Bless::Cursed;
+                    }
+                }),
+                Said::Jinxed => self.pack.learn(|i| {
+                    if i.kind == Kind::BELL_OF_OPENING {
                         i.bless = Bless::Cursed;
                     }
                 }),

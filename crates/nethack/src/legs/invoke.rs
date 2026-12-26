@@ -70,7 +70,7 @@ pub async fn invoke(g: &mut Game) -> Result<(), Halt> {
     }
     if square(&g.state) == Some(g.state.hero.at) {
         ready(g).await?;
-        if g.state.ruleset.finds_gear && !cursed(&g.state) && probe(g).await? {
+        if g.state.ruleset.finds_gear && probe(g).await? {
             clean(g).await?;
         }
     }
@@ -213,8 +213,8 @@ fn cursor(from: Square, to: Square) -> String {
     along(from.x, to.x, "h", "l") + &along(from.y, to.y, "k", "j")
 }
 
-/// Whether a curse spoils the ritual, by copies that try it. A Ranger with all it takes rang her Bell empty over a Candelabrum whose candles
-/// went out as she lit them.
+/// Whether a curse spoils the ritual, by copies that try it, and on which relic it lies: the candles of a cursed Candelabrum go out as they
+/// are lit, the runes of the Book are scrambled, and past those it is the Bell. A Ranger with all it takes rang her Bell empty.
 async fn probe(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 16;
     let set = g.copies(COPIES, "the ritual tried", |_, c| {
@@ -223,24 +223,31 @@ async fn probe(g: &mut Game) -> Result<bool, Halt> {
             ritual(c).await
         })
     });
-    let mut told = false;
-    let mut dark = false;
+    let mut bound: Vec<Kind> = Vec::new();
     let judge = |t: &Tried<()>| {
-        told |= cursed(&t.state);
-        dark |= t.state.pack.items.iter().any(|i| i.kind == RELICS[0] && i.cursed());
+        for i in t
+            .state
+            .pack
+            .items
+            .iter()
+            .filter(|i| i.cursed() && RELICS.contains(&i.kind))
+        {
+            if !bound.contains(&i.kind) {
+                bound.push(i.kind);
+            }
+        }
         if t.state.invoked() {
             Verdict::Take
         } else {
             Verdict::Never
         }
     };
-    if set.best(judge).await.is_some() || !told {
+    if set.best(judge).await.is_some() || bound.is_empty() {
         return Ok(false);
     }
-    tracing::info!(dark, "a relic is cursed");
-    g.state.hero.cursed_turn = Some(g.state.hero.turn);
+    tracing::info!(?bound, "a relic is cursed");
     g.state.pack.learn(|i| {
-        if dark && i.kind == RELICS[0] {
+        if bound.contains(&i.kind) {
             i.bless = Bless::Cursed;
         }
     });

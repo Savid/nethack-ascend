@@ -13,6 +13,7 @@ use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
+use crate::legs::RELICS;
 use crate::machine::Step;
 use crate::map::Terrain;
 use crate::map::route::Reach;
@@ -111,6 +112,35 @@ impl State {
         held || (leapt || !self.chooses()) && (self.pack.relics().candelabrum || !thin)
     }
 
+    /// Whether it may have cursed relics to free before the ritual.
+    fn hexed(&self) -> bool {
+        let bound = |i: &Item| i.cursed() && RELICS.contains(&i.kind);
+        let may = || self.hero.cursed_turn.is_some() || self.pack.all().any(bound);
+        self.pack.relics().book && !self.invoked() && may()
+    }
+
+    /// What it makes of its old scrolls once it has the Book, where it can write no more, and of how many. A leap over the mazes below the
+    /// Wizard's Tower is worth three charges: a Monk with eight of them fought there for 180 lines. And the ritual fails with a relic that the
+    /// Wizard has cursed.
+    fn barters(&self, leap: bool) -> Option<(Kind, u32)> {
+        const LEAP: u32 = 5;
+        let bodies = self.pack.charges(Kind::WAN_POLYMORPH);
+        let old = self.pack.items.iter().filter(|i| i.sound());
+        let (stacks, n) = old.fold((0, 0), |(all, n), i| (all + 1, n + i.count));
+        let bound = self.pack.relics().book && !self.invoked() && self.found.brewed < VAIN && n > 0;
+        let lacks = |k: &Kind| !self.pack.holds(*k) && !self.writes(*k);
+        let mut pair = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER]
+            .into_iter()
+            .filter(lacks);
+        let far = leap && bodies >= LEAP && !self.bears_up() && pair.clone().count() <= stacks;
+        let hexed = !leap && bodies > 1 && self.hexed() && lacks(&Kind::SCR_REMOVE_CURSE);
+        let kind = pair
+            .next()
+            .filter(|_| far)
+            .or(hexed.then_some(Kind::SCR_REMOVE_CURSE))?;
+        bound.then_some((kind, n))
+    }
+
     /// Whether it has less to write on than two leaps past the mazes take.
     fn lacks_paper(&self) -> bool {
         const LEAPS: u32 = 4;
@@ -173,6 +203,9 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         .find(|k| leap && !g.state.bears_up() && !g.state.pack.holds(*k) && g.state.writes(*k))
     {
         return ink::write(g, kind).await;
+    }
+    if let Some((kind, n)) = g.state.barters(leap) {
+        return change(g, Item::sound, n, kind).await;
     }
     if g.state.spares_ink() && ink::purge(g).await? {
         return Ok(true);
@@ -263,7 +296,7 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let pile = s.pile() - writes.max(clean.min(last));
     let elsewhere = s.found.laid != Some(s.hero.place);
     let due = s.shifter().is_some() && pile >= LEAST && s.fills() < 2 && (s.found.scribed < VAIN || elsewhere);
-    if g.copy || !s.brews() || s.may_be_swamp() {
+    if g.copy || !s.brews() || s.may_be_swamp() || s.hexed() && !s.pack.holds(Kind::SCR_REMOVE_CURSE) {
         return Ok(false);
     }
     if due {
