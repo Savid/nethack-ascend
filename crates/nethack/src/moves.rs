@@ -20,7 +20,7 @@ use crate::legs::fit::{Chore, dress};
 use crate::legs::stock::{Buy, answer, asked, dig, gamble, round};
 use crate::look::{self, look_about, toward};
 use crate::map::route::{Reach, Way, drowns, route};
-use crate::map::{Door, Dungeon, Stairs, Terrain, Trap, TrapKind};
+use crate::map::{Door, Dungeon, Level, Stairs, Terrain, Trap, TrapKind};
 use crate::no_wishscum::{shape, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -1695,8 +1695,12 @@ impl State {
 /// Floats beside water or lava that the hero sees and a blow can throw it into. Dragons threw a Healer into the pool by his Quest's
 /// portal while it waited there, and its potions, its scrolls and half its gear were gone. Surtur and his giants threw 7 of 94
 /// Valkyries into their lava, and all the invocation takes burned.
+/// Fire melts ice: a ray of it dropped a Valkyrie into the water by her Quest's portal, and 13 scrolls of teleportation went blank.
 pub async fn float_by_water(g: &mut Game) -> Result<(), Halt> {
-    if !g.state.pack.ring(Kind::RIN_LEVITATION) || !g.state.by_water() {
+    let s = &g.state;
+    let ice = |l: &Level| s.hero.at.around().any(|(_, q)| l.terrain(q) == Terrain::Ice);
+    let frozen = !s.hero.floats() && s.phase() != Phase::Stock && s.level().is_some_and(ice);
+    if !s.pack.ring(Kind::RIN_LEVITATION) || !frozen && !s.by_water() {
         return Ok(());
     }
     off_portal(g).await?;
