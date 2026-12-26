@@ -177,7 +177,14 @@ async fn delve(c: &mut Game, index: usize) -> Result<Ended, Halt> {
             }
         }
         let turn = c.state.hero.turn;
-        c.keys(digs(&c.state)?).await?;
+        let keys = digs(&c.state)?;
+        c.keys(keys.as_str()).await?;
+        // A zap goes through any floor that is not hard. Told so, the hero looks for the vibrating square, and wrests nothing there.
+        let pit = keys.starts_with('z') && c.state.view.messages.iter().any(|m| m.contains("ou dig a pit in"));
+        if pit && c.state.hero.place == place {
+            c.state.floor_is_hard();
+            return Ok(Ended::Hard);
+        }
         let hard = |m: &String| Said::read(m).any(|s| s == Said::HardFloor);
         if c.state.hero.place == place && c.state.view.messages.iter().any(hard) {
             return Ok(Ended::Hard);

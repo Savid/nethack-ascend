@@ -339,6 +339,11 @@ impl Made {
         self.made.0
     }
 
+    /// What Linux tells of how it ended: the last field has the signal or the code.
+    pub fn told(&self) -> String {
+        std::fs::read_to_string(format!("/proc/{}/stat", self.pid())).unwrap_or_else(|e| e.to_string())
+    }
+
     /// A copy of it as it waits now for each of the folders `to`, with all that is in its own, `from`.
     pub fn fork(&self, from: &Path, to: &[PathBuf]) -> Result<Vec<Made>> {
         let files = files(from)?;

@@ -41,10 +41,28 @@ impl State {
         let may = here.branch == Branch::Gehennom && (4..=7).contains(&here.level);
         may && self.dungeon.special("juiblex").is_none_or(|p| p == here)
     }
+
+    /// Whether the level above may be that one.
+    pub fn below_swamp(&self) -> bool {
+        let above = self.hero.place.level.saturating_sub(1);
+        let may = self.in_branch(Branch::Gehennom) && (4..=7).contains(&above);
+        may && self.dungeon.special("juiblex").is_none_or(|p| p.level == above)
+    }
+
+    /// Whether it stands on what looks like his: of the other mazes only those of ice have water, and every other one is hot
+    /// or cold, which the game says to whoever comes there.
+    pub fn swamped(&self) -> bool {
+        let has = |l: &Level, t| l.squares(t).next().is_some();
+        let water = |l: &Level| has(l, Terrain::Water) && !has(l, Terrain::Ice);
+        let mild = |m: &String| m.contains("heat and smoke are gone") || m.contains("out of the cold");
+        let mild = || self.view.messages.iter().any(mild);
+        let named = self.dungeon.special("juiblex").is_some();
+        self.may_be_swamp() && (named || mild() || self.level().is_some_and(water))
+    }
 }
 
 /// What digs through a floor: a tool, and what it is used with.
-fn digger(s: &State) -> Option<String> {
+pub fn digger(s: &State) -> Option<String> {
     let pick = s.pack.find(|i| s.digs_with(i)).and_then(|i| i.letter);
     let wand = s
         .pack
@@ -57,7 +75,11 @@ fn digger(s: &State) -> Option<String> {
     let isle = s.ruleset.finds_gear && s.level().is_some_and(|l| l.isles());
     // Down in Gehennom a pick takes 20 turns or so for each floor, and what comes in them wears a body out.
     let mauls = s.ruleset.finds_gear && s.in_gehennom();
-    if thieves || isle || mauls {
+    // The last charge is for Juiblex's level, where who stays 20 turns falls ill, and a cure takes two charges of the other wand.
+    let at = s.hero.place;
+    let ahead = at.level < 8 && !s.swamped();
+    let kept = ahead && at.branch == Branch::Gehennom && s.pack.charges(Kind::WAN_DIGGING) == 1 && !s.pressed(2);
+    if thieves || isle || mauls && !(kept && pick.is_some()) {
         wand.or(pick)
     } else {
         pick.or(wand)
@@ -213,7 +235,7 @@ async fn meet(g: &mut Game) -> Result<(), Halt> {
 
 impl State {
     /// What lies on the throne underfoot, as the game lists it after the throne.
-    fn lying(&self) -> Vec<&str> {
+    pub fn lying(&self) -> Vec<&str> {
         let here = self.view.here.as_deref().unwrap_or_default();
         // The square's symbol comes first, and it is the one remembered there: a boulder's, where a blind hero pushed one off a throne.
         let bare = |t: &&str| t.starts_with("There is") || !t.starts_with(char::is_alphanumeric);
@@ -222,7 +244,7 @@ impl State {
 }
 
 /// Clears a throne of what lies on it, which the hero would sit on instead.
-async fn clear(g: &mut Game) -> Result<(), Halt> {
+pub async fn clear(g: &mut Game) -> Result<(), Halt> {
     let at = g.state.spot();
     let wand = g
         .state
@@ -469,12 +491,20 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         |s: &Square| level.trap(*s).is_none() && !level.too_hard(*s) && !level.shop(*s) && !boulders.contains(s);
     let fit = |s: &Square| clear(s) && !beside(s, Terrain::Lava);
     let far = |s: &Square| near.cost(*s);
-    // In the dark each side it has not seen may be water too: of ten heroes who dug on Juiblex's level seven had their scrolls washed blank.
+    // Two pools beside a hole fill none, and three to five fill one in two (`dig.c` `fillholetyp`). Every floor of Juiblex's level has some, and
+    // heroes went about it for a hundred turns after one that had none. In the dark each side it has not seen may be one more.
     let swamp = g.state.ruleset.finds_gear && g.state.may_be_swamp();
+    let pools = |l: &Level, s: &Square| s.around().filter(|(_, q)| l.terrain(*q) == Terrain::Water).count();
     let dark = |s: &Square| {
-        let sides = s.around().filter(|(_, q)| level.terrain(*q) == Terrain::Unseen);
-        if swamp { 2 * sides.count() as u32 } else { 0 }
+        let sides = s.around().filter(|(_, q)| level.terrain(*q) == Terrain::Unseen).count() as u32;
+        // What a hole that fills costs, in steps.
+        if swamp {
+            sides + [0, 10, 30][pools(level, s) / 3]
+        } else {
+            0
+        }
     };
+    let washes = |s: &Square| !swamp && beside(s, Terrain::Water);
     // Blind on a level it has not seen, it digs where it stands.
     let under = Some(g.state.hero.at)
         .filter(|s| matches!(level.terrain(*s), Terrain::Unseen | Terrain::Rock) && !level.too_hard(*s));
@@ -482,7 +512,7 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         .squares(Terrain::Floor)
         .chain(under)
         .filter(|s| fit(s) && far(s).is_some())
-        .min_by_key(|s| (beside(s, Terrain::Water), far(s).map(|f| f + dark(s))));
+        .min_by_key(|s| (washes(s), far(s).map(|f| f + dark(s))));
     // One with lava on `n` sides stays open 1 time in `n` + 1 (`dig.c` `fillholetyp`), and the game digs as a copy did that fell through.
     // A Priest among mazes of it went about for an hour, a pick-axe in his pack.
     let molten = |s: &Square| s.around().filter(|(_, q)| level.terrain(*q) == Terrain::Lava).count();
@@ -492,8 +522,7 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
     };
     let burns = floor.is_none() && g.copy && g.state.ruleset.finds_gear;
     let floor = floor.or_else(|| brim().filter(|_| burns));
-    let dry = |s: Square| !beside(&s, Terrain::Water);
-    let was_dry = floor.is_some_and(dry);
+    let was_dry = floor.is_some_and(|s| pools(level, &s) < 3);
     // The square of a way down, and how far it is.
     let below = Place::new(from.branch, from.level + 1);
     let holes = level
@@ -537,7 +566,7 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
     // In the dark it sees the lava beside that square only from there.
     let at = g.state.hero.at;
     let lava = |l: &Level| !burns && at.around().any(|(_, q)| l.terrain(q) == Terrain::Lava);
-    let wet = |l: &Level| swamp && was_dry && at.around().any(|(_, q)| l.terrain(q) == Terrain::Water);
+    let wet = |l: &Level| swamp && was_dry && pools(l, &at) > 2;
     if g.state.hero.place == from && g.state.level().is_some_and(|l| lava(l) || wet(l)) {
         return Box::pin(dig(g)).await;
     }
@@ -611,7 +640,9 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         } else if g.state.hero.is(Conditions(Conditions::SICK.0 | Conditions::SLIMED.0)) && g.state.shifter().is_some()
         {
             return Err(Stop::Alone.into());
-        } else if !g.state.presses_on() || g.state.hero.turn > begun + 60 {
+        } else if !(g.state.presses_on() || swamp && g.state.swamped() && !g.state.hero.below(30))
+            || g.state.hero.turn > begun + 60
+        {
             fight(g).await?;
         }
     }

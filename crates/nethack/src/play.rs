@@ -154,7 +154,9 @@ impl Game {
         }
         // A copy of a hero that finds its gear may ask a god that may not hear: the game prays only as one that was heard.
         let begs = self.copy && self.state.ruleset.finds_gear;
-        let borne = |why: &Refusal| self.copy && why.borne_by_copies() || begs && *why == Refusal::PrayerUnheard;
+        let borne = |why: &Refusal| {
+            self.copy && why.borne_by_copies() || begs && matches!(why, Refusal::PrayerUnheard | Refusal::RelicEarly(_))
+        };
         if let Some(why) = guard::refuse(&self.state, &r).filter(|why| !borne(why)) {
             return Err(Halt::Refused(why));
         }
@@ -226,7 +228,13 @@ impl Game {
         // A wand it did not know may be the one that grants: the game itself is asked then, or nobody.
         if fell || asked(&self.state) || guard::fishes(&before, &request, self.state.hero.place) {
             let strays = self.state.view.messages.iter().any(|m| m.contains(jump::STRAYS));
-            let new = !strays && (fell || self.state.hero.place != before.hero.place);
+            // Whoever lifts the Amulet first is granted a wish for certain, and the game itself goes on to lift it.
+            let lifts = before.invoked() && !before.pack.relics().amulet && asked(&self.state);
+            // So does who wrests the last one from the Castle's wand.
+            let wrests = before.found.bridge.dry
+                && self.state.view.messages.iter().any(|m| m.contains("You wrest"))
+                && asked(&self.state);
+            let new = !strays && (fell || self.state.hero.place != before.hero.place) || lifts || wrests;
             self.state = before;
             self.strayed = true;
             self.log.truncate(played);

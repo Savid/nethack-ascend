@@ -2,7 +2,7 @@
 <rect x="1" y="1" width="998" height="872" rx="12" fill="#0b0d14" stroke="#3a4157" stroke-width="1.5"/>
 <text x="22" y="59.5" fill="#e4e8f2" font-size="30" font-weight="700">5 of 5 heroes now reach the Castle</text>
 <text x="22" y="90.5" fill="#98a0b8" font-size="17">One square is one hero. The yellow ones got to the Castle, at least 25 floors down, and the</text>
-<text x="22" y="113.5" fill="#98a0b8" font-size="17">orange ones on into hell. No whole game is won yet.</text>
+<text x="22" y="113.5" fill="#98a0b8" font-size="17">orange ones on into hell.</text>
 <g transform="translate(0 133.5)"><path d="M22 82.3h62M22 69.4h62M22 56.5h62M22 43.6h62M22 30.7h36.2" stroke="#485069" stroke-width="10.3" stroke-dasharray="10.332 2.583"/>
 <text x="22" y="110.5" fill="#e4e8f2" font-size="17" font-weight="700">0</text>
 <text x="22" y="133.5" fill="#e4e8f2" font-size="17">of 23</text>

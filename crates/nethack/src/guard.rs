@@ -69,6 +69,7 @@ pub enum Refusal {
     HardFloor,
     ElberethInGehennom,
     SitsAtVlads,
+    Begs,
     DownHurt,
     DownWithAmulet,
     /// Up out of the Sanctum with the Amulet still in it.
@@ -161,15 +162,17 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
     let mut walked = false;
     let asks = |what: &str| s.view.prompt.as_deref().is_some_and(|p| p.contains(what));
     let on = |what: Terrain| s.underfoot() == what;
-    // Its last wish comes 1 time in 121, and is the game's own to wrest.
     let grants = |l: char| s.granter().is_some_and(|w| w.letter == Some(l));
+    // Its last wish comes 1 time in 121 and turns the wand to dust. As it pays out once, copies may zap for that one, and for no other: the
+    // game alone zaps while it has a charge.
+    let lasts = |l: char| grants(l) && s.found.bridge.dry;
     let gambles = |c: Command| match c {
         Command::Step { .. } => {
             walked = true;
             false
         }
         Command::Sip => on(Terrain::Fountain),
-        Command::Sit => walked || on(Terrain::Throne),
+        Command::Sit => walked || on(Terrain::Throne) || s.in_branch(Branch::Vlad),
         // A letter the pack does not have answers a fountain that it walked to.
         Command::Use {
             verb: Verb::Drink,
@@ -177,7 +180,12 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
             ..
         } => s.pack.letter(l).is_none_or(Item::smoky),
         Command::Use {
-            verb: Verb::Zap | Verb::Apply,
+            verb: Verb::Zap,
+            item: Some(l),
+            ..
+        } => grants(l) && !lasts(l),
+        Command::Use {
+            verb: Verb::Apply,
             item: Some(l),
             ..
         } => grants(l),
@@ -228,10 +236,20 @@ fn command(s: &State, at: Square, c: &Command) -> Option<Refusal> {
         Command::Offer { item } => offers(s, item.and_then(|l| s.pack.letter(l))),
         Command::Engrave(text) if text.contains("Elbereth") && s.in_gehennom() => Some(Refusal::ElberethInGehennom),
         Command::Pray if !prayer_heard(s) => Some(Refusal::PrayerUnheard),
-        Command::Sit if s.in_branch(Branch::Vlad) => Some(Refusal::SitsAtVlads),
+        // Vlad's throne grants its one wish for certain, sooner or later (`sit.c`). Any other gives one to few, and vanishes.
+        Command::Sit | Command::Sip if begs(s) => Some(Refusal::Begs),
+        Command::Sit if s.in_branch(Branch::Vlad) && !(s.ruleset.finds_gear && s.pack.relics().candelabrum) => {
+            Some(Refusal::SitsAtVlads)
+        }
         Command::Answer(text) => answers(s, text),
         _ => None,
     }
+}
+
+/// Whether a hero that finds its gear stands on what it asks for no wish: a fountain, or a throne that is not Vlad's.
+fn begs(s: &State) -> bool {
+    let throne = s.underfoot() == Terrain::Throne && !s.in_branch(Branch::Vlad);
+    s.ruleset.finds_gear && (throne || s.underfoot() == Terrain::Fountain)
 }
 
 /// A blow at `m`: with the hand or what it wields when `close`, else by a ray, a missile or a thrown thing.
@@ -332,7 +350,7 @@ pub fn descends(s: &State, into: Place) -> Option<Refusal> {
     }
     // Sokoban and Vlad's Tower are no way out.
     let aside = matches!(s.hero.place.branch, Branch::Planes | Branch::Sokoban | Branch::Vlad);
-    if s.pack.relics().amulet && !aside {
+    if s.pack.relics().amulet && !aside && !s.found.dares {
         return Some(Refusal::DownWithAmulet);
     }
     if hurt_down(s) {
@@ -477,6 +495,8 @@ fn zaps(s: &State, i: &Item, aim: Option<Aim>) -> Option<Refusal> {
     let down = matches!(aim, Some(Aim::Down));
     match (i.kind, aim) {
         (K::WAN_WISHING, _) => None,
+        // One that nobody has named is known by its chest: a Wizard was refused the zaps that wrest its last wish 864 times.
+        _ if i.kind.is_unknown() && s.granter().is_some_and(|w| w.id == i.id) => None,
         // The Castle's bridge is worth the turns it takes to wrest one more from these, and so is the way out of a maze's closed part.
         (K::WAN_STRIKING | K::WAN_OPENING | K::WAN_POLYMORPH | K::WAN_TELEPORTATION, _)
             if i.spe == 0 && s.ruleset.finds_gear =>
@@ -625,11 +645,15 @@ pub fn kept(s: &State, i: &Item) -> bool {
 
 fn parts_with(s: &State, i: &Item, verb: Verb, aim: Option<Aim>) -> Option<Refusal> {
     // Too much to climb the stairs with, something has to go.
-    let shed = verb == Verb::Drop && s.hero.load >= Load::Stressed && i.count > 1;
+    // A tengu carries a fifth of that, and flits up with the Amulet and what changes it.
+    let flits = s.hero.form == Some(Form::Tengu) && s.pack.relics().amulet && i.kind != K::AMULET_OF_YENDOR;
+    let shed = verb == Verb::Drop && s.hero.load >= Load::Stressed && (i.count > 1 || flits);
     // A bag it cannot lift is put down to be opened, and what was in it beside that ([`push::unburden`]).
     let bagged =
         i.kind == K::BAG_OF_HOLDING && s.hero.load >= Load::Overtaxed || push::spoils(i) && s.pack.bag().is_none();
-    let shed = shed || verb == Verb::Drop && bagged;
+    // No keeper lets a hero in or out with what digs. One without a wish lays it down before the shop.
+    let digs = i.kind.digs() && s.ruleset.finds_gear;
+    let shed = shed || verb == Verb::Drop && (bagged || digs);
     // A keeper in his door lets out nobody who has what is his.
     let owed = verb == Verb::Drop && i.name.contains("(unpaid, ");
     if (kept(s, i) || i.smoky()) && !shed && !owed && !i.worn.has(Worn::QUIVERED) {
@@ -740,6 +764,7 @@ impl fmt::Display for Refusal {
             HardFloor => f.write_str("this level's floor cannot be dug through: take its stairs"),
             ElberethInGehennom => f.write_str("Elbereth scares nothing in Gehennom"),
             SitsAtVlads => f.write_str("the throne here is on Vlad's square"),
+            Begs => f.write_str("of all thrones and fountains this hero asks Vlad's throne alone for a wish"),
             DownHurt => f.write_str("going down under half HP: rest or drink first"),
             DownWithAmulet => f.write_str("with the Amulet the way out is up"),
             UpWithoutAmulet => f.write_str("the hero goes up from here with the Amulet alone"),

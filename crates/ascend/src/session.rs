@@ -33,6 +33,8 @@ pub struct Answer {
     pub rows: Vec<u8>,
     /// How the game ended, in its own words.
     pub end: Option<String>,
+    /// Where the hero stood after it.
+    pub seen: Seen,
 }
 
 impl Answer {
@@ -245,6 +247,7 @@ impl Session {
             out: serde_json::to_vec(&reply).unwrap_or_default(),
             rows: told.rows,
             end: reply.facts.end.and_then(|end| end.death.or_else(|| killer(&end.lines))),
+            seen: self.seen(),
         }
     }
 

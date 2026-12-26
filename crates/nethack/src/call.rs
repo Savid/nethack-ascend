@@ -417,11 +417,35 @@ async fn vary(g: &mut Game) -> Result<(), Halt> {
     g.state.course = Course::begun(&g.state, g.clock.now(), 0);
     g.state.course.nth = owed.div_ceil(4);
     let handless = g.state.hero.form.is_some_and(|f| !f.hands());
-    if g.state.ruleset.finds_gear && (handless || g.state.pressed(3)) && g.state.slips_on().is_none() {
+    // After the ritual there is no turn to lose: on the stairs below Orcus one kicked at the air four times more in each life, and 400 of those
+    // were over before its first move.
+    let deep = g.state.ruleset.finds_gear && g.state.invoked() && g.state.in_gehennom();
+    let hurried = handless || g.state.pressed(3) || deep;
+    // Four names more part the game from its last life, and not its copies: the best of them came to the same moment of the same dice again, and a
+    // Samurai died one death in every four of his lives there.
+    if deep {
+        g.state.course.dice = owed.div_ceil(4);
+    }
+    if g.state.ruleset.finds_gear && hurried && g.state.slips_on().is_none() {
         g.state.course.dice = owed.div_ceil(4);
         // Not every fight gives its copies those: a worm died the same death 21 times, and an Archeologist with the Bell 17 times, in the
         // very same turns. A move or two has others for the game itself.
         let moves = if handless { owed } else { owed.div_ceil(4) };
+        // Where it can but search, and all that it does next is to rest, it plays the same turns again however long it searched: a worm on the
+        // ladder to Vlad's throne slept there till the same Archon came, 32 times. By that ladder others come.
+        let way = |s: &State| {
+            s.level()?
+                .stairs
+                .iter()
+                .find(|w| w.at == s.hero.at && w.to.is_some())
+                .map(|w| w.up)
+        };
+        if handless
+            && g.state.steps().is_empty()
+            && let Some(up) = way(&g.state)
+        {
+            g.keys(if up { "<" } else { ">" }).await?;
+        }
         return crate::dice::fidget(g, moves.into()).await;
     }
     let came = match slip(g, owed).await {
