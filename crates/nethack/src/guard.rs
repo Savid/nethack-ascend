@@ -332,7 +332,7 @@ pub fn descends(s: &State, into: Place) -> Option<Refusal> {
     }
     // Sokoban and Vlad's Tower are no way out.
     let aside = matches!(s.hero.place.branch, Branch::Planes | Branch::Sokoban | Branch::Vlad);
-    if s.pack.relics().amulet && !aside {
+    if s.pack.relics().amulet && !aside && !s.found.dares {
         return Some(Refusal::DownWithAmulet);
     }
     if hurt_down(s) {

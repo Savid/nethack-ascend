@@ -13,7 +13,7 @@ use crate::legs::stock;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
 use crate::moves::{fit_down, jump, land, put_away, take_out, walk};
-use crate::no_wishscum::live::shifted;
+use crate::no_wishscum::live::{apart, shifted};
 use crate::no_wishscum::{flee, scribe, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -159,6 +159,18 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             0
         };
         t.mark(g, left.unwrap_or(500) + fight + hale).await?;
+        // A black dragon's breath takes his shield, then his armor, and then him, from some squares off and through whoever stands before him.
+        let him = holder(&g.state).filter(|m| m.is(&[Species::HIGH_CLERIC])).map(|m| m.at);
+        let deadly = g.copy && g.state.ruleset.finds_gear && g.state.legs.sanctum.entered;
+        if let Some(him) = him.filter(|at| deadly && g.state.breath_to(*at).is_some()) {
+            if shape::breathe(g, him).await? {
+                continue;
+            }
+            let turns = t.index % 8 < 4 && g.state.energy() >= 2 * shape::BREATH;
+            if turns && shape::burst(g, Form::Dragon).await? {
+                continue;
+            }
+        }
         // Swallowed by a purple worm he is dead at once, and what he carries lies there (`uhitm.c` `gulpum`). It does not take its armor off
         // for that, which took the turns that an arch-lich beside him had.
         let beside = holder(&g.state).is_some_and(|m| m.is(&[Species::HIGH_CLERIC]) && m.at.beside(g.state.hero.at));
@@ -564,7 +576,7 @@ pub async fn seize(g: &mut Game) -> Result<bool, Halt> {
         let set = g.copies_from(n * COPIES, COPIES, "the high priest", move |i, c| {
             Box::pin(async move {
                 c.copy = true;
-                shifted(c, i).await?;
+                apart(c, i).await?;
                 let mut t = Trail::of(c, i);
                 to_amulet(c, &mut t).await?;
                 Ok(c.state.hero.form)

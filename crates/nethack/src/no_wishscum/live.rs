@@ -464,6 +464,16 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Gives a copy dice of its own at no time, where something stands about it that would use that and the hero holds what its hand slips at
+/// naming. Orcus took 97 HP from a lich in the turns that it wrote in the dust.
+pub async fn apart(c: &mut Game, i: usize) -> Result<(), Halt> {
+    let n = i + 13 * usize::from(c.state.course.dice % 8);
+    if n == 0 || c.state.pressed(3) && crate::call::slip(c, n as u16).await? {
+        return Ok(());
+    }
+    shifted(c, i).await
+}
+
 /// Goes on for a turn of the wheel. Hurt on a walk or at rest it looks in copies for a way out of that.
 pub async fn on(g: &mut Game) -> Result<(), Halt> {
     match wheel(g).await {
