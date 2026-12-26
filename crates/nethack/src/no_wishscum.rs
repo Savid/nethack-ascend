@@ -149,6 +149,9 @@ pub struct Notes {
     /// The levels that a copy read a whole map of.
     #[serde(default)]
     pub mapped: Vec<Place>,
+    /// The turn of the last curse after which its copies tried each relic.
+    #[serde(default)]
+    pub proved: Option<i64>,
     /// The level that it tried to leap down Gehennom from.
     #[serde(default)]
     pub dived: Option<Place>,

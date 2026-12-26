@@ -154,7 +154,9 @@ impl Game {
         }
         // A copy of a hero that finds its gear may ask a god that may not hear: the game prays only as one that was heard.
         let begs = self.copy && self.state.ruleset.finds_gear;
-        let borne = |why: &Refusal| self.copy && why.borne_by_copies() || begs && *why == Refusal::PrayerUnheard;
+        let borne = |why: &Refusal| {
+            self.copy && why.borne_by_copies() || begs && matches!(why, Refusal::PrayerUnheard | Refusal::RelicEarly(_))
+        };
         if let Some(why) = guard::refuse(&self.state, &r).filter(|why| !borne(why)) {
             return Err(Halt::Refused(why));
         }

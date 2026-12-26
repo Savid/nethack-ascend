@@ -13,7 +13,7 @@ use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
-use crate::legs::RELICS;
+use crate::legs::{RELICS, invoke};
 use crate::machine::Step;
 use crate::map::Terrain;
 use crate::map::route::Reach;
@@ -59,6 +59,14 @@ impl Item {
     /// Whether a zap may make a scroll of it that charges: what it makes of a cursed one is cursed too.
     fn sound(&self) -> bool {
         self.old() || self.blank() && !self.cursed()
+    }
+
+    /// Whether it can do without it where the ritual hangs on the scroll that a zap makes of it.
+    fn spare(&self) -> bool {
+        self.kind.class() == Class::Scroll
+            && ![Kind::SCR_CHARGING, Kind::SCR_REMOVE_CURSE].contains(&self.kind)
+            && !self.cursed()
+            && !self.name.contains("unpaid")
     }
 
     fn spoiled(&self) -> bool {
@@ -140,9 +148,17 @@ impl State {
 
     /// Whether it may have cursed relics to free before the ritual.
     pub fn hexed(&self) -> bool {
-        let bound = |i: &Item| i.cursed() && RELICS.contains(&i.kind);
-        let may = || self.hero.cursed_turn.is_some() || self.pack.all().any(bound);
-        self.pack.relics().book && !self.invoked() && may()
+        self.pack.relics().book && !self.invoked() && (self.hero.cursed_turn > self.found.proved || self.jinxed())
+    }
+
+    /// Whether a relic is known to be cursed.
+    fn jinxed(&self) -> bool {
+        self.pack.all().any(|i| i.cursed() && RELICS.contains(&i.kind))
+    }
+
+    /// Whether it has the scroll that frees a relic. A Wizard's own was cursed as well.
+    fn frees(&self) -> bool {
+        self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed()) > 0
     }
 
     /// What it makes of its old scrolls once it has the Book, where it can write no more, and of how many. A leap over the mazes below the
@@ -151,6 +167,9 @@ impl State {
     fn barters(&self, leap: bool) -> Option<(Kind, u32)> {
         const LEAP: u32 = 5;
         let bodies = self.pack.charges(Kind::WAN_POLYMORPH);
+        if self.jinxed() {
+            return None;
+        }
         let old = self.pack.items.iter().filter(|i| i.sound());
         let (stacks, n) = old.fold((0, 0), |(all, n), i| (all + 1, n + i.count));
         let bound = self.pack.relics().book && !self.invoked() && self.found.brewed < VAIN && n > 0;
@@ -159,7 +178,7 @@ impl State {
             .into_iter()
             .filter(lacks);
         let far = leap && bodies >= LEAP && !self.bears_up() && pair.clone().count() <= stacks;
-        let hexed = !leap && bodies > 1 && self.hexed() && lacks(&Kind::SCR_REMOVE_CURSE);
+        let hexed = !leap && bodies > 1 && self.hexed() && !self.frees() && !self.writes(Kind::SCR_REMOVE_CURSE);
         let kind = pair
             .next()
             .filter(|_| far)
@@ -222,6 +241,23 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     let leap = g.state.pack.relics().candelabrum && !g.state.invoked() && !last;
     if g.state.lacks_paper() && wash(g).await? {
         return Ok(true);
+    }
+    if g.state.hexed() && !g.state.jinxed() && !g.copy {
+        g.state.found.proved = g.state.hero.cursed_turn;
+        invoke::tell(g).await?;
+    }
+    // Past the leap it has no paper and no charge left for that: a Barbarian stood on the square with fourteen candles and a cursed Candelabrum
+    // for as long as he played.
+    if g.state.jinxed() && !g.state.invoked() && !g.state.frees() {
+        if g.state.writes(Kind::SCR_REMOVE_CURSE) {
+            return ink::write(g, Kind::SCR_REMOVE_CURSE).await;
+        }
+        let sum = |is: fn(&Item) -> bool| g.state.pack.sum(is);
+        let is = if sum(Item::sound) > 0 { Item::sound } else { Item::spare };
+        let n = sum(is);
+        if n > 0 && g.state.shifter().is_some() && g.state.found.brewed < VAIN {
+            return change(g, is, n, Kind::SCR_REMOVE_CURSE).await;
+        }
     }
     let pair = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER];
     if let Some(kind) = pair
@@ -321,7 +357,7 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let pile = s.pile().saturating_sub(writes.max(s.reserve()));
     let elsewhere = s.found.laid != Some(s.hero.place);
     let due = s.shifter().is_some() && pile >= LEAST && s.fills() < 2 && (s.found.scribed < VAIN || elsewhere);
-    if g.copy || !s.brews() || s.may_be_swamp() || s.hexed() && !s.pack.holds(Kind::SCR_REMOVE_CURSE) {
+    if g.copy || !s.brews() || s.may_be_swamp() || s.hexed() && !s.frees() {
         return Ok(false);
     }
     if due {

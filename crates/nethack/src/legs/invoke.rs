@@ -254,6 +254,69 @@ async fn probe(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// Finds out which relics are cursed, by copies that use them away from the square: the candles of a cursed Candelabrum go out as they are lit,
+/// a cursed Book raises the dead (`spell.c` `deadbook`), and so does a cursed Bell with a charge, where another opens something or nothing
+/// (`apply.c` `use_bell`).
+pub async fn tell(g: &mut Game) -> Result<(), Halt> {
+    const COPIES: usize = 12;
+    let letter = |k: Kind| g.state.pack.find(|i| i.kind == k).and_then(|i| i.letter);
+    let [Some(_), Some(bell), Some(book)] = RELICS.map(letter) else {
+        return Ok(());
+    };
+    let charged = g.state.pack.find(|i| i.kind == RELICS[1]).is_some_and(|i| i.spe > 0);
+    let near = |s: &State| s.foes_in(2).count();
+    let set = g.copies(COPIES, "the relics tried", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            // One of the three each, as the dead that one raises break off the next.
+            let says = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
+            let foes = near(&c.state);
+            Ok(match i % 3 {
+                0 => {
+                    if c.state.pack.find(|i| i.kind == RELICS[0]).is_some_and(|i| i.spe <= 0) {
+                        candles(c).await?;
+                    }
+                    let lamp = c.state.pack.find(|i| i.kind == RELICS[0] && !i.lit);
+                    if let Some(l) = lamp.and_then(|i| i.letter) {
+                        c.keys(format!(r"a{l}\e\e\e")).await?;
+                    }
+                    c.state.pack.find(|i| i.kind == RELICS[0]).is_some_and(Item::cursed)
+                }
+                1 => {
+                    c.keys(format!(r"r{book}")).await?;
+                    says(c, "You raised the dead")
+                }
+                _ => {
+                    c.keys(format!(r"a{bell}\e\e\e")).await?;
+                    charged && !says(c, "othing happens") && !says(c, "opens") && near(&c.state) > foes
+                }
+            })
+        })
+    });
+    // As many say so as say no, for each of them.
+    let mut votes = [0i32; 3];
+    let judge = |t: &Tried<bool>| {
+        if let Ok(bad) = t.out {
+            votes[t.index % 3] += if bad { 1 } else { -1 };
+        }
+        Verdict::Never
+    };
+    set.best(judge).await;
+    let bound: Vec<Kind> = [RELICS[0], RELICS[2], RELICS[1]]
+        .into_iter()
+        .zip(votes)
+        .filter(|(_, n)| *n > 0)
+        .map(|(k, _)| k)
+        .collect();
+    tracing::info!(?bound, ?votes, "the relics tried");
+    g.state.pack.learn(|i| {
+        if bound.contains(&i.kind) {
+            i.bless = Bless::Cursed;
+        }
+    });
+    Ok(())
+}
+
 /// Whether a relic is cursed, or may be since something cursed what the hero carries.
 fn cursed(s: &State) -> bool {
     let hexed = s.hero.cursed_turn.is_some();

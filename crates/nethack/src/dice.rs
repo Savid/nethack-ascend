@@ -5,7 +5,7 @@
 
 use crate::geom::Square;
 use crate::machine::Step;
-use crate::map::{Level, Terrain, TrapKind};
+use crate::map::{Door, Level, Terrain, TrapKind};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
 use crate::state::{Form, State};
@@ -33,6 +33,10 @@ fn quick(n: usize) -> impl Iterator<Item = usize> {
         Some(letters)
     })
 }
+
+/// A search, or what passes a turn. Beside a monster it has found the game searches only when the prefix tells it to, and a plain one took no
+/// turn.
+const SEARCH: &str = "ms";
 
 impl State {
     /// The keys that write `n` letters in the dust and leave the hero where it stands, `None` where it cannot write. On a throne
@@ -98,6 +102,28 @@ impl State {
         self.ruleset.finds_gear && self.hero.form.is_some() && self.view.prompt.is_none()
     }
 
+    /// The steps and blows open to a body that cannot write.
+    pub fn steps(&self) -> Vec<String> {
+        let mut steps = Vec::new();
+        let ground = |at: Square| self.level().map_or(Terrain::Unseen, |l| l.terrain(at));
+        let door = |at: Square| matches!(ground(at), Terrain::Door(_));
+        for (dir, at) in self.hero.at.around() {
+            let slant = dir.diagonal() && (door(at) || door(self.hero.at));
+            // Over the Planes of Air and Water there is no floor, and a copy that found none waited up to 89 turns there.
+            let open = match ground(at) {
+                Terrain::Floor | Terrain::Air | Terrain::Cloud | Terrain::Stairs | Terrain::Throne => true,
+                Terrain::Door(d) => matches!(d, Door::None | Door::Broken | Door::Open),
+                _ => false,
+            };
+            if self.monster_at(at).is_some() {
+                steps.push(format!("F{}", dir.key()));
+            } else if open && !slant {
+                steps.push(dir.key().to_string());
+            }
+        }
+        steps
+    }
+
     /// Other dice for a body that cannot write and has no turn to lose: slips of the tongue as it names a thing after the artifact of
     /// its kind, which take no time, and where those are too many or there is no such thing, a step or a blow this way or that.
     pub fn fidget(&self, n: usize) -> String {
@@ -106,27 +132,24 @@ impl State {
         let slips = slip.as_ref().map_or(1, |s| KEYS / s.len() + 1);
         let mut keys = slip.unwrap_or_default().repeat(n % slips);
         let mut left = n / slips;
-        let mut moves = vec!["s".to_owned()];
-        for (dir, at) in self.hero.at.around() {
-            if self.monster_at(at).is_some() {
-                moves.push(format!("F{}", dir.key()));
-            // Over the Planes of Air and Water there is no floor, and a copy that found none waited up to 89 turns there.
-            } else if self
-                .level()
-                .is_some_and(|l| matches!(l.terrain(at), Terrain::Floor | Terrain::Air | Terrain::Cloud))
-            {
-                moves.push(dir.key().to_string());
-            }
+        if left == 0 {
+            return keys;
         }
+        let steps = self.steps();
+        // The reader takes 256 keys at the most.
+        if steps.is_empty() {
+            return keys + &SEARCH.repeat((left - 1) % 120 + 1);
+        }
+        // One that rests next plays on alike however long it searched, but not once it has moved: a worm in a maze died the same death twenty
+        // times. A screen that waits takes the moves after it, and an Escape ends that.
+        const WAITS: usize = 3;
+        keys += &format!(r"{SEARCH}\e").repeat(left % WAITS);
+        left = left / WAITS + 1;
         while left > 0 {
             left -= 1;
-            // A screen that waits took the moves after the first: a worm on some words in the dust died the same death at the same turn twelve
-            // times, and as many copies had the same dice.
-            keys += &moves[left % moves.len()];
-            if moves.len() > 1 {
-                keys += r"\e";
-            }
-            left /= moves.len();
+            keys += &steps[left % steps.len()];
+            keys += r"\e";
+            left /= steps.len();
         }
         keys
     }
