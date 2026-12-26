@@ -87,7 +87,7 @@
 <circle cx="583.9" cy="378" r="8" fill="#1fb5a8" stroke="#1b2130" stroke-width="2.5"/>
 <text x="568.9" y="392" fill="#1b2130" font-size="13" text-anchor="end">most</text>
 <circle cx="688.5" cy="333" r="8" fill="#ffffff" stroke="#1b2130" stroke-width="2.5"/>
-<text x="703.5" y="347" fill="#1b2130" font-size="13" text-anchor="start">best</text>
+<text x="673.5" y="330" fill="#1b2130" font-size="13" text-anchor="end">best</text>
 <polygon points="701.5 294 706.2 305.5 718.6 306.4 709.1 314.5 712.1 326.6 701.5 320 690.9 326.6 693.9 314.5 684.4 306.4 696.8 305.5" fill="#ffffff" stroke="#5a6278" stroke-width="2" stroke-linejoin="round"/>
 <text x="521" y="487" fill="#5a6278" font-size="15">Most games get just</text>
 <text x="521" y="509" fill="#5a6278" font-size="15">past halfway down. The</text>

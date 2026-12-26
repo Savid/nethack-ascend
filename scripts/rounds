@@ -158,8 +158,10 @@ def way(x, y, wide, step, usual, best):
             say(x + 10, low + 29, 'hell', size=13), say(x + 10, y + 18, 'start', size=13), say(x + wide - 38 - 3 * 7.8 - 6, y + 18, 'win', size=13)]
     for part, word, ink in [(part, word, ink) for part, word, ink in ((usual, 'most', 'going'), (best, 'best', 'ground')) if 0 < part < 1]:
         a, b = stairs(part)[-1]
+        fits = a + 15 + len(word) * 7.8 < x + wide  # near the win its word stands inside, above the stairs
+        left, under = part < 0.5 or not fits, 14 if part < 0.5 or fits else -3
         out += [f'<circle cx="{num(a)}" cy="{num(b)}" r="8" fill="{ink}" stroke="text" stroke-width="2.5"/>',
-                f'<text x="{num(a + (-15 if part < 0.5 else 15))}" y="{num(b + 14)}" fill="text" font-size="13" text-anchor="{"end" if part < 0.5 else "start"}">{word}</text>']
+                f'<text x="{num(a + (-15 if left else 15))}" y="{num(b + under)}" fill="text" font-size="13" text-anchor="{"end" if left else "start"}">{word}</text>']
     a, b = spots[-1][0] - 2, spots[-1][1] - 6
     star = ' '.join(f'{num(a + r * math.sin(k * math.pi / 5))} {num(b - r * math.cos(k * math.pi / 5))}' for k in range(10) for r in [(18, 8)[k % 2]])
     out.append(f'<polygon points="{star}" fill="{"good" if best == 1 else "ground"}" stroke="{"text" if best == 1 else "soft"}" stroke-width="2" stroke-linejoin="round"/>')
