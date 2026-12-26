@@ -21,7 +21,7 @@ use crate::moves::{SLIM, balks, clear_head, mend, pick_up, rest, take_portal, ta
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::{Bless, Form, Sighting, State};
+use crate::state::{Bless, Form, Item, Sighting, State};
 use crate::text::{Conditions, Hunger};
 
 const BELL: Kind = Kind::BELL_OF_OPENING;
@@ -686,10 +686,39 @@ async fn keepsake(g: &mut Game) -> Result<bool, Halt> {
     Ok(took)
 }
 
+/// Goes from the Quest straight to the Castle by the Eye of the Aethiopica: invoked, it opens a portal to the deepest level that its Wizard has been
+/// to in the dungeon he names (`artifact.c` `invoke_create_portal`). Says whether he went.
+async fn portal(g: &mut Game) -> Result<bool, Halt> {
+    /// The turns that it is tired for, half the time.
+    const RESTS: i64 = 100;
+    let s = &g.state;
+    let eye = |i: &Item| i.name.contains("Eye of the Aethiopica") && !i.on();
+    let shown = s.view.prompt.is_none() && !s.view.engulfed && !s.hero.is(Conditions::BLIND);
+    // The last wish is wrested above Medusa, and one that came to the Castle with it still in the wand went about there for minutes.
+    let past = s.grown_up() && s.dungeon.special("castle").is_some();
+    let due = shown && past && !g.copy && s.pack.holds(BELL) && s.hero.turn >= s.found.tired;
+    let Some(l) = s.pack.find(eye).filter(|_| due).and_then(|i| i.letter) else {
+        return Ok(false);
+    };
+    let from = s.hero.place;
+    g.state.found.tired = s.hero.turn + RESTS;
+    g.keys(format!(r"#invoke\r{l}")).await?;
+    let named = |(k, name): (char, &str)| name.contains("Dungeons of Doom").then_some(k);
+    let doom = g.state.view.menu().into_iter().find_map(named);
+    match doom {
+        Some(k) => g.keys(format!(r"{k}\r")).await?,
+        None if g.state.view.prompt.is_some() || g.state.view.status.is_none() => g.keys(r"\e").await?,
+        None => {}
+    }
+    let went = g.state.hero.place != from;
+    tracing::info!(went, to = ?g.state.hero.place, said = ?g.state.view.messages, text = %g.state.progress().summary, "a portal out of the Quest");
+    Ok(went)
+}
+
 /// Goes on through the Quest.
 pub async fn on(g: &mut Game) -> Result<(), Halt> {
     tires(g);
-    if keepsake(g).await? {
+    if keepsake(g).await? || portal(g).await? {
         return Ok(());
     }
     let place = g.state.hero.place;
