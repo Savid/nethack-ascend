@@ -2,7 +2,7 @@
 //! view.
 
 use crate::exec::{self, Changed, Executor, Kind, Outcome, Stop};
-use crate::glyphs::is_engraving_text;
+use crate::glyphs::{BLIND, is_engraving_text};
 use crate::level::{Ground, door_sides};
 use crate::link::{LinkError, Term, Terminal, Wire};
 use crate::observe::{Entity, EntityKind, Memory};
@@ -455,12 +455,12 @@ impl<T: Terminal> Play<T> {
             _ if report.done => ExitCode::Done,
             _ => ExitCode::Short,
         };
-        let code = self.over().unwrap_or(code);
         // After a link failure the game may still be busy or gone, so nothing more is sent to it.
-        if code != ExitCode::Over && !matches!(outcome.stop, Stop::Link(_)) {
+        if code != ExitCode::Over && self.over().is_none() && !matches!(outcome.stop, Stop::Link(_))
+        {
             self.inquire();
         }
-        self.reply(code, Some(report))
+        self.reply(self.over().unwrap_or(code), Some(report))
     }
 
     /// Pages through the end of the game. What it shows is reported as the end text rather than as messages; the
@@ -597,9 +597,13 @@ impl<T: Terminal> Play<T> {
     /// Asks the game what is underfoot (`:`, no game time): on arriving at a square never seen under the hero
     /// or listed under `items:`, on a known engraving square whenever the turn has advanced since its last
     /// reading, and once the game reports an object reaching or leaving the square. Memory makes the reading
-    /// what is noted there, so a scuffed or wiped engraving is not kept, nor an object no longer there.
+    /// what is noted there, so a scuffed or wiped engraving is not kept, nor an object no longer there. A blind
+    /// hero feels what is there instead, which takes a move, so it waits for sight.
     fn look_underfoot(&mut self) {
         let view = self.term.view();
+        if view.cond.contains(BLIND) {
+            return;
+        }
         let (Some(level), Some(hero)) = (self.memory.current(), view.hero) else {
             return;
         };
@@ -1516,8 +1520,16 @@ mod tests {
         };
         let first = "Something is written here in the dust.  You read: \"Elbereth\".";
         let second = "Something is written here in the dust.  You read: \"Elbe?eth\".";
-        let mut play = play(vec![room(4, 401, ""), room(4, 401, first)]);
+        let mut unseen = room(4, 401, "");
+        unseen.cond = crate::glyphs::conditions("Blind");
+        let mut play = play(vec![unseen]);
         play.memory.ingest(&room(3, 400, ""));
+        play.look();
+        assert!(
+            sent(&play).is_empty(),
+            "feeling the floor takes a blind hero's move"
+        );
+        play.term.views = vec![room(4, 401, ""), room(4, 401, first)];
         let reply = play.look();
         assert_eq!(sent(&play), [":"]);
         assert!(

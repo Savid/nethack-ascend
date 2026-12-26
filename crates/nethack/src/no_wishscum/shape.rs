@@ -50,10 +50,21 @@ impl State {
         let deep = self.in_gehennom() && self.dungeon.special("valley") != Some(self.hero.place);
         // From the Valley up it is kept for the Planes: with no body there nobody came through Earth and Air.
         let climbs = || self.pack.relics().amulet && self.chooses() && (deep || self.depth() <= 1);
-        let due = || climbs() || self.in_gehennom() && (self.wants_wings() || valley() && !self.pack.relics().amulet);
+        // A Healer with the Bell walked about at the water before her Quest's portal till the line was given up.
+        let leaves = || self.in_branch(Branch::Quest) && self.homeward() && self.wants_wings();
+        let due = || {
+            climbs() || leaves() || self.in_gehennom() && (self.wants_wings() || valley() && !self.pack.relics().amulet)
+        };
         // On the Planes whoever stands beside it stays there, and no other body is left.
         let calm = !self.pressed(1) || self.in_branch(Branch::Planes);
         (self.shifter().is_none() && calm && !self.charges() && due()).then_some(l)
+    }
+
+    /// Whether its armor comes off for a body that would burst it, or it gets nowhere with that on. A Ranger with the Bell took his cloak off
+    /// and put it on again for three minutes, over a cursed coat.
+    pub(super) fn bares(&self) -> bool {
+        let stuck = |slot| self.pack.armor(slot).is_some_and(Item::cursed);
+        self.found.slow >= 2 || self.invoked() || !stuck(Slot::Cloak) && !stuck(Slot::Suit)
     }
 
     /// Whether it can say into what. With no such ring a zap makes it any monster, and many copies look for a body that is good for it.
@@ -659,6 +670,9 @@ async fn blast(c: &mut Game, foe: Species) -> Result<Option<bool>, Halt> {
 async fn undress(g: &mut Game) -> Result<bool, Halt> {
     // A blow stops it. After the ritual no armor is worth what waiting for it costs, and what is left on bursts.
     let tries = if g.state.invoked() { 3 } else { 1 };
+    if !g.state.bares() {
+        return Ok(false);
+    }
     for slot in [Slot::Cloak, Slot::Suit].repeat(tries) {
         let Some(l) = g.state.pack.armor(slot).and_then(|a| a.letter) else {
             continue;
@@ -668,7 +682,7 @@ async fn undress(g: &mut Game) -> Result<bool, Halt> {
             off => off?,
         }
         if g.state.pack.armor(slot).is_some() && !g.state.invoked() {
-            return Ok(false);
+            return Ok(g.state.pack.armor(slot).is_some_and(Item::cursed) && g.state.bares());
         }
     }
     Ok(true)

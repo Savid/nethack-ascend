@@ -49,6 +49,10 @@ enum Aim {
 pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
     // The mazes between Vlad's Tower and the Wizard's ended most lines that walked them. One level down is a hole away.
     let far = depth < g.state.depth() || depth > g.state.depth() + 1;
+    // The Wizard and the liches curse what it carries, and such a scroll takes it over all the mazes below his tower at once.
+    if far && !g.copy && g.state.pack.relics().book && g.state.hero.cursed_turn.is_some() && !g.state.leaps(depth) {
+        jump::tell(g).await?;
+    }
     let s = &g.state;
     // It needs another body where it lands.
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges();
@@ -164,7 +168,7 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
             Ok(_) => {}
             // A Knight in plate mail stood before the one gap for 365 crossings.
             Err(Halt::Stopped(Stop::NoWay(_))) if pinched(&g.state) && loot::slim(g, SLIM).await? => {}
-            Err(Halt::Stopped(Stop::NoWay(_))) if hop(g, aim).await? => {}
+            Err(Halt::Stopped(Stop::NoWay(_))) if hop(g, aim).await? || bore(g, aim).await? => {}
             // A river of lava parts many a maze. The stairs up from the level below end on its other side, or a fall there does.
             Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && round(g, aim).await? => {
                 return Err(Stop::Alone.into());
@@ -367,6 +371,67 @@ async fn hop(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     g.replay(best.log).await?;
     tracing::info!(copy = best.index, at = ?g.state.hero.at, way = ?ways(&g.state, aim).first(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a hop");
     Ok(true)
+}
+
+/// Digs with a pick out of a part of the level that nothing leads out of: a Monk with 133 HP stood before a boulder above the Wizard's Tower,
+/// that a monster held from behind, till the end of the game. Copies dig for one part of the level each, and the hero goes as the one that
+/// saw the most of it. Says whether it did.
+async fn bore(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
+    const COPIES: usize = 48;
+    const TURNS: i64 = 150;
+    const STEPS: u16 = 60;
+    /// The squares it must see to have come out.
+    const NEW: i64 = 12;
+    let s = &g.state;
+    let hands = s.hero.form.is_none_or(Form::hands) && !s.hero.is(Conditions::ASTRAY) && !s.burrows();
+    if g.copy || !hands || s.pick().is_none() || s.view.engulfed || s.view.prompt.is_some() {
+        return Ok(false);
+    }
+    let (place, turn, had) = (s.hero.place, s.hero.turn, s.mapped());
+    let open = move |s: &State| ways(s, aim).iter().any(|w| near(s, *w));
+    let set = g.copies(COPIES, "a way dug", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            let to = Square::new((4 + i * 31 % 73) as u8, (2 + i * 7 % 18) as u8);
+            let mut idle = 0;
+            for _ in 0..STEPS {
+                let s = &c.state;
+                if s.hero.place != place || open(s) || s.hero.at == to || s.hero.turn > turn + TURNS || idle > 4 {
+                    break;
+                }
+                let (at, now) = (s.hero.at, s.hero.turn);
+                let way = c.state.way(&[]);
+                match advance(c, to, way, idle + 2).await {
+                    Err(Halt::Stopped(_) | Halt::Refused(_)) => break,
+                    went => went?,
+                }
+                idle = if (at, now) == (c.state.hero.at, c.state.hero.turn) {
+                    idle + 1
+                } else {
+                    0
+                };
+            }
+            Ok(())
+        })
+    });
+    let judge = |t: &Tried<()>| {
+        let hp = 40 * i64::from(t.state.hero.hp) / i64::from(t.state.hero.hp_max.max(1));
+        let seen = t.state.mapped();
+        match t.out {
+            Ok(()) if !t.died() && t.state.hero.place != place => Verdict::Worth(1000 + hp),
+            Ok(()) if !t.died() && (open(&t.state) || seen > had + NEW) => {
+                Verdict::Worth(seen - had + hp + 500 * i64::from(open(&t.state)))
+            }
+            _ => Verdict::Never,
+        }
+    };
+    let best = set.best(judge).await;
+    g.hear();
+    tracing::info!(copy = ?best.as_ref().map(|t| t.index), at = ?g.state.hero.at, text = %g.state.progress().summary, "a way dug");
+    let Some(best) = best else { return Ok(false) };
+    g.replay(best.log).await?;
+    Ok(g.state.hero.turn > turn)
 }
 
 /// Whether it would come further with a pack light enough to squeeze between two corners of rock.

@@ -264,6 +264,8 @@ pub enum Said {
     Flickered,
     /// The ritual failed for something that is cursed.
     Amiss,
+    /// It failed with the candles lit, for the Bell.
+    Jinxed,
 }
 
 /// Each message is searched for these in order. The first stands.
@@ -275,6 +277,7 @@ const WORDS: &[(&str, Said)] = &[
     ("You feel in touch with the Universal Oneness", Said::CursesLifted),
     ("for a moment, then die", Said::Flickered),
     ("something is amiss", Said::Amiss),
+    ("one of your relics is cursed", Said::Jinxed),
     ("runes appear scrambled", Said::Scrambled),
     ("You have no free hand", Said::HandsStuck),
     ("Book seems to be ignoring you", Said::Scrambled),
