@@ -517,6 +517,7 @@ impl State {
         const ROBBED: i64 = 5;
         if self.ruleset.finds_gear
             && !self.in_gehennom()
+            && self.reached.contains(&Goal::Wand)
             && !self.reached.contains(&Goal::Bell)
             && !self.in_branch(Branch::Planes)
             && !self.invoked()
