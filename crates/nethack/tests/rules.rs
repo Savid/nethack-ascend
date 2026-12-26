@@ -1187,6 +1187,76 @@ fn a_hero_in_gehennom_goes_back_to_what_it_held() {
     }
 }
 
+/// A Tourist began over 40 times from the vibrating square, and stopped for want of the same ring each time.
+#[test]
+fn a_run_that_ends_for_the_same_lack_twice_goes_back_further() {
+    let stood = |goals, turn| {
+        let mut s = state((goals, [true; 4], 7, 0, 100, false));
+        s.hero.turn = turn;
+        s.reached.extend([Goal::Wish, Goal::Xl, Goal::Kit, Goal::Gear]);
+        let rite = [
+            (Kind::WAX_CANDLE, 7),
+            (Kind::SCR_CHARGING, 1),
+            (Kind::POT_FULL_HEALING, 12),
+        ];
+        s.pack.items.extend(rite.map(|(k, n)| item(k, n, Bless::Blessed)));
+        s.pack.items.push(Item {
+            artifact: Some(Artifact::Excalibur),
+            ..item(Kind::LONG_SWORD, 1, Bless::Blessed)
+        });
+        s
+    };
+    let point = |of, s: State| Point {
+        game: GameId(of),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s),
+    };
+    let ended = |from: Option<u32>, why: Option<&str>| {
+        let mut line = game(stood(3, 900), 1, 1);
+        if let Some(why) = why {
+            line.end = Some(End::Restore(why.to_owned()));
+        }
+        if let Some(id) = from {
+            line.origin = Origin::Restored {
+                point: PointId(id),
+                after: None,
+            };
+        }
+        line.ended = Some(Duration::from_secs(50));
+        line
+    };
+    let lack = Some("out of ideas: it stopped: you hold no ring of teleport control");
+    let race = race(&ANY);
+    let mut run = Archive {
+        now: Duration::from_secs(60),
+        dice: 0,
+        seats: 1,
+        start: None,
+        games: BTreeMap::from([(GameId(1), ended(None, None))]),
+        points: BTreeMap::from([
+            (PointId(1), point(1, stood(1, 500))),
+            (PointId(2), point(1, stood(2, 600))),
+            (PointId(3), point(1, stood(3, 700))),
+        ]),
+    };
+    // Each line begins where the last was sent, and ends for the same lack.
+    let mut from = Vec::new();
+    for n in 1..=6 {
+        from.push(race.restore(&run, GameId(n)).expect("a point").point.0);
+        run.games.insert(GameId(n + 1), ended(from.last().copied(), lack));
+        // It is given up, though only points that lead to that lack hold what it holds.
+        assert_eq!(race.loses(&run, GameId(n + 1), &stood(3, 900)), None);
+    }
+    assert_eq!(from, [3, 3, 2, 2, 1, 1]);
+    // One that a line without that lack came to is as good as any, and what kills it there is no lack.
+    run.games.insert(GameId(8), ended(Some(1), None));
+    run.points.insert(PointId(4), point(8, stood(3, 700)));
+    assert_eq!(race.restore(&run, GameId(8)).expect("a point").point, PointId(4));
+}
+
 /// A Tourist without armor kept 18 empty wands till her pack had no letter left. Nothing came out of the bag then, and the ring she needed was
 /// in it. What is of use stays, however full the pack is.
 #[test]
