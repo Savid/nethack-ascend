@@ -143,6 +143,13 @@ impl Session {
         Ok(games.into_iter().map(copy).collect())
     }
 
+    /// Has it take as little room as it can till it is played on.
+    pub fn rests(&mut self) {
+        if let Err(e) = self.game().made().rests() {
+            tracing::warn!(error = %e, "a copy keeps its files");
+        }
+    }
+
     /// The game's own save, which a copy makes in its own folder: its file's name and bytes, and what is remembered of the game.
     pub fn save(&mut self) -> Result<String> {
         let failed = |e: LinkError| Error::other(e.to_string());

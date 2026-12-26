@@ -3,13 +3,13 @@
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
-use std::io::{Error, ErrorKind, Result};
+use std::io::{Error, ErrorKind, Result, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
 
 use screen::link::{LinkError, Wire};
 
@@ -216,20 +216,14 @@ impl Game {
         Ok(dirs.into_iter().zip(made).map(over).collect())
     }
 
-    /// Why there are no more copies of it, and the last of what it was typed and drew.
+    /// Why there are no more copies of it. What it was typed and drew last, with the player's name on it, is for the log of `--record` alone: the
+    /// error stands in the note that a player may send on.
     fn ended(&self, why: &str) -> Error {
         // Room for the trace that NetHack draws as it crashes.
         let last = |of: &[u8]| String::from_utf8_lossy(&of[of.len().saturating_sub(4000)..]).into_owned();
-        let process = self.made.told();
-        Error::new(
-            ErrorKind::BrokenPipe,
-            format!(
-                "{why}; its process: {process}; typed {:?}, drew {:?} and then {:?}",
-                last(&self.typed),
-                last(&self.given),
-                last(&self.out)
-            ),
-        )
+        let (typed, drew, then) = (last(&self.typed), last(&self.given), last(&self.out));
+        tracing::warn!(why, process = %self.made.told(), ?typed, ?drew, ?then, "the game has ended");
+        Error::new(ErrorKind::BrokenPipe, "the game has ended")
     }
 
     /// The directory it plays in.
@@ -313,20 +307,28 @@ impl Game {
     }
 }
 
+#[derive(Clone)]
 pub enum Kept {
     Link(PathBuf),
     Dir,
-    File(Vec<u8>),
+    File(Arc<[u8]>),
 }
 
+/// When a file was last written that is as it was laid out. A game that writes it since makes it a later one.
+pub const UNTOUCHED: SystemTime = SystemTime::UNIX_EPOCH;
+
+/// Puts `files` into the folder `dir`.
 pub fn lay_out(files: &[(OsString, Kept)], dir: &Path) -> Result<()> {
-    std::fs::create_dir(dir)?;
     for (name, kept) in files {
         let at = dir.join(name);
         match kept {
             Kept::Link(to) => std::os::unix::fs::symlink(to, at)?,
             Kept::Dir => std::fs::create_dir(at)?,
-            Kept::File(data) => std::fs::write(at, data)?,
+            Kept::File(data) => {
+                let mut file = File::create(at)?;
+                file.write_all(data)?;
+                file.set_modified(UNTOUCHED)?;
+            }
         }
     }
     Ok(())
@@ -407,7 +409,8 @@ mod tests {
         std::fs::remove_file(pipe)?;
         let dir = Dir::fresh()?;
         assert_eq!(dir.play(), play);
-        lay_out(&[("record".into(), Kept::File(b"ours".to_vec()))], &play)?;
+        std::fs::create_dir(&play)?;
+        lay_out(&[("record".into(), Kept::File(b"ours"[..].into()))], &play)?;
         let mode = std::fs::metadata(root())?.permissions().mode();
         let left = std::fs::read(&others)?;
         // Not even one of the same number takes them away.
