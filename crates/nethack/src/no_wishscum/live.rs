@@ -257,7 +257,7 @@ impl State {
         // It goes to their end, but where their dwarves are its friends, and carry all that off in peace, only when nothing else leads
         // down.
         let friends = matches!(self.hero.race, Race::Dwarf | Race::Gnome);
-        let last = if friends && !self.held_up() { MINED } else { MINES };
+        let last = if friends && self.bores() { MINED } else { MINES };
         let far = |(p, been): (&Place, &Been)| {
             let shut = been.dry >= 2 * DRY && self.dungeon.level(*p).is_some_and(|l| l.way(false).is_none());
             p.branch == Branch::Mines && (p.level > last || p.level == last && been.dry >= DRY || shut)
