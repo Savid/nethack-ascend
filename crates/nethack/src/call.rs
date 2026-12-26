@@ -423,7 +423,9 @@ async fn vary(g: &mut Game) -> Result<(), Halt> {
     let hurried = handless || g.state.pressed(3) || deep;
     // Four names more part the game from its last life, and not its copies: the best of them came to the same moment of the same dice again, and a
     // Samurai died one death in every four of his lives there.
-    if deep {
+    // With the Book many lives come from few saves too: of a Knight's 72 that ended in lava 62 were the same three.
+    let booked = g.state.ruleset.finds_gear && g.state.pack.relics().book && g.state.in_gehennom();
+    if deep || booked {
         g.state.course.dice = owed.div_ceil(4);
     }
     if g.state.ruleset.finds_gear && hurried && g.state.slips_on().is_none() {
