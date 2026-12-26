@@ -17,7 +17,7 @@ use crate::kit::Goal;
 use crate::machine::Step;
 use crate::moves::put_on;
 use crate::play::{Game, Halt};
-use crate::state::{Artifact, Bless, Form, Item, State};
+use crate::state::{Artifact, Bless, Form, Item, Prop, State};
 use crate::text::{Conditions, Load};
 
 /// What a confused hero reads when it lands somewhere else than it asked for, before it goes.
@@ -98,7 +98,7 @@ impl State {
         let near = self.in_branch(Branch::Gehennom) || self.in_branch(Branch::Doom);
         let bound = near && !self.pack.relics().amulet && depth != self.depth();
         // A worm reads as well as anybody (`read.c` `doread`), and puts no ring on.
-        let steers = self.pack.wearing(Kind::RIN_TELEPORT_CONTROL);
+        let steers = self.has(Prop::TeleportControl);
         let hands = self.hero.form.is_none_or(Form::hands);
         let shown =
             (hands || steers) && self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::BLIND);
@@ -129,7 +129,8 @@ impl State {
     /// Whether it may make a ring of teleport control of a spare one for its next leap.
     fn molds_control(&self) -> bool {
         let cursed = self.orb().is_some() || self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 0;
-        let lacks = !self.pack.ring(Kind::RIN_TELEPORT_CONTROL) && self.hero.form != Some(Form::Tengu);
+        let has = self.pack.ring(Kind::RIN_TELEPORT_CONTROL) || self.has(Prop::TeleportControl);
+        let lacks = !has && self.hero.form != Some(Form::Tengu);
         cursed && lacks && self.shifter().is_some() && !self.junk_rings().is_empty()
     }
 
@@ -444,6 +445,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                 shifted(c, i).await?;
                 let ready = match rings.get(i % rings.len().max(1)) {
                     Some(ring) => shape::remold(c, *ring).await?,
+                    None if c.state.has(Prop::TeleportControl) => true,
                     None if steers => put_on(c, Kind::RIN_TELEPORT_CONTROL).await.map(|()| true)?,
                     None if orb => shape::turn(c, Form::Tengu).await? || c.state.hero.form == Some(Form::Tengu),
                     None => light(c, false).await?,
