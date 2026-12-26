@@ -32,6 +32,9 @@ pub trait Machine: Send + Sync {
         1
     }
 
+    /// Tells that a copy plays no more, though somebody still holds it: another may have its place.
+    fn lands(&self) {}
+
     /// Has a copy's play done beside what waits for it, on a core of its own where there is one. Dropping the future ends it.
     fn apart(&self, play: BoxFuture<'static, ()>) -> BoxFuture<'static, ()> {
         play
