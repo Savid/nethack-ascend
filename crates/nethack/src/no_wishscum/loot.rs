@@ -523,6 +523,50 @@ pub async fn tidy(g: &mut Game) -> Result<bool, Halt> {
     Ok(give_back(g).await? || feed(g).await? || dress(g).await? || shed(g).await? || gather(g).await?)
 }
 
+/// Parts its stacks into many letters, which takes no turn. The Wizard and the liches curse up to six letters at a time, whatever is under each
+/// (`sit.c` `rndcurse`): among more of them they miss the relics, and of five scrolls of charging they get one.
+pub async fn scatter(g: &mut Game) -> Result<(), Halt> {
+    /// It leaves room for what it picks up and makes.
+    const LETTERS: usize = 44;
+    loop {
+        let s = &g.state;
+        let shown = s.view.prompt.is_none() && s.view.status.is_some();
+        let due = s.in_gehennom() && s.pack.relics().candelabrum && !s.invoked() && !s.hero.is(Conditions::ASTRAY);
+        let had = s.pack.items.len();
+        if g.copy || !shown || !due || had >= LETTERS {
+            return Ok(());
+        }
+        let stack = |i: &&Item| i.count > 1 && i.kind.class() != Class::Coin && !i.lit && !i.on();
+        let stack = s.pack.items.iter().filter(stack).filter(|i| !i.worn.has(Worn::WIELDED));
+        let from = stack.max_by_key(|i| i.count).and_then(|i| i.letter);
+        let taken = |l: char| s.pack.letter(l).is_some();
+        let to = ('a'..='z').chain('A'..='Z').find(|l| !taken(*l));
+        let (Some(from), Some(to)) = (from, to) else {
+            return Ok(());
+        };
+        g.keys(format!(r"#adjust\r1{from}{to}\e")).await?;
+        if g.state.pack.items.len() <= had {
+            tracing::info!(%from, %to, said = ?g.state.view.messages, "a stack that does not part");
+            return Ok(());
+        }
+    }
+}
+
+/// Puts its candles under one letter again, which takes no turn: it takes one to put each stack on the Candelabrum.
+pub async fn collect(g: &mut Game) -> Result<(), Halt> {
+    let letters: Vec<char> = (g.state.pack.items.iter())
+        .filter(|i| i.candle())
+        .filter_map(|i| i.letter)
+        .collect();
+    let Some((first, rest)) = letters.split_first() else {
+        return Ok(());
+    };
+    for l in rest {
+        g.keys(format!(r"#adjust\r{l}{first}\e")).await?;
+    }
+    Ok(())
+}
+
 /// Sets down what a shop would have it pay for: its keeper stands in the door till then.
 pub async fn give_back(g: &mut Game) -> Result<bool, Halt> {
     let unpaid = |i: &Item| i.name.contains("unpaid") || i.name.contains("no charge");

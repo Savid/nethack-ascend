@@ -15,7 +15,7 @@ use crate::look;
 use crate::map::TrapKind;
 use crate::map::route::{Reach, Way};
 use crate::moves::{CONTROL, clear_head, fit_down, jump, land, obtain, put_on, steady, take_out};
-use crate::no_wishscum::{ink, scribe, trek};
+use crate::no_wishscum::{ink, loot, scribe, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::push::{advance, care, rings, shelter};
 use crate::scout::{Trail, scout};
@@ -180,6 +180,9 @@ async fn approach(g: &mut Game, to: Square, idle: u16) -> Result<(), Halt> {
 async fn ready(g: &mut Game) -> Result<(), Halt> {
     // Those that were found may be of two kinds, in two stacks.
     let dark = |s: &State| s.pack.find(|i| i.kind == RELICS[0]).is_some_and(|i| i.spe < 7);
+    if dark(&g.state) && g.state.ruleset.finds_gear {
+        loot::collect(g).await?;
+    }
     for n in 0..4 {
         if dark(&g.state) && (n == 0 || g.state.pack.all().any(Item::candle)) {
             candles(g).await?;
