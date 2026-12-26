@@ -8,12 +8,13 @@ use std::collections::BTreeMap;
 use crate::copies::{Tried, Verdict};
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, CELLS, Place, Square};
-use crate::guard::hurt_down;
+use crate::guard::{Refusal, hurt_down};
 use crate::legs::stock;
+use crate::machine::Step;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
 use crate::moves::{fit_down, jump, land, put_away, take_out, walk};
-use crate::no_wishscum::live::shifted;
+use crate::no_wishscum::live::{apart, shifted};
 use crate::no_wishscum::{flee, scribe, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -104,9 +105,16 @@ const ZAPS: usize = 6;
 /// A copy's whole way, from where the hero stands to the Amulet in its pack.
 async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     let home = t.before.hero.place;
-    let (mut dressed, mut searched, mut zaps, mut blown) = (false, Vec::new(), 0, 0);
+    /// About what the high priest has to lose, and what the copy that struck him hardest is that much nearer by.
+    const FELL: u32 = 110;
+    let (mut dressed, mut searched, mut zaps, mut blown, mut dazed) = (false, Vec::new(), 0, 0, false);
+    let mut dealt: i32 = 0;
     // The first to lift it is granted a wish.
     while !g.state.pack.relics().amulet && !stock::asked(&g.state) {
+        // His death is worth going on from: of 512 copies that all felled him none came away with it, and the hero went on as none of them.
+        if g.copy && g.state.ruleset.finds_gear && felled(&g.state) && !felled(&t.before) {
+            return Ok(());
+        }
         let below = g.state.dungeon.bottom(Branch::Gehennom) == Some(g.state.hero.place);
         let Some(to) = target(&g.state).filter(|_| below) else {
             t.mark(g, u32::MAX >> 8).await?;
@@ -146,9 +154,56 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         } else {
             left
         };
-        t.mark(g, left.unwrap_or(500) + fight).await?;
-        if g.copy && g.state.ruleset.finds_gear && g.state.legs.sanctum.entered && fells(g, t.index).await? {
+        let hale = if g.state.ruleset.finds_gear {
+            FELL.saturating_sub(dealt.unsigned_abs())
+        } else {
+            0
+        };
+        t.mark(g, left.unwrap_or(500) + fight + hale).await?;
+        // A black dragon's breath takes his shield, then his armor, and then him, from some squares off and through whoever stands before him.
+        let him = holder(&g.state).filter(|m| m.is(&[Species::HIGH_CLERIC])).map(|m| m.at);
+        let deadly = g.copy && g.state.ruleset.finds_gear && g.state.legs.sanctum.entered;
+        if let Some(him) = him.filter(|at| deadly && g.state.breath_to(*at).is_some()) {
+            if shape::breathe(g, him).await? {
+                continue;
+            }
+            let turns = t.index % 8 < 4 && g.state.energy() >= 2 * shape::BREATH;
+            if turns && shape::burst(g, Form::Dragon).await? {
+                continue;
+            }
+        }
+        // Swallowed by a purple worm he is dead at once, and what he carries lies there (`uhitm.c` `gulpum`). It does not take its armor off
+        // for that, which took the turns that an arch-lich beside him had.
+        let beside = holder(&g.state).is_some_and(|m| m.is(&[Species::HIGH_CLERIC]) && m.at.beside(g.state.hero.at));
+        let swallows =
+            beside && g.copy && g.state.ruleset.finds_gear && g.state.legs.sanctum.entered && t.index % 8 < 7;
+        // With a scroll to charge it that takes three turns, and he lives through as many of a lich's.
+        if swallows && g.state.shifter().is_none() && g.state.charges() {
+            shape::refill(g).await?;
+            if g.state.shifter().is_some() {
+                continue;
+            }
+        }
+        // An empty wand has one zap more in it, one time in 121, and beside him it has turns for some.
+        let most = if t.index % 8 < 5 { 40 } else { 3 };
+        if swallows && (shape::burst(g, Form::Worm).await? || shape::strain(g, Form::Worm, most).await?) {
             continue;
+        }
+        if g.copy && g.state.ruleset.finds_gear && g.state.legs.sanctum.entered && fells(g, t.index).await? {
+            dealt = (dealt + blows(&g.state)).max(0);
+            continue;
+        }
+        let bare = g.state.hero.form.is_none() && g.state.pack.charges(Kind::WAN_POLYMORPH) > 1;
+        let again = bare && g.copy && g.state.ruleset.finds_gear && t.index % 4 < 3;
+        if again && shape::turn(g, Form::Lich).await? {
+            continue;
+        }
+        // The last charge is the worm that swallows the high priest.
+        if g.copy && !dazed && below && t.index % 8 > 5 && g.state.ruleset.finds_gear {
+            dazed = shape::daze(g, 1).await?;
+            if dazed {
+                continue;
+            }
         }
         if care(g, LOW).await? {
             continue;
@@ -219,6 +274,22 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     Ok(())
 }
 
+/// The HP that the last blows took from the high priest, by about what each is worth, less those he gave himself back.
+fn blows(s: &State) -> i32 {
+    // A lich's touch is five dice of cold, and a Monk's hand is as good.
+    const EACH: i32 = 17;
+    const HEALS: i32 = 30;
+    let of = |m: &&String| m.contains("high priest");
+    let told = |f: &dyn Fn(&str) -> bool| s.view.messages.iter().filter(of).filter(|m| f(m)).count() as i32;
+    let hits = told(&|m| m.starts_with("You ") && !m.contains("miss"));
+    EACH * hits - HEALS * told(&|m| m.contains("looks better"))
+}
+
+/// Whether the high priest is dead.
+fn felled(s: &State) -> bool {
+    s.kills.iter().any(|k| k.species == Species::HIGH_CLERIC)
+}
+
 /// Goes for the high priest himself, whoever else stands about: a copy that a flash blinded no longer knew where he was, and one that a devil
 /// held struck at the devil till it was dead. Says whether it did something.
 async fn fells(g: &mut Game, index: usize) -> Result<bool, Halt> {
@@ -285,6 +356,33 @@ pub async fn settle(g: &mut Game, nest: Square) -> Result<bool, Halt> {
                 if t.index.is_multiple_of(4) || !flee::scare(g, &mut blown).await? {
                     advance(g, nest, cross, t.idle).await?;
                 }
+            }
+            Ok(())
+        })
+    })
+    .await
+}
+
+/// Goes to a square of the level past whoever stands about it, by copies that fight only who bars the way.
+pub async fn hurry(g: &mut Game, to: Square) -> Result<bool, Halt> {
+    scout(g, 2 * COPIES, "the stairs down", move |g, t| {
+        Box::pin(async move {
+            let (place, mut blown) = (g.state.hero.place, 0);
+            while g.state.hero.at != to {
+                if g.state.hero.place != place {
+                    return Err(Stop::Alone.into());
+                }
+                let cross = Way {
+                    secrets: true,
+                    ..g.state.way(&[])
+                };
+                let reach = g.state.level().map(|l| Reach::new(l, g.state.hero.at, &cross));
+                let left = reach.and_then(|r| r.cost(to));
+                t.mark(g, left.unwrap_or(500)).await?;
+                if care(g, LOW).await? || t.index % 4 > 1 && flee::scare(g, &mut blown).await? {
+                    continue;
+                }
+                advance(g, to, cross, t.idle).await?;
             }
             Ok(())
         })
@@ -399,6 +497,13 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
                     if scribe::soothe(c).await? || mended(c, i).await? {
                         continue;
                     }
+                    // One ray fells him, and whoever holds the way to him.
+                    let s = &c.state;
+                    let him = s.legs.sanctum.entered && holder(s).is_some_and(|m| m.at == to);
+                    if let Some(keys) = through(s, to).filter(|_| him && !s.burrows()) {
+                        c.keys(keys).await?;
+                        continue;
+                    }
                     if !i.is_multiple_of(8) && lulls < LULLS && flee::lull(c, i / 8 + lulls).await? {
                         lulls += 1;
                         continue;
@@ -450,21 +555,26 @@ pub async fn seize(g: &mut Game) -> Result<bool, Halt> {
     const SETS: usize = 8;
     const COPIES: usize = 64;
     let mut fates: BTreeMap<String, u32> = BTreeMap::new();
-    let mut judge = |t: &Tried<Option<Form>>| {
+    let mut judge = |t: &Tried<Option<Step>>| {
         let s = &t.state;
         let told = s.view.messages.iter().rev().find(|m| !m.contains("You die"));
         let told = told.map_or(String::new(), |m| m.chars().take(60).collect());
         let end = match &t.out {
-            _ if t.died() => format!("died {:?} {told}", s.hero.form),
-            Ok(_) => "there".to_owned(),
+            _ if t.died() => format!("died {:?} {} {told}", s.hero.form, felled(s)),
+            Ok(lift) => if lift.is_some() { "lifts" } else { "there" }.to_owned(),
             Err(halt) => format!("{halt:?}").chars().take(80).collect(),
         };
         *fates.entry(end).or_default() += 1;
         match t.out {
-            Ok(_) if !t.died() && (s.pack.relics().amulet || stock::asked(s)) => {
+            Ok(ref lift) if !t.died() => {
                 // One without hands is shut in there till its body ends, for hundreds of turns.
                 let hands = if s.hero.form.is_none_or(Form::hands) { 100 } else { 0 };
-                Verdict::Worth(i64::from(s.hero.hp) + hands)
+                let has = if s.pack.relics().amulet || lift.is_some() {
+                    1000
+                } else {
+                    0
+                };
+                Verdict::Worth(i64::from(s.hero.hp) + hands + has)
             }
             _ => Verdict::Never,
         }
@@ -474,22 +584,27 @@ pub async fn seize(g: &mut Game) -> Result<bool, Halt> {
         let set = g.copies_from(n * COPIES, COPIES, "the high priest", move |i, c| {
             Box::pin(async move {
                 c.copy = true;
-                shifted(c, i).await?;
+                apart(c, i).await?;
                 let mut t = Trail::of(c, i);
-                to_amulet(c, &mut t).await?;
-                Ok(c.state.hero.form)
+                match to_amulet(c, &mut t).await {
+                    // It lifts the Amulet, which is the game's own to do: sets of copies in which a hundred did so were taken for lost.
+                    Err(Halt::Refused(Refusal::Fishes)) if c.brink.is_some() => Ok(c.brink.take()),
+                    went => went.map(|()| None),
+                }
             })
         });
         set.better(&mut best, &mut judge).await;
-        if best.as_ref().is_some_and(|(worth, _)| *worth > 100 || n > 2) {
+        if best.as_ref().is_some_and(|(worth, _)| *worth > 1000 || n > 0) {
             break;
         }
     }
     let went = best.is_some();
     if let Some((_, best)) = best {
-        g.replay(best.log).await?;
+        let mut log = best.log;
+        log.extend(best.out.ok().flatten());
+        g.replay(log).await?;
     }
-    tracing::info!(went, ?fates, hp = g.state.hero.hp, foes = %g.state.about(), "at the high priest");
+    tracing::info!(went, ?fates, hp = g.state.hero.hp, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), fills = g.state.charges(), felled = felled(&g.state), foes = %g.state.about(), "at the high priest");
     Ok(went)
 }
 

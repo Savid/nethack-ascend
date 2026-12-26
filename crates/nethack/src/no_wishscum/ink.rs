@@ -200,7 +200,7 @@ pub async fn purge(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Reads a scroll of genocide.
-async fn wipe(c: &mut Game, scroll: char) -> Result<(), Halt> {
+pub async fn wipe(c: &mut Game, scroll: char) -> Result<(), Halt> {
     c.keys(format!("r{scroll}")).await?;
     if !c.answer("class of monsters", r"H\r").await? {
         c.answer("type of monster", r"minotaur\r").await?;
@@ -212,7 +212,7 @@ async fn wipe(c: &mut Game, scroll: char) -> Result<(), Halt> {
 }
 
 /// The letter of a scroll, once it is written on the `nth` paper.
-async fn scribe(c: &mut Game, kind: Kind, nth: usize) -> Result<Option<char>, Halt> {
+pub async fn scribe(c: &mut Game, kind: Kind, nth: usize) -> Result<Option<char>, Halt> {
     let Some((pen, paper)) = c.state.pen(kind, nth) else {
         return Ok(None);
     };

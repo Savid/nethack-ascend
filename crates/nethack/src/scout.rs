@@ -15,6 +15,7 @@ use crate::guard::Refusal;
 use crate::legs::planes::{EARTH, WATER, readings};
 use crate::machine::Step;
 use crate::map::Terrain;
+use crate::no_wishscum::live;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Death;
@@ -161,7 +162,10 @@ impl Trail {
             let hurries =
                 g.state.ruleset.finds_gear && g.state.in_branch(Branch::Planes) && g.state.view.prompt.is_none();
             let lines = g.state.scrawl(self.waits.into());
-            if hurries {
+            let named = !hurries && live::parted(g, self.waits.into()).await?;
+            if named {
+                // It has its dice.
+            } else if hurries {
                 let nth = 13 * usize::from(g.state.course.nth);
                 dice::fidget(g, (usize::from(self.waits) + nth) % FEW).await?;
             } else if lines.is_none() && g.state.fidgets() {
@@ -262,7 +266,12 @@ fn toll(before: &State, now: &State) -> Option<i64> {
             _ => 15 * (100 - share(before, now)) / 100,
         };
         let bodies = |s: &State| i64::from(s.pack.charges(Kind::WAN_POLYMORPH));
-        cost += 8 * (bodies(before) - bodies(now)).max(0);
+        cost += 50 * (bodies(before) - bodies(now)).max(0);
+        // One went on as a copy whose last scroll of charging was gone, which is most of the bodies that the Planes ask for.
+        let scrolls = |s: &State| i64::from(s.pack.count(Kind::SCR_CHARGING));
+        if bodies(now) <= bodies(before) {
+            cost += 100 * (scrolls(before) - scrolls(now)).max(0);
+        }
         // A nymph by the Castle's stairs took a Valkyrie's ring, and with it every body that she would have asked for on the Planes.
         if before.chooses() && !now.pack.holds(Kind::RIN_POLYMORPH_CONTROL) {
             cost += 250;

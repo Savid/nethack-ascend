@@ -254,7 +254,15 @@ impl<'a> Record<'a> {
             // What a hero grew into is not given up for the deaths on the level it stands on: they count for less the farther on it is.
             // Nor is what it won for its hunger or its wounds there: a Monk that had Vlad's Candelabrum, and was weak, went on from
             // before the tower when a dragon killed it.
-            let goals = rank[0] - (spent / SPENT) as i64;
+            // A visit to the Sanctum takes half a minute, one in fifteen has the Amulet, and before the ritual lies nothing that would help but
+            // the wand for one that lost it.
+            let able = p.pack.holds(Kind::WAN_POLYMORPH) && p.chooses();
+            let most = if p.invoked() && !p.pack.relics().amulet && able {
+                5 * SPENT
+            } else {
+                SPENT
+            };
+            let goals = rank[0] - (spent / most) as i64;
             return Worth {
                 vain: Reverse(self.hopeless(p)),
                 keeps: goals.max(0) as usize,
@@ -402,6 +410,10 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
     let short = record.short(id, line, |_, _| true);
     let mut restore = record.begin(id, p, short);
     restore.state.found.trip = trip;
+    // Its copies looked over the very plane it comes back to.
+    if line.ruleset.finds_gear && line.course.bare.here(&restore.state) {
+        restore.state.course.bare.clone_from(&line.course.bare);
+    }
     Some(restore)
 }
 

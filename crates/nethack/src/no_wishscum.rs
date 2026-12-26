@@ -14,6 +14,7 @@ pub mod live;
 pub mod loot;
 pub mod past;
 pub mod quest;
+pub mod ready;
 pub mod scribe;
 pub mod shape;
 pub mod shots;
@@ -30,7 +31,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::call::{Decision, Move, Why};
 use crate::data::{Kind, Species};
-use crate::geom::{Place, Spot, Square};
+use crate::geom::{Branch, Place, Spot, Square};
 use crate::kit::{Goal, Wish};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -113,9 +114,36 @@ pub struct Notes {
     /// The chests of Vlad's floor it has been to.
     #[serde(default)]
     pub niches: Vec<Square>,
+    /// What its pack weighed when it was too much for a tengu, whatever it left behind.
+    #[serde(default)]
+    pub heavy: Option<u32>,
+    /// When no copy last came down from Juiblex's level.
+    #[serde(skip)]
+    pub mired: Option<i64>,
+    /// How often it came back there for candles.
+    #[serde(default)]
+    pub refetched: u8,
     /// How many rings it held when no copy could make the one it wants of them.
     #[serde(default)]
     pub forged: usize,
+    /// How often it sat on Vlad's throne.
+    #[serde(default)]
+    pub sits: u8,
+    /// The turn that throne granted its wish: each save tells whether a win had it.
+    #[serde(default)]
+    pub throned: Option<i64>,
+    /// How often it charged each wand.
+    #[serde(default)]
+    pub refills: BTreeMap<u32, u8>,
+    /// The wands of polymorph that copies counted the charges of, how often each had been charged, and whether they counted its last one.
+    #[serde(default)]
+    pub counted: Vec<(u32, u8, bool)>,
+    /// How many times no copy had the Amulet off the high priest, or came a step nearer to him.
+    #[serde(default)]
+    pub balked: u8,
+    /// The level where they made none.
+    #[serde(default)]
+    pub anvil: Option<Place>,
     /// How many tools it could spare when no copy could make an instrument of them.
     #[serde(default)]
     pub tuned: usize,
@@ -137,6 +165,17 @@ pub struct Notes {
     pub charted: u8,
     #[serde(default)]
     pub flown: u8,
+    /// Whether it was shut in with none to dig with but a cursed pick-axe, which it takes from then on.
+    #[serde(default)]
+    pub grips: bool,
+    /// The levels that a copy read a whole map of.
+    #[serde(default)]
+    pub mapped: Vec<Place>,
+    #[serde(default)]
+    pub cancels: u8,
+    /// The turn of the last curse after which its copies tried each relic.
+    #[serde(default)]
+    pub proved: Option<i64>,
     /// The level that it tried to leap down Gehennom from.
     #[serde(default)]
     pub dived: Option<Place>,
@@ -146,6 +185,9 @@ pub struct Notes {
     /// It has filled its marker again, which takes ink once.
     #[serde(default)]
     pub inked: bool,
+    /// Its wand of polymorph blew up in every copy that charged it: from the eighth charge on each does (`read.c` `recharge`).
+    #[serde(default)]
+    pub sated: bool,
     /// How often it stepped into water to wash its scrolls blank.
     #[serde(default)]
     pub soaks: u8,
@@ -158,6 +200,21 @@ pub struct Notes {
     /// The level on which a look on foot found no stairs up.
     #[serde(default)]
     pub walled: Option<Place>,
+    /// The level whose way up was looked at last, and whether a lord of demons is about up there.
+    #[serde(default)]
+    pub lorded: Option<(Place, bool)>,
+    /// The level from which no copy came up to look, and when that was.
+    #[serde(default)]
+    pub unseen: Option<(Place, i64)>,
+    /// The level on which no copy of it teleported as a tengu, and till when it tries no more.
+    #[serde(default)]
+    pub grounded: Option<(Place, i64)>,
+    /// How often it teleported by itself as a tengu where copies waited for that: each save tells whether a win came by it.
+    #[serde(default)]
+    pub flits: u32,
+    /// What its last save since the ritual had to go on by ([`State::means`]).
+    #[serde(default)]
+    pub means: Option<u32>,
     /// How far it has come with those by the stairs of the Sanctum.
     #[serde(default)]
     pub sorties: sortie::Sorties,
@@ -326,6 +383,11 @@ impl State {
         self.reached.contains(&Goal::Wand) && !self.grants()
     }
 
+    /// Whether it stands at Vlad's throne with his Candelabrum.
+    fn enthroned(&self) -> bool {
+        self.on_level(Place::new(Branch::Vlad, 1)) && self.pack.relics().candelabrum && !self.pack.relics().book
+    }
+
     /// Whether it holds a wand that may grant a wish yet.
     pub fn grants(&self) -> bool {
         !self.found.spent && self.granter().is_some()
@@ -401,20 +463,44 @@ pub fn wish(s: &State) -> Option<Wish> {
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
     // One of them gives the wand of wishing its charge back, once in its life, and the others are 4 to 8 bodies each. The last wish of a
     // wand leaves no wand to charge.
+    // One lifts it out of the Sanctum and one over Orcus. Asked for two it is granted two in four of six, and three of three in three.
+    const RISES: Wish = Wish::stack(2, Bless::Cursed, Kind::POT_GAIN_LEVEL);
     const CHARGES: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_CHARGING);
     // With what to write on it writes those itself, and what shows it each level's stairs.
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
+        // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there.
+        // Without a charge the next wand takes more of them on: 5 of 21 came to Dlvl 41 with that, and 1 of 11 with the potions.
+        _ if s.invoked()
+            && s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place)
+            && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0
+            && !s.worn_wand()
+            && (s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charges()) =>
+        {
+            RISES
+        }
         // The Amulet grants one more. On the way up copies read a map of every level, and the hero keeps the scroll. A body lasts for a few
         // levels.
-        _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
+        // An empty wand is worth more than another one: a scroll puts as many charges into it as that holds, and there are two on the average.
+        _ if s.invoked() && (s.worn_wand() || !s.pack.holds(Kind::WAN_POLYMORPH)) => SHIFTER,
         // Three scrolls of charging are a dozen bodies or more, or as many ways across a level. A Valkyrie went up with one charge and three
         // maps, and fire had burned those three levels later.
         _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) < 5 && !s.charges() => CHARGES,
         _ if s.invoked() && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) && !s.writes(Kind::SCR_MAGIC_MAPPING) => MAPS,
         _ if s.invoked() => CHARGES,
+        // Vlad's throne grants it to one with the Candelabrum: bodies are what the way to the Book and the square takes.
+        _ if s.enthroned()
+            && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL)
+            && s.pack.holds(Kind::WAN_POLYMORPH)
+            && !s.worn_wand() =>
+        {
+            CHARGES
+        }
+        _ if s.enthroned() && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL) => SHIFTER,
+        // Without them there is no ritual, and they are all the way back up in Vlad's Tower.
+        _ if s.pack.relics().candelabrum && !s.candled() => CANDLES,
         // A zap at its old and blank scrolls makes the charges, for one wish more.
         _ if !s.found.charged && !last && !s.charges() => match () {
             _ if s.pile() > 2 && s.shifter().is_none() => SHIFTER,
@@ -426,6 +512,9 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if !last && s.strands() && s.pressed(1) && s.hero.below(60) && !s.bears_up() => JUMPS,
         // The wand alone is a body at once, for a hero with soldiers about it, and may make the ring that chooses one.
         _ if !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
+        // A zap makes the ring of any other: of 33 heroes 28 got it so, and those with none to change did without. The last wish is the way up
+        // all the same: a Ranger and a Rogue who had the ring for it went down without the Bell.
+        _ if !last && !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) && s.junk_rings().is_empty() => CONTROL,
         // The Quest's Bell is still to be had, above Medusa's level.
         _ if s.strands() && !s.bears_up() => JUMPS,
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
@@ -445,28 +534,39 @@ pub fn wish(s: &State) -> Option<Wish> {
     })
 }
 
+/// The turns a hero waits that was refused with nobody near.
+const WAIT: u16 = 10;
+
 /// Plays on from where the hero stands.
 pub async fn play(g: &mut Game) -> Result<(), Halt> {
     if flee::guarded(&g.state) {
         return g.keys(r"Croesus\r").await;
     }
+    let turn = g.state.hero.turn;
     let went = live::on(g).await;
     if let Err(Halt::Stopped(why)) = &went {
         tracing::info!(%why, view = %g.state.view.text, "it stopped");
-        // Copies of the same moment die the same deaths: the game fights on by itself, and goes back to a save if it dies.
-        if matches!(why, Stop::Fight) {
-            let turn = g.state.hero.turn;
-            match brawl::bout(g, turn as usize % 64, 8).await {
-                // Asked for again on the same turn it is refused again: a Samurai stood so for a quarter of an hour of her game.
-                Err(Halt::Refused(_)) => {}
-                fought => fought?,
-            }
-            return if g.state.hero.turn > turn {
-                Ok(())
-            } else {
-                g.play(Request::search(3)).await
-            };
+    }
+    // What is asked for again on the same turn is refused again: a Ranger with nothing in her hands stood beside a cockatrice for minutes.
+    let refused = matches!(went, Err(Halt::Refused(_))) && g.state.hero.turn == turn;
+    // Nor does it go better with nobody beside it: a Priest under half HP asked for the way down for three minutes, and no turn passed.
+    if refused && !g.state.pressed(1) && g.state.view.prompt.is_none() {
+        tracing::info!(?went, text = %g.state.progress().summary, "refused, so it waits");
+        return g.play(Request::search(WAIT)).await;
+    }
+    // Copies of the same moment die the same deaths: the game fights on by itself, and goes back to a save if it dies.
+    if refused || matches!(went, Err(Halt::Stopped(Stop::Fight))) {
+        let turn = g.state.hero.turn;
+        match brawl::bout(g, turn as usize % 64, 8).await {
+            // A Samurai asked for the same scroll for a quarter of an hour of her game.
+            Err(Halt::Refused(_)) => {}
+            fought => fought?,
         }
+        return if g.state.hero.turn > turn {
+            Ok(())
+        } else {
+            g.play(Request::search(3)).await
+        };
     }
     went
 }

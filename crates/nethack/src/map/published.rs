@@ -178,7 +178,8 @@ pub fn known(name: &str, seen: impl Fn(Square) -> Option<Terrain>) -> Option<boo
     let (count, least) = told(name, &seen)?;
     let mut others = TOWERS.iter().filter(|o| TOWERS.contains(&name) && **o != name);
     let worse = |o: &&str| told(o, &seen).is_none_or(|(n, against)| n < ENOUGH || against >= least + Laid::OUT);
-    let (enough, sure) = if TOWERS.contains(&name) {
+    // So lie the lairs of Asmodeus and Baalzebub among mazes.
+    let (enough, sure) = if TOWERS.contains(&name) || ["asmodeus", "baalz"].contains(&name) {
         (TOWER, SURE)
     } else {
         (ENOUGH, 8)

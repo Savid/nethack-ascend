@@ -15,7 +15,7 @@ use crate::look;
 use crate::map::route::route;
 use crate::map::{Stairs, Terrain};
 use crate::moves::{jump, mend, obtain, rest, see, steady, take_out, take_stairs, walk_to, walk_until};
-use crate::no_wishscum::{castle, shape};
+use crate::no_wishscum::{castle, scribe, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::request::WAIT;
@@ -138,6 +138,10 @@ pub async fn candelabrum(g: &mut Game) -> Result<(), Halt> {
             if s.ruleset.finds_gear && s.hero.hunger == Hunger::Satiated && s.pack.charges(Kind::WAN_POLYMORPH) > 2 {
                 shape::renew(g).await?;
             }
+            // The last charge may go on him, and one on its paper brings more.
+            if g.state.ruleset.finds_gear {
+                scribe::stock(g).await?;
+            }
             // He may have died in that already. A line then waited for him 200 turns, and something took what he left.
             if g.state.fell(VLAD).is_none() {
                 vlad(g).await?;
@@ -162,7 +166,7 @@ impl State {
 }
 
 /// Goes to a level of his tower or of Gehennom.
-async fn travel(g: &mut Game, to: Place) -> Result<(), Halt> {
+pub async fn travel(g: &mut Game, to: Place) -> Result<(), Halt> {
     let no_way = || Stop::NoWay("Vlad's Tower".to_owned());
     let (below, _) = g.state.dungeon.way_into(Branch::Vlad).ok_or_else(no_way)?;
     while !g.state.on_level(to) {

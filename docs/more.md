@@ -65,10 +65,22 @@ With a game of your own it plays a copy: when the hero dies, your game still sta
 
 ## No wishscum
 
-`./ascend --rules no-wishscum` plays with copies and saves, but no copy may try for a wish or pick the best of many new levels. The hero has
-to live off what the dungeon holds. **One hero has won a whole game that way so far,** in three hours, and with newer rules than the ones
-released. Most get to the Castle and take its wand of wishing, and some come back with the Candelabrum. Give it time with `--minutes 30`,
-for which it takes up to 2 GB of memory. A longer game needs more and more: one had 4 GB after two hours.
+`./ascend --rules no-wishscum` plays with copies and saves, but not to fish for wishes. No copy tries a fountain, a throne or a smoky potion for
+one, or picks the best of many new levels. The hero has to live off what the dungeon holds.
+
+Copies may help with three things, as each of them pays out only once in a game: the last wish left in the Castle's wand, Excalibur, and the first
+gift at an altar. The hero uses only the first of them so far. It never uses copies for a second gift, or for anything else that could be tried
+again and again for more, such as a new body from a ring of polymorph.
+
+Vlad's own throne grants one wish for certain, to whoever sits on it long enough. The hero sits there himself till it does, and no copy sits or
+tells when it will. He asks no other throne and no fountain.
+
+On the way up with the Amulet the hero may become a tengu, and copies wait for its own teleport to the stairs of a level the hero already knows. That
+only moves the hero, and the turns it waits pass in the game.
+
+**One hero has won a whole game that way so far,** in three hours. Most get to the Castle and take its wand of wishing, and some come back with
+the Candelabrum. Give it time with `--minutes 30`, for which it takes up to 2 GB of memory. A longer game needs more: the one that was won held
+5 GB at its most, with `--minutes 600 --threads 2 --copies 64`.
 
 ## When a game gets stuck
 

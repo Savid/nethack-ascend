@@ -194,6 +194,11 @@ impl State {
             self.legs.quest.admitted = level > 1;
         }
         self.see(a.view);
+        // One that it wrests is dust as it should be. The watch looks once a turn, and the next message had covered this one by then: heroes
+        // who had just had their last wish were taken for robbed of it, and sent back.
+        if self.view.messages.iter().any(|m| m.contains("turns to dust")) {
+            (self.course.wishing, self.course.shifted) = (false, false);
+        }
         if self.ruleset.finds_gear && self.view.messages.iter().any(|m| m.contains("a polymorph trap!")) {
             self.found.changes = Some(self.hero.at);
         }
@@ -258,6 +263,26 @@ impl State {
                 self.comes(species, turn);
             }
             self.falls(species, turn);
+        }
+        // Who had it died unseen. A Barbarian flew over the Bell beside a small dragon's corpse, and looked for Thoth Amon, who had been that
+        // dragon, for the rest of his game.
+        let bell = Kind::BELL_OF_OPENING;
+        let lies = |m: &String| {
+            m.trim_start()
+                .trim_start_matches("You see here ")
+                .starts_with("a silver bell")
+        };
+        let new = || !self.pack.holds(bell) && self.legs.holder(bell).is_none_or(|h| !h.dead);
+        if self.ruleset.finds_gear && self.in_branch(Branch::Quest) && self.view.messages.iter().any(lies) && new() {
+            let at = self.spot();
+            self.legs.forget(bell);
+            self.legs.holders.push(Holder {
+                relic: bell,
+                species: quest.nemesis,
+                at,
+                stolen: false,
+                dead: true,
+            });
         }
         self.reach();
     }
@@ -487,11 +512,19 @@ impl State {
                 Said::Gained(p) => drop(self.hero.own.insert(p)),
                 Said::Djinni => self.wishes.djinn += 1,
                 Said::LifeSaved => self.saved_life += 1,
-                Said::CursedItems => self.hero.cursed_turn = Some(turn),
+                Said::CursedItems => {
+                    self.hero.cursed_turn = Some(turn);
+                    self.found.plain.clear();
+                }
                 Said::CursesLifted => self.uncursed(),
                 Said::Amiss => self.hero.cursed_turn = Some(turn),
                 Said::Flickered => self.pack.learn(|i| {
                     if i.kind == Kind::CANDELABRUM_OF_INVOCATION {
+                        i.bless = Bless::Cursed;
+                    }
+                }),
+                Said::Jinxed => self.pack.learn(|i| {
+                    if i.kind == Kind::BELL_OF_OPENING {
                         i.bless = Bless::Cursed;
                     }
                 }),
@@ -514,18 +547,24 @@ impl State {
                 // Monsters curse what she holds untold. An Archeologist and a Barbarian asked the bag again and again till they were
                 // given up.
                 Said::HandsStuck => self.pack.learn(|i| {
-                    let shield = i.on() && i.kind.info().slot == Some(Slot::Shield);
+                    let shield = i.on() && i.slot() == Some(Slot::Shield);
                     if shield || i.worn.has(Worn::WIELDED) {
                         i.bless = Bless::Cursed;
                     }
                 }),
                 Said::NothingHappens | Said::Deafening => self.spent_out(),
                 // A blessed scroll gives it 4 at the least.
-                Said::Recharged => self.pack.learn(|i| {
-                    if i.kind == Kind::WAN_POLYMORPH {
-                        i.spe = i.spe.max(4);
+                Said::Recharged => {
+                    let wand = self.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).map(|i| i.id);
+                    if let Some(id) = wand {
+                        *self.found.refills.entry(id).or_default() += 1;
                     }
-                }),
+                    self.pack.learn(|i| {
+                        if Some(i.id) == wand {
+                            i.spe = i.spe.max(4);
+                        }
+                    });
+                }
                 Said::ShopClosed => self.found.closed = turn,
                 Said::HardWall => {
                     if let Some(at) = self.digs {
@@ -586,10 +625,7 @@ impl State {
                 // In Gehennom only the Valley, the three levels of the Wizard and the vibrating square's have such a floor, and his end on
                 // 18 at the lowest (`dungeon.lua`). A Knight with no scroll of teleportation left dug at that one in five places, and was
                 // given up.
-                Said::HardFloor if self.in_branch(Branch::Gehennom) && !self.invoked() && !self.shown.unsure => {
-                    let here = self.hero.place;
-                    Arc::make_mut(&mut self.dungeon).deepest(here);
-                }
+                Said::HardFloor if !self.shown.unsure => self.floor_is_hard(),
                 Said::Infidel => self.legs.sanctum.entered = true,
                 Said::PickedUp { what, by: Some(by) } => {
                     let at = self.spot();
@@ -698,7 +734,7 @@ impl State {
         }
     }
 
-    fn falls(&mut self, species: Species, turn: i64) {
+    pub fn falls(&mut self, species: Species, turn: i64) {
         const FRESH: i64 = 20;
         let place = self.hero.place;
         // A hero blinded by Master Kaen beat him to death beside itself, and looked for the Bell where it had last seen him, for 11,000 turns.
@@ -944,6 +980,7 @@ impl State {
                 Some(["astral", "water", "fire", "air", "earth"][usize::from(n) - 1].to_owned())
             }
             (Branch::Doom, 5..=9) if oracle() => Some("oracle".to_owned()),
+            (Branch::Gehennom, 4..=7) if self.ruleset.finds_gear && self.swamped() => Some("juiblex".to_owned()),
             // Below the vibrating square.
             (Branch::Gehennom, _) if self.dungeon.bottom(Branch::Gehennom) == Some(self.hero.place) => {
                 Some("sanctum".to_owned())
@@ -1055,6 +1092,14 @@ impl State {
     /// Whether the hero stands at a special level, by the game's name for it.
     pub fn at_special(&self, name: &str) -> bool {
         self.dungeon.special(name) == Some(self.hero.place)
+    }
+
+    /// Takes in that no dig goes through the floor of its level, which in the depths of Gehennom is the vibrating square's.
+    pub fn floor_is_hard(&mut self) {
+        if self.in_branch(Branch::Gehennom) && !self.invoked() {
+            let here = self.hero.place;
+            Arc::make_mut(&mut self.dungeon).deepest(here);
+        }
     }
 
     pub fn invoked(&self) -> bool {

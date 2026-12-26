@@ -202,19 +202,28 @@ impl Game {
     /// `n` copies of the game as it waits now, each with pipes and a directory of its own. The error `BrokenPipe` is of a game that has
     /// ended, of which there will never be any.
     pub fn fork(&mut self, n: usize) -> Result<Vec<Game>> {
-        let ended = || Error::new(ErrorKind::BrokenPipe, "the game has ended");
         if self.exited {
-            return Err(ended());
+            return Err(self.ended("it had closed its screen before"));
         }
         let dirs = (0..n).map(|_| Dir::fresh()).collect::<Result<Vec<_>>>()?;
         let to: Vec<PathBuf> = dirs.iter().map(Dir::play).collect();
         let made = self.made.fork(&self.play(), &to).map_err(|e| {
             // Its screen closes as it ends.
             self.drain();
-            if self.exited { ended() } else { e }
+            if self.exited { self.ended(&e.to_string()) } else { e }
         })?;
         let over = |(dir, made)| Game::over(made, dir, self.wires);
         Ok(dirs.into_iter().zip(made).map(over).collect())
+    }
+
+    /// Why there are no more copies of it. What it was typed and drew last, with the player's name on it, is for the log of `--record` alone: the
+    /// error stands in the note that a player may send on.
+    fn ended(&self, why: &str) -> Error {
+        // Room for the trace that NetHack draws as it crashes.
+        let last = |of: &[u8]| String::from_utf8_lossy(&of[of.len().saturating_sub(4000)..]).into_owned();
+        let (typed, drew, then) = (last(&self.typed), last(&self.given), last(&self.out));
+        tracing::warn!(why, process = %self.made.told(), ?typed, ?drew, ?then, "the game has ended");
+        Error::new(ErrorKind::BrokenPipe, "the game has ended")
     }
 
     /// The directory it plays in.

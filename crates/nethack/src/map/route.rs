@@ -105,7 +105,10 @@ impl Way<'_> {
             Terrain::Floor if self.phases => if self.bold { 2 * PLAIN } else { BARE },
             Terrain::Tree if self.fells && !level.undiggable(to) => DIG,
             Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::SecretDoor | Terrain::SecretCorridor
-                if self.digs && (!level.undiggable(to) || self.mazes && level.castle_maze(to)) =>
+                if self.digs
+                    && (!level.undiggable(to) || self.mazes && level.castle_maze(to))
+                    // A Monk stood in a hole that he had dug in the rock before the walls of what he did not know for the Wizard's Tower.
+                    && !(self.mazes && level.firm(to)) =>
             {
                 DIG
             }

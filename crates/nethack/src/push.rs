@@ -13,7 +13,7 @@ use crate::legs::fit::{Chore, dress};
 use crate::legs::planes::EARTH;
 use crate::look::toward;
 use crate::map::route::{Way, drowns, route};
-use crate::map::{Door, Terrain};
+use crate::map::{Door, Level, Terrain};
 use crate::moves::{beside, drink_letter, eat, heal, land, pick_up, put_away, take_out, tried_door, walk};
 use crate::no_wishscum::shape;
 use crate::play::{Game, Halt, Stop};
@@ -53,6 +53,9 @@ pub async fn care(g: &mut Game, low: i32) -> Result<bool, Halt> {
     if s.view.prompt.is_some() || s.view.status.is_none() || s.ruleset.finds_gear && !s.view.menu().is_empty() {
         g.keys(r"\e\e").await?;
         return Ok(true);
+    }
+    if g.copy && s.wanes() {
+        return shape::flitted(g).await.map(|()| true);
     }
     let low = if s.swore(Conduct::Nudist) { low.max(BARE) } else { low };
     if s.hero.below(low) && ready(heal(g).await)? {
@@ -255,7 +258,39 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     // A thing may lie in a wall, and that passes no time and says nothing either: a Valkyrie with the Amulet stood under a box by a doorway.
     let still = s.hero.at == at && s.hero.place == place && s.hero.turn == turn && s.view.messages.is_empty();
     let bare = s.level().is_some_and(|l| l.terrain(next) == Terrain::Floor);
+    // A push in vain takes a turn, so nothing told that it came to nothing: a Rogue with three wands of striking pushed at one boulder for a
+    // whole game. It is dug through or broken, or else the way is another one.
+    let vain = |m: &String| m.contains("to move the boulder") || m.contains("why you cannot move it");
+    let vain = s.view.messages.iter().any(vain);
+    if boulder && vain && s.ruleset.finds_gear && s.hero.at == at && s.hero.place == place {
+        let force = letter(s, |i| i.kind == Kind::WAN_STRIKING && i.spe != 0);
+        return match (s.pick(), force) {
+            (Some(pick), _) => g.keys(format!(r"a{pick}{}\e", dir.key())).await,
+            (None, Some(wand)) => g.keys(format!("z{wand}{}", dir.key())).await,
+            (None, None) => {
+                // The wall beside it opens to a wand, and the corner past it is one step on.
+                let solid = |l: &Level, q: Square| {
+                    matches!(l.terrain(q), Terrain::Unseen | Terrain::Rock | Terrain::Wall)
+                        && !l.undiggable(q)
+                        && q.beside(next)
+                };
+                let aside = |l: &Level| at.around().find(|(d, q)| d.diagonal() && solid(l, *q)).map(|(d, _)| d);
+                let digs = letter(s, |i| i.kind == Kind::WAN_DIGGING && i.spe != 0);
+                if let (Some(wand), Some(dir)) = (digs, s.level().and_then(aside)) {
+                    return g.keys(format!("z{wand}{}", dir.key())).await;
+                }
+                Arc::make_mut(&mut g.state.dungeon).firm(place, next);
+                Ok(())
+            }
+        };
+    }
     let walks = s.ruleset.finds_gear && !cross.phases && !s.in_branch(Branch::Planes);
+    // The map took one of the two corners for open, and copies of an Archeologist stepped at the gap till they were given up.
+    let narrow = |m: &String| m.contains("too much to get through") || m.contains("too large to fit through");
+    if walks && s.hero.at == at && s.hero.place == place && s.view.messages.iter().any(narrow) {
+        Arc::make_mut(&mut g.state.dungeon).firm(place, next);
+        return Ok(());
+    }
     if walks && idle > 0 && still && bare && s.monster_at(next).is_none() && s.view.prompt.is_none() {
         Arc::make_mut(&mut g.state.dungeon).firm(place, next);
     }
@@ -327,7 +362,7 @@ pub fn held(s: &State) -> bool {
 pub const HANDS: Worn = Worn(Worn::LEFT_RING.0 | Worn::RIGHT_RING.0);
 
 pub fn gloves(i: &Item) -> bool {
-    i.on() && i.kind.info().slot == Some(Slot::Gloves)
+    i.on() && i.slot() == Some(Slot::Gloves)
 }
 
 /// Lifts the curse on what is worn where another thing is to go: a ring, an amulet, or the gloves or weapon that hold a ring

@@ -86,6 +86,12 @@ impl State {
         if self.spent() { self.last() } else { self.low() }
     }
 
+    /// The HP at which one that finds its gear strikes no blow but in copies.
+    fn careful(&self) -> Option<i32> {
+        let own = self.ruleset.finds_gear && !self.hero.spends_body();
+        own.then_some(6 * self.hero.hp_max / 10)
+    }
+
     /// The HP a fight stops at with nothing left to heal by but a god that would hear.
     pub fn last(&self) -> i32 {
         if prayer_heard(self) { self.prayer_line() } else { 0 }
@@ -137,13 +143,13 @@ impl State {
     /// What its body crosses.
     pub fn gait<'a>(&self, avoid: &'a [Square]) -> Way<'a> {
         // Most bodies it did not choose are as large as a dragon's, which stood before a corner for good.
-        let large = self.hero.polymorphed || self.hero.form == Some(Form::Titan);
+        let large = self.hero.polymorphed || matches!(self.hero.form, Some(Form::Titan | Form::Dragon | Form::Hulk));
         Way {
             floats: self.hero.floats(),
             phases: self.burrows(),
             handless: self.hero.form.is_some_and(|f| !f.hands()),
             // It does not breathe (`trap.c` `drown`). What the water spoils is of no more use then.
-            wet: self.burrows() && self.pack.relics().amulet,
+            wet: self.burrows() && (self.pack.relics().amulet || self.invoked() && !self.soaks()),
             resists: self.has(Prop::MagicResistance),
             mazes: self.ruleset.finds_gear,
             shy: self.ruleset.finds_gear,
@@ -199,9 +205,15 @@ impl State {
         }
         // Of two pick-axes the cursed one in its hand is the one that digs. So does a mattock that sticks there: a Ranger stood in a pocket
         // below Vlad's Tower with hers, and was told line after line that she could not swing the pick-axe.
-        match self.pack.wielded().filter(|w| w.cursed()) {
+        match self
+            .pack
+            .wielded()
+            .filter(|w| w.cursed() || w.kind == Kind::DWARVISH_MATTOCK)
+        {
             Some(w) => w.id == i.id && i.kind.picks(),
-            None => i.kind.digs() && !i.cursed(),
+            // On its way down with the Candelabrum it needs no other weapon: a Barbarian stood shut in on the Wizard's level with a cursed pick
+            // in her pack.
+            None => i.kind.digs() && (!i.cursed() || self.found.grips || self.ruleset.finds_gear && self.bound_down()),
         }
     }
 
@@ -638,7 +650,9 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
             return Err(Stop::Lacks("its sword".to_owned()).into());
         }
         // One that finds its gear has nothing to heal by, and fights on in copies.
-        if g.state.ruleset.finds_gear && !g.copy && g.state.hero.below(60) && g.state.pressed(1) {
+        // At six tenths too, where its blow below is refused: a Rogue at 24 of 40 HP with two wishes granted stood still for good.
+        let worn = g.state.careful().is_some_and(|hp| g.state.hero.hp <= hp);
+        if worn && !g.copy && g.state.pressed(1) {
             return Err(Stop::Hurt.into());
         }
         // It takes 4 to 7 steps to climb out of lava, and 12 to 15 turns to go under. Two of a Monk's lines, knocked in, fought on
@@ -806,16 +820,12 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
                     g.keys("FjFjFj").await?;
                     continue;
                 }
-                let careful = g.state.ruleset.finds_gear && !g.copy;
-                let hp = if careful {
-                    6 * g.state.hero.hp_max / 10
-                } else {
-                    g.state.floor()
-                };
+                let careful = g.state.careful().filter(|_| !g.copy);
+                let hp = careful.unwrap_or_else(|| g.state.floor());
                 // A thief that comes up goes first, which eight blows at another would not see.
                 let count = match g.state.foes().any(|m| m.steals() && !m.still) {
                     true => 1,
-                    _ if careful => 2,
+                    _ if careful.is_some() => 2,
                     _ => 8,
                 };
                 g.play(Request::Fight {

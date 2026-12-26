@@ -189,14 +189,30 @@ impl Item {
         self.worn.has(Worn::ON)
     }
 
+    /// The first kind of armor that looks as this does, where the hero does not know what it is: gloves are gloves whatever they do.
+    fn likely(&self) -> Kind {
+        let alike = |k: &Kind| k.class() == Class::Armor && k.info().look == self.look;
+        let hidden = self.kind.is_unknown() && self.kind.class() == Class::Armor;
+        let like = || Kind::all().find(alike);
+        hidden.then(like).flatten().unwrap_or(self.kind)
+    }
+
+    /// Where on the body it goes.
+    pub fn slot(&self) -> Option<Slot> {
+        self.likely().info().slot
+    }
+
     /// What it takes off AC as it is.
     pub fn ac(&self) -> i32 {
-        let info = self.kind.info();
+        let info = self.likely().info();
         if info.class != Class::Armor {
             return 0;
         }
-        let worn_away = i32::from(self.eroded).min(i32::from(info.ac));
-        i32::from(info.ac) + i32::from(self.spe) - worn_away
+        // The looks of cloaks change places each game, and all but one of them takes off 1.
+        let untold = self.kind.is_unknown() && self.likely().shuffled();
+        let base = if untold { 1 } else { i32::from(info.ac) };
+        let worn_away = i32::from(self.eroded).min(base);
+        base + i32::from(self.spe) - worn_away
     }
 
     pub fn weight(&self) -> u32 {
@@ -387,7 +403,13 @@ impl Pack {
             {
                 return Held::found(blank);
             }
-            if let Some(old) = old.or_else(|| self.all().find(split)) {
+            // One that it took blind has no look, and comes as another thing once it sees that. A Rogue forgot so that his last wish, one scroll
+            // of teleportation, was cursed, and went down to Vlad without the Bell.
+            let seen = |i: &&Item| {
+                let there = i.letter.is_some() && i.letter == o.letter && !now.contains_key(&i.id);
+                there && i.look.is_empty() && !o.looks().is_empty() && i.kind.class() == o.class() && i.count == o.quan
+            };
+            if let Some(old) = old.or_else(|| self.all().find(split)).or_else(|| self.all().find(seen)) {
                 granted.set(granted.get() || came.is_some());
                 return Held {
                     kind: came.map_or(told, kind).unwrap_or(old.kind),
@@ -504,7 +526,7 @@ impl Pack {
     pub fn armor(&self, slot: Slot) -> Option<&Item> {
         self.items
             .iter()
-            .find(|i| i.worn.has(Worn::ARMOR) && i.kind.info().slot == Some(slot))
+            .find(|i| i.worn.has(Worn::ARMOR) && i.slot() == Some(slot))
     }
 
     /// Whether what the hero wears or wields gives it the property.
@@ -533,7 +555,7 @@ impl Pack {
     /// Whether a hand is free, which a bag is opened and the dust written in with: a cursed weapon holds one, and both if it is
     /// two-handed or the shield on the other is cursed. With none the keys that follow run as commands.
     pub fn free_hand(&self) -> bool {
-        let shield = |i: &Item| i.on() && i.kind.info().slot == Some(Slot::Shield) && i.cursed();
+        let shield = |i: &Item| i.on() && i.slot() == Some(Slot::Shield) && i.cursed();
         let holds = |w: &Item| w.cursed() && (w.kind.two_handed() || self.items.iter().any(shield));
         !self.wielded().is_some_and(holds)
     }
@@ -545,8 +567,7 @@ impl Pack {
     pub fn ring(&self, kind: Kind) -> bool {
         let sound = |i: &Item| i.kind == kind && (!i.cursed() || kind == Self::STAYS);
         let grip = |is: fn(&Item) -> bool| self.items.iter().filter(|i| i.on() && i.cursed() && is(i)).count();
-        let bound =
-            || grip(|i| i.kind.info().slot == Some(Slot::Gloves)) > 0 || grip(|i| i.kind.class() == Class::Ring) == 2;
+        let bound = || grip(|i| i.slot() == Some(Slot::Gloves)) > 0 || grip(|i| i.kind.class() == Class::Ring) == 2;
         let lifts = || self.at_hand().any(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed());
         self.wearing(kind) || self.at_hand().any(sound) && (!bound() || lifts())
     }

@@ -350,6 +350,11 @@ impl Drop for Made {
 }
 
 impl Made {
+    /// What is told of how it ended.
+    pub fn told(&self) -> String {
+        "not known".to_owned()
+    }
+
     /// A copy of it as it waits now for each of the folders `to`, with all that is in its own, `from`.
     pub fn fork(&self, from: &Path, to: &[PathBuf]) -> Result<Vec<Made>> {
         self.line.copies(from, to)
