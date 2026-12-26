@@ -285,7 +285,7 @@ impl State {
 
 /// Lays down what it digs with in a shop, whose keeper stands in the door before it. A Knight who fell into one stood there for good, and an
 /// Archeologist who dug on fought the keeper and died by him. Says whether it did.
-async fn lay_picks(g: &mut Game) -> Result<bool, Halt> {
+pub async fn lay_picks(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let pick = s.pack.find(|i| i.kind.digs()).filter(|_| s.in_shop() && !s.pressed(1));
     let Some(l) = pick.and_then(|i| i.letter) else {
