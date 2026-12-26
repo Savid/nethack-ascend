@@ -149,8 +149,9 @@ pub const LOWEST: u8 = 29;
 /// The levels of the Mines that are looked over for a pick-axe, those above Minetown at the least.
 const MINED: u8 = 3;
 
-/// The last level of the Mines at the most.
-const MINES: u8 = 8;
+/// The last level of the Mines at the most: Minetown is one of the two above it. The four below take a hero a quarter of its time to the
+/// Castle, and more on the walk back up.
+const MINES: u8 = 4;
 
 /// The lowest level it goes back up to the Mines from.
 const FAR: u8 = 8;
