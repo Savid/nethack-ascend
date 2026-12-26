@@ -11,12 +11,12 @@ use crate::guard::Refusal;
 use crate::machine::Step;
 use crate::map::route::route;
 use crate::map::{Level, Terrain};
-use crate::moves::{climb, heal};
+use crate::moves::{climb, heal, rest};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::state::{Form, State};
-use crate::text::Conditions;
+use crate::text::{Conditions, Hunger};
 
 const COPIES: usize = 64;
 /// The turns a copy fights for.
@@ -184,6 +184,14 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         g.state.found.flights = flights.saturating_sub(killed as u8);
     }
     tracing::info!(worth, turns, killed, copy, hp = g.state.hero.hp, foes = %g.state.about(), "a brawl");
+    // Nobody came in all that time, as where walls part it from who is near: it rests on till one does. A Monk in Vlad's Tower fought nobody
+    // for 135 s of 240, eight turns a set of copies.
+    let h = &g.state.hero;
+    let quiet = killed == 0 && turns >= TURNS && h.hp >= from.hero.hp && !g.state.pressed(1);
+    let quiet = quiet && !h.is(Conditions::DEADLY) && h.hunger < Hunger::Weak;
+    if quiet && !g.copy && g.state.hero.place == from.hero.place && g.state.view.prompt.is_none() {
+        rest(g, 40, 1).await?;
+    }
     tracing::debug!(?log, held = ?g.state.pack.wielded().map(|w| w.name.clone()), said = ?g.state.view.messages, "blows");
     Ok(true)
 }
