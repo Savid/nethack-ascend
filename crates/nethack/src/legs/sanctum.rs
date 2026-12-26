@@ -20,10 +20,10 @@ use crate::no_wishscum::{flee, scribe, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::push::{advance, bide, care, holder, letter, lies, lift, rings, strike, vanish};
+use crate::push::{advance, bide, care, holder, letter, lies, lift, opens, rings, strike, vanish};
 use crate::scout::{Trail, scout};
 use crate::state::foes::RAY;
-use crate::state::{Artifact, Bless, Form, State};
+use crate::state::{Artifact, Bless, Form, Item, State};
 use crate::text::Conditions;
 
 const COPIES: usize = 32;
@@ -91,7 +91,11 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
     }) {
         put_away(g, artifact).await?;
     }
-    let done = g.state.pack.items.iter().filter(|i| g.state.is_done_with(i));
+    // The Bell shows the hidden doors on the way to the temple.
+    let s = &g.state;
+    let rings =
+        |i: &Item| s.ruleset.finds_gear && i.kind == Kind::BELL_OF_OPENING && i.spe > 0 && !s.pack.relics().amulet;
+    let done = s.pack.items.iter().filter(|i| s.is_done_with(i) && !rings(i));
     for letter in done.filter_map(|i| i.letter).collect::<Vec<_>>() {
         g.keys(format!("d{letter}")).await?;
     }
@@ -275,7 +279,9 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         match wall {
             Some(wall) if wall == g.state.hero.at => {
                 searched.push(wall);
-                g.play(Request::search(5)).await?;
+                if !opens(g, None).await? {
+                    g.play(Request::search(5)).await?;
+                }
             }
             _ => advance(g, wall.unwrap_or(to), cross, t.idle).await?,
         }
