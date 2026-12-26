@@ -15,7 +15,7 @@ use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
 use crate::moves::{fit_down, jump, land, put_away, take_out, walk};
 use crate::no_wishscum::live::{apart, shifted};
-use crate::no_wishscum::{flee, scribe, shape};
+use crate::no_wishscum::{flee, jump as leap, scribe, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -542,6 +542,28 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
     }
     tracing::info!(went, came, ?ends, ?fates, hp = g.state.hero.hp, "a dash for the temple");
     Ok(went)
+}
+
+/// Teleports to the high priest's temple, or with the Amulet to the stairs up and up them, as an arch-lich ([`leap::land`]). Says whether it did.
+pub async fn blink(g: &mut Game) -> Result<bool, Halt> {
+    /// The steps from the stairs that it walks.
+    const NEAR: u8 = 6;
+    let s = &g.state;
+    let below = s.ruleset.finds_gear && s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place);
+    if !below {
+        return Ok(false);
+    }
+    if s.pack.relics().amulet {
+        let up = s.level().and_then(Level::up);
+        return match up {
+            Some(up) => leap::land(g, up, move |s| s.hero.at.dist(up) <= NEAR, true).await,
+            None => Ok(false),
+        };
+    }
+    match target(s) {
+        Some(to) if !inside(s) => leap::land(g, to, inside, false).await,
+        _ => Ok(false),
+    }
 }
 
 /// Whether it is in his temple, or by the wall of it.

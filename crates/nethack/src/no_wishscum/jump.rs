@@ -4,6 +4,7 @@
 //! Quest's portal. They tell of levels it has been on alone: where none comes to such a one, the game itself reads, and goes above hers
 //! three times in five.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::live::shifted;
@@ -14,8 +15,9 @@ use crate::data::{Class, Kind};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
+use crate::legs::climb;
 use crate::machine::Step;
-use crate::moves::put_on;
+use crate::moves::{put_on, walk};
 use crate::play::{Game, Halt};
 use crate::state::{Bless, Form, Item, State};
 use crate::text::{Conditions, Load};
@@ -377,6 +379,115 @@ pub async fn warp(g: &mut Game, to: Square) -> Result<bool, Halt> {
     g.answer("Where do you want to be teleported", format!("@{cursor}."))
         .await?;
     Ok(g.state.hero.at == to)
+}
+
+/// What an arch-lich has to teleport with, the cheapest first: its own power, if it has that, its wand, and a scroll that is not cursed.
+fn slips(s: &State) -> Vec<String> {
+    let wand = s.pack.find(|i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0);
+    let scroll = s.pack.find(|i| i.kind == Kind::SCR_TELEPORTATION && !i.cursed());
+    let scroll = scroll.filter(|_| !s.hero.is(Conditions(Conditions::CONFUSED.0 | Conditions::BLIND.0)));
+    let power = (s.energy() >= WARP).then(|| r"#teleport\r".to_owned());
+    power
+        .into_iter()
+        .chain(wand.and_then(|i| i.letter).map(|l| format!("z{l}.")))
+        .chain(scroll.and_then(|i| i.letter).map(|l| format!("r{l}")))
+        .collect()
+}
+
+/// Whether it may teleport where the level bars that: what covets a relic does (`teleport.c` `noteleport_level`), as an arch-lich does the Book.
+/// Only a lord of demons that is about keeps it from it.
+pub fn blinks(s: &State) -> bool {
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    shown && s.hero.form == Some(Form::Lich) && !climb::hunted(s) && !slips(s).is_empty()
+}
+
+/// Teleports as an arch-lich, to `to` if it has the say. Says whether it stands elsewhere.
+pub async fn blink(c: &mut Game, to: Square) -> Result<bool, Halt> {
+    let at = c.state.hero.at;
+    if !blinks(&c.state) {
+        return Ok(false);
+    }
+    for keys in slips(&c.state) {
+        let turn = c.state.hero.turn;
+        c.keys(keys).await?;
+        let cursor = at.cursor_to(to);
+        c.answer("Where do you want to be teleported", format!("@{cursor}."))
+            .await?;
+        if c.state.hero.at != at || c.state.hero.turn > turn {
+            break;
+        }
+    }
+    let went = c.state.hero.at != at;
+    c.state.found.blinks += u32::from(went);
+    Ok(went)
+}
+
+/// Teleports as an arch-lich ([`blink`]) till it stands where it is `good`, by `to`: the game goes on as a copy that came there, whether it has the
+/// say or not. One that `climbs` walks on to the stairs up there and takes them. Says whether it did.
+pub async fn land(
+    g: &mut Game,
+    to: Square,
+    good: impl Fn(&State) -> bool + Copy + Send + Sync + 'static,
+    climbs: bool,
+) -> Result<bool, Halt> {
+    const SETS: usize = 3;
+    const COPIES: usize = 128;
+    /// How often a copy tries, as long as what it teleports by lasts.
+    const TRIES: usize = 4;
+    let s = &g.state;
+    let (place, turn, amulet) = (s.hero.place, s.hero.turn, s.pack.relics().amulet);
+    let vain = s.found.grounded.is_some_and(|(p, t)| p == place && turn < t);
+    if g.copy || vain || good(s) && !climbs || !blinks(s) {
+        return Ok(false);
+    }
+    let (mut ends, mut best) = (BTreeMap::new(), None);
+    for n in 0..SETS {
+        let set = g.copies_from(n * COPIES, COPIES, "a teleport", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                for _ in 0..TRIES {
+                    if good(&c.state) || !blink(c, to).await? && !blinks(&c.state) {
+                        break;
+                    }
+                }
+                if climbs && good(&c.state) {
+                    walk(c, to, "the stairs up").await?;
+                    c.keys("<").await?;
+                }
+                Ok(())
+            })
+        });
+        let judge = |t: &Tried<()>| {
+            let s = &t.state;
+            let there = if climbs { s.hero.place != place } else { good(s) };
+            let end = match t.out {
+                _ if t.died() => "died",
+                _ if there => "there",
+                Ok(()) => "elsewhere",
+                Err(_) => "stopped",
+            };
+            *ends.entry(end).or_insert(0u32) += 1;
+            if there && !t.died() && s.pack.relics().amulet == amulet {
+                Verdict::Worth(i64::from(s.hero.hp) - 10 * s.foes_in(1).count() as i64)
+            } else {
+                Verdict::Never
+            }
+        };
+        if set.better(&mut best, judge).await || best.is_some() {
+            break;
+        }
+    }
+    let went = best.is_some();
+    if let Some((_, best)) = best {
+        let count = best.state.found.blinks;
+        g.replay(best.log).await?;
+        g.state.found.blinks = count;
+    } else {
+        g.state.found.grounded = Some((place, turn + 40));
+    }
+    tracing::info!(went, blinks = g.state.found.blinks, ?ends, turns = g.state.hero.turn - turn, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "a lich's teleport");
+    Ok(went)
 }
 
 /// Makes a tengu of a copy with a pack that is light enough for one to read, or to go up a stair with the Amulet. Says whether it is.

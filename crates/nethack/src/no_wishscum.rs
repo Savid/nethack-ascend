@@ -215,6 +215,9 @@ pub struct Notes {
     /// The level on which no copy of it teleported as a tengu, and till when it tries no more.
     #[serde(default)]
     pub grounded: Option<(Place, i64)>,
+    /// How often it teleported as an arch-lich on a level that bars others from that: each save tells whether a win came by it.
+    #[serde(default)]
+    pub blinks: u32,
     /// How often it teleported by itself as a tengu where copies waited for that: each save tells whether a win came by it.
     #[serde(default)]
     pub flits: u32,

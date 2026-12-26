@@ -281,6 +281,9 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         if s.strides() && worn && s.pack.charges(Kind::WAN_POLYMORPH) > 1 && shape::remake(g, Form::Lich).await? {
             return Ok(true);
         }
+        if sanctum::blink(g).await? {
+            return Ok(true);
+        }
         let s = &g.state;
         if !s.legs.sanctum.entered && !s.strides() && shape::turn(g, Form::Xorn).await? {
             return Ok(true);
@@ -628,6 +631,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     }
     // The crowd outside of the temple had each copy that left it in ten turns.
     let below = g.state.dungeon.bottom(Branch::Gehennom) == Some(g.state.hero.place);
+    if below && sanctum::blink(g).await? {
+        return Ok(true);
+    }
     if (below || climb::flees(&g.state)) && lift(g, 1).await? || scribe::supply(g).await? {
         return Ok(true);
     }
