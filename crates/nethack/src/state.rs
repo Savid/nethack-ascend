@@ -194,6 +194,11 @@ impl State {
             self.legs.quest.admitted = level > 1;
         }
         self.see(a.view);
+        // One that it wrests is dust as it should be. The watch looks once a turn, and the next message had covered this one by then: heroes
+        // who had just had their last wish were taken for robbed of it, and sent back.
+        if self.view.messages.iter().any(|m| m.contains("turns to dust")) {
+            (self.course.wishing, self.course.shifted) = (false, false);
+        }
         if self.ruleset.finds_gear && self.view.messages.iter().any(|m| m.contains("a polymorph trap!")) {
             self.found.changes = Some(self.hero.at);
         }
