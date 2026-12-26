@@ -51,7 +51,8 @@ pub fn open(s: &State, form: Option<Form>) -> bool {
         phases: false,
         wet: false,
         handless: form == Some(Form::Air),
-        secrets: false,
+        // Only what the Valley's own map hides is there for certain: the stairs from below are in a closet with a locked door.
+        secrets: s.dungeon.special("valley") == Some(s.hero.place) && form != Some(Form::Air),
         avoid: &held,
         ..s.gait(&[])
     };
@@ -486,12 +487,23 @@ async fn other(g: &mut Game, t: &Trail, changed: &mut bool) -> Result<bool, Halt
     if !s.in_gehennom() && open(s, None) {
         return Ok(false);
     }
+    // A xorn in the rock of the Sanctum was a vampire again at each walk, and the hero a xorn after it: four charges went on two squares.
+    let whole = if open(s, Some(Form::Vampire)) {
+        body(s)
+    } else {
+        Form::Xorn
+    };
+    // Where Juiblex may be a titan stays one while it can: a copy of one that a ghost touched was an arch-lich again at his very stairs.
+    let wades = s.hero.form == Some(Form::Titan) && (s.below_swamp() || s.may_be_swamp());
+    if wades && !s.hero.below(35) {
+        return Ok(false);
+    }
     // Where nobody teleports for a demon lord it is wings, or the rock of his town, in which he comes beside nobody.
     let quick = match s.level().and_then(Level::up).is_some() {
         true if lord && !open(s, Some(Form::Air)) => Form::Xorn,
         // It came up four levels as one, and had 10 HP on each.
         true if lord => Form::Air,
-        _ => body(s),
+        _ => whole,
     };
     if s.hero.form.is_none() && !s.hero.polymorphed {
         // It is the set of copies before a walk that wrests the last one.
@@ -501,7 +513,7 @@ async fn other(g: &mut Game, t: &Trail, changed: &mut bool) -> Result<bool, Halt
         let form = match t.index % 4 {
             1 => quick,
             2 if lord => Form::Xorn,
-            _ => body(s),
+            _ => whole,
         };
         return shape::turn(g, form).await;
     }
@@ -512,7 +524,6 @@ async fn other(g: &mut Game, t: &Trail, changed: &mut bool) -> Result<bool, Halt
         return Ok(false);
     }
     *changed = true;
-    let whole = body(s);
     match t.index % 4 {
         1 => shape::turn(g, quick).await,
         2 if lord => shape::turn(g, Form::Xorn).await,
