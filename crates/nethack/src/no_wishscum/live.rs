@@ -64,7 +64,7 @@ impl State {
             Slot::Shirt,
         ];
         let best = |slot: Slot| {
-            let of = self.pack.items.iter().filter(|i| i.kind.info().slot == Some(slot));
+            let of = self.pack.items.iter().filter(|i| i.slot() == Some(slot));
             of.map(Item::ac).max().unwrap_or(0)
         };
         SLOTS.into_iter().map(|slot| i64::from(best(slot))).sum()
@@ -131,11 +131,13 @@ impl State {
     }
 }
 
-/// Turns on one level, after which the hero goes on whatever its level of experience.
+/// Turns on one level, after which the hero has seen enough of it.
 const CAMPED: i64 = 6000;
 
-/// The same on the first levels, where little comes by to grow on, and food is short.
-const SHORT: i64 = 1200;
+/// Turns on one level, after which it goes on whatever its level of experience. Little comes by to grow on: heroes waited 2,000 turns of the
+/// 13,000 they took to the Castle, 1,200 of them on Dlvl 1 to 4, and an Archeologist 2,600 on Dlvl 2 for three levels of experience.
+const LONG: i64 = 1200;
+const SHORT: i64 = 250;
 
 /// The last level that is always above Medusa's (`dungeon.lua`).
 const WAITS: u8 = 20;
@@ -143,9 +145,6 @@ const WAITS: u8 = 20;
 /// The highest level the Castle lies on, and the lowest (`dungeon.lua`).
 const LAST: u8 = 25;
 pub const LOWEST: u8 = 29;
-
-/// How long after a meal it still goes down to the Castle with nothing to eat in its pack.
-const SOON: i64 = 500;
 
 /// The levels of the Mines that are looked over for a pick-axe, those above Minetown at the least.
 const MINED: u8 = 3;
@@ -204,9 +203,7 @@ impl State {
     fn bound(&self) -> bool {
         const READY: u8 = 10;
         // There is little to eat from here on, so it goes fed, or with a meal.
-        let fed = !self.waits()
-            || self.meal_here().is_some()
-            || self.hero.hunger < Hunger::Hungry && self.hero.turn <= self.found.ate + SOON;
+        let fed = !self.waits() || self.provided();
         // Nothing but a hole leads off the isle it comes to there.
         let holes = !self.waits() || self.bores();
         self.hero.xl >= READY && fed && holes
@@ -286,6 +283,15 @@ impl State {
         let place = self.hero.place;
         let may = place.branch == Branch::Doom && (2..=4).contains(&place.level);
         may && !self.mined() && self.dungeon.way_into(Branch::Mines).is_none()
+    }
+
+    /// Whether it looks behind each door though it knows the way on: it wants more scrolls, and no foe up here is its end. Heroes saw 30 to 160
+    /// squares of each level from the 5th to the 12th, of the 330 of the 2nd, and came to the Castle with half of the scrolls they could use.
+    fn combs(&self) -> bool {
+        const LAST: u8 = 10;
+        let place = self.hero.place;
+        let on = place.branch == Branch::Doom && place.level <= LAST && !self.reached.contains(&Goal::Wand);
+        on && self.papers() < loot::PAPERS && self.up_to(self.depth())
     }
 
     /// The nearest thing or boulder that nobody looked under yet, on a level whose stairs are not all known. The map shows what lies
@@ -396,7 +402,7 @@ impl State {
         let done = done || isle || last || dives || exposed;
         // Nor does it wait where it has nothing to eat: what lives below it has flesh on it.
         let returns = self.returns() && been.turns <= CAMPED && !self.starves();
-        let waited = self.starves() || been.turns > if place.level < 10 { SHORT } else { CAMPED };
+        let waited = self.starves() || been.turns > if place.level < 10 { SHORT } else { LONG };
         let ready = self.waits() && self.matches_castle();
         let fit = isle || last || exposed || (dives || ready || self.up_to(self.depth() + 1) || waited) && !barred;
         match place.branch {
@@ -662,6 +668,8 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             .map(|i| i.name.as_str())
             .collect();
         tracing::info!(?place, pack = %pack.join("; "), text = %g.state.progress().summary, "a new level");
+        let (part, ready) = (g.state.part(), g.state.ready_for(g.state.part()));
+        tracing::info!(?place, ?part, share = ready.share, lacks = %ready.lacks.join(", "), turn = g.state.hero.turn, "geared");
         g.state.found.levels.entry(place).or_default().turns = 1;
     }
     tracing::debug!(?on, ?place, "on");
@@ -800,7 +808,7 @@ async fn stroll(g: &mut Game) -> Result<bool, Halt> {
         let Some(next) = g
             .state
             .unwalked()
-            .filter(|q| !seen.contains(q) && (!on || g.state.forks()))
+            .filter(|q| !seen.contains(q) && (!on || g.state.forks() || g.state.combs()))
         else {
             over = true;
             break;

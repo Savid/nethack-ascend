@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use nethack::call::{Decision, Move};
-use nethack::data::{Class, Kind, Species};
+use nethack::data::{Class, Kind, Slot, Species};
 use nethack::geom::{Branch, CELLS, COLS, Dir, Place, Spot, Square};
 use nethack::guard::keys::commands;
 use nethack::image::Character;
@@ -1281,4 +1281,25 @@ fn what_goes_in_the_bag_is_not_the_amulet() {
         &format!(r#""less":[4],"inv":[{}]"#, bag(&[named(2), named(4)].join(","))),
     ));
     assert!(!s.pack.relics().amulet && s.robbed.iter().any(|i| i.kind == Kind::AMULET_OF_YENDOR));
+}
+
+/// Heroes carried gloves, shields and cloaks to the Castle beside bare hands, for nobody had told them what those were.
+#[test]
+fn armor_goes_where_it_looks_to_go() {
+    let of = |look: &str| Item {
+        look: look.to_owned(),
+        ..item(Kind::unknown(Class::Armor), 1, Bless::Uncursed)
+    };
+    let slots = [
+        ("riding gloves", Slot::Gloves),
+        ("wooden shield", Slot::Shield),
+        ("tattered cape", Slot::Cloak),
+        ("visored helmet", Slot::Helm),
+        ("combat boots", Slot::Boots),
+    ];
+    for (look, slot) in slots {
+        assert_eq!((of(look).slot(), of(look).ac()), (Some(slot), 1), "{look}");
+    }
+    // What nobody can tell the look of goes nowhere.
+    assert_eq!(of("").slot(), None);
 }
