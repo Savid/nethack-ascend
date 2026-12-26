@@ -264,6 +264,26 @@ impl State {
             }
             self.falls(species, turn);
         }
+        // Who had it died unseen. A Barbarian flew over the Bell beside a small dragon's corpse, and looked for Thoth Amon, who had been that
+        // dragon, for the rest of his game.
+        let bell = Kind::BELL_OF_OPENING;
+        let lies = |m: &String| {
+            m.trim_start()
+                .trim_start_matches("You see here ")
+                .starts_with("a silver bell")
+        };
+        let new = || !self.pack.holds(bell) && self.legs.holder(bell).is_none_or(|h| !h.dead);
+        if self.ruleset.finds_gear && self.in_branch(Branch::Quest) && self.view.messages.iter().any(lies) && new() {
+            let at = self.spot();
+            self.legs.forget(bell);
+            self.legs.holders.push(Holder {
+                relic: bell,
+                species: quest.nemesis,
+                at,
+                stolen: false,
+                dead: true,
+            });
+        }
         self.reach();
     }
 
