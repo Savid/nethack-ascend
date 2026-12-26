@@ -1448,6 +1448,61 @@ pub async fn ink(g: &mut Game, pen: char) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Has copies count the charges of its wand of polymorph, after each time that it was filled and at its last one: they name no direction for a zap, which
+/// spends the charge on nothing, till nothing happens (`zap.c` `dozap`). Nobody tells it that number otherwise. A Valkyrie, a Knight and a
+/// Monk each stood beside the high priest with one charge by their count, and none was in the wand.
+pub async fn sound(g: &mut Game) -> Result<(), Halt> {
+    const COPIES: usize = 4;
+    const MOST: i16 = 12;
+    let said = |s: &State, what: &str| s.view.messages.iter().any(|m| m.contains(what));
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed && !s.pressed(2);
+    let sees = shown && !s.hero.is(Conditions::BLIND) && s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    let Some(wand) = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).filter(|_| sees) else {
+        return Ok(());
+    };
+    let (id, letter, held) = (wand.id, wand.letter, wand.spe);
+    // Once more at its last one: what a line did after its save is not in the count.
+    let fill = (id, s.refilled(wand), held == 1);
+    let known = s.found.sounded == Some(fill) || held == 0 && s.found.sounded.is_some();
+    let Some(l) = letter.filter(|_| !known) else {
+        return Ok(());
+    };
+    let set = g.copies(COPIES, "the charges of a wand", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            for n in 0..MOST {
+                c.keys(format!(r"z{l}\e")).await?;
+                if said(&c.state, "othing happens") {
+                    return Ok(Some(n));
+                }
+                if !said(&c.state, "glows and fades") {
+                    return Ok(None);
+                }
+            }
+            Ok(Some(MOST))
+        })
+    });
+    let mut told: Vec<i16> = Vec::new();
+    let judge = |t: &Tried<Option<i16>>| {
+        told.extend(t.out.as_ref().ok().copied().flatten());
+        Verdict::Never
+    };
+    set.best(judge).await;
+    let Some(n) = told.iter().copied().max() else {
+        return Ok(());
+    };
+    g.state.found.sounded = Some(fill);
+    g.state.pack.learn(|i| {
+        if i.id == id {
+            i.spe = n;
+        }
+    });
+    tracing::info!(held, ?told, "the charges of its wand");
+    Ok(())
+}
+
 /// Charges the wand of polymorph on its last charge, and once it is empty where the next charge may well burst it. With paper to write on a
 /// dry marker comes first. With a scroll to spare it charges the wand of digging of one that has nothing else to dig with: a Valkyrie with
 /// the Bell looked for the stairs of four levels for as long as the Quest had taken her.

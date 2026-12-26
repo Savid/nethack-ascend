@@ -417,6 +417,12 @@ pub async fn out(g: &mut Game) -> Result<(), Halt> {
         if g.state.in_gehennom() && !g.copy && g.state.hero.form.is_none() && shape::shift(g).await? {
             continue;
         }
+        // With the Amulet's own wish in hand, a wand of polymorph, a Monk fought beside the high priest's altar from 21 HP down to 2.
+        let below = g.state.dungeon.bottom(Branch::Gehennom) == Some(g.state.hero.place);
+        let bare = g.state.hero.form.is_none() && !g.state.hero.polymorphed && !g.state.view.engulfed;
+        if below && bare && !g.copy && g.state.pack.relics().amulet && shape::turn(g, Form::Xorn).await? {
+            continue;
+        }
         if !g.copy && g.state.eats_kin() && shape::turn(g, Form::Vampire).await? {
             continue;
         }
