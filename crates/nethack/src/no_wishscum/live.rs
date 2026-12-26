@@ -448,15 +448,38 @@ impl State {
     }
 }
 
+/// Gives a copy dice of its own among the crowds after the ritual, where turns are dear: by names that its hand slips at, which take none, or
+/// by a few turns and letters. A hero with nothing to slip on wrote ten letters a turn, so the 500th copy stood on the stairs below Orcus
+/// for fifty of them, and a hundred of each 128 were dead there. Says whether it did.
+pub async fn parted(c: &mut Game, i: usize) -> Result<bool, Halt> {
+    const SLIPS: usize = 64;
+    const LETTERS: usize = 11;
+    const TURNS: usize = 12;
+    let able = c.state.invoked() && c.state.ruleset.finds_gear && c.state.view.prompt.is_none();
+    if i == 0 || !able {
+        return Ok(false);
+    }
+    let turns = if crate::call::slip(c, (i % SLIPS) as u16 + 1).await? {
+        i / SLIPS
+    } else if c.state.scrawl(1).is_none() {
+        return Ok(false);
+    } else {
+        c.play(c.state.shifted(i % LETTERS, r"\e")).await?;
+        i / LETTERS
+    };
+    for _ in 0..turns % TURNS {
+        c.keys("ms").await?;
+    }
+    Ok(true)
+}
+
 /// Gives a copy dice of its own.
 pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
     let i = i + 13 * usize::from(c.state.course.dice % 64);
-    let mut left = i;
-    // Down there a line in the dust takes turns that the crowd uses, and a name that the hand slips at takes none.
-    const SLIPS: usize = 64;
-    if i > 0 && c.state.invoked() && c.state.in_gehennom() && crate::call::slip(c, (i % SLIPS) as u16 + 1).await? {
-        left = i / SLIPS;
+    if parted(c, i).await? {
+        return Ok(());
     }
+    let mut left = i;
     while left > 0 {
         // A request holds no more, and a copy whose letters went beyond did nothing at all.
         let n = if c.state.scrawl(1).is_some() {

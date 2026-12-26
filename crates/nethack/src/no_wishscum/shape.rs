@@ -1537,7 +1537,8 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     // Of heroes with seven charges on Dlvl 1 most cross the Planes, and of those with two none. So the last scroll fills the wand in the
     // Valley, before the Castle's moat and Medusa's sea wash it blank.
     let valley = s.dungeon.special("valley") == Some(s.hero.place);
-    let climbs = s.pack.relics().amulet && s.in_gehennom() && !valley;
+    // Nobody comes past Orcus without a charge.
+    let climbs = s.pack.relics().amulet && s.in_gehennom() && !valley && !climb::beneath_orcus(s);
     if climbs && s.fills() == 1 && !s.writes(Kind::SCR_CHARGING) && climb::open(s, Some(Form::Vampire)) {
         return Ok(());
     }

@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::call::{Decision, Move, Why};
 use crate::data::{Kind, Species};
-use crate::geom::{Place, Spot, Square};
+use crate::geom::{Branch, Place, Spot, Square};
 use crate::kit::{Goal, Wish};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -437,7 +437,8 @@ pub fn wish(s: &State) -> Option<Wish> {
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
     // One of them gives the wand of wishing its charge back, once in its life, and the others are 4 to 8 bodies each. The last wish of a
     // wand leaves no wand to charge.
-    const RISES: Wish = Wish::stack(3, Bless::Cursed, Kind::POT_GAIN_LEVEL);
+    // One lifts it out of the Sanctum and one over Orcus. Asked for two it is granted two in four of six, and three of three in three.
+    const RISES: Wish = Wish::stack(2, Bless::Cursed, Kind::POT_GAIN_LEVEL);
     const CHARGES: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_CHARGING);
     // With what to write on it writes those itself, and what shows it each level's stairs.
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
@@ -445,8 +446,9 @@ pub fn wish(s: &State) -> Option<Wish> {
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
         // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there.
+        // Without a charge the next wand takes more of them on: 5 of 21 came to Dlvl 41 with that, and 1 of 11 with the potions.
         _ if s.invoked()
-            && s.dungeon.bottom(crate::geom::Branch::Gehennom) == Some(s.hero.place)
+            && s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place)
             && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0
             && !s.worn_wand()
             && (s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charges()) =>

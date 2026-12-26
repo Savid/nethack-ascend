@@ -166,12 +166,21 @@ pub fn hunted(s: &State) -> bool {
     LORDS.iter().any(|l| s.around.nearest(*l, s.hero.at).is_some())
 }
 
+/// Whether Orcus' level is this one or still above, by where he was seen, or else by where his town may be (`dungeon.lua`).
+pub fn beneath_orcus(s: &State) -> bool {
+    const TOWN: u8 = 10;
+    let least = s.sighting(Species::ORCUS).map_or(TOWN, |seen| seen.at.place.level);
+    s.in_gehennom() && s.hero.place.level >= least && !s.kills.iter().any(|k| k.species == Species::ORCUS)
+}
+
 /// Whether the hero had better leave this level by a potion than cross it: a demon lord's at once, another one hale.
 pub fn flees(s: &State) -> bool {
     let crowd = s.foes_in(1).count();
-    // With one left it is for the lord: Orcus held a Barbarian with the Amulet for ten minutes, on a way up of fifteen.
-    let last = s.ruleset.finds_gear && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) < 2;
-    hunted(s) || !last && !s.hero.below(LOW) && (crowd > 2 || crowd > 0 && s.hero.below(60))
+    // With one left it is for Orcus: of 18 heroes that came from Dlvl 41 to the stairs below him in a minute or so 10 stayed there.
+    if s.ruleset.finds_gear && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) < 2 && beneath_orcus(s) {
+        return s.around.nearest(Species::ORCUS, s.hero.at).is_some();
+    }
+    hunted(s) || !s.hero.below(LOW) && (crowd > 2 || crowd > 0 && s.hero.below(60))
 }
 
 /// Rises by one potion, if one is left.
@@ -378,7 +387,8 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
             return Verdict::Worth(400 + i64::from(s.hero.hp) + 40 * bodies);
         }
         let slain = s.kills.iter().any(|k| LORDS.contains(&k.species) && k.turn > turn);
-        let back = s.hero.place == here && s.hero.hp > 30 && s.pack.relics().amulet;
+        let hale = s.hero.hp > 30 || s.hero.form == Some(Form::Cockatrice) && s.hero.hp > 5;
+        let back = s.hero.place == here && hale && s.pack.relics().amulet;
         if t.out.is_ok() && !t.died() && slain && back {
             // Whoever stood beside it up there came down with it.
             let crowd = s.foes_in(4).count() as i64 + 9 * i64::from(hunted(s));
@@ -387,7 +397,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
         let far = s.level().and_then(Level::up).map_or(99, |u| u.dist(s.hero.at));
         let end = format!(
             "{} slain {slain} depth {} {} off",
-            t.index % 4,
+            t.index % 8,
             s.depth(),
             far / 10 * 10
         );
@@ -400,14 +410,29 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
+                // Whoever strikes a cockatrice turns to stone on it, and he does so each turn.
+                let stony = i % 8 > 4 || i % 4 == 3;
+                // An empty wand has one more in it, one time in 121 (`zap.c` `zappable`), and down here there is time to look for it.
+                const WRESTS: usize = 30;
+                let empty = c.state.shifter().is_none();
                 match i % 4 {
+                    _ if empty && !c.state.pressed(1) => {
+                        let body = if stony { Form::Cockatrice } else { Form::Dragon };
+                        shape::strain(c, body, WRESTS).await?;
+                    }
+                    _ if stony => _ = shape::burst(c, Form::Cockatrice).await?,
                     0 => _ = shape::burst(c, Form::Dragon).await?,
                     2 => _ = shape::turn(c, Form::Vampire).await?,
                     _ => {}
                 }
                 c.keys("<").await?;
-                if i % 4 < 2 {
-                    slay(c).await?;
+                let stony = stony && c.state.hero.form == Some(Form::Cockatrice);
+                if i % 4 < 2 || stony || c.state.hero.form == Some(Form::Dragon) {
+                    if stony {
+                        sit(c).await?;
+                    } else {
+                        slay(c).await?;
+                    }
                     // With him gone it can teleport up there, once it has hands again. What else is by the stairs is left for that.
                     c.state.found.dares = true;
                     let down = c.state.level().and_then(|l| l.way(false)).map(|w| w.at);
@@ -439,6 +464,21 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     }
     tracing::info!(went, ?copy, ?lost, text = %g.state.progress().summary, "past a demon lord");
     Ok(went)
+}
+
+/// A copy's few turns as a cockatrice, till the lord of demons that is about has turned to stone on it. An error where he lives.
+async fn sit(c: &mut Game) -> Result<(), Halt> {
+    const TURNS: i64 = 12;
+    let begun = c.state.hero.turn;
+    let slain = |s: &State| s.kills.iter().any(|k| LORDS.contains(&k.species) && k.turn >= begun);
+    while c.state.hero.turn < begun + TURNS && c.state.hero.form == Some(Form::Cockatrice) && !slain(&c.state) {
+        c.keys("ms").await?;
+    }
+    if slain(&c.state) {
+        Ok(())
+    } else {
+        Err(Stop::Hurt.into())
+    }
 }
 
 /// A copy's few turns as a black dragon, till the lord of demons that is about is no more: he comes beside whoever holds the Amulet, and his
