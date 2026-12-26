@@ -230,39 +230,33 @@ impl State {
         bound.then_some((kind, if far { 1 } else { n }))
     }
 
-    /// What it makes for its leaps while it is rich, once it has the Bell: one over the first levels of Gehennom, and one from the Book. In the
-    /// Valley heroes had 26 charges and six old scrolls, and with the Book 4 charges, and one in three a leap.
+    /// What it makes for the way from the Book while it is rich, once it has the Candelabrum: a leap to the vibrating square's level, and of its old
+    /// paper what takes it to the square: one scroll of confuse monster and one of gold detection, which show it where that is, and one of
+    /// teleportation that is not cursed. Those made in the Valley, for a leap down Gehennom, cost six charges and brought nobody further.
     fn provides(&self) -> Option<(Is, Kind)> {
-        const LEAPS: u32 = 2;
         const RICH: u32 = 3;
         let relics = self.pack.relics();
-        let due =
-            self.reached.contains(&Goal::Bell) && !relics.book && !self.invoked() && !self.in_branch(Branch::Quest);
-        let want = if relics.candelabrum { 1 } else { LEAPS };
+        let due = relics.candelabrum && !relics.book && !self.invoked();
         let able = self.pack.charges(Kind::WAN_POLYMORPH) >= RICH || self.shifter().is_some() && self.fills() > 1;
-        let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
-        let plain = self.pack.count(Kind::SCR_TELEPORTATION) - cursed;
-        let need = want.saturating_sub(cursed);
-        let leaps = self.leaps_held() >= want;
-        // For the vibrating square, of its old paper: one of confuse monster and one of gold detection, which show it where that is, and one of
-        // teleportation that is not cursed, which takes it there.
-        let later = !relics.candelabrum || self.pile() == 0;
-        let (dazed, lands) = (later || self.pack.count(DAZE) > need, later || plain > need);
-        let sees = later || self.pack.holds(TRAPS);
-        if !due || !able || leaps && dazed && lands && sees || self.found.brewed >= VAIN {
+        if !due || !able || self.found.brewed >= VAIN {
             return None;
         }
+        let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
+        let plain = self.pack.count(Kind::SCR_TELEPORTATION) - cursed;
+        let need = 1u32.saturating_sub(cursed);
+        let leaps = self.leaps_held() > 0;
+        // One that charges is paper to a zap as well, for the leap alone.
         let paper: Is = match () {
             () if self.pile() > 0 => Item::sound,
-            // One that charges is paper to a zap as well.
-            () if self.fills() >= RICH => Item::charges,
+            () if self.fills() >= RICH && !leaps => Item::charges,
             () => return None,
         };
         let kind = match () {
             () if !leaps && plain < need => Kind::SCR_TELEPORTATION,
-            () if !leaps || !dazed => DAZE,
-            () if !lands => Kind::SCR_TELEPORTATION,
-            () => TRAPS,
+            () if !leaps || self.pack.count(DAZE) <= need => DAZE,
+            () if plain <= need => Kind::SCR_TELEPORTATION,
+            () if !self.pack.holds(TRAPS) => TRAPS,
+            () => return None,
         };
         Some((paper, kind))
     }
