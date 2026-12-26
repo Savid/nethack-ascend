@@ -10,12 +10,12 @@ use super::live::{search, shifted, stretch};
 use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
-use crate::data::{Class, Kind};
+use crate::data::{Class, Kind, Species};
 use crate::dice;
 use crate::geom::{Branch, CELLS, Place, Shown, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
-use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross};
+use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross, leaves, lurks};
 use crate::legs::{climb, sanctum};
 use crate::look::map_told;
 use crate::map::route::{Reach, Way, route};
@@ -411,6 +411,7 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     const SETS: usize = 2;
     const TURNS: usize = 8;
+    const WAITS: usize = 12;
     /// Those worth a charge by themselves: they are beside the hero again wherever it goes, or shut its way.
     const WORST: [&str; 11] = [
         "Wizard of Yendor",
@@ -433,25 +434,31 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     let able = s.hero.form.is_none_or(Form::hands) && s.chooses() && !s.view.engulfed && s.view.prompt.is_none();
     // On the way up each charge is some levels.
     // With him gone nothing keeps the hero from teleporting to the stairs, and it wants no other body for that.
+    // On Earth he is always there. Of heroes with two or three charges on Dlvl 1 none of 12 came past Air when only three were enough for him,
+    // and 7 of 13 since two are.
+    let him = s.depth() == EARTH && s.sees(Species::WIZARD_OF_YENDOR, far);
+    let lurks = lurks(s);
     let few = match worst {
+        _ if lurks => 1,
+        true if him && s.hero.form != Some(Form::Xorn) => 2,
         true if s.pack.charges(Kind::WAN_TELEPORTATION) > 1 => 1,
         false if s.pack.relics().amulet => 5,
         _ => 3,
     };
-    if !able || s.pack.charges(Kind::WAN_POLYMORPH) < few || near.len() < 2 && !worst {
+    if !able || s.pack.charges(Kind::WAN_POLYMORPH) < few || near.len() < 2 && !worst && !lurks {
         return Ok(false);
     }
     let climbs = s.pack.relics().amulet;
-    let judge = |t: &Tried<(usize, usize)>| match t.out {
+    let judge = |t: &Tried<(usize, usize, usize)>| match t.out {
         // On the way up its own HP and the charges are worth more than those who only stand about.
-        Ok((some, worst)) if some > 0 && (worst > 0 || !climbs) && !t.died() => {
+        Ok((some, worst, him)) if some > 0 && (worst > 0 || !climbs) && (him > 0 || !lurks) && !t.died() => {
             let hp = i64::from(if t.state.hero.form.is_some() {
                 60
             } else {
                 t.state.hero.hp
             });
             let stay = t.state.foes_in(1).count() as i64;
-            Verdict::Worth(60 * some as i64 + 400 * worst as i64 + 4 * hp - 30 * stay)
+            Verdict::Worth(60 * some as i64 + 400 * (worst + him) as i64 + 4 * hp - 30 * stay)
         }
         _ => Verdict::Never,
     };
@@ -461,7 +468,14 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
-                let mut fell = (0, 0);
+                let mut fell = (0, 0, 0);
+                // He is beside it again a few turns after it comes out of the rock.
+                for _ in 0..if lurks { WAITS } else { 0 } {
+                    if c.state.sees(Species::WIZARD_OF_YENDOR, 1) {
+                        break;
+                    }
+                    c.play(Request::search(1)).await?;
+                }
                 if !shape::turn(c, Form::Cockatrice).await? {
                     return Ok(fell);
                 }
@@ -478,6 +492,7 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                         if m.contains("turns to stone") {
                             fell.0 += 1;
                             fell.1 += usize::from(WORST.iter().any(|w| m.contains(w)));
+                            fell.2 += usize::from(m.contains("Wizard of Yendor"));
                         }
                     }
                     if c.state.hero.form != Some(Form::Cockatrice) {
@@ -494,7 +509,10 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     let Some((worth, best)) = best else { return Ok(false) };
     let fell = best.out.as_ref().ok().copied();
     let same = g.replay(best.log).await?;
-    tracing::info!(worth, ?fell, same, hp = g.state.hero.hp, form = ?g.state.hero.form, foes = %g.state.about(), text = %g.state.progress().summary, "to stone");
+    if fell.is_some_and(|f| f.2 > 0) {
+        g.state.falls(Species::WIZARD_OF_YENDOR, g.state.hero.turn);
+    }
+    tracing::info!(worth, lurks, ?fell, same, hp = g.state.hero.hp, form = ?g.state.hero.form, foes = %g.state.about(), text = %g.state.progress().summary, "to stone");
     Ok(true)
 }
 
@@ -861,7 +879,14 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     shape::refill(g).await?;
-    let body = suits(depth);
+    if lurks(&g.state) {
+        if !petrify(g).await? {
+            shape::turn(g, suits(AIR)).await?;
+        }
+        return Ok(true);
+    }
+    // Beside the portal it wants the next plane's body.
+    let body = suits(if depth == EARTH && leaves(&g.state) { AIR } else { depth });
     // He comes to it as it sets foot on Earth, and his touch is a bare hand's.
     if depth == EARTH && petrify(g).await? || crouch(g).await? {
         return Ok(true);
@@ -880,7 +905,9 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     // A xorn drops out of the air, and burns in the lava.
     let falls = s.burrows() && body != Form::Xorn;
-    if (s.hero.form.is_none() || falls) && (steady(g).await? || shape::turn(g, body).await?) {
+    // A charge that is spent on Dlvl 1 is one too few on Earth.
+    let walks = depth == 1 && (1..4).contains(&s.pack.charges(Kind::WAN_POLYMORPH));
+    if !walks && (s.hero.form.is_none() || falls) && (steady(g).await? || shape::turn(g, body).await?) {
         return Ok(true);
     }
     // One zap in 121 gets the last charge out, and nothing hurries it on Dlvl 1: a set of copies finds it nine times in ten.

@@ -113,6 +113,9 @@ pub struct Notes {
     /// The chests of Vlad's floor it has been to.
     #[serde(default)]
     pub niches: Vec<Square>,
+    /// What its pack weighed when it was too much for a tengu, whatever it left behind.
+    #[serde(default)]
+    pub heavy: Option<u32>,
     /// How often it came back there for candles.
     #[serde(default)]
     pub refetched: u8,
