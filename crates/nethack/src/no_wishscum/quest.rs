@@ -17,11 +17,11 @@ use crate::legs::{lose, quest, stock};
 use crate::look;
 use crate::map::route::{Reach, Way, drowns, route};
 use crate::map::{Door, Terrain};
-use crate::moves::{SLIM, balks, clear_head, mend, rest, take_portal, take_stairs, walk_until};
+use crate::moves::{SLIM, balks, clear_head, mend, pick_up, rest, take_portal, take_stairs, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::{Bless, Form, Sighting, State};
+use crate::state::{Bless, Form, Item, Sighting, State};
 use crate::text::{Conditions, Hunger};
 
 const BELL: Kind = Kind::BELL_OF_OPENING;
@@ -620,9 +620,108 @@ pub async fn enter(g: &mut Game) -> Result<(), Halt> {
     take_portal(g).await
 }
 
+impl Role {
+    /// Whether its Quest's relic does something for whoever carries it: it leaps, charges or steers a leap, sets foes at each other, or keeps off
+    /// magic or blows (`artilist.h`). A Healer's would heal, and with it none of 20 came to the Book, where 6 did without.
+    fn values_relic(self) -> bool {
+        !matches!(
+            self,
+            Role::Samurai | Role::Priest | Role::Ranger | Role::Barbarian | Role::Healer
+        )
+    }
+}
+
+/// Takes the relic of its own Quest along once it has the Bell. The nemesis takes it up as he sees it, so it lies where he fell. It knows its own
+/// hero, whatever his side, and burns only one whom his god is angry with (`artifact.c` `touch_artifact`), so copies touch it first. Says
+/// whether it has it.
+async fn keepsake(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 16;
+    const TRIES: u8 = 3;
+    const NEAR: u32 = 12;
+    let s = &g.state;
+    let role = s.hero.role;
+    let relic = role.info().relic;
+    let fell = s.fell(role.info().nemesis).filter(|at| at.place == s.hero.place);
+    let shown = s.view.prompt.is_none() && !s.view.engulfed && !s.hero.is(Conditions::BLIND);
+    let has = s.pack.items.iter().any(|i| i.name.contains(relic));
+    let due = shown && role.values_relic() && s.pack.holds(BELL) && !has && s.found.touched < TRIES && !g.copy;
+    let Some((at, level)) = fell.filter(|_| due).map(|f| f.at).zip(s.level()) else {
+        return Ok(false);
+    };
+    if Reach::new(level, s.hero.at, &s.way(&[]))
+        .cost(at)
+        .is_none_or(|n| n > NEAR)
+    {
+        return Ok(false);
+    }
+    g.state.found.touched += 1;
+    let set = g.copies(COPIES, "the relic of its Quest", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            if c.state.hero.at != at {
+                walk_until(c, at, "the relic of its Quest", |_| false).await?;
+            }
+            pick_up(c, &[relic]).await?;
+            // It asks before it takes up what weighs a little more.
+            c.answer("Continue?", "y").await?;
+            Ok(c.state.view.messages.iter().any(|m| m.contains("blasted by")))
+        })
+    });
+    let mut burns = false;
+    let judge = |t: &Tried<bool>| {
+        burns |= matches!(t.out, Ok(true));
+        let has = t.state.pack.items.iter().any(|i| i.name.contains(relic));
+        match t.out {
+            Ok(false) if has && !t.died() => Verdict::Worth(t.state.hero.hp.into()),
+            _ => Verdict::Never,
+        }
+    };
+    let best = set.best(judge).await;
+    if burns {
+        g.state.found.touched = TRIES;
+    }
+    let took = best.is_some();
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+    }
+    tracing::info!(relic, took, burns, said = ?g.state.view.messages, text = %g.state.progress().summary, "the relic of its Quest");
+    Ok(took)
+}
+
+/// Goes from the Quest straight to the Castle by the Eye of the Aethiopica: invoked, it opens a portal to the deepest level that its Wizard has been
+/// to in the dungeon he names (`artifact.c` `invoke_create_portal`). Says whether he went.
+async fn portal(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let eye = |i: &Item| i.name.contains("Eye of the Aethiopica") && !i.on();
+    let shown = s.view.prompt.is_none() && !s.view.engulfed && !s.hero.is(Conditions::BLIND);
+    // The last wish is wrested above Medusa, and one that came to the Castle with it still in the wand went about there for minutes.
+    let past = s.grown_up() && s.dungeon.special("castle").is_some();
+    let due = shown && past && !g.copy && s.pack.holds(BELL) && s.hero.turn >= s.found.tired;
+    let Some(l) = s.pack.find(eye).filter(|_| due).and_then(|i| i.letter) else {
+        return Ok(false);
+    };
+    let from = s.hero.place;
+    g.state.found.tired = s.hero.turn + shape::RESTS;
+    g.keys(format!(r"#invoke\r{l}")).await?;
+    let named = |(k, name): (char, &str)| name.contains("Dungeons of Doom").then_some(k);
+    let doom = g.state.view.menu().into_iter().find_map(named);
+    match doom {
+        Some(k) => g.keys(format!(r"{k}\r")).await?,
+        None if g.state.view.prompt.is_some() || g.state.view.status.is_none() => g.keys(r"\e").await?,
+        None => {}
+    }
+    let went = g.state.hero.place != from;
+    tracing::info!(went, to = ?g.state.hero.place, said = ?g.state.view.messages, text = %g.state.progress().summary, "a portal out of the Quest");
+    Ok(went)
+}
+
 /// Goes on through the Quest.
 pub async fn on(g: &mut Game) -> Result<(), Halt> {
     tires(g);
+    if keepsake(g).await? || portal(g).await? || jump::home_by_orb(g).await? {
+        return Ok(());
+    }
     let place = g.state.hero.place;
     let Some(aim) = g.state.aim() else {
         return Err(Stop::NoWay("the Quest's next goal".to_owned()).into());
