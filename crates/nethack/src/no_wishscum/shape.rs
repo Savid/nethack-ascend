@@ -824,11 +824,12 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
         _ if s.invoked() && !s.pack.relics().amulet && s.foes_in(1).any(|m| m.is(&[Species::HIGH_CLERIC])) => {
             Form::Worm
         }
-        Some(form @ (Form::Xorn | Form::Air)) => form,
+        Some(Form::Xorn) => Form::Xorn,
         // Wings do not get out of a maze's closed part, and rock is no wall to a xorn.
         // The moat, Medusa's water and the rock of Earth lie ahead of one that has left Gehennom, and Medusa's gaze is nothing to it.
         _ if s.pack.relics().amulet && !(s.in_gehennom() && climb::open(s, Some(Form::Air))) => Form::Xorn,
-        _ if s.pack.relics().amulet && s.in_gehennom() => Form::Air,
+        // It has the most HP, they come back, and it has hands. An elemental has 40, and a Barbarian came to Orcus as one with three charges
+        // that she could not zap.
         _ => Form::Lich,
     };
     g.answer(ASKS, format!(r"{}\r", form.name())).await

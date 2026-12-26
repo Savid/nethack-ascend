@@ -321,20 +321,33 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
     }
     let s = &g.state;
     let above = s.invoked() && !s.pack.relics().amulet && s.dungeon.vibrating() == Some(s.hero.place);
-    let on = s.level().and_then(|l| l.way(false)).is_some_and(|w| w.at == s.hero.at);
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    if above && shown && loot::dine(g).await? {
+        return Ok(true);
+    }
     if above && shown && returns(g).await? {
         return Ok(true);
     }
     let s = &g.state;
     let stairs = s.level().and_then(|l| l.way(false)).map(|w| w.at);
-    if let Some(to) = stairs.filter(|_| above && shown && !on && s.burrows()) {
+    let on = stairs == Some(s.hero.at);
+    // What stands about it there is no reason to stay: a Knight fought on 40 squares from them till she was dead, in 16 games of 16.
+    let goes = s.burrows() || s.hero.form.is_some() && !s.hero.below(30) && s.pressed(4);
+    if let Some(to) = stairs.filter(|_| above && shown && !on && goes) {
         let turn = s.hero.turn;
-        return match sanctum::settle(g, to).await {
-            Err(Halt::Stopped(_)) => Ok(g.state.hero.turn > turn),
-            went => went.map(|_| true),
+        let went = if s.burrows() {
+            sanctum::settle(g, to).await
+        } else {
+            sanctum::hurry(g, to).await
         };
+        tracing::info!(?went, turns = g.state.hero.turn - turn, at = ?g.state.hero.at, ?to, foes = %g.state.about(), text = %g.state.progress().summary, "back to the stairs down");
+        match went {
+            Err(Halt::Stopped(_)) if g.state.hero.turn == turn => {}
+            Err(Halt::Stopped(_)) => return Ok(true),
+            went => return went.map(|_| true),
+        }
     }
+    let s = &g.state;
     // The Amulet grants scrolls of charging. The last one before is for the bodies it takes there.
     let had = s.pack.charges(Kind::WAN_POLYMORPH);
     let wand = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
@@ -347,7 +360,7 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     // Whoever comes to those stairs is no reason to stay: a Knight was beaten off them as she fought there, and never came back to them.
     if above && on && shown && s.strides() {
-        let whole = s.hero.form == Some(Form::Lich) && !s.hero.below(60);
+        let whole = matches!(s.hero.form, Some(Form::Lich | Form::Vampire)) && !s.hero.below(60);
         if s.hero.form.is_none() && s.pack.charges(Kind::WAN_POLYMORPH) > 0 && shape::turn(g, Form::Lich).await? {
             return Ok(true);
         }
@@ -570,6 +583,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let r = s.pack.relics();
     if (r.book || r.candelabrum) && !s.view.engulfed {
         sanctum::unburden(g).await?;
+    }
+    if loot::dine(g).await? {
+        return Ok(true);
     }
     // Most at once: frost breaks them, and a lich's touch cost one hero six. The rest is for a level that is shut, as the lairs of the demon
     // lords are, for one of those lords, and for when it is beaten.

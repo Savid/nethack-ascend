@@ -278,7 +278,8 @@ impl State {
     /// What it eats next of what it carries: what spoils or feeds little goes first.
     pub fn meal_here(&self) -> Option<&Item> {
         let food = |i: &&Item| {
-            let odd = matches!(i.kind, Kind::CORPSE | Kind::TIN | Kind::EGG);
+            // A lichen's never spoils.
+            let odd = matches!(i.kind, Kind::CORPSE | Kind::TIN | Kind::EGG) && !i.name.contains("lichen corpse");
             i.kind.class() == Class::Food && !odd && !i.kind.is_unknown() && !i.name.contains("unpaid")
         };
         self.pack.items.iter().filter(food).min_by_key(|i| i.kind.info().weight)
@@ -1425,6 +1426,38 @@ pub async fn feed(g: &mut Game) -> Result<bool, Halt> {
     g.answer("What do you want to eat", l).await?;
     g.state.found.ate = g.state.hero.turn;
     Ok(true)
+}
+
+/// Eats what it carries in the Sanctum and on the way up from there, in any body, where nothing would strike it: of 65 lines that a Barbarian
+/// lost with the Amulet 43 ended in a faint, with three meals in her pack. Says whether it ate.
+pub async fn dine(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let near = match s.hero.hunger {
+        Hunger::Satiated | Hunger::Fed => return Ok(false),
+        Hunger::Hungry => 2,
+        _ => 1,
+    };
+    // One that faints is struck all the same.
+    let beset = s.hero.hunger < Hunger::Fainting && s.foes_in(near).next().is_some();
+    let Some(l) = s
+        .meal_here()
+        .and_then(|i| i.letter)
+        .filter(|_| !beset && !s.view.engulfed)
+    else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    match g.keys("me").await {
+        Err(Halt::Refused(_)) => return Ok(false),
+        asked => asked?,
+    }
+    g.answer("What do you want to eat", l).await?;
+    if g.state.view.prompt.is_some() {
+        g.keys(r"\e").await?;
+    }
+    g.state.found.ate = g.state.hero.turn;
+    tracing::info!(turns = g.state.hero.turn - turn, hunger = ?g.state.hero.hunger, said = ?g.state.view.messages, "a meal");
+    Ok(g.state.hero.turn > turn)
 }
 
 /// Asked of a request that may be refused for what it is.

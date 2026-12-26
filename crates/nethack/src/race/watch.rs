@@ -510,13 +510,14 @@ impl State {
         if self.course.wishing && bound && self.granter().is_none() && !self.pack.items.is_empty() {
             return Some("robbed of its last wish".to_owned());
         }
-        // In the Sanctum only another body gets anywhere.
+        // In the Sanctum only another body gets anywhere, for a hero that has what gives one: a Monk who came there without was called back 25
+        // times in the turn that she went down.
         let below = self.invoked() && self.dungeon.bottom(Branch::Gehennom) == Some(h.place);
         if self.ruleset.finds_gear
             && below
             && !self.pack.relics().amulet
             && h.form.is_none()
-            && (self.shifter().is_none() || h.below(15) && self.pressed(1))
+            && (self.shifter().is_none() && self.pack.holds(Kind::WAN_POLYMORPH) || h.below(15) && self.pressed(1))
         {
             return Some("no other body to go on in".to_owned());
         }
