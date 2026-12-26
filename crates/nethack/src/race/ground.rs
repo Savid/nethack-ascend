@@ -44,6 +44,11 @@ const STUCK: usize = 12;
 const BODY: f64 = 33.0;
 const WHOLE: f64 = 35.0;
 const LOST: f64 = 9.0;
+/// What each doubling of the lines lost from its level, and from its moment, takes from a save on the way up, where a Dlvl counts 10. Of 12,125
+/// lines in 34 games those from the best level or the one below it came to 2.0 new heights an hour, though the hero had been stuck for five
+/// minutes, and those from further down to 0.5. Each doubling took from a line's chances what two Dlvls did.
+const WORE: f64 = 20.0;
+const AGAIN: f64 = 5.0;
 /// What [`State::rank`] counts a want met in full.
 const WANT: i64 = 100;
 /// Dlvls of the climb worth a move, each being some 15 s of it.
@@ -314,11 +319,7 @@ impl<'a> Record<'a> {
             let of = self.sudden.get(&moment(p)).filter(|_| !fetches);
             let spent = of.map_or(spent, |(_, _, n)| *n);
             // The way up is walked in bodies, a charge of the wand each, which take it some two levels.
-            let bodies = if p.pack.relics().amulet {
-                5 * i64::from(p.pack.charges(Kind::WAN_POLYMORPH).min(20))
-            } else {
-                0
-            };
+            let bodies = 5 * i64::from(p.pack.charges(Kind::WAN_POLYMORPH).min(20));
             // What a hero grew into is not given up for the deaths on the level it stands on: they count for less the farther on it is.
             // Nor is what it won for its hunger or its wounds there: a Monk that had Vlad's Candelabrum, and was weak, went on from
             // before the tower when a dragon killed it.
@@ -326,7 +327,10 @@ impl<'a> Record<'a> {
             // the wand for one that lost it.
             let able = p.pack.holds(Kind::WAN_POLYMORPH) && p.chooses();
             let most = if fetches && able { 5 * SPENT } else { SPENT };
-            let goals = rank[0] - (spent / most) as i64;
+            let climbs = p.pack.relics().amulet;
+            // Every save with the Amulet has as many. A goal less for each few lines of a moment sent an Archeologist back 162 times to one level,
+            // where each line left new moments, and 11 times to the save below it that he won from.
+            let goals = rank[0] - if climbs { 0 } else { (spent / most) as i64 };
             // One that got nowhere on a level of its Quest begins from the one before, whole, and comes back to it sooner.
             let there = if p.in_branch(Branch::Quest) { 25 } else { 3 } * lost;
             let stock = if p.reached.contains(&Goal::Valley) && !p.invoked() && !p.pack.relics().amulet {
@@ -335,8 +339,13 @@ impl<'a> Record<'a> {
                     + WHOLE * f64::from(p.hero.hp) / f64::from(p.hero.hp_max.max(1));
                 // A level further on is worth next to nothing beside that.
                 (has - LOST * (1.0 + spent as f64).log2()) as i64 + rank[1] / 50
+            } else if climbs {
+                let since = |at: &(Place, i64)| at.0 == p.hero.place && Some(at.1) >= p.amulet_at;
+                let level: usize = self.sudden.iter().filter(|(at, _)| since(at)).map(|(_, n)| n.2).sum();
+                let worn = WORE * (1.0 + level as f64).log2() + AGAIN * (1.0 + spent as f64).log2();
+                rank[1] + bodies - worn as i64
             } else {
-                rank[1] + bodies - (4 * spent * spent + there) as i64
+                rank[1] - (4 * spent * spent + there) as i64
             };
             return Worth {
                 vain: Reverse(self.hopeless(p)),
@@ -490,7 +499,8 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
     let holds = |p: &Point<State>| p.state.pack.relics().amulet;
     let climbs = line.ruleset.finds_gear && record.ready().any(|(_, p)| holds(p));
     let may = |p: &Point<State>| !climbs || holds(p);
-    let leads = |p: &Point<State>| may(p) && !record.hopeless(&p.state) && !record.stuck(&p.state);
+    // Lines lost from a level of the climb count in what its saves are worth.
+    let leads = |p: &Point<State>| may(p) && !record.hopeless(&p.state) && (holds(p) || !record.stuck(&p.state));
     let (id, p) = record
         .best(line, |id, p| trip::own(trip, id, p) && leads(p))
         .or_else(|| record.best(line, |_, p| leads(p)))

@@ -1283,6 +1283,66 @@ fn a_moment_wears_out_however_often_it_is_kept() {
     }
 }
 
+/// An Archeologist with the Amulet began 162 lines on Dlvl 44, each of which left new saves there, and 11 from the save on Dlvl 49 that he won from.
+/// And of the time on the climb three quarters went to lines from two or more levels below the best, which seldom came back up to it.
+#[test]
+fn a_climber_tries_the_top_most_and_now_and_then_the_way_below() {
+    let stood = |level, turn| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: dungeon(level, 0),
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 14, turn);
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        s.hero.deeds.insert(Deed::Invoked);
+        s.amulet_at = Some(20000);
+        s.reached.insert(Goal::Amulet);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let point = |of, s: &State| Point {
+        game: GameId(of),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    let (low, top) = (stood(21, 20100), stood(16, 21000));
+    let mut run = Archive {
+        now: Duration::from_secs(600),
+        dice: 0,
+        seats: 1,
+        start: None,
+        games: BTreeMap::new(),
+        points: BTreeMap::from([(PointId(1), point(1, &low)), (PointId(2), point(1, &top))]),
+    };
+    let (mut from, mut tries) = (PointId(2), Vec::new());
+    for n in 1..=150 {
+        let mut end = (*run.points[&from].state).clone();
+        tries.push(end.hero.place.level);
+        end.hero.turn += 7;
+        let mut line = game(end.clone(), 1, 1);
+        line.origin = Origin::Restored {
+            point: from,
+            after: None,
+        };
+        line.born = run.now;
+        run.now += Duration::from_secs(30);
+        line.ended = Some(run.now);
+        line.end = Some(End::Died("killed by a vampire lord".to_owned()));
+        line.stage = Stage::Ended;
+        run.games.insert(GameId(n), line);
+        run.points.insert(PointId(n + 2), point(n, &end));
+        from = race(&NO_WISHSCUM).restore(&run, GameId(n)).expect("a save").point;
+    }
+    let below = |of: &[u8]| of.iter().filter(|l| **l == 21).count();
+    assert_eq!(below(&tries[..4]), 0, "{tries:?}");
+    assert!((15..50).contains(&below(&tries)), "{} of 150: {tries:?}", below(&tries));
+}
+
 /// A Tourist began over 40 times from the vibrating square, and stopped for want of the same ring each time.
 #[test]
 fn a_run_that_ends_for_the_same_lack_twice_goes_back_further() {
