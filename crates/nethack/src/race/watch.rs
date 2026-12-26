@@ -512,6 +512,10 @@ impl State {
         if self.drained() && !borrows && !self.in_branch(Branch::Planes) {
             return Some(format!("drained to XL {} of {}", h.xl, self.course.highest));
         }
+        // Her pack lies beside her while she lays eggs.
+        if self.found.nest.is_some() {
+            return None;
+        }
         // A nymph takes in a few turns what it took thousands to find. In Gehennom another body matters more, and some armor is left behind
         // for a way on. One with the Bell is on its way there: a Wizard was called back from the Castle 11 times.
         const ROBBED: i64 = 5;

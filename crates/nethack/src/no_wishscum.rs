@@ -7,6 +7,7 @@
 pub mod brawl;
 pub mod castle;
 pub mod delve;
+pub mod egg;
 pub mod flee;
 pub mod ink;
 pub mod jump;
@@ -37,7 +38,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::seen::Run;
 use crate::race::trip::Trip;
-use crate::state::{Bless, Prop, State};
+use crate::state::{Bless, Item, Prop, State};
 
 /// Its goals: what is its own first, and then those of the route every ruleset ends by.
 pub static GOALS: [Goal; 11] = [
@@ -111,6 +112,14 @@ pub struct Notes {
     /// The levels it left by a hole to come up elsewhere on them.
     #[serde(default)]
     pub rounds: Vec<Place>,
+    /// Where her pack lies while she lays eggs, and what she knows of it.
+    #[serde(default)]
+    pub nest: Option<Spot>,
+    #[serde(default)]
+    pub hoard: Vec<Item>,
+    /// The eggs she has laid there.
+    #[serde(default)]
+    pub laid_eggs: u32,
     /// The chests of Vlad's floor it has been to.
     #[serde(default)]
     pub niches: Vec<Square>,

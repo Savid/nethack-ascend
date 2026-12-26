@@ -523,6 +523,16 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
         let held = t.state.pack.holds(Kind::WAN_POLYMORPH);
         empty |= held && t.state.shifter().is_none();
         match t.out {
+            // She lays eggs in it, and then kicks a wall till its HP are gone.
+            Ok(true) if !t.died() && form == Form::Cockatrice => {
+                // Each change of body may make a man of her or a woman of him (`polyself.c` `polymon`), and it tells her that she can.
+                let lays = t.state.view.messages.iter().any(|m| m.contains("lay an egg"));
+                if lays {
+                    Verdict::Worth(-i64::from(t.state.hero.hp))
+                } else {
+                    Verdict::Never
+                }
+            }
             Ok(true) if !t.died() => {
                 let dust = if fills && !held { 1000 } else { 0 };
                 Verdict::Worth(i64::from(t.state.hero.hp) - 5 * i64::from(t.state.hero.ac) - dust)

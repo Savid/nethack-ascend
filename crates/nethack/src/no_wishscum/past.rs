@@ -7,7 +7,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use super::live::{apart, search, shifted, stretch};
-use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower};
+use super::{brawl, castle, egg, flee, jump, loot, quest, scribe, shape, sortie, tower};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
@@ -94,6 +94,9 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     g.state.found.still = (turn, if last == turn { times.saturating_add(1) } else { 0 });
     if g.state.found.still.1 > SAME && g.state.view.prompt.is_none() {
         g.play(Request::search(1)).await?;
+        return Ok(true);
+    }
+    if g.state.found.nest.is_some() && egg::brood(g).await? {
         return Ok(true);
     }
     if tower::snuff(g).await? || tower::withdraw(g).await? {

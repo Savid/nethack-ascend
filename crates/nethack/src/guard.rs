@@ -235,7 +235,9 @@ fn command(s: &State, at: Square, c: &Command) -> Option<Refusal> {
         Command::Offer { item } => offers(s, item.and_then(|l| s.pack.letter(l))),
         Command::Engrave(text) if text.contains("Elbereth") && s.in_gehennom() => Some(Refusal::ElberethInGehennom),
         Command::Pray if !prayer_heard(s) => Some(Refusal::PrayerUnheard),
-        Command::Sit if s.in_branch(Branch::Vlad) => Some(Refusal::SitsAtVlads),
+        Command::Sit if s.in_branch(Branch::Vlad) && s.hero.form != Some(Form::Cockatrice) => {
+            Some(Refusal::SitsAtVlads)
+        }
         Command::Answer(text) => answers(s, text),
         _ => None,
     }

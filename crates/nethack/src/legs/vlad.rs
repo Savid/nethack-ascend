@@ -15,7 +15,7 @@ use crate::look;
 use crate::map::route::route;
 use crate::map::{Stairs, Terrain};
 use crate::moves::{jump, mend, obtain, rest, see, steady, take_out, take_stairs, walk_to, walk_until};
-use crate::no_wishscum::{castle, scribe, shape};
+use crate::no_wishscum::{castle, egg, scribe, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::request::WAIT;
@@ -127,6 +127,12 @@ pub async fn candelabrum(g: &mut Game) -> Result<(), Halt> {
             }
         } else if let Some(there) = whereabouts(&g.state) {
             travel(g, there).await?;
+            // Off his throne he comes to her.
+            let s = &g.state;
+            let below = s.in_branch(Branch::Vlad) && s.hero.place.level > 1;
+            if below && s.fell(VLAD).is_none() && !s.sees(VLAD, 8) && egg::brood(g).await? {
+                continue;
+            }
             // Out of his tower he leaves by stairs the hero may not have seen: lines went up and down in it for 900 turns.
             if !g.state.in_branch(Branch::Vlad) {
                 look::more_stairs(g, look::SHORT).await;
@@ -179,6 +185,10 @@ pub async fn travel(g: &mut Game, to: Place) -> Result<(), Halt> {
         let level = g.state.level();
         if g.state.in_branch(Branch::Vlad) && to.branch == Branch::Vlad {
             let up = to.level < g.state.hero.place.level;
+            // On the floor below his throne: they turn him to stone, and no body is spent on him.
+            if up && g.state.hero.place.level == 2 && !g.state.pack.relics().candelabrum && egg::brood(g).await? {
+                continue;
+            }
             let ladder = look::way(g, up).await?;
             take_stairs(g, ladder, up).await?;
         } else if g.state.in_branch(Branch::Vlad) {
@@ -299,7 +309,7 @@ pub async fn at_stairs(g: &mut Game, foe: Species, fights: usize) -> Result<bool
     let finds = g.state.ruleset.finds_gear;
     let (copies, fights, kill) = if finds { (64, 40, DEAR) } else { (16, fights, KILL) };
     for _ in 0..fights {
-        if finds && foe == VLAD {
+        if finds && foe == VLAD && g.state.eggs() == 0 {
             shape::wrest(g, Form::Worm).await?;
         }
         if finds && g.state.hero.form.is_none() {
@@ -307,6 +317,8 @@ pub async fn at_stairs(g: &mut Game, foe: Species, fights: usize) -> Result<bool
         }
         let changed = g.state.hero.form.is_some();
         let gain = move |t: &Tried<(bool, i64)>| match t.out {
+            // One stoned by an egg leaves her the body and the armor that a worm has not.
+            _ if t.state.kills_of(foe) > dead && finds && !t.state.hero.form.is_some_and(Form::dresses) => kill - BODY,
             _ if t.state.kills_of(foe) > dead => kill,
             Ok((false, _)) => -GONE,
             Ok((_, blows)) if finds => {
@@ -412,6 +424,23 @@ async fn corner(g: &mut Game, i: usize, foe: Species) -> Result<(bool, i64), Hal
         let unseen = him.is_none() && bitten && !s.foes_in(1).any(|m| m.species.is_some());
         let worm = s.hero.form == Some(Form::Worm);
         let comes = (woken || worm && beside.is_some()) && near || unseen;
+        if finds && i % 4 != 3 && s.eggs() > 0 {
+            if let Some(at) = at.filter(|at| s.throw_to(*at).is_some()) {
+                egg::throw(g, at).await?;
+                continue;
+            }
+            // The first he comes to is his end: no body is spent on him till they are gone.
+            if comes {
+                let far = at.filter(|at| at.dist(me) > 1);
+                match far {
+                    Some(at) if s.hero.form != Some(Form::Worm) => {
+                        walk_until(g, at, &foe.to_string(), |s| s.sees(foe, 1)).await?;
+                    }
+                    _ => g.play(Request::search(1)).await?,
+                }
+                continue;
+            }
+        }
         if finds && foe == VLAD && i % 4 != 3 && comes && (worm || s.chooses() && s.shifter().is_some()) {
             // One that spent the charge for nothing is played only where no other lives.
             return if shape::swallow(g, foe, Kind::CANDELABRUM_OF_INVOCATION, false).await? {
