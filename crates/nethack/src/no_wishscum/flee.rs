@@ -433,7 +433,8 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
         g.keys(format!("w{l}")).await?;
         return Ok(g.state.pack.wielded().is_some());
     }
-    if s.martial() && free && now > 0 && s.pressed(6) {
+    // A bow is no weapon either: two Monks beat about them with theirs at half of all their saves.
+    if s.martial() && free && held.is_some() && s.pressed(6) {
         g.keys("w-").await?;
         return Ok(g.state.pack.wielded().is_none());
     }
