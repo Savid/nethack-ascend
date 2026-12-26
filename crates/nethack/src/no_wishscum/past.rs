@@ -1003,13 +1003,12 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     }
     shape::refill(g).await?;
     if lurks(&g.state) {
-        if !petrify(g).await? {
-            shape::turn(g, suits(AIR)).await?;
-        }
+        g.state.course.slips = !petrify(g).await?;
         return Ok(true);
     }
-    // Beside the portal it wants the next plane's body.
-    let body = suits(if depth == EARTH && leaves(&g.state) { AIR } else { depth });
+    // Beside the portal the last charge of an empty wand is for the next plane's body.
+    let next = depth == EARTH && leaves(&g.state) && g.state.shifter().is_none();
+    let body = suits(if next { AIR } else { depth });
     // He comes to it as it sets foot on Earth, and his touch is a bare hand's.
     if depth == EARTH && petrify(g).await? || crouch(g).await? {
         return Ok(true);

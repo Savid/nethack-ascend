@@ -255,7 +255,7 @@ fn spotted(s: &State, t: &Trail) -> Option<Square> {
 /// needs no xorn's body any more, so one charge turns him to stone, and the last one is its wings.
 pub fn lurks(s: &State) -> bool {
     let xorn = s.ruleset.finds_gear && s.depth() == EARTH && s.hero.form == Some(Form::Xorn);
-    xorn && s.chooses() && s.shifter().is_some() && haunted(s) && leaves(s)
+    xorn && s.chooses() && s.shifter().is_some() && haunted(s) && leaves(s) && !s.course.slips
 }
 
 /// Whether it stands beside the portal of its plane, as far as it or a copy of it saw that.
@@ -302,8 +302,8 @@ async fn sweep(g: &mut Game, t: &mut Trail, marks: Vec<Square>) -> Result<(), Ha
     let level = g.state.level().ok_or_else(|| Stop::NoWay("a plane".to_owned()))?;
     let far = |s: &Square| match g.state.depth() {
         // Air's is in the third across from where the hero comes in, off the edge.
-        AIR if level.entry.x < 40 => (56..79).contains(&s.x) && (1..21).contains(&s.y),
-        AIR => s.x <= 24 && (1..21).contains(&s.y),
+        AIR if level.entry.x < 40 => (56..79).contains(&s.x) && (1..20).contains(&s.y),
+        AIR => s.x <= 24 && (1..20).contains(&s.y),
         _ => marks.is_empty() || marks.contains(s),
     };
     let mut squares: Vec<Square> = (0..CELLS)
@@ -367,8 +367,9 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
             marks.len() as u32
         };
         t.mark(g, ahead(plane) + u32::from(at.dist(to)) + rest).await?;
-        // Whoever comes to Air is dizzy for three turns, and till then no ring says what it becomes. What flies there swallows a hero whole, but
-        // no elemental, so it comes there as one. That goes blind through the planes after it, and finds their portals by where copies walked.
+        // The Wizard is turned to stone beside the portal. With a charge left it goes through as it is: an elemental that takes its body at home
+        // has three times the HP (`polyself.c` `polymon`), and that one lasts over Air, Fire and Water. An empty wand it zaps here, where it is not
+        // dizzy: some copy gets the last charge out. An elemental goes blind, and finds the portals by where copies walked.
         let changes = g.state.ruleset.finds_gear
             && plane == EARTH
             && seen.is_some()
@@ -384,10 +385,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
             if lurks(&g.state) {
                 return Ok(());
             }
-            if shape::turn(g, Form::Air).await? {
-                continue;
-            }
-            if g.copy && !strained {
+            if g.copy && !strained && g.state.shifter().is_none() {
                 strained = true;
                 shape::strain(g, Form::Air, STRAINS).await?;
                 continue;
@@ -422,6 +420,22 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         }
         // A step at a time, not to run past that square.
         let idle = if changes { t.idle.max(2) } else { t.idle };
+        // One that has no eyes stops before whatever it runs into, turn after turn: all copies of a set died so on one square of Air. It strikes
+        // that, or goes round.
+        let blocked = |m: &String| m.contains("something there you can't see");
+        if g.state.ruleset.finds_gear && g.state.hero.is(Conditions::BLIND) && g.state.view.messages.iter().any(blocked)
+        {
+            let mut near: Vec<(Dir, Square)> = at.around().collect();
+            near.sort_by_key(|(_, s)| s.dist(to));
+            let nth = (t.index + g.log().len()) % 4;
+            if let Some((dir, _)) = near.get(nth) {
+                match nth {
+                    0 => strike(g, *dir, 2).await?,
+                    _ => step(g, dir.key().to_string()).await?,
+                }
+                continue;
+            }
+        }
         advance(g, to, g.state.way(&[]), idle).await?;
     }
     Ok(())

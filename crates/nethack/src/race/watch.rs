@@ -75,6 +75,9 @@ pub struct Course {
     /// How many looks for the way over a plane have left it where it stood, one after another.
     #[serde(default)]
     pub shut: u16,
+    /// Whether it goes on from beside Earth's portal with the Wizard alive.
+    #[serde(default)]
+    pub slips: bool,
     /// The furthest it stood, and when it got there, by the clock and by the game's turns.
     best: Vec<i64>,
     gained: Duration,
@@ -172,6 +175,7 @@ impl Course {
             dice: 0,
             nth: 0,
             shut: 0,
+            slips: false,
             best: state.rank(),
             gained: now,
             gained_turn: state.hero.turn,
