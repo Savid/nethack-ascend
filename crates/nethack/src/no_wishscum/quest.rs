@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::live::{search, shifted};
+use super::live::{prick, search, shifted};
 use super::{brawl, delve, flee, loot, past, shape, shots};
 use crate::copies::{Harm, Tried, Verdict, harms_between};
 use crate::data::role::Role;
@@ -271,11 +271,13 @@ impl State {
             }),
         );
         let known = self.level().map_or(0, |l| l.known().count() as i64);
+        // With pits on his way out a Ranger was no better off anywhere on it, and stood still.
+        let most = if matches!(aim, Some(Aim::Portal(_))) { 290 } else { 160 };
         let off = |to: Square| {
             let cost = near.as_ref().and_then(|n| n.cost(to)).map(i64::from);
             // What no way leads to is come to by more of the level, not by going up to the wall before it.
-            let far = || 160 + (1500 - known).max(0) / 5 + i64::from(h.at.dist(to)) / 4;
-            cost.map_or_else(far, |cost| cost.min(160))
+            let far = || most + (1500 - known).max(0) / 5 + i64::from(h.at.dist(to)) / 4;
+            cost.map_or_else(far, |cost| cost.min(most))
         };
         // The map leaves it one of a few squares. To find that it is not the nearest brings the hero on, though the next is far: four
         // corners had stood out for a Tourist, and none of his copies went and looked into the first.
@@ -942,6 +944,10 @@ struct Mark {
 fn lost(from: &State, now: &State) -> i64 {
     let harms = harms_between(from, now);
     let costs = harms.iter().map(|h| match h {
+        // The line of one that a nymph took these from is sent back for it: a Rogue went on 14 times as a copy without the wand. An empty one is
+        // wrested to dust on purpose.
+        Harm::Lost(Kind::WAN_POLYMORPH) if from.shifter().is_some() => 4000,
+        Harm::Lost(Kind::RIN_POLYMORPH_CONTROL) => 4000,
         Harm::Lost(k) if k.class() == Class::Armor => 200,
         Harm::Lost(_) => 100,
         Harm::Cursed(_) => 50,
@@ -969,7 +975,7 @@ async fn pursue(
     let (from, first) = (c.state.hero.turn, c.state.clone());
     let begun = c.state.hero.place;
     let (runs, lulls) = (i.is_multiple_of(2), i % 3 != 2);
-    let (mut idle, mut mind) = (0, Mind::default());
+    let (mut idle, mut shut, mut mind) = (0, 0, Mind::default());
     let who = c.state.foe();
     let hale = 9 * i64::from(who.info().level).max(1) / 2;
     let mark = |c: &Game, dealt: &[(i64, i64)]| {
@@ -989,7 +995,7 @@ async fn pursue(
         mend(c, 90).await?;
     }
     for n in 0..80 {
-        if c.state.hero.turn > from + turns || c.clock.now() > until || idle > 4 {
+        if c.state.hero.turn > from + turns || c.clock.now() > until || idle > 4 || shut > 4 {
             break;
         }
         let (turn, at) = (c.state.hero.turn, c.state.hero.at);
@@ -1010,7 +1016,11 @@ async fn pursue(
             Ok(left) => return Ok(left),
             // It may lead on where nobody has looked yet.
             Err(Halt::Stopped(Stop::NoWay(_))) => match look::roam(c, i + 7 * n, 2, None, |_| false, |_| false).await {
-                Err(Halt::Stopped(_) | Halt::Refused(_)) | Ok(()) => marks.push(mark(c, &dealt)),
+                Err(Halt::Stopped(_) | Halt::Refused(_)) | Ok(()) => {
+                    marks.push(mark(c, &dealt));
+                    // Four copies that waited in vain took the time of the other twenty.
+                    shut = if c.state.hero.at == at { shut + 1 } else { 0 };
+                }
                 Err(over) => return Err(over),
             },
             // It came to a level its game has not made: the game goes first.
@@ -1055,6 +1065,10 @@ async fn step(
     }
     if c.state.view.engulfed {
         c.keys("FjFj").await?;
+        return none;
+    }
+    // One filled the way out between the trees, and a Ranger with the Bell stood before it for eight minutes.
+    if n < 4 && i % 4 < 2 && !c.state.pressed(1) && prick(c).await? {
         return none;
     }
     let who = c.state.foe();

@@ -1142,22 +1142,23 @@ async fn live(c: &mut Game, index: usize, from: &State) -> (i64, usize) {
     marks.iter().map(worth).max_by_key(latest).unwrap_or((i64::MIN, 0))
 }
 
+/// Strikes a floating eye beside it. One blow kills most of them, and a copy that is frozen by one's gaze is not played.
+pub async fn prick(c: &mut Game) -> Result<bool, Halt> {
+    let at = c.state.around.nearest(Species::FLOATING_EYE, c.state.hero.at);
+    let dir = at.and_then(|at| c.state.hero.at.toward(at).filter(|_| at.beside(c.state.hero.at)));
+    let Some(dir) = dir else { return Ok(false) };
+    let turn = c.state.hero.turn;
+    c.keys(format!("F{}", dir.key())).await?;
+    Ok(c.state.hero.turn > turn)
+}
+
 /// One thing after another. Says whether there is more to do on this level.
 async fn step(c: &mut Game, index: usize, n: usize) -> Result<bool, Halt> {
     if n < 3 && index % 4 == 1 && flee::zap(c, index / 4 + n).await? {
         return Ok(true);
     }
-    // One blow kills most floating eyes, and a copy that is frozen by one's gaze is not played.
-    if n < 4
-        && index.is_multiple_of(2)
-        && let Some(at) = c.state.around.nearest(Species::FLOATING_EYE, c.state.hero.at)
-        && let Some(dir) = c.state.hero.at.toward(at).filter(|_| at.beside(c.state.hero.at))
-    {
-        let turn = c.state.hero.turn;
-        c.keys(format!("F{}", dir.key())).await?;
-        if c.state.hero.turn > turn {
-            return Ok(true);
-        }
+    if n < 4 && index.is_multiple_of(2) && prick(c).await? {
+        return Ok(true);
     }
     if index % 4 < 2 && c.state.hero.below(60) && shots::mend(c).await? {
         return Ok(true);
