@@ -15,7 +15,7 @@ use crate::look;
 use crate::map::TrapKind;
 use crate::map::route::{Reach, Way};
 use crate::moves::{CONTROL, clear_head, fit_down, jump, land, obtain, put_on, steady, take_out};
-use crate::no_wishscum::{ink, loot, scribe, trek};
+use crate::no_wishscum::{ink, loot, scribe, shape, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::push::{advance, care, rings, shelter};
 use crate::scout::{Trail, scout};
@@ -423,6 +423,12 @@ pub async fn lift(g: &mut Game) -> Result<bool, Halt> {
             scribe::wash(g).await?;
         }
         ink::write(g, Kind::SCR_REMOVE_CURSE).await?;
+    }
+    // What sticks to its hand would have the scroll for itself, and no relic: of 50 heroes with a cursed one 14 held such a weapon.
+    let sticks = |i: &Item| i.cursed() && !RELICS.contains(&i.kind);
+    let plain = scroll(&g.state).is_some_and(|i| i.bless != Bless::Blessed);
+    if g.state.ruleset.finds_gear && plain && g.state.pack.wielded().is_some_and(sticks) {
+        shape::unclasp(g).await?;
     }
     clear_head(g).await?;
     let Some((l, blessed)) = scroll(&g.state).and_then(|i| Some((i.letter?, i.bless == Bless::Blessed))) else {

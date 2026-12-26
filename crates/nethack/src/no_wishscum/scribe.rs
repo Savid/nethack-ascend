@@ -198,10 +198,11 @@ impl State {
     /// Whether it looks for any scroll that lies about: a zap makes one of remove curse of it, and it may be one. Three heroes of four stood on
     /// the vibrating square with a relic cursed and nothing to free it with.
     pub fn wants_paper(&self) -> bool {
-        let frees = self
-            .pack
-            .find(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed())
-            .is_some();
+        // One that is not blessed frees one relic.
+        let bound = (self.pack.items.iter())
+            .filter(|i| i.cursed() && RELICS.contains(&i.kind))
+            .count();
+        let frees = self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed()) >= bound.max(1) as u32;
         self.hexed() && !frees && !self.writes(Kind::SCR_REMOVE_CURSE) && self.pile() == 0
     }
 

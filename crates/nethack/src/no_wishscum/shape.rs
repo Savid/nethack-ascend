@@ -378,6 +378,20 @@ pub async fn flitted(c: &mut Game) -> Result<(), Halt> {
     take_up(c, &had).await
 }
 
+/// Lets go of what sticks to its hand, as the bat or the cloud that a vampire turns into (`polyself.c` `drop_weapon`): that costs no charge but
+/// the one for the vampire.
+pub async fn unclasp(g: &mut Game) -> Result<(), Halt> {
+    let vampire = |s: &State| s.hero.form == Some(Form::Vampire);
+    if !vampire(&g.state) && g.state.pack.charges(Kind::WAN_POLYMORPH) > 1 && g.state.chooses() {
+        turn(g, Form::Vampire).await?;
+    }
+    if vampire(&g.state) && !g.state.view.engulfed && g.state.view.prompt.is_none() {
+        flitted(g).await?;
+        tracing::info!(held = ?g.state.pack.wielded().map(|i| i.name.clone()), said = ?g.state.view.messages, text = %g.state.progress().summary, "lets go of what stuck to its hand");
+    }
+    Ok(())
+}
+
 /// What it holds, by its number and name.
 fn holds(s: &State) -> Vec<(u32, String)> {
     s.pack.items.iter().map(|i| (i.id, i.name.clone())).collect()
