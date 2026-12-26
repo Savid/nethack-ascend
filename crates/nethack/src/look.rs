@@ -144,7 +144,7 @@ pub async fn map_told(g: &mut Game) -> bool {
             }
         }
     }
-    if !g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) {
+    if !g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) || g.state.hero.is(Conditions::BLIND) {
         return false;
     }
     // A cursed one shows one square in seven, and each copy with dice of its own others: a Monk with one looked for Vlad's Tower on five
@@ -169,11 +169,12 @@ pub async fn map_told(g: &mut Game) -> bool {
     if g.state.pack.all().any(|i| scroll(i) && !i.cursed()) {
         let told = read(g, READERS).best(first).await.and_then(|t| t.out.ok());
         g.hear();
+        if told == Some(None) {
+            return false;
+        }
+        let told = told.flatten();
         if told == Some(true) {
-            let place = g.state.hero.place;
-            if !g.state.found.mapped.contains(&place) {
-                g.state.found.mapped.push(place);
-            }
+            mapped(g);
             return true;
         }
         came = told.is_some();
@@ -190,21 +191,31 @@ pub async fn map_told(g: &mut Game) -> bool {
         .best(|t| Verdict::Worth(t.out.is_ok().into()))
         .await;
     g.hear();
-    tracing::info!(stairs = g.state.level().map(|l| l.stairs.len()), "a map read by many");
+    let stairs = g.state.level().map_or(0, |l| l.stairs.len());
+    tracing::info!(stairs, "a map read by many");
+    // So many leave out no more than one square in a hundred.
+    if stairs > 1 {
+        mapped(g);
+    }
     came || set.is_some()
 }
 
-/// Reads a scroll of magic mapping, if it holds one. Says whether it showed the whole level.
-pub async fn map(c: &mut Game) -> Result<bool, Halt> {
+/// Takes in that all of the level is known from a map.
+fn mapped(g: &mut Game) {
+    let place = g.state.hero.place;
+    let read = &mut g.state.found.mapped;
+    if !read.contains(&place) {
+        read.push(place);
+    }
+}
+
+/// Reads a scroll of magic mapping, if it holds one. Says whether it showed the whole level, once it showed any: the blind read none.
+pub async fn map(c: &mut Game) -> Result<Option<bool>, Halt> {
     if let Some(scroll) = at_hand(c, Kind::SCR_MAGIC_MAPPING).await? {
         c.keys(format!(r"r{scroll}\e")).await?;
     }
-    Ok(!c
-        .state
-        .view
-        .messages
-        .iter()
-        .any(|m| m.contains("can't grasp the details")))
+    let said = |what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
+    Ok(said("map coalesces in your mind").then(|| !said("can't grasp the details")))
 }
 
 /// Finds the trap of a kind on this level. A copy reads the hero's scroll of gold detection, confused by her potion, and tells what
