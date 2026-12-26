@@ -421,7 +421,10 @@ pub async fn home(g: &mut Game) -> Result<bool, Halt> {
     let deep = s.in_branch(Branch::Quest) && s.hero.place.level > FIRST + 1 && s.pack.holds(Kind::BELL_OF_OPENING);
     let shown = s.view.prompt.is_none() && !s.view.engulfed && !s.hero.is(Conditions::BLIND);
     let lately = s.legs.quest.stayed.is_some_and(|t| s.hero.turn < t + AGAIN);
-    if !deep || !shown || lately || g.copy || !s.strays() && !tell(g).await? {
+    // The last scroll of any kind shows copies each level down to Vlad's stairs.
+    let takes = if s.jumper().is_some() || s.forgets() { 1 } else { 2 };
+    let keeps = s.pack.sum(|i| i.kind.class() == Class::Scroll) > takes;
+    if !deep || !shown || lately || !keeps || g.copy || !s.strays() && !tell(g).await? {
         return Ok(false);
     }
     let from = g.state.hero.clone();
