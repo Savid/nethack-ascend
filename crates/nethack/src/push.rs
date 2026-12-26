@@ -306,7 +306,8 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
         .take_while(|(d, sq)| *d == dir && (*sq == next || open(*sq)));
     let keys: String = run.map(|(d, _)| d.key()).collect();
     // Nobody steps into water that it sees but after `m` (`hack.c` `swim_move_danger`).
-    let wades = cross.wet && !cross.floats && drowns(level.terrain(next));
+    let wall = level.terrain(next) == Terrain::WaterWall;
+    let wades = cross.wet && (wall || !cross.floats && drowns(level.terrain(next)));
     let keys = if wades { format!("m{}", dir.key()) } else { keys };
     let (place, turn) = (s.hero.place, s.hero.turn);
     step(g, keys).await?;

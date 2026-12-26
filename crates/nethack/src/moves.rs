@@ -140,6 +140,20 @@ impl State {
         }
     }
 
+    /// Whether it goes through the walls of water that part some mazes where the vibrating square is. A Barbarian's copies trod the same part of
+    /// one again and again, half of its squares behind such walls.
+    fn wades(&self) -> bool {
+        let last = self.in_gehennom() && self.dungeon.vibrating() == Some(self.hero.place) && !self.invoked();
+        // In one of those already there is no other way out.
+        let whole = !self.hero.below(50) || self.underfoot() == Terrain::WaterWall;
+        last && whole && self.breathless() && self.pack.relics().book && !self.soaks()
+    }
+
+    /// Whether it is a body that does not breathe.
+    pub fn breathless(&self) -> bool {
+        matches!(self.hero.form, Some(Form::Xorn | Form::Lich | Form::Vampire))
+    }
+
     /// What its body crosses.
     pub fn gait<'a>(&self, avoid: &'a [Square]) -> Way<'a> {
         // Most bodies it did not choose are as large as a dragon's, which stood before a corner for good.
@@ -149,7 +163,7 @@ impl State {
             phases: self.burrows(),
             handless: self.hero.form.is_some_and(|f| !f.hands()),
             // It does not breathe (`trap.c` `drown`). What the water spoils is of no more use then.
-            wet: self.burrows() && (self.pack.relics().amulet || self.invoked() && !self.soaks()),
+            wet: self.burrows() && (self.pack.relics().amulet || self.invoked() && !self.soaks()) || self.wades(),
             resists: self.has(Prop::MagicResistance),
             mazes: self.ruleset.finds_gear,
             shy: self.ruleset.finds_gear,
