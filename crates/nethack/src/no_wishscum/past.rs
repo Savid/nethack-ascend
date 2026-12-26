@@ -328,10 +328,7 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         }
         let went = sanctum::take(g).await;
         tracing::info!(?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "toward the temple");
-        // Who comes no farther has them all about it.
-        if g.state.hero.turn <= turn + 2 && !g.state.pack.relics().amulet {
-            g.state.found.balked += 1;
-        }
+        g.state.found.balked += 1;
         return match went {
             Err(Halt::Stopped(_)) => Ok(false),
             went => went.map(|()| g.state.hero.turn > turn),
@@ -652,7 +649,15 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if hidden(&g.state) && !g.state.view.engulfed {
         map_told(g).await;
     }
-    let spare = held > 1 || !climb::beneath_orcus(&g.state);
+    if climb::flit(g).await? {
+        return Ok(true);
+    }
+    let last = if g.state.shifter().is_some() || g.state.charger().is_some() {
+        2
+    } else {
+        1
+    };
+    let spare = held > last || !climb::beneath_orcus(&g.state);
     if spare && !open(&g.state) && lift(g, 1).await? {
         return Ok(true);
     }
@@ -722,6 +727,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         // Rock shuts one with wings in.
         Some(Form::Vampire) => body != Form::Xorn,
         Some(Form::Air) => true,
+        Some(Form::Tengu) => climb::open(s, None) && !s.hero.below(40),
         Some(Form::Titan) => s.may_be_swamp() || !s.hero.below(50),
         // Its HP come back too slowly to go on in it for long.
         Some(Form::Xorn) if climb::beneath_medusa(s) => !s.hero.below(25),
@@ -822,6 +828,12 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         && s.shifter().is_some()
     {
         g.play(Request::search(20)).await?;
+        return Ok(true);
+    }
+    // Nor has a cockatrice, and whoever strikes it turns to stone.
+    if s.hero.form == Some(Form::Cockatrice) && s.in_gehennom() && !s.view.engulfed && s.shifter().is_some() {
+        let turns = if s.pressed(5) { 1 } else { 20 };
+        g.play(Request::search(turns)).await?;
         return Ok(true);
     }
     climb::peek(g).await?;

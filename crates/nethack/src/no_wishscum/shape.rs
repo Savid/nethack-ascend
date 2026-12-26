@@ -1564,9 +1564,12 @@ pub async fn sound(g: &mut Game) -> Result<(), Halt> {
     const MOST: i16 = 12;
     let said = |s: &State, what: &str| s.view.messages.iter().any(|m| m.contains(what));
     let s = &g.state;
-    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed && !s.pressed(2);
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let sees = shown && !s.hero.is(Conditions::BLIND) && s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
-    let Some(wand) = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).filter(|_| sees) else {
+    // Of two wands the one that it would zap: a Healer went to Orcus with an empty one, and her copies zapped nothing else.
+    let kind = |i: &Item| i.kind == Kind::WAN_POLYMORPH;
+    let next = s.pack.find(|i| kind(i) && i.spe > 0).or_else(|| s.pack.find(kind));
+    let Some(wand) = next.filter(|i| sees && (i.spe == 1 || !s.pressed(2))) else {
         return Ok(());
     };
     let (id, letter, held) = (wand.id, wand.letter, wand.spe);

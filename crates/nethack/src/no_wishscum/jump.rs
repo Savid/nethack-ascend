@@ -350,20 +350,26 @@ pub async fn down(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.place != from)
 }
 
-/// Makes a tengu of a copy that can read as one: with a pack that is light enough. Says whether it is.
-async fn flit(c: &mut Game) -> Result<bool, Halt> {
+/// Makes a tengu of a copy with a pack that is light enough for one to read, or to go up a stair with the Amulet. Says whether it is.
+pub async fn light(c: &mut Game, climbs: bool) -> Result<bool, Halt> {
     if c.state.hero.form != Some(Form::Tengu) {
         let most = c.state.reads_under();
         // What cures it first makes something else of it.
-        let turned = loot::slim(c, most).await? && shape::turn(c, Form::Tengu).await?;
+        let turned = (climbs || loot::slim(c, most).await?) && shape::turn(c, Form::Tengu).await?;
         if !turned || c.state.hero.form != Some(Form::Tengu) {
             return Ok(false);
         }
     }
     // A bag that nobody looked into weighs more than it seems, and the load it shows is what counts.
-    while c.state.hero.load >= Load::Overtaxed {
+    while c.state.hero.load >= if climbs { Load::Stressed } else { Load::Overtaxed } {
         let had = c.state.pack.weight();
-        if had == 0 || !loot::slim(c, had - 1).await? {
+        let lighter = had > 0
+            && if climbs {
+                loot::cast(c).await?
+            } else {
+                loot::slim(c, had - 1).await?
+            };
+        if !lighter {
             return Ok(false);
         }
     }
@@ -398,7 +404,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     let rounds = if rings.is_empty() { 1 } else { STEERS + 1 };
     let mut best = None;
     let strays = |s: &State| s.view.messages.iter().any(|m| m.contains(STRAYS));
-    let (mut last, mut light, mut sags) = (String::new(), false, false);
+    let (mut last, mut lifts, mut sags) = (String::new(), false, false);
     let mut held: Vec<String> = Vec::new();
     let had = g.state.pack.count(Kind::SCR_TELEPORTATION);
     let mut plain = false;
@@ -413,7 +419,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                 let ready = match rings.get(i % rings.len().max(1)) {
                     Some(ring) => shape::remold(c, *ring).await?,
                     None if steers => put_on(c, Kind::RIN_TELEPORT_CONTROL).await.map(|()| true)?,
-                    None => flit(c).await?,
+                    None => light(c, false).await?,
                 };
                 if !ready {
                     return Ok((false, None));
@@ -465,7 +471,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                 let read = t.state.pack.count(Kind::SCR_TELEPORTATION) < had;
                 plain |= matches!(t.out, Ok((false, None))) && read && t.state.depth() == from;
                 let tengu = t.state.hero.form == Some(Form::Tengu);
-                light |= tengu && t.state.hero.load < Load::Overtaxed;
+                lifts |= tengu && t.state.hero.load < Load::Overtaxed;
                 if tengu && t.state.hero.load >= Load::Overtaxed && !sags {
                     sags = true;
                     let items = t.state.pack.items.iter().filter(|i| i.weight() > 9);
@@ -483,7 +489,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     let Some(best) = best else {
         let weight = g.state.pack.weight();
         // One that struck it out of that body says nothing of its load.
-        if !light && sags {
+        if !lifts && sags {
             g.state.found.heavy = Some(weight);
         }
         g.state.found.unleapt = Some(g.state.hero.turn);
@@ -496,7 +502,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
             });
             g.state.found.unleapt = None;
         }
-        tracing::info!(depth, ?ends, plain, ?held, last, light, weight, most = g.state.reads_under(), text = %g.state.progress().summary, "no copy leapt");
+        tracing::info!(depth, ?ends, plain, ?held, last, lifts, weight, most = g.state.reads_under(), text = %g.state.progress().summary, "no copy leapt");
         return Ok(false);
     };
     let ring = best.state.pack.find(|i| i.kind == Kind::RIN_TELEPORT_CONTROL && i.on());

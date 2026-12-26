@@ -3,7 +3,7 @@
 
 use crate::data::{Class, Kind};
 use crate::kit::Goal;
-use crate::state::State;
+use crate::state::{Bless, State};
 use crate::text::Hunger;
 
 /// A part of the way, by what it asks for.
@@ -119,6 +119,11 @@ impl State {
     fn bodies(&self) -> u32 {
         let wand = self.pack.holds(Kind::WAN_POLYMORPH);
         self.pack.charges(Kind::WAN_POLYMORPH) + if wand { 4 * self.fills() } else { 0 }
+    }
+
+    /// What it has to go on by under the Sanctum's roof and on the way up: its bodies, and the potions that lift it a level.
+    pub fn means(&self) -> u32 {
+        self.bodies() + 2 * self.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed)
     }
 
     /// Whether it can go for long where there is little to eat: it has a meal, or ate not long ago.

@@ -1364,6 +1364,43 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// Drops the heaviest thing that is of no use on the way up with the Amulet. Says whether it did.
+pub async fn cast(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let welded = s.pack.items.iter().any(|i| i.cursed() && i.worn.has(Worn::WIELDED));
+    let spare = |i: &&Item| {
+        let held = i.cursed() && (i.on() || i.worn.has(Worn::WIELDED)) || welded && i.slot() == Some(Slot::Gloves);
+        let used = match i.kind.class() {
+            Class::Amulet | Class::Ring | Class::Coin => true,
+            Class::Potion => i.cursed(),
+            _ => matches!(
+                i.kind,
+                Kind::WAN_POLYMORPH | Kind::WAN_TELEPORTATION | Kind::SCR_CHARGING
+            ),
+        };
+        !held && !used
+    };
+    let mut spares: Vec<&Item> = s.pack.items.iter().filter(spare).collect();
+    spares.sort_by_key(|i| (i.kind.class() == Class::Wand, std::cmp::Reverse(i.weight())));
+    let spares: Vec<_> = spares
+        .iter()
+        .filter_map(|i| Some((i.letter?, i.on(), i.count)))
+        .collect();
+    let had = s.pack.weight();
+    for (l, on, n) in spares {
+        // What is cursed stays on, and only a try tells of some.
+        if on {
+            g.keys(format!(r"T{l}\e")).await?;
+        }
+        let count = if n > 1 { n.to_string() } else { String::new() };
+        g.keys(format!(r"d{count}{l}\e")).await?;
+        if g.state.pack.weight() < had {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Whether a corpse does no harm to eat, or less than to starve.
 fn wholesome(s: Species, hero: &State) -> bool {
     let i = s.info();
