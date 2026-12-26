@@ -573,6 +573,8 @@ where
     let mut draw = draws(index);
     let mut searches = 0;
     let mut dry = false;
+    // The Mines hide nothing behind their walls (`mkmap.c`): heroes walked and searched along those for 500 turns a game.
+    let bare = g.state.ruleset.finds_gear && g.state.in_branch(Branch::Mines);
     for stretch in 0..stretches {
         if found(&g.state) {
             return Ok(());
@@ -602,7 +604,7 @@ where
                 }
                 dry = false;
             }
-            None if searches < SEARCHES && !over(&g.state) => {
+            None if searches < SEARCHES && !over(&g.state) && !bare => {
                 searches += 1;
                 let Some(spot) = g.state.hides(searched, &mut draw) else {
                     break;
