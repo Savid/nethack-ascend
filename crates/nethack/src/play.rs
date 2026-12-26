@@ -5,11 +5,13 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use crate::guard::{self, Refusal};
+use crate::legs::stock::asked;
 use crate::machine::{Clock, Lost, Machine, Step};
 use crate::map::Dungeon;
+use crate::no_wishscum::jump;
 use crate::proto::reply::Death;
 use crate::proto::seen::rows;
-use crate::proto::{Answer, Outcome, Request, Unread};
+use crate::proto::{Answer, Outcome, PRICE, Request, Unread};
 use crate::state::State;
 use crate::text::Conditions;
 
@@ -29,6 +31,10 @@ pub struct Game {
     pub(crate) heard: Arc<Mutex<Vec<Arc<Dungeon>>>>,
     /// What was played since the call began, or since the copy was made, each step with what it came to.
     log: Vec<Step>,
+    /// The step that took a copy to a level nobody had made yet. It was taken back, and the game itself plays it.
+    pub(crate) brink: Option<Step>,
+    /// Whether a step of a copy was taken back: its game stands elsewhere than its state says, and plays no more.
+    pub(crate) strayed: bool,
 }
 
 /// Why a leg cannot play on.
@@ -109,6 +115,8 @@ impl Game {
             thrown: false,
             heard: Arc::default(),
             log: Vec::new(),
+            brink: None,
+            strayed: false,
         }
     }
 
@@ -130,6 +138,12 @@ impl Game {
             }])
             .await?;
         }
+        // Asmodeus and Baalzebub ask for a part of the gold that a hero carries, and are gone for good once they have it. An Escape is a
+        // refusal: a Valkyrie with the Amulet and 3030 gold pieces refused, and died of Asmodeus in 41 lines of 100.
+        if let Some(price) = self.state.demanded() {
+            let request = Request::answer(PRICE, format!(r"{price}\r")).json();
+            self.step(vec![Step { request, expect: None }]).await?;
+        }
         if let Request::Fight { direction, count, .. } = &mut r {
             *count = (*count).min(self.state.blows(*direction));
         }
@@ -138,7 +152,9 @@ impl Game {
             let request = Request::keys("w-").json();
             self.step(vec![Step { request, expect: None }]).await?;
         }
-        let borne = |why: &Refusal| self.copy && why.borne_by_copies();
+        // A copy of a hero that finds its gear may ask a god that may not hear: the game prays only as one that was heard.
+        let begs = self.copy && self.state.ruleset.finds_gear;
+        let borne = |why: &Refusal| self.copy && why.borne_by_copies() || begs && *why == Refusal::PrayerUnheard;
         if let Some(why) = guard::refuse(&self.state, &r).filter(|why| !borne(why)) {
             return Err(Halt::Refused(why));
         }
@@ -159,6 +175,12 @@ impl Game {
 
     /// Types keys that only answer a question whose text holds `prompt`, and says whether they did.
     pub async fn answer(&mut self, prompt: &str, keys: impl Into<String>) -> Result<bool, Halt> {
+        // With none open the rules read the keys as commands: "master" was a throw of an item the hero did not have, and every copy that
+        // became a mind flayer without the ring was refused.
+        let view = &self.state.view;
+        if self.state.ruleset.finds_gear && view.prompt.is_none() && view.status.is_some() {
+            return Ok(false);
+        }
         self.play(Request::answer(prompt, keys)).await?;
         Ok(self.state.view.answered(prompt))
     }
@@ -187,6 +209,10 @@ impl Game {
         if !self.thrown || self.state.ruleset.wish_fishing {
             return self.run(steps).await;
         }
+        // Copies that fell and played on took what they saw below for the level above, and heroes looked for the Quest's portal there.
+        if self.strayed {
+            return Err(Halt::Lost("the copy's last step was taken back".to_owned()));
+        }
         steps.truncate(1);
         let request = steps.first().map_or_else(String::new, |s| s.request.clone());
         let (before, played) = (self.state.clone(), self.log.len());
@@ -195,9 +221,16 @@ impl Game {
             return fished();
         }
         let came = self.run(steps).await;
-        if guard::fishes(&before, &request, self.state.hero.place) {
+        // One that dies as it lands counts as any other that went: the hero cannot know what waits there.
+        let fell = matches!(came, Err(Halt::Over(_))) && guard::left_first(&before, &request, &self.state);
+        // A wand it did not know may be the one that grants: the game itself is asked then, or nobody.
+        if fell || asked(&self.state) || guard::fishes(&before, &request, self.state.hero.place) {
+            let strays = self.state.view.messages.iter().any(|m| m.contains(jump::STRAYS));
+            let new = !strays && (fell || self.state.hero.place != before.hero.place);
             self.state = before;
+            self.strayed = true;
             self.log.truncate(played);
+            self.brink = new.then_some(Step { request, expect: None });
             return fished();
         }
         came
@@ -222,7 +255,10 @@ impl Game {
             let answer = match Answer::read(&reply) {
                 Ok(a) => a,
                 // Asked again it would be refused again.
-                Err(Unread::Malformed(why)) => return Err(Stop::Stuck(format!("a request ({why})")).into()),
+                Err(Unread::Malformed(why)) => {
+                    let request: String = step.request.chars().take(80).collect();
+                    return Err(Stop::Stuck(format!("a request ({why}: {request})")).into());
+                }
                 Err(Unread::Silent(_)) => {
                     self.state.may_have_done(&step.request);
                     // They come but once, and what was wished for is known by the words noted above.
@@ -241,6 +277,7 @@ impl Game {
             played += 1;
             same += usize::from(step.expect.is_none() || step.expect == came);
             if !refused {
+                self.brink = None;
                 self.log.push(Step {
                     request: step.request,
                     expect: came,

@@ -22,14 +22,15 @@ pub use pack::{Artifact, Bless, Item, Pack, Relics, Wished, Worn};
 use crate::conduct::Conducts;
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot, Species};
-use crate::geom::{Branch, Place, Spot, Square};
+use crate::geom::{Branch, Dir, Place, Spot, Square};
 use crate::guard::kept;
 use crate::guard::keys::{self, Aim, Command, Verb};
 use crate::kit::Goal;
-use crate::legs::{Hunt, Legs};
+use crate::legs::{Holder, Hunt, Legs};
 use crate::map::{Dungeon, Level, Terrain, TrapKind};
+use crate::no_wishscum::Notes;
 use crate::proto::seen::{Monster, Thing};
-use crate::proto::{Answer, View};
+use crate::proto::{Answer, PRICE, View};
 use crate::race::watch::Course;
 use crate::ruleset::{self, Ruleset};
 use crate::text::{Conditions, Said};
@@ -39,6 +40,9 @@ pub struct State {
     /// What the hero may do, and what she does next.
     #[serde(serialize_with = "ruleset::write", deserialize_with = "ruleset::read")]
     pub ruleset: &'static Ruleset,
+    /// What a hero that finds its gear notes.
+    #[serde(default)]
+    pub found: Notes,
     /// What she swore off, by the ruleset and beside it.
     #[serde(default)]
     pub sworn: Conducts,
@@ -62,9 +66,9 @@ pub struct State {
     /// The square it digs at.
     #[serde(skip)]
     pub digs: Option<Square>,
-    /// Whether the Quest's leader called to it in the last answer, as he does on every arrival at his portal's level.
+    /// The square that its last blow went to.
     #[serde(skip)]
-    pub called: bool,
+    pub blow: Option<Square>,
     /// Shared with the other seats of its dungeon until one learns something.
     pub dungeon: Arc<Dungeon>,
     /// The levels the game has let the hero teleport nowhere on.
@@ -174,7 +178,6 @@ impl State {
     /// Takes in what a step answered. A view with a menu drawn over the map shows no status line and no monsters: what was
     /// last known of them stands.
     pub fn read(&mut self, mut a: Answer) {
-        self.called = false;
         let before = self.hero.conditions;
         for row in a.rows {
             self.take(row);
@@ -185,15 +188,33 @@ impl State {
             status.conditions = self.hero.conditions;
         }
         self.name_level();
-        if self.called {
-            Arc::make_mut(&mut self.dungeon).calls(self.hero.place);
-        }
         // Past the leader, he has let the hero in.
         let Place { branch, level } = self.hero.place;
         if branch == Branch::Quest && !self.legs.quest.admitted {
             self.legs.quest.admitted = level > 1;
         }
         self.see(a.view);
+        if self.ruleset.finds_gear && self.view.messages.iter().any(|m| m.contains("a polymorph trap!")) {
+            self.found.changes = Some(self.hero.at);
+        }
+        // It learns of the curse when it is to swing something else: a Barbarian tried its pick-axe so for minutes.
+        if self
+            .view
+            .messages
+            .iter()
+            .any(|m| m.contains("your weapon is welded to your"))
+        {
+            let held = self.pack.wielded().map(|i| i.id);
+            self.pack.learn(|i| {
+                if Some(i.id) == held {
+                    i.bless = Bless::Cursed;
+                }
+            });
+        }
+        const LASTS: [&str; 3] = ["burned into", "melted into", "engraved "];
+        if (self.view.messages.iter()).any(|m| m.contains(" here") && LASTS.iter().any(|l| m.contains(l))) {
+            self.found.scorched = Some((self.hero.place, self.hero.at));
+        }
         // A cursed horn does this. The Wizard curses what is in the pack untold: 25 copies on the Plane of Earth cleared their
         // heads by it, and by it again once it had poisoned them. So does Pestilence's touch, and a black light's end
         // brings visions: NetHack always tells of both.
@@ -218,8 +239,25 @@ impl State {
         // A Knight killed "it", was told of Ixoth's end, and looked for him for 870 turns.
         let quest = self.hero.role.info();
         if self.killed(quest.nemesis).is_none() && self.view.messages.join(" ").contains(quest.dies) {
-            self.comes(quest.nemesis, self.hero.turn);
-            self.falls(quest.nemesis, self.hero.turn);
+            let (species, turn) = (quest.nemesis, self.hero.turn);
+            // Where he fell unseen a hero that beat him knows. A Knight looked for the Bell one square off, and it lay in the water.
+            let beat = |m: &String| m.contains("You kill it") || m.contains("You destroy it");
+            let beat = self.ruleset.finds_gear && self.view.messages.iter().any(beat);
+            if let Some(at) = self.blow.filter(|_| beat) {
+                let at = Spot {
+                    place: self.hero.place,
+                    at,
+                };
+                self.sight(Sighting {
+                    species,
+                    turn,
+                    at,
+                    peaceful: false,
+                });
+            } else {
+                self.comes(species, turn);
+            }
+            self.falls(species, turn);
         }
         self.reach();
     }
@@ -252,6 +290,7 @@ impl State {
     pub fn does(&mut self, request: &str) {
         self.used.clear();
         self.digs = None;
+        self.blow = None;
         if let Some(w) = &mut self.wished {
             w.waits();
         }
@@ -261,10 +300,19 @@ impl State {
             cmd: String,
             #[serde(default)]
             keys: String,
+            direction: Option<Dir>,
         }
-        let Some(step) = serde_json::from_str::<Keys>(request).ok().filter(|k| k.cmd == "send") else {
+        let Ok(step) = serde_json::from_str::<Keys>(request) else {
             return;
         };
+        let typed = step
+            .keys
+            .rsplit_once('F')
+            .and_then(|(_, k)| Dir::of_key(k.chars().next()?));
+        self.blow = step.direction.or(typed).and_then(|d| self.hero.at.step(d, 1));
+        if step.cmd != "send" {
+            return;
+        }
         if self
             .view
             .prompt
@@ -355,6 +403,15 @@ impl State {
         self.hero.favor.pass(turn, amulet, self.fated());
     }
 
+    /// The gold a demon lord asks for, or all there is where his words were missed. It is always a part of what the hero
+    /// carries (`minion.c` `demon_talk`).
+    pub fn demanded(&self) -> Option<u32> {
+        self.view.prompt.as_deref().filter(|p| p.contains(PRICE))?;
+        let gold = self.pack.sum(|i| i.kind == Kind::GOLD_PIECE);
+        let price = |m: &String| m.split_once(" demands ")?.1.split_whitespace().next()?.parse().ok();
+        Some(self.view.messages.iter().rev().find_map(price).unwrap_or(gold))
+    }
+
     /// The blessing of the Quest artifact in the open pack, of a role whose moves Luck: the Tsurugi, the Orb of Fate or the Heart of
     /// Ahriman.
     fn fated(&self) -> Option<Bless> {
@@ -432,6 +489,12 @@ impl State {
                 Said::LifeSaved => self.saved_life += 1,
                 Said::CursedItems => self.hero.cursed_turn = Some(turn),
                 Said::CursesLifted => self.uncursed(),
+                Said::Amiss => self.hero.cursed_turn = Some(turn),
+                Said::Flickered => self.pack.learn(|i| {
+                    if i.kind == Kind::CANDELABRUM_OF_INVOCATION {
+                        i.bless = Bless::Cursed;
+                    }
+                }),
                 Said::Scrambled => self.pack.learn(|i| {
                     if i.kind == Kind::SPE_BOOK_OF_THE_DEAD {
                         i.bless = Bless::Cursed;
@@ -457,6 +520,13 @@ impl State {
                     }
                 }),
                 Said::NothingHappens | Said::Deafening => self.spent_out(),
+                // A blessed scroll gives it 4 at the least.
+                Said::Recharged => self.pack.learn(|i| {
+                    if i.kind == Kind::WAN_POLYMORPH {
+                        i.spe = i.spe.max(4);
+                    }
+                }),
+                Said::ShopClosed => self.found.closed = turn,
                 Said::HardWall => {
                     if let Some(at) = self.digs {
                         Arc::make_mut(&mut self.dungeon).holds(self.hero.place, at);
@@ -480,6 +550,7 @@ impl State {
                 }
                 Said::Moon(by) => self.hero.favor.born_under(by),
                 Said::Killed(who) => {
+                    self.found.earns(who);
                     self.regrets(who);
                     if who.is_some_and(|s| self.mends(s)) {
                         self.hero.slain.push(turn);
@@ -503,7 +574,6 @@ impl State {
                     self.ray_proof.insert(species);
                 }
                 Said::Spared(Some(species)) => self.lives(species),
-                Said::QuestCalled => self.called = true,
                 Said::AmuletTaken => drop(self.hero.deeds.insert(Deed::Amulet)),
                 Said::Stairwell => {
                     let at = self.spot();
@@ -553,6 +623,22 @@ impl State {
                 }
                 Said::Wielded { what, by: Some(by) } if what.contains("Tsurugi of Muramasa") => {
                     self.legs.blade = Some(by)
+                }
+                // Changed, he has the Bell all the same, and leaves it where he falls.
+                Said::Turned(Some(was), Some(is))
+                    if self.ruleset.finds_gear && was == self.foe() && !self.reached.contains(&Goal::Bell) =>
+                {
+                    let at = self.around.nearest(is, self.hero.at);
+                    let at = at.map(|at| Spot { at, ..self.spot() });
+                    let at = at.or(self.sighting(was).map(|s| s.at)).unwrap_or(self.spot());
+                    self.legs.forget(Kind::BELL_OF_OPENING);
+                    self.legs.holders.push(Holder {
+                        relic: Kind::BELL_OF_OPENING,
+                        species: is,
+                        at,
+                        stolen: false,
+                        dead: false,
+                    });
                 }
                 Said::Rose(Some(species)) => self.moves_to(species, true, turn),
                 Said::Sank(Some(species)) => self.moves_to(species, false, turn),
@@ -604,10 +690,23 @@ impl State {
         self.falls(species, turn);
     }
 
+    /// Notes the death of `foe` by the hero, where it fell unseen.
+    pub fn slain(&mut self, foe: Species) {
+        let turn = self.hero.turn;
+        if self.killed(foe).is_none_or(|k| k.turn < turn - 1) {
+            self.falls(foe, turn);
+        }
+    }
+
     fn falls(&mut self, species: Species, turn: i64) {
         const FRESH: i64 = 20;
         let place = self.hero.place;
-        let last = || self.sighting(species).filter(|s| s.at.place == place).map(|s| s.at.at);
+        // A hero blinded by Master Kaen beat him to death beside itself, and looked for the Bell where it had last seen him, for 11,000 turns.
+        let fresh = |s: &Sighting| !self.ruleset.finds_gear || s.turn + 3 >= turn;
+        let last = || {
+            let seen = self.sighting(species).filter(|s| s.at.place == place && fresh(s));
+            seen.map(|s| s.at.at)
+        };
         let at = self.around.nearest(species, self.hero.at).or_else(last);
         let mut at = Spot {
             place,
@@ -772,11 +871,14 @@ impl State {
             return;
         };
         self.hero.show(&status);
-        // Its title tells what body it is in.
-        if self.hero.polymorphed
-            && let Some(form) = (Form::ALL.into_iter()).find(|f| f.titles().iter().any(|t| view.text.contains(t)))
-        {
-            (self.hero.form, self.hero.polymorphed) = (Some(form), false);
+        // Its title tells what body it is in, one that a copy took too, or one it took in place of another it chose.
+        // A lich that became a ghoul to be rid of a sickness was taken for a lich still, and fought a bat for 50 s with 16 HP.
+        let titled = || view.text.lines().any(|l| l.contains(" the ") && l.contains("St:"));
+        if self.hero.polymorphed || self.hero.form.is_some() {
+            let form = (Form::ALL.into_iter()).find(|f| f.titles().iter().any(|t| view.text.contains(t)));
+            if form.is_some() || titled() {
+                (self.hero.form, self.hero.polymorphed) = (form, form.is_none());
+            }
         }
         // A hallucinating hero sees any monster as any other, and is told any name.
         let sane = !self.hero.is(Conditions::HALLUCINATING);
@@ -834,6 +936,8 @@ impl State {
         let fixed = match (branch, level) {
             (Branch::Quest, 1) => Some(format!("{code}-strt")),
             (Branch::Quest, 3) => Some(format!("{code}-loca")),
+            // It has five levels or six (`dungeon.lua`).
+            (Branch::Quest, 6) if self.ruleset.finds_gear => Some(format!("{code}-goal")),
             (Branch::Vlad, n) => Some(format!("tower{n}")),
             (Branch::Gehennom, 1) => Some("valley".to_owned()),
             (Branch::Planes, n @ 1..=5) => {
@@ -900,6 +1004,12 @@ impl State {
 
     pub fn killed(&self, species: Species) -> Option<&Kill> {
         self.kills.iter().rev().find(|k| k.species == species)
+    }
+
+    /// Who has the Bell in the Quest: its nemesis, or what he was changed into.
+    pub fn foe(&self) -> Species {
+        let changed = self.legs.holder(Kind::BELL_OF_OPENING).filter(|h| !h.dead);
+        changed.map_or(self.hero.role.info().nemesis, |h| h.species)
     }
 
     /// Who has a relic by the game's rules until it is won from him.

@@ -15,7 +15,8 @@ use crate::legs::invoke::hop;
 use crate::legs::stock::dig;
 use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Room, Terrain, Trap, TrapKind};
-use crate::moves::{fit_down, jump, leap, obtain, steerable, take_out, walk, walk_until};
+use crate::moves::{fit_down, jump, leap, obtain, steerable, take_out, walk, walk_to, walk_until};
+use crate::no_wishscum::{ink, past, scribe, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -47,6 +48,9 @@ where
 {
     if !found(&g.state) {
         map_told(g).await;
+    }
+    if g.state.ruleset.finds_gear && g.state.in_gehennom() && !g.copy && trek::explore(g, &found).await? {
+        return Ok(());
     }
     for _ in 0..SETS {
         if found(&g.state) {
@@ -125,13 +129,32 @@ const READERS: usize = 2;
 const READINGS: usize = 8;
 const SOON: Duration = Duration::from_millis(250);
 
-/// Has a copy read the magic mapping the hero holds, if it does, and takes in what it saw. The hero keeps the scroll. Says
-/// whether one came back.
+/// Has a copy read the magic mapping the hero holds or can write, if it does, and takes in what it saw. The hero keeps the scroll.
+/// Says whether one came back.
 pub async fn map_told(g: &mut Game) -> bool {
+    if g.state.in_gehennom() && !g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) {
+        // One that comes to nothing is as none.
+        let _ = ink::write(g, Kind::SCR_MAGIC_MAPPING).await;
+        for _ in 0..3 {
+            if !matches!(scribe::chart(g).await, Ok(true)) {
+                break;
+            }
+        }
+    }
     if !g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) {
         return false;
     }
-    let set = g.copies(READERS, "a map read", |_, c| Box::pin(map(c)));
+    let set = g.copies(READERS, "a map read", |_, c| {
+        Box::pin(async move {
+            map(c).await?;
+            // It draws what lies on the stairs in their place: heroes looked for those under a coin till they were dead.
+            let hides = |l: &Level| l.up().is_none() || l.way(false).is_none();
+            if c.state.ruleset.finds_gear && c.state.level().is_some_and(hides) {
+                past::bare(c).await?;
+            }
+            Ok(())
+        })
+    });
     let came = set.best(first).await.is_some();
     g.hear();
     came
@@ -155,7 +178,7 @@ pub async fn trap(g: &mut Game, kind: TrapKind, what: &str) -> Result<Square, Ha
             obtain(g, Wish::plain(Kind::SCR_GOLD_DETECTION)).await?;
         }
         let marks = |s: &State| s.pack.all().any(|i| gold(i) && i.cursed());
-        if !marks(&g.state) && !g.state.pack.holds(Kind::POT_CONFUSION) {
+        if !marks(&g.state) && g.state.dazes() == 0 {
             obtain(g, Wish::plain(Kind::POT_CONFUSION)).await?;
         }
         // Hers is not spent for want of a copy: two lines read their last on the Plane of Air, and stood on Fire's.
@@ -204,7 +227,7 @@ pub async fn trap(g: &mut Game, kind: TrapKind, what: &str) -> Result<Square, Ha
 pub fn reads(s: &State) -> bool {
     let gold = |i: &Item| i.kind == Kind::SCR_GOLD_DETECTION;
     let cursed = |i: &Item| gold(i) && i.cursed();
-    s.pack.all().any(cursed) || s.pack.all().any(gold) && s.pack.holds(Kind::POT_CONFUSION)
+    s.pack.all().any(cursed) || s.pack.all().any(gold) && s.dazes() > 0
 }
 
 /// Finds the vibrating square with nothing to read: copies step on every square that may be it, each on its own share of them.
@@ -287,13 +310,15 @@ where
     const WHY: &str = "a look for a level";
     // From above Gehennom a scroll goes no deeper than the Valley (`teleport.c` `level_tele`). All copies of a Priestess who had wished
     // for new potions up there looked for Vlad's Tower in it, for four minutes.
-    if !g.state.in_gehennom() && g.state.hero.did(Deed::Gehennom) {
+    let finds = g.state.ruleset.finds_gear;
+    if !finds && !g.state.in_gehennom() && g.state.hero.did(Deed::Gehennom) {
         let valley = g.state.dungeon.depth(Place::new(Branch::Gehennom, 1));
         jump(g, valley).await?;
     }
     let began = g.clock.now();
     let mut set = 0;
-    while set < MOST.min(PARTS * sets) {
+    // No copy is the first on a level where the hero's gear is found: it goes to each itself, from the top one down.
+    while !finds && set < MOST.min(PARTS * sets) {
         if found(&g.state) {
             return Ok(());
         }
@@ -370,16 +395,26 @@ where
         }
     }
     // With nothing to jump by it looks on one level after another.
-    let mut gone = Vec::new();
-    while sets >= SEEKS && !found(&g.state) && !g.past(began, WHILE) {
+    let mut gone = g.state.found.vain.get(what).cloned().unwrap_or_default();
+    while (sets >= SEEKS || finds) && !found(&g.state) && (finds || !g.past(began, WHILE)) {
         let here = g.state.depth();
         let left = depths(&g.state).into_iter().filter(|d| !gone.contains(d));
-        let Some(depth) = left.min_by_key(|d| d.abs_diff(here)) else {
+        let Some(depth) = left.min_by_key(|d| {
+            if finds {
+                (*d - here).unsigned_abs() + if *d < here { 9 } else { 0 }
+            } else {
+                d.abs_diff(here)
+            }
+        }) else {
             break;
         };
-        gone.push(depth);
+        if !finds {
+            gone.push(depth);
+        }
         // A jump to the level she stands on comes to nothing.
-        if depth != here {
+        if finds && depth.abs_diff(here) <= 2 {
+            walk_to(g, depth).await?;
+        } else if depth != here {
             jump(g, depth).await?;
         }
         let is = found.clone();
@@ -387,10 +422,16 @@ where
             Err(Halt::Stopped(Stop::NoWay(_))) => {}
             looked => looked?,
         }
+        if finds && !found(&g.state) {
+            g.state.found.vain.entry(what.to_owned()).or_default().push(depth);
+            return Err(Stop::Alone.into());
+        }
     }
     if found(&g.state) {
         return Ok(());
     }
+    // Once all are looked over in vain they are looked over again.
+    g.state.found.vain.remove(what);
     Err(Stop::NoWay(what.to_owned()).into())
 }
 
@@ -512,9 +553,25 @@ pub async fn roam<F>(
 where
     F: Fn(&State) -> bool + Send,
 {
+    roam_on(g, index, stretches, toward, found, over, &mut vec![0u8; CELLS]).await
+}
+
+/// The same with what was searched so far, by the turns each square was searched for.
+pub async fn roam_on<F>(
+    g: &mut Game,
+    index: usize,
+    stretches: usize,
+    toward: Option<Square>,
+    found: F,
+    over: impl Fn(&State) -> bool + Send,
+    searched: &mut [u8],
+) -> Result<(), Halt>
+where
+    F: Fn(&State) -> bool + Send,
+{
     let place = g.state.hero.place;
     let mut draw = draws(index);
-    let (mut searches, mut searched) = (0, vec![0u8; CELLS]);
+    let mut searches = 0;
     let mut dry = false;
     for stretch in 0..stretches {
         if found(&g.state) {
@@ -547,7 +604,7 @@ where
             }
             None if searches < SEARCHES && !over(&g.state) => {
                 searches += 1;
-                let Some(spot) = g.state.hides(&searched, &mut draw) else {
+                let Some(spot) = g.state.hides(searched, &mut draw) else {
                     break;
                 };
                 match walk(g, spot, "where a way may be hidden").await {
@@ -581,6 +638,19 @@ fn draws(index: usize) -> impl FnMut(usize) -> usize + Send {
     }
 }
 
+impl State {
+    /// How often it can confuse itself: by its potions, or in a monster's body by scrolls of confuse monster (`read.c`).
+    pub fn dazes(&self) -> u32 {
+        let monster = self.ruleset.finds_gear && self.hero.form.is_some();
+        let scrolls = if monster {
+            self.pack.count(Kind::SCR_CONFUSE_MONSTER)
+        } else {
+            0
+        };
+        self.pack.count(Kind::POT_CONFUSION) + scrolls
+    }
+}
+
 /// Reads a scroll of gold detection for the traps of this level, portals and the vibrating square among them, and answers their
 /// squares. A cursed one marks each with gold, trapped doors and chests too, and tells none from another. Any other wants the
 /// hero confused, so a potion goes before it; then the level holds each trap for what it is.
@@ -591,8 +661,14 @@ pub async fn find_traps(g: &mut Game) -> Result<Vec<Square>, Halt> {
     let cursed = g.state.pack.letter(scroll).is_some_and(Item::cursed);
     let mut drink = String::new();
     if !cursed && !g.state.hero.is(Conditions::CONFUSED) {
-        let potion = at_hand(g, Kind::POT_CONFUSION).await?;
-        drink = format!(r"q{}\e", potion.ok_or_else(|| lacks(Kind::POT_CONFUSION))?);
+        drink = match at_hand(g, Kind::POT_CONFUSION).await? {
+            Some(l) => format!(r"q{l}\e"),
+            None if g.state.dazes() > 0 => {
+                let l = letter(&g.state, |i| i.kind == Kind::SCR_CONFUSE_MONSTER);
+                l.map(|l| format!(r"r{l}\e")).unwrap_or_default()
+            }
+            None => return Err(lacks(Kind::POT_CONFUSION).into()),
+        };
     }
     // The horn does nothing one time in five.
     let horn = letter(&g.state, |i| i.kind == Kind::UNICORN_HORN && !i.cursed());
@@ -697,7 +773,12 @@ impl State {
                         let (dx, dy) = (x - i16::from(from.x), y - i16::from(from.y));
                         let behind = (1..=9i16).flat_map(|n| (-3..=3i16).map(move |w| (n, w)));
                         let blank = |(n, w): &(i16, i16)| unseen(x + dx * n + dy * w, y + dy * n + dx * w);
-                        if unseen(x + dx, y + dy) {
+                        // The map of a level that is the same in every game shows ground that no way leads to yet.
+                        let apart = Square::on_map(x + dx, y + dy);
+                        let apart = apart.is_some_and(|q| level.terrain(q) == Terrain::Floor && !open(q));
+                        if apart && self.ruleset.finds_gear {
+                            1.0
+                        } else if unseen(x + dx, y + dy) {
                             behind.filter(blank).count() as f64 / 63.0
                         } else {
                             0.0
@@ -730,6 +811,12 @@ impl State {
             hit
         };
         spots.iter().find(drawn).map(|w| w.0)
+    }
+
+    /// The nearest square with something unseen beside it that it can walk to.
+    pub fn unwalked(&self) -> Option<Square> {
+        let boulders = self.boulders();
+        brink(self.level()?, self.hero.at, self.hero.at, 0, &self.way(&boulders))
     }
 
     /// The square to go on from: one the hero can come to that has something unseen beside it, near here and near `to`, which

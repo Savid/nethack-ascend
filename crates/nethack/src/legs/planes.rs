@@ -18,6 +18,7 @@ use crate::machine::Step;
 use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Terrain, TrapKind};
 use crate::moves::{land, pick_up, take_out};
+use crate::no_wishscum::shape;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -27,7 +28,7 @@ use crate::push::{
 };
 use crate::scout::{TRIES, Trail, scout};
 use crate::state::foes::RAY;
-use crate::state::{Alignment, Artifact, Bless, Item, State};
+use crate::state::{Alignment, Artifact, Bless, Form, Item, State};
 use crate::text::{Conditions, Load};
 
 const COPIES: usize = 32;
@@ -45,8 +46,8 @@ const NEAR: u8 = 4;
 pub const PLANES: u32 = 4;
 
 pub const EARTH: i16 = -1;
-const AIR: i16 = -2;
-const FIRE: i16 = -3;
+pub const AIR: i16 = -2;
+pub const FIRE: i16 = -3;
 pub const WATER: i16 = -4;
 
 /// From Dlvl 1 or a plane to the Astral Plane, or over that to the offering.
@@ -71,7 +72,8 @@ pub async fn cross(g: &mut Game) -> Result<(), Halt> {
         })
         .await
     } else {
-        scout(g, COPIES, "planes", |g, t| Box::pin(to_astral(g, t))).await
+        let n = if g.state.ruleset.finds_gear { 2 * COPIES } else { COPIES };
+        scout(g, n, "planes", |g, t| Box::pin(to_astral(g, t))).await
     };
     done.map(|_| ())
 }
@@ -96,7 +98,12 @@ pub async fn to_astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         to_top(g, t).await?;
         leave(g, t).await?;
     }
+    let from = g.state.depth();
     while !g.state.at_special("astral") {
+        // One that finds its gear goes over each in another body.
+        if g.state.ruleset.finds_gear && g.state.depth() < from.min(0) {
+            return Ok(());
+        }
         // What a copy reads on its way the hero reads after it, and so she has one the fewer. The last is for copies to read: this
         // one's way ends here. On Water nothing is left to keep it for.
         if g.copy && g.state.depth() != WATER && short(&g.state) {
@@ -113,7 +120,7 @@ pub async fn to_astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
 
 /// Whether it holds a potion for a scroll that it can lift a curse from. Read cursed, a scroll needs none.
 fn clears(s: &State) -> bool {
-    s.pack.holds(Kind::POT_CONFUSION) && s.pack.all().any(lifts)
+    s.dazes() > 0 && s.pack.all().any(lifts)
 }
 
 /// How many more times it can read for a portal. A scroll that stays cursed leaves one mark, the portal, but on Fire, where forty
@@ -125,7 +132,7 @@ pub fn readings(s: &State) -> u32 {
     if sound == 0 && s.depth() != FIRE && s.pack.all().any(gold) {
         return ENOUGH;
     }
-    sound.min(s.pack.count(Kind::POT_CONFUSION))
+    sound.min(s.dazes())
 }
 
 /// Whether copies have to read for the hero: she is down to her last scroll or potion.
@@ -333,7 +340,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         if plane == EARTH && bent && !open() && arm(g, &mut toolless, t.idle).await? {
             continue;
         }
-        if plane == EARTH && tunnel(g, to).await? {
+        if plane == EARTH && !g.state.burrows() && tunnel(g, to).await? {
             continue;
         }
         advance(g, to, g.state.way(&[]), t.idle).await?;
@@ -617,18 +624,29 @@ async fn water(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             Err(halt) => return Err(halt),
         }
     }
+    let finds = g.state.ruleset.finds_gear;
+    // Where the last copy that saw it did.
+    let seen = |s: &State| {
+        let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
+        shared.of(s).and_then(|squares| squares.first().copied())
+    };
+    to = seen(&g.state).filter(|_| finds).unwrap_or(to);
     drink_healing(g).await?;
     while g.state.depth() == WATER {
         let at = g.state.hero.at;
         // It drifts out of sight, and is seen again from inside its bubble: the plane's one trap, whether or not she knows its kind.
         if let Some(near) = g.state.shown('^').first().copied() {
             to = near;
+            if finds && let Some(squares) = t.bare.lock().unwrap_or_else(PoisonError::into_inner).of(&g.state) {
+                *squares = BTreeSet::from([near]);
+            }
         } else if at.dist(to) <= 1 {
             // The hero looks here and there for it.
             looked += t.index + 1;
             to = Square::new(across + (looked * 11 % 28) as u8, 2 + (looked * 7 % 18) as u8);
         }
-        t.mark(g, at.dist(to).into()).await?;
+        let left = u32::from(at.dist(to));
+        t.mark(g, if finds { 5 * left } else { left }).await?;
         // With its head spinning it can read no scroll for an amulet that is stuck.
         let stuck = |i: &Item| i.on() && i.cursed() && i.kind.class() == Class::Amulet;
         let waits = dulled(&g.state) && g.state.pack.items.iter().any(stuck);
@@ -843,7 +861,12 @@ async fn astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         let round = far(&ring);
         let near = riders.iter().any(|r| r.dist(at) <= RING);
         let left = round.or(far(&[]).map(|c| c + 20)).unwrap_or(300) + if near { 20 } else { 0 };
-        t.mark(g, left).await?;
+        t.mark(g, if g.state.ruleset.finds_gear { 5 * left } else { left })
+            .await?;
+        // Beaten out of one body it takes the next at once: in its own, at AC 10, it lives three turns.
+        if g.state.hero.form.is_none() && at != altar && change_again(g).await? {
+            continue;
+        }
         if regain(g, t.idle).await? {
             continue;
         }
@@ -892,6 +915,16 @@ async fn astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         }
         advance(g, altar, way, t.idle).await?;
     }
+}
+
+/// Takes a new body for the Astral Plane, for a hero that finds its gear and has one left. Says whether it did.
+async fn change_again(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let may = s.ruleset.finds_gear && s.chooses() && s.shifter().is_some();
+    if !may || s.hero.is(Conditions::STUNNED) || s.view.engulfed || s.view.prompt.is_some() {
+        return Ok(false);
+    }
+    shape::turn(g, Form::Lich).await
 }
 
 /// The keys of a death ray at Pestilence or Famine, through whoever stands before them. They take 40 HP a turn from whom they reach,

@@ -1,0 +1,458 @@
+//! How it gets away from a fight it is losing: up the stairs, where only what stands beside it follows, or behind a name in the
+//! dust.
+
+use super::loot::plays;
+use crate::data::{Class, Kind, Slot, Species};
+use crate::geom::{Branch, Dir, Place, Square};
+use crate::guard::prayer_heard;
+use crate::map::route::route;
+use crate::map::{Level, Terrain};
+use crate::moves::beside;
+use crate::play::{Game, Halt};
+use crate::proto::Request;
+use crate::proto::reply::Monster;
+use crate::state::{Form, Item, State};
+use crate::text::{Conditions, Hunger};
+
+/// How far the stairs may be.
+const FAR: usize = 14;
+
+impl State {
+    /// The stairs up, if it is safe up there: those to Medusa's level end before her.
+    pub fn refuge(&self) -> Option<Square> {
+        let place = self.hero.place;
+        let above = Place::new(place.branch, place.level.saturating_sub(1));
+        let hers = self.dungeon.level(above).is_some_and(|l| l.isles());
+        // Those out of the Valley end before the Castle's moat, with all of the Castle to cross again.
+        let gate = place == Place::new(Branch::Gehennom, 1);
+        self.level().and_then(|l| l.up()).filter(|_| !hers && !gate)
+    }
+
+    /// Whether all that it wants next lies further down: out of Vlad's Tower with what he had, and on to the vibrating square.
+    pub fn bound_down(&self) -> bool {
+        let relics = self.pack.relics();
+        let there = matches!(self.hero.place.branch, Branch::Vlad | Branch::Gehennom);
+        there && relics.candelabrum && !relics.amulet && !self.invoked()
+    }
+
+    /// Who stands about the hero, for the log.
+    pub fn about(&self) -> String {
+        let name = |s: Option<Species>| s.map_or("?", |s| s.info().names[0]);
+        self.foes_in(5)
+            .map(|m| format!("{} {}", name(m.species), m.at.dist(self.hero.at)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// What stands about the hero takes in a few turns of the HP it has, in hundredths.
+    pub fn risk(&self) -> i64 {
+        let hits: i64 = self
+            .foes_in(2)
+            .map(|m| m.species.map_or(20, |s| i64::from(s.info().hit)))
+            .sum();
+        (200 * hits / i64::from(self.hero.hp.max(1))).min(400)
+    }
+
+    /// Whether something strikes it that it does not see. A search shows where that stands. A fall to a level hurts too.
+    pub fn beset(&self) -> bool {
+        let struck = |t| self.hero.turn <= t + 2 && t > self.shown.arrived;
+        self.hero.struck.is_some_and(struck) && !self.pressed(2)
+    }
+
+    /// Whether one is near whose touch and hiss turn to stone.
+    pub fn petrifies(&self, r: u8) -> bool {
+        self.foes_in(r).any(|m| m.stones())
+    }
+
+    fn loses(&self) -> bool {
+        // One that takes a fifth of its HP a turn is left while there is HP to get away with.
+        // A worm turns to stone at its first bite of a cockatrice: one stood beside one, by the ladder, for four minutes.
+        let stones = self.hero.form == Some(Form::Worm) && self.foes_in(1).any(Monster::stones);
+        (self.hero.below(45) || self.risk() >= 40 || stones) && self.pressed(2) && !self.view.engulfed
+    }
+
+    /// Whether it stands on that name, and nobody beside it strikes all the same.
+    pub fn warded(&self) -> bool {
+        self.here("Elbereth") && !self.view.engulfed && !self.foes_in(1).any(Monster::defies_elbereth)
+    }
+
+    /// Whether what is near keeps off that name (`monmove.c` `onscary`).
+    pub fn heeds(&self) -> bool {
+        let bold = |s: Species| s.info().class == "HUMAN" || s.info().names[0] == "minotaur";
+        let mut near = self.foes_in(3);
+        near.all(|m| !m.species.is_some_and(bold)) && self.bare(self.hero.at) && self.pack.free_hand()
+    }
+}
+
+/// Whether a vault's guard asks who it is: the one name he takes sends him off again (`vault.c`).
+pub fn guarded(s: &State) -> bool {
+    s.view.prompt.as_deref().is_some_and(|p| p.contains("who are you"))
+}
+
+impl Level {
+    /// Whether it is Medusa's: water all round.
+    pub fn isles(&self) -> bool {
+        self.place.branch == Branch::Doom
+            && self.place.level >= 21
+            && self.special != "castle"
+            && (self.special == "medusa" || self.squares(Terrain::Water).count() > 90)
+    }
+}
+
+/// Gets away, if it has to and can, by the stairs up first if it `rises`. Says whether it did something.
+pub async fn away(g: &mut Game, rises: bool) -> Result<bool, Halt> {
+    if !g.state.loses() {
+        return Ok(false);
+    }
+    // Back up to his throne leads nowhere: heroes with the candles went from one ladder to the other till they died.
+    let done = g.state.in_branch(Branch::Vlad) && g.state.bound_down() && g.state.candled();
+    if rises && !done && up(g).await? || down(g).await? || !done && up(g).await? {
+        return Ok(true);
+    }
+    // One that is whole gains nothing behind a name. It wrote on beside a foe asleep, turn after turn.
+    if !g.state.heeds() || !g.state.hero.below(80) {
+        return Ok(false);
+    }
+    write(g).await?;
+    for _ in 0..10 {
+        let hp = g.state.hero.hp;
+        if !g.state.hero.below(80) || g.state.hero.hunger >= Hunger::Weak {
+            break;
+        }
+        g.play(Request::Rest { count: 10, near: None }).await?;
+        if g.state.hero.hp < hp - 5 {
+            break;
+        }
+    }
+    Ok(true)
+}
+
+/// Goes up the stairs, where only what stands beside it follows. Says whether it did.
+pub async fn up(g: &mut Game) -> Result<bool, Halt> {
+    let from = g.state.hero.place;
+    // Out of a besieged Quest the portal is the way, and nobody follows through that but who stands beside it.
+    if from == Place::new(Branch::Quest, 1) {
+        let Some(portal) = g.state.portal_here() else {
+            return Ok(false);
+        };
+        dash(g, portal).await?;
+        return Ok(g.state.hero.place != from);
+    }
+    let Some(up) = g.state.refuge().filter(|_| from.level > 1) else {
+        return Ok(false);
+    };
+    if !dash(g, up).await? {
+        return Ok(false);
+    }
+    g.keys("<").await?;
+    Ok(g.state.hero.place != from)
+}
+
+/// Goes down in Vlad's Tower with what he had, and further on in Gehennom, where only what stands beside it follows. No stairs lead up
+/// from his throne: heroes with all seven candles stood on the ladder there and fought a dragon till they died. Says whether it did.
+pub async fn down(g: &mut Game) -> Result<bool, Halt> {
+    let (s, from) = (&g.state, g.state.hero.place);
+    let last = s.dungeon.vibrating() == Some(from);
+    let way = s
+        .level()
+        .and_then(|l| l.way(false).map(|w| w.at).or_else(|| l.way_into(Branch::Gehennom)));
+    let Some(way) = way.filter(|_| s.bound_down() && !last) else {
+        return Ok(false);
+    };
+    if !dash(g, way).await? {
+        return Ok(false);
+    }
+    g.keys(">").await?;
+    Ok(g.state.hero.place != from)
+}
+
+/// Goes straight to a square, past what stands beside it, and cuts down what stands in the way.
+pub async fn dash(g: &mut Game, to: Square) -> Result<bool, Halt> {
+    let from = g.state.hero.place;
+    for _ in 0..FAR {
+        let s = &g.state;
+        if s.hero.at == to {
+            return Ok(true);
+        }
+        let Some(path) = s.level().and_then(|l| route(l, s.hero.at, to, &s.way(&s.boulders()))) else {
+            return Ok(false);
+        };
+        let open = |q: &Square| {
+            let shut = matches!(s.level().map(|l| l.terrain(*q)), Some(Terrain::Door(_)));
+            s.monster_at(*q).is_none() && !shut
+        };
+        if path.len() > FAR || s.spared().contains(&path[0].1) {
+            return Ok(false);
+        }
+        let first = path[0].0;
+        let request = if s.monster_at(path[0].1).is_some() {
+            let hp = 0;
+            Request::Fight {
+                direction: first,
+                count: 2,
+                hp,
+            }
+        } else if !open(&path[0].1) {
+            Request::keys(first.key())
+        } else {
+            let keys = path.iter().take_while(|(_, q)| open(q)).map(|(d, _)| *d).collect();
+            Request::Steps { keys, near: None }
+        };
+        g.play(request).await?;
+        if g.state.hero.place != from {
+            return Ok(false);
+        }
+    }
+    Ok(false)
+}
+
+/// Writes the name in the dust underfoot.
+pub async fn write(g: &mut Game) -> Result<(), Halt> {
+    g.keys("E-").await?;
+    for _ in 0..5 {
+        let Some(asked) = g.state.view.prompt.clone() else {
+            break;
+        };
+        let keys = match () {
+            _ if asked.contains("add to the current") => "n",
+            _ if asked.contains("want to write") || asked.contains("want to engrave") => r"Elbereth\r",
+            _ if asked.contains('?') => r"\e",
+            _ => " ",
+        };
+        g.keys(keys).await?;
+    }
+    Ok(())
+}
+
+/// Rests behind that name till it has `part` hundredths of its HP, with no blow, which would wipe it out. Says whether it did.
+pub async fn shelter(g: &mut Game, part: i32) -> Result<bool, Halt> {
+    let (turn, mut written, hp) = (g.state.hero.turn, 0, g.state.hero.hp);
+    for _ in 0..80 {
+        if !g.state.hero.below(part) || g.state.hero.hunger >= Hunger::Weak {
+            break;
+        }
+        // Somebody strikes it all the same.
+        if g.state.hero.hp < hp - 15 {
+            break;
+        }
+        if !g.state.warded() {
+            if written >= 5 || !ward(g).await? {
+                break;
+            }
+            written += 1;
+            continue;
+        }
+        match g.play(Request::Rest { count: 20, near: None }).await {
+            // Near is not beside: a minotaur over the moat is no reason to stay hurt.
+            Err(Halt::Refused(_)) => match g.keys("ssss").await {
+                Err(Halt::Refused(_)) => break,
+                waited => waited?,
+            },
+            rested => rested?,
+        }
+    }
+    Ok(g.state.hero.turn > turn)
+}
+
+/// Writes it where it stands, unless it reads it there or somebody near does not heed it. Says whether it did.
+pub async fn ward(g: &mut Game) -> Result<bool, Halt> {
+    if g.state.here("Elbereth") || !g.state.heeds() {
+        return Ok(false);
+    }
+    write(g).await?;
+    Ok(true)
+}
+
+/// Blows an instrument at who comes, with no tune in mind. What a horn sends to flight for tens of turns is all within some eleven
+/// squares, soldiers and minotaurs too (`music.c`). The hero does not know which horn, flute or harp it holds. A bugle only `wakes` soldiers. For copies alone.
+pub async fn blow(c: &mut Game, wakes: bool) -> Result<bool, Halt> {
+    let s = &c.state;
+    let plain = [Kind::BUGLE, Kind::WOODEN_FLUTE, Kind::WOODEN_HARP];
+    let bugle = |i: &Item| i.name.contains("bugle");
+    let loud = |i: &Item| plays(i) && (wakes && bugle(i) || !plain.contains(&i.kind) && !bugle(i));
+    let near = s.foes_in(7).min_by_key(|m| m.at.dist(s.hero.at));
+    let dir = near.and_then(|m| s.hero.at.toward(m.at)).unwrap_or(Dir::J);
+    let Some(l) = s.pack.find(loud).and_then(|i| i.letter).filter(|_| !s.view.engulfed) else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    match c.keys(format!("a{l}")).await {
+        Err(Halt::Refused(_)) => return Ok(false),
+        taken => taken?,
+    }
+    for _ in 0..3 {
+        let Some(asked) = c.state.view.prompt.clone() else {
+            break;
+        };
+        let keys = match () {
+            _ if asked.contains("Improvise") => "y".to_owned(),
+            _ if asked.contains("direction") => dir.key().to_string(),
+            _ => r"\e".to_owned(),
+        };
+        c.keys(keys).await?;
+    }
+    Ok(c.state.hero.turn > turn)
+}
+
+/// Blows a horn where a crowd stands about a hero that finds its gear, and none was blown for some turns. What flees strikes no blow.
+pub async fn scare(c: &mut Game, blown: &mut i64) -> Result<bool, Halt> {
+    /// One in 25 that flee stops at it each turn (`monmove.c` `m_move`), and others come.
+    const LASTS: i64 = 8;
+    let s = &c.state;
+    let hands = s.hero.form != Some(Form::Worm);
+    if !s.ruleset.finds_gear || !hands || s.hero.turn < *blown + LASTS || s.foes_in(2).count() < 2 {
+        return Ok(false);
+    }
+    *blown = s.hero.turn;
+    blow(c, false).await
+}
+
+/// Zaps a ray of sleep, or else of death or cold, the way where most that are awake stand in line: priests have nothing against sleep but
+/// their luck, and lie for some eighty turns (`zap.c` `sleep_monst`). The `nth` best way, for copies alone.
+pub async fn lull(c: &mut Game, nth: usize) -> Result<bool, Halt> {
+    const FAR: u8 = 8;
+    let s = &c.state;
+    let kinds = [Kind::WAN_SLEEP, Kind::WAN_DEATH, Kind::WAN_COLD];
+    let wand = |k: &Kind| s.pack.find(|i| i.kind == *k && i.spe != 0).and_then(|i| i.letter);
+    let Some(l) = kinds
+        .iter()
+        .find_map(wand)
+        .filter(|_| !s.view.engulfed && s.view.prompt.is_none())
+    else {
+        return Ok(false);
+    };
+    let at = s.hero.at;
+    let awake = |m: &&Monster| m.hostile() && !m.still && m.at.dist(at) <= FAR;
+    let mut ways: Vec<(usize, Dir)> = Vec::new();
+    // In the rock a ray turns back at once.
+    for m in s.view.monsters.iter().filter(awake).filter(|m| s.clear_to(m.at)) {
+        let Some(dir) = at.toward(m.at) else { continue };
+        match ways.iter_mut().find(|w| w.1 == dir) {
+            Some(w) => w.0 += 1,
+            None => ways.push((1, dir)),
+        }
+    }
+    ways.sort_by_key(|w| std::cmp::Reverse(w.0));
+    let beside = s.foes_in(1).any(|m| awake(&m));
+    let Some((_, dir)) = ways.get(nth % 2).or(ways.first()).filter(|w| w.0 > 1 || beside) else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    c.keys(format!("z{l}{}", dir.key())).await?;
+    Ok(c.state.hero.turn > turn)
+}
+
+/// Zaps a wand at who comes, the `nth` of all it may be good for: most of them it does not know till then. For copies alone.
+pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
+    let s = &c.state;
+    if s.view.engulfed || !s.pressed(4) {
+        return Ok(false);
+    }
+    let idle = [
+        Kind::WAN_DIGGING,
+        Kind::WAN_WISHING,
+        Kind::WAN_OPENING,
+        Kind::WAN_CREATE_MONSTER,
+    ];
+    // Its charges are the bodies the hero goes on in, and what it hits here comes back as a dragon as well as a newt.
+    let own = s.shifter();
+    let good = |i: &&Item| {
+        i.kind.class() == Class::Wand
+            && !idle.contains(&i.kind)
+            && i.letter != own
+            && i.spe != 0
+            && s.granter().is_none_or(|w| w.id != i.id)
+    };
+    let of = |fit: &dyn Fn(&Item) -> bool| {
+        let all = s.pack.items.iter().filter(good).filter(|i| fit(i));
+        all.filter_map(|i| i.letter).collect()
+    };
+    // Its force is kept for the Castle by one with nothing to play a tune on: a real hero stood there with an empty wand. And a stray
+    // blow of it would break the bridge that a tune lets down and shuts.
+    let plays = s.pack.find(plays).is_some();
+    let wands: Vec<char> = match (plays, s.at_castle()) {
+        (false, _) => of(&|i| i.kind != Kind::WAN_STRIKING),
+        (true, true) => of(&|i| i.kind != Kind::WAN_STRIKING && !i.kind.is_unknown()),
+        (true, false) => of(&|_| true),
+    };
+    let near = s.foes_in(4).filter_map(|m| s.hero.at.toward(m.at));
+    let line = near.max_by_key(|d| s.foes_in(7).filter(|m| s.hero.at.toward(m.at) == Some(*d)).count());
+    let (Some(l), Some(dir)) = (wands.get(nth % wands.len().max(1)).copied(), line) else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    match c.keys(format!("z{l}")).await {
+        Err(Halt::Refused(_)) => return Ok(false),
+        zapped => zapped?,
+    }
+    if c.state.view.prompt.as_deref().is_some_and(|p| p.contains("direction")) {
+        c.keys(dir.key()).await?;
+    } else if c.state.view.prompt.is_some() {
+        c.keys(r"\e").await?;
+    }
+    Ok(c.state.hero.turn > turn)
+}
+
+/// Takes its own weapon in hand again, after a dig: a pick-axe hits seldom and lightly.
+pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let held = s.pack.wielded();
+    let free = held.is_none_or(|w| !w.cursed()) && !s.hero.polymorphed && !s.view.engulfed;
+    let now = held.map_or(0, |w| s.cuts(w));
+    // Nobody strikes a cockatrice with a bare hand, and heroes with nothing in theirs stood beside one till they were stone. Anything
+    // will do.
+    if s.petrifies(3) && s.pack.armor(Slot::Gloves).is_none() {
+        let any = s
+            .pack
+            .items
+            .iter()
+            .filter(|i| !i.on() && i.letter.is_some() && !i.name.contains("unpaid"));
+        let any = any.filter(|i| matches!(i.kind.class(), Class::Weapon | Class::Tool | Class::Wand));
+        let best = any.max_by_key(|i| (s.cuts(i), i.kind.class() == Class::Weapon, i.weight()));
+        let Some(l) = best.and_then(|i| i.letter).filter(|_| free && held.is_none()) else {
+            return Ok(false);
+        };
+        g.keys(format!("w{l}")).await?;
+        return Ok(g.state.pack.wielded().is_some());
+    }
+    if s.martial() && free && now > 0 && s.pressed(6) {
+        g.keys("w-").await?;
+        return Ok(g.state.pack.wielded().is_none());
+    }
+    let own = s
+        .weapon()
+        .filter(|w| free && s.cuts(w) > now && s.pressed(6))
+        .and_then(|i| i.letter);
+    let Some(l) = own else { return Ok(false) };
+    g.keys(format!("w{l}")).await?;
+    Ok(g.state.pack.wielded().is_some_and(|w| w.letter == Some(l)))
+}
+
+/// Fights what stands beside the hero, and gets away from it when that goes badly.
+pub async fn stand(g: &mut Game) -> Result<bool, Halt> {
+    if guarded(&g.state) {
+        g.keys(r"Croesus\r").await?;
+        return Ok(true);
+    }
+    if away(g, false).await? {
+        return Ok(true);
+    }
+    // A god cures it of the beast it turns into, whose load would crush it, and of what kills it soon (`pray.c`).
+    let beast = g.state.hero.lycanthrope && !g.state.pressed(3);
+    let dying = g.state.hero.is(Conditions::DEADLY);
+    if (beast || dying) && prayer_heard(&g.state) {
+        g.keys(r"#pray\ry").await?;
+        return Ok(true);
+    }
+    arm(g).await?;
+    match crate::moves::steady(g).await {
+        Err(Halt::Stopped(why)) if beside(&g.state).is_some() => {
+            if away(g, false).await? {
+                Ok(true)
+            } else {
+                Err(why.into())
+            }
+        }
+        done => done.map(|()| false),
+    }
+}

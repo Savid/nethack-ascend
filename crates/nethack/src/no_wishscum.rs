@@ -1,0 +1,472 @@
+//! The rules of no-wishscum: a hero that finds its gear. It plays in copies and goes back to saves as in any%, but no copy tries
+//! for a wish or picks among versions of a new level ([`fishes`](crate::guard::fishes)). The game itself comes to each level first,
+//! and copies are made of it there.
+//!
+//! All that is its own stands here: its goals, how good a game stands, and what it does.
+
+pub mod brawl;
+pub mod castle;
+pub mod delve;
+pub mod flee;
+pub mod ink;
+pub mod jump;
+pub mod live;
+pub mod loot;
+pub mod past;
+pub mod quest;
+pub mod scribe;
+pub mod shape;
+pub mod shots;
+pub mod sortie;
+pub mod tower;
+pub mod trap;
+pub mod trek;
+pub mod wand;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::call::{Decision, Move, Why};
+use crate::data::{Kind, Species};
+use crate::geom::{Place, Spot, Square};
+use crate::kit::{Goal, Wish};
+use crate::play::{Game, Halt, Stop};
+use crate::proto::Request;
+use crate::proto::seen::Run;
+use crate::race::trip::Trip;
+use crate::state::{Bless, Prop, State};
+
+/// Its goals: what is its own first, and then those of the route every ruleset ends by.
+pub static GOALS: [Goal; 11] = [
+    Goal::Xl,
+    Goal::Bell,
+    Goal::Wand,
+    Goal::Castle,
+    Goal::Valley,
+    Goal::Candelabrum,
+    Goal::Book,
+    Goal::Square,
+    Goal::Invocation,
+    Goal::Amulet,
+    Goal::Ascension,
+];
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Notes {
+    /// The experience its kills have earned, by the game's own count (`exper.c`). The view shows levels alone.
+    pub earned: i64,
+    /// When it last ate of what it killed.
+    pub ate: i64,
+    /// Where a trap that changes the hero into another lies, on the level it stands on: a copy stepped on it.
+    #[serde(skip)]
+    pub changes: Option<Square>,
+    /// Such a trap that it goes to for another body.
+    #[serde(default)]
+    pub changer: Option<Spot>,
+    /// It has given up the way back to the Quest.
+    #[serde(default)]
+    pub quit: bool,
+    /// The spells it knows that strike a foe or heal, by their letters, once it has looked.
+    #[serde(default)]
+    pub spells: Vec<(char, String)>,
+    #[serde(default)]
+    pub studied: bool,
+    /// When it last lacked the energy for a spell.
+    #[serde(skip)]
+    pub drained: i64,
+    /// When its copies last asked a god for help in vain.
+    #[serde(default)]
+    pub begged: i64,
+    /// Stairs down that were none: a mimic passes for them, and nobody is told where another has stood.
+    #[serde(default)]
+    pub sham: Vec<Spot>,
+    /// The legs of the Quest in a row that brought it little nearer to where it goes.
+    #[serde(default)]
+    pub slow: u8,
+    /// When it first came to the level of the Quest's portal, and whether it has given the Quest up since.
+    #[serde(default)]
+    pub quested: Option<Duration>,
+    #[serde(default)]
+    pub quits: bool,
+    /// The chests of Vlad's that it went to, once for each time.
+    #[serde(default)]
+    pub shut: Vec<Square>,
+    /// The level it is on on its way down to the Valley, since when, and whether it tried to leap from there.
+    #[serde(default)]
+    pub falls: Option<(Place, Duration, bool)>,
+    /// The trip it is on, back from a wall it did not get past.
+    #[serde(default)]
+    pub trip: Trip,
+    /// What was done on each level, for the levels it stood on.
+    #[serde(with = "pairs")]
+    pub levels: BTreeMap<Place, Been>,
+    #[serde(default)]
+    pub bridge: castle::Bridge,
+    /// The depths it has looked over in vain, by what it looked for.
+    #[serde(default)]
+    pub vain: BTreeMap<String, Vec<i16>>,
+    /// The levels it left by a hole to come up elsewhere on them.
+    #[serde(default)]
+    pub rounds: Vec<Place>,
+    /// The chests of Vlad's floor it has been to.
+    #[serde(default)]
+    pub niches: Vec<Square>,
+    /// How many rings it held when no copy could make the one it wants of them.
+    #[serde(default)]
+    pub forged: usize,
+    /// How many tools it could spare when no copy could make an instrument of them.
+    #[serde(default)]
+    pub tuned: usize,
+    /// The levels where no officer that its copies called had a bugle.
+    #[serde(default)]
+    pub called: Vec<Place>,
+    /// The horn it has tried.
+    #[serde(default)]
+    pub blown: Option<u32>,
+    /// How often its copies zapped its blank scrolls, and its water.
+    #[serde(default)]
+    pub scribed: u8,
+    /// The level it last laid paper for charges on.
+    #[serde(default)]
+    pub laid: Option<Place>,
+    #[serde(default)]
+    pub brewed: u8,
+    #[serde(default)]
+    pub charted: u8,
+    #[serde(default)]
+    pub flown: u8,
+    /// The level that it tried to leap down Gehennom from.
+    #[serde(default)]
+    pub dived: Option<Place>,
+    /// The turn its rules last began on, and how often in a row.
+    #[serde(skip)]
+    pub still: (i64, u8),
+    /// It has filled its marker again, which takes ink once.
+    #[serde(default)]
+    pub inked: bool,
+    /// How often it stepped into water to wash its scrolls blank.
+    #[serde(default)]
+    pub soaks: u8,
+    /// The piles of old things that it tried to make arms of.
+    #[serde(default)]
+    pub piles: u8,
+    /// Those that it tried to make a wand of teleportation of.
+    #[serde(default)]
+    pub wings: u8,
+    /// The level on which a look on foot found no stairs up.
+    #[serde(default)]
+    pub walled: Option<Place>,
+    /// How far it has come with those by the stairs of the Sanctum.
+    #[serde(default)]
+    pub sorties: sortie::Sorties,
+    /// It has made itself invisible, and the unknown wands that copies found not to.
+    #[serde(default)]
+    pub veiled: bool,
+    #[serde(default)]
+    pub dull: BTreeSet<u32>,
+    /// It has zapped itself with a wand of speed monster.
+    #[serde(default)]
+    pub fast: bool,
+    /// It has zapped the wand of wishing.
+    #[serde(default)]
+    pub wished: bool,
+    /// It has charged the wand of wishing, which explodes the next time.
+    #[serde(default)]
+    pub charged: bool,
+    /// What the scroll takes that its marker had no ink left for.
+    #[serde(default)]
+    pub dry: Option<u8>,
+    /// The scrolls that no copy could write, though the ink did for them.
+    #[serde(default)]
+    pub unwritten: Vec<Kind>,
+    /// Its wand of wishing grants no more.
+    #[serde(default)]
+    pub spent: bool,
+    /// What lies about on the level it stands on, by the cell: a kind it can tell, or less the number of one that looks so.
+    #[serde(skip)]
+    pub things: BTreeMap<u16, i32>,
+    /// Where it stood last on words that no dust covers, burned or engraved: nothing it writes there gives a copy other dice.
+    #[serde(default)]
+    pub scorched: Option<(Place, Square)>,
+    /// The potions and scrolls whose use copies found to be none, by their numbers.
+    #[serde(default)]
+    pub tried: BTreeSet<u32>,
+    /// The armor that a copy put on and could not take off again, or was no better for.
+    #[serde(default)]
+    pub unfit: BTreeSet<u32>,
+    /// The scrolls of teleportation that copies read in the Valley, and that left them there.
+    #[serde(default)]
+    pub plain: BTreeSet<u32>,
+    /// It reads a cursed one now without a say in where that takes it, as copies did.
+    #[serde(default)]
+    pub dares: bool,
+    /// When it last waited in vain for one near it to come.
+    #[serde(skip)]
+    pub waited: i64,
+    /// When it last read that a shop is closed.
+    #[serde(skip)]
+    pub closed: i64,
+    /// When it last tried to clear a way that something harmless bars.
+    #[serde(skip)]
+    pub cleared: i64,
+    /// The turn it last left a fight by the stairs with nobody killed.
+    #[serde(default)]
+    pub fled: i64,
+    /// How often it did so, less those it killed since.
+    #[serde(default)]
+    pub flights: u8,
+    /// How many turns the ground about each square was searched in vain, in the game and its copies.
+    #[serde(skip)]
+    pub searched: Vec<u8>,
+    /// Where it dropped what it had no room for.
+    #[serde(skip)]
+    pub dropped: BTreeSet<u16>,
+    /// Where it has been to see whether what lies there hides stairs.
+    #[serde(skip)]
+    pub lifted: BTreeSet<u16>,
+    #[serde(skip)]
+    at: Place,
+    /// Things it could not take up, or left.
+    #[serde(skip)]
+    pub left: BTreeSet<u16>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Been {
+    /// Turns spent there.
+    pub turns: i64,
+    /// Stretches in a row that showed no new ground.
+    pub dry: u8,
+}
+
+/// A map whose keys are no strings, as JSON takes it.
+mod pairs {
+    use std::collections::BTreeMap;
+
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use super::{Been, Place};
+
+    pub fn serialize<S: Serializer>(map: &BTreeMap<Place, Been>, s: S) -> Result<S::Ok, S::Error> {
+        map.iter().collect::<Vec<_>>().serialize(s)
+    }
+
+    pub fn deserialize<'d, D: Deserializer<'d>>(d: D) -> Result<BTreeMap<Place, Been>, D::Error> {
+        Vec::deserialize(d).map(|all: Vec<(Place, Been)>| all.into_iter().collect())
+    }
+}
+
+/// The experience that level `xl` ends at (`exper.c` `newuexp`).
+pub fn ends(xl: u8) -> i64 {
+    match xl {
+        0 => 0,
+        1..10 => 10 << xl,
+        10..20 => 10_000 << (xl - 10),
+        _ => 10_000_000 * (i64::from(xl) - 19),
+    }
+}
+
+/// What a kill earns, about (`exper.c` `experience`): by the monster's own level, and not the one it had grown to.
+fn earns(s: Species) -> i64 {
+    let m = s.info();
+    let level = i64::from(m.level);
+    let drowns = matches!(m.names[0], "giant eel" | "kraken");
+    1 + level * level
+        + if m.speed > 18 {
+            5
+        } else if m.speed > 12 {
+            3
+        } else {
+            0
+        }
+        + if level > 8 { 50 } else { 0 }
+        + if drowns { 1000 } else { 0 }
+}
+
+impl Notes {
+    /// Takes in what a view shows lying about.
+    pub fn lies(&mut self, place: Place, whole: bool, bare: &[Square], top: &[Run]) {
+        if self.at != place {
+            self.lifted.clear();
+            self.dropped.clear();
+            self.changes = None;
+        }
+        if self.at != place || whole {
+            self.things.clear();
+            self.left.clear();
+            self.at = place;
+        }
+        for at in bare {
+            self.things.remove(&(at.cell() as u16));
+        }
+        for run in top {
+            for cell in run.cell..run.cell + run.length {
+                if run.what == 0 {
+                    self.things.remove(&cell);
+                    continue;
+                }
+                // Something else fell there since.
+                if self.things.insert(cell, run.what) != Some(run.what) {
+                    self.left.remove(&cell);
+                }
+            }
+        }
+    }
+
+    pub fn earns(&mut self, who: Option<Species>) {
+        self.earned += who.map_or(1, earns);
+    }
+}
+
+impl State {
+    /// Whether it has made what wishes the Castle's wand grants, whatever its level: in another body it grows on the way.
+    pub fn grown_up(&self) -> bool {
+        self.reached.contains(&Goal::Wand) && !self.grants()
+    }
+
+    /// Whether it holds a wand that may grant a wish yet.
+    pub fn grants(&self) -> bool {
+        !self.found.spent && self.granter().is_some()
+    }
+
+    /// Whether its wand of wishing is to be charged: all it had went on the scrolls for that.
+    pub fn recharges(&self) -> bool {
+        self.grants() && !self.found.charged && self.found.wished && self.charges()
+    }
+
+    /// Whether it has the seven candles of the ritual, on the Candelabrum or off it.
+    pub fn candled(&self) -> bool {
+        let loose = self.pack.sum(crate::state::Item::candle);
+        let on = self
+            .pack
+            .find(|i| i.kind == Kind::CANDELABRUM_OF_INVOCATION)
+            .map_or(0, |i| i.spe);
+        loose as i32 + i32::from(on) >= 7
+    }
+
+    /// Its experience: what its kills earned, within what its level says.
+    pub fn experience(&self) -> i64 {
+        let xl = self.hero.xl.max(1);
+        self.found.earned.clamp(ends(xl - 1), ends(xl) - 1)
+    }
+
+    /// Levels of experience in hundredths.
+    pub fn grown(&self) -> i64 {
+        let xl = self.hero.xl.max(1);
+        let (low, high) = (ends(xl - 1), ends(xl));
+        100 * i64::from(xl) + 100 * (self.experience() - low) / (high - low)
+    }
+}
+
+/// What it does next.
+pub fn next(s: &State, last: Option<&Result<(), Halt>>) -> Decision {
+    match last {
+        Some(Err(Halt::Stopped(Stop::Alone))) => {}
+        Some(Err(halt)) => return Decision::Stuck(Why::Stopped(halt.clone())),
+        _ => {}
+    }
+    // It fights in copies first, but a question or a menu hides the game from them.
+    let hidden = s.view.prompt.is_some() || s.view.status.is_none();
+    if s.pinned() || hidden && !flee::guarded(s) {
+        return Decision::Play(Move::Steady);
+    }
+    Decision::Play(Move::Forage)
+}
+
+/// Whether it holds the wand out of the Castle's chest.
+pub fn has_wand(s: &State) -> bool {
+    s.granter().is_some()
+}
+
+pub fn rank(s: &State) -> Vec<i64> {
+    if s.pack.relics().amulet {
+        return vec![s.reached.len() as i64, 10 * i64::from(60 - s.depth())];
+    }
+    let armor = i64::from((10 - s.hero.ac).clamp(0, 20));
+    vec![s.reached.len() as i64, s.grown() / 20 + s.on_way() + armor]
+}
+
+/// What it asks for if a wish is granted.
+pub fn wish(s: &State) -> Option<Wish> {
+    const ARMOR: Wish = Wish::blessed(Kind::GRAY_DRAGON_SCALE_MAIL);
+    const CANDLES: Wish = Wish::stack(7, Bless::Blessed, Kind::WAX_CANDLE);
+    const CONTROL: Wish = Wish::blessed(Kind::RIN_POLYMORPH_CONTROL);
+    const SHIFTER: Wish = Wish::blessed(Kind::WAN_POLYMORPH);
+    const DIG: Wish = Wish::blessed(Kind::WAN_DIGGING);
+    // Asked for three it is granted three half the time, asked for two it is two times in three, and else one.
+    const JUMPS: Wish = Wish::stack(3, Bless::Cursed, Kind::SCR_TELEPORTATION);
+    const MAPS: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_MAGIC_MAPPING);
+    const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
+    // One of them gives the wand of wishing its charge back, once in its life, and the others are 4 to 8 bodies each. The last wish of a
+    // wand leaves no wand to charge.
+    const CHARGES: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_CHARGING);
+    // With what to write on it writes those itself, and what shows it each level's stairs.
+    const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
+    let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
+    let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
+    Some(match () {
+        // The Amulet grants one more. On the way up copies read a map of every level, and the hero keeps the scroll. A body lasts for a few
+        // levels.
+        _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
+        // Three scrolls of charging are a dozen bodies or more, or as many ways across a level. A Valkyrie went up with one charge and three
+        // maps, and fire had burned those three levels later.
+        _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) < 5 && !s.charges() => CHARGES,
+        _ if s.invoked() && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) && !s.writes(Kind::SCR_MAGIC_MAPPING) => MAPS,
+        _ if s.invoked() => CHARGES,
+        // A zap at its old and blank scrolls makes the charges, for one wish more.
+        _ if !s.found.charged && !last && !s.charges() => match () {
+            _ if s.pile() > 2 && s.shifter().is_none() => SHIFTER,
+            _ if writes => PEN,
+            _ => CHARGES,
+        },
+        // Hurt, with something beside it, it has not the eight turns that a body and two written scrolls take: a Samurai died 25 times on
+        // the chest. The wrested wish makes up for it.
+        _ if !last && s.strands() && s.pressed(1) && s.hero.below(60) && !s.bears_up() => JUMPS,
+        // The wand alone is a body at once, for a hero with soldiers about it, and may make the ring that chooses one.
+        _ if !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
+        // The Quest's Bell is still to be had, above Medusa's level.
+        _ if s.strands() && !s.bears_up() => JUMPS,
+        _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
+        // With it and a charge, heroes brought the Bell back in 28 of 58 games, and without in 2 of 51.
+        _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
+        // It writes a map, what else takes it over the mazes, and the minotaurs' end.
+        _ if writes => PEN,
+        // Eight mazes lie before Vlad's Tower.
+        _ if !s.pack.relics().candelabrum && s.digger().is_none() && !s.pack.all().any(|i| s.digs_with(i)) => DIG,
+        // A tengu says where they take it: from Vlad to the Wizard, whom no real hero had come to through the mazes, and on to the square.
+        _ if !s.pack.relics().book && s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) < 2 => JUMPS,
+        _ if !s.pack.relics().candelabrum && s.digger().is_none() => DIG,
+        // What the deep casts at a hero kills one that does not resist it.
+        _ if !s.has(Prop::MagicResistance) => ARMOR,
+        _ if !s.candled() => CANDLES,
+        _ => LIFE,
+    })
+}
+
+/// Plays on from where the hero stands.
+pub async fn play(g: &mut Game) -> Result<(), Halt> {
+    if flee::guarded(&g.state) {
+        return g.keys(r"Croesus\r").await;
+    }
+    let went = live::on(g).await;
+    if let Err(Halt::Stopped(why)) = &went {
+        tracing::info!(%why, view = %g.state.view.text, "it stopped");
+        // Copies of the same moment die the same deaths: the game fights on by itself, and goes back to a save if it dies.
+        if matches!(why, Stop::Fight) {
+            let turn = g.state.hero.turn;
+            match brawl::bout(g, turn as usize % 64, 8).await {
+                // Asked for again on the same turn it is refused again: a Samurai stood so for a quarter of an hour of her game.
+                Err(Halt::Refused(_)) => {}
+                fought => fought?,
+            }
+            return if g.state.hero.turn > turn {
+                Ok(())
+            } else {
+                g.play(Request::search(3)).await
+            };
+        }
+    }
+    went
+}

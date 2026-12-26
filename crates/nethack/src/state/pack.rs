@@ -97,6 +97,12 @@ impl Worn {
 }
 
 impl Item {
+    /// Whether it is a candle, of wax or of tallow. One the hero never told apart is only called that.
+    pub fn candle(&self) -> bool {
+        let plain = self.kind.is_unknown() && self.name.contains("candle") && !self.name.contains("candelabrum");
+        plain || matches!(self.kind, Kind::WAX_CANDLE | Kind::TALLOW_CANDLE)
+    }
+
     /// Whether it looks like the Amulet and has not shown yet that it is of plastic. One offered on the hero's own altar did, was
     /// taken for the real one again and offered again, and that god killed every copy that came there, set after set.
     pub fn may_be_amulet(&self) -> bool {
@@ -194,7 +200,18 @@ impl Item {
     }
 
     pub fn weight(&self) -> u32 {
-        let each = u32::from(self.kind.info().weight);
+        // A gray stone whose kind is not told, as flint is not, weighs 10 where it is no loadstone.
+        let gray = self.kind.info().name == "generic gem" && self.name.contains(" stone");
+        // All of one of these classes weigh the same, or nearly.
+        let each = match self.kind.class() {
+            _ if gray => 10,
+            Class::Potion | Class::Amulet if self.kind.is_unknown() => 20,
+            Class::Spellbook if self.kind.is_unknown() => 50,
+            Class::Wand if self.kind.is_unknown() => 7,
+            Class::Scroll if self.kind.is_unknown() => 5,
+            Class::Ring if self.kind.is_unknown() => 3,
+            _ => u32::from(self.kind.info().weight),
+        };
         let held: u32 = self.contents.iter().map(Item::weight).sum();
         let held = match (self.kind, self.bless) {
             (Kind::BAG_OF_HOLDING, Bless::Blessed) => held.div_ceil(4),
@@ -228,6 +245,8 @@ impl Held {
             bless: Bless::Uncursed,
             spe: match kind {
                 Kind::WAN_WISHING => 1,
+                // A hero that counts on its last one for Vlad counts on the least there may be.
+                Kind::WAN_POLYMORPH => 4,
                 Kind::BELL_OF_OPENING => 3,
                 Kind::DRUM_OF_EARTHQUAKE => 4,
                 k if k.class() == Class::Wand => WAND,
@@ -306,6 +325,10 @@ impl Wished {
 }
 
 impl Pack {
+    /// The ring that does its work under a curse too, and is never asked for off. A Ranger whose Quest's nemesis had cursed it died with six charges
+    /// of polymorph.
+    pub const STAYS: Kind = Kind::RIN_POLYMORPH_CONTROL;
+
     /// Reads the pack that comes after `self`. A thing keeps its number, and what the hero took it for. A new one was wished
     /// for, or split off a stack. What a look stands for is in `looks`, as far as the hero has learned.
     pub fn next(
@@ -520,7 +543,7 @@ impl Pack {
     /// Under cursed gauntlets or two cursed rings none goes on until a scroll lifts it: a line that asked for one all the same was
     /// given up after 11 calls.
     pub fn ring(&self, kind: Kind) -> bool {
-        let sound = |i: &Item| i.kind == kind && !i.cursed();
+        let sound = |i: &Item| i.kind == kind && (!i.cursed() || kind == Self::STAYS);
         let grip = |is: fn(&Item) -> bool| self.items.iter().filter(|i| i.on() && i.cursed() && is(i)).count();
         let bound =
             || grip(|i| i.kind.info().slot == Some(Slot::Gloves)) > 0 || grip(|i| i.kind.class() == Class::Ring) == 2;

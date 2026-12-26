@@ -118,7 +118,8 @@ pub async fn bell(g: &mut Game) -> Result<(), Halt> {
         return Ok(());
     }
     g.state.hunts(BELL);
-    if g.state.killed(who).is_none() {
+    let changed = g.state.legs.holder(BELL).is_some_and(|h| h.dead || h.species != who);
+    if g.state.killed(who).is_none() && !(changed && g.state.ruleset.finds_gear) {
         // Hurt, he may take the stairs up. One came back beside a hero that looked for him on the level below, and cut it in two.
         let his = g.state.sighting(who).map(|s| s.at.place);
         let his = his.filter(|p| p.branch == Branch::Quest);
@@ -154,7 +155,13 @@ pub async fn bell(g: &mut Game) -> Result<(), Halt> {
         nemesis(g).await?;
     }
     let bell = BELL.info();
-    let names = [bell.name, bell.look, g.state.hero.role.info().relic];
+    // It blasts who has angered his god, and a Barbarian died of the Heart of Ahriman five times. Who walks takes the Bell alone.
+    let relic = g.state.hero.role.info().relic;
+    let names: &[&str] = if g.state.ruleset.finds_gear {
+        &[bell.name, bell.look]
+    } else {
+        &[bell.name, bell.look, relic]
+    };
     for _ in 0..12 {
         if g.state.pack.holds(BELL) {
             g.state.legs.hunt = None;
@@ -188,7 +195,7 @@ pub async fn bell(g: &mut Game) -> Result<(), Halt> {
             let Some(to) = to else { break };
             hop(g, to).await?;
         }
-        if !recover(g, BELL, &names, at.at, '(', true).await? {
+        if !recover(g, BELL, names, at.at, '(', true).await? {
             break;
         }
     }
@@ -816,7 +823,7 @@ fn leads_to(s: &State, to: fn(&State) -> Option<Square>) -> bool {
 }
 
 /// Whether the portal, which no walk steps on, is on the only way to a square.
-fn behind_portal(s: &State, to: Square) -> bool {
+pub fn behind_portal(s: &State, to: Square) -> bool {
     let leads = |l: &Level, from: Square| search_ways(s, l, from, &s.boulders()).cost(to).is_some();
     s.level().is_some_and(|l| {
         let portal = l.trap_of(TrapKind::MagicPortal);

@@ -186,6 +186,8 @@ pub enum Said {
     Scrolled(Option<Species>),
     /// It read one, and is still there.
     Stayed(Option<Species>),
+    /// It was changed into another before the hero's eyes.
+    Turned(Option<Species>, Option<Species>),
     /// A monster picked up what the words name.
     PickedUp {
         what: String,
@@ -239,8 +241,12 @@ pub enum Said {
     HardWall,
     /// The wand is empty, or the thing does nothing.
     NothingHappens,
+    /// A scroll of charging gave the wand of polymorph its charges.
+    Recharged,
     ThinAir,
     DoorLocked,
+    /// Written before the locked door of a shop.
+    ShopClosed,
     DoorOpened,
     Engulfed,
     Prayed,
@@ -256,6 +262,10 @@ pub enum Said {
     StairsGone,
     /// The hero caught lycanthropy, or was cured of it.
     Were(bool),
+    /// The candles of a cursed Candelabrum went out as they were lit.
+    Flickered,
+    /// The ritual failed for something that is cursed.
+    Amiss,
 }
 
 /// Each message is searched for these in order. The first stands.
@@ -267,6 +277,8 @@ const WORDS: &[(&str, Said)] = &[
     ("You feel in touch with the Universal Oneness", Said::CursesLifted),
     ("from the heat!", Said::Shattered),
     ("a shattering noise", Said::Shattered),
+    ("for a moment, then die", Said::Flickered),
+    ("something is amiss", Said::Amiss),
     ("runes appear scrambled", Said::Scrambled),
     ("You have no free hand", Said::HandsStuck),
     ("Book seems to be ignoring you", Said::Scrambled),
@@ -311,8 +323,10 @@ const WORDS: &[(&str, Said)] = &[
     ("glows then fades", Said::HardWall),
     ("The tree shudders but is unharmed", Said::HardWall),
     ("Nothing happens", Said::NothingHappens),
+    ("Your wand of polymorph glows", Said::Recharged),
     ("You attack thin air", Said::ThinAir),
     ("This door is locked", Said::DoorLocked),
+    ("Closed for inventory", Said::ShopClosed),
     ("The door opens", Said::DoorOpened),
     ("crashes open", Said::DoorOpened),
     ("engulfs you", Said::Engulfed),
@@ -396,6 +410,10 @@ impl Said {
         let held = held.filter(|who| *who != "you");
         if let Some(who) = s.strip_suffix(" shudders for a moment.").or(held) {
             return Some(Said::Stayed(species(who)));
+        }
+        if let Some((who, into)) = s.split_once(" turns into ") {
+            let into = into.strip_prefix("a ").or(into.strip_prefix("an ")).unwrap_or(into);
+            return Some(Said::Turned(species(who), species(into)));
         }
         if let Some((by, what)) = s.split_once(" picks up ") {
             return Some(Said::PickedUp {

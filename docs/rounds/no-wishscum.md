@@ -5,11 +5,14 @@
 
 Copies are allowed, but not for fishing for wishes: the hero has to live off what the dungeon holds. The way to win leads down past Medusa to the Castle, on through hell below it, and all the way back up.
 
+**The first hero has ascended, but not in a whole game.** Several versions played a dwarf Valkyrie on from save to save, over many hours. No version has
+won a game from its first turn to its last yet.
+
 <picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
-<img src="charts/no-wishscum-light.svg" width="100%" alt="18 of 28 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 23 of 32. Version 16: 10 of 16. Version 17: 9 of 12. Version 18: 18 of 28. Version 19: 4 of 7, so far.">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="29 of 34 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 25 of 27, so far.">
 </picture>
 
 ## The versions
@@ -34,34 +37,49 @@ Copies are allowed, but not for fishing for wishes: the hero has to live off wha
 | 16 | [9c86f67](https://github.com/Savid/nethack-ascend/commit/9c86f67) | A hero swallows its Quest's nemesis whole as a purple worm, comes out of the Quest through the walls, and is through the Castle within seconds on its way back down with the Bell. In the mazes below fewer stand still, and a line that begins again has dice of its own. | The mazes below the Valley, and for some heroes a way to the wand that led to the wrong part of the Castle. |
 | 17 | [567a7b0](https://github.com/Savid/nethack-ascend/commit/567a7b0) | A tengu says where a scroll of teleportation takes it: a hero in that body leaps past the mazes, from Vlad's Tower to the Wizard's. A copy that falls to another level plays no more, as what it saw there was written on the map of the level above. Whoever holds the Candelabrum makes no trip back. | The way from the Candelabrum to the Book. The three who had the one in time spent the rest of their game in the mazes below. |
 | 18 | [2916626](https://github.com/Savid/nethack-ascend/commit/2916626) | The ritual is tried by copies first, which tell what is cursed, and the hero lifts it. The Wizard is swallowed, and what he stole is taken up again. Candles that burn are put out on the way, and the level of the Quest's portal is read in the game's own overview. | The Wizard. All four heroes with the Candelabrum ended before him, the two that were looked at with no charge left to change into what wakes and swallows him. |
-| 19 | [d75a676](https://github.com/Savid/nethack-ascend/commit/d75a676) | Heroes write maps for the mazes of Gehennom, and copies read one on every level. With the Bell they are back in the Valley within a minute, and copies swallow the Quest's nemesis wherever they meet him. | playing now |
-| 20 | [3b12325](https://github.com/Savid/nethack-ascend/commit/3b12325) | The priests of the Sanctum are tamed: a scroll of taming, read in confusion, comes out of a pile of old scrolls and wands that one zap changes. A save on which line after line dies at once is left alone. | playing now |
-| 21 | [16dcf9b](https://github.com/Savid/nethack-ascend/commit/16dcf9b) | Heroes fly over the middle of the Quest where they can, and leave its relic lying. The Castle's tower is searched to its end, and a level drawn in letters no longer holds anyone. | playing now |
+| 19 | [d75a676](https://github.com/Savid/nethack-ascend/commit/d75a676) | Heroes write maps for the mazes of Gehennom, and copies read one on every level. With the Bell they are back in the Valley within a minute, and copies swallow the Quest's nemesis wherever they meet him. | Eight of 17 never came to the Valley. |
+| 20 | [3b12325](https://github.com/Savid/nethack-ascend/commit/3b12325) | The priests of the Sanctum are tamed: a scroll of taming, read in confusion, comes out of a pile of old scrolls and wands that one zap changes. A save on which line after line dies at once is left alone. | It had only six games, as the next version came soon. |
+| 21 | [16dcf9b](https://github.com/Savid/nethack-ascend/commit/16dcf9b) | Heroes fly over the middle of the Quest where they can, and leave its relic lying. The Castle's tower is searched to its end, and a level drawn in letters no longer holds anyone. | Of 14 heroes in the Valley 3 got the Candelabrum in time. |
+| 22 | [b9aadd7](https://github.com/Savid/nethack-ascend/commit/b9aadd7) | The hero follows the Quest's enemy upstairs, and finds the Bell where he fell: 20 of 22 came out with it, 16 before. | Ten of 30 never came to the Castle. |
+| 23 | [2f064f4](https://github.com/Savid/nethack-ascend/commit/2f064f4) | Blank and old scrolls become scrolls of charging right after the Castle, and copies read a scroll of genocide before the hero does. | Nine of 16 never came to the Valley. |
+| 24 | [d46bf20](https://github.com/Savid/nethack-ascend/commit/d46bf20) | A line that stands 20 floors down without an instrument goes back at once. Heroes pay Asmodeus what he asks. | It had only ten games, as the next version came soon. |
+| 25 | [a7f222d](https://github.com/Savid/nethack-ascend/commit/a7f222d) | Heroes keep a save on each plane they come to, and five standstills in the Quest are gone. | It had only nine games, as the next version came soon. |
+| 26 | [41da165](https://github.com/Savid/nethack-ascend/commit/41da165) | A hero in the Valley leaps straight to the levels that may have Vlad's Tower. | Of 20 heroes in the Valley 10 got the Candelabrum in time. |
+| 27 | [bfbf6ca](https://github.com/Savid/nethack-ascend/commit/bfbf6ca) | Vlad's Tower and the Wizard cost fewer charges, and heroes cross the Plane of Water by leaps from bubble to bubble. | playing now |
+| 28 | [5aaccba](https://github.com/Savid/nethack-ascend/commit/5aaccba) | A hero with the Castle's wand fights soldiers there in a lich's body, and keeps each wish it was granted. | playing now |
 
 ## How far they got
 
 How many heroes got to each place, from the first to the last.
 
-|  | Heroes | hero level 10 | hero level 14 | 20 floors down | past Medusa | at the Castle | wand of wishing | the Bell | the Valley | the Candelabrum | won |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 23 | 17 | 7 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| 2 | 11 | 7 | 4 | 2 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
-| 3 | 22 | 16 | 10 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
-| 4 | 17 | 15 | 7 | 9 | 5 | 5 | 3 | 0 | 0 | 0 | 0 |
-| 5 | 7 | 7 | 3 | 3 | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
-| 6 | 7 | 5 | 3 | 4 | 3 | 2 | 1 | 0 | 1 | 0 | 0 |
-| 7 | 22 | 22 | 10 | 19 | 6 | 6 | 1 | 1 | 1 | 0 | 0 |
-| 8 | 25 | 22 | 17 | 21 | 13 | 12 | 4 | 3 | 1 | 0 | 0 |
-| 9 | 11 | 11 | 3 | 11 | 8 | 8 | 1 | 0 | 1 | 0 | 0 |
-| 10 | 26 | 25 | 16 | 23 | 17 | 17 | 7 | 2 | 6 | 0 | 0 |
-| 11 | 27 | 25 | 14 | 24 | 24 | 24 | 13 | 3 | 9 | 1 | 0 |
-| 12 | 18 | 17 | 11 | 17 | 14 | 14 | 8 | 2 | 3 | 0 | 0 |
-| 13 | 25 | 25 | 16 | 25 | 22 | 22 | 15 | 9 | 7 | 2 | 0 |
-| 15 | 32 | 32 | 26 | 30 | 24 | 23 | 20 | 16 | 12 | 2 | 0 |
-| 16 | 16 | 16 | 12 | 15 | 10 | 10 | 7 | 4 | 3 | 0 | 0 |
-| 17 | 12 | 11 | 9 | 11 | 9 | 9 | 7 | 6 | 5 | 3 | 0 |
-| 18 | 28 | 28 | 18 | 25 | 18 | 18 | 15 | 12 | 9 | 3 | 0 |
-| 19 | 7 | 7 | 4 | 6 | 4 | 4 | 2 | 0 | 0 | 0 | 0 |
+|  | Heroes | hero level 10 | hero level 14 | 20 floors down | past Medusa | at the Castle | wand of wishing | the Bell | the Valley | the Candelabrum | the Book | the Amulet | won |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 23 | 17 | 7 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 2 | 11 | 7 | 4 | 2 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 3 | 22 | 16 | 10 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 4 | 17 | 15 | 7 | 9 | 5 | 5 | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 5 | 7 | 7 | 3 | 3 | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 6 | 7 | 5 | 3 | 4 | 3 | 2 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| 7 | 22 | 22 | 10 | 19 | 6 | 6 | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
+| 8 | 25 | 22 | 17 | 21 | 13 | 12 | 4 | 3 | 1 | 0 | 0 | 0 | 0 |
+| 9 | 11 | 11 | 3 | 11 | 8 | 8 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| 10 | 26 | 25 | 16 | 23 | 17 | 17 | 7 | 2 | 6 | 0 | 0 | 0 | 0 |
+| 11 | 27 | 25 | 14 | 24 | 24 | 24 | 13 | 3 | 9 | 1 | 0 | 0 | 0 |
+| 12 | 18 | 17 | 11 | 17 | 14 | 14 | 8 | 2 | 3 | 0 | 0 | 0 | 0 |
+| 13 | 25 | 25 | 16 | 25 | 22 | 22 | 15 | 9 | 7 | 2 | 0 | 0 | 0 |
+| 15 | 36 | 36 | 29 | 33 | 27 | 26 | 23 | 19 | 13 | 3 | 0 | 0 | 0 |
+| 16 | 17 | 17 | 13 | 16 | 11 | 11 | 8 | 5 | 4 | 0 | 0 | 0 | 0 |
+| 17 | 13 | 12 | 10 | 12 | 10 | 10 | 8 | 7 | 6 | 4 | 0 | 0 | 0 |
+| 18 | 32 | 32 | 21 | 28 | 21 | 21 | 18 | 13 | 10 | 3 | 0 | 0 | 0 |
+| 19 | 17 | 17 | 14 | 16 | 14 | 14 | 12 | 9 | 9 | 2 | 1 | 0 | 0 |
+| 20 | 6 | 6 | 6 | 6 | 5 | 5 | 4 | 4 | 4 | 0 | 0 | 0 | 0 |
+| 21 | 30 | 29 | 24 | 30 | 25 | 25 | 22 | 17 | 14 | 3 | 0 | 0 | 0 |
+| 22 | 30 | 30 | 20 | 27 | 20 | 20 | 19 | 18 | 15 | 2 | 0 | 0 | 0 |
+| 23 | 16 | 16 | 12 | 15 | 14 | 13 | 12 | 10 | 7 | 2 | 0 | 0 | 0 |
+| 24 | 10 | 10 | 10 | 10 | 10 | 10 | 9 | 9 | 8 | 3 | 0 | 0 | 0 |
+| 25 | 9 | 9 | 7 | 9 | 9 | 9 | 7 | 7 | 7 | 2 | 0 | 0 | 0 |
+| 26 | 34 | 34 | 31 | 34 | 30 | 29 | 27 | 23 | 20 | 10 | 1 | 0 | 0 |
+| 27 | 27 | 26 | 23 | 26 | 25 | 25 | 24 | 20 | 18 | 12 | 6 | 0 | 0 |
 
 ## Practice on the later parts
 
@@ -87,5 +105,8 @@ less counted as getting further, so some of their games ended sooner. The next v
 armor: the middle armor class at the furthest point went from 7 to 0, and lower is better. Hunger still ended lives in most games.
 
 In practice, from starts set up by hand, a Samurai, a Valkyrie or a Barbarian brought the Bell back in 9 of 14 tries with [5b1402b](https://github.com/Savid/nethack-ascend/commit/5b1402b), and the ten other classes in 17 of 30, with a wand of polymorph in the pack. One Valkyrie who has a horn got from the ritual to the Amulet in 4 of 8 tries with [699a4b5](https://github.com/Savid/nethack-ascend/commit/699a4b5).
+
+The Valkyrie who ascended began a random game with [5489cba](https://github.com/Savid/nethack-ascend/commit/5489cba). We looked through her saves and records, and found nothing set up by hand. That version
+brought her to the Book of the Dead. Later ones went on from her saves, again and again where she died, and on 26 December 2026 she offered the Amulet, on turn 19,936.
 
 Tried and dropped: asking for more health and better armor before each depth. Heroes only fell behind, as they grow by what they meet.

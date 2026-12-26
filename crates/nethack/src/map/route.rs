@@ -9,14 +9,26 @@ use crate::map::{Door, Level, Terrain, Trap, TrapKind};
 /// What a hero can cross, and what it keeps off.
 #[derive(Clone, Copy, Default)]
 pub struct Way<'a> {
+    /// Its pack is light enough to squeeze between two corners of rock (`hack.c` `cant_squeeze_thru`).
+    pub slim: bool,
     /// It levitates or flies: water, lava and ground traps are nothing to it.
     pub floats: bool,
     /// It walks through water, and carries nothing that water spoils.
     pub wet: bool,
     /// It digs through rock and walls that can be.
     pub digs: bool,
+    /// It walks through rock, walls and doors, and keeps to them where it can.
+    pub phases: bool,
+    /// It minds the open less, where the way through the rock is a longer one.
+    pub bold: bool,
+    /// It digs through the maze about the Castle too.
+    pub mazes: bool,
+    /// It keeps off the water's edge, where what swims there may drown it.
+    pub shy: bool,
     /// It has a wand that fells trees. No pick-axe does.
     pub fells: bool,
+    /// It has no hands, and opens no door.
+    pub handless: bool,
     /// It searches for the doors and corridors still hidden.
     pub secrets: bool,
     /// It resists magic, so a level teleporter or a polymorph trap does nothing.
@@ -31,11 +43,15 @@ pub struct Way<'a> {
 
 /// What a step costs, in plain steps. A trap costs the detour worth taking round it.
 const PLAIN: u32 = 1;
+/// A step in the open, for one that is safer in the rock, and one in the rock where what stands in the open still reaches it.
+const BARE: u32 = 9;
+const EDGE: u32 = 6;
 const SWIM: u32 = 4;
 const LOCKED: u32 = 4;
 const DIG: u32 = 6;
 const SEARCH: u32 = 12;
 const SWAP: u32 = 10;
+const SHORE: u32 = 5;
 const TRAP: u32 = 8;
 const BAD_TRAP: u32 = 40;
 
@@ -50,6 +66,8 @@ impl Way<'_> {
             TrapKind::MagicPortal | TrapKind::Hole | TrapKind::TrapDoor => None,
             TrapKind::LevelTeleport | TrapKind::Polymorph if !self.resists => None,
             TrapKind::LevelTeleport | TrapKind::Polymorph | TrapKind::VibratingSquare => Some(0),
+            // No fire burns a xorn.
+            TrapKind::Fire if self.phases => Some(0),
             TrapKind::Web | TrapKind::SqueakyBoard | TrapKind::Bear | TrapKind::Rust => Some(TRAP),
             _ => Some(BAD_TRAP),
         }
@@ -65,17 +83,38 @@ impl Way<'_> {
             return None;
         }
         let step = match cell.terrain() {
+            Terrain::Unseen
+            | Terrain::Rock
+            | Terrain::Wall
+            | Terrain::SecretDoor
+            | Terrain::SecretCorridor
+            | Terrain::Door(_)
+            | Terrain::Tree
+            | Terrain::Bars
+                // Nobody stands on the map's top row.
+                if self.phases && to.y > 0 && !level.firm(to) =>
+            {
+                let open = |s| matches!(level.terrain(s), Terrain::Floor | Terrain::Door(_));
+                if !self.bold && to.around().any(|(_, s)| open(s)) {
+                    EDGE
+                } else {
+                    PLAIN
+                }
+            }
+            Terrain::Floor if !self.phases && level.balked(to) => return None,
+            Terrain::Floor if self.phases => if self.bold { 2 * PLAIN } else { BARE },
             Terrain::Tree if self.fells && !level.undiggable(to) => DIG,
             Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::SecretDoor | Terrain::SecretCorridor
-                if self.digs && !level.undiggable(to) =>
+                if self.digs && (!level.undiggable(to) || self.mazes && level.castle_maze(to)) =>
             {
                 DIG
             }
             Terrain::SecretDoor | Terrain::SecretCorridor if self.secrets => SEARCH,
             Terrain::Water | Terrain::Raised | Terrain::Lava if self.floats => PLAIN,
             Terrain::Water | Terrain::Raised if self.wet => SWIM,
+            Terrain::Door(Door::Closed | Door::Locked) if self.handless => return None,
             // Its keeper is paid for a shop's door, or kills for it.
-            Terrain::Door(Door::Locked) if to.around().any(|(_, s)| level.shop(s)) => return None,
+            Terrain::Door(Door::Locked) if level.guarded(to) || to.around().any(|(_, s)| level.shop(s)) => return None,
             Terrain::Door(Door::Locked) => LOCKED,
             Terrain::Door(_) | Terrain::Floor | Terrain::Stairs | Terrain::Fountain | Terrain::Throne => PLAIN,
             // A hero that slipped on it into a pool had all its scrolls washed blank.
@@ -83,6 +122,13 @@ impl Way<'_> {
             Terrain::Sink | Terrain::Altar | Terrain::Grave | Terrain::Ice | Terrain::Air | Terrain::Cloud => PLAIN,
             _ => return None,
         };
+        let step = step
+            // What lives in it bites a xorn too, and an eel drowns it: the Castle's took four of one Valkyrie's bodies.
+            + if self.shy && !self.floats && shore() {
+                SHORE
+            } else {
+                0
+            };
         Some(step + trap.map_or(Some(0), |t| self.trap(t))?)
     }
 }
@@ -159,7 +205,7 @@ impl Reach {
                     Some(step) => step,
                 };
                 let next = cost + step;
-                let barred = || doorway || entry.doorway || tight(level, at, dir);
+                let barred = || !way.phases && (doorway || entry.doorway || !way.slim && tight(level, at, dir));
                 if next < r.cost[to.cell()] && !(dir.diagonal() && barred() || way.refused.contains(&(at, dir))) {
                     r.cost[to.cell()] = next;
                     r.by[to.cell()] = Some(dir);

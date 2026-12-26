@@ -15,6 +15,7 @@ use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot};
 use crate::geom::Branch;
 use crate::legs::stock::{Buy, Source};
+use crate::no_wishscum;
 use crate::state::{Alignment, Artifact, Bless, Deed, Item, Prop, State};
 use crate::text::{Conditions, Hunger};
 
@@ -39,6 +40,8 @@ pub enum Goal {
     Invocation,
     Amulet,
     Ascension,
+    /// The wand of wishing from the Castle, which only a hero that finds its gear goes for.
+    Wand,
 }
 
 /// Where on the route a line stands, for what it wants held.
@@ -296,7 +299,7 @@ impl State {
         const CANDLES: Wish = Wish::stack(7, Bless::Blessed, K::WAX_CANDLE);
         const CHARGING: Wish = Wish::stack(2, Bless::Blessed, K::SCR_CHARGING);
         let spe = |k: Kind| self.pack.items.iter().find(|i| i.kind == k).map(|i| i.spe);
-        let candles = self.pack.count(K::WAX_CANDLE) + self.pack.count(K::TALLOW_CANDLE);
+        let candles = self.pack.sum(Item::candle);
         let left = self.reached.contains(&Goal::Gear).then_some(0);
         let on = spe(K::CANDELABRUM_OF_INVOCATION).or(left);
         let dark = on.is_some_and(|on| i32::from(on) + (candles as i32) < 7);
@@ -309,6 +312,10 @@ impl State {
     }
 
     pub fn phase(&self) -> Phase {
+        // It never shops, so it stands where it goes on with what it has.
+        if self.ruleset.finds_gear && !self.pack.relics().amulet && self.hero.place.branch != Branch::Planes {
+            return Phase::Below;
+        }
         // It grants its wish before the pack that holds it is told of. By the player's view 30 lines in 30 wished from the list of the
         // way down, and came to Water with nothing to breathe it by.
         let robbed = || self.robbed.iter().any(|i| i.kind == K::AMULET_OF_YENDOR);
@@ -586,24 +593,31 @@ impl State {
             (Goal::Invocation, self.invoked()),
             (Goal::Amulet, r.amulet),
             (Goal::Ascension, self.hero.did(Deed::Ascended)),
+            (Goal::Wand, no_wishscum::has_wand(self)),
         ];
         if r.amulet {
             self.amulet_at.get_or_insert(self.hero.turn);
         }
-        self.reached
-            .extend(now.into_iter().filter(|(_, met)| *met).map(|(g, _)| g));
+        let goals = self.ruleset.goals;
+        let met = now.into_iter().filter(|(g, met)| *met && goals.contains(g));
+        self.reached.extend(met.map(|(g, _)| g));
     }
 
     /// What the line works toward: the first goal of the route it has not reached.
     pub fn goal(&self) -> Goal {
-        Goal::ALL
-            .into_iter()
+        self.ruleset
+            .goals
+            .iter()
+            .copied()
             .find(|g| !self.reached.contains(g))
             .unwrap_or(Goal::Ascension)
     }
 
     /// What to wish for if a wish came now.
     pub fn next_wish(&self) -> Option<Wish> {
+        if self.ruleset.finds_gear {
+            return no_wishscum::wish(self);
+        }
         let first = || self.short().find(|w| !self.unlucky() || w.wish.bless == Bless::Cursed);
         self.urgent_wish().or_else(|| first().map(|w| w.wish))
     }

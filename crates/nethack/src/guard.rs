@@ -13,13 +13,13 @@ use crate::data::role::Race;
 use crate::data::{Class, Kind as K, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::kit::{AC, Phase};
-use crate::legs::stock::ASKS;
+use crate::legs::stock::asked;
 use crate::map::{Level, Terrain};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::push;
 use crate::state::foes::RAY;
-use crate::state::{Alignment, Artifact, Bless, Deed, Item, Prop, State, Worn};
+use crate::state::{Alignment, Artifact, Bless, Deed, Form, Item, Prop, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 /// Why a request is not sent. Its text says so in the log.
@@ -149,6 +149,10 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
         keys: String,
         repeat: Option<Box<Typed>>,
     }
+    // Even an Escape uses the wish up.
+    if asked(s) {
+        return true;
+    }
     let new = to != s.hero.place && s.dungeon.level(to).is_none();
     let typed = serde_json::from_str::<Typed>(request)
         .ok()
@@ -157,6 +161,8 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
     let mut walked = false;
     let asks = |what: &str| s.view.prompt.as_deref().is_some_and(|p| p.contains(what));
     let on = |what: Terrain| s.underfoot() == what;
+    // Its last wish comes 1 time in 121, and is the game's own to wrest.
+    let grants = |l: char| s.granter().is_some_and(|w| w.letter == Some(l));
     let gambles = |c: Command| match c {
         Command::Step { .. } => {
             walked = true;
@@ -170,10 +176,28 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
             item: Some(l),
             ..
         } => s.pack.letter(l).is_none_or(Item::smoky),
-        Command::Answer(text) => asks(ASKS) || asks("rink from the fountain") && text.starts_with('y'),
+        Command::Use {
+            verb: Verb::Zap | Verb::Apply,
+            item: Some(l),
+            ..
+        } => grants(l),
+        Command::Answer(text) => asks("rink from the fountain") && text.starts_with('y'),
         _ => false,
     };
     new || all.flat_map(|t| commands(s, &t.keys)).any(gambles)
+}
+
+/// Whether a step that ended the game had taken the hero off its level first, where nothing it showed says so. To drop a copy for that
+/// is to know what waits below.
+pub fn left_first(before: &State, request: &str, after: &State) -> bool {
+    const FALLS: [&str; 4] = ["fall through", "through the floor", "trap door", "through the ceiling"];
+    let told = after.view.messages.iter().any(|m| FALLS.iter().any(|f| m.contains(f)));
+    let keys = serde_json::from_str::<serde_json::Value>(request).ok();
+    let keys = keys.as_ref().and_then(|r| r["keys"].as_str()).unwrap_or_default();
+    told || before.underfoot() == Terrain::Stairs
+        && commands(before, keys)
+            .iter()
+            .any(|c| matches!(c, Command::Up | Command::Down))
 }
 
 /// Why the rules' own ideas are not let stand still. A leg may: it waits a turn or two for other dice, and judges the wait in copies.
@@ -277,7 +301,11 @@ fn climbs(s: &State) -> Option<Refusal> {
     match branch {
         Branch::Doom if level == 1 && !amulet => Some(Refusal::LeavesTheDungeon),
         // Hurt, the hero may rest above.
-        Branch::Gehennom if lowest() == Some(level) && !amulet && !s.hero.below(50) => Some(Refusal::UpWithoutAmulet),
+        Branch::Gehennom if lowest() == Some(level) && !amulet && !s.hero.below(50) && !s.sallies() => {
+            Some(Refusal::UpWithoutAmulet)
+        }
+        // From above the Valley one in found gear is sent back to a save: a Rogue fled up there 14 times in 5 minutes.
+        Branch::Gehennom if level == 1 && s.ruleset.finds_gear && !amulet => Some(Refusal::UpWithoutAmulet),
         // The force acts above the four lowest levels (`do.c`).
         Branch::Gehennom if lowest().is_some_and(|l| level + 3 < l) && amulet => Some(Refusal::ForceAbove),
         _ => None,
@@ -288,7 +316,12 @@ fn climbs(s: &State) -> Option<Refusal> {
 /// not with all three relics in Gehennom: two lines that went on down so at a third of their HP were lost.
 pub fn hurt_down(s: &State) -> bool {
     let relics = s.pack.relics().invoke() && s.in_gehennom() && !s.invoked();
-    s.hero.below(50) && (relics || !s.pressed(3))
+    // At Medusa's one that finds its gear has no rest to come: what flies, spits and swims there wore it down between two digs.
+    let isle = s.level().is_some_and(|l| l.isles());
+    // Nor has it in Gehennom while something strikes it that it may not see: a Knight stood there with a wand to dig with.
+    let struck = s.in_gehennom() && s.hero.struck.is_some_and(|t| s.hero.turn <= t + 20);
+    let restless = s.ruleset.finds_gear && (isle || struck);
+    s.hero.below(50) && (relics || !s.pressed(3) && !restless)
 }
 
 /// A way down to `into`, whatever makes it.
@@ -415,9 +448,15 @@ fn reads(s: &State, i: &Item) -> Option<Refusal> {
             jumps.then_some(Refusal::UncursesJumps)
         }
         K::SCR_TELEPORTATION if i.cursed() => {
-            let steered = s.has(Prop::TeleportControl) && !s.hero.is(Conditions::ASTRAY);
-            // Anywhere else may be better than here.
-            (!steered && !s.hurt()).then_some(Refusal::JumpsUncontrolled)
+            // A tengu says where it goes.
+            let steers = s.has(Prop::TeleportControl) || s.hero.form == Some(Form::Tengu);
+            let steered = steers && !s.hero.is(Conditions::ASTRAY);
+            // Anywhere else may be better than here, as past the hard floor of the Quest's third level, but not out of Gehennom: a Ranger with
+            // the Bell threw herself out of the Valley 9 times.
+            let quest = s.in_branch(Branch::Quest) && s.hero.place.level > 1;
+            let better = s.hurt() && !(s.ruleset.finds_gear && s.in_gehennom())
+                || s.ruleset.finds_gear && (s.strands() || quest || s.found.dares);
+            (!steered && !better).then_some(Refusal::JumpsUncontrolled)
         }
         K::SPE_BOOK_OF_THE_DEAD if !vibrates(s) => Some(Refusal::RelicEarly(i.name.clone())),
         _ => None,
@@ -438,7 +477,15 @@ fn zaps(s: &State, i: &Item, aim: Option<Aim>) -> Option<Refusal> {
     let down = matches!(aim, Some(Aim::Down));
     match (i.kind, aim) {
         (K::WAN_WISHING, _) => None,
+        // The Castle's bridge is worth the turns it takes to wrest one more from these, and so is the way out of a maze's closed part.
+        (K::WAN_STRIKING | K::WAN_OPENING | K::WAN_POLYMORPH | K::WAN_TELEPORTATION, _)
+            if i.spe == 0 && s.ruleset.finds_gear =>
+        {
+            None
+        }
         (kind, _) if i.spe <= 0 && kind != K::WAN_DIGGING => Some(Refusal::EmptyWand(i.name.clone())),
+        // The ray goes on past each to whoever has the Amulet.
+        (K::WAN_DEATH, Some(Aim::At(d))) if s.ruleset.finds_gear && beyond(s, d) => None,
         (K::WAN_DEATH, Some(Aim::At(d))) if foe(d).is_some_and(Monster::death_proof) => Some(Refusal::DeathProof(d)),
         (K::WAN_DEATH, Some(aim)) if last(K::WAN_DEATH, 3) && !s.pack.relics().amulet => {
             // Whoever has the Amulet too: with a red dragon as its thief every copy ended at this, for 300 s.
@@ -474,6 +521,12 @@ fn zaps(s: &State, i: &Item, aim: Option<Aim>) -> Option<Refusal> {
     }
 }
 
+/// Whether whoever has the Amulet stands that way, within reach of a ray.
+fn beyond(s: &State, d: Dir) -> bool {
+    let at = s.hero.at;
+    push::holder(s).is_some_and(|m| at.toward(m.at) == Some(d) && at.dist(m.at) <= RAY && !m.death_proof())
+}
+
 /// A ray, a missile or a thrown thing goes on to a friend past the foe it was meant for.
 fn shot_at(s: &State, d: Dir) -> Option<Refusal> {
     let at = s.hero.at;
@@ -502,7 +555,7 @@ fn digs_down(s: &State) -> Option<Refusal> {
 fn applies(s: &State, i: &Item, aim: Option<Aim>) -> Option<Refusal> {
     match i.kind {
         k if k.class() == Class::Wand => Some(Refusal::BreaksWand(i.name.clone())),
-        k if k.digs() && aim == Some(Aim::Down) => digs_down(s),
+        k if k.picks() && aim == Some(Aim::Down) => digs_down(s),
         // Each burns down, or loses a charge, before the square.
         K::BELL_OF_OPENING | K::CANDELABRUM_OF_INVOCATION if !vibrates(s) && !i.lit => {
             Some(Refusal::RelicEarly(i.name.clone()))
@@ -528,13 +581,13 @@ fn takes_off(s: &State, i: &Item) -> Option<Refusal> {
             && !s.at_special("water")
             && matches!(
                 over,
-                Terrain::Water | Terrain::Lava | Terrain::WaterWall | Terrain::Raised | Terrain::Air
+                Terrain::Water | Terrain::Lava | Terrain::LavaWall | Terrain::WaterWall | Terrain::Raised | Terrain::Air
             ) =>
         {
             Some(Refusal::LiftOff(over))
         }
         _ if lifts && !others && s.pack.relics().amulet && !s.in_branch(Branch::Planes) => Some(Refusal::FloatKept),
-        k if k.info().slot == Some(Slot::Suit) && below => Some(Refusal::SuitOff),
+        k if k.info().slot == Some(Slot::Suit) && below && !s.ruleset.finds_gear => Some(Refusal::SuitOff),
         // The Planes are crossed in conflict, whose ring takes its hand.
         K::RIN_FREE_ACTION if below && s.pressed(8) && !s.in_branch(Branch::Planes) => Some(Refusal::FreeActionOff),
         K::AMULET_OF_LIFE_SAVING if s.hero.below(50) && s.pressed(3) => Some(Refusal::LastLifeSavingOff),
@@ -577,7 +630,9 @@ fn parts_with(s: &State, i: &Item, verb: Verb, aim: Option<Aim>) -> Option<Refus
     let bagged =
         i.kind == K::BAG_OF_HOLDING && s.hero.load >= Load::Overtaxed || push::spoils(i) && s.pack.bag().is_none();
     let shed = shed || verb == Verb::Drop && bagged;
-    if (kept(s, i) || i.smoky()) && !shed && !i.worn.has(Worn::QUIVERED) {
+    // A keeper in his door lets out nobody who has what is his.
+    let owed = verb == Verb::Drop && i.name.contains("(unpaid, ");
+    if (kept(s, i) || i.smoky()) && !shed && !owed && !i.worn.has(Worn::QUIVERED) {
         return Some(Refusal::Keeps(i.name.clone()));
     }
     match aim {
@@ -687,7 +742,7 @@ impl fmt::Display for Refusal {
             SitsAtVlads => f.write_str("the throne here is on Vlad's square"),
             DownHurt => f.write_str("going down under half HP: rest or drink first"),
             DownWithAmulet => f.write_str("with the Amulet the way out is up"),
-            UpWithoutAmulet => f.write_str("the Amulet is on this level, and the Wizard waits above"),
+            UpWithoutAmulet => f.write_str("the hero goes up from here with the Amulet alone"),
             ForceAbove => f.write_str("a mysterious force may throw you back down from here"),
             FloatKept => f.write_str("with the Amulet it carries you over water and traps to the stairs up"),
             Unstocked { short } => write!(f, "this deep the line still lacks {short}"),

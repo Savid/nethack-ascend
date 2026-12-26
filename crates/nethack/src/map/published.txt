@@ -371,6 +371,12 @@ down 11 5
 locked 10 5
 locked 8 7
 locked 10 7
+niche 3 1
+niche 7 1
+niche 11 1
+niche 3 9
+niche 7 9
+niche 11 9
 
 = tower2 17 5
 / 48 20
@@ -1220,6 +1226,10 @@ leader 20 10
 :    ----------------------------------------  ......       ----------   ----
 spiked-pit 37 7
 boss 38 10
+up? 8 10
+up? 2 2
+up? 2 15
+up? 7 15
 
 = Rog-loca 3 0
 / 81 20

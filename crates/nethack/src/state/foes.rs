@@ -40,6 +40,11 @@ impl Monster {
         self.class() == "NYMPH" || self.is(&[Species::LEPRECHAUN]) || self.name.contains("monkey")
     }
 
+    /// Whether it lives in the water, and drowns who stands beside that.
+    pub fn swims(&self) -> bool {
+        self.class() == "EEL"
+    }
+
     pub fn rider(&self) -> bool {
         self.is(&[Species::DEATH, Species::PESTILENCE, Species::FAMINE])
     }
@@ -47,6 +52,24 @@ impl Monster {
     /// Whether its touch turns a bare hand to stone.
     pub fn stones(&self) -> bool {
         self.is(&[Species::COCKATRICE, Species::CHICKATRICE])
+    }
+
+    /// Whether it would turn to stone at the touch of a cockatrice (`monsters.h` `MR_STONE`; a golem only turns into another).
+    pub fn petrifies(&self) -> bool {
+        const PROOF: [&str; 10] = [
+            "GOLEM",
+            "GHOST",
+            "VORTEX",
+            "ELEMENTAL",
+            "XORN",
+            "PUDDING",
+            "JELLY",
+            "BLOB",
+            "COCKATRICE",
+            "LIGHT",
+        ];
+        let named = ["skeleton", "gargoyle", "black naga", "yellow dragon", "Juiblex"];
+        self.species.is_some() && !PROOF.contains(&self.class()) && !named.iter().any(|n| self.name.contains(n))
     }
 
     /// Whether a written Elbereth does not hold it off.
@@ -76,7 +99,9 @@ impl State {
     /// The monsters in view that may harm the hero, nearest first.
     pub fn foes(&self) -> impl Iterator<Item = &Monster> {
         // A mark of something unseen stays where it was: it is a foe only while it may still be beside the hero.
-        let gone = |m: &Monster| m.glyph == 'I' && m.at.dist(self.hero.at) > 1;
+        // A Priest fought such a mark in 23 sets of copies while nothing hurt it.
+        let harmless = self.ruleset.finds_gear && self.hero.struck.is_none_or(|t| self.hero.turn > t + 4);
+        let gone = move |m: &Monster| m.glyph == 'I' && (harmless || m.at.dist(self.hero.at) > 1);
         self.view.monsters.iter().filter(move |m| m.harms() && !gone(m))
     }
 
@@ -148,7 +173,7 @@ impl State {
     }
 
     /// Whether a blow at it costs Luck, alignment or a friend: a pet, a peaceful one, or a unicorn of the hero's own
-    /// kind. Or the hero's life: a green slime, with no fire at hand.
+    /// kind. Or the hero's life: a green slime, with no fire at hand, and what drowns whoever stands by its water for the blow.
     pub fn spare(&self, m: &Monster) -> bool {
         // A hallucinating hero cannot tell the peaceful ones. What strikes it is not one of them.
         let struck = self.hero.struck.is_some_and(|t| self.hero.turn <= t + 3);
@@ -158,7 +183,25 @@ impl State {
         unsure
             || !m.hostile()
             || self.own_unicorn(m)
+            || self.ruleset.finds_gear && m.swims() && !self.hero.is(Conditions::HELD)
             || m.is(&[Species::GREEN_SLIME]) && !crate::guard::slime_cure(self)
+    }
+
+    /// Where a floating eye is, which freezes whoever strikes it and sees.
+    pub fn gazers(&self) -> Vec<Square> {
+        let sees = !self.hero.is(Conditions::BLIND) && !self.view.engulfed && self.ruleset.finds_gear;
+        let eyes = self
+            .view
+            .monsters
+            .iter()
+            .filter(|m| sees && m.is(&[Species::FLOATING_EYE]));
+        eyes.map(|m| m.at).collect()
+    }
+
+    /// Whether one is there.
+    pub fn gazes(&self, dir: Dir) -> bool {
+        let at = self.hero.at.step(dir, 1);
+        at.is_some_and(|at| self.gazers().contains(&at))
     }
 
     /// How many blows in a row it is safe to strike in a direction. The reader strikes on while the square shows the same letter:

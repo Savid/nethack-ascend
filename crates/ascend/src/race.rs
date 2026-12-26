@@ -134,7 +134,8 @@ async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
     own::hold(libc::SIG_UNBLOCK);
     let why = tokio::select! {
         by = run.over() => Error::other(match by.map_err(Error::other)?.as_str() {
-            "deadline" if note.refused().is_some() => "its time was up",
+            // Nor does another one win where the hero finds its gear: nobody has won a whole game so yet.
+            "deadline" if note.refused().is_some() || race.ruleset.finds_gear => "its time was up",
             "deadline" => "its time was up, and another try may well win",
             by => by,
         }),
