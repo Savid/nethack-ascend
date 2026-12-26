@@ -1035,12 +1035,12 @@ fn count(s: &State, wish: Wish) -> u32 {
 /// Answers the open wish: in copies first, each in other words, and then in the game as the one that brought most.
 pub async fn answer(g: &mut Game, wish: Wish) -> Result<u32, Halt> {
     let had = count(&g.state, wish);
-    // Where no copy may try the words out, one way of putting it is all.
-    let mut asks = wish.asks(false);
-    if !g.state.ruleset.wish_fishing {
-        asks.truncate(1);
-    }
-    let asks = Arc::new(asks);
+    // Where no copy may try the words out it asks for as many as it wants: for five it was granted one, five times in six.
+    let asks = Arc::new(if g.state.ruleset.wish_fishing {
+        wish.asks(false)
+    } else {
+        vec![wish.to_string()]
+    });
     let mut best = 0;
     if asks.len() > 1 {
         let words = asks.clone();

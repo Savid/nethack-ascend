@@ -527,11 +527,15 @@ pub async fn trace(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     let held = |s: &State, l: char| s.pack.letter(l).is_some();
+    let laid: String = stacks.iter().collect();
     for n in 0..SETS {
         let stacks = stacks.clone();
         let mut died = 0;
+        let mut ends: BTreeMap<String, u32> = BTreeMap::new();
         let judge = |t: &Tried<bool>| {
             died += usize::from(t.died());
+            let end = format!("{:?} {}", t.out, t.state.view.messages.last().map_or("", |m| m));
+            *ends.entry(end.chars().take(110).collect()).or_default() += 1;
             if matches!(t.out, Ok(true)) {
                 Verdict::Take
             } else {
@@ -578,7 +582,7 @@ pub async fn trace(g: &mut Game) -> Result<bool, Halt> {
         let best = set.best(judge).await;
         g.hear();
         let stairs = g.state.level().map(|l| l.stairs.len());
-        tracing::info!(n, copy = ?best.as_ref().map(|t| t.index), died, ?stairs, text = %g.state.progress().summary, "a map of its own");
+        tracing::info!(n, copy = ?best.as_ref().map(|t| t.index), died, ?stairs, ?ends, zaps, inks, laid, text = %g.state.progress().summary, "a map of its own");
         if best.is_some() {
             return Ok(true);
         }

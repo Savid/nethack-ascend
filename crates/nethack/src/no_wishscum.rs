@@ -487,7 +487,6 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked()
             && s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place)
             && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0
-            && !s.worn_wand()
             && (s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charges()) =>
         {
             RISES

@@ -165,11 +165,43 @@ pub async fn map_told(g: &mut Game) -> bool {
             return told.is_some();
         }
     }
+    let sees = !g.state.hero.is(Conditions::BLIND) && !g.state.view.engulfed;
+    if finds && sees && !g.copy && g.state.pack.all().any(scroll) && patched(g).await {
+        mapped(g);
+        return true;
+    }
     let told = finds && matches!(scribe::trace(g).await, Ok(true));
     if told {
         mapped(g);
     }
     told
+}
+
+/// Has many copies read a map that is cursed, or that a confused hero reads: each square shows in one of seven (`detect.c` `show_map_spot`), and
+/// together they saw the level. Two Cavemen went up through rock with such a scroll, and looked for the stairs of one level for minutes. Says
+/// whether enough read it.
+async fn patched(g: &mut Game) -> bool {
+    const PATCHES: usize = 40;
+    const ENOUGH: usize = 20;
+    let mut read = 0;
+    let set = g.copies(PATCHES, "a map in patches", |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            let whole = map(c).await?;
+            past::bare(c).await?;
+            Ok(whole)
+        })
+    });
+    let judge = |t: &Tried<Option<bool>>| {
+        read += usize::from(matches!(t.out, Ok(Some(_))));
+        Verdict::Never
+    };
+    set.best(judge).await;
+    g.hear();
+    let stairs = g.state.level().map(|l| l.stairs.len());
+    tracing::info!(read, ?stairs, text = %g.state.progress().summary, "a map in patches");
+    read >= ENOUGH
 }
 
 /// Takes in that all of the level is known from a map.
