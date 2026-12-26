@@ -220,6 +220,11 @@ impl Dungeon {
         });
     }
 
+    /// Puts the stairs on a square before all others of its level, where it knows of more than one that go the same way.
+    pub fn first_stairs(&mut self, place: Place, at: Square) {
+        self.look(place, |level| level.stairs.sort_by_key(|s| s.at != at));
+    }
+
     /// Forgets on which level a branch begins, but for what the stairs there themselves tell.
     pub fn unlearn(&mut self, branch: Branch) {
         for m in &mut self.met {
