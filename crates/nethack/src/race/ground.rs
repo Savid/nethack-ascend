@@ -300,6 +300,13 @@ impl<'a> Record<'a> {
         s.ruleset.finds_gear && !level(s).is_empty() && row.is_some_and(|n| *n >= STUCK)
     }
 
+    /// Whether no ritual comes of a point: its hero lacks something for it, or those that went on from it found so.
+    fn unready(&self, id: PointId, point: &Point<State>) -> bool {
+        let p = &point.state;
+        p.unready_for_ritual().is_some()
+            || p.ruleset.finds_gear && p.pack.relics().book && !p.invoked() && self.dead_end(id, point)
+    }
+
     fn worth(&self, id: PointId, point: &Point<State>, due: Relics) -> Worth {
         let p = &point.state;
         let lost = self.lost(point);
@@ -323,7 +330,13 @@ impl<'a> Record<'a> {
             } else {
                 SPENT
             };
-            let goals = rank[0] - (spent / most) as i64;
+            // Without what the ritual takes it is no further on than one that has yet to beat Vlad.
+            let come = if self.unready(id, point) {
+                p.reached.iter().filter(|g| **g < Goal::Candelabrum).count() as i64 - 1
+            } else {
+                rank[0]
+            };
+            let goals = come - (spent / most) as i64;
             // One that got nowhere on a level of its Quest begins from the one before, whole, and comes back to it sooner.
             let there = if p.in_branch(Branch::Quest) { 25 } else { 3 } * lost;
             let stock = if p.reached.contains(&Goal::Valley) && !p.invoked() && !p.pack.relics().amulet {
@@ -626,6 +639,11 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
         return None;
     }
     let record = Record::of(run);
+    if state.unready_for_ritual().is_some() {
+        let best = record.best(state, |_, _| true);
+        let better = best.is_some_and(|(id, p)| !record.unready(id, p));
+        return (!better).then(|| "no point of the run has what it lacks for the ritual".to_owned());
+    }
     if (state.bare_of_all() || record.tired(state)) && record.ready().any(|(_, p)| p.state.begins_whole()) {
         return None;
     }

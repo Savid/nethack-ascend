@@ -405,6 +405,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
     };
     // Whoever is ringed in over Air as an elemental lives on there for minutes, made whole by what stands about it, and gets nowhere.
     let ringed = || (after.course.shut >= SHUT).then(|| "it is shut in on a plane".to_owned());
+    let unready = || Some(format!("it lacks {}", after.unready_for_ritual()?));
     after
         .dying()
         .or_else(lost)
@@ -413,6 +414,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
         .or_else(stalled)
         .or_else(crowded)
         .or_else(failed)
+        .or_else(unready)
 }
 
 impl State {
