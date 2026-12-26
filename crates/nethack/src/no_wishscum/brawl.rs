@@ -16,7 +16,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::{Monster, Mood};
 use crate::state::{Form, State};
-use crate::text::Conditions;
+use crate::text::{Conditions, Hunger};
 
 /// Fights take half of all the time up to the Castle's wand. With 64 copies 49 of 78 heroes had it in a quarter of an hour and 22 the Book in twenty
 /// minutes, and with 32 of them 66 and 36, though a third more lives ended.
@@ -46,6 +46,11 @@ impl State {
             600 + if hp < 600 { 1200 } else { 0 }
         } else {
             0
+        };
+        let famished = match h.hunger {
+            Hunger::Weak => 250,
+            h if h > Hunger::Weak => 600,
+            _ => 0,
         };
         let raised = 400 * i64::from(h.xl) - 400 * i64::from(from.hero.xl);
         // What a thief takes counts as much as what it wears.
@@ -77,6 +82,7 @@ impl State {
             + if self.shut_out() { 100 } else { 0 }
             - self.wronged(from)
             - if hp < 250 { 400 } else { 0 }
+            - famished
             - if ill { 200 } else { 0 }
             - if sick { 1500 } else { 0 }
             - if self.petrifies(1) { 300 } else { 0 }
@@ -239,6 +245,10 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
     }
     // At Medusa's a flock of ravens comes at once, and no dig is done among them.
     let isle = c.state.level().is_some_and(|l| l.isles()) || c.state.hero.place == Place::new(Branch::Quest, 1);
+    // It eats between two blows, as nobody lets it be: heroes fainted in long fights with rations in the pack.
+    if index % 3 == 1 && loot::bite(c).await? {
+        loot::bite(c).await?;
+    }
     match index % 4 {
         0 if isle && index % 8 == 4 && flee::up(c).await? => return Ok(()),
         1 if flee::away(c, index % 8 == 5).await? => return Ok(()),
