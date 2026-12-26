@@ -29,8 +29,8 @@ armor: the middle armor class at the furthest point went from 7 to 0, and lower 
 In practice, from starts set up by hand, a Samurai, a Valkyrie or a Barbarian brought the Bell back in 9 of 14 tries with 5b1402b, and the ten other \
 classes in 17 of 30, with a wand of polymorph in the pack. One Valkyrie who has a horn got from the ritual to the Amulet in 4 of 8 tries with 699a4b5.
 
-The Valkyrie who ascended began a random game with 5489cba, and nothing was set up for her by hand. That version brought her to the Book of the Dead.
-Later ones went on from her saves, again and again where she died, and on 26 December 2026 she offered the Amulet, on turn 19,936.
+The Valkyrie who ascended began a random game with 5489cba. We looked through her saves and records, and found nothing set up by hand. That version
+brought her to the Book of the Dead. Later ones went on from her saves, again and again where she died, and on 26 December 2026 she offered the Amulet, on turn 19,936.
 
 Tried and dropped: asking for more health and better armor before each depth. Heroes only fell behind, as they grow by what they meet.
 """
@@ -274,9 +274,9 @@ stopped = "Of 20 heroes in the Valley 10 got the Candelabrum in time."
 name = "bfbf6ca"
 date = 2026-12-25
 changed = """Vlad's Tower and the Wizard cost fewer charges, and heroes cross the Plane of Water by leaps from bubble to bubble."""
-stopped = "Of 17 heroes in the Valley 11 got the Candelabrum in time, and 5 the Book."
-heroes = 26
-reached = [25, 22, 25, 24, 24, 23, 19, 17, 11, 5, 0, 0]
+heroes = 27
+reached = [26, 23, 26, 25, 25, 24, 20, 18, 12, 6, 0, 0]
+playing = true
 
 [[version]]
 name = "5aaccba"
