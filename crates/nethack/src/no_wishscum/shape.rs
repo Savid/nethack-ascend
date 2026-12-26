@@ -879,6 +879,19 @@ pub async fn breathe(c: &mut Game, at: Square) -> Result<bool, Halt> {
     Ok(c.state.hero.turn > turn)
 }
 
+/// Breathes at who stands beside it, as a black dragon: nothing is left of four in five. Says whether it did.
+pub async fn scorch(c: &mut Game) -> Result<bool, Halt> {
+    let s = &c.state;
+    if s.hero.form != Some(Form::Dragon) || s.energy() < BREATH {
+        return Ok(false);
+    }
+    let near = s.foes_in(1).filter(|m| m.hostile());
+    let Some(at) = near.map(|m| m.at).next() else {
+        return Ok(false);
+    };
+    breathe(c, at).await
+}
+
 /// Changes it into `form` with what it has on.
 async fn change(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let ill = g.state.hero.is(ILL);
