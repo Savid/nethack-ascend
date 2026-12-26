@@ -280,7 +280,16 @@ impl Game {
             if !refused {
                 self.state.does(&step.request);
             }
+            let was = (self.state.hero.turn, self.state.mapped(), self.state.kills.len(), self.state.pack.items.len(), self.state.hero.hp, self.state.hero.place);
+            let most = self.state.hero.hp_max;
             self.state.read(answer);
+            let now = &self.state;
+            let dt = now.hero.turn - was.0;
+            if !self.copy && dt > 0 {
+                let ask: String = step.request.chars().take(70).collect();
+                let here = now.hero.place == was.5;
+                tracing::info!(t = now.hero.turn, dt, new = if here { now.mapped() - was.1 } else { 0 }, kills = now.kills.len() - was.2.min(now.kills.len()), got = now.pack.items.len() as i64 - was.3 as i64, hp = was.4, now = now.hero.hp, most, place = %format!("{:?}{}", was.5.branch, was.5.level), left = !here, xl = now.hero.xl, ?ask, "tick");
+            }
             let came = self.state.shows();
             played += 1;
             same += usize::from(step.expect.is_none() || step.expect == came);

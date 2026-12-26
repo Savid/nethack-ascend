@@ -217,6 +217,8 @@ pub struct Notes {
     /// What lies about on the level it stands on, by the cell: a kind it can tell, or less the number of one that looks so.
     #[serde(skip)]
     pub things: BTreeMap<u16, i32>,
+    #[serde(skip)]
+    pub saw: Vec<(Place, Vec<(i32, bool, u16)>)>,
     /// Where it stood last on words that no dust covers, burned or engraved: nothing it writes there gives a copy other dice.
     #[serde(default)]
     pub scorched: Option<(Place, Square)>,
@@ -324,6 +326,10 @@ impl Notes {
             self.changes = None;
         }
         if self.at != place || whole {
+            let was = self.things.iter().map(|(c, w)| (*w, self.left.contains(c), *c)).collect();
+            let from = self.at;
+            self.saw.retain(|x| x.0 != from);
+            self.saw.push((from, was));
             self.things.clear();
             self.left.clear();
             self.at = place;

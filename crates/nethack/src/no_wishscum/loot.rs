@@ -62,7 +62,7 @@ fn tuneful(name: &str) -> bool {
 }
 
 /// The kind a mark on the map stands for, as far as its look tells.
-fn of(what: i32) -> Option<Kind> {
+pub fn of(what: i32) -> Option<Kind> {
     const LAST: u16 = 480;
     Some(Kind(u16::try_from(what.unsigned_abs()).ok()?)).filter(|k| k.0 < LAST)
 }

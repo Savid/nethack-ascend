@@ -82,7 +82,7 @@ impl State {
     }
 
     /// Squares of the level that are known.
-    pub(super) fn mapped(&self) -> i64 {
+    pub(crate) fn mapped(&self) -> i64 {
         self.level().map_or(0, |l| l.known().count() as i64)
     }
 
@@ -661,6 +661,13 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             .filter(kept)
             .map(|i| i.name.as_str())
             .collect();
+        for (at, all) in std::mem::take(&mut g.state.found.saw) {
+            let level = g.state.dungeon.level(at);
+            let name = |w: &i32| loot::of(*w).map_or_else(|| format!("look {w}"), |k| format!("{:?} {}", k.class(), k.info().name));
+            let shop = |c: u16| level.is_some_and(|l| l.shop(Square::of_cell(c.into())));
+            let all: Vec<String> = all.iter().map(|(w, left, c)| format!("{}{}{}", name(w), if *left { "*" } else { "" }, if shop(*c) { "$" } else { "" })).collect();
+            tracing::info!(?at, left = %all.join("; "), letters = g.state.pack.items.len(), load = ?g.state.hero.load, gold = g.state.gold(), "lies behind");
+        }
         tracing::info!(?place, pack = %pack.join("; "), text = %g.state.progress().summary, "a new level");
         let (part, ready) = (g.state.part(), g.state.ready_for(g.state.part()));
         tracing::info!(?place, ?part, share = ready.share, lacks = %ready.lacks.join(", "), turn = g.state.hero.turn, "geared");
