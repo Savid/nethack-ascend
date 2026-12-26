@@ -7,6 +7,8 @@ use super::{castle, flee, loot, shape, shots};
 use crate::copies::{Tried, Verdict};
 use crate::data::Species;
 use crate::geom::{Branch, Dir, Place, Square};
+use crate::guard::Refusal;
+use crate::machine::Step;
 use crate::map::route::route;
 use crate::map::{Level, Terrain};
 use crate::moves::{climb, heal};
@@ -20,6 +22,8 @@ const COPIES: usize = 64;
 /// The turns a copy fights for.
 const TURNS: i64 = 8;
 const LONGEST: Duration = Duration::from_secs(3);
+/// What it counts to be gone from a fight that is being lost, through the floor.
+const AWAY: i64 = 400;
 
 impl State {
     /// How well it stands in a fight that began at `from`.
@@ -142,11 +146,16 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let set = g.copies(count, "a brawl", |i, c| {
         Box::pin(async move {
             c.copy = true;
-            bout(c, i, TURNS).await
+            match bout(c, i, TURNS).await {
+                Err(Halt::Refused(Refusal::Fishes)) => Ok(c.brink.take()),
+                fought => fought.map(|()| None),
+            }
         })
     });
-    let judge = |t: &Tried<()>| match &t.out {
+    let judge = |t: &Tried<Option<Step>>| match &t.out {
         Err(Halt::Over(_) | Halt::Lost(_)) => Verdict::Never,
+        // It is as it stood before it fell. Nobody follows it down, and nothing is known of where it comes to.
+        Ok(Some(_)) => Verdict::Worth(t.state.fares(&from) + t.state.risk() + AWAY),
         _ if t.died() || t.log.is_empty() => Verdict::Never,
         // One in which no time passed has all its HP, and has done nothing.
         _ if t.state.hero.turn == from.hero.turn && t.state.kills.len() == from.kills.len() => Verdict::Never,
@@ -160,7 +169,9 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let worth = best.state.fares(&from);
     let copy = best.index;
     let log = tracing::enabled!(tracing::Level::DEBUG).then(|| format!("{:?}", best.log));
-    g.replay(best.log).await?;
+    let mut steps = best.log;
+    steps.extend(best.out.ok().flatten());
+    g.replay(steps).await?;
     let turns = g.state.hero.turn - from.hero.turn;
     let killed = g.state.kills.len().saturating_sub(from.kills.len());
     if turns == 0 && killed == 0 {
@@ -202,6 +213,9 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
         3 if index % 8 == 7 && c.state.hero.below(50) && loot::try_out(c, index / 8).await? => {}
         3 if flee::zap(c, index / 4).await? => {}
         _ => {}
+    }
+    if c.copy && index % 2 == 1 {
+        flee::wrest(c, end).await?;
     }
     // Those it cannot strike where it stands, as past a door's corner.
     let mut vain: Vec<Dir> = Vec::new();

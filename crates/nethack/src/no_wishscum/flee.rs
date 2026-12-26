@@ -127,6 +127,24 @@ pub async fn away(g: &mut Game, rises: bool) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// Zaps a wand of digging at the floor of a fight that it is losing till turn `end`, an empty one, too: one zap in 121 has a charge more
+/// (`zap.c` `zappable`). Heroes came to the mazes with all their wands spent, and nothing else gets one away from a minotaur.
+pub async fn wrest(c: &mut Game, end: i64) -> Result<(), Halt> {
+    let place = c.state.hero.place;
+    let wand = |s: &State| {
+        let hands = s.hero.form.is_none_or(Form::hands) && s.view.prompt.is_none();
+        let bores = hands && s.level().is_some_and(Level::digs_down) && !s.pack.relics().amulet;
+        s.pack
+            .find(|i| i.kind == Kind::WAN_DIGGING)
+            .filter(|_| bores && s.loses() && s.hero.turn < end && s.hero.place == place)
+            .and_then(|i| i.letter)
+    };
+    while let Some(l) = wand(&c.state) {
+        c.keys(format!("z{l}>")).await?;
+    }
+    Ok(())
+}
+
 /// Goes up the stairs, where only what stands beside it follows. Says whether it did.
 pub async fn up(g: &mut Game) -> Result<bool, Halt> {
     let from = g.state.hero.place;
