@@ -697,7 +697,7 @@ impl State {
         }
     }
 
-    fn falls(&mut self, species: Species, turn: i64) {
+    pub fn falls(&mut self, species: Species, turn: i64) {
         const FRESH: i64 = 20;
         let place = self.hero.place;
         // A hero blinded by Master Kaen beat him to death beside itself, and looked for the Bell where it had last seen him, for 11,000 turns.
