@@ -42,7 +42,8 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
         g.state.found.bridge.dry = true;
         wrest(g, wand).await?;
     }
-    tracing::info!(said = ?g.state.view.messages, asked = ?g.state.view.prompt, "a zap of the wand");
+    let wish = g.state.next_wish().map(|w| w.to_string());
+    tracing::info!(?wish, said = ?g.state.view.messages, asked = ?g.state.view.prompt, "a zap of the wand");
     let had = g.state.hero.wishes;
     steady(g).await?;
     // A full pack drops what is granted. A Barbarian left the five scrolls that take him back up to the Quest on the floor so.
