@@ -70,7 +70,9 @@ one, or picks the best of many new levels. The hero has to live off what the dun
 
 Copies may help with three things, as each of them pays out only once in a game: the last wish left in the Castle's wand, Excalibur, and the first
 gift at an altar. The hero uses only the first of them so far. It never uses copies for a second gift, or for anything else that could be tried
-again and again for more.
+again and again for more, such as a new body from a ring of polymorph.
+
+Copies may also wait for a teleport on a level the hero already knows. That only moves the hero, and the turns it waits pass in the game.
 
 **No hero has won a whole game that way in one go yet.** Most get to the Castle and take its wand of wishing, and some come back
 with the Candelabrum. Give it time with `--minutes 30`, for which it takes up to 2 GB of memory.
