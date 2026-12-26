@@ -125,6 +125,12 @@ impl State {
         bound && needs && !self.charges() && !self.invoked() && self.pack.charges(Kind::WAN_POLYMORPH) == 1
     }
 
+    /// Whether it stands on the vibrating square, where the ritual takes some turns with nobody near.
+    fn on_square(&self) -> bool {
+        let square = |l: &crate::map::Level| l.trap_of(crate::map::TrapKind::VibratingSquare).map(|t| t.at);
+        self.level().and_then(square) == Some(self.hero.at)
+    }
+
     /// Whether it goes on down through Gehennom whoever stands about it, in a body with HP to spare. For each that one of them killed
     /// another came, and it stood on one level for four minutes.
     pub fn presses_on(&self) -> bool {
@@ -135,7 +141,7 @@ impl State {
             && fit
             && self.in_branch(Branch::Gehennom)
             && !self.invoked()
-            && self.dungeon.vibrating() != Some(self.hero.place)
+            && !self.on_square()
             && self.hero.hunger < Hunger::Weak
     }
 

@@ -272,6 +272,20 @@ pub async fn wash(g: &mut Game) -> Result<bool, Halt> {
     Ok(washed)
 }
 
+/// Reads the scroll that frees its relics on the vibrating square's level whoever stands about it: somebody always does there, and it takes a
+/// turn or two. An Archeologist with the scroll in hand fought beside the square for two minutes. Says whether it did.
+pub async fn unhex(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let last = s.in_gehennom() && s.dungeon.vibrating() == Some(s.hero.place) && !s.invoked();
+    let shown = s.view.prompt.is_none() && !s.view.engulfed && s.view.status.is_some();
+    let reads =
+        !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0)) && s.hero.form.is_none_or(Form::hands);
+    if g.copy || !last || !shown || !reads || !s.jinxed() || !s.frees() || s.hero.below(35) {
+        return Ok(false);
+    }
+    invoke::lift(g).await
+}
+
 /// Makes what it goes up with, a thing at a time. Says whether it did something.
 pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     // Nobody lingers where Juiblex may come: what he has swallowed is deadly ill.
