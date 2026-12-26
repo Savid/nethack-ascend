@@ -327,7 +327,8 @@ def standing(told):
     if not games:
         return 'No win yet', '', front['note'], 0, 0
     got, of = few(reversed(games))
-    big, small = (f'{got:,} of {of:,}', 'games won') if got else (front.get('won', 'No win yet'), 'in a whole game')
+    won = front.get('won', 'No win yet')
+    big, small = (f'{got:,} of {of:,}', 'games won') if got else (won, 'in whole games' if won.endswith('wins') else 'in a whole game')
     if 2 * got > of:
         return big, small, told['run']['says'] if 'run' in told and games[-1] == share(told['run']['fresh']) else '', 1, 1
     assert 'way' in front, f'{told["title"]}: most games are lost, so the first page needs the way there, as in no-wishscum.toml'

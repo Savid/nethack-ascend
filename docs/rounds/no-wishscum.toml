@@ -17,6 +17,11 @@ wand, and the one that the Amulet grants whoever first picks it up. Two djinn al
 Most likely monsters drank those potions, but the record doesn't show who did. No copy may drink one that could hold a djinni. In the 68 levels
 he knew, we found none that a copy had come to first. A dwarf Valkyrie ascended before him, but several versions had played her on from save to save.
 
+**A dwarf Archeologist of version 49 is the second to win a whole game,** also on 26 December 2026: 20,914 turns in
+3 hours and 15 minutes, 8 minutes more than the Healer. She had the Amulet of Yendor after 41 minutes. Then nearly an hour and a half went by between two floors near the bottom of hell, where she had
+one hit point left in her own body, until a try got through. She had four wishes too: three from the Castle's wand, and the Amulet's.
+No throne and no djinni granted her one. On the way up through hell she teleported three times as a tengu, which copies had waited for.
+
 **Three heroes of version 28 and two of version 29 have done the ritual in whole games,** the first in under four minutes. After it come
 the Amulet of Yendor, one floor further down, and the long way back up. Two of version 28 were cut off for lack of memory. We ended the
 other three games ourselves after two and a half hours or more, to play newer versions.
@@ -24,8 +29,8 @@ other three games ourselves after two and a half hours or more, to play newer ve
 **A Knight of version 35 was the first to take the Amulet in a whole game,** 22 minutes after its first turn. He carried it all the way up and out of the dungeon
 and got to the Plane of Air, the second of the last five levels, but had not won when his game ended after eight and a half hours.
 
-**In version 46 about half the heroes do the ritual within an hour:** 16 of its first 31, where it was 3 of 29 in version 41. Six of them had the Amulet \
-within that hour. None has won yet. Those with the Amulet play on."""
+**In version 46 more than half the heroes do the ritual within an hour:** 23 of 38, where it was 3 of 29 in version 41. Ten of the 38 had the Amulet \
+within four hours, and none of them won."""
 # From the first to the last, which is the win. At most 16 letters each.
 points = ["hero level 10", "hero level 14", "20 floors down", "past Medusa", "at the Castle", "wand of wishing", "the Bell", "the Valley", "the Candelabrum", "the Book", "the Amulet", "won"]
 notes = """
@@ -66,7 +71,7 @@ Tried and dropped: asking for more health and better armor before each depth. He
 name = "No fishing for wishes"
 rule = "It may retry moves, but not to pile up wishes. It lives off what it finds."
 way = [["20 floors down", 0.2, "20 floors down"], ["at the Castle", 0.26, "halfway down"], ["the Valley", 0.28, "just past halfway down"], ["the Candelabrum", 0.37, "three quarters of the way down"], ["the Book", 0.4, "most of the way down"], ["the Amulet", 0.5, "down to the Amulet"]]
-won = "1 win"
+won = "2 wins"
 measure = "the Valley"
 measured = "games that got past halfway down"
 each = "got that far"
@@ -450,8 +455,49 @@ stopped = "Not counted, as version 46 came minutes later."
 name = "07e7b89"
 date = 2026-12-26
 changed = """All of versions 42 to 45 together."""
+heroes = 38
+reached = [37, 36, 37, 35, 35, 34, 33, 32, 26, 24, 4, 0]
+
+[[version]]
+name = "fb6223c"
+date = 2026-12-26
+changed = """A hero takes the relic of its Quest along and uses what it can do: Valkyries, Rogues and Wizards travel by theirs, a Tourist charges wands, and a Caveman sets crowds at each other. One that is shut in for good gives that up sooner."""
+stopped = "One finished game, as version 48 came soon."
+
+[[version]]
+name = "9595847"
+date = 2026-12-26
+changed = """A hero opens the hidden doors of the Amulet's floor by a wand of striking or the Bell, and keeps a charge for that."""
+heroes = 9
+reached = [9, 9, 9, 8, 8, 8, 8, 8, 8, 8, 0, 0]
+stopped = "Nine games, as version 49 came soon. Only one of them did the ritual within an hour."
+
+[[version]]
+name = "7914562"
+date = 2026-12-26
+changed = """The rules of version 0.18.0. A hero keeps its candles together so that one turn puts them all out, and doesn't take the imitation a thief leaves for the Amulet."""
 heroes = 29
-reached = [29, 28, 29, 27, 27, 26, 25, 24, 19, 17, 3, 0]
+reached = [29, 26, 29, 28, 28, 24, 24, 22, 15, 12, 1, 0]
+stopped = "One of its Archeologists is the second hero to win a whole game, later than the 18 minutes counted here."
+
+[[version]]
+name = "c17c34d"
+date = 2026-12-26
+changed = """A hero learns from a scroll gone wrong that its paper is cursed, and frees its relics however often that failed before."""
+stopped = "Seven games, as version 51 came soon. Four of its heroes had the Book in time."
+
+[[version]]
+name = "4dbd16d"
+date = 2026-12-26
+changed = """A fight is tried in 32 copies in place of 64, which leaves more time for the rest. A hero that is shut in on its first level starts again from its first save there, and one with a full pack drops what is of no more use."""
+heroes = 39
+reached = [39, 39, 39, 38, 38, 37, 37, 37, 30, 28, 3, 0]
+playing = true
+
+[[version]]
+name = "fe23ddc"
+date = 2026-12-26
+changed = """A hero that is weak with hunger eats in the middle of a fight. One with nothing to dig with turns a tool it can spare into a pick-axe, and one that flies lays its paper on the floor and turns it into scrolls there."""
 playing = true
 
 [[stretch]]
