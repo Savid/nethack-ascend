@@ -37,9 +37,9 @@ const WORN: usize = 15;
 /// was a fifth of all the time played.
 const STUCK: usize = 12;
 /// What a hero in Gehennom has for the way to the ritual, each beside the hundredths of [`State::ready_for`]: another body that it is in
-/// already, all of its HP, and each doubling of the lines lost from its save. 38 heroes were played three times from the save that they went
-/// back to and three times from another with as many goals. Where the other had a fifth more of the gear it came to the next goal in 33 of
-/// 100 games, and the first in 7. The deeper of the two was the worse one in 13 pairs and the better in 5.
+/// already, all of its HP, and each doubling of the lines lost from its save. 53 heroes were played three times from the save that they went
+/// back to and three times from another with as many goals. Where the other had a fifth more of the gear it came to the next goal in 30 of
+/// 100 games, and the first in 6. The deeper of the two was the worse one in 16 pairs and the better in 7.
 const BODY: f64 = 33.0;
 const WHOLE: f64 = 35.0;
 const LOST: f64 = 9.0;
