@@ -443,13 +443,15 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
     }
     let went = best.is_some();
     if let Some((_, best)) = best {
+        let flits = best.state.found.flits;
         g.replay(best.log).await?;
+        g.state.found.flits = flits;
     } else {
         // Where no lord of demons keeps it from that the level does, for good.
         let wait = if barred { 10_000 } else { 40 };
         g.state.found.grounded = Some((place, g.state.hero.turn + wait));
     }
-    tracing::info!(went, ?ends, hp = g.state.hero.hp, weight = g.state.pack.weight(), text = %g.state.progress().summary, "a tengu's teleport");
+    tracing::info!(went, flits = g.state.found.flits, ?ends, hp = g.state.hero.hp, weight = g.state.pack.weight(), text = %g.state.progress().summary, "a tengu's teleport");
     Ok(went)
 }
 
@@ -487,6 +489,7 @@ async fn hover(c: &mut Game, i: usize, turns: i64) -> Result<(), Halt> {
         if c.answer("Where do you want to be teleported", format!("@{to}."))
             .await?
         {
+            c.state.found.flits += 1;
             c.keys(":").await?;
         }
     }
@@ -621,8 +624,10 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     let went = best.is_some();
     let copy = best.as_ref().map(|(_, t)| t.index);
     if let Some((_, best)) = best {
+        let flits = best.state.found.flits;
         g.state.found.dares = true;
         let played = g.replay(best.log).await;
+        g.state.found.flits = flits;
         g.state.found.dares = false;
         played?;
     }

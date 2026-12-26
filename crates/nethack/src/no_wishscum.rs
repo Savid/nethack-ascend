@@ -165,6 +165,9 @@ pub struct Notes {
     pub charted: u8,
     #[serde(default)]
     pub flown: u8,
+    /// Whether it was shut in with none to dig with but a cursed pick-axe, which it takes from then on.
+    #[serde(default)]
+    pub grips: bool,
     /// The levels that a copy read a whole map of.
     #[serde(default)]
     pub mapped: Vec<Place>,
@@ -206,6 +209,9 @@ pub struct Notes {
     /// The level on which no copy of it teleported as a tengu, and till when it tries no more.
     #[serde(default)]
     pub grounded: Option<(Place, i64)>,
+    /// How often it teleported by itself as a tengu where copies waited for that: each save tells whether a win came by it.
+    #[serde(default)]
+    pub flits: u32,
     /// What its last save since the ritual had to go on by ([`State::means`]).
     #[serde(default)]
     pub means: Option<u32>,
