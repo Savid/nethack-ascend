@@ -144,10 +144,14 @@ impl State {
     /// it for good (`eat.c` `maybe_cannibal`): of ten heroes six came to a Luck of -9, and no god heard those.
     pub fn eats_kin(&self) -> bool {
         let h = &self.hero;
-        let allowed = h.race == Race::Orc || h.role == Role::Caveman;
         let kin = || self.foes_in(1).filter_map(|m| m.species).any(|m| h.race.owns(m));
         let able = self.chooses() && self.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
-        h.form == Some(Form::Flayer) && !allowed && able && kin()
+        h.form == Some(Form::Flayer) && !self.cannibal() && able && kin()
+    }
+
+    /// Whether its own kind is food like any other (`eat.c` `CANNIBAL_ALLOWED`).
+    fn cannibal(&self) -> bool {
+        self.hero.race == Race::Orc || self.hero.role == Role::Caveman
     }
 
     /// Whether it goes through rock, where few come after it: it leaves what stands beside it and fights nothing.
@@ -705,7 +709,10 @@ async fn change(g: &mut Game, form: Form) -> Result<bool, Halt> {
         return Ok(false);
     }
     let h = &g.state.hero;
-    let fits = |f: Form| f == form || form == Form::Lich && f.dresses();
+    // Among the Castle's soldiers a flayer eats men. A Ranger whom a zap had made one came to a Luck of -4 there, at which four wishes in
+    // five are refused (`zap.c` `zapnodir`), and lost her last so, in four replays of sixteen.
+    let eats = |f: Form| f == Form::Flayer && g.state.at_castle() && !g.state.cannibal();
+    let fits = |f: Form| f == form || form == Form::Lich && f.dresses() && !eats(f);
     // A salamander is none of the bodies it goes on in, and yet what saves one that turns to slime.
     Ok(if ill { !h.is(ILL) } else { h.form.is_some_and(fits) })
 }
