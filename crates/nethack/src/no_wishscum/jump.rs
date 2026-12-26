@@ -70,7 +70,16 @@ impl State {
         let alone = || self.forgets() && self.pack.holds(Kind::SCR_TELEPORTATION);
         // Where only a leap leads that its load keeps it from it goes on foot: a Samurai went up and down one stair 1,770 times, because from
         // below alone the level above seemed a leap away.
-        let light = self.found.heavy.is_none_or(|w| self.pack.weight() < w);
+        // With the Book it tries again some turns later: what shut the leap may have been a foe, and nothing else is worth as much there.
+        const AGAIN: i64 = 20;
+        let lately = self
+            .found
+            .unleapt
+            .is_some_and(|t| t <= self.hero.turn && self.hero.turn < t + AGAIN);
+        let light = match self.pack.relics().book {
+            true => !lately,
+            false => self.found.heavy.is_none_or(|w| self.pack.weight() < w),
+        };
         bound
             && light
             && shown
@@ -374,7 +383,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         })
     });
     let strays = |s: &State| s.view.messages.iter().any(|m| m.contains(STRAYS));
-    let (mut last, mut light) = (String::new(), false);
+    let (mut last, mut light, mut sags) = (String::new(), false, false);
     let mut ends: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     let judge = |t: &Tried<(bool, Option<Step>)>| match t.out {
         Ok((true, Some(_))) => Verdict::Take,
@@ -394,16 +403,20 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                     t.state.pressed(1)
                 ))
                 .or_default() += 1;
-            light |= t.state.hero.form == Some(Form::Tengu) && t.state.hero.load < Load::Overtaxed;
+            let tengu = t.state.hero.form == Some(Form::Tengu);
+            light |= tengu && t.state.hero.load < Load::Overtaxed;
+            sags |= tengu && t.state.hero.load >= Load::Overtaxed;
             last = format!("{:?} {:?} {:?}", t.out, t.state.view.answered, t.state.view.messages);
             Verdict::Never
         }
     };
     let Some(best) = set.best(judge).await else {
         let weight = g.state.pack.weight();
-        if !light {
+        // One that struck it out of that body says nothing of its load.
+        if !light && sags {
             g.state.found.heavy = Some(weight);
         }
+        g.state.found.unleapt = Some(g.state.hero.turn);
         tracing::info!(depth, ?ends, last, light, weight, most = g.state.reads_under(), text = %g.state.progress().summary, "no copy leapt");
         return Ok(false);
     };
