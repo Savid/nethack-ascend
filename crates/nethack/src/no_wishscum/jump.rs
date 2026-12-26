@@ -54,6 +54,19 @@ impl State {
         caster && self.hero.turn > KEEN && self.hero.form.is_none_or(Form::hands)
     }
 
+    /// The leaps that it holds: a cursed scroll of teleportation is one, and so is any other with one of confuse monster to read before it, or
+    /// with a forgotten spell in place of that.
+    pub fn leaps_held(&self) -> u32 {
+        let held = |i: &Item| !i.name.contains("unpaid");
+        let cursed = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && i.cursed();
+        let ready = self.pack.sum(|i| held(i) && cursed(i));
+        let plain = self
+            .pack
+            .sum(|i| held(i) && i.kind == Kind::SCR_TELEPORTATION && !cursed(i));
+        let dazes = self.pack.sum(|i| held(i) && i.kind == Kind::SCR_CONFUSE_MONSTER);
+        ready + if self.forgets() { plain } else { plain.min(dazes) }
+    }
+
     /// Whether it holds what takes it up.
     pub fn bears_up(&self) -> bool {
         let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 0;
