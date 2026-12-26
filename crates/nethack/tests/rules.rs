@@ -23,7 +23,7 @@ use nethack::race::Race;
 use nethack::race::watch::Course;
 use nethack::rules::*;
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
-use nethack::state::{Alignment, Artifact, Bless, Form, Item, Prop, Relics, State, Tries, Worn};
+use nethack::state::{Alignment, Artifact, Bless, Deed, Form, Item, Prop, Relics, State, Tries, Worn};
 use nethack::text::{Conditions, Hunger};
 use proptest::prelude::*;
 
@@ -1241,6 +1241,40 @@ fn a_seat_goes_back_to_where_it_had_its_potions() {
     // With no such point it plays on.
     run.points.remove(&PointId(1));
     assert!(race.loses(&run, GameId(1), &after).is_some());
+}
+
+/// A Knight's 57 potions broke on the hot ground of the Sanctum. A scroll of his lay on that level too, and he was not given up: he fought on
+/// with the Amulet till his time was up.
+#[test]
+fn a_hero_without_potions_to_rise_by_waits_only_for_those() {
+    let gain = item(Kind::POT_GAIN_LEVEL, 57, Bless::Cursed);
+    let scroll = item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed);
+    let bag = Item {
+        contents: vec![gain.clone()],
+        ..item(Kind::BAG_OF_HOLDING, 1, Bless::Cursed)
+    };
+    let given_up = |fell: &[&Item], taken: &[&Item]| {
+        let mut s = state((0, [false; 4], 12, 0, 100, false));
+        s.reached.extend([Goal::Gear, Goal::Invocation]);
+        s.hero.deeds.insert(Deed::Invoked);
+        let thief = Species::named("green slime").expect("a species");
+        s.view.monsters.push(Monster {
+            species: Some(thief),
+            name: "green slime".to_owned(),
+            glyph: 'P',
+            at: Square::new(20, 8),
+            mood: Mood::Hostile,
+            still: false,
+        });
+        let at = s.spot();
+        s.dropped = fell.iter().map(|i| (at, (*i).clone())).collect();
+        s.taken = taken.iter().map(|i| (thief, (*i).clone())).collect();
+        s.past_saving().is_some_and(|why| why.contains("potions"))
+    };
+    assert!(given_up(&[], &[]));
+    assert!(given_up(&[&scroll], &[&scroll]));
+    assert!(!given_up(&[&scroll, &gain], &[]) && !given_up(&[], &[&gain]));
+    assert!(!given_up(&[&bag], &[]) && !given_up(&[], &[&bag]));
 }
 
 /// Beside a save far down with an empty wand, one at the Valley with the charges for the way comes to the next goal more often.

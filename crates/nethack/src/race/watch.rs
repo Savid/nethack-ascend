@@ -17,7 +17,7 @@ use crate::legs::sanctum;
 use crate::legs::stock::Buy;
 use crate::push::gloves;
 use crate::rules::Offer;
-use crate::state::{Bless, Deed, Prop, State};
+use crate::state::{Bless, Deed, Item, Prop, State};
 use crate::stuck::Trouble;
 use crate::text::{Conditions, Hunger, Load};
 
@@ -267,7 +267,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // A wish is had once. A Ranger and a Caveman among the Castle's soldiers wished 58 times and died, each time from before the wish.
     let granted = after.ruleset.finds_gear && after.hero.wishes > after.course.wishes;
     // Each stack of the ritual's candles is as much to come back to as a wish.
-    let candles = |s: &State| s.pack.sum(crate::state::Item::candle);
+    let candles = |s: &State| s.pack.sum(Item::candle);
     let granted =
         granted || after.ruleset.finds_gear && after.in_branch(Branch::Vlad) && candles(after) > candles(before);
     let arrived = after.hero.place != before.hero.place;
@@ -704,9 +704,16 @@ impl State {
             let rises = safe.chain(open).filter(|i| i.kind == Kind::POT_GAIN_LEVEL);
             u32::from(self.hero.place.level) > 2 * rises.map(|i| i.count).sum::<u32>() + WALKS
         };
-        // Not while a thief has them in sight or let them fall here, nor before the game has told what is in the bag.
-        let theirs = || self.foes().any(|m| self.took(m).is_some());
-        let fell = || self.dropped.iter().any(|(at, _)| at.place == self.hero.place);
+        // Not while a thief has them in sight or let them fall here, nor before the game has told what is in the bag. A Knight's 57 broke
+        // on the Sanctum's hot ground, and for a scroll that lay there he fought on with the Amulet for 279 s.
+        let climbs = |i: &Item| i.kind == Kind::POT_GAIN_LEVEL;
+        let climbs = |i: &Item| climbs(i) || i.contents.iter().any(climbs);
+        let theirs = || {
+            self.taken
+                .iter()
+                .any(|(k, i)| climbs(i) && self.foes().any(|m| m.is(&[*k])))
+        };
+        let fell = || (self.dropped.iter()).any(|(at, i)| climbs(i) && at.place == self.hero.place);
         let told = || self.pack.bag().is_none_or(|b| !b.contents.is_empty());
         // One that finds its gear never had any, and walks: every ritual its copies finished was thrown away for that.
         let rises = bought && self.in_branch(Branch::Gehennom) && self.invoked();
