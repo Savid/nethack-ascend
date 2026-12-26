@@ -478,7 +478,12 @@ impl Dungeon {
             // hero went about its halls for 20 minutes.
             (Branch::Doom, 21..=24) => &["medusa"],
             (Branch::Doom, 25..) => &["medusa", "castle"],
-            (Branch::Gehennom, 9..) => &["wizard1", "wizard2", "wizard3", "fakewiz1", "fakewiz2"],
+            // The stairs down of these two lie behind hidden doors: a Caveman with nothing to dig with stood four minutes in Asmodeus' lair.
+            (Branch::Gehennom, 2..=5) => &["asmodeus"],
+            (Branch::Gehennom, 6..=7) => &["asmodeus", "baalz"],
+            (Branch::Gehennom, 8) => &["baalz"],
+            (Branch::Gehennom, 9) => &["baalz", "wizard1", "wizard2", "wizard3", "fakewiz1", "fakewiz2"],
+            (Branch::Gehennom, 10..) => &["wizard1", "wizard2", "wizard3", "fakewiz1", "fakewiz2"],
             (Branch::Quest, 5..) => &[&goal],
             _ => return,
         };
