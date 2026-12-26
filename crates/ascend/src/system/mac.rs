@@ -355,6 +355,15 @@ impl Made {
         self.line.copies(from, to)
     }
 
+    /// Its files lie in its folder from the first, and take no room of their own there till it writes them.
+    pub fn lands(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    pub fn rests(&mut self) -> Result<()> {
+        Ok(())
+    }
+
     /// Hands it keys as its terminal would.
     pub fn types(&mut self, keys: &[u8]) -> Result<()> {
         self.line.types(keys)

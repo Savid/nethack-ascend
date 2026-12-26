@@ -1,22 +1,24 @@
 //! What ascend asks of Linux: to look into the game's process, to hold it, and to copy it. `mac.rs` has the same for macOS.
 #![allow(unsafe_code)]
 
+use std::collections::HashMap;
 use std::ffi::{CString, OsString};
 use std::fs::{File, OpenOptions};
-use std::io::{Error, ErrorKind, Result};
+use std::io::{Error, ErrorKind, Read, Result};
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 use crate::attach::{REDRAW, apart};
-use crate::game::{Kept, lay_out};
+use crate::game::{Kept, UNTOUCHED, lay_out};
 use crate::ptrace::let_in;
 use crate::ptrace::{self, Origin};
 pub use crate::ptrace::{ANYONE, goes_first, lets_in};
@@ -208,7 +210,7 @@ fn serve(pid: i32, play: PathBuf, held: Sender<Result<()>>, asks: Receiver<Ask>)
                 let copy = |o: &Origin| {
                     let ends = Ends::new(&dir)?;
                     let made = o.copy(&play, &ends.own(&dir))?;
-                    Made::over(made, ends)
+                    Made::over(made, ends, &dir, Files::default(), true)
                 };
                 let _ = tell.send(origin.as_ref().ok_or_else(gone).and_then(copy));
             }
@@ -321,12 +323,23 @@ pub struct Made {
     peer: OwnedFd,
     /// What it waits for, as the kernel tells.
     syscall: File,
+    /// The folder it plays in, and what is in it.
+    dir: PathBuf,
+    files: Files,
+    /// Whether they lie there. A copy that nobody has typed to needs none of them, and shares what is in them with the others that hold the
+    /// same: late in a game they are two megabytes, and hundreds of moments are kept.
+    laid: bool,
 }
+
+type Files = Arc<Vec<(OsString, Kept)>>;
 
 impl Made {
     /// The game's own end of its screen is let go of here: that closes with the game, and so tells of its end.
-    fn over(made: ptrace::Made, ends: Ends) -> Result<Made> {
+    fn over(made: ptrace::Made, ends: Ends, dir: &Path, files: Files, laid: bool) -> Result<Made> {
         Ok(Made {
+            dir: dir.to_owned(),
+            files,
+            laid,
             syscall: File::open(format!("/proc/{}/syscall", made.0))?,
             made,
             keys: ends.keys,
@@ -340,11 +353,16 @@ impl Made {
     }
 
     /// A copy of it as it waits now for each of the folders `to`, with all that is in its own, `from`.
-    pub fn fork(&self, from: &Path, to: &[PathBuf]) -> Result<Vec<Made>> {
-        let files = files(from)?;
+    pub fn fork(&mut self, from: &Path, to: &[PathBuf]) -> Result<Vec<Made>> {
+        self.reads()?;
+        // One that holds a file open there needs its own from the first.
+        let laid = self.laid && opens_in(self.pid(), from)?;
         let mut ends = Vec::with_capacity(to.len());
         for dir in to {
-            lay_out(&files, dir)?;
+            std::fs::create_dir(dir)?;
+            if laid {
+                lay_out(&self.files, dir)?;
+            }
             ends.push(Ends::new(dir)?);
         }
         let _stays = self.comes();
@@ -353,8 +371,43 @@ impl Made {
         drop(owns);
         made.into_iter()
             .zip(ends)
-            .map(|(made, ends)| Made::over(made, ends))
+            .zip(to)
+            .map(|((made, ends), dir)| Made::over(made, ends, dir, self.files.clone(), laid))
             .collect()
+    }
+
+    /// Takes in what the game wrote to its folder since.
+    fn reads(&mut self) -> Result<()> {
+        if self.laid {
+            self.files = Arc::new(files(&self.dir, &self.files)?);
+        }
+        Ok(())
+    }
+
+    /// Puts its files into its folder, if they are not there.
+    pub fn lands(&mut self) -> Result<()> {
+        if !self.laid {
+            lay_out(&self.files, &self.dir)?;
+            self.laid = true;
+        }
+        Ok(())
+    }
+
+    /// Takes its files out of its folder till it plays on.
+    pub fn rests(&mut self) -> Result<()> {
+        if !self.laid || !self.waits() || opens_in(self.pid(), &self.dir)? {
+            return Ok(());
+        }
+        self.reads()?;
+        self.laid = false;
+        for (name, kept) in self.files.iter() {
+            let at = self.dir.join(name);
+            match kept {
+                Kept::Dir => std::fs::remove_dir_all(at)?,
+                _ => std::fs::remove_file(at)?,
+            }
+        }
+        Ok(())
     }
 
     /// Has it run on the core of this thread, and both stay there till what this gives is dropped.
@@ -366,6 +419,7 @@ impl Made {
 
     /// Hands it keys as its terminal would.
     pub fn types(&mut self, keys: &[u8]) -> Result<()> {
+        self.lands()?;
         sys::write(self.keys.as_raw_fd(), keys)?;
         // It draws something for every key, if only its cursor.
         self.nap(Duration::from_micros(200));
@@ -476,23 +530,41 @@ impl Ends {
     }
 }
 
-/// The files of the game's directory, whole, and its links.
-fn files(dir: &Path) -> Result<Vec<(OsString, Kept)>> {
+/// Whether `pid` holds a file open that lies in the folder `dir`, beside its own ends.
+fn opens_in(pid: i32, dir: &Path) -> Result<bool> {
+    let open = std::fs::read_dir(format!("/proc/{pid}/fd"))?.flatten();
+    let mut open = open.filter_map(|fd| std::fs::read_link(fd.path()).ok());
+    Ok(open.any(|at| at.starts_with(dir) && at != dir.join(KEYS) && at != dir.join(SCREEN)))
+}
+
+/// The files of the game's directory, whole, and its links. What nobody wrote since is as it was `before`, and not read again.
+fn files(dir: &Path, before: &[(OsString, Kept)]) -> Result<Vec<(OsString, Kept)>> {
     let own = |entry: &Result<std::fs::DirEntry>| {
         let name = entry.as_ref().map(std::fs::DirEntry::file_name).unwrap_or_default();
         name != KEYS && name != SCREEN
     };
+    let before: HashMap<_, _> = before.iter().map(|(name, kept)| (name, kept)).collect();
     std::fs::read_dir(dir)?
         .filter(own)
         .map(|entry| {
             let entry = entry?;
             let kind = entry.file_type()?;
+            let same = |at: &std::fs::Metadata| at.modified().is_ok_and(|at| at == UNTOUCHED);
             let kept = if kind.is_symlink() {
                 Kept::Link(std::fs::read_link(entry.path())?)
             } else if kind.is_dir() {
                 Kept::Dir
+            } else if let Some(kept @ Kept::File(_)) = before.get(&entry.file_name())
+                && same(&entry.metadata()?)
+            {
+                (*kept).clone()
             } else {
-                Kept::File(std::fs::read(entry.path())?)
+                let mut file = File::open(entry.path())?;
+                let mut data = Vec::new();
+                file.read_to_end(&mut data)?;
+                // Of a file that is not this user's it cannot be noted, and it is read again.
+                let _ = file.set_modified(UNTOUCHED);
+                Kept::File(data.into())
             };
             Ok((entry.file_name(), kept))
         })
@@ -533,6 +605,60 @@ mod tests {
         Ok(String::from_utf8_lossy(&said).trim().to_owned())
     }
 
+    /// It has its files only while somebody plays it, and what it wrote is there for its own copies, a file of the same length too.
+    #[test]
+    fn a_copy_gets_its_files_when_it_is_played() -> Result<()> {
+        let top = std::env::temp_dir().join(format!("ascend-files-{}", std::process::id()));
+        let dirs = ["own", "first", "a", "b"].map(|name| top.join(name));
+        let [own, first, a, b] = &dirs;
+        std::fs::create_dir_all(own)?;
+        std::fs::write(own.join("level"), "one\n")?;
+        let mut game = Command::new("sh")
+            .args(["-c", r#"while read -r keys; do eval "$keys"; done"#])
+            .current_dir(own)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let held = Held::new(game.id() as i32, own)?;
+        std::fs::create_dir(first)?;
+        lay_out(&files(own, &[])?, first)?;
+        let mut source = held.copy(first)?;
+        asks(&mut source, "")?;
+        const READ: &str = "read -r l <level; echo $l";
+        let one = |made: Vec<Made>| made.into_iter().next().ok_or_else(|| Error::other("no copy"));
+        let mut copy = one(source.fork(first, std::slice::from_ref(a))?)?;
+        assert!(!a.join("level").exists());
+        assert_eq!(asks(&mut copy, READ)?, "one");
+        asks(&mut copy, "echo two >level; echo new >other")?;
+        let mut its = one(copy.fork(a, std::slice::from_ref(b))?)?;
+        while !copy.waits() {
+            copy.nap(Duration::from_millis(1));
+        }
+        copy.rests()?;
+        assert!(!a.join("level").exists() && !a.join("other").exists());
+        for made in [&mut its, &mut copy] {
+            assert_eq!(asks(made, READ)?, "two");
+            assert_eq!(asks(made, "read -r l <other; echo $l")?, "new");
+        }
+        assert_eq!(asks(&mut source, READ)?, "one");
+        // One that was kept goes on as it was once the game it is of played on, ended and left no folder.
+        let (kept, again) = (top.join("kept"), top.join("again"));
+        let mut save = one(copy.fork(a, std::slice::from_ref(&kept))?)?;
+        asks(&mut copy, "echo six >level; rm other")?;
+        drop(copy);
+        std::fs::remove_dir_all(a)?;
+        let mut back = one(save.fork(&kept, std::slice::from_ref(&again))?)?;
+        for made in [&mut back, &mut save] {
+            assert_eq!(asks(made, READ)?, "two");
+            assert_eq!(asks(made, "read -r l <other; echo $l")?, "new");
+        }
+        drop((back, save, its, source, held));
+        game.kill()?;
+        game.wait()?;
+        std::fs::remove_dir_all(top)
+    }
+
     /// A shell stands in for the game: it waits at a read of its keys, holds a file open, and its variables are its memory.
     #[test]
     fn a_process_becomes_what_its_copy_came_to() -> Result<()> {
@@ -554,7 +680,8 @@ mod tests {
             .stderr(Stdio::null())
             .spawn()?;
         let held = Held::new(game.id() as i32, own)?;
-        lay_out(&files(own)?, first)?;
+        std::fs::create_dir(first)?;
+        lay_out(&files(own, &[])?, first)?;
         let mut source = held.copy(first)?;
         asks(&mut source, "")?;
         let mut copies = source.fork(first, &[a.clone(), b.clone()])?;

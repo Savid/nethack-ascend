@@ -239,9 +239,9 @@ impl Attached {
             let (name, at) = (entry.file_name(), entry.path());
             let text = name.to_string_lossy();
             let kept = if own.contains(&name) {
-                Kept::File(std::fs::read(&at)?)
+                Kept::File(std::fs::read(&at)?.into())
             } else if KEPT.contains(&&*text) {
-                Kept::File(Vec::new())
+                Kept::File([].into())
             } else if text == "save" {
                 Kept::Dir
             } else if text.contains("lock") || text.ends_with(|c: char| c.is_ascii_digit()) && text.contains('.') {
@@ -254,6 +254,7 @@ impl Attached {
         }
         let dir = Dir::fresh()?;
         let play = dir.play();
+        std::fs::create_dir(&play)?;
         lay_out(&files, &play)?;
         let wires = Wires::of(&OpenOptions::new().read(true).open(&self.tty)?);
         Ok(Game::over(self.held.copy(&play)?, dir, wires))
@@ -262,6 +263,7 @@ impl Attached {
     /// Makes the game what `copy` is now, with the files it wrote, and hands it `keys` to play on with in its own terminal. Where that
     /// fails, as on a full disk, the game has its own files again and is held as before.
     pub fn becomes(&self, copy: &mut Game, keys: &[u8]) -> Result<()> {
+        copy.made().lands()?;
         let from = copy.play();
         let made = || self.held.becomes(copy.made(), keys);
         let done = Games::stand().and_then(|()| with_levels(&self.play, &from, self.pid, made));
