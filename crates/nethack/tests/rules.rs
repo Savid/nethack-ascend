@@ -258,6 +258,21 @@ fn the_hero_keeps_count_of_its_luck_and_its_prayers() {
     }
 }
 
+/// The game tells a cure in other words to a chaotic hero, whom holy water burns.
+#[test]
+fn holy_water_cures_a_chaotic_hero_too() {
+    for cured in [
+        "You feel full of awe.  You feel purified.",
+        "This burns like acid!  Your affinity to wererats disappears!",
+    ] {
+        let mut s = State::default();
+        s.take(says(1, "You feel feverish."));
+        assert!(s.hero.lycanthrope);
+        s.take(says(2, cured));
+        assert!(!s.hero.lycanthrope, "{cured}");
+    }
+}
+
 /// The climb rests on cursed potions, and no row says that what was wished for is cursed. One wish's answer was lost, its potions
 /// were taken for sound, and the next move was to drink them.
 #[test]

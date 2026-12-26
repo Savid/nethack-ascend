@@ -350,6 +350,8 @@ const WORDS: &[(&str, Said)] = &[
     ("The stairs are gone", Said::StairsGone),
     ("You feel feverish", Said::Were(true)),
     ("You feel purified", Said::Were(false)),
+    // Holy water burns a chaotic hero, and cures it all the same. A Wizard wished for more of it and drank for 100 s.
+    ("Your affinity to ", Said::Were(false)),
 ];
 
 impl Said {
