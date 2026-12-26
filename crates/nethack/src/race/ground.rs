@@ -66,6 +66,8 @@ pub struct Record<'a> {
     spent: BTreeMap<PointId, usize>,
     /// How many games from it ended badly.
     failed: BTreeMap<PointId, usize>,
+    /// The bad ends of games that held the Amulet taken on a turn.
+    beaten: BTreeMap<i64, usize>,
     /// How many games from a moment ended as soon as they began, and how many badly. Each line that begins again keeps its moment anew.
     sudden: BTreeMap<(Place, i64), (usize, usize)>,
     /// How many games in a row began on a level with so many goals, and ended badly no further on.
@@ -129,6 +131,7 @@ impl<'a> Record<'a> {
             begun: BTreeMap::new(),
             spent: BTreeMap::new(),
             failed: BTreeMap::new(),
+            beaten: BTreeMap::new(),
             sudden: BTreeMap::new(),
             stuck: BTreeMap::new(),
             gained: BTreeSet::new(),
@@ -143,6 +146,9 @@ impl<'a> Record<'a> {
                 *r.lines.entry(taken).or_default() += 1;
             }
             let failed = g.end.as_ref().is_some_and(bad);
+            if failed && let Some(taken) = g.state.amulet_at {
+                *r.beaten.entry(taken).or_default() += 1;
+            }
             // Whatever ended it so soon, a fault of the engine's too, may well come again.
             let brief = g.ended.is_some_and(|t| t.saturating_sub(g.born) < BRIEF);
             if let Origin::Restored { point, .. } = g.origin {
@@ -230,6 +236,14 @@ impl<'a> Record<'a> {
         self.failed.get(&id).is_some_and(|n| *n >= most)
     }
 
+    /// Whether a hero without armor has come to nothing often enough with one Amulet to fetch another. An Archeologist with all she needed went
+    /// on 16 times from the Plane of Air, till her time was up, and from before the Quest the next Amulet is 6 s away.
+    fn tired(&self, s: &State) -> bool {
+        const TIMES: usize = 4;
+        let beaten = s.amulet_at.and_then(|taken| self.beaten.get(&taken));
+        s.swore(Conduct::Nudist) && beaten.is_some_and(|n| *n >= TIMES)
+    }
+
     /// Whether nearly all games from its moment end as soon as they begin.
     fn hopeless(&self, s: &State) -> bool {
         let (soon, all) = self.sudden.get(&moment(s)).copied().unwrap_or_default();
@@ -286,7 +300,7 @@ impl<'a> Record<'a> {
         }
         Worth {
             vain: Reverse(self.vain(id)),
-            worn: Reverse(p.bare_of_all() && self.failed.get(&id).is_some_and(|n| *n > 0)),
+            worn: Reverse(p.bare_of_all() && self.failed.get(&id).is_some_and(|n| *n > 0) || self.tired(p)),
             keeps: p.pack.relics().of(due),
             restocks: Reverse(p.restocks()),
             fit: p.fit(),
@@ -475,7 +489,10 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
             record.lost(p) == usize::from(own.is_some() && p.state.amulet_at == own && record.full(&p.state))
         };
         let ahead = |p: &Point<State>| {
-            ahead(&p.state, &g.state) && (record.won(&p.state) || clean(p)) && !p.state.bare_of_all()
+            ahead(&p.state, &g.state)
+                && (record.won(&p.state) || clean(p))
+                && !p.state.bare_of_all()
+                && !record.tired(&p.state)
         };
         // What it lacks a goal for it goes to at once. A climb is waited for.
         let due = |p: &Point<State>| p.state.rank()[0] > g.state.rank()[0] || run.now.saturating_sub(p.at) >= PATIENCE;
@@ -543,7 +560,7 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
         return None;
     }
     let record = Record::of(run);
-    if state.bare_of_all() && record.ready().any(|(_, p)| p.state.begins_whole()) {
+    if (state.bare_of_all() || record.tired(state)) && record.ready().any(|(_, p)| p.state.begins_whole()) {
         return None;
     }
     if state.course.spilt {
