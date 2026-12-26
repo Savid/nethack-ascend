@@ -119,7 +119,8 @@ last scroll, which was fixed too. The 260 games are of the version after that, a
 2026-12-26. Old: 0.15.0. New: 0.15.0, newer master and the fixes.
 
 The first 1,000 games were begun on 0.15.0, and **ended at the 22nd: a Priest won, but took 206 s**. A Barbarian then lost one of 60 games played
-elsewhere. The old numbers are those of both runs. They were played on two computers, and one was a little faster.
+elsewhere. The old numbers are those of both runs, with a 23rd game that began before the first one was stopped. They were played on two computers,
+and one was a little faster.
 
 - **Potions on hot ground.** To lift a curse from his bag the Priest laid 58 potions to rise by beside it. In Gehennom half of all stacks that are
   put down break. He was blind, took them for lying there still, and walked about the Sanctum for three minutes. Now a hero who has holy water dips
@@ -130,8 +131,8 @@ elsewhere. The old numbers are those of both runs. They were played on two compu
   meanwhile. She no longer does.
 
 The replays are of the Barbarian's game, won within two minutes. The Priest's fight was played again too. 0.15.0 won 20 of 20, but three took 24 to
-66 s. With the fixes it was 60 of 60, none over 17 s. Only Priests start with holy water, so 80 more were played without it: 79 took less than
-18 s, and one 87 s, for a reason that isn't known.
+66 s. With the fixes it was 60 of 60, none over 17 s, in three goes as the fixes came in. Only Priests start with holy water, so 80 more were
+played without it: 79 took less than 18 s, and one 87 s, for a reason that isn't known.
 
 Before the newer master came in, the first and the third fix alone had won 260 of 260 games as well, the slowest in 58 s. With all of it the slowest
 of the 260 took 54 s.
