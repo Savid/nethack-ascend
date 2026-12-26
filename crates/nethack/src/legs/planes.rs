@@ -895,24 +895,17 @@ async fn astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             .collect();
         let at = g.state.hero.at;
         // As far as to the hero's own altar, or, while that may be any of them, to all on the average: a game that came only a
-        // part of the way must not have gone off to one side. A step to one is a step away from another, though, and heroes that live a few turns
-        // at a time stood midway by that: those that find their gear go by the one they make for.
-        let finds = g.state.ruleset.finds_gear;
-        let goals = if finds { vec![altar] } else { altars.clone() };
+        // part of the way must not have gone off to one side.
         let far = |avoid: &[Square]| {
             let reach = Reach::new(g.state.level()?, at, &g.state.way(avoid));
-            let costs = goals.iter().map(|a| reach.cost(*a));
-            Some(costs.sum::<Option<u32>>()? / goals.len() as u32)
+            let costs = altars.iter().map(|a| reach.cost(*a));
+            Some(costs.sum::<Option<u32>>()? / altars.len() as u32)
         };
         let round = far(&ring);
         let near = riders.iter().any(|r| r.dist(at) <= RING);
-        let (walk, risk) = match round {
-            Some(cost) => (cost, 0),
-            None => far(&[]).map_or((300, 0), |cost| (cost, 20)),
-        };
-        let risk = risk + if near { 20 } else { 0 };
-        // With a Rider's 20 as dear as the steps, a copy that came to within a square of an altar had only the first step of its way played.
-        t.mark(g, if finds { 5 * walk } else { walk } + risk).await?;
+        let left = round.or(far(&[]).map(|c| c + 20)).unwrap_or(300) + if near { 20 } else { 0 };
+        t.mark(g, if g.state.ruleset.finds_gear { 5 * left } else { left })
+            .await?;
         // Beaten out of one body it takes the next at once: in its own, at AC 10, it lives three turns.
         if g.state.hero.form.is_none() && at != altar && change_again(g).await? {
             continue;
