@@ -594,9 +594,9 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
 
 impl State {
     /// Whether a hero without armor has little left of what does for it, on her way down or up: potions of full healing and other bodies. An
-    /// Archeologist came to the Amulet with 11 and one of them, where others have 25 and 15, and began 58 times from there till his time was up.
+    /// Archeologist came to the Amulet with 11 and one of them, where others have 25 and 21, and began 58 times from there till his time was up.
     fn bare_of_all(&self) -> bool {
-        const LEAST: u32 = 16;
+        const LEAST: u32 = 26;
         let left = self.pack.count(Kind::POT_FULL_HEALING) + self.pack.charges(Kind::WAN_POLYMORPH);
         self.swore(Conduct::Nudist) && self.reached.contains(&Goal::Bell) && left < LEAST
     }

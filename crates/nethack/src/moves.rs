@@ -1889,7 +1889,10 @@ async fn spill(g: &mut Game) -> Result<bool, Halt> {
         (Kind::POT_FULL_HEALING, 9),
         (Kind::POT_GAIN_LEVEL, 48),
     ];
-    for (kind, enough) in ENOUGH {
+    // They are what one without armor lives on. An Archeologist put down 13 of her 24 on the way to Vlad, and her 40 lines from there were lost.
+    const BARE: [(Kind, u32); 4] = [ENOUGH[0], ENOUGH[2], (Kind::POT_FULL_HEALING, 20), ENOUGH[1]];
+    let enough = if g.state.swore(Conduct::Nudist) { &BARE[..] } else { &ENOUGH };
+    for &(kind, enough) in enough {
         let over = g.state.pack.count(kind).saturating_sub(enough);
         // The game lets go of a single one of what the route takes never.
         let is = move |i: &Item| i.kind == kind && i.count > 1;
