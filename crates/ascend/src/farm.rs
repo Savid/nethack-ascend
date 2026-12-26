@@ -97,9 +97,9 @@ fn refused(e: impl std::fmt::Display) -> VmError {
 /// Why a game was not copied.
 fn unmade(e: std::io::Error) -> VmError {
     match e.kind() {
-        ErrorKind::BrokenPipe => VmError::Gone(format!(
-            "something ended the copy it is made of, as Linux does where memory runs out ({e})"
-        )),
+        ErrorKind::BrokenPipe => {
+            VmError::Gone("something ended the copy it is made of, as Linux does where memory runs out".into())
+        }
         _ => refused(e),
     }
 }

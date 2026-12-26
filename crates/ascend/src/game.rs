@@ -222,17 +222,14 @@ impl Game {
         Ok(dirs.into_iter().zip(made).map(over).collect())
     }
 
-    /// Why there are no more copies of it, and the last of what it was typed and drew.
+    /// Why there are no more copies of it. What it was typed and drew last, with the player's name on it, is for the log of `--record` alone: the
+    /// error stands in the note that a player may send on.
     fn ended(&self, why: &str) -> Error {
         let text = |of: &[u8]| String::from_utf8_lossy(of).into_owned();
         let last: Vec<_> = self.last.iter().map(|(keys, drew)| (text(keys), text(drew))).collect();
-        let (process, then) = (self.made.told(), text(&self.out));
-        Error::new(
-            ErrorKind::BrokenPipe,
-            format!(
-                "{why}; its process: {process}; its last keys and what it drew at each: {last:?}, and then {then:?}"
-            ),
-        )
+        let then = text(&self.out);
+        tracing::warn!(why, process = %self.made.told(), ?last, ?then, "the game has ended");
+        Error::new(ErrorKind::BrokenPipe, "the game has ended")
     }
 
     /// The directory it plays in.
