@@ -1,8 +1,12 @@
 //! What the Castle's wand is for: another body to go on in, by a wand and a ring. It is good for one wish, one more once it is charged and one
 //! that is wrested.
 
+use super::live::shifted;
 use super::{ink, jump, loot, shape};
+use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
+use crate::guard::Refusal;
+use crate::machine::Step;
 use crate::moves::{mend, steady};
 use crate::play::{Game, Halt, Stop};
 use crate::text::{Conditions, Hunger};
@@ -29,11 +33,13 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
         }
         shape::charge(g, wand).await?;
         g.state.found.charged = true;
+        g.state.found.bridge.dry = false;
     }
     // The game itself asks for the one wish: no copy sees what comes of it.
     g.state.found.wished = true;
     g.keys(format!("z{wand}")).await?;
     if g.state.view.messages.iter().any(|m| m.contains("othing happens")) {
+        g.state.found.bridge.dry = true;
         wrest(g, wand).await?;
     }
     tracing::info!(said = ?g.state.view.messages, asked = ?g.state.view.prompt, "a zap of the wand");
@@ -46,10 +52,13 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
-/// Wrests the last wish from a wand with no charge left, which a zap does 1 time in 121 (`zap.c` `zappable`). The game itself zaps
-/// on for it, a turn each, and no copy does.
+/// Wrests the last wish from a wand with no charge left, which a zap does 1 time in 121 (`zap.c` `zappable`). It comes once, so copies zap for
+/// it first, and the game goes on as the one that wrested it soonest. No copy is asked for the wish.
 async fn wrest(g: &mut Game, wand: char) -> Result<(), Halt> {
     const MOST: i64 = 700;
+    const COPIES: usize = 64;
+    /// Four sets in five wrest it within as many turns.
+    const ZAPS: usize = 3;
     let (begun, hp) = (g.state.hero.turn, g.state.hero.hp);
     while g.state.view.prompt.is_none() {
         // A Wizard with food in its pack gave its second wish up as it grew hungry.
@@ -69,7 +78,31 @@ async fn wrest(g: &mut Game, wand: char) -> Result<(), Halt> {
             // It is held on to, for later.
             return Ok(());
         }
-        g.keys(format!("z{wand}")).await?;
+        let set = g.copies(COPIES, "the last wish", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                for _ in 0..ZAPS {
+                    match c.keys(format!("z{wand}")).await {
+                        Err(Halt::Refused(Refusal::Fishes)) => return Ok(c.brink.take()),
+                        zapped => zapped?,
+                    }
+                }
+                Ok(None)
+            })
+        });
+        let judge = |t: &Tried<Option<Step>>| match t.out {
+            Ok(Some(_)) if !t.died() => Verdict::Worth(-t.state.hero.turn),
+            _ => Verdict::Never,
+        };
+        let mut log = Vec::new();
+        if let Some(best) = set.best(judge).await {
+            log = best.log;
+            log.extend(best.out.ok().flatten());
+        }
+        if log.is_empty() || !g.replay(log).await? {
+            g.keys(format!("z{wand}")).await?;
+        }
     }
     tracing::info!(
         turns = g.state.hero.turn - begun,

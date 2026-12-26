@@ -227,10 +227,10 @@ impl Keys<'_> {
             },
             'E' => {
                 let with = self.arg();
-                // To write with the wand that grants is to zap it.
+                // To write with the wand that grants uses it up as well as to zap it does, and nobody means to.
                 match with.filter(|l| s.granter().is_some_and(|w| w.letter == Some(*l))) {
                     Some(l) => Command::Use {
-                        verb: Verb::Zap,
+                        verb: Verb::Apply,
                         item: Some(l),
                         aim: None,
                     },

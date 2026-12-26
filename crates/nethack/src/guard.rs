@@ -161,8 +161,10 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
     let mut walked = false;
     let asks = |what: &str| s.view.prompt.as_deref().is_some_and(|p| p.contains(what));
     let on = |what: Terrain| s.underfoot() == what;
-    // Its last wish comes 1 time in 121, and is the game's own to wrest.
     let grants = |l: char| s.granter().is_some_and(|w| w.letter == Some(l));
+    // Its last wish comes 1 time in 121 and turns the wand to dust. As it pays out once, copies may zap for that one, and for no other: the
+    // game alone zaps while it has a charge.
+    let lasts = |l: char| grants(l) && s.found.bridge.dry;
     let gambles = |c: Command| match c {
         Command::Step { .. } => {
             walked = true;
@@ -177,7 +179,12 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
             ..
         } => s.pack.letter(l).is_none_or(Item::smoky),
         Command::Use {
-            verb: Verb::Zap | Verb::Apply,
+            verb: Verb::Zap,
+            item: Some(l),
+            ..
+        } => grants(l) && !lasts(l),
+        Command::Use {
+            verb: Verb::Apply,
             item: Some(l),
             ..
         } => grants(l),
