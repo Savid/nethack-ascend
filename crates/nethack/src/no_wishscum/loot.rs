@@ -239,6 +239,11 @@ impl State {
                 if better && slot != Slot::Shirt { 40 } else { 0 }
             }
             Class::Weapon if blade(self.hero.role, kind) > self.edge() => 90,
+            // It throws them by twos and threes as nobody else does, and it threw them all away before it was level 8.
+            Class::Weapon if self.juggles(kind) => {
+                let held: u32 = pack.sum(|i| self.juggles(i.kind));
+                if held < 20 { 50 } else { 0 }
+            }
             Class::Weapon if self.shoots(kind) => {
                 let held: u32 = pack.sum(|i| i.kind == kind);
                 if held < if super::shots::flies(kind) { 15 } else { 60 } && self.hero.load == Load::Free {
@@ -279,6 +284,16 @@ impl State {
             },
             _ => 0,
         }
+    }
+
+    /// Whether it throws several of these at once, as a Rogue does with daggers (`dothrow.c` `multishot_class_bonus`).
+    fn juggles(&self, kind: Kind) -> bool {
+        self.hero.role == Role::Rogue && kind.info().name.contains("dagger")
+    }
+
+    /// Whether what lies there is one of these: it may be its own again, on a square that it has picked over before.
+    fn juggled(&self, what: i32) -> bool {
+        of(what).is_some_and(|k| self.juggles(k))
     }
 
     /// Whether its best weapon takes both hands, in hand or not.
@@ -376,7 +391,8 @@ impl State {
             .found
             .things
             .iter()
-            .filter(|(cell, _)| !self.found.left.contains(cell) && !self.found.dropped.contains(cell));
+            .filter(|(cell, _)| !self.found.dropped.contains(cell))
+            .filter(|(cell, what)| !self.found.left.contains(cell) || self.juggled(**what));
         let worth = new.filter_map(|(cell, what)| {
             let at = Square::of_cell((*cell).into());
             let kind = of(*what).filter(|k| !kept(at) || buys(*k))?;
@@ -488,7 +504,13 @@ pub async fn gather(g: &mut Game) -> Result<bool, Halt> {
     }
     let officer = g.state.fallen() == Some(at);
     g.state.found.left.insert(at.cell() as u16);
+    let count = |s: &State| s.pack.sum(|i| s.juggles(i.kind));
+    let daggers = count(&g.state);
+    let own = g.state.found.things.get(&(at.cell() as u16)).copied();
     pick_up(g).await?;
+    if own.is_some_and(|what| g.state.juggled(what)) && count(&g.state) <= daggers {
+        g.state.found.dropped.insert(at.cell() as u16);
+    }
     if officer {
         let plays = g.state.pack.find(plays).map(|i| i.name.clone());
         tracing::info!(copy = g.copy, ?plays, here = ?g.state.view.here, said = ?g.state.view.messages, "where an officer fell");
