@@ -76,7 +76,8 @@ impl State {
 
     /// Whether it can go straight to a level of the dungeon it is in, by its depth: with its last charge too.
     pub fn leaps(&self, depth: i16) -> bool {
-        let near = self.in_branch(Branch::Gehennom) || self.in_branch(Branch::Doom);
+        let quest = self.in_branch(Branch::Quest) && self.orb().is_some();
+        let near = self.in_branch(Branch::Gehennom) || self.in_branch(Branch::Doom) || quest;
         let bound = near && !self.pack.relics().amulet && depth != self.depth();
         let steers = self.has(Prop::TeleportControl);
         let hands = self.hero.form.is_none_or(Form::hands);
@@ -380,6 +381,11 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         }
     }
     let (from, below) = (g.state.depth(), g.state.in_gehennom());
+    // The Quest counts its levels from its own first.
+    let named = match g.state.in_branch(Branch::Quest) {
+        true => depth - g.state.dungeon.depth(Place::new(Branch::Quest, 1)) + 1,
+        false => depth,
+    };
     let orb = g.state.orb().is_some();
     let set = g.copies(COPIES, "a leap", move |i, c| {
         Box::pin(async move {
@@ -401,7 +407,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
             // It may have come to its senses meanwhile.
             let one = c.state.obeyed().map(|l| vec![l]);
             for l in one.or(c.state.pair().map(Vec::from)).unwrap_or_default() {
-                match read(c, l, Some(depth)).await {
+                match read(c, l, Some(named)).await {
                     // One that was beaten out of that body on the way has no say.
                     Err(Halt::Refused(Refusal::Fishes))
                         if c.state.view.prompt.as_deref().is_some_and(|p| p.contains(ASKS)) =>
@@ -475,4 +481,11 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         shape::turn(g, Form::Vampire).await?;
     }
     Ok(went)
+}
+
+/// Leaps to the first level of the Quest by the Orb of Fate, once she has the Bell. Says whether she went.
+pub async fn home(g: &mut Game) -> Result<bool, Halt> {
+    let home = g.state.dungeon.depth(Place::new(Branch::Quest, 1));
+    let due = !g.copy && g.state.pack.holds(Kind::BELL_OF_OPENING) && g.state.orb().is_some();
+    Ok(due && leap(g, home).await?)
 }
