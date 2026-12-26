@@ -1386,20 +1386,6 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     }
     let said = |s: &State, what: &str| s.view.messages.iter().any(|m| m.contains(what));
     let (mut cursed, mut burst) = (false, false);
-    let mut judge = |t: &Tried<()>| match t.out {
-        Ok(()) if t.died() => Verdict::Never,
-        // The burst of a wand of polymorph is followed by a moment as well: 33 of 61 wands that heroes charged with the Amulet were lost so.
-        Ok(()) if said(&t.state, "explodes") => {
-            burst = true;
-            Verdict::Never
-        }
-        Ok(()) if said(&t.state, "for a moment") => Verdict::Take,
-        Ok(()) if said(&t.state, " glows briefly") => Verdict::Worth(1),
-        _ => {
-            cursed |= said(&t.state, "vibrates briefly") || said(&t.state, "othing happens");
-            Verdict::Never
-        }
-    };
     let left = g.state.pack.letter(wand).map_or(0, |i| i.spe);
     let mut best = None;
     for n in 0..SETS {
@@ -1410,13 +1396,28 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
                 read(c, l, wand).await
             })
         });
-        if set.better(&mut best, &mut judge).await {
+        let judge = |t: &Tried<()>| match t.out {
+            Ok(()) if t.died() => Verdict::Never,
+            // The burst of a wand of polymorph is followed by a moment as well: 33 of 61 wands that heroes charged with the Amulet were lost so.
+            Ok(()) if said(&t.state, "explodes") => {
+                burst = true;
+                Verdict::Never
+            }
+            Ok(()) if said(&t.state, "for a moment") => Verdict::Take,
+            Ok(()) if said(&t.state, " glows briefly") => Verdict::Worth(1),
+            _ => {
+                cursed |= said(&t.state, "vibrates briefly") || said(&t.state, "othing happens");
+                Verdict::Never
+            }
+        };
+        // Seven charges burst it for certain: a Monk found that out for sixteen seconds of each of her lives.
+        if set.better(&mut best, judge).await || best.is_none() && burst {
             break;
         }
     }
     let Some((_, best)) = best else {
         let shifts = g.state.pack.letter(wand).is_some_and(|i| i.kind == Kind::WAN_POLYMORPH);
-        g.state.found.sated |= shifts && burst && !cursed;
+        g.state.found.sated |= shifts && burst;
         g.state.pack.learn(|i| {
             if cursed && i.letter == Some(l) {
                 i.bless = Bless::Cursed;

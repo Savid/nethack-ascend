@@ -278,7 +278,7 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         }
         let up = way_up(&g.state, t.index);
         // The hero takes its body on the stairs itself.
-        let dresses = wades(&g.state) || stares(&g.state);
+        let dresses = wades(&g.state) || stares(&g.state) || wary(&g.state);
         if g.copy && up == Some(g.state.hero.at) && g.state.hero.turn > begun && dresses {
             return Ok(());
         }
@@ -339,12 +339,13 @@ pub async fn peek(g: &mut Game) -> Result<(), Halt> {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
+            c.state.found.lorded = Some((here, false));
             let mut t = Trail::of(c, i);
             walk_up(c, &mut t).await
         })
     });
     let judge = |t: &Tried<()>| {
-        if t.out.is_ok() && !t.died() {
+        if t.out.is_ok() && !t.died() && t.state.hero.place != here {
             came += 1;
             lords += usize::from(hunted(&t.state));
         }
@@ -496,6 +497,18 @@ async fn hover(c: &mut Game, i: usize, turns: i64) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Whether it stops on the stairs up till copies have looked for a lord of demons above, and goes past him by [`through`]. Heroes that came
+/// to those stairs from afar went on up them as the best of their copies, and stood beside Orcus with four charges and no plan.
+fn wary(s: &State) -> bool {
+    let told = s.found.lorded == Some((s.hero.place, false));
+    s.ruleset.finds_gear && s.pack.relics().amulet && s.in_gehennom() && above(s).is_some() && !told
+}
+
+/// Whether copies saw a lord of demons by the stairs that lead up from here.
+fn lorded(s: &State) -> bool {
+    s.found.lorded == Some((s.hero.place, true))
+}
+
 /// Whether it stands on the stairs up.
 fn at_stairs(s: &State) -> bool {
     s.level().and_then(Level::up) == Some(s.hero.at)
@@ -514,7 +527,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     const EACH: usize = 64;
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    let due = s.found.lorded == Some((s.hero.place, true));
+    let due = lorded(s);
     let (Some(up), Some(above)) = (s.level().and_then(Level::up), above(s)) else {
         return Ok(false);
     };
@@ -564,6 +577,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
+                c.state.found.lorded = Some((here, false));
                 // Whoever strikes a cockatrice turns to stone on it, and he does so each turn.
                 let stony = i % 8 > 4 || i % 4 == 3;
                 // An empty wand has one more in it, one time in 121 (`zap.c` `zappable`), and down here there is time to look for it.
