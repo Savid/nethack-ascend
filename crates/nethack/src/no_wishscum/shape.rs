@@ -226,13 +226,15 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     if due { turn(g, Form::Lich).await } else { Ok(false) }
 }
 
-/// Cures an illness by its unicorn's horn, where another body would cost a charge that the Planes want: some of the turns that it leaves do,
+/// Cures an illness by its unicorn's horn, where another body would cost a charge that the Planes want, or two: some of the turns that it leaves do,
 /// and copies tell how many. Says whether it is well.
 async fn physic(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     const TURNS: usize = 12;
     let s = &g.state;
-    let ill = s.hero.is(Conditions::SICK) && !s.hero.is(Conditions::SLIMED) && s.pack.relics().amulet;
+    let ill = s.hero.is(Conditions::SICK) && !s.hero.is(Conditions::SLIMED);
+    // Juiblex makes ill anew whoever he swallows again.
+    let ill = ill && (s.pack.relics().amulet || s.in_gehennom() && !s.pressed(1));
     let able = ill && !g.copy && !s.view.engulfed && s.view.prompt.is_none() && s.hero.form.is_none_or(Form::hands);
     let Some(horn) = s.horn().filter(|_| able) else {
         return Ok(false);

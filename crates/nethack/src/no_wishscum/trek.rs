@@ -107,7 +107,9 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         }
         // Whoever has a hole at hand is gone before what is about comes, and rests further on.
         let falls = aim == Aim::Down && g.state.pack.charges(Kind::WAN_DIGGING) > 0 && digs(&g.state);
-        if !falls || g.state.hero.below(50) || stood > 0 {
+        // The illness that Juiblex gives takes 20 turns and more, and a cure takes two charges: a Knight took it twice on his level.
+        let flees = aim == Aim::Down && g.state.may_be_swamp() && g.state.hero.is(Conditions::SICK) && digs(&g.state);
+        if !(falls || flees) || g.state.hero.below(50) || stood > 0 {
             rest(g, stood > 0).await?;
         }
         if lay_picks(g).await? {
