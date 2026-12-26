@@ -30,6 +30,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::call::{Decision, Move, Why};
+use crate::data::role::Role;
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place, Spot, Square};
 use crate::kit::{Goal, Wish};
@@ -37,7 +38,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::seen::Run;
 use crate::race::trip::Trip;
-use crate::state::{Bless, Prop, State};
+use crate::state::{Alignment, Artifact, Bless, Prop, State};
 
 /// Its goals: what is its own first, and then those of the route every ruleset ends by.
 pub static GOALS: [Goal; 11] = [
@@ -392,6 +393,19 @@ impl State {
         self.reached.contains(&Goal::Wand) && !self.grants()
     }
 
+    /// Whether the Tourists' relic may be had by a wish, and held: whoever is not of its side cannot hold it, its first touch burns by 40 HP at the
+    /// most, and nobody is granted that of the own Quest (`objnam.c` `readobjnam`, `artifact.c` `touch_artifact`).
+    fn wants_card(&self) -> bool {
+        const BURNS: i32 = 40;
+        let h = &self.hero;
+        let has = self
+            .pack
+            .items
+            .iter()
+            .any(|i| i.kind == Kind::CREDIT_CARD && i.artifact == Some(Artifact::Quest));
+        h.alignment == Alignment::Neutral && h.role != Role::Tourist && h.hp > BURNS && !has
+    }
+
     /// Whether it holds a wand that may grant a wish yet.
     pub fn grants(&self) -> bool {
         !self.found.spent && self.granter().is_some()
@@ -472,6 +486,10 @@ pub fn wish(s: &State) -> Option<Wish> {
     const CHARGES: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_CHARGING);
     // With what to write on it writes those itself, and what shows it each level's stairs.
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
+    const CARD: Wish = Wish {
+        artifact: Some(Artifact::Quest),
+        ..Wish::blessed(Kind::CREDIT_CARD)
+    };
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
@@ -496,6 +514,8 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked() => CHARGES,
         // Without them there is no ritual, and they are all the way back up in Vlad's Tower.
         _ if s.pack.relics().candelabrum && !s.candled() => CANDLES,
+        // It charges a wand every hundred turns or so, the one that grants as well, where a scroll does so once.
+        _ if s.wants_card() && !s.invoked() => CARD,
         // A zap at its old and blank scrolls makes the charges, for one wish more.
         _ if !s.found.charged && !last && !s.charges() => match () {
             _ if s.pile() > 2 && s.shifter().is_none() => SHIFTER,
