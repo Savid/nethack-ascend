@@ -19,7 +19,7 @@ use crate::no_wishscum::{ink, scribe, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::push::{advance, care, rings, shelter};
 use crate::scout::{Trail, scout};
-use crate::state::{Bless, Item, State};
+use crate::state::{Bless, Form, Item, State};
 
 const COPIES: usize = 16;
 /// The share of HP a copy drinks under.
@@ -74,8 +74,23 @@ pub async fn invoke(g: &mut Game) -> Result<(), Halt> {
             clean(g).await?;
         }
     }
-    scout(g, COPIES, "invocation", |g, t| Box::pin(open(g, t))).await?;
-    Ok(())
+    let went = scout(g, COPIES, "invocation", |g, t| Box::pin(open(g, t))).await;
+    if g.state.ruleset.finds_gear && matches!(went, Ok(_) | Err(Halt::Stopped(_))) {
+        douse(g).await?;
+    }
+    went.map(|_| ())
+}
+
+/// Puts the Candelabrum out where the ritual came to nothing. A Monk fought on beside his till its seven candles had burned away, and stood on the
+/// square with three.
+async fn douse(g: &mut Game) -> Result<(), Halt> {
+    let lit = |i: &Item| i.kind == RELICS[0] && i.lit;
+    let s = &g.state;
+    let free = !s.invoked() && s.view.prompt.is_none() && !s.view.engulfed && s.hero.form.is_none_or(Form::hands);
+    match s.pack.find(lit).filter(|_| free).and_then(|i| i.letter) {
+        Some(l) => g.keys(format!(r"a{l}\e")).await,
+        None => Ok(()),
+    }
 }
 
 fn square(s: &State) -> Option<Square> {
