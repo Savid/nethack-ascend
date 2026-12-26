@@ -642,6 +642,8 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     let mut stacks: Vec<&Item> = g.state.pack.items.iter().filter(|i| is(i)).collect();
     stacks.sort_by_key(|i| i.blank());
     let laid = n;
+    // What a zap makes of cursed paper is cursed, and of other paper it is not.
+    let hexes = stacks.iter().all(|i| i.cursed());
     let (mut lays, mut sheets) = (Vec::new(), Vec::new());
     for i in stacks {
         let few = i.count.min(n);
@@ -730,7 +732,7 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     if same {
         learn(g, &made.letters, |i| {
             i.kind = to;
-            if to == Kind::SCR_TELEPORTATION {
+            if to == Kind::SCR_TELEPORTATION && hexes {
                 i.bless = Bless::Cursed;
             }
         });

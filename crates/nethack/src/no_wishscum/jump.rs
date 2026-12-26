@@ -400,6 +400,8 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     let strays = |s: &State| s.view.messages.iter().any(|m| m.contains(STRAYS));
     let (mut last, mut light, mut sags) = (String::new(), false, false);
     let mut held: Vec<String> = Vec::new();
+    let had = g.state.pack.count(Kind::SCR_TELEPORTATION);
+    let mut plain = false;
     let mut ends: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     for n in 0..rounds {
         let rings = if n + 1 == rounds { Vec::new() } else { rings.clone() };
@@ -459,6 +461,9 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                         t.state.pressed(1)
                     ))
                     .or_default() += 1;
+                // Read, it left them where they were.
+                let read = t.state.pack.count(Kind::SCR_TELEPORTATION) < had;
+                plain |= matches!(t.out, Ok((false, None))) && read && t.state.depth() == from;
                 let tengu = t.state.hero.form == Some(Form::Tengu);
                 light |= tengu && t.state.hero.load < Load::Overtaxed;
                 if tengu && t.state.hero.load >= Load::Overtaxed && !sags {
@@ -482,7 +487,16 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
             g.state.found.heavy = Some(weight);
         }
         g.state.found.unleapt = Some(g.state.hero.turn);
-        tracing::info!(depth, ?ends, ?held, last, light, weight, most = g.state.reads_under(), text = %g.state.progress().summary, "no copy leapt");
+        // No scroll that is cursed does that but to one that is confused already.
+        if plain && !g.state.hero.is(Conditions::ASTRAY) {
+            g.state.pack.learn(|i| {
+                if i.is(Kind::SCR_TELEPORTATION, Bless::Cursed) {
+                    i.bless = Bless::Uncursed;
+                }
+            });
+            g.state.found.unleapt = None;
+        }
+        tracing::info!(depth, ?ends, plain, ?held, last, light, weight, most = g.state.reads_under(), text = %g.state.progress().summary, "no copy leapt");
         return Ok(false);
     };
     let ring = best.state.pack.find(|i| i.kind == Kind::RIN_TELEPORT_CONTROL && i.on());
