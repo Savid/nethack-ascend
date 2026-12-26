@@ -78,6 +78,10 @@ tells when it will. He asks no other throne and no fountain.
 On the way up with the Amulet the hero may become a tengu, and copies wait for its own teleport to the stairs of a level the hero already knows. That
 only moves the hero, and the turns it waits pass in the game.
 
+On the last level, the Astral Plane, nobody can teleport but monsters that covet a relic, and an arch-lich is one of those. So a hero in an
+arch-lich's body can teleport to the altars there, and this ruleset does so. NetHack 5.0 allows it unchanged, but may not have meant to. A win that
+used it says so in its record: "ascended, as an arch-lich that teleported on the Astral Plane".
+
 **One hero has won a whole game that way so far,** in three hours. Most get to the Castle and take its wand of wishing, and some come back with
 the Candelabrum. Give it time with `--minutes 30`, for which it takes up to 2 GB of memory. A longer game needs more, some 2 MB for each save:
 one had 600 MB after two hours, and one 2 GB after five. Both were played with fewer copies at once than you get, which takes less.

@@ -230,6 +230,9 @@ pub struct Notes {
     /// How often it teleported by itself as a tengu where copies waited for that: each save tells whether a win came by it.
     #[serde(default)]
     pub flits: u32,
+    /// How often it teleported on the Astral Plane as an arch-lich, which the level bars to others: a win tells of it.
+    #[serde(default)]
+    pub blinks: u32,
     /// What its last save since the ritual had to go on by ([`State::means`]).
     #[serde(default)]
     pub means: Option<u32>,

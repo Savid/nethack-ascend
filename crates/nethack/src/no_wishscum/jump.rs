@@ -405,9 +405,55 @@ pub async fn warp(g: &mut Game, to: Square) -> Result<bool, Halt> {
     }
     let cursor = s.hero.at.cursor_to(to);
     g.keys(r"#teleport\r").await?;
-    g.answer("Where do you want to be teleported", format!("@{cursor}."))
-        .await?;
+    g.answer(WHERE, format!("@{cursor}.")).await?;
     Ok(g.state.hero.at == to)
+}
+
+const WHERE: &str = "Where do you want to be teleported";
+
+/// What an arch-lich has to teleport with, the cheapest first: its own power, if it has that, its wand, and a scroll that is not cursed.
+fn slips(s: &State) -> Vec<String> {
+    let wand = s.pack.find(|i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0);
+    let scroll = s.pack.find(|i| i.kind == Kind::SCR_TELEPORTATION && !i.cursed());
+    let scroll = scroll.filter(|_| !s.hero.is(Conditions(Conditions::CONFUSED.0 | Conditions::BLIND.0)));
+    let power = (s.energy() >= WARP).then(|| r"#teleport\r".to_owned());
+    power
+        .into_iter()
+        .chain(wand.and_then(|i| i.letter).map(|l| format!("z{l}.")))
+        .chain(scroll.and_then(|i| i.letter).map(|l| format!("r{l}")))
+        .collect()
+}
+
+/// Whether it may teleport on the Astral Plane, which bars that to all but what covets a relic (`teleport.c` `noteleport_level`), as an arch-lich
+/// does the Book. On no other level that bars it does a hero do so.
+pub fn blinks(s: &State) -> bool {
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    s.ruleset.finds_gear && shown && s.at_special("astral") && s.hero.form == Some(Form::Lich) && !slips(s).is_empty()
+}
+
+/// Whether `request` may be such a teleport, or answers where to. Each that moves the hero is counted, and a win tells of it.
+pub fn blinking(s: &State, request: &str) -> bool {
+    let asked = s.view.prompt.as_deref().is_some_and(|p| p.contains(WHERE));
+    let lich = s.ruleset.finds_gear && s.at_special("astral") && s.hero.form == Some(Form::Lich);
+    lich && (asked || slips(s).iter().any(|k| request.contains(k.trim_end_matches(r"\r"))))
+}
+
+/// Teleports as an arch-lich, to `to` if it has the say. Says whether it stands elsewhere.
+pub async fn blink(c: &mut Game, to: Square) -> Result<bool, Halt> {
+    let at = c.state.hero.at;
+    if !blinks(&c.state) {
+        return Ok(false);
+    }
+    for keys in slips(&c.state) {
+        let turn = c.state.hero.turn;
+        c.keys(keys).await?;
+        let cursor = at.cursor_to(to);
+        c.answer(WHERE, format!("@{cursor}.")).await?;
+        if c.state.hero.at != at || c.state.hero.turn > turn {
+            break;
+        }
+    }
+    Ok(c.state.hero.at != at)
 }
 
 /// Goes from deep in the Quest back to its first level with the Bell, by a scroll of teleportation that is cursed or read in confusion. No say is

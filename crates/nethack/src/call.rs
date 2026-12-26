@@ -250,7 +250,7 @@ pub async fn play(game: rules::Game<State>, ask: Ask, new: bool) -> Turn<State> 
             looked = again(&mut g).await;
         }
         if let Err(halt) = looked {
-            if let Some(end) = end(&halt) {
+            if let Some(end) = end(&halt, &g.state) {
                 let text = format!("{}: {halt}", ask.tool);
                 return Turn {
                     end: Some(end),
@@ -303,7 +303,7 @@ pub async fn play(game: rules::Game<State>, ask: Ask, new: bool) -> Turn<State> 
         decided = Decision::Stuck(Why::NoProgress);
     }
     let end = match &came {
-        Err(halt) if end(halt).is_some() => end(halt),
+        Err(halt) if end(halt, &after).is_some() => end(halt, &after),
         // There is no save to go back to.
         _ if !after.ruleset.copies => None,
         _ => watch::ends(&before, &after, game.seated, g.clock.now()).map(End::Restore),
@@ -364,9 +364,12 @@ async fn again(g: &mut Game) -> Result<(), Halt> {
 }
 
 /// How a game ended that stopped on `halt`, if it did.
-fn end(halt: &Halt) -> Option<End> {
+fn end(halt: &Halt, s: &State) -> Option<End> {
     Some(match halt {
-        Halt::Over(Death::Ascended) => End::Won("ascended".to_owned()),
+        Halt::Over(Death::Ascended) => End::Won(match s.found.blinks {
+            0 => "ascended".to_owned(),
+            n => format!("ascended, as an arch-lich that teleported on the Astral Plane, times: {n}"),
+        }),
         Halt::Over(Death::Died(_)) => End::Died(halt.to_string()),
         Halt::Over(Death::Closed) => End::Exited("its terminal closed".to_owned()),
         Halt::Lost(_) => End::Exited(halt.to_string()),
