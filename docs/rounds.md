@@ -14,13 +14,13 @@ NetHack is a dungeon game that few people ever win. The hero must go down some 5
 
 ## Is it getting better?
 
-**Yes.** These are its first games under each set of rules, played from 24 December 2026 on, and its newest.
+**Yes.** These are the first games counted under each set of rules, from 24 December 2026 on, and the newest.
 
 <picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="rounds/charts/better-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="rounds/charts/better-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="rounds/charts/better-dark.svg">
-<img src="rounds/charts/better-light.svg" width="100%" alt="Anything goes, games won: 256 of 260 at first, 1,000 of 1,000 now. No weapons, armor or meat, games won: 47 of 60 at first, 56 of 60 now. No fishing for wishes, games that got past halfway down: 0 of 56 at first, 40 of 53 now.">
+<img src="rounds/charts/better-light.svg" width="100%" alt="Anything goes, games won within a minute: 505 of 520 at first, 1,000 of 1,000 now. No weapons, armor or meat, games won: 47 of 60 at first, 56 of 60 now. No fishing for wishes, games that got past halfway down: 0 of 56 at first, 40 of 53 now.">
 </picture>
 
 ## The details

@@ -295,13 +295,14 @@ def ruleset(name):
 
 
 def counts(told, point):
-    """The games of a ruleset from the first to the newest, each time as how many of them got to a point, and of how many. What still plays isn't there."""
+    """The games of a ruleset from the first to the newest, each time as how many of them got to a point, and of how many. What still plays isn't
+    there. In rounds a point is what they count: fresh, which is won, or one_minute."""
     if 'round' in told:
-        done = [one for one in told['round'] if one.get('kept', 'no').startswith('yes')]
-        games = [(one['date'], share(one['fresh'][1])) for one in done]
+        key = 'fresh' if point == 'won' else point
+        games = [(one['date'], share(one[key][1])) for one in told['round'] if one.get('kept', 'no').startswith('yes')]
         if 'run' in told:
-            games.append((told['run']['date'], share(told['run']['won'])))
-        return [share(done[0]['fresh'][0]), *(got for _, got in sorted(games, key=lambda one: one[0]))]
+            games.append((told['run']['date'], share(told['run'][key])))
+        return [share(told['first'][key]), *(got for _, got in sorted(games, key=lambda one: one[0]))]
     if 'version' not in told:
         return []
     at = told['points'].index(point)
@@ -326,7 +327,7 @@ def standing(told):
     got, of = few(reversed(games))
     big, small = (f'{got:,} of {of:,}', 'games won') if got else (front.get('won', 'No win yet'), 'in a whole game')
     if 2 * got > of:
-        return big, small, told['run']['says'] if 'run' in told and games[-1] == share(told['run']['won']) else '', 1, 1
+        return big, small, told['run']['says'] if 'run' in told and games[-1] == share(told['run']['fresh']) else '', 1, 1
     assert 'way' in front, f'{told["title"]}: most games are lost, so the first page needs the way there, as in no-wishscum.toml'
     usual, words = 0.1, 'only a few floors down'
     for point, part, where in front['way']:
@@ -407,10 +408,10 @@ def cards(all_told, wide):
 def bars(all_told, wide):
     """The second picture: the first games of each ruleset beside its newest. What isn't a win isn't yellow."""
     out, phone, y = [], wide < 600, EDGE
-    left, right = (EDGE, 0) if phone else (330, 222)
+    left, right = (EDGE, 0) if phone else (330, 230)
     for told in all_told:
         front, games = told['front'], counts(told, told['front'].get('measure', 'won'))
-        won = 'measure' not in front
+        won = 'measure' not in front or 'round' in told
         y += 24
         out.append(say(EDGE, y, front['name'], bold=True, size=18))
         (got, of), (got2, of2) = pair = (few(games), few(reversed(games))) if games else ((0, 0), (0, 0))
@@ -427,7 +428,7 @@ def bars(all_told, wide):
         low = y + 23 + 20 * len(what)
         y += 14 + 20 * len(what) if phone else -14
         for when, (got, of), ink in zip(('first', 'now'), pair, ('soft', 'good' if won else 'going')):
-            says = f'{got:,} of {of:,} {"won" if won else "got that far"}'
+            says = f'{got:,} of {of:,} {front.get("each", "won")}'
             if phone:
                 out += [say(left, y + 16, when, 'soft', size=15), say(left + 60, y + 16, says, bold=True, size=16)]
                 y += 22
@@ -478,7 +479,7 @@ NetHack is a dungeon game that few people ever win. The hero must go down some 5
 
 ## Is it getting better?
 
-{'**Yes.** ' if clear and all(clear) else ''}These are its first games under each set of rules, played from {min(one['date'] for told in ALL.values() for one in told.get('round', told.get('version', []))):%-d %B %Y} on, and its newest.
+{'**Yes.** ' if clear and all(clear) else ''}These are the first games counted under each set of rules, from {min(one['date'] for told in ALL.values() for one in told.get('round', told.get('version', []))):%-d %B %Y} on, and the newest.
 
 {shown('better', ' '.join(then_now), 'rounds/')}
 

@@ -55,7 +55,7 @@ Tried and dropped: asking for more health and better armor before each depth. He
 # way: a point, how far it is on the whole way down and up again, and that in words. Most games get to the last point that more than half of the
 # newest reached. best: how far the best game came, which has to be changed here when one gets further. Once a whole game is won, a line
 # won = "1 win" stands in place of "No win yet" till the newest versions have wins of their own, and best isn't shown any more.
-# measure: what the first games and the newest are compared by. Without it that is the games won.
+# measure: what the first games and the newest are compared by, measured and each: that in words. Without them it is the games won.
 [front]
 name = "No fishing for wishes"
 rule = "It may retry moves, but not to pile up wishes. It lives off what it finds."
@@ -63,6 +63,7 @@ way = [["20 floors down", 0.2, "20 floors down"], ["at the Castle", 0.26, "halfw
 best = { part = 0.74, says = "The best one so far took the Amulet and got halfway back up." }
 measure = "the Valley"
 measured = "games that got past halfway down"
+each = "got that far"
 
 # The chart counts the heroes who got to one of the points, in yellow, and of them those who went on to a further one, in orange. None may get to
 # that another way. The title comes after "22 of 25".
