@@ -540,8 +540,12 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
+                let mut made = None;
                 let ready = match rings.get(i % rings.len().max(1)) {
-                    Some(ring) => shape::remold(c, *ring).await?,
+                    Some(ring) => {
+                        made = shape::remold(c, *ring).await?;
+                        made.is_some()
+                    }
                     None if c.state.has(Prop::TeleportControl) => true,
                     None if steers => put_on(c, Kind::RIN_TELEPORT_CONTROL).await.map(|()| true)?,
                     None if orb => shape::turn(c, Form::Tengu).await? || c.state.hero.form == Some(Form::Tengu),
@@ -558,7 +562,13 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                 // It may have come to its senses meanwhile.
                 let one = c.state.obeyed().map(|l| vec![l]);
                 for l in one.or(c.state.pair().map(Vec::from)).unwrap_or_default() {
-                    match read(c, l, Some(named)).await {
+                    let asked = read(c, l, Some(named)).await;
+                    // Only a scroll that asks tells that it is that ring. Every copy took its own for one, the hero heard of up to twenty such
+                    // looks, and six of nine late heroes lost sight of the ring that chooses a body, or read with a false one on.
+                    if c.state.view.prompt.as_deref().is_some_and(|p| p.contains(ASKS)) || matches!(asked, Ok(true)) {
+                        controls(c, made);
+                    }
+                    match asked {
                         // One that was beaten out of that body on the way has no say.
                         Err(Halt::Refused(Refusal::Fishes))
                             if c.state.view.prompt.as_deref().is_some_and(|p| p.contains(ASKS)) =>
@@ -649,11 +659,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     let mut log = best.log;
     log.extend(best.out.ok().and_then(|(_, last)| last));
     g.replay(log).await?;
-    g.state.pack.learn(|i| {
-        if i.letter == ring && i.on() && i.kind.class() == Class::Ring {
-            i.kind = Kind::RIN_TELEPORT_CONTROL;
-        }
-    });
+    controls(g, ring);
     let went = g.state.depth() != from;
     if orb {
         g.state.found.tired = g.state.hero.turn + shape::RESTS;
@@ -670,6 +676,15 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         shape::turn(g, Form::Vampire).await?;
     }
     Ok(went)
+}
+
+/// Takes the ring of that letter, which it has on, for one of teleport control.
+fn controls(g: &mut Game, ring: Option<char>) {
+    g.state.pack.learn(|i| {
+        if i.letter == ring && i.on() && i.kind.class() == Class::Ring {
+            i.kind = Kind::RIN_TELEPORT_CONTROL;
+        }
+    });
 }
 
 /// Leaps to the first level of the Quest by the Orb of Fate, once she has the Bell. Says whether she went.
