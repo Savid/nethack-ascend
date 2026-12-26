@@ -297,7 +297,10 @@ pub async fn tread(g: &mut Game) -> Result<(), Halt> {
     // With room for one or two copies, those walk over all of it: they went over their 48th of it alone, and gave up.
     let walkers = g.machine().room("a walk over the level").clamp(1, TREADS);
     let size = squares.len().div_ceil(walkers).max(1);
-    let shares: Vec<Vec<Square>> = squares.chunks(size).map(<[Square]>::to_vec).collect();
+    let mut shares: Vec<Vec<Square>> = squares.chunks(size).map(<[Square]>::to_vec).collect();
+    // The last squares are those among a crowd, where one copy to each died before it stood there, set after set.
+    let each = shares.len().max(1);
+    shares = shares.into_iter().cycle().take(walkers).collect();
     // Rock is no wall to a xorn, and the copies' charges are not the hero's.
     let digs = g.state.chooses() && g.state.shifter().is_some() && g.state.hero.form.is_none_or(Form::hands);
     let stood = Arc::new(Mutex::new(Vec::new()));
@@ -308,7 +311,7 @@ pub async fn tread(g: &mut Game) -> Result<(), Halt> {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
-            if digs && i % 2 == 1 && !c.state.burrows() {
+            if digs && (i + i / each) % 2 == 1 && !c.state.burrows() {
                 shape::turn(c, Form::Xorn).await?;
             }
             let (mut stops, mut idle) = (0, 0);
