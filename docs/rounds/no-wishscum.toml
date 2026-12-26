@@ -15,7 +15,9 @@ won a game from its first turn to its last yet.
 
 **Three heroes of version 28 and two of version 29 have done the ritual in whole games,** the first in under four minutes. After it come
 the Amulet of Yendor, one floor further down, and the long way back up. Two of version 28 were cut off for lack of memory. We ended the
-other three games ourselves after two and a half hours or more, to play newer versions."""
+other three games ourselves after two and a half hours or more, to play newer versions.
+
+**A Knight of version 35 is the first to take the Amulet in a whole game,** 22 minutes after its first turn. The way back up is still ahead of him."""
 # From the first to the last, which is the win. At most 16 letters each.
 points = ["hero level 10", "hero level 14", "20 floors down", "past Medusa", "at the Castle", "wand of wishing", "the Bell", "the Valley", "the Candelabrum", "the Book", "the Amulet", "won"]
 notes = """
@@ -316,22 +318,24 @@ stopped = "It was closed early, after 13 finished games, as version 31 can go on
 name = "d790521"
 date = 2026-12-26
 changed = """In tries from saves, a hero who had done the ritual got the Amulet 4 times out of 5. It climbs on past Orcus as a black dragon. Games of a1fa582, which only changes the way up with the Amulet, count here too."""
-heroes = 21
-reached = [21, 19, 21, 18, 18, 17, 16, 16, 4, 0, 0, 0]
+heroes = 24
+reached = [24, 22, 24, 21, 21, 20, 19, 18, 6, 0, 0, 0]
 playing = true
 
 [[version]]
 name = "16f5ba1"
 date = 2026-12-26
 changed = """The way from the Valley to Vlad's Tower takes fewer charges, and a hero whom Juiblex made ill gets off his level before the cure. Games of 9de08fb, which lifts the curse from a relic sooner, count here too."""
-heroes = 7
-reached = [7, 6, 7, 6, 6, 6, 6, 4, 0, 0, 0, 0]
+heroes = 14
+reached = [14, 12, 14, 13, 13, 12, 12, 10, 4, 2, 0, 0]
 playing = true
 
 [[version]]
 name = "bc3d939"
 date = 2026-12-26
 changed = """A hero digs down from Juiblex's level at once, and one that is a vampire keeps its pick-axe."""
+heroes = 4
+reached = [4, 3, 4, 4, 4, 3, 3, 2, 1, 0, 0, 0]
 playing = true
 
 [[version]]
@@ -339,6 +343,24 @@ name = "de55ec6"
 date = 2026-12-26
 since = "copies may help with things that pay out only once in a game: the last wish of the Castle's wand, Excalibur and the first gift at an altar. The hero uses only the first so far. Versions before had no such help."
 changed = """Copies wrest the last wish of the Castle's wand, and a hero who was refused something with nobody near waits before it asks again."""
+playing = true
+
+[[version]]
+name = "211fce7"
+date = 2026-12-26
+changed = """Heroes go further for scrolls, buy them and look behind each door for them, wear armor whose name they don't know, and are fast sooner."""
+playing = true
+
+[[version]]
+name = "e6dc698"
+date = 2026-12-26
+changed = """Copies count the charges of the wand of polymorph, which heroes often took for one more than there were, and a hero with charges left asks the Amulet for potions that lift it up through the levels."""
+playing = true
+
+[[version]]
+name = "d46f3c4"
+date = 2026-12-26
+changed = """All spare paper becomes scrolls of charging where there's no ink, and a hero takes off boots that make it float. Games of c152b85, which only changes what a dragon does and the way up with the Amulet, count here too."""
 playing = true
 
 [[stretch]]
