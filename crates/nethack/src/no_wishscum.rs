@@ -515,7 +515,16 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) < 5 && !s.charges() => CHARGES,
         _ if s.invoked() && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) && !s.writes(Kind::SCR_MAGIC_MAPPING) => MAPS,
         _ if s.invoked() => CHARGES,
-        // Vlad's throne grants it to one with the Candelabrum: bodies are what the way to the Book and the square takes.
+        // Vlad's throne grants it to one with the Candelabrum. Of 48 heroes with the Book 19 had a leap in hand, and 8 of those did the ritual, and 4
+        // of the others. One with charges to spare asks for that.
+        _ if s.enthroned()
+            && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL)
+            && s.leaps_held() == 0
+            && s.pack.charges(Kind::WAN_POLYMORPH) + 6 * s.fills() >= 6 =>
+        {
+            JUMPS
+        }
+        // Bodies are what the way to the Book and the square takes.
         _ if s.enthroned()
             && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL)
             && s.pack.holds(Kind::WAN_POLYMORPH)
