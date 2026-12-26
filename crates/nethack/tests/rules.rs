@@ -14,8 +14,8 @@ use nethack::image::Character;
 use nethack::kit::{Goal, Wish};
 use nethack::legs::fit::Chore;
 use nethack::legs::stock::Buy;
-use nethack::map::Dungeon;
 use nethack::map::route::{Way, route};
+use nethack::map::{Dungeon, Trap, TrapKind};
 use nethack::no_wishscum::ready::Part;
 use nethack::proto::reply::{Monster, Mood, Thing};
 use nethack::proto::{Request, Row, View};
@@ -1654,6 +1654,60 @@ fn a_level_where_line_after_line_ends_is_left() {
                 break;
             }
         }
+    }
+}
+
+/// What a line saw on the vibrating square's level goes to the next one if the save that it begins from has been on that very level, and to no
+/// other: one where the level is made another way, or one that was never there.
+#[test]
+fn only_a_save_that_was_there_is_told_of_the_vibrating_square() {
+    const LAST: Place = Place::new(Branch::Gehennom, 22);
+    let square = Square::new(60, 13);
+    let stood = |dl, made| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: dungeon(dl, made),
+            ..State::default()
+        };
+        Arc::make_mut(&mut s.dungeon).deepest(LAST);
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 14, 9000);
+        s.hero.place = Place::new(Branch::Gehennom, dl);
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let race = race(&NO_WISHSCUM);
+    for (save, told) in [(stood(22, 0), true), (stood(22, 1), false), (stood(12, 0), false)] {
+        let mut ended = stood(22, 0);
+        let kind = TrapKind::VibratingSquare;
+        Arc::make_mut(&mut ended.dungeon).vibrates_at(
+            LAST,
+            Trap {
+                at: square,
+                kind,
+                to: None,
+            },
+        );
+        ended.found.trodden = Some((LAST, BTreeSet::from([7])));
+        let kept = Point {
+            game: GameId(1),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new(save),
+        };
+        let run = Archive {
+            now: Duration::from_secs(60),
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games: BTreeMap::from([(GameId(1), game(ended, 1, 1))]),
+            points: BTreeMap::from([(PointId(1), kept)]),
+        };
+        let next = race.restore(&run, GameId(1)).expect("a save").state;
+        let found = next.dungeon.level(LAST).and_then(|l| l.trap_of(kind)).map(|t| t.at);
+        assert_eq!(found, told.then_some(square));
+        assert_eq!(next.found.trodden.is_some(), told);
     }
 }
 

@@ -8,12 +8,14 @@
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::conduct::Conduct;
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
+use crate::map::TrapKind;
 use crate::no_wishscum::ready::Part;
 use crate::race::trip;
 use crate::race::watch::Course;
@@ -523,7 +525,35 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
     if line.ruleset.finds_gear && line.course.bare.here(&restore.state) {
         restore.state.course.bare.clone_from(&line.course.bare);
     }
+    if line.ruleset.finds_gear {
+        recall(run, line, &mut restore.state);
+    }
     Some(restore)
+}
+
+/// Hands on what other lines saw on the vibrating square's level: where it is, and what ground was trodden for it. Only a save that has been
+/// on that very level takes that. A Priest's lines found the same square 101 times, and copies trod the others again in every line that did not.
+fn recall(run: &Run, line: &State, to: &mut State) {
+    let id = |s: &State, p: Place| s.dungeon.level(p).map(|l| l.id.clone()).filter(|id| !id.is_empty());
+    let last = to.dungeon.vibrating().filter(|_| !to.invoked());
+    let Some((here, id)) = last.and_then(|p| Some((p, id(to, p)?))) else {
+        return;
+    };
+    let same = |s: &State| s.dungeon.level(here).is_some_and(|l| l.id == id);
+    if same(line)
+        && let Some((place, trodden)) = line.found.trodden.as_ref().filter(|t| t.0 == here)
+    {
+        let mut all = trodden.clone();
+        all.extend(to.found.trodden.iter().filter(|t| t.0 == here).flat_map(|t| &t.1));
+        to.found.trodden = Some((*place, all));
+    }
+    let square = |s: &State| s.dungeon.level(here)?.trap_of(TrapKind::VibratingSquare);
+    if square(to).is_none() {
+        let mut others = run.games.values().map(|g| &g.state).filter(|s| same(s));
+        if let Some(trap) = others.find_map(|s| square(s)) {
+            Arc::make_mut(&mut to.dungeon).vibrates_at(here, trap);
+        }
+    }
 }
 
 /// A seat's first game, from the run's first view.
