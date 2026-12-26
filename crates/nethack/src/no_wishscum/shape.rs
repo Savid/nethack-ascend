@@ -264,7 +264,9 @@ impl State {
         // One that did so at three quarters of them before a single foe never came to a blow.
         let low = if self.foes_in(3).next().is_some() { 50 } else { 75 };
         let free = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
-        free && (self.flits() || self.hero.form == Some(Form::Vampire) && self.hero.below(low))
+        self.ruleset.finds_gear
+            && free
+            && (self.flits() || self.hero.form == Some(Form::Vampire) && self.hero.below(low))
     }
 }
 

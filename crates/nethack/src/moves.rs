@@ -213,7 +213,7 @@ impl State {
             Some(w) => w.id == i.id && i.kind.picks(),
             // On its way down with the Candelabrum it needs no other weapon: a Barbarian stood shut in on the Wizard's level with a cursed pick
             // in her pack.
-            None => i.kind.digs() && (!i.cursed() || self.found.grips || self.bound_down()),
+            None => i.kind.digs() && (!i.cursed() || self.found.grips || self.ruleset.finds_gear && self.bound_down()),
         }
     }
 

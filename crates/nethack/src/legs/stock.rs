@@ -640,7 +640,7 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         } else if g.state.hero.is(Conditions(Conditions::SICK.0 | Conditions::SLIMED.0)) && g.state.shifter().is_some()
         {
             return Err(Stop::Alone.into());
-        } else if !(g.state.presses_on() || g.state.swamped() && !g.state.hero.below(30))
+        } else if !(g.state.presses_on() || swamp && g.state.swamped() && !g.state.hero.below(30))
             || g.state.hero.turn > begun + 60
         {
             fight(g).await?;

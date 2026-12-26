@@ -539,7 +539,12 @@ impl State {
             return Some("robbed of the wand for its other bodies".to_owned());
         }
         // A captain's lightning burst a Knight's with the wish in it that takes the hero up to the Quest, and he went down without the Bell.
-        if self.course.wishing && bound && self.granter().is_none() && !self.pack.items.is_empty() {
+        if self.ruleset.finds_gear
+            && self.course.wishing
+            && bound
+            && self.granter().is_none()
+            && !self.pack.items.is_empty()
+        {
             return Some("robbed of its last wish".to_owned());
         }
         // In the Sanctum only another body gets anywhere, for a hero that has what gives one: a Monk who came there without was called back 25

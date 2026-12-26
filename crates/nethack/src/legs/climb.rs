@@ -278,7 +278,7 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         }
         let up = way_up(&g.state, t.index);
         // The hero takes its body on the stairs itself.
-        let dresses = wades(&g.state) || stares(&g.state) || wary(&g.state);
+        let dresses = g.state.ruleset.finds_gear && (wades(&g.state) || stares(&g.state) || wary(&g.state));
         if g.copy && up == Some(g.state.hero.at) && g.state.hero.turn > begun && dresses {
             return Ok(());
         }
