@@ -16,8 +16,8 @@ use crate::kit::Goal;
 use crate::legs::{RELICS, invoke};
 use crate::machine::Step;
 use crate::map::Terrain;
-use crate::map::route::Reach;
-use crate::moves::walk;
+use crate::map::route::{Reach, Way};
+use crate::moves::{put_on, walk};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
 use crate::state::{Bless, Form, Item, State, Worn};
@@ -239,7 +239,12 @@ impl State {
             self.reached.contains(&Goal::Bell) && !relics.book && !self.invoked() && !self.in_branch(Branch::Quest);
         let want = if relics.candelabrum { 1 } else { LEAPS };
         let able = self.pack.charges(Kind::WAN_POLYMORPH) >= RICH || self.shifter().is_some() && self.fills() > 1;
-        if !due || !able || self.leaps_held() >= want || self.found.brewed >= VAIN {
+        let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
+        let plain = self.pack.count(Kind::SCR_TELEPORTATION) - cursed;
+        let need = want.saturating_sub(cursed);
+        // One more that is not cursed takes it to the vibrating square itself.
+        let (leaps, lands) = (self.leaps_held() >= want, plain > need);
+        if !due || !able || leaps && lands || self.found.brewed >= VAIN {
             return None;
         }
         let paper: Is = match () {
@@ -248,10 +253,7 @@ impl State {
             () if self.fills() >= RICH => Item::charges,
             () => return None,
         };
-        let need = want - self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
-        let plain =
-            self.pack.count(Kind::SCR_TELEPORTATION) - self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
-        let kind = if plain < need {
+        let kind = if leaps || plain < need {
             Kind::SCR_TELEPORTATION
         } else {
             Kind::SCR_CONFUSE_MONSTER
@@ -586,6 +588,93 @@ pub async fn trace(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     Ok(false)
+}
+
+/// Goes to a square of its level by a scroll of teleportation, which it makes of its paper where it has none that is not cursed: seventy steps
+/// through the crowd on the vibrating square's level took heroes who knew where that was their lives. With a ring of teleport control it says
+/// where to, and without one some of the copies come out near. Says whether it is nearer.
+pub async fn lands(g: &mut Game, to: Square) -> Result<bool, Halt> {
+    const NEAR: u32 = 8;
+    const TRIES: usize = 3;
+    // An unknown way counts as a long one.
+    const FAR: u32 = 200;
+    let steps = move |s: &State| {
+        let way = Way {
+            secrets: true,
+            ..s.way(&[])
+        };
+        let cost = |l: &crate::map::Level| Reach::new(l, s.hero.at, &way).cost(to);
+        s.level().and_then(|l| cost(l)).unwrap_or(FAR)
+    };
+    let able = |s: &State| {
+        let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+        let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+        shown && sees && s.hero.form.is_none_or(Form::hands) && !s.barred.contains(&s.hero.place)
+    };
+    let plain = |s: &State| {
+        s.pack
+            .find(|i| i.kind == Kind::SCR_TELEPORTATION && !i.cursed())
+            .and_then(|i| i.letter)
+    };
+    let (place, far) = (g.state.hero.place, steps(&g.state));
+    if g.copy || far <= NEAR {
+        return Ok(false);
+    }
+    for _ in 0..TRIES {
+        let s = &g.state;
+        if plain(s).is_some() || !able(s) || s.hero.place != place {
+            break;
+        }
+        // One that charges is paper to a zap as well. The last charges are for the way on.
+        let paper: Is = if s.pile() > 0 { Item::sound } else { Item::charges };
+        let left = s.pack.charges(Kind::WAN_POLYMORPH) + 4 * s.fills();
+        let fewest = if s.pile() > 0 { 3 } else { 7 };
+        if left < fewest || s.shifter().is_none() || !s.pack.items.iter().any(paper) {
+            break;
+        }
+        change(g, paper, 1, Kind::SCR_TELEPORTATION).await?;
+    }
+    let Some(l) = plain(&g.state).filter(|_| able(&g.state) && g.state.hero.place == place) else {
+        return Ok(false);
+    };
+    let ring = Kind::RIN_TELEPORT_CONTROL;
+    if g.state.pack.ring(ring) && !g.state.pack.wearing(ring) {
+        match put_on(g, ring).await {
+            Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
+            on => on?,
+        }
+    }
+    let set = g.copies(COPIES, "a hop by scroll", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            let from = c.state.hero.at;
+            c.keys(format!("r{l}")).await?;
+            // It asks where to with the map on the screen, and shows no status meanwhile.
+            if c.state.view.prompt.is_some() || c.state.view.status.is_none() {
+                c.keys(format!("{}.", invoke::cursor(from, to))).await?;
+            }
+            Ok(())
+        })
+    });
+    let judge = |t: &Tried<()>| {
+        let s = &t.state;
+        if t.out.is_err() || t.died() || s.hero.place != place {
+            return Verdict::Never;
+        }
+        match steps(s) {
+            n if n >= far => Verdict::Never,
+            0 => Verdict::Take,
+            n => Verdict::Worth(-i64::from(n)),
+        }
+    };
+    let best = set.best(judge).await;
+    let went = best.is_some();
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+    }
+    tracing::info!(went, far, left = steps(&g.state), ring = g.state.pack.wearing(ring), hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a hop by scroll");
+    Ok(went)
 }
 
 /// Reads these till one is a map. Says whether one showed the whole level.
