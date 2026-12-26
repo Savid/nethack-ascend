@@ -15,7 +15,7 @@ use crate::map::route::{Reach, Way};
 use crate::moves::{pick_up, put_on, rest};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::{Bless, Form, Item, State, Worn};
+use crate::state::{Artifact, Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 const COPIES: usize = 12;
@@ -82,8 +82,19 @@ impl State {
         quest && self.quests() && !self.in_gehennom()
     }
 
-    /// A scroll that charges a wand.
+    /// The Tourists' relic, which charges a wand each time it is invoked, as a blessed scroll does for its own hero, and then is tired for a
+    /// hundred turns or so (`artifact.c` `invoke_charge_obj`). No answer while it is.
+    fn card(&self) -> Option<char> {
+        let rested = self.hero.turn >= self.found.tired;
+        let card = |i: &Item| i.artifact == Some(Artifact::Quest) && i.kind == Kind::CREDIT_CARD;
+        self.pack.find(card).filter(|_| rested).and_then(|i| i.letter)
+    }
+
+    /// A scroll that charges a wand, or the card that does.
     pub fn charger(&self) -> Option<char> {
+        if let Some(card) = self.card() {
+            return Some(card);
+        }
         let blind = self.hero.is(Conditions::BLIND);
         let scroll = |i: &Item| i.kind == Kind::SCR_CHARGING && !i.cursed();
         self.pack.find(scroll).filter(|_| !blind).and_then(|i| i.letter)
@@ -1401,6 +1412,8 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     const SETS: usize = 4;
     /// What a wand of polymorph or of digging holds then.
     const FULL: i16 = 8;
+    /// The turns that the card is tired for, half the time.
+    const RESTS: i64 = 100;
     // Read in confusion it charges the hero instead. A Knight fresh from a leap took his ten for cursed ones that way, and went through the
     // Quest with one body left.
     if g.state.hero.is(Conditions::ASTRAY) {
@@ -1413,8 +1426,12 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
         ink::write(g, Kind::SCR_CHARGING).await?;
     }
     let Some(l) = g.state.charger() else { return Ok(()) };
+    let card = g.state.card() == Some(l);
     if g.copy || g.state.pack.letter(wand).is_some_and(|i| i.kind == Kind::WAN_WISHING) {
         read(g, l, wand).await?;
+        if card {
+            g.state.found.tired = g.state.hero.turn + RESTS;
+        }
         // Copies whose wand burst went up the stairs, and a hero with two more scrolls was played on as one of them.
         let burst = g.copy && g.state.view.messages.iter().any(|m| m.contains("explodes"));
         return if burst { Err(Stop::Hurt.into()) } else { Ok(()) };
@@ -1440,6 +1457,7 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
             }
             Ok(()) if said(&t.state, "for a moment") => Verdict::Take,
             Ok(()) if said(&t.state, " glows briefly") => Verdict::Worth(1),
+            _ if card => Verdict::Never,
             _ => {
                 cursed |= said(&t.state, "vibrates briefly") || said(&t.state, "othing happens");
                 Verdict::Never
@@ -1453,6 +1471,10 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     let Some((_, best)) = best else {
         let shifts = g.state.pack.letter(wand).is_some_and(|i| i.kind == Kind::WAN_POLYMORPH);
         g.state.found.sated |= shifts && burst;
+        if card {
+            g.state.found.tired = g.state.hero.turn + RESTS / 2;
+            tracing::info!(burst, "the card charged nothing");
+        }
         g.state.pack.learn(|i| {
             if cursed && i.letter == Some(l) {
                 i.bless = Bless::Cursed;
@@ -1466,6 +1488,9 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     }
     g.replay(best.log).await?;
     let full = said(&g.state, "for a moment");
+    if card {
+        g.state.found.tired = g.state.hero.turn + RESTS;
+    }
     // Its wand of polymorph is counted as the game tells of it, whoever read the scroll.
     let other = g
         .state
@@ -1486,7 +1511,11 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
 }
 
 async fn read(g: &mut Game, scroll: char, wand: char) -> Result<(), Halt> {
-    g.keys(format!("r{scroll}")).await?;
+    if g.state.card() == Some(scroll) {
+        g.keys(format!(r"#invoke\r{scroll}")).await?;
+    } else {
+        g.keys(format!("r{scroll}")).await?;
+    }
     g.answer("want to charge", wand).await.map(|_| ())
 }
 
