@@ -5,10 +5,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::live::shifted;
-use super::{brawl, flee, ink, jump, loot, shape, tower};
+use super::{brawl, flee, ink, jump, loot, shape, shots, tower};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
-use crate::geom::{Branch, Place, Square};
+use crate::geom::{Branch, Dir, Place, Square};
 use crate::guard::Refusal;
 use crate::legs::stock::{ashore, dig};
 use crate::look;
@@ -373,9 +373,9 @@ async fn hop(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     Ok(true)
 }
 
-/// Digs with a pick out of a part of the level that nothing leads out of: a Monk with 133 HP stood before a boulder above the Wizard's Tower,
-/// that a monster held from behind, till the end of the game. Copies dig for one part of the level each, and the hero goes as the one that
-/// saw the most of it. Says whether it did.
+/// Breaks out of a part of the level that nothing leads out of: a Monk with 133 HP stood before a boulder above the Wizard's Tower, that a
+/// monster held from behind, till the end of the game. Copies dig for one part of the level each, half of them past such a boulder first,
+/// and the hero goes as the one that saw the most of it. Says whether it did.
 async fn bore(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     const COPIES: usize = 48;
     const TURNS: i64 = 150;
@@ -384,7 +384,7 @@ async fn bore(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     const NEW: i64 = 12;
     let s = &g.state;
     let hands = s.hero.form.is_none_or(Form::hands) && !s.hero.is(Conditions::ASTRAY) && !s.burrows();
-    if g.copy || !hands || s.pick().is_none() || s.view.engulfed || s.view.prompt.is_some() {
+    if g.copy || !hands || s.pick().is_none() && shut(s).is_none() || s.view.engulfed || s.view.prompt.is_some() {
         return Ok(false);
     }
     let (place, turn, had) = (s.hero.place, s.hero.turn, s.mapped());
@@ -401,8 +401,13 @@ async fn bore(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
                     break;
                 }
                 let (at, now) = (s.hero.at, s.hero.turn);
-                let way = c.state.way(&[]);
-                match advance(c, to, way, idle + 2).await {
+                let went = if i % 2 == 0 && shut(s).is_some() {
+                    split(c).await
+                } else {
+                    let way = c.state.way(&[]);
+                    advance(c, to, way, idle + 2).await
+                };
+                match went {
                     Err(Halt::Stopped(_) | Halt::Refused(_)) => break,
                     went => went?,
                 }
@@ -552,6 +557,57 @@ pub async fn explore(g: &mut Game, found: impl Fn(&State) -> bool) -> Result<boo
     Ok(found(&g.state))
 }
 
+/// The nearest boulder that shuts the way: the steps to where it is pushed from, that square and the direction. One with walls behind it
+/// does not roll, and one with a way around it shuts nothing.
+fn shut(s: &State) -> Option<(u32, Square, Dir)> {
+    let (level, at, all) = (s.level()?, s.hero.at, s.boulders());
+    let reach = Reach::new(level, at, &afoot(s, &all));
+    let sides = all.iter().flat_map(|b| b.around().map(move |(_, q)| (*b, q)));
+    let near = sides.filter_map(|(b, q)| {
+        let dir = q.toward(b)?;
+        let past = b.step(dir, 1)?;
+        let shuts = level.terrain(past) != Terrain::Wall && reach.cost(past).is_none();
+        let steps = if q == at { Some(0) } else { reach.cost(q) };
+        Some((steps.filter(|_| shuts)?, q, dir))
+    });
+    near.min_by_key(|(steps, q, _)| (*steps, q.cell()))
+}
+
+/// Its way on foot and by hidden doors, not past these.
+fn afoot<'a>(s: &State, held: &'a [Square]) -> Way<'a> {
+    Way {
+        secrets: true,
+        ..s.way(held)
+    }
+}
+
+/// Pushes the boulder that shuts the way, or breaks one that does not roll.
+async fn split(g: &mut Game) -> Result<(), Halt> {
+    let Some((_, stand, dir)) = shut(&g.state) else {
+        return Ok(());
+    };
+    let at = g.state.hero.at;
+    if stand != at {
+        let all = g.state.boulders();
+        let way = afoot(&g.state, &all);
+        return advance(g, stand, way, 0).await;
+    }
+    g.keys(dir.key()).await?;
+    if g.state.hero.at != at {
+        return Ok(());
+    }
+    let force = |i: &Item| i.kind == Kind::WAN_STRIKING && i.spe != 0;
+    if let Some(l) = g.state.pack.find(force).and_then(|i| i.letter) {
+        g.keys(format!("z{l}{}", dir.key())).await
+    } else if let Some(l) = g.state.bolt() {
+        shots::cast(g, l, dir.key()).await.map(|_| ())
+    } else if let Some(l) = g.state.pick() {
+        g.keys(format!(r"a{l}{}\e", dir.key())).await
+    } else {
+        Ok(())
+    }
+}
+
 /// Goes to fight one that stands where nobody has seen the floor: such a square counts for rock, and a ghost shut the only way through the
 /// Valley with it. Says whether it did.
 async fn clear(g: &mut Game) -> Result<bool, Halt> {
@@ -659,7 +715,12 @@ fn ways(s: &State, aim: Aim) -> Vec<Square> {
             let holes = level.traps.iter().filter(falls).map(|t| t.at);
             let mut all: Vec<Square> = stairs.into_iter().chain(holes).collect();
             all.sort_by_key(|q| (far(s, *q), q.cell()));
-            if all.is_empty() { level.places("down") } else { all }
+            if all.is_empty() {
+                // The ladders inside the Wizard's Tower lead nowhere else.
+                all = level.places("down");
+                all.retain(|q| !level.firm(*q));
+            }
+            all
         }
     }
 }
