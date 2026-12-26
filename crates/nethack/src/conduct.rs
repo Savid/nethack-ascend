@@ -244,7 +244,7 @@ impl<'de> Deserialize<'de> for Conducts {
 /// What a hero with nothing on wishes for in place of armor, after the first of any hero's: another body ([`body`]), the map by which her
 /// copies find a throne, more HP, and what turns rays and gazes away. She goes nowhere without the first [`FIRST`]. The rest comes after
 /// what no leg goes without.
-static BARE: [Want; 12] = [
+static BARE: [Want; 14] = [
     want(Wish::blessed(Kind::RIN_POLYMORPH_CONTROL), 1),
     want(Wish::plain(Kind::WAN_POLYMORPH), 7),
     want(Wish::blessed(Kind::SCR_MAGIC_MAPPING), 1),
@@ -261,6 +261,10 @@ static BARE: [Want; 12] = [
     want(Wish::blessed(Kind::WAN_DEATH), 3),
     // So many do for the pick-axe on the Plane of Earth.
     want(Wish::plain(Kind::WAN_DIGGING), 3),
+    // Boulders about her, where she comes in to the Plane of Earth.
+    want(Wish::stack(3, Bless::Blessed, Kind::SCR_EARTH), 1),
+    // Its flash blinds whoever stands beside her on the Astral Plane.
+    want(Wish::blessed(Kind::EXPENSIVE_CAMERA), 1),
     // It keeps the last potions dry on the Plane of Water.
     want(Wish::blessed(Kind::OILSKIN_SACK), 1),
 ];

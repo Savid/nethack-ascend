@@ -265,7 +265,7 @@ impl State {
     fn stow(&self) -> Option<Chore> {
         // The game lets neither relic into a bag. A new game slips on the amulet (`vary`), once the other's type is known by the
         // life it saved, or on the key.
-        const OUT: [Kind; 9] = [
+        const OUT: [Kind; 10] = [
             Kind::BELL_OF_OPENING,
             Kind::CANDELABRUM_OF_INVOCATION,
             Kind::SCR_ENCHANT_ARMOR,
@@ -275,6 +275,7 @@ impl State {
             Kind::AMULET_OF_MAGICAL_BREATHING,
             Kind::SKELETON_KEY,
             Kind::OILSKIN_SACK,
+            Kind::EXPENSIVE_CAMERA,
         ];
         const RELICS: [Kind; 2] = [Kind::BELL_OF_OPENING, Kind::CANDELABRUM_OF_INVOCATION];
         let left = self.phase() != Phase::Stock;

@@ -177,7 +177,7 @@ async fn leave(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     // The Wizard's theft takes an artifact of the Quest before the Amulet.
     take_out(g, |i| i.artifact == Some(Artifact::Quest), 1).await?;
     // What finds the portals, all at once: to open the bag takes two requests.
-    for kind in [Kind::SCR_GOLD_DETECTION, Kind::POT_CONFUSION] {
+    for kind in [Kind::SCR_GOLD_DETECTION, Kind::POT_CONFUSION, Kind::SCR_EARTH] {
         take_out(g, |i| i.kind == kind, PLANES).await?;
     }
     while !g.state.in_branch(Branch::Planes) {
@@ -236,11 +236,27 @@ fn portal(s: &State) -> Option<Square> {
     Some(s.level()?.trap_of(TrapKind::MagicPortal)?.at)
 }
 
+/// Drops boulders on all squares about her where she comes in to Earth: the minotaur and the Elvenking wait there, and the Wizard comes. They
+/// keep out all but giants and what walks through walls (`mfndpos` in mon.c). Of 40 that stood still 38 lived for 15 turns behind them, and none
+/// without. Read confused it drops no more than rocks, so that it comes before what finds the portal.
+async fn wall_in(g: &mut Game) -> Result<(), Halt> {
+    let s = &g.state;
+    let due = s.depth() == EARTH && !known(s) && !s.burrows() && !s.view.engulfed && !s.hero.is(Conditions::ASTRAY);
+    let scroll = letter(s, |i| i.is(Kind::SCR_EARTH, Bless::Blessed)).filter(|_| due && s.swore(Conduct::Nudist));
+    match scroll {
+        Some(l) => g.keys(format!(r"r{l}\e")).await,
+        None => Ok(()),
+    }
+}
+
 /// How often a copy tries its rings on.
 const DRESSED: u8 = 4;
 
 /// Earth, Air and Fire.
 async fn to_portal(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
+    if t.index % 4 != 3 {
+        wall_in(g).await?;
+    }
     let marks = if known(&g.state) { Vec::new() } else { read(g).await? };
     // Of a scroll that a monster cursed there is one mark, but on Fire, where forty traps have theirs too.
     if marks.len() > 1 && !known(&g.state) {
@@ -292,7 +308,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         EARTH => Kind::RIN_FREE_ACTION,
         _ => Kind::RIN_LEVITATION,
     };
-    let (mut dressed, mut toolless) = (0, Vec::new());
+    let (mut dressed, mut toolless, mut dazzled) = (0, Vec::new(), Vec::new());
     while g.state.depth() == plane {
         let at = g.state.hero.at;
         let level = g.state.level();
@@ -322,9 +338,36 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         if regain(g, t.idle).await? || ward(g, t.index.is_multiple_of(2)).await? {
             continue;
         }
-        if dressed < DRESSED && [Kind::RIN_CONFLICT, ring].iter().any(|r| !g.state.pack.wearing(*r)) {
+        if t.index % 4 != 3
+            && let Some(keys) = dazzles(&g.state, &mut dazzled)
+        {
+            g.keys(keys).await?;
+            continue;
+        }
+        let hands = g.state.hero.form.is_none_or(Form::hands);
+        if hands && dressed < DRESSED && [Kind::RIN_CONFLICT, ring].iter().any(|r| !g.state.pack.wearing(*r)) {
             dressed += 1;
             rings(g, &[ring, Kind::RIN_CONFLICT]).await?;
+            continue;
+        }
+        // Behind her boulders she takes the body that goes through them, and through the rock, where little comes after her.
+        if plane == EARTH
+            && t.index % 4 != 3
+            && !g.state.burrows()
+            && !g.state.pressed(1)
+            && g.state.delves()
+            && shape::turn(g, Form::Xorn).await?
+        {
+            continue;
+        }
+        // At home an air elemental has three times the HP, flies three times as fast as she, and nothing there swallows it (`polyself.c`
+        // `polymon`). Blind and without hands it still reads what finds the next portals (`read.c` `doread`).
+        if plane == AIR
+            && t.index % 4 != 3
+            && g.state.hero.form != Some(Form::Air)
+            && g.state.delves()
+            && shape::turn(g, Form::Air).await?
+        {
             continue;
         }
         vanish(g).await?;
@@ -817,7 +860,7 @@ fn belongs(g: &mut Game, at: Square, words: impl Fn(&str) -> String) {
 
 /// To the hero's own altar, and the offering.
 async fn astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
-    let mut saved = false;
+    let (mut saved, mut dazzled) = (false, Vec::new());
     // Three copies in four trade the guardian Angel for a crowd that fights itself: of 2,000 in the winning lines of five races 2.6%
     // came to the altar so, and 0.1% without.
     let mut defies = !t.index.is_multiple_of(4) && !g.state.pack.wearing(Kind::RIN_CONFLICT);
@@ -880,6 +923,12 @@ async fn astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         if care(g, LOW).await? {
             continue;
         }
+        if t.index % 4 != 3
+            && let Some(keys) = dazzles(&g.state, &mut dazzled)
+        {
+            g.keys(keys).await?;
+            continue;
+        }
         // The hero is helpless for five turns meanwhile, so one copy in four goes without: in conflict 60% came to the altar with
         // it, and 40% without. Once all 32 did it first, beside a tourist it could not see, and died of his Frost Brand
         // alike.
@@ -915,6 +964,22 @@ async fn astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         }
         advance(g, altar, way, t.idle).await?;
     }
+}
+
+/// The keys of a camera's flash at the worst that stands beside the hero, once for each square: an Angel, a Rider, and those two that wait on Earth. Nothing resists it: whoever stands so
+/// near is blind for good, and three in four flee (`uhitm.c` `flash_hits_mon`).
+fn dazzles(s: &State, dazzled: &mut Vec<(Square, i64)>) -> Option<String> {
+    const LASTS: i64 = 12;
+    let camera =
+        letter(s, |i| i.kind == Kind::EXPENSIVE_CAMERA).filter(|_| s.view.prompt.is_none() && !s.view.engulfed)?;
+    let turn = s.hero.turn;
+    dazzled.retain(|(_, since)| turn - since < LASTS);
+    const WAIT: [Species; 2] = [Species::MINOTAUR, Species::ELVEN_MONARCH];
+    let worst = |m: &&Monster| m.hostile() && (m.rider() || m.class() == "ANGEL" || m.is(&WAIT));
+    let mut near = s.view.monsters.iter().filter(worst).filter(|m| m.at.beside(s.hero.at));
+    let at = near.find(|m| dazzled.iter().all(|(at, _)| *at != m.at))?.at;
+    dazzled.push((at, turn));
+    Some(format!(r"a{camera}{}\e", s.hero.at.toward(at)?.key()))
 }
 
 /// Takes a new body for the Astral Plane, for a hero that finds its gear and has one left. Says whether it did.

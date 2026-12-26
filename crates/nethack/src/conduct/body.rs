@@ -6,6 +6,7 @@ use crate::copies::Verdict;
 use crate::data::Kind;
 use crate::geom::Branch;
 use crate::kit::Phase;
+use crate::legs::planes::EARTH;
 use crate::map::Terrain;
 use crate::moves::{drink_letter, put_on, take_out};
 use crate::play::{Game, Halt};
@@ -62,13 +63,14 @@ impl State {
             && (h.form.is_none() && !self.hurt()
                 || h.form.is_some() && 100 * h.hp < SPENT * h.hp_max && !self.pressed(1))
             && !h.polymorphed
+            && h.form.is_none_or(Form::hands)
             && !h.is(Conditions::ASTRAY)
             && shown
             && self.shifter().is_some()
             && self.pack.ring(Kind::RIN_POLYMORPH_CONTROL)
     }
 
-    /// Whether she can go through the Sanctum's rock: past the graves, and into the temple by any of its walls.
+    /// Whether she can take whatever body she likes: a xorn's goes through the Sanctum's rock, past the graves and into the temple by any wall.
     pub fn delves(&self) -> bool {
         let shown = self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::ASTRAY);
         let may = self.swore(Conduct::Nudist) && !self.swore(Conduct::Polyselfless) && shown;
@@ -80,8 +82,9 @@ impl State {
     fn shape(&self) -> Form {
         let rock = matches!(self.underfoot(), Terrain::Unseen | Terrain::Rock | Terrain::Wall);
         let sanctum = self.dungeon.bottom(Branch::Gehennom) == Some(self.hero.place) && !self.pack.relics().amulet;
-        let delves = sanctum && self.hero.form != Some(Form::Jabberwock);
-        if delves || rock && !self.in_branch(Branch::Planes) {
+        let earth = self.in_branch(Branch::Planes) && self.depth() == EARTH;
+        let delves = sanctum && self.hero.form != Some(Form::Jabberwock) || earth && self.burrows();
+        if delves || rock && (earth || !self.in_branch(Branch::Planes)) {
             Form::Xorn
         } else {
             Form::Jabberwock
