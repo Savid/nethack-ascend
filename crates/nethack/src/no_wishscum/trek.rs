@@ -169,6 +169,9 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
             // A Knight in plate mail stood before the one gap for 365 crossings.
             Err(Halt::Stopped(Stop::NoWay(_))) if pinched(&g.state) && loot::slim(g, SLIM).await? => {}
             Err(Halt::Stopped(Stop::NoWay(_))) if hop(g, aim).await? || bore(g, aim).await? => {}
+            // A body for it comes before the way round: a Barbarian two squares from Vlad's stairs, a wall between, with five charges dug down
+            // for that, and died 34 times on the levels below.
+            Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && left.is_some() && through(g, aim).await? => {}
             // A river of lava parts many a maze. The stairs up from the level below end on its other side, or a fall there does.
             Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && round(g, aim).await? => {
                 return Err(Stop::Alone.into());
@@ -220,6 +223,32 @@ impl State {
         let spare = self.pack.charges(Kind::WAN_POLYMORPH) > 2 && self.chooses();
         self.clings() && picks && floor && spare && !self.pressed(2)
     }
+}
+
+/// Takes the body that comes to a square it knows no way to: a xorn's through rock, or one with wings over lava and water. Says whether it did.
+async fn through(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
+    let s = &g.state;
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 2 || s.charges();
+    if !s.chooses() || !spare || s.burrows() || s.hero.floats() {
+        return Ok(false);
+    }
+    let over = Way {
+        secrets: true,
+        floats: true,
+        ..s.way(&[])
+    };
+    let leads = |to: &Square| {
+        s.level()
+            .and_then(|l| Reach::new(l, s.hero.at, &over).cost(*to))
+            .is_some()
+    };
+    let form = if ways(s, aim).iter().any(leads) {
+        Form::Vampire
+    } else {
+        Form::Xorn
+    };
+    tracing::info!(?form, at = ?s.hero.at, ?aim, "a body to go through in");
+    shape::turn(g, form).await
 }
 
 /// Lays down what it digs with in a shop, whose keeper stands in the door before it. A Knight who fell into one stood there for good, and an
