@@ -65,6 +65,10 @@ impl Item {
         self.blank() && self.cursed()
     }
 
+    fn charges(&self) -> bool {
+        self.kind == Kind::SCR_CHARGING && !self.cursed()
+    }
+
     fn lifts(&self) -> bool {
         self.kind == Kind::POT_GAIN_LEVEL && !self.cursed()
     }
@@ -93,6 +97,28 @@ impl State {
         self.pack.sum(Item::sound)
     }
 
+    /// The sheets it keeps till it has the Book and no relic of it is cursed: the Wizard had cursed those of 18 heroes in 24, and a zap makes
+    /// what frees them out of paper. One that has no other body left before Vlad does not come so far, and uses them.
+    fn reserve(&self) -> u32 {
+        const SHEETS: u32 = 2;
+        let relics = self.pack.relics();
+        let poor = !relics.candelabrum && self.pack.charges(Kind::WAN_POLYMORPH) < 2 && self.fills() == 0;
+        let done = self.invoked() || relics.book && !self.hexed();
+        if poor || done { 0 } else { SHEETS }
+    }
+
+    /// What it gives for a scroll that it needs one of, and how many: old and blank ones, or one of so `many` that charge, which are paper
+    /// to a zap as well.
+    fn sheets(&self, many: u32) -> Option<(fn(&Item) -> bool, u32)> {
+        match self.pile().saturating_sub(self.reserve()) {
+            0 if self.fills() >= many => Some((Item::charges, 1)),
+            // One relic takes one sheet, and the minotaurs end more heroes than two cursed ones do.
+            0 if self.pile() > 1 => Some((Item::sound, 1)),
+            0 => None,
+            n => Some((Item::sound, n.min(LEAST))),
+        }
+    }
+
     /// The marker, once its ink does for no scroll of charging. Ink fills it once in its life, to 50 or more however little it had
     /// (`read.c` `recharge`), and that writes about four such scrolls for the one it takes.
     pub fn dried(&self) -> Option<char> {
@@ -113,7 +139,7 @@ impl State {
     }
 
     /// Whether it may have cursed relics to free before the ritual.
-    fn hexed(&self) -> bool {
+    pub fn hexed(&self) -> bool {
         let bound = |i: &Item| i.cursed() && RELICS.contains(&i.kind);
         let may = || self.hero.cursed_turn.is_some() || self.pack.all().any(bound);
         self.pack.relics().book && !self.invoked() && may()
@@ -281,19 +307,18 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     let s = &g.state;
-    // A third of its paper gives charges to the Book, and the rest is to write on: a pair for each leap, to the Quest, to the Valley and to
-    // Vlad, a map and the minotaurs' end. The last two are for those, but for a hero on its last charge.
+    // With ink a third of its paper gives charges to the Book, and the rest is to write on: a pair for each leap, to the Quest, to the
+    // Valley and to Vlad, a map and the minotaurs' end. With no marker, or a dry one and no scroll of charging to fill it, all but the reserve
+    // goes at once, as a stack that charges is paper for the next zap too: heroes kept five sheets of eight, and came to the Valley with one
+    // charge.
     let clean = s.pack.sum(|i| i.blank() && !i.cursed());
-    let mapped = s.pack.holds(Kind::SCR_MAGIC_MAPPING) || s.pack.relics().candelabrum;
-    let poor = s.pack.charges(Kind::WAN_POLYMORPH) < 2 && s.fills() == 0;
-    let last = if mapped || poor { 0 } else { 2 };
-    // With a dry marker, and no scroll of charging to fill it, it writes on none of them.
-    let writes = if s.dried().is_some() && s.charger().is_none() {
-        0
-    } else {
+    let pen = s.pack.holds(Kind::MAGIC_MARKER) && !(s.dried().is_some() && s.charger().is_none());
+    let writes = if pen {
         clean.saturating_sub((clean / 3 + 1).max(3))
+    } else {
+        0
     };
-    let pile = s.pile() - writes.max(clean.min(last));
+    let pile = s.pile().saturating_sub(writes.max(s.reserve()));
     let elsewhere = s.found.laid != Some(s.hero.place);
     let due = s.shifter().is_some() && pile >= LEAST && s.fills() < 2 && (s.found.scribed < VAIN || elsewhere);
     if g.copy || !s.brews() || s.may_be_swamp() || s.hexed() && !s.pack.holds(Kind::SCR_REMOVE_CURSE) {
@@ -306,8 +331,11 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     // wished for last seven heroes in eight met them, and 171 of the 1,875 lines of those ended there.
     let raging = !s.hero.genocided.contains(&Species::MINOTAUR) && !s.pack.holds(Kind::SCR_GENOCIDE);
     let rich = s.pack.charges(Kind::WAN_POLYMORPH) > 1 && s.fills() > 0 && !s.pressed(1);
-    if raging && rich && s.pile() > 0 && (s.found.charted < VAIN || elsewhere) {
-        return change(g, Item::sound, s.pile().min(LEAST), Kind::SCR_GENOCIDE).await;
+    if let Some((paper, n)) = s
+        .sheets(3)
+        .filter(|_| raging && rich && (s.found.charted < VAIN || elsewhere))
+    {
+        return change(g, paper, n, Kind::SCR_GENOCIDE).await;
     }
     // Cursed ones take it to another level by themselves, and a tengu says to which.
     let spoiled = s.pack.sum(Item::spoiled);
@@ -326,21 +354,19 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
 pub async fn chart(g: &mut Game) -> Result<bool, Halt> {
     /// The last level that Juiblex's may be (`dungeon.lua`), and the most it lays down for one.
     const SWAMP: u8 = 7;
-    const FEW: u32 = 2;
     let s = &g.state;
     let deep = s.in_branch(Branch::Gehennom) && s.hero.place.level > SWAMP && !s.pack.relics().candelabrum;
     let untried = s.found.charted < VAIN || s.found.laid != Some(s.hero.place);
     let able = s.pack.charges(Kind::WAN_POLYMORPH) > 1 && s.brews() && untried;
-    let paper = s.pile().min(FEW);
-    if g.copy || !deep || !able || paper == 0 {
+    let Some((paper, n)) = s.sheets(2).filter(|_| !g.copy && deep && able) else {
         return Ok(false);
-    }
+    };
     let lacks = |k: Kind| !s.pack.holds(k) && !s.writes(k);
     let raging = !s.hero.genocided.contains(&Species::MINOTAUR);
     match () {
-        _ if lacks(Kind::SCR_MAGIC_MAPPING) => change(g, Item::sound, paper, Kind::SCR_MAGIC_MAPPING).await,
+        _ if lacks(Kind::SCR_MAGIC_MAPPING) => change(g, paper, n, Kind::SCR_MAGIC_MAPPING).await,
         // They end more lines there than all else.
-        _ if raging && lacks(Kind::SCR_GENOCIDE) => change(g, Item::sound, paper, Kind::SCR_GENOCIDE).await,
+        _ if raging && lacks(Kind::SCR_GENOCIDE) => change(g, paper, n, Kind::SCR_GENOCIDE).await,
         _ => Ok(false),
     }
 }
