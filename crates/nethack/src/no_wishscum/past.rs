@@ -185,7 +185,7 @@ pub async fn dive(g: &mut Game) -> Result<bool, Halt> {
         return Ok(went);
     }
     let depth = s.dungeon.depth(Place::new(Branch::Gehennom, FIRST));
-    if g.copy || !due || !spare || s.found.dived == Some(here) || !s.leaps(depth) {
+    if g.copy || !due || !spare || s.keeps_leap() || s.found.dived == Some(here) || !s.leaps(depth) {
         return Ok(false);
     }
     g.state.found.dived = Some(here);

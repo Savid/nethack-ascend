@@ -57,6 +57,20 @@ impl State {
         caster && self.hero.turn > KEEN && self.hero.form.is_none_or(Form::hands)
     }
 
+    /// How many leaps it holds: a scroll of teleportation that is cursed is one, and so is a plain one with one of confuse monster.
+    pub fn leaps_held(&self) -> u32 {
+        let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
+        let plain = self.pack.count(Kind::SCR_TELEPORTATION) - cursed;
+        cursed + plain.min(self.pack.count(Kind::SCR_CONFUSE_MONSTER))
+    }
+
+    /// Whether it keeps the leap that it has for the way down from the Book, which goes past two floors that no pick opens and all the mazes
+    /// below: of 29 heroes with one six did the ritual within two minutes, and of 14 without two within ten.
+    pub fn keeps_leap(&self) -> bool {
+        let quests = self.quests() && !self.reached.contains(&Goal::Bell);
+        !quests && !self.pack.relics().book && self.leaps_held() < 2
+    }
+
     /// Whether it holds what takes it up.
     pub fn bears_up(&self) -> bool {
         let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 0;

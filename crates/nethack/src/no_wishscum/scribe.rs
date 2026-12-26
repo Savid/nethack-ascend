@@ -229,6 +229,36 @@ impl State {
         bound.then_some((kind, if far { 1 } else { n }))
     }
 
+    /// What it makes for its leaps while it is rich, once it has the Bell: one over the first levels of Gehennom, and one from the Book. In the
+    /// Valley heroes had 26 charges and six old scrolls, and with the Book 4 charges, and one in three a leap.
+    fn provides(&self) -> Option<(Is, Kind)> {
+        const LEAPS: u32 = 2;
+        const RICH: u32 = 3;
+        let relics = self.pack.relics();
+        let due =
+            self.reached.contains(&Goal::Bell) && !relics.book && !self.invoked() && !self.in_branch(Branch::Quest);
+        let want = if relics.candelabrum { 1 } else { LEAPS };
+        let able = self.pack.charges(Kind::WAN_POLYMORPH) >= RICH || self.shifter().is_some() && self.fills() > 1;
+        if !due || !able || self.leaps_held() >= want || self.found.brewed >= VAIN {
+            return None;
+        }
+        let paper: Is = match () {
+            () if self.pile() > 0 => Item::sound,
+            // One that charges is paper to a zap as well.
+            () if self.fills() >= RICH => Item::charges,
+            () => return None,
+        };
+        let need = want - self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
+        let plain =
+            self.pack.count(Kind::SCR_TELEPORTATION) - self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
+        let kind = if plain < need {
+            Kind::SCR_TELEPORTATION
+        } else {
+            Kind::SCR_CONFUSE_MONSTER
+        };
+        Some((paper, kind))
+    }
+
     /// Whether it has less to write on than two leaps past the mazes take.
     fn lacks_paper(&self) -> bool {
         const LEAPS: u32 = 4;
@@ -340,6 +370,9 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     }
     if let Some((kind, n)) = g.state.barters(leap) {
         return change(g, Item::sound, n, kind).await;
+    }
+    if let Some((is, kind)) = g.state.provides() {
+        return change(g, is, 1, kind).await;
     }
     if g.state.spares_ink() && ink::purge(g).await? {
         return Ok(true);
@@ -1505,7 +1538,7 @@ async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
     let said = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
     let is = match kind {
         Kind::SCR_TELEPORTATION => {
-            let place = c.state.hero.place;
+            let (place, at) = (c.state.hero.place, c.state.hero.at);
             match c.keys(format!("r{l}")).await {
                 // To a level where it has not been.
                 Err(Halt::Refused(Refusal::Fishes)) => return Ok(true),
@@ -1517,7 +1550,8 @@ async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
                 .prompt
                 .as_deref()
                 .is_some_and(|p| p.contains("To what level"));
-            asked || c.state.hero.place != place || said(c, "very disoriented")
+            let hopped = c.state.hero.at.dist(at) > 2;
+            asked || c.state.hero.place != place || hopped || said(c, "very disoriented")
         }
         Kind::SCR_MAGIC_MAPPING => {
             c.keys(format!("r{l}")).await?;
