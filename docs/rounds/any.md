@@ -9,7 +9,7 @@ The hero may try everything in thousands of copies of the game, and goes on as t
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/any-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/any-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/any-dark.svg">
-<img src="charts/any-light.svg" width="100%" alt="260 of 260 games won within two minutes. Round 1, stuck at a fountain: 6 of 260 missed that before, and 0 of 260 after. Round 2, stuck at the last portal: 2 of 260 missed that before, and 1 of 260 after. Round 3, running out of supplies: 4 of 260 missed that before, and 1 of 260 after. Round 4, lost supplies, missed ways: 1 of 260 missed that before, and 0 of 260 after. Round 5, broken potions, a wrong turn: 2 of 83 missed that before, and 0 of 260 after.">
+<img src="charts/any-light.svg" width="100%" alt="260 of 260 games won within one minute. Round 1, stuck at a fountain: 8 of 260 missed that before, and 4 of 260 after. Round 2, stuck at the last portal: 3 of 260 missed that before, and 2 of 260 after. Round 3, running out of supplies: 4 of 260 missed that before, and 3 of 260 after. Round 4, lost supplies, missed ways: 3 of 260 missed that before, and 0 of 260 after. Round 5, broken potions, a wrong turn: 3 of 83 missed that before, and 0 of 260 after.">
 </picture>
 
 ## The rounds
@@ -149,5 +149,17 @@ of the 260 took 54 s.
 A round has its line here from before its first game, and keeps it if it comes to nothing. Times are the average of the games won, on 4 CPUs, from
 the start of the program to its end. Between two rounds other things change too, so a round need not start from where the last one ended.
 
-Before the first round, 528 recorded games of many older versions were searched for two places where heroes got stuck. The magic portal out of
+## 1,000 games in a row
+
+The goal was that one version wins 1,000 of 1,000 games within two minutes each, and later within one. **Version 0.16.0 did both at once, on 26
+December 2026.** Every game that was started counts, and a single one lost or too slow would have ended the run. That is how the first try went, on
+0.15.0: its 22nd game was won, but took 206 s. The count began again from zero on the next version.
+
+The heroes were random, 76 or 77 of each role. They played one after another on 4 CPUs, from the first turn on, with the file that was released.
+NetHack's own log says of each that it ascended. A win took 15.1 s on average, and 99 of 100 took less than 28 s. Four took more than 40 s, and the
+slowest, a Monk's, took 57.9 s. That is close to the minute, so another 1,000 may well have a game that takes longer.
+
+## Before the first round
+
+528 recorded games of many older versions were searched for two places where heroes got stuck. The magic portal out of
 the Quest failed in 10 of them. In 32 there was no way to the Quest's leader, and 7 of those were lost.
