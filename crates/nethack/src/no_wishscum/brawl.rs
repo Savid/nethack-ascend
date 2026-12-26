@@ -22,7 +22,7 @@ use crate::text::{Conditions, Hunger};
 /// minutes, and with 32 of them 66 and 36, though a third more lives ended.
 const COPIES: usize = 32;
 /// The turns a copy fights for.
-const TURNS: i64 = 8;
+const TURNS: i64 = 12;
 const LONGEST: Duration = Duration::from_secs(3);
 /// What it counts to be gone from a fight that is being lost, through the floor.
 const AWAY: i64 = 400;
