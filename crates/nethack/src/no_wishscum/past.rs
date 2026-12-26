@@ -366,7 +366,7 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
     // The Amulet grants scrolls of charging. The last one before is for the bodies it takes there.
     let had = s.pack.charges(Kind::WAN_POLYMORPH);
     let wand = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
-    if let Some(wand) = wand.filter(|_| above && shown && had < 2 && s.charges() && !s.pressed(1)) {
+    if let Some(wand) = wand.filter(|_| above && shown && had < 2 && s.charges() && !s.found.sated && !s.pressed(1)) {
         shape::charge(g, wand).await?;
         if g.state.pack.charges(Kind::WAN_POLYMORPH) > had {
             return Ok(true);
@@ -376,7 +376,10 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
     // Whoever comes to those stairs is no reason to stay: a Knight was beaten off them as she fought there, and never came back to them.
     if above && on && shown && s.strides() {
         let whole = matches!(s.hero.form, Some(Form::Lich | Form::Vampire)) && !s.hero.below(60);
-        if s.hero.form.is_none() && s.pack.charges(Kind::WAN_POLYMORPH) > 0 && shape::turn(g, Form::Lich).await? {
+        // A vampire has some 55 HP. A Samurai went down as one 90 times, her charge kept for the worm, and never came to the temple: that one is
+        // to be wrested from the empty wand beside him.
+        let slight = s.hero.form.is_none() || s.hero.form == Some(Form::Vampire) && s.hero.hp_max < 80;
+        if slight && s.pack.charges(Kind::WAN_POLYMORPH) > 0 && shape::turn(g, Form::Lich).await? {
             return Ok(true);
         }
         if whole && g.state.pressed(2) {
@@ -615,6 +618,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     }
     // The crowd outside of the temple had each copy that left it in ten turns.
     let below = g.state.dungeon.bottom(Branch::Gehennom) == Some(g.state.hero.place);
+    // One that has a single potion and bodies to go in keeps it for Orcus: with one 17 trials of 17 came past him, and with one charge 2 of 11.
+    let below = below && (held > 1 || g.state.pack.charges(Kind::WAN_POLYMORPH) < 2);
     if (below || climb::flees(&g.state)) && lift(g, 1).await? || scribe::supply(g).await? {
         return Ok(true);
     }
