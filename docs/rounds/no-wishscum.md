@@ -12,13 +12,14 @@ won a game from its first turn to its last yet.
 the Amulet of Yendor, one floor further down, and the long way back up. Two of version 28 were cut off for lack of memory. We ended the
 other three games ourselves after two and a half hours or more, to play newer versions.
 
-**A Knight of version 35 is the first to take the Amulet in a whole game,** 22 minutes after its first turn. The way back up is still ahead of him.
+**A Knight of version 35 is the first to take the Amulet in a whole game,** 22 minutes after its first turn. He has carried it out of hell and past the Castle, where he still
+plays. A Samurai of version 34 and a Healer of version 38 have it too.
 
 <picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
-<img src="charts/no-wishscum-light.svg" width="100%" alt="13 of 13 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 28 of 30. Version 28: 25 of 28. Version 29: 27 of 29. Version 30: 13 of 13. Version 31: 21 of 24, so far. Version 32: 13 of 14, so far. Version 33: 4 of 4, so far.">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="14 of 15 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 28 of 30. Version 28: 25 of 28. Version 29: 27 of 29. Version 30: 13 of 13. Version 31: 22 of 25. Version 32: 14 of 15. Version 33: 4 of 4, so far. Version 35: 6 of 8, so far.">
 </picture>
 
 ## The versions
@@ -55,13 +56,16 @@ other three games ourselves after two and a half hours or more, to play newer ve
 | 28 | [5aaccba](https://github.com/Savid/nethack-ascend/commit/5aaccba) | A hero with the Castle's wand fights soldiers there in a lich's body, and keeps each wish it was granted. | Seven of 28 heroes got the Book in time. Three did the ritual, one of them in under four minutes, and none got the Amulet. |
 | 29 | [f2c8f3a](https://github.com/Savid/nethack-ascend/commit/f2c8f3a) | A hero without the ritual's candles goes back to Vlad's Tower for them, and copies tell which relic is cursed, so that the hero can free it. | Eleven of 29 heroes got the Book in time. Two did the ritual, both later, and neither got the Amulet. |
 | 30 | [bb3a9ff](https://github.com/Savid/nethack-ascend/commit/bb3a9ff) | A hero who has done the ritual goes for the Amulet at once in a lich's body, and eats on the way up. | It was closed early, after 13 finished games, as version 31 can go on from the ritual to the Amulet. |
-| 31 | [d790521](https://github.com/Savid/nethack-ascend/commit/d790521) | In tries from saves, a hero who had done the ritual got the Amulet 4 times out of 5. It climbs on past Orcus as a black dragon. Games of a1fa582, which only changes the way up with the Amulet, count here too. | playing now |
-| 32 | [16f5ba1](https://github.com/Savid/nethack-ascend/commit/16f5ba1) | The way from the Valley to Vlad's Tower takes fewer charges, and a hero whom Juiblex made ill gets off his level before the cure. Games of 9de08fb, which lifts the curse from a relic sooner, count here too. | playing now |
+| 31 | [d790521](https://github.com/Savid/nethack-ascend/commit/d790521) | In tries from saves, a hero who had done the ritual got the Amulet 4 times out of 5. It climbs on past Orcus as a black dragon. Games of a1fa582, which only changes the way up with the Amulet, count here too. | Too few charges of polymorph for hell: 19 heroes came into the Valley, and 7 of them had the Candelabrum in time. A Priest did the ritual, and found no way to the Amulet in three hours. |
+| 32 | [16f5ba1](https://github.com/Savid/nethack-ascend/commit/16f5ba1) | The way from the Valley to Vlad's Tower takes fewer charges, and a hero whom Juiblex made ill gets off his level before the cure. Games of 9de08fb, which lifts the curse from a relic sooner, count here too. | Too few charges still: 11 heroes came into the Valley, and 5 of them had the Candelabrum in time. |
 | 33 | [bc3d939](https://github.com/Savid/nethack-ascend/commit/bc3d939) | A hero digs down from Juiblex's level at once, and one that is a vampire keeps its pick-axe. | playing now |
 | 34 | [de55ec6](https://github.com/Savid/nethack-ascend/commit/de55ec6) | Copies wrest the last wish of the Castle's wand, and a hero who was refused something with nobody near waits before it asks again. | playing now |
 | 35 | [211fce7](https://github.com/Savid/nethack-ascend/commit/211fce7) | Heroes go further for scrolls, buy them and look behind each door for them, wear armor whose name they don't know, and are fast sooner. | playing now |
 | 36 | [e6dc698](https://github.com/Savid/nethack-ascend/commit/e6dc698) | Copies count the charges of the wand of polymorph, which heroes often took for one more than there were, and a hero with charges left asks the Amulet for potions that lift it up through the levels. | playing now |
 | 37 | [d46f3c4](https://github.com/Savid/nethack-ascend/commit/d46f3c4) | All spare paper becomes scrolls of charging where there's no ink, and a hero takes off boots that make it float. Games of c152b85, which only changes what a dragon does and the way up with the Amulet, count here too. | playing now |
+| 38 | [f10f140](https://github.com/Savid/nethack-ascend/commit/f10f140) | A hero who owes a shop nothing digs its way out through the floor. Games of f9c6af5 are of this version too, in which a game always goes on as the copy that was chosen. | Not counted. Heroes put their pick-axe down before a shop and didn't come back for it, so one in six had nothing to dig with 20 floors down. One of its Healers is the third hero to take the Amulet in a whole game, and still plays. |
+| 39 | [99a72f1](https://github.com/Savid/nethack-ascend/commit/99a72f1) | Heroes keep their pick-axe near shops, and know a scroll that lifts curses among those they made. Games of 82ba911, in which a hero notices the vibrating square as it steps on it, count here too. | playing now |
+| 40 | [a699baa](https://github.com/Savid/nethack-ascend/commit/a699baa) | A hero with charges to spare climbs out of hell as a tengu, which teleports by itself, and gives up a bad visit to the Amulet's floor sooner, to begin it again. | playing now |
 
 ## How far they got
 
@@ -98,9 +102,10 @@ How many heroes got to each place, from the first to the last.
 | 28 | 28 | 28 | 27 | 28 | 25 | 25 | 25 | 25 | 25 | 17 | 7 | 0 | 0 |
 | 29 | 29 | 29 | 26 | 29 | 27 | 27 | 24 | 25 | 21 | 16 | 11 | 0 | 0 |
 | 30 | 13 | 13 | 13 | 13 | 13 | 13 | 12 | 11 | 10 | 6 | 2 | 0 | 0 |
-| 31 | 24 | 24 | 22 | 24 | 21 | 21 | 20 | 19 | 18 | 6 | 0 | 0 | 0 |
-| 32 | 14 | 14 | 12 | 14 | 13 | 13 | 12 | 12 | 10 | 4 | 2 | 0 | 0 |
+| 31 | 25 | 25 | 23 | 25 | 22 | 22 | 21 | 20 | 19 | 7 | 1 | 0 | 0 |
+| 32 | 15 | 15 | 13 | 15 | 14 | 14 | 13 | 13 | 11 | 5 | 3 | 0 | 0 |
 | 33 | 4 | 4 | 3 | 4 | 4 | 4 | 3 | 3 | 2 | 1 | 0 | 0 | 0 |
+| 35 | 8 | 7 | 7 | 7 | 6 | 6 | 6 | 6 | 6 | 4 | 1 | 0 | 0 |
 
 ## Practice on the later parts
 
