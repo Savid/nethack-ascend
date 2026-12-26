@@ -12,6 +12,8 @@ use crate::geom::{Branch, Square};
 use crate::guard::prayer_heard;
 use crate::kit::{Goal, Phase};
 use crate::legs::book::DRUMMER;
+use crate::legs::climb;
+use crate::legs::sanctum;
 use crate::legs::stock::Buy;
 use crate::push::gloves;
 use crate::rules::Offer;
@@ -274,12 +276,32 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // From the stairs above it the Sanctum is made anew, and who has come far into it is surrounded there: a Monk went on from beside the same
     // eight monsters fifteen times.
     let below = after.invoked() && after.dungeon.bottom(Branch::Gehennom) == Some(after.hero.place);
-    let beset = after.ruleset.finds_gear && below && !after.pack.relics().amulet;
-    let due = goal.is_some() || granted || plane || !stood && !beset && (arrived && since >= hurried || again);
+    // Nor is a visit there that cost its bodies: a Monk came back up without a charge, and spent 1,300 seconds of 1,500 on lives from there.
+    // Below Orcus it is the same: 25 lives of 27 began under him with nothing left to come past him by, 40 seconds from a save that had it.
+    let seeks = after.ruleset.finds_gear && after.invoked() && after.in_gehennom();
+    let least = match after.pack.relics().amulet {
+        false => u32::MAX,
+        true if climb::beneath_orcus(after) => 2,
+        true => 0,
+    };
+    if seeks && after.found.means.is_none() {
+        after.found.means = Some(before.means());
+    }
+    let poor = seeks && after.found.means.is_some_and(|had| after.means() < had.min(least));
+    let beset = after.ruleset.finds_gear && below && !after.pack.relics().amulet || poor;
+    // To fill its wand took one 25 seconds at the start of each life, till a save had it full.
+    let charges = |s: &State| s.pack.charges(Kind::WAN_POLYMORPH);
+    let filled = seeks && before.fills() > after.fills() && charges(after) > charges(before);
+    let due =
+        goal.is_some() || granted || plane || !stood && !beset && (arrived && since >= hurried || again || filled);
     // A foe near makes a point no worse: it did as well as others in 14 races. A relic is kept in any
     // state but one past saving.
+    // Hurt as it comes off the high priest's altar or up a level, it is still so much further than it was: of ten heroes that took the Amulet
+    // five were dead before one of those moments was fit, and began again before the Sanctum.
+    let climbs = after.ruleset.finds_gear && after.pack.relics().amulet && !after.in_branch(Branch::Planes);
+    let gained = climbs && (goal.is_some() || arrived && after.depth() < before.depth() && !after.pressed(1));
     if !(due && passed)
-        || !(after.fit() || relic && after.dying().is_none() || granted && after.past_saving().is_none())
+        || !(after.fit() || relic && after.dying().is_none() || (granted || gained) && after.past_saving().is_none())
     {
         if goal.is_some() || plane {
             // The first fit moment after it.
@@ -288,6 +310,9 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         return None;
     }
     (after.course.offered, after.course.wishes) = (now, after.hero.wishes);
+    if seeks {
+        after.found.means = Some(after.means());
+    }
     Some(Offer {
         fork: goal.is_some() || arrived && after.pack.relics().amulet,
         ..moment(after, if goal.is_some() { "leg" } else { "cell" })
@@ -385,7 +410,7 @@ impl State {
         let renews = self.ruleset.finds_gear && self.chooses() && self.shifter().is_some();
         let feeds = h.hunger < Hunger::Hungry || self.feeds() || renews;
         // One that lives on what a god feeds it starves once that god is angry.
-        let heard = !self.ruleset.finds_gear || (!h.favor.angry || renews) && !h.lycanthrope;
+        let heard = !self.ruleset.finds_gear || (!h.favor.angry || renews) && (climbs || !h.lycanthrope);
         hale && heard
             && self.found.flights < DRIVEN_OFF / 3
             && !(self.ruleset.finds_gear && self.stranded())
@@ -469,7 +494,7 @@ impl State {
 
     /// Why the hero is as good as dead: what ends it has no cure at hand, or nothing it can do passes a turn alive.
     pub fn past_saving(&self) -> Option<String> {
-        const BALKED: u8 = 3;
+        const BALKED: u8 = 2;
         let h = &self.hero;
         let holds = |kinds: &[Kind]| self.pack.all().any(|i| kinds.contains(&i.kind));
         // A trap that throws it out of Gehennom leaves it all of the way there to go again.
@@ -522,16 +547,20 @@ impl State {
             && below
             && !self.pack.relics().amulet
             && h.form.is_none()
-            && (self.shifter().is_none() && self.pack.holds(Kind::WAN_POLYMORPH) || h.below(15) && self.pressed(1))
+            && (self.shifter().is_none() && self.pack.holds(Kind::WAN_POLYMORPH) && h.below(50)
+                || h.below(15) && self.pressed(1))
         {
             return Some("no other body to go on in".to_owned());
         }
-        // One time in seven a copy had it off the high priest at the first try, one in thirty at the next two, and 7 times in 831 after those. And
-        // of 76 that had it 14 had stood still on the way there more than twice, though six moves of ten were made by such.
-        if self.ruleset.finds_gear && below && !self.pack.relics().amulet && self.found.balked >= BALKED {
+        // Of 2,459 visits 64 had it, 49 of those by their second set of copies, and all that came after took as long again for the other 15. One
+        // that stands in the temple has a try at the high priest yet.
+        let there = self.found.balked == BALKED && sanctum::inside(self);
+        if self.ruleset.finds_gear && below && !self.pack.relics().amulet && self.found.balked >= BALKED && !there {
             return Some("every copy of its way to the Amulet dies".to_owned());
         }
-        if self.ruleset.finds_gear && h.lycanthrope && self.found.begged > 0 && h.turn < self.found.begged + 50 {
+        // With the Amulet it is not far from the end of its game: four heroes were given up for it on Dlvl 3.
+        let bitten = h.lycanthrope && !self.pack.relics().amulet;
+        if self.ruleset.finds_gear && bitten && self.found.begged > 0 && h.turn < self.found.begged + 50 {
             return Some("bitten by a were, and no god cures it".to_owned());
         }
         // A werewolf at the foot of the stairs called wolves for as long as a Caveman came back down to them.

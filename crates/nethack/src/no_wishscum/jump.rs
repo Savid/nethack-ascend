@@ -64,7 +64,8 @@ impl State {
     pub fn leaps(&self, depth: i16) -> bool {
         let near = self.in_branch(Branch::Gehennom) || self.in_branch(Branch::Doom);
         let bound = near && !self.pack.relics().amulet && depth != self.depth();
-        let shown = self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::BLIND);
+        let hands = self.hero.form.is_none_or(Form::hands);
+        let shown = hands && self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::BLIND);
         let tengu = self.hero.form == Some(Form::Tengu) || self.chooses() && self.shifter().is_some();
         let alone = || self.forgets() && self.pack.holds(Kind::SCR_TELEPORTATION);
         // Where only a leap leads that its load keeps it from it goes on foot: a Samurai went up and down one stair 1,770 times, because from
@@ -304,20 +305,26 @@ pub async fn down(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.place != from)
 }
 
-/// Makes a tengu of a copy that can read as one: with a pack that is light enough. Says whether it is.
-async fn flit(c: &mut Game) -> Result<bool, Halt> {
+/// Makes a tengu of a copy with a pack that is light enough for one to read, or to go up a stair with the Amulet. Says whether it is.
+pub async fn light(c: &mut Game, climbs: bool) -> Result<bool, Halt> {
     if c.state.hero.form != Some(Form::Tengu) {
         let most = c.state.reads_under();
         // What cures it first makes something else of it.
-        let turned = loot::slim(c, most).await? && shape::turn(c, Form::Tengu).await?;
+        let turned = (climbs || loot::slim(c, most).await?) && shape::turn(c, Form::Tengu).await?;
         if !turned || c.state.hero.form != Some(Form::Tengu) {
             return Ok(false);
         }
     }
     // A bag that nobody looked into weighs more than it seems, and the load it shows is what counts.
-    while c.state.hero.load >= Load::Overtaxed {
+    while c.state.hero.load >= if climbs { Load::Stressed } else { Load::Overtaxed } {
         let had = c.state.pack.weight();
-        if had == 0 || !loot::slim(c, had - 1).await? {
+        let lighter = had > 0
+            && if climbs {
+                loot::cast(c).await?
+            } else {
+                loot::slim(c, had - 1).await?
+            };
+        if !lighter {
             return Ok(false);
         }
     }
@@ -344,7 +351,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
-            if !flit(c).await? {
+            if !light(c, false).await? {
                 return Ok((false, None));
             }
             for _ in 0..3 {
@@ -374,10 +381,25 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     });
     let strays = |s: &State| s.view.messages.iter().any(|m| m.contains(STRAYS));
     let (mut last, mut light) = (String::new(), false);
+    let mut ends: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     let judge = |t: &Tried<(bool, Option<Step>)>| match t.out {
         Ok((true, Some(_))) => Verdict::Take,
         Ok((true, None)) if t.state.depth() != from && !strays(&t.state) => Verdict::Take,
         _ => {
+            let out = match &t.out {
+                Ok((asked, _)) => format!("{asked}"),
+                Err(halt) => format!("{halt}").chars().take(50).collect(),
+            };
+            let h = &t.state.hero;
+            *ends
+                .entry(format!(
+                    "{out} {:?} {:?} died {} near {}",
+                    h.form,
+                    h.load,
+                    t.died(),
+                    t.state.pressed(1)
+                ))
+                .or_default() += 1;
             light |= t.state.hero.form == Some(Form::Tengu) && t.state.hero.load < Load::Overtaxed;
             last = format!("{:?} {:?} {:?}", t.out, t.state.view.answered, t.state.view.messages);
             Verdict::Never
@@ -388,7 +410,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         if !light {
             g.state.found.heavy = Some(weight);
         }
-        tracing::info!(depth, last, light, weight, most = g.state.reads_under(), text = %g.state.progress().summary, "no copy leapt");
+        tracing::info!(depth, ?ends, last, light, weight, most = g.state.reads_under(), text = %g.state.progress().summary, "no copy leapt");
         return Ok(false);
     };
     let mut log = best.log;

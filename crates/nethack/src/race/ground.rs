@@ -36,9 +36,10 @@ const WORN: usize = 15;
 /// long games lines that began on a level where none had failed yet came to 18 goals an hour, and those that began after twelve had to 2: that
 /// was a fifth of all the time played.
 const STUCK: usize = 12;
-/// What a hero in Gehennom has for the way before it, each beside the hundredths of [`State::ready_for`]: another body that it is in already,
-/// all of its HP, and each doubling of the lines lost from its save. In 380 stretches of 92 long games the line that came further is told from
-/// up to twelve lost just before it by these. Neither how deep the save stood nor how long its level had been played told anything.
+/// What a hero in Gehennom has for the way to the ritual, each beside the hundredths of [`State::ready_for`]: another body that it is in
+/// already, all of its HP, and each doubling of the lines lost from its save. 38 heroes were played three times from the save that they went
+/// back to and three times from another with as many goals. Where the other had a fifth more of the gear it came to the next goal in 33 of
+/// 100 games, and the first in 7. The deeper of the two was the worse one in 13 pairs and the better in 5.
 const BODY: f64 = 33.0;
 const WHOLE: f64 = 35.0;
 const LOST: f64 = 9.0;
@@ -261,14 +262,23 @@ impl<'a> Record<'a> {
             // What a hero grew into is not given up for the deaths on the level it stands on: they count for less the farther on it is.
             // Nor is what it won for its hunger or its wounds there: a Monk that had Vlad's Candelabrum, and was weak, went on from
             // before the tower when a dragon killed it.
-            let goals = rank[0] - (spent / SPENT) as i64;
+            // A visit to the Sanctum takes half a minute, one in fifteen has the Amulet, and before the ritual lies nothing that would help but
+            // the wand for one that lost it.
+            let able = p.pack.holds(Kind::WAN_POLYMORPH) && p.chooses();
+            let most = if p.invoked() && !p.pack.relics().amulet && able {
+                5 * SPENT
+            } else {
+                SPENT
+            };
+            let goals = rank[0] - (spent / most) as i64;
             // One that got nowhere on a level of its Quest begins from the one before, whole, and comes back to it sooner.
             let there = if p.in_branch(Branch::Quest) { 25 } else { 3 } * lost;
-            let stock = if p.reached.contains(&Goal::Valley) && !p.pack.relics().amulet {
+            let stock = if p.reached.contains(&Goal::Valley) && !p.invoked() && !p.pack.relics().amulet {
                 let has = f64::from(p.ready_for(Part::Gehennom).share)
                     + if p.hero.form.is_some() { BODY } else { 0.0 }
                     + WHOLE * f64::from(p.hero.hp) / f64::from(p.hero.hp_max.max(1));
-                (has - LOST * (1.0 + spent as f64).log2()) as i64 + rank[1] / 10
+                // A level further on is worth next to nothing beside that.
+                (has - LOST * (1.0 + spent as f64).log2()) as i64 + rank[1] / 50
             } else {
                 rank[1] + bodies - (4 * spent * spent + there) as i64
             };

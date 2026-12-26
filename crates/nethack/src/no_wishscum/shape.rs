@@ -115,12 +115,14 @@ impl State {
     /// be the way out.
     fn keeps_last(&self) -> bool {
         let bound = self.reached.contains(&Goal::Bell) && !self.in_branch(Branch::Quest) || self.in_gehennom();
-        bound
-            && (self.chooses() || self.pile() > 1)
-            && !self.charges()
-            && !self.pack.relics().candelabrum
-            && !self.invoked()
-            && self.pack.charges(Kind::WAN_POLYMORPH) == 1
+        let relics = self.pack.relics();
+        // With the Candelabrum it is for the scroll that takes the Wizard's curse off a relic.
+        let needs = if relics.candelabrum {
+            self.pile() > 0 && (!relics.book || self.hexed())
+        } else {
+            self.chooses() || self.pile() > 1
+        };
+        bound && needs && !self.charges() && !self.invoked() && self.pack.charges(Kind::WAN_POLYMORPH) == 1
     }
 
     /// Whether it goes on down through Gehennom whoever stands about it, in a body with HP to spare. For each that one of them killed
@@ -495,7 +497,8 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let hands = s.hero.form.is_none_or(Form::hands);
     // Where lava parts it from the only stairs it is wings or nothing: an Archeologist kept his last charge for Vlad, and stood before a
     // river of it for six minutes.
-    let kept = s.keeps_last() && !matches!(form, Form::Vampire | Form::Tengu);
+    let wakes = form == Form::Flayer && s.pack.relics().candelabrum;
+    let kept = s.keeps_last() && !matches!(form, Form::Vampire | Form::Tengu) && !wakes;
     if bound || !hands || s.shifter().or_else(|| s.strains()).is_none() || !ill && kept {
         return Ok(false);
     }
@@ -874,6 +877,19 @@ pub async fn breathe(c: &mut Game, at: Square) -> Result<bool, Halt> {
         c.keys(r"\e").await?;
     }
     Ok(c.state.hero.turn > turn)
+}
+
+/// Breathes at who stands beside it, as a black dragon: nothing is left of four in five. Says whether it did.
+pub async fn scorch(c: &mut Game) -> Result<bool, Halt> {
+    let s = &c.state;
+    if s.hero.form != Some(Form::Dragon) || s.energy() < BREATH {
+        return Ok(false);
+    }
+    let near = s.foes_in(1).filter(|m| m.hostile());
+    let Some(at) = near.map(|m| m.at).next() else {
+        return Ok(false);
+    };
+    breathe(c, at).await
 }
 
 /// Changes it into `form` with what it has on.
@@ -1445,6 +1461,64 @@ pub async fn ink(g: &mut Game, pen: char) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Has copies count the charges of its wand of polymorph, after each time that it was filled and at its last one: they name no direction for a zap, which
+/// spends the charge on nothing, till nothing happens (`zap.c` `dozap`). Nobody tells it that number otherwise. A Valkyrie, a Knight and a
+/// Monk each stood beside the high priest with one charge by their count, and none was in the wand.
+pub async fn sound(g: &mut Game) -> Result<(), Halt> {
+    const COPIES: usize = 4;
+    const MOST: i16 = 12;
+    let said = |s: &State, what: &str| s.view.messages.iter().any(|m| m.contains(what));
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let sees = shown && !s.hero.is(Conditions::BLIND) && s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    // Of two wands the one that it would zap: a Healer went to Orcus with an empty one, and her copies zapped nothing else.
+    let kind = |i: &Item| i.kind == Kind::WAN_POLYMORPH;
+    let next = s.pack.find(|i| kind(i) && i.spe > 0).or_else(|| s.pack.find(kind));
+    let Some(wand) = next.filter(|i| sees && (i.spe == 1 || !s.pressed(2))) else {
+        return Ok(());
+    };
+    let (id, letter, held) = (wand.id, wand.letter, wand.spe);
+    // Once more at its last one: what a line did after its save is not in the count.
+    let fill = (id, s.refilled(wand), held == 1);
+    let known = s.found.sounded == Some(fill) || held == 0 && s.found.sounded.is_some();
+    let Some(l) = letter.filter(|_| !known) else {
+        return Ok(());
+    };
+    let set = g.copies(COPIES, "the charges of a wand", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            for n in 0..MOST {
+                c.keys(format!(r"z{l}\e")).await?;
+                if said(&c.state, "othing happens") {
+                    return Ok(Some(n));
+                }
+                if !said(&c.state, "glows and fades") {
+                    return Ok(None);
+                }
+            }
+            Ok(Some(MOST))
+        })
+    });
+    let mut told: Vec<i16> = Vec::new();
+    let judge = |t: &Tried<Option<i16>>| {
+        told.extend(t.out.as_ref().ok().copied().flatten());
+        Verdict::Never
+    };
+    set.best(judge).await;
+    let Some(n) = told.iter().copied().max() else {
+        return Ok(());
+    };
+    g.state.found.sounded = Some(fill);
+    g.state.pack.learn(|i| {
+        if i.id == id {
+            i.spe = n;
+        }
+    });
+    tracing::info!(held, ?told, "the charges of its wand");
+    Ok(())
+}
+
 /// Charges the wand of polymorph on its last charge, and once it is empty where the next charge may well burst it. With paper to write on a
 /// dry marker comes first. With a scroll to spare it charges the wand of digging of one that has nothing else to dig with: a Valkyrie with
 /// the Bell looked for the stairs of four levels for as long as the Quest had taken her.
@@ -1466,7 +1540,8 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     // Of heroes with seven charges on Dlvl 1 most cross the Planes, and of those with two none. So the last scroll fills the wand in the
     // Valley, before the Castle's moat and Medusa's sea wash it blank.
     let valley = s.dungeon.special("valley") == Some(s.hero.place);
-    let climbs = s.pack.relics().amulet && s.in_gehennom() && !valley;
+    // Nobody comes past Orcus without a charge.
+    let climbs = s.pack.relics().amulet && s.in_gehennom() && !valley && !climb::beneath_orcus(s);
     if climbs && s.fills() == 1 && !s.writes(Kind::SCR_CHARGING) && climb::open(s, Some(Form::Vampire)) {
         return Ok(());
     }

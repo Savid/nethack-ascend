@@ -634,11 +634,15 @@ pub fn kept(s: &State, i: &Item) -> bool {
 
 fn parts_with(s: &State, i: &Item, verb: Verb, aim: Option<Aim>) -> Option<Refusal> {
     // Too much to climb the stairs with, something has to go.
-    let shed = verb == Verb::Drop && s.hero.load >= Load::Stressed && i.count > 1;
+    // A tengu carries a fifth of that, and flits up with the Amulet and what changes it.
+    let flits = s.hero.form == Some(Form::Tengu) && s.pack.relics().amulet && i.kind != K::AMULET_OF_YENDOR;
+    let shed = verb == Verb::Drop && s.hero.load >= Load::Stressed && (i.count > 1 || flits);
     // A bag it cannot lift is put down to be opened, and what was in it beside that ([`push::unburden`]).
     let bagged =
         i.kind == K::BAG_OF_HOLDING && s.hero.load >= Load::Overtaxed || push::spoils(i) && s.pack.bag().is_none();
-    let shed = shed || verb == Verb::Drop && bagged;
+    // No keeper lets a hero in or out with what digs. One without a wish lays it down before the shop.
+    let digs = i.kind.digs() && s.ruleset.finds_gear;
+    let shed = shed || verb == Verb::Drop && (bagged || digs);
     // A keeper in his door lets out nobody who has what is his.
     let owed = verb == Verb::Drop && i.name.contains("(unpaid, ");
     if (kept(s, i) || i.smoky()) && !shed && !owed && !i.worn.has(Worn::QUIVERED) {

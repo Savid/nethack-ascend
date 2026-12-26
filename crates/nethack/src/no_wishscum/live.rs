@@ -448,9 +448,37 @@ impl State {
     }
 }
 
+/// Gives a copy dice of its own among the crowds after the ritual, where turns are dear: by names that its hand slips at, which take none, or
+/// by a few turns and letters. A hero with nothing to slip on wrote ten letters a turn, so the 500th copy stood on the stairs below Orcus
+/// for fifty of them, and a hundred of each 128 were dead there. Says whether it did.
+pub async fn parted(c: &mut Game, i: usize) -> Result<bool, Halt> {
+    const SLIPS: usize = 64;
+    const LETTERS: usize = 11;
+    const TURNS: usize = 12;
+    let able = c.state.invoked() && c.state.ruleset.finds_gear && c.state.view.prompt.is_none();
+    if i == 0 || !able {
+        return Ok(false);
+    }
+    let turns = if crate::call::slip(c, (i % SLIPS) as u16 + 1).await? {
+        i / SLIPS
+    } else if c.state.scrawl(1).is_none() {
+        return Ok(false);
+    } else {
+        c.play(c.state.shifted(i % LETTERS, r"\e")).await?;
+        i / LETTERS
+    };
+    for _ in 0..turns % TURNS {
+        c.keys("ms").await?;
+    }
+    Ok(true)
+}
+
 /// Gives a copy dice of its own.
 pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
     let i = i + 13 * usize::from(c.state.course.dice % 64);
+    if parted(c, i).await? {
+        return Ok(());
+    }
     let mut left = i;
     while left > 0 {
         // A request holds no more, and a copy whose letters went beyond did nothing at all.
@@ -500,11 +528,13 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         && g.state.invoked()
         && let Some(wish) = g.state.next_wish()
     {
-        g.answer(stock::ASKS, format!(r"{wish}\r")).await?;
-        // Another wand has never been charged.
-        g.state.found.sated = false;
+        let went = g.answer(stock::ASKS, format!(r"{wish}\r")).await;
+        // Another wand has never been charged. A hero that it left hurt still has it.
+        if !stock::asked(&g.state) {
+            g.state.found.sated = false;
+        }
         tracing::info!(%wish, said = ?g.state.view.messages, "the Amulet's wish");
-        return Ok(());
+        return went.map(|_| ());
     }
     shots::learn(g).await?;
     if g.state.hero.load >= Load::Overtaxed && g.state.view.prompt.is_none() && loot::shed(g).await? {
@@ -544,6 +574,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             return Ok(());
         }
         shape::refill(g).await?;
+        shape::sound(g).await?;
     }
     // The first wish comes before any fight at the chest.
     let first =
@@ -574,6 +605,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         return Ok(());
     }
     let calm = !g.state.pressed(4) && !g.state.view.engulfed && !g.state.hero.polymorphed && !g.state.hero.below(40);
+    if calm && g.state.hampered().is_some() && loot::dress(g).await? {
+        return Ok(());
+    }
     if calm && (g.state.fallen().is_some() || g.state.wants_paper()) && loot::gather(g).await? {
         return Ok(());
     }
@@ -677,7 +711,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
                 Err(Halt::Stopped(why @ (Stop::NoWay(_) | Stop::Stuck(_)))) => {
                     tracing::info!(%why, view = %g.state.view.text, "no way down");
                     let since = g.state.been(place).turns;
-                    if since > 300 && since % 3 == 0 && loot::settle(g).await? {
+                    if (g.state.in_shop() || since > 300 && since % 3 == 0) && loot::settle(g).await? {
                         g.state.found.levels.entry(place).or_default().turns += 1;
                     }
                     linger(g, 40).await?;
@@ -717,7 +751,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             match dug {
                 // A keeper stands in his door over what it ate there too.
                 Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_)))
-                    if g.state.been(place).dry % 3 == 2 && loot::settle(g).await? =>
+                    if (g.state.in_shop() || g.state.been(place).dry % 3 == 2) && loot::settle(g).await? =>
                 {
                     stretch(g).await
                 }

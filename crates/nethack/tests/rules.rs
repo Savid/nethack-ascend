@@ -1004,6 +1004,51 @@ fn a_seat_goes_back_to_where_it_had_its_potions() {
     assert!(race.loses(&run, GameId(1), &after).is_some());
 }
 
+/// Beside a save far down with an empty wand, one at the Valley with the charges for the way comes to the next goal more often.
+#[test]
+fn a_hero_in_gehennom_goes_back_to_what_it_held() {
+    let stood = |level, charges| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: dungeon(level, 0),
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 14, 20000);
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        s.reached
+            .extend([Goal::Xl, Goal::Bell, Goal::Wand, Goal::Castle, Goal::Valley]);
+        s.pack.items.push(Item {
+            spe: charges,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        });
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    for (left, back) in [(0, true), (6, false)] {
+        let (valley, deep) = (stood(1, 6), stood(12, left));
+        let point = |s: &State| Point {
+            game: GameId(1),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new(s.clone()),
+        };
+        let mut lost = game(deep.clone(), 1, 1);
+        lost.ended = Some(Duration::from_secs(20));
+        let run = Archive {
+            now: Duration::ZERO,
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games: BTreeMap::from([(GameId(1), lost)]),
+            points: BTreeMap::from([(PointId(1), point(&valley)), (PointId(2), point(&deep))]),
+        };
+        let to = race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("a save").point;
+        assert_eq!(to == PointId(1), back, "with {left} left");
+    }
+}
+
 /// A Knight lost 760 lines on three levels from saves of one trip, with others further on. Each line may keep a save of its own there, and
 /// lives for a while. One that leads on to another goal shows that the level is worth more lines.
 #[test]
@@ -1302,4 +1347,23 @@ fn armor_goes_where_it_looks_to_go() {
     }
     // What nobody can tell the look of goes nowhere.
     assert_eq!(of("").slot(), None);
+}
+
+/// A keeper bars his door to a hero with a pick-axe, and the guard kept heroes from laying theirs down: they stood in shops till they were given up.
+#[test]
+fn a_hero_without_wishes_may_lay_down_its_pick_axe() {
+    let barred = |ruleset| {
+        let mut s = State {
+            ruleset,
+            ..State::default()
+        };
+        let pick = item(Kind::PICK_AXE, 1, Bless::Uncursed);
+        s.pack.items.push(Item {
+            letter: Some('a'),
+            ..pick
+        });
+        nethack::guard::refuse(&s, &Request::keys("da")).is_some()
+    };
+    assert!(!barred(&NO_WISHSCUM));
+    assert!(barred(&ANY));
 }

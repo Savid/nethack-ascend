@@ -9,7 +9,7 @@ use super::{brawl, flee, ink, jump, loot, shape, shots, tower};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
 use crate::dice;
-use crate::geom::{Branch, Dir, Place, Square};
+use crate::geom::{Branch, CELLS, Dir, Place, Square};
 use crate::guard::Refusal;
 use crate::legs::stock::{ashore, dig};
 use crate::look;
@@ -57,7 +57,8 @@ pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
     }
     let s = &g.state;
     // It needs another body where it lands.
-    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges();
+    // With the Book a leap takes it past two floors that no pick opens and all the mazes below, which cost more bodies than one.
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges() || s.pack.relics().book;
     let leaps = far && spare && s.pack.relics().candelabrum && s.leaps(depth);
     tracing::info!(depth, spare, leaps, blanks = s.blanks(), text = %s.progress().summary, "to another level");
     if leaps && !g.copy && jump::leap(g, depth).await? {
@@ -285,7 +286,7 @@ impl State {
 
 /// Lays down what it digs with in a shop, whose keeper stands in the door before it. A Knight who fell into one stood there for good, and an
 /// Archeologist who dug on fought the keeper and died by him. Says whether it did.
-async fn lay_picks(g: &mut Game) -> Result<bool, Halt> {
+pub async fn lay_picks(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let pick = s.pack.find(|i| i.kind.digs()).filter(|_| s.in_shop() && !s.pressed(1));
     let Some(l) = pick.and_then(|i| i.letter) else {
@@ -435,38 +436,60 @@ async fn hop(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
 }
 
 /// Breaks out of a part of the level that nothing leads out of: a Monk with 133 HP stood before a boulder above the Wizard's Tower, that a
-/// monster held from behind, till the end of the game. Copies dig for one part of the level each, half of them past such a boulder first,
-/// and the hero goes as the one that saw the most of it. Says whether it did.
+/// monster held from behind, till the end of the game. Copies dig toward the way on where they know it, and else for one part of the level
+/// each, half of them past such a boulder first, and the hero goes a stretch as the one that came the nearest. Says whether it did.
 async fn bore(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     const COPIES: usize = 48;
-    const TURNS: i64 = 150;
+    const TURNS: i64 = 120;
     const STEPS: u16 = 60;
-    /// The squares it must see to have come out.
+    /// The squares it must see to have come out, or the steps that it must come nearer: a wall is some seven of them.
     const NEW: i64 = 12;
+    const NEARER: i64 = 7;
+    /// The share of its HP it has to come out with, unless it had less.
+    const LEAST: i64 = 60;
+    /// Stretches that a copy looks about from where it comes out: it sees next to nothing on its way through the rock.
+    const LOOKS: usize = 4;
+    // A cursed pick-axe sticks to the hand, and that is better than to stay: a Monk pushed at a boulder for a quarter of an hour with one in
+    // her pack.
     let s = &g.state;
     let hands = s.hero.form.is_none_or(Form::hands) && !s.hero.is(Conditions::ASTRAY) && !s.burrows();
+    if hands && !g.copy && !s.clings() && s.pick().is_none() && s.in_gehennom() {
+        g.state.found.grips |= s.pack.items.iter().any(|i| i.kind.picks());
+    }
+    let s = &g.state;
     if g.copy || !hands || s.pick().is_none() && shut(s).is_none() || s.view.engulfed || s.view.prompt.is_some() {
         return Ok(false);
     }
     let (place, turn, had) = (s.hero.place, s.hero.turn, s.mapped());
     let open = move |s: &State| ways(s, aim).iter().any(|w| near(s, *w));
+    let goals = parts(s, aim);
+    let whole = 100 * i64::from(s.hero.hp) / i64::from(s.hero.hp_max.max(1)) - 10;
     let set = g.copies(COPIES, "a way dug", move |i, c| {
+        let to = goals.get(i * 31 % COPIES * goals.len() / COPIES).copied();
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
-            let to = Square::new((4 + i * 31 % 73) as u8, (2 + i * 7 % 18) as u8);
             let mut idle = 0;
             for _ in 0..STEPS {
                 let s = &c.state;
-                if s.hero.place != place || open(s) || s.hero.at == to || s.hero.turn > turn + TURNS || idle > 4 {
+                let done = to.is_none_or(|(to, _)| s.hero.at == to) && (i % 2 > 0 || shut(s).is_none());
+                if s.hero.place != place
+                    || open(s)
+                    || done
+                    || s.hero.turn > turn + TURNS
+                    || idle > 4
+                    || s.hero.below(40)
+                {
                     break;
                 }
                 let (at, now) = (s.hero.at, s.hero.turn);
-                let went = if i % 2 == 0 && shut(s).is_some() {
+                let went = if let Some(dir) = beside(s).filter(|d| !s.gazes(*d)) {
+                    strike(c, dir, 3).await
+                } else if i % 2 == 0 && shut(s).is_some() || to.is_none() {
                     split(c).await
                 } else {
-                    let way = c.state.way(&[]);
-                    advance(c, to, way, idle + 2).await
+                    let way = bored(s);
+                    advance(c, to.map_or(at, |(to, _)| to), way, idle + 2).await
                 };
                 match went {
                     Err(Halt::Stopped(_) | Halt::Refused(_)) => break,
@@ -478,26 +501,75 @@ async fn bore(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
                     0
                 };
             }
-            Ok(())
+            for _ in 0..LOOKS {
+                let s = &c.state;
+                if s.hero.place != place || open(s) || s.pressed(2) || to.is_none_or(|(to, _)| s.hero.at != to) {
+                    break;
+                }
+                c.play(Request::Explore {
+                    count: 30,
+                    near: Some(1),
+                })
+                .await?;
+            }
+            // How much nearer it came to what it dug for.
+            Ok(to.map_or(0, |(to, left)| {
+                i64::from(left) - i64::from(dug(&c.state, to).unwrap_or(left))
+            }))
         })
     });
-    let judge = |t: &Tried<()>| {
-        let hp = 40 * i64::from(t.state.hero.hp) / i64::from(t.state.hero.hp_max.max(1));
-        let seen = t.state.mapped();
+    let judge = |t: &Tried<i64>| {
+        // One that came out half dead among a crowd is worth no more than one that stayed: a Monk dug her way to an ogre queen 21 times.
+        let hp = 100 * i64::from(t.state.hero.hp) / i64::from(t.state.hero.hp_max.max(1));
+        let near = 15 * t.state.foes_in(3).count() as i64;
+        let seen = t.state.mapped() - had;
+        let hale = hp >= LEAST.min(whole);
         match t.out {
-            Ok(()) if !t.died() && t.state.hero.place != place => Verdict::Worth(1000 + hp),
-            Ok(()) if !t.died() && (open(&t.state) || seen > had + NEW) => {
-                Verdict::Worth(seen - had + hp + 500 * i64::from(open(&t.state)))
+            Ok(_) if !t.died() && t.state.hero.place != place => Verdict::Worth(1000 + hp),
+            Ok(nearer) if !t.died() && hale && (open(&t.state) || seen > NEW || nearer >= NEARER) => {
+                Verdict::Worth(seen.min(40) + nearer.min(40) + 2 * hp - near + 100 * i64::from(open(&t.state)))
             }
             _ => Verdict::Never,
         }
     };
     let best = set.best(judge).await;
     g.hear();
-    tracing::info!(copy = ?best.as_ref().map(|t| t.index), at = ?g.state.hero.at, text = %g.state.progress().summary, "a way dug");
+    let nearer = best.as_ref().and_then(|t| t.out.as_ref().ok().copied());
+    tracing::info!(copy = ?best.as_ref().map(|t| t.index), ?nearer, at = ?g.state.hero.at, text = %g.state.progress().summary, "a way dug");
     let Some(best) = best else { return Ok(false) };
     g.replay(best.log).await?;
     Ok(g.state.hero.turn > turn)
+}
+
+/// Its way through whatever it can dig.
+fn bored(s: &State) -> Way<'static> {
+    Way {
+        digs: s.pick().is_some(),
+        secrets: true,
+        ..s.way(&[])
+    }
+}
+
+/// The steps to a square by what it can dig.
+fn dug(s: &State, to: Square) -> Option<u32> {
+    Reach::new(s.level()?, s.hero.at, &bored(s)).cost(to)
+}
+
+/// What it digs for, and the steps there: the way on where it knows of one, or the parts of the level that nobody comes to on foot. Copies
+/// that dug for what is inside of the Wizard's Tower gave up at once.
+fn parts(s: &State, aim: Aim) -> Vec<(Square, u32)> {
+    /// The least and the most that one is off.
+    const OFF: std::ops::Range<u32> = 10..90;
+    let Some(level) = s.level() else { return Vec::new() };
+    let by = Reach::new(level, s.hero.at, &bored(s));
+    let near = ways(s, aim).into_iter().filter_map(|w| Some((by.cost(w)?, w))).min();
+    if let Some((cost, way)) = near {
+        return vec![(way, cost)];
+    }
+    let foot = Reach::new(level, s.hero.at, &afoot(s, &[]));
+    let all = (0..CELLS).map(Square::of_cell).filter(|q| foot.cost(*q).is_none());
+    all.filter_map(|q| Some((q, by.cost(q).filter(|n| OFF.contains(n))?)))
+        .collect()
 }
 
 /// Whether it would come further with a pack light enough to squeeze between two corners of rock.

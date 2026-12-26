@@ -173,6 +173,15 @@ pub async fn dive(g: &mut Game) -> Result<bool, Halt> {
     let due = here.branch == Branch::Gehennom && here.level + 1 < FIRST && !s.pack.relics().candelabrum && s.grown_up();
     // It needs another body where it lands.
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges();
+    // One that fell into the Valley with the scroll for the way up to the Quest read it to go further down, and there is no ritual without
+    // the Bell.
+    let portal = s.dungeon.way_into(Branch::Quest).map(|(from, _)| s.dungeon.depth(from));
+    let back = here.branch == Branch::Gehennom && !s.pack.relics().candelabrum && s.quests() && s.chooses() && spare;
+    if let Some(depth) = portal.filter(|d| back && !g.copy && s.leaps(*d)) {
+        let went = jump::leap(g, depth).await?;
+        tracing::info!(went, depth, text = %g.state.progress().summary, "a leap back up to the Quest");
+        return Ok(went);
+    }
     let depth = s.dungeon.depth(Place::new(Branch::Gehennom, FIRST));
     if g.copy || !due || !spare || s.found.dived == Some(here) || !s.leaps(depth) {
         return Ok(false);
@@ -317,10 +326,7 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         }
         let went = sanctum::take(g).await;
         tracing::info!(?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "toward the temple");
-        // Who comes no farther has them all about it.
-        if g.state.hero.turn <= turn + 2 && !g.state.pack.relics().amulet {
-            g.state.found.balked += 1;
-        }
+        g.state.found.balked += 1;
         return match went {
             Err(Halt::Stopped(_)) => Ok(false),
             went => went.map(|()| g.state.hero.turn > turn),
@@ -588,7 +594,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     let r = s.pack.relics();
-    if (r.book || r.candelabrum) && !s.view.engulfed {
+    // Each takes a turn that no copy looked at: a Knight fresh from the high priest's altar was dead of it at each restore.
+    if (r.book || r.candelabrum) && !s.view.engulfed && !s.pressed(1) {
         sanctum::unburden(g).await?;
     }
     if loot::dine(g).await? {
@@ -604,7 +611,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if held > KEPT && lift(g, held - KEPT).await? {
         return Ok(true);
     }
-    if climb::flees(&g.state) && lift(g, 1).await? || scribe::supply(g).await? {
+    // The crowd outside of the temple had each copy that left it in ten turns.
+    let below = g.state.dungeon.bottom(Branch::Gehennom) == Some(g.state.hero.place);
+    if (below || climb::flees(&g.state)) && lift(g, 1).await? || scribe::supply(g).await? {
         return Ok(true);
     }
     if lighten(g).await? {
@@ -638,7 +647,16 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if hidden(&g.state) && !g.state.view.engulfed {
         map_told(g).await;
     }
-    if !open(&g.state) && lift(g, 1).await? {
+    if climb::flit(g).await? {
+        return Ok(true);
+    }
+    let last = if g.state.shifter().is_some() || g.state.charger().is_some() {
+        2
+    } else {
+        1
+    };
+    let spare = held > last || !climb::beneath_orcus(&g.state);
+    if spare && !open(&g.state) && lift(g, 1).await? {
         return Ok(true);
     }
     let deep = g.state.in_gehennom() && open(&g.state);
@@ -701,10 +719,13 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Some(form @ (Form::Lich | Form::Vampire)) if lair.is_some() => form == body,
         Some(Form::Lich | Form::Vampire) if hunted || walled => false,
         Some(Form::Lich | Form::Vampire) if hops => true,
+        // The high priest's temple has no door that anyone knows of: a Monk stood in it for 200 turns, whole, with a charge and a scroll.
+        Some(Form::Lich) if s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) => body == Form::Lich,
         Some(Form::Lich) => body == Form::Lich || !spare,
         // Rock shuts one with wings in.
         Some(Form::Vampire) => body != Form::Xorn,
         Some(Form::Air) => true,
+        Some(Form::Tengu) => climb::open(s, None) && !s.hero.below(40),
         Some(Form::Titan) => s.may_be_swamp() || !s.hero.below(50),
         // Its HP come back too slowly to go on in it for long.
         Some(Form::Xorn) if climb::beneath_medusa(s) => !s.hero.below(25),
@@ -805,6 +826,12 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         && s.shifter().is_some()
     {
         g.play(Request::search(20)).await?;
+        return Ok(true);
+    }
+    // Nor has a cockatrice, and whoever strikes it turns to stone.
+    if s.hero.form == Some(Form::Cockatrice) && s.in_gehennom() && !s.view.engulfed && s.shifter().is_some() {
+        let turns = if s.pressed(5) { 1 } else { 20 };
+        g.play(Request::search(turns)).await?;
         return Ok(true);
     }
     climb::peek(g).await?;
@@ -1388,8 +1415,11 @@ pub async fn portal(g: &mut Game) -> Result<(), Halt> {
     let best = set.within(LONGEST).best(judge).await;
     tracing::info!(found = best.is_some(), all, "a look for the Quest's portal");
     let Some((to, log)) = best.and_then(|t| Some((t.out.ok().flatten()?, t.log))) else {
-        // It is where the hero has not been yet.
-        return search(g).await;
+        // It is where the hero has not been yet. A Rogue looked for it 105 times on a level whose other half nobody had seen.
+        if g.state.found.mapped.contains(&place) || !map_told(g).await {
+            return search(g).await;
+        }
+        return Ok(());
     };
     g.replay(log).await?;
     if g.state.hero.place == place {
