@@ -61,13 +61,16 @@ struct Past {
 }
 
 impl Past {
-    /// How many of `steps` a copy played that played the first `len` of what this one did, and nothing else. A step that was refused
-    /// played nothing, and a replay leaves it out.
+    /// How many of `steps` a copy played that played the first `len` of what this one did, and nothing else, and saw what they expect. A step
+    /// that was refused played nothing, and a replay leaves it out. Of two copies that took the same stairs each came out elsewhere, and the
+    /// game went on as the one that was not chosen.
     fn plays(&self, len: usize, steps: &[Step]) -> Option<usize> {
         let played = self.played[..len].iter().filter(|(_, answer)| !answer.refused());
-        let requests = played.map(|(request, _)| request);
-        let same = requests.clone().count();
-        (same > 0 && same <= steps.len() && requests.eq(steps[..same].iter().map(|s| &s.request))).then_some(same)
+        let same = played.clone().count();
+        let fits = |(step, (request, answer)): (&Step, &(String, Answer))| {
+            step.request == *request && step.expect.is_none_or(|expect| answer.seen == expect)
+        };
+        (same > 0 && same <= steps.len() && steps[..same].iter().zip(played).all(fits)).then_some(same)
     }
 
     /// The most of `steps` that it played, itself or as it came to a level: how many, and which of those it was. None while it is
@@ -138,7 +141,7 @@ const STANDS: Duration = Duration::from_millis(50);
 fn step(session: &mut Session, step: &Step) -> (Answer, bool) {
     let answer = session.call(&step.request);
     let on = match step.expect {
-        Some(expect) => answer.goes_on() && session.seen() == expect,
+        Some(expect) => answer.goes_on() && answer.seen == expect,
         None => answer.code == 0,
     };
     (answer, on)
@@ -537,7 +540,18 @@ impl Vms for Farm {
 
 #[cfg(test)]
 mod tests {
+    use nethack::machine::Seen;
+
     use super::*;
+
+    fn at(x: i16) -> Seen {
+        Seen {
+            turn: 1,
+            hp: 9,
+            x,
+            y: 2,
+        }
+    }
 
     /// A copy stands in for its source only as far as it played what that is asked for. A step that was refused does not count.
     #[test]
@@ -547,6 +561,7 @@ mod tests {
             out: Vec::new(),
             rows: Vec::new(),
             end: None,
+            seen: at(5),
         };
         let mut past = Past {
             played: vec![
@@ -569,5 +584,29 @@ mod tests {
         // Nor does one that is played at the time.
         past.playing = true;
         assert_eq!(asked(&past, &["a", "b", "c"]), None);
+    }
+
+    /// Of two copies that played the same, each of which came out elsewhere, the game goes on as the one that was chosen.
+    #[test]
+    fn the_chosen_one_of_two_stands_in() {
+        let came = |x| Past {
+            played: vec![(
+                "<".to_owned(),
+                Answer {
+                    code: 0,
+                    out: Vec::new(),
+                    rows: Vec::new(),
+                    end: None,
+                    seen: at(x),
+                },
+            )],
+            ..Past::default()
+        };
+        let chosen = [Step {
+            request: "<".to_owned(),
+            expect: Some(at(5)),
+        }];
+        let fit = [6, 5, 6].map(|x| came(x).best(&chosen));
+        assert_eq!(fit, [None, Some((1, None)), None]);
     }
 }
