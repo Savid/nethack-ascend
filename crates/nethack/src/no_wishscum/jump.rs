@@ -10,6 +10,7 @@ use super::live::shifted;
 use super::{ink, loot, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
+use crate::data::role::Role;
 use crate::geom::{Branch, Place};
 use crate::guard::Refusal;
 use crate::kit::Goal;
@@ -45,6 +46,14 @@ impl State {
         Some([letter(Kind::SCR_CONFUSE_MONSTER)?, letter(Kind::SCR_TELEPORTATION)?])
     }
 
+    /// Whether it has forgotten the spell it began with, which it did 20,000 turns into the game (`spell.c`): to cast one that is confuses nine
+    /// in ten who try, for no paper and no ink.
+    fn forgets(&self) -> bool {
+        const KEEN: i64 = 20_000;
+        let caster = [Role::Wizard, Role::Priest, Role::Healer, Role::Monk].contains(&self.hero.role);
+        caster && self.hero.turn > KEEN && self.hero.form.is_none_or(Form::hands)
+    }
+
     /// Whether it holds what takes it up.
     pub fn bears_up(&self) -> bool {
         let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 0;
@@ -57,7 +66,11 @@ impl State {
         let bound = near && !self.pack.relics().amulet && depth != self.depth();
         let shown = self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::BLIND);
         let tengu = self.hero.form == Some(Form::Tengu) || self.chooses() && self.shifter().is_some();
-        bound && shown && tengu && (self.obeyed().is_some() || self.pair().is_some() || self.unwritten().is_some())
+        let alone = || self.forgets() && self.pack.holds(Kind::SCR_TELEPORTATION);
+        bound
+            && shown
+            && tengu
+            && (self.obeyed().is_some() || self.pair().is_some() || alone() || self.unwritten().is_some())
     }
 
     /// The one scroll that takes a tengu there: a cursed one, or any while it is confused already. That passes before another body has it.
@@ -83,7 +96,7 @@ impl State {
         // The dearer first: where the ink does not do for that, the other is of no use.
         // One that is dazed still from the last pair needs no other to daze it.
         let kinds = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER];
-        let dazed = self.hero.form == Some(Form::Tengu) && self.hero.is(Conditions::CONFUSED);
+        let dazed = self.forgets() || self.hero.form == Some(Form::Tengu) && self.hero.is(Conditions::CONFUSED);
         let lacks = || {
             kinds
                 .into_iter()
@@ -188,8 +201,8 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
-/// Sees in copies whether a scroll that it holds is cursed: no other leaves the Valley. Says whether one is.
-async fn tell(g: &mut Game) -> Result<bool, Halt> {
+/// Sees in copies whether a scroll that it holds is cursed: no other leaves a level that nobody teleports on. Says whether one is.
+pub async fn tell(g: &mut Game) -> Result<bool, Halt> {
     const FEW: usize = 8;
     let s = &g.state;
     let sure = |i: &Item| i.cursed() || ["uncursed", "blessed"].iter().any(|w| i.name.contains(w));
@@ -218,7 +231,7 @@ async fn tell(g: &mut Game) -> Result<bool, Halt> {
         }
     };
     let cursed = set.best(leaves).await.is_some();
-    tracing::info!(scroll = %l, cursed, "what a scroll of teleportation does in the Valley");
+    tracing::info!(scroll = %l, cursed, "what a scroll of teleportation does");
     if cursed {
         g.state.pack.learn(|i| {
             if i.id == id {
@@ -327,6 +340,11 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
+            for _ in 0..3 {
+                if c.state.obeyed().is_none() && c.state.pair().is_none() && c.state.forgets() {
+                    c.keys(r"Za\e").await?;
+                }
+            }
             // It may have come to its senses meanwhile.
             let one = c.state.obeyed().map(|l| vec![l]);
             for l in one.or(c.state.pair().map(Vec::from)).unwrap_or_default() {
@@ -372,5 +390,9 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         Arc::make_mut(&mut g.state.dungeon).deepest(here);
     }
     tracing::info!(depth, from, to = g.state.depth(), hp = g.state.hero.hp, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a leap");
+    // A tengu has some 25 HP, and the liches that want the Book land beside it.
+    if went && g.state.pack.relics().book {
+        shape::turn(g, Form::Lich).await?;
+    }
     Ok(went)
 }
