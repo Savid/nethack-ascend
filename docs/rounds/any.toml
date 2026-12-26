@@ -5,6 +5,9 @@
 # of all, old and new), two_minutes and one_minute (how many of the same games were won within that time), seconds (the average win, old and new),
 # kept ("yes" or "no", and why after a comma if that needs a word) and notes. A round that was given up early has kept = "no" and leaves out what
 # was never played.
+#
+# The first page, docs/rounds.md, shows what is under [front] and the newest result: that of the last round that was kept, or of the run if it is as
+# new. A run is a long count of one version, with version, date, won and a sentence that says more about it.
 
 title = "any%"
 says = """The hero may try everything in thousands of copies of the game, and goes on as the copy that did best. Nearly every hero wins that way, \
@@ -40,6 +43,16 @@ the minute, so another 1,000 may well have a game that takes longer.
 528 recorded games of many older versions were searched for two places where heroes got stuck. The magic portal out of
 the Quest failed in 10 of them. In 32 there was no way to the Quest's leader, and 7 of those were lost.
 """
+
+[front]
+name = "Anything goes"
+rule = "It may retry each move, keep the best try, and wish for any item it wants."
+
+[run]
+version = "0.16.0"
+date = 2026-12-26
+won = "1000/1000"
+says = "Each win took less than a minute."
 
 [[round]]
 date = 2026-12-24

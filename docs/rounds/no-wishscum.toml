@@ -49,6 +49,21 @@ brought her to the Book of the Dead. Later ones went on from her saves, again an
 Tried and dropped: asking for more health and better armor before each depth. Heroes only fell behind, as they grow by what they meet.
 """
 
+# What the first page, docs/rounds.md, shows of these rules, for somebody who has never played NetHack. Its numbers come from the versions that no
+# longer play: the first ones and the newest ones that had 50 games or more together.
+#
+# way: a point, how far it is on the whole way down and up again, and that in words. Most games get to the last point that more than half of the
+# newest reached. best: how far the best game came, which has to be changed here when one gets further. Once a whole game is won, a line
+# won = "1 win" stands in place of "No win yet" till the newest versions have wins of their own, and best isn't shown any more.
+# measure: what the first games and the newest are compared by. Without it that is the games won.
+[front]
+name = "No fishing for wishes"
+rule = "It may retry moves, but not to pile up wishes. It lives off what it finds."
+way = [["20 floors down", 0.2, "20 floors down"], ["at the Castle", 0.26, "halfway down"], ["the Valley", 0.28, "just past halfway down"], ["the Candelabrum", 0.37, "three quarters of the way down"], ["the Book", 0.4, "most of the way down"], ["the Amulet", 0.5, "down to the Amulet"]]
+best = { part = 0.74, says = "The best one so far took the Amulet and got halfway back up." }
+measure = "the Valley"
+measured = "games that got past halfway down"
+
 # The chart counts the heroes who got to one of the points, in yellow, and of them those who went on to a further one, in orange. None may get to
 # that another way. The title comes after "22 of 25".
 [chart]
