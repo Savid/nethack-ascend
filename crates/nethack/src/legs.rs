@@ -558,6 +558,12 @@ pub struct Quest {
     /// When the nemesis was seen on a level above his own, where the hero then did not find him.
     #[serde(default)]
     pub missed: Option<i64>,
+    /// When the nemesis was last seen up and about. Till something wakes him he sits where he is.
+    #[serde(default)]
+    pub risen: Option<i64>,
+    /// When the hero last called him, or its copies did to no use.
+    #[serde(default)]
+    pub called: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

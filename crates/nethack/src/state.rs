@@ -947,6 +947,9 @@ impl State {
             let Some(species) = m.species.filter(|s| self.watches(*s)) else {
                 continue;
             };
+            if species == self.hero.role.info().nemesis && !m.still {
+                self.legs.quest.risen = Some(status.turn);
+            }
             let seen = Sighting {
                 species,
                 turn: status.turn,

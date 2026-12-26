@@ -21,7 +21,7 @@ use crate::moves::{SLIM, balks, clear_head, mend, rest, take_portal, take_stairs
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::{Bless, Form, Sighting, State};
+use crate::state::{Alignment, Bless, Form, Sighting, State};
 use crate::text::{Conditions, Hunger};
 
 const BELL: Kind = Kind::BELL_OF_OPENING;
@@ -733,7 +733,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         }
         return searched;
     }
-    if transform(g).await? {
+    if transform(g).await? || call(g).await? {
         return Ok(());
     }
     let from = g.state.clone();
@@ -856,6 +856,103 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
             dug => dug,
         },
     }
+}
+
+/// What brings a nemesis who sits somewhere on his level to the hero.
+#[derive(Clone, Copy, Debug)]
+enum Call {
+    /// A cursed potion of invisibility, by its letter: it tells all on the level of who drinks it (`potion.c` `peffect_invisibility`).
+    Drink(char),
+    /// A prayer against the undead by one that is undead itself: its god ignores it, and the whole level hears (`pray.c` `doturn`).
+    Turn,
+}
+
+impl State {
+    /// Whether it is undead, to its god.
+    fn unholy(&self) -> bool {
+        matches!(self.hero.form, Some(Form::Vampire | Form::Lich))
+    }
+
+    /// What it may call its nemesis with now. He is awake for good then, and appears beside whoever he is after one move in five (`wizard.c`
+    /// `tactics`): 19 of 20 real heroes had him there after four turns, and of 14 that waited none. All else on the level wakes too, so it calls
+    /// with the body for him at hand, and whole.
+    fn call(&self) -> Option<Call> {
+        /// Turns after which it calls again.
+        const AGAIN: i64 = 200;
+        let him = self.hero.role.info().nemesis;
+        let quest = &self.legs.quest;
+        let sits = quest.risen.is_none() && self.foe() == him && self.killed(him).is_none() && !self.sees(him, 4);
+        let lately = quest.called.is_some_and(|t| self.hero.turn < t + AGAIN);
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let changes = self.chooses() && self.shifter().is_some() && self.hero.form.is_none_or(Form::hands);
+        let fit = !self.hero.below(READY) && !self.pressed(2) && (changes || self.hero.form == Some(self.body()));
+        if !self.duels() || !sits || lately || !shown || !fit {
+            return None;
+        }
+        let potion = |i: &crate::state::Item| i.is(Kind::POT_INVISIBILITY, Bless::Cursed);
+        let drink = self.pack.find(potion).and_then(|i| i.letter).map(Call::Drink);
+        let turns = matches!(self.hero.role, Role::Priest | Role::Knight) && self.hero.alignment != Alignment::Chaotic;
+        drink.or((turns && (self.unholy() || changes)).then_some(Call::Turn))
+    }
+}
+
+/// Calls the nemesis to the hero, and has him swallowed as he comes where a worm does that. Copies choose the turn. Says whether he came.
+async fn call(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    /// Turns that he may take.
+    const COMES: usize = 30;
+    let Some(how) = g.state.call().filter(|_| !g.copy) else {
+        return Ok(false);
+    };
+    let him = g.state.hero.role.info().nemesis;
+    // Some drink what makes them invisible as they come.
+    let there = move |s: &State| s.sees(him, 1) || s.foes_in(1).any(|m| m.species.is_none());
+    let set = g.copies(COPIES, "a call", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            match how {
+                Call::Drink(l) => c.keys(format!(r"q{l}\e")).await?,
+                Call::Turn => {
+                    if !c.state.unholy() && !shape::turn(c, Form::Vampire).await? {
+                        return Ok(false);
+                    }
+                    c.keys(r"#turn\r").await?;
+                }
+            }
+            for _ in 0..COMES {
+                if there(&c.state) || c.state.hero.below(40) || c.state.view.prompt.is_some() {
+                    break;
+                }
+                c.play(Request::search(1)).await?;
+            }
+            let worm = c.state.swallows() && c.state.shifter().is_some() && c.state.chooses();
+            if there(&c.state) && worm {
+                shape::swallow(c, him, BELL, i % 4 != 2).await?;
+            }
+            Ok(c.state.pack.holds(BELL) || c.state.sees(him, 3) || there(&c.state))
+        })
+    });
+    let from = g.state.clone();
+    let mut last = String::new();
+    let judge = |t: &Tried<bool>| match t.out {
+        Ok(true) if !t.died() && !t.state.sunk() => {
+            let bell = if t.state.pack.holds(BELL) { 5000 } else { 0 };
+            Verdict::Worth(bell - t.state.ails() - lost(&from, &t.state))
+        }
+        _ => {
+            last = format!("{:?} {} {:?}", t.out, t.state.hero.turn, t.state.view.messages);
+            Verdict::Never
+        }
+    };
+    let best = set.best(judge).await;
+    let came = best.is_some();
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+    }
+    g.state.legs.quest.called = Some(g.state.hero.turn);
+    tracing::info!(?how, came, last, turns = g.state.hero.turn - from.hero.turn, bell = g.state.pack.holds(BELL), form = ?g.state.hero.form, hp = g.state.hero.hp, foes = %g.state.about(), "called the nemesis");
+    Ok(came)
 }
 
 /// Spends a charge of polymorph on the nemesis while he is near. Some copies become a purple worm and swallow him, where he is small enough.
