@@ -14,7 +14,7 @@ The hero may try everything in thousands of copies of the game, and goes on as t
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="rounds/charts/any-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="rounds/charts/any-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="rounds/charts/any-dark.svg">
-<img src="rounds/charts/any-light.svg" width="100%" alt="260 of 260 games won within two minutes. Round 1, stuck at a fountain: 6 of 260 missed that before, and 0 of 260 after. Round 2, stuck at the last portal: 2 of 260 missed that before, and 1 of 260 after. Round 3, running out of supplies: 4 of 260 missed that before, and 1 of 260 after. Round 4, lost supplies, missed ways: 1 of 260 missed that before, and 0 of 260 after. Round 5, broken potions, a wrong turn: 2 of 83 missed that before, and 0 of 260 after.">
+<img src="rounds/charts/any-light.svg" width="100%" alt="260 of 260 games won within one minute. Round 1, stuck at a fountain: 8 of 260 missed that before, and 4 of 260 after. Round 2, stuck at the last portal: 3 of 260 missed that before, and 2 of 260 after. Round 3, running out of supplies: 4 of 260 missed that before, and 3 of 260 after. Round 4, lost supplies, missed ways: 3 of 260 missed that before, and 0 of 260 after. Round 5, broken potions, a wrong turn: 3 of 83 missed that before, and 0 of 260 after.">
 </picture>
 
 [All numbers, and what was changed](rounds/any.md)

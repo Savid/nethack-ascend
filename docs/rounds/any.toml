@@ -11,8 +11,8 @@ says = """The hero may try everything in thousands of copies of the game, and go
 so each round looks for a place where a few got stuck, and gets them out. That a fix works is tested at that very place. The whole games below show \
 that nothing else got worse."""
 # The chart counts the games that were won within this time: "two minutes" or "one minute".
-limit = "two minutes"
-goal = "The goal is 1,000 games without a red square, and then the same within one minute."
+limit = "one minute"
+goal = "Version 0.16.0, which came after round 5, then won 1,000 of 1,000 more, every one within one minute."
 notes = """
 ## How a round goes
 
@@ -24,7 +24,20 @@ notes = """
 A round has its line here from before its first game, and keeps it if it comes to nothing. Times are the average of the games won, on 4 CPUs, from
 the start of the program to its end. Between two rounds other things change too, so a round need not start from where the last one ended.
 
-Before the first round, 528 recorded games of many older versions were searched for two places where heroes got stuck. The magic portal out of
+## 1,000 games in a row
+
+The goal was that one version wins 1,000 of 1,000 games within two minutes each, and later within one. **Version 0.16.0 did both at once, on 26
+December 2026.** Every game that was started counts, and a single one lost or too slow would have ended the run. That is how the first try went, on
+0.15.0: its 22nd game was won, but took 206 s. The count began again from zero on the next version.
+
+One warm-up game that isn't counted came before the first, so that NetHack was in place. The heroes were random, 76 or 77 of each role. They
+played one after another on 4 CPUs, from the first turn on, with the file that was released. NetHack's own log says of each that it ascended. A
+win took 15.1 s on average, and 99 of 100 took less than 28 s. Four took more than 40 s, and the slowest, a Monk's, took 57.9 s. That is close to
+the minute, so another 1,000 may well have a game that takes longer.
+
+## Before the first round
+
+528 recorded games of many older versions were searched for two places where heroes got stuck. The magic portal out of
 the Quest failed in 10 of them. In 32 there was no way to the Quest's leader, and 7 of those were lost.
 """
 
