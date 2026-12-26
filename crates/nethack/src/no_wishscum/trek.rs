@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::live::shifted;
-use super::{brawl, flee, ink, jump, loot, shape, shots, tower};
+use super::{brawl, flee, ink, jump, loot, past, shape, shots, tower};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Dir, Place, Square};
@@ -541,6 +541,75 @@ async fn stroll(g: &mut Game, place: Place, aim: Aim) -> Result<bool, Halt> {
     }
     Ok(there(&g.state, place, aim)
         || (at, turn) != (g.state.hero.at, g.state.hero.turn) && g.state.hero.turn > turn + 5)
+}
+
+/// Looks over a maze with nothing to read: each copy takes a body that goes through its rock or flies over its lava, for the charge is but the
+/// copy's, and goes from one part to the next that nobody has seen. They tell what they saw, and the hero has not moved. Says whether what it
+/// looks for is `found`.
+pub async fn survey<F>(g: &mut Game, found: F) -> bool
+where
+    F: Fn(&State) -> bool + Clone + Send + Sync + 'static,
+{
+    const SETS: usize = 3;
+    const COPIES: usize = 48;
+    /// What a set must add to what is known for another to go.
+    const NEWS: i64 = 20;
+    const TURNS: i64 = 150;
+    const LONG: Duration = Duration::from_secs(5);
+    const NEAR: u8 = 3;
+    let (place, began) = (g.state.hero.place, g.clock.now());
+    for n in 0..SETS {
+        let (Some(parts), before) = (g.state.level().map(past::unseen), g.state.mapped()) else {
+            return false;
+        };
+        let (is, end) = (found.clone(), g.state.hero.turn + TURNS);
+        let set = g.copies(COPIES, "a survey", move |i, c| {
+            let (is, mut left) = (is.clone(), parts.clone());
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, n * COPIES + i).await?;
+                // Its armor may burst.
+                let form = if (i / left.len()) % 3 == 2 {
+                    Form::Vampire
+                } else {
+                    Form::Xorn
+                };
+                if c.state.hero.form != Some(form) {
+                    shape::change(c, form).await?;
+                }
+                let mut mid = left.swap_remove(i % left.len());
+                let mut idle = 0;
+                while !is(&c.state) && c.state.hero.place == place && c.state.hero.turn < end && idle < 6 {
+                    let (at, turn) = (c.state.hero.at, c.state.hero.turn);
+                    if at.dist(mid) <= NEAR || idle > 3 {
+                        let next = left.iter().enumerate().min_by_key(|(_, q)| q.dist(at)).map(|(i, _)| i);
+                        let Some(next) = next else { break };
+                        mid = left.swap_remove(next);
+                    }
+                    match past::toward(c, mid, idle).await {
+                        Err(Halt::Stopped(_) | Halt::Refused(_)) => c.play(Request::search(1)).await?,
+                        went => went?,
+                    }
+                    let moved = c.state.hero.at != at && c.state.hero.turn > turn;
+                    idle = if moved { 0 } else { idle + 1 };
+                }
+                Ok(())
+            })
+        });
+        let judge = |t: &Tried<()>| if found(&t.state) { Verdict::Take } else { Verdict::Never };
+        let best = set.within(LONG).best(judge).await;
+        g.hear();
+        let (stairs, known) = (g.state.level().map(|l| l.stairs.len()), g.state.mapped());
+        let took = g.clock.now().saturating_sub(began);
+        tracing::info!(n, copy = ?best.map(|t| t.index), before, known, ?stairs, ?took, text = %g.state.progress().summary, "a survey");
+        if found(&g.state) {
+            return true;
+        }
+        if known < before + NEWS {
+            break;
+        }
+    }
+    false
 }
 
 /// Looks the level over alone till something is `found`. What comes beside it is fought in copies. Says whether it was found.

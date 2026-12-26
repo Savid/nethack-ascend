@@ -703,7 +703,7 @@ async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
 }
 
 /// Changes it into `form` with what it has on.
-async fn change(g: &mut Game, form: Form) -> Result<bool, Halt> {
+pub async fn change(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let ill = g.state.hero.is(ILL);
     let body = match () {
         _ if g.state.hero.is(Conditions::SLIMED) => BURNS,

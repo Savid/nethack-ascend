@@ -50,8 +50,10 @@ where
     if !found(&g.state) {
         map_told(g).await;
     }
-    if g.state.ruleset.finds_gear && g.state.in_gehennom() && !g.copy && trek::explore(g, &found).await? {
-        return Ok(());
+    if g.state.ruleset.finds_gear && g.state.in_gehennom() && !g.copy {
+        if !found(&g.state) && trek::survey(g, found.clone()).await || trek::explore(g, &found).await? {
+            return Ok(());
+        }
     }
     for _ in 0..SETS {
         if found(&g.state) {

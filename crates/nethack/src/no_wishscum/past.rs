@@ -966,7 +966,7 @@ impl State {
 }
 
 /// One move of a look through rock: to the square nearest `mid`, and there a wait.
-async fn toward(c: &mut Game, mid: Square, idle: u16) -> Result<(), Halt> {
+pub async fn toward(c: &mut Game, mid: Square, idle: u16) -> Result<(), Halt> {
     const NEAR: u8 = 3;
     let (at, way) = (c.state.hero.at, c.state.way(&[]));
     let reach = c.state.level().map(|l| Reach::new(l, at, &way));
@@ -1137,7 +1137,7 @@ fn parts(s: &State) -> Vec<Square> {
 }
 
 /// The middles of the parts of a level that nobody has seen, each as wide and high as the Amulet's sight.
-fn unseen(level: &Level) -> Vec<Square> {
+pub fn unseen(level: &Level) -> Vec<Square> {
     /// The squares with a floor or a door in one that was seen. A maze has 90.
     const SEEN: usize = 25;
     let known: Vec<Square> = level.known().collect();
