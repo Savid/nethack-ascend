@@ -27,11 +27,15 @@ const PAPER_FAR: u32 = 120;
 /// The gold it goes for a shop's goods with: what a wand of striking or of opening is asked for at the least, and what most scrolls are.
 const CHEAP: u32 = 150;
 const PAPER_CHEAP: u32 = 80;
+/// The meals it is never without if it can help it: a fifth of the lines above the Castle ended in a faint.
+const MEALS: u32 = 2;
 /// How far it goes for the one instrument it needs: of 51 heroes that came to Dlvl 20 24 of the 25 with one were at the Castle soon, and 9 of the
 /// 26 without.
 const MUSIC_FAR: u32 = 600;
 /// And with for an instrument, which only the Castle's bridge asks for: a horn, a flute or a bugle is 5 to 20.
 const MUSIC_CHEAP: u32 = 10;
+/// What a better weapon, armor, an instrument, a meal or something to dig with is worth to it at the least.
+const DEAR: u32 = 40;
 
 /// What may open a drawbridge: any instrument that plays a tune.
 pub const PLAYS: [Kind; 8] = [
@@ -251,7 +255,7 @@ impl State {
                 let light = info.weight <= 20 && !matches!(kind, Kind::EGG | Kind::TIN | Kind::CORPSE);
                 match self.larder() {
                     // Whoever has nothing to eat takes a ration however much it carries.
-                    ..2 if light && self.hero.load <= Load::Burdened => 50,
+                    ..MEALS if light && self.hero.load <= Load::Burdened => 50,
                     _ if light && self.hero.load == Load::Free => 10,
                     _ => 0,
                 }
@@ -354,14 +358,13 @@ impl State {
         if let Some(at) = self.fallen() {
             return Some(at);
         }
-        // A better weapon, armor, an instrument or something to dig with.
-        const DEAR: u32 = 40;
         let choosy = self.choosy();
         // What a keeper watches over is not free.
         let keeper = self.around.nearest(Species::SHOPKEEPER, self.hero.at);
         let kept = |at: Square| level.shop(at) || keeper.is_some_and(|k| k.dist(at) <= 10);
         let buys = |k: Kind| match k.class() {
             Class::Scroll => self.gold() >= PAPER_CHEAP && self.papers() < PAPERS,
+            Class::Food => self.gold() >= MUSIC_CHEAP && self.larder() < MEALS,
             _ if PLAYS.contains(&k) => self.gold() >= MUSIC_CHEAP,
             class => self.gold() >= CHEAP && class == Class::Wand,
         };
@@ -384,6 +387,7 @@ impl State {
             let far = match kind.class() {
                 _ if done => FAR,
                 _ if PLAYS.contains(&kind) => MUSIC_FAR,
+                Class::Food if worth >= DEAR => PAPER_FAR,
                 Class::Scroll if worth >= DEAR => PAPER_FAR,
                 _ => FAR,
             };
@@ -438,7 +442,8 @@ impl State {
     fn wants_name(&self, name: &str) -> bool {
         if name.contains("for sale") || name.contains("zorkmid") {
             let paper = name.contains("scroll") && self.papers() < PAPERS;
-            return paper || name.contains(" wand") || tuneful(name) && !self.plays();
+            let meal = told(name).is_some_and(|k| k.class() == Class::Food && self.wants_kind(k) >= DEAR);
+            return meal || paper || name.contains(" wand") || tuneful(name) && !self.plays();
         }
         const WORDS: [&str; 7] = ["gold piece", "scroll", "potion", " wand", " ring", "amulet", "ration"];
         let has = |w: &str| name.contains(w);
@@ -544,7 +549,9 @@ pub async fn give_back(g: &mut Game) -> Result<bool, Halt> {
         .nth(1)
         .and_then(|p| p.split(' ').next()?.parse::<u32>().ok());
     let paper = name.contains("scroll") && g.state.papers() < PAPERS;
-    let wanted = paper || name.contains(" wand") || g.state.pack.letter(l).is_some_and(plays);
+    let meal = g.state.larder() < MEALS;
+    let is = |what: &dyn Fn(&Item) -> bool| g.state.pack.letter(l).is_some_and(what);
+    let wanted = paper || name.contains(" wand") || is(&plays) || meal && is(&|i| i.kind.class() == Class::Food);
     if wanted && price.is_some_and(|p| p <= g.state.gold()) {
         pay(g).await?;
         if g.state.pack.letter(l).is_some_and(|i| !unpaid(i)) {
