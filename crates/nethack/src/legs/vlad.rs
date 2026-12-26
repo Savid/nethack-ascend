@@ -39,7 +39,8 @@ pub async fn valley(g: &mut Game) -> Result<(), Halt> {
 /// The levels of Gehennom Vlad's Tower may rise from (`dungeon.lua`).
 const BELOW: RangeInclusive<u8> = 9..=13;
 
-/// The stairs of this level that lead up to it, or the two that may.
+/// The stairs of this level that lead up to it, or the two that may: only one of them leads to the level above. A Valkyrie had both down for that,
+/// and looked for the way up for a minute.
 fn ways_up(s: &State) -> Vec<Square> {
     let below = s
         .dungeon
@@ -51,7 +52,10 @@ fn ways_up(s: &State) -> Vec<Square> {
     if let Some(known) = level.way_into(Branch::Vlad) {
         return vec![known];
     }
-    let mut ups: Vec<Square> = (level.stairs.iter().filter(|w| w.up && !w.ladder && w.to.is_none()))
+    let mut ups: Vec<Square> = level
+        .stairs
+        .iter()
+        .filter(|w| w.up && !w.ladder)
         .map(|w| w.at)
         .collect();
     ups.sort_unstable();
@@ -68,11 +72,15 @@ async fn go_up(g: &mut Game) -> Result<(), Halt> {
     let ways = ways_up(&g.state);
     let first = *ways.first().ok_or_else(|| Stop::NoWay("Vlad's Tower".to_owned()))?;
     if ways.len() > 1 {
-        const EACH: usize = 2;
+        const EACH: usize = 4;
         let set = g.copies(EACH * ways.len(), "a look up the stairs", move |i, c| {
-            let way = ways[i % ways.len()];
+            let (way, slips) = (ways[i % ways.len()], i / ways.len());
             Box::pin(async move {
                 c.copy = true;
+                // All four of one hero rolled the same dice, and died on the way of the same fire vortex.
+                if slips > 0 {
+                    c.play(c.state.shifted(slips, r"\e")).await?;
+                }
                 take_stairs(c, way, true).await
             })
         });
