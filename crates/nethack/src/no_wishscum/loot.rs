@@ -27,6 +27,9 @@ const PAPER_FAR: u32 = 120;
 /// The gold it goes for a shop's goods with: what a wand of striking or of opening is asked for at the least, and what most scrolls are.
 const CHEAP: u32 = 150;
 const PAPER_CHEAP: u32 = 80;
+/// How far it goes for the one instrument it needs: of 51 heroes that came to Dlvl 20 24 of the 25 with one were at the Castle soon, and 9 of the
+/// 26 without.
+const MUSIC_FAR: u32 = 600;
 /// And with for an instrument, which only the Castle's bridge asks for: a horn, a flute or a bugle is 5 to 20.
 const MUSIC_CHEAP: u32 = 10;
 
@@ -49,9 +52,13 @@ pub fn officer(species: Species) -> bool {
 
 /// Whether an item plays a tune, as far as its look tells. A real hero blew an empty horn of plenty before the Castle till its time was up.
 pub fn plays(i: &Item) -> bool {
-    let named = |w: &str| i.name.contains(w);
-    let tuneful = ["horn", "flute", "harp", "bugle"].iter().any(|w| named(w)) && !named("unicorn") && !named("plenty");
-    i.kind != Kind::HORN_OF_PLENTY && (PLAYS.contains(&i.kind) || tuneful)
+    i.kind != Kind::HORN_OF_PLENTY && (PLAYS.contains(&i.kind) || tuneful(&i.name))
+}
+
+/// Whether a name is an instrument's. A horn may be one of plenty, which only a tune tells.
+fn tuneful(name: &str) -> bool {
+    let named = |w: &str| name.contains(w);
+    ["horn", "flute", "harp", "bugle"].iter().any(|w| named(w)) && !named("unicorn") && !named("plenty")
 }
 
 /// The kind a mark on the map stands for, as far as its look tells.
@@ -374,10 +381,11 @@ impl State {
             let cost = ways
                 .cost(at)
                 .filter(|_| worth > 0 && level.terrain(at) != Terrain::Water)?;
-            let far = if kind.class() == Class::Scroll && worth >= DEAR && !done {
-                PAPER_FAR
-            } else {
-                FAR
+            let far = match kind.class() {
+                _ if done => FAR,
+                _ if PLAYS.contains(&kind) => MUSIC_FAR,
+                Class::Scroll if worth >= DEAR => PAPER_FAR,
+                _ => FAR,
             };
             (cost <= far).then_some((cost, at, kind.digs()))
         });
@@ -418,7 +426,7 @@ impl State {
         let potions = self.pack.sum(|i| i.kind.class() == Class::Potion && mine(i));
         50 * self.edge()
             + 50 * i64::from(wands)
-            + 60 * any(&|i| plays(i) && mine(i))
+            + 400 * any(&|i| plays(i) && mine(i))
             + 100 * any(&|i| i.kind.digs() && mine(i))
             - 100 * i64::from(self.wants_paper())
             + 4 * i64::from(potions.min(10))
@@ -430,16 +438,15 @@ impl State {
     fn wants_name(&self, name: &str) -> bool {
         if name.contains("for sale") || name.contains("zorkmid") {
             let paper = name.contains("scroll") && self.papers() < PAPERS;
-            return paper
-                || name.contains(" wand")
-                || ["horn", "flute", "harp", "bugle"].iter().any(|w| name.contains(w));
+            return paper || name.contains(" wand") || tuneful(name) && !self.plays();
         }
         const WORDS: [&str; 7] = ["gold piece", "scroll", "potion", " wand", " ring", "amulet", "ration"];
         let has = |w: &str| name.contains(w);
         if has("corpse") || has("statue") || has("boulder") || has("ring mail") && !has(" ring ") {
             return told(name).is_some_and(|k| k.class() == Class::Armor && self.wants_kind(k) > 0);
         }
-        if has("scroll") && self.wants_paper() {
+        // Of what looks like a horn the longest name is that of plenty, and heroes left them lying.
+        if has("scroll") && self.wants_paper() || tuneful(name) && !self.plays() {
             return true;
         }
         let any = WORDS.iter().any(|w| has(w)) && (!self.choosy() || has(" wand") || has(" ring") || has("amulet"));
