@@ -1157,6 +1157,16 @@ pub async fn drink_to(g: &mut Game, xl: u8) -> Result<(), Halt> {
     Ok(())
 }
 
+impl State {
+    /// The letter of a thing in the pack that no rule asks for, an empty wand first.
+    pub fn useless(&self) -> Option<char> {
+        let idle = |i: &&Item| i.worn == Worn::default() && !i.smoky() && !guard::kept(self, i);
+        let idle = self.pack.items.iter().filter(idle);
+        let empty = |i: &Item| i.kind.class() == Class::Wand && i.spe <= 0;
+        idle.min_by_key(|i| !empty(i))?.letter
+    }
+}
+
 /// Takes `count` of the first item in the bag that `is` out of it. Answers the letter it came to, none when the bag has none.
 pub async fn take_out(g: &mut Game, is: impl Fn(&Item) -> bool, count: u32) -> Result<Option<char>, Halt> {
     let pack = &g.state.pack;
@@ -1171,6 +1181,13 @@ pub async fn take_out(g: &mut Game, is: impl Fn(&Item) -> bool, count: u32) -> R
     // So laden the game lets nothing be applied, and takes the keys for commands of its own.
     if g.state.hero.load >= Load::Overtaxed {
         return Err(Stop::Stuck("a bag under a load too heavy to open it".to_owned()).into());
+    }
+    // Nothing comes out of it either while each of the pack's 52 letters is taken.
+    const LETTERS: usize = 52;
+    if g.state.pack.items.len() >= LETTERS
+        && let Some(l) = g.state.useless()
+    {
+        g.keys(format!("d{l}")).await?;
     }
     // Two Escapes first, for a question the game left open: a quantum mechanic's teleport asks
     // where to with teleport control on, and once the bag's menu never opened. o: take out, a: of all kinds, which the

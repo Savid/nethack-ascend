@@ -6,11 +6,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use nethack::call::{Decision, Move};
+use nethack::conduct::{Conduct, Conducts};
 use nethack::data::{Class, Kind, Slot, Species};
 use nethack::geom::{Branch, CELLS, COLS, Dir, Place, Spot, Square};
 use nethack::guard::keys::commands;
 use nethack::image::Character;
 use nethack::kit::{Goal, Wish};
+use nethack::legs::fit::Chore;
 use nethack::legs::stock::Buy;
 use nethack::map::Dungeon;
 use nethack::map::route::{Way, route};
@@ -1183,6 +1185,50 @@ fn a_hero_in_gehennom_goes_back_to_what_it_held() {
         let to = race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("a save").point;
         assert_eq!(to == PointId(1), back, "with {left} left");
     }
+}
+
+/// A Tourist without armor kept 18 empty wands till her pack had no letter left. Nothing came out of the bag then, and the ring she needed was
+/// in it. What is of use stays, however full the pack is.
+#[test]
+fn a_full_pack_drops_what_is_of_no_more_use() {
+    const NEEDED: [Kind; 4] = [
+        Kind::RIN_TELEPORT_CONTROL,
+        Kind::UNICORN_HORN,
+        Kind::EXPENSIVE_CAMERA,
+        Kind::DRUM_OF_EARTHQUAKE,
+    ];
+    let hero = |empty: u32| {
+        let mut s = state((3, [true; 4], 7, 0, 100, false));
+        s.hero.at = Square::new(30, 10);
+        s.reached.extend([Goal::Wish, Goal::Xl, Goal::Kit, Goal::Gear]);
+        s.sworn = Conducts::of(&[Conduct::Nudist, Conduct::Weaponless]);
+        let wands = (0..empty).map(|_| 0).chain([4]);
+        s.pack.items.extend(wands.map(|spe| Item {
+            spe,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        }));
+        s.pack.items.extend(NEEDED.map(|k| item(k, 1, Bless::Blessed)));
+        for (n, i) in s.pack.items.iter_mut().enumerate() {
+            (i.id, i.letter) = (
+                n as u32,
+                Some(char::from(if n < 26 { b'a' } else { b'A' - 26 } + n as u8)),
+            );
+        }
+        s
+    };
+    assert_eq!(hero(30).chore(), None);
+    let mut s = hero(44);
+    assert_eq!(s.pack.items.len(), 52);
+    // Where it does no chores it makes room for what it takes out of the bag.
+    let first = s.useless().and_then(|l| s.pack.letter(l)).expect("a thing to drop");
+    assert_eq!((first.kind, first.spe), (Kind::WAN_POLYMORPH, 0));
+    while let Some(Chore::Drop(letter)) = s.chore() {
+        s.pack.items.retain(|i| i.letter != Some(letter));
+    }
+    assert_eq!(s.pack.items.len(), 44);
+    assert_eq!(s.pack.charges(Kind::WAN_POLYMORPH), 4);
+    let relics = RELICS.map(|(_, kind)| kind);
+    assert!(NEEDED.iter().chain(&relics[..3]).all(|k| s.pack.holds(*k)));
 }
 
 /// A Rogue's bag was gone, and he began 20 times from the points he had without it. The whole one from before the Quest was gone by then.
