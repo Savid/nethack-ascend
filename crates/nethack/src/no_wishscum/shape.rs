@@ -1,6 +1,8 @@
 //! Another body, by a wand of polymorph and a ring of polymorph control. What hits the hero wears that body down first, with HP that grow
 //! back, and leaves it as it was before. One zap in five makes it a new human whatever it asks for (`polyself.c`), so copies zap first.
 
+use std::time::Duration;
+
 use super::live::shifted;
 use super::{brawl, ink, loot, past};
 use crate::copies::{Tried, Verdict};
@@ -185,6 +187,10 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
         rest(g, 20, 3).await?;
         return Ok(true);
     }
+    if restores(g).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
     // Rock is the safest way through the Valley, whose walls no tool opens.
     let valley = s.dungeon.special("valley") == Some(s.hero.place) && !s.hero.is(ILL);
     if valley && s.chooses() && turn(g, Form::Xorn).await? {
@@ -300,6 +306,53 @@ async fn cycle(g: &mut Game) -> Result<bool, Halt> {
     tracing::info!(found, had, hp = g.state.hero.hp, turns = g.state.hero.turn - begun, said = ?g.state.view.messages, "a vampire's shapes");
     Ok(found)
 }
+
+/// Rests in its own body where nobody is near: its own HP come back in no other, and are what is left when one gives out. Of 161 lines that
+/// ended in Gehennom 92 went there with a tenth of them at the most. Copies rest first, and tell whether it is quiet there. The Wizard
+/// lets nobody rest once he was beaten for the Book. Says whether it has more.
+async fn restores(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 16;
+    const LONGEST: Duration = Duration::from_secs(4);
+    let s = &g.state;
+    let own = s.hero.form.is_none() && !s.hero.polymorphed && s.hero.below(WHOLE) && !s.hero.is(ILL);
+    let calm = s.view.prompt.is_none() && !s.view.engulfed && !s.pressed(3) && !s.may_be_swamp();
+    let bound = g.copy || !s.in_gehennom() || s.pack.relics().book || s.hero.hunger >= Hunger::Weak;
+    if !own || !calm || bound {
+        return Ok(false);
+    }
+    while loot::dress(g).await? {}
+    let from = g.state.clone();
+    let set = g.copies(COPIES, "a rest", |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            for _ in 0..4 {
+                if c.state.hero.below(WHOLE) && !c.state.pressed(1) {
+                    rest(c, 200, 3).await?;
+                }
+            }
+            Ok(())
+        })
+    });
+    let judge = |t: &Tried<()>| {
+        let h = &t.state.hero;
+        match t.died() || h.form.is_some() || h.polymorphed || h.place != from.hero.place || h.hp <= from.hero.hp {
+            true => Verdict::Never,
+            false => Verdict::Worth(i64::from(100 * h.hp / h.hp_max.max(1)) - (h.turn - from.hero.turn) / 50),
+        }
+    };
+    let best = set.within(LONGEST).best(judge).await;
+    let rested = best.is_some();
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+    }
+    let h = &g.state.hero;
+    tracing::info!(rested, from = from.hero.hp, to = h.hp, most = h.hp_max, turns = h.turn - from.hero.turn, foes = %g.state.about(), text = %g.state.progress().summary, "a rest");
+    Ok(rested)
+}
+
+/// The share of its own HP that it goes on with.
+const WHOLE: i32 = 80;
 
 /// Cures an illness by its unicorn's horn, where another body would cost a charge that the Planes want: some of the turns that it leaves do,
 /// and copies tell how many. Says whether it is well.
