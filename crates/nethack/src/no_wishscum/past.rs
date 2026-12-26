@@ -989,6 +989,8 @@ async fn wings(g: &mut Game, body: Form) -> Result<bool, Halt> {
     /// Zaps of a copy.
     const ZAPS: usize = 12;
     let s = &g.state;
+    // Each of 16 that won did so in another body, a lich's or a titan's, and most come to the last plane with a tenth of their own HP.
+    let sets = if s.at_special("astral") { 4 } else { 1 };
     let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0;
     let wand = s.pack.find(empty).and_then(|i| i.letter);
     let aloft = (WATER..=AIR).contains(&s.depth()) && !s.hero.floats();
@@ -998,44 +1000,50 @@ async fn wings(g: &mut Game, body: Form) -> Result<bool, Halt> {
     let Some(wand) = wand.filter(|_| due && able && s.shifter().is_none() && !s.charges()) else {
         return Ok(false);
     };
-    let set = g.copies(COPIES, "wings", move |i, c| {
-        Box::pin(async move {
-            c.copy = true;
-            // Copies that zap all the time see the same dice. One turn in four is a wait, each at its own.
-            let mut dice = 1 + 7 * i + 1913 * usize::from(c.state.course.nth);
-            for _ in 0..ZAPS {
-                dice = (dice * 1103 + 377) % 65_521;
-                if dice % 4 == 0 {
-                    c.play(Request::search(1)).await?;
-                    continue;
-                }
-                c.keys(format!("z{wand}")).await?;
-                if c.state.view.prompt.is_some() {
-                    c.keys(".").await?;
-                    if steers {
-                        c.answer("Become what kind of monster", format!(r"{}\r", body.name()))
-                            .await?;
-                    }
-                    break;
-                }
-                if c.state.hero.form.is_none() && c.state.hero.below(25) {
-                    break;
-                }
-            }
-            Ok(if steers {
-                c.state.hero.form == Some(body)
-            } else {
-                c.state.hero.floats()
-            })
-        })
-    });
     let judge = |t: &Tried<bool>| match t.out {
         Ok(true) if !t.died() && t.state.pack.relics().amulet => {
             Verdict::Worth(i64::from(t.state.hero.hp) - 10 * t.state.foes_in(1).count() as i64)
         }
         _ => Verdict::Never,
     };
-    let Some(best) = set.within(LONGEST).best(judge).await else {
+    let mut best = None;
+    for n in 0..sets {
+        let set = g.copies_from(n * COPIES, COPIES, "wings", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                // One near death lives a turn or two of it, and copies with the same dice zap the same.
+                apart(c, i).await?;
+                // One turn in four is a wait, each at its own.
+                let mut dice = 1 + 7 * i + 1913 * usize::from(c.state.course.nth);
+                for _ in 0..ZAPS {
+                    dice = (dice * 1103 + 377) % 65_521;
+                    if dice % 4 == 0 {
+                        c.play(Request::search(1)).await?;
+                        continue;
+                    }
+                    c.keys(format!("z{wand}")).await?;
+                    if c.state.view.prompt.is_some() {
+                        c.keys(".").await?;
+                        if steers {
+                            c.answer("Become what kind of monster", format!(r"{}\r", body.name()))
+                                .await?;
+                        }
+                        break;
+                    }
+                }
+                Ok(if steers {
+                    c.state.hero.form == Some(body)
+                } else {
+                    c.state.hero.floats()
+                })
+            })
+        });
+        set.within(LONGEST).better(&mut best, judge).await;
+        if best.is_some() {
+            break;
+        }
+    }
+    let Some((_, best)) = best else {
         tracing::info!(hp = g.state.hero.hp, "no wings");
         return Ok(false);
     };
