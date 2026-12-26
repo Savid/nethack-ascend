@@ -138,6 +138,9 @@ pub struct Notes {
     /// The turn that throne granted its wish: each save tells whether a win had it.
     #[serde(default)]
     pub throned: Option<i64>,
+    /// How often its copies went for the relic of its own Quest.
+    #[serde(default)]
+    pub touched: u8,
     /// How often it charged each wand.
     #[serde(default)]
     pub refills: BTreeMap<u32, u8>,
