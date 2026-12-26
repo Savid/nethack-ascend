@@ -10,7 +10,8 @@ use super::live::{search, shifted, stretch};
 use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
-use crate::data::{Class, Kind, Species};
+use crate::data::{Class, Kind};
+use crate::dice;
 use crate::geom::{Branch, CELLS, Place, Shown, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
@@ -406,77 +407,6 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
-/// Fights Juiblex as an arch-lich, whose cold touch ends his 88 HP (`makemon.c`) in some six blows, and he is three times as slow. He is beside
-/// whoever has the Amulet wherever it goes in his swamp, no stone or sleep holds him, and each illness of his costs a ghoul's body and the
-/// next one. While he lives nobody teleports there, either. Says whether it fought.
-async fn slay(g: &mut Game) -> Result<bool, Halt> {
-    const COPIES: usize = 64;
-    const SETS: usize = 3;
-    const TURNS: usize = 20;
-    let him = |s: &State| s.foes_in(8).find(|m| m.is(&[Species::JUIBLEX])).map(|m| m.at);
-    let s = &g.state;
-    let fit = s.hero.form == Some(Form::Lich) && !s.hero.below(50) && !s.hero.is(Conditions::SICK);
-    if !fit || him(s).is_none() || s.view.prompt.is_some() || g.copy {
-        return Ok(false);
-    }
-    let judge = |t: &Tried<(bool, i64)>| match t.out {
-        Ok((dead, hits)) if !t.died() && (dead || hits > 1) && t.state.hero.form == Some(Form::Lich) => {
-            let ill = i64::from(t.state.hero.is(Conditions::SICK));
-            Verdict::Worth(1000 * i64::from(dead) + 25 * hits + i64::from(t.state.hero.hp) - 200 * ill)
-        }
-        _ => Verdict::Never,
-    };
-    let mut best = None;
-    for n in 0..SETS {
-        let set = g.copies_from(n * COPIES, COPIES, "a duel with Juiblex", move |i, c| {
-            Box::pin(async move {
-                c.copy = true;
-                shifted(c, i).await?;
-                let (mut hits, mut idle) = (0, 0);
-                for _ in 0..TURNS {
-                    if c.state.view.prompt.is_some() {
-                        c.keys(r"\e").await?;
-                    }
-                    let at = c.state.hero.at;
-                    let dir = him(&c.state).filter(|q| at.beside(*q)).and_then(|q| at.toward(q));
-                    match dir {
-                        _ if c.state.view.engulfed => c.keys("Fj").await?,
-                        Some(dir) => c.keys(format!("F{}", dir.key())).await?,
-                        None => c.play(Request::search(1)).await?,
-                    }
-                    let said = |what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
-                    if said("You kill Juiblex") || said("You destroy Juiblex") {
-                        return Ok((true, hits));
-                    }
-                    let hit = said("You hit Juiblex") || said("You touch Juiblex") || said("Juiblex is frozen");
-                    hits += i64::from(hit);
-                    idle = if hit || dir.is_some() || c.state.view.engulfed {
-                        0
-                    } else {
-                        idle + 1
-                    };
-                    let weak = c.state.hero.form != Some(Form::Lich) || c.state.hero.below(25);
-                    if idle > 3 || weak || c.state.hero.is(Conditions::SICK) {
-                        break;
-                    }
-                }
-                Ok((false, hits))
-            })
-        });
-        if set.better(&mut best, judge).await || best.as_ref().is_some_and(|(worth, _)| *worth > 700) {
-            break;
-        }
-    }
-    let Some((worth, best)) = best else {
-        tracing::info!(text = %g.state.progress().summary, "no copy stood its ground before Juiblex");
-        return Ok(false);
-    };
-    let out = best.out.as_ref().ok().copied();
-    g.replay(best.log).await?;
-    tracing::info!(worth, ?out, hp = g.state.hero.hp, ill = g.state.hero.is(Conditions::SICK), said = ?g.state.view.messages, "a duel with Juiblex");
-    Ok(true)
-}
-
 /// Waits as a cockatrice for who strikes it: its pack holds so small a body down. Says whether it is one.
 async fn crouch(g: &mut Game) -> Result<bool, Halt> {
     if g.state.hero.form != Some(Form::Cockatrice) {
@@ -588,7 +518,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         true => climb::body(&g.state),
         false => Form::Xorn,
     };
-    if petrify(g).await? || slay(g).await? {
+    if petrify(g).await? {
         return Ok(true);
     }
     // Its own HP come back only while it is in its own body, and it is that again wherever the next one ends.
@@ -839,6 +769,7 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     if !holds || s.view.prompt.is_some() || s.view.status.is_none() {
         return Ok(false);
     }
+    shape::refill(g).await?;
     let body = suits(depth);
     // He comes to it as it sets foot on Earth, and his touch is a bare hand's.
     if depth == EARTH && petrify(g).await? || crouch(g).await? {
@@ -852,7 +783,7 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
         }
         return Ok(true);
     }
-    if wings(g).await? {
+    if wings(g, body).await? {
         return Ok(true);
     }
     let s = &g.state;
@@ -877,6 +808,8 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     let (turn, at) = (g.state.hero.turn, g.state.hero.at);
     let went = cross(g).await;
     tracing::info!(?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "over the Planes");
+    let stood = g.state.hero.at == at && g.state.depth() == depth && !g.state.at_special("astral");
+    g.state.course.shut = if stood { g.state.course.shut + 1 } else { 0 };
     match went {
         Err(Halt::Stopped(_)) => Ok(false),
         went => went.map(|()| g.state.hero.turn > turn),
@@ -884,8 +817,9 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Wrests the last charge from an empty wand of polymorph for a body with wings, on the planes that no ground holds a hero up on: one zap in
-/// 121 gets it out, and with no ring one monster in four flies. Says whether it has them.
-async fn wings(g: &mut Game) -> Result<bool, Halt> {
+/// 121 gets it out, and with no ring one monster in four flies. With one it has the `body` that the plane asks for, on any of them. Says
+/// whether it has it.
+async fn wings(g: &mut Game, body: Form) -> Result<bool, Halt> {
     const COPIES: usize = 256;
     /// Zaps of a copy.
     const ZAPS: usize = 12;
@@ -893,8 +827,10 @@ async fn wings(g: &mut Game) -> Result<bool, Halt> {
     let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0;
     let wand = s.pack.find(empty).and_then(|i| i.letter);
     let aloft = (WATER..=AIR).contains(&s.depth()) && !s.hero.floats();
+    let steers = s.chooses() && !s.hero.is(Conditions::STUNNED);
+    let due = if steers { s.hero.form.is_none() } else { aloft };
     let able = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
-    let Some(wand) = wand.filter(|_| aloft && able && s.shifter().is_none() && !s.charges()) else {
+    let Some(wand) = wand.filter(|_| due && able && s.shifter().is_none() && !s.charges()) else {
         return Ok(false);
     };
     let set = g.copies(COPIES, "wings", move |i, c| {
@@ -911,19 +847,27 @@ async fn wings(g: &mut Game) -> Result<bool, Halt> {
                 c.keys(format!("z{wand}")).await?;
                 if c.state.view.prompt.is_some() {
                     c.keys(".").await?;
-                    // With the ring it asks into what.
-                    shape::asked(c).await?;
+                    if steers {
+                        c.answer("Become what kind of monster", format!(r"{}\r", body.name()))
+                            .await?;
+                    }
                     break;
                 }
                 if c.state.hero.form.is_none() && c.state.hero.below(25) {
                     break;
                 }
             }
-            Ok(c.state.hero.floats())
+            Ok(if steers {
+                c.state.hero.form == Some(body)
+            } else {
+                c.state.hero.floats()
+            })
         })
     });
     let judge = |t: &Tried<bool>| match t.out {
-        Ok(true) if !t.died() => Verdict::Worth(i64::from(t.state.hero.hp) - 10 * t.state.foes_in(1).count() as i64),
+        Ok(true) if !t.died() && t.state.pack.relics().amulet => {
+            Verdict::Worth(i64::from(t.state.hero.hp) - 10 * t.state.foes_in(1).count() as i64)
+        }
         _ => Verdict::Never,
     };
     let Some(best) = set.within(LONGEST).best(judge).await else {
@@ -952,7 +896,7 @@ async fn steady(g: &mut Game) -> Result<bool, Halt> {
     let set = g.copies(COPIES, "a steady head", move |i, c| {
         Box::pin(async move {
             c.copy = true;
-            shifted(c, i / 4).await?;
+            dice::fidget(c, (i / 4 + 13 * usize::from(c.state.course.nth)) % 90).await?;
             for _ in 0..TURNS {
                 if !c.state.hero.is(Conditions::STUNNED) {
                     return Ok(());
@@ -971,7 +915,9 @@ async fn steady(g: &mut Game) -> Result<bool, Halt> {
         })
     });
     let judge = |t: &Tried<()>| match t.out {
-        Ok(()) if !t.died() => Verdict::Worth(i64::from(t.state.hero.hp) - 10 * t.state.foes_in(1).count() as i64),
+        Ok(()) if !t.died() && t.state.pack.relics().amulet => {
+            Verdict::Worth(i64::from(t.state.hero.hp) - 10 * t.state.foes_in(1).count() as i64)
+        }
         _ => Verdict::Never,
     };
     let Some(best) = set.within(LONGEST).best(judge).await else {

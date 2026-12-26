@@ -236,6 +236,23 @@ fn portal(s: &State) -> Option<Square> {
     Some(s.level()?.trap_of(TrapKind::MagicPortal)?.at)
 }
 
+/// The same, or where a copy of a hero that finds its gear saw it.
+fn spotted(s: &State, t: &Trail) -> Option<Square> {
+    let own = portal(s);
+    let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
+    if !s.ruleset.finds_gear || !shared.here(s) {
+        return own;
+    }
+    shared.portal = own.or(shared.portal);
+    shared.portal
+}
+
+/// How near Earth's portal a hero is that looks for the square beside it.
+const CHANGES: u8 = 8;
+
+/// How often a copy zaps an empty wand of polymorph beside Earth's portal.
+const STRAINS: usize = 12;
+
 /// How often a copy tries its rings on.
 const DRESSED: u8 = 4;
 
@@ -253,6 +270,10 @@ async fn to_portal(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
 /// have left of theirs, till it steps into it. Those where a copy of an earlier set found none are left out: far ones took a line on
 /// Earth 130 s, few copies coming so far through the crowd.
 async fn sweep(g: &mut Game, t: &mut Trail, marks: Vec<Square>) -> Result<(), Halt> {
+    if g.state.ruleset.finds_gear && spotted(&g.state, t).is_some() {
+        uncurse(g).await?;
+        return over(g, t, Vec::new(), Vec::new()).await;
+    }
     let level = g.state.level().ok_or_else(|| Stop::NoWay("a plane".to_owned()))?;
     let far = |s: &Square| match g.state.depth() {
         // Air's is in the third across from where the hero comes in, off the edge.
@@ -292,7 +313,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         EARTH => Kind::RIN_FREE_ACTION,
         _ => Kind::RIN_LEVITATION,
     };
-    let (mut dressed, mut toolless) = (0, Vec::new());
+    let (mut dressed, mut toolless, mut strained) = (0, Vec::new(), false);
     while g.state.depth() == plane {
         let at = g.state.hero.at;
         let level = g.state.level();
@@ -312,10 +333,34 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         }
         let side = |m: &Square| m.x % 3 != 1 && level.is_some_and(|l| solid(l, *m));
         let mark = marks.iter().copied().min_by_key(|m| (side(m), at.dist(*m), m.x, m.y));
-        let to = portal(&g.state).or(mark);
+        let seen = spotted(&g.state, t);
+        let to = seen.or(mark);
         let to = to.ok_or_else(|| Stop::NoWay("the plane's portal".to_owned()))?;
-        t.mark(g, ahead(plane) + u32::from(at.dist(to)) + marks.len() as u32)
-            .await?;
+        let rest = if seen.is_some() && g.state.ruleset.finds_gear {
+            0
+        } else {
+            marks.len() as u32
+        };
+        t.mark(g, ahead(plane) + u32::from(at.dist(to)) + rest).await?;
+        // Whoever comes to Air is dizzy for three turns, and till then no ring says what it becomes. What flies there swallows a hero whole, but
+        // no elemental, so it comes there as one. That goes blind through the planes after it, and finds their portals by where copies walked.
+        let changes = g.state.ruleset.finds_gear
+            && plane == EARTH
+            && seen.is_some()
+            && at.dist(to) <= CHANGES
+            && g.state.hero.form != Some(Form::Air)
+            && g.state.chooses()
+            && g.state.pack.holds(Kind::WAN_POLYMORPH);
+        if changes && at.dist(to) == 1 {
+            if shape::turn(g, Form::Air).await? {
+                continue;
+            }
+            if g.copy && !strained {
+                strained = true;
+                shape::strain(g, Form::Air, STRAINS).await?;
+                continue;
+            }
+        }
         if care(g, LOW).await? {
             continue;
         }
@@ -343,7 +388,9 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         if plane == EARTH && !g.state.burrows() && tunnel(g, to).await? {
             continue;
         }
-        advance(g, to, g.state.way(&[]), t.idle).await?;
+        // A step at a time, not to run past that square.
+        let idle = if changes { t.idle.max(2) } else { t.idle };
+        advance(g, to, g.state.way(&[]), idle).await?;
     }
     Ok(())
 }
@@ -626,19 +673,15 @@ async fn water(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     }
     let finds = g.state.ruleset.finds_gear;
     // Where the last copy that saw it did.
-    let seen = |s: &State| {
-        let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
-        shared.of(s).and_then(|squares| squares.first().copied())
-    };
-    to = seen(&g.state).filter(|_| finds).unwrap_or(to);
+    to = spotted(&g.state, t).filter(|_| finds).unwrap_or(to);
     drink_healing(g).await?;
     while g.state.depth() == WATER {
         let at = g.state.hero.at;
         // It drifts out of sight, and is seen again from inside its bubble: the plane's one trap, whether or not she knows its kind.
         if let Some(near) = g.state.shown('^').first().copied() {
             to = near;
-            if finds && let Some(squares) = t.bare.lock().unwrap_or_else(PoisonError::into_inner).of(&g.state) {
-                *squares = BTreeSet::from([near]);
+            if finds {
+                t.bare.lock().unwrap_or_else(PoisonError::into_inner).portal = Some(near);
             }
         } else if at.dist(to) <= 1 {
             // The hero looks here and there for it.
@@ -852,17 +895,24 @@ async fn astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             .collect();
         let at = g.state.hero.at;
         // As far as to the hero's own altar, or, while that may be any of them, to all on the average: a game that came only a
-        // part of the way must not have gone off to one side.
+        // part of the way must not have gone off to one side. A step to one is a step away from another, though, and heroes that live a few turns
+        // at a time stood midway by that: those that find their gear go by the one they make for.
+        let finds = g.state.ruleset.finds_gear;
+        let goals = if finds { vec![altar] } else { altars.clone() };
         let far = |avoid: &[Square]| {
             let reach = Reach::new(g.state.level()?, at, &g.state.way(avoid));
-            let costs = altars.iter().map(|a| reach.cost(*a));
-            Some(costs.sum::<Option<u32>>()? / altars.len() as u32)
+            let costs = goals.iter().map(|a| reach.cost(*a));
+            Some(costs.sum::<Option<u32>>()? / goals.len() as u32)
         };
         let round = far(&ring);
         let near = riders.iter().any(|r| r.dist(at) <= RING);
-        let left = round.or(far(&[]).map(|c| c + 20)).unwrap_or(300) + if near { 20 } else { 0 };
-        t.mark(g, if g.state.ruleset.finds_gear { 5 * left } else { left })
-            .await?;
+        let (walk, risk) = match round {
+            Some(cost) => (cost, 0),
+            None => far(&[]).map_or((300, 0), |cost| (cost, 20)),
+        };
+        let risk = risk + if near { 20 } else { 0 };
+        // With a Rider's 20 as dear as the steps, a copy that came to within a square of an altar had only the first step of its way played.
+        t.mark(g, if finds { 5 * walk } else { walk } + risk).await?;
         // Beaten out of one body it takes the next at once: in its own, at AC 10, it lives three turns.
         if g.state.hero.form.is_none() && at != altar && change_again(g).await? {
             continue;

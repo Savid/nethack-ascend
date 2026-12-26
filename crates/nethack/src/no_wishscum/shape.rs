@@ -311,6 +311,24 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     remake(g, form).await
 }
 
+/// A copy's zaps of an empty wand of polymorph, `most` of them, for its last charge and a body of `form`, where it can say into what. Says
+/// whether it has that.
+pub async fn strain(c: &mut Game, form: Form, most: usize) -> Result<bool, Halt> {
+    let wand = |s: &State| s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
+    for _ in 0..most {
+        let s = &c.state;
+        let able = s.chooses() && !s.hero.is(ILL) && s.hero.form.is_none_or(Form::hands) && s.view.prompt.is_none();
+        let Some(l) = wand(s).filter(|_| able) else { break };
+        c.keys(format!("z{l}.")).await?;
+        c.answer("Become what kind of monster", format!(r"{}\r", form.name()))
+            .await?;
+        if c.state.hero.form == Some(form) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Turns it into `form` as [`turn`] does, though it is in one already: the new one is whole, where the HP of the old come back one in twenty
 /// turns.
 pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
@@ -1121,13 +1139,14 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
         return read(g, l, wand).await;
     }
     let said = |s: &State, what: &str| s.view.messages.iter().any(|m| m.contains(what));
-    let mut cursed = false;
+    let (mut cursed, mut burst) = (false, false);
     let mut judge = |t: &Tried<()>| match t.out {
         Ok(()) if t.died() => Verdict::Never,
         Ok(()) if said(&t.state, "for a moment") => Verdict::Take,
         Ok(()) if said(&t.state, " glows briefly") => Verdict::Worth(1),
         _ => {
             cursed |= said(&t.state, "vibrates briefly") || said(&t.state, "othing happens");
+            burst |= said(&t.state, "explodes");
             Verdict::Never
         }
     };
@@ -1146,6 +1165,8 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
         }
     }
     let Some((_, best)) = best else {
+        let shifts = g.state.pack.letter(wand).is_some_and(|i| i.kind == Kind::WAN_POLYMORPH);
+        g.state.found.sated |= shifts && burst && !cursed;
         g.state.pack.learn(|i| {
             if cursed && i.letter == Some(l) {
                 i.bless = Bless::Cursed;
@@ -1207,10 +1228,10 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
         return ink(g, pen).await;
     }
     // A scroll fills a wand up to 4 to 8, whatever is left in it (`read.c` `recharge`), and on the way up every charge is wanted.
+    // On the Planes there is no later: a Valkyrie took it there unread with one charge left, and it caught fire on Air.
     let few = match s.pack.relics().amulet {
-        true if valley => 1,
-        // Fire on the Planes would burn it, and no more levels are to be climbed.
         true if s.depth() <= 1 => FEW,
+        true if valley => 1,
         true => 0,
         false => FEW,
     };
@@ -1224,6 +1245,7 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     let digs = s.digger().is_some() || s.pack.all().any(|i| s.digs_with(i));
     let spare = s.fills() > 1 && !s.pressed(3);
     let dig = || low(Kind::WAN_DIGGING, 0).filter(|_| !digs && spare && s.reached.contains(&Goal::Wand));
+    let body = body.filter(|_| !s.found.sated);
     match body.or_else(dig).filter(|_| !bound) {
         Some(wand) => charge(g, wand).await,
         None => Ok(()),
@@ -1286,7 +1308,7 @@ pub async fn wrest(g: &mut Game, form: Form) -> Result<(), Halt> {
         g.answer("Become what kind of monster", format!(r"{}\r", form.name()))
             .await?;
     }
-    tracing::info!(form = ?g.state.hero.form, turns = g.state.hero.turn - begun, said = ?g.state.view.messages, "wrested the wand of polymorph");
+    tracing::info!(form = ?g.state.hero.form, chooses = g.state.chooses(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), charger = ?g.state.charger(), hunger = ?g.state.hero.hunger, near = g.state.pressed(3), turns = g.state.hero.turn - begun, said = ?g.state.view.messages, "wrested the wand of polymorph");
     Ok(())
 }
 

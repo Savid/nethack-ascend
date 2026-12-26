@@ -146,6 +146,9 @@ pub struct Notes {
     /// It has filled its marker again, which takes ink once.
     #[serde(default)]
     pub inked: bool,
+    /// Its wand of polymorph blew up in every copy that charged it: from the eighth charge on each does (`read.c` `recharge`).
+    #[serde(default)]
+    pub sated: bool,
     /// How often it stepped into water to wash its scrolls blank.
     #[serde(default)]
     pub soaks: u8,

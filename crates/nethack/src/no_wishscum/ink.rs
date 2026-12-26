@@ -200,7 +200,7 @@ pub async fn purge(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Reads a scroll of genocide.
-async fn wipe(c: &mut Game, scroll: char) -> Result<(), Halt> {
+pub async fn wipe(c: &mut Game, scroll: char) -> Result<(), Halt> {
     c.keys(format!("r{scroll}")).await?;
     if !c.answer("class of monsters", r"H\r").await? {
         c.answer("type of monster", r"minotaur\r").await?;
