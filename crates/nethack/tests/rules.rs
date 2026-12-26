@@ -1005,7 +1005,8 @@ fn a_seat_goes_back_to_where_it_had_its_potions() {
 }
 
 /// A Knight lost 760 lines on three levels from saves of one trip, with others further on. Each line may keep a save of its own there, and
-/// lives for a while. One that leads on to another goal shows that the level is worth more lines.
+/// lives for a while, or comes to the level below and dies there: a Monk went up and down between two for an hour. One that leads on to
+/// another goal shows that the level is worth more lines.
 #[test]
 fn a_level_where_line_after_line_ends_is_left() {
     let stood = |dl, turn| {
@@ -1041,8 +1042,11 @@ fn a_level_where_line_after_line_ends_is_left() {
             points: BTreeMap::from([(PointId(1), point(&before)), (PointId(2), point(&there))]),
         };
         let mut from = PointId(2);
-        for n in 1..=16 {
+        for n in 1..=24 {
             let mut line = game(there.clone(), 1, 1);
+            if n % 2 == 0 {
+                Arc::make_mut(&mut line.state).hero.place.level += 1;
+            }
             if leads && n == 8 {
                 Arc::make_mut(&mut line.state).reached.insert(Goal::Castle);
             }
@@ -1057,7 +1061,7 @@ fn a_level_where_line_after_line_ends_is_left() {
             run.points
                 .insert(PointId(n + 2), point(&stood(12, 9000 + i64::from(n))));
             from = race.restore(&run, GameId(n)).expect("a save").point;
-            assert_eq!(from == PointId(1), !leads && n >= 12, "after {n}, {leads}");
+            assert_eq!(from == PointId(1), !leads && n >= 20, "after {n}, {leads}");
             if from == PointId(1) {
                 break;
             }
