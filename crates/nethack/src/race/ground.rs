@@ -132,7 +132,12 @@ fn bad(end: &End) -> bool {
 
 /// What a game ended for want of, or could find no way about: no other dice mend that, as they may what killed it.
 fn lack(line: &Line<State>) -> Option<&str> {
-    const LACKS: [&str; 3] = ["out of ideas: ", "it lacks ", "the relic it hunts "];
+    const LACKS: [&str; 4] = [
+        "out of ideas: ",
+        "it lacks ",
+        "the relic it hunts ",
+        "it stood no further on",
+    ];
     match &line.end {
         Some(End::Restore(why)) if LACKS.iter().any(|l| why.starts_with(l)) => Some(why),
         _ => None,

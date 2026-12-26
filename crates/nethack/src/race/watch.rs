@@ -33,6 +33,10 @@ const CORNERED: u8 = 3;
 /// them, and 29 s in the newest.
 const STALL: Duration = Duration::from_secs(300);
 const DRY: Duration = Duration::from_secs(180);
+/// The same for one without armor once she has her supplies, with [`THREADS`] copies at once. Of 3,478 times that such a hero did gain something
+/// after a wait, 995 in 1,000 were sooner. An Archeologist sat in a moat for a minute, a Valkyrie looked for stairs as long, and each new fault
+/// of that kind took a minute or more of a game.
+const BARE_STALL: Duration = Duration::from_secs(20);
 /// The same on a level of the Quest, for a hero that finds its gear. Those that came back with the Bell were through in 18 to 90 s in most
 /// games. The others wore themselves out there, among more and more of what comes for them.
 const QUEST: Duration = Duration::from_secs(75);
@@ -391,7 +395,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
     let stalled = || {
         after
             .stalled(now)
-            .then(|| "it stood no further on for minutes".to_owned())
+            .then(|| "it stood no further on for too long".to_owned())
     };
     // Kept all the same while no point holds the Amulet.
     let crowded = || {
@@ -466,6 +470,7 @@ impl State {
             _ if self.ruleset.finds_gear && self.in_branch(Branch::Quest) => QUEST,
             Phase::Stock if c.shared => ALONE,
             Phase::Stock => DRY,
+            _ if self.swore(Conduct::Nudist) => BARE_STALL * self.slower(),
             _ => STALL,
         };
         stands || now.saturating_sub(c.gained) > most || self.dawdles(now)
@@ -475,8 +480,12 @@ impl State {
     pub(super) fn dawdles(&self, now: Duration) -> bool {
         let c = &self.course;
         let stocks = self.ruleset.wish_fishing && self.phase() == Phase::Stock;
-        let slower = THREADS.div_ceil(self.threads.max(1));
-        stocks && now.saturating_sub(c.begun) > GEAR * slower * (1 + u32::from(c.nth))
+        stocks && now.saturating_sub(c.begun) > GEAR * self.slower() * (1 + u32::from(c.nth))
+    }
+
+    /// How many times as long it takes with fewer than [`THREADS`] copies at once.
+    fn slower(&self) -> u32 {
+        THREADS.div_ceil(self.threads.max(1))
     }
 
     /// Whether it lost more than half its levels, or too many to wake the Wizard by the drum. Vampires on the climb took heroes from XL 14 to XL 1: of 13

@@ -851,6 +851,31 @@ fn a_look_is_known_by_the_wish_that_brought_it() {
     assert_eq!(found("", 3, 1, "").kind, Kind::POT_WATER);
 }
 
+/// A hero without armor that gains nothing for 20 s with four copies at once seldom does later. One with armor is left more time, and so is one
+/// with fewer copies.
+#[test]
+fn a_hero_without_armor_that_gets_no_further_goes_back() {
+    let ends = |sworn: &[Conduct], threads, secs| {
+        let mut s = state((3, [true; 4], 7, 0, 100, false));
+        s.reached.extend([Goal::Wish, Goal::Xl, Goal::Kit, Goal::Gear]);
+        (s.threads, s.sworn) = (threads, Conducts::of(sworn));
+        let rite = [
+            (Kind::WAX_CANDLE, 7),
+            (Kind::SCR_CHARGING, 1),
+            (Kind::POT_FULL_HEALING, 30),
+        ];
+        s.pack.items.extend(rite.map(|(k, n)| item(k, n, Bless::Blessed)));
+        s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 57, Bless::Cursed));
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        nethack::race::watch::ends(&s, &s, true, Duration::from_secs(secs))
+            .is_some_and(|why| why.contains("no further"))
+    };
+    let bare = [Conduct::Nudist, Conduct::Weaponless];
+    assert!(!ends(&bare, 4, 19) && ends(&bare, 4, 21));
+    assert!(!ends(&bare, 2, 39) && ends(&bare, 2, 41));
+    assert!(!ends(&[], 4, 250) && ends(&[], 4, 310));
+}
+
 /// A hero rises out of Gehennom by cursed potions of gain level, whose name doesn't tell the curse. A Caveman had 57 and forgot it: he climbed on
 /// foot till his time was up.
 #[test]
