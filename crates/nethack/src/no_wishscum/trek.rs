@@ -85,13 +85,20 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
     let place = g.state.hero.place;
     let (mut stood, mut read) = (0, false);
     // The crossings in a row that showed no more of the level, no way on known.
-    let mut dry = 0;
+    let (mut dry, mut swam) = (0, 0);
     while !there(&g.state, place, aim) {
         // Its floor may have told only now that no way leads on: heroes looked for one for minutes, the square already found.
         if aim == Aim::Down && g.state.dungeon.vibrating() == Some(place) {
             return Err(Stop::Alone.into());
         }
         if aim == Aim::Down && jump::down(g).await? {
+            continue;
+        }
+        // In a wall of water it sees the squares beside it alone, and the floor there looks like rock. A giant struck a Caveman into one on
+        // Dlvl 38, and she knew of no way out of it for as long as she played.
+        if swam < 3 && g.state.underfoot() == Terrain::WaterWall {
+            swam += 1;
+            ashore(g).await?;
             continue;
         }
         // Whoever has a hole at hand is gone before what is about comes, and rests further on.
@@ -166,6 +173,13 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
                     && !digs(&g.state)
                     && !g.state.wants_wings()
                     && shape::turn(g, Form::Xorn).await? => {}
+            // Its hand is free again in a body that has none: a Caveman leapt into a pocket of a maze, and a cursed dagger kept her from her
+            // pick-axe for as long as she played.
+            Err(Halt::Stopped(Stop::NoWay(_)))
+                if aim == Aim::Down && g.state.unclasps() && shape::turn(g, Form::Worm).await? =>
+            {
+                return Err(Stop::Alone.into());
+            }
             // Where no floor is to be dug there are wings.
             Err(Halt::Stopped(Stop::NoWay(_))) if !g.state.hero.floats() && shape::turn(g, Form::Vampire).await? => {}
             Err(Halt::Stopped(why)) if stood < 3 => {
@@ -189,6 +203,17 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         }
     }
     Ok(())
+}
+
+impl State {
+    /// Whether another body would give it back the hand that it digs with: one with no hands lets go of what sticks to it (`polyself.c`
+    /// `drop_weapon`). It takes a charge, and one for the body after it.
+    fn unclasps(&self) -> bool {
+        let picks = self.pack.items.iter().any(|i| i.kind.digs() && !i.cursed());
+        let floor = self.level().is_some_and(Level::digs_down);
+        let spare = self.pack.charges(Kind::WAN_POLYMORPH) > 2 && self.chooses();
+        self.clings() && picks && floor && spare && !self.pressed(2)
+    }
 }
 
 /// Lays down what it digs with in a shop, whose keeper stands in the door before it. A Knight who fell into one stood there for good, and an
