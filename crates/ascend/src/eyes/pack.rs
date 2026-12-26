@@ -66,11 +66,13 @@ impl Pack {
         for bag in items.iter_mut().filter(|t| t.holds.is_some_and(|n| n > 0)) {
             let was = all.iter().find(|t| t.id == bag.id);
             let same = was.is_some_and(|w| w.holds == bag.holds && !w.contents.is_empty());
-            let risky = bag.bless == Some(-1) || self.doubted && bag.bless.is_none();
+            // Only a bag of holding does so. Heroes stood on the Astral Plane with 20 potions of full healing in an oilskin sack, and drank none.
+            let risky = !matches!(bag.kind_known(), Some(Kind::SACK | Kind::OILSKIN_SACK))
+                && (bag.bless == Some(-1) || self.doubted && bag.bless.is_none());
             if same && !opened && !changed || risky {
                 bag.contents = was.map(|w| w.contents.clone()).unwrap_or_default();
-                // What the hero took out or put in is counted.
-                if opened {
+                // What the hero took out or put in is counted, the first thing in a bag that nobody had looked into too.
+                if opened || was.is_some_and(|w| w.holds != bag.holds) {
                     moved.push(bag.id);
                 }
                 taken.extend(bag.contents.iter().map(|c| c.id));
@@ -352,7 +354,56 @@ pub fn entry(line: &str) -> Option<(char, &str)> {
 
 #[cfg(test)]
 mod tests {
+    use screen::link::{LinkError, Term, Wire};
+
     use super::*;
+
+    /// A game that shows a window for each key, or none.
+    struct Windows(fn(&[u8]) -> &'static str, Vec<u8>);
+
+    impl Wire for Windows {
+        fn exchange(&mut self, input: &[u8], _: u32) -> Result<bool, LinkError> {
+            self.1 = format!("\x1b[H\x1b[2J{}", (self.0)(input)).into_bytes();
+            Ok(true)
+        }
+
+        fn output(&self) -> &[u8] {
+            &self.1
+        }
+    }
+
+    #[test]
+    fn what_a_sack_holds_is_known_once_something_may_have_cursed_it() {
+        let shown = |now: &'static str, game| {
+            let thing = |id, name| Thing {
+                id,
+                ..Thing::read(Some(char::from(b'a' + id as u8)), name, None, false)
+            };
+            let mut pack = Pack {
+                doubted: true,
+                items: vec![thing(1, now), thing(2, "20 potions of full healing")],
+                ..Pack::default()
+            };
+            pack.look(
+                &mut Peek::new(&mut Term::over(Windows(game, Vec::new()))),
+                false,
+                false,
+                false,
+            );
+            let held = |t: &Thing| t.contents.iter().map(|c| (c.count, c.stem.clone())).collect::<Vec<_>>();
+            pack.items.first().map(held).unwrap_or_default()
+        };
+        let potions = vec![(20, "potion of full healing".to_owned())];
+        // An oilskin sack is looked into.
+        let sack = shown("an oilskin sack", |keys| match keys.last() {
+            Some(b':') => " Contents of your oilskin sack:\r\n\r\n 20 potions of full healing\r\n (end)",
+            _ => " b - an oilskin sack containing 1 item\r\n (end)",
+        });
+        assert_eq!(sack, potions);
+        // What went into a bag that may be one of holding is counted.
+        let bag = shown("a bag", |_| " b - a bag containing 1 item\r\n (end)");
+        assert_eq!(bag, potions);
+    }
 
     #[test]
     fn what_came_out_of_a_bag_is_counted_to_the_stack_it_looks_like() {
