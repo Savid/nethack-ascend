@@ -13,7 +13,7 @@ use crate::legs::fit::{Chore, dress};
 use crate::legs::planes::EARTH;
 use crate::look::toward;
 use crate::map::route::{Way, drowns, route};
-use crate::map::{Door, Terrain};
+use crate::map::{Door, Level, Terrain};
 use crate::moves::{beside, drink_letter, eat, heal, land, pick_up, put_away, take_out, tried_door, walk};
 use crate::no_wishscum::shape;
 use crate::play::{Game, Halt, Stop};
@@ -260,13 +260,25 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     let bare = s.level().is_some_and(|l| l.terrain(next) == Terrain::Floor);
     // A push in vain takes a turn, so nothing told that it came to nothing: a Rogue with three wands of striking pushed at one boulder for a
     // whole game. It is dug through or broken, or else the way is another one.
-    let vain = s.view.messages.iter().any(|m| m.contains("to move the boulder"));
+    let vain = |m: &String| m.contains("to move the boulder") || m.contains("why you cannot move it");
+    let vain = s.view.messages.iter().any(vain);
     if boulder && vain && s.ruleset.finds_gear && s.hero.at == at && s.hero.place == place {
         let force = letter(s, |i| i.kind == Kind::WAN_STRIKING && i.spe != 0);
         return match (s.pick(), force) {
             (Some(pick), _) => g.keys(format!(r"a{pick}{}\e", dir.key())).await,
             (None, Some(wand)) => g.keys(format!("z{wand}{}", dir.key())).await,
             (None, None) => {
+                // The wall beside it opens to a wand, and the corner past it is one step on.
+                let solid = |l: &Level, q: Square| {
+                    matches!(l.terrain(q), Terrain::Unseen | Terrain::Rock | Terrain::Wall)
+                        && !l.undiggable(q)
+                        && q.beside(next)
+                };
+                let aside = |l: &Level| at.around().find(|(d, q)| d.diagonal() && solid(l, *q)).map(|(d, _)| d);
+                let digs = letter(s, |i| i.kind == Kind::WAN_DIGGING && i.spe != 0);
+                if let (Some(wand), Some(dir)) = (digs, s.level().and_then(aside)) {
+                    return g.keys(format!("z{wand}{}", dir.key())).await;
+                }
                 Arc::make_mut(&mut g.state.dungeon).firm(place, next);
                 Ok(())
             }
