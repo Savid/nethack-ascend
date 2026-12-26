@@ -175,7 +175,9 @@ impl State {
     /// The letter of a unicorn horn that cures. Under too much to apply it, its letter opened a menu that hid who stood by.
     pub fn horn(&self) -> Option<char> {
         let horn = |i: &Item| i.kind == Kind::UNICORN_HORN && !i.cursed() && self.hero.load < Load::Overtaxed;
-        self.pack.find(horn)?.letter
+        // One without hands applies nothing, and no turn passes: 32 copies at a time gave up so on the Plane of Fire, as elementals of air.
+        let able = self.hero.form.is_none_or(Form::hands);
+        self.pack.find(horn).filter(|_| able)?.letter
     }
 
     /// Whether a cursed weapon sticks to its hand, which can then hold no pick-axe.
