@@ -352,9 +352,9 @@ stopped = "Too few charges still: 11 heroes came into the Valley, and 5 of them 
 name = "bc3d939"
 date = 2026-12-26
 changed = """A hero digs down from Juiblex's level at once, and one that is a vampire keeps its pick-axe."""
-heroes = 4
-reached = [4, 3, 4, 4, 4, 3, 3, 2, 1, 0, 0, 0]
-playing = true
+heroes = 5
+reached = [5, 4, 5, 5, 5, 4, 4, 3, 2, 0, 0, 0]
+stopped = "Four of its five heroes had the Bell, and two the Candelabrum in time. A Valkyrie did the ritual after 43 minutes and found no way to the Amulet in four and a half hours, when we ended her game."
 
 [[version]]
 name = "de55ec6"
@@ -375,7 +375,7 @@ playing = true
 name = "e6dc698"
 date = 2026-12-26
 changed = """Copies count the charges of the wand of polymorph, which heroes often took for one more than there were, and a hero with charges left asks the Amulet for potions that lift it up through the levels."""
-playing = true
+stopped = "One finished game, as version 37 came soon. Its Barbarian had the Book of the Dead after two and a half minutes, and never did the ritual."
 
 [[version]]
 name = "d46f3c4"
@@ -400,6 +400,12 @@ name = "a699baa"
 date = 2026-12-26
 since = "on the way up with the Amulet, copies may also wait for a tengu's own teleport on levels the hero already knows. It moves the hero there and gives it nothing else."
 changed = """A hero with charges to spare climbs out of hell as a tengu, which teleports by itself, and gives up a bad visit to the Amulet's floor sooner, to begin it again."""
+playing = true
+
+[[version]]
+name = "13e4095"
+date = 2026-12-26
+changed = """A hero shut in a part of a maze digs its way out, a stretch at a time, and uses a cursed pick-axe or a mattock when it has nothing better. 71c6221, which only mends lives lost on the way up with the Amulet, is of this version too."""
 playing = true
 
 [[stretch]]
