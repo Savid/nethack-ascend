@@ -1006,7 +1006,7 @@ fn a_seat_goes_back_to_where_it_had_its_potions() {
 
 /// A Knight lost 760 lines on three levels from saves of one trip, with others further on. Each line may keep a save of its own there, and
 /// lives for a while, or comes to the level below and dies there: a Monk went up and down between two for an hour. One that leads on to
-/// another goal shows that the level is worth more lines.
+/// another goal shows that the level is worth more lines. A save with a goal less waits for longer.
 #[test]
 fn a_level_where_line_after_line_ends_is_left() {
     let stood = |dl, turn| {
@@ -1031,7 +1031,12 @@ fn a_level_where_line_after_line_ends_is_left() {
     };
     let (before, there) = (stood(1, 8000), stood(12, 9000));
     let race = race(&NO_WISHSCUM);
-    for leads in [false, true] {
+    for (leads, fewer) in [(false, false), (true, false), (false, true)] {
+        let mut before = before.clone();
+        if fewer {
+            before.reached.remove(&Goal::Wand);
+        }
+        let most = if fewer { 20 } else { 6 };
         let mut run = Archive {
             // Too short a while for a trip.
             now: Duration::ZERO,
@@ -1047,7 +1052,7 @@ fn a_level_where_line_after_line_ends_is_left() {
             if n % 2 == 0 {
                 Arc::make_mut(&mut line.state).hero.place.level += 1;
             }
-            if leads && n == 8 {
+            if leads && n == 4 {
                 Arc::make_mut(&mut line.state).reached.insert(Goal::Castle);
             }
             line.origin = Origin::Restored {
@@ -1061,7 +1066,11 @@ fn a_level_where_line_after_line_ends_is_left() {
             run.points
                 .insert(PointId(n + 2), point(&stood(12, 9000 + i64::from(n))));
             from = race.restore(&run, GameId(n)).expect("a save").point;
-            assert_eq!(from == PointId(1), !leads && n >= 20, "after {n}, {leads}");
+            assert_eq!(
+                from == PointId(1),
+                n >= most + if leads { 4 } else { 0 },
+                "after {n}, {leads}, {fewer}"
+            );
             if from == PointId(1) {
                 break;
             }

@@ -33,6 +33,9 @@ const WORN: usize = 15;
 /// gear. In 69 long games lines that began where fewer than three had been lost came to 8 goals an hour, and those after twenty to one in
 /// three: that was a quarter of all the time played. Counted by the save it never came to that, since each line keeps new ones.
 const WORN_OUT: usize = 20;
+/// So many that saves on other levels with as many goals come first. Of heroes on their way to a relic those that went back for more than
+/// two levels to where fewer than three lines were lost came to 3.5 goals an hour, and those that stayed where six to twelve were to 1.7.
+const TIRED: usize = 6;
 /// What [`State::rank`] counts a want met in full.
 const WANT: i64 = 100;
 /// Dlvls of the climb worth a move, each being some 15 s of it.
@@ -88,6 +91,8 @@ struct Worth {
     /// A game won from it, or on its level.
     won: (bool, bool),
     goals: i64,
+    /// How often [`TIRED`] lines were lost from its level.
+    tired: Reverse<usize>,
     armed: bool,
     /// What a line stocking up holds, less a whole want for each bad end: one with 30 potions died once, and its seat went on
     /// with 1.
@@ -225,11 +230,12 @@ impl<'a> Record<'a> {
         soon >= HOPELESS && 4 * soon > 3 * all
     }
 
-    /// How many goals less it counts for the lines lost from its level.
+    /// How many lines were lost from its level, for a hero that finds its gear.
     fn worn(&self, s: &State) -> usize {
         let lost = self.worn.get(&(level(s), s.reached.len()));
         lost.filter(|_| s.ruleset.finds_gear && !level(s).is_empty())
-            .map_or(0, |n| n / WORN_OUT)
+            .copied()
+            .unwrap_or(0)
     }
 
     fn worth(&self, id: PointId, point: &Point<State>, due: Relics) -> Worth {
@@ -247,7 +253,8 @@ impl<'a> Record<'a> {
             // What a hero grew into is not given up for the deaths on the level it stands on: they count for less the farther on it is.
             // Nor is what it won for its hunger or its wounds there: a Monk that had Vlad's Candelabrum, and was weak, went on from
             // before the tower when a dragon killed it.
-            let goals = rank[0] - self.worn(p) as i64;
+            let worn = self.worn(p);
+            let goals = rank[0] - (worn / WORN_OUT) as i64;
             return Worth {
                 vain: Reverse(self.hopeless(p)),
                 keeps: goals.max(0) as usize,
@@ -255,6 +262,7 @@ impl<'a> Record<'a> {
                 fit: p.fit(),
                 won: (false, false),
                 goals,
+                tired: Reverse(worn / TIRED),
                 armed: true,
                 // One that got nowhere on a level of its Quest begins from the one before, whole, and comes back to it sooner.
                 stock: rank[1] + bodies
@@ -272,6 +280,7 @@ impl<'a> Record<'a> {
             fit: p.fit(),
             won: (self.proven.contains(&id), self.won(p)),
             goals: rank[0] - (lost.max(spent) / DOOMED) as i64,
+            tired: Reverse(0),
             armed: p.armed(),
             stock: if p.phase() == Phase::Stock {
                 rank[1] - WANT * (lost + spent) as i64
@@ -390,7 +399,9 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
     let leads = |p: &Point<State>| !record.hopeless(&p.state);
     let own = |id, p: &Point<State>| trip::own(trip, id, p);
     // A trip that wore a level out is at a wall itself: the saves of all others are as good as its own.
-    let walled = record.ready().any(|(id, p)| own(id, p) && record.worn(&p.state) > 0);
+    let walled = record
+        .ready()
+        .any(|(id, p)| own(id, p) && record.worn(&p.state) >= WORN_OUT);
     let (id, p) = record
         .best(line, |id, p| !walled && own(id, p) && leads(p))
         .or_else(|| record.best(line, |_, p| leads(p)))
@@ -454,7 +465,7 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
         };
         // Nor is it called back to where line after line was lost.
         let ahead = |p: &Point<State>| {
-            ahead(&p.state, &g.state) && record.worn(&p.state) == 0 && (record.won(&p.state) || clean(p))
+            ahead(&p.state, &g.state) && record.worn(&p.state) < TIRED && (record.won(&p.state) || clean(p))
         };
         // What it lacks a goal for it goes to at once. A climb is waited for.
         let due = |p: &Point<State>| p.state.rank()[0] > g.state.rank()[0] || run.now.saturating_sub(p.at) >= PATIENCE;
