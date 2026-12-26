@@ -1,23 +1,50 @@
 //! The candles of the ritual: two of the six chests about Vlad's own floor hold four to eight each (`tower1.lua`). They stand in
 //! niches behind hidden doors, some with a vampire.
 
+use std::time::Duration;
+
+use super::live::shifted;
 use super::{brawl, loot, shape, trek};
+use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::geom::{Branch, Place, Square};
+use crate::legs::vlad;
 use crate::look;
-use crate::moves::{mend, take_stairs};
+use crate::map::Terrain;
+use crate::map::route::Way;
+use crate::moves::{beside, mend, take_stairs};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
+use crate::push::{advance, care, strike};
 use crate::state::{Form, Item, State};
+use crate::text::Conditions;
 
 impl State {
-    /// Whether it stands in the tower without the candles it needs.
+    /// Whether it goes for the candles it needs: while it is in the tower, and back there from below.
     pub fn wants_candles(&self) -> bool {
-        self.in_branch(Branch::Vlad) && !self.candled() && self.found.niches.len() < NICHES
+        let left = || self.in_branch(Branch::Vlad) && self.found.niches.len() < NICHES;
+        !self.candled() && self.pack.relics().candelabrum && !self.invoked() && (left() || self.climbs_back())
+    }
+
+    /// Whether it goes back up to Vlad's Tower for them: once the Wizard is dead, or before him where it cannot wake him anyhow. Of seven
+    /// heroes with the Book four lacked candles, and nobody went back.
+    pub fn climbs_back(&self) -> bool {
+        let relics = self.pack.relics();
+        let wakes = || self.charges() || self.shifter().is_some() || self.hero.form == Some(Form::Flayer);
+        self.in_branch(Branch::Gehennom)
+            && relics.candelabrum
+            && !relics.amulet
+            && !self.invoked()
+            && !self.candled()
+            && self.found.refetched < SEARCHES
+            && self.dungeon.way_into(Branch::Vlad).is_some()
+            && (relics.book || !wakes())
     }
 }
 
 const NICHES: usize = 6;
+/// How often it comes back for them. Two chests always hold four or more each, so one that looked into all six missed some.
+const SEARCHES: u8 = 3;
 /// How often it goes to a chest that is shut still before it lets it be. Two of six hold candles, and heroes left the tower with four or
 /// none, the others marked as looked into while they were locked.
 const TRIES: usize = 6;
@@ -71,6 +98,17 @@ pub async fn candles(g: &mut Game) -> Result<(), Halt> {
             }
             continue;
         }
+        if !g.state.in_branch(Branch::Vlad) {
+            let bottom = g.state.dungeon.bottom(Branch::Vlad).unwrap_or(top);
+            vlad::travel(g, bottom).await?;
+            if g.state.found.niches.len() >= NICHES {
+                g.state.found.refetched += 1;
+                g.state.found.niches.clear();
+                g.state.found.shut.clear();
+            }
+            tracing::info!(refetched = g.state.found.refetched, left = ?g.state.found.niches, text = %g.state.progress().summary, "back in Vlad's Tower for candles");
+            continue;
+        }
         if !g.state.on_level(top) {
             // It goes back up as whole as it gets.
             mend(g, 90).await?;
@@ -85,6 +123,9 @@ pub async fn candles(g: &mut Game) -> Result<(), Halt> {
         }
         // Up there no rest is had.
         if g.state.hero.below(45) && withdraw(g).await? {
+            continue;
+        }
+        if raid(g).await? {
             continue;
         }
         let at = g.state.hero.at;
@@ -113,7 +154,7 @@ pub async fn candles(g: &mut Game) -> Result<(), Halt> {
             }
             went => {
                 went?;
-                g.state.hero.at == next && open(g).await?
+                g.state.hero.at == next && open(g, true, false).await?
             }
         };
         // It fled down the ladder on the way.
@@ -130,13 +171,149 @@ pub async fn candles(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
-/// Forces the chest underfoot with what does not break, tips it over and takes the candles. Says whether nothing is left in it.
-async fn open(g: &mut Game) -> Result<bool, Halt> {
+/// Has copies go to the chests and open them, and goes on as one that came by candles. They tell of the chests they found without any too.
+/// A hero that went to each himself fought all the way round, and four of seven with the Book had left some out. Says whether it has more.
+async fn raid(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    const LONGEST: Duration = Duration::from_secs(12);
+    let s = &g.state;
+    let all = s.level().map_or(Vec::new(), |l| l.places("niche"));
+    let left: Vec<Square> = all.into_iter().filter(|q| !s.found.niches.contains(q)).collect();
+    if g.copy || left.is_empty() || s.view.prompt.is_some() || s.view.engulfed {
+        return Ok(false);
+    }
+    let had = s.pack.sum(Item::candle);
+    let set = g.copies(COPIES, "a chest of Vlad's", move |i, c| {
+        let to = left[i % left.len()];
+        let (fights, kicks) = ((i / left.len()).is_multiple_of(2), i / left.len() % 4 >= 2);
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            reach(c, to).await?;
+            // Where the chest is gone nothing is to be had, and where the copy smashed it the candles may have been crushed with it.
+            c.keys(":").await?;
+            let gone = bare(&c.state);
+            open(c, fights, kicks).await?;
+            Ok((to, gone || c.state.here("empty")))
+        })
+    });
+    let mut empty = Vec::new();
+    let judge = |t: &Tried<(Square, bool)>| {
+        let gained = i64::from(t.state.pack.sum(Item::candle)) - i64::from(had);
+        match &t.out {
+            Ok(_) if gained > 0 && !t.died() => {
+                let h = &t.state.hero;
+                Verdict::Worth(
+                    100 * i64::from(h.hp) / i64::from(h.hp_max.max(1)) + 20 * gained
+                        - 5 * t.state.foes_in(1).count() as i64,
+                )
+            }
+            Ok((at, true)) if gained <= 0 && !empty.contains(at) => {
+                empty.push(*at);
+                Verdict::Never
+            }
+            _ => Verdict::Never,
+        }
+    };
+    let best = set.within(LONGEST).best(judge).await;
+    for at in &empty {
+        if !g.state.found.niches.contains(at) {
+            g.state.found.niches.push(*at);
+        }
+    }
+    let Some(best) = best else {
+        tracing::info!(?empty, text = %g.state.progress().summary, "no copy came by candles");
+        return Ok(false);
+    };
+    let at = best.out.as_ref().map(|(at, _)| *at);
+    g.replay(best.log).await?;
+    let held = g.state.pack.sum(Item::candle);
+    if let Ok(at) = at
+        && held > had
+    {
+        g.state.found.niches.push(at);
+    }
+    tracing::info!(?at, ?empty, had, held, text = %g.state.progress().summary, "candles out of a chest of Vlad's");
+    Ok(held > had)
+}
+
+/// Whether a look told of nothing underfoot. What was seen there last is still remembered then: a Knight came back six times to force a chest he
+/// had smashed.
+fn bare(s: &State) -> bool {
+    s.view.messages.iter().any(|m| m.contains("no objects here"))
+}
+
+/// A copy's way to a chest, past what stands there or through it.
+async fn reach(c: &mut Game, to: Square) -> Result<(), Halt> {
+    const MOVES: u16 = 60;
+    const LOW: i32 = 30;
+    let (mut turn, mut idle) = (c.state.hero.turn, 0);
+    for _ in 0..MOVES {
+        if c.state.hero.at == to {
+            return Ok(());
+        }
+        if care(c, LOW).await? {
+            continue;
+        }
+        let eyes = c.state.gazers();
+        let on_foot = Way {
+            secrets: true,
+            ..c.state.way(&eyes)
+        };
+        advance(c, to, on_foot, idle).await?;
+        idle = if c.state.hero.turn == turn { idle + 1 } else { 0 };
+        turn = c.state.hero.turn;
+    }
+    Err(Stop::Stuck("the way to a chest".to_owned()).into())
+}
+
+/// Breaks the lock of the chest underfoot by kicks from the door of its niche, one in five of which does it and two in three of a Monk's
+/// (`dokick.c`), and steps back onto it. Says whether it had a square to kick from.
+async fn kick(g: &mut Game, at: Square) -> Result<bool, Halt> {
+    const KICKS: usize = 8;
+    let s = &g.state;
+    let stands = |q: Square| {
+        s.level()
+            .is_some_and(|l| matches!(l.terrain(q), Terrain::Door(_) | Terrain::Floor))
+    };
+    let straight = |q: Square| q.x == at.x || q.y == at.y;
+    let door = at
+        .around()
+        .find(|(_, q)| straight(*q) && stands(*q) && s.monster_at(*q).is_none());
+    let Some((out, door)) = door.filter(|_| !s.hero.floats()) else {
+        return Ok(false);
+    };
+    g.keys(out.key()).await?;
+    let Some(back) = door.toward(at).filter(|_| g.state.hero.at == door) else {
+        return Ok(true);
+    };
+    for _ in 0..KICKS {
+        g.keys(format!(r"\x04{}", back.key())).await?;
+        let opens = |m: &String| m.contains("open the lock") || m.contains("lid slams open");
+        if g.state.view.messages.iter().any(opens) || g.state.hero.at != door || g.state.view.prompt.is_some() {
+            break;
+        }
+    }
+    g.keys(back.key()).await?;
+    Ok(true)
+}
+
+/// Forces the chest underfoot with what does not break, tips it over and takes the candles. A copy strikes what stands beside it if it
+/// `fights`, and else forces on under its blows. Says whether nothing is left in it.
+async fn open(g: &mut Game, fights: bool, kicks: bool) -> Result<bool, Halt> {
+    /// The turns' work a copy puts into one: a pick-axe breaks a lock one turn in seventeen, and each blow it takes breaks off the forcing.
+    const LONG: usize = 90;
+    let (rounds, most, low) = if g.copy { (LONG, LONG, 12) } else { (40, 12, 40) };
     let place: Square = g.state.hero.at;
     let mut forced = 0;
-    for _ in 0..40 {
+    for _ in 0..rounds {
         // Each blow it takes breaks off the forcing.
-        if g.state.foes_in(1).any(|m| !g.state.spare(m)) || g.state.view.engulfed {
+        if g.copy && !g.state.view.engulfed {
+            if let Some(dir) = beside(&g.state).filter(|d| fights && !g.state.gazes(*d)) {
+                strike(g, dir, 2).await?;
+                continue;
+            }
+        } else if g.state.foes_in(1).any(|m| !g.state.spare(m)) || g.state.view.engulfed {
             match brawl::out(g).await {
                 Err(Halt::Stopped(_)) => return Ok(false),
                 fought => fought?,
@@ -145,15 +322,20 @@ async fn open(g: &mut Game) -> Result<bool, Halt> {
         if g.state.candled() {
             return Ok(true);
         }
-        if g.state.hero.at != place || g.state.hero.below(40) {
+        if g.state.hero.at != place || g.state.hero.below(low) {
             return Ok(false);
+        }
+        // What a blind hero feels here tells nothing of the chest, which passed for one that is gone.
+        if g.state.hero.is(Conditions::BLIND) {
+            g.play(Request::search(10)).await?;
+            continue;
         }
         g.keys(":").await?;
         let lies = g.state.here("candle");
-        if !lies && !g.state.here("chest") {
+        if bare(&g.state) || !lies && !g.state.here("chest") {
             return Ok(true);
         }
-        if forced > 12 {
+        if forced > most {
             return Ok(false);
         }
         g.keys(if lies { "," } else { r"#tip\r" }).await?;
@@ -187,7 +369,7 @@ async fn open(g: &mut Game) -> Result<bool, Halt> {
             continue;
         }
         g.keys(":").await?;
-        if g.state.here("candle") || !g.state.here("chest") {
+        if bare(&g.state) || g.state.here("candle") || !g.state.here("chest") {
             continue;
         }
         if g.state.here("empty") {
@@ -199,7 +381,13 @@ async fn open(g: &mut Game) -> Result<bool, Halt> {
             .pack
             .find(|i| g.state.digs_with(i))
             .filter(|i| i.kind != Kind::WAN_DIGGING);
-        if let Some(l) = pick.and_then(|i| i.letter) {
+        let pick = pick.and_then(|i| i.letter);
+        // Nobody forces a lock with bare hands: a Monk went to six locked chests 156 times.
+        let bare = pick.is_none() && g.state.pack.wielded().is_none();
+        if (kicks || bare) && kick(g, place).await? {
+            continue;
+        }
+        if let Some(l) = pick {
             g.keys(format!("w{l}")).await?;
         }
         g.keys(r"#force\r").await?;

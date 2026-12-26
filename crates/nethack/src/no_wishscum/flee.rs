@@ -32,7 +32,7 @@ impl State {
     pub fn bound_down(&self) -> bool {
         let relics = self.pack.relics();
         let there = matches!(self.hero.place.branch, Branch::Vlad | Branch::Gehennom);
-        there && relics.candelabrum && !relics.amulet && !self.invoked()
+        there && relics.candelabrum && !relics.amulet && !self.invoked() && !self.climbs_back()
     }
 
     /// Who stands about the hero, for the log.

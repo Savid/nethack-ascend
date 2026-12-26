@@ -138,6 +138,10 @@ impl State {
         match self.goal() {
             // Up is on with the Amulet, and down before it. The Planes' depths run below 0, Earth's first.
             _ if self.pack.relics().amulet => 100 - depth,
+            // One that comes back for the candles is on nearer to them, and further on than any without once it has them.
+            _ if self.climbs_back() => near(d.way_into(Branch::Vlad).map(|(from, _)| from)),
+            _ if self.pack.relics().book && self.wants_candles() => 10 - level,
+            Goal::Square if self.ruleset.finds_gear && self.candled() => 100 + depth,
             Goal::Bell if self.in_branch(Branch::Quest) => 100 + level + slain(self.hero.role.info().nemesis),
             Goal::Bell => near(d.way_into(Branch::Quest).map(|(from, _)| from)),
             // The tower's levels count from its top, where Vlad is.

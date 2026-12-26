@@ -120,7 +120,12 @@ impl State {
         }
         while left > 0 {
             left -= 1;
+            // A screen that waits took the moves after the first: a worm on some words in the dust died the same death at the same turn twelve
+            // times, and as many copies had the same dice.
             keys += &moves[left % moves.len()];
+            if moves.len() > 1 {
+                keys += r"\e";
+            }
             left /= moves.len();
         }
         keys
