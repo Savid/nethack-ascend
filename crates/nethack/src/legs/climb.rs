@@ -3,9 +3,13 @@
 //! In Gehennom one rise in four meets a force that throws the hero back down instead, so of many copies one is spared it
 //! all the way. A copy the Amulet was stolen from is never played.
 
+use std::collections::BTreeMap;
+
+use crate::copies::{Tried, Verdict};
 use crate::data::{Kind, Species};
-use crate::geom::{Branch, Square};
+use crate::geom::{Branch, Place, Square};
 use crate::legs::planes::to_astral;
+use crate::legs::sanctum::hurry;
 use crate::look::{look_about, map};
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
@@ -256,6 +260,178 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         by_stairs(g, t).await?;
     }
     Ok(())
+}
+
+/// Finds out whether a lord of demons is on the level above, which the hero crossed on its way down: some copies go up and look. Once for
+/// each level.
+pub async fn peek(g: &mut Game) -> Result<(), Halt> {
+    const COPIES: usize = 16;
+    let s = &g.state;
+    let here = s.hero.place;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let known = s.level().and_then(Level::up).is_some() && above(s).is_some();
+    let new = s.found.lorded.is_none_or(|(place, _)| place != here);
+    if g.copy || !shown || !known || !new || !s.in_gehennom() {
+        return Ok(());
+    }
+    let (mut came, mut lords) = (0, 0);
+    let set = g.copies(COPIES, "a look at the level above", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            let mut t = Trail::of(c, i);
+            walk_up(c, &mut t).await
+        })
+    });
+    let judge = |t: &Tried<()>| {
+        if t.out.is_ok() && !t.died() {
+            came += 1;
+            lords += usize::from(hunted(&t.state));
+        }
+        Verdict::Never
+    };
+    set.best(judge).await;
+    if came > 0 {
+        g.state.found.lorded = Some((here, 3 * lords > came));
+    }
+    tracing::info!(came, lords, text = %g.state.progress().summary, "a look at the level above");
+    Ok(())
+}
+
+/// The level above, where the hero knows the way up from it.
+fn above(s: &State) -> Option<Place> {
+    let place = Place::new(s.hero.place.branch, s.hero.place.level.checked_sub(1)?);
+    s.dungeon.level(place).and_then(|l| l.up()).map(|_| place)
+}
+
+/// Over a demon lord's level at one go, from the calm of the one below: he is beside whoever holds the Amulet in a turn or two, and heroes that
+/// went on up there as the best of their copies were dead beside Orcus in 900 lines. Says whether it is past him, or on its way to the stairs.
+pub async fn through(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 8;
+    const EACH: usize = 64;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let due = s.found.lorded == Some((s.hero.place, true));
+    let (Some(up), Some(above)) = (s.level().and_then(Level::up), above(s)) else {
+        return Ok(false);
+    };
+    if g.copy || !shown || !due {
+        return Ok(false);
+    }
+    let turn = s.hero.turn;
+    if s.hero.at != up {
+        return match hurry(g, up).await {
+            Err(Halt::Stopped(_)) => Ok(g.state.hero.turn > turn),
+            went => went.map(|_| true),
+        };
+    }
+    if s.hero.form.is_some() && s.hero.below(95) && !s.pressed(4) {
+        g.play(Request::search(20)).await?;
+        return Ok(g.state.hero.turn > turn);
+    }
+    let here = s.hero.place;
+    let (over, mut lost) = (g.state.dungeon.depth(above), BTreeMap::new());
+    let mut judge = |t: &Tried<()>| {
+        let s = &t.state;
+        if t.out.is_ok() && !t.died() && s.depth() < over && s.pack.relics().amulet {
+            let bodies = i64::from(s.pack.charges(Kind::WAN_POLYMORPH)) + 4 * i64::from(s.fills());
+            return Verdict::Worth(400 + i64::from(s.hero.hp) + 40 * bodies);
+        }
+        let slain = s.kills.iter().any(|k| LORDS.contains(&k.species) && k.turn > turn);
+        let back = s.hero.place == here && s.hero.hp > 30 && s.pack.relics().amulet;
+        if t.out.is_ok() && !t.died() && slain && back {
+            // Whoever stood beside it up there came down with it.
+            let crowd = s.foes_in(4).count() as i64 + 9 * i64::from(hunted(s));
+            return Verdict::Worth(i64::from(s.hero.hp) - 30 * crowd);
+        }
+        let far = s.level().and_then(Level::up).map_or(99, |u| u.dist(s.hero.at));
+        let end = format!(
+            "{} slain {slain} depth {} {} off",
+            t.index % 4,
+            s.depth(),
+            far / 10 * 10
+        );
+        *lost.entry(end).or_insert(0u32) += 1;
+        Verdict::Never
+    };
+    let mut best = None;
+    for n in 0..SETS {
+        let set = g.copies_from(n * EACH, EACH, "past a demon lord", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                match i % 4 {
+                    0 => _ = shape::burst(c, Form::Dragon).await?,
+                    2 => _ = shape::turn(c, Form::Vampire).await?,
+                    _ => {}
+                }
+                c.keys("<").await?;
+                if i % 4 < 2 {
+                    slay(c).await?;
+                    // With him gone it can teleport up there, once it has hands again. What else is by the stairs is left for that.
+                    c.state.found.dares = true;
+                    let down = c.state.level().and_then(|l| l.way(false)).map(|w| w.at);
+                    if down == Some(c.state.hero.at) {
+                        return c.keys(">").await;
+                    }
+                }
+                let mut t = Trail::of(c, i);
+                walk_up(c, &mut t).await
+            })
+        });
+        // One that is over is worth more than any that is back below.
+        let over = best.as_ref().is_some_and(|(worth, _)| *worth > 300);
+        if set.better(&mut best, &mut judge).await || over || n > 2 && best.is_some() {
+            break;
+        }
+    }
+    let went = best.is_some();
+    let copy = best.as_ref().map(|(_, t)| t.index);
+    if let Some((_, best)) = best {
+        g.state.found.dares = true;
+        let played = g.replay(best.log).await;
+        g.state.found.dares = false;
+        played?;
+    }
+    // It goes on as it does on any other level.
+    if g.state.hero.place == here {
+        g.state.found.lorded = Some((here, false));
+    }
+    tracing::info!(went, ?copy, ?lost, text = %g.state.progress().summary, "past a demon lord");
+    Ok(went)
+}
+
+/// A copy's few turns as a black dragon, till the lord of demons that is about is no more: he comes beside whoever holds the Amulet, and his
+/// magic resistance does not help him. An error where he lives.
+async fn slay(c: &mut Game) -> Result<(), Halt> {
+    const TURNS: i64 = 20;
+    let begun = c.state.hero.turn;
+    if c.state.hero.form != Some(Form::Dragon) && !shape::burst(c, Form::Dragon).await? {
+        return Err(Stop::Lacks("a dragon's body".to_owned()).into());
+    }
+    while c.state.hero.turn < begun + TURNS && c.state.hero.form == Some(Form::Dragon) {
+        let s = &c.state;
+        let lord = LORDS.iter().find_map(|l| s.view.monsters.iter().find(|m| m.is(&[*l])));
+        let Some(at) = lord.map(|m| m.at) else {
+            if s.kills.iter().any(|k| LORDS.contains(&k.species) && k.turn >= begun) || !hunted(s) {
+                return Ok(());
+            }
+            c.play(Request::search(1)).await?;
+            continue;
+        };
+        if s.energy() < shape::BREATH {
+            break;
+        }
+        if !shape::breathe(c, at).await? {
+            c.play(Request::search(1)).await?;
+        }
+    }
+    let slain = c
+        .state
+        .kills
+        .iter()
+        .any(|k| LORDS.contains(&k.species) && k.turn >= begun);
+    if slain { Ok(()) } else { Err(Stop::Hurt.into()) }
 }
 
 /// Across the level by the wand of teleportation, and from where it lands to the stairs: the copy that is played is one that came down beside

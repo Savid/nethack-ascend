@@ -168,10 +168,12 @@ pub enum Form {
     Tengu,
     /// It flies, and bites and claws four times a turn.
     Jabberwock,
+    /// It breathes what leaves nothing of whoever wears neither a shield nor armor, whatever magic he resists (`zap.c` `zhitm`).
+    Dragon,
 }
 
 impl Form {
-    pub const ALL: [Form; 10] = [
+    pub const ALL: [Form; 11] = [
         Form::Lich,
         Form::Vampire,
         Form::Flayer,
@@ -182,6 +184,7 @@ impl Form {
         Form::Cockatrice,
         Form::Tengu,
         Form::Jabberwock,
+        Form::Dragon,
     ];
 
     /// What to ask for.
@@ -197,6 +200,7 @@ impl Form {
             Form::Cockatrice => "cockatrice",
             Form::Tengu => "tengu",
             Form::Jabberwock => "jabberwock",
+            Form::Dragon => "black dragon",
         }
     }
 
@@ -207,7 +211,7 @@ impl Form {
 
     /// Whether it holds and uses things.
     pub fn hands(self) -> bool {
-        !matches!(self, Form::Worm | Form::Air | Form::Cockatrice)
+        !matches!(self, Form::Worm | Form::Air | Form::Cockatrice | Form::Dragon)
     }
 
     /// How the status line begins to call it, or one much like it.
@@ -223,6 +227,7 @@ impl Form {
             Form::Cockatrice => &[" the Cock"],
             Form::Tengu => &[" the Tengu"],
             Form::Jabberwock => &[" the Jabberwock"],
+            Form::Dragon => &[" the Black D"],
         }
     }
 }

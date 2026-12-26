@@ -178,6 +178,9 @@ pub struct Notes {
     /// The level on which a look on foot found no stairs up.
     #[serde(default)]
     pub walled: Option<Place>,
+    /// The level whose way up was looked at last, and whether a lord of demons is about up there.
+    #[serde(default)]
+    pub lorded: Option<(Place, bool)>,
     /// How far it has come with those by the stairs of the Sanctum.
     #[serde(default)]
     pub sorties: sortie::Sorties,

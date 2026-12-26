@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 
-use super::live::{search, shifted, stretch};
+use super::live::{apart, search, shifted, stretch};
 use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
@@ -480,7 +480,7 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         let set = g.copies_from(n * COPIES, COPIES, "a cockatrice", move |i, c| {
             Box::pin(async move {
                 c.copy = true;
-                shifted(c, i).await?;
+                apart(c, i).await?;
                 let mut fell = (0, 0, 0);
                 // He is beside it again a few turns after it comes out of the rock.
                 for _ in 0..if lurks { WAITS } else { 0 } {
@@ -612,7 +612,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         .pack
         .find(|i| i.kind == Kind::WAN_TELEPORTATION && i.spe == 0)
         .and_then(|i| i.letter);
-    let fills = s.charger().is_some() && s.fills() > 1 && s.pack.charges(Kind::WAN_POLYMORPH) > 1 && !s.pressed(1);
+    let fills = s.charger().is_some() && s.fills() > 2 && s.pack.charges(Kind::WAN_POLYMORPH) > 1 && !s.pressed(1);
     if let Some(l) = spent.filter(|_| fills && s.in_gehennom()) {
         shape::charge(g, l).await?;
         return Ok(true);
@@ -769,6 +769,21 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         if wring(g).await? {
             return Ok(true);
         }
+    }
+    // A dragon has no hands for a wand, and lasts for some 750 turns: with its lord of demons dead it waits for its own body where it is calm.
+    let s = &g.state;
+    if s.hero.form == Some(Form::Dragon)
+        && s.in_gehennom()
+        && !s.pressed(5)
+        && !s.view.engulfed
+        && s.shifter().is_some()
+    {
+        g.play(Request::search(20)).await?;
+        return Ok(true);
+    }
+    climb::peek(g).await?;
+    if climb::through(g).await? {
+        return Ok(true);
     }
     let s = &g.state;
     let (turn, from) = (s.hero.turn, (s.hero.place, s.hero.at));

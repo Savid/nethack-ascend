@@ -6,7 +6,7 @@ use super::{brawl, ink, loot, past};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
-use crate::geom::{Branch, Square};
+use crate::geom::{Branch, Dir, Square};
 use crate::kit::{Goal, XL};
 use crate::legs::climb;
 use crate::legs::vlad::DEEPEST;
@@ -782,6 +782,41 @@ pub async fn burst(c: &mut Game, form: Form) -> Result<bool, Halt> {
         return Ok(false);
     }
     change(c, form).await
+}
+
+impl State {
+    /// The energy that the status line shows.
+    pub fn energy(&self) -> i32 {
+        let after = self.view.text.split("Pw:").nth(1).unwrap_or_default();
+        let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse().unwrap_or(0)
+    }
+
+    /// The way that a dragon's breath takes to a square.
+    pub fn breath_to(&self, at: Square) -> Option<Dir> {
+        const FAR: u8 = 7;
+        let near = self.hero.at.dist(at) <= FAR && self.clear_to(at);
+        self.hero.at.toward(at).filter(|_| near)
+    }
+}
+
+/// What one breath takes of a dragon's energy (`polyself.c` `dobreathe`).
+pub const BREATH: i32 = 15;
+
+/// Breathes at a square, as a black dragon. Says whether it did.
+pub async fn breathe(c: &mut Game, at: Square) -> Result<bool, Halt> {
+    let s = &c.state;
+    let able = s.hero.form == Some(Form::Dragon) && s.energy() >= BREATH && s.view.prompt.is_none() && !s.view.engulfed;
+    let Some(dir) = s.breath_to(at).filter(|_| able) else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    c.keys(r"#monster\r").await?;
+    c.answer("In what direction", dir.key()).await?;
+    if c.state.view.prompt.is_some() {
+        c.keys(r"\e").await?;
+    }
+    Ok(c.state.hero.turn > turn)
 }
 
 /// Changes it into `form` with what it has on.
