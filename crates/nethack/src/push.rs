@@ -375,6 +375,9 @@ impl State {
     /// quarter. Nothing else makes a hero Overtaxed. It then has to put the bag down and open it, which takes a hand, a clear
     /// head and firm ground. Nobody beside it takes the bag, which lies under it.
     pub fn overborne(&self) -> bool {
+        if self.hero.load >= Load::Overtaxed && self.dips().is_some() {
+            return true;
+        }
         let hexed = match self.hero.load {
             Load::Overtaxed | Load::Overloaded => {
                 let sinks = self.hero.floats() && drowns(self.underfoot());
@@ -390,7 +393,14 @@ impl State {
 
     /// Whether that load lets it do nothing else first. What it drops inside a monster is the monster's.
     pub fn pinned(&self) -> bool {
-        self.hero.load >= Load::Overtaxed && self.overborne() && self.pack.bag().is_some() && !self.view.engulfed
+        let opens = || self.pack.bag().is_some() && !self.view.engulfed;
+        self.hero.load >= Load::Overtaxed && self.overborne() && (self.dips().is_some() || opens())
+    }
+
+    /// The keys that dip the bag into holy water. That lifts its curse, and asks for no free hand, clear head or firm ground.
+    fn dips(&self) -> Option<String> {
+        let water = letter(self, |i| i.is(Kind::POT_WATER, Bless::Blessed))?;
+        Some(format!(r"#dip\r{}{water}\e", self.pack.bag()?.letter?))
     }
 }
 
@@ -400,6 +410,18 @@ pub async fn unburden(g: &mut Game) -> Result<(), Halt> {
     let Some(bag) = g.state.pack.bag().cloned() else {
         return Ok(());
     };
+    // Put down and opened while cursed, a bag may lose any stack in it, and a Priest's 58 potions of the climb broke on the hot ground.
+    if let Some(dip) = g.state.dips() {
+        g.keys(dip).await?;
+        if g.state.hero.load < Load::Overtaxed {
+            g.state.pack.learn(|i| {
+                if i.id == bag.id {
+                    i.bless = Bless::Uncursed;
+                }
+            });
+            return Ok(());
+        }
+    }
     let at = g.state.spot();
     let relieved = relieve(g, &bag, at).await;
     if g.state.pack.bag().is_none() {
