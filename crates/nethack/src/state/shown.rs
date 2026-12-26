@@ -216,6 +216,14 @@ impl State {
             // As the game itself orders it (`invent.c`).
             pack.sort_by_key(|i| i.letter.map_or(u32::MAX, |l| u32::from(l) ^ 0x20));
             let items = pack.clone();
+            // "y - a pyramidal amulet."
+            let letter = |said: &Said| match said {
+                Said::Message(_, text) => text.chars().next().filter(|_| text.get(1..4) == Some(" - ")),
+                _ => None,
+            };
+            if let Some(w) = &mut self.wished {
+                w.came = row.said.iter().filter_map(letter).collect();
+            }
             self.repack(items);
         }
         if let Some(disc) = row.disc {

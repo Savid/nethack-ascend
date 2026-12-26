@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use crate::conduct::Conduct;
 use crate::copies::{Tried, Verdict};
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place, Square};
@@ -126,7 +127,14 @@ pub async fn rise(g: &mut Game) -> Result<(), Halt> {
 
 /// All the way to Dlvl 1 in one copy: by its potions as long as they last, then by the stairs.
 pub async fn to_top(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
+    let mut held = g.state.depth();
     while g.state.depth() > 1 {
+        // A thief is left behind by who rises, and one without armor stood there and waited for him till her moves were spent.
+        if g.state.pack.relics().amulet {
+            held = g.state.depth();
+        } else if g.copy && g.state.swore(Conduct::Nudist) && g.state.depth() < held {
+            return Err(Stop::Stuck("the Amulet, which was left below".to_owned()).into());
+        }
         t.mark(g, TOP + g.state.depth() as u32 * LEVEL).await?;
         // The force that throws a hero back cost it the last of them, or its hands are both cursed to what they hold and open
         // no bag.

@@ -7,6 +7,7 @@ use std::time::Duration;
 use futures::StreamExt;
 use futures::future::{BoxFuture, Either, select};
 
+use crate::conduct::Conduct;
 use crate::copies::{Harm, harms_between};
 use crate::data::{Class, Kind, Slot};
 use crate::dice;
@@ -31,11 +32,13 @@ const MOVES: u16 = 320;
 const ROCK: u16 = 640;
 const LONGEST: Duration = Duration::from_secs(25);
 /// The same on a level of the Dungeons that a hero comes back down through: it goes on from the best moment there is, and does not wait for a
-/// whole way. An Archeologist stood on one for 100 s, each set taking 20 to 25.
+/// whole way. An Archeologist stood on one for 100 s, each set taking 20 to 25. So does one without armor on the planes past Earth: half of those
+/// that came over Air did it in 2 s and nine in ten in 8, and a Knight stood there for 75 s, in sets of 12 to 24 s whose copies wandered about.
 const PASSED: Duration = Duration::from_secs(5);
 
 fn longest(s: &State) -> Duration {
-    if s.ruleset.finds_gear && s.in_branch(Branch::Doom) {
+    let bare = s.swore(Conduct::Nudist) && s.in_branch(Branch::Planes) && s.depth() < EARTH;
+    if bare || s.ruleset.finds_gear && s.in_branch(Branch::Doom) {
         PASSED
     } else {
         LONGEST
@@ -69,6 +72,8 @@ pub struct Trail {
     pub bare: Shared,
     /// Whether the game goes by itself, where no copy may go first: only to the next level.
     first: bool,
+    /// Whether nothing but the whole way is played: no moment of it is marked.
+    pub whole: bool,
 }
 
 type Shared = Arc<Mutex<Bare>>;
@@ -112,12 +117,16 @@ const ASCENDED: i64 = 1 << 20;
 impl Trail {
     fn new(index: usize, before: Arc<State>, began: Duration, bare: Shared) -> Trail {
         let dice = 13 * usize::from(before.course.dice % 64);
+        // Without armor many are dead, or have been swallowed, before they come to dice of their own: a quarter of all copies on Air played what
+        // another did, two thirds on Water, and 24 of 32 in the Sanctum.
+        let soon = before.swore(Conduct::Nudist) && before.invoked();
+        let apart = if soon { 1 } else { 3 };
         Trail {
             level: (before.hero.place, 0),
             before,
             index,
             waits: (index % 8 + usize::from(index >= 8) + 8 * (index / 32) + dice) as u16,
-            at: (index % 32 / 8 * 3) as u16,
+            at: (index % 32 / 8 * apart) as u16,
             moves: 0,
             turn: 0,
             idle: 0,
@@ -125,6 +134,7 @@ impl Trail {
             marks: Vec::new(),
             bare,
             first: false,
+            whole: false,
         }
     }
 
@@ -142,7 +152,8 @@ impl Trail {
         }
         let turn = g.state.hero.turn;
         // Standing still is no way on.
-        if turn > self.before.hero.turn
+        if !self.whole
+            && turn > self.before.hero.turn
             && let Some(worth) = toll(&self.before, &g.state).map(|cost| -i64::from(left) - cost)
         {
             let ran = Ran {
@@ -159,8 +170,10 @@ impl Trail {
         if self.moves == self.at && self.waits > 0 {
             // A line in the dust takes a turn or more, and a hero in the crowd on a plane has none to lose: of 20 turns that one lived on the
             // Astral Plane it wrote for ten.
-            let hurries =
-                g.state.ruleset.finds_gear && g.state.in_branch(Branch::Planes) && g.state.view.prompt.is_none();
+            // Nor has one without armor in the Sanctum, and in most of her bodies she only waited there, up to eight turns.
+            let bare = g.state.swore(Conduct::Nudist);
+            let crowd = g.state.in_branch(Branch::Planes) || bare && g.state.invoked();
+            let hurries = (g.state.ruleset.finds_gear || bare) && crowd && g.state.view.prompt.is_none();
             let lines = g.state.scrawl(self.waits.into());
             let named = !hurries && live::parted(g, self.waits.into()).await?;
             if named {

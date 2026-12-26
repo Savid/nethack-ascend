@@ -40,6 +40,9 @@ pub struct State {
     /// What the hero may do, and what she does next.
     #[serde(serialize_with = "ruleset::write", deserialize_with = "ruleset::read")]
     pub ruleset: &'static Ruleset,
+    /// How many copies of its game play at once.
+    #[serde(default)]
+    pub threads: u32,
     /// What a hero that finds its gear notes.
     #[serde(default)]
     pub found: Notes,
@@ -372,6 +375,11 @@ impl State {
                 Verb::Apply if charged => Use::Apply,
                 Verb::Apply if i.kind == Kind::UNICORN_HORN => Use::Cure,
                 Verb::Drop => Use::Drop,
+                Verb::Drink if i.kind == Kind::POT_SEE_INVISIBLE => {
+                    // It lasts 750 turns at the least (`potion.c`).
+                    self.legs.sighted = self.hero.turn + 750;
+                    continue;
+                }
                 Verb::Read if i.kind == Kind::SCR_REMOVE_CURSE => Use::Lift {
                     all: i.bless == Bless::Blessed,
                 },

@@ -258,6 +258,21 @@ fn the_hero_keeps_count_of_its_luck_and_its_prayers() {
     }
 }
 
+/// The game tells a cure in other words to a chaotic hero, whom holy water burns.
+#[test]
+fn holy_water_cures_a_chaotic_hero_too() {
+    for cured in [
+        "You feel full of awe.  You feel purified.",
+        "This burns like acid!  Your affinity to wererats disappears!",
+    ] {
+        let mut s = State::default();
+        s.take(says(1, "You feel feverish."));
+        assert!(s.hero.lycanthrope);
+        s.take(says(2, cured));
+        assert!(!s.hero.lycanthrope, "{cured}");
+    }
+}
+
 /// The climb rests on cursed potions, and no row says that what was wished for is cursed. One wish's answer was lost, its potions
 /// were taken for sound, and the next move was to drink them.
 #[test]
@@ -806,6 +821,43 @@ fn a_look_is_known_by_the_wish_that_brought_it() {
     assert!(found("", 3, 1, "milky").kind.is_unknown());
     // Out of a pool it has no look till it is seen again.
     assert_eq!(found("", 3, 1, "").kind, Kind::POT_WATER);
+}
+
+/// The Amulet grants its wish as the hero takes it, and what lay with it comes in the same step.
+#[test]
+fn of_two_amulets_the_one_named_first_is_the_wish() {
+    let mut s = State::default();
+    s.view.prompt = Some("For what do you wish, assistant?".to_owned());
+    s.does(&Request::keys(r"blessed amulet of magical breathing\r").json());
+    let looks = |look: &str| {
+        (0..480)
+            .map(Kind)
+            .find(|k| k.class() == Class::Amulet && k.info().look == look)
+    };
+    let thing = |n: u32, letter: char, look: &str| {
+        let look = looks(look).expect("a look").0;
+        format!(r#"{{"n":{n},"let":"{letter}","name":"an amulet","cls":"\"","look":{look}}}"#)
+    };
+    let (found, wished) = (thing(2, 'c', "triangular"), thing(3, 'd', "pyramidal"));
+    let said = r#"[[9,"d - a pyramidal amulet."],[9,"c - a triangular amulet."]]"#;
+    s.take(view(9, &format!(r#""said":{said},"inv":[{found},{wished}]"#)));
+    let kinds: Vec<Kind> = s.pack.items.iter().map(|i| i.kind).collect();
+    assert_eq!(kinds, [Kind::unknown(Class::Amulet), Kind::AMULET_OF_MAGICAL_BREATHING]);
+}
+
+/// It is given up after 25 s with four copies at once. A healthy one needs longer with fewer, and is not to be thrown away.
+#[test]
+fn a_hero_has_longer_for_its_gear_where_fewer_copies_play_at_once() {
+    let given_up = |threads: u32, secs: u64| {
+        let mut s = State::default();
+        s.hero.turn = 100;
+        s.threads = threads;
+        nethack::race::watch::ends(&s, &s, true, Duration::from_secs(secs)).is_some()
+    };
+    for (threads, limit) in [(16, 25), (4, 25), (3, 50), (2, 50), (1, 100)] {
+        assert!(!given_up(threads, limit), "{threads} threads");
+        assert!(given_up(threads, limit + 1), "{threads} threads");
+    }
 }
 
 /// A fork takes the seat of a line that was given up, but not where it still stands at the moment the line had no way on from.

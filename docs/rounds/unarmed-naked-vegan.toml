@@ -19,6 +19,9 @@ Any% stands on armor: it brings the hero to the Amulet with an armor class of -2
   lost first.
 - **Health.** Some thirty potions of full healing. The last of them cross the Plane of Water in an oilskin sack, where they would be spoiled.
 - **Not being seen.** Two blows in three miss a hero who is invisible, if they come from something that can't see that.
+- **Seeing what isn't seen.** The Wizard of Yendor is invisible at times, and steals the Amulet. A potion shows him.
+- **Tools for the last five levels.** Boulders all around keep the crowd off on the first. Wands of teleportation free the hero from what has
+  swallowed it on the second. A camera's flash blinds the worst of those on the fifth.
 - **Artifacts of other roles' quests.** Depending on the hero's alignment, one halves what a blow does, or keeps magic off.
 - **Time.** The Quest lets nobody in before turn 2000. In any% the hero waits at its gate, and here on the dungeon's second level, where less bites.
 
@@ -83,3 +86,21 @@ heroes = 60
 reached = [60, 60, 59, 59, 58, 56]
 median = 36.4
 stopped = "Four ran out of time: one hunting for the Candelabrum, one in the Sanctum and two on the last planes, where a crowd is worst without armor."
+
+[[version]]
+name = "v0.16.0"
+date = 2026-12-26
+changed = "What was made for any% since: among others, heroes who lost their supplies go back to where they had them."
+heroes = 195
+reached = [194, 194, 194, 194, 193, 191]
+median = 34.1
+stopped = "All four ran out of time: one kept asking for an artifact that it couldn't have, one was in the Sanctum, and two were on the last planes."
+
+[[version]]
+name = "92af799"
+date = 2026-12-26
+changed = "Some twenty places where slow heroes stood still, or lost what they live on, were found in recorded games and mended. The hero also sees the invisible, and carries tools for the last five levels."
+heroes = 260
+reached = [260, 260, 260, 260, 260, 260]
+median = 21.1
+stopped = "Nothing stopped any of them."

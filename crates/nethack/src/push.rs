@@ -82,7 +82,11 @@ pub async fn care(g: &mut Game, low: i32) -> Result<bool, Halt> {
         }
     }
     if g.state.view.engulfed {
-        break_out(g, low).await?;
+        // Swallowed again and again over Air, she fainted for want of food in what held her.
+        let starves = g.state.swore(Conduct::Nudist) && g.state.hero.hunger >= Hunger::Weak;
+        if !(starves && fed(eat(g).await)?) {
+            break_out(g, low).await?;
+        }
         return Ok(true);
     }
     // What holds the hero lets it neither walk nor reach the floor until it is dead.
@@ -117,9 +121,14 @@ pub async fn care(g: &mut Game, low: i32) -> Result<bool, Halt> {
     if !hungry {
         return Ok(false);
     }
-    match eat(g).await {
+    fed(eat(g).await)
+}
+
+/// Whether it ate. What it lacked for that is no reason to stand still.
+fn fed(done: Result<bool, Halt>) -> Result<bool, Halt> {
+    match done {
         Err(Halt::Stopped(_) | Halt::Refused(_)) => Ok(false),
-        ate => ate,
+        done => done,
     }
 }
 
@@ -135,7 +144,21 @@ async fn break_out(g: &mut Game, low: i32) -> Result<(), Halt> {
     let stays = s.in_branch(Branch::Planes) || bottom == Some(s.hero.place);
     let sends = zap(Kind::WAN_TELEPORTATION).filter(|_| stays);
     let digs = || zap(Kind::WAN_DIGGING).filter(|_| !s.in_branch(Branch::Quest));
-    if let Some(wand) = sends.or_else(digs) {
+    // Death takes an elemental, but no vortex. The last charges are for who stands on the Astral Plane.
+    const RAYS: u32 = 5;
+    const AGAIN: i64 = 40;
+    let bare = s.swore(Conduct::Nudist) && s.in_branch(Branch::Planes);
+    let ray = bare && s.pack.charges(Kind::WAN_DEATH) > RAYS && s.hero.turn >= s.legs.rayed + AGAIN;
+    let wand = match sends {
+        None if ray => {
+            let wand = zap(Kind::WAN_DEATH);
+            g.state.legs.rayed = g.state.hero.turn;
+            wand
+        }
+        None if bare && s.at_special("air") => None,
+        sends => sends.or_else(digs),
+    };
+    if let Some(wand) = wand {
         g.keys(format!("z{wand}j")).await?;
     }
     for _ in 0..BLOWS {
@@ -258,6 +281,11 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     // A thing may lie in a wall, and that passes no time and says nothing either: a Valkyrie with the Amulet stood under a box by a doorway.
     let still = s.hero.at == at && s.hero.place == place && s.hero.turn == turn && s.view.messages.is_empty();
     let bare = s.level().is_some_and(|l| l.terrain(next) == Terrain::Floor);
+    // What lies in a doorway hides it, and nobody steps through one aslant: 487 copies of one game pushed so at a temple's on the Astral Plane.
+    if still && dir.diagonal() && !cross.phases && s.monster_at(next).is_none() && s.view.prompt.is_none() {
+        Arc::make_mut(&mut g.state.dungeon).refused(place, at, dir);
+        return Ok(());
+    }
     // A push in vain takes a turn, so nothing told that it came to nothing: a Rogue with three wands of striking pushed at one boulder for a
     // whole game. It is dug through or broken, or else the way is another one.
     let vain = |m: &String| m.contains("to move the boulder") || m.contains("why you cannot move it");

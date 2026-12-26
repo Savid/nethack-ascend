@@ -49,7 +49,7 @@
 <text x="32" y="416" fill="#1b2130" font-size="13">start</text>
 <text x="124.6" y="416" fill="#1b2130" font-size="13">win</text>
 <polygon points="168 408 172.7 419.5 185.1 420.4 175.6 428.5 178.6 440.6 168 434 157.4 440.6 160.4 428.5 150.9 420.4 163.3 419.5" fill="#e3a600" stroke="#1b2130" stroke-width="2" stroke-linejoin="round"/>
-<text x="206" y="420" fill="#1b2130" font-size="20" font-weight="700">56 of 60</text>
+<text x="206" y="420" fill="#1b2130" font-size="20" font-weight="700">260 of 260</text>
 <text x="206" y="440" fill="#5a6278" font-size="14">games won</text>
 <path d="M22 556H378" stroke="#c3cad9" stroke-width="1.5"/>
 <text x="22" y="598" fill="#1b2130" font-size="20" font-weight="700">No fishing for wishes</text>

@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::conduct::Conduct;
 use crate::copies::{Tried, Verdict};
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, CELLS, Place, Square};
@@ -105,6 +106,9 @@ const ZAPS: usize = 6;
 /// A copy's whole way, from where the hero stands to the Amulet in its pack.
 async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     let home = t.before.hero.place;
+    // The Sanctum is another one each time a hero comes down to it first. One without armor who went a part of the way was among the crowd there for
+    // good: of 293 sets of copies made from inside one had the Amulet, and of 30 from above 17.
+    t.whole = g.state.swore(Conduct::Nudist) && g.state.dungeon.bottom(Branch::Gehennom) != Some(home);
     /// About what the high priest has to lose, and what the copy that struck him hardest is that much nearer by.
     const FELL: u32 = 110;
     let (mut dressed, mut searched, mut zaps, mut blown, mut dazed) = (false, Vec::new(), 0, 0, false);
@@ -122,6 +126,9 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
                 return Err(Stop::NoWay("the temple".to_owned()).into());
             }
             unseen(g).await?;
+            if g.copy && t.index % 4 < 2 && g.state.delves() {
+                shape::turn(g, Form::Xorn).await?;
+            }
             enter(g, t.index % 2 == 1).await?;
             continue;
         };
@@ -224,7 +231,9 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
                 continue;
             }
         }
-        if !dressed {
+        // A xorn gets out of the crowd first, into the rock.
+        let hurries = !g.state.ruleset.finds_gear && g.state.burrows() && g.state.pressed(1) && t.idle == 0;
+        if !dressed && !hurries {
             dressed = true;
             unseen(g).await?;
             rings(g, &[Kind::RIN_CONFLICT, Kind::RIN_FREE_ACTION]).await?;

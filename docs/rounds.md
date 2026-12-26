@@ -9,7 +9,7 @@ NetHack is a dungeon game that few people ever win. The hero must go down some 5
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="rounds/charts/now-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="rounds/charts/now-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="rounds/charts/now-dark.svg">
-<img src="rounds/charts/now-light.svg" width="100%" alt="Anything goes: 1,000 of 1,000 games won. It may retry each move, keep the best try, and wish for any item it wants. Each win took less than a minute. No weapons, armor or meat: 56 of 60 games won. The same retries and wishes, but the hero is bare-handed, naked and vegan. No fishing for wishes: 1 win in a whole game. It may retry moves, but not to pile up wishes. It lives off what it finds. Most games get three quarters of the way down. One life: No win yet. Every move counts, and death is the end. That&#x27;s how people play it. It can play this way, but how far it gets isn&#x27;t measured yet.">
+<img src="rounds/charts/now-light.svg" width="100%" alt="Anything goes: 1,000 of 1,000 games won. It may retry each move, keep the best try, and wish for any item it wants. Each win took less than a minute. No weapons, armor or meat: 260 of 260 games won. The same retries and wishes, but the hero is bare-handed, naked and vegan. No fishing for wishes: 1 win in a whole game. It may retry moves, but not to pile up wishes. It lives off what it finds. Most games get three quarters of the way down. One life: No win yet. Every move counts, and death is the end. That&#x27;s how people play it. It can play this way, but how far it gets isn&#x27;t measured yet.">
 </picture>
 
 ## Is it getting better?
@@ -20,7 +20,7 @@ NetHack is a dungeon game that few people ever win. The hero must go down some 5
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="rounds/charts/better-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="rounds/charts/better-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="rounds/charts/better-dark.svg">
-<img src="rounds/charts/better-light.svg" width="100%" alt="Anything goes, games won within a minute (the rest were slower or lost): 505 of 520 at first, 1,000 of 1,000 now. No weapons, armor or meat, games won: 47 of 60 at first, 56 of 60 now. No fishing for wishes, games that got past halfway down: 0 of 56 at first, 51 of 58 now.">
+<img src="rounds/charts/better-light.svg" width="100%" alt="Anything goes, games won within a minute (the rest were slower or lost): 505 of 520 at first, 1,000 of 1,000 now. No weapons, armor or meat, games won: 47 of 60 at first, 260 of 260 now. No fishing for wishes, games that got past halfway down: 0 of 56 at first, 51 of 58 now.">
 </picture>
 
 ## The details

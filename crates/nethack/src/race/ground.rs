@@ -10,6 +10,7 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
+use crate::conduct::Conduct;
 use crate::data::Kind;
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
@@ -65,6 +66,8 @@ pub struct Record<'a> {
     spent: BTreeMap<PointId, usize>,
     /// How many games from it ended badly.
     failed: BTreeMap<PointId, usize>,
+    /// The bad ends of games that held the Amulet taken on a turn.
+    beaten: BTreeMap<i64, usize>,
     /// How many games from a moment ended as soon as they began, and how many badly. Each line that begins again keeps its moment anew.
     sudden: BTreeMap<(Place, i64), (usize, usize)>,
     /// How many games in a row began on a level with so many goals, and ended badly no further on.
@@ -82,6 +85,8 @@ pub struct Record<'a> {
 struct Worth {
     /// Whether too many games from it ended badly.
     vain: Reverse<bool>,
+    /// Not one without armor who lacks what the way up takes, where a game came to nothing from it.
+    worn: Reverse<bool>,
     /// How many it holds of the relics the line has had and still needs. Nothing after it is worth one.
     keeps: usize,
     /// Whether it must wish again for the potions of its climb.
@@ -126,6 +131,7 @@ impl<'a> Record<'a> {
             begun: BTreeMap::new(),
             spent: BTreeMap::new(),
             failed: BTreeMap::new(),
+            beaten: BTreeMap::new(),
             sudden: BTreeMap::new(),
             stuck: BTreeMap::new(),
             gained: BTreeSet::new(),
@@ -140,6 +146,9 @@ impl<'a> Record<'a> {
                 *r.lines.entry(taken).or_default() += 1;
             }
             let failed = g.end.as_ref().is_some_and(bad);
+            if failed && let Some(taken) = g.state.amulet_at {
+                *r.beaten.entry(taken).or_default() += 1;
+            }
             // Whatever ended it so soon, a fault of the engine's too, may well come again.
             let brief = g.ended.is_some_and(|t| t.saturating_sub(g.born) < BRIEF);
             if let Origin::Restored { point, .. } = g.origin {
@@ -227,6 +236,14 @@ impl<'a> Record<'a> {
         self.failed.get(&id).is_some_and(|n| *n >= most)
     }
 
+    /// Whether a hero without armor has come to nothing often enough with one Amulet to fetch another. An Archeologist with all she needed went
+    /// on 16 times from the Plane of Air, till her time was up, and from before the Quest the next Amulet is 6 s away.
+    fn tired(&self, s: &State) -> bool {
+        const TIMES: usize = 4;
+        let beaten = s.amulet_at.and_then(|taken| self.beaten.get(&taken));
+        s.swore(Conduct::Nudist) && beaten.is_some_and(|n| *n >= TIMES)
+    }
+
     /// Whether nearly all games from its moment end as soon as they begin.
     fn hopeless(&self, s: &State) -> bool {
         let (soon, all) = self.sudden.get(&moment(s)).copied().unwrap_or_default();
@@ -265,6 +282,7 @@ impl<'a> Record<'a> {
             let goals = rank[0] - (spent / most) as i64;
             return Worth {
                 vain: Reverse(self.hopeless(p)),
+                worn: Reverse(false),
                 keeps: goals.max(0) as usize,
                 restocks: Reverse(false),
                 fit: p.fit(),
@@ -282,6 +300,7 @@ impl<'a> Record<'a> {
         }
         Worth {
             vain: Reverse(self.vain(id)),
+            worn: Reverse(p.bare_of_all() && self.failed.get(&id).is_some_and(|n| *n > 0) || self.tired(p)),
             keeps: p.pack.relics().of(due),
             restocks: Reverse(p.restocks()),
             fit: p.fit(),
@@ -401,6 +420,11 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
         return Some(restore);
     }
     let line = &ended.state;
+    let start = run.start.filter(|_| line.dawdles(run.now));
+    let start = record.ready().find(|(id, _)| start == Some(*id));
+    if let Some((id, p)) = start {
+        return Some(record.begin(id, p, None));
+    }
     let trip = line.found.trip;
     let leads = |p: &Point<State>| !record.hopeless(&p.state) && !record.stuck(&p.state);
     let (id, p) = record
@@ -464,7 +488,12 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
         let clean = |p: &Point<State>| {
             record.lost(p) == usize::from(own.is_some() && p.state.amulet_at == own && record.full(&p.state))
         };
-        let ahead = |p: &Point<State>| ahead(&p.state, &g.state) && (record.won(&p.state) || clean(p));
+        let ahead = |p: &Point<State>| {
+            ahead(&p.state, &g.state)
+                && (record.won(&p.state) || clean(p))
+                && !p.state.bare_of_all()
+                && !record.tired(&p.state)
+        };
         // What it lacks a goal for it goes to at once. A climb is waited for.
         let due = |p: &Point<State>| p.state.rank()[0] > g.state.rank()[0] || run.now.saturating_sub(p.at) >= PATIENCE;
         let due = record
@@ -531,6 +560,9 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
         return None;
     }
     let record = Record::of(run);
+    if (state.bare_of_all() || record.tired(state)) && record.ready().any(|(_, p)| p.state.begins_whole()) {
+        return None;
+    }
     if state.course.spilt {
         // A point of the first levels has them all to wish for yet.
         let holds =
@@ -561,6 +593,19 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
 }
 
 impl State {
+    /// Whether a hero without armor has little left of what does for it, on her way down or up: potions of full healing and other bodies. An
+    /// Archeologist came to the Amulet with 11 and one of them, where others have 25 and 21, and began 58 times from there till his time was up.
+    fn bare_of_all(&self) -> bool {
+        const LEAST: u32 = 26;
+        let left = self.pack.count(Kind::POT_FULL_HEALING) + self.pack.charges(Kind::WAN_POLYMORPH);
+        self.swore(Conduct::Nudist) && self.reached.contains(&Goal::Bell) && left < LEAST
+    }
+
+    /// Whether she has all she wished for, and nothing behind her yet: the moment before the Quest. She has the Amulet some 6 s after it.
+    pub(super) fn begins_whole(&self) -> bool {
+        self.swore(Conduct::Nudist) && self.reached.contains(&Goal::Gear) && !self.reached.contains(&Goal::Bell)
+    }
+
     /// The relics the line has had and still needs. The invocation spends its three.
     fn relics_due(&self) -> Relics {
         let had = |g| self.reached.contains(&g);

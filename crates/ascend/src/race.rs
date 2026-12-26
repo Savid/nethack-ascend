@@ -95,6 +95,8 @@ async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
     }
     let mut rules = nethack::race::Race::new(no_image(), race.theirs.hero.clone(), race.ruleset, race.sworn);
     rules.from = race.from;
+    let cpus = std::thread::available_parallelism()?.get();
+    rules.threads = race.places.min(cpus) as u32;
     let (log, rows) = tokio::sync::mpsc::unbounded_channel();
     let record = tokio::spawn(keeps(rows, race.note.clone(), file("events.jsonl")?));
     let watch = match &race.shown {

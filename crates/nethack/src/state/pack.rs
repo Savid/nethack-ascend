@@ -302,6 +302,9 @@ pub struct Wished {
     held: Bless,
     /// Whether the step that is played now asked for it.
     now: bool,
+    /// The letters of what came with that step, as the game told of them.
+    #[serde(default)]
+    pub came: Vec<char>,
 }
 
 impl Wished {
@@ -317,6 +320,7 @@ impl Wished {
                 _ => Bless::Uncursed,
             },
             now: true,
+            came: Vec::new(),
         }
     }
 
@@ -337,6 +341,13 @@ impl Wished {
         let looks = |k: Kind| k.class() == o.class() && (o.looks().is_empty() || k.may_look(o.looks()));
         let asked = self.kind.is_some_and(|k| known.map_or(looks(k), |known| known == k));
         smoky || asked || o.artifact().is_some_and(|a| alike(&self.words, a))
+    }
+
+    /// Whether something else came before it with the wish. The Amulet grants one as the hero takes it, and then the rest of what the high
+    /// priest had comes too: a Caveman put on what he took for an amulet of magical breathing, and 23 lines of his were strangled by it.
+    fn after(&self, o: &Thing, new: &[char]) -> bool {
+        let first = self.came.iter().find(|l| new.contains(l));
+        self.now && first.is_some_and(|l| Some(*l) != o.letter)
     }
 }
 
@@ -362,6 +373,9 @@ impl Pack {
         }
         let mut now = BTreeMap::new();
         counts(&items, &mut now);
+        let may = |o: &&Thing| wished.as_ref().is_some_and(|w| w.is(o, o.kind));
+        let new = items.iter().filter(|o| self.all().all(|i| i.id != o.n)).filter(may);
+        let new: Vec<char> = new.filter_map(|o| o.letter).collect();
         let granted = std::cell::Cell::new(false);
         let held = |o: &Thing| {
             // What a thief had is what it was.
@@ -422,7 +436,7 @@ impl Pack {
                 };
             }
             let found = Held::found(told.unwrap_or(Kind::unknown(o.class())));
-            match wished.as_ref().filter(is) {
+            match wished.as_ref().filter(is).filter(|w| !w.after(o, &new)) {
                 Some(w) => {
                     granted.set(true);
                     let found = kind(w).map_or(found, Held::found);

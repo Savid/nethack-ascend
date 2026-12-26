@@ -209,7 +209,8 @@ impl Reach {
                 };
                 let next = cost + step;
                 let barred = || !way.phases && (doorway || entry.doorway || !way.slim && tight(level, at, dir));
-                if next < r.cost[to.cell()] && !(dir.diagonal() && barred() || way.refused.contains(&(at, dir))) {
+                let refused = || way.refused.contains(&(at, dir)) || level.refuses(at, dir);
+                if next < r.cost[to.cell()] && !(dir.diagonal() && barred() || refused()) {
                     r.cost[to.cell()] = next;
                     r.by[to.cell()] = Some(dir);
                     open.push(Reverse((next, to)));

@@ -33,6 +33,8 @@ pub struct Race {
     sworn: Conducts,
     /// What was known of the run's game, where it is one that was played before and saved.
     pub from: Option<State>,
+    /// How many copies play at once.
+    pub threads: u32,
 }
 
 impl Race {
@@ -44,6 +46,7 @@ impl Race {
             ruleset,
             sworn,
             from: None,
+            threads: watch::THREADS,
         }
     }
 }
@@ -110,6 +113,7 @@ impl Rules for Race {
             game.state = ground::again(from, game.clock.now());
         }
         (game.state.ruleset, game.state.sworn) = (self.ruleset, self.sworn);
+        game.state.threads = self.threads;
         let hero = Role::named(&self.hero.role);
         let playing = async move {
             let turn = call::play(game, ask, new).await;

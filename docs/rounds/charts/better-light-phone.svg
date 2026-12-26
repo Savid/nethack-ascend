@@ -12,15 +12,15 @@
 <rect x="22" y="174" width="356" height="22" rx="4" fill="#c9cfdd" fill-opacity="0.6"/>
 <rect x="22" y="174" width="356" height="22" rx="4" fill="#e3a600"/>
 <text x="22" y="244" fill="#1b2130" font-size="18" font-weight="700">No weapons, armor or meat</text>
-<text x="22" y="267" fill="#1b2130" font-size="15">games won (the gain may be luck)</text>
+<text x="22" y="267" fill="#1b2130" font-size="15">games won</text>
 <text x="22" y="294" fill="#5a6278" font-size="15">first</text>
 <text x="82" y="294" fill="#1b2130" font-size="16" font-weight="700">47 of 60 won</text>
 <rect x="22" y="300" width="356" height="22" rx="4" fill="#c9cfdd" fill-opacity="0.6"/>
 <rect x="22" y="300" width="278.9" height="22" rx="4" fill="#5a6278"/>
 <text x="22" y="346" fill="#5a6278" font-size="15">now</text>
-<text x="82" y="346" fill="#1b2130" font-size="16" font-weight="700">56 of 60 won</text>
+<text x="82" y="346" fill="#1b2130" font-size="16" font-weight="700">260 of 260 won</text>
 <rect x="22" y="352" width="356" height="22" rx="4" fill="#c9cfdd" fill-opacity="0.6"/>
-<rect x="22" y="352" width="332.3" height="22" rx="4" fill="#e3a600"/>
+<rect x="22" y="352" width="356" height="22" rx="4" fill="#e3a600"/>
 <text x="22" y="422" fill="#1b2130" font-size="18" font-weight="700">No fishing for wishes</text>
 <text x="22" y="445" fill="#1b2130" font-size="15">games that got past halfway down</text>
 <text x="22" y="472" fill="#5a6278" font-size="15">first</text>

@@ -157,7 +157,9 @@ pub async fn bell(g: &mut Game) -> Result<(), Halt> {
     let bell = BELL.info();
     // It blasts who has angered his god, and a Barbarian died of the Heart of Ahriman five times. Who walks takes the Bell alone.
     let relic = g.state.hero.role.info().relic;
-    let names: &[&str] = if g.state.ruleset.finds_gear {
+    // The Orb of Detection weighs 150, and what an Archeologist without armor wished for keeps magic off as well.
+    let heavy = g.state.swore(Conduct::Nudist) && g.state.hero.role == Role::Archeologist;
+    let names: &[&str] = if g.state.ruleset.finds_gear || heavy {
         &[bell.name, bell.look]
     } else {
         &[bell.name, bell.look, relic]

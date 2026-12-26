@@ -20,7 +20,7 @@ use crate::legs::fit::{Chore, dress};
 use crate::legs::stock::{Buy, answer, asked, dig, gamble, round};
 use crate::look::{self, look_about, toward};
 use crate::map::route::{Reach, Way, drowns, route};
-use crate::map::{Door, Dungeon, Stairs, Terrain, Trap, TrapKind};
+use crate::map::{Door, Dungeon, Level, Stairs, Terrain, Trap, TrapKind};
 use crate::no_wishscum::{shape, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -175,7 +175,9 @@ impl State {
     /// The letter of a unicorn horn that cures. Under too much to apply it, its letter opened a menu that hid who stood by.
     pub fn horn(&self) -> Option<char> {
         let horn = |i: &Item| i.kind == Kind::UNICORN_HORN && !i.cursed() && self.hero.load < Load::Overtaxed;
-        self.pack.find(horn)?.letter
+        // One without hands applies nothing, and no turn passes: 32 copies at a time gave up so on the Plane of Fire, as elementals of air.
+        let able = self.hero.form.is_none_or(Form::hands);
+        self.pack.find(horn).filter(|_| able)?.letter
     }
 
     /// Whether a cursed weapon sticks to its hand, which can then hold no pick-axe.
@@ -428,7 +430,7 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
             land(g).await?;
             g.keys(dir.key()).await?;
             // A boulder lay on the Quest's portal, and the keys for the ring were typed at the question whether to step in there.
-            step_on(g).await?;
+            step_on(g, &path).await?;
             if g.state.hero.place == place {
                 put_on(g, Kind::RIN_LEVITATION).await?;
             }
@@ -572,7 +574,7 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         if g.state.hero.at == at && pushed && idle > 0 && pick.is_none() && !bagged {
             refused.push((at, dir));
         }
-        step_on(g).await?;
+        step_on(g, &path).await?;
     }
     Ok(())
 }
@@ -593,14 +595,23 @@ pub fn balks(g: &mut Game, (place, at, turn): (Place, Square, i64), next: Square
 
 /// Answers whether to step there. The route goes round every trap that would hurt: one it crosses is meant, and so is a cloud, but
 /// for one of gas that poisons, which is waited out.
-async fn step_on(g: &mut Game) -> Result<(), Halt> {
+async fn step_on(g: &mut Game, path: &[(Dir, Square)]) -> Result<(), Halt> {
     const ASKS: &str = "to that ";
     let asked = |s: &State, what: &str| s.view.prompt.as_deref().is_some_and(|p| p.contains(what));
     if asked(&g.state, "poison gas") && !g.state.has(Prop::PoisonResistance) {
         g.keys(r"\e").await?;
         rest(g, 5, 1).await?;
     } else if asked(&g.state, ASKS) {
+        let (place, at) = (g.state.hero.place, g.state.hero.at);
+        let sends = |s: &&(Dir, Square)| {
+            let trap = g.state.level().and_then(|l| l.trap(s.1));
+            s.1.beside(at) && trap.is_some_and(|t| t.kind == TrapKind::Teleport)
+        };
+        let trap = path.iter().find(sends).map(|s| s.1);
         g.answer(ASKS, "y").await?;
+        if let Some(trap) = trap.filter(|_| g.state.hero.place == place && g.state.hero.at != at) {
+            Arc::make_mut(&mut g.state.dungeon).sent(place, trap, g.state.hero.at);
+        }
     }
     Ok(())
 }
@@ -1705,8 +1716,12 @@ impl State {
 /// Floats beside water or lava that the hero sees and a blow can throw it into. Dragons threw a Healer into the pool by his Quest's
 /// portal while it waited there, and its potions, its scrolls and half its gear were gone. Surtur and his giants threw 7 of 94
 /// Valkyries into their lava, and all the invocation takes burned.
+/// Fire melts ice: a ray of it dropped a Valkyrie into the water by her Quest's portal, and 13 scrolls of teleportation went blank.
 pub async fn float_by_water(g: &mut Game) -> Result<(), Halt> {
-    if !g.state.pack.ring(Kind::RIN_LEVITATION) || !g.state.by_water() {
+    let s = &g.state;
+    let ice = |l: &Level| s.hero.at.around().any(|(_, q)| l.terrain(q) == Terrain::Ice);
+    let frozen = !s.hero.floats() && s.phase() != Phase::Stock && s.level().is_some_and(ice);
+    if !s.pack.ring(Kind::RIN_LEVITATION) || !frozen && !s.by_water() {
         return Ok(());
     }
     off_portal(g).await?;
@@ -1876,7 +1891,14 @@ async fn spill(g: &mut Game) -> Result<bool, Halt> {
         (Kind::POT_FULL_HEALING, 9),
         (Kind::POT_GAIN_LEVEL, 48),
     ];
-    for (kind, enough) in ENOUGH {
+    // They are what one without armor lives on. An Archeologist put down 13 of her 24 on the way to Vlad, and her 40 lines from there were lost.
+    const BARE: [(Kind, u32); 4] = [ENOUGH[0], ENOUGH[2], (Kind::POT_FULL_HEALING, 20), ENOUGH[1]];
+    let enough = if g.state.swore(Conduct::Nudist) {
+        &BARE[..]
+    } else {
+        &ENOUGH
+    };
+    for &(kind, enough) in enough {
         let over = g.state.pack.count(kind).saturating_sub(enough);
         // The game lets go of a single one of what the route takes never.
         let is = move |i: &Item| i.kind == kind && i.count > 1;
