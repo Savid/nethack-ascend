@@ -384,6 +384,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     });
     let strays = |s: &State| s.view.messages.iter().any(|m| m.contains(STRAYS));
     let (mut last, mut light, mut sags) = (String::new(), false, false);
+    let mut held: Vec<String> = Vec::new();
     let mut ends: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     let judge = |t: &Tried<(bool, Option<Step>)>| match t.out {
         Ok((true, Some(_))) => Verdict::Take,
@@ -405,7 +406,11 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                 .or_default() += 1;
             let tengu = t.state.hero.form == Some(Form::Tengu);
             light |= tengu && t.state.hero.load < Load::Overtaxed;
-            sags |= tengu && t.state.hero.load >= Load::Overtaxed;
+            if tengu && t.state.hero.load >= Load::Overtaxed && !sags {
+                sags = true;
+                let items = t.state.pack.items.iter().filter(|i| i.weight() > 9);
+                held = items.map(|i| format!("{} {}", i.name, i.weight())).collect();
+            }
             last = format!("{:?} {:?} {:?}", t.out, t.state.view.answered, t.state.view.messages);
             Verdict::Never
         }
@@ -417,7 +422,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
             g.state.found.heavy = Some(weight);
         }
         g.state.found.unleapt = Some(g.state.hero.turn);
-        tracing::info!(depth, ?ends, last, light, weight, most = g.state.reads_under(), text = %g.state.progress().summary, "no copy leapt");
+        tracing::info!(depth, ?ends, ?held, last, light, weight, most = g.state.reads_under(), text = %g.state.progress().summary, "no copy leapt");
         return Ok(false);
     };
     let mut log = best.log;

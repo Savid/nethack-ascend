@@ -14,6 +14,7 @@ use crate::kit::Goal;
 use crate::kit::XL;
 use crate::legs::fit::enhance;
 use crate::legs::stock::{self, dig};
+use crate::legs::vlad::DEEPEST;
 use crate::look;
 use crate::map::Terrain;
 use crate::map::route::Reach;
@@ -575,6 +576,14 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         }
         shape::refill(g).await?;
         shape::sound(g).await?;
+    }
+    // With the Book a leap to the vibrating square's level comes before all else. Heroes fought and made scrolls first, till fire or a thief
+    // had what they leap by.
+    let s = &g.state;
+    let last = s.dungeon.vibrating() == Some(s.hero.place);
+    let done = s.pack.relics().candelabrum && s.pack.relics().book && s.reached.contains(&Goal::Bell);
+    if done && !last && !g.copy && !s.invoked() && s.in_gehennom() && s.candled() && jump::leap(g, DEEPEST).await? {
+        return Ok(());
     }
     // The first wish comes before any fight at the chest.
     let first =

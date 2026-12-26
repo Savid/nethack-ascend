@@ -1,6 +1,7 @@
 //! Going to look: what nobody has seen yet of a level is found by copies, which walk about it and tell the game what they saw.
 
-use std::sync::Arc;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -16,12 +17,12 @@ use crate::legs::stock::dig;
 use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Room, Terrain, Trap, TrapKind};
 use crate::moves::{fit_down, jump, leap, obtain, steerable, take_out, walk, walk_to, walk_until};
-use crate::no_wishscum::{past, scribe, trek};
+use crate::no_wishscum::{past, scribe, shape, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::push::letter;
-use crate::state::{Bless, Deed, Item, State};
+use crate::state::{Bless, Deed, Form, Item, State};
 use crate::text::Conditions;
 
 /// The copies that go, and how often anew from what the last ones saw.
@@ -259,38 +260,92 @@ pub async fn tread(g: &mut Game) -> Result<(), Halt> {
         high: Square::new(73, 16),
     };
     const LONG: Duration = Duration::from_secs(40);
+    const STOPS: usize = 30;
     let is = |s: &State| {
         s.level()
             .is_some_and(|l| l.trap_of(TrapKind::VibratingSquare).is_some())
     };
     map_told(g).await;
-    let may = |l: &Level, s: &Square| MAY.holds(*s) && l.traps_may(*s);
+    // Nor is it in line with the stairs up, or within 11 squares of them.
+    const OFF: u8 = 11;
+    let clear = |up: Option<Square>, s: &Square| {
+        up.is_none_or(|up| {
+            let (x, y) = (s.x.abs_diff(up.x), s.y.abs_diff(up.y));
+            x > 0 && y > 0 && x != y && s.dist(up) > OFF
+        })
+    };
+    let may = move |l: &Level, s: &Square| MAY.holds(*s) && l.traps_may(*s) && clear(l.up(), s);
+    let place = g.state.hero.place;
+    // What earlier copies stood on.
+    let mut trodden = match g.state.found.trodden.take() {
+        Some((at, trodden)) if at == place => trodden,
+        _ => BTreeSet::new(),
+    };
     let level = g.state.level().ok_or_else(|| Stop::NoWay("a level".to_owned()))?;
-    let mut squares: Vec<Square> = (0..CELLS).map(Square::of_cell).filter(|s| may(level, s)).collect();
+    let new = |s: &Square| !trodden.contains(&(s.cell() as u16));
+    let mut squares: Vec<Square> = (0..CELLS)
+        .map(Square::of_cell)
+        .filter(|s| may(level, s) && new(s))
+        .collect();
+    if squares.is_empty() {
+        trodden.clear();
+        squares = (0..CELLS).map(Square::of_cell).filter(|s| may(level, s)).collect();
+    }
     squares.sort_unstable_by_key(|s| (s.x / 6, s.y, s.x));
     // With room for one or two copies, those walk over all of it: they went over their 48th of it alone, and gave up.
     let walkers = g.machine().room("a walk over the level").clamp(1, TREADS);
     let size = squares.len().div_ceil(walkers).max(1);
     let shares: Vec<Vec<Square>> = squares.chunks(size).map(<[Square]>::to_vec).collect();
+    // Rock is no wall to a xorn, and the copies' charges are not the hero's.
+    let digs = g.state.chooses() && g.state.shifter().is_some() && g.state.hero.form.is_none_or(Form::hands);
+    let stood = Arc::new(Mutex::new(Vec::new()));
+    let told = stood.clone();
     let set = g.copies(shares.len(), "a walk over the level", move |i, c| {
         let mut left = shares[i].clone();
+        let told = told.clone();
         Box::pin(async move {
             c.copy = true;
+            if digs && i % 2 == 1 && !c.state.burrows() {
+                shape::turn(c, Form::Xorn).await?;
+            }
+            let mut stops = 0;
             while !is(&c.state) {
                 let at = c.state.hero.at;
+                if c.state.hero.place != place {
+                    return Err(Stop::NoWay("the vibrating square".to_owned()).into());
+                }
+                told.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(at.cell() as u16);
                 left.retain(|s| *s != at && c.state.level().is_some_and(|l| may(l, s)));
                 let next = left.iter().copied().min_by_key(|s| at.dist(*s));
                 let next = next.ok_or_else(|| Stop::NoWay("the vibrating square".to_owned()))?;
                 match walk_until(c, next, "a square to step on", is).await {
                     Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => left.retain(|s| *s != next),
+                    // What is about it hurts a copy, and not the hero: it goes on till it is dead.
+                    Err(Halt::Stopped(_)) if stops < STOPS => stops += 1,
                     went => went?,
                 }
             }
             Ok(())
         })
     });
-    set.within(LONG).best(first).await;
+    let all = squares.len();
+    let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let judge = |t: &Tried<()>| {
+        let end = match &t.out {
+            Ok(()) => "found".to_owned(),
+            Err(halt) => format!("{halt}").chars().take(40).collect(),
+        };
+        *ends.entry(end).or_default() += 1;
+        first(t)
+    };
+    set.within(LONG).best(judge).await;
     g.hear();
+    trodden.extend(stood.lock().unwrap_or_else(PoisonError::into_inner).iter());
+    let trod = trodden.len();
+    g.state.found.trodden = Some((place, trodden));
+    tracing::info!(found = is(&g.state), all, size, trod, ?ends, form = ?g.state.hero.form, "a walk over the level");
     if is(&g.state) {
         return Ok(());
     }

@@ -117,6 +117,9 @@ pub struct Notes {
     /// What its pack weighed when it was too much for a tengu, whatever it left behind.
     #[serde(default)]
     pub heavy: Option<u32>,
+    /// The squares that copies stood on as they looked for the vibrating one, and the level.
+    #[serde(skip)]
+    pub trodden: Option<(Place, BTreeSet<u16>)>,
     /// When no copy last leapt.
     #[serde(skip)]
     pub unleapt: Option<i64>,
