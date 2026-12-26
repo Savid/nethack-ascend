@@ -10,7 +10,7 @@ use super::live::shifted;
 use super::{ink, loot, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Role;
-use crate::data::{Class, Kind};
+use crate::data::{Class, Kind, Slot};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
@@ -116,9 +116,10 @@ impl State {
             .unleapt
             .is_some_and(|t| t <= self.hero.turn && self.hero.turn < t + AGAIN);
         // Whoever is overtaxed invokes all the same.
+        let lighter = self.found.heavy.is_none_or(|w| self.pack.weight() < w);
         let light = match self.pack.relics().book || self.orb().is_some() {
-            true => !lately,
-            false => self.found.heavy.is_none_or(|w| self.pack.weight() < w),
+            true => !lately && (lighter || steers || self.orb().is_some()),
+            false => lighter,
         };
         bound
             && light
@@ -153,6 +154,13 @@ impl State {
     /// `check_capacity`).
     fn reads_under(&self) -> u32 {
         self.carries_free() * 5 / 2 - 3
+    }
+
+    /// What it can carry before it turns into a tengu to read: a suit and a cloak fall off so small a body, cursed ones too (`polyself.c`
+    /// `break_armor`). An Archeologist in cursed banded mail tried one leap 461 times in vain, for a third of her game.
+    fn leaps_under(&self) -> u32 {
+        let coats = [Slot::Suit, Slot::Cloak].into_iter().filter_map(|s| self.pack.armor(s));
+        self.reads_under() + coats.map(Item::weight).sum::<u32>()
     }
 
     /// The most that it can carry as a tengu and go up a stair.
@@ -515,7 +523,7 @@ pub async fn home(g: &mut Game) -> Result<bool, Halt> {
 /// Makes a tengu of a copy with a pack that is light enough for one to read, or to go up a stair with the Amulet. Says whether it is.
 pub async fn light(c: &mut Game, climbs: bool) -> Result<bool, Halt> {
     if c.state.hero.form != Some(Form::Tengu) {
-        let most = c.state.reads_under();
+        let most = c.state.leaps_under();
         // What cures it first makes something else of it.
         let turned = (climbs || loot::slim(c, most).await?) && shape::turn(c, Form::Tengu).await?;
         if !turned || c.state.hero.form != Some(Form::Tengu) {
@@ -675,8 +683,8 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     }
     let Some(best) = best else {
         let weight = g.state.pack.weight();
-        // One that struck it out of that body says nothing of its load.
-        if !lifts && sags {
+        // One that struck it out of that body says nothing of its load, and none came into it that could not lay down enough.
+        if !lifts && (sags || weight > g.state.leaps_under()) {
             g.state.found.heavy = Some(weight);
         }
         g.state.found.unleapt = Some(g.state.hero.turn);
