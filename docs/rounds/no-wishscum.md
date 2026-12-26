@@ -23,7 +23,7 @@ other three games ourselves after two and a half hours or more, to play newer ve
 **A Knight of version 35 was the first to take the Amulet in a whole game,** 22 minutes after its first turn. He carried it all the way up and out of the dungeon
 and got to the Plane of Air, the second of the last five levels, but had not won when his game ended after eight and a half hours.
 
-**In version 46 more than half the heroes do the ritual within an hour:** 23 of 38, where it was 3 of 29 in version 41. Ten of the 38 had the Amulet within four hours, and none of them won.
+**In version 46 more than half the heroes do the ritual within an hour:** 23 of 38, where it was 3 of 29 in version 41. Ten of the 38 had the Amulet within four hours, and none of them won in that time.
 
 <picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">

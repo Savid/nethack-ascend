@@ -30,7 +30,7 @@ other three games ourselves after two and a half hours or more, to play newer ve
 and got to the Plane of Air, the second of the last five levels, but had not won when his game ended after eight and a half hours.
 
 **In version 46 more than half the heroes do the ritual within an hour:** 23 of 38, where it was 3 of 29 in version 41. Ten of the 38 had the Amulet \
-within four hours, and none of them won."""
+within four hours, and none of them won in that time."""
 # From the first to the last, which is the win. At most 16 letters each.
 points = ["hero level 10", "hero level 14", "20 floors down", "past Medusa", "at the Castle", "wand of wishing", "the Bell", "the Valley", "the Candelabrum", "the Book", "the Amulet", "won"]
 notes = """
