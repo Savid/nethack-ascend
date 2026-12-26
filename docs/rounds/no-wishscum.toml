@@ -11,15 +11,17 @@ may help with what pays out once in a game, like the last wish of the Castle's w
 On the way up with the Amulet, a hero may turn into a tengu, which teleports by itself now and then. Copies may wait for that too, on levels the hero already knows, as it only moves the hero. The way to win leads down past Medusa \
 to the Castle, on through hell below it, and all the way back up.
 
-**The first hero has ascended, but not in a whole game.** Several versions played a dwarf Valkyrie on from save to save, over many hours. No version has
-won a game from its first turn to its last yet.
+**A gnome Healer of version 38 is the first to win a whole game,** on 26 December 2026: 24,695 turns in 3 hours and 7 minutes, by one version from the first turn
+to the last. He took the Amulet of Yendor after 24 minutes, and most of the rest went into the way back up. He had four wishes: three from the Castle's
+wand, and the one that the Amulet grants whoever first picks it up. A dwarf Valkyrie ascended before him, but several versions had played her on from
+save to save.
 
 **Three heroes of version 28 and two of version 29 have done the ritual in whole games,** the first in under four minutes. After it come
 the Amulet of Yendor, one floor further down, and the long way back up. Two of version 28 were cut off for lack of memory. We ended the
 other three games ourselves after two and a half hours or more, to play newer versions.
 
-**A Knight of version 35 is the first to take the Amulet in a whole game,** 22 minutes after its first turn. He has carried it all the way up and out of the dungeon,
-to the Plane of Earth, the first of the last five levels, where he still plays. A Samurai of version 34 and a Healer of version 38 have it too."""
+**A Knight of version 35 was the first to take the Amulet in a whole game,** 22 minutes after its first turn. He has carried it all the way up and out of the dungeon,
+to the Plane of Earth, the first of the last five levels, where he still plays. A Samurai of version 34 has it too."""
 # From the first to the last, which is the win. At most 16 letters each.
 points = ["hero level 10", "hero level 14", "20 floors down", "past Medusa", "at the Castle", "wand of wishing", "the Bell", "the Valley", "the Candelabrum", "the Book", "the Amulet", "won"]
 notes = """
@@ -60,7 +62,7 @@ Tried and dropped: asking for more health and better armor before each depth. He
 name = "No fishing for wishes"
 rule = "It may retry moves, but not to pile up wishes. It lives off what it finds."
 way = [["20 floors down", 0.2, "20 floors down"], ["at the Castle", 0.26, "halfway down"], ["the Valley", 0.28, "just past halfway down"], ["the Candelabrum", 0.37, "three quarters of the way down"], ["the Book", 0.4, "most of the way down"], ["the Amulet", 0.5, "down to the Amulet"]]
-best = { part = 0.92, says = "The best one so far carried the Amulet all the way back up, and only the last five levels were left." }
+won = "1 win"
 measure = "the Valley"
 measured = "games that got past halfway down"
 each = "got that far"
@@ -387,7 +389,7 @@ playing = true
 name = "f10f140"
 date = 2026-12-26
 changed = """A hero who owes a shop nothing digs its way out through the floor. Games of f9c6af5 are of this version too, in which a game always goes on as the copy that was chosen."""
-stopped = "Not counted. Heroes put their pick-axe down before a shop and didn't come back for it, so one in six had nothing to dig with 20 floors down. One of its Healers is the third hero to take the Amulet in a whole game, and still plays."
+stopped = "Not counted. Heroes put their pick-axe down before a shop and didn't come back for it, so one in six had nothing to dig with 20 floors down. One of its Healers is the first hero to win a whole game."
 
 [[version]]
 name = "99a72f1"
