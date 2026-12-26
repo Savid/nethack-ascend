@@ -362,6 +362,17 @@ impl State {
                 i.count
             }
         };
+        // Those that raise the most HP are drunk from the open pack. A Valkyrie put 30 in her bag while she was a jabberwock, had all she wished
+        // for but her own HP, and stood there for 140 s.
+        if kind == K::POT_FULL_HEALING && w.hold == 3 && self.hero.form.is_none() {
+            return self
+                .pack
+                .items
+                .iter()
+                .filter(|i| serves(i) && sound(i))
+                .map(spare)
+                .sum();
+        }
         self.pack.all().filter(|i| serves(i) && sound(i)).map(spare).sum()
     }
 
