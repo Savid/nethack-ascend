@@ -14,6 +14,9 @@ use crate::vms::Id;
 
 /// How many lines may be lost before any point is kept but those they began with.
 const TRIES: usize = 20;
+/// And how long the run must have gone on. A hero may begin beside what kills her, and get away in one line of many: a Tourist who fished for
+/// wishes from her first turn on lost 21 lines in 9 s.
+const TRYING: Duration = Duration::from_secs(30);
 /// How often, in seconds, the rules look over the line, and over the points kept.
 const LOOK: u64 = 2;
 const EVICT: u64 = 10;
@@ -126,7 +129,8 @@ impl<R: Rules> Run<R> {
             .filter(|line| !matches!(line.origin, Origin::Fork { .. }))
             .collect();
         let begun = lines.iter().filter(|line| matches!(line.origin, Origin::Fresh { .. }));
-        if lines.len() <= TRIES || self.archive.points.len() > begun.count() {
+        let early = lines.len() <= TRIES || self.archive.now < TRYING;
+        if early || self.archive.points.len() > begun.count() {
             return None;
         }
         let last = lines.iter().rev().find_map(|line| line.end.as_ref())?;
