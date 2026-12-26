@@ -69,6 +69,7 @@ pub enum Refusal {
     HardFloor,
     ElberethInGehennom,
     SitsAtVlads,
+    Begs,
     DownHurt,
     DownWithAmulet,
     /// Up out of the Sanctum with the Amulet still in it.
@@ -171,7 +172,7 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
             false
         }
         Command::Sip => on(Terrain::Fountain),
-        Command::Sit => walked || on(Terrain::Throne),
+        Command::Sit => walked || on(Terrain::Throne) || s.in_branch(Branch::Vlad),
         // A letter the pack does not have answers a fountain that it walked to.
         Command::Use {
             verb: Verb::Drink,
@@ -235,11 +236,20 @@ fn command(s: &State, at: Square, c: &Command) -> Option<Refusal> {
         Command::Offer { item } => offers(s, item.and_then(|l| s.pack.letter(l))),
         Command::Engrave(text) if text.contains("Elbereth") && s.in_gehennom() => Some(Refusal::ElberethInGehennom),
         Command::Pray if !prayer_heard(s) => Some(Refusal::PrayerUnheard),
-        // Once he is gone it grants a wish for certain, sooner or later.
-        Command::Sit if s.in_branch(Branch::Vlad) && !(s.ruleset.finds_gear && s.pack.relics().candelabrum) => Some(Refusal::SitsAtVlads),
+        // Vlad's throne grants its one wish for certain, sooner or later (`sit.c`). Any other gives one to few, and vanishes.
+        Command::Sit | Command::Sip if begs(s) => Some(Refusal::Begs),
+        Command::Sit if s.in_branch(Branch::Vlad) && !(s.ruleset.finds_gear && s.pack.relics().candelabrum) => {
+            Some(Refusal::SitsAtVlads)
+        }
         Command::Answer(text) => answers(s, text),
         _ => None,
     }
+}
+
+/// Whether a hero that finds its gear stands on what it asks for no wish: a fountain, or a throne that is not Vlad's.
+fn begs(s: &State) -> bool {
+    let throne = s.underfoot() == Terrain::Throne && !s.in_branch(Branch::Vlad);
+    s.ruleset.finds_gear && (throne || s.underfoot() == Terrain::Fountain)
 }
 
 /// A blow at `m`: with the hand or what it wields when `close`, else by a ray, a missile or a thrown thing.
@@ -754,6 +764,7 @@ impl fmt::Display for Refusal {
             HardFloor => f.write_str("this level's floor cannot be dug through: take its stairs"),
             ElberethInGehennom => f.write_str("Elbereth scares nothing in Gehennom"),
             SitsAtVlads => f.write_str("the throne here is on Vlad's square"),
+            Begs => f.write_str("of all thrones and fountains this hero asks Vlad's throne alone for a wish"),
             DownHurt => f.write_str("going down under half HP: rest or drink first"),
             DownWithAmulet => f.write_str("with the Amulet the way out is up"),
             UpWithoutAmulet => f.write_str("the hero goes up from here with the Amulet alone"),

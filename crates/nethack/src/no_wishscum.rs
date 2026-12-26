@@ -129,6 +129,9 @@ pub struct Notes {
     /// How often it sat on Vlad's throne.
     #[serde(default)]
     pub sits: u8,
+    /// The turn that throne granted its wish: each save tells whether a win had it.
+    #[serde(default)]
+    pub throned: Option<i64>,
     /// How often it charged each wand.
     #[serde(default)]
     pub refills: BTreeMap<u32, u8>,
@@ -488,7 +491,11 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked() && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) && !s.writes(Kind::SCR_MAGIC_MAPPING) => MAPS,
         _ if s.invoked() => CHARGES,
         // Vlad's throne grants it to one with the Candelabrum: bodies are what the way to the Book and the square takes.
-        _ if s.enthroned() && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL) && s.pack.holds(Kind::WAN_POLYMORPH) && !s.worn_wand() => {
+        _ if s.enthroned()
+            && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL)
+            && s.pack.holds(Kind::WAN_POLYMORPH)
+            && !s.worn_wand() =>
+        {
             CHARGES
         }
         _ if s.enthroned() && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL) => SHIFTER,

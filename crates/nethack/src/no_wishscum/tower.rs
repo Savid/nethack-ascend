@@ -8,8 +8,8 @@ use super::{brawl, loot, shape, trek};
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::geom::{Branch, Place, Square};
-use crate::legs::vlad;
 use crate::legs::stock;
+use crate::legs::vlad;
 use crate::look;
 use crate::map::Terrain;
 use crate::map::route::Way;
@@ -88,15 +88,21 @@ pub async fn withdraw(g: &mut Game) -> Result<bool, Halt> {
 /// Sits on Vlad's throne till it grants its wish. Unlike any other it does not vanish before, and does so 4 times in 39 sits (`sit.c`
 /// `special_throne_effect`). The game itself sits, and no copy. Says whether it did something.
 pub async fn enthrone(g: &mut Game) -> Result<bool, Halt> {
-    /// Nine heroes in ten have it by then.
-    const MOST: u8 = 30;
+    /// Of a thousand heroes one has none by then.
+    const MOST: u8 = 60;
     let s = &g.state;
     // He sits on it, and what he had lies on it once he is gone: it is known by the map of his tower.
     let throne = s.level().and_then(|l| l.places("throne").first().copied());
     let up = s.on_level(Place::new(Branch::Vlad, 1)) && s.view.prompt.is_none() && !s.view.engulfed;
     // Its acid takes up to 80 HP, and those of a borrowed body first.
     let fit = s.hero.polymorphed || s.hero.hp > 40;
-    let due = up && fit && !g.copy && s.pack.relics().candelabrum && !s.pack.relics().book && s.found.sits < MOST;
+    let due = up
+        && fit
+        && !g.copy
+        && s.pack.relics().candelabrum
+        && !s.pack.relics().book
+        && s.found.throned.is_none()
+        && s.found.sits < MOST;
     let Some(at) = throne.filter(|_| due) else {
         return Ok(false);
     };
@@ -133,7 +139,7 @@ pub async fn enthrone(g: &mut Game) -> Result<bool, Halt> {
     }
     // What it was granted is a moment to come back to.
     if g.state.hero.wishes > wishes {
-        g.state.found.sits = MOST;
+        g.state.found.throned = Some(g.state.hero.turn);
         return Err(Stop::Alone.into());
     }
     Ok(true)
