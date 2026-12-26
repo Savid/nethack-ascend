@@ -43,6 +43,9 @@ pub struct Bridge {
     casts: u8,
     /// The wand out of its chest.
     pub wand: Option<u32>,
+    /// It has no charge left, so the one wish still in it is the last, which is wrested.
+    #[serde(default)]
+    pub dry: bool,
     /// The towers whose chest is not there, by [`GOALS`].
     empty: Vec<usize>,
     /// Stretches of the way in.

@@ -969,6 +969,7 @@ impl State {
                 Some(["astral", "water", "fire", "air", "earth"][usize::from(n) - 1].to_owned())
             }
             (Branch::Doom, 5..=9) if oracle() => Some("oracle".to_owned()),
+            (Branch::Gehennom, 4..=7) if self.ruleset.finds_gear && self.swamped() => Some("juiblex".to_owned()),
             // Below the vibrating square.
             (Branch::Gehennom, _) if self.dungeon.bottom(Branch::Gehennom) == Some(self.hero.place) => {
                 Some("sanctum".to_owned())

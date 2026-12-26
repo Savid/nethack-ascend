@@ -7,7 +7,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use super::live::{apart, search, shifted, stretch};
-use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower, trek};
+use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
@@ -113,11 +113,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let Some(to) = g.state.errand().or(past.then_some(place)) else {
         return Ok(false);
     };
-    if loot::tidy(g).await?
-        || shape::quicken(g).await?
-        || shape::veil(g).await?
-        || past && (trek::outrun(g).await? || shape::shift(g).await?)
-    {
+    if loot::tidy(g).await? || shape::quicken(g).await? || shape::veil(g).await? || past && shape::shift(g).await? {
         return Ok(true);
     }
     if jump::up(g).await? {
@@ -313,11 +309,18 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         let s = &g.state;
         let (turn, at) = (s.hero.turn, s.hero.at);
         // Heroes that went on there as the copy that came a step nearer were worn through beside him.
-        if sanctum::inside(s) && !s.view.engulfed && sanctum::seize(g).await? {
-            return Ok(true);
+        if sanctum::inside(s) && !s.view.engulfed {
+            if sanctum::seize(g).await? {
+                return Ok(true);
+            }
+            g.state.found.balked += 1;
         }
         let went = sanctum::take(g).await;
         tracing::info!(?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "toward the temple");
+        // Who comes no farther has them all about it.
+        if g.state.hero.turn <= turn + 2 && !g.state.pack.relics().amulet {
+            g.state.found.balked += 1;
+        }
         return match went {
             Err(Halt::Stopped(_)) => Ok(false),
             went => went.map(|()| g.state.hero.turn > turn),
@@ -594,6 +597,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // Most at once: frost breaks them, and a lich's touch cost one hero six. The rest is for a level that is shut, as the lairs of the demon
     // lords are, for one of those lords, and for when it is beaten.
     const KEPT: u32 = 4;
+    const WRESTS: usize = 6;
     let held = g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
     if held > KEPT && lift(g, held - KEPT).await? {
         return Ok(true);
@@ -715,7 +719,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // In the closet of the Valley's stairs only ghosts come to it, and without hands it does not get out.
     let s = &g.state;
     let closet = s.dungeon.special("valley") == Some(s.hero.place) && !open(s);
-    if closet && s.hero.form.is_some_and(|f| !f.hands()) && !s.view.engulfed {
+    let told = |m: &String| m.contains("you have no hands");
+    let paws = s.hero.form.is_some_and(|f| !f.hands()) || s.hero.polymorphed && s.view.messages.iter().any(told);
+    if closet && paws && !s.view.engulfed {
         match beside(s) {
             Some(dir) => push::strike(g, dir, 2).await?,
             None => g.play(Request::search(20)).await?,
@@ -809,10 +815,17 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         _ if climb::stares(&g.state) => Some(Form::Xorn),
         _ => None,
     };
-    if let Some(body) = wears.filter(|_| at_stairs && !g.state.view.engulfed)
-        && shape::turn(g, body).await?
-    {
-        return Ok(true);
+    if let Some(body) = wears.filter(|_| at_stairs && !g.state.view.engulfed) {
+        // An empty wand has one more in it, which most sets of copies find.
+        for _ in 0..if body == Form::Xorn { WRESTS } else { 1 } {
+            if shape::turn(g, body).await? {
+                return Ok(true);
+            }
+            if g.state.strains().is_none() {
+                break;
+            }
+            g.play(Request::search(2)).await?;
+        }
     }
     let s = &g.state;
     let (turn, from) = (s.hero.turn, (s.hero.place, s.hero.at));
