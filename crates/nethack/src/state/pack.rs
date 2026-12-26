@@ -413,12 +413,17 @@ impl Pack {
             let into = |old: &Item, y: &&Item| {
                 let left = y.count.saturating_sub(now.get(&y.id).copied().unwrap_or(0));
                 let joins = y.id != old.id && left > 0 && old.count + left <= o.quan;
-                joins && y.same(o) && y.bless != Bless::Uncursed
+                // What is cursed joins nothing that is blessed.
+                joins && y.same(o) && y.bless != Bless::Uncursed && old.bless == Bless::Uncursed
             };
-            // Water washed its look off. So does a thief that the hero does not see, but not in the pack.
-            let washed = |i: &Item| i.id == o.n && !i.look.is_empty() && o.looks().is_empty();
+            // Water washed its look off. So does a thief that the hero does not see, but not in the pack. What the game names is what it says: a
+            // Caveman's 57 cursed potions of gain level had no look for a moment. Taken for water, they had lost their curse, and he climbed
+            // Gehennom on foot till his time was up.
+            let blank = Kind::soaked(o.class());
+            let named = o.kind.is_some_and(|k| Some(k) != blank);
+            let washed = |i: &Item| i.id == o.n && !i.look.is_empty() && o.looks().is_empty() && !named;
             if self.all().any(washed)
-                && let Some(blank) = Kind::soaked(o.class())
+                && let Some(blank) = blank
             {
                 return Held::found(blank);
             }
@@ -440,7 +445,13 @@ impl Pack {
                     spe: old.spe,
                 };
             }
-            let found = Held::found(told.unwrap_or(Kind::unknown(o.class())));
+            let mut found = Held::found(told.unwrap_or(Kind::unknown(o.class())));
+            // Nobody finds more than a few of these: so many are what she wished for to rise by, under another number. In 5 of 1,194 recorded
+            // games she took them for others then, which lift nobody.
+            const FEW: u32 = 8;
+            if found.kind == Kind::POT_GAIN_LEVEL && o.quan > FEW {
+                found.bless = Bless::Cursed;
+            }
             match wished.as_ref().filter(is).filter(|w| !w.after(o, &new)) {
                 Some(w) => {
                     granted.set(true);

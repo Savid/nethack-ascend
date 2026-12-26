@@ -851,6 +851,47 @@ fn a_look_is_known_by_the_wish_that_brought_it() {
     assert_eq!(found("", 3, 1, "").kind, Kind::POT_WATER);
 }
 
+/// A hero rises out of Gehennom by cursed potions of gain level, whose name doesn't tell the curse. A Caveman had 57 and forgot it: he climbed on
+/// foot till his time was up.
+#[test]
+fn a_curse_that_is_known_stays_known() {
+    let gain = Kind::POT_GAIN_LEVEL;
+    let look = (0..480).map(Kind).find(|k| k.info().look == "dark").expect("a look").0;
+    let potions = |n: u32, count: u32, look: &str| {
+        let kind = gain.0;
+        format!(r#"{{"n":{n},"let":"a","name":"potions of gain level","cls":"!","kind":{kind}{look},"quan":{count}}}"#)
+    };
+    let dark = format!(r#","look":{look}"#);
+    let blessed = format!(r#"{dark},"bless":1"#);
+    let held = || {
+        let mut s = State::default();
+        let cursed = format!(r#"{dark},"bless":-1"#);
+        let pack = [potions(1, 56, &cursed), potions(2, 1, &blessed)].join(",");
+        s.take(view(5, &format!(r#""whole":1,"inv":[{pack}]"#)));
+        s
+    };
+    let rise = |s: &State| s.pack.count_of(gain, Bless::Cursed);
+    // The view tells no look for a moment.
+    let mut s = held();
+    s.take(view(
+        6,
+        &format!(r#""inv":[{},{}]"#, potions(1, 56, ""), potions(2, 1, r#","bless":1"#)),
+    ));
+    assert_eq!((rise(&s), s.pack.count(gain)), (56, 57));
+    // The blessed one is counted to the others, as one of those was taken out.
+    let mut s = held();
+    s.take(view(6, &format!(r#""less":[2],"inv":[{}]"#, potions(1, 57, &dark))));
+    assert_eq!(rise(&s), 57);
+    // They are gone, and come back under another number.
+    let mut s = held();
+    s.take(view(6, r#""less":[1]"#));
+    s.take(view(7, &format!(r#""inv":[{}]"#, potions(3, 56, &dark))));
+    assert_eq!(rise(&s), 56);
+    // A few that are found are like any others.
+    s.take(view(8, &format!(r#""inv":[{}]"#, potions(4, 3, &dark))));
+    assert_eq!(rise(&s), 56);
+}
+
 /// The Amulet grants its wish as the hero takes it, and what lay with it comes in the same step.
 #[test]
 fn of_two_amulets_the_one_named_first_is_the_wish() {
