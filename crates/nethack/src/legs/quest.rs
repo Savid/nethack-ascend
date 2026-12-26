@@ -195,7 +195,17 @@ pub async fn bell(g: &mut Game) -> Result<(), Halt> {
             let Some(to) = to else { break };
             hop(g, to).await?;
         }
-        if !recover(g, BELL, names, at.at, '(', true).await? {
+        let found = recover(g, BELL, names, at.at, '(', true).await;
+        // What breaks the search off does not tell that the Bell is gone. A Monk forgot where the gecko fell that his nemesis had become, for
+        // the elementals about it, and hunted a dead man for the rest of his game.
+        if found.is_err()
+            && g.state.ruleset.finds_gear
+            && !g.state.pack.holds(BELL)
+            && g.state.legs.holder(BELL).is_none()
+        {
+            g.state.legs.holders.extend(holder);
+        }
+        if !found? {
             break;
         }
     }
