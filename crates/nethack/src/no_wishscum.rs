@@ -146,6 +146,9 @@ pub struct Notes {
     pub charted: u8,
     #[serde(default)]
     pub flown: u8,
+    /// The levels that a copy read a whole map of.
+    #[serde(default)]
+    pub mapped: Vec<Place>,
     /// The level that it tried to leap down Gehennom from.
     #[serde(default)]
     pub dived: Option<Place>,

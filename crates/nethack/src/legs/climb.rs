@@ -344,7 +344,7 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
         && g.state.pack.holds(Kind::SCR_MAGIC_MAPPING)
         && !g.state.hero.is(Conditions::ASTRAY)
     {
-        return map(g).await;
+        return map(g).await.map(|_| ());
     }
     // Every other copy looks on another side first.
     let side = Square::new(if t.index.is_multiple_of(2) { 8 } else { 72 }, 10);
