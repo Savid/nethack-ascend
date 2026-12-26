@@ -368,7 +368,9 @@ impl Said {
             return Some(Said::Killed(species(who)));
         }
         for dies in [" is killed", " is destroyed", " is disintegrated", " turns to stone"] {
-            if let Some((who, _)) = s.split_once(dies) {
+            // A breath takes his shield before him: heroes saw the high priest dead by "his wooden shield is disintegrated", and went for an
+            // Amulet that he still had.
+            if let Some((who, _)) = s.split_once(dies).filter(|(who, _)| !who.contains("'s ")) {
                 return Some(Said::Died(species(who)));
             }
         }
@@ -459,4 +461,17 @@ fn species(words: &str) -> Option<Species> {
         w = w.strip_prefix(lead).unwrap_or(w);
     }
     Species::named(w).or_else(|| Species::named(w.split(" of ").next()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shield_that_is_gone_is_nobodys_death() {
+        let said = |m: &str| Said::read(m).collect::<Vec<_>>();
+        assert_eq!(said("The high priest of Moloch's wooden shield is disintegrated!"), []);
+        let dead = Said::Died(Some(Species::HIGH_CLERIC));
+        assert_eq!(said("The high priest of Moloch is disintegrated!"), [dead]);
+    }
 }
