@@ -254,7 +254,13 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let mapped = s.pack.holds(Kind::SCR_MAGIC_MAPPING) || s.pack.relics().candelabrum;
     let poor = s.pack.charges(Kind::WAN_POLYMORPH) < 2 && s.fills() == 0;
     let last = if mapped || poor { 0 } else { 2 };
-    let pile = s.pile() - clean.saturating_sub((clean / 3 + 1).max(3)).max(clean.min(last));
+    // With a dry marker, and no scroll of charging to fill it, it writes on none of them.
+    let writes = if s.dried().is_some() && s.charger().is_none() {
+        0
+    } else {
+        clean.saturating_sub((clean / 3 + 1).max(3))
+    };
+    let pile = s.pile() - writes.max(clean.min(last));
     let elsewhere = s.found.laid != Some(s.hero.place);
     let due = s.shifter().is_some() && pile >= LEAST && s.fills() < 2 && (s.found.scribed < VAIN || elsewhere);
     if g.copy || !s.brews() || s.may_be_swamp() {
@@ -316,12 +322,21 @@ async fn change(g: &mut Game, is: fn(&Item) -> bool, mut n: u32, to: Kind) -> Re
     };
     // What else lies there would change too.
     if !free(at) {
-        let Some((dir, _)) = at.around().find(|(_, q)| free(*q)) else {
+        const FAR: u32 = 30;
+        let near = s.level().and_then(|l| {
+            let reach = Reach::new(l, at, &s.way(&[]));
+            let floor = l.squares(Terrain::Floor).filter(|q| free(*q));
+            floor.filter_map(|q| Some((reach.cost(q)?, q))).min()
+        });
+        let Some((_, floor)) = near.filter(|(cost, _)| *cost < FAR) else {
             tracing::info!(?at, "no floor for a pile");
             return Ok(false);
         };
         let turn = s.hero.turn;
-        return g.keys(dir.key()).await.map(|()| g.state.hero.turn > turn);
+        return match walk(g, floor, "floor for a pile").await {
+            Err(Halt::Stopped(_)) => Ok(g.state.hero.turn > turn),
+            went => went.map(|()| g.state.hero.turn > turn),
+        };
     }
     let here = Some(g.state.hero.place);
     if g.state.found.laid != here {

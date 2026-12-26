@@ -162,7 +162,17 @@ impl State {
         let who = self.foe();
         let fell = self.legs.holder(BELL).is_some_and(|h| h.dead);
         if fell || who == role.nemesis && self.killed(who).is_some() {
-            return Some(Aim::Bell);
+            // A Priest whom a scroll took two levels up from it stood there with all his HP for a minute.
+            return Some(match self.bell_spot().map(|s| s.place.level) {
+                // Not into a part of the Rogue's last level that has no way out.
+                Some(to) if to > place.level && self.digs_here() && self.hero.role != Role::Rogue => Aim::Dig,
+                Some(to) if to > place.level => self.descent(),
+                Some(to) if to < place.level => {
+                    let up = self.soonest(level.ups()).or_else(|| may("up"));
+                    up.map_or(Aim::Look(true), Aim::Up)
+                }
+                _ => Aim::Bell,
+            });
         }
         if self.fled_to().is_some_and(|to| to < place.level) {
             let up = self.soonest(level.ups()).or_else(|| may("up"));
@@ -292,11 +302,17 @@ impl State {
             Some(Aim::Nemesis(None)) => 2500 + known.min(1500) / 3,
             Some(Aim::Nemesis(Some(to))) => 3000 - 6 * off("boss", to),
             Some(Aim::Bell) if self.sunk() => -LEVEL,
-            Some(Aim::Bell) => 4500 - 6 * self.bell_at().map_or(200 * apart, |to| off("bell", to)),
+            Some(Aim::Bell) => 4500 - 6 * self.bell_at().map_or(0, |to| off("bell", to)),
             Some(Aim::Look(true)) => known.min(1500) / 3,
             Some(Aim::Up(to)) => 2000 - 10 * off("up", to),
             Some(Aim::Portal(to)) => 3000 - 10 * to.map_or(100, |to| off("portal", to)),
             None => 0,
+        };
+        // On its way to the level where he fell each one counts for less than the fight before did.
+        let stage = if apart > 0 {
+            3500 - 1200 * apart + stage / 3
+        } else {
+            stage
         };
         stage + LEVEL * if leaves { 19 - level } else { level }
     }
@@ -427,6 +443,7 @@ impl State {
         };
         let on_foot = route(level, self.hero.at, to, &self.way(&[]));
         self.chooses()
+            && self.bares()
             && on_foot.is_none_or(|p| p.len() as u32 > LONG)
             && route(level, self.hero.at, to, &rock).is_some()
     }
@@ -441,7 +458,10 @@ impl State {
             0 | 1 => KEPT,
             _ => u32::from(!self.duels() || his),
         } + u32::from(self.hero.role == Role::Rogue);
-        self.homeward() || self.pack.charges(Kind::WAN_POLYMORPH) > kept
+        // The Healer's portal lies on an island, and only one that flies comes back to it (`Hea-strt.lua`).
+        let last = u32::from(self.hero.role == Role::Healer && self.hero.place.level > 1);
+        let kept = if self.homeward() { last } else { kept };
+        self.homeward() && last == 0 || self.pack.charges(Kind::WAN_POLYMORPH) > kept
     }
 
     /// Whether no zap changes its nemesis: a dragon of all colours resists magic, and some carry an artifact that does it for them (`artilist.h`),
