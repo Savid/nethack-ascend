@@ -5,11 +5,14 @@
 
 Copies are allowed, but not for fishing for wishes: the hero has to live off what the dungeon holds. The way to win leads down past Medusa to the Castle, on through hell below it, and all the way back up.
 
+**The first hero has ascended, but not in a whole game.** Several versions played a dwarf Valkyrie on from save to save, over many hours. No version has
+won a game from its first turn to its last yet.
+
 <picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
-<img src="charts/no-wishscum-light.svg" width="100%" alt="25 of 30 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 25 of 30.">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="29 of 34 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 25 of 27, so far.">
 </picture>
 
 ## The versions
@@ -41,40 +44,42 @@ Copies are allowed, but not for fishing for wishes: the hero has to live off wha
 | 23 | [2f064f4](https://github.com/Savid/nethack-ascend/commit/2f064f4) | Blank and old scrolls become scrolls of charging right after the Castle, and copies read a scroll of genocide before the hero does. | Nine of 16 never came to the Valley. |
 | 24 | [d46bf20](https://github.com/Savid/nethack-ascend/commit/d46bf20) | A line that stands 20 floors down without an instrument goes back at once. Heroes pay Asmodeus what he asks. | It had only ten games, as the next version came soon. |
 | 25 | [a7f222d](https://github.com/Savid/nethack-ascend/commit/a7f222d) | Heroes keep a save on each plane they come to, and five standstills in the Quest are gone. | It had only nine games, as the next version came soon. |
-| 26 | [41da165](https://github.com/Savid/nethack-ascend/commit/41da165) | A hero in the Valley leaps straight to the levels that may have Vlad's Tower. | Of 18 heroes in the Valley 9 got the Candelabrum in time. |
+| 26 | [41da165](https://github.com/Savid/nethack-ascend/commit/41da165) | A hero in the Valley leaps straight to the levels that may have Vlad's Tower. | Of 20 heroes in the Valley 10 got the Candelabrum in time. |
 | 27 | [bfbf6ca](https://github.com/Savid/nethack-ascend/commit/bfbf6ca) | Vlad's Tower and the Wizard cost fewer charges, and heroes cross the Plane of Water by leaps from bubble to bubble. | playing now |
+| 28 | [5aaccba](https://github.com/Savid/nethack-ascend/commit/5aaccba) | A hero with the Castle's wand fights soldiers there in a lich's body, and keeps each wish it was granted. | playing now |
 
 ## How far they got
 
 How many heroes got to each place, from the first to the last.
 
-|  | Heroes | hero level 10 | hero level 14 | 20 floors down | past Medusa | at the Castle | wand of wishing | the Bell | the Valley | the Candelabrum | won |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | 23 | 17 | 7 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| 2 | 11 | 7 | 4 | 2 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
-| 3 | 22 | 16 | 10 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
-| 4 | 17 | 15 | 7 | 9 | 5 | 5 | 3 | 0 | 0 | 0 | 0 |
-| 5 | 7 | 7 | 3 | 3 | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
-| 6 | 7 | 5 | 3 | 4 | 3 | 2 | 1 | 0 | 1 | 0 | 0 |
-| 7 | 22 | 22 | 10 | 19 | 6 | 6 | 1 | 1 | 1 | 0 | 0 |
-| 8 | 25 | 22 | 17 | 21 | 13 | 12 | 4 | 3 | 1 | 0 | 0 |
-| 9 | 11 | 11 | 3 | 11 | 8 | 8 | 1 | 0 | 1 | 0 | 0 |
-| 10 | 26 | 25 | 16 | 23 | 17 | 17 | 7 | 2 | 6 | 0 | 0 |
-| 11 | 27 | 25 | 14 | 24 | 24 | 24 | 13 | 3 | 9 | 1 | 0 |
-| 12 | 18 | 17 | 11 | 17 | 14 | 14 | 8 | 2 | 3 | 0 | 0 |
-| 13 | 25 | 25 | 16 | 25 | 22 | 22 | 15 | 9 | 7 | 2 | 0 |
-| 15 | 36 | 36 | 29 | 33 | 27 | 26 | 23 | 19 | 13 | 3 | 0 |
-| 16 | 17 | 17 | 13 | 16 | 11 | 11 | 8 | 5 | 4 | 0 | 0 |
-| 17 | 13 | 12 | 10 | 12 | 10 | 10 | 8 | 7 | 6 | 4 | 0 |
-| 18 | 32 | 32 | 21 | 28 | 21 | 21 | 18 | 13 | 10 | 3 | 0 |
-| 19 | 17 | 17 | 14 | 16 | 14 | 14 | 12 | 9 | 9 | 2 | 0 |
-| 20 | 6 | 6 | 6 | 6 | 5 | 5 | 4 | 4 | 4 | 0 | 0 |
-| 21 | 30 | 29 | 24 | 30 | 25 | 25 | 22 | 17 | 14 | 3 | 0 |
-| 22 | 30 | 30 | 20 | 27 | 20 | 20 | 19 | 18 | 15 | 2 | 0 |
-| 23 | 16 | 16 | 12 | 15 | 14 | 13 | 12 | 10 | 7 | 2 | 0 |
-| 24 | 10 | 10 | 10 | 10 | 10 | 10 | 9 | 9 | 8 | 3 | 0 |
-| 25 | 9 | 9 | 7 | 9 | 9 | 9 | 7 | 7 | 7 | 2 | 0 |
-| 26 | 30 | 30 | 27 | 30 | 26 | 25 | 23 | 21 | 18 | 9 | 0 |
+|  | Heroes | hero level 10 | hero level 14 | 20 floors down | past Medusa | at the Castle | wand of wishing | the Bell | the Valley | the Candelabrum | the Book | the Amulet | won |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 23 | 17 | 7 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 2 | 11 | 7 | 4 | 2 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 3 | 22 | 16 | 10 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 4 | 17 | 15 | 7 | 9 | 5 | 5 | 3 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 5 | 7 | 7 | 3 | 3 | 1 | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 6 | 7 | 5 | 3 | 4 | 3 | 2 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| 7 | 22 | 22 | 10 | 19 | 6 | 6 | 1 | 1 | 1 | 0 | 0 | 0 | 0 |
+| 8 | 25 | 22 | 17 | 21 | 13 | 12 | 4 | 3 | 1 | 0 | 0 | 0 | 0 |
+| 9 | 11 | 11 | 3 | 11 | 8 | 8 | 1 | 0 | 1 | 0 | 0 | 0 | 0 |
+| 10 | 26 | 25 | 16 | 23 | 17 | 17 | 7 | 2 | 6 | 0 | 0 | 0 | 0 |
+| 11 | 27 | 25 | 14 | 24 | 24 | 24 | 13 | 3 | 9 | 1 | 0 | 0 | 0 |
+| 12 | 18 | 17 | 11 | 17 | 14 | 14 | 8 | 2 | 3 | 0 | 0 | 0 | 0 |
+| 13 | 25 | 25 | 16 | 25 | 22 | 22 | 15 | 9 | 7 | 2 | 0 | 0 | 0 |
+| 15 | 36 | 36 | 29 | 33 | 27 | 26 | 23 | 19 | 13 | 3 | 0 | 0 | 0 |
+| 16 | 17 | 17 | 13 | 16 | 11 | 11 | 8 | 5 | 4 | 0 | 0 | 0 | 0 |
+| 17 | 13 | 12 | 10 | 12 | 10 | 10 | 8 | 7 | 6 | 4 | 0 | 0 | 0 |
+| 18 | 32 | 32 | 21 | 28 | 21 | 21 | 18 | 13 | 10 | 3 | 0 | 0 | 0 |
+| 19 | 17 | 17 | 14 | 16 | 14 | 14 | 12 | 9 | 9 | 2 | 1 | 0 | 0 |
+| 20 | 6 | 6 | 6 | 6 | 5 | 5 | 4 | 4 | 4 | 0 | 0 | 0 | 0 |
+| 21 | 30 | 29 | 24 | 30 | 25 | 25 | 22 | 17 | 14 | 3 | 0 | 0 | 0 |
+| 22 | 30 | 30 | 20 | 27 | 20 | 20 | 19 | 18 | 15 | 2 | 0 | 0 | 0 |
+| 23 | 16 | 16 | 12 | 15 | 14 | 13 | 12 | 10 | 7 | 2 | 0 | 0 | 0 |
+| 24 | 10 | 10 | 10 | 10 | 10 | 10 | 9 | 9 | 8 | 3 | 0 | 0 | 0 |
+| 25 | 9 | 9 | 7 | 9 | 9 | 9 | 7 | 7 | 7 | 2 | 0 | 0 | 0 |
+| 26 | 34 | 34 | 31 | 34 | 30 | 29 | 27 | 23 | 20 | 10 | 1 | 0 | 0 |
+| 27 | 27 | 26 | 23 | 26 | 25 | 25 | 24 | 20 | 18 | 12 | 6 | 0 | 0 |
 
 ## Practice on the later parts
 
@@ -100,5 +105,8 @@ less counted as getting further, so some of their games ended sooner. The next v
 armor: the middle armor class at the furthest point went from 7 to 0, and lower is better. Hunger still ended lives in most games.
 
 In practice, from starts set up by hand, a Samurai, a Valkyrie or a Barbarian brought the Bell back in 9 of 14 tries with [5b1402b](https://github.com/Savid/nethack-ascend/commit/5b1402b), and the ten other classes in 17 of 30, with a wand of polymorph in the pack. One Valkyrie who has a horn got from the ritual to the Amulet in 4 of 8 tries with [699a4b5](https://github.com/Savid/nethack-ascend/commit/699a4b5).
+
+The Valkyrie who ascended began a random game with [5489cba](https://github.com/Savid/nethack-ascend/commit/5489cba). We looked through her saves and records, and found nothing set up by hand. That version
+brought her to the Book of the Dead. Later ones went on from her saves, again and again where she died, and on 26 December 2026 she offered the Amulet, on turn 19,936.
 
 Tried and dropped: asking for more health and better armor before each depth. Heroes only fell behind, as they grow by what they meet.

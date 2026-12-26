@@ -66,8 +66,8 @@ With a game of your own it plays a copy: when the hero dies, your game still sta
 ## No wishscum
 
 `./ascend --rules no-wishscum` plays with copies and saves, but no copy may try for a wish or pick the best of many new levels. The hero has
-to live off what the dungeon holds. No hero has won that way yet. Most get to the Castle and take its wand of wishing, and some come back with
-the Candelabrum. Give it time with `--minutes 30`.
+to live off what the dungeon holds. **No hero has won a whole game that way in one go yet.** Most get to the Castle and take its wand of
+wishing, and some come back with the Candelabrum. Give it time with `--minutes 30`, for which it takes up to 2 GB of memory.
 
 ## When a game gets stuck
 
