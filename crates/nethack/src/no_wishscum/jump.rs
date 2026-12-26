@@ -78,6 +78,13 @@ impl State {
             && (self.obeyed().is_some() || self.pair().is_some() || alone() || self.unwritten().is_some())
     }
 
+    /// Whether it holds what takes it to some other level, with no say in which. The scroll that confuses does so to a hero in a monster's body alone
+    /// (`read.c` `seffect_confuse_monster`).
+    fn strays(&self) -> bool {
+        let alone = self.forgets() && self.pack.holds(Kind::SCR_TELEPORTATION);
+        self.jumper().is_some() || self.hero.form.is_some_and(Form::hands) && self.pair().is_some() || alone
+    }
+
     /// The one scroll that takes a tengu there: a cursed one, or any while it is confused already. That passes before another body has it.
     fn obeyed(&self) -> Option<char> {
         let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 0;
@@ -332,6 +339,62 @@ pub async fn warp(g: &mut Game, to: Square) -> Result<bool, Halt> {
     g.answer("Where do you want to be teleported", format!("@{cursor}."))
         .await?;
     Ok(g.state.hero.at == to)
+}
+
+/// Goes from deep in the Quest back to its first level with the Bell, by a scroll of teleportation that is cursed or read in confusion. No say is
+/// needed: from its last level one reading in ten comes out there (`teleport.c` `random_teleport_level`), and copies find one, the nearer to the
+/// portal the better. They come to no level that the hero has not seen. Says whether it went.
+pub async fn home(g: &mut Game) -> Result<bool, Halt> {
+    /// Turns after which it tries again what no copy did.
+    const AGAIN: i64 = 200;
+    const FIRST: u8 = 1;
+    let s = &g.state;
+    let deep = s.in_branch(Branch::Quest) && s.hero.place.level > FIRST + 1 && s.pack.holds(Kind::BELL_OF_OPENING);
+    let shown = s.view.prompt.is_none() && !s.view.engulfed && !s.hero.is(Conditions::BLIND);
+    let lately = s.legs.quest.stayed.is_some_and(|t| s.hero.turn < t + AGAIN);
+    if !deep || !shown || lately || g.copy || !s.strays() && !tell(g).await? {
+        return Ok(false);
+    }
+    let from = g.state.hero.clone();
+    let mut best = None;
+    for n in 0..SETS {
+        let set = g.copies_from(n * COPIES, COPIES, "the way home", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                for _ in 0..3 {
+                    if c.state.jumper().is_none() && c.state.forgets() {
+                        c.keys(r"Za\e").await?;
+                    }
+                }
+                let one = c.state.jumper().map(|l| vec![l]);
+                for l in one.or(c.state.pair().map(Vec::from)).unwrap_or_default() {
+                    read(c, l, Some(FIRST.into())).await?;
+                }
+                Ok(())
+            })
+        });
+        let judge = |t: &Tried<()>| {
+            let (s, place) = (&t.state, t.state.hero.place);
+            if t.died() || place.branch != Branch::Quest || place.level != FIRST {
+                return Verdict::Never;
+            }
+            let portal = s.portal_here().map_or(40, |at| i64::from(at.dist(s.hero.at)));
+            Verdict::Worth(-portal - i64::from(s.hero.hp_max - s.hero.hp) / 2)
+        };
+        if set.better(&mut best, judge).await || best.is_some() {
+            break;
+        }
+    }
+    let went = best.is_some();
+    match best {
+        Some((_, best)) => {
+            g.replay(best.log).await?;
+        }
+        None => g.state.legs.quest.stayed = Some(from.turn),
+    }
+    tracing::info!(went, from = from.place.level, to = ?g.state.hero.place, turns = g.state.hero.turn - from.turn, said = ?g.state.view.messages, text = %g.state.progress().summary, "back to the Quest's first level");
+    Ok(went)
 }
 
 /// Makes a tengu of a copy with a pack that is light enough for one to read, or to go up a stair with the Amulet. Says whether it is.

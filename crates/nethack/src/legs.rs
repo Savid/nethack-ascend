@@ -564,6 +564,9 @@ pub struct Quest {
     /// When the hero last called him, or its copies did to no use.
     #[serde(default)]
     pub called: Option<i64>,
+    /// When no copy of the hero with the Bell came back to the Quest's first level by a scroll.
+    #[serde(default)]
+    pub stayed: Option<i64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

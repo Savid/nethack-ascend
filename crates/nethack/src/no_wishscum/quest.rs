@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::live::{search, shifted};
-use super::{brawl, delve, flee, loot, past, shape, shots};
+use super::{brawl, delve, flee, jump, loot, past, shape, shots};
 use crate::copies::{Harm, Tried, Verdict, harms_between};
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot, Species};
@@ -663,6 +663,10 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     }
     if aim == Aim::Portal(None) {
         return past::portal(g).await;
+    }
+    if jump::home(g).await? {
+        g.state.found.slow = 0;
+        return Ok(());
     }
     // A xorn has few HP to lose in the open before it is in the rock.
     let near = g.state.pressed(4) || g.state.sees(g.state.foe(), 9);
