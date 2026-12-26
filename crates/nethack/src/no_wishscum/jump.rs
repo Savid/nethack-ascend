@@ -16,7 +16,7 @@ use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::machine::Step;
 use crate::play::{Game, Halt};
-use crate::state::{Artifact, Bless, Form, Item, State};
+use crate::state::{Artifact, Bless, Form, Item, Prop, State};
 use crate::text::{Conditions, Load};
 
 /// What a confused hero reads when it lands somewhere else than it asked for, before it goes.
@@ -78,6 +78,7 @@ impl State {
     pub fn leaps(&self, depth: i16) -> bool {
         let near = self.in_branch(Branch::Gehennom) || self.in_branch(Branch::Doom);
         let bound = near && !self.pack.relics().amulet && depth != self.depth();
+        let steers = self.has(Prop::TeleportControl);
         let hands = self.hero.form.is_none_or(Form::hands);
         let shown = hands && self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::BLIND);
         let tengu = self.hero.form == Some(Form::Tengu) || self.chooses() && self.shifter().is_some();
@@ -89,7 +90,7 @@ impl State {
         bound
             && light
             && shown
-            && tengu
+            && (steers || tengu)
             && (self.obeyed().is_some() || self.pair().is_some() || alone() || self.unwritten().is_some())
     }
 
@@ -385,6 +386,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
             c.copy = true;
             shifted(c, i).await?;
             let ready = match orb {
+                _ if c.state.has(Prop::TeleportControl) => true,
                 true => shape::turn(c, Form::Tengu).await? || c.state.hero.form == Some(Form::Tengu),
                 false => light(c, false).await?,
             };
