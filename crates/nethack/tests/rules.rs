@@ -20,7 +20,7 @@ use nethack::race::Race;
 use nethack::race::watch::Course;
 use nethack::rules::*;
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
-use nethack::state::{Alignment, Artifact, Bless, Item, Prop, Relics, State, Tries, Worn};
+use nethack::state::{Alignment, Artifact, Bless, Form, Item, Prop, Relics, State, Tries, Worn};
 use nethack::text::{Conditions, Hunger};
 use proptest::prelude::*;
 
@@ -648,6 +648,12 @@ fn a_hero_steps_aside_to_write_where_nothing_lies() {
     // Where something lies all around, that is no reason not to try.
     s.view.items = at.around().map(|(_, q)| lies(q)).collect();
     assert_eq!(s.scrawl(3), Some(west));
+    // Wings bring her down to it, and a ring of levitation does not, whatever her body is.
+    s.hero.form = Some(Form::Jabberwock);
+    for (aloft, writes) in [(Conditions::FLYING, true), (Conditions::LEVITATING, false)] {
+        s.hero.conditions = aloft;
+        assert_eq!(s.scrawl(3).is_some(), writes);
+    }
 }
 
 /// The street of Minetown was a shop to a fifth of the heroes, and a whole level round a keeper who had come out after one: they took
