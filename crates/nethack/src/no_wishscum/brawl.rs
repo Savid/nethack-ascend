@@ -22,6 +22,10 @@ const COPIES: usize = 64;
 /// The turns a copy fights for.
 const TURNS: i64 = 8;
 const LONGEST: Duration = Duration::from_secs(3);
+/// What it costs one to break a fight off beside its foe.
+const IDLE: i64 = 250;
+/// What the best of a few copies may lose of a fight's worth before more are asked for: 1000 is all of its HP, and 80 a kill.
+const LITTLE: i64 = 60;
 /// What it counts to be gone from a fight that is being lost, through the floor.
 const AWAY: i64 = 400;
 
@@ -59,7 +63,7 @@ impl State {
             -1 => -back,
             _ => 0,
         };
-        hp + kept - bitten - welded - if brief { 250 } else { 0 } - if fled { 300 } else { 0 }
+        hp + kept - bitten - welded - if brief { IDLE } else { 0 } - if fled { 300 } else { 0 }
             + down
             + 80 * kills
             + raised
@@ -151,15 +155,6 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     } else {
         COPIES
     };
-    let set = g.copies(count, "a brawl", |i, c| {
-        Box::pin(async move {
-            c.copy = true;
-            match bout(c, i, TURNS).await {
-                Err(Halt::Refused(Refusal::Fishes)) => Ok(c.brink.take()),
-                fought => fought.map(|()| None),
-            }
-        })
-    });
     let judge = |t: &Tried<Option<Step>>| match &t.out {
         Err(Halt::Over(_) | Halt::Lost(_)) => Verdict::Never,
         // It is as it stood before it fell. Nobody follows it down, and nothing is known of where it comes to.
@@ -171,7 +166,29 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         _ if t.state.cleared(&from) => Verdict::Take,
         _ => Verdict::Worth(t.state.fares(&from)),
     };
-    let Some(best) = set.within(LONGEST).best(judge).await else {
+    // Where the best of a few lost next to nothing no more are asked for.
+    // To stand beside a foe and do nothing counts for less than it is worth.
+    let idle = if from.pressed(1) { IDLE } else { 0 };
+    let (few, enough) = (COPIES / 4, from.fares(&from) + idle - LITTLE);
+    let mut best: Option<(i64, Tried<Option<Step>>)> = None;
+    for (n, count) in [(0, few), (few, count - few)] {
+        if count == 0 || best.as_ref().is_some_and(|(worth, _)| *worth >= enough) {
+            break;
+        }
+        let set = g.copies_from(n, count, "a brawl", |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                match bout(c, i, TURNS).await {
+                    Err(Halt::Refused(Refusal::Fishes)) => Ok(c.brink.take()),
+                    fought => fought.map(|()| None),
+                }
+            })
+        });
+        if set.within(LONGEST).better(&mut best, &judge).await {
+            break;
+        }
+    }
+    let Some((_, best)) = best else {
         return Ok(false);
     };
     let worth = best.state.fares(&from);
