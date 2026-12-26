@@ -14,6 +14,7 @@ use nethack::kit::{Goal, Wish};
 use nethack::legs::stock::Buy;
 use nethack::map::Dungeon;
 use nethack::map::route::{Way, route};
+use nethack::no_wishscum::ready::Part;
 use nethack::proto::reply::Thing;
 use nethack::proto::{Request, Row, View};
 use nethack::race::Race;
@@ -1366,4 +1367,22 @@ fn a_hero_without_wishes_may_lay_down_its_pick_axe() {
     };
     assert!(!barred(&NO_WISHSCUM));
     assert!(barred(&ANY));
+}
+
+/// The choice of the save reads the table, and a hero that had made a leap of its paper looked poorer to it than one that had not.
+#[test]
+fn a_leap_counts_for_more_than_the_paper_it_took() {
+    let share = |scrolls: &[(Kind, u32, Bless)]| {
+        let mut s = State::default();
+        s.pack.items = scrolls.iter().map(|(k, n, b)| item(*k, *n, *b)).collect();
+        s.ready_for(Part::Gehennom).share
+    };
+    let (jump, daze) = (Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER);
+    let paper = share(&[(Kind::SCR_BLANK_PAPER, 2, Bless::Uncursed)]);
+    let leap = share(&[(jump, 1, Bless::Cursed)]);
+    assert!(leap > paper, "{leap} {paper}");
+    // A plain one is no more than paper without what confuses, and two are enough.
+    assert_eq!(share(&[(jump, 2, Bless::Uncursed)]), paper);
+    assert!(share(&[(jump, 1, Bless::Uncursed), (daze, 1, Bless::Uncursed)]) > paper);
+    assert_eq!(share(&[(jump, 2, Bless::Cursed)]), share(&[(jump, 5, Bless::Cursed)]));
 }
