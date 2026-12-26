@@ -100,6 +100,9 @@ pub fn parent(pid: i32) -> Option<i32> {
     Some(of.ok()?.pbi_ppid as i32)
 }
 
+/// macOS takes back what this process has freed by itself.
+pub fn gives_back() {}
+
 pub fn lives(pid: i32) -> bool {
     // SAFETY: it takes plain values, and no signal is sent.
     unsafe { libc::kill(pid, 0) == 0 || Error::last_os_error().raw_os_error() == Some(libc::EPERM) }

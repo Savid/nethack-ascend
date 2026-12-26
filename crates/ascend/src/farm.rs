@@ -17,6 +17,7 @@ use crate::attach::{Attached, Theirs};
 use crate::note::Note;
 use crate::queue::{Queue, Rank};
 use crate::session::{Answer, Session};
+use crate::system;
 use crate::watch::{Teller, Who};
 
 /// A place's game; none once another place has taken it.
@@ -510,7 +511,13 @@ impl Vms for Farm {
 
     async fn snapshot(&self, vm: &str) -> Result<Id, VmError> {
         let slot = self.slot(vm)?;
-        let game = self.work(move |farm| farm.copy(&slot)).await?;
+        let copy = move |farm: &Farm| {
+            // Between the moments that stay the sets of copies come and go, and what they had is not let go of by itself: a game of two hours
+            // held a gigabyte so.
+            system::gives_back();
+            farm.copy(&slot)
+        };
+        let game = self.work(copy).await?;
         let id = self.id("snapshot");
         held(&self.0.snapshots).insert(id.clone(), Arc::new(Mutex::new(Some(game))));
         Ok(id)
