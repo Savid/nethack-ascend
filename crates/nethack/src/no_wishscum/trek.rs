@@ -12,6 +12,7 @@ use crate::geom::{Branch, Dir, Place, Square};
 use crate::guard::Refusal;
 use crate::legs::stock::{ashore, dig};
 use crate::look;
+use crate::machine::Step;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain, Trap, TrapKind};
 use crate::moves::{SLIM, beside, climb, mend};
@@ -162,6 +163,10 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
             Ok(_) if unmoved && left.is_none_or(|n| n >= UNSEEN) || dry > 3 => {
                 Err(Stop::NoWay("a way on".to_owned()).into())
             }
+            // On a rim of floor with lava all about it every dig comes to nothing: a Caveman on one stood by its stairs, whole and alone.
+            Err(Halt::Stopped(Stop::Stuck(_))) if unmoved && stood > 1 && barred && !g.state.pressed(3) => {
+                Err(Stop::NoWay("a way on".to_owned()).into())
+            }
             went => went,
         };
         match went {
@@ -209,6 +214,43 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         }
     }
     Ok(())
+}
+
+/// Leaves the level where Juiblex has made it ill before it is cured: that takes two charges, one for a body that ends it and one for the next,
+/// and he made heroes ill three times over that stayed. Copies tell whether it has the turns for its dig. Says whether it left.
+pub async fn outrun(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    let s = &g.state;
+    let ill = s.hero.is(Conditions::SICK) && !s.hero.is(Conditions::SLIMED) && s.view.prompt.is_none();
+    if g.copy || !ill || !s.may_be_swamp() || !digs(s) {
+        return Ok(false);
+    }
+    let set = g.copies(COPIES, "a way out, ill", |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            while c.state.view.engulfed {
+                strike(c, Dir::ALL[i % Dir::ALL.len()], 2).await?;
+            }
+            let mut t = Trail::of(c, i);
+            match leave(c, &mut t, Aim::Down).await {
+                Err(Halt::Refused(Refusal::Fishes)) => Ok(c.brink.take()),
+                went => went.map(|()| None),
+            }
+        })
+    });
+    let judge = |t: &Tried<Option<Step>>| match t.out {
+        Ok(_) if !t.died() => Verdict::Worth(i64::from(t.state.hero.hp)),
+        _ => Verdict::Never,
+    };
+    let best = set.best(judge).await;
+    tracing::info!(left = best.is_some(), text = %g.state.progress().summary, "a way out, ill");
+    let Some(best) = best else { return Ok(false) };
+    let place = g.state.hero.place;
+    let mut log = best.log;
+    log.extend(best.out.ok().flatten());
+    g.replay(log).await?;
+    Ok(g.state.hero.place != place)
 }
 
 impl State {
@@ -658,7 +700,11 @@ async fn rest(g: &mut Game, barred: bool) -> Result<(), Halt> {
     if !g.state.view.menu().is_empty() {
         g.keys(r"\e").await?;
     }
-    if climb(g).await? || shape::shift(g).await? || g.state.hero.hunger >= Hunger::Weak && loot::feed(g).await? {
+    if climb(g).await?
+        || outrun(g).await?
+        || shape::shift(g).await?
+        || g.state.hero.hunger >= Hunger::Weak && loot::feed(g).await?
+    {
         return Ok(());
     }
     if g.state.in_gehennom() && !g.state.pressed(2) && !g.state.may_be_swamp() && g.state.spares_ink() {
