@@ -156,6 +156,9 @@ const MINES: u8 = 8;
 /// The lowest level it goes back up to the Mines from.
 const FAR: u8 = 8;
 
+/// The experience level that most come out of the Mines with.
+pub const GROWN: u8 = 8;
+
 /// The experience level the Mines ask of it.
 const MINER: u8 = 5;
 
@@ -249,6 +252,11 @@ impl State {
         self.pack.find(empty).filter(|_| !self.hero.polymorphed)?.letter
     }
 
+    /// Whether those who live in the Mines are its friends.
+    pub fn at_home(&self) -> bool {
+        matches!(self.hero.race, Race::Dwarf | Race::Gnome)
+    }
+
     /// Whether the Mines hold nothing more for it.
     fn mined(&self) -> bool {
         // Its dwarves carry the best armor there is on the first levels, beside the picks, and more lies at their end. Nothing is hidden on
@@ -256,7 +264,7 @@ impl State {
         let clad = self.hero.ac <= 4 || self.martial();
         // It goes to their end, but where their dwarves are its friends, and carry all that off in peace, only when nothing else leads
         // down.
-        let friends = matches!(self.hero.race, Race::Dwarf | Race::Gnome);
+        let friends = self.at_home() && self.hero.xl >= GROWN;
         let last = if friends && !self.held_up() { MINED } else { MINES };
         let far = |(p, been): (&Place, &Been)| {
             let shut = been.dry >= 2 * DRY && self.dungeon.level(*p).is_some_and(|l| l.way(false).is_none());

@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use super::live::GROWN;
 use super::{castle, flee, loot, shape, shots};
 use crate::copies::{Tried, Verdict};
 use crate::data::Species;
@@ -470,7 +471,15 @@ impl State {
     /// and none of Luck (`mon.c` `setmangry`): a gnomish Healer who let them be had the Castle's wand in 7 of 42 games, and in 14 since.
     pub fn robs(&self, m: &Monster) -> bool {
         let watched = self.view.monsters.iter().any(|w| w.name.contains("watch"));
-        self.ruleset.finds_gear && m.is(&[Species::DWARF]) && m.mood == Mood::Peaceful && !watched && !self.bores()
+        let picks = m.is(&[Species::DWARF]) && !self.bores();
+        self.ruleset.finds_gear && m.mood == Mood::Peaceful && !watched && (picks || self.grows_on(m))
+    }
+
+    /// Whether it grows by such a one: the Mines teach a hero whose friends live there nothing else, and gnomish Healers who went down past
+    /// them at the sixth level lost 128 lives in 5 games before the eighth, where human ones lost 8.
+    fn grows_on(&self, m: &Monster) -> bool {
+        let native = m.species.is_some_and(|s| s.is("M2_GNOME") || s.is("M2_DWARF"));
+        native && self.at_home() && self.in_branch(Branch::Mines) && self.hero.xl < GROWN
     }
 
     /// The nearest such one.
@@ -480,11 +489,17 @@ impl State {
     }
 }
 
-/// One copy's try: goes to the dwarf, strikes him, fights whom that angers, and takes what he had. Says whether that digs.
-async fn waylay(c: &mut Game, index: usize) -> Result<bool, Halt> {
+/// One copy's try: goes to the nearest, strikes him, fights whom that angers, and takes what he had. Says whether that digs, or for a hero
+/// that `grows` by it whether he is dead.
+async fn waylay(c: &mut Game, index: usize, grows: bool) -> Result<bool, Halt> {
+    let had = c.state.kills.len();
+    let done = |s: &State| {
+        let beaten = s.kills.len() > had && !s.pressed(2) && s.fallen().is_none();
+        if grows { beaten } else { s.digs() }
+    };
     for n in 0..60 {
         let s = &c.state;
-        if s.digs() {
+        if done(s) {
             return Ok(true);
         }
         if s.hero.below(30) {
@@ -522,7 +537,7 @@ async fn waylay(c: &mut Game, index: usize) -> Result<bool, Halt> {
             None => c.play(Request::search(1)).await?,
         }
     }
-    Ok(c.state.digs())
+    Ok(done(&c.state))
 }
 
 /// Takes what a peaceful dwarf digs with, where copies came out of that well. Says whether it did.
@@ -530,6 +545,7 @@ pub async fn rob(g: &mut Game) -> Result<bool, Halt> {
     const AGAIN: i64 = 40;
     let s = &g.state;
     let calm = !s.pressed(4) && !s.view.engulfed && s.view.prompt.is_none() && !s.hero.below(70) && !s.hero.polymorphed;
+    let (grows, bored) = (s.at_home() && s.hero.xl < GROWN, s.bores());
     let due = s.victim().is_some() && s.hero.turn > s.found.robbed + AGAIN;
     if g.copy || !calm || !due {
         return Ok(false);
@@ -540,17 +556,22 @@ pub async fn rob(g: &mut Game) -> Result<bool, Halt> {
         Box::pin(async move {
             c.copy = true;
             super::live::shifted(c, i).await?;
-            waylay(c, i).await
+            waylay(c, i, grows).await
         })
     });
     let judge = |t: &Tried<bool>| match t.out {
-        Ok(true) if !t.died() && !t.state.hero.below(40) => Verdict::Worth(t.state.fares(&from)),
+        Ok(true) if !t.died() && !t.state.hero.below(40) => {
+            let gains = t.state.bores() && !bored;
+            Verdict::Worth(t.state.fares(&from) + 300 * i64::from(gains))
+        }
         _ => Verdict::Never,
     };
     let best = set.within(LONGEST).best(judge).await;
-    tracing::info!(digs = best.is_some(), text = %from.progress().summary, "a peaceful dwarf");
+    tracing::info!(done = best.is_some(), text = %from.progress().summary, "a peaceful dwarf");
     let Some(best) = best else { return Ok(false) };
     g.replay(best.log).await?;
+    // Who lost nothing by it looks for the next at once.
+    g.state.found.robbed = 0;
     Ok(true)
 }
 
