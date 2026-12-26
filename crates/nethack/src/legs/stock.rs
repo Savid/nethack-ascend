@@ -62,7 +62,7 @@ impl State {
 }
 
 /// What digs through a floor: a tool, and what it is used with.
-fn digger(s: &State) -> Option<String> {
+pub fn digger(s: &State) -> Option<String> {
     let pick = s.pack.find(|i| s.digs_with(i)).and_then(|i| i.letter);
     let wand = s
         .pack
