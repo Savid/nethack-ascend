@@ -8,7 +8,7 @@ use super::live::shifted;
 use super::{brawl, flee, ink, jump, loot, shape, tower};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
-use crate::geom::{Place, Square};
+use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::legs::stock::{ashore, dig};
 use crate::look;
@@ -119,7 +119,9 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
                 continue;
             }
         }
-        if blind && (hop(g, aim).await? || aim == Aim::Down && wrest(g).await?) {
+        // The floor of what may be the last level is worth no zaps before it was looked at: a Wizard was found there at his.
+        let last = place.branch == Branch::Gehennom && place.level >= 19 && dry == 0;
+        if blind && (hop(g, aim).await? || aim == Aim::Down && !last && wrest(g).await?) {
             continue;
         }
         if blind {
