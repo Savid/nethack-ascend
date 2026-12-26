@@ -255,7 +255,7 @@ fn spotted(s: &State, t: &Trail) -> Option<Square> {
 /// needs no xorn's body any more, so one charge turns him to stone, and the last one is its wings.
 pub fn lurks(s: &State) -> bool {
     let xorn = s.ruleset.finds_gear && s.depth() == EARTH && s.hero.form == Some(Form::Xorn);
-    xorn && s.chooses() && s.shifter().is_some() && haunted(s) && leaves(s)
+    xorn && s.chooses() && s.shifts() && haunted(s) && leaves(s)
 }
 
 /// Whether it stands beside the portal of its plane, as far as it or a copy of it saw that.
@@ -995,7 +995,7 @@ async fn astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
 /// Takes a new body for the Astral Plane, for a hero that finds its gear and has one left. Says whether it did.
 async fn change_again(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
-    let may = s.ruleset.finds_gear && s.chooses() && s.shifter().is_some();
+    let may = s.ruleset.finds_gear && s.chooses() && s.shifts();
     if !may || s.hero.is(Conditions::STUNNED) || s.view.engulfed || s.view.prompt.is_some() {
         return Ok(false);
     }

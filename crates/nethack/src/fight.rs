@@ -269,7 +269,7 @@ pub async fn duel(g: &mut Game, foe: Species, lair: Option<Square>, keep: u32) -
         if hunts && shape::devour(g, foe, Kind::SPE_BOOK_OF_THE_DEAD).await? {
             return Ok(true);
         }
-        let last = hunts && g.state.hero.form.is_some() && g.state.pack.charges(Kind::WAN_POLYMORPH) == 1;
+        let last = hunts && g.state.hero.form.is_some() && g.state.shapes() == 1;
         let turn = g.state.hero.turn;
         let gain = move |t: &Tried<bool>| match () {
             _ if t.state.kills_of(foe) > dead => KILL,

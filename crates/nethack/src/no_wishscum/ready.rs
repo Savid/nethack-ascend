@@ -118,7 +118,7 @@ impl State {
     /// The bodies it may yet take: a scroll of charging fills the wand to 4 at the least.
     fn bodies(&self) -> u32 {
         let wand = self.pack.holds(Kind::WAN_POLYMORPH);
-        self.pack.charges(Kind::WAN_POLYMORPH) + if wand { 4 * self.fills() } else { 0 }
+        self.shapes() + if wand { 4 * self.fills() } else { 0 }
     }
 
     /// Whether it can go for long where there is little to eat: it has a meal, or ate not long ago.

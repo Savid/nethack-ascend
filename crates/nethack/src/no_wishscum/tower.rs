@@ -30,7 +30,7 @@ impl State {
     /// heroes with the Book four lacked candles, and nobody went back.
     pub fn climbs_back(&self) -> bool {
         let relics = self.pack.relics();
-        let wakes = || self.charges() || self.shifter().is_some() || self.hero.form == Some(Form::Flayer);
+        let wakes = || self.charges() || self.shifts() || self.hero.form == Some(Form::Flayer);
         self.in_branch(Branch::Gehennom)
             && relics.candelabrum
             && !relics.amulet
@@ -135,7 +135,7 @@ pub async fn candles(g: &mut Game) -> Result<(), Halt> {
             return Err(Stop::Lacks(Kind::WAX_CANDLE.to_string()).into());
         };
         // Through the walls to all of them, where the hidden doors of the niches held others up. In its own body it goes there whole.
-        let spare = g.state.pack.charges(Kind::WAN_POLYMORPH) > 2;
+        let spare = g.state.shapes() > 2;
         if !(g.state.chooses() && spare && shape::turn(g, Form::Xorn).await?)
             && g.state.hero.form.is_none()
             && !g.state.pressed(4)

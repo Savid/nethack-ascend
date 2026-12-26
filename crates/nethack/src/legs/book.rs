@@ -197,7 +197,7 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
         }
         // Lava and walls lie about his tower, and rock is the way round them.
         // Two are for him.
-        let spare = g.state.pack.charges(Kind::WAN_POLYMORPH) > 2 || g.state.charges();
+        let spare = g.state.shapes() > 2 || g.state.charges();
         if spare && g.state.chooses() {
             shape::turn(g, Form::Xorn).await?;
         }
@@ -211,11 +211,11 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
             return Err(Stop::Alone.into());
         }
         mend(g, 80).await?;
-        if g.state.shifter().is_none() {
+        if !g.state.shifts() {
             shape::wrest(g, Form::Flayer).await?;
         }
         // Without the body nothing told whether he is here, and the level passed for another's.
-        if g.state.shifter().is_none() && g.state.hero.form != Some(Form::Flayer) {
+        if !g.state.shifts() && g.state.hero.form != Some(Form::Flayer) {
             return Err(Stop::Stuck("the blast that wakes the Wizard".to_owned()).into());
         }
         if shape::rouse(g, WIZARD).await? {
@@ -228,7 +228,7 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
     // Heroes who came to neither square left his level for the next, and looked for a way down till the end.
     if stood < 2 {
         // With no other way there it goes as that, and has one charge left for the blast.
-        if g.state.pack.charges(Kind::WAN_POLYMORPH) > 1 && shape::turn(g, Form::Xorn).await? {
+        if g.state.shapes() > 1 && shape::turn(g, Form::Xorn).await? {
             return Err(Stop::Alone.into());
         }
         return Err(Stop::Stuck("the way to where a blast reaches the Wizard".to_owned()).into());

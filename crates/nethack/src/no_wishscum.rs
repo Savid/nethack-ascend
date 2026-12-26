@@ -135,6 +135,9 @@ pub struct Notes {
     /// The level where they made none.
     #[serde(default)]
     pub anvil: Option<Place>,
+    /// The level where no copy made the ring of polymorph.
+    #[serde(default)]
+    pub molded: Option<Place>,
     /// How many tools it could spare when no copy could make an instrument of them.
     #[serde(default)]
     pub tuned: usize,
@@ -423,12 +426,21 @@ pub fn rank(s: &State) -> Vec<i64> {
 
 /// The order of wishes that a trial plays, by the name that the program was started as.
 pub fn plays(order: &str) -> bool {
-    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    let name = NAME.get_or_init(|| {
-        let path = std::env::args().next().unwrap_or_default();
-        path.rsplit('/').next().unwrap_or_default().to_owned()
+    static NAMES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    // It starts itself anew under its own path, so the parent has the name.
+    let names = NAMES.get_or_init(|| {
+        let ids = [std::process::id(), std::os::unix::process::parent_id()];
+        let line = |id| std::fs::read_to_string(format!("/proc/{id}/cmdline")).unwrap_or_default();
+        let name = |id| {
+            let line: String = line(id);
+            let path = line.split('\0').next().unwrap_or_default().to_owned();
+            path.rsplit('/').next().unwrap_or_default().to_owned()
+        };
+        let names = ids.map(name).to_vec();
+        tracing::info!(?names, "the order of wishes");
+        names
     });
-    name == order
+    names.iter().any(|n| n == order)
 }
 
 /// What it asks for if a wish is granted.
@@ -436,6 +448,7 @@ pub fn wish(s: &State) -> Option<Wish> {
     const ARMOR: Wish = Wish::blessed(Kind::GRAY_DRAGON_SCALE_MAIL);
     const CANDLES: Wish = Wish::stack(7, Bless::Blessed, Kind::WAX_CANDLE);
     const CONTROL: Wish = Wish::blessed(Kind::RIN_POLYMORPH_CONTROL);
+    const CHANGER: Wish = Wish::blessed(Kind::RIN_POLYMORPH);
     const SHIFTER: Wish = Wish::blessed(Kind::WAN_POLYMORPH);
     const DIG: Wish = Wish::blessed(Kind::WAN_DIGGING);
     // Asked for three it is granted three half the time, asked for two it is two times in three, and else one.
@@ -448,16 +461,19 @@ pub fn wish(s: &State) -> Option<Wish> {
     // With what to write on it writes those itself, and what shows it each level's stairs.
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
+    let changes = !s.pack.holds(Kind::RIN_POLYMORPH) && (s.chooses() || !s.junk_rings().is_empty());
     let shifters = s.pack.sum(|i| i.kind == Kind::WAN_POLYMORPH);
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
+        // Bodies without end, for the climb and the Planes.
+        _ if plays("changer") && s.invoked() && s.chooses() && changes => CHANGER,
         // The Amulet grants one more. On the way up copies read a map of every level, and the hero keeps the scroll. A body lasts for a few
         // levels.
         // An empty wand is worth more than another one: a scroll puts as many charges into it as that holds, and there are two on the average.
         _ if s.invoked() && (s.worn_wand() || !s.pack.holds(Kind::WAN_POLYMORPH)) => SHIFTER,
         // Three scrolls of charging are a dozen bodies or more, or as many ways across a level. A Valkyrie went up with one charge and three
         // maps, and fire had burned those three levels later.
-        _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) < 5 && !s.charges() => CHARGES,
+        _ if s.invoked() && s.shapes() < 5 && !s.charges() => CHARGES,
         _ if s.invoked() && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) && !s.writes(Kind::SCR_MAGIC_MAPPING) => MAPS,
         _ if s.invoked() => CHARGES,
         // Without them there is no ritual, and they are all the way back up in Vlad's Tower.
@@ -474,6 +490,8 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if !last && s.strands() && s.pressed(1) && s.hero.below(60) && !s.bears_up() => JUMPS,
         // The wand alone is a body at once, for a hero with soldiers about it, and may make the ring that chooses one.
         _ if !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
+        // It is worth more than any wand.
+        _ if plays("changer") && changes => CHANGER,
         _ if (plays("wands") || plays("marker")) && shifters < 2 => SHIFTER,
         _ if plays("ring") && !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
         _ if plays("charges") && s.found.charged && !last => CHARGES,

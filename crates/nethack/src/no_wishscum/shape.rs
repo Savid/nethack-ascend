@@ -38,6 +38,23 @@ impl State {
         self.pack.find(wand).and_then(|i| i.letter)
     }
 
+    /// Whether it comes into another body for no charge: a ring of polymorph changes whoever wears it 1 turn in 100 (`allmain.c`), and with the
+    /// ring of polymorph control he says into what.
+    pub fn morphs(&self) -> bool {
+        self.chooses() && self.pack.ring(Kind::RIN_POLYMORPH)
+    }
+
+    /// Whether it has the means for another body.
+    pub fn shifts(&self) -> bool {
+        self.shifter().is_some() || self.morphs()
+    }
+
+    /// The bodies it may count on: the charges of its wands, and with the ring as many as it needs.
+    pub fn shapes(&self) -> u32 {
+        const MANY: u32 = 8;
+        self.pack.charges(Kind::WAN_POLYMORPH) + if self.morphs() { MANY } else { 0 }
+    }
+
     /// A wand of polymorph that is empty, or that nobody told the charges of. One zap in 121 has one more (`zap.c` `zappable`), and where
     /// only wings lead on that is worth its turns: a Knight with the Bell stood before the stairs' own island for ten minutes. The wand is
     /// dust after it, so that is for Gehennom alone, and for a hero that cannot charge it: of forty in the Valley ten had lost theirs.
@@ -60,7 +77,7 @@ impl State {
         };
         // On the Planes whoever stands beside it stays there, and no other body is left.
         let calm = !self.pressed(1) || self.in_branch(Branch::Planes);
-        (self.shifter().is_none() && calm && !self.charges() && due()).then_some(l)
+        (!self.shifts() && calm && !self.charges() && due()).then_some(l)
     }
 
     /// Whether its armor comes off for a body that would burst it, or it gets nowhere with that on. A Ranger with the Bell took his cloak off
@@ -122,7 +139,7 @@ impl State {
         } else {
             self.chooses() || self.pile() > 1
         };
-        bound && needs && !self.charges() && !self.invoked() && self.pack.charges(Kind::WAN_POLYMORPH) == 1
+        bound && needs && !self.charges() && !self.invoked() && self.shapes() == 1
     }
 
     /// Whether it goes on down through Gehennom whoever stands about it, in a body with HP to spare. For each that one of them killed
@@ -150,7 +167,7 @@ impl State {
     pub fn eats_kin(&self) -> bool {
         let h = &self.hero;
         let kin = || self.foes_in(1).filter_map(|m| m.species).any(|m| h.race.owns(m));
-        let able = self.chooses() && self.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
+        let able = self.chooses() && self.shapes() > KEPT;
         h.form == Some(Form::Flayer) && !self.cannibal() && able && kin()
     }
 
@@ -172,13 +189,13 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // that, which takes little ink.
     if g.state.hero.is(Conditions::SLIMED) && !g.copy {
         let fire = |s: &State| s.pack.find(|i| i.kind == Kind::SCR_FIRE).and_then(|i| i.letter);
-        if fire(&g.state).is_none() && g.state.shifter().is_none() {
+        if fire(&g.state).is_none() && !g.state.shifts() {
             ink::write(g, Kind::SCR_FIRE).await?;
         }
         let sees = !g.state.hero.is(Conditions::BLIND) && !g.state.view.engulfed && g.state.view.prompt.is_none();
         if let Some(l) = fire(&g.state).filter(|_| sees) {
             g.keys(format!(r"r{l}\e")).await?;
-            if !g.state.hero.is(Conditions::SLIMED) || g.state.shifter().is_none() {
+            if !g.state.hero.is(Conditions::SLIMED) || !g.state.shifts() {
                 return Ok(true);
             }
         }
@@ -207,12 +224,12 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // One that leaps out of the maze at once needs its charges where it lands.
     let deep = s.pack.relics().candelabrum
         && !s.in_branch(Branch::Vlad)
-        && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT
+        && s.shapes() > KEPT
         && !(s.leaps(DEEPEST) && !s.pack.relics().book);
     // Vlad falls to one, and the zap may take two. A hero that came to him with none left fell to him again and again. The Wizard takes as
     // many: heroes stood where a blast would have woken him, without a charge for it, till the end.
     let hunts = !s.pack.relics().candelabrum || !s.pack.relics().book && !s.in_branch(Branch::Vlad);
-    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > KEPT || s.charges() || !hunts || s.hero.below(35);
+    let spare = s.shapes() > KEPT || s.charges() || !hunts || s.hero.below(35);
     let need = if s.saves_charges() {
         s.hero.below(25) && s.pressed(2)
     } else {
@@ -232,7 +249,7 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // 45 turns, for ten charges.
     let burns = s.hero.polymorphed && s.hero.form.is_none() && !s.hero.below(30);
     let stays = stays || burns && s.foes_in(2).any(|m| m.is(&[Species::GREEN_SLIME]));
-    let weak = s.hero.polymorphed && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
+    let weak = s.hero.polymorphed && s.shapes() > 1;
     let bare = s.hero.form.is_none() && (need || deep || weak) && !stays || worn;
     // The Castle's soldiers are about it still when it has its wishes. The ways to the Amulet and up with it lead through rock (`past.rs`).
     let burrows = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) || s.pack.relics().amulet;
@@ -499,7 +516,7 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // river of it for six minutes.
     let wakes = form == Form::Flayer && s.pack.relics().candelabrum;
     let kept = s.keeps_last() && !matches!(form, Form::Vampire | Form::Tengu) && !wakes;
-    if bound || !hands || s.shifter().or_else(|| s.strains()).is_none() || !ill && kept {
+    if bound || !hands || !s.shifts() && s.strains().is_none() || !ill && kept {
         return Ok(false);
     }
     let chooses = s.chooses();
@@ -513,6 +530,7 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // took no xorn's body for it, and died there twelve times.
     let bursts = chooses && form == Form::Xorn && s.pressed(1) && !s.invoked();
     let (sets, copies) = match chooses {
+        true if s.molts() => (4, 64),
         true => (1 + usize::from(bursts), most),
         false => (BLIND, 64),
     };
@@ -580,15 +598,15 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
 /// Makes a new human of a hero that starves, by a charge: whoever chooses that comes out of it fed, for 500 turns or more (`polyself.c`
 /// `newman`). With no food left heroes stood weak and in a faint for thousands of turns. Says whether it is fed.
 pub async fn renew(g: &mut Game) -> Result<bool, Halt> {
-    const COPIES: usize = 16;
+    let copies = if g.state.molts() { 128 } else { 16 };
     let s = &g.state;
-    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges() || s.hero.hunger >= Hunger::Fainting;
+    let spare = s.shapes() > 1 || s.charges() || s.hero.hunger >= Hunger::Fainting;
     // After the ritual it is for the rest that a body of its own takes.
     let bound = g.copy || s.hero.polymorphed && !s.invoked() || s.view.prompt.is_some() || s.view.engulfed;
-    if bound || !spare || !s.chooses() || s.shifter().is_none() {
+    if bound || !spare || !s.chooses() || !s.shifts() {
         return Ok(false);
     }
-    let set = g.copies(COPIES, "a new body", |i, c| {
+    let set = g.copies(copies, "a new body", |i, c| {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
@@ -680,7 +698,7 @@ pub async fn devour(g: &mut Game, foe: Species, relic: Kind) -> Result<bool, Hal
     /// Sets of copies for one with no charge for a worm: the body that woke him goes on, and a few times in a hundred it has him before he is
     /// gone.
     const SETS: usize = 3;
-    let worm = g.state.chooses() && g.state.shifter().is_some();
+    let worm = g.state.chooses() && g.state.shifts();
     let sets = [(true, usize::from(worm)), (false, SETS)];
     for (worm, n) in sets
         .into_iter()
@@ -837,7 +855,7 @@ async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
 /// A copy's change into `form` whatever that does to its armor. Says whether it changed.
 pub async fn burst(c: &mut Game, form: Form) -> Result<bool, Halt> {
     let s = &c.state;
-    let able = s.shifter().is_some() && s.chooses() && !s.view.engulfed && s.view.prompt.is_none();
+    let able = s.shifts() && s.chooses() && !s.view.engulfed && s.view.prompt.is_none();
     if !able || s.hero.form == Some(form) || !s.hero.form.is_none_or(Form::hands) {
         return Ok(false);
     }
@@ -925,7 +943,43 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
     g.answer(ASKS, format!(r"{}\r", form.name())).await
 }
 
-/// Zaps itself and says what it is to be. Says whether it zapped.
+impl State {
+    /// Whether its next body comes by the ring: a zap takes one turn, where the ring takes some, so beside a foe the wand is for that.
+    fn molts(&self) -> bool {
+        self.morphs() && (self.shifter().is_none() || !self.pressed(1))
+    }
+}
+
+/// Wears the ring of polymorph till it changes, for some turns, and says what it is to be. Of 64 copies all but one in a hundred sets have
+/// one that it changes by then. Says whether it did.
+async fn molt(g: &mut Game, body: &str) -> Result<bool, Halt> {
+    const ASKS: &str = "Become what kind of monster";
+    const TURNS: u16 = 8;
+    match put_on(g, Kind::RIN_POLYMORPH).await {
+        Err(Halt::Stopped(_) | Halt::Refused(_)) => return Ok(false),
+        on => on?,
+    }
+    let asks = |s: &State| s.view.prompt.as_deref().is_some_and(|p| p.contains(ASKS));
+    if g.state.view.prompt.is_none() {
+        g.play(Request::search(TURNS)).await?;
+    }
+    if !asks(&g.state) {
+        return Ok(false);
+    }
+    g.answer(ASKS, format!(r"{body}\r")).await?;
+    if g.state.view.prompt.is_some() || g.state.view.status.is_none() {
+        g.keys(r"\e").await?;
+    }
+    // Whoever has no hands keeps it on, and is asked again some time.
+    let ring = |i: &Item| i.kind == Kind::RIN_POLYMORPH && i.on() && !i.cursed();
+    let off = g.state.pack.find(ring).and_then(|i| i.letter);
+    if let Some(l) = off.filter(|_| g.state.hero.form.is_none_or(Form::hands)) {
+        g.keys(format!("R{l}")).await?;
+    }
+    Ok(true)
+}
+
+/// Zaps itself and says what it is to be, or wears the ring for it. Says whether it did.
 async fn become_a(g: &mut Game, body: &str) -> Result<bool, Halt> {
     const ZAPS: usize = 100;
     if g.state.chooses() && !g.state.pack.wearing(Kind::RIN_POLYMORPH_CONTROL) {
@@ -935,6 +989,9 @@ async fn become_a(g: &mut Game, body: &str) -> Result<bool, Halt> {
         }
     }
     let steers = g.state.pack.wearing(Kind::RIN_POLYMORPH_CONTROL) || !g.state.chooses();
+    if steers && g.state.molts() {
+        return molt(g, body).await;
+    }
     let full = g.state.shifter();
     let Some(wand) = full.or_else(|| g.state.strains()).filter(|_| steers) else {
         return Ok(false);
@@ -966,7 +1023,8 @@ async fn become_a(g: &mut Game, body: &str) -> Result<bool, Halt> {
 impl State {
     /// The rings it has no use for, by their letters.
     pub fn junk_rings(&self) -> Vec<char> {
-        const KEPT: [Kind; 4] = [
+        const KEPT: [Kind; 5] = [
+            Kind::RIN_POLYMORPH,
             Kind::RIN_FREE_ACTION,
             Kind::RIN_LEVITATION,
             Kind::RIN_TELEPORT_CONTROL,
@@ -981,9 +1039,9 @@ impl State {
 
 /// Makes the ring of polymorph control of one it has no use for: a zap down turns a ring into any of the 28 kinds, and breaks one in eight
 /// (`zap.c` `poly_obj`). Copies zap, put on what came of it, and learn what that is as they zap themselves: only with that ring are they
-/// asked what to become. The hero plays what such a copy did up to there. Says whether it has it.
+/// asked what to become. The hero plays what such a copy did up to there. With that ring it makes the ring of polymorph of the next one the
+/// same way, which its copies know by what it does as they wear it. Says whether it has it.
 pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
-    const SETS: usize = 4;
     const COPIES: usize = 64;
     let s = &g.state;
     let rings = s.junk_rings();
@@ -1001,9 +1059,17 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
     let calm = !s.pressed(4) && !s.view.engulfed && s.view.prompt.is_none() && !s.hero.floats();
     let charged = s.shifter().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
     // Elsewhere the dice are others: a Barbarian whose copies failed once at the Castle went through the Quest and the Valley without it.
-    let untried = s.found.forged < rings.len() || s.found.anvil != Some(s.hero.place);
+    let molts = s.chooses();
+    let untried = match molts {
+        true => s.found.molded != Some(s.hero.place),
+        false => s.found.forged < rings.len() || s.found.anvil != Some(s.hero.place),
+    };
     let waits = crate::no_wishscum::plays("ring") && s.grants();
-    let Some(step) = step.filter(|_| calm && charged && !waits && !s.chooses() && !rings.is_empty() && untried) else {
+    let changer = crate::no_wishscum::plays("changer") && !s.pack.holds(Kind::RIN_POLYMORPH) && !s.hero.is(ILL);
+    let wants = !molts || changer && s.hero.form.is_none_or(Form::hands);
+    // One copy in 280 has it and changes while it wears it.
+    let sets = if molts { 16 } else { 4 };
+    let Some(step) = step.filter(|_| calm && charged && !waits && wants && !rings.is_empty() && untried) else {
         return Ok(false);
     };
     let judge = |t: &Tried<Option<(char, usize)>>| match t.out {
@@ -1011,7 +1077,7 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
         _ => Verdict::Never,
     };
     let mut best = None;
-    for n in (0..SETS).map(|n| n * COPIES) {
+    for n in (0..sets).map(|n| n * COPIES) {
         let rings = rings.clone();
         let set = g.copies_from(n, COPIES, "a ring", move |i, c| {
             let rings = rings.clone();
@@ -1021,7 +1087,7 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
                     c.keys(dir.key()).await?;
                 }
                 shifted(c, i).await?;
-                try_ring(c, rings[i % rings.len()]).await
+                try_ring(c, rings[i % rings.len()], molts).await
             })
         });
         best = set.best(judge).await;
@@ -1035,22 +1101,39 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
         log.truncate(steps);
         Some((ring, log))
     }) else {
-        (g.state.found.forged, g.state.found.anvil) = (rings.len(), Some(g.state.hero.place));
-        tracing::info!(rings = rings.len(), "no copy made the ring");
+        let place = Some(g.state.hero.place);
+        if molts {
+            g.state.found.molded = place;
+        } else {
+            (g.state.found.forged, g.state.found.anvil) = (rings.len(), place);
+        }
+        tracing::info!(rings = rings.len(), molts, "no copy made the ring");
         return Ok(false);
     };
     g.replay(log).await?;
     g.state.pack.learn(|i| {
         if i.letter == Some(ring) && i.kind.class() == Class::Ring {
-            i.kind = Kind::RIN_POLYMORPH_CONTROL;
+            i.kind = if molts {
+                Kind::RIN_POLYMORPH
+            } else {
+                Kind::RIN_POLYMORPH_CONTROL
+            };
         }
     });
-    tracing::info!(made = g.state.chooses(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), said = ?g.state.view.messages, "a ring");
+    tracing::info!(made = g.state.chooses(), molts = g.state.morphs(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), said = ?g.state.view.messages, "a ring");
     Ok(true)
 }
 
 /// One copy's try with one ring: its letter, and how much of the log leads to where it is on.
-async fn try_ring(c: &mut Game, ring: char) -> Result<Option<(char, usize)>, Halt> {
+async fn try_ring(c: &mut Game, ring: char, molts: bool) -> Result<Option<(char, usize)>, Halt> {
+    const TURNS: u16 = 12;
+    if molts {
+        put_on(c, Kind::RIN_POLYMORPH_CONTROL).await?;
+        let other = |i: &Item| i.kind.class() == Class::Ring && i.on() && i.kind != Kind::RIN_POLYMORPH_CONTROL;
+        if let Some(l) = c.state.pack.find(other).and_then(|i| i.letter) {
+            c.keys(format!("R{l}")).await?;
+        }
+    }
     let had: Vec<u32> = c.state.pack.items.iter().map(|i| i.id).collect();
     c.keys(format!(r"d{ring}")).await?;
     let Some(wand) = c.state.shifter() else { return Ok(None) };
@@ -1083,7 +1166,11 @@ async fn try_ring(c: &mut Game, ring: char) -> Result<Option<(char, usize)>, Hal
         return Ok(None);
     }
     let steps = c.log().len();
-    c.keys(format!("z{wand}.")).await?;
+    if molts {
+        c.play(Request::search(TURNS)).await?;
+    } else {
+        c.keys(format!("z{wand}.")).await?;
+    }
     let asked = c
         .state
         .view
@@ -1098,7 +1185,7 @@ impl State {
     pub fn makes_music(&self) -> bool {
         let brings = |i: &Item| i.kind == Kind::WAN_CREATE_MONSTER && i.spe > 0;
         let calls = self.pack.find(brings).is_some() && !self.found.called.contains(&self.hero.place);
-        calls || self.shifter().is_some() && !self.junk_tools().is_empty()
+        calls || self.shifts() && !self.junk_tools().is_empty()
     }
 
     /// The tools it can spare, by their letters.
@@ -1302,9 +1389,9 @@ pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let xl = s.hero.xl;
     let starves = s.hero.hunger >= Hunger::Weak && s.meal_here().is_none();
-    let spare = !s.chooses() && !s.in_gehennom() && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
+    let spare = !s.chooses() && !s.in_gehennom() && s.shapes() > KEPT;
     let small = xl < XL && (s.saves_charges() || spare) && s.hero.form.is_none() && !s.pressed(6);
-    if !starves && !small || s.shifter().is_none() || s.view.engulfed || s.view.prompt.is_some() {
+    if !starves && !small || !s.shifts() || s.view.engulfed || s.view.prompt.is_some() {
         return Ok(false);
     }
     let set = g.copies(64, "a new hero", |i, c| {

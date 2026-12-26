@@ -178,9 +178,9 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         let swallows =
             beside && g.copy && g.state.ruleset.finds_gear && g.state.legs.sanctum.entered && t.index % 8 < 7;
         // With a scroll to charge it that takes three turns, and he lives through as many of a lich's.
-        if swallows && g.state.shifter().is_none() && g.state.charges() {
+        if swallows && !g.state.shifts() && g.state.charges() {
             shape::refill(g).await?;
-            if g.state.shifter().is_some() {
+            if g.state.shifts() {
                 continue;
             }
         }
@@ -193,7 +193,7 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             dealt = (dealt + blows(&g.state)).max(0);
             continue;
         }
-        let bare = g.state.hero.form.is_none() && g.state.pack.charges(Kind::WAN_POLYMORPH) > 1;
+        let bare = g.state.hero.form.is_none() && g.state.shapes() > 1;
         let again = bare && g.copy && g.state.ruleset.finds_gear && t.index % 4 < 3;
         if again && shape::turn(g, Form::Lich).await? {
             continue;
@@ -388,7 +388,7 @@ async fn mended(g: &mut Game, i: usize) -> Result<bool, Halt> {
     let s = &g.state;
     let gone = s.hero.form.is_none();
     let worn = s.hero.form == Some(Form::Xorn) && s.hero.below(if i.is_multiple_of(2) { 50 } else { 30 });
-    let able = s.shifter().is_some() && !s.view.engulfed;
+    let able = s.shifts() && !s.view.engulfed;
     if !able || !gone && !worn {
         return Ok(false);
     }
@@ -449,9 +449,7 @@ pub async fn dash(g: &mut Game) -> Result<bool, Halt> {
         match t.out {
             Ok(true) if s.pack.relics().amulet || stock::asked(s) => Verdict::Take,
             // Whoever came in with no charge left died there in its own body, by the insects.
-            Ok(true) if !t.died() => {
-                Verdict::Worth(i64::from(s.hero.hp) + 40 * i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(3)))
-            }
+            Ok(true) if !t.died() => Verdict::Worth(i64::from(s.hero.hp) + 40 * i64::from(s.shapes().min(3))),
             _ => Verdict::Never,
         }
     };

@@ -60,7 +60,7 @@ impl State {
     /// How many it holds of the few things that a wall may ask for and that are not had for the asking: a save with one of them is worth
     /// more than one of a stronger hero.
     fn keys(&self) -> i64 {
-        i64::from(self.digs()) + 2 * i64::from(self.plays()) + 2 * i64::from(self.shifter().is_some())
+        i64::from(self.digs()) + 2 * i64::from(self.plays()) + 2 * i64::from(self.shifts())
     }
 
     /// The deepest level of the Dungeons it knows.

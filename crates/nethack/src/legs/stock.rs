@@ -637,8 +637,7 @@ pub async fn dig(g: &mut Game) -> Result<(), Halt> {
         // In a body with HP to spare it digs on whatever strikes it. On Juiblex's level those who fought between two strokes died of him.
         if !g.state.ruleset.finds_gear {
             steady(g).await?;
-        } else if g.state.hero.is(Conditions(Conditions::SICK.0 | Conditions::SLIMED.0)) && g.state.shifter().is_some()
-        {
+        } else if g.state.hero.is(Conditions(Conditions::SICK.0 | Conditions::SLIMED.0)) && g.state.shifts() {
             return Err(Stop::Alone.into());
         } else if !(g.state.presses_on() || g.state.swamped() && !g.state.hero.below(30))
             || g.state.hero.turn > begun + 60

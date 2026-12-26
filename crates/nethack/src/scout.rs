@@ -230,7 +230,7 @@ fn toll(before: &State, now: &State) -> Option<i64> {
         const BODY: i64 = 90;
         let life = |s: &State| {
             let under = if s.hero.form.is_some() { s.hero.own_hp().0 } else { 0 };
-            i64::from(s.hero.hp + under) + BODY * i64::from(s.pack.charges(Kind::WAN_POLYMORPH))
+            i64::from(s.hero.hp + under) + BODY * i64::from(s.shapes())
         };
         return Some((life(before) - life(now)).max(0) / 2);
     }

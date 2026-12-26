@@ -65,7 +65,7 @@ impl State {
         let near = self.in_branch(Branch::Gehennom) || self.in_branch(Branch::Doom);
         let bound = near && !self.pack.relics().amulet && depth != self.depth();
         let shown = self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::BLIND);
-        let tengu = self.hero.form == Some(Form::Tengu) || self.chooses() && self.shifter().is_some();
+        let tengu = self.hero.form == Some(Form::Tengu) || self.chooses() && self.shifts();
         let alone = || self.forgets() && self.pack.holds(Kind::SCR_TELEPORTATION);
         // Where only a leap leads that its load keeps it from it goes on foot: a Samurai went up and down one stair 1,770 times, because from
         // below alone the level above seemed a leap away.
@@ -115,7 +115,7 @@ impl State {
     /// at them in the Castle's tower with the scrolls for the way out unread.
     pub fn jumps(&self) -> bool {
         let granted = self.reached.contains(&Goal::Wand) && self.found.wished && !self.recharges();
-        let body = self.hero.form.is_some_and(Form::hands) || self.hero.form.is_none() && self.shifter().is_some();
+        let body = self.hero.form.is_some_and(Form::hands) || self.hero.form.is_none() && self.shifts();
         let pair = body && (self.pair().is_some() || self.unwritten().is_some());
         self.strands() && (self.grown_up() || granted) && (self.jumper().is_some() || pair)
     }
@@ -259,7 +259,7 @@ pub async fn down(g: &mut Game) -> Result<bool, Halt> {
     let knows = castle > 0 && (1..=castle).all(known);
     let free = s.view.prompt.is_none() && !s.view.engulfed && s.hero.form.is_none_or(Form::hands);
     // A tengu leaps down to Vlad's levels by the same scroll, once she sees again.
-    let leaps = s.chooses() && s.shifter().is_some() && s.found.dived != Some(s.hero.place);
+    let leaps = s.chooses() && s.shifts() && s.found.dived != Some(s.hero.place);
     if !knows || !free || leaps || g.copy || !s.at_special("valley") {
         return Ok(false);
     }

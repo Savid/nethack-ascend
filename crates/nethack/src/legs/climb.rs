@@ -66,7 +66,7 @@ pub fn open(s: &State, form: Option<Form>) -> bool {
 /// twice those of a vampire, but the vampire has wings, and all its HP again whenever it wants them.
 pub fn body(s: &State) -> Form {
     // The last charge is for that one: it outlasts any crowd that it can leave.
-    if s.pack.charges(Kind::WAN_POLYMORPH) > 1 && open(s, None) {
+    if s.shapes() > 1 && open(s, None) {
         Form::Lich
     } else {
         Form::Vampire
@@ -192,7 +192,7 @@ fn aside(s: &State) -> bool {
 /// Whether it needs a body too large for Juiblex before it goes up: he comes beside whoever holds the Amulet and swallows it, and what he
 /// has swallowed is dead of it in thirty turns.
 pub fn wades(s: &State) -> bool {
-    let able = s.chooses() && (s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charger().is_some());
+    let able = s.chooses() && (s.shapes() > 0 || s.charger().is_some());
     able && s.below_swamp() && s.pack.relics().amulet && !s.hero.form.is_some_and(Form::huge)
 }
 
@@ -369,7 +369,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     let mut judge = |t: &Tried<()>| {
         let s = &t.state;
         if t.out.is_ok() && !t.died() && s.depth() < over && s.pack.relics().amulet {
-            let bodies = i64::from(s.pack.charges(Kind::WAN_POLYMORPH)) + 4 * i64::from(s.fills());
+            let bodies = i64::from(s.shapes()) + 4 * i64::from(s.fills());
             return Verdict::Worth(400 + i64::from(s.hero.hp) + 40 * bodies);
         }
         let slain = s.kills.iter().any(|k| LORDS.contains(&k.species) && k.turn > turn);
@@ -504,7 +504,7 @@ async fn wing(g: &mut Game, t: &Trail, hops: &mut usize) -> Result<bool, Halt> {
 /// the kind they are in. Says whether it changed.
 async fn other(g: &mut Game, t: &Trail, changed: &mut bool) -> Result<bool, Halt> {
     let s = &g.state;
-    let (charges, lord) = (s.pack.charges(Kind::WAN_POLYMORPH), hunted(s));
+    let (charges, lord) = (s.shapes(), hunted(s));
     // Above the Castle it has its own feet, and the Planes want every charge.
     if !s.in_gehennom() && open(s, None) {
         return Ok(false);

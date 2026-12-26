@@ -536,7 +536,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         // HP fought on two squares from a sergeant, and sergeants ended 113 of his 134 lines.
         let bare = g.state.at_castle() && g.state.hero.form.is_none() && g.state.view.prompt.is_none();
         let near = |s: &State, n: u8| s.foes_in(n).any(|m| !s.spare(m));
-        if bare && near(&g.state, 3) && g.state.shifter().is_some() && shape::turn(g, Form::Lich).await? {
+        if bare && near(&g.state, 3) && g.state.shifts() && shape::turn(g, Form::Lich).await? {
             return Ok(());
         }
         let beset = bare && near(&g.state, 1);

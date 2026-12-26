@@ -57,7 +57,7 @@ pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
     }
     let s = &g.state;
     // It needs another body where it lands.
-    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges();
+    let spare = s.shapes() > 1 || s.charges();
     let leaps = far && spare && s.pack.relics().candelabrum && s.leaps(depth);
     tracing::info!(depth, spare, leaps, blanks = s.blanks(), text = %s.progress().summary, "to another level");
     if leaps && !g.copy && jump::leap(g, depth).await? {
@@ -206,7 +206,7 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
             0
         };
         // A boulder shuts the way of one with nothing to dig with: a Samurai stood 8 squares from Vlad's stairs for 90 s. Rock shuts no xorn's.
-        let spare = g.state.pack.charges(Kind::WAN_POLYMORPH) > 2 || g.state.charges();
+        let spare = g.state.shapes() > 2 || g.state.charges();
         if stood == 2 && aim != Aim::Down && g.state.chooses() && spare && !g.state.burrows() {
             shape::turn(g, Form::Xorn).await?;
         }
@@ -233,7 +233,7 @@ pub async fn sink(g: &mut Game) -> Result<bool, Halt> {
     if g.copy || !bound || lately || !digs(s) {
         return Ok(false);
     }
-    let cures = s.shifter().is_some() || s.charges() || s.horn().is_some();
+    let cures = s.shifts() || s.charges() || s.horn().is_some();
     let set = g.copies(COPIES, "a way out of the swamp", |i, c| {
         Box::pin(async move {
             c.copy = true;
@@ -278,7 +278,7 @@ impl State {
     fn unclasps(&self) -> bool {
         let picks = self.pack.items.iter().any(|i| i.kind.digs() && !i.cursed());
         let floor = self.level().is_some_and(Level::digs_down);
-        let spare = self.pack.charges(Kind::WAN_POLYMORPH) > 2 && self.chooses();
+        let spare = self.shapes() > 2 && self.chooses();
         self.clings() && picks && floor && spare && !self.pressed(2)
     }
 }

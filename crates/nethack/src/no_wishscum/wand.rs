@@ -17,8 +17,8 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     };
     // What a trial of wishes starts from.
-    static SAVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if super::plays("start") && !g.state.found.wished && !SAVED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+    static SAVED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    if super::plays("start") && !g.state.found.wished && SAVED.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < 3 {
         return Err(Stop::Alone.into());
     }
     if !g.state.pressed(3) {
@@ -47,7 +47,8 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
         g.state.found.bridge.dry = true;
         wrest(g, wand).await?;
     }
-    tracing::info!(said = ?g.state.view.messages, asked = ?g.state.view.prompt, "a zap of the wand");
+    let wish = g.state.next_wish().map(|w| w.to_string());
+    tracing::info!(?wish, said = ?g.state.view.messages, asked = ?g.state.view.prompt, "a zap of the wand");
     let had = g.state.hero.wishes;
     steady(g).await?;
     // A full pack drops what is granted. A Barbarian left the five scrolls that take him back up to the Quest on the floor so.

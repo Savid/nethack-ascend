@@ -73,7 +73,7 @@ impl State {
             .any(|k| self.pack.charges(*k) > 3);
         // Five of six that made a trip first never came to him, and seven of nine that went straight there had the Amulet.
         let whole = self.hero.form.is_some() && self.hero.hp > 80;
-        let whole = self.strides() && (whole || self.shifter().is_some() || self.charges());
+        let whole = self.strides() && (whole || self.shifts() || self.charges());
         let most = if self.hero.form == Some(Form::Vampire) {
             8 * TRIPS
         } else {
@@ -97,7 +97,7 @@ pub async fn sally(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     // The last charges are for the way through the rock.
-    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 2 || s.charges();
+    let spare = s.shapes() > 2 || s.charges();
     let changes = spare && s.dungeon.bottom(Branch::Gehennom) != Some(s.hero.place);
     if changes
         && !s.recovers()

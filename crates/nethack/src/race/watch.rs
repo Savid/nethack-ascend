@@ -189,7 +189,7 @@ impl Course {
             },
             clad: state.clad(),
             ringed: state.chooses(),
-            shifted: state.shifter().is_some(),
+            shifted: state.shifts(),
             wishing: state.grants(),
             highest: state.course.highest.max(state.hero.xl),
             trouble: None,
@@ -214,7 +214,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     after.course.clad = after.course.clad.max(after.clad());
     after.course.ringed |= after.chooses();
     if after.pack.holds(Kind::WAN_POLYMORPH) {
-        after.course.shifted = after.shifter().is_some();
+        after.course.shifted = after.shifts();
     }
     if after.granter().is_some() {
         after.course.wishing = after.grants();
@@ -243,7 +243,8 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         Some(Goal::Wand | Goal::Bell | Goal::Candelabrum | Goal::Book | Goal::Invocation | Goal::Amulet)
     );
     // A wish is had once. A Ranger and a Caveman among the Castle's soldiers wished 58 times and died, each time from before the wish.
-    let granted = after.ruleset.finds_gear && after.hero.wishes > after.course.wishes;
+    let granted = after.ruleset.finds_gear && after.hero.wishes > after.course.wishes
+        || crate::no_wishscum::plays("start") && after.granter().is_some() && !after.found.wished;
     // Each stack of the ritual's candles is as much to come back to as a wish.
     let candles = |s: &State| s.pack.sum(crate::state::Item::candle);
     let granted =
@@ -382,7 +383,7 @@ impl State {
         };
         // A charge makes a new hero with a full stomach, whatever its god thinks of it: a Monk came to Dlvl 42 four times with his god angry,
         // and began again on Dlvl 17 each time.
-        let renews = self.ruleset.finds_gear && self.chooses() && self.shifter().is_some();
+        let renews = self.ruleset.finds_gear && self.chooses() && self.shifts();
         let feeds = h.hunger < Hunger::Hungry || self.feeds() || renews;
         // One that lives on what a god feeds it starves once that god is angry.
         let heard = !self.ruleset.finds_gear || (!h.favor.angry || renews) && !h.lycanthrope;
@@ -502,7 +503,7 @@ impl State {
         // them: a Priest stood below the Valley with six of them for four minutes.
         let r = self.pack.relics();
         let deep = self.in_branch(Branch::Quest) && !r.bell || self.in_branch(Branch::Gehennom) && !r.candelabrum;
-        let deep = deep && self.shifter().is_some();
+        let deep = deep && self.shifts();
         if self.course.ringed && deep && !self.chooses() {
             return Some("robbed of the ring for its other bodies".to_owned());
         }
@@ -623,7 +624,7 @@ impl State {
         } else if h.is(Conditions::SLIMED)
             && !holds(&[Kind::WAN_FIRE, Kind::SCR_FIRE])
             && self.to_fire().is_none()
-            && self.shifter().is_none()
+            && !self.shifts()
         {
             "turning to slime with no fire at hand"
         } else if h.hunger >= Hunger::Fainting && !self.feeds() && !self.ruleset.finds_gear {

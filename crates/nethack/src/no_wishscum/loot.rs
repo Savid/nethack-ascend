@@ -1484,7 +1484,7 @@ pub async fn dine(g: &mut Game) -> Result<bool, Halt> {
     let calm = !beset && !s.view.engulfed;
     let Some(l) = s.meal_here().and_then(|i| i.letter).filter(|_| calm) else {
         // With nothing left to eat a charge feeds it, where it has others.
-        let more = s.fills() > 0 || s.pack.charges(Kind::WAN_POLYMORPH) > 2;
+        let more = s.fills() > 0 || s.shapes() > 2;
         let feeds = calm && more && s.hero.hunger >= Hunger::Weak && s.meal_here().is_none();
         return Ok(feeds && super::shape::renew(g).await?);
     };

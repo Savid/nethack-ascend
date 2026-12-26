@@ -332,7 +332,7 @@ impl State {
     /// stood on one at full health for 15,000 turns, and starved.
     pub fn marooned(&self) -> bool {
         let leaves = || {
-            let ring = self.pack.ring(Kind::RIN_LEVITATION) || self.shifter().is_some();
+            let ring = self.pack.ring(Kind::RIN_LEVITATION) || self.shifts();
             ring || self.pack.holds(Kind::SCR_TELEPORTATION) || self.pack.holds(Kind::POT_LEVITATION)
         };
         let Some(level) = self
@@ -466,7 +466,7 @@ impl State {
         // The Healer's portal lies on an island, and only one that flies comes back to it (`Hea-strt.lua`).
         let last = u32::from(self.hero.role == Role::Healer && self.hero.place.level > 1);
         let kept = if self.homeward() { last } else { kept };
-        self.homeward() && last == 0 || self.pack.charges(Kind::WAN_POLYMORPH) > kept
+        self.homeward() && last == 0 || self.shapes() > kept
     }
 
     /// Whether no zap changes its nemesis: a dragon of all colours resists magic, and some carry an artifact that does it for them (`artilist.h`),
@@ -543,7 +543,7 @@ impl State {
         let blest = 150 * i64::from(h.favor.luck.min(0));
         // The nymphs of two Rogues' Quest took the ring that says what a charge makes of them, and with it their way out with the Bell.
         let each = if self.chooses() { 200 } else { 60 };
-        let bodies = each * i64::from(self.shifter().map_or(0, |_| self.pack.charges(Kind::WAN_POLYMORPH)));
+        let bodies = each * i64::from(self.shifter().map_or(0, |_| self.shapes()));
         90 * i64::from(h.ac) - blest - if digs { 300 } else { 0 } - 150 * lulls - bodies + hurt + self.risk()
             - 40 * self.kills.len() as i64
             + if ill { 600 } else { 0 }
@@ -589,8 +589,7 @@ impl State {
 /// Whether its Quest is one to walk, and it has not given it up. The Healer's is all islands, his leader's too, and he waits for the ring
 /// that floats him over, or a body that flies.
 pub fn walks(s: &State) -> bool {
-    !s.quits()
-        && (s.hero.role != Role::Healer || s.pack.ring(Kind::RIN_LEVITATION) || s.shifter().is_some() && s.chooses())
+    !s.quits() && (s.hero.role != Role::Healer || s.pack.ring(Kind::RIN_LEVITATION) || s.shifts() && s.chooses())
 }
 
 /// Gives the Quest up where its leader does not let the hero in for minutes, or it takes too long. Of 16 heroes that were let in without
@@ -871,7 +870,7 @@ async fn transform(g: &mut Game) -> Result<bool, Halt> {
     let (swallows, proof) = (s.swallows(), s.keeps_shape());
     let spent = proof && !swallows || s.legs.quest.withstood.is_some_and(|t| s.hero.turn < t + AGAIN);
     let calm = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    let able = s.shifter().is_some() || swallows && s.hero.form == Some(Form::Worm);
+    let able = s.shifts() || swallows && s.hero.form == Some(Form::Worm);
     let there = able && s.sees(him, 9) && s.foe() == him;
     if spent || !calm || !there || s.homeward() || s.killed(him).is_some() {
         return Ok(false);
@@ -1110,7 +1109,7 @@ async fn step(
     // Nor does one that gets nowhere for long fare better as it is.
     let wrings = i % 4 == 1 && bare && c.state.strains().is_some();
     // The nemesis comes to who has no way to him, and the last charge is his: a Monk spent it to fly over lava, and fell to Master Kaen.
-    let waits = c.state.duels() && c.state.shifter().is_some() && !spare && c.state.found.slow < SLOW;
+    let waits = c.state.duels() && c.state.shifts() && !spare && c.state.found.slow < SLOW;
     let wings = !waits && c.state.wants_wings();
     let due = near && (spare || c.state.keeps_shape() && !c.state.swallows())
         || crowd
@@ -1118,9 +1117,9 @@ async fn step(
         || wrings
         || wings;
     // Only some take the turns that it takes to wrest a charge from an empty wand.
-    let due = due && (wrings || c.state.shifter().is_some() || wings);
+    let due = due && (wrings || c.state.shifts() || wings);
     // One that came to him by itself swallows him there: the Dark One waits behind three doors, and few that saw him came back to tell.
-    let whole = c.state.shifter().is_some() && c.state.foe() == c.state.hero.role.info().nemesis;
+    let whole = c.state.shifts() && c.state.foe() == c.state.hero.role.info().nemesis;
     if near && whole && i % 4 != 3 && c.state.duels() && c.state.swallows() && !mind.gaped {
         mind.gaped = true;
         if shape::swallow(c, who, BELL, i % 4 != 1).await? {

@@ -30,7 +30,7 @@ impl State {
     pub fn wants_trap(&self) -> bool {
         // Its last charge is wrested from an empty wand sooner than a trap is found, and is any body without the ring.
         let wrests = self.chooses() && self.pack.holds(Kind::WAN_POLYMORPH);
-        !matches!(self.hero.form, Some(Form::Flayer | Form::Worm)) && self.shifter().is_none() && !wrests
+        !matches!(self.hero.form, Some(Form::Flayer | Form::Worm)) && !self.shifts() && !wrests
     }
 
     /// The levels of Gehennom that chance alone filled, the nearest first.
