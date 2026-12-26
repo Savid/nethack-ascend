@@ -8,14 +8,14 @@ Copies are allowed, but not for fishing for wishes: the hero has to live off wha
 **The first hero has ascended, but not in a whole game.** Several versions played a dwarf Valkyrie on from save to save, over many hours. No version has
 won a game from its first turn to its last yet.
 
-**The newest counts are lower than what the heroes reach,** because only finished games are in them and the best games are the ones still going. Of
-version 28 there are 14 more: nine of those heroes have the Book, and one has done the ritual, the first in a whole game.
+**Two heroes of version 28 and one of version 29 have done the ritual in whole games,** the first in under four minutes. After it come
+the Amulet of Yendor, one floor further down, and the long way back up. One of version 28 was cut off for lack of memory, and the other two still play.
 
 <picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
-<img src="charts/no-wishscum-light.svg" width="100%" alt="29 of 34 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 27 of 29, so far. Version 28: 13 of 14, so far.">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="28 of 30 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 28 of 30. Version 28: 22 of 25, so far.">
 </picture>
 
 ## The versions
@@ -48,7 +48,7 @@ version 28 there are 14 more: nine of those heroes have the Book, and one has do
 | 24 | [d46bf20](https://github.com/Savid/nethack-ascend/commit/d46bf20) | A line that stands 20 floors down without an instrument goes back at once. Heroes pay Asmodeus what he asks. | It had only ten games, as the next version came soon. |
 | 25 | [a7f222d](https://github.com/Savid/nethack-ascend/commit/a7f222d) | Heroes keep a save on each plane they come to, and five standstills in the Quest are gone. | It had only nine games, as the next version came soon. |
 | 26 | [41da165](https://github.com/Savid/nethack-ascend/commit/41da165) | A hero in the Valley leaps straight to the levels that may have Vlad's Tower. | Of 20 heroes in the Valley 10 got the Candelabrum in time. |
-| 27 | [bfbf6ca](https://github.com/Savid/nethack-ascend/commit/bfbf6ca) | Vlad's Tower and the Wizard cost fewer charges, and heroes cross the Plane of Water by leaps from bubble to bubble. | playing now |
+| 27 | [bfbf6ca](https://github.com/Savid/nethack-ascend/commit/bfbf6ca) | Vlad's Tower and the Wizard cost fewer charges, and heroes cross the Plane of Water by leaps from bubble to bubble. | Eight of 30 heroes got the Book in time, and none did the ritual: at least three stood where it is done without the candles for it. |
 | 28 | [5aaccba](https://github.com/Savid/nethack-ascend/commit/5aaccba) | A hero with the Castle's wand fights soldiers there in a lich's body, and keeps each wish it was granted. | playing now |
 | 29 | [f2c8f3a](https://github.com/Savid/nethack-ascend/commit/f2c8f3a) | A hero without the ritual's candles goes back to Vlad's Tower for them, and copies tell which relic is cursed, so that the hero can free it. | playing now |
 
@@ -83,8 +83,8 @@ How many heroes got to each place, from the first to the last.
 | 24 | 10 | 10 | 10 | 10 | 10 | 10 | 9 | 9 | 8 | 3 | 0 | 0 | 0 |
 | 25 | 9 | 9 | 7 | 9 | 9 | 9 | 7 | 7 | 7 | 2 | 0 | 0 | 0 |
 | 26 | 34 | 34 | 31 | 34 | 30 | 29 | 27 | 23 | 20 | 10 | 1 | 0 | 0 |
-| 27 | 29 | 28 | 25 | 28 | 27 | 27 | 26 | 22 | 20 | 14 | 7 | 0 | 0 |
-| 28 | 14 | 14 | 13 | 14 | 13 | 13 | 13 | 13 | 13 | 7 | 0 | 0 | 0 |
+| 27 | 30 | 29 | 26 | 29 | 28 | 28 | 27 | 23 | 21 | 15 | 8 | 0 | 0 |
+| 28 | 25 | 25 | 24 | 25 | 22 | 22 | 22 | 22 | 22 | 14 | 5 | 0 | 0 |
 
 ## Practice on the later parts
 
@@ -104,8 +104,9 @@ game ends sooner if it gets no further for 10. From [c535d38](https://github.com
 time. 8 of the 25 games of [c535d38](https://github.com/Savid/nethack-ascend/commit/c535d38) began with the old limits, and are counted as if they had been cut off at the new ones. In [002aef9](https://github.com/Savid/nethack-ascend/commit/002aef9) and [58dcb46](https://github.com/Savid/nethack-ascend/commit/58dcb46)
 less counted as getting further, so some of their games ended sooner. The next version is made from what stopped the most heroes of the one before.
 
-A hero with the Candelabrum plays on for as long as it gets further, but only what it reached in its first 18 minutes is counted. The first game that did
-the ritual by itself, one of [5aaccba](https://github.com/Savid/nethack-ascend/commit/5aaccba), is allowed more time than all others, so that it can be played to its end.
+A hero with the Candelabrum plays on for as long as it gets further, but only what it reached in its first 18 minutes is counted. A game that has
+done the ritual may go on for three hours without getting further. A game was cut off once it held too much memory, 4 GB for most, which ended a few of those
+that got far. In games begun since then, a hero with the Book goes on from its newest save instead.
 
 **A dozen games is a small sample.** All kinds of heroes come up by chance, so versions differ by luck too.
 
