@@ -800,6 +800,9 @@ impl State {
     /// Notes one that the game says is beside the hero, whom it may not see, or that it followed to this level.
     pub fn comes(&mut self, species: Species, turn: i64) {
         if self.watches(species) && !self.hero.is(Conditions::HALLUCINATING) {
+            if species == self.hero.role.info().nemesis {
+                self.legs.quest.risen = Some(turn);
+            }
             let Spot { place, at } = self.spot();
             // Unseen he is on one of the squares around: on the hero's own he would have left by its stairs.
             let beside = || at.around().map(|(_, at)| at).next();

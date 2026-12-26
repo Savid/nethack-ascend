@@ -868,6 +868,15 @@ enum Call {
 }
 
 impl State {
+    /// Whether the nemesis comes to it by himself. One who sits wakes only for a hero that he sees, or a wound (`monmove.c` `m_move`), and these
+    /// five alone see one that is invisible.
+    fn draws(&self) -> bool {
+        use Role::{Archeologist, Caveman, Knight, Monk, Priest};
+        let sees = matches!(self.hero.role, Archeologist | Caveman | Knight | Monk | Priest);
+        let himself = self.foe() == self.hero.role.info().nemesis;
+        !himself || !self.hero.invisible || sees || self.legs.quest.risen.is_some()
+    }
+
     /// Whether it is undead, to its god.
     fn unholy(&self) -> bool {
         matches!(self.hero.form, Some(Form::Vampire | Form::Lich))
@@ -980,6 +989,7 @@ async fn transform(g: &mut Game) -> Result<bool, Halt> {
             shifted(c, i).await?;
             let zaps = !proof && i % 4 < 2 && c.state.pack.charges(Kind::WAN_POLYMORPH) > c.state.fare();
             if swallows && !zaps {
+                approach(c, him).await?;
                 return Ok(shape::swallow(c, him, BELL, i % 4 != 2).await? || done(&c.state));
             }
             for _ in 0..STEPS {
@@ -1220,6 +1230,7 @@ async fn step(
     let whole = c.state.shifter().is_some() && c.state.foe() == c.state.hero.role.info().nemesis;
     if near && whole && i % 4 != 3 && c.state.duels() && c.state.swallows() && !mind.gaped {
         mind.gaped = true;
+        approach(c, who).await?;
         if shape::swallow(c, who, BELL, i % 4 != 1).await? {
             return none;
         }
@@ -1431,7 +1442,7 @@ async fn step(
             // One that was seen long ago and has not come waits at his post: a Wizard stood on the stairs for the Dark One for 4,000 turns.
             let turn = c.state.hero.turn;
             let fresh = |s: &Sighting| s.at.place == c.state.hero.place && turn < s.turn + COMES;
-            let met = c.state.sighting(who).is_some_and(fresh);
+            let met = c.state.draws() && c.state.sighting(who).is_some_and(fresh);
             let stands = c
                 .state
                 .level()
@@ -1455,6 +1466,7 @@ async fn step(
                 .state
                 .sighting(who)
                 .is_some_and(|s| i.is_multiple_of(2) || c.state.hero.turn < s.turn + STALE)
+                && c.state.draws()
             {
                 lure(c, who).await?;
             } else {
@@ -1484,6 +1496,23 @@ async fn step(
         }
     }
     none
+}
+
+/// Walks up to a nemesis who sits and does not see the hero, who comes to it by himself else.
+async fn approach(c: &mut Game, who: Species) -> Result<(), Halt> {
+    const STEPS: usize = 12;
+    for _ in 0..STEPS {
+        let s = &c.state;
+        let at = s.view.monsters.iter().find(|m| m.is(&[who])).map(|m| m.at);
+        let Some(to) = at.filter(|at| !at.beside(s.hero.at) && !s.draws() && !s.pressed(1)) else {
+            break;
+        };
+        match go(c, to, true, "the Quest's nemesis").await {
+            Err(Halt::Stopped(_) | Halt::Refused(_)) => break,
+            went => went?,
+        }
+    }
+    Ok(())
 }
 
 /// Waits on the stairs up for one that saw the hero before: whole he comes to it, and hurt he heals there or on the level above.
