@@ -318,10 +318,13 @@ impl State {
                 return Some(Chore::Stash(i.letter?, i.count - at_hand(i)));
             }
         }
-        // Old arms and armor weigh the hero down. On a throne they would bury it.
+        // Old arms and armor weigh the hero down. On a throne they would bury it. So does more, in her own body, to one who is strong in another: an
+        // Archeologist kept her tinning kit and five rations, and threw a dozen potions of full healing away on Vlad's stairs.
+        const HEAVY: u32 = 40;
         let old = |i: &&Item| {
             let arms = matches!(i.kind.class(), Class::Weapon | Class::Armor);
-            idle(i) && arms && !kept(self, i) || self.hero.load > Load::Free && idle(i) && !kept(self, i)
+            let heavy = self.swore(Conduct::Nudist) && u32::from(i.kind.info().weight) * i.count >= HEAVY;
+            idle(i) && (arms || heavy || self.hero.load > Load::Free) && !kept(self, i)
         };
         let room = !matches!(self.underfoot(), Terrain::Throne | Terrain::Stairs | Terrain::Altar) && !self.in_shop();
         let armed = self.armed();
