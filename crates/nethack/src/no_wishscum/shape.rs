@@ -1152,7 +1152,7 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
     } else {
         at.around().find(|(_, q)| free(*q)).map(|(dir, _)| Some(dir))
     };
-    let calm = !s.pressed(4) && !s.view.engulfed && s.view.prompt.is_none() && !s.hero.floats();
+    let calm = !s.pressed(4) && !s.view.engulfed && s.view.prompt.is_none() && s.hero.reaches_floor();
     let charged = s.shifter().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
     // Elsewhere the dice are others: a Barbarian whose copies failed once at the Castle went through the Quest and the Valley without it.
     let untried = s.found.forged < rings.len() || s.found.anvil != Some(s.hero.place);

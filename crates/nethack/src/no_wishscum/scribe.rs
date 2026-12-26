@@ -97,7 +97,8 @@ impl State {
         let sees = !self.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
         // One foe strikes it for the four turns that a pile takes. A Caveman with a xorn at him wrote away the paper for it.
         let calm = !self.pressed(1) || self.foes_in(1).count() < 2 && !self.hero.below(60);
-        shown && sees && calm && !self.hero.floats() && self.hero.form.is_none_or(Form::hands)
+        // A mind flayer at the Castle and vampires in the mazes kept 20 sheets each, as what flies was taken for out of reach of the floor.
+        shown && sees && calm && self.hero.reaches_floor() && self.hero.form.is_none_or(Form::hands)
     }
 }
 
@@ -516,7 +517,7 @@ pub async fn trace(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
-    let able = shown && sees && !s.hero.floats() && s.hero.form.is_none_or(Form::hands);
+    let able = shown && sees && s.hero.reaches_floor() && s.hero.form.is_none_or(Form::hands);
     let scrolls = s
         .pack
         .items
@@ -1012,7 +1013,7 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
-    let able = shown && sees && !s.hero.floats() && s.hero.form.is_none_or(Form::hands);
+    let able = shown && sees && s.hero.reaches_floor() && s.hero.form.is_none_or(Form::hands);
     // Before the ritual its scrolls are the way there, and lift the curses that spoil it.
     let able = able && s.foes_in(1).count() < 2 && s.invoked();
     if !able || s.found.piles >= PILES || !s.chooses() {

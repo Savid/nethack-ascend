@@ -392,4 +392,9 @@ impl Hero {
     pub fn floats(&self) -> bool {
         self.is(Conditions(Conditions::LEVITATING.0 | Conditions::FLYING.0))
     }
+
+    /// Whether it gets at the floor: what flies does, and what levitates does not (`engrave.c` `can_reach_floor`).
+    pub fn reaches_floor(&self) -> bool {
+        !self.is(Conditions::LEVITATING)
+    }
 }
