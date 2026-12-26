@@ -394,6 +394,13 @@ fn slips(s: &State) -> Vec<String> {
         .collect()
 }
 
+/// Whether nobody teleports on this level but what covets a relic.
+pub fn barred(s: &State) -> bool {
+    let special = ["valley", "castle", "medusa", "wizard1", "wizard2", "wizard3"];
+    let bottom = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place);
+    bottom || s.in_branch(Branch::Planes) || s.in_branch(Branch::Vlad) || special.iter().any(|n| s.at_special(n))
+}
+
 /// Whether it may teleport where the level bars that: what covets a relic does (`teleport.c` `noteleport_level`), as an arch-lich does the Book.
 /// Only a lord of demons that is about keeps it from it.
 pub fn blinks(s: &State) -> bool {
@@ -418,7 +425,8 @@ pub async fn blink(c: &mut Game, to: Square) -> Result<bool, Halt> {
         }
     }
     let went = c.state.hero.at != at;
-    c.state.found.blinks += u32::from(went);
+    c.state.found.blinks += u32::from(went && barred(&c.state));
+    c.state.found.slips |= went;
     Ok(went)
 }
 
@@ -437,14 +445,16 @@ pub async fn land(
     let s = &g.state;
     let (place, turn, amulet) = (s.hero.place, s.hero.turn, s.pack.relics().amulet);
     let vain = s.found.grounded.is_some_and(|(p, t)| p == place && turn < t);
-    if g.copy || vain || good(s) && !climbs || !blinks(s) {
+    // Copies that all stood where they were had no such power, nor a wand or a scroll.
+    if g.copy || vain || s.found.rooted && slips(s).len() < 2 || good(s) && !climbs || !blinks(s) {
         return Ok(false);
     }
-    let (mut ends, mut best) = (BTreeMap::new(), None);
+    let (mut ends, mut best, mut moved) = (BTreeMap::new(), None, false);
     for n in 0..SETS {
         let set = g.copies_from(n * COPIES, COPIES, "a teleport", move |i, c| {
             Box::pin(async move {
                 c.copy = true;
+                c.state.found.slips = false;
                 shifted(c, i).await?;
                 for _ in 0..TRIES {
                     if good(&c.state) || !blink(c, to).await? && !blinks(&c.state) {
@@ -460,6 +470,7 @@ pub async fn land(
         });
         let judge = |t: &Tried<()>| {
             let s = &t.state;
+            moved |= s.found.slips;
             let there = if climbs { s.hero.place != place } else { good(s) };
             let end = match t.out {
                 _ if t.died() => "died",
@@ -474,11 +485,12 @@ pub async fn land(
                 Verdict::Never
             }
         };
-        if set.better(&mut best, judge).await || best.is_some() {
+        if set.better(&mut best, judge).await || best.is_some() || !moved {
             break;
         }
     }
     let went = best.is_some();
+    g.state.found.rooted = !moved;
     if let Some((_, best)) = best {
         let count = best.state.found.blinks;
         g.replay(best.log).await?;

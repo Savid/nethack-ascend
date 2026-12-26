@@ -218,6 +218,11 @@ pub struct Notes {
     /// How often it teleported as an arch-lich on a level that bars others from that: each save tells whether a win came by it.
     #[serde(default)]
     pub blinks: u32,
+    /// Whether a copy teleported by what the hero has for it, and whether none did when they last tried.
+    #[serde(skip)]
+    pub slips: bool,
+    #[serde(default)]
+    pub rooted: bool,
     /// How often it teleported by itself as a tengu where copies waited for that: each save tells whether a win came by it.
     #[serde(default)]
     pub flits: u32,
