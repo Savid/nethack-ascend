@@ -591,7 +591,7 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let Some(best) = best else { return Ok(false) };
     g.replay(best.log).await?;
     let h = &g.state.hero;
-    tracing::info!(form = ?h.form, hp = h.hp, ac = h.ac, said = ?g.state.view.messages.first(), "another body");
+    tracing::info!(form = ?h.form, hp = h.hp, ac = h.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), molts = g.state.morphs(), said = ?g.state.view.messages.first(), "another body");
     Ok(true)
 }
 
