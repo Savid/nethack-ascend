@@ -112,10 +112,15 @@ impl State {
     /// what frees them out of paper. One that has no other body left before Vlad does not come so far, and uses them.
     fn reserve(&self) -> u32 {
         const SHEETS: u32 = 2;
-        let relics = self.pack.relics();
-        let poor = !relics.candelabrum && self.pack.charges(Kind::WAN_POLYMORPH) < 2 && self.fills() == 0;
-        let done = self.invoked() || relics.book && !self.hexed();
-        if poor || done { 0 } else { SHEETS }
+        let candelabrum = self.pack.relics().candelabrum;
+        let poor = !candelabrum && self.pack.charges(Kind::WAN_POLYMORPH) < 2 && self.fills() == 0;
+        if poor || self.booked() { 0 } else { SHEETS }
+    }
+
+    /// Whether it has the Book and no relic of it is cursed. What it needs from there on is charges: one swallows the high priest, and the
+    /// Planes take four.
+    fn booked(&self) -> bool {
+        self.invoked() || self.pack.relics().book && !self.hexed()
     }
 
     /// What it gives for a scroll that it needs one of, and how many: old and blank ones, or one of so `many` that charge, which are paper
@@ -368,7 +373,9 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     };
     let pile = s.pile().saturating_sub(writes.max(s.reserve()));
     let elsewhere = s.found.laid != Some(s.hero.place);
-    let due = s.shifter().is_some() && pile >= LEAST && s.fills() < 2 && (s.found.scribed < VAIN || elsewhere);
+    // One sheet is worth the charge that the zap takes, and a wand bursts before it has used up so many scrolls.
+    let (least, most) = if s.booked() { (1, 4) } else { (LEAST, 2) };
+    let due = s.shifter().is_some() && pile >= least && s.fills() < most && (s.found.scribed < VAIN || elsewhere);
     if g.copy || !s.brews() || s.may_be_swamp() || s.hexed() && !s.frees() {
         return Ok(false);
     }
