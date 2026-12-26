@@ -146,9 +146,6 @@ const WAITS: u8 = 20;
 const LAST: u8 = 25;
 pub const LOWEST: u8 = 29;
 
-/// How long after a meal it still goes down to the Castle with nothing to eat in its pack.
-const SOON: i64 = 500;
-
 /// The levels of the Mines that are looked over for a pick-axe, those above Minetown at the least.
 const MINED: u8 = 3;
 
@@ -206,9 +203,7 @@ impl State {
     fn bound(&self) -> bool {
         const READY: u8 = 10;
         // There is little to eat from here on, so it goes fed, or with a meal.
-        let fed = !self.waits()
-            || self.meal_here().is_some()
-            || self.hero.hunger < Hunger::Hungry && self.hero.turn <= self.found.ate + SOON;
+        let fed = !self.waits() || self.provided();
         // Nothing but a hole leads off the isle it comes to there.
         let holes = !self.waits() || self.bores();
         self.hero.xl >= READY && fed && holes
@@ -651,6 +646,8 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             .map(|i| i.name.as_str())
             .collect();
         tracing::info!(?place, pack = %pack.join("; "), text = %g.state.progress().summary, "a new level");
+        let (part, ready) = (g.state.part(), g.state.ready_for(g.state.part()));
+        tracing::info!(?place, ?part, share = ready.share, lacks = %ready.lacks.join(", "), turn = g.state.hero.turn, "geared");
         g.state.found.levels.entry(place).or_default().turns = 1;
     }
     tracing::debug!(?on, ?place, "on");
