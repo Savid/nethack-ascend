@@ -3,7 +3,7 @@
 
 [All rulesets](../rounds.md)
 
-Copies are allowed, but not for fishing for wishes: the hero has to live off what the dungeon holds. The way to win leads down past Medusa to the Castle, on through hell below it, and all the way back up.
+Copies are allowed, but not for fishing for wishes: the hero has to live off what the dungeon holds. From version 34 on, copies may help with what pays out once in a game, like the last wish of the Castle's wand, and never with what can be tried again and again for more. The way to win leads down past Medusa to the Castle, on through hell below it, and all the way back up.
 
 **The first hero has ascended, but not in a whole game.** Several versions played a dwarf Valkyrie on from save to save, over many hours. No version has
 won a game from its first turn to its last yet.
@@ -16,7 +16,7 @@ other three games ourselves after two and a half hours or more, to play newer ve
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
-<img src="charts/no-wishscum-light.svg" width="100%" alt="13 of 13 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 28 of 30. Version 28: 25 of 28. Version 29: 27 of 29. Version 30: 13 of 13. Version 31: 17 of 20, so far. Version 32: 3 of 4, so far.">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="13 of 13 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 28 of 30. Version 28: 25 of 28. Version 29: 27 of 29. Version 30: 13 of 13. Version 31: 18 of 21, so far. Version 32: 6 of 7, so far.">
 </picture>
 
 ## The versions
@@ -56,6 +56,7 @@ other three games ourselves after two and a half hours or more, to play newer ve
 | 31 | [d790521](https://github.com/Savid/nethack-ascend/commit/d790521) | In tries from saves, a hero who had done the ritual got the Amulet 4 times out of 5. It climbs on past Orcus as a black dragon. Games of a1fa582, which only changes the way up with the Amulet, count here too. | playing now |
 | 32 | [16f5ba1](https://github.com/Savid/nethack-ascend/commit/16f5ba1) | The way from the Valley to Vlad's Tower takes fewer charges, and a hero whom Juiblex made ill gets off his level before the cure. Games of 9de08fb, which lifts the curse from a relic sooner, count here too. | playing now |
 | 33 | [bc3d939](https://github.com/Savid/nethack-ascend/commit/bc3d939) | A hero digs down from Juiblex's level at once, and one that is a vampire keeps its pick-axe. | playing now |
+| 34 | [de55ec6](https://github.com/Savid/nethack-ascend/commit/de55ec6) | Copies wrest the last wish of the Castle's wand, and a hero who was refused something with nobody near waits before it asks again. | playing now |
 
 ## How far they got
 
@@ -92,8 +93,8 @@ How many heroes got to each place, from the first to the last.
 | 28 | 28 | 28 | 27 | 28 | 25 | 25 | 25 | 25 | 25 | 17 | 7 | 0 | 0 |
 | 29 | 29 | 29 | 26 | 29 | 27 | 27 | 24 | 25 | 21 | 16 | 11 | 0 | 0 |
 | 30 | 13 | 13 | 13 | 13 | 13 | 13 | 12 | 11 | 10 | 6 | 2 | 0 | 0 |
-| 31 | 20 | 20 | 18 | 20 | 17 | 17 | 16 | 15 | 15 | 4 | 0 | 0 | 0 |
-| 32 | 4 | 4 | 3 | 4 | 3 | 3 | 3 | 3 | 2 | 0 | 0 | 0 | 0 |
+| 31 | 21 | 21 | 19 | 21 | 18 | 18 | 17 | 16 | 16 | 4 | 0 | 0 | 0 |
+| 32 | 7 | 7 | 6 | 7 | 6 | 6 | 6 | 6 | 4 | 0 | 0 | 0 | 0 |
 
 ## Practice on the later parts
 
