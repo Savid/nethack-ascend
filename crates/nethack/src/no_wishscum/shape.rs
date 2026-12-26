@@ -729,9 +729,7 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
     let charged = s.shifter().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
     // Elsewhere the dice are others: a Barbarian whose copies failed once at the Castle went through the Quest and the Valley without it.
     let untried = s.found.forged < rings.len() || s.found.anvil != Some(s.hero.place);
-    let Some(step) =
-        step.filter(|_| calm && charged && !s.chooses() && !rings.is_empty() && untried)
-    else {
+    let Some(step) = step.filter(|_| calm && charged && !s.chooses() && !rings.is_empty() && untried) else {
         return Ok(false);
     };
     let judge = |t: &Tried<Option<(char, usize)>>| match t.out {
