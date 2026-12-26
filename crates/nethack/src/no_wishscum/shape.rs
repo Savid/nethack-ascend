@@ -174,7 +174,7 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
             return Ok(true);
         }
     }
-    if physic(g).await? {
+    if physic(g).await? || cycle(g).await? {
         return Ok(true);
     }
     let s = &g.state;
@@ -221,7 +221,84 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // The Castle's soldiers are about it still when it has its wishes. The ways to the Amulet and up with it lead through rock (`past.rs`).
     let burrows = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) || s.pack.relics().amulet;
     let due = (s.in_gehennom() || s.at_castle()) && (bare && !burrows || s.hero.is(ILL));
-    if due { turn(g, Form::Lich).await } else { Ok(false) }
+    if due {
+        turn(
+            g,
+            if s.pack.relics().book {
+                climb::body(s)
+            } else {
+                Form::Lich
+            },
+        )
+        .await
+    } else {
+        Ok(false)
+    }
+}
+
+impl State {
+    /// Whether it is the bat, the cloud or the wolf that a vampire turns into.
+    fn flits(&self) -> bool {
+        let is = |t: &&str| self.view.text.contains(*t);
+        self.hero.polymorphed && [" the Vampire B", " the Fog C", " the Wolf"].iter().any(is)
+    }
+
+    /// Whether a vampire is in need of another body, or on its way back to its own.
+    pub fn wanes(&self) -> bool {
+        // One that did so at three quarters of them before a single foe never came to a blow.
+        let low = if self.foes_in(3).next().is_some() { 50 } else { 75 };
+        let free = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        free && (self.flits() || self.hero.form == Some(Form::Vampire) && self.hero.below(low))
+    }
+}
+
+/// Turns a vampire into a bat, a cloud or a wolf, and those back into the vampire every other time. Each has all its HP (`polyself.c`
+/// `polyself`, `polymon`), and it costs a turn and nothing else.
+async fn flit(g: &mut Game) -> Result<(), Halt> {
+    g.keys(r"#monster\r").await?;
+    g.answer("Become a", "y").await.map(|_| ())
+}
+
+/// Turns on till it is a vampire again: nothing else that it is on the way can carry its pack.
+pub async fn flitted(c: &mut Game) -> Result<(), Halt> {
+    const TURNS: usize = 6;
+    for n in 0..TURNS {
+        if n > 0 && !c.state.flits() {
+            break;
+        }
+        flit(c).await?;
+    }
+    Ok(())
+}
+
+/// Gives a vampire its HP back, for some two turns: copies turn till they are that again, and the hero as the one that has the most. Says
+/// whether it did.
+async fn cycle(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    if g.copy || !g.state.wanes() {
+        return Ok(false);
+    }
+    let (had, begun, flits) = (g.state.hero.hp, g.state.hero.turn, g.state.flits());
+    let set = g.copies(COPIES, "a vampire's shapes", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            flitted(c).await
+        })
+    });
+    let judge = |t: &Tried<()>| match t.out {
+        Ok(()) if !t.died() && t.state.hero.form == Some(Form::Vampire) && (t.state.hero.hp > had || flits) => {
+            Verdict::Worth(i64::from(t.state.hero.hp))
+        }
+        _ => Verdict::Never,
+    };
+    let best = set.best(judge).await;
+    let found = best.is_some();
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+    }
+    tracing::info!(found, had, hp = g.state.hero.hp, turns = g.state.hero.turn - begun, said = ?g.state.view.messages, "a vampire's shapes");
+    Ok(found)
 }
 
 /// Cures an illness by its unicorn's horn, where another body would cost a charge that the Planes want: some of the turns that it leaves do,
@@ -697,6 +774,16 @@ async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
     change(g, form).await
 }
 
+/// A copy's change into `form` whatever that does to its armor. Says whether it changed.
+pub async fn burst(c: &mut Game, form: Form) -> Result<bool, Halt> {
+    let s = &c.state;
+    let able = s.shifter().is_some() && s.chooses() && !s.view.engulfed && s.view.prompt.is_none();
+    if !able || s.hero.form == Some(form) || !s.hero.form.is_none_or(Form::hands) {
+        return Ok(false);
+    }
+    change(c, form).await
+}
+
 /// Changes it into `form` with what it has on.
 async fn change(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let ill = g.state.hero.is(ILL);
@@ -728,6 +815,10 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
     let form = match s.hero.form {
         // The genetic engineers that come to a hero on the Planes ask too.
         _ if s.in_branch(Branch::Planes) => past::suits(s.depth()),
+        // One bite of a worm is the high priest's end.
+        _ if s.invoked() && !s.pack.relics().amulet && s.foes_in(1).any(|m| m.is(&[Species::HIGH_CLERIC])) => {
+            Form::Worm
+        }
         Some(form @ (Form::Xorn | Form::Air)) => form,
         // Wings do not get out of a maze's closed part, and rock is no wall to a xorn.
         // The moat, Medusa's water and the rock of Earth lie ahead of one that has left Gehennom, and Medusa's gaze is nothing to it.

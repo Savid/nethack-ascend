@@ -210,6 +210,7 @@ impl State {
         match kind.class() {
             Class::Wand | Class::Amulet | Class::Ring => 60,
             _ if kind == Kind::GOLD_PIECE => 5,
+            Class::Scroll if self.wants_paper() => 90,
             Class::Potion if self.hero.load > Load::Free => 0,
             Class::Potion | Class::Scroll => 30,
             Class::Armor => {
@@ -392,6 +393,7 @@ impl State {
             + 50 * i64::from(wands)
             + 60 * any(&|i| plays(i) && mine(i))
             + 100 * any(&|i| i.kind.digs() && mine(i))
+            - 100 * i64::from(self.wants_paper())
             + 4 * i64::from(papers.min(10))
             + i64::from(self.gold() / 40).min(30)
     }
@@ -405,6 +407,9 @@ impl State {
         let has = |w: &str| name.contains(w);
         if has("corpse") || has("statue") || has("boulder") || has("ring mail") && !has(" ring ") {
             return told(name).is_some_and(|k| k.class() == Class::Armor && self.wants_kind(k) > 0);
+        }
+        if has("scroll") && self.wants_paper() {
+            return true;
         }
         let any = WORDS.iter().any(|w| has(w)) && (!self.choosy() || has(" wand") || has(" ring") || has("amulet"));
         any || told(name).is_some_and(|k| self.wants_kind(k) > 0)

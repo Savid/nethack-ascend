@@ -54,6 +54,9 @@ pub async fn care(g: &mut Game, low: i32) -> Result<bool, Halt> {
         g.keys(r"\e\e").await?;
         return Ok(true);
     }
+    if g.copy && s.wanes() {
+        return shape::flitted(g).await.map(|()| true);
+    }
     let low = if s.swore(Conduct::Nudist) { low.max(BARE) } else { low };
     if s.hero.below(low) && ready(heal(g).await)? {
         return Ok(true);

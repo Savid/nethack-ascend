@@ -183,6 +183,25 @@ pub async fn dive(g: &mut Game) -> Result<bool, Halt> {
     Ok(went)
 }
 
+impl State {
+    /// Whether it has one more body at most, which is a vampire's then: that has all its HP again whenever it wants them.
+    pub fn lasts(&self) -> bool {
+        self.pack.charges(Kind::WAN_POLYMORPH) < 3 && !self.charges()
+    }
+
+    /// Whether it goes for the temple on foot, as the arch-lich it is, and keeps its charges for the high priest: before those who walk there
+    /// have seen it the hall is all but empty, and one stood beside him thirty turns after it came down.
+    pub fn strides(&self) -> bool {
+        self.lasts() || !self.soothes() && !self.burrows()
+    }
+
+    /// Whether it has scrolls that water would wash blank and that it wants for the Sanctum or the way up.
+    pub fn soaks(&self) -> bool {
+        let dear = [Kind::SCR_CHARGING, Kind::SCR_TAMING, Kind::SCR_TELEPORTATION];
+        self.pack.find(|i| dear.contains(&i.kind)).is_some()
+    }
+}
+
 /// Brings it back to the stairs that the ritual opened, for a hero that no way on foot leads to: water lies all about them, and a wand sent
 /// a Monk over that. She fought on its other side till she was dead, in 10 games of 10. Says whether it changed something.
 async fn returns(g: &mut Game) -> Result<bool, Halt> {
@@ -202,7 +221,13 @@ async fn returns(g: &mut Game) -> Result<bool, Halt> {
         }
         return Ok(false);
     }
-    Ok(!downs.is_empty() && shape::turn(g, Form::Vampire).await?)
+    // A xorn walks through it, but what it has written is blank then.
+    let form = if s.soaks() || s.lasts() {
+        Form::Vampire
+    } else {
+        Form::Xorn
+    };
+    Ok(!downs.is_empty() && shape::turn(g, form).await?)
 }
 
 /// Takes the stairs that the ritual opened under it, before anything it could fight there: what the Wizard sends comes without end, and
@@ -237,7 +262,13 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
             return Ok(true);
         }
         let s = &g.state;
-        if !s.legs.sanctum.entered && shape::turn(g, Form::Xorn).await? {
+        // Its own body is a crowd's in a turn or two, and a xorn's 40 HP are no more: one whose last xorn ended in the rock stood there for good.
+        let worn = s.hero.form.is_none() || s.hero.form == Some(Form::Lich) && s.hero.below(30);
+        if s.strides() && worn && s.pack.charges(Kind::WAN_POLYMORPH) > 1 && shape::remake(g, Form::Lich).await? {
+            return Ok(true);
+        }
+        let s = &g.state;
+        if !s.legs.sanctum.entered && !s.strides() && shape::turn(g, Form::Xorn).await? {
             return Ok(true);
         }
         // It needs all its HP among the priests. From the hall's edge it set out with half of them, a step at a time, and stood there till it was
@@ -296,6 +327,35 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     let s = &g.state;
+    let stairs = s.level().and_then(|l| l.way(false)).map(|w| w.at);
+    if let Some(to) = stairs.filter(|_| above && shown && !on && s.burrows()) {
+        let turn = s.hero.turn;
+        return match sanctum::settle(g, to).await {
+            Err(Halt::Stopped(_)) => Ok(g.state.hero.turn > turn),
+            went => went.map(|_| true),
+        };
+    }
+    // The Amulet grants scrolls of charging. The last one before is for the bodies it takes there.
+    let had = s.pack.charges(Kind::WAN_POLYMORPH);
+    let wand = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
+    if let Some(wand) = wand.filter(|_| above && shown && had < 2 && s.charges() && !s.pressed(1)) {
+        shape::charge(g, wand).await?;
+        if g.state.pack.charges(Kind::WAN_POLYMORPH) > had {
+            return Ok(true);
+        }
+    }
+    let s = &g.state;
+    // Whoever comes to those stairs is no reason to stay: a Knight was beaten off them as she fought there, and never came back to them.
+    if above && on && shown && s.strides() {
+        let whole = s.hero.form == Some(Form::Lich) && !s.hero.below(60);
+        if s.hero.form.is_none() && s.pack.charges(Kind::WAN_POLYMORPH) > 0 && shape::turn(g, Form::Lich).await? {
+            return Ok(true);
+        }
+        if whole && g.state.pressed(2) {
+            return down(g).await;
+        }
+    }
+    let s = &g.state;
     if above && shown && s.recovers() {
         let turn = s.hero.turn;
         let rest = Request::Rest {
@@ -328,9 +388,14 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
     }
     sanctum::unburden(g).await?;
     // The graves lie on the only way there, and nobody came through what rises from them. In the rock nothing follows.
-    if shape::turn(g, Form::Xorn).await? {
+    if !g.state.strides() && shape::turn(g, Form::Xorn).await? {
         return Ok(true);
     }
+    down(g).await
+}
+
+/// Goes down the stairs that it stands on. Says whether it did.
+async fn down(g: &mut Game) -> Result<bool, Halt> {
     let place = g.state.hero.place;
     match g.keys(">").await {
         Err(Halt::Refused(_)) => return Ok(false),

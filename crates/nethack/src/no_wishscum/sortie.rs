@@ -66,7 +66,25 @@ impl State {
     /// Whether it thins out those by the stairs of the Sanctum yet.
     pub fn sallies(&self) -> bool {
         let t = self.found.sorties;
-        self.ruleset.finds_gear && self.invoked() && !self.soothes() && !t.done && t.trips < TRIPS && t.vain < VAIN
+        // A vampire comes back whole from as many as it takes.
+        // With rays to spare it goes straight there, before all that walks there has seen it: one came within two squares of him so.
+        let armed = [Kind::WAN_DEATH, Kind::WAN_SLEEP]
+            .iter()
+            .any(|k| self.pack.charges(*k) > 3);
+        let whole = self.strides() && t.trips == 0 && self.hero.form.is_some() && self.hero.hp > 80;
+        let most = if self.hero.form == Some(Form::Vampire) {
+            8 * TRIPS
+        } else {
+            TRIPS
+        };
+        self.ruleset.finds_gear
+            && self.invoked()
+            && !self.soothes()
+            && !armed
+            && !whole
+            && !t.done
+            && t.trips < most
+            && t.vain < VAIN
     }
 }
 
@@ -79,7 +97,11 @@ pub async fn sally(g: &mut Game) -> Result<bool, Halt> {
     // The last charges are for the way through the rock.
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 2 || s.charges();
     let changes = spare && s.dungeon.bottom(Branch::Gehennom) != Some(s.hero.place);
-    if changes && !s.recovers() && matches!(s.hero.form, None | Some(Form::Xorn)) && shape::turn(g, Form::Lich).await? {
+    if changes
+        && !s.recovers()
+        && matches!(s.hero.form, None | Some(Form::Xorn))
+        && shape::turn(g, Form::Vampire).await?
+    {
         return Ok(true);
     }
     g.state.found.sorties.leads = false;
@@ -134,7 +156,12 @@ pub async fn sally(g: &mut Game) -> Result<bool, Halt> {
         ));
         match &t.out {
             Ok(_) if !t.died() && t.state.hero.place == home => {
-                let worth = fares(&t.state, &from);
+                // One that a wand sends off comes back to the stairs over the water that the ritual makes about them.
+                let off = s
+                    .level()
+                    .and_then(|l| l.way(false))
+                    .is_none_or(|w| w.at.dist(s.hero.at) > 1);
+                let worth = fares(s, &from) - if off { 200 } else { 0 };
                 if worth > 0 || below {
                     Verdict::Worth(worth)
                 } else {
