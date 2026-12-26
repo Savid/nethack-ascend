@@ -718,7 +718,7 @@ async fn portal(g: &mut Game) -> Result<bool, Halt> {
 /// Goes on through the Quest.
 pub async fn on(g: &mut Game) -> Result<(), Halt> {
     tires(g);
-    if keepsake(g).await? || portal(g).await? {
+    if keepsake(g).await? || portal(g).await? || jump::home_by_orb(g).await? {
         return Ok(());
     }
     let place = g.state.hero.place;
