@@ -245,11 +245,11 @@ impl<'a> Record<'a> {
         let spent = self.spent.get(&id).copied().unwrap_or(0);
         let rank = p.rank();
         if p.ruleset.finds_gear {
-            // The way up is walked in bodies, a charge of the wand each, which take it some two levels.
-            let bodies = if p.pack.relics().amulet {
-                5 * i64::from(p.pack.charges(Kind::WAN_POLYMORPH).min(20))
-            } else {
-                0
+            // The way up is walked in bodies, a charge of the wand each: from the Valley to Dlvl 1 heroes used up three of them, and with fewer
+            // than three left there none won. So one counts as much as the eight levels it is good for. The last may be none.
+            let bodies = match p.pack.charges(Kind::WAN_POLYMORPH) {
+                n @ 2.. if p.pack.relics().amulet => 8 * CLIMB * i64::from(n.min(20)),
+                _ => 0,
             };
             // What a hero grew into is not given up for the deaths on the level it stands on: they count for less the farther on it is.
             // Nor is what it won for its hunger or its wounds there: a Monk that had Vlad's Candelabrum, and was weak, went on from

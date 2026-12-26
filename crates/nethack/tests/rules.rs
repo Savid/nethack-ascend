@@ -1004,6 +1004,50 @@ fn a_seat_goes_back_to_where_it_had_its_potions() {
     assert!(race.loses(&run, GameId(1), &after).is_some());
 }
 
+/// The way up from the Valley takes three charges, and heroes who came to the top with one were lost there, whatever they did.
+#[test]
+fn a_climb_goes_back_for_the_charges_it_spent() {
+    let stood = |branch, level, charges| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: dungeon(3, 0),
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 14, 20000);
+        s.hero.place = Place::new(branch, level);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        s.pack.items.push(Item {
+            spe: charges,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        });
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    for (left, back) in [(1, true), (3, false)] {
+        let (valley, top) = (stood(Branch::Gehennom, 1, 5), stood(Branch::Doom, 1, left));
+        let point = |s: &State| Point {
+            game: GameId(1),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new(s.clone()),
+        };
+        let mut lost = game(top.clone(), 1, 1);
+        lost.ended = Some(Duration::from_secs(20));
+        let run = Archive {
+            now: Duration::ZERO,
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games: BTreeMap::from([(GameId(1), lost)]),
+            points: BTreeMap::from([(PointId(1), point(&valley)), (PointId(2), point(&top))]),
+        };
+        let to = race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("a save").point;
+        assert_eq!(to == PointId(1), back, "with {left} left");
+    }
+}
+
 /// A Knight lost 760 lines on three levels from saves of one trip, with others further on. Each line may keep a save of its own there, and
 /// lives for a while. One that leads on to another goal shows that the level is worth more lines.
 #[test]
