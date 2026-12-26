@@ -42,6 +42,10 @@ const ASTRAL: Duration = Duration::from_secs(30);
 /// stood there for longer than 4 s, and 17 of the 18 that did not.
 const BARE: Duration = Duration::from_secs(5);
 const SETS: u8 = 3;
+/// How long a hero that fishes for wishes may take for its gear before it begins anew, and as much more each time. Without armor 44 games of 48
+/// had it in 9 s, and the others in 46 to 152: a crowd on a deep level drank up all she wished for, or she lacked what no wish gives. A Healer
+/// of any% found no fountain for 290 s, and won 13 s after her first wish.
+const GEAR: Duration = Duration::from_secs(25);
 /// The same while one hero stocks up for every seat, which all wait for it. In 9 races none went 4 s without a gain.
 const ALONE: Duration = Duration::from_secs(30);
 
@@ -70,6 +74,8 @@ pub struct Course {
     /// nothing took the same wings from its first set each time, and died with them on the same turn.
     #[serde(default)]
     pub nth: u16,
+    #[serde(default)]
+    begun: Duration,
     /// The furthest it stood, and when it got there, by the clock and by the game's turns.
     best: Vec<i64>,
     gained: Duration,
@@ -153,6 +159,7 @@ impl Course {
             vary,
             dice: 0,
             nth: 0,
+            begun: now,
             best: state.rank(),
             gained: now,
             gained_turn: state.hero.turn,
@@ -296,6 +303,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
         let (what, _) = lost.into_iter().find(|(_, lost)| *lost)?;
         Some(format!("your {what} was lost at T{}", after.hero.turn))
     };
+    let late = || after.dawdles(now).then(|| "its gear took too long".to_owned());
     let stalled = || {
         after
             .stalled(now)
@@ -314,6 +322,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
     after
         .dying()
         .or_else(lost)
+        .or_else(late)
         .or_else(stalled)
         .or_else(crowded)
         .or_else(failed)
@@ -372,7 +381,14 @@ impl State {
             Phase::Stock => DRY,
             _ => STALL,
         };
-        stands || now.saturating_sub(c.gained) > most
+        stands || now.saturating_sub(c.gained) > most || self.dawdles(now)
+    }
+
+    /// Whether it had better begin anew than go on for its gear.
+    pub(super) fn dawdles(&self, now: Duration) -> bool {
+        let c = &self.course;
+        let stocks = self.ruleset.wish_fishing && self.phase() == Phase::Stock;
+        stocks && now.saturating_sub(c.begun) > GEAR * (1 + u32::from(c.nth))
     }
 
     /// Whether it lost more than half its levels, or too many to wake the Wizard by the drum. Vampires on the climb took heroes from XL 14 to XL 1: of 13
