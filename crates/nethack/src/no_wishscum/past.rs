@@ -185,7 +185,9 @@ pub async fn dive(g: &mut Game) -> Result<bool, Halt> {
         return Ok(went);
     }
     let depth = s.dungeon.depth(Place::new(Branch::Gehennom, FIRST));
-    if g.copy || !due || !spare || s.found.dived == Some(here) || !s.leaps(depth) {
+    // The last one is for the way down from the Book.
+    let keeps = s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) == 1;
+    if g.copy || !due || !spare || keeps || s.found.dived == Some(here) || !s.leaps(depth) {
         return Ok(false);
     }
     g.state.found.dived = Some(here);
