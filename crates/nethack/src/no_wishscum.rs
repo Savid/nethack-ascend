@@ -111,6 +111,9 @@ pub struct Notes {
     /// The levels it left by a hole to come up elsewhere on them.
     #[serde(default)]
     pub rounds: Vec<Place>,
+    /// Where and when no copy dug a way out of the part of the level it is shut in, and how often in a row.
+    #[serde(default)]
+    pub bored: Option<(Place, Square, i64, u8)>,
     /// The chests of Vlad's floor it has been to.
     #[serde(default)]
     pub niches: Vec<Square>,
