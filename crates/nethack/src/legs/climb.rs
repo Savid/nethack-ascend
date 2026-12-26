@@ -563,8 +563,22 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
     if let Some((dir, _)) = next.filter(|_| g.state.hero.form == Some(Form::Air) && t.idle % 2 == 1) {
         return strike(g, dir, 3).await;
     }
-    let way = g.state.way(&[]);
-    let Err(halt) = advance(g, up, Way { secrets: true, ..way }, t.idle).await else {
+    // Round the boulders, where a way leads there: one that would not move held a Monk on Dlvl 45 for ten minutes, a turn at each look.
+    let held = if g.state.ruleset.finds_gear {
+        g.state.boulders()
+    } else {
+        Vec::new()
+    };
+    let round = Way {
+        secrets: true,
+        ..g.state.way(&held)
+    };
+    let reach = g.state.level().map(|l| Reach::new(l, g.state.hero.at, &round));
+    let way = match reach.and_then(|r| r.cost(up)) {
+        Some(_) => round,
+        None => Way { avoid: &[], ..round },
+    };
+    let Err(halt) = advance(g, up, way, t.idle).await else {
         return Ok(());
     };
     if !matches!(halt, Halt::Stopped(Stop::NoWay(_))) {

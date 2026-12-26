@@ -635,7 +635,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // A xorn looks for stairs that no map shows as well as any other, but its HP do not come back while it does.
     let hunted = climb::hunted(&g.state) && climb::open(&g.state, Some(Form::Air));
     // Baalzebub's lair has walls all about the stairs that lead there from below.
-    let walled = hidden(&g.state) && g.state.found.walled == Some(g.state.hero.place);
+    let walled = g.state.found.walled == Some(g.state.hero.place);
     let lair = lair(&g.state).filter(|_| hidden(&g.state)).map(|(form, _)| form);
     let body = match deep && !walled {
         true if lair.is_some() => lair.unwrap_or(Form::Xorn),
@@ -766,6 +766,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
                 if went {
                     return Ok(true);
                 }
+            } else {
+                g.state.found.walled = None;
             }
         }
     }
@@ -816,6 +818,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         .messages
         .iter()
         .any(|m| m.contains("boulder, but in vain") || m.contains("why you cannot move it"));
+    // Nor does any other body past two of them in the one passage, but for the xorn beside it: a Monk pushed there till her line was over.
+    if vain && g.state.hero.at == from.1 && g.state.hero.place == from.0 {
+        g.state.found.walled = Some(from.0);
+    }
     let shut = g.state.pack.holds(Kind::SCR_MAGIC_MAPPING) && !open(&g.state);
     if (vain || shut) && g.state.hero.form == Some(Form::Air) && went.is_ok() {
         for _ in 0..20 {
