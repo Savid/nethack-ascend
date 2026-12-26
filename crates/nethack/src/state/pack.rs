@@ -387,7 +387,13 @@ impl Pack {
             {
                 return Held::found(blank);
             }
-            if let Some(old) = old.or_else(|| self.all().find(split)) {
+            // One that it took blind has no look, and comes as another thing once it sees that. A Rogue forgot so that his last wish, one scroll
+            // of teleportation, was cursed, and went down to Vlad without the Bell.
+            let seen = |i: &&Item| {
+                let there = i.letter.is_some() && i.letter == o.letter && !now.contains_key(&i.id);
+                there && i.look.is_empty() && !o.looks().is_empty() && i.kind.class() == o.class() && i.count == o.quan
+            };
+            if let Some(old) = old.or_else(|| self.all().find(split)).or_else(|| self.all().find(seen)) {
                 granted.set(granted.get() || came.is_some());
                 return Held {
                     kind: came.map_or(told, kind).unwrap_or(old.kind),
