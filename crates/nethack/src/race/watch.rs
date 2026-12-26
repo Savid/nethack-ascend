@@ -111,10 +111,10 @@ pub struct Course {
     ringed: bool,
     /// Whether its wand of polymorph had a charge when it last held it.
     #[serde(default)]
-    shifted: bool,
+    pub shifted: bool,
     /// Whether its wand of wishing had a wish left when it last held it.
     #[serde(default)]
-    wishing: bool,
+    pub wishing: bool,
     pub trouble: Option<Trouble>,
     /// Whether other seats keep its hero too.
     #[serde(default)]
@@ -213,12 +213,10 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     }
     after.course.clad = after.course.clad.max(after.clad());
     after.course.ringed |= after.chooses();
-    // One that it wrests is dust as it should be.
-    let dust = after.view.messages.iter().any(|m| m.contains("turns to dust"));
-    if dust || after.pack.holds(Kind::WAN_POLYMORPH) {
+    if after.pack.holds(Kind::WAN_POLYMORPH) {
         after.course.shifted = after.shifter().is_some();
     }
-    if dust || after.granter().is_some() {
+    if after.granter().is_some() {
         after.course.wishing = after.grants();
     }
     after.course.highest = after.course.highest.max(after.hero.xl);
