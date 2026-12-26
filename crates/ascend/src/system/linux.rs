@@ -37,6 +37,15 @@ pub fn terminal(pid: i32) -> Result<PathBuf> {
     std::fs::read_link(format!("/proc/{pid}/fd/0"))
 }
 
+/// Gives the system back what this process has freed.
+pub fn gives_back() {
+    // SAFETY: it takes a plain value.
+    #[cfg(target_env = "gnu")]
+    unsafe {
+        libc::malloc_trim(0);
+    }
+}
+
 pub fn lives(pid: i32) -> bool {
     Path::new(&format!("/proc/{pid}")).exists()
 }
