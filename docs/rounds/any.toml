@@ -49,7 +49,7 @@ the Quest failed in 10 of them. In 32 there was no way to the Quest's leader, an
 name = "Anything goes"
 rule = "It may retry each move, keep the best try, and wish for any item it wants."
 measure = "one_minute"
-measured = "games won within a minute"
+measured = "games won within a minute (the rest were slower or lost)"
 each = "in time"
 
 # 260 of 260 and 256 of 260 won, 253 and 252 of them within a minute.
