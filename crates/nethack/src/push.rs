@@ -285,6 +285,12 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
         };
     }
     let walks = s.ruleset.finds_gear && !cross.phases && !s.in_branch(Branch::Planes);
+    // The map took one of the two corners for open, and copies of an Archeologist stepped at the gap till they were given up.
+    let narrow = |m: &String| m.contains("too much to get through") || m.contains("too large to fit through");
+    if walks && s.hero.at == at && s.hero.place == place && s.view.messages.iter().any(narrow) {
+        Arc::make_mut(&mut g.state.dungeon).firm(place, next);
+        return Ok(());
+    }
     if walks && idle > 0 && still && bare && s.monster_at(next).is_none() && s.view.prompt.is_none() {
         Arc::make_mut(&mut g.state.dungeon).firm(place, next);
     }

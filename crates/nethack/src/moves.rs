@@ -205,11 +205,15 @@ impl State {
         }
         // Of two pick-axes the cursed one in its hand is the one that digs. So does a mattock that sticks there: a Ranger stood in a pocket
         // below Vlad's Tower with hers, and was told line after line that she could not swing the pick-axe.
-        match self.pack.wielded().filter(|w| w.cursed()) {
+        match self
+            .pack
+            .wielded()
+            .filter(|w| w.cursed() || w.kind == Kind::DWARVISH_MATTOCK)
+        {
             Some(w) => w.id == i.id && i.kind.picks(),
             // On its way down with the Candelabrum it needs no other weapon: a Barbarian stood shut in on the Wizard's level with a cursed pick
             // in her pack.
-            None => i.kind.digs() && (!i.cursed() || self.bound_down()),
+            None => i.kind.digs() && (!i.cursed() || self.found.grips || self.bound_down()),
         }
     }
 
