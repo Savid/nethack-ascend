@@ -7,8 +7,9 @@ Copies are allowed, but not for fishing for wishes: the hero has to live off wha
 
 **A gnome Healer of version 38 is the first to win a whole game,** on 26 December 2026: 24,695 turns in 3 hours and 7 minutes, by one version from the first turn
 to the last. He took the Amulet of Yendor after 24 minutes, and most of the rest went into the way back up. He had four wishes: three from the Castle's
-wand, and the one that the Amulet grants whoever first picks it up. A dwarf Valkyrie ascended before him, but several versions had played her on from
-save to save.
+wand, and the one that the Amulet grants whoever first picks it up. Two djinn also came out of bottles, by turns 15,196 and 15,994, and granted nothing.
+Most likely monsters drank those potions, but the record doesn't show who did. No copy may drink one that could hold a djinni. In the 68 levels
+he knew, we found none that a copy had come to first. A dwarf Valkyrie ascended before him, but several versions had played her on from save to save.
 
 **Three heroes of version 28 and two of version 29 have done the ritual in whole games,** the first in under four minutes. After it come
 the Amulet of Yendor, one floor further down, and the long way back up. Two of version 28 were cut off for lack of memory. We ended the
