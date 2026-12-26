@@ -116,6 +116,9 @@ pub struct Notes {
     /// How many rings it held when no copy could make the one it wants of them.
     #[serde(default)]
     pub forged: usize,
+    /// How often it charged each wand.
+    #[serde(default)]
+    pub refills: BTreeMap<u32, u8>,
     /// The level where they made none.
     #[serde(default)]
     pub anvil: Option<Place>,
@@ -412,7 +415,7 @@ pub fn wish(s: &State) -> Option<Wish> {
     Some(match () {
         // The Amulet grants one more. On the way up copies read a map of every level, and the hero keeps the scroll. A body lasts for a few
         // levels.
-        _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
+        _ if s.invoked() && (s.worn_wand() || s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges()) => SHIFTER,
         // Three scrolls of charging are a dozen bodies or more, or as many ways across a level. A Valkyrie went up with one charge and three
         // maps, and fire had burned those three levels later.
         _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) < 5 && !s.charges() => CHARGES,
