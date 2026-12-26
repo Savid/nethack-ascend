@@ -443,6 +443,7 @@ impl State {
         };
         let on_foot = route(level, self.hero.at, to, &self.way(&[]));
         self.chooses()
+            && self.bares()
             && on_foot.is_none_or(|p| p.len() as u32 > LONG)
             && route(level, self.hero.at, to, &rock).is_some()
     }
@@ -457,7 +458,10 @@ impl State {
             0 | 1 => KEPT,
             _ => u32::from(!self.duels() || his),
         } + u32::from(self.hero.role == Role::Rogue);
-        self.homeward() || self.pack.charges(Kind::WAN_POLYMORPH) > kept
+        // The Healer's portal lies on an island, and only one that flies comes back to it (`Hea-strt.lua`).
+        let last = u32::from(self.hero.role == Role::Healer && self.hero.place.level > 1);
+        let kept = if self.homeward() { last } else { kept };
+        self.homeward() && last == 0 || self.pack.charges(Kind::WAN_POLYMORPH) > kept
     }
 
     /// Whether no zap changes its nemesis: a dragon of all colours resists magic, and some carry an artifact that does it for them (`artilist.h`),
