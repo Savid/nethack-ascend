@@ -550,7 +550,7 @@ pub async fn survey<F>(g: &mut Game, found: F) -> bool
 where
     F: Fn(&State) -> bool + Clone + Send + Sync + 'static,
 {
-    const SETS: usize = 3;
+    const SETS: usize = 6;
     const COPIES: usize = 48;
     /// What a set must add to what is known for another to go.
     const NEWS: i64 = 20;
@@ -558,6 +558,11 @@ where
     const LONG: Duration = Duration::from_secs(5);
     const NEAR: u8 = 3;
     let (place, began) = (g.state.hero.place, g.clock.now());
+    // They looked here before, and nothing was seen since.
+    let stale = |(at, known): (Place, i64)| at == place && g.state.mapped() < known + NEWS;
+    if g.state.found.surveyed.is_some_and(stale) {
+        return false;
+    }
     for n in 0..SETS {
         let (Some(parts), before) = (g.state.level().map(past::unseen), g.state.mapped()) else {
             return false;
@@ -567,7 +572,8 @@ where
             let (is, mut left) = (is.clone(), parts.clone());
             Box::pin(async move {
                 c.copy = true;
-                shifted(c, n * COPIES + i).await?;
+                // Each to another part has other dice by that.
+                shifted(c, n * COPIES / left.len() + i / left.len()).await?;
                 // Its armor may burst.
                 let form = if (i / left.len()) % 3 == 2 {
                     Form::Vampire
@@ -586,6 +592,10 @@ where
                         let Some(next) = next else { break };
                         mid = left.swap_remove(next);
                     }
+                    // Most died after ten turns or so in a xorn's 40 HP, and another zap gives those back.
+                    if c.state.hero.below(45) && c.state.shifter().is_some() && shape::change(c, form).await? {
+                        continue;
+                    }
                     match past::toward(c, mid, idle).await {
                         Err(Halt::Stopped(_) | Halt::Refused(_)) => c.play(Request::search(1)).await?,
                         went => went?,
@@ -596,12 +606,17 @@ where
                 Ok(())
             })
         });
-        let judge = |t: &Tried<()>| if found(&t.state) { Verdict::Take } else { Verdict::Never };
-        let best = set.within(LONG).best(judge).await;
+        let begun = g.state.hero.turn;
+        let mut lived: Vec<i64> = Vec::new();
+        let mut judge = |t: &Tried<()>| {
+            lived.push(t.state.hero.turn - begun);
+            if found(&t.state) { Verdict::Take } else { Verdict::Never }
+        };
+        let best = set.within(LONG).best(&mut judge).await;
         g.hear();
         let (stairs, known) = (g.state.level().map(|l| l.stairs.len()), g.state.mapped());
         let took = g.clock.now().saturating_sub(began);
-        tracing::info!(n, copy = ?best.map(|t| t.index), before, known, ?stairs, ?took, text = %g.state.progress().summary, "a survey");
+        tracing::info!(n, copy = ?best.map(|t| t.index), before, known, ?stairs, ?took, ?lived, text = %g.state.progress().summary, "a survey");
         if found(&g.state) {
             return true;
         }
@@ -609,6 +624,7 @@ where
             break;
         }
     }
+    g.state.found.surveyed = Some((place, g.state.mapped()));
     false
 }
 

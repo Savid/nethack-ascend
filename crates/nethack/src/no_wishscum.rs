@@ -149,6 +149,9 @@ pub struct Notes {
     /// The levels that a copy read a whole map of.
     #[serde(default)]
     pub mapped: Vec<Place>,
+    /// The level that its copies last looked over in vain, and how much of it was known then.
+    #[serde(default)]
+    pub surveyed: Option<(Place, i64)>,
     #[serde(default)]
     pub cancels: u8,
     /// The turn of the last curse after which its copies tried each relic.
