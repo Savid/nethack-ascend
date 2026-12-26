@@ -155,9 +155,10 @@ The goal was that one version wins 1,000 of 1,000 games within two minutes each,
 December 2026.** Every game that was started counts, and a single one lost or too slow would have ended the run. That is how the first try went, on
 0.15.0: its 22nd game was won, but took 206 s. The count began again from zero on the next version.
 
-The heroes were random, 76 or 77 of each role. They played one after another on 4 CPUs, from the first turn on, with the file that was released.
-NetHack's own log says of each that it ascended. A win took 15.1 s on average, and 99 of 100 took less than 28 s. Four took more than 40 s, and the
-slowest, a Monk's, took 57.9 s. That is close to the minute, so another 1,000 may well have a game that takes longer.
+One warm-up game that isn't counted came before the first, so that NetHack was in place. The heroes were random, 76 or 77 of each role. They
+played one after another on 4 CPUs, from the first turn on, with the file that was released. NetHack's own log says of each that it ascended. A
+win took 15.1 s on average, and 99 of 100 took less than 28 s. Four took more than 40 s, and the slowest, a Monk's, took 57.9 s. That is close to
+the minute, so another 1,000 may well have a game that takes longer.
 
 ## Before the first round
 
