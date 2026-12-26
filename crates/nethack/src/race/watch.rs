@@ -304,7 +304,9 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     let poor = seeks && after.found.means.is_some_and(|had| after.means() < had.min(least));
     // Nor on the stairs beside a lord of demons, or among three: a third of the lives of one trial began so, and ended in their first turns.
     let mobbed = seeks && after.pack.relics().amulet && (climb::hunted(after) || after.foes_in(2).count() > 2);
-    let beset = after.ruleset.finds_gear && below && !after.pack.relics().amulet || poor || mobbed;
+    // Nor on a plane without armor: of 130 lines that began again there 5 won, and of 199 from the level the Amulet lay on 28, as soon.
+    let bare = after.swore(Conduct::Nudist) && after.in_branch(Branch::Planes);
+    let beset = after.ruleset.finds_gear && below && !after.pack.relics().amulet || poor || mobbed || bare;
     // To fill its wand took one 25 seconds at the start of each life, till a save had it full.
     let charges = |s: &State| s.pack.charges(Kind::WAN_POLYMORPH);
     let filled = seeks && before.fills() > after.fills() && charges(after) > charges(before);

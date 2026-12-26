@@ -7,6 +7,7 @@ use std::time::Duration;
 use futures::StreamExt;
 use futures::future::{BoxFuture, Either, select};
 
+use crate::conduct::Conduct;
 use crate::copies::{Harm, harms_between};
 use crate::data::{Class, Kind, Slot};
 use crate::dice;
@@ -31,11 +32,13 @@ const MOVES: u16 = 320;
 const ROCK: u16 = 640;
 const LONGEST: Duration = Duration::from_secs(25);
 /// The same on a level of the Dungeons that a hero comes back down through: it goes on from the best moment there is, and does not wait for a
-/// whole way. An Archeologist stood on one for 100 s, each set taking 20 to 25.
+/// whole way. An Archeologist stood on one for 100 s, each set taking 20 to 25. So does one without armor on the planes past Earth: half of those
+/// that came over Air did it in 2 s and nine in ten in 8, and a Knight stood there for 75 s, in sets of 12 to 24 s whose copies wandered about.
 const PASSED: Duration = Duration::from_secs(5);
 
 fn longest(s: &State) -> Duration {
-    if s.ruleset.finds_gear && s.in_branch(Branch::Doom) {
+    let bare = s.swore(Conduct::Nudist) && s.in_branch(Branch::Planes) && s.depth() < EARTH;
+    if bare || s.ruleset.finds_gear && s.in_branch(Branch::Doom) {
         PASSED
     } else {
         LONGEST
