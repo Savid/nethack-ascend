@@ -246,7 +246,7 @@ impl<'de> Deserialize<'de> for Conducts {
 /// what no leg goes without.
 static BARE: [Want; 12] = [
     want(Wish::blessed(Kind::RIN_POLYMORPH_CONTROL), 1),
-    want(Wish::plain(Kind::WAN_POLYMORPH), 4),
+    want(Wish::plain(Kind::WAN_POLYMORPH), 7),
     want(Wish::blessed(Kind::SCR_MAGIC_MAPPING), 1),
     want(HEALS, 3),
     want(Wish::blessed(Kind::AMULET_OF_REFLECTION), 1),
@@ -285,8 +285,10 @@ const fn relic(kind: Kind) -> Wish {
 
 /// One of a class of monsters, and a word that names all.
 type Named = (&'static str, &'static str);
-/// A black one's breath leaves nothing of a hero without a shield.
-const DRAGONS: [Named; 1] = [("black dragon", "dragon")];
+/// A black dragon's breath leaves nothing of a hero without a shield. Wraiths lie in the morgue of the Sanctum, on the way to the Amulet, and
+/// leave it empty. In place of zombies and vampires NetHack puts anything there (`morguemon` in mkroom.c, and `makemon`): Priests, who took
+/// the zombies that besiege their Quest, met trolls and golems, and needed three times as long as others.
+const CROWDS: [Named; 2] = [("black dragon", "dragon"), ("wraith", "wraith")];
 
 /// The classes that besiege the Quest of a role (`role.c`). Those that are taken anyway are left out, and so are elementals, which no
 /// scroll takes. A Healer's lies in the water.
@@ -297,12 +299,11 @@ fn besiegers(role: Role) -> &'static [Named] {
         Role::Caveman | Role::Valkyrie => &[("hill giant", "giant")],
         Role::Healer => &[("giant eel", "sea monster"), ("giant rat", "rodent")],
         Role::Knight => &[("quasit", "imp"), ("ochre jelly", "jelly")],
-        Role::Priest => &[("human zombie", "zombie"), ("wraith", "wraith")],
         Role::Rogue => &[("guardian naga", "naga")],
         Role::Ranger | Role::Tourist => &[("forest centaur", "centaur"), ("giant spider", "arachnid")],
         Role::Samurai => &[("wolf", "dog")],
-        Role::Wizard => &[("vampire bat", "bat"), ("wraith", "wraith")],
-        Role::Monk => &[],
+        Role::Wizard => &[("vampire bat", "bat")],
+        Role::Monk | Role::Priest => &[],
     }
 }
 
@@ -336,7 +337,9 @@ impl State {
             Kind::SKELETON_KEY => role != Role::Rogue,
             _ => role != Role::Valkyrie,
         };
-        let bears = self.swore(Conduct::Nudist) && self.hero.hp > BURNS;
+        // There is one of each in the dungeon. A Barbarian was given a plain card for every wish, and asked for the other for 200 s.
+        let left = !self.wishes.vain.contains(&Artifact::Quest);
+        let bears = self.swore(Conduct::Nudist) && self.hero.hp > BURNS && left;
         all.iter().filter(move |w| bears && grants(w.wish.kind))
     }
 
@@ -390,7 +393,7 @@ impl State {
 
     /// What more one who wears nothing takes out of the game, by a word for each.
     pub fn takes_besiegers(&self) -> impl Iterator<Item = &'static str> {
-        let all = DRAGONS.iter().chain(besiegers(self.hero.role));
+        let all = CROWDS.iter().chain(besiegers(self.hero.role));
         let all = all.filter(|_| self.swore(Conduct::Nudist));
         let gone = |one: &str| Species::named(one).is_none_or(|s| self.hero.genocided.contains(&s));
         all.filter(move |(one, _)| !gone(one)).map(|(_, word)| *word)
