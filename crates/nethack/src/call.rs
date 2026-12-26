@@ -423,11 +423,10 @@ async fn vary(g: &mut Game) -> Result<(), Halt> {
     let hurried = handless || g.state.pressed(3) || deep;
     // Four names more part the game from its last life, and not its copies: the best of them came to the same moment of the same dice again, and a
     // Samurai died one death in every four of his lives there.
-    if deep {
+    if g.state.ruleset.finds_gear {
         g.state.course.dice = owed.div_ceil(4);
     }
     if g.state.ruleset.finds_gear && hurried && g.state.slips_on().is_none() {
-        g.state.course.dice = owed.div_ceil(4);
         // Not every fight gives its copies those: a worm died the same death 21 times, and an Archeologist with the Bell 17 times, in the
         // very same turns. A move or two has others for the game itself.
         let moves = if handless { owed } else { owed.div_ceil(4) };
