@@ -13,6 +13,7 @@ use crate::guard::prayer_heard;
 use crate::kit::{Goal, Phase};
 use crate::legs::book::DRUMMER;
 use crate::legs::climb;
+use crate::legs::sanctum;
 use crate::legs::stock::Buy;
 use crate::push::gloves;
 use crate::rules::Offer;
@@ -288,7 +289,11 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     }
     let poor = seeks && after.found.means.is_some_and(|had| after.means() < had.min(least));
     let beset = after.ruleset.finds_gear && below && !after.pack.relics().amulet || poor;
-    let due = goal.is_some() || granted || plane || !stood && !beset && (arrived && since >= hurried || again);
+    // To fill its wand took one 25 seconds at the start of each life, till a save had it full.
+    let charges = |s: &State| s.pack.charges(Kind::WAN_POLYMORPH);
+    let filled = seeks && before.fills() > after.fills() && charges(after) > charges(before);
+    let due =
+        goal.is_some() || granted || plane || !stood && !beset && (arrived && since >= hurried || again || filled);
     // A foe near makes a point no worse: it did as well as others in 14 races. A relic is kept in any
     // state but one past saving.
     // Hurt as it comes off the high priest's altar or up a level, it is still so much further than it was: of ten heroes that took the Amulet
@@ -489,7 +494,7 @@ impl State {
 
     /// Why the hero is as good as dead: what ends it has no cure at hand, or nothing it can do passes a turn alive.
     pub fn past_saving(&self) -> Option<String> {
-        const BALKED: u8 = 3;
+        const BALKED: u8 = 2;
         let h = &self.hero;
         let holds = |kinds: &[Kind]| self.pack.all().any(|i| kinds.contains(&i.kind));
         // A trap that throws it out of Gehennom leaves it all of the way there to go again.
@@ -547,9 +552,10 @@ impl State {
         {
             return Some("no other body to go on in".to_owned());
         }
-        // One time in seven a copy had it off the high priest at the first try, one in thirty at the next two, and 7 times in 831 after those. And
-        // of 76 that had it 14 had stood still on the way there more than twice, though six moves of ten were made by such.
-        if self.ruleset.finds_gear && below && !self.pack.relics().amulet && self.found.balked >= BALKED {
+        // Of 2,459 visits 64 had it, 49 of those by their second set of copies, and all that came after took as long again for the other 15. One
+        // that stands in the temple has a try at the high priest yet.
+        let there = self.found.balked == BALKED && sanctum::inside(self);
+        if self.ruleset.finds_gear && below && !self.pack.relics().amulet && self.found.balked >= BALKED && !there {
             return Some("every copy of its way to the Amulet dies".to_owned());
         }
         // With the Amulet it is not far from the end of its game: four heroes were given up for it on Dlvl 3.
