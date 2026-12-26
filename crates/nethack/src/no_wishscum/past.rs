@@ -18,7 +18,7 @@ use crate::kit::Goal;
 use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross};
 use crate::legs::{climb, sanctum};
 use crate::look::map_told;
-use crate::map::route::Reach;
+use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Terrain, TrapKind};
 use crate::moves::{SLIM, back, beside, mend, take_stairs, walk};
 use crate::play::{Game, Halt, Stop};
@@ -183,6 +183,28 @@ pub async fn dive(g: &mut Game) -> Result<bool, Halt> {
     Ok(went)
 }
 
+/// Brings it back to the stairs that the ritual opened, for a hero that no way on foot leads to: water lies all about them, and a wand sent
+/// a Monk over that. She fought on its other side till she was dead, in 10 games of 10. Says whether it changed something.
+async fn returns(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let Some(level) = s.level() else { return Ok(false) };
+    let way = Way {
+        secrets: true,
+        ..s.way(&[])
+    };
+    let downs: Vec<Square> = level.stairs.iter().filter(|w| !w.up).map(|w| w.at).collect();
+    let open = |to: &Square| *to == s.hero.at || route(level, s.hero.at, *to, &way).is_some();
+    // There is one way down. Where it is told of more, one that it can walk to is looked at first.
+    if let Some(near) = downs.iter().copied().find(open) {
+        let place = s.hero.place;
+        if downs.len() > 1 {
+            Arc::make_mut(&mut g.state.dungeon).first_stairs(place, near);
+        }
+        return Ok(false);
+    }
+    Ok(!downs.is_empty() && shape::turn(g, Form::Vampire).await?)
+}
+
 /// Takes the stairs that the ritual opened under it, before anything it could fight there: what the Wizard sends comes without end, and
 /// heroes were driven off those stairs. Hurt, it rests first where nothing is near. Says whether it went.
 pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
@@ -270,6 +292,10 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
     let above = s.invoked() && !s.pack.relics().amulet && s.dungeon.vibrating() == Some(s.hero.place);
     let on = s.level().and_then(|l| l.way(false)).is_some_and(|w| w.at == s.hero.at);
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    if above && shown && returns(g).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
     if above && shown && s.recovers() {
         let turn = s.hero.turn;
         let rest = Request::Rest {

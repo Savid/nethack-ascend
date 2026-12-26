@@ -143,6 +143,8 @@ struct Came {
     stairs: Option<bool>,
     /// Through a hole it made where it stood.
     dug: bool,
+    /// Off to somewhere else on the level as it came.
+    sent: bool,
 }
 
 /// The status line.
@@ -517,6 +519,8 @@ impl Eyes {
             .remove(&self.place)
             .unwrap_or_else(|| Arc::new(Ground::new(self.place)));
         let g = Arc::make_mut(&mut ground);
+        // Where somebody's wand sent the hero as it came, no stairs are: a Monk went for four false ones.
+        let sent = late.messages.iter().any(|m| m.contains("in a different location"));
         if new_level {
             let near = from.branch != self.place.branch || from.level.abs_diff(self.place.level) == 1;
             let came = Came {
@@ -524,6 +528,7 @@ impl Eyes {
                 at: before.at,
                 stairs: late.climbs().filter(|_| near),
                 dug: late.messages.iter().any(|m| m.contains("You dig a hole through")),
+                sent,
             };
             self.arrive(g, &mut news, self.open.then_some(came));
         }
@@ -560,7 +565,7 @@ impl Eyes {
             let up = is("case up") || is("ladder up");
             (up || is("case down") || is("ladder down")).then_some((up, ladder))
         };
-        if let Some((up, ladder)) = late.messages.iter().filter_map(way).next_back() {
+        if let Some((up, ladder)) = late.messages.iter().filter_map(way).next_back().filter(|_| !sent) {
             g.steps(&mut news, self.now.at, up, ladder);
         }
         // It came out beside them, then.
@@ -862,7 +867,7 @@ impl Eyes {
             return;
         };
         let ladder = || self.levels.get(&came.from)?.stair(came.at).map(|w| w.ladder);
-        if let Some(up) = came.stairs {
+        if let Some(up) = came.stairs.filter(|_| !came.sent) {
             // Who comes to stairs that a monster stands on may end up beside them.
             let known = g.beside(self.now.at, !up).map_or(self.now.at, |w| w.at);
             g.came_by(news, known, !up, ladder().unwrap_or(false), Some(came.from));
@@ -881,7 +886,7 @@ impl Eyes {
             if came.dug {
                 from.name_trap(&mut News::default(), came.at, ground::HOLE);
             }
-            if let Some(up) = came.stairs {
+            if let Some(up) = came.stairs.filter(|_| !came.sent) {
                 from.leads(came.at, up, place);
             }
         }
