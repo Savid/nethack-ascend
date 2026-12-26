@@ -98,13 +98,21 @@ impl State {
             _ if stock && !near => &ways[..],
             // What stands two squares off may never come. A hero made nine wishes beside two centaurs, 11 potions undrunk.
             _ if stock && !self.met(1) => &ways[2..],
-            Load::Free => &[],
+            Load::Free if near || !self.brims() => &[],
             // The game drops a stack that was wished for when it is too much for a Stressed hero. One with a crowd two squares
             // off had a single potion of each wish for 1600 turns.
             load if !near || load > Load::Burdened && !self.met(1) => &ways[4..],
             _ => &[],
         };
         ways.iter().filter_map(|way| way(self)).find(|c| self.lets(c))
+    }
+
+    /// Whether the pack's 52 letters are all but taken. With none free nothing comes out of the bag: a Tourist without armor kept 18 empty wands
+    /// of polymorph, and stood in Gehennom for three minutes with her ring of teleport control in it. Of 1,100 other games none had more than
+    /// 48 things.
+    fn brims(&self) -> bool {
+        const ROOMY: usize = 44;
+        !self.ruleset.finds_gear && self.pack.items.len() > ROOMY
     }
 
     fn lets(&self, c: &Chore) -> bool {
@@ -321,10 +329,11 @@ impl State {
         // Old arms and armor weigh the hero down. On a throne they would bury it. So does more, in her own body, to one who is strong in another: an
         // Archeologist kept her tinning kit and five rations, and threw a dozen potions of full healing away on Vlad's stairs.
         const HEAVY: u32 = 40;
+        let brims = self.brims();
         let old = |i: &&Item| {
             let arms = matches!(i.kind.class(), Class::Weapon | Class::Armor);
             let heavy = self.swore(Conduct::Nudist) && u32::from(i.kind.info().weight) * i.count >= HEAVY;
-            idle(i) && (arms || heavy || self.hero.load > Load::Free) && !kept(self, i)
+            idle(i) && (arms || heavy || brims || self.hero.load > Load::Free) && !kept(self, i)
         };
         let room = !matches!(self.underfoot(), Terrain::Throne | Terrain::Stairs | Terrain::Altar) && !self.in_shop();
         let armed = self.armed();
@@ -333,7 +342,7 @@ impl State {
             .items
             .iter()
             .find(|i| old(i) || armed && i.worn.has(Worn(Worn::ALTERNATE.0 | Worn::QUIVERED.0)) && !kept(self, i));
-        old.filter(|_| room && armed && !left)
+        old.filter(|_| room && armed && (!left || brims))
             .and_then(|i| i.letter)
             .map(Chore::Drop)
     }
