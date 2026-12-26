@@ -823,6 +823,28 @@ fn a_look_is_known_by_the_wish_that_brought_it() {
     assert_eq!(found("", 3, 1, "").kind, Kind::POT_WATER);
 }
 
+/// The Amulet grants its wish as the hero takes it, and what lay with it comes in the same step.
+#[test]
+fn of_two_amulets_the_one_named_first_is_the_wish() {
+    let mut s = State::default();
+    s.view.prompt = Some("For what do you wish, assistant?".to_owned());
+    s.does(&Request::keys(r"blessed amulet of magical breathing\r").json());
+    let looks = |look: &str| {
+        (0..480)
+            .map(Kind)
+            .find(|k| k.class() == Class::Amulet && k.info().look == look)
+    };
+    let thing = |n: u32, letter: char, look: &str| {
+        let look = looks(look).expect("a look").0;
+        format!(r#"{{"n":{n},"let":"{letter}","name":"an amulet","cls":"\"","look":{look}}}"#)
+    };
+    let (found, wished) = (thing(2, 'c', "triangular"), thing(3, 'd', "pyramidal"));
+    let said = r#"[[9,"d - a pyramidal amulet."],[9,"c - a triangular amulet."]]"#;
+    s.take(view(9, &format!(r#""said":{said},"inv":[{found},{wished}]"#)));
+    let kinds: Vec<Kind> = s.pack.items.iter().map(|i| i.kind).collect();
+    assert_eq!(kinds, [Kind::unknown(Class::Amulet), Kind::AMULET_OF_MAGICAL_BREATHING]);
+}
+
 /// A fork takes the seat of a line that was given up, but not where it still stands at the moment the line had no way on from.
 #[test]
 fn a_fork_of_a_moment_with_no_way_on_is_no_heir() {
