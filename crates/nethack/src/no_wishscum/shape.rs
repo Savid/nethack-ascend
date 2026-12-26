@@ -1062,8 +1062,45 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// A copy's zap at one of its rings: whether it has what came of that on.
+pub async fn remold(c: &mut Game, ring: char) -> Result<bool, Halt> {
+    // The hand for it.
+    let other = |i: &Item| i.kind.class() == Class::Ring && i.on() && !i.cursed();
+    if c.state
+        .pack
+        .items
+        .iter()
+        .filter(|i| i.kind.class() == Class::Ring && i.on())
+        .count()
+        > 1
+    {
+        let Some(l) = c.state.pack.find(other).and_then(|i| i.letter) else {
+            return Ok(false);
+        };
+        c.keys(format!("R{l}")).await?;
+    }
+    Ok(rework(c, ring).await?.is_some())
+}
+
 /// One copy's try with one ring: its letter, and how much of the log leads to where it is on.
 async fn try_ring(c: &mut Game, ring: char) -> Result<Option<(char, usize)>, Halt> {
+    let Some(l) = rework(c, ring).await? else {
+        return Ok(None);
+    };
+    let Some(wand) = c.state.shifter() else { return Ok(None) };
+    let steps = c.log().len();
+    c.keys(format!("z{wand}.")).await?;
+    let asked = c
+        .state
+        .view
+        .prompt
+        .as_deref()
+        .is_some_and(|p| p.contains("Become what kind"));
+    Ok(asked.then_some((l, steps)))
+}
+
+/// Lays a ring down, zaps it and puts on what came of it: its letter.
+async fn rework(c: &mut Game, ring: char) -> Result<Option<char>, Halt> {
     let had: Vec<u32> = c.state.pack.items.iter().map(|i| i.id).collect();
     c.keys(format!(r"d{ring}")).await?;
     let Some(wand) = c.state.shifter() else { return Ok(None) };
@@ -1095,15 +1132,7 @@ async fn try_ring(c: &mut Game, ring: char) -> Result<Option<(char, usize)>, Hal
     if c.state.view.prompt.is_some() || !c.state.pack.letter(l).is_some_and(Item::on) {
         return Ok(None);
     }
-    let steps = c.log().len();
-    c.keys(format!("z{wand}.")).await?;
-    let asked = c
-        .state
-        .view
-        .prompt
-        .as_deref()
-        .is_some_and(|p| p.contains("Become what kind"));
-    Ok(asked.then_some((l, steps)))
+    Ok(Some(l))
 }
 
 impl State {

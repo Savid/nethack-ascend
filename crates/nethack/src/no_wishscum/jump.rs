@@ -15,6 +15,7 @@ use crate::geom::{Branch, Place};
 use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::machine::Step;
+use crate::moves::put_on;
 use crate::play::{Game, Halt};
 use crate::state::{Bless, Form, Item, State};
 use crate::text::{Conditions, Load};
@@ -23,6 +24,8 @@ use crate::text::{Conditions, Load};
 pub const STRAYS: &str = "Oops...";
 const SETS: usize = 3;
 const COPIES: usize = 64;
+/// The sets that look for a ring of teleport control: each has two of them, on the average.
+const STEERS: usize = 4;
 
 impl State {
     /// Whether Medusa's level lies between it and the Bell. One that has had the wand strands on that level itself: a Monk whose jump
@@ -66,7 +69,8 @@ impl State {
         let bound = near && !self.pack.relics().amulet && depth != self.depth();
         let hands = self.hero.form.is_none_or(Form::hands);
         let shown = hands && self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::BLIND);
-        let tengu = self.hero.form == Some(Form::Tengu) || self.chooses() && self.shifter().is_some();
+        let steers = self.pack.ring(Kind::RIN_TELEPORT_CONTROL);
+        let tengu = self.hero.form == Some(Form::Tengu) || steers || self.chooses() && self.shifter().is_some();
         let alone = || self.forgets() && self.pack.holds(Kind::SCR_TELEPORTATION);
         // Where only a leap leads that its load keeps it from it goes on foot: a Samurai went up and down one stair 1,770 times, because from
         // below alone the level above seemed a leap away.
@@ -350,72 +354,97 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         }
     }
     let (from, below) = (g.state.depth(), g.state.in_gehennom());
-    let set = g.copies(COPIES, "a leap", move |i, c| {
-        Box::pin(async move {
-            c.copy = true;
-            shifted(c, i).await?;
-            if !flit(c).await? {
-                return Ok((false, None));
-            }
-            for _ in 0..3 {
-                if c.state.obeyed().is_none() && c.state.pair().is_none() && c.state.forgets() {
-                    c.keys(r"Za\e").await?;
-                }
-            }
-            // It may have come to its senses meanwhile.
-            let one = c.state.obeyed().map(|l| vec![l]);
-            for l in one.or(c.state.pair().map(Vec::from)).unwrap_or_default() {
-                match read(c, l, Some(depth)).await {
-                    // One that was beaten out of that body on the way has no say.
-                    Err(Halt::Refused(Refusal::Fishes))
-                        if c.state.view.prompt.as_deref().is_some_and(|p| p.contains(ASKS)) =>
-                    {
-                        return Ok((true, c.brink.take()));
-                    }
-                    asked => {
-                        if asked? {
-                            return Ok((true, None));
-                        }
-                    }
-                }
-            }
-            Ok((false, None))
-        })
-    });
+    // A zap makes a ring of teleport control of a spare one 1 time in 28, and whoever has it on goes in the body that it is in, with all that
+    // it carries. A copy learns that it is that ring as the scroll asks where to. A tengu has 25 HP, and most copies died in it or could not
+    // read under their load.
+    let rings = match g.state.obeyed().filter(|_| g.state.hero.form != Some(Form::Tengu)) {
+        Some(_) if g.state.shifter().is_some() && !g.state.pack.ring(Kind::RIN_TELEPORT_CONTROL) => {
+            g.state.junk_rings()
+        }
+        _ => Vec::new(),
+    };
+    let steers = g.state.pack.ring(Kind::RIN_TELEPORT_CONTROL);
+    let rounds = if rings.is_empty() { 1 } else { STEERS + 1 };
+    let mut best = None;
     let strays = |s: &State| s.view.messages.iter().any(|m| m.contains(STRAYS));
     let (mut last, mut light, mut sags) = (String::new(), false, false);
     let mut held: Vec<String> = Vec::new();
     let mut ends: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
-    let judge = |t: &Tried<(bool, Option<Step>)>| match t.out {
-        Ok((true, Some(_))) => Verdict::Take,
-        Ok((true, None)) if t.state.depth() != from && !strays(&t.state) => Verdict::Take,
-        _ => {
-            let out = match &t.out {
-                Ok((asked, _)) => format!("{asked}"),
-                Err(halt) => format!("{halt}").chars().take(50).collect(),
-            };
-            let h = &t.state.hero;
-            *ends
-                .entry(format!(
-                    "{out} {:?} {:?} died {} near {}",
-                    h.form,
-                    h.load,
-                    t.died(),
-                    t.state.pressed(1)
-                ))
-                .or_default() += 1;
-            let tengu = t.state.hero.form == Some(Form::Tengu);
-            light |= tengu && t.state.hero.load < Load::Overtaxed;
-            if tengu && t.state.hero.load >= Load::Overtaxed && !sags {
-                sags = true;
-                let items = t.state.pack.items.iter().filter(|i| i.weight() > 9);
-                held = items.map(|i| format!("{} {}", i.name, i.weight())).collect();
+    for n in 0..rounds {
+        let rings = if n + 1 == rounds { Vec::new() } else { rings.clone() };
+        let set = g.copies_from(n * COPIES, COPIES, "a leap", move |i, c| {
+            let rings = rings.clone();
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                let ready = match rings.get(i % rings.len().max(1)) {
+                    Some(ring) => shape::remold(c, *ring).await?,
+                    None if steers => put_on(c, Kind::RIN_TELEPORT_CONTROL).await.map(|()| true)?,
+                    None => flit(c).await?,
+                };
+                if !ready {
+                    return Ok((false, None));
+                }
+                for _ in 0..3 {
+                    if c.state.obeyed().is_none() && c.state.pair().is_none() && c.state.forgets() {
+                        c.keys(r"Za\e").await?;
+                    }
+                }
+                // It may have come to its senses meanwhile.
+                let one = c.state.obeyed().map(|l| vec![l]);
+                for l in one.or(c.state.pair().map(Vec::from)).unwrap_or_default() {
+                    match read(c, l, Some(depth)).await {
+                        // One that was beaten out of that body on the way has no say.
+                        Err(Halt::Refused(Refusal::Fishes))
+                            if c.state.view.prompt.as_deref().is_some_and(|p| p.contains(ASKS)) =>
+                        {
+                            return Ok((true, c.brink.take()));
+                        }
+                        asked => {
+                            if asked? {
+                                return Ok((true, None));
+                            }
+                        }
+                    }
+                }
+                Ok((false, None))
+            })
+        });
+        let judge = |t: &Tried<(bool, Option<Step>)>| match t.out {
+            Ok((true, Some(_))) => Verdict::Take,
+            Ok((true, None)) if t.state.depth() != from && !strays(&t.state) => Verdict::Take,
+            _ => {
+                let out = match &t.out {
+                    Ok((asked, _)) => format!("{asked}"),
+                    Err(halt) => format!("{halt}").chars().take(50).collect(),
+                };
+                let h = &t.state.hero;
+                *ends
+                    .entry(format!(
+                        "{out} {:?} {:?} died {} near {}",
+                        h.form,
+                        h.load,
+                        t.died(),
+                        t.state.pressed(1)
+                    ))
+                    .or_default() += 1;
+                let tengu = t.state.hero.form == Some(Form::Tengu);
+                light |= tengu && t.state.hero.load < Load::Overtaxed;
+                if tengu && t.state.hero.load >= Load::Overtaxed && !sags {
+                    sags = true;
+                    let items = t.state.pack.items.iter().filter(|i| i.weight() > 9);
+                    held = items.map(|i| format!("{} {}", i.name, i.weight())).collect();
+                }
+                last = format!("{:?} {:?} {:?}", t.out, t.state.view.answered, t.state.view.messages);
+                Verdict::Never
             }
-            last = format!("{:?} {:?} {:?}", t.out, t.state.view.answered, t.state.view.messages);
-            Verdict::Never
+        };
+        best = set.best(judge).await;
+        if best.is_some() {
+            break;
         }
-    };
-    let Some(best) = set.best(judge).await else {
+    }
+    let Some(best) = best else {
         let weight = g.state.pack.weight();
         // One that struck it out of that body says nothing of its load.
         if !light && sags {
@@ -436,7 +465,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     }
     tracing::info!(depth, from, to = g.state.depth(), hp = g.state.hero.hp, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a leap");
     // A tengu has some 25 HP, and the liches that want the Book land beside it.
-    if went && g.state.pack.relics().book {
+    if went && g.state.pack.relics().book && g.state.hero.form == Some(Form::Tengu) {
         shape::turn(g, Form::Vampire).await?;
     }
     Ok(went)
