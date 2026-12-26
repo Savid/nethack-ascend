@@ -138,6 +138,9 @@ pub struct Notes {
     /// The turn that throne granted its wish: each save tells whether a win had it.
     #[serde(default)]
     pub throned: Option<i64>,
+    /// The turn before which the relic it invoked is tired.
+    #[serde(default)]
+    pub tired: i64,
     /// How often its copies went for the relic of its own Quest.
     #[serde(default)]
     pub touched: u8,
