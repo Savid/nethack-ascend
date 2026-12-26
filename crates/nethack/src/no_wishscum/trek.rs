@@ -8,6 +8,7 @@ use super::live::shifted;
 use super::{brawl, flee, ink, jump, loot, shape, shots, tower};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
+use crate::dice;
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::guard::Refusal;
 use crate::legs::stock::{ashore, dig};
@@ -216,19 +217,29 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
     Ok(())
 }
 
-/// Leaves the level where Juiblex has made it ill before it is cured: that takes two charges, one for a body that ends it and one for the next,
-/// and he made heroes ill three times over that stayed. Copies tell whether it has the turns for its dig. Says whether it left.
-pub async fn outrun(g: &mut Game) -> Result<bool, Halt> {
+/// Digs down from Juiblex's level before it does anything else there: he comes beside whoever he has seen one turn in 20 or so, and what he has
+/// swallowed is dead of it in thirty. Heroes dressed, wrote and fought what stood three squares off before they dug, and a Rogue died of it 24
+/// times. One that is ill has a cure where it goes, which takes two charges, and to stay is to fall ill again: with none it stays. Says whether
+/// it left.
+pub async fn sink(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
+    /// The turns after which copies try again.
+    const AGAIN: i64 = 5;
+    const WELL: i64 = 1000;
     let s = &g.state;
-    let ill = s.hero.is(Conditions::SICK) && !s.hero.is(Conditions::SLIMED) && s.view.prompt.is_none();
-    if g.copy || !ill || !s.may_be_swamp() || !digs(s) {
+    let (place, turn) = (s.hero.place, s.hero.turn);
+    let lately = s.found.mired.is_some_and(|t| t <= turn && turn < t + AGAIN);
+    let bound = s.swamped() && !s.pack.relics().amulet && !s.hero.is(Conditions::SLIMED) && s.view.prompt.is_none();
+    if g.copy || !bound || lately || !digs(s) {
         return Ok(false);
     }
-    let set = g.copies(COPIES, "a way out, ill", |i, c| {
+    let cures = s.shifter().is_some() || s.charges() || s.horn().is_some();
+    let set = g.copies(COPIES, "a way out of the swamp", |i, c| {
         Box::pin(async move {
             c.copy = true;
-            shifted(c, i).await?;
+            if i > 0 {
+                dice::fidget(c, i).await?;
+            }
             while c.state.view.engulfed {
                 strike(c, Dir::ALL[i % Dir::ALL.len()], 2).await?;
             }
@@ -239,14 +250,22 @@ pub async fn outrun(g: &mut Game) -> Result<bool, Halt> {
             }
         })
     });
-    let judge = |t: &Tried<Option<Step>>| match t.out {
-        Ok(_) if !t.died() => Verdict::Worth(i64::from(t.state.hero.hp)),
-        _ => Verdict::Never,
+    let judge = |t: &Tried<Option<Step>>| {
+        let ill = t.state.hero.is(Conditions::SICK);
+        match t.out {
+            Ok(_) if !t.died() && (cures || !ill) => {
+                Verdict::Worth(i64::from(t.state.hero.hp) + if ill { 0 } else { WELL })
+            }
+            _ => Verdict::Never,
+        }
     };
     let best = set.best(judge).await;
-    tracing::info!(left = best.is_some(), text = %g.state.progress().summary, "a way out, ill");
-    let Some(best) = best else { return Ok(false) };
-    let place = g.state.hero.place;
+    let ill = best.as_ref().map(|t| t.state.hero.is(Conditions::SICK));
+    tracing::info!(left = best.is_some(), ?ill, was = g.state.hero.is(Conditions::SICK), text = %g.state.progress().summary, "a way out of the swamp");
+    let Some(best) = best else {
+        g.state.found.mired = Some(turn);
+        return Ok(false);
+    };
     let mut log = best.log;
     log.extend(best.out.ok().flatten());
     g.replay(log).await?;
@@ -700,11 +719,7 @@ async fn rest(g: &mut Game, barred: bool) -> Result<(), Halt> {
     if !g.state.view.menu().is_empty() {
         g.keys(r"\e").await?;
     }
-    if climb(g).await?
-        || outrun(g).await?
-        || shape::shift(g).await?
-        || g.state.hero.hunger >= Hunger::Weak && loot::feed(g).await?
-    {
+    if climb(g).await? || shape::shift(g).await? || g.state.hero.hunger >= Hunger::Weak && loot::feed(g).await? {
         return Ok(());
     }
     if g.state.in_gehennom() && !g.state.pressed(2) && !g.state.may_be_swamp() && g.state.spares_ink() {
