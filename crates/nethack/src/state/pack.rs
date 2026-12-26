@@ -463,14 +463,17 @@ impl Pack {
     }
 
     /// Tells the Amulet from its imitations, which look the same: the game says when the hero takes it (`took`), and it is the one
-    /// the hero did not hold before. It goes into no bag, so what lies in one is of plastic.
+    /// the hero did not hold before. It goes into no bag, so what lies in one is of plastic. So is what a thief leaves: a Barbarian took
+    /// that for hers, climbed 22 levels with it, and left the dungeon by its stairs.
     pub fn with_amulet(mut self, took: bool, before: &Pack, robbed: &[Item]) -> Pack {
         let bagged = self.items.iter_mut().flat_map(|i| &mut i.contents);
         bagged
             .filter(|i| i.may_be_amulet())
             .for_each(|i| i.kind = Kind::FAKE_AMULET_OF_YENDOR);
         let real = |i: &Item| i.kind == Kind::AMULET_OF_YENDOR;
-        if took && !self.all().any(real) && !robbed.iter().any(real) {
+        let gone = |i: &&Item| self.all().all(|n| n.id != i.id);
+        let stolen = before.all().filter(gone).chain(robbed).any(real);
+        if took && !stolen && !self.all().any(real) {
             let old = |i: &&mut Item| before.all().any(|b| b.id == i.id);
             let such = self.items.iter_mut().filter(|i| i.may_be_amulet());
             if let Some(i) = such.min_by_key(old) {

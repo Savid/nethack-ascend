@@ -127,6 +127,25 @@ fn the_view_s_hero_knows_what_a_thief_had() {
     assert!(!s.pack.relics().amulet && s.robbed.len() == 1);
 }
 
+/// A Barbarian had an imitation before the Amulet. When a thief took the Amulet she climbed on with the other.
+#[test]
+fn what_a_thief_leaves_is_no_amulet() {
+    let amulet = |n: u32, letter: char| {
+        let look = Kind::AMULET_OF_YENDOR.0;
+        format!(r#"{{"n":{n},"let":"{letter}","name":"the Amulet of Yendor","cls":"\"","look":{look}}}"#)
+    };
+    let mut s = State::default();
+    s.take(view(4, &format!(r#""whole":1,"inv":[{}]"#, amulet(1, 'I'))));
+    assert!(!s.pack.relics().amulet);
+    let said = r#""said":[[5,"The Amulet is bestowing a wish upon you!"]]"#;
+    s.take(view(5, &format!(r#"{said},"inv":[{}]"#, amulet(2, 'R'))));
+    assert!(s.pack.relics().amulet);
+    s.take(view(6, r#""less":[2]"#));
+    assert!(!s.pack.relics().amulet && s.robbed.len() == 1);
+    s.take(view(7, &format!(r#""inv":[{}]"#, amulet(3, 'R'))));
+    assert!(s.pack.relics().amulet && s.robbed.is_empty());
+}
+
 /// She read a cursed scroll to jump by, and took the next one of its kind for cursed: it is another scroll. And whom a square no
 /// longer names is not there any more, though something is.
 #[test]
