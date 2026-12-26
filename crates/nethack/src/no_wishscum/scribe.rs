@@ -212,20 +212,21 @@ impl State {
         if self.jinxed() {
             return None;
         }
-        let old = self.pack.items.iter().filter(|i| i.sound());
-        let (stacks, n) = old.fold((0, 0), |(all, n), i| (all + 1, n + i.count));
+        let n = self.pile();
         let bound = self.pack.relics().book && !self.invoked() && self.found.brewed < VAIN && n > 0;
         let lacks = |k: &Kind| !self.pack.holds(*k) && !self.writes(*k);
         let mut pair = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER]
             .into_iter()
             .filter(lacks);
-        let far = leap && bodies >= LEAP && !self.bears_up() && pair.clone().count() <= stacks;
+        // One sheet is enough for each: of 512 copies some fifteen make either.
+        let able = bodies >= LEAP || bodies > 0 && self.fills() > 0;
+        let far = leap && able && !self.bears_up() && pair.clone().count() <= n as usize;
         let hexed = !leap && bodies > 1 && self.hexed() && !self.frees() && !self.writes(Kind::SCR_REMOVE_CURSE);
         let kind = pair
             .next()
             .filter(|_| far)
             .or(hexed.then_some(Kind::SCR_REMOVE_CURSE))?;
-        bound.then_some((kind, n))
+        bound.then_some((kind, if far { 1 } else { n }))
     }
 
     /// Whether it has less to write on than two leaps past the mazes take.
@@ -437,7 +438,8 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let spoiled = s.pack.sum(Item::spoiled);
     let flies = s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 0;
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 && s.found.flown < VAIN;
-    if spoiled < LEAST || flies || !spare {
+    // With the Book one of them is a leap to the vibrating square's level.
+    if spoiled < (if s.pack.relics().book { 1 } else { LEAST }) || flies || !spare {
         return Ok(false);
     }
     change(g, Item::spoiled, spoiled, Kind::SCR_TELEPORTATION).await
