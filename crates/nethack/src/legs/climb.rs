@@ -15,7 +15,7 @@ use crate::legs::sanctum::hurry;
 use crate::look::{look_about, map};
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
-use crate::moves::{back, take_out};
+use crate::moves::{back, drink_letter, take_out};
 use crate::no_wishscum::live::shifted;
 use crate::no_wishscum::{flee, jump, shape};
 use crate::play::{Game, Halt, Stop};
@@ -163,12 +163,18 @@ async fn drink_up(g: &mut Game, t: &mut Trail, n: u32) -> Result<(), Halt> {
 }
 
 /// Drinks `n` potions in one request, `shift` letters in the dust later.
-async fn drink(g: &mut Game, n: u32, shift: usize) -> Result<(), Halt> {
+async fn drink(g: &mut Game, mut n: u32, mut shift: usize) -> Result<(), Halt> {
     let out: u32 = g.state.pack.items.iter().filter(|i| lifts(i)).map(|i| i.count).sum();
     if out < n {
         take_out(g, lifts, n - out).await?;
     }
     let potion = letter(&g.state, lifts).ok_or_else(|| Stop::Lacks(Kind::POT_GAIN_LEVEL.to_string()))?;
+    // Under water the game asks first whether to drink that. A xorn stood in a moat with 56 of them for a minute, and no copy got one down.
+    if g.state.underfoot() == Terrain::Water {
+        g.play(g.state.shifted(shift, r"\e")).await?;
+        drink_letter(g, potion).await?;
+        (n, shift) = (n - 1, 0);
+    }
     // The Escape closes whatever a level asks on arrival, and the sight of the level that the Amulet opens on some turns.
     let drinks = format!(r"\eq{potion}").repeat(n as usize) + r"\e";
     g.play(g.state.shifted(shift, &drinks)).await
