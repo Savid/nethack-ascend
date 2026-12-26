@@ -589,9 +589,14 @@ pub async fn settle(g: &mut Game) -> Result<bool, Halt> {
             .level()
             .and_then(|l| l.way(false))
             .map_or(g.state.hero.at, |w| w.at);
-        if let Some(out) = g.state.brink(to, 1) {
+        // He stands before the door, and steps aside at times while the hero is in line with him (`shk.c` `shk_move`).
+        const TRIES: usize = 40;
+        for _ in 0..TRIES {
+            let Some(out) = g.state.brink(to, 1).filter(|_| g.state.in_shop()) else {
+                break;
+            };
             match walk_until(g, out, "out of a shop", |s| !s.in_shop()).await {
-                Err(Halt::Stopped(_)) => {}
+                Err(Halt::Stopped(_)) => g.play(Request::search(1)).await?,
                 went => went?,
             }
         }
