@@ -786,7 +786,9 @@ pub async fn round(g: &mut Game, from: Source, wish: Wish) -> Result<u32, Halt> 
             }
             // The dice those copies tried must be behind the next set, which has the same wish to come if this one was in vain.
             let tried = if vain { 1 } else { tried };
-            if matches!(from, Source::Smoky(_)) && g.state.may_be_shot() {
+            // Few foes that far off shoot, so it is for who has died twice from the same moment.
+            let warned = g.state.course.nth > 1;
+            if warned && matches!(from, Source::Smoky(_)) && g.state.may_be_shot() {
                 return dodge(g, tried).await.map(|()| 0);
             }
             match g.state.scrawl(tried) {
