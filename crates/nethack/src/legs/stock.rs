@@ -38,8 +38,10 @@ impl State {
     /// Whether this may be Juiblex's level.
     pub fn may_be_swamp(&self) -> bool {
         let here = self.hero.place;
-        let may = here.branch == Branch::Gehennom && (4..=7).contains(&here.level);
-        may && self.dungeon.special("juiblex").is_none_or(|p| p == here)
+        let may = |p: &Place| p.branch == Branch::Gehennom && (4..=7).contains(&p.level);
+        // Where he was seen is his: a Knight that he had made ill on Dlvl 32 zapped no paper on the next three, and fire burned it.
+        let seen = self.sighting(Species::JUIBLEX).map(|w| w.at.place).filter(may);
+        may(&here) && self.dungeon.special("juiblex").or(seen).is_none_or(|p| p == here)
     }
 }
 
