@@ -6,6 +6,8 @@ use crate::copies::Verdict;
 use crate::data::Kind;
 use crate::geom::Branch;
 use crate::kit::Phase;
+use crate::legs::planes::EARTH;
+use crate::map::Terrain;
 use crate::moves::{drink_letter, put_on, take_out};
 use crate::play::{Game, Halt};
 use crate::push::vanish;
@@ -15,27 +17,35 @@ use crate::text::Conditions;
 const ASKS: &str = "Become what kind of monster";
 
 impl State {
+    /// Whether she can drink a potion of `kind` now. One without hands opens no bag: a Knight's copies tried it at each step over Air.
+    fn may_drink(&self, kind: Kind) -> bool {
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let is = |i: &Item| i.kind == kind && !i.cursed();
+        let hands = self.hero.form.is_none_or(Form::hands);
+        let holds = || self.pack.items.iter().any(is) || hands && self.pack.all().any(is);
+        self.swore(Conduct::Nudist) && shown && holds()
+    }
+
     /// Whether she is to drink speed now. A blessed potion lasts 160 turns at the least.
     pub fn hastes(&self) -> bool {
-        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         let on = self.in_gehennom() || self.in_branch(Branch::Vlad) || self.in_branch(Branch::Planes);
         let on = on || self.in_branch(Branch::Quest) && self.legs.quest.admitted;
-        self.swore(Conduct::Nudist)
-            && on
-            && shown
-            && self.hero.turn >= self.legs.hasty
-            && self.pack.holds(Kind::POT_SPEED)
+        on && self.hero.turn >= self.legs.hasty && self.may_drink(Kind::POT_SPEED)
+    }
+
+    /// Whether she is to drink what shows the invisible now, on her way to the Amulet or with it. A potion lasts 750 turns.
+    pub fn peers(&self) -> bool {
+        let on = self.invoked() && (self.in_gehennom() || self.in_branch(Branch::Planes));
+        on && self.hero.turn >= self.legs.sighted && self.may_drink(Kind::POT_SEE_INVISIBLE)
     }
 
     /// Whether she is to vanish from sight now. For some 400 turns a potion two blows in three of whoever does not see her miss.
     pub fn fades(&self) -> bool {
-        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         let on = [Branch::Quest, Branch::Vlad, Branch::Planes]
             .iter()
             .any(|b| self.in_branch(*b))
             || self.in_gehennom();
-        let holds = || self.pack.all().any(|i| i.kind == Kind::POT_INVISIBILITY && !i.cursed());
-        self.swore(Conduct::Nudist) && on && shown && !self.hero.invisible && holds()
+        on && !self.hero.invisible && self.may_drink(Kind::POT_INVISIBILITY)
     }
 
     /// Whether she is to take another body now: on the levels above Gehennom once something comes at her, and elsewhere always.
@@ -61,10 +71,32 @@ impl State {
             && (h.form.is_none() && !self.hurt()
                 || h.form.is_some() && 100 * h.hp < SPENT * h.hp_max && !self.pressed(1))
             && !h.polymorphed
+            && h.form.is_none_or(Form::hands)
             && !h.is(Conditions::ASTRAY)
             && shown
             && self.shifter().is_some()
             && self.pack.ring(Kind::RIN_POLYMORPH_CONTROL)
+    }
+
+    /// Whether she can take whatever body she likes: a xorn's goes through the Sanctum's rock, past the graves and into the temple by any wall.
+    pub fn delves(&self) -> bool {
+        let shown = self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::ASTRAY);
+        let may = self.swore(Conduct::Nudist) && !self.swore(Conduct::Polyselfless) && shown;
+        may && self.shifter().is_some() && self.pack.ring(Kind::RIN_POLYMORPH_CONTROL)
+    }
+
+    /// The body to take. In rock no other than a xorn's moves. In the Sanctum one that lost it among those who met her there takes another: no
+    /// other gets into the temple so soon.
+    fn shape(&self) -> Form {
+        let rock = matches!(self.underfoot(), Terrain::Unseen | Terrain::Rock | Terrain::Wall);
+        let sanctum = self.dungeon.bottom(Branch::Gehennom) == Some(self.hero.place) && !self.pack.relics().amulet;
+        let earth = self.in_branch(Branch::Planes) && self.depth() == EARTH;
+        let delves = sanctum && self.hero.form != Some(Form::Jabberwock) || earth && self.burrows();
+        if delves || rock && (earth || !self.in_branch(Branch::Planes)) {
+            Form::Xorn
+        } else {
+            Form::Jabberwock
+        }
     }
 }
 
@@ -95,13 +127,16 @@ pub async fn change(g: &mut Game) -> Result<(), Halt> {
 
 /// Drinks a potion of speed.
 pub async fn haste(g: &mut Game) -> Result<(), Halt> {
-    const LASTS: i64 = 160;
-    let is = |i: &Item| i.kind == Kind::POT_SPEED && !i.cursed();
+    g.state.legs.hasty = g.state.hero.turn + 160;
+    drink(g, Kind::POT_SPEED).await
+}
+
+async fn drink(g: &mut Game, kind: Kind) -> Result<(), Halt> {
+    let is = move |i: &Item| i.kind == kind && !i.cursed();
     let letter = match g.state.pack.find(is).and_then(|i| i.letter) {
         Some(l) => Some(l),
         None => take_out(g, is, 1).await?,
     };
-    g.state.legs.hasty = g.state.hero.turn + LASTS;
     match letter {
         Some(l) => drink_letter(g, l).await,
         None => Ok(()),
@@ -112,6 +147,8 @@ pub async fn haste(g: &mut Game) -> Result<(), Halt> {
 pub async fn ready(g: &mut Game) -> Result<bool, Halt> {
     let done = if g.state.changes() {
         change(g).await
+    } else if g.state.peers() {
+        drink(g, Kind::POT_SEE_INVISIBLE).await
     } else if g.state.fades() {
         vanish(g).await
     } else if g.state.hastes() {
@@ -129,7 +166,7 @@ async fn zap(g: &mut Game) -> Result<(), Halt> {
     put_on(g, Kind::RIN_POLYMORPH_CONTROL).await?;
     let Some(wand) = g.state.shifter() else { return Ok(()) };
     g.keys(format!("z{wand}.")).await?;
-    g.answer(ASKS, format!(r"{}\r", Form::Jabberwock.name())).await?;
+    g.answer(ASKS, format!(r"{}\r", g.state.shape().name())).await?;
     // What the new body says may fill more than a line.
     if g.state.view.prompt.is_some() || g.state.view.status.is_none() {
         g.keys(r"\e").await?;

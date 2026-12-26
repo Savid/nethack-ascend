@@ -34,7 +34,7 @@
 <rect x="264.5" y="58" width="228.5" height="493" rx="10" fill="none" stroke="#3a4157" stroke-width="1.5"/>
 <text x="278.5" y="90" fill="#e4e8f2" font-size="20" font-weight="700">No weapons,</text>
 <text x="278.5" y="115" fill="#e4e8f2" font-size="20" font-weight="700">armor or meat</text>
-<text x="278.5" y="152" fill="#e4e8f2" font-size="24" font-weight="700">56 of 60</text>
+<text x="278.5" y="152" fill="#e4e8f2" font-size="24" font-weight="700">260 of 260</text>
 <text x="278.5" y="174" fill="#98a0b8" font-size="15">games won</text>
 <text x="278.5" y="208" fill="#e4e8f2" font-size="15">The same retries and</text>
 <text x="278.5" y="229" fill="#e4e8f2" font-size="15">wishes, but the hero</text>
@@ -78,17 +78,18 @@
 <path d="M517 423h208.5v30q0 8 -8 8h-192.5q-8 0 -8 -8z" fill="#ff5868" fill-opacity="0.295"/>
 <path d="M539 318L550 318L550 333L560.9 333L560.9 348L571.9 348L571.9 363L582.9 363L582.9 378L593.8 378L593.8 393L604.8 393L604.8 408L615.8 408L615.8 423L626.7 423L626.7 408L637.7 408L637.7 393L648.7 393L648.7 378L659.6 378L659.6 363L670.6 363L670.6 348L681.6 348L681.6 333L692.5 333L692.5 318L703.5 318" fill="none" stroke="#566182" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M539 318L550 318L550 333L560.9 333L560.9 348L571.9 348L571.9 363L582.9 363L582.9 378L593.8 378L593.8 393L604.8 393L604.8 408L615.8 408L615.8 423L626.7 423L626.7 408L637.7 408L637.7 393L648.7 393L648.7 378L659.6 378L659.6 363L670.6 363L670.6 348L681.6 348L681.6 333L692.5 333L692.5 318L703.5 318" fill="none" stroke="#46d6c8" stroke-width="9" stroke-opacity="0.45" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M539 318L550 318L550 333L560.9 333L560.9 348L571.9 348L571.9 363L582.9 363L582.9 378L583.9 378" fill="none" stroke="#46d6c8" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M539 318L550 318L550 333L560.9 333L560.9 348L571.9 348L571.9 363L582.9 363L582.9 378L593.8 378L593.8 393L602.6 393" fill="none" stroke="#46d6c8" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
 <circle cx="621.2" cy="423" r="9" fill="#0b0d14" stroke="#46d6c8" stroke-width="5"/>
 <text x="597.9" y="452" fill="#e4e8f2" font-size="13">Amulet</text>
 <text x="527" y="452" fill="#e4e8f2" font-size="13">hell</text>
 <text x="527" y="302" fill="#e4e8f2" font-size="13">start</text>
 <text x="658.1" y="302" fill="#e4e8f2" font-size="13">win</text>
-<circle cx="583.9" cy="378" r="8" fill="#46d6c8" stroke="#e4e8f2" stroke-width="2.5"/>
-<text x="568.9" y="392" fill="#e4e8f2" font-size="13" text-anchor="end">most</text>
+<circle cx="602.6" cy="393" r="8" fill="#46d6c8" stroke="#e4e8f2" stroke-width="2.5"/>
+<text x="587.6" y="407" fill="#e4e8f2" font-size="13" text-anchor="end">most</text>
 <polygon points="701.5 294 706.2 305.5 718.6 306.4 709.1 314.5 712.1 326.6 701.5 320 690.9 326.6 693.9 314.5 684.4 306.4 696.8 305.5" fill="#ffc44d" stroke="#e4e8f2" stroke-width="2" stroke-linejoin="round"/>
-<text x="521" y="487" fill="#98a0b8" font-size="15">Most games get just</text>
-<text x="521" y="509" fill="#98a0b8" font-size="15">past halfway down.</text>
+<text x="521" y="487" fill="#98a0b8" font-size="15">Most games get three</text>
+<text x="521" y="509" fill="#98a0b8" font-size="15">quarters of the way</text>
+<text x="521" y="531" fill="#98a0b8" font-size="15">down.</text>
 <rect x="749.5" y="58" width="228.5" height="493" rx="10" fill="none" stroke="#3a4157" stroke-width="1.5"/>
 <text x="763.5" y="90" fill="#e4e8f2" font-size="20" font-weight="700">One life</text>
 <text x="763.5" y="152" fill="#e4e8f2" font-size="24" font-weight="700">No win yet</text>

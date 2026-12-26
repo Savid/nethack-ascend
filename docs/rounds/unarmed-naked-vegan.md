@@ -9,7 +9,7 @@ Copies and wishes as in any%, but the hero never strikes a blow with a weapon, n
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/unarmed-naked-vegan-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/unarmed-naked-vegan-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/unarmed-naked-vegan-dark.svg">
-<img src="charts/unarmed-naked-vegan-light.svg" width="100%" alt="56 of 60 heroes now win. Version 1: 47 of 60. Version 2: 56 of 60. Version 3: 56 of 60.">
+<img src="charts/unarmed-naked-vegan-light.svg" width="100%" alt="260 of 260 heroes now win. Version 1: 47 of 60. Version 2: 56 of 60. Version 3: 56 of 60. Version 4: 191 of 195. Version 5: 260 of 260.">
 </picture>
 
 ## The versions
@@ -19,6 +19,8 @@ Copies and wishes as in any%, but the hero never strikes a blow with a weapon, n
 | 1 | [a2bcbb5](https://github.com/Savid/nethack-ascend/commit/a2bcbb5) | The first version. | Five never took the Amulet, and most others were killed again and again on the first floors of the way back up. |
 | 2 | [85d56fa](https://github.com/Savid/nethack-ascend/commit/85d56fa) | A line whose copies all die goes back to an earlier moment. The program itself is faster too. | One hunted for a stolen Candelabrum till its time was up, one died again and again on the last plane, and two races ran out of memory. |
 | 3 | [5314765](https://github.com/Savid/nethack-ascend/commit/5314765) | A line whose copies come nowhere goes back too. | Four ran out of time: one hunting for the Candelabrum, one in the Sanctum and two on the last planes, where a crowd is worst without armor. |
+| 4 | v0.16.0 | What was made for any% since: among others, heroes who lost their supplies go back to where they had them. | All four ran out of time: one kept asking for an artifact that it couldn't have, one was in the Sanctum, and two were on the last planes. |
+| 5 | [92af799](https://github.com/Savid/nethack-ascend/commit/92af799) | Some twenty places where slow heroes stood still, or lost what they live on, were found in recorded games and mended. The hero also sees the invisible, and carries tools for the last five levels. | Nothing stopped any of them. |
 
 ## How far they got
 
@@ -29,6 +31,8 @@ How many heroes got to each place, from the first to the last.
 | 1 | 60 | 60 | 60 | 60 | 60 | 55 | 47 |
 | 2 | 60 | 60 | 60 | 59 | 59 | 58 | 56 |
 | 3 | 60 | 60 | 60 | 59 | 59 | 58 | 56 |
+| 4 | 195 | 194 | 194 | 194 | 194 | 193 | 191 |
+| 5 | 260 | 260 | 260 | 260 | 260 | 260 | 260 |
 
 ## How a version is judged
 
@@ -41,6 +45,9 @@ Any% stands on armor: it brings the hero to the Amulet with an armor class of -2
   lost first.
 - **Health.** Some thirty potions of full healing. The last of them cross the Plane of Water in an oilskin sack, where they would be spoiled.
 - **Not being seen.** Two blows in three miss a hero who is invisible, if they come from something that can't see that.
+- **Seeing what isn't seen.** The Wizard of Yendor is invisible at times, and steals the Amulet. A potion shows him.
+- **Tools for the last five levels.** Boulders all around keep the crowd off on the first. Wands of teleportation free the hero from what has
+  swallowed it on the second. A camera's flash blinds the worst of those on the fifth.
 - **Artifacts of other roles' quests.** Depending on the hero's alignment, one halves what a blow does, or keeps magic off.
 - **Time.** The Quest lets nobody in before turn 2000. In any% the hero waits at its gate, and here on the dungeon's second level, where less bites.
 

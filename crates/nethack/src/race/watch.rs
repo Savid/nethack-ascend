@@ -40,7 +40,16 @@ const QUEST: Duration = Duration::from_secs(75);
 /// stood in a crowd for 240 sets of copies. A set has to be made that often first: on 8 cores the games of a race waited 30 s and more
 /// for their first, and the seats of those given up made more.
 const ASTRAL: Duration = Duration::from_secs(30);
+/// The same for one without armor, who gains a turn a second once a crowd is about her. Of 32 plays that came there 3 of the 14 that won
+/// stood there for longer than 4 s, and 17 of the 18 that did not.
+const BARE: Duration = Duration::from_secs(5);
 const SETS: u8 = 3;
+/// How long a hero that fishes for wishes may take for its gear before it begins anew, and as much more each time. Without armor 44 games of 48
+/// had it in 9 s, and the others in 46 to 152: a crowd on a deep level drank up all she wished for, or she lacked what no wish gives. A Healer
+/// of any% found no fountain for 290 s, and won 13 s after her first wish.
+/// That was with [`THREADS`] copies at once. With fewer it takes as much longer.
+const GEAR: Duration = Duration::from_secs(25);
+pub const THREADS: u32 = 4;
 /// The same while one hero stocks up for every seat, which all wait for it. In 9 races none went 4 s without a gain.
 const ALONE: Duration = Duration::from_secs(30);
 
@@ -72,6 +81,8 @@ pub struct Course {
     /// nothing took the same wings from its first set each time, and died with them on the same turn.
     #[serde(default)]
     pub nth: u16,
+    #[serde(default)]
+    begun: Duration,
     /// How many looks for the way over a plane have left it where it stood, one after another.
     #[serde(default)]
     pub shut: u16,
@@ -174,6 +185,7 @@ impl Course {
             vary,
             dice: 0,
             nth: 0,
+            begun: now,
             shut: 0,
             slips: false,
             best: state.rank(),
@@ -294,7 +306,9 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     let poor = seeks && after.found.means.is_some_and(|had| after.means() < had.min(least));
     // Nor on the stairs beside a lord of demons, or among three: a third of the lives of one trial began so, and ended in their first turns.
     let mobbed = seeks && after.pack.relics().amulet && (climb::hunted(after) || after.foes_in(2).count() > 2);
-    let beset = after.ruleset.finds_gear && below && !after.pack.relics().amulet || poor || mobbed;
+    // Nor on a plane without armor: of 130 lines that began again there 5 won, and of 199 from the level the Amulet lay on 28, as soon.
+    let bare = after.swore(Conduct::Nudist) && after.in_branch(Branch::Planes);
+    let beset = after.ruleset.finds_gear && below && !after.pack.relics().amulet || poor || mobbed || bare;
     // To fill its wand took one 25 seconds at the start of each life, till a save had it full.
     let charges = |s: &State| s.pack.charges(Kind::WAN_POLYMORPH);
     let filled = seeks && before.fills() > after.fills() && charges(after) > charges(before);
@@ -373,6 +387,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
         let (what, _) = lost.into_iter().find(|(_, lost)| *lost)?;
         Some(format!("your {what} was lost at T{}", after.hero.turn))
     };
+    let late = || after.dawdles(now).then(|| "its gear took too long".to_owned());
     let stalled = || {
         after
             .stalled(now)
@@ -380,7 +395,8 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
     };
     // Kept all the same while no point holds the Amulet.
     let crowded = || {
-        (after.course.tried >= SETS && now.saturating_sub(after.course.gained) > ASTRAL)
+        let most = if after.swore(Conduct::Nudist) { BARE } else { ASTRAL };
+        (after.course.tried >= SETS && now.saturating_sub(after.course.gained) > most)
             .then(|| "it found no way over the Astral Plane".to_owned())
     };
     let failed = || {
@@ -392,6 +408,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
     after
         .dying()
         .or_else(lost)
+        .or_else(late)
         .or_else(ringed)
         .or_else(stalled)
         .or_else(crowded)
@@ -451,7 +468,15 @@ impl State {
             Phase::Stock => DRY,
             _ => STALL,
         };
-        stands || now.saturating_sub(c.gained) > most
+        stands || now.saturating_sub(c.gained) > most || self.dawdles(now)
+    }
+
+    /// Whether it had better begin anew than go on for its gear.
+    pub(super) fn dawdles(&self, now: Duration) -> bool {
+        let c = &self.course;
+        let stocks = self.ruleset.wish_fishing && self.phase() == Phase::Stock;
+        let slower = THREADS.div_ceil(self.threads.max(1));
+        stocks && now.saturating_sub(c.begun) > GEAR * slower * (1 + u32::from(c.nth))
     }
 
     /// Whether it lost more than half its levels, or too many to wake the Wizard by the drum. Vampires on the climb took heroes from XL 14 to XL 1: of 13
@@ -546,7 +571,10 @@ impl State {
         // Nymphs live in the Rogue's Quest, and come to the mazes. The charges are worth little without the ring that says what comes of
         // them: a Priest stood below the Valley with six of them for four minutes.
         let r = self.pack.relics();
-        let deep = self.in_branch(Branch::Quest) && !r.bell || self.in_branch(Branch::Gehennom) && !r.candelabrum;
+        // One without armor goes nowhere without it. A Healer lost it with the Bell in hand, the point she was sent back to had no ring
+        // either, and she stood below the Valley with 13 charges till her time was up.
+        let quest = self.in_branch(Branch::Quest) && (!r.bell || self.swore(Conduct::Nudist));
+        let deep = quest || self.in_branch(Branch::Gehennom) && !r.candelabrum;
         let deep = deep && self.shifter().is_some();
         if self.course.ringed && deep && !self.chooses() {
             return Some("robbed of the ring for its other bodies".to_owned());
