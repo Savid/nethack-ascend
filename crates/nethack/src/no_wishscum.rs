@@ -421,6 +421,16 @@ pub fn rank(s: &State) -> Vec<i64> {
     vec![s.reached.len() as i64, s.grown() / 20 + s.on_way() + armor]
 }
 
+/// The order of wishes that a trial plays, by the name that the program was started as.
+pub fn plays(order: &str) -> bool {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let name = NAME.get_or_init(|| {
+        let path = std::env::args().next().unwrap_or_default();
+        path.rsplit('/').next().unwrap_or_default().to_owned()
+    });
+    name == order
+}
+
 /// What it asks for if a wish is granted.
 pub fn wish(s: &State) -> Option<Wish> {
     const ARMOR: Wish = Wish::blessed(Kind::GRAY_DRAGON_SCALE_MAIL);
@@ -438,6 +448,7 @@ pub fn wish(s: &State) -> Option<Wish> {
     // With what to write on it writes those itself, and what shows it each level's stairs.
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
+    let shifters = s.pack.sum(|i| i.kind == Kind::WAN_POLYMORPH);
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
         // The Amulet grants one more. On the way up copies read a map of every level, and the hero keeps the scroll. A body lasts for a few
@@ -451,6 +462,7 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked() => CHARGES,
         // Without them there is no ritual, and they are all the way back up in Vlad's Tower.
         _ if s.pack.relics().candelabrum && !s.candled() => CANDLES,
+        _ if plays("marker") && !s.pack.holds(Kind::MAGIC_MARKER) && s.hero.favor.luck >= 0 => PEN,
         // A zap at its old and blank scrolls makes the charges, for one wish more.
         _ if !s.found.charged && !last && !s.charges() => match () {
             _ if s.pile() > 2 && s.shifter().is_none() => SHIFTER,
@@ -462,6 +474,9 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if !last && s.strands() && s.pressed(1) && s.hero.below(60) && !s.bears_up() => JUMPS,
         // The wand alone is a body at once, for a hero with soldiers about it, and may make the ring that chooses one.
         _ if !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
+        _ if (plays("wands") || plays("marker")) && shifters < 2 => SHIFTER,
+        _ if plays("ring") && !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
+        _ if plays("charges") && s.found.charged && !last => CHARGES,
         // A zap makes the ring of any other: of 33 heroes 28 got it so, and those with none to change did without. The last wish is the way up
         // all the same: a Ranger and a Rogue who had the ring for it went down without the Bell.
         _ if !last && !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) && s.junk_rings().is_empty() => CONTROL,

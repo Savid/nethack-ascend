@@ -16,6 +16,11 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
     let Some(wand) = g.state.granter().and_then(|i| i.letter).filter(|_| g.state.grants()) else {
         return Ok(false);
     };
+    // What a trial of wishes starts from.
+    static SAVED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if super::plays("start") && !g.state.found.wished && !SAVED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return Err(Stop::Alone.into());
+    }
     if !g.state.pressed(3) {
         mend(g, 60).await?;
     }
