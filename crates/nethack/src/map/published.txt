@@ -407,6 +407,7 @@ down 11 5
 locked 10 5
 locked 8 7
 locked 10 7
+throne 6 5
 niche 3 1
 niche 7 1
 niche 11 1

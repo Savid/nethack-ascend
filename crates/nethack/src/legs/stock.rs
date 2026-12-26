@@ -235,7 +235,7 @@ async fn meet(g: &mut Game) -> Result<(), Halt> {
 
 impl State {
     /// What lies on the throne underfoot, as the game lists it after the throne.
-    fn lying(&self) -> Vec<&str> {
+    pub fn lying(&self) -> Vec<&str> {
         let here = self.view.here.as_deref().unwrap_or_default();
         // The square's symbol comes first, and it is the one remembered there: a boulder's, where a blind hero pushed one off a throne.
         let bare = |t: &&str| t.starts_with("There is") || !t.starts_with(char::is_alphanumeric);
@@ -244,7 +244,7 @@ impl State {
 }
 
 /// Clears a throne of what lies on it, which the hero would sit on instead.
-async fn clear(g: &mut Game) -> Result<(), Halt> {
+pub async fn clear(g: &mut Game) -> Result<(), Halt> {
     let at = g.state.spot();
     let wand = g
         .state

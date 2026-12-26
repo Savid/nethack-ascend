@@ -72,6 +72,9 @@ Copies may help with three things, as each of them pays out only once in a game:
 gift at an altar. The hero uses only the first of them so far. It never uses copies for a second gift, or for anything else that could be tried
 again and again for more, such as a new body from a ring of polymorph.
 
+Vlad's own throne grants one wish for certain, to whoever sits on it long enough. The hero sits there himself till it does, and no copy sits or
+tells when it will. He asks no other throne and no fountain.
+
 On the way up with the Amulet the hero may become a tengu, and copies wait for its own teleport to the stairs of a level the hero already knows. That
 only moves the hero, and the turns it waits pass in the game.
 

@@ -72,6 +72,8 @@ impl State {
         let place = self.hero.place;
         // One that gave the Quest up is further on than it was in there, or its seat would go back into it for ever.
         let done = if self.found.quit || self.found.quits { 3000 } else { 0 };
+        // The wish of Vlad's throne comes once: lines that had it went back to a save before it, and fought for it again.
+        let done = done + if self.found.throned.is_some() { 100 } else { 0 };
         done + match self.errand() {
             // On the way back each level nearer the portal is a gain, and to be out of it one more.
             _ if place.branch == Branch::Quest && self.homeward() => -20 * i64::from(place.level),
@@ -96,7 +98,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         g.play(Request::search(1)).await?;
         return Ok(true);
     }
-    if tower::snuff(g).await? || tower::withdraw(g).await? {
+    if tower::snuff(g).await? || tower::enthrone(g).await? || tower::withdraw(g).await? {
         return Ok(true);
     }
     let place = g.state.hero.place;
