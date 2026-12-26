@@ -227,8 +227,15 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
             return ink::write(g, Kind::SCR_REMOVE_CURSE).await;
         }
         let sum = |is: fn(&Item) -> bool| g.state.pack.sum(is);
-        let is = if sum(Item::sound) > 0 { Item::sound } else { Item::spare };
-        let n = sum(is);
+        // One that charges makes it as well as any, where the wand can do without.
+        let (is, n): (fn(&Item) -> bool, u32) = match (sum(Item::sound), sum(Item::spare)) {
+            (0, 0) => (
+                |i| i.kind == Kind::SCR_CHARGING && !i.cursed(),
+                g.state.fills().saturating_sub(1),
+            ),
+            (0, n) => (Item::spare, n),
+            (n, _) => (Item::sound, n),
+        };
         if n > 0 && g.state.shifter().is_some() && g.state.found.brewed < VAIN {
             return change(g, is, n, Kind::SCR_REMOVE_CURSE).await;
         }
