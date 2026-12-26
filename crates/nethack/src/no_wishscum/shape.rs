@@ -163,15 +163,19 @@ impl State {
 /// Sees to the body it goes through Gehennom in, once it is in need of it. Says whether it changed.
 pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     refill(g).await?;
-    // With no body to be had, fire burns off slime too, and a scroll of it takes little ink.
-    if g.state.hero.is(Conditions::SLIMED) && g.state.shifter().is_none() && !g.copy {
+    // Fire burns off slime too, where a body takes two charges, one for that and one for the next. With no body to be had it writes a scroll of
+    // that, which takes little ink.
+    if g.state.hero.is(Conditions::SLIMED) && !g.copy {
         let fire = |s: &State| s.pack.find(|i| i.kind == Kind::SCR_FIRE).and_then(|i| i.letter);
-        if fire(&g.state).is_none() {
+        if fire(&g.state).is_none() && g.state.shifter().is_none() {
             ink::write(g, Kind::SCR_FIRE).await?;
         }
-        if let Some(l) = fire(&g.state) {
+        let sees = !g.state.hero.is(Conditions::BLIND) && !g.state.view.engulfed && g.state.view.prompt.is_none();
+        if let Some(l) = fire(&g.state).filter(|_| sees) {
             g.keys(format!(r"r{l}\e")).await?;
-            return Ok(true);
+            if !g.state.hero.is(Conditions::SLIMED) || g.state.shifter().is_none() {
+                return Ok(true);
+            }
         }
     }
     if physic(g).await? || cycle(g).await? {
@@ -219,6 +223,10 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // The body that rids it of a sickness is none to go on in: as a ghoul of 20 HP a Rogue could not lift her pack out of Juiblex's water,
     // and starved in it twice with four charges in her wand. But where he is about it is the one body that he makes no iller.
     let stays = s.hero.polymorphed && s.may_be_swamp() && s.hero.load < Load::Strained;
+    // What burned the slime off takes no more of it: an Archeologist beside a green slime went from that body to a lich's and back five times in
+    // 45 turns, for ten charges.
+    let burns = s.hero.polymorphed && s.hero.form.is_none() && !s.hero.below(30);
+    let stays = stays || burns && s.foes_in(2).any(|m| m.is(&[Species::GREEN_SLIME]));
     let weak = s.hero.polymorphed && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
     let bare = s.hero.form.is_none() && (need || deep || weak) && !stays || worn;
     // The Castle's soldiers are about it still when it has its wishes. The ways to the Amulet and up with it lead through rock (`past.rs`).
@@ -262,14 +270,44 @@ async fn flit(g: &mut Game) -> Result<(), Halt> {
     g.answer("Become a", "y").await.map(|_| ())
 }
 
-/// Turns on till it is a vampire again: nothing else that it is on the way can carry its pack.
+/// Turns on till it is a vampire again: nothing else that it is on the way can carry its pack. A bat has no hands and a cloud wears nothing, so what
+/// it held and wore lies on the floor then: 14 heroes of 16 that lost their pick-axe in the mazes lost it so, and walked over the levels below
+/// for their stairs. It puts away what it holds first, and takes up what fell.
 pub async fn flitted(c: &mut Game) -> Result<(), Halt> {
     const TURNS: usize = 6;
+    let climbs = c.state.pack.relics().amulet;
+    let held = c
+        .state
+        .pack
+        .wielded()
+        .filter(|i| !i.cursed() && (i.kind.digs() || !climbs));
+    if held.is_some() && !c.state.flits() {
+        c.keys(r"w-\e").await?;
+    }
+    let had: Vec<(u32, String)> = c.state.pack.items.iter().map(|i| (i.id, i.name.clone())).collect();
     for n in 0..TURNS {
         if n > 0 && !c.state.flits() {
             break;
         }
         flit(c).await?;
+    }
+    let fell = had
+        .iter()
+        .filter(|(id, _)| c.state.pack.items.iter().all(|i| i.id != *id));
+    let fell: Vec<&str> = fell
+        .map(|(_, name)| name.trim_start_matches("an ").trim_start_matches("a "))
+        .collect();
+    if fell.is_empty() || climbs || c.state.flits() || c.state.view.engulfed || c.state.view.prompt.is_some() {
+        return Ok(());
+    }
+    pick_up(c, &fell).await?;
+    // So much is heavy, and it asks for each.
+    for _ in 0..fell.len() {
+        let heavy = |p: &str| ["trouble", "difficulty", "Continue"].iter().any(|w| p.contains(w));
+        if !c.state.view.prompt.as_deref().is_some_and(heavy) {
+            break;
+        }
+        c.keys("y").await?;
     }
     Ok(())
 }
