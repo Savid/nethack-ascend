@@ -117,9 +117,9 @@ const ASCENDED: i64 = 1 << 20;
 impl Trail {
     fn new(index: usize, before: Arc<State>, began: Duration, bare: Shared) -> Trail {
         let dice = 13 * usize::from(before.course.dice % 64);
-        // Without armor many are dead on a plane, or have been swallowed, before they come to dice of their own: a quarter of all copies on Air
-        // played what another did, and two thirds on Water.
-        let soon = before.swore(Conduct::Nudist) && before.in_branch(Branch::Planes);
+        // Without armor many are dead, or have been swallowed, before they come to dice of their own: a quarter of all copies on Air played what
+        // another did, two thirds on Water, and 24 of 32 in the Sanctum.
+        let soon = before.swore(Conduct::Nudist) && before.invoked();
         let apart = if soon { 1 } else { 3 };
         Trail {
             level: (before.hero.place, 0),
@@ -170,8 +170,10 @@ impl Trail {
         if self.moves == self.at && self.waits > 0 {
             // A line in the dust takes a turn or more, and a hero in the crowd on a plane has none to lose: of 20 turns that one lived on the
             // Astral Plane it wrote for ten.
-            let hurries =
-                g.state.ruleset.finds_gear && g.state.in_branch(Branch::Planes) && g.state.view.prompt.is_none();
+            // Nor has one without armor in the Sanctum, and in most of her bodies she only waited there, up to eight turns.
+            let bare = g.state.swore(Conduct::Nudist);
+            let crowd = g.state.in_branch(Branch::Planes) || bare && g.state.invoked();
+            let hurries = (g.state.ruleset.finds_gear || bare) && crowd && g.state.view.prompt.is_none();
             let lines = g.state.scrawl(self.waits.into());
             let named = !hurries && live::parted(g, self.waits.into()).await?;
             if named {
