@@ -189,9 +189,22 @@ impl Item {
         self.worn.has(Worn::ON)
     }
 
+    /// The first kind of armor that looks as this does, where the hero does not know what it is: gloves are gloves whatever they do.
+    fn likely(&self) -> Kind {
+        let alike = |k: &Kind| k.class() == Class::Armor && k.info().look == self.look;
+        let hidden = self.kind.is_unknown() && self.kind.class() == Class::Armor;
+        let like = || Kind::all().find(alike);
+        hidden.then(like).flatten().unwrap_or(self.kind)
+    }
+
+    /// Where on the body it goes.
+    pub fn slot(&self) -> Option<Slot> {
+        self.likely().info().slot
+    }
+
     /// What it takes off AC as it is.
     pub fn ac(&self) -> i32 {
-        let info = self.kind.info();
+        let info = self.likely().info();
         if info.class != Class::Armor {
             return 0;
         }
@@ -510,7 +523,7 @@ impl Pack {
     pub fn armor(&self, slot: Slot) -> Option<&Item> {
         self.items
             .iter()
-            .find(|i| i.worn.has(Worn::ARMOR) && i.kind.info().slot == Some(slot))
+            .find(|i| i.worn.has(Worn::ARMOR) && i.slot() == Some(slot))
     }
 
     /// Whether what the hero wears or wields gives it the property.
@@ -539,7 +552,7 @@ impl Pack {
     /// Whether a hand is free, which a bag is opened and the dust written in with: a cursed weapon holds one, and both if it is
     /// two-handed or the shield on the other is cursed. With none the keys that follow run as commands.
     pub fn free_hand(&self) -> bool {
-        let shield = |i: &Item| i.on() && i.kind.info().slot == Some(Slot::Shield) && i.cursed();
+        let shield = |i: &Item| i.on() && i.slot() == Some(Slot::Shield) && i.cursed();
         let holds = |w: &Item| w.cursed() && (w.kind.two_handed() || self.items.iter().any(shield));
         !self.wielded().is_some_and(holds)
     }
@@ -551,8 +564,7 @@ impl Pack {
     pub fn ring(&self, kind: Kind) -> bool {
         let sound = |i: &Item| i.kind == kind && (!i.cursed() || kind == Self::STAYS);
         let grip = |is: fn(&Item) -> bool| self.items.iter().filter(|i| i.on() && i.cursed() && is(i)).count();
-        let bound =
-            || grip(|i| i.kind.info().slot == Some(Slot::Gloves)) > 0 || grip(|i| i.kind.class() == Class::Ring) == 2;
+        let bound = || grip(|i| i.slot() == Some(Slot::Gloves)) > 0 || grip(|i| i.kind.class() == Class::Ring) == 2;
         let lifts = || self.at_hand().any(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed());
         self.wearing(kind) || self.at_hand().any(sound) && (!bound() || lifts())
     }

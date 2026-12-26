@@ -64,7 +64,7 @@ impl State {
             Slot::Shirt,
         ];
         let best = |slot: Slot| {
-            let of = self.pack.items.iter().filter(|i| i.kind.info().slot == Some(slot));
+            let of = self.pack.items.iter().filter(|i| i.slot() == Some(slot));
             of.map(Item::ac).max().unwrap_or(0)
         };
         SLOTS.into_iter().map(|slot| i64::from(best(slot))).sum()
