@@ -37,7 +37,7 @@ time. 8 of the 25 games of c535d38 began with the old limits, and are counted as
 less counted as getting further, so some of their games ended sooner. The next version is made from what stopped the most heroes of the one before.
 
 A hero with the Candelabrum plays on for as long as it gets further, but only what it reached in its first 18 minutes is counted. A game that has
-done the ritual may go on for three hours without getting further, and since version 41 one with the Amulet for as long as it takes. A game was cut off once it held too much memory, 4 GB for most, which ended a few of those
+done the ritual may go on for three hours without getting further, and since the afternoon of 26 December one with the Amulet for as long as it takes. A game was cut off once it held too much memory, 4 GB for most, which ended a few of those
 that got far. In games begun since then, a hero with the Book goes on from its newest save instead.
 
 **A dozen games is a small sample.** All kinds of heroes come up by chance, so versions differ by luck too. While a version still plays, its counts start low, as
@@ -438,7 +438,7 @@ stopped = "Two games, played beside versions 41 and 42 for the way up. Not count
 name = "1a7864f"
 date = 2026-12-26
 changed = """A hero with the Book reads two scrolls for the vibrating square, where the ritual is done: one that shows it, and one that takes the hero there. One that comes past Orcus goes on as the copy that did. Games of 28d64da, in which a long game takes far less memory, count here too."""
-stopped = "Not counted, as we ended most of its games within the hour for version 45. Seven had the Book by then."
+stopped = "Not counted, as we ended most of its games within the hour for newer versions. Seven had the Book by then."
 
 [[version]]
 name = "87f590d"
