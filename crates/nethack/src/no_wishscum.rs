@@ -159,6 +159,9 @@ pub struct Notes {
     pub charted: u8,
     #[serde(default)]
     pub flown: u8,
+    /// The levels that a copy read a whole map of.
+    #[serde(default)]
+    pub mapped: Vec<Place>,
     #[serde(default)]
     pub cancels: u8,
     /// The turn of the last curse after which its copies tried each relic.
