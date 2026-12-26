@@ -72,6 +72,8 @@ impl State {
         let place = self.hero.place;
         // One that gave the Quest up is further on than it was in there, or its seat would go back into it for ever.
         let done = if self.found.quit || self.found.quits { 3000 } else { 0 };
+        // The wish of Vlad's throne comes once: lines that had it went back to a save before it, and fought for it again.
+        let done = done + if self.found.throned.is_some() { 100 } else { 0 };
         done + match self.errand() {
             // On the way back each level nearer the portal is a gain, and to be out of it one more.
             _ if place.branch == Branch::Quest && self.homeward() => -20 * i64::from(place.level),
@@ -96,7 +98,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         g.play(Request::search(1)).await?;
         return Ok(true);
     }
-    if tower::snuff(g).await? || tower::withdraw(g).await? {
+    if tower::snuff(g).await? || tower::enthrone(g).await? || tower::withdraw(g).await? {
         return Ok(true);
     }
     let place = g.state.hero.place;
@@ -364,7 +366,7 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
     // The Amulet grants scrolls of charging. The last one before is for the bodies it takes there.
     let had = s.pack.charges(Kind::WAN_POLYMORPH);
     let wand = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
-    if let Some(wand) = wand.filter(|_| above && shown && had < 2 && s.charges() && !s.pressed(1)) {
+    if let Some(wand) = wand.filter(|_| above && shown && had < 2 && s.charges() && !s.found.sated && !s.pressed(1)) {
         shape::charge(g, wand).await?;
         if g.state.pack.charges(Kind::WAN_POLYMORPH) > had {
             return Ok(true);
@@ -374,7 +376,10 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
     // Whoever comes to those stairs is no reason to stay: a Knight was beaten off them as she fought there, and never came back to them.
     if above && on && shown && s.strides() {
         let whole = matches!(s.hero.form, Some(Form::Lich | Form::Vampire)) && !s.hero.below(60);
-        if s.hero.form.is_none() && s.pack.charges(Kind::WAN_POLYMORPH) > 0 && shape::turn(g, Form::Lich).await? {
+        // A vampire has some 55 HP. A Samurai went down as one 90 times, her charge kept for the worm, and never came to the temple: that one is
+        // to be wrested from the empty wand beside him.
+        let slight = s.hero.form.is_none() || s.hero.form == Some(Form::Vampire) && s.hero.hp_max < 80;
+        if slight && s.pack.charges(Kind::WAN_POLYMORPH) > 0 && shape::turn(g, Form::Lich).await? {
             return Ok(true);
         }
         if whole && g.state.pressed(2) {
@@ -557,6 +562,13 @@ async fn crouch(g: &mut Game) -> Result<bool, Halt> {
 /// loses the body that carried it stands still under it. Says whether it did.
 async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
+    // Where nothing is near, one that can be a tengu throws out what that cannot carry up a stair. Copies did so one thing a turn in a body of
+    // 25 HP, and most were beaten out of it.
+    let calm = !s.pressed(3) && !s.view.engulfed && s.view.prompt.is_none();
+    let flies = s.chooses() && s.in_gehennom() && s.pack.holds(Kind::WAN_POLYMORPH);
+    if calm && flies && s.pack.weight() > s.climbs_under() {
+        return loot::cast(g).await;
+    }
     // Naming it gives copies other dice at no time.
     let slips = s.slips_on().map(|(l, _)| l);
     let used = |i: &Item| {
@@ -613,6 +625,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     }
     // The crowd outside of the temple had each copy that left it in ten turns.
     let below = g.state.dungeon.bottom(Branch::Gehennom) == Some(g.state.hero.place);
+    // One that has a single potion and bodies to go in keeps it for Orcus: with one 17 trials of 17 came past him, and with one charge 2 of 11.
+    let below = below && (held > 1 || g.state.pack.charges(Kind::WAN_POLYMORPH) < 2);
     if (below || climb::flees(&g.state)) && lift(g, 1).await? || scribe::supply(g).await? {
         return Ok(true);
     }
@@ -991,13 +1005,12 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     }
     shape::refill(g).await?;
     if lurks(&g.state) {
-        if !petrify(g).await? {
-            shape::turn(g, suits(AIR)).await?;
-        }
+        g.state.course.slips = !petrify(g).await?;
         return Ok(true);
     }
-    // Beside the portal it wants the next plane's body.
-    let body = suits(if depth == EARTH && leaves(&g.state) { AIR } else { depth });
+    // Beside the portal the last charge of an empty wand is for the next plane's body.
+    let next = depth == EARTH && leaves(&g.state) && g.state.shifter().is_none();
+    let body = suits(if next { AIR } else { depth });
     // He comes to it as it sets foot on Earth, and his touch is a bare hand's.
     if depth == EARTH && petrify(g).await? || crouch(g).await? {
         return Ok(true);

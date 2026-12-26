@@ -9,6 +9,7 @@ use crate::map::{Door, Level, Terrain, TrapKind};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
 use crate::state::{Form, State};
+use crate::text::Conditions;
 
 /// The most letters of a line: the game takes no more than 80 characters.
 const LINE: usize = 77;
@@ -43,9 +44,9 @@ impl State {
     /// it writes on the floor beside.
     pub fn scrawl(&self, n: usize) -> Option<String> {
         let hands = self.hero.form.is_none_or(Form::hands);
-        // On wings she reaches the floor.
-        let afloat = self.hero.floats() && self.hero.form.is_none();
-        if afloat || self.view.engulfed || !self.pack.free_hand() || !hands {
+        // On wings she reaches the floor. A Healer in another body with a ring of levitation on was taken for one, wrote nothing, and
+        // made 60,000 tries on the same dice.
+        if self.hero.is(Conditions::LEVITATING) || self.view.engulfed || !self.pack.free_hand() || !hands {
             return None;
         }
         // It answers whether to add to what is written there, and is taken for a letter where nothing is. The blank passes a

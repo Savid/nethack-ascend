@@ -21,12 +21,12 @@ pub use pack::{Artifact, Bless, Item, Pack, Relics, Wished, Worn};
 
 use crate::conduct::Conducts;
 use crate::data::role::Role;
-use crate::data::{Kind, Slot, Species};
+use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Spot, Square};
 use crate::guard::kept;
 use crate::guard::keys::{self, Aim, Command, Verb};
 use crate::kit::Goal;
-use crate::legs::{Holder, Hunt, Legs};
+use crate::legs::{Holder, Hunt, Legs, climb};
 use crate::map::{Dungeon, Level, Terrain, TrapKind};
 use crate::no_wishscum::Notes;
 use crate::proto::seen::{Monster, Thing};
@@ -533,6 +533,17 @@ impl State {
                         i.bless = Bless::Cursed;
                     }
                 }),
+                // A Priest took 58 that had broken for lying there, and was not given up: he walked about the Sanctum for three minutes.
+                Said::Shattered => {
+                    let known = self.pack.all().chain(self.laid.iter().map(|(_, i)| i));
+                    let potions: Vec<u32> = known
+                        .filter(|i| i.kind.class() == Class::Potion)
+                        .map(|i| i.id)
+                        .collect();
+                    let broke = |u: &mut Used| matches!(u.how, Use::Drop) && potions.contains(&u.id);
+                    let broke: Vec<u32> = self.used.extract_if(.., broke).map(|u| u.id).collect();
+                    self.laid.retain(|(_, i)| !broke.contains(&i.id));
+                }
                 // Monsters curse what she holds untold. An Archeologist and a Barbarian asked the bag again and again till they were
                 // given up.
                 Said::HandsStuck => self.pack.learn(|i| {
@@ -747,6 +758,12 @@ impl State {
         let his = self.taken.extract_if(.., |(thief, _)| *thief == species);
         self.dropped.extend(his.map(|(_, lost)| (at, lost)));
         self.kills.push(Kill { species, turn, at });
+        // A lord of demons kept everybody from teleporting where he was (`teleport.c` `noteleport_level`), and one who fell beside the hero had come
+        // with it from the level above or below.
+        if climb::LORDS.contains(&species) {
+            let near = |p: &Place| p.branch == place.branch && p.level.abs_diff(place.level) < 2;
+            self.barred.retain(|p| !near(p));
+        }
     }
 
     /// The weapon it wielded. Only the words tell that it fell or was taken, and the pack still has it till the next look.

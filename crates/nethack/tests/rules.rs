@@ -21,7 +21,7 @@ use nethack::race::Race;
 use nethack::race::watch::Course;
 use nethack::rules::*;
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
-use nethack::state::{Alignment, Artifact, Bless, Item, Prop, Relics, State, Tries, Worn};
+use nethack::state::{Alignment, Artifact, Bless, Form, Item, Prop, Relics, State, Tries, Worn};
 use nethack::text::{Conditions, Hunger};
 use proptest::prelude::*;
 
@@ -315,6 +315,24 @@ fn the_hero_knows_its_things_by_the_words_of_its_wishes() {
         s.does(&Request::keys(",").json());
         s.take(holds(&s, &[(n, gain, left)]));
         assert_eq!(counts(&s).0, left);
+    }
+}
+
+/// Half of all stacks laid on the hot ground of Gehennom break. A Priest thought 58 that had were still there, blind or not.
+#[test]
+fn potions_that_broke_on_the_ground_are_no_longer_hers() {
+    let gain = Kind::POT_GAIN_LEVEL;
+    for text in [
+        "They shatter from the heat!",
+        "You hear a shattering noise.",
+        "You hear a door open.",
+    ] {
+        let mut s = State::default();
+        s.take(holds(&s, &[(1, gain, 58)]));
+        s.does(&Request::keys("db").json());
+        s.take(says(1, text));
+        s.take(view(1, r#""less":[1]"#));
+        assert_eq!(s.laid.is_empty(), text.contains("shatter"), "{text}");
     }
 }
 
@@ -631,6 +649,12 @@ fn a_hero_steps_aside_to_write_where_nothing_lies() {
     // Where something lies all around, that is no reason not to try.
     s.view.items = at.around().map(|(_, q)| lies(q)).collect();
     assert_eq!(s.scrawl(3), Some(west));
+    // Wings bring her down to it, and a ring of levitation does not, whatever her body is.
+    s.hero.form = Some(Form::Jabberwock);
+    for (aloft, writes) in [(Conditions::FLYING, true), (Conditions::LEVITATING, false)] {
+        s.hero.conditions = aloft;
+        assert_eq!(s.scrawl(3).is_some(), writes);
+    }
 }
 
 /// The street of Minetown was a shop to a fifth of the heroes, and a whole level round a keeper who had come out after one: they took
@@ -848,6 +872,16 @@ fn a_seat_waits_for_its_fork_ahead() {
         end(run.games.get_mut(&GameId(2)).expect("the fork"));
         assert_eq!(race.moves(&run).len(), 1);
     }
+}
+
+/// A Barbarian who dug down for thrones came upon the Quest's portal, and went on through the Quest with half his gear.
+#[test]
+fn a_hero_who_comes_into_the_quest_too_soon_leaves_it() {
+    let mut s = state((0, [false; 4], 1, 0, 100, false));
+    s.hero.place = Place::new(Branch::Quest, 1);
+    assert_eq!(nethack::call::next(&s, None), Decision::Play(Move::Leave));
+    s.reached.insert(Goal::Gear);
+    assert_ne!(nethack::call::next(&s, None), Decision::Play(Move::Leave));
 }
 
 /// A line that got no further went on from a save beside a jabberwock: 362 lines died there one after another, and each began the wait anew.

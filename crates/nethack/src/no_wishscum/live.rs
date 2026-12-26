@@ -454,7 +454,7 @@ impl State {
 pub async fn parted(c: &mut Game, i: usize) -> Result<bool, Halt> {
     const SLIPS: usize = 64;
     const LETTERS: usize = 11;
-    const TURNS: usize = 12;
+    const TURNS: usize = 5;
     let able = c.state.invoked() && c.state.ruleset.finds_gear && c.state.view.prompt.is_none();
     if i == 0 || !able {
         return Ok(false);

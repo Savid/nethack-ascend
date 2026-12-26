@@ -18,7 +18,7 @@ use nethack::play::{Game, Halt};
 use nethack::proto::Request;
 use nethack::race::Race;
 use nethack::rules::{self, Image, Next, Rules, Seat};
-use nethack::ruleset::{ANY, ONE_LIFE, Ruleset};
+use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
 use nethack::state::State;
 use serde_json::{Value, json};
 
@@ -371,6 +371,41 @@ fn no_copy_fishes_where_it_may_not() {
             let sent = copies.lock().expect("the list").len();
             assert_eq!(sent, if fishes && note != DOWN { 0 } else { 3 }, "{request:?}");
             assert_eq!(block_on(g.play(request.clone())), Ok(()));
+        }
+    }
+}
+
+/// A no-wishscum hero asks no fountain for a wish, and no throne but Vlad's.
+#[test]
+fn the_hero_herself_begs_of_no_other_throne() {
+    for (note, keys) in [(THRONE, r"#sit\r"), (FOUNTAIN, "qy")] {
+        for ruleset in [&ANY, &NO_WISHSCUM] {
+            let machine = Arc::new(Fake {
+                world: Mutex::new(World {
+                    seen: 30,
+                    ..World::new(note, NOTE)
+                }),
+                copies: None,
+                copy: false,
+            });
+            let state = State {
+                ruleset,
+                ..State::default()
+            };
+            let mut g = Game::new(machine, Arc::new(Time::default()), state);
+            block_on(g.play(Request::Look)).expect("a look");
+            let begs = ruleset.name == NO_WISHSCUM.name;
+            let came = if begs {
+                Err(Halt::Refused(Refusal::Begs))
+            } else {
+                Ok(())
+            };
+            assert_eq!(
+                block_on(g.play(Request::keys(keys))),
+                came,
+                "{keys} by {}",
+                ruleset.name
+            );
         }
     }
 }

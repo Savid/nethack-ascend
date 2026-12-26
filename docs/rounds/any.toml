@@ -5,14 +5,18 @@
 # of all, old and new), two_minutes and one_minute (how many of the same games were won within that time), seconds (the average win, old and new),
 # kept ("yes" or "no", and why after a comma if that needs a word) and notes. A round that was given up early has kept = "no" and leaves out what
 # was never played.
+#
+# The first page, docs/rounds.md, shows what is under [front] and the newest result: that of the last round that was kept, or of the run if it is as
+# new. A run is a long count of one version, with version, date, fresh, one_minute and a sentence that says more about it. What the first games are
+# compared with the newest by is measure. The first are all that the version before round 1 played, those that round 1 was made from too.
 
 title = "any%"
 says = """The hero may try everything in thousands of copies of the game, and goes on as the copy that did best. Nearly every hero wins that way, \
 so each round looks for a place where a few got stuck, and gets them out. That a fix works is tested at that very place. The whole games below show \
 that nothing else got worse."""
 # The chart counts the games that were won within this time: "two minutes" or "one minute".
-limit = "two minutes"
-goal = "The goal is 1,000 games without a red square, and then the same within one minute."
+limit = "one minute"
+goal = "Version 0.16.0, which came after round 5, then won 1,000 of 1,000 more, every one within one minute."
 notes = """
 ## How a round goes
 
@@ -24,9 +28,41 @@ notes = """
 A round has its line here from before its first game, and keeps it if it comes to nothing. Times are the average of the games won, on 4 CPUs, from
 the start of the program to its end. Between two rounds other things change too, so a round need not start from where the last one ended.
 
-Before the first round, 528 recorded games of many older versions were searched for two places where heroes got stuck. The magic portal out of
+## 1,000 games in a row
+
+The goal was that one version wins 1,000 of 1,000 games within two minutes each, and later within one. **Version 0.16.0 did both at once, on 26
+December 2026.** Every game that was started counts, and a single one lost or too slow would have ended the run. That is how the first try went, on
+0.15.0: its 22nd game was won, but took 206 s. After the fixes of round 5 the count began again from zero, on 0.16.0.
+
+One warm-up game that isn't counted came before the first, so that NetHack was in place. The heroes were random, 76 or 77 of each role. They
+played one after another on 4 CPUs, from the first turn on, with the file that was released. NetHack's own log says of each that it ascended. A
+win took 15.1 s on average, and 99 of 100 took less than 28 s. Four took more than 40 s, and the slowest, a Monk's, took 57.9 s. That is close to
+the minute, so another 1,000 may well have a game that takes longer.
+
+## Before the first round
+
+528 recorded games of many older versions were searched for two places where heroes got stuck. The magic portal out of
 the Quest failed in 10 of them. In 32 there was no way to the Quest's leader, and 7 of those were lost.
 """
+
+[front]
+name = "Anything goes"
+rule = "It may retry each move, keep the best try, and wish for any item it wants."
+measure = "one_minute"
+measured = "games won within a minute (the rest were slower or lost)"
+each = "in time"
+
+# 260 of 260 and 256 of 260 won, 253 and 252 of them within a minute.
+[first]
+fresh = "516/520"
+one_minute = "505/520"
+
+[run]
+version = "0.16.0"
+date = 2026-12-26
+fresh = "1000/1000"
+one_minute = "1000/1000"
+says = "Each win took less than a minute."
 
 [[round]]
 date = 2026-12-24
@@ -145,4 +181,38 @@ the Priestess win from hers, 0 of 5 with both. What shows that these fixes hold 
 Versions on the way here lost one of 81 games, the Monk's, and won one of 283 too late, the Barbarian's. Each time the cause was fixed and the
 count began again. The last but one won 520 of 520, all within two minutes. A review then found that it could send a hero back for having read her
 last scroll, which was fixed too. The 260 games are of the version after that, and the slowest took 45 s.
+"""
+
+[[round]]
+date = 2026-12-26
+short = "broken potions, a wrong turn"
+tried = """A curse can make a hero's bag too heavy to carry. Heroes put their potions on the floor to lift it, and on hot ground half of them break. \
+Another hero walked into a magic portal before he had all his supplies, and went on without them. Both are fixed."""
+old = "0.15.0"
+new = "0.15.0, newer master and the fixes"
+replays = [["1/5", "20/20"]]
+fresh = ["82/83", "260/260"]
+two_minutes = ["81/83", "260/260"]
+one_minute = ["80/83", "260/260"]
+seconds = [15.0, 15.6]
+kept = "yes"
+notes = """
+The first 1,000 games were begun on 0.15.0, and **ended at the 22nd: a Priest won, but took 206 s**. A Barbarian then lost one of 60 games played
+elsewhere. The old numbers are those of both runs, with a 23rd game that began before the first one was stopped. They were played on two computers,
+and one was a little faster.
+
+- **Potions on hot ground.** To lift a curse from his bag the Priest laid 58 potions to rise by beside it. In Gehennom half of all stacks that are
+  put down break. He was blind, took them for lying there still, and walked about the Sanctum for three minutes. Now a hero who has holy water dips
+  the bag into it, and one whose potions broke knows it.
+- **The Quest too soon.** The Barbarian dug down for the next throne, and stepped on the Quest's portal, which nobody sees before. In the Quest his
+  supplies counted as complete. He went on with no potions to rise by and no drum to wake the Wizard with. Now such a hero goes back out.
+- **Blind heroes.** What lies underfoot was looked at after a step. A blind hero feels for it instead, which takes a move, and monsters strike
+  meanwhile. She no longer does.
+
+The replays are of the Barbarian's game, won within two minutes. The Priest's fight was played again too. 0.15.0 won 20 of 20, but three took 24 to
+66 s. With the fixes it was 60 of 60, none over 17 s, in three goes as the fixes came in. Only Priests start with holy water, so 80 more were
+played without it: 79 took less than 18 s, and one 87 s, for a reason that isn't known.
+
+Before the newer master came in, the first and the third fix alone had won 260 of 260 games as well, the slowest in 58 s. With all of it the slowest
+of the 260 took 54 s.
 """
