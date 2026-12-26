@@ -141,6 +141,11 @@ pub struct Notes {
     /// The turn that throne granted its wish: each save tells whether a win had it.
     #[serde(default)]
     pub throned: Option<i64>,
+    /// How often it drank from each sink, and the turn that one last changed it: each save tells whether a win had it.
+    #[serde(default)]
+    pub sips: Vec<(Place, u8)>,
+    #[serde(default)]
+    pub washed: Option<i64>,
     /// The turn before which the relic it invoked is tired.
     #[serde(default)]
     pub tired: i64,

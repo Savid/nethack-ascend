@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 const FLOOR: u8 = 19;
 const DOWN: u8 = 26;
 const THRONE: u8 = 35;
+const SINK: u8 = 36;
 const FOUNTAIN: u8 = 37;
 const POTION: char = 's';
 
@@ -314,7 +315,8 @@ fn no_copy_fishes_where_it_may_not() {
     let wish = Request::keys(r"3 blessed scrolls of genocide\r");
     let first = |n: u16| Request::after(n, format!("q{POTION}"));
     let tries = [
-        (FOUNTAIN, sip, false),
+        (FOUNTAIN, sip.clone(), false),
+        (SINK, sip, false),
         (THRONE, Request::keys(r"#sit\r"), false),
         (FLOOR, first(0), false),
         (FLOOR, first(3), false),
@@ -342,7 +344,7 @@ fn no_copy_fishes_where_it_may_not() {
             block_on(g.play(Request::Look)).expect("a look");
             g.state.view.prompt = asked.then(|| "For what do you wish, assistant?".to_owned());
             // An Escape uses the wish up as well.
-            let fishes = n != 6 && !ruleset.wish_fishing;
+            let fishes = n != 7 && !ruleset.wish_fishing;
             let typed = request.clone();
             let mut set = g.copies(3, "a test", move |_, c| {
                 let typed = typed.clone();
@@ -441,6 +443,32 @@ fn no_copy_tries_the_wand_that_grants() {
     g.state.view.prompt = None;
     let dust = Request::keys("E-").json();
     assert!(!fishes(&g.state, &dust, place));
+}
+
+/// A sink may change who drinks from it, as often as it is asked: that is the hero's alone, also where the question comes first.
+#[test]
+fn no_copy_drinks_from_a_sink() {
+    let machine = Arc::new(Fake {
+        world: Mutex::new(World {
+            seen: 30,
+            ..World::new(SINK, NOTE)
+        }),
+        copies: None,
+        copy: false,
+    });
+    let state = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let mut g = Game::new(machine, Arc::new(Time::default()), state);
+    block_on(g.play(Request::Look)).expect("a look");
+    let place = g.state.hero.place;
+    assert!(fishes(&g.state, &Request::keys("qy").json(), place));
+    g.state.view.prompt = Some("Drink from the sink?".to_owned());
+    assert!(fishes(&g.state, &Request::keys("y").json(), place));
+    assert!(!fishes(&g.state, &Request::keys("n").json(), place));
+    g.state.view.prompt = None;
+    assert_eq!(block_on(g.play(Request::keys("qy"))), Ok(()));
 }
 
 /// Those that a player reads in `#conduct` are kept, and no other. The game leaves out what a stricter one implies.

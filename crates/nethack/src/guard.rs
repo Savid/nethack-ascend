@@ -139,8 +139,8 @@ pub fn refuse(s: &State, request: &Request) -> Option<Refusal> {
     }
 }
 
-/// Whether a copy that plays `request` fishes: tries for a wish, by a fountain, a throne, a smoky potion or the words of one, or
-/// comes `to` a level that its game has not made yet, where each copy finds another. No ruleset without
+/// Whether a copy that plays `request` fishes: tries for a wish, by a fountain, a throne, a smoky potion or the words of one, or for another
+/// body by a sink, or comes `to` a level that its game has not made yet, where each copy finds another. No ruleset without
 /// [`wish_fishing`](crate::ruleset::Ruleset::wish_fishing) lets one, whatever leg it plays: [`Game::step`](crate::play::Game)
 /// asks this of all that a copy sends, before and after.
 pub fn fishes(s: &State, request: &str, to: Place) -> bool {
@@ -171,7 +171,8 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
             walked = true;
             false
         }
-        Command::Sip => on(Terrain::Fountain),
+        // A sink changes who drinks from it, and grants no wish: that could be tried again and again all the same.
+        Command::Sip => on(Terrain::Fountain) || on(Terrain::Sink),
         Command::Sit => walked || on(Terrain::Throne) || s.in_branch(Branch::Vlad),
         // A letter the pack does not have answers a fountain that it walked to.
         Command::Use {
@@ -189,7 +190,9 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
             item: Some(l),
             ..
         } => grants(l),
-        Command::Answer(text) => asks("rink from the fountain") && text.starts_with('y'),
+        Command::Answer(text) => {
+            (asks("rink from the fountain") || asks("rink from the sink")) && text.starts_with('y')
+        }
         _ => false,
     };
     new || all.flat_map(|t| commands(s, &t.keys)).any(gambles)

@@ -408,6 +408,9 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
                 continue;
             }
         }
+        if shape::ebb(g).await? {
+            continue;
+        }
         if care(g, LOW).await? {
             continue;
         }
@@ -798,6 +801,9 @@ async fn water(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             breathe(g).await?;
             continue;
         }
+        if shape::ebb(g).await? {
+            continue;
+        }
         if care(g, LOW).await? {
             continue;
         }
@@ -1018,6 +1024,9 @@ async fn astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             let amulet = amulet.ok_or_else(|| Stop::Lacks("Amulet".to_owned()))?;
             // `m` passes over what lies on the altar.
             g.keys(format!(r"m#offer\r{amulet}")).await?;
+            continue;
+        }
+        if shape::ebb(g).await? {
             continue;
         }
         if care(g, LOW).await? {
