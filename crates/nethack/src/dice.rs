@@ -43,10 +43,7 @@ impl State {
     /// The keys that write `n` letters in the dust and leave the hero where it stands, `None` where it cannot write. On a throne
     /// it writes on the floor beside.
     pub fn scrawl(&self, n: usize) -> Option<String> {
-        let hands = self.hero.form.is_none_or(Form::hands);
-        // On wings she reaches the floor. A Healer in another body with a ring of levitation on was taken for one, wrote nothing, and
-        // made 60,000 tries on the same dice.
-        if self.hero.is(Conditions::LEVITATING) || self.view.engulfed || !self.pack.free_hand() || !hands {
+        if !self.engraves() {
             return None;
         }
         // It answers whether to add to what is written there, and is taken for a letter where nothing is. The blank passes a
@@ -100,7 +97,23 @@ impl State {
 
     /// Whether it does so for want of a floor to write on.
     pub fn fidgets(&self) -> bool {
-        self.ruleset.finds_gear && self.hero.form.is_some() && self.view.prompt.is_none()
+        self.ruleset.finds_gear && (self.hero.form.is_some() || self.kept_off()) && self.view.prompt.is_none()
+    }
+
+    /// Whether it has a hand for that, and the floor within its reach.
+    pub fn engraves(&self) -> bool {
+        let hands = self.hero.form.is_none_or(Form::hands);
+        // On wings she reaches the floor. A Healer in another body with a ring of levitation on was taken for one, wrote nothing, and
+        // made 60,000 tries on the same dice.
+        let floats = self.hero.is(Conditions::LEVITATING);
+        hands && self.pack.free_hand() && !floats && !self.view.engulfed && !self.kept_off()
+    }
+
+    /// Whether somebody holds it, and with that its arms, or it is in lava: it cannot write there (`engrave.c` `can_reach_floor`,
+    /// `u_can_engrave`). All copies of one in an owlbear's hug had the same dice.
+    fn kept_off(&self) -> bool {
+        let bound = Conditions(Conditions::HELD.0 | Conditions::GRABBED.0 | Conditions::IN_LAVA.0);
+        self.ruleset.finds_gear && self.hero.is(bound)
     }
 
     /// The steps and blows open to a body that cannot write.
