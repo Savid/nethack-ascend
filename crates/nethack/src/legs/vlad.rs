@@ -15,7 +15,7 @@ use crate::look;
 use crate::map::route::route;
 use crate::map::{Stairs, Terrain};
 use crate::moves::{jump, mend, obtain, rest, see, steady, take_out, take_stairs, walk_to, walk_until};
-use crate::no_wishscum::{castle, shape};
+use crate::no_wishscum::{castle, shape, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::request::WAIT;
@@ -63,29 +63,51 @@ fn rises(s: &State) -> bool {
 }
 
 /// Goes up into it. Of the level's two stairs up NetHack shows no difference, so copies go up both, and the hero up those that led
-/// there.
+/// there. Through a crowded maze few copies come to either, and one hero went up the wrong ones 11 times in 13. So the hero goes to the
+/// nearest itself then, and a copy looks up from there.
 async fn go_up(g: &mut Game) -> Result<(), Halt> {
-    let ways = ways_up(&g.state);
-    let first = *ways.first().ok_or_else(|| Stop::NoWay("Vlad's Tower".to_owned()))?;
-    if ways.len() > 1 {
+    let mut wrong = Vec::new();
+    for near in [false, true] {
+        let mut ways = ways_up(&g.state);
+        ways.retain(|w| !wrong.contains(w));
+        if near && !g.state.ruleset.finds_gear {
+            break;
+        }
+        if near && ways.len() > 1 {
+            let at = g.state.hero.at;
+            ways.sort_by_key(|w| (!trek::near(&g.state, *w), w.dist(at)));
+            ways.truncate(1);
+            trek::over(g, ways[0]).await?;
+        } else if ways.len() < 2 {
+            break;
+        }
         const EACH: usize = 2;
-        let set = g.copies(EACH * ways.len(), "a look up the stairs", move |i, c| {
-            let way = ways[i % ways.len()];
+        let to = ways.clone();
+        let set = g.copies(EACH * to.len(), "a look up the stairs", move |i, c| {
+            let way = to[i % to.len()];
             Box::pin(async move {
                 c.copy = true;
                 take_stairs(c, way, true).await
             })
         });
-        let there = |t: &Tried<()>| match t.out {
+        let mut there = |t: &Tried<()>| match t.out {
             Ok(()) if t.state.in_branch(Branch::Vlad) => Verdict::Take,
-            _ => Verdict::Never,
+            Ok(()) => {
+                wrong.push(ways[t.index % ways.len()]);
+                Verdict::Never
+            }
+            Err(_) => Verdict::Never,
         };
-        let best = set.best(there).await;
+        let best = set.best(&mut there).await;
         g.hear();
         if let Some(best) = best {
             return g.replay(best.log).await.map(|_| ());
         }
     }
+    let ways = ways_up(&g.state);
+    let first = ways.iter().find(|w| !wrong.contains(w)).or(ways.first());
+    let first = *first.ok_or_else(|| Stop::NoWay("Vlad's Tower".to_owned()))?;
+    tracing::info!(?first, ?wrong, "up into Vlad's Tower");
     take_stairs(g, first, true).await
 }
 
