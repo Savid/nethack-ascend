@@ -352,7 +352,7 @@ async fn flit(g: &mut Game) -> Result<(), Halt> {
 }
 
 /// The body for one that gets no other on the way over all the Planes. Each shape of a vampire has all its HP and 500 turns or more, for a turn.
-pub const LASTS: Form = Form::Xorn;
+pub const LASTS: Form = Form::Vampire;
 
 /// Whether the one body it can have yet has to last it over all the Planes.
 pub fn lone(s: &State) -> bool {
