@@ -39,14 +39,14 @@ Copies are allowed, but not for fishing for wishes: the hero has to live off wha
 **The first hero has ascended, but not in a whole game.** Several versions played a dwarf Valkyrie on from save to save, over many hours. No version has
 won a game from its first turn to its last yet.
 
-**Two heroes of version 28 and one of version 29 have done the ritual in whole games,** the first in under four minutes. After it come
-the Amulet of Yendor, one floor further down, and the long way back up. One of version 28 was cut off for lack of memory, and the other two still play.
+**Three heroes of version 28 and one of version 29 have done the ritual in whole games,** the first in under four minutes. After it come
+the Amulet of Yendor, one floor further down, and the long way back up. Two of version 28 were cut off for lack of memory, and the other two still play.
 
 <picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="rounds/charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="rounds/charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="rounds/charts/no-wishscum-dark.svg">
-<img src="rounds/charts/no-wishscum-light.svg" width="100%" alt="28 of 30 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 28 of 30. Version 28: 24 of 27, so far. Version 29: 10 of 11, so far.">
+<img src="rounds/charts/no-wishscum-light.svg" width="100%" alt="28 of 30 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 28 of 30. Version 28: 24 of 27, so far. Version 29: 13 of 15, so far.">
 </picture>
 
 [All numbers, and what was changed](rounds/no-wishscum.md)
