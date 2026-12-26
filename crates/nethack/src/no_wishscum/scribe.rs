@@ -361,7 +361,9 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
             (0, n) => (Item::spare, n),
             (n, _) => (Item::sound, n),
         };
-        if n > 0 && g.state.shifter().is_some() && g.state.found.brewed < VAIN {
+        // However often a zap made nothing: without it there is no ritual, and a pile in vain tells what is cursed. A Rogue with six charges had
+        // two sheets that the Wizard had cursed unseen, and stood on the square with a cursed Bell for a hundred lines.
+        if n > 0 && g.state.shifter().is_some() {
             return change(g, is, n, Kind::SCR_REMOVE_CURSE).await;
         }
         if cancel(g).await? {
@@ -1656,6 +1658,13 @@ async fn zapped(c: &mut Game, had: &[(u32, u32)], to: Kind) -> Result<Made, Halt
                 made.spoiled.push(count);
             }
             gives == Some(true)
+        } else if to == Kind::SCR_REMOVE_CURSE && (kind == to || kind.is_unknown()) {
+            // Cursed paper makes a cursed one, which frees nothing.
+            let frees = frees(c, l).await?;
+            if frees == Some(false) {
+                made.spoiled.push(count);
+            }
+            frees == Some(true)
         } else {
             kind == to || kind.is_unknown() && proves(c, l, to).await?
         };
@@ -1683,6 +1692,16 @@ async fn charges(c: &mut Game, l: char, wand: char) -> Result<Option<bool>, Halt
     }
     settle(c).await?;
     Ok(None)
+}
+
+/// Whether one that a copy reads lifts curses, or is cursed itself. `None` where it is another scroll.
+async fn frees(c: &mut Game, l: char) -> Result<Option<bool>, Halt> {
+    let said = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
+    c.keys(format!("r{l}")).await?;
+    let helps = said(c, "someone is helping you") || said(c, "Universal Oneness");
+    let frees = helps.then(|| !said(c, "scroll disintegrates"));
+    settle(c).await?;
+    Ok(frees)
 }
 
 /// Out of what a scroll asks.
@@ -1724,13 +1743,6 @@ async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
             // One of cursed paper sends in more of them, and asks the same.
             ink::wipe(c, l).await?;
             c.state.hero.genocided.contains(&Species::MINOTAUR)
-        }
-        // Copies drank these two, so where nobody knew their labels none of 512 made one: eleven heroes of thirty with the Book tried for two
-        // minutes each, their relics cursed.
-        Kind::SCR_REMOVE_CURSE => {
-            c.keys(format!("r{l}")).await?;
-            let helps = said(c, "someone is helping you") || said(c, "Universal Oneness");
-            helps && !said(c, "scroll disintegrates")
         }
         TRAPS => {
             c.keys(format!("r{l}")).await?;
