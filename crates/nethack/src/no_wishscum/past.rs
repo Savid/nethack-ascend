@@ -558,7 +558,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     let s = &g.state;
-    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 3;
+    // With one scroll left each charge is a body for the Planes: four of a Valkyrie's six went in 60 turns before Juiblex' swamp.
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 3 && s.fills() > 1;
     let hops = s.pack.charges(Kind::WAN_TELEPORTATION) > 0 && !s.barred.contains(&s.hero.place);
     let lasts = match s.hero.form {
         // The last charges are worth more than another body to one in a whole one: it looks for the way on its feet.
@@ -768,6 +769,7 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     if !holds || s.view.prompt.is_some() || s.view.status.is_none() {
         return Ok(false);
     }
+    shape::refill(g).await?;
     let body = suits(depth);
     // He comes to it as it sets foot on Earth, and his touch is a bare hand's.
     if depth == EARTH && petrify(g).await? || crouch(g).await? {
@@ -1082,7 +1084,8 @@ fn lair(s: &State) -> Option<(Form, Vec<Square>)> {
     let from = level.way(false)?.at;
     let wet = || level.squares(Terrain::Water).count() >= WET;
     let (form, x) = match (s.hero.place.level, from.x, from.y) {
-        (4..=7, 1..=11, _) if wet() => (Form::Vampire, 73),
+        // One waded through it on a single charge, where the wings of three gave out over the water.
+        (4..=7, 1..=11, _) if wet() => (Form::Xorn, 73),
         // It lies turned over as often as not.
         (6..=9, 3..=9, 9..=12) => (Form::Xorn, 70),
         (6..=9, 69..=75, 9..=12) => (Form::Xorn, 8),

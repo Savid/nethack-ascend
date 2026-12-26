@@ -116,6 +116,9 @@ pub struct Notes {
     /// How many rings it held when no copy could make the one it wants of them.
     #[serde(default)]
     pub forged: usize,
+    /// The level where they made none.
+    #[serde(default)]
+    pub anvil: Option<Place>,
     /// How many tools it could spare when no copy could make an instrument of them.
     #[serde(default)]
     pub tuned: usize,
@@ -146,6 +149,9 @@ pub struct Notes {
     /// It has filled its marker again, which takes ink once.
     #[serde(default)]
     pub inked: bool,
+    /// Its wand of polymorph blew up in every copy that charged it: from the eighth charge on each does (`read.c` `recharge`).
+    #[serde(default)]
+    pub sated: bool,
     /// How often it stepped into water to wash its scrolls blank.
     #[serde(default)]
     pub soaks: u8,
