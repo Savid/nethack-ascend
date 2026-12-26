@@ -3,7 +3,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use crate::geom::{CELLS, Dir, Square};
+use crate::geom::{Branch, CELLS, Dir, Square};
 use crate::map::{Door, Level, Terrain, Trap, TrapKind};
 
 /// What a hero can cross, and what it keeps off.
@@ -47,6 +47,7 @@ const PLAIN: u32 = 1;
 const BARE: u32 = 9;
 const EDGE: u32 = 6;
 const SWIM: u32 = 4;
+const WALL: u32 = 15;
 const LOCKED: u32 = 4;
 const DIG: u32 = 6;
 const SEARCH: u32 = 12;
@@ -115,13 +116,16 @@ impl Way<'_> {
             Terrain::SecretDoor | Terrain::SecretCorridor if self.secrets => SEARCH,
             Terrain::Water | Terrain::Raised | Terrain::Lava if self.floats => PLAIN,
             Terrain::Water | Terrain::Raised if self.wet => SWIM,
+            // It stands to the ceiling: wings are no way over it, and who does not breathe walks through (`trap.c` `drown`). One whose body gives
+            // out in there drowns, so it goes across and not along.
+            Terrain::WaterWall if self.wet && level.place.branch != Branch::Planes => WALL,
             Terrain::Door(Door::Closed | Door::Locked) if self.handless => return None,
             // Its keeper is paid for a shop's door, or kills for it.
             Terrain::Door(Door::Locked) if level.guarded(to) || to.around().any(|(_, s)| level.shop(s)) => return None,
             Terrain::Door(Door::Locked) => LOCKED,
             Terrain::Door(_) | Terrain::Floor | Terrain::Stairs | Terrain::Fountain | Terrain::Throne => PLAIN,
             // A hero that slipped on it into a pool had all its scrolls washed blank.
-            Terrain::Ice if !self.floats && shore() => BAD_TRAP,
+            Terrain::Ice if !self.floats && !self.wet && shore() => BAD_TRAP,
             Terrain::Sink | Terrain::Altar | Terrain::Grave | Terrain::Ice | Terrain::Air | Terrain::Cloud => PLAIN,
             _ => return None,
         };
