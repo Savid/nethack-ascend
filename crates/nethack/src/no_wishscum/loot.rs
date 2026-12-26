@@ -603,7 +603,7 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
             let left = s.found.unfit.contains(&i.id);
             !i.on() && !i.cursed() && !left && !i.name.contains("unpaid")
         };
-        let fits = |i: &&Item| i.kind.info().slot == Some(slot) && sound(i);
+        let fits = |i: &&Item| i.slot() == Some(slot) && sound(i);
         if s.martial() && matches!(slot, Slot::Suit | Slot::Shield) {
             return None;
         }
@@ -1105,7 +1105,7 @@ impl State {
     /// Whether it took a piece of armor off to be a xorn, and wants it back. A Healer dropped its splint mail where no zap had come of it.
     fn laid_by(&self, i: &Item) -> bool {
         let bare = |slot| self.pack.armor(slot).is_none();
-        (self.hero.form.is_some() || self.chooses()) && i.kind.info().slot.is_some_and(bare)
+        (self.hero.form.is_some() || self.chooses()) && i.slot().is_some_and(bare)
     }
 }
 
@@ -1141,7 +1141,7 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
             // Its own weapon, laid by for the pick-axe.
             Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) => false,
             // Off for a body that it does not fit, it goes on again: heroes let their mail fall in the Valley, and were sent back for it.
-            Class::Armor if i.kind.info().slot.is_some_and(|slot| s.pack.armor(slot).is_none()) => {
+            Class::Armor if i.slot().is_some_and(|slot| s.pack.armor(slot).is_none()) => {
                 s.hero.form.is_none_or(Form::dresses) && s.hero.load > Load::Burdened
             }
             Class::Weapon | Class::Armor | Class::Gem | Class::Spellbook | Class::Other => true,
@@ -1212,7 +1212,7 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
             // Nor does one through the Caveman's Quest: in plate mail he stood before a gap in the rock till he starved.
             let below = s.in_gehennom() || most < SLIM || s.in_branch(Branch::Quest) && s.found.slow >= 3;
             let worn = |i: &&Item| {
-                let slot = i.kind.info().slot;
+                let slot = i.slot();
                 let small = most < SLIM && matches!(slot, Some(Slot::Gloves | Slot::Shield));
                 let off = small || matches!(slot, Some(Slot::Helm | Slot::Boots)) || below && slot == Some(Slot::Suit);
                 i.on() && !i.cursed() && off
@@ -1226,7 +1226,7 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
             let heaviest = worn.iter().filter(|_| most < SLIM).max_by_key(|i| i.weight());
             let Some((l, suit)) = enough
                 .or(heaviest)
-                .and_then(|i| Some((i.letter?, i.kind.info().slot == Some(Slot::Suit))))
+                .and_then(|i| Some((i.letter?, i.slot() == Some(Slot::Suit))))
             else {
                 return Ok(false);
             };
