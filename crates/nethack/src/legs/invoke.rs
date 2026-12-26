@@ -50,12 +50,17 @@ pub async fn invoke(g: &mut Game) -> Result<(), Halt> {
                 done => done?,
             }
         }
-        if g.state.ruleset.finds_gear && !look::reads(&g.state) {
-            scribe::scry(g).await?;
+        if g.state.ruleset.finds_gear {
+            scribe::sees(g).await?;
         }
         // Heroes whose last scroll burned or was stolen were given up here. Copies that step about take no longer than a wish.
         let mut found = Err(Stop::NoWay(String::new()).into());
+        // Copies read a scroll of its own as well, and tell as much.
+        let told = scribe::TOLD || !g.state.ruleset.finds_gear;
         for reads in [look::reads(&g.state), !look::reads(&g.state)] {
+            if reads && !told {
+                continue;
+            }
             if square(&g.state).is_some() {
                 found = Ok(());
             } else if let Err(Halt::Stopped(Stop::Lacks(_) | Stop::NoWay(_))) = found {

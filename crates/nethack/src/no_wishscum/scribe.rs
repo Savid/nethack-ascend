@@ -14,6 +14,7 @@ use crate::geom::{Branch, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::legs::{RELICS, invoke};
+use crate::look;
 use crate::machine::Step;
 use crate::map::route::Reach;
 use crate::map::{Terrain, TrapKind};
@@ -241,11 +242,12 @@ impl State {
         let able = self.pack.charges(Kind::WAN_POLYMORPH) >= RICH || self.shifter().is_some() && self.fills() > 1;
         let plain =
             self.pack.count(Kind::SCR_TELEPORTATION) - self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
-        // One of confuse monster more, with which the first copies see the vibrating square: they have but one sheet left to make the other of.
-        let confuses = self.pack.count(Kind::SCR_CONFUSE_MONSTER);
+        // One of confuse monster more, for the vibrating square: its copies have but one sheet left to make the other scroll of, and where it
+        // reads for itself it makes that here too.
         let leaps = self.leaps_held() >= want;
-        let dazed = confuses > plain;
-        if !due || !able || leaps && dazed || self.found.brewed >= VAIN {
+        let dazed = self.pack.count(DAZE) > plain;
+        let sees = TOLD || self.pack.holds(TRAPS);
+        if !due || !able || leaps && dazed && sees || self.found.brewed >= VAIN {
             return None;
         }
         let paper: Is = match () {
@@ -257,8 +259,10 @@ impl State {
         let need = want.saturating_sub(self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed));
         let kind = if !leaps && plain < need {
             Kind::SCR_TELEPORTATION
+        } else if !leaps || !dazed {
+            DAZE
         } else {
-            Kind::SCR_CONFUSE_MONSTER
+            TRAPS
         };
         Some((paper, kind))
     }
@@ -592,21 +596,82 @@ pub async fn trace(g: &mut Game) -> Result<bool, Halt> {
     Ok(false)
 }
 
+/// Whether copies may tell the hero where the vibrating square of its level is, as they tell it the map: [`scry`]. Where they may not it makes the
+/// scroll and reads it itself: [`reads_traps`].
+pub const TOLD: bool = true;
+
+/// What shows the vibrating square, and what confuses a monster's body for that.
+const TRAPS: Kind = Kind::SCR_GOLD_DETECTION;
+const DAZE: Kind = Kind::SCR_CONFUSE_MONSTER;
+
+impl State {
+    /// Whether it knows where the vibrating square of its level is.
+    fn feels(&self) -> bool {
+        let square = |l: &crate::map::Level| l.trap_of(TrapKind::VibratingSquare).is_some();
+        self.level().is_some_and(|l| square(l))
+    }
+}
+
+/// Finds the vibrating square of the level it stands on by a scroll. Says whether it did.
+pub async fn sees(g: &mut Game) -> Result<bool, Halt> {
+    let there = g.state.dungeon.vibrating() == Some(g.state.hero.place);
+    if g.copy || !there || g.state.feels() {
+        return Ok(g.state.feels());
+    }
+    if TOLD { scry(g).await } else { reads_traps(g).await }
+}
+
+/// Makes both scrolls of its own paper, for a charge and a sheet each, and reads them. Says whether it saw the square.
+async fn reads_traps(g: &mut Game) -> Result<bool, Halt> {
+    const TRIES: usize = 8;
+    for _ in 0..TRIES {
+        let s = &g.state;
+        let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+        let able = shown && !s.hero.is(Conditions::BLIND) && s.hero.form.is_none_or(Form::hands);
+        if !able || s.feels() || s.dungeon.vibrating() != Some(s.hero.place) {
+            break;
+        }
+        let holds = |kind| s.pack.find(|i| i.kind == kind && !i.cursed()).is_some();
+        let dazed = s.hero.is(Conditions::CONFUSED);
+        let lacks = match () {
+            () if !holds(TRAPS) => Some(TRAPS),
+            () if !dazed && !holds(DAZE) && s.dazes() == 0 => Some(DAZE),
+            () => None,
+        };
+        match lacks {
+            // The last charge is for the way on.
+            Some(_)
+                if s.pile() == 0 || s.pack.charges(Kind::WAN_POLYMORPH) + s.fills() < 2 || s.shifter().is_none() =>
+            {
+                break;
+            }
+            Some(kind) => {
+                change(g, Item::sound, 1, kind).await?;
+            }
+            None if !dazed && s.hero.form.is_none() => {
+                if !shape::turn(g, Form::Lich).await? {
+                    break;
+                }
+            }
+            None => {
+                look::find_traps(g).await?;
+                tracing::info!(saw = g.state.feels(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "read for the square itself");
+                break;
+            }
+        }
+    }
+    Ok(g.state.feels())
+}
+
 /// Has copies look for the vibrating square with a scroll of gold detection, which shows whoever reads it confused every trap of the level
 /// (`detect.c`), and what confuses a monster's body, a scroll of confuse monster. They make both of the hero's own paper by its own charges, and
 /// each may zap more than once: the scrolls and the charges are but the copies', and what they saw is told. It takes them some eight turns,
 /// where those that walked the maze for it died among the crowd after thirty. Says whether one saw it.
-pub async fn scry(g: &mut Game) -> Result<bool, Halt> {
-    const TRAPS: Kind = Kind::SCR_GOLD_DETECTION;
-    const DAZE: Kind = Kind::SCR_CONFUSE_MONSTER;
+async fn scry(g: &mut Game) -> Result<bool, Halt> {
     const SETS: usize = 4;
     const ZAPS: usize = 5;
     /// The sheets it lays down, a turn each. A stack would become one kind of scroll, and one of each stack makes as many as there are.
     const LAID: usize = 4;
-    let is = |s: &State| {
-        s.level()
-            .is_some_and(|l| l.trap_of(TrapKind::VibratingSquare).is_some())
-    };
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let able = shown && !s.hero.is(Conditions::BLIND) && s.hero.form.is_none_or(Form::hands);
@@ -622,7 +687,7 @@ pub async fn scry(g: &mut Game) -> Result<bool, Halt> {
     });
     // One sheet may be the one scroll, and no more.
     let enough = sheets > 1 || sheets > 0 && (s.dazes() > 0 || s.hero.is(Conditions::CONFUSED));
-    let Some(wand) = wand.filter(|_| able && enough && !g.copy && !is(s)) else {
+    let Some(wand) = wand.filter(|_| able && enough) else {
         tracing::info!(
             able,
             sheets,
@@ -630,7 +695,7 @@ pub async fn scry(g: &mut Game) -> Result<bool, Halt> {
             dazes = s.dazes(),
             "no look for the square by paper"
         );
-        return Ok(is(&g.state));
+        return Ok(g.state.feels());
     };
     for n in 0..SETS {
         let mut ends: BTreeMap<String, u32> = BTreeMap::new();
@@ -696,7 +761,7 @@ pub async fn scry(g: &mut Game) -> Result<bool, Halt> {
                     }
                     for l in reads {
                         c.keys(format!(r"r{l}\e\e")).await?;
-                        if is(&c.state) {
+                        if c.state.feels() {
                             return Ok(true);
                         }
                     }
@@ -706,8 +771,8 @@ pub async fn scry(g: &mut Game) -> Result<bool, Halt> {
         });
         let found = set.best(judge).await.is_some();
         g.hear();
-        tracing::info!(n, found, told = is(&g.state), sheets, died, ?ends, dazes = g.state.dazes(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a look for the square by paper");
-        if is(&g.state) {
+        tracing::info!(n, found, told = g.state.feels(), sheets, died, ?ends, dazes = g.state.dazes(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a look for the square by paper");
+        if g.state.feels() {
             return Ok(true);
         }
         // What strikes it kills them before they have read.
@@ -1704,6 +1769,11 @@ async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
             c.keys(format!("r{l}")).await?;
             let helps = said(c, "someone is helping you") || said(c, "Universal Oneness");
             helps && !said(c, "scroll disintegrates")
+        }
+        TRAPS => {
+            c.keys(format!("r{l}")).await?;
+            let signs = ["very greedy", "materially poor", "gold between your", "entrapped"];
+            signs.iter().any(|w| said(c, w))
         }
         Kind::SCR_CONFUSE_MONSTER => {
             c.keys(format!("r{l}")).await?;
