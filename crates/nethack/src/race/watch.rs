@@ -47,7 +47,9 @@ const SETS: u8 = 3;
 /// How long a hero that fishes for wishes may take for its gear before it begins anew, and as much more each time. Without armor 44 games of 48
 /// had it in 9 s, and the others in 46 to 152: a crowd on a deep level drank up all she wished for, or she lacked what no wish gives. A Healer
 /// of any% found no fountain for 290 s, and won 13 s after her first wish.
+/// That was with [`THREADS`] copies at once. With fewer it takes as much longer.
 const GEAR: Duration = Duration::from_secs(25);
+pub const THREADS: u32 = 4;
 /// The same while one hero stocks up for every seat, which all wait for it. In 9 races none went 4 s without a gain.
 const ALONE: Duration = Duration::from_secs(30);
 
@@ -459,7 +461,8 @@ impl State {
     pub(super) fn dawdles(&self, now: Duration) -> bool {
         let c = &self.course;
         let stocks = self.ruleset.wish_fishing && self.phase() == Phase::Stock;
-        stocks && now.saturating_sub(c.begun) > GEAR * (1 + u32::from(c.nth))
+        let slower = THREADS.div_ceil(self.threads.max(1));
+        stocks && now.saturating_sub(c.begun) > GEAR * slower * (1 + u32::from(c.nth))
     }
 
     /// Whether it lost more than half its levels, or too many to wake the Wizard by the drum. Vampires on the climb took heroes from XL 14 to XL 1: of 13

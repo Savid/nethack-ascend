@@ -845,6 +845,21 @@ fn of_two_amulets_the_one_named_first_is_the_wish() {
     assert_eq!(kinds, [Kind::unknown(Class::Amulet), Kind::AMULET_OF_MAGICAL_BREATHING]);
 }
 
+/// It is given up after 25 s with four copies at once. A healthy one needs longer with fewer, and is not to be thrown away.
+#[test]
+fn a_hero_has_longer_for_its_gear_where_fewer_copies_play_at_once() {
+    let given_up = |threads: u32, secs: u64| {
+        let mut s = State::default();
+        s.hero.turn = 100;
+        s.threads = threads;
+        nethack::race::watch::ends(&s, &s, true, Duration::from_secs(secs)).is_some()
+    };
+    for (threads, limit) in [(16, 25), (4, 25), (3, 50), (2, 50), (1, 100)] {
+        assert!(!given_up(threads, limit), "{threads} threads");
+        assert!(given_up(threads, limit + 1), "{threads} threads");
+    }
+}
+
 /// A fork takes the seat of a line that was given up, but not where it still stands at the moment the line had no way on from.
 #[test]
 fn a_fork_of_a_moment_with_no_way_on_is_no_heir() {

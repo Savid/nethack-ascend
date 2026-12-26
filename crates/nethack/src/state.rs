@@ -40,6 +40,9 @@ pub struct State {
     /// What the hero may do, and what she does next.
     #[serde(serialize_with = "ruleset::write", deserialize_with = "ruleset::read")]
     pub ruleset: &'static Ruleset,
+    /// How many copies of its game play at once.
+    #[serde(default)]
+    pub threads: u32,
     /// What a hero that finds its gear notes.
     #[serde(default)]
     pub found: Notes,
