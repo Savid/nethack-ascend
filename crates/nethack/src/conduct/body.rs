@@ -6,6 +6,7 @@ use crate::copies::Verdict;
 use crate::data::Kind;
 use crate::geom::Branch;
 use crate::kit::Phase;
+use crate::map::Terrain;
 use crate::moves::{drink_letter, put_on, take_out};
 use crate::play::{Game, Halt};
 use crate::push::vanish;
@@ -65,6 +66,26 @@ impl State {
             && shown
             && self.shifter().is_some()
             && self.pack.ring(Kind::RIN_POLYMORPH_CONTROL)
+    }
+
+    /// Whether she can go through the Sanctum's rock: past the graves, and into the temple by any of its walls.
+    pub fn delves(&self) -> bool {
+        let shown = self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::ASTRAY);
+        let may = self.swore(Conduct::Nudist) && !self.swore(Conduct::Polyselfless) && shown;
+        may && self.shifter().is_some() && self.pack.ring(Kind::RIN_POLYMORPH_CONTROL)
+    }
+
+    /// The body to take. In rock no other than a xorn's moves. In the Sanctum one that lost it among those who met her there takes another: no
+    /// other gets into the temple so soon.
+    fn shape(&self) -> Form {
+        let rock = matches!(self.underfoot(), Terrain::Unseen | Terrain::Rock | Terrain::Wall);
+        let sanctum = self.dungeon.bottom(Branch::Gehennom) == Some(self.hero.place) && !self.pack.relics().amulet;
+        let delves = sanctum && self.hero.form != Some(Form::Jabberwock);
+        if delves || rock && !self.in_branch(Branch::Planes) {
+            Form::Xorn
+        } else {
+            Form::Jabberwock
+        }
     }
 }
 
@@ -129,7 +150,7 @@ async fn zap(g: &mut Game) -> Result<(), Halt> {
     put_on(g, Kind::RIN_POLYMORPH_CONTROL).await?;
     let Some(wand) = g.state.shifter() else { return Ok(()) };
     g.keys(format!("z{wand}.")).await?;
-    g.answer(ASKS, format!(r"{}\r", Form::Jabberwock.name())).await?;
+    g.answer(ASKS, format!(r"{}\r", g.state.shape().name())).await?;
     // What the new body says may fill more than a line.
     if g.state.view.prompt.is_some() || g.state.view.status.is_none() {
         g.keys(r"\e").await?;

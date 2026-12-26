@@ -114,6 +114,9 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
                 return Err(Stop::NoWay("the temple".to_owned()).into());
             }
             unseen(g).await?;
+            if g.copy && t.index % 4 < 2 && g.state.delves() {
+                shape::turn(g, Form::Xorn).await?;
+            }
             enter(g, t.index % 2 == 1).await?;
             continue;
         };
@@ -169,7 +172,9 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
                 continue;
             }
         }
-        if !dressed {
+        // A xorn gets out of the crowd first, into the rock.
+        let hurries = !g.state.ruleset.finds_gear && g.state.burrows() && g.state.pressed(1) && t.idle == 0;
+        if !dressed && !hurries {
             dressed = true;
             unseen(g).await?;
             rings(g, &[Kind::RIN_CONFLICT, Kind::RIN_FREE_ACTION]).await?;
