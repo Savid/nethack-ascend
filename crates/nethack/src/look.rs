@@ -311,8 +311,18 @@ pub async fn tread(g: &mut Game) -> Result<(), Halt> {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
-            if digs && (i + i / each) % 2 == 1 && !c.state.burrows() {
-                shape::turn(c, Form::Xorn).await?;
+            // A river of lava or water parts some of these levels, and wings go over it.
+            let body = match (i + i / each) % 4 {
+                1 => Some(Form::Xorn),
+                3 => Some(if c.state.hero.floats() {
+                    Form::Xorn
+                } else {
+                    Form::Vampire
+                }),
+                _ => None,
+            };
+            if let Some(body) = body.filter(|b| digs && c.state.hero.form != Some(*b)) {
+                shape::turn(c, body).await?;
             }
             let (mut stops, mut idle) = (0, 0);
             while !is(&c.state) {
