@@ -773,9 +773,9 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
     };
     let calm = !s.pressed(4) && !s.view.engulfed && s.view.prompt.is_none() && !s.hero.floats();
     let charged = s.shifter().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
-    let Some(step) =
-        step.filter(|_| calm && charged && !s.chooses() && !rings.is_empty() && s.found.forged < rings.len())
-    else {
+    // Elsewhere the dice are others: a Barbarian whose copies failed once at the Castle went through the Quest and the Valley without it.
+    let untried = s.found.forged < rings.len() || s.found.anvil != Some(s.hero.place);
+    let Some(step) = step.filter(|_| calm && charged && !s.chooses() && !rings.is_empty() && untried) else {
         return Ok(false);
     };
     let judge = |t: &Tried<Option<(char, usize)>>| match t.out {
@@ -807,7 +807,7 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
         log.truncate(steps);
         Some((ring, log))
     }) else {
-        g.state.found.forged = rings.len();
+        (g.state.found.forged, g.state.found.anvil) = (rings.len(), Some(g.state.hero.place));
         tracing::info!(rings = rings.len(), "no copy made the ring");
         return Ok(false);
     };
