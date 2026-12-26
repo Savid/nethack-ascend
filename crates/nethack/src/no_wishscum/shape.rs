@@ -308,20 +308,33 @@ pub async fn flitted(c: &mut Game) -> Result<(), Halt> {
     if held.is_some() && !c.state.flits() {
         c.keys(r"w-\e").await?;
     }
-    let had: Vec<(u32, String)> = c.state.pack.items.iter().map(|i| (i.id, i.name.clone())).collect();
+    let had = holds(&c.state);
     for n in 0..TURNS {
         if n > 0 && !c.state.flits() {
             break;
         }
         flit(c).await?;
     }
+    if climbs || c.state.flits() {
+        return Ok(());
+    }
+    take_up(c, &had).await
+}
+
+/// What it holds, by its number and name.
+fn holds(s: &State) -> Vec<(u32, String)> {
+    s.pack.items.iter().map(|i| (i.id, i.name.clone())).collect()
+}
+
+/// Takes up again what it held before and what now lies under it.
+async fn take_up(c: &mut Game, had: &[(u32, String)]) -> Result<(), Halt> {
     let fell = had
         .iter()
         .filter(|(id, _)| c.state.pack.items.iter().all(|i| i.id != *id));
     let fell: Vec<&str> = fell
         .map(|(_, name)| name.trim_start_matches("an ").trim_start_matches("a "))
         .collect();
-    if fell.is_empty() || climbs || c.state.flits() || c.state.view.engulfed || c.state.view.prompt.is_some() {
+    if fell.is_empty() || c.state.view.engulfed || c.state.view.prompt.is_some() {
         return Ok(());
     }
     pick_up(c, &fell).await?;
@@ -846,11 +859,31 @@ async fn undress(g: &mut Game) -> Result<bool, Halt> {
 
 async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // On the way up no other body than a xorn is worth the turns: what is left on falls.
-    let ready = form.dresses() || g.state.pack.relics().amulet && form != Form::Xorn;
+    // Nor does a cursed coat keep one from a body so small that it falls off.
+    let falls = form == Form::Tengu && !g.state.bares();
+    let ready = form.dresses() || falls || g.state.pack.relics().amulet && form != Form::Xorn;
     if !ready && !undress(g).await? {
         return Ok(false);
     }
-    change(g, form).await
+    // Nobody zaps under such a load (`zap.c` `dozap`): the ghoul that a sickness had made of a hero stood at the stairs for five minutes with
+    // five charges in its wand. It lays down what is heavy, and takes that up in the new body.
+    let had = holds(&g.state);
+    while g.state.hero.load >= Load::Overtaxed {
+        let spare = |i: &&Item| !i.on() && !i.worn.has(Worn::WIELDED) && i.kind.class() != Class::Wand;
+        let heaviest = g.state.pack.items.iter().filter(spare).max_by_key(|i| i.weight());
+        let (Some(l), weight) = (heaviest.and_then(|i| i.letter), g.state.pack.weight()) else {
+            return Ok(false);
+        };
+        g.keys(format!(r"d{l}\e")).await?;
+        if g.state.pack.weight() >= weight {
+            return Ok(false);
+        }
+    }
+    let changed = change(g, form).await?;
+    if changed && form != Form::Tengu {
+        take_up(g, &had).await?;
+    }
+    Ok(changed)
 }
 
 /// A copy's change into `form` whatever that does to its armor. Says whether it changed.
@@ -1092,7 +1125,12 @@ pub async fn remold(c: &mut Game, ring: char) -> Result<bool, Halt> {
         .count()
         > 1
     {
-        let Some(l) = c.state.pack.find(other).and_then(|i| i.letter) else {
+        // The one that it needs less: a cursed weapon holds what is on its hand, and all 256 copies of an Archeologist's leap took the wrong one.
+        let on = c.state.pack.items.iter().filter(|i| other(i));
+        let Some(l) = on
+            .min_by_key(|i| i.kind == Kind::RIN_POLYMORPH_CONTROL)
+            .and_then(|i| i.letter)
+        else {
             return Ok(false);
         };
         c.keys(format!("R{l}")).await?;
