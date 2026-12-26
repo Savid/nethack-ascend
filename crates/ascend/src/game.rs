@@ -3,13 +3,13 @@
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
-use std::io::{Error, ErrorKind, Result};
+use std::io::{Error, ErrorKind, Result, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant, SystemTime};
 
 use screen::link::{LinkError, Wire};
 
@@ -298,20 +298,28 @@ impl Game {
     }
 }
 
+#[derive(Clone)]
 pub enum Kept {
     Link(PathBuf),
     Dir,
-    File(Vec<u8>),
+    File(Arc<[u8]>),
 }
 
+/// When a file was last written that is as it was laid out. A game that writes it since makes it a later one.
+pub const UNTOUCHED: SystemTime = SystemTime::UNIX_EPOCH;
+
+/// Puts `files` into the folder `dir`.
 pub fn lay_out(files: &[(OsString, Kept)], dir: &Path) -> Result<()> {
-    std::fs::create_dir(dir)?;
     for (name, kept) in files {
         let at = dir.join(name);
         match kept {
             Kept::Link(to) => std::os::unix::fs::symlink(to, at)?,
             Kept::Dir => std::fs::create_dir(at)?,
-            Kept::File(data) => std::fs::write(at, data)?,
+            Kept::File(data) => {
+                let mut file = File::create(at)?;
+                file.write_all(data)?;
+                file.set_modified(UNTOUCHED)?;
+            }
         }
     }
     Ok(())
@@ -392,7 +400,8 @@ mod tests {
         std::fs::remove_file(pipe)?;
         let dir = Dir::fresh()?;
         assert_eq!(dir.play(), play);
-        lay_out(&[("record".into(), Kept::File(b"ours".to_vec()))], &play)?;
+        std::fs::create_dir(&play)?;
+        lay_out(&[("record".into(), Kept::File(b"ours"[..].into()))], &play)?;
         let mode = std::fs::metadata(root())?.permissions().mode();
         let left = std::fs::read(&others)?;
         // Not even one of the same number takes them away.

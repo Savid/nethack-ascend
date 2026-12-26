@@ -100,6 +100,9 @@ pub fn parent(pid: i32) -> Option<i32> {
     Some(of.ok()?.pbi_ppid as i32)
 }
 
+/// macOS takes back what this process has freed by itself.
+pub fn gives_back() {}
+
 pub fn lives(pid: i32) -> bool {
     // SAFETY: it takes plain values, and no signal is sent.
     unsafe { libc::kill(pid, 0) == 0 || Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
@@ -353,6 +356,15 @@ impl Made {
     /// A copy of it as it waits now for each of the folders `to`, with all that is in its own, `from`.
     pub fn fork(&self, from: &Path, to: &[PathBuf]) -> Result<Vec<Made>> {
         self.line.copies(from, to)
+    }
+
+    /// Its files lie in its folder from the first, and take no room of their own there till it writes them.
+    pub fn lands(&mut self) -> Result<()> {
+        Ok(())
+    }
+
+    pub fn rests(&mut self) -> Result<()> {
+        Ok(())
     }
 
     /// Hands it keys as its terminal would.
