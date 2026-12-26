@@ -82,6 +82,8 @@ mod as_list {
 }
 
 impl Dungeon {
+    /// The vibrating square is on this level of Gehennom at the least (`dungeon.lua`).
+    pub const LAST: u8 = 19;
     pub fn new(root: String) -> Dungeon {
         Dungeon {
             root,
@@ -200,7 +202,7 @@ impl Dungeon {
     /// Takes in that no jump goes deeper than a level: it has the vibrating square. That is on the 19th of Gehennom at the least
     /// (`dungeon.lua`): a jump that strayed up to the Valley had it there, and an Archeologist went no further for three minutes.
     pub fn deepest(&mut self, place: Place) {
-        if place.level < 19 {
+        if place.level < Dungeon::LAST {
             return;
         }
         self.meet(Met {
