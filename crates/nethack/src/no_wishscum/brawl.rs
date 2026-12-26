@@ -9,7 +9,7 @@ use crate::data::Species;
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::guard::Refusal;
 use crate::machine::Step;
-use crate::map::route::route;
+use crate::map::route::{Reach, route};
 use crate::map::{Level, Terrain};
 use crate::moves::{climb, heal};
 use crate::play::{Game, Halt, Stop};
@@ -39,6 +39,12 @@ impl State {
         let lost = sick && self.shifter().is_none();
         // A lich burns slowly there, and fought on till it went under.
         let lost = lost || self.in_lava();
+        // The body that flies over it gives out sooner or later, and the hero falls in: a Knight fought on so in 67 lives.
+        let aloft = if self.aloft() {
+            600 + if hp < 600 { 1200 } else { 0 }
+        } else {
+            0
+        };
         let raised = 400 * i64::from(h.xl) - 400 * i64::from(from.hero.xl);
         // What a thief takes counts as much as what it wears.
         let kept = 110 * (self.wardrobe() - from.wardrobe()).min(0) + (self.gear() - from.gear()).min(0);
@@ -73,6 +79,7 @@ impl State {
             - if sick { 1500 } else { 0 }
             - if self.petrifies(1) { 300 } else { 0 }
             - if lost { 4000 } else { 0 }
+            - aloft
             // Thrown out of Gehennom by a scroll, a line goes back to its last save.
             - if from.in_gehennom() && !self.in_gehennom() { 3000 } else { 0 }
             // A Monk fell from the Castle into the Valley with one wish to come, and zapped for it among the crowd there till the end.
@@ -105,6 +112,23 @@ impl State {
         let path = crate::map::route::route(self.level()?, self.hero.at, at, &self.way(&avoid))?;
         let (dir, first) = *path.first()?;
         self.monster_at(first).is_none().then_some(dir)
+    }
+
+    /// Whether a borrowed body holds it over lava.
+    fn aloft(&self) -> bool {
+        self.ruleset.finds_gear && self.hero.form.is_some() && self.underfoot() == Terrain::Lava
+    }
+
+    /// The first step to the nearest rock, for one that flies over lava.
+    fn landward(&self) -> Option<Dir> {
+        let level = self.level()?;
+        let held: Vec<Square> = self.view.monsters.iter().map(|m| m.at).collect();
+        let way = self.way(&held);
+        let reach = Reach::new(level, self.hero.at, &way);
+        let dry = level.squares(Terrain::Floor).filter(|q| !held.contains(q));
+        let (_, to) = dry.filter_map(|q| Some((reach.cost(q)?, q))).min()?;
+        let path = route(level, self.hero.at, to, &way)?;
+        path.first().map(|p| p.0)
     }
 
     /// The step away from a cockatrice beside it, which is half as fast, or from Juiblex, who is slower still.
@@ -251,6 +275,13 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
         }
         if index % 4 < 3 && c.state.wanes() {
             shape::flitted(c).await?;
+            continue;
+        }
+        if index % 8 < 6
+            && c.state.aloft()
+            && let Some(dir) = c.state.landward()
+        {
+            c.keys(dir.key()).await?;
             continue;
         }
         // Three steps from it are three turns in which it does nothing.
