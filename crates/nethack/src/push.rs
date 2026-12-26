@@ -356,7 +356,7 @@ pub fn held(s: &State) -> bool {
 pub const HANDS: Worn = Worn(Worn::LEFT_RING.0 | Worn::RIGHT_RING.0);
 
 pub fn gloves(i: &Item) -> bool {
-    i.on() && i.kind.info().slot == Some(Slot::Gloves)
+    i.on() && i.slot() == Some(Slot::Gloves)
 }
 
 /// Lifts the curse on what is worn where another thing is to go: a ring, an amulet, or the gloves or weapon that hold a ring
