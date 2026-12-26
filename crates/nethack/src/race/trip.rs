@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::geom::Branch;
+use crate::geom::{Branch, Place};
 use crate::kit::Goal;
 use crate::no_wishscum::ready::Part;
 use crate::rules::{Archive, Kept, Line, Point, PointId};
@@ -42,6 +42,9 @@ pub struct Trip {
     /// did not get in. From that level on 16 of 19 did, and 33 of 50 on the tenth or eleventh.
     #[serde(default)]
     pub grows: bool,
+    /// The level that it goes on from before, where the line before it stuck.
+    #[serde(default)]
+    past: Option<Place>,
 }
 
 /// Whether a point is one that a game on `trip` may go on from.
@@ -91,7 +94,9 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     let begun = lines.clone().map(|l| l.born).min().unwrap_or(g.born);
     let doomed = trip.nth > 0 && mine().next().is_none() && lines.count() > DOOMED;
     let best = mine().map(|p| p.state.come()).max();
-    let further = mine().filter(|p| Some(p.state.come()) == best).map(|p| p.at).min();
+    let further = mine().filter(|p| Some(p.state.come()) == best).min_by_key(|p| p.at);
+    let sticks = further.map(|p| p.state.hero.place);
+    let further = further.map(|p| p.at);
     let stood = run.now.saturating_sub(further.unwrap_or(begun));
     let gate = |p: &&Point<State>| p.state.in_branch(Branch::Doom) && p.state.hero.place.level >= GATE;
     let there = mine().filter(gate).map(|p| p.at).min();
@@ -104,7 +109,16 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
         return None;
     }
     let nth = trip.nth + 1;
-    let start = begin(run, nth, lacks)?;
+    // What stands on one level is all that most stick at. From just before it that is made anew, and one that sticks there again goes further back.
+    let near = sticks
+        .filter(|p| {
+            !lacks && !doomed && !wand && trip.past != Some(*p) && g.state.dungeon.special("castle") != Some(*p)
+        })
+        .and_then(|p| Some((before(run, trip, p)?, p)));
+    let start = match near {
+        Some((start, _)) => start,
+        None => begin(run, nth, lacks)?,
+    };
     // A game played on from a save at the Castle has nothing before it to find anything on, and began there anew every 20 seconds.
     if lacks && run.points.get(&start).is_some_and(|p| p.state.hero.place.level >= GATE) {
         return None;
@@ -119,9 +133,27 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     let to = Trip {
         nth,
         start: start.0,
+        past: near.map(|(_, p)| p),
         grows: !wand && !g.state.reached.contains(&Goal::Xl) && g.state.at_castle() && g.state.plays(),
     };
-    Some((start, to, format!("trip {nth}: {why}")))
+    let how = if near.is_some() {
+        ", and goes on from before the level it sticks on"
+    } else {
+        ""
+    };
+    Some((start, to, format!("trip {nth}: {why}{how}")))
+}
+
+/// The furthest save of a trip from before it came to a level.
+fn before(run: &Run, trip: Trip, level: Place) -> Option<PointId> {
+    let mine = run
+        .points
+        .iter()
+        .filter(|(id, p)| own(trip, **id, p) && p.stage == Kept::Ready);
+    let new = mine.filter(|(_, p)| p.state.dungeon.level(level).is_none() && p.state.hero.place != level);
+    let fit = new.filter(|(_, p)| p.state.fit() && p.state.dying().is_none());
+    fit.max_by_key(|(id, p)| (p.state.come(), p.state.keys(), **id))
+        .map(|(id, _)| *id)
 }
 
 /// The best save to begin the `nth` trip from.
@@ -154,11 +186,8 @@ fn begin(run: &Run, nth: u16, lacks: bool) -> Option<PointId> {
             .filter(|(_, s)| early(s) && s.deepest() <= deepest + if s.plays() { 4 } else { 0 });
         all.max_by_key(|(id, s)| (worth(*id, s), s.rank(), *id))
     };
-    let after = FROM
-        .into_iter()
-        .cycle()
-        .skip(usize::from(nth - 1) % FROM.len())
-        .take(FROM.len());
+    let far = trips.iter().filter(|t| t.nth > 0 && t.past.is_none()).count();
+    let after = FROM.into_iter().cycle().skip(far % FROM.len()).take(FROM.len());
     let best = before.or_else(|| after.into_iter().find_map(above));
     best.map(|(id, _)| *id).or(run.start)
 }
