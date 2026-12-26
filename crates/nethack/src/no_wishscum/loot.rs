@@ -10,7 +10,7 @@ use crate::guard::kept;
 use crate::kit::Goal;
 use crate::map::Terrain;
 use crate::map::route::Reach;
-use crate::moves::{SLIM, walk};
+use crate::moves::{SLIM, walk, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::state::{Form, Item, State, Worn};
@@ -27,6 +27,8 @@ const PAPER_FAR: u32 = 120;
 /// The gold it goes for a shop's goods with: what a wand of striking or of opening is asked for at the least, and what most scrolls are.
 const CHEAP: u32 = 150;
 const PAPER_CHEAP: u32 = 80;
+/// And with for an instrument, which only the Castle's bridge asks for: a horn, a flute or a bugle is 5 to 20.
+const MUSIC_CHEAP: u32 = 10;
 
 /// What may open a drawbridge: any instrument that plays a tune.
 pub const PLAYS: [Kind; 8] = [
@@ -353,7 +355,8 @@ impl State {
         let kept = |at: Square| level.shop(at) || keeper.is_some_and(|k| k.dist(at) <= 10);
         let buys = |k: Kind| match k.class() {
             Class::Scroll => self.gold() >= PAPER_CHEAP && self.papers() < PAPERS,
-            class => self.gold() >= CHEAP && (class == Class::Wand || PLAYS.contains(&k)),
+            _ if PLAYS.contains(&k) => self.gold() >= MUSIC_CHEAP,
+            class => self.gold() >= CHEAP && class == Class::Wand,
         };
         let done = self.reached.contains(&Goal::Wand);
         let boulders = self.boulders();
@@ -570,6 +573,24 @@ pub async fn settle(g: &mut Game) -> Result<bool, Halt> {
         .filter_map(|i| i.letter)
         .collect();
     pay(g).await?;
+    // Nor does he let anybody by who holds a pick-axe. A Rogue who owed him nothing sold him five wands, and stood there till he was given up.
+    // It is off at once, or it takes up again what it laid down.
+    if g.state.view.messages.iter().any(|m| m.contains("do not owe")) {
+        let laid = super::trek::lay_picks(g).await?;
+        let to = g
+            .state
+            .level()
+            .and_then(|l| l.way(false))
+            .map_or(g.state.hero.at, |w| w.at);
+        if let Some(out) = g.state.brink(to, 1) {
+            match walk_until(g, out, "out of a shop", |s| !s.in_shop()).await {
+                Err(Halt::Stopped(_)) => {}
+                went => went?,
+            }
+        }
+        tracing::info!(laid, out = !g.state.in_shop(), "it left a shop");
+        return Ok(true);
+    }
     for l in all {
         match g.keys(format!("d{l}")).await {
             Err(Halt::Refused(_)) => continue,
