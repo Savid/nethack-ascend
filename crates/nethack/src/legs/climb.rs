@@ -36,7 +36,7 @@ const TOP: u32 = 500;
 const KEPT: u32 = 5;
 /// The demon lords come straight to whoever holds the Amulet. Asmodeus' frost took 100 HP a turn from heroes in cloak and
 /// shield, and killed six in one race.
-const LORDS: [Species; 5] = [
+pub const LORDS: [Species; 5] = [
     Species::JUIBLEX,
     Species::YEENOGHU,
     Species::ORCUS,
@@ -390,7 +390,7 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
     let bound = s.ruleset.finds_gear && s.pack.relics().amulet && !g.copy && shown;
     let below = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place);
     let shut = below
-        || bars(s)
+        || s.barred.contains(&s.hero.place)
         || hunted(s)
         || s.found
             .grounded
@@ -457,7 +457,7 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
         // None was light enough, or lived for it. Ten sets of 64 beside a crowd took a Healer over a minute.
         let vain = !ends.contains_key("waited") && !ends.contains_key("up in a crowd") && n > 0;
         let vain = vain || g.past(begun, LONGEST);
-        if took || barred || vain || best.as_ref().is_some_and(|(worth, _)| *worth > 20) {
+        if took || barred || vain || best.is_some() {
             break;
         }
     }
@@ -481,16 +481,10 @@ fn ghostly(s: &State, at: Option<Place>) -> bool {
     town && s.kills.iter().any(|k| k.species == Species::ORCUS)
 }
 
-/// Whether nobody teleports on its level.
-fn bars(s: &State) -> bool {
-    s.barred.contains(&s.hero.place) && !ghostly(s, Some(s.hero.place))
-}
-
 /// Whether it has the power for a tengu's teleport at will (`teleport.c` `dotele`). The last one is for Orcus' town, once he is dead: heroes slew
 /// him from below, and died among his ghosts on the sixty squares from there to the stairs up.
 fn warps(s: &State) -> bool {
-    const EACH: i32 = 30;
-    s.energy() >= if beneath_orcus(s) { 2 * EACH } else { EACH }
+    s.energy() >= if beneath_orcus(s) { 2 * jump::WARP } else { jump::WARP }
 }
 
 /// A copy's `turns` as a tengu: it waits for each teleport, which takes it to the stairs up, and goes on so from the next level.
@@ -517,12 +511,18 @@ async fn hover(c: &mut Game, i: usize, turns: i64) -> Result<(), Halt> {
             }
             continue;
         }
-        if bars(s) || hunted(s) {
+        if s.barred.contains(&s.hero.place) || hunted(s) {
             break;
         }
-        let to = s.hero.at.cursor_to(up);
+        if warps(s) {
+            if jump::warp(c, up).await? {
+                c.keys(":").await?;
+            }
+            continue;
+        }
+        let to = c.state.hero.at.cursor_to(up);
         // Beside a foe the game searches only for one that insists.
-        c.keys(if warps(s) { r"#teleport\r" } else { "ms" }).await?;
+        c.keys("ms").await?;
         // Something lies on the stairs as often as not: `<` finds only those that are seen, and a look down tells of the rest.
         if c.answer("Where do you want to be teleported", format!("@{to}."))
             .await?
@@ -562,6 +562,8 @@ fn above(s: &State) -> Option<Place> {
 pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     const SETS: usize = 8;
     const EACH: usize = 64;
+    /// How many more sets it may look on for a better one.
+    const KEPT: usize = 2;
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let due = lorded(s);
@@ -591,12 +593,19 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
             return Verdict::Worth(400 + i64::from(s.hero.hp) + 40 * bodies);
         }
         let slain = s.kills.iter().any(|k| LORDS.contains(&k.species) && k.turn > turn);
-        let hale = s.hero.hp > 30 || s.hero.form == Some(Form::Cockatrice) && s.hero.hp > 5;
+        let hale = s.hero.hp > 30 || s.hero.form == Some(Form::Cockatrice) && s.hero.own_hp().0 > 30;
         let back = s.hero.place == here && hale && s.pack.relics().amulet;
         if t.out.is_ok() && !t.died() && slain && back {
             // Whoever stood beside it up there came down with it.
             let crowd = s.foes_in(4).count() as i64 + 9 * i64::from(hunted(s));
-            return Verdict::Worth(i64::from(s.hero.hp) - 30 * crowd);
+            // A dragon keeps its body, which has no hands for a wand and is slow, and those by his stairs had it in some turns. A cockatrice is
+            // soon itself again.
+            let hp = match s.hero.form {
+                Some(Form::Dragon) => s.hero.hp / 2,
+                Some(Form::Cockatrice) => s.hero.own_hp().0,
+                _ => s.hero.hp,
+            };
+            return Verdict::Worth(i64::from(hp) - 30 * crowd);
         }
         let far = s.level().and_then(Level::up).map_or(99, |u| u.dist(s.hero.at));
         let end = format!(
@@ -608,7 +617,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
         *lost.entry(end).or_insert(0u32) += 1;
         Verdict::Never
     };
-    let mut best = None;
+    let (mut best, mut since) = (None, 0);
     for n in 0..SETS {
         let set = g.copies_from(n * EACH, EACH, "past a demon lord", move |i, c| {
             Box::pin(async move {
@@ -672,11 +681,16 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
         });
         // One that is over is worth more than any that is back below, and of those a whole one lives to cross his town.
         const WHOLE: i64 = 85;
+        let had = best.as_ref().map(|(worth, _)| *worth);
         let took = set.better(&mut best, &mut judge).await;
-        let good = best
-            .as_ref()
-            .is_some_and(|(worth, _)| *worth > if n < 3 { 300 } else { WHOLE });
-        if took || good {
+        let now = best.as_ref().map(|(worth, _)| *worth);
+        if now != had {
+            since = n;
+        }
+        let good = now.is_some_and(|worth| worth > if n < 3 { 300 } else { WHOLE });
+        // NetHack rolls fresh dice on each level, so the game comes there as its copy did only by becoming it, and the farm keeps the last 256.
+        // Of 274 heroes whose copy had slain him or come past him 72 had lost it, and stood beside him with none of that.
+        if took || good || now.is_some() && n >= since + KEPT {
             break;
         }
     }

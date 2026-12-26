@@ -11,7 +11,7 @@ use super::{ink, loot, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::data::role::Role;
-use crate::geom::{Branch, Place};
+use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::machine::Step;
@@ -313,6 +313,25 @@ pub async fn down(g: &mut Game) -> Result<bool, Halt> {
     went?;
     tracing::info!(copy = best.index, to = ?g.state.hero.place, hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a jump down from the Valley");
     Ok(g.state.hero.place != from)
+}
+
+/// What a teleport at will takes of a tengu's energy.
+pub const WARP: i32 = 30;
+
+/// Teleports to a square of its level that it knows, as a tengu, at will: 30 energy and one turn, whatever its own level (`teleport.c` `dotele`).
+/// With the Amulet, or on a level of the Wizard's Tower, one try in three but makes its head spin. Nobody does so where a lord of demons is, or
+/// where the level bars it. Says whether it came there.
+pub async fn warp(g: &mut Game, to: Square) -> Result<bool, Halt> {
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    if !shown || s.hero.form != Some(Form::Tengu) || s.energy() < WARP {
+        return Ok(false);
+    }
+    let cursor = s.hero.at.cursor_to(to);
+    g.keys(r"#teleport\r").await?;
+    g.answer("Where do you want to be teleported", format!("@{cursor}."))
+        .await?;
+    Ok(g.state.hero.at == to)
 }
 
 /// Makes a tengu of a copy with a pack that is light enough for one to read, or to go up a stair with the Amulet. Says whether it is.

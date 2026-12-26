@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::conduct::Conduct;
-use crate::data::{Class, Kind};
+use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Square};
 use crate::guard::prayer_heard;
 use crate::kit::{Goal, Phase};
@@ -298,14 +298,21 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // To fill its wand took one 25 seconds at the start of each life, till a save had it full.
     let charges = |s: &State| s.pack.charges(Kind::WAN_POLYMORPH);
     let filled = seeks && before.fills() > after.fills() && charges(after) > charges(before);
-    let due =
-        goal.is_some() || granted || plane || !stood && !beset && (arrived && since >= hurried || again || filled);
+    // With him dead the rest of the way is another one: most heroes that slew him died of who had come down with them, or on the way through his
+    // town, and had to slay him again.
+    let slew = |s: &State| s.kills.iter().any(|k| k.species == Species::ORCUS);
+    let freed = seeks && after.pack.relics().amulet && slew(after) && !slew(before);
+    let due = goal.is_some()
+        || granted
+        || plane
+        || freed
+        || !stood && !beset && (arrived && since >= hurried || again || filled);
     // A foe near makes a point no worse: it did as well as others in 14 races. A relic is kept in any
     // state but one past saving.
     // Hurt as it comes off the high priest's altar or up a level, it is still so much further than it was: of ten heroes that took the Amulet
     // five were dead before one of those moments was fit, and began again before the Sanctum.
     let climbs = after.ruleset.finds_gear && after.pack.relics().amulet && !after.in_branch(Branch::Planes);
-    let gained = climbs && (goal.is_some() || arrived && after.depth() < before.depth() && !after.pressed(1));
+    let gained = climbs && (goal.is_some() || freed || arrived && after.depth() < before.depth() && !after.pressed(1));
     if !(due && passed)
         || !(after.fit() || relic && after.dying().is_none() || (granted || gained) && after.past_saving().is_none())
     {
@@ -320,7 +327,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         after.found.means = Some(after.means());
     }
     Some(Offer {
-        fork: goal.is_some() || arrived && after.pack.relics().amulet,
+        fork: goal.is_some() || freed || arrived && after.pack.relics().amulet,
         ..moment(after, if goal.is_some() { "leg" } else { "cell" })
     })
 }
