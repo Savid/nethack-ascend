@@ -67,6 +67,12 @@ pub struct Legs {
     /// Till which turn she moves faster for a potion she drank.
     #[serde(default)]
     pub hasty: i64,
+    /// The turn of the last death ray at what had swallowed her.
+    #[serde(default)]
+    pub rayed: i64,
+    /// The turn till which she sees the invisible.
+    #[serde(default)]
+    pub sighted: i64,
 }
 
 /// Looks on this level for a relic under any of `names`: where its holder fell, then on what shows a thing of its kind, the

@@ -244,7 +244,7 @@ impl<'de> Deserialize<'de> for Conducts {
 /// What a hero with nothing on wishes for in place of armor, after the first of any hero's: another body ([`body`]), the map by which her
 /// copies find a throne, more HP, and what turns rays and gazes away. She goes nowhere without the first [`FIRST`]. The rest comes after
 /// what no leg goes without.
-static BARE: [Want; 14] = [
+static BARE: [Want; 16] = [
     want(Wish::blessed(Kind::RIN_POLYMORPH_CONTROL), 1),
     want(Wish::plain(Kind::WAN_POLYMORPH), 7),
     want(Wish::blessed(Kind::SCR_MAGIC_MAPPING), 1),
@@ -253,12 +253,17 @@ static BARE: [Want; 14] = [
     // Twice the moves, for 160 turns a potion.
     want(Wish::stack(3, Bless::Blessed, Kind::POT_SPEED), 6),
     want(Wish::stack(3, Bless::Uncursed, Kind::POT_INVISIBILITY), 5),
+    // The Wizard goes unseen at times, and no ray finds him then: 20 copies of 100 had the Amulet stolen as they rose.
+    want(Wish::stack(3, Bless::Blessed, Kind::POT_SEE_INVISIBLE), 1),
     // Nothing she wears keeps off what drains her.
     want(Wish::stack(3, Bless::Blessed, Kind::POT_GAIN_LEVEL), 3),
     // A turn and a potion give back up to 400 HP, and a turn and a charge of the wand no more than 80.
     want(HEALS, 28),
     // The Wizard's blows, which mail would stop, come till he falls.
     want(Wish::blessed(Kind::WAN_DEATH), 3),
+    // A charge frees her from what has swallowed her on the Planes, and sends it away. With one wand, empty by then, most copies of the slowest
+    // games stood in an air elemental till their moves were spent.
+    want(Wish::blessed(Kind::WAN_TELEPORTATION), 4),
     // So many do for the pick-axe on the Plane of Earth.
     want(Wish::plain(Kind::WAN_DIGGING), 3),
     // Boulders about her, where she comes in to the Plane of Earth.

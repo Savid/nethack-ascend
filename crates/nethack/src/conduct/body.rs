@@ -17,27 +17,35 @@ use crate::text::Conditions;
 const ASKS: &str = "Become what kind of monster";
 
 impl State {
+    /// Whether she can drink a potion of `kind` now. One without hands opens no bag: a Knight's copies tried it at each step over Air.
+    fn may_drink(&self, kind: Kind) -> bool {
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let is = |i: &Item| i.kind == kind && !i.cursed();
+        let hands = self.hero.form.is_none_or(Form::hands);
+        let holds = || self.pack.items.iter().any(is) || hands && self.pack.all().any(is);
+        self.swore(Conduct::Nudist) && shown && holds()
+    }
+
     /// Whether she is to drink speed now. A blessed potion lasts 160 turns at the least.
     pub fn hastes(&self) -> bool {
-        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         let on = self.in_gehennom() || self.in_branch(Branch::Vlad) || self.in_branch(Branch::Planes);
         let on = on || self.in_branch(Branch::Quest) && self.legs.quest.admitted;
-        self.swore(Conduct::Nudist)
-            && on
-            && shown
-            && self.hero.turn >= self.legs.hasty
-            && self.pack.holds(Kind::POT_SPEED)
+        on && self.hero.turn >= self.legs.hasty && self.may_drink(Kind::POT_SPEED)
+    }
+
+    /// Whether she is to drink what shows the invisible now, on her way to the Amulet or with it. A potion lasts 750 turns.
+    pub fn peers(&self) -> bool {
+        let on = self.invoked() && (self.in_gehennom() || self.in_branch(Branch::Planes));
+        on && self.hero.turn >= self.legs.sighted && self.may_drink(Kind::POT_SEE_INVISIBLE)
     }
 
     /// Whether she is to vanish from sight now. For some 400 turns a potion two blows in three of whoever does not see her miss.
     pub fn fades(&self) -> bool {
-        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         let on = [Branch::Quest, Branch::Vlad, Branch::Planes]
             .iter()
             .any(|b| self.in_branch(*b))
             || self.in_gehennom();
-        let holds = || self.pack.all().any(|i| i.kind == Kind::POT_INVISIBILITY && !i.cursed());
-        self.swore(Conduct::Nudist) && on && shown && !self.hero.invisible && holds()
+        on && !self.hero.invisible && self.may_drink(Kind::POT_INVISIBILITY)
     }
 
     /// Whether she is to take another body now: on the levels above Gehennom once something comes at her, and elsewhere always.
@@ -119,13 +127,16 @@ pub async fn change(g: &mut Game) -> Result<(), Halt> {
 
 /// Drinks a potion of speed.
 pub async fn haste(g: &mut Game) -> Result<(), Halt> {
-    const LASTS: i64 = 160;
-    let is = |i: &Item| i.kind == Kind::POT_SPEED && !i.cursed();
+    g.state.legs.hasty = g.state.hero.turn + 160;
+    drink(g, Kind::POT_SPEED).await
+}
+
+async fn drink(g: &mut Game, kind: Kind) -> Result<(), Halt> {
+    let is = move |i: &Item| i.kind == kind && !i.cursed();
     let letter = match g.state.pack.find(is).and_then(|i| i.letter) {
         Some(l) => Some(l),
         None => take_out(g, is, 1).await?,
     };
-    g.state.legs.hasty = g.state.hero.turn + LASTS;
     match letter {
         Some(l) => drink_letter(g, l).await,
         None => Ok(()),
@@ -136,6 +147,8 @@ pub async fn haste(g: &mut Game) -> Result<(), Halt> {
 pub async fn ready(g: &mut Game) -> Result<bool, Halt> {
     let done = if g.state.changes() {
         change(g).await
+    } else if g.state.peers() {
+        drink(g, Kind::POT_SEE_INVISIBLE).await
     } else if g.state.fades() {
         vanish(g).await
     } else if g.state.hastes() {

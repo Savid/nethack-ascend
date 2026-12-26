@@ -355,6 +355,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         _ => Kind::RIN_LEVITATION,
     };
     let (mut dressed, mut toolless, mut dazzled, mut strained) = (0, Vec::new(), Vec::new(), false);
+    let (mut left, mut stands) = (None, 0);
     while g.state.depth() == plane {
         let at = g.state.hero.at;
         let level = g.state.level();
@@ -472,10 +473,11 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         // A step at a time, not to run past that square.
         let idle = if changes { t.idle.max(2) } else { t.idle };
         // One that has no eyes stops before whatever it runs into, turn after turn: all copies of a set died so on one square of Air. It strikes
-        // that, or goes round.
+        // that, or goes round. The game says so once, and 32 copies of a Knight then flew at one square of Air for 500 turns.
         let blocked = |m: &String| m.contains("something there you can't see");
         let feels = g.state.ruleset.finds_gear || g.state.hero.form == Some(Form::Air);
-        if feels && g.state.hero.is(Conditions::BLIND) && g.state.view.messages.iter().any(blocked) {
+        stands = if left == Some(at) { stands + 1 } else { 0 };
+        if feels && g.state.hero.is(Conditions::BLIND) && (stands > 1 || g.state.view.messages.iter().any(blocked)) {
             let mut near: Vec<(Dir, Square)> = at.around().collect();
             near.sort_by_key(|(_, s)| s.dist(to));
             let nth = (t.index + g.log().len()) % 4;
@@ -487,6 +489,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
                 continue;
             }
         }
+        left = Some(at);
         advance(g, to, g.state.way(&[]), idle).await?;
     }
     Ok(())
