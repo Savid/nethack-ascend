@@ -17,7 +17,7 @@ use crate::look::{self, Onward};
 use crate::machine::Step;
 use crate::map::route::{Reach, route};
 use crate::map::{Level, Terrain, TrapKind};
-use crate::moves::{back, follow, jump, land, sit_out, steady, take_out, walk};
+use crate::moves::{back, follow, jump, land, sit_out, steady, take_out, walk, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::state::{Bless, Item, Prop, State, Tries};
@@ -786,6 +786,11 @@ pub async fn round(g: &mut Game, from: Source, wish: Wish) -> Result<u32, Halt> 
             }
             // The dice those copies tried must be behind the next set, which has the same wish to come if this one was in vain.
             let tried = if vain { 1 } else { tried };
+            // Few foes that far off shoot, so it is for who has died twice from the same moment.
+            let warned = g.state.course.nth > 1;
+            if warned && matches!(from, Source::Smoky(_)) && g.state.may_be_shot() {
+                return dodge(g, tried).await.map(|()| 0);
+            }
             match g.state.scrawl(tried) {
                 Some(lines) => g.keys(lines).await?,
                 None => pass(g, tried as u32).await?,
@@ -998,6 +1003,57 @@ async fn fish(g: &Game, from: Source, wish: Wish, had: u32) -> Fished {
             vain,
         },
         None => Fished::NoRoom,
+    }
+}
+
+/// How far off a monster zaps a wand or throws what it has.
+const SHOT: u8 = 8;
+
+impl State {
+    /// The nearest square to walk to that is not seen from another.
+    fn hidden_from(&self, foe: Square) -> Option<Square> {
+        let level = self.level()?;
+        let ways = Reach::new(level, self.hero.at, &self.way(&[]));
+        let near = level.known().filter(|q| !level.clear(foe, *q));
+        near.filter_map(|q| Some((ways.cost(q)?, q))).min().map(|(_, q)| q)
+    }
+
+    /// Whether one shot may be her death, from a foe in sight that stands off.
+    pub fn may_be_shot(&self) -> bool {
+        /// The most that a wand of striking takes (`muse.c`).
+        const STRIKES: i32 = 24;
+        self.ruleset.copies && self.hero.hp <= STRIKES && self.foes_in(SHOT).any(|m| self.clear_to(m.at))
+    }
+}
+
+/// Goes on to other dice, in copies first: some do it where they stand, some go at the foe, and some go where it does not see them. She may
+/// drink anywhere. A Tourist whose own potion was smoky stood at 10 HP in line with a goblin that had a wand of striking, wrote in the dust
+/// there, and lost 21 lives of 21.
+async fn dodge(g: &mut Game, tried: usize) -> Result<(), Halt> {
+    const SAFE: i64 = 50;
+    let gain = |t: &Tried<()>| if t.state.may_be_shot() { 0 } else { SAFE };
+    let tried = tried as u32;
+    let done = g.rehearse((9, 27), "fight", SAFE, gain, move |i, c| {
+        Box::pin(async move {
+            let foes = c.state.foes_in(SHOT).filter(|m| c.state.clear_to(m.at));
+            let Some(foe) = foes.map(|m| m.at).min_by_key(|at| at.dist(c.state.hero.at)) else {
+                return pass(c, 1).await;
+            };
+            let to = match i % 3 {
+                0 => None,
+                1 => Some(foe),
+                _ => c.state.hidden_from(foe),
+            };
+            match to {
+                Some(to) => walk_until(c, to, "a place out of its line", |s| !s.may_be_shot()).await,
+                None => pass(c, tried.min(10)).await,
+            }
+        })
+    });
+    match done.await {
+        // All of them died, or none came: what they tried is behind the next set all the same.
+        Err(Halt::Stopped(_)) => pass(g, 1).await,
+        done => done.map(drop),
     }
 }
 
