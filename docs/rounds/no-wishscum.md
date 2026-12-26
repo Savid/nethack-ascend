@@ -9,7 +9,7 @@ Copies are allowed, but not for fishing for wishes: the hero has to live off wha
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
-<img src="charts/no-wishscum-light.svg" width="100%" alt="21 of 32 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17, so far. Version 20: 5 of 6, so far. Version 21: 24 of 29, so far. Version 22: 19 of 29, so far.">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="25 of 30 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 25 of 30.">
 </picture>
 
 ## The versions
@@ -34,10 +34,15 @@ Copies are allowed, but not for fishing for wishes: the hero has to live off wha
 | 16 | [9c86f67](https://github.com/Savid/nethack-ascend/commit/9c86f67) | A hero swallows its Quest's nemesis whole as a purple worm, comes out of the Quest through the walls, and is through the Castle within seconds on its way back down with the Bell. In the mazes below fewer stand still, and a line that begins again has dice of its own. | The mazes below the Valley, and for some heroes a way to the wand that led to the wrong part of the Castle. |
 | 17 | [567a7b0](https://github.com/Savid/nethack-ascend/commit/567a7b0) | A tengu says where a scroll of teleportation takes it: a hero in that body leaps past the mazes, from Vlad's Tower to the Wizard's. A copy that falls to another level plays no more, as what it saw there was written on the map of the level above. Whoever holds the Candelabrum makes no trip back. | The way from the Candelabrum to the Book. The three who had the one in time spent the rest of their game in the mazes below. |
 | 18 | [2916626](https://github.com/Savid/nethack-ascend/commit/2916626) | The ritual is tried by copies first, which tell what is cursed, and the hero lifts it. The Wizard is swallowed, and what he stole is taken up again. Candles that burn are put out on the way, and the level of the Quest's portal is read in the game's own overview. | The Wizard. All four heroes with the Candelabrum ended before him, the two that were looked at with no charge left to change into what wakes and swallows him. |
-| 19 | [d75a676](https://github.com/Savid/nethack-ascend/commit/d75a676) | Heroes write maps for the mazes of Gehennom, and copies read one on every level. With the Bell they are back in the Valley within a minute, and copies swallow the Quest's nemesis wherever they meet him. | playing now |
-| 20 | [3b12325](https://github.com/Savid/nethack-ascend/commit/3b12325) | The priests of the Sanctum are tamed: a scroll of taming, read in confusion, comes out of a pile of old scrolls and wands that one zap changes. A save on which line after line dies at once is left alone. | playing now |
-| 21 | [16dcf9b](https://github.com/Savid/nethack-ascend/commit/16dcf9b) | Heroes fly over the middle of the Quest where they can, and leave its relic lying. The Castle's tower is searched to its end, and a level drawn in letters no longer holds anyone. | playing now |
-| 22 | [b9aadd7](https://github.com/Savid/nethack-ascend/commit/b9aadd7) | The hero follows the Quest's enemy upstairs, and finds the Bell where he fell: 20 of 22 came out with it, 16 before. | playing now |
+| 19 | [d75a676](https://github.com/Savid/nethack-ascend/commit/d75a676) | Heroes write maps for the mazes of Gehennom, and copies read one on every level. With the Bell they are back in the Valley within a minute, and copies swallow the Quest's nemesis wherever they meet him. | Eight of 17 never came to the Valley. |
+| 20 | [3b12325](https://github.com/Savid/nethack-ascend/commit/3b12325) | The priests of the Sanctum are tamed: a scroll of taming, read in confusion, comes out of a pile of old scrolls and wands that one zap changes. A save on which line after line dies at once is left alone. | It had only six games, as the next version came soon. |
+| 21 | [16dcf9b](https://github.com/Savid/nethack-ascend/commit/16dcf9b) | Heroes fly over the middle of the Quest where they can, and leave its relic lying. The Castle's tower is searched to its end, and a level drawn in letters no longer holds anyone. | Of 14 heroes in the Valley 3 got the Candelabrum in time. |
+| 22 | [b9aadd7](https://github.com/Savid/nethack-ascend/commit/b9aadd7) | The hero follows the Quest's enemy upstairs, and finds the Bell where he fell: 20 of 22 came out with it, 16 before. | Ten of 30 never came to the Castle. |
+| 23 | [2f064f4](https://github.com/Savid/nethack-ascend/commit/2f064f4) | Blank and old scrolls become scrolls of charging right after the Castle, and copies read a scroll of genocide before the hero does. | Nine of 16 never came to the Valley. |
+| 24 | [d46bf20](https://github.com/Savid/nethack-ascend/commit/d46bf20) | A line that stands 20 floors down without an instrument goes back at once. Heroes pay Asmodeus what he asks. | It had only ten games, as the next version came soon. |
+| 25 | [a7f222d](https://github.com/Savid/nethack-ascend/commit/a7f222d) | Heroes keep a save on each plane they come to, and five standstills in the Quest are gone. | It had only nine games, as the next version came soon. |
+| 26 | [41da165](https://github.com/Savid/nethack-ascend/commit/41da165) | A hero in the Valley leaps straight to the levels that may have Vlad's Tower. | Of 18 heroes in the Valley 9 got the Candelabrum in time. |
+| 27 | [bfbf6ca](https://github.com/Savid/nethack-ascend/commit/bfbf6ca) | Vlad's Tower and the Wizard cost fewer charges, and heroes cross the Plane of Water by leaps from bubble to bubble. | playing now |
 
 ## How far they got
 
@@ -64,8 +69,12 @@ How many heroes got to each place, from the first to the last.
 | 18 | 32 | 32 | 21 | 28 | 21 | 21 | 18 | 13 | 10 | 3 | 0 |
 | 19 | 17 | 17 | 14 | 16 | 14 | 14 | 12 | 9 | 9 | 2 | 0 |
 | 20 | 6 | 6 | 6 | 6 | 5 | 5 | 4 | 4 | 4 | 0 | 0 |
-| 21 | 29 | 28 | 23 | 29 | 24 | 24 | 21 | 17 | 14 | 3 | 0 |
-| 22 | 29 | 29 | 19 | 26 | 19 | 19 | 18 | 17 | 14 | 2 | 0 |
+| 21 | 30 | 29 | 24 | 30 | 25 | 25 | 22 | 17 | 14 | 3 | 0 |
+| 22 | 30 | 30 | 20 | 27 | 20 | 20 | 19 | 18 | 15 | 2 | 0 |
+| 23 | 16 | 16 | 12 | 15 | 14 | 13 | 12 | 10 | 7 | 2 | 0 |
+| 24 | 10 | 10 | 10 | 10 | 10 | 10 | 9 | 9 | 8 | 3 | 0 |
+| 25 | 9 | 9 | 7 | 9 | 9 | 9 | 7 | 7 | 7 | 2 | 0 |
+| 26 | 30 | 30 | 27 | 30 | 26 | 25 | 23 | 21 | 18 | 9 | 0 |
 
 ## Practice on the later parts
 
