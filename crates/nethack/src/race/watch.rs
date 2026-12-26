@@ -12,6 +12,7 @@ use crate::geom::{Branch, Square};
 use crate::guard::prayer_heard;
 use crate::kit::{Goal, Phase};
 use crate::legs::book::DRUMMER;
+use crate::legs::climb;
 use crate::legs::stock::Buy;
 use crate::push::gloves;
 use crate::rules::Offer;
@@ -274,7 +275,19 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // From the stairs above it the Sanctum is made anew, and who has come far into it is surrounded there: a Monk went on from beside the same
     // eight monsters fifteen times.
     let below = after.invoked() && after.dungeon.bottom(Branch::Gehennom) == Some(after.hero.place);
-    let beset = after.ruleset.finds_gear && below && !after.pack.relics().amulet;
+    // Nor is a visit there that cost its bodies: a Monk came back up without a charge, and spent 1,300 seconds of 1,500 on lives from there.
+    // Below Orcus it is the same: 25 lives of 27 began under him with nothing left to come past him by, 40 seconds from a save that had it.
+    let seeks = after.ruleset.finds_gear && after.invoked() && after.in_gehennom();
+    let least = match after.pack.relics().amulet {
+        false => u32::MAX,
+        true if climb::beneath_orcus(after) => 2,
+        true => 0,
+    };
+    if seeks && after.found.means.is_none() {
+        after.found.means = Some(before.means());
+    }
+    let poor = seeks && after.found.means.is_some_and(|had| after.means() < had.min(least));
+    let beset = after.ruleset.finds_gear && below && !after.pack.relics().amulet || poor;
     let due = goal.is_some() || granted || plane || !stood && !beset && (arrived && since >= hurried || again);
     // A foe near makes a point no worse: it did as well as others in 14 races. A relic is kept in any
     // state but one past saving.
@@ -292,6 +305,9 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         return None;
     }
     (after.course.offered, after.course.wishes) = (now, after.hero.wishes);
+    if seeks {
+        after.found.means = Some(after.means());
+    }
     Some(Offer {
         fork: goal.is_some() || arrived && after.pack.relics().amulet,
         ..moment(after, if goal.is_some() { "leg" } else { "cell" })

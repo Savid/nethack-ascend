@@ -304,20 +304,26 @@ pub async fn down(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.place != from)
 }
 
-/// Makes a tengu of a copy that can read as one: with a pack that is light enough. Says whether it is.
-async fn flit(c: &mut Game) -> Result<bool, Halt> {
+/// Makes a tengu of a copy with a pack that is light enough for one to read, or to go up a stair with the Amulet. Says whether it is.
+pub async fn light(c: &mut Game, climbs: bool) -> Result<bool, Halt> {
     if c.state.hero.form != Some(Form::Tengu) {
         let most = c.state.reads_under();
         // What cures it first makes something else of it.
-        let turned = loot::slim(c, most).await? && shape::turn(c, Form::Tengu).await?;
+        let turned = (climbs || loot::slim(c, most).await?) && shape::turn(c, Form::Tengu).await?;
         if !turned || c.state.hero.form != Some(Form::Tengu) {
             return Ok(false);
         }
     }
     // A bag that nobody looked into weighs more than it seems, and the load it shows is what counts.
-    while c.state.hero.load >= Load::Overtaxed {
+    while c.state.hero.load >= if climbs { Load::Stressed } else { Load::Overtaxed } {
         let had = c.state.pack.weight();
-        if had == 0 || !loot::slim(c, had - 1).await? {
+        let lighter = had > 0
+            && if climbs {
+                loot::cast(c).await?
+            } else {
+                loot::slim(c, had - 1).await?
+            };
+        if !lighter {
             return Ok(false);
         }
     }
@@ -344,7 +350,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
-            if !flit(c).await? {
+            if !light(c, false).await? {
                 return Ok((false, None));
             }
             for _ in 0..3 {

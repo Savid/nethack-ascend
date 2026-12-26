@@ -194,6 +194,15 @@ pub struct Notes {
     /// The level whose way up was looked at last, and whether a lord of demons is about up there.
     #[serde(default)]
     pub lorded: Option<(Place, bool)>,
+    /// The level from which no copy came up to look, and when that was.
+    #[serde(default)]
+    pub unseen: Option<(Place, i64)>,
+    /// The level on which no copy of it teleported as a tengu, and till when it tries no more.
+    #[serde(default)]
+    pub grounded: Option<(Place, i64)>,
+    /// What its last save since the ritual had to go on by ([`State::means`]).
+    #[serde(default)]
+    pub means: Option<u32>,
     /// How far it has come with those by the stairs of the Sanctum.
     #[serde(default)]
     pub sorties: sortie::Sorties,
