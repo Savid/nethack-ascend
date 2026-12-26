@@ -1,6 +1,8 @@
 //! Taking screens into memory: which level the hero is on, the messages, what the game says underfoot, the
 //! entities in view, inventory menus and end-of-game text.
 
+use std::sync::Arc;
+
 use crate::glyphs::{
     BLIND, Shade, find_word, is_engraving_text, is_floor_engraving, is_item, is_monster, is_warning,
 };
@@ -79,7 +81,8 @@ struct StairLink {
 /// Memory across screens: levels, messages, notes, pets, inventory and the end of the game.
 #[derive(Clone, Default)]
 pub struct Memory {
-    levels: Vec<Level>,
+    /// Those that a copy of its game knows alike are held once.
+    levels: Vec<Arc<Level>>,
     last_id: u16,
     current: Option<usize>,
     links: Vec<StairLink>,
@@ -147,11 +150,15 @@ impl Memory {
     }
 
     pub fn current(&self) -> Option<&Level> {
-        self.current.and_then(|i| self.levels.get(i))
+        self.current
+            .and_then(|i| self.levels.get(i))
+            .map(Arc::as_ref)
     }
 
     pub fn current_mut(&mut self) -> Option<&mut Level> {
-        self.current.and_then(|i| self.levels.get_mut(i))
+        self.current
+            .and_then(|i| self.levels.get_mut(i))
+            .map(Arc::make_mut)
     }
 
     /// How many messages have been remembered in all.
@@ -188,7 +195,11 @@ impl Memory {
         {
             return;
         }
-        let Some(level) = self.current.and_then(|i| self.levels.get_mut(i)) else {
+        let Some(level) = self
+            .current
+            .and_then(|i| self.levels.get_mut(i))
+            .map(Arc::make_mut)
+        else {
             return;
         };
         let turn = before.status.turn;
@@ -419,7 +430,7 @@ impl Memory {
             self.reading.clear();
         }
         self.origin = Some((index, hero));
-        let Some(level) = self.levels.get_mut(index) else {
+        let Some(level) = self.levels.get_mut(index).map(Arc::make_mut) else {
             return;
         };
         level.observe(view);
@@ -492,7 +503,7 @@ impl Memory {
     /// the oldest that is not the current level is replaced, with the stair links that lead to or from it.
     fn add_level(&mut self, label: &str) -> usize {
         self.last_id = self.last_id.saturating_add(1);
-        let new = Level::new(self.last_id, label);
+        let new = Arc::new(Level::new(self.last_id, label));
         let mut same = self
             .levels
             .iter()

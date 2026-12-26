@@ -17,6 +17,7 @@ use crate::attach::{Attached, Theirs};
 use crate::note::Note;
 use crate::queue::{Queue, Rank};
 use crate::session::{Answer, Session};
+use crate::system;
 use crate::watch::{Teller, Who};
 
 /// A place's game; none once another place has taken it.
@@ -454,6 +455,7 @@ impl Vms for Farm {
     }
 
     async fn delete(&self, vm: &str) {
+        let mut slot = None;
         let gone = {
             let mut vms = held(&self.0.vms);
             let gone = vms.remove(vm);
@@ -468,6 +470,7 @@ impl Vms for Farm {
             let of = gone.as_ref().and_then(|copy| held(&copy.past).of.clone());
             match of.and_then(|(of, asked)| vms.get_mut(&of).filter(|source| held(&source.past).asked == asked)) {
                 Some(source) => {
+                    slot = gone.as_ref().map(|copy| copy.game.clone());
                     source.spare.extend(gone);
                     let over = source.spare.len().saturating_sub(SPARES);
                     source.spare.drain(..over).collect()
@@ -475,8 +478,16 @@ impl Vms for Farm {
                 None => Vec::from_iter(gone),
             }
         };
-        // Their processes end with them.
-        let _ = tokio::task::spawn_blocking(|| drop(gone)).await;
+        let rest = move || {
+            // Their processes end with them.
+            drop(gone);
+            if let Some(slot) = slot
+                && let Some(spare) = held(&slot).as_mut()
+            {
+                spare.rests();
+            }
+        };
+        let _ = tokio::task::spawn_blocking(rest).await;
     }
 
     async fn run(&self, vm: &str, steps: Vec<Step>) -> Result<Vec<Reply>, VmError> {
@@ -511,7 +522,13 @@ impl Vms for Farm {
 
     async fn snapshot(&self, vm: &str) -> Result<Id, VmError> {
         let slot = self.slot(vm)?;
-        let game = self.work(move |farm| farm.copy(&slot)).await?;
+        let copy = move |farm: &Farm| {
+            // Between the moments that stay the sets of copies come and go, and what they had is not let go of by itself: a game of two hours
+            // held a gigabyte so.
+            system::gives_back();
+            farm.copy(&slot)
+        };
+        let game = self.work(copy).await?;
         let id = self.id("snapshot");
         held(&self.0.snapshots).insert(id.clone(), Arc::new(Mutex::new(Some(game))));
         Ok(id)
