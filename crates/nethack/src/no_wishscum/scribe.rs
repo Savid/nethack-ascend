@@ -598,7 +598,7 @@ pub async fn trace(g: &mut Game) -> Result<bool, Halt> {
 
 /// Whether copies may tell the hero where the vibrating square of its level is, as they tell it the map: [`scry`]. Where they may not it makes the
 /// scroll and reads it itself: [`reads_traps`].
-pub const TOLD: bool = true;
+pub const TOLD: bool = false;
 
 /// What shows the vibrating square, and what confuses a monster's body for that.
 const TRAPS: Kind = Kind::SCR_GOLD_DETECTION;
