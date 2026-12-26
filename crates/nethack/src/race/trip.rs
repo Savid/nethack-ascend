@@ -6,6 +6,7 @@
 //! holds the least that the wall asks for. Nobody looks for the best there is. A trip knows what its save knows and no more, and is the line
 //! from then on: whoever dies on it goes on from a save of the same trip.
 
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -23,8 +24,12 @@ type Run = Archive<State>;
 /// minute, and 16 after four, but no more of them came to the Candelabrum.
 const PATIENCE: Duration = Duration::from_secs(240);
 const BEFORE: Duration = Duration::from_secs(60);
-/// How long it may stand 20 floors down without what the next walls ask for, where it can make that or have it brought.
+/// How long it may stand 20 floors down without what the next walls ask for, where it can make that or have it brought, and past the Castle
+/// with no other body left.
 const LACKING: Duration = Duration::from_secs(60);
+/// How many trips may begin from one save that has other bodies left, for a hero that has none. Of nine that came late to the Candelabrum or
+/// never had it a Barbarian and a Rogue stood 19 minutes each at the Valley so, their saves with 55 and 25 bodies let go of as they came there.
+const REFITS: usize = 2;
 /// How many lines of a trip may die before one of them makes a save.
 const DOOMED: usize = 12;
 /// The level that a hero comes to with all it needs from there to the Castle.
@@ -55,6 +60,19 @@ impl State {
         let before = !self.reached.contains(&Goal::Wand) && self.in_branch(Branch::Doom);
         let deep = before && self.hero.place.level >= GATE && !self.hero.polymorphed;
         deep && self.ready_for(Part::Castle).barred
+    }
+
+    /// Whether it has the Castle's wand behind it and nothing left that gives it another body, for the way to Vlad.
+    fn bodiless(&self) -> bool {
+        let past = self.reached.contains(&Goal::Wand) && !self.quests() && !self.grants();
+        past && !self.hero.polymorphed && self.bodies() == 0
+    }
+
+    /// Whether it has what [`State::bodiless`] lacks, and says what it becomes.
+    fn embodied(&self) -> bool {
+        const BODIES: u32 = 6;
+        let past = self.reached.contains(&Goal::Wand) && !self.reached.contains(&Goal::Candelabrum);
+        self.ruleset.finds_gear && past && self.chooses() && self.bodies() >= BODIES
     }
 
     /// How many it holds of the few things that a wall may ask for and that are not had for the asking: a save with one of them is worth
@@ -99,17 +117,22 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     let wait = if g.state.makes_music() { LACKING } else { Duration::ZERO };
     // The Quest asks for neither: a Valkyrie of XL 15 on her way there was taken back to XL 7 for want of a pick.
     let lacks = g.state.lacks() && !g.state.quests() && there.is_some_and(|t| run.now.saturating_sub(t) > wait);
+    let bare = mine().filter(|p| p.state.bodiless()).map(|p| p.at).min();
+    let bare = bare.filter(|t| g.state.bodiless() && run.now.saturating_sub(*t) > LACKING);
+    let refit = bare.and_then(|_| refits(run).first().copied());
     let wand = g.state.reached.contains(&Goal::Wand);
-    if !lacks && !doomed && stood <= if wand { PATIENCE } else { BEFORE } {
+    if refit.is_none() && !lacks && !doomed && stood <= if wand { PATIENCE } else { BEFORE } {
         return None;
     }
     let nth = trip.nth + 1;
-    let start = begin(run, nth, lacks)?;
+    let start = refit.or_else(|| begin(run, nth, lacks))?;
     // A game played on from a save at the Castle has nothing before it to find anything on, and began there anew every 20 seconds.
     if lacks && run.points.get(&start).is_some_and(|p| p.state.hero.place.level >= GATE) {
         return None;
     }
-    let why = if lacks {
+    let why = if refit.is_some() {
+        "it has no other body left"
+    } else if lacks {
         "it lacks what the next wall asks for"
     } else if doomed {
         "its lines die where it began"
@@ -122,6 +145,24 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
         grows: !wand && !g.state.reached.contains(&Goal::Xl) && g.state.at_castle() && g.state.plays(),
     };
     Some((start, to, format!("trip {nth}: {why}")))
+}
+
+/// The saves with other bodies in the pack that a hero with none left may begin from, the best for what it held there first.
+pub fn refits(run: &Run) -> Vec<PointId> {
+    const KEPT: usize = 4;
+    let trips: BTreeSet<Trip> = run.games.values().map(|g| g.state.found.trip).collect();
+    let used = |id: PointId| trips.iter().filter(|t| t.nth > 0 && t.start == id.0).count();
+    let fit = |p: &Point<State>| p.stage == Kept::Ready && p.state.embodied() && p.state.dying().is_none();
+    let mut all: Vec<_> = run
+        .points
+        .iter()
+        .filter(|(id, p)| fit(p) && used(**id) < REFITS)
+        .collect();
+    all.sort_by_key(|(id, p)| {
+        let held = p.state.ready_for(Part::Gehennom).share;
+        Reverse((Reverse(used(**id)), held, p.state.reached.len(), **id))
+    });
+    all.into_iter().map(|(id, _)| *id).take(KEPT).collect()
 }
 
 /// The best save to begin the `nth` trip from.

@@ -46,9 +46,10 @@ pub fn keep(run: &Archive<State>, game: GameId) -> Keep {
     {
         return Keep::default();
     }
+    let refits = trip::refits(run);
     let mut levels = BTreeMap::<_, Vec<PointId>>::new();
     for (id, p) in &run.points {
-        if p.game == game && p.stage != Kept::Gone && !needed(run, *id) {
+        if p.game == game && p.stage != Kept::Gone && !needed(run, *id) && !refits.contains(id) {
             let at = (p.state.hero.place, p.state.reached.len(), p.state.pack.relics());
             levels.entry(at).or_default().push(*id);
         }
@@ -70,9 +71,15 @@ pub fn evict(run: &Archive<State>) -> Vec<Release> {
     let ready = run.points.values().filter(|p| p.stage == Kept::Ready);
     let furthest = ready.map(|p| p.state.reached.len()).max();
     let last = seated.map(|g| g.state.reached.len()).chain(furthest).min().unwrap_or(0);
+    let refits = trip::refits(run);
     let old = run.points.iter().filter(|(id, p)| {
         let behind = p.state.reached.len() + 2 < last && p.state.pack.relics() == Relics::default();
-        p.stage == Kept::Ready && behind && !needed(run, **id) && !trip::keeps(&p.state) && !p.state.begins_whole()
+        p.stage == Kept::Ready
+            && behind
+            && !needed(run, **id)
+            && !refits.contains(id)
+            && !trip::keeps(&p.state)
+            && !p.state.begins_whole()
     });
     old.map(|(id, _)| release(*id, "every seat stands well past it"))
         .collect()
