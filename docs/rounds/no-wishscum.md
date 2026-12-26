@@ -15,7 +15,7 @@ the Amulet of Yendor, one floor further down, and the long way back up. One of v
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
-<img src="charts/no-wishscum-light.svg" width="100%" alt="28 of 30 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 28 of 30. Version 28: 22 of 25, so far.">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="28 of 30 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 28 of 30. Version 28: 24 of 27, so far. Version 29: 10 of 11, so far.">
 </picture>
 
 ## The versions
@@ -51,6 +51,7 @@ the Amulet of Yendor, one floor further down, and the long way back up. One of v
 | 27 | [bfbf6ca](https://github.com/Savid/nethack-ascend/commit/bfbf6ca) | Vlad's Tower and the Wizard cost fewer charges, and heroes cross the Plane of Water by leaps from bubble to bubble. | Eight of 30 heroes got the Book in time, and none did the ritual: at least three stood where it is done without the candles for it. |
 | 28 | [5aaccba](https://github.com/Savid/nethack-ascend/commit/5aaccba) | A hero with the Castle's wand fights soldiers there in a lich's body, and keeps each wish it was granted. | playing now |
 | 29 | [f2c8f3a](https://github.com/Savid/nethack-ascend/commit/f2c8f3a) | A hero without the ritual's candles goes back to Vlad's Tower for them, and copies tell which relic is cursed, so that the hero can free it. | playing now |
+| 30 | [bb3a9ff](https://github.com/Savid/nethack-ascend/commit/bb3a9ff) | A hero who has done the ritual goes for the Amulet at once in a lich's body, and eats on the way up. | playing now |
 
 ## How far they got
 
@@ -84,7 +85,8 @@ How many heroes got to each place, from the first to the last.
 | 25 | 9 | 9 | 7 | 9 | 9 | 9 | 7 | 7 | 7 | 2 | 0 | 0 | 0 |
 | 26 | 34 | 34 | 31 | 34 | 30 | 29 | 27 | 23 | 20 | 10 | 1 | 0 | 0 |
 | 27 | 30 | 29 | 26 | 29 | 28 | 28 | 27 | 23 | 21 | 15 | 8 | 0 | 0 |
-| 28 | 25 | 25 | 24 | 25 | 22 | 22 | 22 | 22 | 22 | 14 | 5 | 0 | 0 |
+| 28 | 27 | 27 | 26 | 27 | 24 | 24 | 24 | 24 | 24 | 16 | 6 | 0 | 0 |
+| 29 | 11 | 11 | 9 | 11 | 10 | 10 | 8 | 8 | 6 | 2 | 2 | 0 | 0 |
 
 ## Practice on the later parts
 
@@ -108,7 +110,8 @@ A hero with the Candelabrum plays on for as long as it gets further, but only wh
 done the ritual may go on for three hours without getting further. A game was cut off once it held too much memory, 4 GB for most, which ended a few of those
 that got far. In games begun since then, a hero with the Book goes on from its newest save instead.
 
-**A dozen games is a small sample.** All kinds of heroes come up by chance, so versions differ by luck too.
+**A dozen games is a small sample.** All kinds of heroes come up by chance, so versions differ by luck too. While a version still plays, its counts start low, as
+the games that end early are counted first.
 
 [58dcb46](https://github.com/Savid/nethack-ascend/commit/58dcb46) was no clear step on from [002aef9](https://github.com/Savid/nethack-ascend/commit/002aef9), though in replays from saved moments heroes lasted twice as long. With [1265130](https://github.com/Savid/nethack-ascend/commit/1265130) they wore much better
 armor: the middle armor class at the furthest point went from 7 to 0, and lower is better. Hunger still ended lives in most games.

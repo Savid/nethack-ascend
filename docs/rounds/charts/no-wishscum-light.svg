@@ -151,14 +151,21 @@
 <text x="773.1" y="287.6" fill="#1b2130" font-size="17" font-weight="700">28</text>
 <text x="773.1" y="310.6" fill="#1b2130" font-size="17">of 30</text>
 <text x="773.1" y="333.6" fill="#5a6278" font-size="17">v27</text>
-<path d="M841.4 260.7h46.6M841.4 251h46.6M841.4 241.3h46.6M841.4 231.6h46.6M841.4 221.9h17.5" stroke="#cc4400" stroke-width="7.8" stroke-dasharray="7.764 1.941"/>
-<path d="M860.8 221.9h27.2" stroke="#c9cfdd" stroke-width="7.8" stroke-dasharray="7.764 1.941"/>
-<text x="841.4" y="287.6" fill="#1b2130" font-size="17" font-weight="700">22</text>
-<text x="841.4" y="310.6" fill="#1b2130" font-size="17">of 25</text>
+<path d="M841.4 260.7h46.6M841.4 251h46.6M841.4 241.3h46.6M841.4 231.6h46.6M841.4 221.9h36.9" stroke="#cc4400" stroke-width="7.8" stroke-dasharray="7.764 1.941"/>
+<path d="M880.2 221.9h7.8M841.4 212.2h17.5" stroke="#c9cfdd" stroke-width="7.8" stroke-dasharray="7.764 1.941"/>
+<text x="841.4" y="287.6" fill="#1b2130" font-size="17" font-weight="700">24</text>
+<text x="841.4" y="310.6" fill="#1b2130" font-size="17">of 27</text>
 <text x="841.4" y="333.6" fill="#5a6278" font-size="17">v28</text>
-<text x="841.4" y="356.6" fill="#5a6278" font-size="17">so far</text></g>
+<text x="841.4" y="356.6" fill="#5a6278" font-size="17">so far</text>
+<path d="M909.7 260.7h46.6M909.7 251h7.8" stroke="#cc4400" stroke-width="7.8" stroke-dasharray="7.764 1.941"/>
+<path d="M919.4 251h36.9" stroke="#e3a600" stroke-width="7.8" stroke-dasharray="7.764 1.941"/>
+<path d="M909.7 241.3h7.8" stroke="#c9cfdd" stroke-width="7.8" stroke-dasharray="7.764 1.941"/>
+<text x="909.7" y="287.6" fill="#1b2130" font-size="17" font-weight="700">10</text>
+<text x="909.7" y="310.6" fill="#1b2130" font-size="17">of 11</text>
+<text x="909.7" y="333.6" fill="#5a6278" font-size="17">v29</text>
+<text x="909.7" y="356.6" fill="#5a6278" font-size="17">so far</text></g>
 <text x="22" y="525.1" fill="#5a6278" font-size="17">Versions with few squares had few games, so their numbers jump about by luck.</text>
 <text x="22" y="548.1" fill="#5a6278" font-size="17">From version 13 on, a game is cut off after 18 minutes and not 30, as the program got faster.</text>
 <text x="22" y="571.1" fill="#5a6278" font-size="17">It plays about as much in that time.</text>
 <text x="22" y="594.1" fill="#5a6278" font-size="17">Version 14 was dropped early.</text>
-<text x="22" y="617.1" fill="#5a6278" font-size="17">Version 29 is being played now.</text></svg>
+<text x="22" y="617.1" fill="#5a6278" font-size="17">Version 30 is being played now.</text></svg>
