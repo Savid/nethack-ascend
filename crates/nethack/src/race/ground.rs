@@ -14,6 +14,7 @@ use crate::conduct::Conduct;
 use crate::data::Kind;
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
+use crate::no_wishscum::ready::Part;
 use crate::race::trip;
 use crate::race::watch::Course;
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
@@ -36,6 +37,13 @@ const WORN: usize = 15;
 /// long games lines that began on a level where none had failed yet came to 18 goals an hour, and those that began after twelve had to 2: that
 /// was a fifth of all the time played.
 const STUCK: usize = 12;
+/// What a hero in Gehennom has for the way to the ritual, each beside the hundredths of [`State::ready_for`]: another body that it is in
+/// already, all of its HP, and each doubling of the lines lost from its save. 53 heroes were played three times from the save that they went
+/// back to and three times from another with as many goals. Where the other had a fifth more of the gear it came to the next goal in 30 of
+/// 100 games, and the first in 6. The deeper of the two was the worse one in 16 pairs and the better in 7.
+const BODY: f64 = 33.0;
+const WHOLE: f64 = 35.0;
+const LOST: f64 = 9.0;
 /// What [`State::rank`] counts a want met in full.
 const WANT: i64 = 100;
 /// Dlvls of the climb worth a move, each being some 15 s of it.
@@ -280,6 +288,17 @@ impl<'a> Record<'a> {
                 SPENT
             };
             let goals = rank[0] - (spent / most) as i64;
+            // One that got nowhere on a level of its Quest begins from the one before, whole, and comes back to it sooner.
+            let there = if p.in_branch(Branch::Quest) { 25 } else { 3 } * lost;
+            let stock = if p.reached.contains(&Goal::Valley) && !p.invoked() && !p.pack.relics().amulet {
+                let has = f64::from(p.ready_for(Part::Gehennom).share)
+                    + if p.hero.form.is_some() { BODY } else { 0.0 }
+                    + WHOLE * f64::from(p.hero.hp) / f64::from(p.hero.hp_max.max(1));
+                // A level further on is worth next to nothing beside that.
+                (has - LOST * (1.0 + spent as f64).log2()) as i64 + rank[1] / 50
+            } else {
+                rank[1] + bodies - (4 * spent * spent + there) as i64
+            };
             return Worth {
                 vain: Reverse(self.hopeless(p)),
                 worn: Reverse(false),
@@ -289,9 +308,7 @@ impl<'a> Record<'a> {
                 won: (false, false),
                 goals,
                 armed: true,
-                // One that got nowhere on a level of its Quest begins from the one before, whole, and comes back to it sooner.
-                stock: rank[1] + bodies
-                    - (4 * spent * spent + if p.in_branch(Branch::Quest) { 25 } else { 3 } * lost) as i64,
+                stock,
                 lost: Reverse((lost, spent)),
                 way: rank[1..].to_vec(),
                 live: Reverse(0),

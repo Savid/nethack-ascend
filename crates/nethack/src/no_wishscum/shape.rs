@@ -15,7 +15,7 @@ use crate::map::route::{Reach, Way};
 use crate::moves::{pick_up, put_on, rest};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::{Bless, Form, Item, State, Worn};
+use crate::state::{Artifact, Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 const COPIES: usize = 12;
@@ -82,8 +82,19 @@ impl State {
         quest && self.quests() && !self.in_gehennom()
     }
 
-    /// A scroll that charges a wand.
+    /// The Tourists' relic, which charges a wand each time it is invoked, as a blessed scroll does for its own hero, and then is tired for a
+    /// hundred turns or so (`artifact.c` `invoke_charge_obj`). No answer while it is.
+    fn card(&self) -> Option<char> {
+        let rested = self.hero.turn >= self.found.tired;
+        let card = |i: &Item| i.artifact == Some(Artifact::Quest) && i.kind == Kind::CREDIT_CARD;
+        self.pack.find(card).filter(|_| rested).and_then(|i| i.letter)
+    }
+
+    /// A scroll that charges a wand, or the card that does.
     pub fn charger(&self) -> Option<char> {
+        if let Some(card) = self.card() {
+            return Some(card);
+        }
         let blind = self.hero.is(Conditions::BLIND);
         let scroll = |i: &Item| i.kind == Kind::SCR_CHARGING && !i.cursed();
         self.pack.find(scroll).filter(|_| !blind).and_then(|i| i.letter)
@@ -125,6 +136,12 @@ impl State {
         bound && needs && !self.charges() && !self.invoked() && self.pack.charges(Kind::WAN_POLYMORPH) == 1
     }
 
+    /// Whether it stands on the vibrating square, where the ritual takes some turns with nobody near.
+    fn on_square(&self) -> bool {
+        let square = |l: &crate::map::Level| l.trap_of(crate::map::TrapKind::VibratingSquare).map(|t| t.at);
+        self.level().and_then(square) == Some(self.hero.at)
+    }
+
     /// Whether it goes on down through Gehennom whoever stands about it, in a body with HP to spare. For each that one of them killed
     /// another came, and it stood on one level for four minutes.
     pub fn presses_on(&self) -> bool {
@@ -134,7 +151,8 @@ impl State {
         shown
             && fit
             && self.in_branch(Branch::Gehennom)
-            && !self.pack.relics().candelabrum
+            && !self.invoked()
+            && !self.on_square()
             && self.hero.hunger < Hunger::Weak
     }
 
@@ -165,8 +183,59 @@ impl State {
     }
 }
 
+/// The turns that a relic is tired for after it was invoked, half the time (`artifact.c` `arti_invoke_cost`).
+pub const RESTS: i64 = 100;
+
+impl State {
+    /// The relic of its Quest by its name, if it can invoke it now.
+    fn relic(&self, name: &str) -> Option<char> {
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let rested = shown && self.hero.turn >= self.found.tired;
+        let named = |i: &Item| i.artifact == Some(Artifact::Quest) && i.name.contains(name);
+        self.pack.find(named).filter(|_| rested).and_then(|i| i.letter)
+    }
+}
+
+/// Sets a crowd of Gehennom at each other by the Sceptre of Might, a Caveman's own, whose conflict lasts till he ends it and makes nobody hungry
+/// (`artifact.c` `arti_invoke`, `eat.c` `gethungry`). In the Sanctum it is over: the priests that a scroll calms would fight again.
+async fn riot(g: &mut Game) -> Result<(), Halt> {
+    const MANY: usize = 2;
+    let s = &g.state;
+    let last = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place);
+    let due = match s.found.riots {
+        true => last,
+        false => s.in_gehennom() && !last && s.foes_in(3).count() >= MANY,
+    };
+    let Some(l) = s.relic("Sceptre of Might").filter(|_| due && !g.copy) else {
+        return Ok(());
+    };
+    let turn = s.hero.turn;
+    g.keys(format!(r"#invoke\r{l}")).await?;
+    let said = |what: &str| g.state.view.messages.iter().any(|m| m.contains(what));
+    let (on, off) = (said("rabble-rouser"), said("tension decrease"));
+    if on || off {
+        g.state.found.riots = on;
+    }
+    g.state.found.tired = turn + if on { 0 } else { RESTS / 3 };
+    tracing::info!(on, off, said = ?g.state.view.messages, foes = %g.state.about(), "conflict by the Sceptre");
+    Ok(())
+}
+
 /// Sees to the body it goes through Gehennom in, once it is in need of it. Says whether it changed.
 pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
+    // The worm that swallows the Wizard puts no ring on, and with this one it leaps as it is once it has the Book.
+    let s = &g.state;
+    let hunts = s.in_gehennom() && s.pack.relics().candelabrum && !s.invoked();
+    let calm = !s.pressed(2) && s.view.prompt.is_none() && !s.view.engulfed && s.hero.form.is_none_or(Form::hands);
+    if hunts && calm && !g.copy && s.chooses() && s.pack.ring(Kind::RIN_TELEPORT_CONTROL) {
+        for kind in [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_TELEPORT_CONTROL] {
+            match put_on(g, kind).await {
+                Err(Halt::Stopped(_) | Halt::Refused(_)) => break,
+                on => on?,
+            }
+        }
+    }
+    riot(g).await?;
     refill(g).await?;
     // Fire burns off slime too, where a body takes two charges, one for that and one for the next. With no body to be had it writes a scroll of
     // that, which takes little ink.
@@ -190,10 +259,15 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // A worm has no hands, and is a hero again after some hundred turns or once it is beaten.
     // The one that swallowed the high priest lay shut in his temple, and searched its walls for a way out.
     let done = !s.invoked() || s.pack.relics().amulet;
-    if s.hero.form == Some(Form::Worm) && done && !s.pressed(2) && s.view.prompt.is_none() {
-        rest(g, 20, 3).await?;
-        return Ok(true);
+    // Who is two squares away may be behind a wall and never come: a Knight sought a way out of the Wizard's Tower instead, for a minute.
+    if s.hero.form == Some(Form::Worm) && done && !s.pressed(1) && s.view.prompt.is_none() {
+        let (near, turn) = (if s.pressed(3) { 1 } else { 3 }, s.hero.turn);
+        rest(g, 20, near).await?;
+        if g.state.hero.turn > turn {
+            return Ok(true);
+        }
     }
+    let s = &g.state;
     // Rock is the safest way through the Valley, whose walls no tool opens.
     let valley = s.dungeon.special("valley") == Some(s.hero.place) && !s.hero.is(ILL);
     // An arch-lich that is whole walks through it, and has most of its HP left below: fourteen of them spent 12 charges to two levels down, where
@@ -291,20 +365,33 @@ pub async fn flitted(c: &mut Game) -> Result<(), Halt> {
     if held.is_some() && !c.state.flits() {
         c.keys(r"w-\e").await?;
     }
-    let had: Vec<(u32, String)> = c.state.pack.items.iter().map(|i| (i.id, i.name.clone())).collect();
+    let had = holds(&c.state);
     for n in 0..TURNS {
         if n > 0 && !c.state.flits() {
             break;
         }
         flit(c).await?;
     }
+    if climbs || c.state.flits() {
+        return Ok(());
+    }
+    take_up(c, &had).await
+}
+
+/// What it holds, by its number and name.
+fn holds(s: &State) -> Vec<(u32, String)> {
+    s.pack.items.iter().map(|i| (i.id, i.name.clone())).collect()
+}
+
+/// Takes up again what it held before and what now lies under it.
+async fn take_up(c: &mut Game, had: &[(u32, String)]) -> Result<(), Halt> {
     let fell = had
         .iter()
         .filter(|(id, _)| c.state.pack.items.iter().all(|i| i.id != *id));
     let fell: Vec<&str> = fell
         .map(|(_, name)| name.trim_start_matches("an ").trim_start_matches("a "))
         .collect();
-    if fell.is_empty() || climbs || c.state.flits() || c.state.view.engulfed || c.state.view.prompt.is_some() {
+    if fell.is_empty() || c.state.view.engulfed || c.state.view.prompt.is_some() {
         return Ok(());
     }
     pick_up(c, &fell).await?;
@@ -829,11 +916,31 @@ async fn undress(g: &mut Game) -> Result<bool, Halt> {
 
 async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // On the way up no other body than a xorn is worth the turns: what is left on falls.
-    let ready = form.dresses() || g.state.pack.relics().amulet && form != Form::Xorn;
+    // Nor does a cursed coat keep one from a body so small that it falls off.
+    let falls = form == Form::Tengu && !g.state.bares();
+    let ready = form.dresses() || falls || g.state.pack.relics().amulet && form != Form::Xorn;
     if !ready && !undress(g).await? {
         return Ok(false);
     }
-    change(g, form).await
+    // Nobody zaps under such a load (`zap.c` `dozap`): the ghoul that a sickness had made of a hero stood at the stairs for five minutes with
+    // five charges in its wand. It lays down what is heavy, and takes that up in the new body.
+    let had = holds(&g.state);
+    while g.state.hero.load >= Load::Overtaxed {
+        let spare = |i: &&Item| !i.on() && !i.worn.has(Worn::WIELDED) && i.kind.class() != Class::Wand;
+        let heaviest = g.state.pack.items.iter().filter(spare).max_by_key(|i| i.weight());
+        let (Some(l), weight) = (heaviest.and_then(|i| i.letter), g.state.pack.weight()) else {
+            return Ok(false);
+        };
+        g.keys(format!(r"d{l}\e")).await?;
+        if g.state.pack.weight() >= weight {
+            return Ok(false);
+        }
+    }
+    let changed = change(g, form).await?;
+    if changed && form != Form::Tengu {
+        take_up(g, &had).await?;
+    }
+    Ok(changed)
 }
 
 /// A copy's change into `form` whatever that does to its armor. Says whether it changed.
@@ -1095,8 +1202,59 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// A copy's zap at one of its rings: whether it has what came of that on.
+pub async fn remold(c: &mut Game, ring: char) -> Result<bool, Halt> {
+    // The hand for it.
+    let other = |i: &Item| i.kind.class() == Class::Ring && i.on() && !i.cursed();
+    if c.state
+        .pack
+        .items
+        .iter()
+        .filter(|i| i.kind.class() == Class::Ring && i.on())
+        .count()
+        > 1
+    {
+        // The one that it needs less: a cursed weapon holds what is on its hand, and all 256 copies of an Archeologist's leap took the wrong one.
+        let on = c.state.pack.items.iter().filter(|i| other(i));
+        let Some(l) = on
+            .min_by_key(|i| i.kind == Kind::RIN_POLYMORPH_CONTROL)
+            .and_then(|i| i.letter)
+        else {
+            return Ok(false);
+        };
+        c.keys(format!("R{l}")).await?;
+    }
+    let Some(new) = rework(c, ring).await? else {
+        return Ok(false);
+    };
+    // It takes it for the one that it wants. The scroll tells whether it is.
+    c.state.pack.learn(|i| {
+        if i.letter == Some(new) && i.kind.class() == Class::Ring {
+            i.kind = Kind::RIN_TELEPORT_CONTROL;
+        }
+    });
+    Ok(true)
+}
+
 /// One copy's try with one ring: its letter, and how much of the log leads to where it is on.
 async fn try_ring(c: &mut Game, ring: char) -> Result<Option<(char, usize)>, Halt> {
+    let Some(l) = rework(c, ring).await? else {
+        return Ok(None);
+    };
+    let Some(wand) = c.state.shifter() else { return Ok(None) };
+    let steps = c.log().len();
+    c.keys(format!("z{wand}.")).await?;
+    let asked = c
+        .state
+        .view
+        .prompt
+        .as_deref()
+        .is_some_and(|p| p.contains("Become what kind"));
+    Ok(asked.then_some((l, steps)))
+}
+
+/// Lays a ring down, zaps it and puts on what came of it: its letter.
+async fn rework(c: &mut Game, ring: char) -> Result<Option<char>, Halt> {
     let had: Vec<u32> = c.state.pack.items.iter().map(|i| i.id).collect();
     c.keys(format!(r"d{ring}")).await?;
     let Some(wand) = c.state.shifter() else { return Ok(None) };
@@ -1128,15 +1286,7 @@ async fn try_ring(c: &mut Game, ring: char) -> Result<Option<(char, usize)>, Hal
     if c.state.view.prompt.is_some() || !c.state.pack.letter(l).is_some_and(Item::on) {
         return Ok(None);
     }
-    let steps = c.log().len();
-    c.keys(format!("z{wand}.")).await?;
-    let asked = c
-        .state
-        .view
-        .prompt
-        .as_deref()
-        .is_some_and(|p| p.contains("Become what kind"));
-    Ok(asked.then_some((l, steps)))
+    Ok(Some(l))
 }
 
 impl State {
@@ -1158,7 +1308,8 @@ impl State {
                 Kind::UNICORN_HORN,
                 Kind::MAGIC_MARKER,
             ];
-            let used = i.on() || i.worn.has(Worn::WIELDED) || i.candle() || i.kind.digs() && picks < 2;
+            let used =
+                i.on() || i.worn.has(Worn::WIELDED) || i.artifact.is_some() || i.candle() || i.kind.digs() && picks < 2;
             !KEPT.contains(&i.kind) && !used && i.contents.is_empty() && !i.name.contains("unpaid")
         };
         self.pack
@@ -1412,8 +1563,12 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
         ink::write(g, Kind::SCR_CHARGING).await?;
     }
     let Some(l) = g.state.charger() else { return Ok(()) };
+    let card = g.state.card() == Some(l);
     if g.copy || g.state.pack.letter(wand).is_some_and(|i| i.kind == Kind::WAN_WISHING) {
         read(g, l, wand).await?;
+        if card {
+            g.state.found.tired = g.state.hero.turn + RESTS;
+        }
         // Copies whose wand burst went up the stairs, and a hero with two more scrolls was played on as one of them.
         let burst = g.copy && g.state.view.messages.iter().any(|m| m.contains("explodes"));
         return if burst { Err(Stop::Hurt.into()) } else { Ok(()) };
@@ -1439,6 +1594,7 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
             }
             Ok(()) if said(&t.state, "for a moment") => Verdict::Take,
             Ok(()) if said(&t.state, " glows briefly") => Verdict::Worth(1),
+            _ if card => Verdict::Never,
             _ => {
                 cursed |= said(&t.state, "vibrates briefly") || said(&t.state, "othing happens");
                 Verdict::Never
@@ -1452,6 +1608,10 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     let Some((_, best)) = best else {
         let shifts = g.state.pack.letter(wand).is_some_and(|i| i.kind == Kind::WAN_POLYMORPH);
         g.state.found.sated |= shifts && burst;
+        if card {
+            g.state.found.tired = g.state.hero.turn + RESTS / 2;
+            tracing::info!(burst, "the card charged nothing");
+        }
         g.state.pack.learn(|i| {
             if cursed && i.letter == Some(l) {
                 i.bless = Bless::Cursed;
@@ -1465,6 +1625,9 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     }
     g.replay(best.log).await?;
     let full = said(&g.state, "for a moment");
+    if card {
+        g.state.found.tired = g.state.hero.turn + RESTS;
+    }
     // Its wand of polymorph is counted as the game tells of it, whoever read the scroll.
     let other = g
         .state
@@ -1485,7 +1648,11 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
 }
 
 async fn read(g: &mut Game, scroll: char, wand: char) -> Result<(), Halt> {
-    g.keys(format!("r{scroll}")).await?;
+    if g.state.card() == Some(scroll) {
+        g.keys(format!(r"#invoke\r{scroll}")).await?;
+    } else {
+        g.keys(format!("r{scroll}")).await?;
+    }
     g.answer("want to charge", wand).await.map(|_| ())
 }
 

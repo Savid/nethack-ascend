@@ -15,11 +15,11 @@ use crate::look;
 use crate::map::TrapKind;
 use crate::map::route::{Reach, Way};
 use crate::moves::{CONTROL, clear_head, fit_down, jump, land, obtain, put_on, steady, take_out};
-use crate::no_wishscum::{ink, scribe, trek};
+use crate::no_wishscum::{ink, loot, scribe, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::push::{advance, care, rings, shelter};
 use crate::scout::{Trail, scout};
-use crate::state::{Bless, Item, State};
+use crate::state::{Bless, Form, Item, State};
 
 const COPIES: usize = 16;
 /// The share of HP a copy drinks under.
@@ -50,10 +50,19 @@ pub async fn invoke(g: &mut Game) -> Result<(), Halt> {
                 done => done?,
             }
         }
+        if g.state.ruleset.finds_gear {
+            scribe::reads_traps(g).await?;
+        }
         // Heroes whose last scroll burned or was stolen were given up here. Copies that step about take no longer than a wish.
         let mut found = Err(Stop::NoWay(String::new()).into());
         for reads in [look::reads(&g.state), !look::reads(&g.state)] {
-            if let Err(Halt::Stopped(Stop::Lacks(_) | Stop::NoWay(_))) = found {
+            // That it reads itself.
+            if reads && g.state.ruleset.finds_gear {
+                continue;
+            }
+            if square(&g.state).is_some() {
+                found = Ok(());
+            } else if let Err(Halt::Stopped(Stop::Lacks(_) | Stop::NoWay(_))) = found {
                 found = match reads {
                     true => look::trap(g, TrapKind::VibratingSquare, "the vibrating square")
                         .await
@@ -65,7 +74,9 @@ pub async fn invoke(g: &mut Game) -> Result<(), Halt> {
         found?;
     }
     // Copies that played the ritual whole went a step in four seconds from the far side of the maze.
-    if let Some(to) = square(&g.state).filter(|q| g.state.ruleset.finds_gear && *q != g.state.hero.at) {
+    if let Some(to) = square(&g.state).filter(|q| g.state.ruleset.finds_gear && *q != g.state.hero.at)
+        && (!scribe::lands(g, to).await? || g.state.hero.at != to)
+    {
         Box::pin(trek::over(g, to)).await?;
     }
     if square(&g.state) == Some(g.state.hero.at) {
@@ -74,8 +85,23 @@ pub async fn invoke(g: &mut Game) -> Result<(), Halt> {
             clean(g).await?;
         }
     }
-    scout(g, COPIES, "invocation", |g, t| Box::pin(open(g, t))).await?;
-    Ok(())
+    let went = scout(g, COPIES, "invocation", |g, t| Box::pin(open(g, t))).await;
+    if g.state.ruleset.finds_gear && matches!(went, Ok(_) | Err(Halt::Stopped(_))) {
+        douse(g).await?;
+    }
+    went.map(|_| ())
+}
+
+/// Puts the Candelabrum out where the ritual came to nothing. A Monk fought on beside his till its seven candles had burned away, and stood on the
+/// square with three.
+async fn douse(g: &mut Game) -> Result<(), Halt> {
+    let lit = |i: &Item| i.kind == RELICS[0] && i.lit;
+    let s = &g.state;
+    let free = !s.invoked() && s.view.prompt.is_none() && !s.view.engulfed && s.hero.form.is_none_or(Form::hands);
+    match s.pack.find(lit).filter(|_| free).and_then(|i| i.letter) {
+        Some(l) => g.keys(format!(r"a{l}\e")).await,
+        None => Ok(()),
+    }
 }
 
 fn square(s: &State) -> Option<Square> {
@@ -153,6 +179,9 @@ async fn approach(g: &mut Game, to: Square, idle: u16) -> Result<(), Halt> {
 async fn ready(g: &mut Game) -> Result<(), Halt> {
     // Those that were found may be of two kinds, in two stacks.
     let dark = |s: &State| s.pack.find(|i| i.kind == RELICS[0]).is_some_and(|i| i.spe < 7);
+    if dark(&g.state) && g.state.ruleset.finds_gear {
+        loot::collect(g).await?;
+    }
     for n in 0..4 {
         if dark(&g.state) && (n == 0 || g.state.pack.all().any(Item::candle)) {
             candles(g).await?;
@@ -205,7 +234,7 @@ pub async fn hop(g: &mut Game, to: Square) -> Result<(), Halt> {
 }
 
 /// The keys that move the game's cursor between two squares, eight a capital.
-fn cursor(from: Square, to: Square) -> String {
+pub fn cursor(from: Square, to: Square) -> String {
     let along = |a: u8, b: u8, less: &str, more: &str| {
         let (n, key) = (usize::from(a.abs_diff(b)), if b < a { less } else { more });
         key.to_uppercase().repeat(n / 8) + &key.repeat(n % 8)
@@ -450,5 +479,18 @@ async fn ritual(g: &mut Game) -> Result<(), Halt> {
     } else {
         format!(r"a{candles}\e\e\e")
     };
-    g.keys(format!(r"{light}a{bell}\e\e\er{book}")).await
+    let rings = g.state.hero.turn;
+    g.keys(format!(r"{light}a{bell}\e\e\er{book}")).await?;
+    // Whatever strikes the hero breaks the reading off, and it reads again while the ring still counts. An Archeologist whom a crowd met on the
+    // square read once for each ring, in 64 copies, and none of them did it.
+    const RINGS: i64 = 4;
+    const READS: usize = 5;
+    let reads = |s: &State| s.view.prompt.is_none() && s.view.status.is_some() && !s.invoked();
+    for _ in 0..READS {
+        if !reads(&g.state) || g.state.hero.turn > rings + RINGS {
+            break;
+        }
+        g.keys(format!("r{book}")).await?;
+    }
+    Ok(())
 }

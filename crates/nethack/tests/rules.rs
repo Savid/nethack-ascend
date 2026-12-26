@@ -14,6 +14,7 @@ use nethack::kit::{Goal, Wish};
 use nethack::legs::stock::Buy;
 use nethack::map::Dungeon;
 use nethack::map::route::{Way, route};
+use nethack::no_wishscum::ready::Part;
 use nethack::proto::reply::{Monster, Mood, Thing};
 use nethack::proto::{Request, Row, View};
 use nethack::race::Race;
@@ -124,6 +125,25 @@ fn the_view_s_hero_knows_what_a_thief_had() {
     assert!(s.pack.relics().amulet && s.robbed.is_empty());
     s.take(view(8, r#""less":[2]"#));
     assert!(!s.pack.relics().amulet && s.robbed.len() == 1);
+}
+
+/// A Barbarian had an imitation before the Amulet. When a thief took the Amulet she climbed on with the other.
+#[test]
+fn what_a_thief_leaves_is_no_amulet() {
+    let amulet = |n: u32, letter: char| {
+        let look = Kind::AMULET_OF_YENDOR.0;
+        format!(r#"{{"n":{n},"let":"{letter}","name":"the Amulet of Yendor","cls":"\"","look":{look}}}"#)
+    };
+    let mut s = State::default();
+    s.take(view(4, &format!(r#""whole":1,"inv":[{}]"#, amulet(1, 'I'))));
+    assert!(!s.pack.relics().amulet);
+    let said = r#""said":[[5,"The Amulet is bestowing a wish upon you!"]]"#;
+    s.take(view(5, &format!(r#"{said},"inv":[{}]"#, amulet(2, 'R'))));
+    assert!(s.pack.relics().amulet);
+    s.take(view(6, r#""less":[2]"#));
+    assert!(!s.pack.relics().amulet && s.robbed.len() == 1);
+    s.take(view(7, &format!(r#""inv":[{}]"#, amulet(3, 'R'))));
+    assert!(s.pack.relics().amulet && s.robbed.is_empty());
 }
 
 /// She read a cursed scroll to jump by, and took the next one of its kind for cursed: it is another scroll. And whom a square no
@@ -1120,6 +1140,51 @@ fn a_seat_goes_back_to_where_it_had_its_potions() {
     assert!(race.loses(&run, GameId(1), &after).is_some());
 }
 
+/// Beside a save far down with an empty wand, one at the Valley with the charges for the way comes to the next goal more often.
+#[test]
+fn a_hero_in_gehennom_goes_back_to_what_it_held() {
+    let stood = |level, charges| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: dungeon(level, 0),
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 14, 20000);
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        s.reached
+            .extend([Goal::Xl, Goal::Bell, Goal::Wand, Goal::Castle, Goal::Valley]);
+        s.pack.items.push(Item {
+            spe: charges,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        });
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    for (left, back) in [(0, true), (6, false)] {
+        let (valley, deep) = (stood(1, 6), stood(12, left));
+        let point = |s: &State| Point {
+            game: GameId(1),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new(s.clone()),
+        };
+        let mut lost = game(deep.clone(), 1, 1);
+        lost.ended = Some(Duration::from_secs(20));
+        let run = Archive {
+            now: Duration::ZERO,
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games: BTreeMap::from([(GameId(1), lost)]),
+            points: BTreeMap::from([(PointId(1), point(&valley)), (PointId(2), point(&deep))]),
+        };
+        let to = race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("a save").point;
+        assert_eq!(to == PointId(1), back, "with {left} left");
+    }
+}
+
 /// A Rogue's bag was gone, and he began 20 times from the points he had without it. The whole one from before the Quest was gone by then.
 #[test]
 fn a_hero_without_its_potions_goes_back_to_where_it_was_whole() {
@@ -1483,4 +1548,22 @@ fn a_hero_without_wishes_may_lay_down_its_pick_axe() {
     };
     assert!(!barred(&NO_WISHSCUM));
     assert!(barred(&ANY));
+}
+
+/// The choice of the save reads the table, and a hero that had made a leap of its paper looked poorer to it than one that had not.
+#[test]
+fn a_leap_counts_for_more_than_the_paper_it_took() {
+    let share = |scrolls: &[(Kind, u32, Bless)]| {
+        let mut s = State::default();
+        s.pack.items = scrolls.iter().map(|(k, n, b)| item(*k, *n, *b)).collect();
+        s.ready_for(Part::Gehennom).share
+    };
+    let (jump, daze) = (Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER);
+    let paper = share(&[(Kind::SCR_BLANK_PAPER, 2, Bless::Uncursed)]);
+    let leap = share(&[(jump, 1, Bless::Cursed)]);
+    assert!(leap > paper, "{leap} {paper}");
+    // A plain one is no more than paper without what confuses, and two are enough.
+    assert_eq!(share(&[(jump, 2, Bless::Uncursed)]), paper);
+    assert!(share(&[(jump, 1, Bless::Uncursed), (daze, 1, Bless::Uncursed)]) > paper);
+    assert_eq!(share(&[(jump, 2, Bless::Cursed)]), share(&[(jump, 5, Bless::Cursed)]));
 }

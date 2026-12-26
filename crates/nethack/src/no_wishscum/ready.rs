@@ -50,7 +50,7 @@ fn whole(held: bool) -> i64 {
 
 /// The table. Of 90 whole games those that came to the Castle with 13 scrolls or more had the Candelabrum within 18 minutes in 14 of 17, with 9
 /// to 12 in 10 of 18, and with fewer in 15 of 50: a zap makes scrolls of charging of them. Armor and wands told a little, HP next to nothing.
-const NEEDS: [Need; 15] = [
+const NEEDS: [Need; 16] = [
     need(Part::Castle, "something to dig with", 4, true, |s| whole(s.digs())),
     need(Part::Castle, "an instrument", 5, true, |s| whole(s.plays())),
     need(Part::Castle, "level 10", 3, false, |s| of(i64::from(s.hero.xl), 10)),
@@ -65,6 +65,9 @@ const NEEDS: [Need; 15] = [
         of(i64::from(s.bodies()), 6)
     }),
     need(Part::Gehennom, "scrolls", 4, false, |s| of(i64::from(s.papers()), 6)),
+    // From saves with two scrolls of teleportation or more 12 of 24 heroes came to the next goal in five minutes, with one 6 of 15, and with
+    // none 27 of 189.
+    need(Part::Gehennom, "leaps", 4, false, |s| of(i64::from(s.leaps_held()), 2)),
     need(Part::Gehennom, "something to dig with", 2, false, |s| whole(s.digs())),
     need(Part::Gehennom, "a meal", 1, false, |s| whole(s.provided())),
     need(Part::Planes, "a ring of polymorph control", 4, true, |s| {

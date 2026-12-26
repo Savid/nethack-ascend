@@ -178,6 +178,11 @@ impl Item {
         self.artifact == Some(Artifact::Quest) && KINDS.contains(&self.kind)
     }
 
+    /// Whether it is the Master Key of Thievery, which gives whoever carries it the say where he teleports to.
+    fn steers(&self) -> bool {
+        self.artifact == Some(Artifact::Quest) && self.kind == Kind::SKELETON_KEY
+    }
+
     fn stops_magic(&self) -> bool {
         // The Orb of Detection does, and the Orb of Fate does not.
         let orb = || self.kind == Kind::CRYSTAL_BALL && self.name.contains("Detection");
@@ -458,14 +463,17 @@ impl Pack {
     }
 
     /// Tells the Amulet from its imitations, which look the same: the game says when the hero takes it (`took`), and it is the one
-    /// the hero did not hold before. It goes into no bag, so what lies in one is of plastic.
+    /// the hero did not hold before. It goes into no bag, so what lies in one is of plastic. So is what a thief leaves: a Barbarian took
+    /// that for hers, climbed 22 levels with it, and left the dungeon by its stairs.
     pub fn with_amulet(mut self, took: bool, before: &Pack, robbed: &[Item]) -> Pack {
         let bagged = self.items.iter_mut().flat_map(|i| &mut i.contents);
         bagged
             .filter(|i| i.may_be_amulet())
             .for_each(|i| i.kind = Kind::FAKE_AMULET_OF_YENDOR);
         let real = |i: &Item| i.kind == Kind::AMULET_OF_YENDOR;
-        if took && !self.all().any(real) && !robbed.iter().any(real) {
+        let gone = |i: &&Item| self.all().all(|n| n.id != i.id);
+        let stolen = before.all().filter(gone).chain(robbed).any(real);
+        if took && !stolen && !self.all().any(real) {
             let old = |i: &&mut Item| before.all().any(|b| b.id == i.id);
             let such = self.items.iter_mut().filter(|i| i.may_be_amulet());
             if let Some(i) = such.min_by_key(old) {
@@ -551,6 +559,7 @@ impl Pack {
         self.items.iter().any(|i| i.on() && i.kind.gives(p))
             || p == Prop::DrainResistance && keeps_levels()
             || p == Prop::MagicResistance && self.items.iter().any(Item::stops_magic)
+            || p == Prop::TeleportControl && self.items.iter().any(Item::steers)
     }
 
     pub fn wielded(&self) -> Option<&Item> {

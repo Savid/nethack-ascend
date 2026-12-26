@@ -59,7 +59,9 @@ pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
     // It needs another body where it lands.
     // With the Book a leap takes it past two floors that no pick opens and all the mazes below, which cost more bodies than one.
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges() || s.pack.relics().book;
-    let leaps = far && spare && s.pack.relics().candelabrum && s.leaps(depth);
+    // Before that it keeps the last one: with one in hand heroes with the Book did the ritual in half a minute.
+    let keeps = s.keeps_leap();
+    let leaps = far && spare && !keeps && s.pack.relics().candelabrum && s.leaps(depth);
     tracing::info!(depth, spare, leaps, blanks = s.blanks(), text = %s.progress().summary, "to another level");
     if leaps && !g.copy && jump::leap(g, depth).await? {
         return Err(Stop::Alone.into());
@@ -323,12 +325,36 @@ async fn round(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
             Box::pin(cross(g, Aim::At(up))).await?;
             g.keys("<").await?;
         }
-        // Lava beside every square bars a dig, and no wing.
+        // Lava beside every square bars a dig of its own, and no wing.
         None => match dig(g).await {
-            Err(Halt::Stopped(Stop::NoWay(_))) => return Ok(false),
+            Err(Halt::Stopped(Stop::NoWay(_))) => return sear(g).await,
             dug => dug?,
         },
     }
+    Ok(g.state.hero.place != place)
+}
+
+/// Digs down with lava about it, as a copy did whose hole stayed open: with lava on `n` sides that is 1 in `n` + 1 (`dig.c` `fillholetyp`), and
+/// the others burn. That way round was given up unasked. Says whether it left the level.
+async fn sear(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 48;
+    let place = g.state.hero.place;
+    let set = g.copies(COPIES, "a hole among lava", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            dig(c).await
+        })
+    });
+    let left = |t: &Tried<()>| match t.out {
+        Ok(()) if !t.died() && t.state.hero.place != place => Verdict::Worth(i64::from(t.state.hero.hp)),
+        _ => Verdict::Never,
+    };
+    let best = set.best(left).await;
+    g.hear();
+    tracing::info!(copy = ?best.as_ref().map(|t| t.index), at = ?g.state.hero.at, text = %g.state.progress().summary, "a hole among lava");
+    let Some(best) = best else { return Ok(false) };
+    g.replay(best.log).await?;
     Ok(g.state.hero.place != place)
 }
 
@@ -461,6 +487,12 @@ async fn bore(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
         return Ok(false);
     }
     let (place, turn, had) = (s.hero.place, s.hero.turn, s.mapped());
+    // What came to nothing a moment ago does again: a Monk asked 1,308 times on the same two squares, a third of his game.
+    const AGAIN: i64 = 20;
+    let vain = |(p, at, t, _): (Place, Square, i64, u8)| p == place && at == s.hero.at && turn < t + AGAIN;
+    if s.found.bored.is_some_and(vain) {
+        return Ok(false);
+    }
     let open = move |s: &State| ways(s, aim).iter().any(|w| near(s, *w));
     let goals = parts(s, aim);
     let whole = 100 * i64::from(s.hero.hp) / i64::from(s.hero.hp_max.max(1)) - 10;
@@ -536,7 +568,17 @@ async fn bore(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     g.hear();
     let nearer = best.as_ref().and_then(|t| t.out.as_ref().ok().copied());
     tracing::info!(copy = ?best.as_ref().map(|t| t.index), ?nearer, at = ?g.state.hero.at, text = %g.state.progress().summary, "a way dug");
-    let Some(best) = best else { return Ok(false) };
+    let Some(best) = best else {
+        let before = g
+            .state
+            .found
+            .bored
+            .filter(|(p, _, t, _)| *p == place && turn < t + 10 * AGAIN);
+        let n = before.map_or(0, |(_, _, _, n)| n) + 1;
+        g.state.found.bored = Some((place, g.state.hero.at, turn, n));
+        return Ok(false);
+    };
+    g.state.found.bored = None;
     g.replay(best.log).await?;
     Ok(g.state.hero.turn > turn)
 }
@@ -729,13 +771,14 @@ async fn split(g: &mut Game) -> Result<(), Halt> {
     if g.state.hero.at != at {
         return Ok(());
     }
+    // The force of a wand opens the hidden doors of the Sanctum, and goes last.
     let force = |i: &Item| i.kind == Kind::WAN_STRIKING && i.spe != 0;
-    if let Some(l) = g.state.pack.find(force).and_then(|i| i.letter) {
-        g.keys(format!("z{l}{}", dir.key())).await
-    } else if let Some(l) = g.state.bolt() {
+    if let Some(l) = g.state.bolt() {
         shots::cast(g, l, dir.key()).await.map(|_| ())
     } else if let Some(l) = g.state.pick() {
         g.keys(format!(r"a{l}{}\e", dir.key())).await
+    } else if let Some(l) = g.state.pack.find(force).and_then(|i| i.letter) {
+        g.keys(format!("z{l}{}", dir.key())).await
     } else {
         Ok(())
     }

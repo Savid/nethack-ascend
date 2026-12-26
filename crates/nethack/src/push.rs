@@ -32,12 +32,42 @@ const RUN: usize = 12;
 const ROUND: usize = 4;
 const WIZARD: Species = Species::WIZARD_OF_YENDOR;
 
+/// Has a hidden door of the Sanctum show: a wand of striking breaks it down from any distance (`lock.c` `doorlock`), and a
+/// ring of the Bell finds all that are in reach, as a wand of secret door detection does. A search takes seven turns on
+/// the average, and most visits ended by the first three of those doors, among whoever had come along. Says whether it
+/// tried.
+pub async fn opens(g: &mut Game, dir: Option<Dir>) -> Result<bool, Halt> {
+    let s = &g.state;
+    let below = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place);
+    let able = s.ruleset.finds_gear && below && s.hero.form.is_none_or(Form::hands) && !s.view.engulfed;
+    let left = |i: &&Item| i.spe != 0 && !s.found.dull.contains(&i.id);
+    let find = |k: Kind| s.pack.items.iter().filter(left).find(|i| i.kind == k);
+    let wand = find(Kind::WAN_OPENING).or_else(|| find(Kind::WAN_STRIKING));
+    let bell = find(Kind::BELL_OF_OPENING).filter(|i| !i.cursed());
+    let shows = find(Kind::WAN_SECRET_DOOR_DETECTION);
+    let (tool, keys) = match (dir, wand, shows, bell) {
+        (Some(dir), Some(w), _, _) => (w, w.letter.map(|l| format!("z{l}{}", dir.key()))),
+        (_, _, Some(w), _) => (w, w.letter.map(|l| format!("z{l}"))),
+        (_, _, _, Some(b)) => (b, b.letter.map(|l| format!("a{l}"))),
+        _ => return Ok(false),
+    };
+    let id = tool.id;
+    let Some(keys) = keys.filter(|_| able) else {
+        return Ok(false);
+    };
+    g.keys(keys).await?;
+    if g.state.view.messages.iter().any(|m| m.contains("othing happens")) {
+        g.state.found.dull.insert(id);
+    }
+    Ok(true)
+}
+
 /// Questions no step answers: a `y` that steps north-west would be a yes.
 fn walk_keys(keys: String) -> Request {
     Request::Send {
         keys,
         repeat: None,
-        guard: vec!["Really".to_owned(), "into that".to_owned(), "wish for".to_owned()],
+        guard: vec!["Really".to_owned(), "into that".to_owned(), "do you wish".to_owned()],
         at: Vec::new(),
     }
 }
@@ -256,6 +286,9 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
         return g.play(walk_keys(format!(r"\x04{}", dir.key()))).await;
     }
     if hidden {
+        if opens(g, Some(dir)).await? {
+            return Ok(());
+        }
         return g.play(Request::search(5)).await;
     }
     // Straight on only: a blow in place of a step then leaves the hero short of the way, not off it.
@@ -796,9 +829,11 @@ pub async fn lift(g: &mut Game) -> Result<(), Halt> {
     if !["air", "water"].iter().any(|p| g.state.at_special(p)) {
         land(g).await?;
     }
+    // Where nothing else lies it is taken without a menu, and what is typed after that is the answer to its wish: a quote brought one Amulet
+    // in four some amulet or other.
     let mut take = walk_keys(r#","\r"#.to_owned());
     if let Request::Send { guard, .. } = &mut take {
-        guard.retain(|t| t == "wish for");
+        guard.retain(|t| t == "do you wish");
     }
     let had = g.state.hero.did(Deed::Amulet);
     g.play(take).await?;

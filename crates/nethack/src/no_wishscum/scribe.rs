@@ -14,10 +14,11 @@ use crate::geom::{Branch, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::legs::{RELICS, invoke};
+use crate::look;
 use crate::machine::Step;
-use crate::map::Terrain;
-use crate::map::route::Reach;
-use crate::moves::walk;
+use crate::map::route::{Reach, Way};
+use crate::map::{Terrain, TrapKind};
+use crate::moves::{put_on, walk};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
 use crate::state::{Bless, Form, Item, State, Worn};
@@ -212,20 +213,57 @@ impl State {
         if self.jinxed() {
             return None;
         }
-        let old = self.pack.items.iter().filter(|i| i.sound());
-        let (stacks, n) = old.fold((0, 0), |(all, n), i| (all + 1, n + i.count));
+        let n = self.pile();
         let bound = self.pack.relics().book && !self.invoked() && self.found.brewed < VAIN && n > 0;
         let lacks = |k: &Kind| !self.pack.holds(*k) && !self.writes(*k);
         let mut pair = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER]
             .into_iter()
             .filter(lacks);
-        let far = leap && bodies >= LEAP && !self.bears_up() && pair.clone().count() <= stacks;
+        // One sheet is enough for each: of 512 copies some fifteen make either.
+        let able = bodies >= LEAP || bodies > 0 && self.fills() > 0;
+        let far = leap && able && !self.bears_up() && pair.clone().count() <= n as usize;
         let hexed = !leap && bodies > 1 && self.hexed() && !self.frees() && !self.writes(Kind::SCR_REMOVE_CURSE);
         let kind = pair
             .next()
             .filter(|_| far)
             .or(hexed.then_some(Kind::SCR_REMOVE_CURSE))?;
-        bound.then_some((kind, n))
+        bound.then_some((kind, if far { 1 } else { n }))
+    }
+
+    /// What it makes for the way from the Book while it is rich, once it has the Candelabrum: a leap to the vibrating square's level, and of its old
+    /// paper what takes it to the square: one scroll of confuse monster and one of gold detection, which show it where that is, and one of
+    /// teleportation that is not cursed. Those made in the Valley, for a leap down Gehennom, cost six charges and brought nobody further.
+    fn provides(&self) -> Option<(Is, Kind)> {
+        const RICH: u32 = 3;
+        let relics = self.pack.relics();
+        let due = relics.candelabrum && !relics.book && !self.invoked();
+        let able = self.pack.charges(Kind::WAN_POLYMORPH) >= RICH || self.shifter().is_some() && self.fills() > 1;
+        if !due || !able || self.found.brewed >= VAIN {
+            return None;
+        }
+        let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
+        let plain = self.pack.count(Kind::SCR_TELEPORTATION) - cursed;
+        // The Orb of Fate leaps for no scroll, tired or not.
+        let need = if self.pack.items.iter().any(Item::leaps) {
+            0
+        } else {
+            1u32.saturating_sub(cursed)
+        };
+        let leaps = self.leaps_held() > 0;
+        // One that charges is paper to a zap as well, for the leap alone.
+        let paper: Is = match () {
+            () if self.pile() > 0 => Item::sound,
+            () if self.fills() >= RICH && !leaps => Item::charges,
+            () => return None,
+        };
+        let kind = match () {
+            () if !leaps && plain < need => Kind::SCR_TELEPORTATION,
+            () if !leaps || self.pack.count(DAZE) <= need => DAZE,
+            () if plain <= need => Kind::SCR_TELEPORTATION,
+            () if !self.pack.holds(TRAPS) => TRAPS,
+            () => return None,
+        };
+        Some((paper, kind))
     }
 
     /// Whether it has less to write on than two leaps past the mazes take.
@@ -269,6 +307,20 @@ pub async fn wash(g: &mut Game) -> Result<bool, Halt> {
     }
     tracing::info!(blanks, now = g.state.blanks(), said = ?g.state.view.messages, "washed a scroll");
     Ok(washed)
+}
+
+/// Reads the scroll that frees its relics on the vibrating square's level whoever stands about it: somebody always does there, and it takes a
+/// turn or two. An Archeologist with the scroll in hand fought beside the square for two minutes. Says whether it did.
+pub async fn unhex(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let last = s.in_gehennom() && s.dungeon.vibrating() == Some(s.hero.place) && !s.invoked();
+    let shown = s.view.prompt.is_none() && !s.view.engulfed && s.view.status.is_some();
+    let reads =
+        !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0)) && s.hero.form.is_none_or(Form::hands);
+    if g.copy || !last || !shown || !reads || !s.jinxed() || !s.frees() || s.hero.below(35) {
+        return Ok(false);
+    }
+    invoke::lift(g).await
 }
 
 /// Makes what it goes up with, a thing at a time. Says whether it did something.
@@ -325,6 +377,9 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     }
     if let Some((kind, n)) = g.state.barters(leap) {
         return change(g, Item::sound, n, kind).await;
+    }
+    if let Some((is, kind)) = g.state.provides() {
+        return change(g, is, 1, kind).await;
     }
     if g.state.spares_ink() && ink::purge(g).await? {
         return Ok(true);
@@ -441,7 +496,8 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let spoiled = s.pack.sum(Item::spoiled);
     let flies = s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 0;
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 && s.found.flown < VAIN;
-    if spoiled < LEAST || flies || !spare {
+    // With the Book one of them is a leap to the vibrating square's level.
+    if spoiled < (if s.pack.relics().book { 1 } else { LEAST }) || flies || !spare {
         return Ok(false);
     }
     change(g, Item::spoiled, spoiled, Kind::SCR_TELEPORTATION).await
@@ -476,11 +532,15 @@ pub async fn trace(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     let held = |s: &State, l: char| s.pack.letter(l).is_some();
+    let laid: String = stacks.iter().collect();
     for n in 0..SETS {
         let stacks = stacks.clone();
         let mut died = 0;
+        let mut ends: BTreeMap<String, u32> = BTreeMap::new();
         let judge = |t: &Tried<bool>| {
             died += usize::from(t.died());
+            let end = format!("{:?} {}", t.out, t.state.view.messages.last().map_or("", |m| m));
+            *ends.entry(end.chars().take(110).collect()).or_default() += 1;
             if matches!(t.out, Ok(true)) {
                 Verdict::Take
             } else {
@@ -527,7 +587,7 @@ pub async fn trace(g: &mut Game) -> Result<bool, Halt> {
         let best = set.best(judge).await;
         g.hear();
         let stairs = g.state.level().map(|l| l.stairs.len());
-        tracing::info!(n, copy = ?best.as_ref().map(|t| t.index), died, ?stairs, text = %g.state.progress().summary, "a map of its own");
+        tracing::info!(n, copy = ?best.as_ref().map(|t| t.index), died, ?stairs, ?ends, zaps, inks, laid, text = %g.state.progress().summary, "a map of its own");
         if best.is_some() {
             return Ok(true);
         }
@@ -537,6 +597,150 @@ pub async fn trace(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     Ok(false)
+}
+
+/// Goes to a square of its level by a scroll of teleportation, which it makes of its paper where it has none that is not cursed: seventy steps
+/// through the crowd on the vibrating square's level took heroes who knew where that was their lives. With a ring of teleport control it says
+/// where to, and without one some of the copies come out near. Says whether it is nearer.
+pub async fn lands(g: &mut Game, to: Square) -> Result<bool, Halt> {
+    const NEAR: u32 = 8;
+    const TRIES: usize = 3;
+    // An unknown way counts as a long one.
+    const FAR: u32 = 200;
+    let steps = move |s: &State| {
+        let way = Way {
+            secrets: true,
+            ..s.way(&[])
+        };
+        let cost = |l: &crate::map::Level| Reach::new(l, s.hero.at, &way).cost(to);
+        s.level().and_then(cost).unwrap_or(FAR)
+    };
+    let able = |s: &State| {
+        let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+        let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+        shown && sees && s.hero.form.is_none_or(Form::hands) && !s.barred.contains(&s.hero.place)
+    };
+    let plain = |s: &State| {
+        s.pack
+            .find(|i| i.kind == Kind::SCR_TELEPORTATION && !i.cursed())
+            .and_then(|i| i.letter)
+    };
+    let (place, far) = (g.state.hero.place, steps(&g.state));
+    if g.copy || far <= NEAR {
+        return Ok(false);
+    }
+    for _ in 0..TRIES {
+        let s = &g.state;
+        if plain(s).is_some() || !able(s) || s.hero.place != place {
+            break;
+        }
+        // One that charges is paper to a zap as well. The last charges are for the way on.
+        let paper: Is = if s.pile() > 0 { Item::sound } else { Item::charges };
+        let left = s.pack.charges(Kind::WAN_POLYMORPH) + 4 * s.fills();
+        let fewest = if s.pile() > 0 { 3 } else { 7 };
+        if left < fewest || s.shifter().is_none() || !s.pack.items.iter().any(paper) {
+            break;
+        }
+        change(g, paper, 1, Kind::SCR_TELEPORTATION).await?;
+    }
+    let Some(l) = plain(&g.state).filter(|_| able(&g.state) && g.state.hero.place == place) else {
+        return Ok(false);
+    };
+    let ring = Kind::RIN_TELEPORT_CONTROL;
+    if g.state.pack.ring(ring) && !g.state.pack.wearing(ring) {
+        match put_on(g, ring).await {
+            Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
+            on => on?,
+        }
+    }
+    let set = g.copies(COPIES, "a hop by scroll", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            let from = c.state.hero.at;
+            c.keys(format!("r{l}")).await?;
+            // It asks where to with the map on the screen, and shows no status meanwhile.
+            if c.state.view.prompt.is_some() || c.state.view.status.is_none() {
+                c.keys(format!("{}.", invoke::cursor(from, to))).await?;
+            }
+            Ok(())
+        })
+    });
+    let judge = |t: &Tried<()>| {
+        let s = &t.state;
+        if t.out.is_err() || t.died() || s.hero.place != place {
+            return Verdict::Never;
+        }
+        match steps(s) {
+            n if n >= far => Verdict::Never,
+            0 => Verdict::Take,
+            n => Verdict::Worth(-i64::from(n)),
+        }
+    };
+    let best = set.best(judge).await;
+    let went = best.is_some();
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+    }
+    tracing::info!(went, far, left = steps(&g.state), ring = g.state.pack.wearing(ring), hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a hop by scroll");
+    Ok(went)
+}
+
+/// What shows the vibrating square, and what confuses a monster's body for that.
+const TRAPS: Kind = Kind::SCR_GOLD_DETECTION;
+const DAZE: Kind = Kind::SCR_CONFUSE_MONSTER;
+
+impl State {
+    /// Whether it knows where the vibrating square of its level is.
+    fn feels(&self) -> bool {
+        let square = |l: &crate::map::Level| l.trap_of(TrapKind::VibratingSquare).is_some();
+        self.level().is_some_and(square)
+    }
+}
+
+/// Finds the vibrating square of the level it stands on: a scroll of gold detection shows whoever reads it confused every trap (`detect.c`), and one
+/// of confuse monster confuses a monster's body. It makes them of its own paper, for a charge and a sheet each, where it has not made them while it
+/// was rich. Copies that walked the maze for the square died among the crowd there after thirty turns. Says whether it saw it.
+pub async fn reads_traps(g: &mut Game) -> Result<bool, Halt> {
+    const TRIES: usize = 8;
+    for _ in 0..TRIES {
+        let s = &g.state;
+        let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+        let able = shown && !s.hero.is(Conditions::BLIND) && s.hero.form.is_none_or(Form::hands);
+        if !able || s.feels() || s.dungeon.vibrating() != Some(s.hero.place) {
+            break;
+        }
+        let holds = |kind| s.pack.find(|i| i.kind == kind && !i.cursed()).is_some();
+        let dazed = s.hero.is(Conditions::CONFUSED);
+        let lacks = match () {
+            () if !holds(TRAPS) => Some(TRAPS),
+            () if !dazed && !holds(DAZE) && s.dazes() == 0 => Some(DAZE),
+            () => None,
+        };
+        match lacks {
+            Some(kind) => {
+                // One that charges is paper to a zap as well. The last charge is for the way on.
+                let paper: Is = if s.pile() > 0 { Item::sound } else { Item::charges };
+                let left = s.pack.charges(Kind::WAN_POLYMORPH) + 4 * s.fills();
+                let fewest = if s.pile() > 0 { 2 } else { 6 };
+                if left < fewest || s.shifter().is_none() || !s.pack.items.iter().any(paper) {
+                    break;
+                }
+                change(g, paper, 1, kind).await?;
+            }
+            None if !dazed && s.hero.form.is_none() => {
+                if !shape::turn(g, Form::Lich).await? {
+                    break;
+                }
+            }
+            None => {
+                look::find_traps(g).await?;
+                tracing::info!(saw = g.state.feels(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "read for the square itself");
+                break;
+            }
+        }
+    }
+    Ok(g.state.feels())
 }
 
 /// Reads these till one is a map. Says whether one showed the whole level.
@@ -597,6 +801,8 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     let mut stacks: Vec<&Item> = g.state.pack.items.iter().filter(|i| is(i)).collect();
     stacks.sort_by_key(|i| i.blank());
     let laid = n;
+    // What a zap makes of cursed paper is cursed, and of other paper it is not.
+    let hexes = stacks.iter().all(|i| i.cursed());
     let (mut lays, mut sheets) = (Vec::new(), Vec::new());
     for i in stacks {
         let few = i.count.min(n);
@@ -685,7 +891,7 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     if same {
         learn(g, &made.letters, |i| {
             i.kind = to;
-            if to == Kind::SCR_TELEPORTATION {
+            if to == Kind::SCR_TELEPORTATION && hexes {
                 i.bless = Bless::Cursed;
             }
         });
@@ -847,6 +1053,8 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
         | Kind::WAN_COLD
         | Kind::WAN_FIRE => true,
         Kind::WAN_DIGGING | Kind::WAN_TELEPORTATION | Kind::WAN_LIGHTNING => i.spe != 0,
+        // They open the Sanctum's hidden doors.
+        Kind::WAN_STRIKING | Kind::WAN_OPENING | Kind::WAN_SECRET_DOOR_DETECTION => i.spe != 0,
         Kind::MAGIC_MARKER | Kind::UNICORN_HORN | Kind::CANDELABRUM_OF_INVOCATION | Kind::BELL_OF_OPENING => true,
         k if k.digs() => holes < 2 && !s.invoked(),
         Kind::SCR_TAMING | Kind::SCR_CONFUSE_MONSTER | Kind::SCR_CHARGING | Kind::SCR_GENOCIDE => true,
@@ -1493,7 +1701,7 @@ async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
     let said = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
     let is = match kind {
         Kind::SCR_TELEPORTATION => {
-            let place = c.state.hero.place;
+            let (place, at) = (c.state.hero.place, c.state.hero.at);
             match c.keys(format!("r{l}")).await {
                 // To a level where it has not been.
                 Err(Halt::Refused(Refusal::Fishes)) => return Ok(true),
@@ -1505,7 +1713,8 @@ async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
                 .prompt
                 .as_deref()
                 .is_some_and(|p| p.contains("To what level"));
-            asked || c.state.hero.place != place || said(c, "very disoriented")
+            let hopped = c.state.hero.at.dist(at) > 2;
+            asked || c.state.hero.place != place || hopped || said(c, "very disoriented")
         }
         Kind::SCR_MAGIC_MAPPING => {
             c.keys(format!("r{l}")).await?;
@@ -1522,6 +1731,11 @@ async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
             c.keys(format!("r{l}")).await?;
             let helps = said(c, "someone is helping you") || said(c, "Universal Oneness");
             helps && !said(c, "scroll disintegrates")
+        }
+        TRAPS => {
+            c.keys(format!("r{l}")).await?;
+            let signs = ["very greedy", "materially poor", "gold between your", "entrapped"];
+            signs.iter().any(|w| said(c, w))
         }
         Kind::SCR_CONFUSE_MONSTER => {
             c.keys(format!("r{l}")).await?;

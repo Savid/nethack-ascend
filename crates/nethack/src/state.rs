@@ -26,7 +26,7 @@ use crate::geom::{Branch, Dir, Place, Spot, Square};
 use crate::guard::kept;
 use crate::guard::keys::{self, Aim, Command, Verb};
 use crate::kit::Goal;
-use crate::legs::{Holder, Hunt, Legs};
+use crate::legs::{Holder, Hunt, Legs, climb};
 use crate::map::{Dungeon, Level, Terrain, TrapKind};
 use crate::no_wishscum::Notes;
 use crate::proto::seen::{Monster, Thing};
@@ -388,8 +388,11 @@ impl State {
             self.used.push(Used { id: i.id, how });
         }
         for u in &self.used {
-            // A wand is not empty until the game says so.
+            // A wand is not empty until the game says so, or its last charge was counted (`shape.rs` `sound`): a Caveman went up through rock with
+            // one that was gone, and 320 copies of his zapped it for a map of each level.
+            let refills = self.found.refills.get(&u.id).copied().unwrap_or(0);
             let least = match u.how {
+                Use::Zap if self.found.counted.contains(&(u.id, refills, true)) => 0,
                 Use::Zap => 1,
                 Use::Apply => 0,
                 Use::Lift { .. } | Use::Cure | Use::Drop => continue,
@@ -766,6 +769,12 @@ impl State {
         let his = self.taken.extract_if(.., |(thief, _)| *thief == species);
         self.dropped.extend(his.map(|(_, lost)| (at, lost)));
         self.kills.push(Kill { species, turn, at });
+        // A lord of demons kept everybody from teleporting where he was (`teleport.c` `noteleport_level`), and one who fell beside the hero had come
+        // with it from the level above or below.
+        if climb::LORDS.contains(&species) {
+            let near = |p: &Place| p.branch == place.branch && p.level.abs_diff(place.level) < 2;
+            self.barred.retain(|p| !near(p));
+        }
     }
 
     /// The weapon it wielded. Only the words tell that it fell or was taken, and the pack still has it till the next look.

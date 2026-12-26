@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::conduct::Conduct;
-use crate::data::{Class, Kind};
-use crate::geom::{Branch, Square};
+use crate::data::{Class, Kind, Species};
+use crate::geom::{Branch, Place, Square};
 use crate::guard::prayer_heard;
 use crate::kit::{Goal, Phase};
 use crate::legs::book::DRUMMER;
@@ -312,15 +312,29 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // To fill its wand took one 25 seconds at the start of each life, till a save had it full.
     let charges = |s: &State| s.pack.charges(Kind::WAN_POLYMORPH);
     let filled = seeks && before.fills() > after.fills() && charges(after) > charges(before);
-    let due =
-        goal.is_some() || granted || plane || !stood && !beset && (arrived && since >= hurried || again || filled);
+    // With him dead the rest of the way is another one: most heroes that slew him died of who had come down with them, or on the way through his
+    // town, and had to slay him again.
+    let slew = |s: &State| s.kills.iter().any(|k| k.species == Species::ORCUS);
+    let freed = seeks && after.pack.relics().amulet && slew(after) && !slew(before);
+    // Whoever lifts the Amulet has it before a turn passes, as it asks what is wished for, and some were dead by the end of the next call. At the
+    // next look it is no goal newly reached, and nobody that was hurt by then was kept: of 114 heroes that lifted it 14 never had a save with it.
+    let holds = seeks && after.pack.relics().amulet;
+    let lifted = holds && goal.is_some() && after.view.prompt.is_none() && before.hero.turn > 0;
+    let owed = holds && after.course.offered.is_zero();
+    let due = goal.is_some()
+        || owed
+        || granted
+        || plane
+        || freed
+        || !stood && !beset && (arrived && since >= hurried || again || filled);
     // A foe near makes a point no worse: it did as well as others in 14 races. A relic is kept in any
     // state but one past saving.
     // Hurt as it comes off the high priest's altar or up a level, it is still so much further than it was: of ten heroes that took the Amulet
     // five were dead before one of those moments was fit, and began again before the Sanctum.
     let climbs = after.ruleset.finds_gear && after.pack.relics().amulet && !after.in_branch(Branch::Planes);
-    let gained = climbs && (goal.is_some() || arrived && after.depth() < before.depth() && !after.pressed(1));
-    if !(due && passed)
+    let gained =
+        climbs && (goal.is_some() || owed || freed || arrived && after.depth() < before.depth() && !after.pressed(1));
+    if !(due && (passed || lifted))
         || !(after.fit() || relic && after.dying().is_none() || (granted || gained) && after.past_saving().is_none())
     {
         if goal.is_some() || plane {
@@ -334,7 +348,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         after.found.means = Some(after.means());
     }
     Some(Offer {
-        fork: goal.is_some() || arrived && after.pack.relics().amulet,
+        fork: goal.is_some() || owed || freed || arrived && after.pack.relics().amulet,
         ..moment(after, if goal.is_some() { "leg" } else { "cell" })
     })
 }
@@ -601,6 +615,13 @@ impl State {
         let bitten = h.lycanthrope && !self.pack.relics().amulet;
         if self.ruleset.finds_gear && bitten && self.found.begged > 0 && h.turn < self.found.begged + 50 {
             return Some("bitten by a were, and no god cures it".to_owned());
+        }
+        // On an islet in lava whose floor and walls are too hard to dig a Monk lived on for 40 minutes, a lich that nothing came to, and each save
+        // that he left there was the next one to begin from.
+        const SHUT_IN: u8 = 3;
+        let stays = |(p, _, _, n): (Place, Square, i64, u8)| p == h.place && n >= SHUT_IN;
+        if self.found.bored.is_some_and(stays) && self.shifter().is_none() && !self.charges() {
+            return Some("shut in for good".to_owned());
         }
         // A werewolf at the foot of the stairs called wolves for as long as a Caveman came back down to them.
         if self.ruleset.finds_gear && self.found.flights >= DRIVEN_OFF && self.reached.is_empty() {

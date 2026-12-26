@@ -111,12 +111,21 @@ pub struct Notes {
     /// The levels it left by a hole to come up elsewhere on them.
     #[serde(default)]
     pub rounds: Vec<Place>,
+    /// Where and when no copy dug a way out of the part of the level it is shut in, and how often in a row.
+    #[serde(default)]
+    pub bored: Option<(Place, Square, i64, u8)>,
     /// The chests of Vlad's floor it has been to.
     #[serde(default)]
     pub niches: Vec<Square>,
     /// What its pack weighed when it was too much for a tengu, whatever it left behind.
     #[serde(default)]
     pub heavy: Option<u32>,
+    /// The squares that copies stood on as they looked for the vibrating one, and the level.
+    #[serde(skip)]
+    pub trodden: Option<(Place, BTreeSet<u16>)>,
+    /// When no copy last leapt.
+    #[serde(skip)]
+    pub unleapt: Option<i64>,
     /// When no copy last came down from Juiblex's level.
     #[serde(skip)]
     pub mired: Option<i64>,
@@ -132,6 +141,15 @@ pub struct Notes {
     /// The turn that throne granted its wish: each save tells whether a win had it.
     #[serde(default)]
     pub throned: Option<i64>,
+    /// The turn before which the relic it invoked is tired.
+    #[serde(default)]
+    pub tired: i64,
+    /// Whether its relic sets all about it at each other.
+    #[serde(default)]
+    pub riots: bool,
+    /// How often its copies went for the relic of its own Quest.
+    #[serde(default)]
+    pub touched: u8,
     /// How often it charged each wand.
     #[serde(default)]
     pub refills: BTreeMap<u32, u8>,
@@ -268,6 +286,9 @@ pub struct Notes {
     /// When it last tried to clear a way that something harmless bars.
     #[serde(skip)]
     pub cleared: i64,
+    /// When its copies last tried to take what a peaceful dwarf digs with.
+    #[serde(skip)]
+    pub robbed: i64,
     /// The turn it last left a fight by the stairs with nobody killed.
     #[serde(default)]
     pub fled: i64,
@@ -444,7 +465,12 @@ pub fn has_wand(s: &State) -> bool {
 
 pub fn rank(s: &State) -> Vec<i64> {
     if s.pack.relics().amulet {
-        return vec![s.reached.len() as i64, 10 * i64::from(60 - s.depth())];
+        // Past a dead Orcus and with a potion that lifts it over him a hero is further on than one some levels higher: they slew him five times
+        // in a game, and each life began from before that.
+        let slew = s.kills.iter().any(|k| k.species == Species::ORCUS);
+        let lifts = i64::from(s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed).min(4));
+        let up = 10 * i64::from(60 - s.depth()) + 30 * i64::from(slew) + 10 * lifts;
+        return vec![s.reached.len() as i64, up];
     }
     let armor = i64::from((10 - s.hero.ac).clamp(0, 20));
     vec![s.reached.len() as i64, s.grown() / 20 + s.on_way() + armor]
@@ -476,7 +502,6 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked()
             && s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place)
             && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0
-            && !s.worn_wand()
             && (s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charges()) =>
         {
             RISES
