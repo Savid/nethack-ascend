@@ -235,7 +235,8 @@ fn command(s: &State, at: Square, c: &Command) -> Option<Refusal> {
         Command::Offer { item } => offers(s, item.and_then(|l| s.pack.letter(l))),
         Command::Engrave(text) if text.contains("Elbereth") && s.in_gehennom() => Some(Refusal::ElberethInGehennom),
         Command::Pray if !prayer_heard(s) => Some(Refusal::PrayerUnheard),
-        Command::Sit if s.in_branch(Branch::Vlad) => Some(Refusal::SitsAtVlads),
+        // Once he is gone it grants a wish for certain, sooner or later.
+        Command::Sit if s.in_branch(Branch::Vlad) && !(s.ruleset.finds_gear && s.pack.relics().candelabrum) => Some(Refusal::SitsAtVlads),
         Command::Answer(text) => answers(s, text),
         _ => None,
     }

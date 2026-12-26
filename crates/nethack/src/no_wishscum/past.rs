@@ -96,7 +96,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         g.play(Request::search(1)).await?;
         return Ok(true);
     }
-    if tower::snuff(g).await? || tower::withdraw(g).await? {
+    if tower::snuff(g).await? || tower::enthrone(g).await? || tower::withdraw(g).await? {
         return Ok(true);
     }
     let place = g.state.hero.place;

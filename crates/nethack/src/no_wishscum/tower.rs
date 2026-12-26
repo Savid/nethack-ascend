@@ -9,10 +9,11 @@ use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::geom::{Branch, Place, Square};
 use crate::legs::vlad;
+use crate::legs::stock;
 use crate::look;
 use crate::map::Terrain;
 use crate::map::route::Way;
-use crate::moves::{beside, mend, take_stairs};
+use crate::moves::{beside, mend, steady, take_stairs};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::{advance, care, strike};
@@ -82,6 +83,60 @@ pub async fn withdraw(g: &mut Game) -> Result<bool, Halt> {
         went => went?,
     }
     Ok(!g.state.on_level(Place::new(Branch::Vlad, 1)))
+}
+
+/// Sits on Vlad's throne till it grants its wish. Unlike any other it does not vanish before, and does so 4 times in 39 sits (`sit.c`
+/// `special_throne_effect`). The game itself sits, and no copy. Says whether it did something.
+pub async fn enthrone(g: &mut Game) -> Result<bool, Halt> {
+    /// Nine heroes in ten have it by then.
+    const MOST: u8 = 30;
+    let s = &g.state;
+    // He sits on it, and what he had lies on it once he is gone: it is known by the map of his tower.
+    let throne = s.level().and_then(|l| l.places("throne").first().copied());
+    let up = s.on_level(Place::new(Branch::Vlad, 1)) && s.view.prompt.is_none() && !s.view.engulfed;
+    // Its acid takes up to 80 HP, and those of a borrowed body first.
+    let fit = s.hero.polymorphed || s.hero.hp > 40;
+    let due = up && fit && !g.copy && s.pack.relics().candelabrum && !s.pack.relics().book && s.found.sits < MOST;
+    let Some(at) = throne.filter(|_| due) else {
+        return Ok(false);
+    };
+    if s.pressed(1) {
+        let turn = s.hero.turn;
+        return match brawl::out(g).await {
+            Err(Halt::Stopped(_)) => Ok(g.state.hero.turn > turn),
+            fought => fought.map(|()| g.state.hero.turn > turn),
+        };
+    }
+    if s.hero.at != at {
+        let turn = s.hero.turn;
+        return match trek::over(g, at).await {
+            Err(Halt::Stopped(why)) => {
+                tracing::info!(%why, text = %g.state.progress().summary, "no way to Vlad's throne");
+                g.state.found.sits += 5;
+                Ok(g.state.hero.turn > turn)
+            }
+            went => went.map(|()| g.state.hero.turn > turn),
+        };
+    }
+    g.keys(":").await?;
+    if !g.state.lying().is_empty() {
+        g.state.found.sits += 3;
+        stock::clear(g).await?;
+        return Ok(true);
+    }
+    let wishes = g.state.hero.wishes;
+    g.state.found.sits += 1;
+    g.keys(r"#sit\r").await?;
+    tracing::info!(sits = g.state.found.sits, said = ?g.state.view.messages, asked = ?g.state.view.prompt, text = %g.state.progress().summary, "on Vlad's throne");
+    if g.state.view.prompt.is_some() {
+        steady(g).await?;
+    }
+    // What it was granted is a moment to come back to.
+    if g.state.hero.wishes > wishes {
+        g.state.found.sits = MOST;
+        return Err(Stop::Alone.into());
+    }
+    Ok(true)
 }
 
 /// Goes from one chest to the next till it has seven candles.
