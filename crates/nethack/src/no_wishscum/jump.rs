@@ -11,7 +11,7 @@ use super::{ink, loot, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Role;
 use crate::data::{Class, Kind};
-use crate::geom::{Branch, Place};
+use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::machine::Step;
@@ -125,13 +125,23 @@ impl State {
     /// The most that it can carry as a tengu and read: that is small, and one that is overtaxed does nothing (`hack.c` `weight_cap`,
     /// `check_capacity`).
     fn reads_under(&self) -> u32 {
+        self.carries_free() * 5 / 2 - 3
+    }
+
+    /// The most that it can carry as a tengu and go up a stair.
+    pub fn climbs_under(&self) -> u32 {
+        self.carries_free() * 3 / 2
+    }
+
+    /// What a tengu carries at no cost.
+    fn carries_free(&self) -> u32 {
         let ability = |name: &str| {
             let (_, rest) = self.view.text.split_once(name)?;
             let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
             digits.parse::<u32>().ok()
         };
         let whole = 25 * (ability("St:").unwrap_or(16).min(18) + ability("Co:").unwrap_or(14)) + 50;
-        whole.min(1000) * 300 / 1450 * 5 / 2 - 3
+        whole.min(1000) * 300 / 1450
     }
 
     /// The scroll of the pair that it lacks and can write.
@@ -348,6 +358,25 @@ pub async fn down(g: &mut Game) -> Result<bool, Halt> {
     went?;
     tracing::info!(copy = best.index, to = ?g.state.hero.place, hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a jump down from the Valley");
     Ok(g.state.hero.place != from)
+}
+
+/// What a teleport at will takes of a tengu's energy.
+pub const WARP: i32 = 30;
+
+/// Teleports to a square of its level that it knows, as a tengu, at will: 30 energy and one turn, whatever its own level (`teleport.c` `dotele`).
+/// With the Amulet, or on a level of the Wizard's Tower, one try in three but makes its head spin. Nobody does so where a lord of demons is, or
+/// where the level bars it. Says whether it came there.
+pub async fn warp(g: &mut Game, to: Square) -> Result<bool, Halt> {
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    if !shown || s.hero.form != Some(Form::Tengu) || s.energy() < WARP {
+        return Ok(false);
+    }
+    let cursor = s.hero.at.cursor_to(to);
+    g.keys(r"#teleport\r").await?;
+    g.answer("Where do you want to be teleported", format!("@{cursor}."))
+        .await?;
+    Ok(g.state.hero.at == to)
 }
 
 /// Makes a tengu of a copy with a pack that is light enough for one to read, or to go up a stair with the Amulet. Says whether it is.

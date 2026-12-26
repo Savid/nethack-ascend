@@ -288,7 +288,9 @@ impl State {
         // One that did so at three quarters of them before a single foe never came to a blow.
         let low = if self.foes_in(3).next().is_some() { 50 } else { 75 };
         let free = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
-        free && (self.flits() || self.hero.form == Some(Form::Vampire) && self.hero.below(low))
+        self.ruleset.finds_gear
+            && free
+            && (self.flits() || self.hero.form == Some(Form::Vampire) && self.hero.below(low))
     }
 }
 
@@ -915,6 +917,38 @@ impl State {
         let near = self.hero.at.dist(at) <= FAR && self.clear_to(at);
         self.hero.at.toward(at).filter(|_| near)
     }
+}
+
+/// What one gaze takes of an umber hulk's energy.
+const GAZE: i32 = 15;
+
+/// A copy's way through a crowd of the Sanctum: one gaze as an umber hulk confuses all that it sees, whatever they resist (`polyself.c`
+/// `dogaze`), and most of those stumble about in place of striking for some fifty turns. Then it is what it was again, with `left` charges at the
+/// least. Says whether it gazed.
+pub async fn daze(c: &mut Game, left: u32) -> Result<bool, Halt> {
+    const CROWD: usize = 4;
+    let s = &c.state;
+    let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::HALLUCINATING.0));
+    let able = sees && s.energy() >= GAZE && s.pack.charges(Kind::WAN_POLYMORPH) >= 2 + left;
+    let was = s.hero.form.unwrap_or(Form::Xorn);
+    if !able || s.foes_in(6).count() < CROWD || !burst(c, Form::Hulk).await? {
+        return Ok(false);
+    }
+    gaze(c).await?;
+    burst(c, was).await?;
+    Ok(true)
+}
+
+/// Gazes as an umber hulk, if it is one with the energy for that.
+pub async fn gaze(c: &mut Game) -> Result<(), Halt> {
+    if c.state.hero.form != Some(Form::Hulk) || c.state.energy() < GAZE {
+        return Ok(());
+    }
+    c.keys(r"#monster\r").await?;
+    if c.state.view.prompt.is_some() {
+        c.keys(r"\e").await?;
+    }
+    Ok(())
 }
 
 /// What one breath takes of a dragon's energy (`polyself.c` `dobreathe`).
@@ -1572,17 +1606,18 @@ pub async fn sound(g: &mut Game) -> Result<(), Halt> {
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let sees = shown && !s.hero.is(Conditions::BLIND) && s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
-    // Of two wands the one that it would zap: a Healer went to Orcus with an empty one, and her copies zapped nothing else.
-    let kind = |i: &Item| i.kind == Kind::WAN_POLYMORPH;
-    let next = s.pack.find(|i| kind(i) && i.spe > 0).or_else(|| s.pack.find(kind));
-    let Some(wand) = next.filter(|i| sees && (i.spe == 1 || !s.pressed(2))) else {
+    // Of two wands each: a Healer went to Orcus with an empty one, and another had four charges by her count in one that was empty, and 128 copies
+    // zapped it in vain between two dragons.
+    let counted = &s.found.counted;
+    // Once more at its last one: what a line did after its save is not in the count.
+    let fill = |i: &Item| (i.id, s.refilled(i), i.spe == 1);
+    let known = |i: &Item| counted.contains(&fill(i)) || i.spe == 0 && !counted.is_empty();
+    let next = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH && !known(i));
+    let Some(wand) = next.filter(|i| sees && (i.spe == 1 || s.invoked() || !s.pressed(2))) else {
         return Ok(());
     };
-    let (id, letter, held) = (wand.id, wand.letter, wand.spe);
-    // Once more at its last one: what a line did after its save is not in the count.
-    let fill = (id, s.refilled(wand), held == 1);
-    let known = s.found.sounded == Some(fill) || held == 0 && s.found.sounded.is_some();
-    let Some(l) = letter.filter(|_| !known) else {
+    let (id, held, fill) = (wand.id, wand.spe, fill(wand));
+    let Some(l) = wand.letter else {
         return Ok(());
     };
     let set = g.copies(COPIES, "the charges of a wand", move |i, c| {
@@ -1610,7 +1645,7 @@ pub async fn sound(g: &mut Game) -> Result<(), Halt> {
     let Some(n) = told.iter().copied().max() else {
         return Ok(());
     };
-    g.state.found.sounded = Some(fill);
+    g.state.found.counted.push(fill);
     g.state.pack.learn(|i| {
         if i.id == id {
             i.spe = n;

@@ -1,6 +1,7 @@
 //! One game at a key wait, or a copy of one: the process, and the terminal or the pipes it is played through.
 #![allow(unsafe_code)]
 
+use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::{Error, ErrorKind, Result};
@@ -26,6 +27,8 @@ pub struct Game {
     given: Vec<u8>,
     /// Every key typed since the game was started or forked.
     pub typed: Vec<u8>,
+    /// The last keys and what it drew at each, for [`Game::ended`].
+    last: VecDeque<(Vec<u8>, Vec<u8>)>,
     pub exited: bool,
     buf: Vec<u8>,
 }
@@ -95,6 +98,8 @@ pub fn root() -> PathBuf {
 
 /// A file that lies there as long as nobody deletes the games.
 const FIRST: &str = "first";
+/// How many exchanges a game remembers: those of two or three requests, with the looks after each.
+const LAST: usize = 16;
 
 /// This process's games, all gone when it ends. It locks their folder, since its number may be another's in a container that has the same
 /// memory.
@@ -194,6 +199,7 @@ impl Game {
             out: Vec::new(),
             given: Vec::new(),
             typed: Vec::new(),
+            last: VecDeque::new(),
             exited: false,
             buf: vec![0; 65536],
         }
@@ -216,20 +222,14 @@ impl Game {
         Ok(dirs.into_iter().zip(made).map(over).collect())
     }
 
-    /// Why there are no more copies of it, and the last of what it was typed and drew.
+    /// Why there are no more copies of it. What it was typed and drew last, with the player's name on it, is for the log of `--record` alone: the
+    /// error stands in the note that a player may send on.
     fn ended(&self, why: &str) -> Error {
-        // Room for the trace that NetHack draws as it crashes.
-        let last = |of: &[u8]| String::from_utf8_lossy(&of[of.len().saturating_sub(4000)..]).into_owned();
-        let process = self.made.told();
-        Error::new(
-            ErrorKind::BrokenPipe,
-            format!(
-                "{why}; its process: {process}; typed {:?}, drew {:?} and then {:?}",
-                last(&self.typed),
-                last(&self.given),
-                last(&self.out)
-            ),
-        )
+        let text = |of: &[u8]| String::from_utf8_lossy(of).into_owned();
+        let last: Vec<_> = self.last.iter().map(|(keys, drew)| (text(keys), text(drew))).collect();
+        let then = text(&self.out);
+        tracing::warn!(why, process = %self.made.told(), ?last, ?then, "the game has ended");
+        Error::new(ErrorKind::BrokenPipe, "the game has ended")
     }
 
     /// The directory it plays in.
@@ -343,6 +343,12 @@ impl Wire for Game {
         }
         let waiting = self.settle(Duration::from_millis(u64::from(wait_ms)));
         self.given = std::mem::take(&mut self.out);
+        if !input.is_empty() || !self.given.is_empty() {
+            if self.last.len() == LAST {
+                self.last.pop_front();
+            }
+            self.last.push_back((input.to_vec(), self.given.clone()));
+        }
         Ok(waiting)
     }
 

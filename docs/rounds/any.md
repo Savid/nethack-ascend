@@ -9,7 +9,7 @@ The hero may try everything in thousands of copies of the game, and goes on as t
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/any-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/any-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/any-dark.svg">
-<img src="charts/any-light.svg" width="100%" alt="260 of 260 games won within two minutes. Round 1, stuck at a fountain: 6 of 260 missed that before, and 0 of 260 after. Round 2, stuck at the last portal: 2 of 260 missed that before, and 1 of 260 after. Round 3, running out of supplies: 4 of 260 missed that before, and 1 of 260 after. Round 4, lost supplies, missed ways: 1 of 260 missed that before, and 0 of 260 after.">
+<img src="charts/any-light.svg" width="100%" alt="260 of 260 games won within one minute. Round 1, stuck at a fountain: 8 of 260 missed that before, and 4 of 260 after. Round 2, stuck at the last portal: 3 of 260 missed that before, and 2 of 260 after. Round 3, running out of supplies: 4 of 260 missed that before, and 3 of 260 after. Round 4, lost supplies, missed ways: 3 of 260 missed that before, and 0 of 260 after. Round 5, broken potions, a wrong turn: 3 of 83 missed that before, and 0 of 260 after.">
 </picture>
 
 ## The rounds
@@ -20,6 +20,7 @@ The hero may try everything in thousands of copies of the game, and goes on as t
 | 2 | The last level but one is under water, and the game asks heroes who can't breathe there whether to step into its portal. Some never said yes. Now they step in. | 258 of 260 → **259 of 260** | 258 of 260 → **259 of 260** | 257 of 260 → **258 of 260** | 21.2 s → 22.4 s | 7 of 20 → **17 of 20**<br>4 of 20 → **20 of 20** | yes, though wins got slower than allowed |
 | 3 | Some heroes ran out of things they can't do without. They gave up on a fountain too soon, lost track of their own potions, or had too few scrolls to teleport with. All of that is fixed. | 258 of 260 → **259 of 260** | 256 of 260 → **259 of 260** | 256 of 260 → **257 of 260** | 21.4 s → 20.5 s | 1 of 20 → **20 of 20**<br>9 of 20 → **20 of 20**<br>0 of 20 → **20 of 20** | yes |
 | 4 | Some heroes left their potions behind after a blow, or fell into water and spoiled them, and then went on without. Others overlooked a hole as a way down, or didn't recognise their own candles. All of that is fixed. | 259 of 260 → **260 of 260** | 259 of 260 → **260 of 260** | 257 of 260 → **260 of 260** | 20.5 s → 16.1 s | 0 of 10 → **10 of 10** | yes |
+| 5 | A curse can make a hero's bag too heavy to carry. Heroes put their potions on the floor to lift it, and on hot ground half of them break. Another hero walked into a magic portal before he had all his supplies, and went on without them. Both are fixed. | 82 of 83 → **260 of 260** | 81 of 83 → **260 of 260** | 80 of 83 → **260 of 260** | 15.0 s → 15.6 s | 1 of 5 → **20 of 20** | yes |
 
 **Games won** counts whole games with random heroes, played with the old version and with the new one. **Won from a saved moment** is another test: a game is saved where its hero was stuck, and played on from there 20 times with each version. It shows that the fix works, not how often it is needed.
 
@@ -112,6 +113,32 @@ last scroll, which was fixed too. The 260 games are of the version after that, a
 
 </details>
 
+<details>
+<summary><b>More about round 5</b></summary>
+
+2026-12-26. Old: 0.15.0. New: 0.15.0, newer master and the fixes.
+
+The first 1,000 games were begun on 0.15.0, and **ended at the 22nd: a Priest won, but took 206 s**. A Barbarian then lost one of 60 games played
+elsewhere. The old numbers are those of both runs, with a 23rd game that began before the first one was stopped. They were played on two computers,
+and one was a little faster.
+
+- **Potions on hot ground.** To lift a curse from his bag the Priest laid 58 potions to rise by beside it. In Gehennom half of all stacks that are
+  put down break. He was blind, took them for lying there still, and walked about the Sanctum for three minutes. Now a hero who has holy water dips
+  the bag into it, and one whose potions broke knows it.
+- **The Quest too soon.** The Barbarian dug down for the next throne, and stepped on the Quest's portal, which nobody sees before. In the Quest his
+  supplies counted as complete. He went on with no potions to rise by and no drum to wake the Wizard with. Now such a hero goes back out.
+- **Blind heroes.** What lies underfoot was looked at after a step. A blind hero feels for it instead, which takes a move, and monsters strike
+  meanwhile. She no longer does.
+
+The replays are of the Barbarian's game, won within two minutes. The Priest's fight was played again too. 0.15.0 won 20 of 20, but three took 24 to
+66 s. With the fixes it was 60 of 60, none over 17 s, in three goes as the fixes came in. Only Priests start with holy water, so 80 more were
+played without it: 79 took less than 18 s, and one 87 s, for a reason that isn't known.
+
+Before the newer master came in, the first and the third fix alone had won 260 of 260 games as well, the slowest in 58 s. With all of it the slowest
+of the 260 took 54 s.
+
+</details>
+
 ## How a round goes
 
 1. Whole games are played till some get stuck. The cause that costs the most games is the one to fix.
@@ -122,5 +149,18 @@ last scroll, which was fixed too. The 260 games are of the version after that, a
 A round has its line here from before its first game, and keeps it if it comes to nothing. Times are the average of the games won, on 4 CPUs, from
 the start of the program to its end. Between two rounds other things change too, so a round need not start from where the last one ended.
 
-Before the first round, 528 recorded games of many older versions were searched for two places where heroes got stuck. The magic portal out of
+## 1,000 games in a row
+
+The goal was that one version wins 1,000 of 1,000 games within two minutes each, and later within one. **Version 0.16.0 did both at once, on 26
+December 2026.** Every game that was started counts, and a single one lost or too slow would have ended the run. That is how the first try went, on
+0.15.0: its 22nd game was won, but took 206 s. After the fixes of round 5 the count began again from zero, on 0.16.0.
+
+One warm-up game that isn't counted came before the first, so that NetHack was in place. The heroes were random, 76 or 77 of each role. They
+played one after another on 4 CPUs, from the first turn on, with the file that was released. NetHack's own log says of each that it ascended. A
+win took 15.1 s on average, and 99 of 100 took less than 28 s. Four took more than 40 s, and the slowest, a Monk's, took 57.9 s. That is close to
+the minute, so another 1,000 may well have a game that takes longer.
+
+## Before the first round
+
+528 recorded games of many older versions were searched for two places where heroes got stuck. The magic portal out of
 the Quest failed in 10 of them. In 32 there was no way to the Quest's leader, and 7 of those were lost.

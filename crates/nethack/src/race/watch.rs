@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::conduct::Conduct;
-use crate::data::{Class, Kind};
+use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Square};
 use crate::guard::prayer_heard;
 use crate::kit::{Goal, Phase};
@@ -75,6 +75,9 @@ pub struct Course {
     /// How many looks for the way over a plane have left it where it stood, one after another.
     #[serde(default)]
     pub shut: u16,
+    /// Whether it goes on from beside Earth's portal with the Wizard alive.
+    #[serde(default)]
+    pub slips: bool,
     /// The furthest it stood, and when it got there, by the clock and by the game's turns.
     best: Vec<i64>,
     gained: Duration,
@@ -172,6 +175,7 @@ impl Course {
             dice: 0,
             nth: 0,
             shut: 0,
+            slips: false,
             best: state.rank(),
             gained: now,
             gained_turn: state.hero.turn,
@@ -294,15 +298,29 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // To fill its wand took one 25 seconds at the start of each life, till a save had it full.
     let charges = |s: &State| s.pack.charges(Kind::WAN_POLYMORPH);
     let filled = seeks && before.fills() > after.fills() && charges(after) > charges(before);
-    let due =
-        goal.is_some() || granted || plane || !stood && !beset && (arrived && since >= hurried || again || filled);
+    // With him dead the rest of the way is another one: most heroes that slew him died of who had come down with them, or on the way through his
+    // town, and had to slay him again.
+    let slew = |s: &State| s.kills.iter().any(|k| k.species == Species::ORCUS);
+    let freed = seeks && after.pack.relics().amulet && slew(after) && !slew(before);
+    // Whoever lifts the Amulet has it before a turn passes, as it asks what is wished for, and some were dead by the end of the next call. At the
+    // next look it is no goal newly reached, and nobody that was hurt by then was kept: of 114 heroes that lifted it 14 never had a save with it.
+    let holds = seeks && after.pack.relics().amulet;
+    let lifted = holds && goal.is_some() && after.view.prompt.is_none() && before.hero.turn > 0;
+    let owed = holds && after.course.offered.is_zero();
+    let due = goal.is_some()
+        || owed
+        || granted
+        || plane
+        || freed
+        || !stood && !beset && (arrived && since >= hurried || again || filled);
     // A foe near makes a point no worse: it did as well as others in 14 races. A relic is kept in any
     // state but one past saving.
     // Hurt as it comes off the high priest's altar or up a level, it is still so much further than it was: of ten heroes that took the Amulet
     // five were dead before one of those moments was fit, and began again before the Sanctum.
     let climbs = after.ruleset.finds_gear && after.pack.relics().amulet && !after.in_branch(Branch::Planes);
-    let gained = climbs && (goal.is_some() || arrived && after.depth() < before.depth() && !after.pressed(1));
-    if !(due && passed)
+    let gained =
+        climbs && (goal.is_some() || owed || freed || arrived && after.depth() < before.depth() && !after.pressed(1));
+    if !(due && (passed || lifted))
         || !(after.fit() || relic && after.dying().is_none() || (granted || gained) && after.past_saving().is_none())
     {
         if goal.is_some() || plane {
@@ -316,7 +334,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         after.found.means = Some(after.means());
     }
     Some(Offer {
-        fork: goal.is_some() || arrived && after.pack.relics().amulet,
+        fork: goal.is_some() || owed || freed || arrived && after.pack.relics().amulet,
         ..moment(after, if goal.is_some() { "leg" } else { "cell" })
     })
 }
@@ -539,7 +557,12 @@ impl State {
             return Some("robbed of the wand for its other bodies".to_owned());
         }
         // A captain's lightning burst a Knight's with the wish in it that takes the hero up to the Quest, and he went down without the Bell.
-        if self.course.wishing && bound && self.granter().is_none() && !self.pack.items.is_empty() {
+        if self.ruleset.finds_gear
+            && self.course.wishing
+            && bound
+            && self.granter().is_none()
+            && !self.pack.items.is_empty()
+        {
             return Some("robbed of its last wish".to_owned());
         }
         // In the Sanctum only another body gets anywhere, for a hero that has what gives one: a Monk who came there without was called back 25

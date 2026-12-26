@@ -6,11 +6,23 @@
 # A stretch is played from starts that were set up by hand.
 
 title = "No wishscum"
-says = """Copies are allowed, but not for fishing for wishes: the hero has to live off what the dungeon holds. The way to win leads down past Medusa \
+says = """Copies are allowed, but not for fishing for wishes: the hero has to live off what the dungeon holds. From version 34 on, copies \
+may help with what pays out once in a game, like the last wish of the Castle's wand, and never with what can be tried again and again for more. \
+On the way up with the Amulet, a hero may turn into a tengu, which teleports by itself now and then. Copies may wait for that too, on levels the hero already knows, as it only moves the hero. The way to win leads down past Medusa \
 to the Castle, on through hell below it, and all the way back up.
 
-**The first hero has ascended, but not in a whole game.** Several versions played a dwarf Valkyrie on from save to save, over many hours. No version has
-won a game from its first turn to its last yet."""
+**A gnome Healer of version 38 is the first to win a whole game,** on 26 December 2026: 24,695 turns in 3 hours and 7 minutes, by one version from the first turn
+to the last. He took the Amulet of Yendor after 24 minutes, and most of the rest went into the way back up. He had four wishes: three from the Castle's
+wand, and the one that the Amulet grants whoever first picks it up. Two djinn also came out of bottles, by turns 15,196 and 15,994, and granted nothing.
+Most likely monsters drank those potions, but the record doesn't show who did. No copy may drink one that could hold a djinni. In the 68 levels
+he knew, we found none that a copy had come to first. A dwarf Valkyrie ascended before him, but several versions had played her on from save to save.
+
+**Three heroes of version 28 and two of version 29 have done the ritual in whole games,** the first in under four minutes. After it come
+the Amulet of Yendor, one floor further down, and the long way back up. Two of version 28 were cut off for lack of memory. We ended the
+other three games ourselves after two and a half hours or more, to play newer versions.
+
+**A Knight of version 35 was the first to take the Amulet in a whole game,** 22 minutes after its first turn. He has carried it all the way up and out of the dungeon,
+to the Plane of Earth, the first of the last five levels, where he still plays. A Samurai of version 34 has it too."""
 # From the first to the last, which is the win. At most 16 letters each.
 points = ["hero level 10", "hero level 14", "20 floors down", "past Medusa", "at the Castle", "wand of wishing", "the Bell", "the Valley", "the Candelabrum", "the Book", "the Amulet", "won"]
 notes = """
@@ -21,7 +33,12 @@ game ends sooner if it gets no further for 10. From c535d38 on it is 18 minutes 
 time. 8 of the 25 games of c535d38 began with the old limits, and are counted as if they had been cut off at the new ones. In 002aef9 and 58dcb46
 less counted as getting further, so some of their games ended sooner. The next version is made from what stopped the most heroes of the one before.
 
-**A dozen games is a small sample.** All kinds of heroes come up by chance, so versions differ by luck too.
+A hero with the Candelabrum plays on for as long as it gets further, but only what it reached in its first 18 minutes is counted. A game that has
+done the ritual may go on for three hours without getting further. A game was cut off once it held too much memory, 4 GB for most, which ended a few of those
+that got far. In games begun since then, a hero with the Book goes on from its newest save instead.
+
+**A dozen games is a small sample.** All kinds of heroes come up by chance, so versions differ by luck too. While a version still plays, its counts start low, as
+the games that end early are counted first.
 
 58dcb46 was no clear step on from 002aef9, though in replays from saved moments heroes lasted twice as long. With 1265130 they wore much better
 armor: the middle armor class at the furthest point went from 7 to 0, and lower is better. Hunger still ended lives in most games.
@@ -34,6 +51,22 @@ brought her to the Book of the Dead. Later ones went on from her saves, again an
 
 Tried and dropped: asking for more health and better armor before each depth. Heroes only fell behind, as they grow by what they meet.
 """
+
+# What the first page, docs/rounds.md, shows of these rules, for somebody who has never played NetHack. Its numbers come from the versions that no
+# longer play: the first ones and the newest ones that had 50 games or more together.
+#
+# way: a point, how far it is on the whole way down and up again, and that in words. Most games get to the last point that more than half of the
+# newest reached. best: how far the best game came, which has to be changed here when one gets further. Once a whole game is won, a line
+# won = "1 win" stands in place of "No win yet" till the newest versions have wins of their own, and best isn't shown any more.
+# measure: what the first games and the newest are compared by, measured and each: that in words. Without them it is the games won.
+[front]
+name = "No fishing for wishes"
+rule = "It may retry moves, but not to pile up wishes. It lives off what it finds."
+way = [["20 floors down", 0.2, "20 floors down"], ["at the Castle", 0.26, "halfway down"], ["the Valley", 0.28, "just past halfway down"], ["the Candelabrum", 0.37, "three quarters of the way down"], ["the Book", 0.4, "most of the way down"], ["the Amulet", 0.5, "down to the Amulet"]]
+won = "1 win"
+measure = "the Valley"
+measured = "games that got past halfway down"
+each = "got that far"
 
 # The chart counts the heroes who got to one of the points, in yellow, and of them those who went on to a further one, in orange. None may get to
 # that another way. The title comes after "22 of 25".
@@ -274,14 +307,108 @@ stopped = "Of 20 heroes in the Valley 10 got the Candelabrum in time."
 name = "bfbf6ca"
 date = 2026-12-25
 changed = """Vlad's Tower and the Wizard cost fewer charges, and heroes cross the Plane of Water by leaps from bubble to bubble."""
-heroes = 27
-reached = [26, 23, 26, 25, 25, 24, 20, 18, 12, 6, 0, 0]
-playing = true
+heroes = 30
+reached = [29, 26, 29, 28, 28, 27, 23, 21, 15, 8, 0, 0]
+stopped = "Eight of 30 heroes got the Book in time, and none did the ritual: at least three stood where it is done without the candles for it."
 
 [[version]]
 name = "5aaccba"
 date = 2026-12-26
 changed = """A hero with the Castle's wand fights soldiers there in a lich's body, and keeps each wish it was granted."""
+heroes = 28
+reached = [28, 27, 28, 25, 25, 25, 25, 25, 17, 7, 0, 0]
+stopped = "Seven of 28 heroes got the Book in time. Three did the ritual, one of them in under four minutes, and none got the Amulet."
+
+[[version]]
+name = "f2c8f3a"
+date = 2026-12-26
+changed = """A hero without the ritual's candles goes back to Vlad's Tower for them, and copies tell which relic is cursed, so that the hero can free it."""
+heroes = 29
+reached = [29, 26, 29, 27, 27, 24, 25, 21, 16, 11, 0, 0]
+stopped = "Eleven of 29 heroes got the Book in time. Two did the ritual, both later, and neither got the Amulet."
+
+[[version]]
+name = "bb3a9ff"
+date = 2026-12-26
+changed = """A hero who has done the ritual goes for the Amulet at once in a lich's body, and eats on the way up."""
+heroes = 13
+reached = [13, 13, 13, 13, 13, 12, 11, 10, 6, 2, 0, 0]
+stopped = "It was closed early, after 13 finished games, as version 31 can go on from the ritual to the Amulet."
+
+[[version]]
+name = "d790521"
+date = 2026-12-26
+changed = """In tries from saves, a hero who had done the ritual got the Amulet 4 times out of 5. It climbs on past Orcus as a black dragon. Games of a1fa582, which only changes the way up with the Amulet, count here too."""
+heroes = 25
+reached = [25, 23, 25, 22, 22, 21, 20, 19, 7, 1, 0, 0]
+stopped = "Too few charges of polymorph for hell: 19 heroes came into the Valley, and 7 of them had the Candelabrum in time. A Priest did the ritual, and found no way to the Amulet in three hours."
+
+[[version]]
+name = "16f5ba1"
+date = 2026-12-26
+changed = """The way from the Valley to Vlad's Tower takes fewer charges, and a hero whom Juiblex made ill gets off his level before the cure. Games of 9de08fb, which lifts the curse from a relic sooner, count here too."""
+heroes = 15
+reached = [15, 13, 15, 14, 14, 13, 13, 11, 5, 3, 0, 0]
+stopped = "Too few charges still: 11 heroes came into the Valley, and 5 of them had the Candelabrum in time."
+
+[[version]]
+name = "bc3d939"
+date = 2026-12-26
+changed = """A hero digs down from Juiblex's level at once, and one that is a vampire keeps its pick-axe."""
+heroes = 5
+reached = [5, 4, 5, 5, 5, 4, 4, 3, 2, 0, 0, 0]
+stopped = "Four of its five heroes had the Bell, and two the Candelabrum in time. A Valkyrie did the ritual after 43 minutes and found no way to the Amulet in four and a half hours, when we ended her game."
+
+[[version]]
+name = "de55ec6"
+date = 2026-12-26
+since = "copies may help with things that pay out only once in a game: the last wish of the Castle's wand, Excalibur and the first gift at an altar. The hero uses only the first so far. Versions before had no such help."
+changed = """Copies wrest the last wish of the Castle's wand, and a hero who was refused something with nobody near waits before it asks again."""
+playing = true
+
+[[version]]
+name = "211fce7"
+date = 2026-12-26
+changed = """Heroes go further for scrolls, buy them and look behind each door for them, wear armor whose name they don't know, and are fast sooner."""
+heroes = 8
+reached = [7, 7, 7, 6, 6, 6, 6, 6, 4, 1, 0, 0]
+playing = true
+
+[[version]]
+name = "e6dc698"
+date = 2026-12-26
+changed = """Copies count the charges of the wand of polymorph, which heroes often took for one more than there were, and a hero with charges left asks the Amulet for potions that lift it up through the levels."""
+stopped = "One finished game, as version 37 came soon. Its Barbarian had the Book of the Dead after two and a half minutes, and never did the ritual."
+
+[[version]]
+name = "d46f3c4"
+date = 2026-12-26
+changed = """All spare paper becomes scrolls of charging where there's no ink, and a hero takes off boots that make it float. Games of c152b85, which only changes what a dragon does and the way up with the Amulet, count here too."""
+playing = true
+
+[[version]]
+name = "f10f140"
+date = 2026-12-26
+changed = """A hero who owes a shop nothing digs its way out through the floor. Games of f9c6af5 are of this version too, in which a game always goes on as the copy that was chosen."""
+stopped = "Not counted. Heroes put their pick-axe down before a shop and didn't come back for it, so one in six had nothing to dig with 20 floors down. One of its Healers is the first hero to win a whole game."
+
+[[version]]
+name = "99a72f1"
+date = 2026-12-26
+changed = """Heroes keep their pick-axe near shops, and know a scroll that lifts curses among those they made. Games of 82ba911, in which a hero notices the vibrating square as it steps on it, count here too."""
+playing = true
+
+[[version]]
+name = "a699baa"
+date = 2026-12-26
+since = "on the way up with the Amulet, copies may also wait for a tengu's own teleport on levels the hero already knows. It moves the hero there and gives it nothing else."
+changed = """A hero with charges to spare climbs out of hell as a tengu, which teleports by itself, and gives up a bad visit to the Amulet's floor sooner, to begin it again."""
+playing = true
+
+[[version]]
+name = "13e4095"
+date = 2026-12-26
+changed = """A hero shut in a part of a maze digs its way out, a stretch at a time, and uses a cursed pick-axe or a mattock when it has nothing better. 71c6221, which only mends lives lost on the way up with the Amulet, is of this version too."""
 playing = true
 
 [[stretch]]

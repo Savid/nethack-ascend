@@ -143,7 +143,7 @@ impl State {
     /// What its body crosses.
     pub fn gait<'a>(&self, avoid: &'a [Square]) -> Way<'a> {
         // Most bodies it did not choose are as large as a dragon's, which stood before a corner for good.
-        let large = self.hero.polymorphed || matches!(self.hero.form, Some(Form::Titan | Form::Dragon));
+        let large = self.hero.polymorphed || matches!(self.hero.form, Some(Form::Titan | Form::Dragon | Form::Hulk));
         Way {
             floats: self.hero.floats(),
             phases: self.burrows(),
@@ -213,7 +213,7 @@ impl State {
             Some(w) => w.id == i.id && i.kind.picks(),
             // On its way down with the Candelabrum it needs no other weapon: a Barbarian stood shut in on the Wizard's level with a cursed pick
             // in her pack.
-            None => i.kind.digs() && (!i.cursed() || self.found.grips || self.bound_down()),
+            None => i.kind.digs() && (!i.cursed() || self.found.grips || self.ruleset.finds_gear && self.bound_down()),
         }
     }
 

@@ -72,6 +72,8 @@ impl State {
         let place = self.hero.place;
         // One that gave the Quest up is further on than it was in there, or its seat would go back into it for ever.
         let done = if self.found.quit || self.found.quits { 3000 } else { 0 };
+        // The wish of Vlad's throne comes once: lines that had it went back to a save before it, and fought for it again.
+        let done = done + if self.found.throned.is_some() { 100 } else { 0 };
         done + match self.errand() {
             // On the way back each level nearer the portal is a gain, and to be out of it one more.
             _ if place.branch == Branch::Quest && self.homeward() => -20 * i64::from(place.level),
@@ -97,7 +99,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     loot::scatter(g).await?;
-    if tower::snuff(g).await? || tower::withdraw(g).await? {
+    if tower::snuff(g).await? || tower::enthrone(g).await? || tower::withdraw(g).await? {
         return Ok(true);
     }
     let place = g.state.hero.place;
@@ -563,6 +565,13 @@ async fn crouch(g: &mut Game) -> Result<bool, Halt> {
 /// loses the body that carried it stands still under it. Says whether it did.
 async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
+    // Where nothing is near, one that can be a tengu throws out what that cannot carry up a stair. Copies did so one thing a turn in a body of
+    // 25 HP, and most were beaten out of it.
+    let calm = !s.pressed(3) && !s.view.engulfed && s.view.prompt.is_none();
+    let flies = s.chooses() && s.in_gehennom() && s.pack.holds(Kind::WAN_POLYMORPH);
+    if calm && flies && s.pack.weight() > s.climbs_under() {
+        return loot::cast(g).await;
+    }
     // Naming it gives copies other dice at no time.
     let slips = s.slips_on().map(|(l, _)| l);
     let used = |i: &Item| {
@@ -999,13 +1008,12 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     }
     shape::refill(g).await?;
     if lurks(&g.state) {
-        if !petrify(g).await? {
-            shape::turn(g, suits(AIR)).await?;
-        }
+        g.state.course.slips = !petrify(g).await?;
         return Ok(true);
     }
-    // Beside the portal it wants the next plane's body.
-    let body = suits(if depth == EARTH && leaves(&g.state) { AIR } else { depth });
+    // Beside the portal the last charge of an empty wand is for the next plane's body.
+    let next = depth == EARTH && leaves(&g.state) && g.state.shifter().is_none();
+    let body = suits(if next { AIR } else { depth });
     // He comes to it as it sets foot on Earth, and his touch is a bare hand's.
     if depth == EARTH && petrify(g).await? || crouch(g).await? {
         return Ok(true);

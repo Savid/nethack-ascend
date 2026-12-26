@@ -132,12 +132,18 @@ pub struct Notes {
     /// How many rings it held when no copy could make the one it wants of them.
     #[serde(default)]
     pub forged: usize,
+    /// How often it sat on Vlad's throne.
+    #[serde(default)]
+    pub sits: u8,
+    /// The turn that throne granted its wish: each save tells whether a win had it.
+    #[serde(default)]
+    pub throned: Option<i64>,
     /// How often it charged each wand.
     #[serde(default)]
     pub refills: BTreeMap<u32, u8>,
-    /// The wand of polymorph that copies counted the charges of, how often it had been charged, and whether they counted the last one.
+    /// The wands of polymorph that copies counted the charges of, how often each had been charged, and whether they counted its last one.
     #[serde(default)]
-    pub sounded: Option<(u32, u8, bool)>,
+    pub counted: Vec<(u32, u8, bool)>,
     /// How many times no copy had the Amulet off the high priest, or came a step nearer to him.
     #[serde(default)]
     pub balked: u8,
@@ -383,6 +389,11 @@ impl State {
         self.reached.contains(&Goal::Wand) && !self.grants()
     }
 
+    /// Whether it stands at Vlad's throne with his Candelabrum.
+    fn enthroned(&self) -> bool {
+        self.on_level(Place::new(Branch::Vlad, 1)) && self.pack.relics().candelabrum && !self.pack.relics().book
+    }
+
     /// Whether it holds a wand that may grant a wish yet.
     pub fn grants(&self) -> bool {
         !self.found.spent && self.granter().is_some()
@@ -439,7 +450,12 @@ pub fn has_wand(s: &State) -> bool {
 
 pub fn rank(s: &State) -> Vec<i64> {
     if s.pack.relics().amulet {
-        return vec![s.reached.len() as i64, 10 * i64::from(60 - s.depth())];
+        // Past a dead Orcus and with a potion that lifts it over him a hero is further on than one some levels higher: they slew him five times
+        // in a game, and each life began from before that.
+        let slew = s.kills.iter().any(|k| k.species == Species::ORCUS);
+        let lifts = i64::from(s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed).min(4));
+        let up = 10 * i64::from(60 - s.depth()) + 30 * i64::from(slew) + 10 * lifts;
+        return vec![s.reached.len() as i64, up];
     }
     let armor = i64::from((10 - s.hero.ac).clamp(0, 20));
     vec![s.reached.len() as i64, s.grown() / 20 + s.on_way() + armor]
@@ -485,6 +501,15 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) < 5 && !s.charges() => CHARGES,
         _ if s.invoked() && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) && !s.writes(Kind::SCR_MAGIC_MAPPING) => MAPS,
         _ if s.invoked() => CHARGES,
+        // Vlad's throne grants it to one with the Candelabrum: bodies are what the way to the Book and the square takes.
+        _ if s.enthroned()
+            && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL)
+            && s.pack.holds(Kind::WAN_POLYMORPH)
+            && !s.worn_wand() =>
+        {
+            CHARGES
+        }
+        _ if s.enthroned() && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL) => SHIFTER,
         // Without them there is no ritual, and they are all the way back up in Vlad's Tower.
         _ if s.pack.relics().candelabrum && !s.candled() => CANDLES,
         // A zap at its old and blank scrolls makes the charges, for one wish more.
