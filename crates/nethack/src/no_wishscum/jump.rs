@@ -159,8 +159,6 @@ pub async fn write(g: &mut Game) -> Result<bool, Halt> {
 }
 
 const ASKS: &str = "To what level";
-/// The turns that what it invoked is tired for, half the time.
-const RESTS: i64 = 100;
 
 /// Reads one of them, and goes where it wants to if it has the say: a Rogue who had learned that by what he ate read four in vain. Says
 /// whether it had.
@@ -454,7 +452,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     let Some(best) = set.best(judge).await else {
         let weight = g.state.pack.weight();
         if tired {
-            g.state.found.tired = g.state.hero.turn + RESTS / 2;
+            g.state.found.tired = g.state.hero.turn + shape::RESTS / 2;
         }
         if !light && !orb {
             g.state.found.heavy = Some(weight);
@@ -467,7 +465,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     g.replay(log).await?;
     let went = g.state.depth() != from;
     if orb {
-        g.state.found.tired = g.state.hero.turn + RESTS;
+        g.state.found.tired = g.state.hero.turn + shape::RESTS;
     }
     // Before the ritual none goes deeper than the vibrating square's level.
     if went && below && g.state.in_gehennom() && g.state.depth() < depth && !g.state.invoked() {

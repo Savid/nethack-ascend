@@ -176,8 +176,40 @@ impl State {
     }
 }
 
+/// The turns that a relic is tired for after it was invoked, half the time (`artifact.c` `arti_invoke_cost`).
+pub const RESTS: i64 = 100;
+
+impl State {
+    /// The relic of its Quest by its name, if it can invoke it now.
+    fn relic(&self, name: &str) -> Option<char> {
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let rested = shown && self.hero.turn >= self.found.tired;
+        let named = |i: &Item| i.artifact == Some(Artifact::Quest) && i.name.contains(name);
+        self.pack.find(named).filter(|_| rested).and_then(|i| i.letter)
+    }
+}
+
+/// Heals a Healer by the Staff of Aesculapius: it gives back half of what the body it is in has lost, and ends sickness and slime (`artifact.c`
+/// `invoke_healing`). Says whether it did.
+async fn staff(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let due = !g.copy && (s.hero.below(50) || s.hero.is(ILL));
+    let Some(l) = s.relic("Staff of Aesculapius").filter(|_| due) else {
+        return Ok(false);
+    };
+    let (had, turn) = (s.hero.hp, s.hero.turn);
+    g.keys(format!(r"#invoke\r{l}")).await?;
+    let tired = g.state.view.messages.iter().any(|m| m.contains("ignoring you"));
+    g.state.found.tired = turn + if tired { RESTS / 3 } else { RESTS };
+    tracing::info!(had, hp = g.state.hero.hp, tired, said = ?g.state.view.messages, "healed by the Staff");
+    Ok(!tired)
+}
+
 /// Sees to the body it goes through Gehennom in, once it is in need of it. Says whether it changed.
 pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
+    if staff(g).await? {
+        return Ok(true);
+    }
     refill(g).await?;
     // Fire burns off slime too, where a body takes two charges, one for that and one for the next. With no body to be had it writes a scroll of
     // that, which takes little ink.
@@ -1412,8 +1444,6 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     const SETS: usize = 4;
     /// What a wand of polymorph or of digging holds then.
     const FULL: i16 = 8;
-    /// The turns that the card is tired for, half the time.
-    const RESTS: i64 = 100;
     // Read in confusion it charges the hero instead. A Knight fresh from a leap took his ten for cursed ones that way, and went through the
     // Quest with one body left.
     if g.state.hero.is(Conditions::ASTRAY) {
