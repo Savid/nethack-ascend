@@ -189,7 +189,7 @@ const HERO: [&str; 17] = [
 /// What the game says as the fountain or the throne the hero is on goes.
 const VANISHED: [&str; 3] = ["fountain dries up", "fountain disappears", "in a puff of logic"];
 /// Traps the hero sets off or makes under itself, which show once it leaves them.
-const SPRUNG: [(&str, u8); 7] = [
+const SPRUNG: [(&str, u8); 8] = [
     ("You dig a pit", 11),
     ("You fall into a pit", 11),
     ("There's a pit", 11),
@@ -197,6 +197,8 @@ const SPRUNG: [(&str, u8); 7] = [
     ("A bear trap closes on", 5),
     ("You stumble into a spider web", 18),
     ("You are caught in the web", 18),
+    // A copy whose last square to look at was this one did not know that it had found it, and one that died there told nobody.
+    ("You feel a strange vibration", 23),
 ];
 
 /// The screen's reader counts hunger and load before the conditions, and those in the order of the game's bits (`botl.h`).
