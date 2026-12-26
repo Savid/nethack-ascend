@@ -255,10 +255,20 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
             return ink::write(g, Kind::SCR_REMOVE_CURSE).await;
         }
         let sum = |is: fn(&Item) -> bool| g.state.pack.sum(is);
-        let is = if sum(Item::sound) > 0 { Item::sound } else { Item::spare };
-        let n = sum(is);
+        // One that charges makes it as well as any, where the wand can do without.
+        let (is, n): (fn(&Item) -> bool, u32) = match (sum(Item::sound), sum(Item::spare)) {
+            (0, 0) => (
+                |i| i.kind == Kind::SCR_CHARGING && !i.cursed(),
+                g.state.fills().saturating_sub(1),
+            ),
+            (0, n) => (Item::spare, n),
+            (n, _) => (Item::sound, n),
+        };
         if n > 0 && g.state.shifter().is_some() && g.state.found.brewed < VAIN {
             return change(g, is, n, Kind::SCR_REMOVE_CURSE).await;
+        }
+        if cancel(g).await? {
+            return Ok(true);
         }
     }
     let pair = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER];
@@ -724,25 +734,10 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     if lays.is_empty() {
         return Ok(false);
     }
-    let free = |q: Square| s.bare(q) && !s.found.things.contains_key(&(q.cell() as u16)) && s.monster_at(q).is_none();
-    let at = s.hero.at;
-    if !(s.bare(at) && !s.found.things.contains_key(&(at.cell() as u16))) {
-        // The stairs may lie in a corridor.
-        const FAR: u32 = 25;
-        let Some(level) = s.level() else { return Ok(false) };
-        let reach = Reach::new(level, at, &s.way(&[]));
-        let near = level.squares(Terrain::Floor).filter(|q| free(*q));
-        let near = near.filter_map(|q| Some((reach.cost(q)?, q)));
-        let Some((_, to)) = near.min().filter(|(cost, _)| *cost < FAR) else {
-            tracing::info!("no floor near for a pile");
-            return Ok(false);
-        };
-        let turn = s.hero.turn;
-        return match walk(g, to, "a place for a pile").await {
-            Err(Halt::Stopped(_)) => Ok(g.state.hero.turn > turn),
-            went => went.map(|()| true),
-        };
+    if let Some(moved) = clear_floor(g).await? {
+        return Ok(moved);
     }
+    let s = &g.state;
     let had: Vec<u32> = s.pack.items.iter().map(|i| i.id).collect();
     let horned = s.pack.find(loot::plays).is_some();
     let mut ends: BTreeMap<String, u32> = BTreeMap::new();
@@ -799,6 +794,151 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     }
     tracing::info!(same, worth = arms.worth, kinds = ?arms.kinds, text = %g.state.progress().summary, "new arms");
     Ok(true)
+}
+
+/// Goes to floor with nothing on it, for a pile that a zap changes. Says whether it moved, and nothing where it stands on such floor.
+async fn clear_floor(g: &mut Game) -> Result<Option<bool>, Halt> {
+    // The stairs may lie in a corridor.
+    const FAR: u32 = 25;
+    let (s, at) = (&g.state, g.state.hero.at);
+    let clear = |q: Square| s.bare(q) && !s.found.things.contains_key(&(q.cell() as u16));
+    if clear(at) {
+        return Ok(None);
+    }
+    let Some(level) = s.level() else { return Ok(Some(false)) };
+    let reach = Reach::new(level, at, &s.way(&[]));
+    let near = level
+        .squares(Terrain::Floor)
+        .filter(|q| clear(*q) && s.monster_at(*q).is_none())
+        .filter_map(|q| Some((reach.cost(q)?, q)));
+    let Some((_, to)) = near.min().filter(|(cost, _)| *cost < FAR) else {
+        tracing::info!("no floor near for a pile");
+        return Ok(Some(false));
+    };
+    let turn = s.hero.turn;
+    match walk(g, to, "a place for a pile").await {
+        Err(Halt::Stopped(_)) => Ok(Some(g.state.hero.turn > turn)),
+        went => went.map(|()| Some(true)),
+    }
+}
+
+/// Lifts the curse from a relic with no scroll: a wand of cancellation zapped down does it to what lies there (`zap.c` `cancel_item`), and to
+/// the paper that a curse spoiled. One zap at all its old wands makes such a wand in some copy. The Bell would lose its charges, so for that
+/// one it cleans paper alone. Of eight heroes with the Book seven had a cursed relic, and most of those no sheet left. Says whether it did it.
+async fn cancel(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    const SETS: usize = 4;
+    const TRIES: u8 = 3;
+    let s = &g.state;
+    let letters = |is: &dyn Fn(&Item) -> bool| -> Vec<char> {
+        s.pack.items.iter().filter(|i| is(i)).filter_map(|i| i.letter).collect()
+    };
+    let has = s
+        .pack
+        .find(|i| i.kind == Kind::WAN_CANCELLATION && i.spe != 0)
+        .is_some();
+    let kept = [Kind::WAN_POLYMORPH, Kind::WAN_DEATH, Kind::WAN_SLEEP];
+    let old = letters(&|i| {
+        i.kind.class() == Class::Wand && !kept.contains(&i.kind) && i.spe != 0 && !i.name.contains("unpaid")
+    });
+    let bound: Vec<Kind> = (RELICS.into_iter())
+        .filter(|k| *k != Kind::BELL_OF_OPENING && s.pack.find(|i| i.kind == *k && i.cursed()).is_some())
+        .collect();
+    let relics = letters(&|i| bound.contains(&i.kind));
+    let sheets = letters(&|i| i.kind.class() == Class::Scroll && i.cursed() && i.kind != Kind::SCR_TELEPORTATION);
+    let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
+    // Clean paper is of use only with a charge to make the scroll of it.
+    let least = u32::from(!has) + u32::from(relics.is_empty());
+    let due = (has || !old.is_empty()) && !(relics.is_empty() && sheets.is_empty()) && bodies >= least;
+    if !due || s.found.cancels >= TRIES {
+        return Ok(false);
+    }
+    if let Some(moved) = clear_floor(g).await? {
+        return Ok(moved);
+    }
+    g.state.found.cancels += 1;
+    let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
+    let clean = g.state.pack.sum(|i| i.blank() && !i.cursed());
+    let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let mut judge = |t: &Tried<Option<char>>| {
+        let said = t.state.view.messages.last().map_or("", String::as_str);
+        let end = format!("{:?} {}", t.out, said.chars().take(50).collect::<String>());
+        *ends.entry(end.chars().take(110).collect()).or_default() += 1;
+        let whole = RELICS.iter().all(|k| t.state.pack.holds(*k));
+        match t.out {
+            Ok(Some(_)) if whole && !t.died() => Verdict::Take,
+            _ => Verdict::Never,
+        }
+    };
+    let mut best = None;
+    for n in 0..SETS {
+        let (old, had, bound) = (old.clone(), had.clone(), bound.clone());
+        let lays: Vec<char> = relics.iter().chain(&sheets).copied().collect();
+        let set = g.copies_from(n * COPIES, COPIES, "a curse cancelled", move |i, c| {
+            let (old, had, bound, lays) = (old.clone(), had.clone(), bound.clone(), lays.clone());
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                if !has {
+                    lay(c, &old).await?;
+                    let Some(wand) = c.state.shifter() else { return Ok(None) };
+                    c.keys(format!("z{wand}>")).await?;
+                    take_up(c).await?;
+                }
+                let is = |i: &Item| i.kind == Kind::WAN_CANCELLATION || i.kind.is_unknown() && !had.contains(&i.id);
+                let wands: Vec<char> = (c.state.pack.items.iter())
+                    .filter(|i| i.kind.class() == Class::Wand && is(i))
+                    .filter_map(|i| i.letter)
+                    .collect();
+                let Some(wand) = wands.get(i % wands.len().max(1)).copied() else {
+                    return Ok(None);
+                };
+                lay(c, &lays).await?;
+                c.keys(format!("z{wand}")).await?;
+                if c.state.view.prompt.is_none() {
+                    return Ok(None);
+                }
+                c.keys(">").await?;
+                take_up(c).await?;
+                for k in &bound {
+                    if invoke::spoils(c, *k).await? {
+                        return Ok(None);
+                    }
+                }
+                let cleaned = c.state.pack.sum(|i| i.blank() && !i.cursed()) > clean;
+                Ok((!bound.is_empty() || cleaned).then_some(wand))
+            })
+        });
+        best = set.best(&mut judge).await;
+        if best.is_some() {
+            break;
+        }
+    }
+    let Some(best) = best else {
+        tracing::info!(?ends, "no copy cancelled a curse");
+        return Ok(true);
+    };
+    let wand = best.out.ok().flatten();
+    if g.replay(best.log).await? {
+        g.state.pack.learn(|i| {
+            if wand.is_some() && i.letter == wand {
+                i.kind = Kind::WAN_CANCELLATION;
+            } else if bound.contains(&i.kind) || i.blank() {
+                i.bless = Bless::Uncursed;
+            }
+        });
+    }
+    tracing::info!(?bound, said = ?g.state.view.messages, text = %g.state.progress().summary, "cancelled a curse");
+    Ok(true)
+}
+
+/// Puts things down past the guard, which keeps the relics.
+async fn lay(c: &mut Game, all: &[char]) -> Result<(), Halt> {
+    for l in all {
+        let request = Request::keys(format!("d{l}")).json();
+        c.replay(vec![Step { request, expect: None }]).await?;
+    }
+    Ok(())
 }
 
 /// Makes a wand of teleportation for the way up out of its old wands, by one zap at all of them: with the Amulet it still takes the hero
