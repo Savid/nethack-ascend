@@ -411,7 +411,11 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     } else {
         0
     };
-    let pile = s.pile().saturating_sub(writes);
+    // Once Vlad's stairs are found the map that led there is worth a charge or more: ten of eighteen heroes came down from him with one, and with
+    // an empty wand.
+    let found = s.dungeon.way_into(Branch::Vlad).is_some() && !s.invoked() && s.fills() == 0;
+    let is: Is = if found { |i| i.sound() || i.map() } else { Item::sound };
+    let pile = s.pack.sum(is).saturating_sub(writes);
     let elsewhere = s.found.laid != Some(s.hero.place);
     // One sheet is worth the charge that the zap takes, and a wand bursts before it has used up so many scrolls.
     let most = if s.booked() { 4 } else { 2 };
@@ -421,7 +425,7 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     if due {
-        return change(g, Item::sound, pile, Kind::SCR_CHARGING).await;
+        return change(g, is, pile, Kind::SCR_CHARGING).await;
     }
     // One sheet and one charge end the minotaurs, and no ink: a zap makes a scroll of genocide as often as one that charges. With the marker
     // wished for last seven heroes in eight met them, and 171 of the 1,875 lines of those ended there.
