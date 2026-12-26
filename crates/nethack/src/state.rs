@@ -536,7 +536,7 @@ impl State {
                 // Monsters curse what she holds untold. An Archeologist and a Barbarian asked the bag again and again till they were
                 // given up.
                 Said::HandsStuck => self.pack.learn(|i| {
-                    let shield = i.on() && i.kind.info().slot == Some(Slot::Shield);
+                    let shield = i.on() && i.slot() == Some(Slot::Shield);
                     if shield || i.worn.has(Worn::WIELDED) {
                         i.bless = Bless::Cursed;
                     }

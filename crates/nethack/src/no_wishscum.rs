@@ -14,6 +14,7 @@ pub mod live;
 pub mod loot;
 pub mod past;
 pub mod quest;
+pub mod ready;
 pub mod scribe;
 pub mod shape;
 pub mod shots;
@@ -438,7 +439,8 @@ pub fn wish(s: &State) -> Option<Wish> {
     Some(match () {
         // The Amulet grants one more. On the way up copies read a map of every level, and the hero keeps the scroll. A body lasts for a few
         // levels.
-        _ if s.invoked() && (s.worn_wand() || s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges()) => SHIFTER,
+        // An empty wand is worth more than another one: a scroll puts as many charges into it as that holds, and there are two on the average.
+        _ if s.invoked() && (s.worn_wand() || !s.pack.holds(Kind::WAN_POLYMORPH)) => SHIFTER,
         // Three scrolls of charging are a dozen bodies or more, or as many ways across a level. A Valkyrie went up with one charge and three
         // maps, and fire had burned those three levels later.
         _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) < 5 && !s.charges() => CHARGES,

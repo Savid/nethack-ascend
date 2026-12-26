@@ -594,6 +594,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if loot::dine(g).await? {
         return Ok(true);
     }
+    // A Knight came up eleven levels and died in his own body with two scrolls of charging unread.
+    shape::refill(g).await?;
     // Most at once: frost breaks them, and a lich's touch cost one hero six. The rest is for a level that is shut, as the lairs of the demon
     // lords are, for one of those lords, and for when it is beaten.
     const KEPT: u32 = 4;
@@ -854,6 +856,11 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
             }
             g.play(Request::search(20)).await?;
         }
+        return Ok(true);
+    }
+    // Heroes in their own bodies stood on the Castle's far side for minutes. A xorn wades the moat, and Medusa is next.
+    let still = matches!(went, Err(Halt::Stopped(Stop::NoWay(_)))) && climb::moated(&g.state);
+    if still && !g.state.burrows() && !g.state.view.engulfed && shape::turn(g, Form::Xorn).await? {
         return Ok(true);
     }
     match went {

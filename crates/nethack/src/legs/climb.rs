@@ -205,6 +205,11 @@ pub fn beneath_medusa(s: &State) -> bool {
     may && s.dungeon.special("medusa").is_none_or(|p| p.level == above)
 }
 
+/// Whether the Castle and its moat may lie between it and the stairs up.
+pub fn moated(s: &State) -> bool {
+    s.dungeon.special("castle") == Some(s.hero.place) && s.pack.relics().amulet && s.chooses()
+}
+
 /// Whether it needs a body of stone before it goes up.
 pub fn stares(s: &State) -> bool {
     let able = s.chooses() && s.pack.holds(Kind::WAN_POLYMORPH) && s.pack.relics().amulet;
