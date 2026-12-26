@@ -21,7 +21,7 @@ const FAR: u32 = 40;
 
 /// How many scrolls it wants by the Castle, where each may become one of charging, and how far it goes for one. Of 32 heroes with the wand
 /// those with 14 came eight levels deeper in the same time than those with 3.
-const PAPERS: u32 = 16;
+pub const PAPERS: u32 = 16;
 const PAPER_FAR: u32 = 120;
 
 /// The gold it goes for a shop's goods with: what a wand of striking or of opening is asked for at the least, and what most scrolls are.
