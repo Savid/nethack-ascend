@@ -1178,9 +1178,11 @@ async fn finish(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
 /// Forces the chest underfoot and takes the wand out of it, or off the floor where the chest broke. Its look is new to the hero,
 /// but there is no other in there.
 async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
-    let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
+    let held = |s: &State| -> Vec<u32> { s.pack.items.iter().map(|i| i.id).collect() };
+    let mut had = held(&g.state);
+    let (mut tipped, mut cleared, mut stray) = (false, false, None);
     let place = g.state.hero.at;
-    for n in 0..4 {
+    for n in 0..5 {
         if fights {
             flee::stand(g).await?;
         }
@@ -1189,7 +1191,10 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
         }
         // Of many things the game names none till it is asked.
         g.keys(":").await?;
-        let lies = g.state.here(" wand");
+        let (shown, shut) = (g.state.here(" wand"), g.state.here("chest") && !tipped);
+        // Beside a chest that is shut lies what a soldier fell with: a Samurai zapped a sergeant's wand 316 times for her wish.
+        let strays = shown && shut;
+        let lies = shown && !(strays && cleared);
         if !lies && !g.state.here("chest") {
             // What a lock is bashed in with breaks one chest in three to bits, and the wand with one of three of those.
             if n > 0 {
@@ -1227,11 +1232,21 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
                 _ if asked.is_empty() => break,
                 _ => r"\e".to_owned(),
             };
+            tipped |= out.is_some();
             g.keys(keys).await?;
         }
         let new = |i: &&Item| i.kind.class() == Class::Wand && !had.contains(&i.id);
-        if let Some(wand) = g.state.pack.items.iter().find(new).map(|i| i.id) {
-            g.state.found.bridge.wand = Some(wand);
+        let mut wand = g.state.pack.items.iter().find(new).map(|i| i.id);
+        if strays && lies {
+            (cleared, stray, had) = (true, wand, held(&g.state));
+            continue;
+        }
+        // It was driven off with the wand out of the chest and on the floor.
+        if g.state.view.messages.iter().any(|m| m.contains("chest is empty")) {
+            wand = wand.or(stray);
+        }
+        if wand.is_some() {
+            g.state.found.bridge.wand = wand;
             return Ok(());
         }
         if lies {
