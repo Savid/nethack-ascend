@@ -650,7 +650,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if hidden(&g.state) && !g.state.view.engulfed {
         map_told(g).await;
     }
-    if !open(&g.state) && lift(g, 1).await? {
+    let spare = held > 1 || !climb::beneath_orcus(&g.state);
+    if spare && !open(&g.state) && lift(g, 1).await? {
         return Ok(true);
     }
     let deep = g.state.in_gehennom() && open(&g.state);

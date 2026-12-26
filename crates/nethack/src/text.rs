@@ -363,7 +363,7 @@ impl Said {
         if let Some(who) = word("You kill ").or_else(|| word("You destroy ")) {
             return Some(Said::Killed(species(who)));
         }
-        for dies in [" is killed", " is destroyed", " is disintegrated"] {
+        for dies in [" is killed", " is destroyed", " is disintegrated", " turns to stone"] {
             if let Some((who, _)) = s.split_once(dies) {
                 return Some(Said::Died(species(who)));
             }

@@ -437,18 +437,20 @@ pub fn wish(s: &State) -> Option<Wish> {
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
     // One of them gives the wand of wishing its charge back, once in its life, and the others are 4 to 8 bodies each. The last wish of a
     // wand leaves no wand to charge.
-    const RISES: Wish = Wish::stack(3, Bless::Cursed, Kind::POT_GAIN_LEVEL);
+    // One lifts it out of the Sanctum and one over Orcus. Asked for two it is granted two in four of six, and three of three in three.
+    const RISES: Wish = Wish::stack(2, Bless::Cursed, Kind::POT_GAIN_LEVEL);
     const CHARGES: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_CHARGING);
     // With what to write on it writes those itself, and what shows it each level's stairs.
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
-        // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there. So
-        // does one without a charge: its next wand was of little use to it among them.
+        // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there. One
+        // without a charge has more of the next wand, till trials say otherwise.
         _ if s.invoked()
             && s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place)
-            && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0 =>
+            && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0
+            && (s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charges()) =>
         {
             RISES
         }
