@@ -126,6 +126,9 @@ pub struct Notes {
     /// How many rings it held when no copy could make the one it wants of them.
     #[serde(default)]
     pub forged: usize,
+    /// How often its copies went for the relic of its own Quest.
+    #[serde(default)]
+    pub touched: u8,
     /// How often it charged each wand.
     #[serde(default)]
     pub refills: BTreeMap<u32, u8>,

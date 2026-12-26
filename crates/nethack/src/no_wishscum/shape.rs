@@ -1158,7 +1158,8 @@ impl State {
                 Kind::UNICORN_HORN,
                 Kind::MAGIC_MARKER,
             ];
-            let used = i.on() || i.worn.has(Worn::WIELDED) || i.candle() || i.kind.digs() && picks < 2;
+            let used =
+                i.on() || i.worn.has(Worn::WIELDED) || i.artifact.is_some() || i.candle() || i.kind.digs() && picks < 2;
             !KEPT.contains(&i.kind) && !used && i.contents.is_empty() && !i.name.contains("unpaid")
         };
         self.pack

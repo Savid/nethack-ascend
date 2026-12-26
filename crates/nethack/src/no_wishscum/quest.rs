@@ -17,7 +17,7 @@ use crate::legs::{lose, quest, stock};
 use crate::look;
 use crate::map::route::{Reach, Way, drowns, route};
 use crate::map::{Door, Terrain};
-use crate::moves::{SLIM, balks, clear_head, mend, rest, take_portal, take_stairs, walk_until};
+use crate::moves::{SLIM, balks, clear_head, mend, pick_up, rest, take_portal, take_stairs, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -620,9 +620,78 @@ pub async fn enter(g: &mut Game) -> Result<(), Halt> {
     take_portal(g).await
 }
 
+impl Role {
+    /// Whether its Quest's relic does something for whoever carries it: it leaps, charges, heals or steers a leap, or keeps off magic or blows
+    /// (`artilist.h`).
+    fn values_relic(self) -> bool {
+        !matches!(self, Role::Samurai | Role::Priest | Role::Ranger | Role::Barbarian)
+    }
+}
+
+/// Takes the relic of its own Quest along once it has the Bell. The nemesis takes it up as he sees it, so it lies where he fell. It knows its own
+/// hero, whatever his side, and burns only one whom his god is angry with (`artifact.c` `touch_artifact`), so copies touch it first. Says
+/// whether it has it.
+async fn keepsake(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 16;
+    const TRIES: u8 = 3;
+    const NEAR: u32 = 12;
+    let s = &g.state;
+    let role = s.hero.role;
+    let relic = role.info().relic;
+    let fell = s.fell(role.info().nemesis).filter(|at| at.place == s.hero.place);
+    let shown = s.view.prompt.is_none() && !s.view.engulfed && !s.hero.is(Conditions::BLIND);
+    let has = s.pack.items.iter().any(|i| i.name.contains(relic));
+    let due = shown && role.values_relic() && s.pack.holds(BELL) && !has && s.found.touched < TRIES && !g.copy;
+    let Some((at, level)) = fell.filter(|_| due).map(|f| f.at).zip(s.level()) else {
+        return Ok(false);
+    };
+    if Reach::new(level, s.hero.at, &s.way(&[]))
+        .cost(at)
+        .is_none_or(|n| n > NEAR)
+    {
+        return Ok(false);
+    }
+    g.state.found.touched += 1;
+    let set = g.copies(COPIES, "the relic of its Quest", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            if c.state.hero.at != at {
+                walk_until(c, at, "the relic of its Quest", |_| false).await?;
+            }
+            pick_up(c, &[relic]).await?;
+            // It asks before it takes up what weighs a little more.
+            c.answer("Continue?", "y").await?;
+            Ok(c.state.view.messages.iter().any(|m| m.contains("blasted by")))
+        })
+    });
+    let mut burns = false;
+    let judge = |t: &Tried<bool>| {
+        burns |= matches!(t.out, Ok(true));
+        let has = t.state.pack.items.iter().any(|i| i.name.contains(relic));
+        match t.out {
+            Ok(false) if has && !t.died() => Verdict::Worth(t.state.hero.hp.into()),
+            _ => Verdict::Never,
+        }
+    };
+    let best = set.best(judge).await;
+    if burns {
+        g.state.found.touched = TRIES;
+    }
+    let took = best.is_some();
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+    }
+    tracing::info!(relic, took, burns, said = ?g.state.view.messages, text = %g.state.progress().summary, "the relic of its Quest");
+    Ok(took)
+}
+
 /// Goes on through the Quest.
 pub async fn on(g: &mut Game) -> Result<(), Halt> {
     tires(g);
+    if keepsake(g).await? {
+        return Ok(());
+    }
     let place = g.state.hero.place;
     let Some(aim) = g.state.aim() else {
         return Err(Stop::NoWay("the Quest's next goal".to_owned()).into());
