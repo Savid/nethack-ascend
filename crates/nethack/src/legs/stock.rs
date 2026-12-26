@@ -1059,8 +1059,11 @@ pub async fn answer(g: &mut Game, wish: Wish) -> Result<u32, Halt> {
 
 /// Types a wish's words, and says how many of it came beside the `had` held.
 async fn say(g: &mut Game, wish: Wish, words: &str, had: u32) -> Result<u32, Halt> {
+    let (charges, amulet) = (g.state.pack.charges(Kind::WAN_POLYMORPH), g.state.pack.relics().amulet);
+    let invoked = g.state.invoked();
     g.answer(ASKS, format!(r"{words}\r")).await?;
     let came = count(&g.state, wish).saturating_sub(had);
+    tracing::info!(words, came, charges, amulet, invoked, said = ?g.state.view.messages, text = %g.state.progress().summary, "asked for a wish");
     let plain = |i: &Item| i.kind == wish.kind && i.artifact.is_none();
     if came == 0 && g.state.pack.find(plain).is_some() {
         g.state.wishes.vain.extend(wish.artifact);
