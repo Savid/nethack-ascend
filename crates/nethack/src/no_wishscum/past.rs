@@ -588,7 +588,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     let r = s.pack.relics();
-    if (r.book || r.candelabrum) && !s.view.engulfed {
+    // Each takes a turn that no copy looked at: a Knight fresh from the high priest's altar was dead of it at each restore.
+    if (r.book || r.candelabrum) && !s.view.engulfed && !s.pressed(1) {
         sanctum::unburden(g).await?;
     }
     if loot::dine(g).await? {

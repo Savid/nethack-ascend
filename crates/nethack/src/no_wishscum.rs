@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::call::{Decision, Move, Why};
 use crate::data::{Kind, Species};
-use crate::geom::{Place, Spot, Square};
+use crate::geom::{Branch, Place, Spot, Square};
 use crate::kit::{Goal, Wish};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -441,12 +441,11 @@ pub fn wish(s: &State) -> Option<Wish> {
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
-        // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there.
+        // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there. So
+        // does one without a charge: its next wand was of little use to it among them.
         _ if s.invoked()
-            && s.dungeon.bottom(crate::geom::Branch::Gehennom) == Some(s.hero.place)
-            && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0
-            && !s.worn_wand()
-            && (s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charges()) =>
+            && s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place)
+            && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0 =>
         {
             RISES
         }

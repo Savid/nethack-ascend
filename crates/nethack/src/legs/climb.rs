@@ -169,7 +169,9 @@ pub fn hunted(s: &State) -> bool {
 /// Whether the hero had better leave this level by a potion than cross it: a demon lord's at once, another one hale.
 pub fn flees(s: &State) -> bool {
     let crowd = s.foes_in(1).count();
-    hunted(s) || !s.hero.below(LOW) && (crowd > 2 || crowd > 0 && s.hero.below(60))
+    // With one left it is for the lord: Orcus held a Barbarian with the Amulet for ten minutes, on a way up of fifteen.
+    let last = s.ruleset.finds_gear && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) < 2;
+    hunted(s) || !last && !s.hero.below(LOW) && (crowd > 2 || crowd > 0 && s.hero.below(60))
 }
 
 /// Rises by one potion, if one is left.
@@ -284,6 +286,9 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         }
         // A copy whose body gave out went on in its own, and was dead in some turns.
         if g.copy && g.state.ruleset.finds_gear && !asked && other(g, t, &mut changed).await? {
+            continue;
+        }
+        if g.copy && !t.index.is_multiple_of(4) && shape::scorch(g).await? {
             continue;
         }
         if care(g, LOW).await? {

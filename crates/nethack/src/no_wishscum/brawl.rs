@@ -235,6 +235,9 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
             c.keys("FjFj").await?;
             continue;
         }
+        if !index.is_multiple_of(4) && shape::scorch(c).await? {
+            continue;
+        }
         if climb(c).await? {
             continue;
         }
