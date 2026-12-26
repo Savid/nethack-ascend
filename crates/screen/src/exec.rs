@@ -20,8 +20,9 @@ pub const IDLE_SEARCHES: u32 = 3;
 
 const ESCAPE: u8 = 0x1b;
 const REDRAW: u8 = 0x12;
-/// The commands that ask at once for an item or a direction.
-const ASKS: &[u8] = b"adeEfPqQrRtTwWz";
+/// The commands that ask at once for an item or a direction, or are refused. `R` and `T` are none: where one thing alone is worn they take it off
+/// and ask nothing, and the key behind them may be the next command.
+const ASKS: &[u8] = b"adeEfPqQrtwWz";
 
 /// What an action does: send the caller's keys, one byte at a time so each prompt is seen before the key that
 /// answers it; walk a known route; walk to a corridor end and follow the corridor beyond it; search in place
@@ -2366,6 +2367,21 @@ mod tests {
         assert_eq!(refused(b"E-"), (vec!["E".to_owned()], Stop::Completed));
         let (typed, _) = refused(b"E-n ::\r\x1bs");
         assert_eq!(typed, ["E", "\x1b", "s"]);
+        // The one ring it wore is off, and the next goes on.
+        let (mut term, mut memory) = start(vec![
+            at(3, 400),
+            room(
+                3,
+                12,
+                401,
+                "You were wearing a wire ring (on right hand).",
+                None,
+            ),
+            asking("What do you want to put on? [b or ?*]"),
+            at(3, 402),
+        ]);
+        Executor::default().run(&mut term, &mut memory, &keys(b"RPb"));
+        assert_eq!(sent(&term), ["R", "P", "b"]);
     }
 
     #[test]
