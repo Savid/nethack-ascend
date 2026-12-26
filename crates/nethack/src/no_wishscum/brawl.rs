@@ -14,7 +14,7 @@ use crate::map::{Level, Terrain};
 use crate::moves::{climb, heal};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::proto::reply::Monster;
+use crate::proto::reply::{Monster, Mood};
 use crate::state::{Form, State};
 use crate::text::Conditions;
 
@@ -407,6 +407,96 @@ pub async fn clear(g: &mut Game) -> Result<bool, Halt> {
     };
     let best = set.within(LONGEST).best(judge).await;
     tracing::info!(cleared = best.is_some(), ?at, "a way that is barred");
+    let Some(best) = best else { return Ok(false) };
+    g.replay(best.log).await?;
+    Ok(true)
+}
+
+impl State {
+    /// Whether it may strike a peaceful one for what that digs with, as it has nothing that does. The Mines are full of dwarves who are friends
+    /// of a gnome's, or of a lawful hero's, and three in five carry a pick-axe. Angered he fights as any other does, for one point of alignment
+    /// and none of Luck (`mon.c` `setmangry`): a gnomish Healer left them alone and had the Castle's wand in 1 game of 12, the others in 7.
+    pub fn robs(&self, m: &Monster) -> bool {
+        let watched = self.view.monsters.iter().any(|w| w.name.contains("watch"));
+        self.ruleset.finds_gear && m.is(&[Species::DWARF]) && m.mood == Mood::Peaceful && !watched && !self.bores()
+    }
+
+    /// The nearest such one.
+    pub fn victim(&self) -> Option<&Monster> {
+        let all = self.view.monsters.iter().filter(|m| self.robs(m));
+        all.min_by_key(|m| m.at.dist(self.hero.at))
+    }
+}
+
+/// One copy's try: goes to the dwarf, strikes him, fights whom that angers, and takes what he had. Says whether that digs.
+async fn waylay(c: &mut Game, index: usize) -> Result<bool, Halt> {
+    for n in 0..60 {
+        let s = &c.state;
+        if s.digs() {
+            return Ok(true);
+        }
+        if s.hero.below(30) {
+            break;
+        }
+        if s.view.prompt.is_some() {
+            c.keys(r"\e").await?;
+            continue;
+        }
+        if s.foes_in(2).any(|m| !s.spare(m)) {
+            bout(c, index + n, 3).await?;
+            continue;
+        }
+        if s.fallen().is_some() {
+            loot::gather(c).await?;
+            continue;
+        }
+        let Some(at) = s.victim().map(|m| m.at) else { break };
+        let others = s.view.monsters.iter().map(|m| m.at).filter(|q| *q != at);
+        let shut: Vec<Square> = others.chain(s.boulders()).collect();
+        let path = s.level().and_then(|l| route(l, s.hero.at, at, &s.way(&shut)));
+        match path.and_then(|p| p.first().copied()) {
+            Some((dir, first)) if first == at => {
+                c.keys(format!("F{}", dir.key())).await?;
+                if c.state
+                    .view
+                    .prompt
+                    .as_deref()
+                    .is_some_and(|p| p.contains("Really attack"))
+                {
+                    c.keys("y").await?;
+                }
+            }
+            Some((dir, _)) => c.keys(dir.key()).await?,
+            None => c.play(Request::search(1)).await?,
+        }
+    }
+    Ok(c.state.digs())
+}
+
+/// Takes what a peaceful dwarf digs with, where copies came out of that well. Says whether it did.
+pub async fn rob(g: &mut Game) -> Result<bool, Halt> {
+    const AGAIN: i64 = 40;
+    let s = &g.state;
+    let calm = !s.pressed(4) && !s.view.engulfed && s.view.prompt.is_none() && !s.hero.below(70) && !s.hero.polymorphed;
+    let due = s.victim().is_some() && s.hero.turn > s.found.robbed + AGAIN;
+    if g.copy || !calm || !due {
+        return Ok(false);
+    }
+    g.state.found.robbed = s.hero.turn;
+    let from = g.state.clone();
+    let set = g.copies(COPIES, "a peaceful dwarf", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            super::live::shifted(c, i).await?;
+            waylay(c, i).await
+        })
+    });
+    let judge = |t: &Tried<bool>| match t.out {
+        Ok(true) if !t.died() && !t.state.hero.below(40) => Verdict::Worth(t.state.fares(&from)),
+        _ => Verdict::Never,
+    };
+    let best = set.within(LONGEST).best(judge).await;
+    tracing::info!(digs = best.is_some(), text = %from.progress().summary, "a peaceful dwarf");
     let Some(best) = best else { return Ok(false) };
     g.replay(best.log).await?;
     Ok(true)
