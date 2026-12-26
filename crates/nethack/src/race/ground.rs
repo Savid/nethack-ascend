@@ -29,13 +29,13 @@ const HOPELESS: usize = 12;
 const SUDDEN: Duration = Duration::from_secs(3);
 /// The same though some game from it gained a goal. A Monk went back to one 146 times in his five minutes, for all the relics it held.
 const WORN: usize = 15;
-/// Lines lost from the saves of one level, however many those are, that make each of them count as a goal less for a hero that finds its
-/// gear. In 69 long games lines that began where fewer than three had been lost came to 8 goals an hour, and those after twenty to one in
-/// three: that was a quarter of all the time played. Counted by the save it never came to that, since each line keeps new ones.
-const WORN_OUT: usize = 20;
-/// So many that saves on other levels with as many goals come first. Of heroes on their way to a relic those that went back for more than
-/// two levels to where fewer than three lines were lost came to 3.5 goals an hour, and those that stayed where six to twelve were to 1.7.
-const TIRED: usize = 6;
+/// What a level is worn by, for a hero that finds its gear: the time played in vain from its saves, however many there are, counted in
+/// doublings of this. In 101 long games each took a quarter off the chance that the next line came further, among saves with as many goals,
+/// and neither the lines lost there nor how far on the save stood told more. After four minutes four of 333 goals came, in a fifth of the time.
+const FRESH: Duration = Duration::from_secs(10);
+/// Doublings after which a save with a goal less is better, and what one counts in points of [`State::rank`].
+const GOAL: f64 = 5.0;
+const POINTS: f64 = 40.0;
 /// What [`State::rank`] counts a want met in full.
 const WANT: i64 = 100;
 /// Dlvls of the climb worth a move, each being some 15 s of it.
@@ -68,8 +68,8 @@ pub struct Record<'a> {
     failed: BTreeMap<PointId, usize>,
     /// How many games from a moment ended as soon as they began, and how many badly. Each line that begins again keeps its moment anew.
     sudden: BTreeMap<(Place, i64), (usize, usize)>,
-    /// How many games that began on a level with so many goals were lost, since one gained another.
-    worn: BTreeMap<(&'a str, usize), usize>,
+    /// How long games played that began on a level with so many goals, since one gained another.
+    vainly: BTreeMap<(&'a str, usize), Duration>,
     /// The points a game went on from to another goal.
     gained: BTreeSet<PointId>,
     /// How many seats play on with the Amulet taken at each turn.
@@ -91,8 +91,8 @@ struct Worth {
     /// A game won from it, or on its level.
     won: (bool, bool),
     goals: i64,
-    /// How often [`TIRED`] lines were lost from its level.
-    tired: Reverse<usize>,
+    /// How many of its goals it has less for the time played from its level: points before and after a goal do not compare.
+    tired: Reverse<i64>,
     armed: bool,
     /// What a line stocking up holds, less a whole want for each bad end: one with 30 potions died once, and its seat went on
     /// with 1.
@@ -130,7 +130,7 @@ impl<'a> Record<'a> {
             spent: BTreeMap::new(),
             failed: BTreeMap::new(),
             sudden: BTreeMap::new(),
-            worn: BTreeMap::new(),
+            vainly: BTreeMap::new(),
             gained: BTreeSet::new(),
             lines: BTreeMap::new(),
             live: BTreeMap::new(),
@@ -160,9 +160,13 @@ impl<'a> Record<'a> {
                 if matches!(g.end, Some(End::Won(_))) || on {
                     r.gained.insert(point);
                 }
-                if let Some(p) = from {
-                    let lost = r.worn.entry((level(p), p.reached.len())).or_default();
-                    *lost = if on { 0 } else { *lost + usize::from(failed) };
+                if let Some((p, ended)) = from.zip(g.ended) {
+                    let spent = r.vainly.entry((level(p), p.reached.len())).or_default();
+                    *spent = if on {
+                        Duration::ZERO
+                    } else {
+                        *spent + ended.saturating_sub(g.born)
+                    };
                 }
                 *r.live.entry(point).or_default() += usize::from(g.seated && g.stage != Stage::Ended);
             }
@@ -230,12 +234,11 @@ impl<'a> Record<'a> {
         soon >= HOPELESS && 4 * soon > 3 * all
     }
 
-    /// How many lines were lost from its level, for a hero that finds its gear.
-    fn worn(&self, s: &State) -> usize {
-        let lost = self.worn.get(&(level(s), s.reached.len()));
-        lost.filter(|_| s.ruleset.finds_gear && !level(s).is_empty())
-            .copied()
-            .unwrap_or(0)
+    /// How worn its level is, in doublings of [`FRESH`].
+    fn worn(&self, s: &State) -> f64 {
+        let spent = self.vainly.get(&(level(s), s.reached.len()));
+        let spent = spent.filter(|_| s.ruleset.finds_gear && !level(s).is_empty());
+        spent.map_or(0.0, |t| (1.0 + t.as_secs_f64() / FRESH.as_secs_f64()).log2())
     }
 
     fn worth(&self, id: PointId, point: &Point<State>, due: Relics) -> Worth {
@@ -254,7 +257,8 @@ impl<'a> Record<'a> {
             // Nor is what it won for its hunger or its wounds there: a Monk that had Vlad's Candelabrum, and was weak, went on from
             // before the tower when a dragon killed it.
             let worn = self.worn(p);
-            let goals = rank[0] - (worn / WORN_OUT) as i64;
+            let tired = (worn / GOAL) as i64;
+            let goals = rank[0] - tired;
             return Worth {
                 vain: Reverse(self.hopeless(p)),
                 keeps: goals.max(0) as usize,
@@ -262,10 +266,11 @@ impl<'a> Record<'a> {
                 fit: p.fit(),
                 won: (false, false),
                 goals,
-                tired: Reverse(worn / TIRED),
+                tired: Reverse(tired),
                 armed: true,
                 // One that got nowhere on a level of its Quest begins from the one before, whole, and comes back to it sooner.
                 stock: rank[1] + bodies
+                    - (POINTS * worn) as i64
                     - (4 * spent * spent + if p.in_branch(Branch::Quest) { 25 } else { 3 } * lost) as i64,
                 lost: Reverse((lost, spent)),
                 way: rank[1..].to_vec(),
@@ -401,7 +406,7 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
     // A trip that wore a level out is at a wall itself: the saves of all others are as good as its own.
     let walled = record
         .ready()
-        .any(|(id, p)| own(id, p) && record.worn(&p.state) >= WORN_OUT);
+        .any(|(id, p)| own(id, p) && record.worn(&p.state) >= GOAL);
     let (id, p) = record
         .best(line, |id, p| !walled && own(id, p) && leads(p))
         .or_else(|| record.best(line, |_, p| leads(p)))
@@ -465,7 +470,7 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
         };
         // Nor is it called back to where line after line was lost.
         let ahead = |p: &Point<State>| {
-            ahead(&p.state, &g.state) && record.worn(&p.state) < TIRED && (record.won(&p.state) || clean(p))
+            ahead(&p.state, &g.state) && record.worn(&p.state) < 2.0 && (record.won(&p.state) || clean(p))
         };
         // What it lacks a goal for it goes to at once. A climb is waited for.
         let due = |p: &Point<State>| p.state.rank()[0] > g.state.rank()[0] || run.now.saturating_sub(p.at) >= PATIENCE;

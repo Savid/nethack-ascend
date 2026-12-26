@@ -1031,14 +1031,13 @@ fn a_level_where_line_after_line_ends_is_left() {
     };
     let (before, there) = (stood(1, 8000), stood(12, 9000));
     let race = race(&NO_WISHSCUM);
-    for (leads, fewer) in [(false, false), (true, false), (false, true)] {
+    for (leads, fewer, leaves) in [(false, false, 3), (false, true, 16), (true, true, 20)] {
         let mut before = before.clone();
         if fewer {
             before.reached.remove(&Goal::Wand);
         }
-        let most = if fewer { 20 } else { 6 };
         let mut run = Archive {
-            // Too short a while for a trip.
+            // No while at all for a trip.
             now: Duration::ZERO,
             dice: 0,
             seats: 1,
@@ -1047,7 +1046,7 @@ fn a_level_where_line_after_line_ends_is_left() {
             points: BTreeMap::from([(PointId(1), point(&before)), (PointId(2), point(&there))]),
         };
         let mut from = PointId(2);
-        for n in 1..=24 {
+        for n in 1..=leaves {
             let mut line = game(there.clone(), 1, 1);
             if n % 2 == 0 {
                 Arc::make_mut(&mut line.state).hero.place.level += 1;
@@ -1059,21 +1058,12 @@ fn a_level_where_line_after_line_ends_is_left() {
                 point: from,
                 after: None,
             };
-            line.born = run.now;
-            run.now += Duration::from_secs(5);
-            line.ended = Some(run.now);
+            line.ended = Some(Duration::from_secs(20));
             run.games.insert(GameId(n), line);
             run.points
                 .insert(PointId(n + 2), point(&stood(12, 9000 + i64::from(n))));
             from = race.restore(&run, GameId(n)).expect("a save").point;
-            assert_eq!(
-                from == PointId(1),
-                n >= most + if leads { 4 } else { 0 },
-                "after {n}, {leads}, {fewer}"
-            );
-            if from == PointId(1) {
-                break;
-            }
+            assert_eq!(from == PointId(1), n == leaves, "after {n}, {leads}, {fewer}");
         }
     }
 }
