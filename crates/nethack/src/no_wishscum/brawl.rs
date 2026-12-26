@@ -171,7 +171,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let idle = if from.pressed(1) { IDLE } else { 0 };
     let (few, enough) = (COPIES / 4, from.fares(&from) + idle - LITTLE);
     let mut best: Option<(i64, Tried<Option<Step>>)> = None;
-    for (n, count) in [(0, few), (few, count - few)] {
+    for (n, count) in [(0, few), (few, (count - few).min(few))] {
         if count == 0 || best.as_ref().is_some_and(|(worth, _)| *worth >= enough) {
             break;
         }
