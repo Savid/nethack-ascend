@@ -32,13 +32,15 @@ impl State {
     pub fn climbs_back(&self) -> bool {
         let relics = self.pack.relics();
         let wakes = || self.charges() || self.shifter().is_some() || self.hero.form == Some(Form::Flayer);
+        // On foot through the mazes and Orcus' Town one lost 147 lines of play, and six who went took candles on one return in eleven.
+        let near = |to: i16| self.depth().abs_diff(to) < 2 || self.leaps(to);
         self.in_branch(Branch::Gehennom)
             && relics.candelabrum
             && !relics.amulet
             && !self.invoked()
             && !self.candled()
             && self.found.refetched < SEARCHES
-            && self.dungeon.way_into(Branch::Vlad).is_some()
+            && (self.dungeon.way_into(Branch::Vlad)).is_some_and(|(from, _)| near(self.dungeon.depth(from)))
             && (relics.book || !wakes())
     }
 }
