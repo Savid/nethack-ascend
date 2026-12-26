@@ -771,13 +771,14 @@ async fn split(g: &mut Game) -> Result<(), Halt> {
     if g.state.hero.at != at {
         return Ok(());
     }
+    // The force of a wand opens the hidden doors of the Sanctum, and goes last.
     let force = |i: &Item| i.kind == Kind::WAN_STRIKING && i.spe != 0;
-    if let Some(l) = g.state.pack.find(force).and_then(|i| i.letter) {
-        g.keys(format!("z{l}{}", dir.key())).await
-    } else if let Some(l) = g.state.bolt() {
+    if let Some(l) = g.state.bolt() {
         shots::cast(g, l, dir.key()).await.map(|_| ())
     } else if let Some(l) = g.state.pick() {
         g.keys(format!(r"a{l}{}\e", dir.key())).await
+    } else if let Some(l) = g.state.pack.find(force).and_then(|i| i.letter) {
+        g.keys(format!("z{l}{}", dir.key())).await
     } else {
         Ok(())
     }
