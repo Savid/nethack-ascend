@@ -201,12 +201,14 @@ impl State {
 
     /// Whether it is up to the way past Medusa.
     fn bound(&self) -> bool {
-        const READY: u8 = 10;
+        // With what opens the Castle and something to dig with it is there in a quarter of a minute, where one that stood about on the way to
+        // grow another level was given up after one: a Healer of the 9th with a bugle and a pick-axe lost both so.
+        let ready = if self.plays() && self.digs() { 8 } else { 10 };
         // There is little to eat from here on, so it goes fed, or with a meal.
         let fed = !self.waits() || self.provided();
         // Nothing but a hole leads off the isle it comes to there.
         let holes = !self.waits() || self.bores();
-        self.hero.xl >= READY && fed && holes
+        self.hero.xl >= ready && fed && holes
     }
 
     /// Whether it has the Castle behind it and grows till the Quest takes it, on the portal's level or below. A Ranger that had jumped up
@@ -220,7 +222,7 @@ impl State {
 
     /// Whether it goes straight down to the Castle: it has what that asks for, and each level it looks about on may be its last.
     fn dives(&self) -> bool {
-        const FROM: u8 = 12;
+        const FROM: u8 = 10;
         let place = self.hero.place;
         let down = place.branch == Branch::Doom && place.level >= FROM;
         down && !self.fetches() && self.digs() && self.bound() && self.plays() && !self.starves()
