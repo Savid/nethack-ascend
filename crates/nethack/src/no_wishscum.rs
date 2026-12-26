@@ -129,6 +129,9 @@ pub struct Notes {
     /// How often it charged each wand.
     #[serde(default)]
     pub refills: BTreeMap<u32, u8>,
+    /// The wand of polymorph that copies counted the charges of, how often it had been charged, and whether they counted the last one.
+    #[serde(default)]
+    pub sounded: Option<(u32, u8, bool)>,
     /// How many times no copy had the Amulet off the high priest, or came a step nearer to him.
     #[serde(default)]
     pub balked: u8,
@@ -457,6 +460,7 @@ pub fn wish(s: &State) -> Option<Wish> {
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
     // One of them gives the wand of wishing its charge back, once in its life, and the others are 4 to 8 bodies each. The last wish of a
     // wand leaves no wand to charge.
+    const RISES: Wish = Wish::stack(3, Bless::Cursed, Kind::POT_GAIN_LEVEL);
     const CHARGES: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_CHARGING);
     // With what to write on it writes those itself, and what shows it each level's stairs.
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
@@ -465,6 +469,15 @@ pub fn wish(s: &State) -> Option<Wish> {
     let shifters = s.pack.sum(|i| i.kind == Kind::WAN_POLYMORPH);
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
+        // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there.
+        _ if s.invoked()
+            && s.dungeon.bottom(crate::geom::Branch::Gehennom) == Some(s.hero.place)
+            && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0
+            && !s.worn_wand()
+            && (s.shapes() > 0 || s.charges()) =>
+        {
+            RISES
+        }
         // Bodies without end, for the climb and the Planes.
         _ if plays("changer") && s.invoked() && s.chooses() && changes => CHANGER,
         // The Amulet grants one more. On the way up copies read a map of every level, and the hero keeps the scroll. A body lasts for a few

@@ -161,7 +161,15 @@ impl Trail {
             let hurries =
                 g.state.ruleset.finds_gear && g.state.in_branch(Branch::Planes) && g.state.view.prompt.is_none();
             let lines = g.state.scrawl(self.waits.into());
-            if hurries {
+            // Among the crowds after the ritual a line in the dust costs turns, and a name costs none.
+            let named = g.state.ruleset.finds_gear
+                && g.state.invoked()
+                && !hurries
+                && g.state.view.prompt.is_none()
+                && crate::call::slip(g, self.waits % SLIPS + 1).await?;
+            if named {
+                // It has its dice.
+            } else if hurries {
                 let nth = 13 * usize::from(g.state.course.nth);
                 dice::fidget(g, (usize::from(self.waits) + nth) % FEW).await?;
             } else if lines.is_none() && g.state.fidgets() {
@@ -185,6 +193,9 @@ impl Trail {
         Ok(())
     }
 }
+
+/// The most names that a copy gives a thing to come to other dice.
+const SLIPS: u16 = 64;
 
 /// How many ways a copy on a plane may come to other dice, at the cost of two moves.
 const FEW: usize = 90;

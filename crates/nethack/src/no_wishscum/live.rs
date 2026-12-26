@@ -452,6 +452,11 @@ impl State {
 pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
     let i = i + 13 * usize::from(c.state.course.dice % 64);
     let mut left = i;
+    // Down there a line in the dust takes turns that the crowd uses, and a name that the hand slips at takes none.
+    const SLIPS: usize = 64;
+    if i > 0 && c.state.invoked() && c.state.in_gehennom() && crate::call::slip(c, (i % SLIPS) as u16 + 1).await? {
+        left = i / SLIPS;
+    }
     while left > 0 {
         // A request holds no more, and a copy whose letters went beyond did nothing at all.
         let n = if c.state.scrawl(1).is_some() {
@@ -500,11 +505,13 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         && g.state.invoked()
         && let Some(wish) = g.state.next_wish()
     {
-        g.answer(stock::ASKS, format!(r"{wish}\r")).await?;
-        // Another wand has never been charged.
-        g.state.found.sated = false;
+        let went = g.answer(stock::ASKS, format!(r"{wish}\r")).await;
+        // Another wand has never been charged. A hero that it left hurt still has it.
+        if !stock::asked(&g.state) {
+            g.state.found.sated = false;
+        }
         tracing::info!(%wish, said = ?g.state.view.messages, "the Amulet's wish");
-        return Ok(());
+        return went.map(|_| ());
     }
     shots::learn(g).await?;
     if g.state.hero.load >= Load::Overtaxed && g.state.view.prompt.is_none() && loot::shed(g).await? {
@@ -544,6 +551,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             return Ok(());
         }
         shape::refill(g).await?;
+        shape::sound(g).await?;
     }
     // The first wish comes before any fight at the chest.
     let first =
