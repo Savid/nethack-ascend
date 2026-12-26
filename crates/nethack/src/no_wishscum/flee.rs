@@ -5,6 +5,7 @@ use super::loot::plays;
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::guard::prayer_heard;
+use crate::kit::Goal;
 use crate::map::route::route;
 use crate::map::{Level, Terrain};
 use crate::moves::beside;
@@ -393,7 +394,8 @@ pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     };
     // Its force is kept for the Castle by one with nothing to play a tune on: a real hero stood there with an empty wand. And a stray
     // blow of it would break the bridge that a tune lets down and shuts.
-    let plays = s.pack.find(plays).is_some();
+    // Past the Castle it breaks the hidden doors of the Sanctum down.
+    let plays = s.pack.find(plays).is_some() && !s.reached.contains(&Goal::Wand);
     let wands: Vec<char> = match (plays, s.at_castle()) {
         (false, _) => of(&|i| i.kind != Kind::WAN_STRIKING),
         (true, true) => of(&|i| i.kind != Kind::WAN_STRIKING && !i.kind.is_unknown()),
