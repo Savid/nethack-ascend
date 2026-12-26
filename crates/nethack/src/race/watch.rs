@@ -271,7 +271,11 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         && after.hero.hp * 5 >= after.hero.hp_max * 4
         && after.foes_in(2).count() == 0;
     let plane = (arrived || winged || over) && after.ruleset.finds_gear && after.in_branch(Branch::Planes);
-    let due = goal.is_some() || granted || plane || !stood && (arrived && since >= hurried || again);
+    // From the stairs above it the Sanctum is made anew, and who has come far into it is surrounded there: a Monk went on from beside the same
+    // eight monsters fifteen times.
+    let below = after.invoked() && after.dungeon.bottom(Branch::Gehennom) == Some(after.hero.place);
+    let beset = after.ruleset.finds_gear && below && !after.pack.relics().amulet;
+    let due = goal.is_some() || granted || plane || !stood && !beset && (arrived && since >= hurried || again);
     // A foe near makes a point no worse: it did as well as others in 14 races. A relic is kept in any
     // state but one past saving.
     if !(due && passed)
@@ -465,6 +469,7 @@ impl State {
 
     /// Why the hero is as good as dead: what ends it has no cure at hand, or nothing it can do passes a turn alive.
     pub fn past_saving(&self) -> Option<String> {
+        const BALKED: u8 = 3;
         let h = &self.hero;
         let holds = |kinds: &[Kind]| self.pack.all().any(|i| kinds.contains(&i.kind));
         // A trap that throws it out of Gehennom leaves it all of the way there to go again.
@@ -520,6 +525,11 @@ impl State {
             && (self.shifter().is_none() && self.pack.holds(Kind::WAN_POLYMORPH) || h.below(15) && self.pressed(1))
         {
             return Some("no other body to go on in".to_owned());
+        }
+        // One time in seven a copy had it off the high priest at the first try, one in thirty at the next two, and 7 times in 831 after those. And
+        // of 76 that had it 14 had stood still on the way there more than twice, though six moves of ten were made by such.
+        if self.ruleset.finds_gear && below && !self.pack.relics().amulet && self.found.balked >= BALKED {
+            return Some("every copy of its way to the Amulet dies".to_owned());
         }
         if self.ruleset.finds_gear && h.lycanthrope && self.found.begged > 0 && h.turn < self.found.begged + 50 {
             return Some("bitten by a were, and no god cures it".to_owned());

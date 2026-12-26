@@ -125,6 +125,9 @@ pub struct Notes {
     /// How often it charged each wand.
     #[serde(default)]
     pub refills: BTreeMap<u32, u8>,
+    /// How many times no copy had the Amulet off the high priest, or came a step nearer to him.
+    #[serde(default)]
+    pub balked: u8,
     /// The level where they made none.
     #[serde(default)]
     pub anvil: Option<Place>,
