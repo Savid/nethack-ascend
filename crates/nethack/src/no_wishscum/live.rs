@@ -494,11 +494,13 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         && g.state.invoked()
         && let Some(wish) = g.state.next_wish()
     {
-        g.answer(stock::ASKS, format!(r"{wish}\r")).await?;
-        // Another wand has never been charged.
-        g.state.found.sated = false;
+        let went = g.answer(stock::ASKS, format!(r"{wish}\r")).await;
+        // Another wand has never been charged. A hero that it left hurt still has it.
+        if !stock::asked(&g.state) {
+            g.state.found.sated = false;
+        }
         tracing::info!(%wish, said = ?g.state.view.messages, "the Amulet's wish");
-        return Ok(());
+        return went.map(|_| ());
     }
     shots::learn(g).await?;
     if g.state.hero.load >= Load::Overtaxed && g.state.view.prompt.is_none() && loot::shed(g).await? {
