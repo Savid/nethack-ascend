@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::live::{search, shifted};
-use super::{brawl, delve, flee, loot, past, shape, shots};
+use super::{brawl, delve, flee, jump, loot, past, shape, shots};
 use crate::copies::{Harm, Tried, Verdict, harms_between};
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot, Species};
@@ -718,7 +718,7 @@ async fn portal(g: &mut Game) -> Result<bool, Halt> {
 /// Goes on through the Quest.
 pub async fn on(g: &mut Game) -> Result<(), Halt> {
     tires(g);
-    if keepsake(g).await? || portal(g).await? {
+    if keepsake(g).await? || portal(g).await? || jump::home(g).await? {
         return Ok(());
     }
     let place = g.state.hero.place;
