@@ -1101,6 +1101,16 @@ impl Level {
         published::places(&self.fits(), thing)
     }
 
+    /// Whether a square of the Sanctum that looks like floor is none, by NetHack's own map: what lies on the altar hides that, and whoever
+    /// stands in a wall. Copies wrote in the dust on the altar for other dice, which had none and made Moloch angry.
+    pub fn veiled(&self, at: Square) -> bool {
+        if self.special != "sanctum" {
+            return false;
+        }
+        let fits = self.fits();
+        published::places(&fits, "altar").contains(&at) || published::agreed(&fits, at) == Some(Terrain::Wall)
+    }
+
     /// The level as it is if a thing of it is at a square.
     pub fn supposing(&self, thing: &str, at: Square) -> Level {
         let mut level = self.clone();

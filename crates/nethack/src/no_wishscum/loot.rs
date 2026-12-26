@@ -651,6 +651,27 @@ pub async fn appease(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.gold() < gold)
 }
 
+/// Whether it is armor that hinders whoever wears it. A Valkyrie put boots on that lifted her off the floor of the first level, where no
+/// stairs took her down for 8,000 turns.
+fn hampers(i: &Item) -> bool {
+    matches!(
+        i.kind,
+        Kind::LEVITATION_BOOTS
+            | Kind::FUMBLE_BOOTS
+            | Kind::GAUNTLETS_OF_FUMBLING
+            | Kind::HELM_OF_OPPOSITE_ALIGNMENT
+            | Kind::DUNCE_CAP
+    )
+}
+
+impl State {
+    /// What hinders it that it wears, and can take off.
+    pub fn hampered(&self) -> Option<char> {
+        let worn = |i: &&Item| i.on() && !i.cursed() && hampers(i);
+        self.pack.items.iter().find(worn)?.letter
+    }
+}
+
 /// Puts on what is better than what it wears. Says whether it did something.
 pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     // Another body than those it chooses wears nothing, and what a Ranger tried on in one counted as unfit from then on.
@@ -676,7 +697,7 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     let keys = SLOTS.into_iter().find_map(|slot| {
         let sound = |i: &&Item| {
             let left = s.found.unfit.contains(&i.id);
-            !i.on() && !i.cursed() && !left && !i.name.contains("unpaid")
+            !i.on() && !i.cursed() && !left && !hampers(i) && !i.name.contains("unpaid")
         };
         let fits = |i: &&Item| i.slot() == Some(slot) && sound(i);
         if s.martial() && matches!(slot, Slot::Suit | Slot::Shield) {
@@ -697,7 +718,7 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
             None => Some(format!(r"W{}\e", new.letter?)),
         }
     });
-    let keys = shield.map(|l| format!(r"T{l}\e")).or(keys);
+    let keys = s.hampered().or(shield).map(|l| format!(r"T{l}\e")).or(keys);
     let Some(keys) = keys else { return Ok(false) };
     const TRIES: usize = 3;
     // What nobody knows to be free of a curse a copy puts on and takes off again.
@@ -706,7 +727,7 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
         && let Some((id, name)) = g.state.pack.letter(l).map(|i| (i.id, i.name.clone()))
         && !["uncursed", "blessed"].iter().any(|w| name.contains(w))
     {
-        let (put, ac) = (keys.clone(), g.state.hero.ac);
+        let (put, ac, floats) = (keys.clone(), g.state.hero.ac, g.state.hero.floats());
         let set = g.copies(1, "a fitting", move |_, c| {
             let put = put.clone();
             Box::pin(async move {
@@ -718,7 +739,7 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
                         c.keys(put.clone()).await?;
                     }
                 }
-                let better = c.state.hero.ac < ac;
+                let better = c.state.hero.ac < ac && (floats || !c.state.hero.floats());
                 for _ in 0..TRIES {
                     if on(c) {
                         c.keys(format!(r"T{l}\e")).await?;

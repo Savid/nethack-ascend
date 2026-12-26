@@ -129,6 +129,9 @@ pub struct Notes {
     /// How often it charged each wand.
     #[serde(default)]
     pub refills: BTreeMap<u32, u8>,
+    /// The wand of polymorph that copies counted the charges of, how often it had been charged, and whether they counted the last one.
+    #[serde(default)]
+    pub sounded: Option<(u32, u8, bool)>,
     /// How many times no copy had the Amulet off the high priest, or came a step nearer to him.
     #[serde(default)]
     pub balked: u8,
@@ -156,6 +159,9 @@ pub struct Notes {
     pub charted: u8,
     #[serde(default)]
     pub flown: u8,
+    /// The levels that a copy read a whole map of.
+    #[serde(default)]
+    pub mapped: Vec<Place>,
     #[serde(default)]
     pub cancels: u8,
     /// The turn of the last curse after which its copies tried each relic.
@@ -431,12 +437,22 @@ pub fn wish(s: &State) -> Option<Wish> {
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
     // One of them gives the wand of wishing its charge back, once in its life, and the others are 4 to 8 bodies each. The last wish of a
     // wand leaves no wand to charge.
+    const RISES: Wish = Wish::stack(3, Bless::Cursed, Kind::POT_GAIN_LEVEL);
     const CHARGES: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_CHARGING);
     // With what to write on it writes those itself, and what shows it each level's stairs.
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
+        // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there.
+        _ if s.invoked()
+            && s.dungeon.bottom(crate::geom::Branch::Gehennom) == Some(s.hero.place)
+            && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0
+            && !s.worn_wand()
+            && (s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charges()) =>
+        {
+            RISES
+        }
         // The Amulet grants one more. On the way up copies read a map of every level, and the hero keeps the scroll. A body lasts for a few
         // levels.
         // An empty wand is worth more than another one: a scroll puts as many charges into it as that holds, and there are two on the average.

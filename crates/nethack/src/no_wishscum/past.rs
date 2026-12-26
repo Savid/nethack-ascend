@@ -173,6 +173,15 @@ pub async fn dive(g: &mut Game) -> Result<bool, Halt> {
     let due = here.branch == Branch::Gehennom && here.level + 1 < FIRST && !s.pack.relics().candelabrum && s.grown_up();
     // It needs another body where it lands.
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges();
+    // One that fell into the Valley with the scroll for the way up to the Quest read it to go further down, and there is no ritual without
+    // the Bell.
+    let portal = s.dungeon.way_into(Branch::Quest).map(|(from, _)| s.dungeon.depth(from));
+    let back = here.branch == Branch::Gehennom && !s.pack.relics().candelabrum && s.quests() && s.chooses() && spare;
+    if let Some(depth) = portal.filter(|d| back && !g.copy && s.leaps(*d)) {
+        let went = jump::leap(g, depth).await?;
+        tracing::info!(went, depth, text = %g.state.progress().summary, "a leap back up to the Quest");
+        return Ok(went);
+    }
     let depth = s.dungeon.depth(Place::new(Branch::Gehennom, FIRST));
     if g.copy || !due || !spare || s.found.dived == Some(here) || !s.leaps(depth) {
         return Ok(false);
@@ -604,7 +613,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if held > KEPT && lift(g, held - KEPT).await? {
         return Ok(true);
     }
-    if climb::flees(&g.state) && lift(g, 1).await? || scribe::supply(g).await? {
+    // The crowd outside of the temple had each copy that left it in ten turns.
+    let below = g.state.dungeon.bottom(Branch::Gehennom) == Some(g.state.hero.place);
+    if (below || climb::flees(&g.state)) && lift(g, 1).await? || scribe::supply(g).await? {
         return Ok(true);
     }
     if lighten(g).await? {
@@ -701,6 +712,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Some(form @ (Form::Lich | Form::Vampire)) if lair.is_some() => form == body,
         Some(Form::Lich | Form::Vampire) if hunted || walled => false,
         Some(Form::Lich | Form::Vampire) if hops => true,
+        // The high priest's temple has no door that anyone knows of: a Monk stood in it for 200 turns, whole, with a charge and a scroll.
+        Some(Form::Lich) if s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) => body == Form::Lich,
         Some(Form::Lich) => body == Form::Lich || !spare,
         // Rock shuts one with wings in.
         Some(Form::Vampire) => body != Form::Xorn,
@@ -1388,8 +1401,11 @@ pub async fn portal(g: &mut Game) -> Result<(), Halt> {
     let best = set.within(LONGEST).best(judge).await;
     tracing::info!(found = best.is_some(), all, "a look for the Quest's portal");
     let Some((to, log)) = best.and_then(|t| Some((t.out.ok().flatten()?, t.log))) else {
-        // It is where the hero has not been yet.
-        return search(g).await;
+        // It is where the hero has not been yet. A Rogue looked for it 105 times on a level whose other half nobody had seen.
+        if g.state.found.mapped.contains(&place) || !map_told(g).await {
+            return search(g).await;
+        }
+        return Ok(());
     };
     g.replay(log).await?;
     if g.state.hero.place == place {
