@@ -54,7 +54,7 @@ const NEEDS: [Need; 15] = [
     need(Part::Castle, "something to dig with", 4, true, |s| whole(s.digs())),
     need(Part::Castle, "an instrument", 5, true, |s| whole(s.plays())),
     need(Part::Castle, "level 10", 3, false, |s| of(i64::from(s.hero.xl), 10)),
-    need(Part::Castle, "scrolls", 4, false, |s| of(i64::from(s.scrolls()), 10)),
+    need(Part::Castle, "scrolls", 4, false, |s| of(i64::from(s.papers()), 10)),
     need(Part::Castle, "armor", 2, false, |s| of(10 - i64::from(s.hero.ac), 13)),
     need(Part::Castle, "wands", 1, false, |s| of(i64::from(s.wands()), 6)),
     need(Part::Castle, "a meal", 1, false, |s| whole(s.provided())),
@@ -64,7 +64,7 @@ const NEEDS: [Need; 15] = [
     need(Part::Gehennom, "charges of polymorph", 5, true, |s| {
         of(i64::from(s.bodies()), 6)
     }),
-    need(Part::Gehennom, "scrolls", 4, false, |s| of(i64::from(s.scrolls()), 6)),
+    need(Part::Gehennom, "scrolls", 4, false, |s| of(i64::from(s.papers()), 6)),
     need(Part::Gehennom, "something to dig with", 2, false, |s| whole(s.digs())),
     need(Part::Gehennom, "a meal", 1, false, |s| whole(s.provided())),
     need(Part::Planes, "a ring of polymorph control", 4, true, |s| {
@@ -108,12 +108,6 @@ impl State {
             lacks: short().map(|n| n.what).collect(),
             barred: short().any(|n| n.least),
         }
-    }
-
-    /// The scrolls it holds that it may make others of.
-    fn scrolls(&self) -> u32 {
-        self.pack
-            .sum(|i| i.kind.class() == Class::Scroll && !i.cursed() && !i.name.contains("unpaid"))
     }
 
     fn wands(&self) -> u32 {

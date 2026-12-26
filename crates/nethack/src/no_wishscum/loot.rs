@@ -19,8 +19,14 @@ use crate::text::{Conditions, Hunger, Load};
 /// How far it goes for a thing.
 const FAR: u32 = 40;
 
-/// The gold it goes for a shop's goods with: what a wand of striking or of opening is asked for at the least.
+/// How many scrolls it wants by the Castle, where each may become one of charging, and how far it goes for one. Of 32 heroes with the wand
+/// those with 14 came eight levels deeper in the same time than those with 3.
+const PAPERS: u32 = 16;
+const PAPER_FAR: u32 = 120;
+
+/// The gold it goes for a shop's goods with: what a wand of striking or of opening is asked for at the least, and what most scrolls are.
 const CHEAP: u32 = 150;
+const PAPER_CHEAP: u32 = 80;
 
 /// What may open a drawbridge: any instrument that plays a tune.
 pub const PLAYS: [Kind; 8] = [
@@ -211,6 +217,7 @@ impl State {
             Class::Wand | Class::Amulet | Class::Ring => 60,
             _ if kind == Kind::GOLD_PIECE => 5,
             Class::Scroll if self.wants_paper() => 90,
+            Class::Scroll if self.papers() < PAPERS => 40,
             Class::Potion if self.hero.load > Load::Free => 0,
             Class::Potion | Class::Scroll => 30,
             Class::Armor => {
@@ -344,7 +351,11 @@ impl State {
         // What a keeper watches over is not free.
         let keeper = self.around.nearest(Species::SHOPKEEPER, self.hero.at);
         let kept = |at: Square| level.shop(at) || keeper.is_some_and(|k| k.dist(at) <= 10);
-        let buys = |k: Kind| self.gold() >= CHEAP && (k.class() == Class::Wand || PLAYS.contains(&k));
+        let buys = |k: Kind| match k.class() {
+            Class::Scroll => self.gold() >= PAPER_CHEAP && self.papers() < PAPERS,
+            class => self.gold() >= CHEAP && (class == Class::Wand || PLAYS.contains(&k)),
+        };
+        let done = self.reached.contains(&Goal::Wand);
         let boulders = self.boulders();
         let ways = Reach::new(level, self.hero.at, &self.way(&boulders));
         let new = self
@@ -354,15 +365,29 @@ impl State {
             .filter(|(cell, _)| !self.found.left.contains(cell) && !self.found.dropped.contains(cell));
         let worth = new.filter_map(|(cell, what)| {
             let at = Square::of_cell((*cell).into());
-            let kind = of(*what).filter(|k| !kept(at) || buys(*k));
-            let worth = kind.map_or(0, |k| self.wants_kind(k));
+            let kind = of(*what).filter(|k| !kept(at) || buys(*k))?;
+            let worth = self.wants_kind(kind);
             let worth = if choosy && worth < DEAR { 0 } else { worth };
             let cost = ways
                 .cost(at)
                 .filter(|_| worth > 0 && level.terrain(at) != Terrain::Water)?;
-            (cost <= FAR).then_some((cost, at))
+            let far = if kind.class() == Class::Scroll && worth >= DEAR && !done {
+                PAPER_FAR
+            } else {
+                FAR
+            };
+            (cost <= far).then_some((cost, at, kind.digs()))
         });
-        worth.min().map(|w| w.1)
+        let worth: Vec<(u32, Square, bool)> = worth.collect();
+        // What it digs with lies before a shop till it has bought what it wants there: with that no keeper lets it in.
+        let shops = worth.iter().any(|w| level.shop(w.1));
+        worth.into_iter().filter(|w| !(shops && w.2)).min().map(|w| w.1)
+    }
+
+    /// The scrolls that it has.
+    pub fn papers(&self) -> u32 {
+        self.pack
+            .sum(|i| i.kind.class() == Class::Scroll && !i.cursed() && !i.name.contains("unpaid"))
     }
 
     /// The nearest thing of a kind that lies where it can come to and is no shop's.
@@ -387,22 +412,24 @@ impl State {
         let any = |is: &dyn Fn(&Item) -> bool| i64::from(self.pack.all().any(is));
         let mine = |i: &Item| !i.name.contains("unpaid");
         let wands = self.pack.sum(|i| i.kind.class() == Class::Wand && mine(i));
-        let papers = self
-            .pack
-            .sum(|i| matches!(i.kind.class(), Class::Potion | Class::Scroll) && mine(i));
+        let potions = self.pack.sum(|i| i.kind.class() == Class::Potion && mine(i));
         50 * self.edge()
             + 50 * i64::from(wands)
             + 60 * any(&|i| plays(i) && mine(i))
             + 100 * any(&|i| i.kind.digs() && mine(i))
             - 100 * i64::from(self.wants_paper())
-            + 4 * i64::from(papers.min(10))
+            + 4 * i64::from(potions.min(10))
+            + 40 * i64::from(self.papers().min(PAPERS))
             + i64::from(self.gold() / 40).min(30)
     }
 
     /// Whether a line of a list names something it wants.
     fn wants_name(&self, name: &str) -> bool {
         if name.contains("for sale") || name.contains("zorkmid") {
-            return name.contains(" wand") || ["horn", "flute", "harp", "bugle"].iter().any(|w| name.contains(w));
+            let paper = name.contains("scroll") && self.papers() < PAPERS;
+            return paper
+                || name.contains(" wand")
+                || ["horn", "flute", "harp", "bugle"].iter().any(|w| name.contains(w));
         }
         const WORDS: [&str; 7] = ["gold piece", "scroll", "potion", " wand", " ring", "amulet", "ration"];
         let has = |w: &str| name.contains(w);
@@ -422,6 +449,17 @@ pub async fn gather(g: &mut Game) -> Result<bool, Halt> {
     let Some(at) = g.state.worth_going() else {
         return Ok(false);
     };
+    let shop = g.state.level().is_some_and(|l| l.shop(at)) && !g.state.in_shop();
+    if let Some(l) = g
+        .state
+        .pack
+        .find(|i| i.kind.digs())
+        .filter(|_| shop)
+        .and_then(|i| i.letter)
+    {
+        g.keys(format!(r"d{l}\e")).await?;
+        return Ok(true);
+    }
     match walk(g, at, "what lies there").await {
         Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => {
             g.state.found.left.insert(at.cell() as u16);
@@ -474,6 +512,9 @@ pub async fn tidy(g: &mut Game) -> Result<bool, Halt> {
     if g.state.pressed(4) || g.state.hero.polymorphed {
         return Ok(false);
     }
+    if super::shape::quicken(g).await? {
+        return Ok(true);
+    }
     Ok(give_back(g).await? || feed(g).await? || dress(g).await? || shed(g).await? || gather(g).await?)
 }
 
@@ -492,7 +533,8 @@ pub async fn give_back(g: &mut Game) -> Result<bool, Halt> {
         .split("unpaid, ")
         .nth(1)
         .and_then(|p| p.split(' ').next()?.parse::<u32>().ok());
-    let wanted = name.contains(" wand") || g.state.pack.letter(l).is_some_and(plays);
+    let paper = name.contains("scroll") && g.state.papers() < PAPERS;
+    let wanted = paper || name.contains(" wand") || g.state.pack.letter(l).is_some_and(plays);
     if wanted && price.is_some_and(|p| p <= g.state.gold()) {
         pay(g).await?;
         if g.state.pack.letter(l).is_some_and(|i| !unpaid(i)) {
