@@ -12,8 +12,8 @@ won a game from its first turn to its last yet.
 the Amulet of Yendor, one floor further down, and the long way back up. Two of version 28 were cut off for lack of memory. We ended the
 other three games ourselves after two and a half hours or more, to play newer versions.
 
-**A Knight of version 35 is the first to take the Amulet in a whole game,** 22 minutes after its first turn. He has carried it out of hell and past the Castle, where he still
-plays. A Samurai of version 34 and a Healer of version 38 have it too.
+**A Knight of version 35 is the first to take the Amulet in a whole game,** 22 minutes after its first turn. He has carried it all the way up and out of the dungeon,
+to the Plane of Earth, the first of the last five levels, where he still plays. A Samurai of version 34 and a Healer of version 38 have it too.
 
 <picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
