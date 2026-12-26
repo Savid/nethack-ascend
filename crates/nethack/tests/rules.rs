@@ -637,7 +637,13 @@ fn due(s: &State) -> Relics {
 
 fn stood() -> impl Strategy<Value = State> {
     let drained = prop::bool::weighted(0.2);
-    (0usize..=4, any::<[bool; 4]>(), 1u8..=12, 0u8..3, 1i32..=100, drained).prop_map(state)
+    // One that has lost its potions gives up a relic for a point from before.
+    let whole = |of| {
+        let mut s = state(of);
+        s.pack.items.push(item(Kind::POT_FULL_HEALING, 12, Bless::Blessed));
+        s
+    };
+    (0usize..=4, any::<[bool; 4]>(), 1u8..=12, 0u8..3, 1i32..=100, drained).prop_map(whole)
 }
 
 /// A hero at a fountain steps aside to write. A trap that has gone off hides under what lies on it, and the game asks before a step onto
@@ -1157,6 +1163,52 @@ fn a_hero_in_gehennom_goes_back_to_what_it_held() {
         };
         let to = race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("a save").point;
         assert_eq!(to == PointId(1), back, "with {left} left");
+    }
+}
+
+/// A Rogue's bag was gone, and he began 20 times from the points he had without it. The whole one from before the Quest was gone by then.
+#[test]
+fn a_hero_without_its_potions_goes_back_to_where_it_was_whole() {
+    let stood = |goals, healing| {
+        let mut s = state((goals, [true; 4], 7, 0, 100, false));
+        s.reached.extend([Goal::Wish, Goal::Xl, Goal::Kit, Goal::Gear]);
+        let rite = [
+            (Kind::WAX_CANDLE, 7),
+            (Kind::SCR_CHARGING, 1),
+            (Kind::POT_FULL_HEALING, healing),
+        ];
+        s.pack.items.extend(rite.map(|(k, n)| item(k, n, Bless::Blessed)));
+        s
+    };
+    let point = |s: State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s),
+    };
+    let (whole, further) = (PointId(1), PointId(2));
+    let race = race(&ANY);
+    for (healing, second) in [(2, whole), (12, further)] {
+        let mut run = Archive {
+            now: Duration::from_secs(60),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::from([(GameId(1), game(stood(3, healing), 1, 1))]),
+            points: BTreeMap::from([(whole, point(stood(0, 16))), (further, point(stood(3, healing)))]),
+        };
+        assert!(race.evict(&run).is_empty());
+        assert_eq!(race.restore(&run, GameId(1)).expect("a point").point, further);
+        let mut line = game(stood(3, healing), 1, 1);
+        line.origin = Origin::Restored {
+            point: further,
+            after: None,
+        };
+        line.ended = Some(Duration::from_secs(50));
+        run.games.insert(GameId(2), line);
+        assert_eq!(race.restore(&run, GameId(2)).expect("a point").point, second);
     }
 }
 
