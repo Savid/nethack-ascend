@@ -10,7 +10,10 @@ says = """Copies are allowed, but not for fishing for wishes: the hero has to li
 to the Castle, on through hell below it, and all the way back up.
 
 **The first hero has ascended, but not in a whole game.** Several versions played a dwarf Valkyrie on from save to save, over many hours. No version has
-won a game from its first turn to its last yet."""
+won a game from its first turn to its last yet.
+
+**Two heroes of version 28 and one of version 29 have done the ritual in whole games,** the first in under four minutes. After it come
+the Amulet of Yendor, one floor further down, and the long way back up. One of version 28 was cut off for lack of memory, and the other two still play."""
 # From the first to the last, which is the win. At most 16 letters each.
 points = ["hero level 10", "hero level 14", "20 floors down", "past Medusa", "at the Castle", "wand of wishing", "the Bell", "the Valley", "the Candelabrum", "the Book", "the Amulet", "won"]
 notes = """
@@ -20,6 +23,10 @@ Random heroes play whole games from the first turn, on 2 of a machine's 4 CPUs. 
 game ends sooner if it gets no further for 10. From c535d38 on it is 18 minutes and 6, as the program makes 1.64 times as many copies in the same
 time. 8 of the 25 games of c535d38 began with the old limits, and are counted as if they had been cut off at the new ones. In 002aef9 and 58dcb46
 less counted as getting further, so some of their games ended sooner. The next version is made from what stopped the most heroes of the one before.
+
+A hero with the Candelabrum plays on for as long as it gets further, but only what it reached in its first 18 minutes is counted. A game that has
+done the ritual may go on for three hours without getting further. A game was cut off once it held too much memory, 4 GB for most, which ended a few of those
+that got far. In games begun since then, a hero with the Book goes on from its newest save instead.
 
 **A dozen games is a small sample.** All kinds of heroes come up by chance, so versions differ by luck too.
 
@@ -274,14 +281,22 @@ stopped = "Of 20 heroes in the Valley 10 got the Candelabrum in time."
 name = "bfbf6ca"
 date = 2026-12-25
 changed = """Vlad's Tower and the Wizard cost fewer charges, and heroes cross the Plane of Water by leaps from bubble to bubble."""
-heroes = 27
-reached = [26, 23, 26, 25, 25, 24, 20, 18, 12, 6, 0, 0]
-playing = true
+heroes = 30
+reached = [29, 26, 29, 28, 28, 27, 23, 21, 15, 8, 0, 0]
+stopped = "Eight of 30 heroes got the Book in time, and none did the ritual: at least three stood where it is done without the candles for it."
 
 [[version]]
 name = "5aaccba"
 date = 2026-12-26
 changed = """A hero with the Castle's wand fights soldiers there in a lich's body, and keeps each wish it was granted."""
+heroes = 25
+reached = [25, 24, 25, 22, 22, 22, 22, 22, 14, 5, 0, 0]
+playing = true
+
+[[version]]
+name = "f2c8f3a"
+date = 2026-12-26
+changed = """A hero without the ritual's candles goes back to Vlad's Tower for them, and copies tell which relic is cursed, so that the hero can free it."""
 playing = true
 
 [[stretch]]
