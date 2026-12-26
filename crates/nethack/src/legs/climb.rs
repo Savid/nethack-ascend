@@ -207,7 +207,7 @@ pub fn beneath_medusa(s: &State) -> bool {
 
 /// Whether it needs a body of stone before it goes up.
 pub fn stares(s: &State) -> bool {
-    let able = s.chooses() && s.pack.charges(Kind::WAN_POLYMORPH) > 0 && s.pack.relics().amulet;
+    let able = s.chooses() && s.pack.holds(Kind::WAN_POLYMORPH) && s.pack.relics().amulet;
     let proof = matches!(s.hero.form, Some(Form::Xorn | Form::Air));
     able && beneath_medusa(s) && !proof && !s.hero.is(Conditions::BLIND)
 }

@@ -49,7 +49,10 @@ impl State {
         // Out of charges with the Amulet nothing else opens the closed parts of a maze: forty of a Valkyrie's games ended in one on Dlvl 30.
         let deep = self.in_gehennom() && self.dungeon.special("valley") != Some(self.hero.place);
         // From the Valley up it is kept for the Planes: with no body there nobody came through Earth and Air.
-        let climbs = || self.pack.relics().amulet && self.chooses() && (deep || self.depth() <= 1);
+        let climbs = || {
+            let there = deep || self.depth() <= 1 || climb::beneath_medusa(self);
+            self.pack.relics().amulet && self.chooses() && there
+        };
         // A Healer with the Bell walked about at the water before her Quest's portal till the line was given up.
         let leaves = || self.in_branch(Branch::Quest) && self.homeward() && self.wants_wings();
         let due = || {
