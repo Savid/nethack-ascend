@@ -30,7 +30,7 @@ const DOOMED: usize = 12;
 /// The level that a hero comes to with all it needs from there to the Castle.
 const GATE: u8 = 20;
 /// The deepest level that may be known where a trip begins, for one after another: what lies below is made anew, with other things on it.
-const FROM: [u8; 3] = [12, 9, 5];
+const FROM: [u8; 3] = [13, 9, 5];
 
 /// The trip a game is on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -157,7 +157,7 @@ fn begin(run: &Run, nth: u16, lacks: bool) -> Option<PointId> {
     let after = FROM
         .into_iter()
         .cycle()
-        .skip(usize::from(nth - 1) % FROM.len())
+        .skip(if lacks { 0 } else { usize::from(nth - 1) % FROM.len() })
         .take(FROM.len());
     let best = before.or_else(|| after.into_iter().find_map(above));
     best.map(|(id, _)| *id).or(run.start)
