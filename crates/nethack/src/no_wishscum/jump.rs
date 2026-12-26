@@ -408,6 +408,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     let mut held: Vec<String> = Vec::new();
     let had = g.state.pack.count(Kind::SCR_TELEPORTATION);
     let mut plain = false;
+    let mut duds = 0;
     let mut ends: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     for n in 0..rounds {
         let rings = if n + 1 == rounds { Vec::new() } else { rings.clone() };
@@ -470,6 +471,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                 // Read, it left them where they were.
                 let read = t.state.pack.count(Kind::SCR_TELEPORTATION) < had;
                 plain |= matches!(t.out, Ok((false, None))) && read && t.state.depth() == from;
+                duds += usize::from(t.state.view.messages.iter().any(|m| m.contains("othing happens")));
                 let tengu = t.state.hero.form == Some(Form::Tengu);
                 lifts |= tengu && t.state.hero.load < Load::Overtaxed;
                 if tengu && t.state.hero.load >= Load::Overtaxed && !sags {
@@ -493,6 +495,14 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
             g.state.found.heavy = Some(weight);
         }
         g.state.found.unleapt = Some(g.state.hero.turn);
+        // Its wand has less than it counted: an Archeologist set out for the same leap again and again, and every copy's zap came to nothing.
+        if duds > COPIES / 2 {
+            g.state.pack.learn(|i| {
+                if i.kind == Kind::WAN_POLYMORPH && i.spe > 0 {
+                    i.spe = 0;
+                }
+            });
+        }
         // No scroll that is cursed does that but to one that is confused already.
         if plain && !g.state.hero.is(Conditions::ASTRAY) {
             g.state.pack.learn(|i| {

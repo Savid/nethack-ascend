@@ -209,10 +209,15 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // A worm has no hands, and is a hero again after some hundred turns or once it is beaten.
     // The one that swallowed the high priest lay shut in his temple, and searched its walls for a way out.
     let done = !s.invoked() || s.pack.relics().amulet;
-    if s.hero.form == Some(Form::Worm) && done && !s.pressed(2) && s.view.prompt.is_none() {
-        rest(g, 20, 3).await?;
-        return Ok(true);
+    // Who is two squares away may be behind a wall and never come: a Knight sought a way out of the Wizard's Tower instead, for a minute.
+    if s.hero.form == Some(Form::Worm) && done && !s.pressed(1) && s.view.prompt.is_none() {
+        let (near, turn) = (if s.pressed(3) { 1 } else { 3 }, s.hero.turn);
+        rest(g, 20, near).await?;
+        if g.state.hero.turn > turn {
+            return Ok(true);
+        }
     }
+    let s = &g.state;
     // Rock is the safest way through the Valley, whose walls no tool opens.
     let valley = s.dungeon.special("valley") == Some(s.hero.place) && !s.hero.is(ILL);
     // An arch-lich that is whole walks through it, and has most of its HP left below: fourteen of them spent 12 charges to two levels down, where
