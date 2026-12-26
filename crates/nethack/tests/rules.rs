@@ -697,6 +697,14 @@ fn a_hero_steps_aside_to_write_where_nothing_lies() {
         s.hero.conditions = aloft;
         assert_eq!(s.scrawl(3).is_some(), writes);
     }
+    // One that is held or in lava has its other dice by a blow.
+    s.hero.form = None;
+    for bound in [Conditions::HELD, Conditions::IN_LAVA] {
+        (s.hero.conditions, s.ruleset) = (bound, &ANY);
+        assert!(s.scrawl(3).is_some() && !s.fidgets());
+        s.ruleset = &NO_WISHSCUM;
+        assert!(s.scrawl(3).is_none() && s.fidgets());
+    }
 }
 
 /// The street of Minetown was a shop to a fifth of the heroes, and a whole level round a keeper who had come out after one: they took

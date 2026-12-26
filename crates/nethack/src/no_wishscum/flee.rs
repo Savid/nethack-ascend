@@ -111,7 +111,7 @@ pub async fn away(g: &mut Game, rises: bool) -> Result<bool, Halt> {
         return Ok(true);
     }
     // One that is whole gains nothing behind a name. It wrote on beside a foe asleep, turn after turn.
-    if !g.state.heeds() || !g.state.hero.below(80) {
+    if !g.state.heeds() || !g.state.hero.below(80) || !g.state.engraves() {
         return Ok(false);
     }
     write(g).await?;
@@ -275,7 +275,8 @@ pub async fn shelter(g: &mut Game, part: i32) -> Result<bool, Halt> {
 
 /// Writes it where it stands, unless it reads it there or somebody near does not heed it. Says whether it did.
 pub async fn ward(g: &mut Game) -> Result<bool, Halt> {
-    if g.state.here("Elbereth") || !g.state.heeds() {
+    // A dragon tried it again and again, and took what never happened for its move.
+    if g.state.here("Elbereth") || !g.state.heeds() || !g.state.engraves() {
         return Ok(false);
     }
     write(g).await?;
