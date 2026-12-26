@@ -38,6 +38,8 @@ pub enum Move {
     Seek(Buy),
     /// To the Quest's first level.
     Quest,
+    /// Back out of it.
+    Leave,
     /// From there to the Bell.
     Bell,
     /// With the Bell to the Valley.
@@ -106,6 +108,11 @@ pub fn next(s: &State, last: Option<&Result<(), Halt>>) -> Decision {
     }
     if unsteady(s) {
         return Decision::Play(Move::Steady);
+    }
+    // Its portal is not seen till the hero steps on it. A Barbarian did on his way to the next throne, and went on from there with no
+    // drum and no potions to rise by.
+    if s.in_branch(Branch::Quest) && !s.reached.contains(&Goal::Gear) {
+        return Decision::Play(Move::Leave);
     }
     if let (Some(wish), Some(Buy::Here(from))) = (s.unready(), s.buy()) {
         return Decision::Play(Move::Gamble(from, wish));
@@ -184,7 +191,7 @@ impl Move {
     pub fn ask(self) -> Ask {
         let tool = match self {
             Move::Steady | Move::Fit | Move::Wait | Move::Gamble(..) | Move::Seek(_) => "play",
-            Move::Valley | Move::Vlad | Move::Regain(_) | Move::Book | Move::Invoke => "play",
+            Move::Leave | Move::Valley | Move::Vlad | Move::Regain(_) | Move::Book | Move::Invoke => "play",
             Move::Sanctum | Move::Climb | Move::Planes | Move::Delve => "play",
             Move::Quest | Move::Bell => "quest",
             Move::Away => "away",
@@ -209,6 +216,7 @@ impl Move {
             Move::Seek(buy) => legs::stock::seek(g, buy).await,
             Move::Gamble(from, wish) => legs::stock::gamble(g, from, wish, |s, w| s.next_wish() == Some(w)).await,
             Move::Quest => legs::quest::arrive(g).await,
+            Move::Leave => legs::quest::leave(g).await,
             Move::Bell => legs::quest::bell(g).await,
             Move::Valley => legs::vlad::valley(g).await,
             Move::Vlad => legs::vlad::candelabrum(g).await,

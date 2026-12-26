@@ -839,6 +839,16 @@ fn a_seat_waits_for_its_fork_ahead() {
     }
 }
 
+/// A Barbarian who dug down for thrones came upon the Quest's portal, and went on through the Quest with half his gear.
+#[test]
+fn a_hero_who_comes_into_the_quest_too_soon_leaves_it() {
+    let mut s = state((0, [false; 4], 1, 0, 100, false));
+    s.hero.place = Place::new(Branch::Quest, 1);
+    assert_eq!(nethack::call::next(&s, None), Decision::Play(Move::Leave));
+    s.reached.insert(Goal::Gear);
+    assert_ne!(nethack::call::next(&s, None), Decision::Play(Move::Leave));
+}
+
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.
 #[test]
 fn a_seat_goes_back_to_where_it_had_its_potions() {
