@@ -15,8 +15,8 @@ use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::legs::{RELICS, invoke};
 use crate::machine::Step;
-use crate::map::Terrain;
 use crate::map::route::Reach;
+use crate::map::{Terrain, TrapKind};
 use crate::moves::walk;
 use crate::play::{Game, Halt};
 use crate::proto::Request;
@@ -239,7 +239,13 @@ impl State {
             self.reached.contains(&Goal::Bell) && !relics.book && !self.invoked() && !self.in_branch(Branch::Quest);
         let want = if relics.candelabrum { 1 } else { LEAPS };
         let able = self.pack.charges(Kind::WAN_POLYMORPH) >= RICH || self.shifter().is_some() && self.fills() > 1;
-        if !due || !able || self.leaps_held() >= want || self.found.brewed >= VAIN {
+        let plain =
+            self.pack.count(Kind::SCR_TELEPORTATION) - self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
+        // One of confuse monster more, with which the first copies see the vibrating square: they have but one sheet left to make the other of.
+        let confuses = self.pack.count(Kind::SCR_CONFUSE_MONSTER);
+        let leaps = self.leaps_held() >= want;
+        let dazed = confuses > plain;
+        if !due || !able || leaps && dazed || self.found.brewed >= VAIN {
             return None;
         }
         let paper: Is = match () {
@@ -248,10 +254,8 @@ impl State {
             () if self.fills() >= RICH => Item::charges,
             () => return None,
         };
-        let need = want - self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
-        let plain =
-            self.pack.count(Kind::SCR_TELEPORTATION) - self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
-        let kind = if plain < need {
+        let need = want.saturating_sub(self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed));
+        let kind = if !leaps && plain < need {
             Kind::SCR_TELEPORTATION
         } else {
             Kind::SCR_CONFUSE_MONSTER
@@ -578,6 +582,132 @@ pub async fn trace(g: &mut Game) -> Result<bool, Halt> {
         let stairs = g.state.level().map(|l| l.stairs.len());
         tracing::info!(n, copy = ?best.as_ref().map(|t| t.index), died, ?stairs, text = %g.state.progress().summary, "a map of its own");
         if best.is_some() {
+            return Ok(true);
+        }
+        // What strikes it kills them before they have read.
+        if 4 * died > 3 * COPIES {
+            break;
+        }
+    }
+    Ok(false)
+}
+
+/// Has copies look for the vibrating square with a scroll of gold detection, which shows whoever reads it confused every trap of the level
+/// (`detect.c`), and what confuses a monster's body, a scroll of confuse monster. They make both of the hero's own paper by its own charges, and
+/// each may zap more than once: the scrolls and the charges are but the copies', and what they saw is told. It takes them some eight turns,
+/// where those that walked the maze for it died among the crowd after thirty. Says whether one saw it.
+pub async fn scry(g: &mut Game) -> Result<bool, Halt> {
+    const TRAPS: Kind = Kind::SCR_GOLD_DETECTION;
+    const DAZE: Kind = Kind::SCR_CONFUSE_MONSTER;
+    const SETS: usize = 4;
+    const ZAPS: usize = 5;
+    /// The sheets it lays down, a turn each. A stack would become one kind of scroll, and one of each stack makes as many as there are.
+    const LAID: usize = 4;
+    let is = |s: &State| {
+        s.level()
+            .is_some_and(|l| l.trap_of(TrapKind::VibratingSquare).is_some())
+    };
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let able = shown && !s.hero.is(Conditions::BLIND) && s.hero.form.is_none_or(Form::hands);
+    let paper = |s: &State| -> Vec<(char, u32)> {
+        let paper = |i: &&Item| i.kind.class() == Class::Scroll && i.kind != DAZE && !i.name.contains("unpaid");
+        let paper = s.pack.items.iter().filter(paper);
+        paper.filter_map(|i| Some((i.letter?, i.count))).collect()
+    };
+    let sheets: u32 = paper(s).iter().map(|(_, n)| n).sum();
+    let wand = s.shifter().or_else(|| {
+        let wand = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH)?.letter;
+        wand.filter(|_| s.charger().is_some() && sheets > 1)
+    });
+    // One sheet may be the one scroll, and no more.
+    let enough = sheets > 1 || sheets > 0 && (s.dazes() > 0 || s.hero.is(Conditions::CONFUSED));
+    let Some(wand) = wand.filter(|_| able && enough && !g.copy && !is(s)) else {
+        tracing::info!(
+            able,
+            sheets,
+            wand = wand.is_some(),
+            dazes = s.dazes(),
+            "no look for the square by paper"
+        );
+        return Ok(is(&g.state));
+    };
+    for n in 0..SETS {
+        let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+        let mut died = 0;
+        let judge = |t: &Tried<bool>| {
+            died += usize::from(t.died());
+            *ends
+                .entry(match &t.out {
+                    Ok(saw) => format!("saw {saw}"),
+                    Err(halt) => format!("{halt}").chars().take(40).collect(),
+                })
+                .or_default() += 1;
+            if matches!(t.out, Ok(true)) {
+                Verdict::Take
+            } else {
+                Verdict::Never
+            }
+        };
+        let set = g.copies_from(n * COPIES, COPIES, "a look for the square", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                if (c.state.hero.floats() || c.state.hero.form.is_none()) && !shape::turn(c, Form::Lich).await? {
+                    return Ok(false);
+                }
+                match c.state.spread() {
+                    Some(q) if q != c.state.hero.at => walk(c, q, "floor for a pile").await?,
+                    Some(_) => {}
+                    None => return Ok(false),
+                }
+                for _ in 0..ZAPS {
+                    if c.state.shifter().is_none() && c.state.charger().is_some() {
+                        shape::charge(c, wand).await?;
+                    }
+                    let mut pile = paper(&c.state);
+                    pile.truncate(LAID);
+                    if pile.is_empty() || c.state.shifter().is_none() {
+                        break;
+                    }
+                    // Past the guard, which keeps what may be holy.
+                    for (l, n) in pile {
+                        let keys = if n > 1 { format!("d1{l}") } else { format!("d{l}") };
+                        let request = Request::keys(keys).json();
+                        c.replay(vec![Step { request, expect: None }]).await?;
+                    }
+                    let had: Vec<(u32, u32)> = c.state.pack.items.iter().map(|i| (i.id, i.count)).collect();
+                    c.keys(format!("z{wand}")).await?;
+                    if c.state.view.prompt.is_none() {
+                        break;
+                    }
+                    c.keys(">").await?;
+                    take_up(c).await?;
+                    let new = |i: &&Item| i.kind.class() == Class::Scroll && !had.contains(&(i.id, i.count));
+                    let new = c.state.pack.items.iter().filter(new);
+                    let may = |i: &&Item| i.kind == TRAPS || i.kind.is_unknown();
+                    let reads: Vec<char> = new.filter(may).filter_map(|i| i.letter).collect();
+                    let daze = c.state.pack.find(|i| i.kind == DAZE).and_then(|i| i.letter);
+                    if reads.is_empty() || daze.is_none() && !c.state.hero.is(Conditions::CONFUSED) {
+                        continue;
+                    }
+                    if let Some(l) = daze.filter(|_| !c.state.hero.is(Conditions::CONFUSED)) {
+                        c.keys(format!(r"r{l}\e")).await?;
+                    }
+                    for l in reads {
+                        c.keys(format!(r"r{l}\e\e")).await?;
+                        if is(&c.state) {
+                            return Ok(true);
+                        }
+                    }
+                }
+                Ok(false)
+            })
+        });
+        let found = set.best(judge).await.is_some();
+        g.hear();
+        tracing::info!(n, found, told = is(&g.state), sheets, died, ?ends, dazes = g.state.dazes(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a look for the square by paper");
+        if is(&g.state) {
             return Ok(true);
         }
         // What strikes it kills them before they have read.
