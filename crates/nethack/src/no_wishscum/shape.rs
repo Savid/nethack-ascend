@@ -50,7 +50,7 @@ impl State {
         let deep = self.in_gehennom() && self.dungeon.special("valley") != Some(self.hero.place);
         // From the Valley up it is kept for the Planes: with no body there nobody came through Earth and Air.
         let climbs = || {
-            let there = deep || self.depth() <= 1 || climb::beneath_medusa(self);
+            let there = deep || self.depth() <= 1 || climb::beneath_medusa(self) || climb::moated(self);
             self.pack.relics().amulet && self.chooses() && there
         };
         // A Healer with the Bell walked about at the water before her Quest's portal till the line was given up.
@@ -98,7 +98,7 @@ impl State {
     /// Whether its wand of polymorph was charged so often that the next charge or the one after it is the last. No zap makes another
     /// of it (`zap.c` `poly_obj`), so that takes a wish.
     pub fn worn_wand(&self) -> bool {
-        self.wand_refills() >= 5
+        self.wand_refills() >= 5 || self.found.sated
     }
 
     fn wand_refills(&self) -> u8 {
