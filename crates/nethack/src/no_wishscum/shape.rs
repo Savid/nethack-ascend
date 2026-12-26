@@ -134,7 +134,8 @@ impl State {
         shown
             && fit
             && self.in_branch(Branch::Gehennom)
-            && !self.pack.relics().candelabrum
+            && !self.invoked()
+            && self.dungeon.vibrating() != Some(self.hero.place)
             && self.hero.hunger < Hunger::Weak
     }
 

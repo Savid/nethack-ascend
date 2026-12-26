@@ -59,7 +59,9 @@ pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
     // It needs another body where it lands.
     // With the Book a leap takes it past two floors that no pick opens and all the mazes below, which cost more bodies than one.
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges() || s.pack.relics().book;
-    let leaps = far && spare && s.pack.relics().candelabrum && s.leaps(depth);
+    // Before that it keeps the last one: with one in hand heroes with the Book did the ritual in half a minute.
+    let keeps = !s.pack.relics().book && s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) < 2;
+    let leaps = far && spare && !keeps && s.pack.relics().candelabrum && s.leaps(depth);
     tracing::info!(depth, spare, leaps, blanks = s.blanks(), text = %s.progress().summary, "to another level");
     if leaps && !g.copy && jump::leap(g, depth).await? {
         return Err(Stop::Alone.into());
