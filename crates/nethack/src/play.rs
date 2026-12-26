@@ -230,7 +230,11 @@ impl Game {
             let strays = self.state.view.messages.iter().any(|m| m.contains(jump::STRAYS));
             // Whoever lifts the Amulet first is granted a wish for certain, and the game itself goes on to lift it.
             let lifts = before.invoked() && !before.pack.relics().amulet && asked(&self.state);
-            let new = !strays && (fell || self.state.hero.place != before.hero.place) || lifts;
+            // So does who wrests the last one from the Castle's wand.
+            let wrests = before.found.bridge.dry
+                && self.state.view.messages.iter().any(|m| m.contains("You wrest"))
+                && asked(&self.state);
+            let new = !strays && (fell || self.state.hero.place != before.hero.place) || lifts || wrests;
             self.state = before;
             self.strayed = true;
             self.log.truncate(played);
