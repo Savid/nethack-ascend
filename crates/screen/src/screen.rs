@@ -86,6 +86,14 @@ pub struct Status {
     pub alignment: Option<&'static str>,
 }
 
+/// What the game draws around a hero that something has swallowed.
+#[rustfmt::skip]
+const STOMACH: [(i8, i8, char); 8] = [
+    (-1, -1, '/'),  (-1, 0, '-'), (-1, 1, '\\'),
+    (0, -1, '|'),                 (0, 1, '|'),
+    (1, -1, '\\'), (1, 0, '-'),  (1, 1, '/'),
+];
+
 /// One parsed screen.
 #[derive(Clone, Debug, Default)]
 pub struct View {
@@ -125,7 +133,7 @@ pub struct View {
     /// Any prompt is open.
     pub prompt: bool,
     pub hero: Option<Pos>,
-    /// The hero is engulfed: the corners around it read `/ \ \ /`.
+    /// The hero is engulfed: the walls of [`STOMACH`] are around it.
     pub engulfed: bool,
     /// The map waits for a command with the hero shown.
     pub normal: bool,
@@ -256,8 +264,12 @@ impl View {
             || self.getpos;
         self.hero = self.find_hero();
         self.engulfed = self.hero.is_some_and(|hero| {
-            let at = |dy, dx| hero.step(dy, dx).map_or(' ', |p| self.ch(p));
-            at(-1, -1) == '/' && at(-1, 1) == '\\' && at(1, -1) == '\\' && at(1, 1) == '/'
+            // On the edge of the map the game draws only what lies on it (`swallowed` in display.c).
+            let there = |p: &Pos| (1..=20).contains(&p.y) && p.x >= 1;
+            let drawn = |&(dy, dx, wall): &(i8, i8, char)| {
+                (hero.step(dy, dx).filter(there)).is_none_or(|p| self.ch(p) == wall)
+            };
+            STOMACH.iter().all(drawn)
         });
         self.normal = self.hero.is_some() && !self.prompt && !self.ended;
     }
@@ -1262,6 +1274,10 @@ mod tests {
         let v = testkit::view(&scr("", &[" /-\\", " |@|", " \\-/"]), 2, 2);
         assert_eq!(v.hero, Some(Pos::new(2, 2)));
         assert!(v.engulfed);
+        // On the map's top row the roof is not drawn. A hero swallowed there dug on with her pick-axe, which struck from inside.
+        let v = testkit::view(&scr("", &[" |@|", " \\-/"]), 1, 2);
+        assert!(v.engulfed);
+        assert!(!testkit::view(&scr("", &[" |@|", " |.|"]), 1, 2).engulfed);
         assert!(!view(&room()).engulfed);
     }
 
