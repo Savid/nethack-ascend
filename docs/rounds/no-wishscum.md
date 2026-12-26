@@ -5,15 +5,18 @@
 
 Copies are allowed, but not for fishing for wishes: the hero has to live off what the dungeon holds. From version 34 on, copies may help with what pays out once in a game, like the last wish of the Castle's wand, and never with what can be tried again and again for more. On the way up with the Amulet, a hero may turn into a tengu, which teleports by itself now and then. Copies may wait for that too, on levels the hero already knows, as it only moves the hero. The way to win leads down past Medusa to the Castle, on through hell below it, and all the way back up.
 
-**The first hero has ascended, but not in a whole game.** Several versions played a dwarf Valkyrie on from save to save, over many hours. No version has
-won a game from its first turn to its last yet.
+**A gnome Healer of version 38 is the first to win a whole game,** on 26 December 2026: 24,695 turns in 3 hours and 7 minutes, by one version from the first turn
+to the last. He took the Amulet of Yendor after 24 minutes, and most of the rest went into the way back up. He had four wishes: three from the Castle's
+wand, and the one that the Amulet grants whoever first picks it up. Two djinn also came out of bottles, by turns 15,196 and 15,994, and granted nothing.
+Most likely monsters drank those potions, but the record doesn't show who did. No copy may drink one that could hold a djinni. In the 68 levels
+he knew, we found none that a copy had come to first. A dwarf Valkyrie ascended before him, but several versions had played her on from save to save.
 
 **Three heroes of version 28 and two of version 29 have done the ritual in whole games,** the first in under four minutes. After it come
 the Amulet of Yendor, one floor further down, and the long way back up. Two of version 28 were cut off for lack of memory. We ended the
 other three games ourselves after two and a half hours or more, to play newer versions.
 
-**A Knight of version 35 is the first to take the Amulet in a whole game,** 22 minutes after its first turn. He has carried it all the way up and out of the dungeon,
-to the Plane of Earth, the first of the last five levels, where he still plays. A Samurai of version 34 and a Healer of version 38 have it too.
+**A Knight of version 35 was the first to take the Amulet in a whole game,** 22 minutes after its first turn. He has carried it all the way up and out of the dungeon,
+to the Plane of Earth, the first of the last five levels, where he still plays. A Samurai of version 34 has it too.
 
 <picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
@@ -63,7 +66,7 @@ to the Plane of Earth, the first of the last five levels, where he still plays. 
 | 35 | [211fce7](https://github.com/Savid/nethack-ascend/commit/211fce7) | Heroes go further for scrolls, buy them and look behind each door for them, wear armor whose name they don't know, and are fast sooner. | playing now |
 | 36 | [e6dc698](https://github.com/Savid/nethack-ascend/commit/e6dc698) | Copies count the charges of the wand of polymorph, which heroes often took for one more than there were, and a hero with charges left asks the Amulet for potions that lift it up through the levels. | One finished game, as version 37 came soon. Its Barbarian had the Book of the Dead after two and a half minutes, and never did the ritual. |
 | 37 | [d46f3c4](https://github.com/Savid/nethack-ascend/commit/d46f3c4) | All spare paper becomes scrolls of charging where there's no ink, and a hero takes off boots that make it float. Games of c152b85, which only changes what a dragon does and the way up with the Amulet, count here too. | playing now |
-| 38 | [f10f140](https://github.com/Savid/nethack-ascend/commit/f10f140) | A hero who owes a shop nothing digs its way out through the floor. Games of f9c6af5 are of this version too, in which a game always goes on as the copy that was chosen. | Not counted. Heroes put their pick-axe down before a shop and didn't come back for it, so one in six had nothing to dig with 20 floors down. One of its Healers is the third hero to take the Amulet in a whole game, and still plays. |
+| 38 | [f10f140](https://github.com/Savid/nethack-ascend/commit/f10f140) | A hero who owes a shop nothing digs its way out through the floor. Games of f9c6af5 are of this version too, in which a game always goes on as the copy that was chosen. | Not counted. Heroes put their pick-axe down before a shop and didn't come back for it, so one in six had nothing to dig with 20 floors down. One of its Healers is the first hero to win a whole game. |
 | 39 | [99a72f1](https://github.com/Savid/nethack-ascend/commit/99a72f1) | Heroes keep their pick-axe near shops, and know a scroll that lifts curses among those they made. Games of 82ba911, in which a hero notices the vibrating square as it steps on it, count here too. | playing now |
 | 40 | [a699baa](https://github.com/Savid/nethack-ascend/commit/a699baa) | A hero with charges to spare climbs out of hell as a tengu, which teleports by itself, and gives up a bad visit to the Amulet's floor sooner, to begin it again. | playing now |
 | 41 | [13e4095](https://github.com/Savid/nethack-ascend/commit/13e4095) | A hero shut in a part of a maze digs its way out, a stretch at a time, and uses a cursed pick-axe or a mattock when it has nothing better. 71c6221, which only mends lives lost on the way up with the Amulet, is of this version too. | playing now |
