@@ -154,9 +154,7 @@ impl State {
                 ));
             }
             return Some(Aim::Leader(
-                seen(role.leader)
-                    .or_else(|| last(role.leader))
-                    .or_else(|| may("leader")),
+                seen(role.leader).or_else(|| self.led()).or_else(|| may("leader")),
             ));
         }
         let who = self.foe();
@@ -205,6 +203,13 @@ impl State {
             .soonest(real(known))
             .or_else(|| self.soonest(real(self.may("down"))));
         down.map_or(Aim::Look(false), Aim::Down)
+    }
+
+    /// Where the hero saw its leader here. He never leaves that square, so no look at it that found nobody counts: a Caveman whose had been struck
+    /// off so walked about for two minutes.
+    fn led(&self) -> Option<Square> {
+        let his = self.sighting(self.hero.role.info().leader)?;
+        (his.at.place == self.hero.place).then_some(his.at.at)
     }
 
     /// The squares that a thing of the level may be at by NetHack's own map of it. That may lie one of several ways, and where the
@@ -1216,6 +1221,7 @@ async fn step(
                 && c.state.clear_to(to)
                 && c.state.view.map().is_some_and(|m| m.at(to) == '.'))
         && c.state.monster_at(to).is_none()
+        && !(matches!(aim, Aim::Leader(_)) && (c.state.led() == Some(to) || c.state.hero.is(Conditions::BLIND)))
     {
         c.state.legs.quest.searched.push(to);
         return none;

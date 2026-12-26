@@ -196,6 +196,27 @@ pub fn wades(s: &State) -> bool {
     able && s.below_swamp() && s.pack.relics().amulet && !s.hero.form.is_some_and(Form::huge)
 }
 
+/// Whether Medusa may stand by the stairs that it comes up, one to four levels above the Castle (`dungeon.lua`): her gaze does nothing to what
+/// is of stone, and an orc met it in five lines of seven.
+pub fn beneath_medusa(s: &State) -> bool {
+    let above = s.hero.place.level.saturating_sub(1);
+    let last = s.dungeon.bottom(Branch::Doom).map_or(above, |p| p.level);
+    let may = s.in_branch(Branch::Doom) && (last.saturating_sub(4)..last).contains(&above);
+    may && s.dungeon.special("medusa").is_none_or(|p| p.level == above)
+}
+
+/// Whether the Castle and its moat may lie between it and the stairs up.
+pub fn moated(s: &State) -> bool {
+    s.dungeon.special("castle") == Some(s.hero.place) && s.pack.relics().amulet && s.chooses()
+}
+
+/// Whether it needs a body of stone before it goes up.
+pub fn stares(s: &State) -> bool {
+    let able = s.chooses() && s.pack.holds(Kind::WAN_POLYMORPH) && s.pack.relics().amulet;
+    let proof = matches!(s.hero.form, Some(Form::Xorn | Form::Air));
+    able && beneath_medusa(s) && !proof && !s.hero.is(Conditions::BLIND)
+}
+
 /// The stairs up. Where two are seen, and nobody knows which are the way out, every other copy takes the others.
 fn way_up(s: &State, index: usize) -> Option<Square> {
     let mut ups = s.level()?.ups();
@@ -239,7 +260,8 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         }
         let up = way_up(&g.state, t.index);
         // The hero takes its body on the stairs itself.
-        if g.copy && up == Some(g.state.hero.at) && g.state.hero.turn > begun && wades(&g.state) {
+        let dresses = wades(&g.state) || stares(&g.state);
+        if g.copy && up == Some(g.state.hero.at) && g.state.hero.turn > begun && dresses {
             return Ok(());
         }
         let left = up.map_or(100, |at| left(&g.state, at));
@@ -563,8 +585,34 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
     if let Some((dir, _)) = next.filter(|_| g.state.hero.form == Some(Form::Air) && t.idle % 2 == 1) {
         return strike(g, dir, 3).await;
     }
-    let way = g.state.way(&[]);
-    let Err(halt) = advance(g, up, Way { secrets: true, ..way }, t.idle).await else {
+    /// The steps that the way round is worth.
+    const ROUND: u32 = 40;
+    // Round the boulders, where a way leads there: one that would not move held a Monk on Dlvl 45 for ten minutes, a turn at each look.
+    let s = &g.state;
+    let mut held = Vec::new();
+    if s.ruleset.finds_gear {
+        held.extend(s.boulders());
+        // And in the rock out of the reach of those in a passage: a xorn went along the wall of a full one, and lost four bodies there.
+        if s.burrows() {
+            let foes = s.view.monsters.iter().filter(|m| m.hostile());
+            held.extend(foes.flat_map(|m| m.at.around().map(|(_, q)| q)).filter(|q| *q != up));
+        }
+    }
+    let round = Way {
+        secrets: true,
+        ..g.state.way(&held)
+    };
+    let plain = Way { avoid: &[], ..round };
+    let cost = |way: &Way| {
+        let reach = g.state.level().map(|l| Reach::new(l, g.state.hero.at, way));
+        reach.and_then(|r| r.cost(up))
+    };
+    let way = match (cost(&round), cost(&plain)) {
+        (Some(far), Some(near)) if far > near + ROUND => plain,
+        (Some(_), _) => round,
+        _ => plain,
+    };
+    let Err(halt) = advance(g, up, way, t.idle).await else {
         return Ok(());
     };
     if !matches!(halt, Halt::Stopped(Stop::NoWay(_))) {

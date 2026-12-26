@@ -62,8 +62,10 @@ ascend --open COMMAND.. starts a NetHack as you would, which `ascend --attach`
   --rules NAME          what is allowed: any% (copies, saves and fishing for
                         wishes), unarmed-naked-vegan (the same with no weapon,
                         no armor and nothing to eat that comes of an animal),
-                        no-wishscum (copies and saves, but no wish fished for,
-                        and no win yet) or one-life (none of it, and no win yet)
+                        no-wishscum (copies and saves, but no wish fished for:
+                        copies help only with what pays out once, like the last
+                        wish of the Castle's wand; no win yet) or
+                        one-life (none of it, and no win yet)
   --conduct NAME,...    what the hero does without beside that, by NetHack's
                         own count: a copy that breaks one never goes on
   --conducts            lists them

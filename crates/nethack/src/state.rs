@@ -536,7 +536,7 @@ impl State {
                 // Monsters curse what she holds untold. An Archeologist and a Barbarian asked the bag again and again till they were
                 // given up.
                 Said::HandsStuck => self.pack.learn(|i| {
-                    let shield = i.on() && i.kind.info().slot == Some(Slot::Shield);
+                    let shield = i.on() && i.slot() == Some(Slot::Shield);
                     if shield || i.worn.has(Worn::WIELDED) {
                         i.bless = Bless::Cursed;
                     }
@@ -969,6 +969,7 @@ impl State {
                 Some(["astral", "water", "fire", "air", "earth"][usize::from(n) - 1].to_owned())
             }
             (Branch::Doom, 5..=9) if oracle() => Some("oracle".to_owned()),
+            (Branch::Gehennom, 4..=7) if self.ruleset.finds_gear && self.swamped() => Some("juiblex".to_owned()),
             // Below the vibrating square.
             (Branch::Gehennom, _) if self.dungeon.bottom(Branch::Gehennom) == Some(self.hero.place) => {
                 Some("sanctum".to_owned())

@@ -375,7 +375,8 @@ fn no_copy_fishes_where_it_may_not() {
     }
 }
 
-/// The last wish of a wand is wrested by a zap in 121. No copy zaps for it, or writes with that wand, whatever comes of it.
+/// No copy zaps the wand that grants while it has a charge, or writes with it. Its last wish pays out once, so copies may zap for that one, and
+/// for nothing else: a fountain, a throne and a smoky potion could be tried again and again.
 #[test]
 fn no_copy_tries_the_wand_that_grants() {
     let machine = Arc::new(Fake {
@@ -394,6 +395,15 @@ fn no_copy_tries_the_wand_that_grants() {
     assert!(tries.iter().all(|r| !fishes(&g.state, r, place)));
     g.state.found.bridge.wand = g.state.pack.items.first().map(|i| i.id);
     assert!(tries.iter().all(|r| fishes(&g.state, r, place)));
+    g.state.found.bridge.dry = true;
+    let [zap, waits, writes] = &tries;
+    assert!(!fishes(&g.state, zap, place) && !fishes(&g.state, waits, place));
+    let breaks = Request::keys(format!("a{POTION}")).json();
+    assert!(fishes(&g.state, writes, place) && fishes(&g.state, &breaks, place));
+    // The wish itself is still the game's to answer.
+    g.state.view.prompt = Some("For what do you wish, assistant?".to_owned());
+    assert!(fishes(&g.state, zap, place));
+    g.state.view.prompt = None;
     let dust = Request::keys("E-").json();
     assert!(!fishes(&g.state, &dust, place));
 }
