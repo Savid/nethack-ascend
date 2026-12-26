@@ -15,6 +15,7 @@ use crate::kit::XL;
 use crate::legs::fit::enhance;
 use crate::legs::stock::dig;
 use crate::look;
+use crate::map::Terrain;
 use crate::map::route::Reach;
 use crate::moves::{back, beside, mend, steady, take_stairs, walk};
 use crate::play::{Game, Halt, Stop};
@@ -357,6 +358,19 @@ impl State {
         }
     }
 
+    /// Whether it stands in the one big room that a level from the 10th to the 12th may be, with what makes a hole. All who live there see
+    /// it at once: of 876 lines that ended in 71 games 87 did so there, and 23 of one Archeologist's 25.
+    fn exposed(&self) -> bool {
+        /// Squares of floor. Of 600 levels those of rooms had 360 at the most, and the smallest such room 494.
+        const WIDE: usize = 450;
+        let place = self.hero.place;
+        let wide = |l: &crate::map::Level| l.squares(Terrain::Floor).nth(WIDE).is_some();
+        place.branch == Branch::Doom
+            && (10..=12).contains(&place.level)
+            && self.digs()
+            && self.level().is_some_and(wide)
+    }
+
     fn onward(&self) -> On {
         let place = self.hero.place;
         let been = self.been(place);
@@ -378,12 +392,13 @@ impl State {
             .is_none_or(|_| self.past_medusa() && self.opens());
         let last = (place.level >= LAST || self.past_medusa()) && leads && self.digs();
         let dives = self.dives();
-        let done = done || isle || last || dives;
+        let exposed = self.exposed();
+        let done = done || isle || last || dives || exposed;
         // Nor does it wait where it has nothing to eat: what lives below it has flesh on it.
         let returns = self.returns() && been.turns <= CAMPED && !self.starves();
         let waited = self.starves() || been.turns > if place.level < 10 { SHORT } else { CAMPED };
         let ready = self.waits() && self.matches_castle();
-        let fit = isle || last || (dives || ready || self.up_to(self.depth() + 1) || waited) && !barred;
+        let fit = isle || last || exposed || (dives || ready || self.up_to(self.depth() + 1) || waited) && !barred;
         match place.branch {
             Branch::Doom if self.dungeon.special("castle") == Some(place) => {
                 if been.dry < DRY {
@@ -532,7 +547,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     }
     // Medusa's flock never ends, and in the mazes below her what comes is best left behind.
     let deep = g.state.in_branch(Branch::Doom) && g.state.hero.place.level >= WAITS;
-    let sinks = deep
+    let sinks = (deep || g.state.exposed())
         && !g.state.at_castle()
         && !g.state.jumps()
         && !(g.state.strands() && g.state.grants() && g.state.reached.contains(&Goal::Wand))
