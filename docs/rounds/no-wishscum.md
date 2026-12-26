@@ -51,8 +51,8 @@ the Amulet of Yendor, one floor further down, and the long way back up. Two of v
 | 27 | [bfbf6ca](https://github.com/Savid/nethack-ascend/commit/bfbf6ca) | Vlad's Tower and the Wizard cost fewer charges, and heroes cross the Plane of Water by leaps from bubble to bubble. | Eight of 30 heroes got the Book in time, and none did the ritual: at least three stood where it is done without the candles for it. |
 | 28 | [5aaccba](https://github.com/Savid/nethack-ascend/commit/5aaccba) | A hero with the Castle's wand fights soldiers there in a lich's body, and keeps each wish it was granted. | playing now |
 | 29 | [f2c8f3a](https://github.com/Savid/nethack-ascend/commit/f2c8f3a) | A hero without the ritual's candles goes back to Vlad's Tower for them, and copies tell which relic is cursed, so that the hero can free it. | playing now |
-| 30 | [bb3a9ff](https://github.com/Savid/nethack-ascend/commit/bb3a9ff) | A hero who has done the ritual goes for the Amulet at once in a lich's body, and eats on the way up. | It was closed early, after 12 games, as version 31 can go on from the ritual to the Amulet. |
-| 31 | [d790521](https://github.com/Savid/nethack-ascend/commit/d790521) | A hero who has done the ritual gets the Amulet in most tries, and climbs on past Orcus as a black dragon. | playing now |
+| 30 | [bb3a9ff](https://github.com/Savid/nethack-ascend/commit/bb3a9ff) | A hero who has done the ritual goes for the Amulet at once in a lich's body, and eats on the way up. | It was closed early, after 12 finished games, as version 31 can go on from the ritual to the Amulet. |
+| 31 | [d790521](https://github.com/Savid/nethack-ascend/commit/d790521) | In tries from saves, a hero who had done the ritual got the Amulet 4 times out of 5. It climbs on past Orcus as a black dragon. Games of a1fa582, which only changes the way up with the Amulet, count here too. | playing now |
 
 ## How far they got
 
