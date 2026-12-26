@@ -85,7 +85,7 @@ impl State {
 
     /// Whether a square is plain floor, which takes writing.
     pub fn bare(&self, at: Square) -> bool {
-        let plain = |l: &Level| l.terrain(at) == Terrain::Floor && l.trap(at).is_none();
+        let plain = |l: &Level| l.terrain(at) == Terrain::Floor && l.trap(at).is_none() && !l.veiled(at);
         self.level().is_some_and(plain)
     }
 

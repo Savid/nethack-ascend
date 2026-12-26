@@ -604,7 +604,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if held > KEPT && lift(g, held - KEPT).await? {
         return Ok(true);
     }
-    if climb::flees(&g.state) && lift(g, 1).await? || scribe::supply(g).await? {
+    // The crowd outside of the temple had each copy that left it in ten turns.
+    let below = g.state.dungeon.bottom(Branch::Gehennom) == Some(g.state.hero.place);
+    if (below || climb::flees(&g.state)) && lift(g, 1).await? || scribe::supply(g).await? {
         return Ok(true);
     }
     if lighten(g).await? {
@@ -701,6 +703,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Some(form @ (Form::Lich | Form::Vampire)) if lair.is_some() => form == body,
         Some(Form::Lich | Form::Vampire) if hunted || walled => false,
         Some(Form::Lich | Form::Vampire) if hops => true,
+        // The high priest's temple has no door that anyone knows of: a Monk stood in it for 200 turns, whole, with a charge and a scroll.
+        Some(Form::Lich) if s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) => body == Form::Lich,
         Some(Form::Lich) => body == Form::Lich || !spare,
         // Rock shuts one with wings in.
         Some(Form::Vampire) => body != Form::Xorn,
