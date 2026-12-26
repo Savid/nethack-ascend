@@ -436,8 +436,16 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
             continue;
         }
         // At home an air elemental has three times the HP, flies three times as fast as she, and nothing there swallows it (`polyself.c`
-        // `polymon`). Blind and without hands it still reads what finds the next portals (`read.c` `doread`).
+        // `polymon`). Blind and without hands it still reads what finds the next portals (`read.c` `doread`). But it sees no altar on the Astral
+        // Plane and opens no door there: lines that came so stood there for 4.5 s, and others for 0.6. So it is for where others failed.
+        // It opens no bag either.
+        let course = &t.before.course;
+        let finds = [Kind::SCR_GOLD_DETECTION, Kind::POT_CONFUSION]
+            .iter()
+            .all(|k| letter(&g.state, |i| i.kind == *k).is_some());
         if plane == AIR
+            && finds
+            && (course.vain > 0 || course.nth > 1)
             && t.index % 4 != 3
             && g.state.hero.form != Some(Form::Air)
             && g.state.delves()
