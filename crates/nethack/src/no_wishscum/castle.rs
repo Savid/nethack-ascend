@@ -806,7 +806,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
             _ if fell => Ok(()),
             Err(Halt::Refused(_)) if c.state.pressed(1) && !c.state.warded() => brawl::bout(c, index + n, BOUT).await,
             Err(Halt::Refused(_)) => match flee::ward(c).await {
-                Ok(false) => c.keys("s").await,
+                Ok(false) => c.keys("ms").await,
                 wrote => wrote.map(|_| ()),
             },
             done => done,
