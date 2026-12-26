@@ -20,6 +20,8 @@ pub const IDLE_SEARCHES: u32 = 3;
 
 const ESCAPE: u8 = 0x1b;
 const REDRAW: u8 = 0x12;
+/// The commands that ask at once for an item or a direction.
+const ASKS: &[u8] = b"adeEfPqQrRtTwWz";
 
 /// What an action does: send the caller's keys, one byte at a time so each prompt is seen before the key that
 /// answers it; walk a known route; walk to a corridor end and follow the corridor beyond it; search in place
@@ -370,6 +372,8 @@ impl Executor {
         let ended_before = io.term.view().ended;
         // The prompt the previous key answered, while further keys may extend its answer.
         let mut open: Option<Phase> = None;
+        // Whether the previous key was a command that asks for an item.
+        let mut asks = false;
         let mut i = 0;
         while i < keys.len() {
             // A `--More--` takes every key but space, return and escape and drops it (getline.c
@@ -390,6 +394,16 @@ impl Executor {
             }
             let view = io.term.view();
             let phase = view.phase();
+            // A command that is refused asks for nothing, and the keys for its question would be commands of their own. Behind an `E` that
+            // could not write the `-` was the prefix of a fight, which ate the `;` of the next look, and the looks' cursor keys walked the hero
+            // to its death.
+            if std::mem::take(&mut asks) && phase == Phase::Play && keys[i] != ESCAPE {
+                i += keys[i..]
+                    .iter()
+                    .position(|&k| k == ESCAPE)
+                    .unwrap_or(keys.len() - i);
+                continue;
+            }
             let mut end = i + 1;
             // Within a repeat, where the game waits at play with nothing open, up to a unit's length of keys goes
             // in one write; an Escape only ever starts a write, so it meets a screen that was read, a `--More--`
@@ -406,6 +420,7 @@ impl Executor {
             {
                 end += 1;
             }
+            asks = phase == Phase::Play && end == i + 1 && ASKS.contains(&keys[i]);
             // The Escape behind a wait is for what may have come up. Where nothing did it changes nothing.
             let waited = keys[..i].ends_with(b"ms") || keys[..i].ends_with(b"m.");
             if waited && keys[i] == ESCAPE && phase == Phase::Play && view.msg.is_empty() {
@@ -2336,6 +2351,21 @@ mod tests {
             ]
         );
         assert_eq!((outcome.stop, outcome.steps), (Stop::Completed, 23));
+    }
+
+    /// A command that is refused asks for nothing, and the keys for its question are not typed: on Dlvl 41 the `-` of an `E-` where nobody can write
+    /// was the prefix of a fight. What comes after an Escape is typed all the same.
+    #[test]
+    fn keys_for_a_question_that_never_came_are_not_typed() {
+        let refused = |typed: &[u8]| {
+            let refusal = room(3, 12, 400, "You can't write here.", None);
+            let (mut term, mut memory) = start(vec![at(3, 400), refusal, at(3, 400), at(3, 400)]);
+            let outcome = Executor::default().run(&mut term, &mut memory, &keys(typed));
+            (sent(&term), outcome.stop)
+        };
+        assert_eq!(refused(b"E-"), (vec!["E".to_owned()], Stop::Completed));
+        let (typed, _) = refused(b"E-n ::\r\x1bs");
+        assert_eq!(typed, ["E", "\x1b", "s"]);
     }
 
     #[test]
