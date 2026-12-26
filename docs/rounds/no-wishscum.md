@@ -9,13 +9,14 @@ Copies are allowed, but not for fishing for wishes: the hero has to live off wha
 won a game from its first turn to its last yet.
 
 **Three heroes of version 28 and two of version 29 have done the ritual in whole games,** the first in under four minutes. After it come
-the Amulet of Yendor, one floor further down, and the long way back up. Two of version 28 were cut off for lack of memory, and the other three still play.
+the Amulet of Yendor, one floor further down, and the long way back up. Two of version 28 were cut off for lack of memory. We ended the
+other three games ourselves after two and a half hours or more, to play newer versions.
 
 <picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
-<img src="charts/no-wishscum-light.svg" width="100%" alt="12 of 12 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 28 of 30. Version 28: 24 of 27, so far. Version 29: 25 of 27, so far. Version 30: 12 of 12. Version 31: 9 of 12, so far.">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="13 of 13 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 28 of 30. Version 28: 25 of 28. Version 29: 27 of 29. Version 30: 13 of 13. Version 31: 17 of 20, so far. Version 32: 3 of 4, so far.">
 </picture>
 
 ## The versions
@@ -49,10 +50,12 @@ the Amulet of Yendor, one floor further down, and the long way back up. Two of v
 | 25 | [a7f222d](https://github.com/Savid/nethack-ascend/commit/a7f222d) | Heroes keep a save on each plane they come to, and five standstills in the Quest are gone. | It had only nine games, as the next version came soon. |
 | 26 | [41da165](https://github.com/Savid/nethack-ascend/commit/41da165) | A hero in the Valley leaps straight to the levels that may have Vlad's Tower. | Of 20 heroes in the Valley 10 got the Candelabrum in time. |
 | 27 | [bfbf6ca](https://github.com/Savid/nethack-ascend/commit/bfbf6ca) | Vlad's Tower and the Wizard cost fewer charges, and heroes cross the Plane of Water by leaps from bubble to bubble. | Eight of 30 heroes got the Book in time, and none did the ritual: at least three stood where it is done without the candles for it. |
-| 28 | [5aaccba](https://github.com/Savid/nethack-ascend/commit/5aaccba) | A hero with the Castle's wand fights soldiers there in a lich's body, and keeps each wish it was granted. | playing now |
-| 29 | [f2c8f3a](https://github.com/Savid/nethack-ascend/commit/f2c8f3a) | A hero without the ritual's candles goes back to Vlad's Tower for them, and copies tell which relic is cursed, so that the hero can free it. | playing now |
-| 30 | [bb3a9ff](https://github.com/Savid/nethack-ascend/commit/bb3a9ff) | A hero who has done the ritual goes for the Amulet at once in a lich's body, and eats on the way up. | It was closed early, after 12 finished games, as version 31 can go on from the ritual to the Amulet. |
+| 28 | [5aaccba](https://github.com/Savid/nethack-ascend/commit/5aaccba) | A hero with the Castle's wand fights soldiers there in a lich's body, and keeps each wish it was granted. | Seven of 28 heroes got the Book in time. Three did the ritual, one of them in under four minutes, and none got the Amulet. |
+| 29 | [f2c8f3a](https://github.com/Savid/nethack-ascend/commit/f2c8f3a) | A hero without the ritual's candles goes back to Vlad's Tower for them, and copies tell which relic is cursed, so that the hero can free it. | Eleven of 29 heroes got the Book in time. Two did the ritual, both later, and neither got the Amulet. |
+| 30 | [bb3a9ff](https://github.com/Savid/nethack-ascend/commit/bb3a9ff) | A hero who has done the ritual goes for the Amulet at once in a lich's body, and eats on the way up. | It was closed early, after 13 finished games, as version 31 can go on from the ritual to the Amulet. |
 | 31 | [d790521](https://github.com/Savid/nethack-ascend/commit/d790521) | In tries from saves, a hero who had done the ritual got the Amulet 4 times out of 5. It climbs on past Orcus as a black dragon. Games of a1fa582, which only changes the way up with the Amulet, count here too. | playing now |
+| 32 | [16f5ba1](https://github.com/Savid/nethack-ascend/commit/16f5ba1) | The way from the Valley to Vlad's Tower takes fewer charges, and a hero whom Juiblex made ill gets off his level before the cure. Games of 9de08fb, which lifts the curse from a relic sooner, count here too. | playing now |
+| 33 | [bc3d939](https://github.com/Savid/nethack-ascend/commit/bc3d939) | A hero digs down from Juiblex's level at once, and one that is a vampire keeps its pick-axe. | playing now |
 
 ## How far they got
 
@@ -86,10 +89,11 @@ How many heroes got to each place, from the first to the last.
 | 25 | 9 | 9 | 7 | 9 | 9 | 9 | 7 | 7 | 7 | 2 | 0 | 0 | 0 |
 | 26 | 34 | 34 | 31 | 34 | 30 | 29 | 27 | 23 | 20 | 10 | 1 | 0 | 0 |
 | 27 | 30 | 29 | 26 | 29 | 28 | 28 | 27 | 23 | 21 | 15 | 8 | 0 | 0 |
-| 28 | 27 | 27 | 26 | 27 | 24 | 24 | 24 | 24 | 24 | 16 | 6 | 0 | 0 |
-| 29 | 27 | 27 | 24 | 27 | 25 | 25 | 22 | 23 | 19 | 14 | 9 | 0 | 0 |
-| 30 | 12 | 12 | 12 | 12 | 12 | 12 | 11 | 10 | 9 | 5 | 1 | 0 | 0 |
-| 31 | 12 | 12 | 10 | 12 | 9 | 9 | 9 | 9 | 8 | 3 | 0 | 0 | 0 |
+| 28 | 28 | 28 | 27 | 28 | 25 | 25 | 25 | 25 | 25 | 17 | 7 | 0 | 0 |
+| 29 | 29 | 29 | 26 | 29 | 27 | 27 | 24 | 25 | 21 | 16 | 11 | 0 | 0 |
+| 30 | 13 | 13 | 13 | 13 | 13 | 13 | 12 | 11 | 10 | 6 | 2 | 0 | 0 |
+| 31 | 20 | 20 | 18 | 20 | 17 | 17 | 16 | 15 | 15 | 4 | 0 | 0 | 0 |
+| 32 | 4 | 4 | 3 | 4 | 3 | 3 | 3 | 3 | 2 | 0 | 0 | 0 | 0 |
 
 ## Practice on the later parts
 
