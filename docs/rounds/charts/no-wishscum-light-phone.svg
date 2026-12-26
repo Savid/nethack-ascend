@@ -149,13 +149,19 @@
 <text x="306.8" y="805.8" fill="#1b2130" font-size="17" font-weight="700">29</text>
 <text x="306.8" y="828.8" fill="#1b2130" font-size="17">of 34</text>
 <text x="306.8" y="851.8" fill="#5a6278" font-size="17">v26</text>
-<path d="M22 949h49M22 938.8h49M22 928.6h49M22 918.4h28.6" stroke="#cc4400" stroke-width="8.2" stroke-dasharray="8.166 2.041"/>
-<path d="M52.6 918.4h18.4M22 908.2h49" stroke="#e3a600" stroke-width="8.2" stroke-dasharray="8.166 2.041"/>
-<path d="M22 898h18.4" stroke="#c9cfdd" stroke-width="8.2" stroke-dasharray="8.166 2.041"/>
-<text x="22" y="976.1" fill="#1b2130" font-size="17" font-weight="700">25</text>
-<text x="22" y="999.1" fill="#1b2130" font-size="17">of 27</text>
+<path d="M22 949h49M22 938.8h49M22 928.6h49M22 918.4h49" stroke="#cc4400" stroke-width="8.2" stroke-dasharray="8.166 2.041"/>
+<path d="M22 908.2h49M22 898h18.4" stroke="#e3a600" stroke-width="8.2" stroke-dasharray="8.166 2.041"/>
+<path d="M42.4 898h18.4" stroke="#c9cfdd" stroke-width="8.2" stroke-dasharray="8.166 2.041"/>
+<text x="22" y="976.1" fill="#1b2130" font-size="17" font-weight="700">27</text>
+<text x="22" y="999.1" fill="#1b2130" font-size="17">of 29</text>
 <text x="22" y="1022.1" fill="#5a6278" font-size="17">v27</text>
-<text x="22" y="1045.1" fill="#5a6278" font-size="17">so far</text></g>
+<text x="22" y="1045.1" fill="#5a6278" font-size="17">so far</text>
+<path d="M93.2 949h49M93.2 938.8h49M93.2 928.6h28.6" stroke="#cc4400" stroke-width="8.2" stroke-dasharray="8.166 2.041"/>
+<path d="M123.8 928.6h8.2" stroke="#c9cfdd" stroke-width="8.2" stroke-dasharray="8.166 2.041"/>
+<text x="93.2" y="976.1" fill="#1b2130" font-size="17" font-weight="700">13</text>
+<text x="93.2" y="999.1" fill="#1b2130" font-size="17">of 14</text>
+<text x="93.2" y="1022.1" fill="#5a6278" font-size="17">v28</text>
+<text x="93.2" y="1045.1" fill="#5a6278" font-size="17">so far</text></g>
 <text x="22" y="1300.1" fill="#5a6278" font-size="17">Versions with few squares had few</text>
 <text x="22" y="1323.1" fill="#5a6278" font-size="17">games, so their numbers jump about</text>
 <text x="22" y="1346.1" fill="#5a6278" font-size="17">by luck.</text>
@@ -164,4 +170,4 @@
 <text x="22" y="1415.1" fill="#5a6278" font-size="17">as the program got faster. It</text>
 <text x="22" y="1438.1" fill="#5a6278" font-size="17">plays about as much in that time.</text>
 <text x="22" y="1461.1" fill="#5a6278" font-size="17">Version 14 was dropped early.</text>
-<text x="22" y="1484.1" fill="#5a6278" font-size="17">Version 28 is being played now.</text></svg>
+<text x="22" y="1484.1" fill="#5a6278" font-size="17">Version 29 is being played now.</text></svg>
