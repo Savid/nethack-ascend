@@ -146,6 +146,9 @@ pub struct Notes {
     pub charted: u8,
     #[serde(default)]
     pub flown: u8,
+    /// The turn of the last curse after which its copies tried each relic.
+    #[serde(default)]
+    pub proved: Option<i64>,
     /// The level that it tried to leap down Gehennom from.
     #[serde(default)]
     pub dived: Option<Place>,
