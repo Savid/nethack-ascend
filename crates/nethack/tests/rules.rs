@@ -23,7 +23,7 @@ use nethack::race::Race;
 use nethack::race::watch::Course;
 use nethack::rules::*;
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
-use nethack::state::{Alignment, Artifact, Bless, Deed, Form, Item, Prop, Relics, State, Tries, Worn};
+use nethack::state::{Alignment, Artifact, Bless, Deed, Form, Item, Kill, Prop, Relics, Sighting, State, Tries, Worn};
 use nethack::text::{Conditions, Hunger};
 use proptest::prelude::*;
 
@@ -1275,6 +1275,64 @@ fn a_hero_without_potions_to_rise_by_waits_only_for_those() {
     assert!(given_up(&[&scroll], &[&scroll]));
     assert!(!given_up(&[&scroll, &gain], &[]) && !given_up(&[], &[&gain]));
     assert!(!given_up(&[&bag], &[]) && !given_up(&[], &[&bag]));
+}
+
+/// The Wizard of Yendor came back to life by an Archeologist without armor, who then began 25 times from beside him, for 70 s. From before the
+/// ritual the next Amulet was out of Gehennom in seconds.
+#[test]
+fn a_hero_without_armor_that_the_wizard_hunts_fetches_another_amulet() {
+    let back = |sworn: &[Conduct], seen, beaten| {
+        let wizard = Species::named("Wizard of Yendor").expect("a species");
+        let mut early = state((3, [true; 4], 12, 0, 100, false));
+        early.sworn = Conducts::of(sworn);
+        early.reached.extend([Goal::Wish, Goal::Xl, Goal::Kit, Goal::Gear]);
+        let rite = [
+            (Kind::WAX_CANDLE, 7),
+            (Kind::SCR_CHARGING, 1),
+            (Kind::POT_FULL_HEALING, 30),
+        ];
+        early.pack.items.extend(rite.map(|(k, n)| item(k, n, Bless::Blessed)));
+        early.pack.items.push(item(Kind::POT_GAIN_LEVEL, 57, Bless::Cursed));
+        let at = early.spot();
+        early.kills.push(Kill {
+            species: wizard,
+            turn: 1000,
+            at,
+        });
+        let mut late = early.clone();
+        late.reached.extend([Goal::Invocation, Goal::Amulet]);
+        late.hero.deeds.insert(Deed::Invoked);
+        late.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        (late.hero.turn, late.amulet_at) = (1300, Some(1200));
+        late.sighted.push(Sighting {
+            species: wizard,
+            turn: seen,
+            at,
+            peaceful: false,
+        });
+        let point = |s: &State| Point {
+            game: GameId(1),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new(s.clone()),
+        };
+        let run = Archive {
+            now: Duration::from_secs(60),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: (1..=beaten).map(|n| (GameId(n), game(late.clone(), 1, 1))).collect(),
+            points: BTreeMap::from([(PointId(1), point(&early)), (PointId(2), point(&late))]),
+        };
+        race(&ANY).restore(&run, GameId(1)).expect("a point").point
+    };
+    let bare = [Conduct::Nudist];
+    assert_eq!(back(&bare, 1250, 1), PointId(1));
+    // He was last seen before he died.
+    assert_eq!(back(&bare, 990, 1), PointId(2));
+    assert_eq!(back(&[], 1250, 1), PointId(2), "in armor");
 }
 
 /// Beside a save far down with an empty wand, one at the Valley with the charges for the way comes to the next goal more often.
