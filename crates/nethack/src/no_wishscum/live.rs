@@ -25,7 +25,7 @@ use crate::state::{Form, Item, State};
 use crate::text::{Conditions, Hunger, Load};
 
 /// The copies of a stretch, the turns one takes at the most, and the requests.
-const COPIES: usize = 32;
+const COPIES: usize = 16;
 const TURNS: i64 = 150;
 const ASKS: usize = 60;
 /// A set ends after so long at the most.

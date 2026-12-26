@@ -543,7 +543,7 @@ async fn play(g: &mut Game, horn: char, notes: [u8; 5]) -> Result<String, Halt> 
 }
 
 /// The copies of a stretch of the way in, and how long they play.
-const COPIES: usize = 64;
+const COPIES: usize = 32;
 const LONGEST: Duration = Duration::from_secs(12);
 /// Turns a copy goes on for at the most, and those it must have lived past the moment it is played up to.
 const TURNS: i64 = 120;
