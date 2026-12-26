@@ -11,7 +11,7 @@ use crate::kit::{Goal, XL};
 use crate::legs::climb;
 use crate::legs::vlad::DEEPEST;
 use crate::map::Terrain;
-use crate::map::route::{Reach, Way};
+use crate::map::route::{Reach, Way, drowns};
 use crate::moves::{pick_up, put_on, rest};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -73,6 +73,25 @@ impl State {
     /// Whether it can say into what. With no such ring a zap makes it any monster, and many copies look for a body that is good for it.
     pub fn chooses(&self) -> bool {
         self.pack.ring(Kind::RIN_POLYMORPH_CONTROL)
+    }
+
+    /// Whether it comes into another body for no charge: a ring of polymorph changes whoever wears it 1 turn in 100 (`allmain.c`), and with the
+    /// ring of polymorph control he says into what.
+    pub fn morphs(&self) -> bool {
+        self.chooses() && self.pack.ring(Kind::RIN_POLYMORPH)
+    }
+
+    /// How near anyone may come before it stops waiting for that. Another body takes the first blows, and in Gehennom's mazes someone always
+    /// comes: of 13 rests 10 were cut short at three squares.
+    fn room(&self) -> u8 {
+        if self.hero.form.is_some() { 1 } else { 2 }
+    }
+
+    /// Whether it may rest here till that comes: with nobody near, and nothing under it that another body dies of.
+    fn may_molt(&self) -> bool {
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let clear = !self.pressed(self.room()) && !drowns(self.underfoot()) && !self.buried() && !self.may_be_swamp();
+        shown && clear && self.morphs() && self.hero.form.is_none_or(Form::hands) && self.hero.hunger < Hunger::Weak
     }
 
     /// Whether it still fetches the Bell, whose nemesis takes every charge there is: a hero that came to him with one lost it. One with
@@ -207,12 +226,12 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // One that leaps out of the maze at once needs its charges where it lands.
     let deep = s.pack.relics().candelabrum
         && !s.in_branch(Branch::Vlad)
-        && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT
+        && (s.pack.charges(Kind::WAN_POLYMORPH) > KEPT || s.may_molt())
         && !(s.leaps(DEEPEST) && !s.pack.relics().book);
     // Vlad falls to one, and the zap may take two. A hero that came to him with none left fell to him again and again. The Wizard takes as
     // many: heroes stood where a blast would have woken him, without a charge for it, till the end.
     let hunts = !s.pack.relics().candelabrum || !s.pack.relics().book && !s.in_branch(Branch::Vlad);
-    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > KEPT || s.charges() || !hunts || s.hero.below(35);
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > KEPT || s.charges() || !hunts || s.hero.below(35) || s.may_molt();
     let need = if s.saves_charges() {
         s.hero.below(25) && s.pressed(2)
     } else {
@@ -233,6 +252,12 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     let burns = s.hero.polymorphed && s.hero.form.is_none() && !s.hero.below(30);
     let stays = stays || burns && s.foes_in(2).any(|m| m.is(&[Species::GREEN_SLIME]));
     let weak = s.hero.polymorphed && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
+    // For no charge it makes itself whole again before the next fight.
+    let frees = s.hero.form.is_none_or(Form::dresses) && s.hero.below(60) && s.may_molt();
+    if frees && s.in_gehennom() && !s.hero.is(ILL) && molt(g, Form::Lich).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
     let bare = s.hero.form.is_none() && (need || deep || weak) && !stays || worn;
     // The Castle's soldiers are about it still when it has its wishes. The ways to the Amulet and up with it lead through rock (`past.rs`).
     let burrows = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) || s.pack.relics().amulet;
@@ -499,6 +524,10 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // river of it for six minutes.
     let wakes = form == Form::Flayer && s.pack.relics().candelabrum;
     let kept = s.keeps_last() && !matches!(form, Form::Vampire | Form::Tengu) && !wakes;
+    if !bound && !ill && form.dresses() && molt(g, form).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
     if bound || !hands || s.shifter().or_else(|| s.strains()).is_none() || !ill && kept {
         return Ok(false);
     }
@@ -575,6 +604,50 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let h = &g.state.hero;
     tracing::info!(form = ?h.form, hp = h.hp, ac = h.ac, said = ?g.state.view.messages.first(), "another body");
     Ok(true)
+}
+
+/// Wears the ring of polymorph till it changes, and says what it is to be. The game itself does, with nobody near, and has it off again before
+/// anything else is played: no copy wears it, so none looks ahead for the turn that it changes. Says whether it is in that body.
+async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
+    const ASKS: &str = "Become what kind of monster";
+    const LONG: i64 = 400;
+    if g.copy || !g.state.may_molt() {
+        return Ok(false);
+    }
+    let begun = g.state.hero.turn;
+    for kind in [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH] {
+        match put_on(g, kind).await {
+            Err(Halt::Stopped(_) | Halt::Refused(_)) => return Ok(false),
+            on => on?,
+        }
+    }
+    let asks = |s: &State| s.view.prompt.as_deref().is_some_and(|p| p.contains(ASKS));
+    let (mut asked, mut done) = (0, false);
+    while !done && g.state.may_molt() && g.state.hero.turn < begun + LONG {
+        let turn = g.state.hero.turn;
+        let near = g.state.room();
+        rest(g, 20, near).await?;
+        let stood = g.state.hero.turn == turn;
+        if asks(&g.state) {
+            asked += 1;
+            g.answer(ASKS, format!(r"{}\r", form.name())).await?;
+            if g.state.view.prompt.is_some() || g.state.view.status.is_none() {
+                g.keys(r"\e").await?;
+            }
+            // One change in five is a new human whatever it says (`polyself.c`), so it waits for the next.
+            done = g.state.hero.form.is_some_and(Form::dresses);
+        } else if stood {
+            break;
+        }
+    }
+    let on = |i: &Item| i.kind == Kind::RIN_POLYMORPH && i.on();
+    if let Some(l) = g.state.pack.find(on).and_then(|i| i.letter) {
+        g.keys(format!("R{l}")).await?;
+    }
+    let h = &g.state.hero;
+    let turns = h.turn - begun;
+    tracing::info!(asked, turns, form = ?h.form, hp = h.hp, ac = h.ac, near = g.state.pressed(1), text = %g.state.progress().summary, "a body by the ring");
+    Ok(done)
 }
 
 /// Makes a new human of a hero that starves, by a charge: whoever chooses that comes out of it fed, for 500 turns or more (`polyself.c`
@@ -966,7 +1039,8 @@ async fn become_a(g: &mut Game, body: &str) -> Result<bool, Halt> {
 impl State {
     /// The rings it has no use for, by their letters.
     pub fn junk_rings(&self) -> Vec<char> {
-        const KEPT: [Kind; 4] = [
+        const KEPT: [Kind; 5] = [
+            Kind::RIN_POLYMORPH,
             Kind::RIN_FREE_ACTION,
             Kind::RIN_LEVITATION,
             Kind::RIN_TELEPORT_CONTROL,

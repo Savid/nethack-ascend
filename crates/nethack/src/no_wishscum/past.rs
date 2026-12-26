@@ -1157,7 +1157,7 @@ impl State {
     }
 
     /// Whether it is in rock where nothing that stands on a floor comes beside it.
-    fn buried(&self) -> bool {
+    pub fn buried(&self) -> bool {
         self.level().is_some_and(|l| l.buried(self.hero.at))
     }
 }
