@@ -131,13 +131,11 @@ impl State {
     }
 }
 
-/// Turns on one level, after which the hero has seen enough of it.
+/// Turns on one level, after which the hero goes on whatever its level of experience.
 const CAMPED: i64 = 6000;
 
-/// Turns on one level, after which it goes on whatever its level of experience. Little comes by to grow on: heroes waited 2,000 turns of the
-/// 13,000 they took to the Castle, 1,200 of them on Dlvl 1 to 4, and an Archeologist 2,600 on Dlvl 2 for three levels of experience.
-const LONG: i64 = 1200;
-const SHORT: i64 = 250;
+/// The same on the first levels, where little comes by to grow on, and food is short.
+const SHORT: i64 = 1200;
 
 /// The last level that is always above Medusa's (`dungeon.lua`).
 const WAITS: u8 = 20;
@@ -402,7 +400,7 @@ impl State {
         let done = done || isle || last || dives || exposed;
         // Nor does it wait where it has nothing to eat: what lives below it has flesh on it.
         let returns = self.returns() && been.turns <= CAMPED && !self.starves();
-        let waited = self.starves() || been.turns > if place.level < 10 { SHORT } else { LONG };
+        let waited = self.starves() || been.turns > if place.level < 10 { SHORT } else { CAMPED };
         let ready = self.waits() && self.matches_castle();
         let fit = isle || last || exposed || (dives || ready || self.up_to(self.depth() + 1) || waited) && !barred;
         match place.branch {
