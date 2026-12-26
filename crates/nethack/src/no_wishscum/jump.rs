@@ -67,10 +67,14 @@ impl State {
     pub fn leaps(&self, depth: i16) -> bool {
         let near = self.in_branch(Branch::Gehennom) || self.in_branch(Branch::Doom);
         let bound = near && !self.pack.relics().amulet && depth != self.depth();
+        // A worm reads as well as anybody (`read.c` `doread`), and puts no ring on.
+        let steers = self.pack.wearing(Kind::RIN_TELEPORT_CONTROL);
         let hands = self.hero.form.is_none_or(Form::hands);
-        let shown = hands && self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::BLIND);
-        let steers = self.pack.ring(Kind::RIN_TELEPORT_CONTROL);
-        let tengu = self.hero.form == Some(Form::Tengu) || steers || self.chooses() && self.shifter().is_some();
+        let shown =
+            (hands || steers) && self.view.prompt.is_none() && !self.view.engulfed && !self.hero.is(Conditions::BLIND);
+        let steers = steers || self.pack.ring(Kind::RIN_TELEPORT_CONTROL);
+        let tengu = self.chooses() && self.shifter().is_some();
+        let tengu = tengu || self.hero.form == Some(Form::Tengu) || steers || self.molds_control();
         let alone = || self.forgets() && self.pack.holds(Kind::SCR_TELEPORTATION);
         // Where only a leap leads that its load keeps it from it goes on foot: a Samurai went up and down one stair 1,770 times, because from
         // below alone the level above seemed a leap away.
@@ -89,6 +93,13 @@ impl State {
             && shown
             && tengu
             && (self.obeyed().is_some() || self.pair().is_some() || alone() || self.unwritten().is_some())
+    }
+
+    /// Whether it may make a ring of teleport control of a spare one for its next leap.
+    fn molds_control(&self) -> bool {
+        let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 0;
+        let lacks = !self.pack.ring(Kind::RIN_TELEPORT_CONTROL) && self.hero.form != Some(Form::Tengu);
+        cursed && lacks && self.shifter().is_some() && !self.junk_rings().is_empty()
     }
 
     /// The one scroll that takes a tengu there: a cursed one, or any while it is confused already. That passes before another body has it.
@@ -175,6 +186,13 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
     };
     let portal = g.state.dungeon.way_into(Branch::Quest).map(|(from, _)| from.level);
     let from = g.state.hero.place;
+    // With that ring on it comes to the portal's level itself, and has the ring for each leap after this one.
+    let steers = g.state.molds_control() || g.state.pack.ring(Kind::RIN_TELEPORT_CONTROL);
+    if let Some(to) = portal.map(i16::from).filter(|to| steers && g.state.leaps(*to))
+        && leap(g, to).await?
+    {
+        return Ok(true);
+    }
     // Each level that it has to go up costs more than one down, which it digs through.
     let judge = |t: &Tried<()>| {
         let (to, portal) = (t.state.hero.place, portal.unwrap_or_default());
@@ -357,11 +375,10 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     // A zap makes a ring of teleport control of a spare one 1 time in 28, and whoever has it on goes in the body that it is in, with all that
     // it carries. A copy learns that it is that ring as the scroll asks where to. A tengu has 25 HP, and most copies died in it or could not
     // read under their load.
-    let rings = match g.state.obeyed().filter(|_| g.state.hero.form != Some(Form::Tengu)) {
-        Some(_) if g.state.shifter().is_some() && !g.state.pack.ring(Kind::RIN_TELEPORT_CONTROL) => {
-            g.state.junk_rings()
-        }
-        _ => Vec::new(),
+    let rings = if g.state.molds_control() {
+        g.state.junk_rings()
+    } else {
+        Vec::new()
     };
     let steers = g.state.pack.ring(Kind::RIN_TELEPORT_CONTROL);
     let rounds = if rings.is_empty() { 1 } else { STEERS + 1 };

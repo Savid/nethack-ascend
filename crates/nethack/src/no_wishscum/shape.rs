@@ -168,6 +168,18 @@ impl State {
 
 /// Sees to the body it goes through Gehennom in, once it is in need of it. Says whether it changed.
 pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
+    // The worm that swallows the Wizard puts no ring on, and with this one it leaps as it is once it has the Book.
+    let s = &g.state;
+    let hunts = s.in_gehennom() && s.pack.relics().candelabrum && !s.invoked();
+    let calm = !s.pressed(2) && s.view.prompt.is_none() && !s.view.engulfed && s.hero.form.is_none_or(Form::hands);
+    if hunts && calm && !g.copy && s.chooses() && s.pack.ring(Kind::RIN_TELEPORT_CONTROL) {
+        for kind in [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_TELEPORT_CONTROL] {
+            match put_on(g, kind).await {
+                Err(Halt::Stopped(_) | Halt::Refused(_)) => break,
+                on => on?,
+            }
+        }
+    }
     refill(g).await?;
     // Fire burns off slime too, where a body takes two charges, one for that and one for the next. With no body to be had it writes a scroll of
     // that, which takes little ink.
