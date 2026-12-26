@@ -699,6 +699,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         // Rock shuts one with wings in.
         Some(Form::Vampire) => body != Form::Xorn,
         Some(Form::Air) => true,
+        Some(Form::Titan) if lair.is_some() => body == Form::Titan,
         Some(Form::Titan) => s.may_be_swamp() || !s.hero.below(50),
         // Its HP come back too slowly to go on in it for long.
         Some(Form::Xorn) => body == Form::Xorn || !spare && !s.hero.below(60),
@@ -709,6 +710,16 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // The last charge is the xorn that comes to the Plane of Earth.
     let keeps = !g.state.in_gehennom() && g.state.pack.charges(Kind::WAN_POLYMORPH) == 1 && g.state.chooses();
     if !lasts && !keeps && shape::turn(g, body).await? {
+        return Ok(true);
+    }
+    // In the closet of the Valley's stairs only ghosts come to it, and without hands it does not get out.
+    let s = &g.state;
+    let closet = s.dungeon.special("valley") == Some(s.hero.place) && !open(s);
+    if closet && s.hero.form.is_some_and(|f| !f.hands()) && !s.view.engulfed {
+        match beside(s) {
+            Some(dir) => push::strike(g, dir, 2).await?,
+            None => g.play(Request::search(20)).await?,
+        }
         return Ok(true);
     }
     // A trap that copies stepped on gives a body for no charge.
