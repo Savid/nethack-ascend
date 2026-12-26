@@ -1141,8 +1141,10 @@ impl Level {
             // on past such a square, and two lines were given up there.
             let blank = self.cells[i].terrain() == Terrain::Rock && told.is_some_and(|t| !Cell::drawn(Some(t)).solid());
             if self.saw(i) && !blank {
-                // It passes for wall or rock until it is found.
-                if hides && self.cells[i].solid() {
+                // It passes for wall or rock until it is found. And what a copy broke through is no hidden way: a Caveman searched for a door in
+                // the outer wall of Asmodeus' lair, where there is none.
+                let secret = matches!(self.cells[i].terrain(), Terrain::SecretDoor | Terrain::SecretCorridor);
+                if hides && self.cells[i].solid() || secret && told == Some(Terrain::Wall) {
                     self.cells[i] = Cell::drawn(told);
                 }
                 continue;
