@@ -207,7 +207,7 @@ impl State {
     /// Wizard's Tower is worth three charges: a Monk with eight of them fought there for 180 lines. And the ritual fails with a relic that the
     /// Wizard has cursed.
     fn barters(&self, leap: bool) -> Option<(Kind, u32)> {
-        const LEAP: u32 = 5;
+        const LEAP: u32 = 3;
         let bodies = self.pack.charges(Kind::WAN_POLYMORPH);
         if self.jinxed() {
             return None;
@@ -1515,6 +1515,17 @@ async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
             // One of cursed paper sends in more of them, and asks the same.
             ink::wipe(c, l).await?;
             c.state.hero.genocided.contains(&Species::MINOTAUR)
+        }
+        // Copies drank these two, so where nobody knew their labels none of 512 made one: eleven heroes of thirty with the Book tried for two
+        // minutes each, their relics cursed.
+        Kind::SCR_REMOVE_CURSE => {
+            c.keys(format!("r{l}")).await?;
+            let helps = said(c, "someone is helping you") || said(c, "Universal Oneness");
+            helps && !said(c, "scroll disintegrates")
+        }
+        Kind::SCR_CONFUSE_MONSTER => {
+            c.keys(format!("r{l}")).await?;
+            said(c, "begin to glow") || said(c, "glow a brilliant") || said(c, "feel confused")
         }
         _ => {
             c.keys(format!("q{l}")).await?;

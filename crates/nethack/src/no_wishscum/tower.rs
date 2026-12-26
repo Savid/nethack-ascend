@@ -54,7 +54,7 @@ const TRIES: usize = 6;
 pub async fn snuff(g: &mut Game) -> Result<bool, Halt> {
     let lit = |s: &State| s.pack.find(|i: &Item| i.candle() && i.lit).and_then(|i| i.letter);
     let s = &g.state;
-    let hands = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
     let Some(l) = lit(s).filter(|_| hands && !s.invoked() && !s.pressed(3)) else {
         return Ok(false);
     };
