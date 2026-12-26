@@ -18,7 +18,7 @@ use crate::proto::reply::{Monster, Mood};
 use crate::state::{Form, State};
 use crate::text::Conditions;
 
-const COPIES: usize = 64;
+const COPIES: usize = 32;
 /// The turns a copy fights for.
 const TURNS: i64 = 8;
 const LONGEST: Duration = Duration::from_secs(3);
