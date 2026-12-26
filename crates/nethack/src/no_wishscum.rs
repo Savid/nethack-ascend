@@ -128,6 +128,9 @@ pub struct Notes {
     /// How often it charged each wand.
     #[serde(default)]
     pub refills: BTreeMap<u32, u8>,
+    /// How many times no copy had the Amulet off the high priest, or came a step nearer to him.
+    #[serde(default)]
+    pub balked: u8,
     /// The level where they made none.
     #[serde(default)]
     pub anvil: Option<Place>,
@@ -476,6 +479,9 @@ pub fn wish(s: &State) -> Option<Wish> {
     })
 }
 
+/// The turns a hero waits that was refused with nobody near.
+const WAIT: u16 = 10;
+
 /// Plays on from where the hero stands.
 pub async fn play(g: &mut Game) -> Result<(), Halt> {
     if flee::guarded(&g.state) {
@@ -487,7 +493,12 @@ pub async fn play(g: &mut Game) -> Result<(), Halt> {
         tracing::info!(%why, view = %g.state.view.text, "it stopped");
     }
     // What is asked for again on the same turn is refused again: a Ranger with nothing in her hands stood beside a cockatrice for minutes.
-    let refused = matches!(went, Err(Halt::Refused(_))) && g.state.hero.turn == turn && g.state.pressed(1);
+    let refused = matches!(went, Err(Halt::Refused(_))) && g.state.hero.turn == turn;
+    // Nor does it go better with nobody beside it: a Priest under half HP asked for the way down for three minutes, and no turn passed.
+    if refused && !g.state.pressed(1) && g.state.view.prompt.is_none() {
+        tracing::info!(?went, text = %g.state.progress().summary, "refused, so it waits");
+        return g.play(Request::search(WAIT)).await;
+    }
     // Copies of the same moment die the same deaths: the game fights on by itself, and goes back to a save if it dies.
     if refused || matches!(went, Err(Halt::Stopped(Stop::Fight))) {
         let turn = g.state.hero.turn;
