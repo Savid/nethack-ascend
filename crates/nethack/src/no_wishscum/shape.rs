@@ -282,6 +282,7 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     let deep = s.pack.relics().candelabrum
         && !s.in_branch(Branch::Vlad)
         && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT
+        && s.hero.below(75)
         && !(s.leaps(DEEPEST) && !s.pack.relics().book);
     // Vlad falls to one, and the zap may take two. A hero that came to him with none left fell to him again and again. The Wizard takes as
     // many: heroes stood where a blast would have woken him, without a charge for it, till the end.
