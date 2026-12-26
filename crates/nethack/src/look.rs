@@ -17,11 +17,12 @@ use crate::legs::stock::dig;
 use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Room, Terrain, Trap, TrapKind};
 use crate::moves::{fit_down, jump, leap, obtain, steerable, take_out, walk, walk_to, walk_until};
+use crate::no_wishscum::live::shifted;
 use crate::no_wishscum::{past, scribe, shape, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::push::letter;
+use crate::push::{advance, letter};
 use crate::state::{Bless, Deed, Form, Item, State};
 use crate::text::Conditions;
 
@@ -261,6 +262,7 @@ pub async fn tread(g: &mut Game) -> Result<(), Halt> {
     };
     const LONG: Duration = Duration::from_secs(40);
     const STOPS: usize = 30;
+    const IDLE: u16 = 6;
     let is = |s: &State| {
         s.level()
             .is_some_and(|l| l.trap_of(TrapKind::VibratingSquare).is_some())
@@ -305,10 +307,11 @@ pub async fn tread(g: &mut Game) -> Result<(), Halt> {
         let told = told.clone();
         Box::pin(async move {
             c.copy = true;
+            shifted(c, i).await?;
             if digs && i % 2 == 1 && !c.state.burrows() {
                 shape::turn(c, Form::Xorn).await?;
             }
-            let mut stops = 0;
+            let (mut stops, mut idle) = (0, 0);
             while !is(&c.state) {
                 let at = c.state.hero.at;
                 if c.state.hero.place != place {
@@ -320,11 +323,18 @@ pub async fn tread(g: &mut Game) -> Result<(), Halt> {
                 left.retain(|s| *s != at && c.state.level().is_some_and(|l| may(l, s)));
                 let next = left.iter().copied().min_by_key(|s| at.dist(*s));
                 let next = next.ok_or_else(|| Stop::NoWay("the vibrating square".to_owned()))?;
-                match walk_until(c, next, "a square to step on", is).await {
+                // Who stops to fight on the way is dead ten turns later.
+                let way = c.state.way(&[]);
+                match advance(c, next, way, idle).await {
                     Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => left.retain(|s| *s != next),
                     // What is about it hurts a copy, and not the hero: it goes on till it is dead.
                     Err(Halt::Stopped(_)) if stops < STOPS => stops += 1,
                     went => went?,
+                }
+                idle = if c.state.hero.at == at { idle + 1 } else { 0 };
+                if idle > IDLE {
+                    left.retain(|s| *s != next);
+                    idle = 0;
                 }
             }
             Ok(())
@@ -332,12 +342,18 @@ pub async fn tread(g: &mut Game) -> Result<(), Halt> {
     });
     let all = squares.len();
     let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let mut sample: Vec<String> = Vec::new();
     let judge = |t: &Tried<()>| {
         let end = match &t.out {
             Ok(()) => "found".to_owned(),
             Err(halt) => format!("{halt}").chars().take(40).collect(),
         };
         *ends.entry(end).or_default() += 1;
+        if t.died() && sample.len() < 6 {
+            let h = &t.state.hero;
+            let said = t.state.view.messages.iter().rev().take(3).cloned().collect::<Vec<_>>();
+            sample.push(format!("T{} {:?} {}({}) {said:?}", h.turn, h.form, h.hp, h.hp_max));
+        }
         first(t)
     };
     set.within(LONG).best(judge).await;
@@ -345,7 +361,7 @@ pub async fn tread(g: &mut Game) -> Result<(), Halt> {
     trodden.extend(stood.lock().unwrap_or_else(PoisonError::into_inner).iter());
     let trod = trodden.len();
     g.state.found.trodden = Some((place, trodden));
-    tracing::info!(found = is(&g.state), all, size, trod, ?ends, form = ?g.state.hero.form, "a walk over the level");
+    tracing::info!(found = is(&g.state), all, size, trod, ?ends, ?sample, turn = g.state.hero.turn, form = ?g.state.hero.form, "a walk over the level");
     if is(&g.state) {
         return Ok(());
     }

@@ -1079,7 +1079,16 @@ pub async fn remold(c: &mut Game, ring: char) -> Result<bool, Halt> {
         };
         c.keys(format!("R{l}")).await?;
     }
-    Ok(rework(c, ring).await?.is_some())
+    let Some(new) = rework(c, ring).await? else {
+        return Ok(false);
+    };
+    // It takes it for the one that it wants. The scroll tells whether it is.
+    c.state.pack.learn(|i| {
+        if i.letter == Some(new) && i.kind.class() == Class::Ring {
+            i.kind = Kind::RIN_TELEPORT_CONTROL;
+        }
+    });
+    Ok(true)
 }
 
 /// One copy's try with one ring: its letter, and how much of the log leads to where it is on.

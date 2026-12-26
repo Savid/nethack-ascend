@@ -9,8 +9,8 @@ use std::sync::Arc;
 use super::live::shifted;
 use super::{ink, loot, shape};
 use crate::copies::{Tried, Verdict};
-use crate::data::Kind;
 use crate::data::role::Role;
+use crate::data::{Class, Kind};
 use crate::geom::{Branch, Place};
 use crate::guard::Refusal;
 use crate::kit::Goal;
@@ -454,9 +454,16 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         tracing::info!(depth, ?ends, ?held, last, light, weight, most = g.state.reads_under(), text = %g.state.progress().summary, "no copy leapt");
         return Ok(false);
     };
+    let ring = best.state.pack.find(|i| i.kind == Kind::RIN_TELEPORT_CONTROL && i.on());
+    let ring = ring.and_then(|i| i.letter);
     let mut log = best.log;
     log.extend(best.out.ok().and_then(|(_, last)| last));
     g.replay(log).await?;
+    g.state.pack.learn(|i| {
+        if i.letter == ring && i.on() && i.kind.class() == Class::Ring {
+            i.kind = Kind::RIN_TELEPORT_CONTROL;
+        }
+    });
     let went = g.state.depth() != from;
     // Before the ritual none goes deeper than the vibrating square's level.
     if went && below && g.state.in_gehennom() && g.state.depth() < depth && !g.state.invoked() {
