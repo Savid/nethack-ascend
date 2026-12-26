@@ -244,6 +244,9 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
 /// Castle's wand with seven blank ones, went to the Quest with them, and had one left and no such scroll in the Valley. Says whether it
 /// did something.
 pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
+    if g.state.pack.holds(Kind::SCR_GENOCIDE) && ink::purge(g).await? {
+        return Ok(true);
+    }
     let s = &g.state;
     // A third of its paper gives charges to the Book, and the rest is to write on: a pair for each leap, to the Quest, to the Valley and to
     // Vlad, a map and the minotaurs' end. The last two are for those, but for a hero on its last charge.
@@ -252,15 +255,20 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let poor = s.pack.charges(Kind::WAN_POLYMORPH) < 2 && s.fills() == 0;
     let last = if mapped || poor { 0 } else { 2 };
     let pile = s.pile() - clean.saturating_sub((clean / 3 + 1).max(3)).max(clean.min(last));
-    let due = s.shifter().is_some()
-        && pile >= LEAST
-        && s.fills() < 2
-        && (s.found.scribed < VAIN || s.found.laid != Some(s.hero.place));
+    let elsewhere = s.found.laid != Some(s.hero.place);
+    let due = s.shifter().is_some() && pile >= LEAST && s.fills() < 2 && (s.found.scribed < VAIN || elsewhere);
     if g.copy || !s.brews() || s.may_be_swamp() {
         return Ok(false);
     }
     if due {
         return change(g, Item::sound, pile, Kind::SCR_CHARGING).await;
+    }
+    // One sheet and one charge end the minotaurs, and no ink: a zap makes a scroll of genocide as often as one that charges. With the marker
+    // wished for last seven heroes in eight met them, and 171 of the 1,875 lines of those ended there.
+    let raging = !s.hero.genocided.contains(&Species::MINOTAUR) && !s.pack.holds(Kind::SCR_GENOCIDE);
+    let rich = s.pack.charges(Kind::WAN_POLYMORPH) > 1 && s.fills() > 0 && !s.pressed(1);
+    if raging && rich && s.pile() > 0 && (s.found.charted < VAIN || elsewhere) {
+        return change(g, Item::sound, s.pile().min(LEAST), Kind::SCR_GENOCIDE).await;
     }
     // Cursed ones take it to another level by themselves, and a tengu says to which.
     let spoiled = s.pack.sum(Item::spoiled);
@@ -282,7 +290,8 @@ pub async fn chart(g: &mut Game) -> Result<bool, Halt> {
     const FEW: u32 = 2;
     let s = &g.state;
     let deep = s.in_branch(Branch::Gehennom) && s.hero.place.level > SWAMP && !s.pack.relics().candelabrum;
-    let able = s.pack.charges(Kind::WAN_POLYMORPH) > 1 && s.brews() && s.found.charted < VAIN;
+    let untried = s.found.charted < VAIN || s.found.laid != Some(s.hero.place);
+    let able = s.pack.charges(Kind::WAN_POLYMORPH) > 1 && s.brews() && untried;
     let paper = s.pile().min(FEW);
     if g.copy || !deep || !able || paper == 0 {
         return Ok(false);
@@ -314,14 +323,13 @@ async fn change(g: &mut Game, is: fn(&Item) -> bool, mut n: u32, to: Kind) -> Re
         let turn = s.hero.turn;
         return g.keys(dir.key()).await.map(|()| g.state.hero.turn > turn);
     }
+    let here = Some(g.state.hero.place);
+    if g.state.found.laid != here {
+        let f = &mut g.state.found;
+        (f.laid, f.scribed, f.charted) = (here, 0, 0);
+    }
     match to {
-        Kind::SCR_CHARGING => {
-            let here = Some(g.state.hero.place);
-            if g.state.found.laid != here {
-                (g.state.found.laid, g.state.found.scribed) = (here, 0);
-            }
-            g.state.found.scribed += 1;
-        }
+        Kind::SCR_CHARGING => g.state.found.scribed += 1,
         Kind::SCR_MAGIC_MAPPING | Kind::SCR_GENOCIDE => g.state.found.charted += 1,
         Kind::SCR_TELEPORTATION => g.state.found.flown += 1,
         _ => g.state.found.brewed += 1,

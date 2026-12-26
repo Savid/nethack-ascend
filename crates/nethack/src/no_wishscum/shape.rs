@@ -21,6 +21,8 @@ use crate::text::{Conditions, Hunger, Load};
 const COPIES: usize = 12;
 /// Sets of 64 for one that has no choice: eight or so of the 280 monsters that a zap may make of it will do.
 const BLIND: usize = 4;
+/// The charges after which the next one always bursts a wand.
+const BURSTS: u8 = 7;
 /// Charges it keeps for when it is in need: one becomes the mind flayer that wakes the Wizard.
 const KEPT: u32 = 2;
 /// Sickness does nothing to this one, and to become it ends one that is there already.
@@ -73,9 +75,26 @@ impl State {
         self.pack.find(scroll).filter(|_| !blind).and_then(|i| i.letter)
     }
 
+    /// How often it charged a wand. The next charge bursts it `n`³ times in 343 (`read.c` `recharge`): one time in five after four, and
+    /// always after seven.
+    fn refilled(&self, i: &Item) -> u8 {
+        self.found.refills.get(&i.id).copied().unwrap_or(0)
+    }
+
+    /// Whether its wand of polymorph was charged so often that the next charge or the one after it is the last. No zap makes another
+    /// of it (`zap.c` `poly_obj`), so that takes a wish.
+    pub fn worn_wand(&self) -> bool {
+        self.wand_refills() >= 5
+    }
+
+    fn wand_refills(&self) -> u8 {
+        let wands = self.pack.items.iter().filter(|i| i.kind == Kind::WAN_POLYMORPH);
+        wands.map(|i| self.refilled(i)).min().unwrap_or(0)
+    }
+
     /// Whether it can charge a wand, by a scroll it holds or one it writes.
     pub fn charges(&self) -> bool {
-        self.charger().is_some() || self.writes(Kind::SCR_CHARGING)
+        self.wand_refills() < BURSTS && (self.charger().is_some() || self.writes(Kind::SCR_CHARGING))
     }
 
     /// Whether the one charge it has left is the one that Vlad falls to, or makes scrolls of charging of its old ones. In the Quest it may
@@ -738,7 +757,7 @@ async fn become_a(g: &mut Game, body: &str) -> Result<bool, Halt> {
 
 impl State {
     /// The rings it has no use for, by their letters.
-    fn junk_rings(&self) -> Vec<char> {
+    pub fn junk_rings(&self) -> Vec<char> {
         const KEPT: [Kind; 4] = [
             Kind::RIN_FREE_ACTION,
             Kind::RIN_LEVITATION,
@@ -1131,6 +1150,9 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     if g.state.hero.is(Conditions::ASTRAY) {
         return Ok(());
     }
+    if g.state.pack.letter(wand).is_some_and(|i| g.state.refilled(i) >= BURSTS) {
+        return Ok(());
+    }
     if g.state.charger().is_none() {
         ink::write(g, Kind::SCR_CHARGING).await?;
     }
@@ -1180,6 +1202,9 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     }
     g.replay(best.log).await?;
     let full = said(&g.state, "for a moment");
+    if let Some(id) = g.state.pack.letter(wand).map(|i| i.id) {
+        *g.state.found.refills.entry(id).or_default() += 1;
+    }
     g.state.pack.learn(|i| {
         if i.letter == Some(wand) && matches!(i.kind, Kind::WAN_POLYMORPH | Kind::WAN_DIGGING) {
             i.spe = if full { FULL } else { 1 };
@@ -1201,16 +1226,21 @@ pub async fn ink(g: &mut Game, pen: char) -> Result<(), Halt> {
     Ok(())
 }
 
-/// Charges the wand of polymorph before it is empty, and by a scroll it has while the wand is nearly so: heroes came to Juiblex's water with
-/// four of them, which washed them blank. With paper to write on a dry marker comes first. With a scroll to spare it charges the wand of digging of one that has nothing else to dig with:
-/// a Valkyrie with the Bell looked for the stairs of four levels for as long as the Quest had taken her.
+/// Charges the wand of polymorph on its last charge, and once it is empty where the next charge may well burst it. With paper to write on a
+/// dry marker comes first. With a scroll to spare it charges the wand of digging of one that has nothing else to dig with: a Valkyrie with
+/// the Bell looked for the stairs of four levels for as long as the Quest had taken her.
 pub async fn refill(g: &mut Game) -> Result<(), Halt> {
-    const FEW: i16 = 3;
+    const FEW: i16 = 1;
     let s = &g.state;
     let bound = s.view.engulfed || s.view.prompt.is_some() || s.recharges();
     let low = |kind: Kind, most: i16| {
-        let is = move |i: &Item| i.kind == kind && i.spe <= most;
-        s.pack.find(is).and_then(|i| i.letter)
+        // Of two wands the one that it charged less often, once both are as low.
+        let wands = || s.pack.items.iter().filter(|i| i.kind == kind);
+        let all = wands().all(|i| i.spe <= most);
+        wands()
+            .filter(|_| all)
+            .min_by_key(|i| s.refilled(i))
+            .and_then(|i| i.letter)
     };
     const PAPER: u32 = 3;
     let calm = !g.copy && !s.pressed(1);
@@ -1233,6 +1263,8 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
         true if s.depth() <= 1 => FEW,
         true if valley => 1,
         true => 0,
+        // What is left in it is lost if it bursts.
+        false if s.wand_refills() > 3 => 0,
         false => FEW,
     };
     let body = if calm && s.charger().is_some() && (s.fills() > 1 || !s.saves_charges()) {
