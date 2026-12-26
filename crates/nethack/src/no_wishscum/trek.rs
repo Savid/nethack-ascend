@@ -161,7 +161,9 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
             0
         };
         let went = match went {
-            Ok(_) if unmoved && left.is_none_or(|n| n >= UNSEEN) || dry > 3 => {
+            // The steps to it are counted through boulders: a Barbarian stood 19 of them from the stairs, before one that did not roll, for as
+            // long as he played.
+            Ok(_) if unmoved && (left.is_none_or(|n| n >= UNSEEN) || stood > 1 && !free(&g.state, aim)) || dry > 3 => {
                 Err(Stop::NoWay("a way on".to_owned()).into())
             }
             went => went,
@@ -419,7 +421,7 @@ async fn bore(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
         return Ok(false);
     }
     let (place, turn, had) = (s.hero.place, s.hero.turn, s.mapped());
-    let open = move |s: &State| ways(s, aim).iter().any(|w| near(s, *w));
+    let open = move |s: &State| free(s, aim);
     let set = g.copies(COPIES, "a way dug", move |i, c| {
         Box::pin(async move {
             c.copy = true;
@@ -857,6 +859,13 @@ fn stays(tried: Result<bool, Halt>) -> Result<bool, Halt> {
         Err(Halt::Refused(Refusal::Fishes)) => Err(Stop::Stuck("a thing it never tried".to_owned()).into()),
         tried => tried,
     }
+}
+
+/// Whether a way on is known that no boulder shuts.
+fn free(s: &State, aim: Aim) -> bool {
+    let all = s.boulders();
+    let reach = s.level().map(|l| Reach::new(l, s.hero.at, &afoot(s, &all)));
+    reach.is_some_and(|r| ways(s, aim).iter().any(|w| r.cost(*w).is_some()))
 }
 
 /// Whether a way there is known.
