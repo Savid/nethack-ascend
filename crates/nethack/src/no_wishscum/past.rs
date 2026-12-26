@@ -560,6 +560,13 @@ async fn crouch(g: &mut Game) -> Result<bool, Halt> {
 /// loses the body that carried it stands still under it. Says whether it did.
 async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
+    // Where nothing is near, one that can be a tengu throws out what that cannot carry up a stair. Copies did so one thing a turn in a body of
+    // 25 HP, and most were beaten out of it.
+    let calm = !s.pressed(3) && !s.view.engulfed && s.view.prompt.is_none();
+    let flies = s.chooses() && s.in_gehennom() && s.pack.holds(Kind::WAN_POLYMORPH);
+    if calm && flies && s.pack.weight() > s.climbs_under() {
+        return loot::cast(g).await;
+    }
     // Naming it gives copies other dice at no time.
     let slips = s.slips_on().map(|(l, _)| l);
     let used = |i: &Item| {

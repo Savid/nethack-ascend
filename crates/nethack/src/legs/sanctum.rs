@@ -107,7 +107,7 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     let home = t.before.hero.place;
     /// About what the high priest has to lose, and what the copy that struck him hardest is that much nearer by.
     const FELL: u32 = 110;
-    let (mut dressed, mut searched, mut zaps, mut blown) = (false, Vec::new(), 0, 0);
+    let (mut dressed, mut searched, mut zaps, mut blown, mut dazed) = (false, Vec::new(), 0, 0, false);
     let mut dealt: i32 = 0;
     // The first to lift it is granted a wish.
     while !g.state.pack.relics().amulet && !stock::asked(&g.state) {
@@ -197,6 +197,13 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         let again = bare && g.copy && g.state.ruleset.finds_gear && t.index % 4 < 3;
         if again && shape::turn(g, Form::Lich).await? {
             continue;
+        }
+        // The last charge is the worm that swallows the high priest.
+        if g.copy && !dazed && below && t.index % 8 > 5 && g.state.ruleset.finds_gear {
+            dazed = shape::daze(g, 1).await?;
+            if dazed {
+                continue;
+            }
         }
         if care(g, LOW).await? {
             continue;

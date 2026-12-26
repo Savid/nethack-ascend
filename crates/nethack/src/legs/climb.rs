@@ -4,6 +4,7 @@
 //! all the way. A copy the Amulet was stolen from is never played.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use crate::copies::{Tried, Verdict};
 use crate::data::{Kind, Species};
@@ -65,6 +66,11 @@ pub fn open(s: &State, form: Option<Form>) -> bool {
 /// The body it goes up in where no rock is in its way. An air elemental, four times as fast, never had more HP than it came with. A lich has
 /// twice those of a vampire, but the vampire has wings, and all its HP again whenever it wants them.
 pub fn body(s: &State) -> Form {
+    // On its feet the way out of the Sanctum leads through the graveyard there: a Monk and a Samurai with a xorn's charge left each went into
+    // that as a vampire, and died in it in every line.
+    if s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) {
+        return Form::Xorn;
+    }
     // The last charge is for that one: it outlasts any crowd that it can leave.
     if s.pack.charges(Kind::WAN_POLYMORPH) > 1 && open(s, None) {
         Form::Lich
@@ -166,9 +172,11 @@ pub fn hunted(s: &State) -> bool {
     LORDS.iter().any(|l| s.around.nearest(*l, s.hero.at).is_some())
 }
 
+/// The first level of Gehennom that Orcus' town may be.
+const TOWN: u8 = 10;
+
 /// Whether Orcus' level is this one or still above, by where he was seen, or else by where his town may be (`dungeon.lua`).
 pub fn beneath_orcus(s: &State) -> bool {
-    const TOWN: u8 = 10;
     let least = s.sighting(Species::ORCUS).map_or(TOWN, |seen| seen.at.place.level);
     s.in_gehennom() && s.hero.place.level >= least && !s.kills.iter().any(|k| k.species == Species::ORCUS)
 }
@@ -263,7 +271,7 @@ fn left(s: &State, to: Square) -> u32 {
 
 /// To the way up and up it, teleporting there where the level and the kit allow.
 async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
-    let (mut from, mut blown, mut changed, mut hops) = (g.state.depth(), 0, false, 0);
+    let (mut from, mut blown, mut changed, mut hops, mut dazed) = (g.state.depth(), 0, false, 0, false);
     let begun = g.state.hero.turn;
     while g.state.depth() >= from || aside(&g.state) {
         // By stairs that nobody had taken.
@@ -299,6 +307,13 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             g.state.found.begged = h.turn;
             g.keys(r"#pray\ry").await?;
             continue;
+        }
+        let bottom = g.state.dungeon.bottom(Branch::Gehennom) == Some(g.state.hero.place);
+        if g.copy && bottom && !dazed && !asked && t.index % 4 == 2 && g.state.ruleset.finds_gear {
+            dazed = shape::daze(g, 0).await?;
+            if dazed {
+                continue;
+            }
         }
         // A copy whose body gave out went on in its own, and was dead in some turns.
         if g.copy && g.state.ruleset.finds_gear && !asked && other(g, t, &mut changed).await? {
@@ -361,11 +376,13 @@ pub async fn peek(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
-/// Straight to the stairs up and up them, as a tengu: that teleports one turn in 85 whatever its energy is, and says where to (`allmain.c`
-/// `moveloop_core`), so some copy does at once. A copy goes on so for as many levels as its turns last. Says whether it went up.
+/// Straight to the stairs up and up them, as a tengu: that says where to. It teleports at will while its power lasts, and one turn in 85
+/// without any (`allmain.c` `moveloop_core`), so some copy does at once. A copy goes on so for as many levels as its turns last. Says whether
+/// it went up.
 pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 128;
     const TURNS: i64 = 8;
+    const LONGEST: Duration = Duration::from_secs(12);
     /// The steps that it walks sooner.
     const NEAR: u32 = 6;
     let s = &g.state;
@@ -373,7 +390,7 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
     let bound = s.ruleset.finds_gear && s.pack.relics().amulet && !g.copy && shown;
     let below = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place);
     let shut = below
-        || s.barred.contains(&s.hero.place)
+        || bars(s)
         || hunted(s)
         || s.found
             .grounded
@@ -387,14 +404,15 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
         .level()
         .and_then(Level::up)
         .is_some_and(|up| tengu || left(s, up) > NEAR);
+    let far = far || at_stairs(s) && ghostly(s, above(s)) && warps(s);
     // Copies look first whether a lord of demons is about up there.
     let beneath = at_stairs(s) && above(s).is_some() && s.found.lorded != Some((s.hero.place, false));
     // It has some 25 HP, and two beside it have them before the first teleport.
-    let beset = !tengu && s.foes_in(2).count() > 1;
+    let beset = !tengu && s.foes_in(2).count() > if warps(s) { 3 } else { 1 };
     if !bound || shut || !turns || !far || beneath || beset {
         return Ok(false);
     }
-    let (from, place) = (s.depth(), s.hero.place);
+    let (from, place, begun) = (s.depth(), s.hero.place, g.clock.now());
     let (mut ends, mut barred) = (BTreeMap::new(), false);
     // From where it is calm it can wait for one that comes through a crowd above.
     let sets = if g.state.pressed(3) { 4 } else { 10 };
@@ -436,8 +454,9 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
             Verdict::Never
         };
         let took = set.better(&mut best, judge).await;
-        // None was light enough, or lived for it.
+        // None was light enough, or lived for it. Ten sets of 64 beside a crowd took a Healer over a minute.
         let vain = !ends.contains_key("waited") && !ends.contains_key("up in a crowd") && n > 0;
+        let vain = vain || g.past(begun, LONGEST);
         if took || barred || vain || best.as_ref().is_some_and(|(worth, _)| *worth > 20) {
             break;
         }
@@ -454,6 +473,24 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
     }
     tracing::info!(went, flits = g.state.found.flits, ?ends, hp = g.state.hero.hp, weight = g.state.pack.weight(), text = %g.state.progress().summary, "a tengu's teleport");
     Ok(went)
+}
+
+/// Whether Orcus is dead, and `at` one of the levels that his town may be.
+fn ghostly(s: &State, at: Option<Place>) -> bool {
+    let town = at.is_some_and(|p| p.branch == Branch::Gehennom && (TOWN..TOWN + 6).contains(&p.level));
+    town && s.kills.iter().any(|k| k.species == Species::ORCUS)
+}
+
+/// Whether nobody teleports on its level.
+fn bars(s: &State) -> bool {
+    s.barred.contains(&s.hero.place) && !ghostly(s, Some(s.hero.place))
+}
+
+/// Whether it has the power for a tengu's teleport at will (`teleport.c` `dotele`). The last one is for Orcus' town, once he is dead: heroes slew
+/// him from below, and died among his ghosts on the sixty squares from there to the stairs up.
+fn warps(s: &State) -> bool {
+    const EACH: i32 = 30;
+    s.energy() >= if beneath_orcus(s) { 2 * EACH } else { EACH }
 }
 
 /// A copy's `turns` as a tengu: it waits for each teleport, which takes it to the stairs up, and goes on so from the next level.
@@ -480,12 +517,12 @@ async fn hover(c: &mut Game, i: usize, turns: i64) -> Result<(), Halt> {
             }
             continue;
         }
-        if s.barred.contains(&s.hero.place) || hunted(s) {
+        if bars(s) || hunted(s) {
             break;
         }
         let to = s.hero.at.cursor_to(up);
         // Beside a foe the game searches only for one that insists.
-        c.keys("ms").await?;
+        c.keys(if warps(s) { r"#teleport\r" } else { "ms" }).await?;
         // Something lies on the stairs as often as not: `<` finds only those that are seen, and a look down tells of the rest.
         if c.answer("Where do you want to be teleported", format!("@{to}."))
             .await?
@@ -590,10 +627,18 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                     }
                     _ if stony => _ = shape::burst(c, Form::Cockatrice).await?,
                     0 => _ = shape::burst(c, Form::Dragon).await?,
+                    // He stumbles about for some fifty turns after one gaze, and so do those about him.
+                    2 if i % 8 == 2 && c.state.pack.charges(Kind::WAN_POLYMORPH) > 1 => {
+                        _ = shape::burst(c, Form::Hulk).await?;
+                    }
                     2 => _ = shape::turn(c, Form::Vampire).await?,
                     _ => {}
                 }
                 c.keys("<").await?;
+                if c.state.hero.form == Some(Form::Hulk) {
+                    shape::gaze(c).await?;
+                    shape::burst(c, Form::Vampire).await?;
+                }
                 let stony = stony && c.state.hero.form == Some(Form::Cockatrice);
                 if i % 4 < 2 || stony || c.state.hero.form == Some(Form::Dragon) {
                     if stony {

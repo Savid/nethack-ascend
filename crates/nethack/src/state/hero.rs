@@ -170,10 +170,12 @@ pub enum Form {
     Jabberwock,
     /// It breathes what leaves nothing of whoever wears neither a shield nor armor, whatever magic he resists (`zap.c` `zhitm`).
     Dragon,
+    /// One gaze of it confuses all that it sees (`polyself.c` `dogaze`), and it is slow.
+    Hulk,
 }
 
 impl Form {
-    pub const ALL: [Form; 11] = [
+    pub const ALL: [Form; 12] = [
         Form::Lich,
         Form::Vampire,
         Form::Flayer,
@@ -185,6 +187,7 @@ impl Form {
         Form::Tengu,
         Form::Jabberwock,
         Form::Dragon,
+        Form::Hulk,
     ];
 
     /// What to ask for.
@@ -201,6 +204,7 @@ impl Form {
             Form::Tengu => "tengu",
             Form::Jabberwock => "jabberwock",
             Form::Dragon => "black dragon",
+            Form::Hulk => "umber hulk",
         }
     }
 
@@ -216,7 +220,7 @@ impl Form {
 
     /// Whether it is too large to be swallowed (`mhitm.c` `engulf_target`).
     pub fn huge(self) -> bool {
-        matches!(self, Form::Worm | Form::Titan | Form::Air | Form::Dragon)
+        matches!(self, Form::Worm | Form::Titan | Form::Air | Form::Dragon | Form::Hulk)
     }
 
     /// How the status line begins to call it, or one much like it.
@@ -233,6 +237,7 @@ impl Form {
             Form::Tengu => &[" the Tengu"],
             Form::Jabberwock => &[" the Jabberwock"],
             Form::Dragon => &[" the Black D"],
+            Form::Hulk => &[" the Umber H"],
         }
     }
 }
