@@ -117,12 +117,16 @@ const ASCENDED: i64 = 1 << 20;
 impl Trail {
     fn new(index: usize, before: Arc<State>, began: Duration, bare: Shared) -> Trail {
         let dice = 13 * usize::from(before.course.dice % 64);
+        // Without armor many are dead on a plane, or have been swallowed, before they come to dice of their own: a quarter of all copies on Air
+        // played what another did, and two thirds on Water.
+        let soon = before.swore(Conduct::Nudist) && before.in_branch(Branch::Planes);
+        let apart = if soon { 1 } else { 3 };
         Trail {
             level: (before.hero.place, 0),
             before,
             index,
             waits: (index % 8 + usize::from(index >= 8) + 8 * (index / 32) + dice) as u16,
-            at: (index % 32 / 8 * 3) as u16,
+            at: (index % 32 / 8 * apart) as u16,
             moves: 0,
             turn: 0,
             idle: 0,
