@@ -377,6 +377,9 @@ pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
         Kind::WAN_WISHING,
         Kind::WAN_OPENING,
         Kind::WAN_CREATE_MONSTER,
+        // Its force is kept for the hidden doors around the Amulet, and for the Castle's bridge by one with nothing to play a tune on: ten of 14
+        // heroes who had one came to the Valley with it empty.
+        Kind::WAN_STRIKING,
     ];
     // Its charges are the bodies the hero goes on in, and what it hits here comes back as a dragon as well as a newt.
     let own = s.shifter();
@@ -387,18 +390,15 @@ pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
             && i.spe != 0
             && s.granter().is_none_or(|w| w.id != i.id)
     };
-    let of = |fit: &dyn Fn(&Item) -> bool| {
-        let all = s.pack.items.iter().filter(good).filter(|i| fit(i));
-        all.filter_map(|i| i.letter).collect()
-    };
-    // Its force is kept for the Castle by one with nothing to play a tune on: a real hero stood there with an empty wand. And a stray
-    // blow of it would break the bridge that a tune lets down and shuts.
-    let plays = s.pack.find(plays).is_some();
-    let wands: Vec<char> = match (plays, s.at_castle()) {
-        (false, _) => of(&|i| i.kind != Kind::WAN_STRIKING),
-        (true, true) => of(&|i| i.kind != Kind::WAN_STRIKING && !i.kind.is_unknown()),
-        (true, false) => of(&|_| true),
-    };
+    // One that it does not know may break the bridge that a tune lets down and shuts.
+    let sure = s.at_castle() && s.pack.find(plays).is_some();
+    let all = s
+        .pack
+        .items
+        .iter()
+        .filter(good)
+        .filter(|i| !sure || !i.kind.is_unknown());
+    let wands: Vec<char> = all.filter_map(|i| i.letter).collect();
     let near = s.foes_in(4).filter_map(|m| s.hero.at.toward(m.at));
     let line = near.max_by_key(|d| s.foes_in(7).filter(|m| s.hero.at.toward(m.at) == Some(*d)).count());
     let (Some(l), Some(dir)) = (wands.get(nth % wands.len().max(1)).copied(), line) else {
