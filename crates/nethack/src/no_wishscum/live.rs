@@ -711,7 +711,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
                 Err(Halt::Stopped(why @ (Stop::NoWay(_) | Stop::Stuck(_)))) => {
                     tracing::info!(%why, view = %g.state.view.text, "no way down");
                     let since = g.state.been(place).turns;
-                    if since > 300 && since % 3 == 0 && loot::settle(g).await? {
+                    if (g.state.in_shop() || since > 300 && since % 3 == 0) && loot::settle(g).await? {
                         g.state.found.levels.entry(place).or_default().turns += 1;
                     }
                     linger(g, 40).await?;
@@ -751,7 +751,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             match dug {
                 // A keeper stands in his door over what it ate there too.
                 Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_)))
-                    if g.state.been(place).dry % 3 == 2 && loot::settle(g).await? =>
+                    if (g.state.in_shop() || g.state.been(place).dry % 3 == 2) && loot::settle(g).await? =>
                 {
                     stretch(g).await
                 }

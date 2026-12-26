@@ -638,7 +638,9 @@ fn parts_with(s: &State, i: &Item, verb: Verb, aim: Option<Aim>) -> Option<Refus
     // A bag it cannot lift is put down to be opened, and what was in it beside that ([`push::unburden`]).
     let bagged =
         i.kind == K::BAG_OF_HOLDING && s.hero.load >= Load::Overtaxed || push::spoils(i) && s.pack.bag().is_none();
-    let shed = shed || verb == Verb::Drop && bagged;
+    // No keeper lets a hero in or out with what digs. One without a wish lays it down before the shop.
+    let digs = i.kind.digs() && s.ruleset.finds_gear;
+    let shed = shed || verb == Verb::Drop && (bagged || digs);
     // A keeper in his door lets out nobody who has what is his.
     let owed = verb == Verb::Drop && i.name.contains("(unpaid, ");
     if (kept(s, i) || i.smoky()) && !shed && !owed && !i.worn.has(Worn::QUIVERED) {
