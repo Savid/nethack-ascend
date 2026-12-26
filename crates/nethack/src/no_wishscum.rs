@@ -111,6 +111,9 @@ pub struct Notes {
     /// The levels it left by a hole to come up elsewhere on them.
     #[serde(default)]
     pub rounds: Vec<Place>,
+    /// Where and when no copy dug a way out of the part of the level it is shut in, and how often in a row.
+    #[serde(default)]
+    pub bored: Option<(Place, Square, i64, u8)>,
     /// The chests of Vlad's floor it has been to.
     #[serde(default)]
     pub niches: Vec<Square>,
@@ -138,6 +141,15 @@ pub struct Notes {
     /// The turn that throne granted its wish: each save tells whether a win had it.
     #[serde(default)]
     pub throned: Option<i64>,
+    /// The turn before which the relic it invoked is tired.
+    #[serde(default)]
+    pub tired: i64,
+    /// Whether its relic sets all about it at each other.
+    #[serde(default)]
+    pub riots: bool,
+    /// How often its copies went for the relic of its own Quest.
+    #[serde(default)]
+    pub touched: u8,
     /// How often it charged each wand.
     #[serde(default)]
     pub refills: BTreeMap<u32, u8>,
@@ -274,6 +286,9 @@ pub struct Notes {
     /// When it last tried to clear a way that something harmless bars.
     #[serde(skip)]
     pub cleared: i64,
+    /// When its copies last tried to take what a peaceful dwarf digs with.
+    #[serde(skip)]
+    pub robbed: i64,
     /// The turn it last left a fight by the stairs with nobody killed.
     #[serde(default)]
     pub fled: i64,

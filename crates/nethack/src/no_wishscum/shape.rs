@@ -15,7 +15,7 @@ use crate::map::route::{Reach, Way};
 use crate::moves::{pick_up, put_on, rest};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::{Bless, Form, Item, State, Worn};
+use crate::state::{Artifact, Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 const COPIES: usize = 12;
@@ -82,8 +82,19 @@ impl State {
         quest && self.quests() && !self.in_gehennom()
     }
 
-    /// A scroll that charges a wand.
+    /// The Tourists' relic, which charges a wand each time it is invoked, as a blessed scroll does for its own hero, and then is tired for a
+    /// hundred turns or so (`artifact.c` `invoke_charge_obj`). No answer while it is.
+    fn card(&self) -> Option<char> {
+        let rested = self.hero.turn >= self.found.tired;
+        let card = |i: &Item| i.artifact == Some(Artifact::Quest) && i.kind == Kind::CREDIT_CARD;
+        self.pack.find(card).filter(|_| rested).and_then(|i| i.letter)
+    }
+
+    /// A scroll that charges a wand, or the card that does.
     pub fn charger(&self) -> Option<char> {
+        if let Some(card) = self.card() {
+            return Some(card);
+        }
         let blind = self.hero.is(Conditions::BLIND);
         let scroll = |i: &Item| i.kind == Kind::SCR_CHARGING && !i.cursed();
         self.pack.find(scroll).filter(|_| !blind).and_then(|i| i.letter)
@@ -172,6 +183,44 @@ impl State {
     }
 }
 
+/// The turns that a relic is tired for after it was invoked, half the time (`artifact.c` `arti_invoke_cost`).
+pub const RESTS: i64 = 100;
+
+impl State {
+    /// The relic of its Quest by its name, if it can invoke it now.
+    fn relic(&self, name: &str) -> Option<char> {
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let rested = shown && self.hero.turn >= self.found.tired;
+        let named = |i: &Item| i.artifact == Some(Artifact::Quest) && i.name.contains(name);
+        self.pack.find(named).filter(|_| rested).and_then(|i| i.letter)
+    }
+}
+
+/// Sets a crowd of Gehennom at each other by the Sceptre of Might, a Caveman's own, whose conflict lasts till he ends it and makes nobody hungry
+/// (`artifact.c` `arti_invoke`, `eat.c` `gethungry`). In the Sanctum it is over: the priests that a scroll calms would fight again.
+async fn riot(g: &mut Game) -> Result<(), Halt> {
+    const MANY: usize = 2;
+    let s = &g.state;
+    let last = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place);
+    let due = match s.found.riots {
+        true => last,
+        false => s.in_gehennom() && !last && s.foes_in(3).count() >= MANY,
+    };
+    let Some(l) = s.relic("Sceptre of Might").filter(|_| due && !g.copy) else {
+        return Ok(());
+    };
+    let turn = s.hero.turn;
+    g.keys(format!(r"#invoke\r{l}")).await?;
+    let said = |what: &str| g.state.view.messages.iter().any(|m| m.contains(what));
+    let (on, off) = (said("rabble-rouser"), said("tension decrease"));
+    if on || off {
+        g.state.found.riots = on;
+    }
+    g.state.found.tired = turn + if on { 0 } else { RESTS / 3 };
+    tracing::info!(on, off, said = ?g.state.view.messages, foes = %g.state.about(), "conflict by the Sceptre");
+    Ok(())
+}
+
 /// Sees to the body it goes through Gehennom in, once it is in need of it. Says whether it changed.
 pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // The worm that swallows the Wizard puts no ring on, and with this one it leaps as it is once it has the Book.
@@ -186,6 +235,7 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
             }
         }
     }
+    riot(g).await?;
     refill(g).await?;
     // Fire burns off slime too, where a body takes two charges, one for that and one for the next. With no body to be had it writes a scroll of
     // that, which takes little ink.
@@ -1258,7 +1308,8 @@ impl State {
                 Kind::UNICORN_HORN,
                 Kind::MAGIC_MARKER,
             ];
-            let used = i.on() || i.worn.has(Worn::WIELDED) || i.candle() || i.kind.digs() && picks < 2;
+            let used =
+                i.on() || i.worn.has(Worn::WIELDED) || i.artifact.is_some() || i.candle() || i.kind.digs() && picks < 2;
             !KEPT.contains(&i.kind) && !used && i.contents.is_empty() && !i.name.contains("unpaid")
         };
         self.pack
@@ -1512,8 +1563,12 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
         ink::write(g, Kind::SCR_CHARGING).await?;
     }
     let Some(l) = g.state.charger() else { return Ok(()) };
+    let card = g.state.card() == Some(l);
     if g.copy || g.state.pack.letter(wand).is_some_and(|i| i.kind == Kind::WAN_WISHING) {
         read(g, l, wand).await?;
+        if card {
+            g.state.found.tired = g.state.hero.turn + RESTS;
+        }
         // Copies whose wand burst went up the stairs, and a hero with two more scrolls was played on as one of them.
         let burst = g.copy && g.state.view.messages.iter().any(|m| m.contains("explodes"));
         return if burst { Err(Stop::Hurt.into()) } else { Ok(()) };
@@ -1539,6 +1594,7 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
             }
             Ok(()) if said(&t.state, "for a moment") => Verdict::Take,
             Ok(()) if said(&t.state, " glows briefly") => Verdict::Worth(1),
+            _ if card => Verdict::Never,
             _ => {
                 cursed |= said(&t.state, "vibrates briefly") || said(&t.state, "othing happens");
                 Verdict::Never
@@ -1552,6 +1608,10 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     let Some((_, best)) = best else {
         let shifts = g.state.pack.letter(wand).is_some_and(|i| i.kind == Kind::WAN_POLYMORPH);
         g.state.found.sated |= shifts && burst;
+        if card {
+            g.state.found.tired = g.state.hero.turn + RESTS / 2;
+            tracing::info!(burst, "the card charged nothing");
+        }
         g.state.pack.learn(|i| {
             if cursed && i.letter == Some(l) {
                 i.bless = Bless::Cursed;
@@ -1565,6 +1625,9 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     }
     g.replay(best.log).await?;
     let full = said(&g.state, "for a moment");
+    if card {
+        g.state.found.tired = g.state.hero.turn + RESTS;
+    }
     // Its wand of polymorph is counted as the game tells of it, whoever read the scroll.
     let other = g
         .state
@@ -1585,7 +1648,11 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
 }
 
 async fn read(g: &mut Game, scroll: char, wand: char) -> Result<(), Halt> {
-    g.keys(format!("r{scroll}")).await?;
+    if g.state.card() == Some(scroll) {
+        g.keys(format!(r"#invoke\r{scroll}")).await?;
+    } else {
+        g.keys(format!("r{scroll}")).await?;
+    }
     g.answer("want to charge", wand).await.map(|_| ())
 }
 

@@ -37,7 +37,7 @@ fn walk_keys(keys: String) -> Request {
     Request::Send {
         keys,
         repeat: None,
-        guard: vec!["Really".to_owned(), "into that".to_owned(), "wish for".to_owned()],
+        guard: vec!["Really".to_owned(), "into that".to_owned(), "do you wish".to_owned()],
         at: Vec::new(),
     }
 }
@@ -768,9 +768,11 @@ pub async fn lift(g: &mut Game) -> Result<(), Halt> {
     if !["air", "water"].iter().any(|p| g.state.at_special(p)) {
         land(g).await?;
     }
+    // Where nothing else lies it is taken without a menu, and what is typed after that is the answer to its wish: a quote brought one Amulet
+    // in four some amulet or other.
     let mut take = walk_keys(r#","\r"#.to_owned());
     if let Request::Send { guard, .. } = &mut take {
-        guard.retain(|t| t == "wish for");
+        guard.retain(|t| t == "do you wish");
     }
     let had = g.state.hero.did(Deed::Amulet);
     g.play(take).await?;

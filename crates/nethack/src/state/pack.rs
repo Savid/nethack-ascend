@@ -178,6 +178,11 @@ impl Item {
         self.artifact == Some(Artifact::Quest) && KINDS.contains(&self.kind)
     }
 
+    /// Whether it is the Master Key of Thievery, which gives whoever carries it the say where he teleports to.
+    fn steers(&self) -> bool {
+        self.artifact == Some(Artifact::Quest) && self.kind == Kind::SKELETON_KEY
+    }
+
     fn stops_magic(&self) -> bool {
         // The Orb of Detection does, and the Orb of Fate does not.
         let orb = || self.kind == Kind::CRYSTAL_BALL && self.name.contains("Detection");
@@ -537,6 +542,7 @@ impl Pack {
         self.items.iter().any(|i| i.on() && i.kind.gives(p))
             || p == Prop::DrainResistance && keeps_levels()
             || p == Prop::MagicResistance && self.items.iter().any(Item::stops_magic)
+            || p == Prop::TeleportControl && self.items.iter().any(Item::steers)
     }
 
     pub fn wielded(&self) -> Option<&Item> {

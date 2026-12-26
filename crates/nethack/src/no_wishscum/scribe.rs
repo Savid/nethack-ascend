@@ -243,7 +243,12 @@ impl State {
         }
         let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
         let plain = self.pack.count(Kind::SCR_TELEPORTATION) - cursed;
-        let need = 1u32.saturating_sub(cursed);
+        // The Orb of Fate leaps for no scroll, tired or not.
+        let need = if self.pack.items.iter().any(Item::leaps) {
+            0
+        } else {
+            1u32.saturating_sub(cursed)
+        };
         let leaps = self.leaps_held() > 0;
         // One that charges is paper to a zap as well, for the leap alone.
         let paper: Is = match () {

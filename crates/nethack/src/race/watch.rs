@@ -8,7 +8,7 @@ use serde_json::json;
 
 use crate::conduct::Conduct;
 use crate::data::{Class, Kind, Species};
-use crate::geom::{Branch, Square};
+use crate::geom::{Branch, Place, Square};
 use crate::guard::prayer_heard;
 use crate::kit::{Goal, Phase};
 use crate::legs::book::DRUMMER;
@@ -587,6 +587,13 @@ impl State {
         let bitten = h.lycanthrope && !self.pack.relics().amulet;
         if self.ruleset.finds_gear && bitten && self.found.begged > 0 && h.turn < self.found.begged + 50 {
             return Some("bitten by a were, and no god cures it".to_owned());
+        }
+        // On an islet in lava whose floor and walls are too hard to dig a Monk lived on for 40 minutes, a lich that nothing came to, and each save
+        // that he left there was the next one to begin from.
+        const SHUT_IN: u8 = 3;
+        let stays = |(p, _, _, n): (Place, Square, i64, u8)| p == h.place && n >= SHUT_IN;
+        if self.found.bored.is_some_and(stays) && self.shifter().is_none() && !self.charges() {
+            return Some("shut in for good".to_owned());
         }
         // A werewolf at the foot of the stairs called wolves for as long as a Caveman came back down to them.
         if self.ruleset.finds_gear && self.found.flights >= DRIVEN_OFF && self.reached.is_empty() {
