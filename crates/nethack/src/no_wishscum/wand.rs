@@ -13,6 +13,16 @@ use crate::text::{Conditions, Hunger};
 
 /// Uses the wand, once it is held, for what is most wanted. Says whether there was anything to do.
 pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let stray = s
+        .pack
+        .items
+        .iter()
+        .find(|i| s.stray(i) && !s.found.strays.contains(&i.id));
+    if let Some(id) = stray.map(|i| i.id) {
+        tracing::info!(id, castle = ?s.found.bridge.wand, text = %s.progress().summary, "a wand of wishing it does not use: it is not the Castle's");
+        g.state.found.strays.push(id);
+    }
     let Some(wand) = g.state.granter().and_then(|i| i.letter).filter(|_| g.state.grants()) else {
         return Ok(false);
     };
