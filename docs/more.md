@@ -68,12 +68,26 @@ With a game of your own it plays a copy: when the hero dies, your game still sta
 `./ascend --rules no-wishscum` plays with copies and saves, but not to fish for wishes. No copy tries a fountain, a throne or a smoky potion for
 one, or picks the best of many new levels. The hero has to live off what the dungeon holds.
 
-Copies may help with three things, as each of them pays out only once in a game: the last wish left in the Castle's wand, Excalibur, and the first
-gift at an altar. The hero uses only the first of them so far. It never uses copies for a second gift, or for anything else that could be tried
-again and again for more, such as a new body from a ring of polymorph.
+**A hero has only the wishes that the game hands over:** three at most from the wand in the Castle's chest, one from Vlad's throne, and the one that
+the Amulet grants whoever first picks it up. No copy makes a wish. Copies help with one of them alone, the last wish left in the Castle's wand,
+which comes loose about once in 120 zaps. The wand is recharged once. The hero reads that scroll himself, and NetHack puts one charge in, never more.
+
+**With other things copies do choose by luck,** and both wins so far were played that way. The hero pays what it costs, and the game goes on as the copy
+that did best:
+
+- One zap of polymorph changes a pile of old scrolls into others. Up to 512 copies zap first, mostly for scrolls of charging, but also for maps,
+  teleports, genocide, taming, and what lifts a curse. The same goes for a spare ring that becomes one of polymorph control, a tool that becomes a
+  pick-axe or an instrument for the Castle's drawbridge, and old wands, armor or potions that become better ones.
+- Copies read a scroll of charging first, up to 256 of them, so a wand is nearly always filled to the brim. They wrest the last charge from other empty
+  wands too, find an officer with a bugle, and write scrolls of a kind the hero does not know yet, which seldom works.
+- After a fight or a walk the game goes on as the best copy, and what it holds counts too, also where a monster happened to leave something.
+
+A wand of wishing that a monster leaves is not among these: only the Castle's own grants the hero a wish. That is so from the version after 0.18.3 on.
+Nor does a hero put on a ring of polymorph for copies to wait on, as that would give new bodies for nothing.
 
 Vlad's own throne grants one wish for certain, to whoever sits on it long enough. The hero sits there himself till it does, and no copy sits or
-tells when it will. He asks no other throne and no fountain.
+tells when it will. He asks no other throne and no fountain. After a death the game goes back to a save, and where the throne has not granted its wish
+yet he may sit there again. No save is picked for that, and no hero holds more than one such wish.
 
 On the way up with the Amulet the hero may become a tengu, and copies wait for its own teleport to the stairs of a level the hero already knows. That
 only moves the hero, and the turns it waits pass in the game.
