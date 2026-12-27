@@ -49,7 +49,7 @@
 <text x="32" y="416" fill="#e4e8f2" font-size="13">start</text>
 <text x="124.6" y="416" fill="#e4e8f2" font-size="13">win</text>
 <polygon points="168 408 172.7 419.5 185.1 420.4 175.6 428.5 178.6 440.6 168 434 157.4 440.6 160.4 428.5 150.9 420.4 163.3 419.5" fill="#ffc44d" stroke="#e4e8f2" stroke-width="2" stroke-linejoin="round"/>
-<text x="206" y="420" fill="#e4e8f2" font-size="20" font-weight="700">260 of 260</text>
+<text x="206" y="420" fill="#e4e8f2" font-size="20" font-weight="700">212 of 213</text>
 <text x="206" y="440" fill="#98a0b8" font-size="14">games won</text>
 <path d="M22 556H378" stroke="#3a4157" stroke-width="1.5"/>
 <text x="22" y="598" fill="#e4e8f2" font-size="20" font-weight="700">No fishing for wishes</text>
@@ -66,20 +66,19 @@
 <path d="M22 764h170v30q0 8 -8 8h-154q-8 0 -8 -8z" fill="#ff5868" fill-opacity="0.295"/>
 <path d="M44 694L52.4 694L52.4 704L60.8 704L60.8 714L69.2 714L69.2 724L77.6 724L77.6 734L86 734L86 744L94.4 744L94.4 754L102.8 754L102.8 764L111.2 764L111.2 754L119.6 754L119.6 744L128 744L128 734L136.4 734L136.4 724L144.8 724L144.8 714L153.2 714L153.2 704L161.6 704L161.6 694L170 694" fill="none" stroke="#566182" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M44 694L52.4 694L52.4 704L60.8 704L60.8 714L69.2 714L69.2 724L77.6 724L77.6 734L86 734L86 744L94.4 744L94.4 754L102.8 754L102.8 764L111.2 764L111.2 754L119.6 754L119.6 744L128 744L128 734L136.4 734L136.4 724L144.8 724L144.8 714L153.2 714L153.2 704L161.6 704L161.6 694L170 694" fill="none" stroke="#46d6c8" stroke-width="9" stroke-opacity="0.45" stroke-linejoin="round" stroke-linecap="round"/>
-<path d="M44 694L52.4 694L52.4 704L60.8 704L60.8 714L69.2 714L69.2 724L77.6 724L77.6 734L86 734L86 744L92.4 744" fill="none" stroke="#46d6c8" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M44 694L52.4 694L52.4 704L60.8 704L60.8 714L69.2 714L69.2 724L77.6 724L77.6 734L86 734L86 744L94.4 744L94.4 750" fill="none" stroke="#46d6c8" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
 <circle cx="107" cy="764" r="9" fill="#0b0d14" stroke="#46d6c8" stroke-width="5"/>
 <text x="83.6" y="793" fill="#e4e8f2" font-size="13">Amulet</text>
 <text x="32" y="793" fill="#e4e8f2" font-size="13">hell</text>
 <text x="32" y="678" fill="#e4e8f2" font-size="13">start</text>
 <text x="124.6" y="678" fill="#e4e8f2" font-size="13">win</text>
-<circle cx="92.4" cy="744" r="8" fill="#46d6c8" stroke="#e4e8f2" stroke-width="2.5"/>
-<text x="77.4" y="758" fill="#e4e8f2" font-size="13" text-anchor="end">most</text>
+<circle cx="94.4" cy="750" r="8" fill="#46d6c8" stroke="#e4e8f2" stroke-width="2.5"/>
+<text x="79.4" y="764" fill="#e4e8f2" font-size="13" text-anchor="end">most</text>
 <polygon points="168 670 172.7 681.5 185.1 682.4 175.6 690.5 178.6 702.6 168 696 157.4 702.6 160.4 690.5 150.9 682.4 163.3 681.5" fill="#ffc44d" stroke="#e4e8f2" stroke-width="2" stroke-linejoin="round"/>
-<text x="206" y="682" fill="#e4e8f2" font-size="20" font-weight="700">1 win</text>
-<text x="206" y="702" fill="#98a0b8" font-size="14">in a whole game</text>
-<text x="206" y="722" fill="#98a0b8" font-size="14">Most games get three</text>
-<text x="206" y="742" fill="#98a0b8" font-size="14">quarters of the way</text>
-<text x="206" y="762" fill="#98a0b8" font-size="14">down.</text>
+<text x="206" y="682" fill="#e4e8f2" font-size="20" font-weight="700">2 wins</text>
+<text x="206" y="702" fill="#98a0b8" font-size="14">in whole games</text>
+<text x="206" y="722" fill="#98a0b8" font-size="14">Most games get most</text>
+<text x="206" y="742" fill="#98a0b8" font-size="14">of the way down.</text>
 <path d="M22 818H378" stroke="#3a4157" stroke-width="1.5"/>
 <text x="22" y="860" fill="#e4e8f2" font-size="20" font-weight="700">One life</text>
 <text x="22" y="881" fill="#e4e8f2" font-size="15">Every move counts, and death is the</text>

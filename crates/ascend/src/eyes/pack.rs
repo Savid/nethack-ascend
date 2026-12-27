@@ -162,6 +162,8 @@ impl Pack {
         if known.iter().any(|k| !self.looks.contains_key(k)) {
             // "  potion of gain level (emerald)", or with a star for one known from the start.
             for line in peek.read(b"\\") {
+                // A shop's price stays behind it: "potion of gain level (dark) {buy 400}". A Caveman's lost their look so, and then their curse.
+                let line = line.split(" {").next().unwrap_or(&line);
                 let Some((name, look)) = line.trim().trim_end_matches(')').rsplit_once(" (") else {
                     continue;
                 };
@@ -412,6 +414,25 @@ mod tests {
         // What went into a bag that may be one of holding is counted.
         let bag = shown("a bag", |_| " b - a bag containing 1 item\r\n (end)");
         assert_eq!(bag, potions);
+    }
+
+    #[test]
+    fn the_look_of_a_kind_is_read_past_a_shops_price() {
+        let lists = |keys: &[u8]| match keys.last() {
+            Some(b'\\') => {
+                " Discoveries\r\n\r\n   potion of gain level (dark) {buy 400}\r\n   potion of speed (puce)\r\n (end)"
+            }
+            _ => " a - 57 potions of gain level\r\n b - a potion of speed\r\n (end)",
+        };
+        let mut pack = Pack::default();
+        pack.look(
+            &mut Peek::new(&mut Term::over(Windows(lists, Vec::new()))),
+            false,
+            false,
+            false,
+        );
+        let looks: Vec<_> = pack.items.iter().map(|t| t.look).collect();
+        assert_eq!(looks, ["dark", "puce"].map(|look| look_of(Class::Potion, look)));
     }
 
     #[test]
