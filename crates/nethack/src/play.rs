@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use crate::geom::{Branch, Place};
 use crate::guard::{self, Refusal};
 use crate::legs::stock::asked;
 use crate::machine::{Clock, Lost, Machine, Step};
@@ -224,7 +225,12 @@ impl Game {
         }
         let came = self.run(steps).await;
         // One that dies as it lands counts as any other that went: the hero cannot know what waits there.
-        let fell = matches!(came, Err(Halt::Over(_))) && guard::left_first(&before, &request, &self.state);
+        // Up from the Dungeon's first level lies the Plane of Earth.
+        let top = before.pack.relics().amulet && before.hero.place == Place::new(Branch::Doom, 1);
+        let to = if top { Branch::Planes } else { before.hero.place.branch };
+        let fell = matches!(came, Err(Halt::Over(_)))
+            && !guard::leads(&before, to)
+            && guard::left_first(&before, &request, &self.state);
         // A wand it did not know may be the one that grants: the game itself is asked then, or nobody.
         if fell || asked(&self.state) || guard::fishes(&before, &request, self.state.hero.place) {
             let strays = self.state.view.messages.iter().any(|m| m.contains(jump::STRAYS));
@@ -279,6 +285,9 @@ impl Game {
             let refused = outcome == Outcome::Failed && answer.view.report.is_none();
             let blinking = jump::blinking(&self.state, &step.request).then_some(self.state.hero.at);
             let stood = jump::strays(&self.state).then_some(self.state.hero.place);
+            // What a copy played before it is expected to come out the same.
+            let follows = !self.thrown && step.expect.is_some();
+            let (from, known) = (self.state.hero.place, self.state.dungeon.clone());
             if !refused {
                 self.state.does(&step.request);
             }
@@ -293,6 +302,9 @@ impl Game {
             let elsewhere = self.state.view.messages.iter().any(|m| m.contains("materialize in "));
             let strayed = !blinked && elsewhere && stood == Some(self.state.hero.place);
             self.state.found.strayed += u32::from(strayed);
+            let to = self.state.hero.place;
+            let led = follows && to != from && known.level(to).is_none() && guard::leads(&self.state, to.branch);
+            self.state.found.led += u32::from(led);
             let came = self.state.shows();
             played += 1;
             same += usize::from(step.expect.is_none() || step.expect == came);

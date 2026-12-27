@@ -143,7 +143,7 @@ pub fn refuse(s: &State, request: &Request) -> Option<Refusal> {
 /// Whether a copy that plays `request` fishes: tries for a wish, by a fountain, a throne, a smoky potion or the words of one, or
 /// comes `to` a level that its game has not made yet, where each copy finds another. No ruleset without
 /// [`wish_fishing`](crate::ruleset::Ruleset::wish_fishing) lets one, whatever leg it plays: [`Game::step`](crate::play::Game)
-/// asks this of all that a copy sends, before and after.
+/// asks this of all that a copy sends, before and after. From the ritual on copies may be the first on a level ([`leads`]).
 pub fn fishes(s: &State, request: &str, to: Place) -> bool {
     #[derive(Deserialize)]
     struct Typed {
@@ -155,7 +155,7 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
     if asked(s) {
         return true;
     }
-    let new = to != s.hero.place && s.dungeon.level(to).is_none();
+    let new = to != s.hero.place && s.dungeon.level(to).is_none() && !leads(s, to.branch);
     let typed = serde_json::from_str::<Typed>(request)
         .ok()
         .filter(|t| !t.keys.is_empty());
@@ -195,6 +195,12 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
         _ => false,
     };
     new || all.flat_map(|t| commands(s, &t.keys)).any(gambles)
+}
+
+/// Whether copies may be the first on a level of that branch, and the game go on as the best of them: from the ritual on, in Gehennom and on the
+/// Planes. In the Dungeon, where shops and a magic lamp may be, the hero stays the first.
+pub fn leads(s: &State, to: Branch) -> bool {
+    s.ruleset.finds_gear && s.invoked() && matches!(to, Branch::Gehennom | Branch::Planes)
 }
 
 /// Whether a step that ended the game had taken the hero off its level first, where nothing it showed says so. To drop a copy for that
