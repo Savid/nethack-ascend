@@ -25,8 +25,9 @@ notes = """
    (`scripts/play-on`).
 3. Both versions play fresh games with random heroes, to see that the fix does no harm. Wins may not get 5% slower on average.
 
-A round has its line here from before its first game, and keeps it if it comes to nothing. Times are the average of the games won, on 4 CPUs, from
-the start of the program to its end. Between two rounds other things change too, so a round need not start from where the last one ended.
+A round has its line here from before its first game, and keeps it if it comes to nothing. Times are the average of the games won, on 4 CPUs,
+from the start of the program to its end. Four seconds of that are the picture of the win, which stands so long before the program ends. Between
+two rounds other things change too, so a round need not start from where the last one ended.
 
 ## 1,000 games in a row
 
@@ -47,6 +48,10 @@ the minute, so another 1,000 may well have a game that takes longer.
 - **0.18.1** lost a game. A Knight's bag was cursed as he came to the last level of Gehennom. He put his 57 potions for the way up on the floor to
   lift the curse, and they broke on the hot ground. He took the Amulet all the same, and fought on without a way up till his five minutes were
   over. 0.18.2 sends such a hero back too. In another set 0.18.1 won all 156 games, one of them in 61 s.
+- **0.18.2** lost two of some 55 games on a Mac that had to translate the program for its own processor, and played three games at once. A Rogue
+  stood at the ritual without candles, and a Samurai looked for the way out of the Plane of Air, till their five minutes were over. At least 15
+  of the wins there took 60 to 89 s. On an ordinary computer it won all 300 games told of below, two of them slowly.
+- **0.18.3** won all of some 110 games, one of them in 273 s. There is no record of it, so what held it up isn't known.
 
 ## The full moon
 
@@ -69,7 +74,7 @@ the Quest failed in 10 of them. In 32 there was no way to the Quest's leader, an
 name = "Anything goes"
 rule = "It may retry each move, keep the best try, and wish for any item it wants."
 measure = "one_minute"
-measured = "games won within a minute (the rest were slower or lost)"
+measured = "games won within a minute, first and by version 0.16.0"
 each = "in time"
 
 # 260 of 260 and 256 of 260 won, 253 and 252 of them within a minute.
@@ -82,7 +87,7 @@ version = "0.16.0"
 date = 2026-12-26
 fresh = "1000/1000"
 one_minute = "1000/1000"
-says = "That was version 0.16.0. Each win took less than a minute, but some later ones took longer."
+says = "That was version 0.16.0, each in less than a minute. Later versions lost three games."
 
 [[round]]
 date = 2026-12-24

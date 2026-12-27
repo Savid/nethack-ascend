@@ -146,8 +146,9 @@ of the 260 took 54 s.
    (`scripts/play-on`).
 3. Both versions play fresh games with random heroes, to see that the fix does no harm. Wins may not get 5% slower on average.
 
-A round has its line here from before its first game, and keeps it if it comes to nothing. Times are the average of the games won, on 4 CPUs, from
-the start of the program to its end. Between two rounds other things change too, so a round need not start from where the last one ended.
+A round has its line here from before its first game, and keeps it if it comes to nothing. Times are the average of the games won, on 4 CPUs,
+from the start of the program to its end. Four seconds of that are the picture of the win, which stands so long before the program ends. Between
+two rounds other things change too, so a round need not start from where the last one ended.
 
 ## 1,000 games in a row
 
@@ -168,6 +169,10 @@ the minute, so another 1,000 may well have a game that takes longer.
 - **0.18.1** lost a game. A Knight's bag was cursed as he came to the last level of Gehennom. He put his 57 potions for the way up on the floor to
   lift the curse, and they broke on the hot ground. He took the Amulet all the same, and fought on without a way up till his five minutes were
   over. 0.18.2 sends such a hero back too. In another set 0.18.1 won all 156 games, one of them in 61 s.
+- **0.18.2** lost two of some 55 games on a Mac that had to translate the program for its own processor, and played three games at once. A Rogue
+  stood at the ritual without candles, and a Samurai looked for the way out of the Plane of Air, till their five minutes were over. At least 15
+  of the wins there took 60 to 89 s. On an ordinary computer it won all 300 games told of below, two of them slowly.
+- **0.18.3** won all of some 110 games, one of them in 273 s. There is no record of it, so what held it up isn't known.
 
 ## The full moon
 
