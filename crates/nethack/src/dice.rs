@@ -16,6 +16,9 @@ const LINE: usize = 77;
 /// The most dice a request passes before its keys, of which it holds 256. The lines and the steps beside them take 22, and four sits 20.
 pub const MOST: usize = 226;
 
+/// How far off a foe is one that comes while the hero writes.
+const SIGHT: u8 = 20;
+
 /// Gives a copy `n` other dice in a body that cannot write, past the guard, which knows no names.
 pub async fn fidget(c: &mut Game, n: usize) -> Result<(), Halt> {
     let request = Request::keys(c.state.fidget(n) + r"\e").json();
@@ -53,9 +56,8 @@ impl State {
         // potion broke on a hero as it wrote, was named "E-n ::::", and five seats of its race stood before a bag it never came
         // out of again.
         let line = |letters: usize| format!(r"E-n {}\r\e", ":".repeat(letters));
-        let struck = self.pressed(1);
-        let lines: String = if self.ruleset.finds_gear && (struck || self.invoked()) {
-            quick(n, struck).map(line).collect()
+        let lines: String = if self.scribbles() {
+            quick(n, self.pressed(1)).map(line).collect()
         } else {
             (0..n).step_by(LINE).map(|from| line(LINE.min(n - from))).collect()
         };
@@ -117,6 +119,13 @@ impl State {
     fn kept_off(&self) -> bool {
         let bound = Conditions(Conditions::HELD.0 | Conditions::GRABBED.0 | Conditions::IN_LAVA.0);
         self.ruleset.finds_gear && self.hero.is(bound)
+    }
+
+    /// Whether it writes in short lines ([`quick`]), as something comes that would use the time: of 512 copies that wrote as many letters as each
+    /// was to have other dice 380 were dead before they had done anything else, and 4 of those in short lines. Where nothing comes, each turn uses
+    /// the same few dice, and short lines are too few letters: they told 40 apart there, and long ones 370.
+    pub fn scribbles(&self) -> bool {
+        self.ruleset.finds_gear && self.met(SIGHT)
     }
 
     /// The steps and blows open to a body that cannot write.

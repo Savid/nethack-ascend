@@ -120,13 +120,18 @@ impl Trail {
         // Without armor many are dead, or have been swallowed, before they come to dice of their own: a quarter of all copies on Air played what
         // another did, two thirds on Water, and 24 of 32 in the Sanctum.
         let soon = before.swore(Conduct::Nudist) && before.invoked();
+        // Nor does one that finds its gear come so far as often: on the climb and the Planes half its copies played what another did.
+        let first = before.ruleset.finds_gear;
         let apart = if soon { 1 } else { 3 };
         Trail {
             level: (before.hero.place, 0),
             before,
             index,
-            waits: (index % 8 + usize::from(index >= 8) + 8 * (index / 32) + dice) as u16,
-            at: (index % 32 / 8 * apart) as u16,
+            waits: match first {
+                true => index + dice,
+                false => index % 8 + usize::from(index >= 8) + 8 * (index / 32) + dice,
+            } as u16,
+            at: if first { 0 } else { index % 32 / 8 * apart } as u16,
             moves: 0,
             turn: 0,
             idle: 0,
@@ -174,16 +179,13 @@ impl Trail {
             let bare = g.state.swore(Conduct::Nudist);
             let crowd = g.state.in_branch(Branch::Planes) || bare && g.state.invoked();
             let hurries = (g.state.ruleset.finds_gear || bare) && crowd && g.state.view.prompt.is_none();
-            let lines = g.state.scrawl(self.waits.into());
-            let named = !hurries && live::parted(g, self.waits.into()).await?;
-            if named {
-                // It has its dice.
-            } else if hurries {
+            if hurries {
                 let nth = 13 * usize::from(g.state.course.nth);
                 dice::fidget(g, (usize::from(self.waits) + nth) % FEW).await?;
-            } else if lines.is_none() && g.state.fidgets() {
-                dice::fidget(g, self.waits.into()).await?;
+            } else if g.state.ruleset.finds_gear {
+                live::parts(g, self.waits.into()).await?;
             } else {
+                let lines = g.state.scrawl(self.waits.into());
                 let lines = lines.map(|keys| Request::keys(format!(r"\e{keys}")));
                 g.play(lines.unwrap_or_else(|| Request::after(self.waits - 1, WAIT)))
                     .await?;
@@ -204,7 +206,7 @@ impl Trail {
 }
 
 /// How many ways a copy on a plane may come to other dice, at the cost of two moves.
-const FEW: usize = 90;
+const FEW: usize = 192;
 
 /// Turns a copy must have lived past a moment for that to be a good one: less, and the hero is about to die there.
 const LIVED: i64 = 6;

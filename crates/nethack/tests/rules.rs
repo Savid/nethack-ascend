@@ -825,7 +825,7 @@ fn no_question_takes_a_line_of_the_dust_for_its_answer() {
     }
 }
 
-/// After the ritual a turn is dear, and copies went round and round among fifty dice: of three lines each has its own.
+/// Where a foe comes a turn is dear, and copies went round and round among fifty dice: of three lines each has its own.
 #[test]
 fn a_thousand_copies_write_apart_in_three_lines() {
     let mut s = State {
@@ -834,7 +834,14 @@ fn a_thousand_copies_write_apart_in_three_lines() {
     };
     let hero = r#""whole":1,"hero":{"x":20,"y":5,"dn":0,"dl":3}"#;
     s.take(view(5, &format!(r#"{hero},"land":[[0,19,{CELLS}]]"#)));
-    s.hero.deeds.insert(Deed::Invoked);
+    s.view.monsters.push(Monster {
+        species: Species::named("goblin"),
+        name: "goblin".to_owned(),
+        glyph: 'o',
+        at: Square::new(24, 5),
+        mood: Mood::Hostile,
+        still: false,
+    });
     let written: std::collections::HashSet<_> = (1..=1000).map(|n| s.scrawl(n).expect("it can write")).collect();
     assert_eq!(written.len(), 1000);
     for lines in written {
