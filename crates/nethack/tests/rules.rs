@@ -23,7 +23,7 @@ use nethack::race::Race;
 use nethack::race::watch::Course;
 use nethack::rules::*;
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
-use nethack::state::{Alignment, Artifact, Bless, Deed, Form, Item, Prop, Relics, State, Tries, Worn};
+use nethack::state::{Alignment, Artifact, Bless, Deed, Form, Item, Kill, Prop, Relics, Sighting, State, Tries, Worn};
 use nethack::text::{Conditions, Hunger};
 use proptest::prelude::*;
 
@@ -859,6 +859,155 @@ fn a_look_is_known_by_the_wish_that_brought_it() {
     assert_eq!(found("", 3, 1, "").kind, Kind::POT_WATER);
 }
 
+/// Of two stairs up in Gehennom one leads into Vlad's Tower. A Valkyrie had both down for the level above, and went up neither.
+#[test]
+fn both_stairs_up_under_vlads_tower_are_tried_till_one_leads_there() {
+    let (one, other) = (Square::new(13, 16), Square::new(52, 4));
+    let from = |stands: Square, marked: &[Square]| {
+        let mut s = State::default();
+        let to = |at: &Square| if marked.contains(at) { r#","to":[1,8]"# } else { "" };
+        let ways: Vec<_> = [one, other]
+            .map(|at| format!(r#"{{"i":{},"up":1{}}}"#, at.cell(), to(&at)))
+            .into();
+        let land = format!(
+            "[{},19],[{},19],[{},19]",
+            one.cell(),
+            other.cell(),
+            Square::new(30, 10).cell()
+        );
+        let hero = format!(r#"{{"x":{},"y":{},"dn":1,"dl":9,"dep":36}}"#, stands.x, stands.y);
+        s.take(view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{land}],"ways":[{}]"#, ways.join(",")),
+        ));
+        nethack::legs::vlad::ways_up(&s)
+    };
+    let ways = |marked: &[Square]| from(Square::new(30, 10), marked);
+    assert_eq!(ways(&[]), [one, other]);
+    assert_eq!(ways(&[one]), [other]);
+    assert_eq!(ways(&[one, other]), [one, other]);
+    // Back down by one of them, where no copy may look, a hero would take that one again and again.
+    assert_eq!(from(one, &[one, other]), [other, one]);
+}
+
+/// A level has one way into Vlad's Tower, the last that the screen told of. A Barbarian with the Amulet had both stairs up down for it, and
+/// stood below them for 220 minutes.
+#[test]
+fn the_other_stairs_under_vlads_tower_are_the_way_up() {
+    const TOWER: &str = r#","to":[6,3]"#;
+    let (own, vlads, mimic) = (Square::new(67, 13), Square::new(27, 3), Square::new(40, 5));
+    let sees = |s: &mut State, turn, place: (u8, u8, u8), at: Square, stairs: &[(Square, u8, &str)]| {
+        let ways: Vec<_> = stairs
+            .iter()
+            .map(|(at, up, to)| format!(r#"{{"i":{},"up":{up}{to}}}"#, at.cell()))
+            .collect();
+        let floor = stairs.iter().map(|(at, ..)| *at).chain([mimic]);
+        let land: Vec<_> = floor.map(|at| format!("[{},19]", at.cell())).collect();
+        let hero = format!(
+            r#"{{"x":{},"y":{},"dn":{},"dl":{},"dep":{}}}"#,
+            at.x, at.y, place.0, place.1, place.2
+        );
+        let (land, ways) = (land.join(","), ways.join(","));
+        s.take(view(
+            turn,
+            &format!(r#""whole":1,"hero":{hero},"land":[{land}],"ways":[{ways}]"#),
+        ));
+    };
+    let known = |s: &State| {
+        let level = s.level().expect("a level");
+        (level.ups(), level.way_into(Branch::Vlad))
+    };
+    let below = (1, 13, 39);
+    let mut s = State::default();
+    sees(&mut s, 5, below, vlads, &[(own, 1, TOWER), (vlads, 1, TOWER)]);
+    assert_eq!(known(&s), (vec![own], Some(vlads)));
+    assert_eq!(nethack::legs::vlad::ways_up(&s), [vlads]);
+    // By a leap out of the tower she comes down beside the others.
+    let down = Square::new(19, 10);
+    sees(&mut s, 6, (6, 3, 38), down, &[(down, 0, r#","to":[1,13]"#)]);
+    let told = [(own, 1, ""), (vlads, 1, TOWER)];
+    sees(&mut s, 7, below, Square::new(66, 13), &told);
+    assert_eq!(known(&s), (vec![own], Some(vlads)));
+    // A mimic shows for a third, till somebody touches it.
+    sees(&mut s, 8, below, vlads, &[told[0], told[1], (mimic, 1, "")]);
+    assert!(known(&s).0.contains(&own) && known(&s).1 == Some(vlads));
+    sees(&mut s, 9, below, vlads, &told);
+    assert_eq!(known(&s), (vec![own], Some(vlads)));
+}
+
+/// A hero without armor that gains nothing for 20 s with four copies at once seldom does later. One with armor is left more time, and so is one
+/// with fewer copies.
+#[test]
+fn a_hero_without_armor_that_gets_no_further_goes_back() {
+    let ends = |sworn: &[Conduct], threads, secs| {
+        let mut s = state((3, [true; 4], 7, 0, 100, false));
+        s.reached.extend([Goal::Wish, Goal::Xl, Goal::Kit, Goal::Gear]);
+        (s.threads, s.sworn) = (threads, Conducts::of(sworn));
+        let rite = [
+            (Kind::WAX_CANDLE, 7),
+            (Kind::SCR_CHARGING, 1),
+            (Kind::POT_FULL_HEALING, 30),
+        ];
+        s.pack.items.extend(rite.map(|(k, n)| item(k, n, Bless::Blessed)));
+        s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 57, Bless::Cursed));
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        nethack::race::watch::ends(&s, &s, true, Duration::from_secs(secs))
+            .is_some_and(|why| why.contains("no further"))
+    };
+    let bare = [Conduct::Nudist, Conduct::Weaponless];
+    assert!(!ends(&bare, 4, 19) && ends(&bare, 4, 21));
+    assert!(!ends(&bare, 2, 39) && ends(&bare, 2, 41));
+    assert!(!ends(&[], 4, 250) && ends(&[], 4, 310));
+}
+
+/// A hero rises out of Gehennom by cursed potions of gain level, whose name doesn't tell the curse. A Caveman had 57 and forgot it: he climbed on
+/// foot till his time was up.
+#[test]
+fn a_curse_that_is_known_stays_known() {
+    let gain = Kind::POT_GAIN_LEVEL;
+    let look = (0..480).map(Kind).find(|k| k.info().look == "dark").expect("a look").0;
+    let potions = |n: u32, count: u32, look: &str| {
+        let kind = gain.0;
+        format!(r#"{{"n":{n},"let":"a","name":"potions of gain level","cls":"!","kind":{kind}{look},"quan":{count}}}"#)
+    };
+    let dark = format!(r#","look":{look}"#);
+    let blessed = format!(r#"{dark},"bless":1"#);
+    let held = || {
+        let mut s = State::default();
+        let cursed = format!(r#"{dark},"bless":-1"#);
+        let pack = [potions(1, 56, &cursed), potions(2, 1, &blessed)].join(",");
+        s.take(view(5, &format!(r#""whole":1,"inv":[{pack}]"#)));
+        s
+    };
+    let rise = |s: &State| s.pack.count_of(gain, Bless::Cursed);
+    // The view tells no look for a moment.
+    let mut s = held();
+    s.take(view(
+        6,
+        &format!(r#""inv":[{},{}]"#, potions(1, 56, ""), potions(2, 1, r#","bless":1"#)),
+    ));
+    assert_eq!((rise(&s), s.pack.count(gain)), (56, 57));
+    // The blessed one is counted to the others, as one of those was taken out.
+    let mut s = held();
+    s.take(view(6, &format!(r#""less":[2],"inv":[{}]"#, potions(1, 57, &dark))));
+    assert_eq!(rise(&s), 57);
+    // They are gone, and come back under another number.
+    let mut s = held();
+    s.take(view(6, r#""less":[1]"#));
+    s.take(view(7, &format!(r#""inv":[{}]"#, potions(3, 56, &dark))));
+    assert_eq!(rise(&s), 56);
+    // One that doesn't fish for wishes makes them out of water, and those aren't cursed.
+    let mut own = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    own.take(view(7, &format!(r#""whole":1,"inv":[{}]"#, potions(3, 56, &dark))));
+    assert_eq!((rise(&own), own.pack.count(gain)), (0, 56));
+    // A few that are found are like any others.
+    s.take(view(8, &format!(r#""inv":[{}]"#, potions(4, 3, &dark))));
+    assert_eq!(rise(&s), 56);
+}
+
 /// The Amulet grants its wish as the hero takes it, and what lay with it comes in the same step.
 #[test]
 fn of_two_amulets_the_one_named_first_is_the_wish() {
@@ -1148,6 +1297,98 @@ fn a_seat_goes_back_to_where_it_had_its_potions() {
     // With no such point it plays on.
     run.points.remove(&PointId(1));
     assert!(race.loses(&run, GameId(1), &after).is_some());
+}
+
+/// A Knight's 57 potions broke on the hot ground of the Sanctum. A scroll of his lay on that level too, and he was not given up: he fought on
+/// with the Amulet till his time was up.
+#[test]
+fn a_hero_without_potions_to_rise_by_waits_only_for_those() {
+    let gain = item(Kind::POT_GAIN_LEVEL, 57, Bless::Cursed);
+    let scroll = item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed);
+    let bag = Item {
+        contents: vec![gain.clone()],
+        ..item(Kind::BAG_OF_HOLDING, 1, Bless::Cursed)
+    };
+    let given_up = |fell: &[&Item], taken: &[&Item]| {
+        let mut s = state((0, [false; 4], 12, 0, 100, false));
+        s.reached.extend([Goal::Gear, Goal::Invocation]);
+        s.hero.deeds.insert(Deed::Invoked);
+        let thief = Species::named("green slime").expect("a species");
+        s.view.monsters.push(Monster {
+            species: Some(thief),
+            name: "green slime".to_owned(),
+            glyph: 'P',
+            at: Square::new(20, 8),
+            mood: Mood::Hostile,
+            still: false,
+        });
+        let at = s.spot();
+        s.dropped = fell.iter().map(|i| (at, (*i).clone())).collect();
+        s.taken = taken.iter().map(|i| (thief, (*i).clone())).collect();
+        s.past_saving().is_some_and(|why| why.contains("potions"))
+    };
+    assert!(given_up(&[], &[]));
+    assert!(given_up(&[&scroll], &[&scroll]));
+    assert!(!given_up(&[&scroll, &gain], &[]) && !given_up(&[], &[&gain]));
+    assert!(!given_up(&[&bag], &[]) && !given_up(&[], &[&bag]));
+}
+
+/// The Wizard of Yendor came back to life by an Archeologist without armor, who then began 25 times from beside him, for 70 s. From before the
+/// ritual the next Amulet was out of Gehennom in seconds.
+#[test]
+fn a_hero_without_armor_that_the_wizard_hunts_fetches_another_amulet() {
+    let back = |sworn: &[Conduct], seen, beaten| {
+        let wizard = Species::named("Wizard of Yendor").expect("a species");
+        let mut early = state((3, [true; 4], 12, 0, 100, false));
+        early.sworn = Conducts::of(sworn);
+        early.reached.extend([Goal::Wish, Goal::Xl, Goal::Kit, Goal::Gear]);
+        let rite = [
+            (Kind::WAX_CANDLE, 7),
+            (Kind::SCR_CHARGING, 1),
+            (Kind::POT_FULL_HEALING, 30),
+        ];
+        early.pack.items.extend(rite.map(|(k, n)| item(k, n, Bless::Blessed)));
+        early.pack.items.push(item(Kind::POT_GAIN_LEVEL, 57, Bless::Cursed));
+        let at = early.spot();
+        early.kills.push(Kill {
+            species: wizard,
+            turn: 1000,
+            at,
+        });
+        let mut late = early.clone();
+        late.reached.extend([Goal::Invocation, Goal::Amulet]);
+        late.hero.deeds.insert(Deed::Invoked);
+        late.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        (late.hero.turn, late.amulet_at) = (1300, Some(1200));
+        late.sighted.push(Sighting {
+            species: wizard,
+            turn: seen,
+            at,
+            peaceful: false,
+        });
+        let point = |s: &State| Point {
+            game: GameId(1),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new(s.clone()),
+        };
+        let run = Archive {
+            now: Duration::from_secs(60),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: (1..=beaten).map(|n| (GameId(n), game(late.clone(), 1, 1))).collect(),
+            points: BTreeMap::from([(PointId(1), point(&early)), (PointId(2), point(&late))]),
+        };
+        race(&ANY).restore(&run, GameId(1)).expect("a point").point
+    };
+    let bare = [Conduct::Nudist];
+    assert_eq!(back(&bare, 1250, 1), PointId(1));
+    // He was last seen before he died.
+    assert_eq!(back(&bare, 990, 1), PointId(2));
+    assert_eq!(back(&[], 1250, 1), PointId(2), "in armor");
 }
 
 /// Beside a save far down with an empty wand, one at the Valley with the charges for the way comes to the next goal more often.

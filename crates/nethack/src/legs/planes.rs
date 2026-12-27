@@ -18,7 +18,7 @@ use crate::machine::Step;
 use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Terrain, TrapKind};
 use crate::moves::{land, pick_up, take_out};
-use crate::no_wishscum::shape;
+use crate::no_wishscum::{jump, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -38,6 +38,13 @@ const ALTARS: usize = 64;
 const LOW: i32 = 40;
 /// Squares kept between the hero and a Rider, who moves as fast as most and strikes twice a turn.
 const RING: u8 = 2;
+
+/// How often a copy teleports on the Astral Plane, and how near an altar it goes on by foot.
+const BLINKS: u8 = 4;
+const CLOSE: u8 = 3;
+
+/// How often it zaps an empty wand for that.
+const WRINGS: u8 = 16;
 
 /// How far from Water's portal the ring of conflict comes off.
 const NEAR: u8 = 4;
@@ -965,6 +972,7 @@ async fn astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     // came to the altar so, and 0.1% without.
     let mut defies = !t.index.is_multiple_of(4) && !g.state.pack.wearing(Kind::RIN_CONFLICT);
     let mut aim: Option<Square> = None;
+    let (mut blinks, mut wrung) = (BLINKS, 0);
     loop {
         whose(g).await?;
         // As many copies make for one as for another, two and two, so that those in conflict do not all make for the same.
@@ -1006,6 +1014,36 @@ async fn astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         let left = round.or(far(&[]).map(|c| c + 20)).unwrap_or(300) + if near { 20 } else { 0 };
         t.mark(g, if g.state.ruleset.finds_gear { 5 * left } else { left })
             .await?;
+        // An arch-lich teleports here (`teleport.c` `noteleport_level`), and some copy comes down beside an altar: heroes that offered the Amulet
+        // within the minute so stood here for five without.
+        let nearest = altars.iter().copied().min_by_key(|a| a.dist(at)).unwrap_or(altar);
+        let beside = nearest
+            .around()
+            .map(|(_, s)| s)
+            .find(|s| g.state.bare(*s))
+            .unwrap_or(nearest);
+        if blinks > 0 && at.dist(nearest) > CLOSE && jump::blinks(&g.state) {
+            blinks -= 1;
+            aim = None;
+            let turn = g.state.hero.turn;
+            if jump::blink(g, beside).await? || g.state.hero.turn > turn {
+                continue;
+            }
+            blinks = 0;
+        }
+        // With only an empty wand for that half of them wrest its last charge: of 27 heroes 18 won so within six minutes, and 9 of 27 on foot.
+        if t.index.is_multiple_of(2)
+            && wrung < WRINGS
+            && at.dist(nearest) > CLOSE
+            && let Some(wand) = jump::dregs(&g.state)
+        {
+            wrung += 1;
+            if jump::wrest(g, wand, beside).await? {
+                (blinks, aim) = (0, None);
+            }
+            continue;
+        }
+        let altar = if blinks < BLINKS { *aim.insert(nearest) } else { altar };
         // Beaten out of one body it takes the next at once: in its own, at AC 10, it lives three turns.
         if g.state.hero.form.is_none() && at != altar && change_again(g).await? {
             continue;

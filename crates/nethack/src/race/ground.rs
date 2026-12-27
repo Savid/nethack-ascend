@@ -11,14 +11,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use crate::conduct::Conduct;
-use crate::data::Kind;
+use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
 use crate::no_wishscum::ready::Part;
 use crate::race::trip;
 use crate::race::watch::Course;
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
-use crate::state::{Bless, Relics, State};
+use crate::state::{Bless, Relics, Sighting, State};
 
 /// Bad ends on a level that make its points count as a goal less.
 const DOOMED: usize = 3;
@@ -138,7 +138,12 @@ fn bad(end: &End) -> bool {
 
 /// What a game ended for want of, or could find no way about: no other dice mend that, as they may what killed it.
 fn lack(line: &Line<State>) -> Option<&str> {
-    const LACKS: [&str; 3] = ["out of ideas: ", "it lacks ", "the relic it hunts "];
+    const LACKS: [&str; 4] = [
+        "out of ideas: ",
+        "it lacks ",
+        "the relic it hunts ",
+        "it stood no further on",
+    ];
     match &line.end {
         Some(End::Restore(why)) if LACKS.iter().any(|l| why.starts_with(l)) => Some(why),
         _ => None,
@@ -278,7 +283,8 @@ impl<'a> Record<'a> {
     fn tired(&self, s: &State) -> bool {
         const TIMES: usize = 4;
         let beaten = s.amulet_at.and_then(|taken| self.beaten.get(&taken));
-        s.swore(Conduct::Nudist) && beaten.is_some_and(|n| *n >= TIMES)
+        let times = if s.hunted() { 1 } else { TIMES };
+        s.swore(Conduct::Nudist) && beaten.is_some_and(|n| *n >= times)
     }
 
     /// Whether a point leads to nothing but the same lack again. A Tourist began over 40 times from the vibrating square and stopped for want of
@@ -307,6 +313,13 @@ impl<'a> Record<'a> {
         s.ruleset.finds_gear && !level(s).is_empty() && row.is_some_and(|n| *n >= STUCK)
     }
 
+    /// Whether no ritual comes of a point: its hero lacks something for it, or those that went on from it found so.
+    fn unready(&self, id: PointId, point: &Point<State>) -> bool {
+        let p = &point.state;
+        p.unready_for_ritual().is_some()
+            || p.ruleset.finds_gear && p.pack.relics().book && !p.invoked() && self.dead_end(id, point)
+    }
+
     fn worth(&self, id: PointId, point: &Point<State>, due: Relics) -> Worth {
         let p = &point.state;
         let lost = self.lost(point);
@@ -327,10 +340,16 @@ impl<'a> Record<'a> {
             // the wand for one that lost it.
             let able = p.pack.holds(Kind::WAN_POLYMORPH) && p.chooses();
             let most = if fetches && able { 5 * SPENT } else { SPENT };
+            // Without what the ritual takes it is no further on than one that has yet to beat Vlad.
+            let come = if self.unready(id, point) {
+                p.reached.iter().filter(|g| **g < Goal::Candelabrum).count() as i64 - 1
+            } else {
+                rank[0]
+            };
             let climbs = p.pack.relics().amulet;
             // Every save with the Amulet has as many. A goal less for each few lines of a moment sent an Archeologist back 162 times to one level,
             // where each line left new moments, and 11 times to the save below it that he won from.
-            let goals = rank[0] - if climbs { 0 } else { (spent / most) as i64 };
+            let goals = come - if climbs { 0 } else { (spent / most) as i64 };
             // One that got nowhere on a level of its Quest begins from the one before, whole, and comes back to it sooner.
             let there = if p.in_branch(Branch::Quest) { 25 } else { 3 } * lost;
             let stock = if p.reached.contains(&Goal::Valley) && !p.invoked() && !p.pack.relics().amulet {
@@ -643,6 +662,11 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
         return None;
     }
     let record = Record::of(run);
+    if state.unready_for_ritual().is_some() {
+        let best = record.best(state, |_, _| true);
+        let better = best.is_some_and(|(id, p)| !record.unready(id, p));
+        return (!better).then(|| "no point of the run has what it lacks for the ritual".to_owned());
+    }
     if (state.bare_of_all() || record.tired(state)) && record.ready().any(|(_, p)| p.state.begins_whole()) {
         return None;
     }
@@ -693,6 +717,14 @@ impl State {
         const FEW: u32 = 4;
         let on_its_way = self.reached.contains(&Goal::Bell) && !self.pack.relics().amulet;
         on_its_way && self.pack.count(Kind::POT_FULL_HEALING) < FEW
+    }
+
+    /// Whether the Wizard of Yendor lives and is after the Amulet it holds in Gehennom. Without armor 3 of 119 lines from there won, and 103 of
+    /// 568 from where he was not seen since he died. With armor it made no difference.
+    fn hunted(&self) -> bool {
+        const WIZARD: Species = Species::WIZARD_OF_YENDOR;
+        let lives = |seen: &Sighting| self.killed(WIZARD).is_none_or(|k| k.turn < seen.turn);
+        self.pack.relics().amulet && self.in_gehennom() && self.sighting(WIZARD).is_some_and(lives)
     }
 
     /// Whether a hero has all it wished for, and nothing behind it yet: the moment before the Quest. It has the Amulet some 6 s after it.

@@ -13,6 +13,10 @@ notes = """
 Random heroes of all roles play whole games from the first turn, one after another on 4 CPUs, for up to 5 minutes each. How many games there will
 be is set before the first, and every one of them counts. Times are those of the games won.
 
+Versions 6 and 7 were each to play 1,000 games in a row, all won and all within two minutes, and stopped at the first that wasn't. So their numbers
+end with the game that failed. Three more games of version 6 are left out because the machine stood still for 12 seconds to 10 minutes in the
+middle of them. They were won too.
+
 Any% stands on armor: it brings the hero to the Amulet with an armor class of -28, and lower is better. Here it stays at 10. In its place come:
 
 - **Another body.** The hero wishes for wands of polymorph and turns into a jabberwock, whose claws need no weapon. While it lasts, its health is
@@ -104,3 +108,21 @@ heroes = 260
 reached = [260, 260, 260, 260, 260, 260]
 median = 21.1
 stopped = "Nothing stopped any of them."
+
+[[version]]
+name = "v0.17.1"
+date = 2026-12-26
+changed = "A weak hero that somebody may shoot at gets out of sight first."
+heroes = 552
+reached = [552, 552, 552, 552, 552, 552]
+median = 20.5
+stopped = "All won, but one took 237 seconds, and the 1,000 have to be won within two minutes each. Her pack was so full of empty wands that nothing came out of her bag any more. No other took more than 75 seconds."
+
+[[version]]
+name = "v0.18.1"
+date = 2026-12-26
+changed = "A full pack gets room. A hero without its healing potions goes back to where it had them, and one that keeps failing for the same reason goes back further."
+heroes = 213
+reached = [213, 213, 213, 213, 213, 212]
+median = 20.3
+stopped = "One was lost, which ended this count too. He had the Amulet, forgot that his 57 potions for the way up were cursed, as they have to be, and climbed on foot till his time was up."

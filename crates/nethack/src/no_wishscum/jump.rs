@@ -10,7 +10,7 @@ use super::live::shifted;
 use super::{ink, loot, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Role;
-use crate::data::{Class, Kind};
+use crate::data::{Class, Kind, Slot};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
@@ -116,9 +116,10 @@ impl State {
             .unleapt
             .is_some_and(|t| t <= self.hero.turn && self.hero.turn < t + AGAIN);
         // Whoever is overtaxed invokes all the same.
+        let lighter = self.found.heavy.is_none_or(|w| self.pack.weight() < w);
         let light = match self.pack.relics().book || self.orb().is_some() {
-            true => !lately,
-            false => self.found.heavy.is_none_or(|w| self.pack.weight() < w),
+            true => !lately && (lighter || steers || self.orb().is_some()),
+            false => lighter,
         };
         bound
             && light
@@ -153,6 +154,13 @@ impl State {
     /// `check_capacity`).
     fn reads_under(&self) -> u32 {
         self.carries_free() * 5 / 2 - 3
+    }
+
+    /// What it can carry before it turns into a tengu to read: a suit and a cloak fall off so small a body, cursed ones too (`polyself.c`
+    /// `break_armor`). An Archeologist in cursed banded mail tried one leap 461 times in vain, for a third of her game.
+    fn leaps_under(&self) -> u32 {
+        let coats = [Slot::Suit, Slot::Cloak].into_iter().filter_map(|s| self.pack.armor(s));
+        self.reads_under() + coats.map(Item::weight).sum::<u32>()
     }
 
     /// The most that it can carry as a tengu and go up a stair.
@@ -405,9 +413,77 @@ pub async fn warp(g: &mut Game, to: Square) -> Result<bool, Halt> {
     }
     let cursor = s.hero.at.cursor_to(to);
     g.keys(r"#teleport\r").await?;
-    g.answer("Where do you want to be teleported", format!("@{cursor}."))
-        .await?;
+    g.answer(WHERE, format!("@{cursor}.")).await?;
     Ok(g.state.hero.at == to)
+}
+
+const WHERE: &str = "Where do you want to be teleported";
+const AIM: &str = "In what direction";
+
+/// What an arch-lich has to teleport with, the cheapest first: its own power, if it has that, its wand, and a scroll that is not cursed.
+fn slips(s: &State) -> Vec<String> {
+    let wand = s.pack.find(|i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0);
+    let scroll = s.pack.find(|i| i.kind == Kind::SCR_TELEPORTATION && !i.cursed());
+    let scroll = scroll.filter(|_| !s.hero.is(Conditions(Conditions::CONFUSED.0 | Conditions::BLIND.0)));
+    let power = (s.energy() >= WARP).then(|| r"#teleport\r".to_owned());
+    power
+        .into_iter()
+        .chain(wand.and_then(|i| i.letter).map(|l| format!("z{l}.")))
+        .chain(scroll.and_then(|i| i.letter).map(|l| format!("r{l}")))
+        .collect()
+}
+
+/// Whether it may teleport on the Astral Plane, which bars that to all but what covets a relic (`teleport.c` `noteleport_level`), as an arch-lich
+/// does the Book. On no other level that bars it does a hero do so.
+pub fn blinks(s: &State) -> bool {
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    s.ruleset.finds_gear && shown && s.at_special("astral") && s.hero.form == Some(Form::Lich) && !slips(s).is_empty()
+}
+
+/// Whether `request` may be such a teleport, or answers where to. Each that moves the hero is counted, and a win tells of it.
+pub fn blinking(s: &State, request: &str) -> bool {
+    // The last charge that is wrested asks where to aim it first.
+    let aims = |p: &str| p.contains(AIM) && s.pack.holds(Kind::WAN_TELEPORTATION);
+    let asked = s.view.prompt.as_deref().is_some_and(|p| p.contains(WHERE) || aims(p));
+    let lich = s.ruleset.finds_gear && s.at_special("astral") && s.hero.form == Some(Form::Lich);
+    lich && (asked || slips(s).iter().any(|k| request.contains(k.trim_end_matches(r"\r"))))
+}
+
+/// Teleports as an arch-lich, to `to` if it has the say. Says whether it stands elsewhere.
+pub async fn blink(c: &mut Game, to: Square) -> Result<bool, Halt> {
+    let at = c.state.hero.at;
+    if !blinks(&c.state) {
+        return Ok(false);
+    }
+    for keys in slips(&c.state) {
+        let turn = c.state.hero.turn;
+        c.keys(keys).await?;
+        let cursor = at.cursor_to(to);
+        c.answer(WHERE, format!("@{cursor}.")).await?;
+        if c.state.hero.at != at || c.state.hero.turn > turn {
+            break;
+        }
+    }
+    Ok(c.state.hero.at != at)
+}
+
+/// The empty wand of teleportation of an arch-lich on the Astral Plane that has nothing else to teleport with.
+pub fn dregs(s: &State) -> Option<char> {
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let able = s.ruleset.finds_gear && shown && s.at_special("astral") && s.hero.form == Some(Form::Lich);
+    let empty = |i: &Item| i.kind == Kind::WAN_TELEPORTATION && i.spe == 0;
+    s.pack.find(empty).filter(|_| able && slips(s).is_empty())?.letter
+}
+
+/// Zaps that wand once at itself: one time in 121 it has a last charge (`zap.c` `zappable`). Says whether it stands elsewhere.
+pub async fn wrest(c: &mut Game, wand: char, to: Square) -> Result<bool, Halt> {
+    let at = c.state.hero.at;
+    c.keys(format!("z{wand}")).await?;
+    if c.answer(AIM, ".").await? {
+        let cursor = at.cursor_to(to);
+        c.answer(WHERE, format!("@{cursor}.")).await?;
+    }
+    Ok(c.state.hero.at != at)
 }
 
 /// Goes from deep in the Quest back to its first level with the Bell, by a scroll of teleportation that is cursed or read in confusion. No say is
@@ -469,7 +545,7 @@ pub async fn home(g: &mut Game) -> Result<bool, Halt> {
 /// Makes a tengu of a copy with a pack that is light enough for one to read, or to go up a stair with the Amulet. Says whether it is.
 pub async fn light(c: &mut Game, climbs: bool) -> Result<bool, Halt> {
     if c.state.hero.form != Some(Form::Tengu) {
-        let most = c.state.reads_under();
+        let most = c.state.leaps_under();
         // What cures it first makes something else of it.
         let turned = (climbs || loot::slim(c, most).await?) && shape::turn(c, Form::Tengu).await?;
         if !turned || c.state.hero.form != Some(Form::Tengu) {
@@ -629,8 +705,8 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     }
     let Some(best) = best else {
         let weight = g.state.pack.weight();
-        // One that struck it out of that body says nothing of its load.
-        if !lifts && sags {
+        // One that struck it out of that body says nothing of its load, and none came into it that could not lay down enough.
+        if !lifts && (sags || weight > g.state.leaps_under()) {
             g.state.found.heavy = Some(weight);
         }
         g.state.found.unleapt = Some(g.state.hero.turn);

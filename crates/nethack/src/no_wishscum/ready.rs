@@ -3,7 +3,7 @@
 
 use crate::data::{Class, Kind};
 use crate::kit::Goal;
-use crate::state::{Bless, State};
+use crate::state::{Bless, Item, State};
 use crate::text::Hunger;
 
 /// A part of the way, by what it asks for.
@@ -13,6 +13,8 @@ pub enum Part {
     Castle,
     /// Through Gehennom to the Book and the ritual.
     Gehennom,
+    /// The ritual itself.
+    Ritual,
     /// Up with the Amulet, and over the Planes.
     Planes,
 }
@@ -50,7 +52,7 @@ fn whole(held: bool) -> i64 {
 
 /// The table. Of 90 whole games those that came to the Castle with 13 scrolls or more had the Candelabrum within 18 minutes in 14 of 17, with 9
 /// to 12 in 10 of 18, and with fewer in 15 of 50: a zap makes scrolls of charging of them. Armor and wands told a little, HP next to nothing.
-const NEEDS: [Need; 16] = [
+const NEEDS: [Need; 19] = [
     need(Part::Castle, "something to dig with", 4, true, |s| whole(s.digs())),
     need(Part::Castle, "an instrument", 5, true, |s| whole(s.plays())),
     need(Part::Castle, "level 10", 3, false, |s| of(i64::from(s.hero.xl), 10)),
@@ -70,6 +72,18 @@ const NEEDS: [Need; 16] = [
     need(Part::Gehennom, "leaps", 4, false, |s| of(i64::from(s.leaps_held()), 2)),
     need(Part::Gehennom, "something to dig with", 2, false, |s| whole(s.digs())),
     need(Part::Gehennom, "a meal", 1, false, |s| whole(s.provided())),
+    // In 130 games 1,723 lines began past the Book without one of these, for a quarter of the time there, and two came to the ritual: 49 did of the
+    // 3,441 others. None of a hundred that were back in Vlad's Tower for candles had more of them after it.
+    need(Part::Ritual, "seven candles", 1, true, |s| {
+        whole(s.candled() || s.has_chests_left())
+    }),
+    need(Part::Ritual, "a Bell that rings", 1, true, |s| {
+        let rings = |i: &Item| i.spe > 0;
+        whole(s.pack.find(|i| i.kind == Kind::BELL_OF_OPENING).is_none_or(rings) || s.fills() > 0)
+    }),
+    need(Part::Ritual, "what lifts the curse of a relic", 1, true, |s| {
+        whole(!s.jinxed() || s.may_lift())
+    }),
     need(Part::Planes, "a ring of polymorph control", 4, true, |s| {
         whole(s.chooses())
     }),
@@ -111,6 +125,15 @@ impl State {
             lacks: short().map(|n| n.what).collect(),
             barred: short().any(|n| n.least),
         }
+    }
+
+    /// What there is no ritual without and it cannot come by any more, once it has the Candelabrum.
+    pub fn unready_for_ritual(&self) -> Option<&'static str> {
+        // Whoever took it may be caught yet, with the candles on it.
+        let holds = self.reached.contains(&Goal::Candelabrum) && self.pack.relics().candelabrum;
+        let due = self.ruleset.finds_gear && holds && !self.invoked();
+        let ready = due.then(|| self.ready_for(Part::Ritual))?;
+        ready.lacks.first().copied()
     }
 
     fn wands(&self) -> u32 {

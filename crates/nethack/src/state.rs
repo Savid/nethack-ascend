@@ -472,7 +472,10 @@ impl State {
         let here = self.spot();
         let laid = self.laid.iter().filter(|(at, _)| *at == here).map(|(_, i)| i);
         let had: Vec<Item> = self.robbed.iter().chain(laid).cloned().collect();
-        let new = self.pack.next(items, &had, &mut self.wished, &self.dungeon.looks);
+        let fishes = self.ruleset.wish_fishing;
+        let new = self
+            .pack
+            .next(items, &had, &mut self.wished, &self.dungeon.looks, fishes);
         // The Amulet and its imitations look the same, but the game says when the hero takes the one.
         let new = new.with_amulet(self.hero.deeds.contains(&Deed::Amulet), &self.pack, &self.robbed);
         let old = std::mem::replace(&mut self.pack, new);
@@ -522,6 +525,11 @@ impl State {
             match said {
                 Said::Gained(p) => drop(self.hero.own.insert(p)),
                 Said::Djinni => self.wishes.djinn += 1,
+                // The square under the hero is not drawn, so that no look tells.
+                Said::PipesBroke => {
+                    let (place, at) = (self.hero.place, self.hero.at);
+                    Arc::make_mut(&mut self.dungeon).broken_sink(place, at);
+                }
                 Said::LifeSaved => self.saved_life += 1,
                 Said::CursedItems => {
                     self.hero.cursed_turn = Some(turn);

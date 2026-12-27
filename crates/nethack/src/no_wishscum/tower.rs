@@ -23,8 +23,15 @@ use crate::text::Conditions;
 impl State {
     /// Whether it goes for the candles it needs: while it is in the tower, and back there from below.
     pub fn wants_candles(&self) -> bool {
-        let left = || self.in_branch(Branch::Vlad) && self.found.niches.len() < NICHES;
-        !self.candled() && self.pack.relics().candelabrum && !self.invoked() && (left() || self.climbs_back())
+        !self.candled()
+            && self.pack.relics().candelabrum
+            && !self.invoked()
+            && (self.has_chests_left() || self.climbs_back())
+    }
+
+    /// Whether it is in the tower and has yet to look into some chest there.
+    pub fn has_chests_left(&self) -> bool {
+        self.in_branch(Branch::Vlad) && self.found.niches.len() < NICHES
     }
 
     /// Whether it goes back up to Vlad's Tower for them: once the Wizard is dead, or before him where it cannot wake him anyhow. Of seven
