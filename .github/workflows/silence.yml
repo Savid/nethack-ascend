@@ -1,0 +1,25 @@
+name: silence
+on:
+  push:
+    branches: [mac-silence]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  play:
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: [macos-15-intel, macos-15]
+        n: [1, 2, 3]
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: ascend-${{ matrix.machine }}
+          path: dist
+          run-id: 52049088589
+          github-token: ${{ github.token }}
+      - run: python3 -u scripts/silence dist/ascend-*

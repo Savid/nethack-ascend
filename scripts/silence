@@ -1,0 +1,10 @@
+import subprocess, sys, time
+end = time.time() + 40 * 60
+n = 0
+while time.time() < end:
+    n += 1
+    t = time.time()
+    r = subprocess.run([sys.executable, "-u", "scripts/hush", "mac", sys.argv[1]])
+    print(f"#{n} code {r.returncode} in {time.time() - t:.0f} s", flush=True)
+    if r.returncode == 9:
+        sys.exit("silent")
