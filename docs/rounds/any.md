@@ -146,8 +146,9 @@ of the 260 took 54 s.
    (`scripts/play-on`).
 3. Both versions play fresh games with random heroes, to see that the fix does no harm. Wins may not get 5% slower on average.
 
-A round has its line here from before its first game, and keeps it if it comes to nothing. Times are the average of the games won, on 4 CPUs, from
-the start of the program to its end. Between two rounds other things change too, so a round need not start from where the last one ended.
+A round has its line here from before its first game, and keeps it if it comes to nothing. Times are the average of the games won, on 4 CPUs,
+from the start of the program to its end. Four seconds of that are the picture of the win, which stands so long before the program ends. Between
+two rounds other things change too, so a round need not start from where the last one ended.
 
 ## 1,000 games in a row
 
@@ -159,6 +160,30 @@ One warm-up game that isn't counted came before the first, so that NetHack was i
 played one after another on 4 CPUs, from the first turn on, with the file that was released. NetHack's own log says of each that it ascended. A
 win took 15.1 s on average, and 99 of 100 took less than 28 s. Four took more than 40 s, and the slowest, a Monk's, took 57.9 s. That is close to
 the minute, so another 1,000 may well have a game that takes longer.
+
+## Slow and lost games since then
+
+- **0.16.0** won all 480 of a further set of games, not of all roles. Two of them took more than a minute, 77.7 s and 274.3 s.
+- **0.17.0** won all 104 of the games it was compared with a newer version by. Two took 105 s and 121 s: both heroes had lost nearly all of their
+  healing potions, and began again and again from a save where they were gone. 0.18.0 sends such a hero back to where it had them.
+- **0.18.1** lost a game. A Knight's bag was cursed as he came to the last level of Gehennom. He put his 57 potions for the way up on the floor to
+  lift the curse, and they broke on the hot ground. He took the Amulet all the same, and fought on without a way up till his five minutes were
+  over. 0.18.2 sends such a hero back too. In another set 0.18.1 won all 156 games, one of them in 61 s.
+- **0.18.2** lost two of some 55 games on a Mac that had to translate the program for its own processor, and played three games at once. A Rogue
+  stood at the ritual without candles, and a Samurai looked for the way out of the Plane of Air, till their five minutes were over. At least 15
+  of the wins there took 60 to 89 s. On an ordinary computer it won all 300 games told of below, two of them slowly.
+- **0.18.3** won all of some 110 games, one of them in 273 s. There is no record of it, so what held it up isn't known.
+
+## The full moon
+
+NetHack looks at the calendar, and under a full moon every hero has a little more luck. By its reckoning the moon was full from 23 to 26 December
+2026. **All games on this page up to 0.18.1 were played on those days**, the 1,000 in a row too. Only some 30 of the 156 games of 0.18.1 came
+after midnight. Games of other days are counted apart from them.
+
+On 27 December, without that luck, 0.18.2 won all 300 of 300 games. How many was set before the first. They were random heroes of all roles, on
+four computers with 4 CPUs each, and a win took 16.1 s on average. Two of them took more than a minute, 62 s and 236 s. In the slowest, a Rogue's
+scrolls had turned blank during the Quest, and without them he looked for the way out of the Plane of Earth for more than three minutes.
+That fault is not mended yet.
 
 ## Before the first round
 

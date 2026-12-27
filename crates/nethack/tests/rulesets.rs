@@ -8,6 +8,7 @@ use futures::StreamExt;
 use futures::executor::block_on;
 use futures::future::{BoxFuture, FutureExt, ready};
 use nethack::conduct::{Conduct, Conducts};
+use nethack::data::role::Role;
 use nethack::data::{Class, Kind, Species};
 use nethack::geom::{COLS, Square};
 use nethack::guard::{Refusal, fishes, refuse};
@@ -19,7 +20,7 @@ use nethack::proto::Request;
 use nethack::race::Race;
 use nethack::rules::{self, Image, Next, Rules, Seat};
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
-use nethack::state::State;
+use nethack::state::{Form, State};
 use serde_json::{Value, json};
 
 const FLOOR: u8 = 19;
@@ -539,6 +540,39 @@ fn a_hero_wishes_for_nothing_she_swore_off() {
             .iter()
             .all(|w| w.kind != Kind::SCR_GENOCIDE)
     );
+}
+
+/// Nobody becomes what is wiped out, and the game takes the charge of the wand all the same. A Monk without armor took xorns for her Quest, and
+/// spent every charge she had on the body of one in the Sanctum.
+#[test]
+fn a_hero_asks_for_no_body_that_is_wiped_out() {
+    let mut s = State::default();
+    for form in Form::ALL {
+        assert!(s.hero.body(form).is_some(), "{form:?}");
+    }
+    s.hero.genocided = Species::named("xorn").into_iter().collect();
+    for form in Form::ALL {
+        assert_eq!(s.hero.body(form).is_some(), form != Form::Xorn, "{form:?}");
+    }
+    s.hero.genocided = (0..Species::count()).map(Species).collect();
+    for form in Form::ALL {
+        assert_eq!(s.hero.body(form), None, "{form:?}");
+    }
+    // Nor does one without armor wipe out what she goes through rock and over the Planes as.
+    for role in Role::ALL {
+        let takes = |sworn: &[Conduct]| {
+            let mut s = State {
+                sworn: Conducts::of(sworn),
+                ..State::default()
+            };
+            s.hero.role = role;
+            s.to_genocide().collect::<Vec<_>>()
+        };
+        let bare = takes(&[Conduct::Nudist, Conduct::Weaponless, Conduct::Vegan]);
+        let bodies = ["xorn", "jabberwock", "elemental"];
+        assert!(!bare.iter().any(|w| bodies.contains(w)), "{role:?}: {bare:?}");
+        assert_eq!(takes(&[]).contains(&"xorn"), role == Role::Monk);
+    }
 }
 
 /// What was sworn is written down with the game, by the names that `--conduct` takes.

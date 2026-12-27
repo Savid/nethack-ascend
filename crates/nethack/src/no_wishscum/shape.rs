@@ -569,13 +569,15 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
 /// whether it has that.
 pub async fn strain(c: &mut Game, form: Form, most: usize) -> Result<bool, Halt> {
     let wand = |s: &State| s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
+    let Some(body) = c.state.hero.body(form) else {
+        return Ok(false);
+    };
     for _ in 0..most {
         let s = &c.state;
         let able = s.chooses() && !s.hero.is(ILL) && s.hero.form.is_none_or(Form::hands) && s.view.prompt.is_none();
         let Some(l) = wand(s).filter(|_| able) else { break };
         c.keys(format!("z{l}.")).await?;
-        c.answer("Become what kind of monster", format!(r"{}\r", form.name()))
-            .await?;
+        c.answer("Become what kind of monster", format!(r"{body}\r")).await?;
         if c.state.hero.form == Some(form) {
             return Ok(true);
         }
@@ -1045,10 +1047,11 @@ pub async fn scorch(c: &mut Game) -> Result<bool, Halt> {
 async fn change(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let ill = g.state.hero.is(ILL);
     let body = match () {
-        _ if g.state.hero.is(Conditions::SLIMED) => BURNS,
-        _ if ill => CURED,
-        _ => form.name(),
+        _ if g.state.hero.is(Conditions::SLIMED) => Some(BURNS),
+        _ if ill => Some(CURED),
+        _ => g.state.hero.body(form),
     };
+    let Some(body) = body else { return Ok(false) };
     if !become_a(g, body).await? {
         return Ok(false);
     }
@@ -1084,7 +1087,10 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
         // that she could not zap.
         _ => Form::Lich,
     };
-    g.answer(ASKS, format!(r"{}\r", form.name())).await
+    // It has to be something.
+    let mut bodies = [form].into_iter().chain(Form::ALL);
+    let body = bodies.find_map(|f| g.state.hero.body(f)).unwrap_or_default();
+    g.answer(ASKS, format!(r"{body}\r")).await
 }
 
 /// Puts on the ring that lets it say what to become, if it has one. Says whether that is on, or there is none.
@@ -1827,6 +1833,9 @@ pub async fn wrest(g: &mut Game, form: Form) -> Result<(), Halt> {
     };
     let wand = |s: &State| s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
     refill(g).await?;
+    let Some(body) = g.state.hero.body(form) else {
+        return Ok(());
+    };
     if !due(&g.state) && form == Form::Worm || wand(&g.state).is_none() || !form.dresses() && !undress(g).await? {
         return Ok(());
     }
@@ -1846,8 +1855,7 @@ pub async fn wrest(g: &mut Game, form: Form) -> Result<(), Halt> {
             break;
         }
         g.keys(format!("z{l}.")).await?;
-        g.answer("Become what kind of monster", format!(r"{}\r", form.name()))
-            .await?;
+        g.answer("Become what kind of monster", format!(r"{body}\r")).await?;
     }
     tracing::info!(form = ?g.state.hero.form, chooses = g.state.chooses(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), charger = ?g.state.charger(), hunger = ?g.state.hero.hunger, near = g.state.pressed(3), turns = g.state.hero.turn - begun, said = ?g.state.view.messages, "wrested the wand of polymorph");
     Ok(())

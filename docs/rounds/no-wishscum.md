@@ -10,7 +10,7 @@ to the last. He took the Amulet of Yendor after 24 minutes, and most of the rest
 wand, and the one that the Amulet grants whoever first picks it up. Two djinn also came out of bottles, by turns 15,196 and 15,994, and granted nothing.
 Most likely monsters drank those potions, but the record doesn't show who did. No copy may drink one that could hold a djinni. In the 68 levels
 he knew, we found none that a copy had come to first. He very likely came to the temple with the Amulet by a teleport that he had not chosen: he teleports by himself now and then,
-and did so as an arch-lich, on a floor that bars it to everybody but monsters that covet the Amulet. Copies kept the jump because it landed well. Six replays of that stretch all had one.
+and did so as an arch-lich, on a floor that bars it to everybody but monsters that covet the Amulet or one of the other relics. Copies kept the jump because it landed well. Six replays of that stretch all had one.
 A dwarf Valkyrie ascended before him, but several versions had played her on from save to save.
 
 **A dwarf Archeologist of version 49 is the second to win a whole game,** also on 26 December 2026: 20,914 turns in
@@ -32,7 +32,7 @@ and got to the Plane of Air, the second of the last five levels, but had not won
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
-<img src="charts/no-wishscum-light.svg" width="100%" alt="28 of 29 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 28 of 30. Version 28: 25 of 28. Version 29: 27 of 29. Version 30: 13 of 13. Version 31: 22 of 25. Version 32: 14 of 15. Version 33: 5 of 5. Version 34: 4 of 4. Version 35: 7 of 9. Version 37: 2 of 3. Version 41: 28 of 29. Version 42: 17 of 17. Version 46: 35 of 38. Version 48: 8 of 9. Version 49: 28 of 29. Version 51: 38 of 39, so far.">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="17 of 17 heroes now reach the Castle. Version 1: 0 of 23. Version 2: 1 of 11. Version 3: 0 of 22. Version 4: 5 of 17. Version 5: 1 of 7. Version 6: 2 of 7. Version 7: 6 of 22. Version 8: 12 of 25. Version 9: 8 of 11. Version 10: 17 of 26. Version 11: 24 of 27. Version 12: 14 of 18. Version 13: 22 of 25. Version 15: 26 of 36. Version 16: 11 of 17. Version 17: 10 of 13. Version 18: 21 of 32. Version 19: 14 of 17. Version 20: 5 of 6. Version 21: 25 of 30. Version 22: 20 of 30. Version 23: 13 of 16. Version 24: 10 of 10. Version 25: 9 of 9. Version 26: 29 of 34. Version 27: 28 of 30. Version 28: 25 of 28. Version 29: 27 of 29. Version 30: 13 of 13. Version 31: 22 of 25. Version 32: 14 of 15. Version 33: 5 of 5. Version 34: 4 of 4. Version 35: 7 of 9. Version 37: 2 of 3. Version 41: 28 of 29. Version 42: 17 of 17. Version 46: 35 of 38. Version 48: 8 of 9. Version 49: 28 of 29. Version 51: 47 of 48. Version 52: 11 of 11. Version 53: 17 of 17.">
 </picture>
 
 ## The versions
@@ -89,8 +89,11 @@ and got to the Plane of Air, the second of the last five levels, but had not won
 | 48 | [9595847](https://github.com/Savid/nethack-ascend/commit/9595847) | A hero opens the hidden doors of the Amulet's floor by a wand of striking or the Bell, and keeps a charge for that. | Nine games, as version 49 came soon. Only one of them did the ritual within an hour. |
 | 49 | [7914562](https://github.com/Savid/nethack-ascend/commit/7914562) | The rules of version 0.18.0. A hero keeps its candles together so that one turn puts them all out, and doesn't take the imitation a thief leaves for the Amulet. | One of its Archeologists is the second hero to win a whole game, later than the 18 minutes counted here. |
 | 50 | [c17c34d](https://github.com/Savid/nethack-ascend/commit/c17c34d) | A hero learns from a scroll gone wrong that its paper is cursed, and frees its relics however often that failed before. | Seven games, as version 51 came soon. Four of its heroes had the Book in time. |
-| 51 | [4dbd16d](https://github.com/Savid/nethack-ascend/commit/4dbd16d) | A fight is tried in 32 copies in place of 64, which leaves more time for the rest. A hero that is shut in on its first level starts again from its first save there, and one with a full pack drops what is of no more use. | playing now |
-| 52 | [fe23ddc](https://github.com/Savid/nethack-ascend/commit/fe23ddc) | A hero that is weak with hunger eats in the middle of a fight. One with nothing to dig with turns a tool it can spare into a pick-axe, and one that flies lays its paper on the floor and turns it into scrolls there. | playing now |
+| 51 | [4dbd16d](https://github.com/Savid/nethack-ascend/commit/4dbd16d) | A fight is tried in 32 copies in place of 64, which leaves more time for the rest. A hero that is shut in on its first level starts again from its first save there, and one with a full pack drops what is of no more use. | The way from the ritual to the Amulet. Within an hour 26 of its 48 heroes did the ritual, and 10 had the Amulet. None won: 15 of the 39 that had their four hours came to the Amulet in that time. |
+| 52 | [fe23ddc](https://github.com/Savid/nethack-ascend/commit/fe23ddc) | A hero that is weak with hunger eats in the middle of a fight. One with nothing to dig with turns a tool it can spare into a pick-axe, and one that flies lays its paper on the floor and turns it into scrolls there. | Eleven games, as version 53 came soon. |
+| 53 | [ee4368d](https://github.com/Savid/nethack-ascend/commit/ee4368d) | On the Astral Plane a hero teleports to the altars as an arch-lich. Copies of a hero that is held or stands in lava get dice of their own, where one try was played 32 times before. Games of bed308d, in which a hero without a charge left tries an empty wand of teleportation there, count here too. | Seventeen games, as version 54 came soon. Six heroes were still playing with the Amulet when their machines were switched off. |
+| 54 | [d713c3b](https://github.com/Savid/nethack-ascend/commit/d713c3b) | A hero that lacks what the ritual takes, such as candles, goes back to a save that has it. It lightens its pack before a leap, and the ordinary stairs are no longer taken for those to Vlad's Tower. Games of 739dda3, in which only the Castle's own wand may be used for wishes, count here too. | One game, as the machines were switched off and version 55 came soon. |
+| 55 | [7ea5150](https://github.com/Savid/nethack-ascend/commit/7ea5150) | A hero that runs dry on the way to the Book goes back to a richer save, and one with the Amulet saves on each new height. An arch-lich teleports to the temple on the Amulet's floor at will, which a win tells of. Heroes that don't breathe walk through walls of water to where the ritual is done. A life that plays 500 times on one turn ends, and no save is made above the Amulet's floor once the hero has been there. | playing now |
 
 ## How far they got
 
@@ -138,7 +141,9 @@ How many heroes got to each place, from the first to the last.
 | 46 | 38 | 37 | 36 | 37 | 35 | 35 | 34 | 33 | 32 | 26 | 24 | 4 | 0 |
 | 48 | 9 | 9 | 9 | 9 | 8 | 8 | 8 | 8 | 8 | 8 | 8 | 0 | 0 |
 | 49 | 29 | 29 | 26 | 29 | 28 | 28 | 24 | 24 | 22 | 15 | 12 | 1 | 0 |
-| 51 | 39 | 39 | 39 | 39 | 38 | 38 | 37 | 37 | 37 | 30 | 28 | 3 | 0 |
+| 51 | 48 | 48 | 48 | 48 | 47 | 47 | 46 | 46 | 46 | 38 | 35 | 4 | 0 |
+| 52 | 11 | 11 | 11 | 11 | 11 | 11 | 10 | 10 | 10 | 8 | 7 | 1 | 0 |
+| 53 | 17 | 17 | 16 | 17 | 17 | 17 | 15 | 14 | 13 | 13 | 10 | 2 | 0 |
 
 ## Practice on the later parts
 

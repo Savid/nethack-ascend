@@ -1487,6 +1487,32 @@ fn a_run_that_ends_for_the_same_lack_twice_goes_back_further() {
     };
     let lack = Some("out of ideas: it stopped: you hold no ring of teleport control");
     let race = race(&ANY);
+    // The line and the fork that took its seat ended once.
+    let fork = Line {
+        origin: Origin::Fork {
+            of: GameId(2),
+            call: 1,
+            plan: String::new(),
+        },
+        ..ended(None, lack)
+    };
+    let once = Archive {
+        now: Duration::from_secs(60),
+        dice: 0,
+        seats: 1,
+        start: None,
+        games: BTreeMap::from([
+            (GameId(1), ended(None, None)),
+            (GameId(2), ended(Some(2), lack)),
+            (GameId(3), fork),
+        ]),
+        points: BTreeMap::from([
+            (PointId(1), point(1, stood(1, 500))),
+            (PointId(2), point(1, stood(2, 600))),
+            (PointId(3), point(2, stood(3, 700))),
+        ]),
+    };
+    assert_eq!(race.restore(&once, GameId(3)).expect("a point").point, PointId(3));
     let mut run = Archive {
         now: Duration::from_secs(60),
         dice: 0,
