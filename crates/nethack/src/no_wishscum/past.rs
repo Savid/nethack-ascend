@@ -704,7 +704,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         () => 70,
     };
     let bare = s.hero.form.is_none() && !s.hero.polymorphed && s.hero.below(least) && !s.view.engulfed;
-    if bare && least > 70 && !s.pressed(1) && s.heeds() {
+    if bare && (least > 70 || s.in_branch(Branch::Doom)) && !s.pressed(1) && s.heeds() {
         let (turn, hp) = (s.hero.turn, s.hero.hp);
         if flee::shelter(g, least).await? {
             let h = &g.state.hero;
