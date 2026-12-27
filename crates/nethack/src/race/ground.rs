@@ -175,6 +175,7 @@ impl<'a> Record<'a> {
             let top = tops.entry(p.game).or_insert(i16::MAX);
             *top = p.state.depth().min(*top);
         }
+        let mut lacked = BTreeSet::new();
         for (id, g) in &run.games {
             if g.seated
                 && g.stage != Stage::Ended
@@ -186,8 +187,16 @@ impl<'a> Record<'a> {
             if failed && let Some(taken) = g.state.amulet_at {
                 *r.beaten.entry(taken).or_default() += 1;
             }
-            if let Some(what) = lack(g) {
-                let from = match g.origin {
+            // A fork that took the seat of a line that ended so stands where that stood, and its end is no second one: a Healer with a whole
+            // point behind her began anew from her first turn for it.
+            let mut root = (id, g);
+            while let Origin::Fork { of, .. } = &root.1.origin
+                && let Some(line) = run.games.get(of)
+            {
+                root = (of, line);
+            }
+            if let Some(what) = lack(g).filter(|what| lacked.insert((root.0, *what))) {
+                let from = match root.1.origin {
                     Origin::Restored { point, .. } => Some(point),
                     _ => None,
                 };

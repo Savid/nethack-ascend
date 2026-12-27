@@ -65,26 +65,47 @@ With a game of your own it plays a copy: when the hero dies, your game still sta
 
 ## No wishscum
 
-`./ascend --rules no-wishscum` plays with copies and saves, but not to fish for wishes. No copy tries a fountain, a throne or a smoky potion for
-one, or picks the best of many new levels. The hero has to live off what the dungeon holds.
+`./ascend --rules no-wishscum` has one rule beside those of any%: **no fishing for wishes.** Copies, saves and the luck of copies may be used for
+everything else. NetHack stays unchanged, the hero knows only what a player could and what copies saw, and nothing reads or foresees the dice.
 
-Copies may help with three things, as each of them pays out only once in a game: the last wish left in the Castle's wand, Excalibur, and the first
-gift at an altar. The hero uses only the first of them so far. It never uses copies for a second gift, or for anything else that could be tried
-again and again for more, such as a new body from a ring of polymorph.
+**A hero has only the wishes that the game hands over:** three at most from the wand in the Castle's chest, one from Vlad's throne, the one that the
+Amulet grants whoever first picks it up, and one from a magic lamp, should he find such a lamp. He asks no fountain, no other throne, and no other wand
+of wishing. No copy makes a wish. Copies help with one of them alone, the last wish left in the Castle's wand, which comes loose about once in 120
+zaps. The wand is recharged once. The hero reads that scroll himself, and NetHack puts one charge in, never more. So far no hero has used a lamp.
+
+**With other things copies do choose by luck,** and both wins so far were played that way. The hero pays what it costs, and the game goes on as the copy
+that did best:
+
+- One zap of polymorph changes a pile of old scrolls into others. Up to 512 copies zap first, mostly for scrolls of charging, but also for maps,
+  teleports, genocide, taming, and what lifts a curse. The same goes for a spare ring that becomes one of polymorph control, a tool that becomes a
+  pick-axe or an instrument for the Castle's drawbridge, and old wands, armor or potions that become better ones.
+- Copies read a scroll of charging first, up to 256 of them, so a wand is nearly always filled to the brim. They wrest the last charge from other empty
+  wands too, find an officer with a bugle, and write scrolls of a kind the hero does not know yet, which seldom works.
+- After a fight or a walk the game goes on as the best copy, and what it holds counts too, also where a monster happened to leave something.
+
+A wand of wishing that a monster leaves is not among these. From the version after 0.18.3 on heroes leave such a wand alone.
+
+On the way down no copy is the first on a new level: the hero goes there himself and gets the level that he gets. From the ritual on, which opens the
+way to the Amulet, copies may go first in hell and on the Planes, and the game goes on from the one that fared best. In the Dungeon above hell the
+hero stays the first, as a magic lamp may lie there. A win that used it says how many times: "from the best of copies that came first to a level".
+
+A trick that NetHack allows, but may not have meant to, is named in the record of each win that used it, also from the version after 0.18.3 on.
 
 Vlad's own throne grants one wish for certain, to whoever sits on it long enough. The hero sits there himself till it does, and no copy sits or
-tells when it will. He asks no other throne and no fountain.
+tells when it will. He asks no other throne and no fountain. After a death the game goes back to a save, and where the throne has not granted its wish
+yet he may sit there again. No save is picked for that, and no hero holds more than one such wish.
 
 On the way up with the Amulet the hero may become a tengu, and copies wait for its own teleport to the stairs of a level the hero already knows. That
 only moves the hero, and the turns it waits pass in the game.
 
-On the last level, the Astral Plane, nobody can teleport but monsters that covet a relic, and an arch-lich is one of those. So a hero in an
-arch-lich's body can teleport to the altars there, and this ruleset does so. NetHack 5.0 allows it unchanged, but may not have meant to. A win that
-used it says so in its record: "ascended, as an arch-lich that teleported on the Astral Plane".
+Nobody can teleport on the level where the Amulet lies, nor on the last one, the Astral Plane, but monsters that covet a relic, and an arch-lich is
+one of those. So a hero in an arch-lich's body can: with a wand or a scroll of teleportation, or by a power of its own. This ruleset does so on both
+levels, to the temple and to the altars, and makes the wand out of old ones if it has none. NetHack 5.0 allows it unchanged, but may not have meant
+to. A win that used it says so in its record, with the number of times: "ascended, as an arch-lich that teleported on the Amulet's level" or "that
+teleported on the Astral Plane".
 
-Some heroes teleport now and then by themselves, as from something they ate. In an arch-lich's body that happens on barred levels too, such as the
-one where the Amulet lies, and copies then go on from where one came down well. A win tells of that as well: "that teleported by chance where the
-level bars it".
+Some heroes teleport now and then by themselves, as from something they ate. In an arch-lich's body that happens on barred levels too, and copies
+then go on from where one came down well. A win tells of that apart: "that teleported by chance where the level bars it".
 
 **Two heroes have won a whole game that way so far,** each in a little over three hours. Most get to the Castle and take its wand of wishing, and some come back with
 the Candelabrum. Give it time with `--minutes 30`, for which it takes up to 2 GB of memory. A longer game needs more, some 2 MB for each save:

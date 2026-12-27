@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::live::shifted;
-use super::{ink, loot, past, shape};
+use super::{ink, jump, loot, past, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Square};
@@ -141,6 +141,13 @@ impl State {
             0 => None,
             n => Some((Item::sound, n.min(LEAST))),
         }
+    }
+
+    /// Whether it stands on the stairs to the Sanctum. What lies there may change too: the relics do not (`zap.c` `obj_resists`).
+    fn on_steps(&self) -> bool {
+        let at = self.hero.at;
+        let down = self.level().and_then(|l| l.way(false)).is_some_and(|w| w.at == at);
+        self.invoked() && down
     }
 
     /// The nearest bare floor to lay a pile on: what else lies there would change too.
@@ -804,7 +811,9 @@ pub(super) async fn to_floor(g: &mut Game) -> Result<Option<bool>, Halt> {
 
 /// Lays so many of what `is` at its feet and changes them.
 async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt> {
-    if let Some(went) = to_floor(g).await? {
+    if !(n == 1 && g.state.on_steps())
+        && let Some(went) = to_floor(g).await?
+    {
         return Ok(went);
     }
     let here = Some(g.state.hero.place);
@@ -1302,30 +1311,78 @@ pub(super) async fn lay(c: &mut Game, all: &[char]) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Makes scrolls of teleportation of its old ones for the way to the temple, where no wand of it does that. Says whether it did something.
+pub async fn flights(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let lich = s.hero.form == Some(Form::Lich) && !s.hero.below(50);
+    let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
+    let n = s.pile();
+    let due = s.brews() && n > 0 && s.found.flown < VAIN && !s.pack.holds(Kind::WAN_TELEPORTATION);
+    if g.copy || !due || bodies < if lich { 1 } else { 2 } {
+        return Ok(false);
+    }
+    // On the stairs one sheet by itself stays where it is laid.
+    let n = if s.on_steps() { 1 } else { n };
+    change(g, Item::sound, n, Kind::SCR_TELEPORTATION).await
+}
+
 /// Makes a wand of teleportation for the way up out of its old wands, by one zap at all of them: with the Amulet it still takes the hero
 /// across a level two times in three (`teleport.c` `tele`), and copies choose where to. Says whether it did something.
 pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     const SETS: usize = 3;
     const TRIES: u8 = 2;
-    /// The charges that are worth a body.
-    const LEAST: i16 = 3;
     let s = &g.state;
+    let relics = s.pack.relics();
+    // One jump to the temple is worth a body, and nearly nobody comes there on foot: in 27 games from the ritual on the eight that
+    // teleported there took the Amulet, and none of the others did.
+    let temple = (relics.book || s.invoked()) && !relics.amulet;
+    /// The charges that are worth a body on the way up.
+    const LEAST: i16 = 3;
+    // An empty one still has a last charge, which copies in there wrest.
+    let worth = if temple { 0 } else { LEAST };
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
-    let able = shown && sees && s.hero.form.is_none_or(Form::hands) && s.chooses() && !s.pressed(3);
+    // After the ritual lava and traps lie about the stairs down, and no floor for a pile. On the stairs one thing in three falls down them, and
+    // the next one takes with it what lies there (`dokick.c` `ship_object`): one wand by itself stays in two copies of three. A crowd
+    // comes to it there that does not go away.
+    let steps = temple && s.on_steps();
+    let able = shown && sees && s.hero.form.is_none_or(Form::hands) && s.chooses() && (steps || !s.pressed(3));
     let at = s.hero.at;
     let bare = s.bare(at) && !s.found.things.contains_key(&(at.cell() as u16));
     // For one that is in a good body already even the last charge is well spent so.
     let whole = matches!(s.hero.form, Some(Form::Lich | Form::Vampire)) && !s.hero.below(50);
-    let least = if whole { 0 } else { 2 };
+    // An arch-lich alone teleports in there.
+    let least = match (temple, s.hero.form) {
+        (true, Some(Form::Lich)) if whole => 0,
+        (true, _) => 1,
+        _ if whole => 0,
+        _ => 2,
+    };
     let due = s.pack.charges(Kind::WAN_POLYMORPH) > least && s.pack.charges(Kind::WAN_TELEPORTATION) == 0;
-    if !able || !bare || !due || s.found.wings >= TRIES {
+    // Where no old one has a charge, another empty one is no better than what it holds.
+    let full = s
+        .pack
+        .items
+        .iter()
+        .any(|i| i.kind.class() == Class::Wand && i.spe != 0 && i.kind != Kind::WAN_POLYMORPH);
+    let due = due && (full || !temple || !s.pack.holds(Kind::WAN_TELEPORTATION));
+    if able && !bare && !steps && due && temple && s.found.wings < TRIES {
+        return Ok(clear_floor(g).await? == Some(true));
+    }
+    if !able || !bare && !steps || !due || s.found.wings >= TRIES {
         return Ok(false);
     }
-    let kept = [Kind::WAN_POLYMORPH, Kind::WAN_DEATH, Kind::WAN_SLEEP];
+    let kept = [
+        Kind::WAN_POLYMORPH,
+        Kind::WAN_DEATH,
+        Kind::WAN_SLEEP,
+        Kind::WAN_TELEPORTATION,
+    ];
     let old = |i: &&Item| i.kind.class() == Class::Wand && !kept.contains(&i.kind) && !i.name.contains("unpaid");
+    let fullest = s.pack.items.iter().filter(old).max_by_key(|i| i.spe).map(|i| i.id);
     let lays: Vec<String> = (s.pack.items.iter().filter(old))
+        .filter(|i| !steps || Some(i.id) == fullest)
         .filter_map(|i| i.letter)
         .map(|l| format!("d{l}"))
         .collect();
@@ -1340,12 +1397,16 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
         let end = format!("{:?} {}", t.out, said.chars().take(50).collect::<String>());
         *ends.entry(end.chars().take(110).collect()).or_default() += 1;
         match t.out {
-            Ok(Some((_, charges, _))) if charges >= LEAST => Verdict::Worth(charges.into()),
+            // Half of its HP is worth two charges.
+            Ok(Some((_, charges, _))) if charges >= worth => {
+                Verdict::Worth(32 * i64::from(charges) + i64::from(t.state.hero.hp))
+            }
             _ => Verdict::Never,
         }
     };
     let mut best = None;
-    for n in 0..SETS {
+    // On the stairs one copy in three has a new wand, and one of those in fifteen is of teleportation.
+    for n in 0..if steps { 4 * SETS } else { SETS } {
         let (lays, had) = (lays.clone(), had.clone());
         let set = g.copies_from(n * COPIES, COPIES, "wings", move |i, c| {
             let (lays, had) = (lays.clone(), had.clone());
@@ -1387,23 +1448,23 @@ async fn hopped(c: &mut Game, had: &[u32]) -> Result<Option<(char, i16, usize)>,
     for l in new {
         let mut charges = 0;
         while charges < MOST {
-            let (place, at) = (c.state.hero.place, c.state.hero.at);
+            let place = c.state.hero.place;
             c.keys(format!("z{l}")).await?;
             if !c.answer("In what direction", ".").await? {
                 break;
             }
-            let dazed = c
-                .state
-                .view
-                .messages
-                .iter()
-                .any(|m| m.contains("disoriented for a moment"));
-            if c.state.hero.place != place || !dazed && c.state.hero.at.dist(at) < 2 {
+            // A lich chooses where to, and here will do (`teleport.c` `scrolltele`).
+            let asked = c.answer(jump::WHERE, ".").await?;
+            let says = |what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
+            let took = asked || says("disoriented for a moment") || says("materialize in ");
+            if c.state.hero.place != place || !took {
                 break;
             }
             charges += 1;
         }
-        if charges > 0 {
+        // An empty one tells nothing but its name, if the hero knows that.
+        let known = |i: &Item| i.letter == Some(l) && i.kind == Kind::WAN_TELEPORTATION;
+        if charges > 0 || c.state.pack.find(known).is_some() {
             return Ok(Some((l, charges, steps)));
         }
     }

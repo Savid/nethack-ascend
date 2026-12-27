@@ -449,26 +449,29 @@ impl State {
     }
 }
 
-/// Gives a copy dice of its own among the crowds after the ritual, where turns are dear: by names that its hand slips at, which take none, or
-/// by a few turns and letters. A hero with nothing to slip on wrote ten letters a turn, so the 500th copy stood on the stairs below Orcus
-/// for fifty of them, and a hundred of each 128 were dead there. Says whether it did.
+/// Gives a copy dice of its own among the crowds after the ritual, where turns are dear: by names that its hand slips at, which take none, and by
+/// a few short lines in the dust, where three are enough for a thousand copies ([`State::scrawl`]). Eleven letters and five waits had gone round
+/// and round: of 512 copies about 50 had dice of their own, and all the others died their deaths once more. Says whether it did.
 pub async fn parted(c: &mut Game, i: usize) -> Result<bool, Halt> {
     const SLIPS: usize = 64;
-    const LETTERS: usize = 11;
     const TURNS: usize = 5;
     let able = c.state.invoked() && c.state.ruleset.finds_gear && c.state.view.prompt.is_none();
     if i == 0 || !able {
         return Ok(false);
     }
-    let turns = if crate::call::slip(c, (i % SLIPS) as u16 + 1).await? {
+    let writes = c.state.scrawl(1).is_some();
+    let lines = if crate::call::slip(c, (i % SLIPS) as u16 + 1).await? {
         i / SLIPS
-    } else if c.state.scrawl(1).is_none() {
-        return Ok(false);
+    } else if writes {
+        i
     } else {
-        c.play(c.state.shifted(i % LETTERS, r"\e")).await?;
-        i / LETTERS
+        return Ok(false);
     };
-    for _ in 0..turns % TURNS {
+    if writes {
+        c.play(c.state.shifted(lines, r"\e")).await?;
+        return Ok(true);
+    }
+    for _ in 0..lines % TURNS {
         c.keys("ms").await?;
     }
     Ok(true)
@@ -934,6 +937,7 @@ async fn camp(g: &mut Game) -> Result<(), Halt> {
 /// Zaps a wand it does not know at the floor, the `nth` of them. Says which of them goes through: the game itself falls first.
 async fn bore(c: &mut Game, nth: usize) -> Result<char, Halt> {
     let none = || Stop::NoWay("a floor to zap".to_owned());
+    let place = c.state.hero.place;
     let new = |i: &&crate::state::Item| i.kind.class() == Class::Wand && i.kind.is_unknown();
     let all: Vec<char> = c.state.pack.items.iter().filter(new).filter_map(|i| i.letter).collect();
     let l = *all.get(nth % all.len().max(1)).ok_or_else(none)?;
@@ -942,6 +946,9 @@ async fn bore(c: &mut Game, nth: usize) -> Result<char, Halt> {
         match c.keys(">").await {
             Err(Halt::Refused(Refusal::Fishes)) => return Ok(l),
             zapped => zapped?,
+        }
+        if c.state.hero.place != place {
+            return Ok(l);
         }
     }
     Err(none().into())

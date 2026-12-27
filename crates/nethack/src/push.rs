@@ -269,8 +269,9 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
             level.terrain(next),
             Terrain::Unseen | Terrain::Rock | Terrain::Wall | Terrain::Tree
         );
-    // Off the ground it has no hold to push or kick.
-    let loose = s.hero.floats() && (boulder || locked);
+    // Whoever levitates has no hold to push or kick, and whoever flies has (`dokick.c`, `hack.c` `moverock`). A vampire stood before a locked door
+    // of the Valley for minutes, with no ring to take off.
+    let loose = s.hero.is(Conditions::LEVITATING) && (boulder || locked);
     // A way that another line had there may have been one that something dug. A Caveman at the Castle searched before a wall for 4,000 turns.
     let hidden = !cross.phases && matches!(level.terrain(next), Terrain::SecretDoor | Terrain::SecretCorridor);
     let digs = s.ruleset.finds_gear && (!level.undiggable(next) || cross.mazes && level.castle_maze(next));
@@ -291,8 +292,12 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
         }
         return g.play(Request::search(5)).await;
     }
+    // From rock nobody is seen who waits outside of it. Xorns came whole to the edge of the high priest's hall, and were dead three steps on, their
+    // wand full, with no look between them.
+    let blind = s.ruleset.finds_gear && s.burrows() && s.invoked() && !s.pack.relics().amulet;
     // Straight on only: a blow in place of a step then leaves the hero short of the way, not off it.
     let most = match idle {
+        0 if blind => 1,
         0 if s.pressed(3) => STRIDE,
         0 => RUN,
         // The key of a second step south-east says no to a question that the first one opens, past the reader's guard.
@@ -305,7 +310,8 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
         .take_while(|(d, sq)| *d == dir && (*sq == next || open(*sq)));
     let keys: String = run.map(|(d, _)| d.key()).collect();
     // Nobody steps into water that it sees but after `m` (`hack.c` `swim_move_danger`).
-    let wades = cross.wet && !cross.floats && drowns(level.terrain(next));
+    let wall = level.terrain(next) == Terrain::WaterWall;
+    let wades = cross.wet && (wall || !cross.floats && drowns(level.terrain(next)));
     let keys = if wades { format!("m{}", dir.key()) } else { keys };
     let (place, turn) = (s.hero.place, s.hero.turn);
     step(g, keys).await?;

@@ -15,6 +15,7 @@ use crate::map::{Level, Terrain};
 use crate::moves::{pick_up, put_on, rest};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
+use crate::push::lifts;
 use crate::state::{Artifact, Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
@@ -72,7 +73,14 @@ impl State {
 
     /// Whether it can say into what. With no such ring a zap makes it any monster, and many copies look for a body that is good for it.
     pub fn chooses(&self) -> bool {
-        self.pack.ring(Kind::RIN_POLYMORPH_CONTROL)
+        const CONTROL: Kind = Kind::RIN_POLYMORPH_CONTROL;
+        let p = &self.pack;
+        // Nothing takes it past a cursed weapon for two hands, or a cursed ring beside a cursed weapon, but a scroll.
+        let bound = |hand| {
+            let both = p.wielded().is_some_and(|w| w.kind.two_handed());
+            both || p.items.iter().any(|i| i.worn.has(hand) && i.cursed())
+        };
+        p.ring(CONTROL) && (p.wearing(CONTROL) || !p.ring_hand().is_some_and(bound) || p.all().any(lifts))
     }
 
     /// Whether it still fetches the Bell, whose nemesis takes every charge there is: a hero that came to him with one lost it. One with
@@ -561,13 +569,15 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
 /// whether it has that.
 pub async fn strain(c: &mut Game, form: Form, most: usize) -> Result<bool, Halt> {
     let wand = |s: &State| s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
+    let Some(body) = c.state.hero.body(form) else {
+        return Ok(false);
+    };
     for _ in 0..most {
         let s = &c.state;
         let able = s.chooses() && !s.hero.is(ILL) && s.hero.form.is_none_or(Form::hands) && s.view.prompt.is_none();
         let Some(l) = wand(s).filter(|_| able) else { break };
         c.keys(format!("z{l}.")).await?;
-        c.answer("Become what kind of monster", format!(r"{}\r", form.name()))
-            .await?;
+        c.answer("Become what kind of monster", format!(r"{body}\r")).await?;
         if c.state.hero.form == Some(form) {
             return Ok(true);
         }
@@ -1037,10 +1047,11 @@ pub async fn scorch(c: &mut Game) -> Result<bool, Halt> {
 async fn change(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let ill = g.state.hero.is(ILL);
     let body = match () {
-        _ if g.state.hero.is(Conditions::SLIMED) => BURNS,
-        _ if ill => CURED,
-        _ => form.name(),
+        _ if g.state.hero.is(Conditions::SLIMED) => Some(BURNS),
+        _ if ill => Some(CURED),
+        _ => g.state.hero.body(form),
     };
+    let Some(body) = body else { return Ok(false) };
     if !become_a(g, body).await? {
         return Ok(false);
     }
@@ -1076,19 +1087,28 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
         // that she could not zap.
         _ => Form::Lich,
     };
-    g.answer(ASKS, format!(r"{}\r", form.name())).await
+    // It has to be something.
+    let mut bodies = [form].into_iter().chain(Form::ALL);
+    let body = bodies.find_map(|f| g.state.hero.body(f)).unwrap_or_default();
+    g.answer(ASKS, format!(r"{body}\r")).await
+}
+
+/// Puts on the ring that lets it say what to become, if it has one. Says whether that is on, or there is none.
+async fn steer(g: &mut Game) -> Result<bool, Halt> {
+    const CONTROL: Kind = Kind::RIN_POLYMORPH_CONTROL;
+    if g.state.chooses() && !g.state.pack.wearing(CONTROL) {
+        match put_on(g, CONTROL).await {
+            Err(Halt::Stopped(_) | Halt::Refused(_)) => return Ok(false),
+            on => on?,
+        }
+    }
+    Ok(g.state.pack.wearing(CONTROL) || !g.state.chooses())
 }
 
 /// Zaps itself and says what it is to be. Says whether it zapped.
 async fn become_a(g: &mut Game, body: &str) -> Result<bool, Halt> {
     const ZAPS: usize = 100;
-    if g.state.chooses() && !g.state.pack.wearing(Kind::RIN_POLYMORPH_CONTROL) {
-        match put_on(g, Kind::RIN_POLYMORPH_CONTROL).await {
-            Err(Halt::Stopped(_) | Halt::Refused(_)) => return Ok(false),
-            on => on?,
-        }
-    }
-    let steers = g.state.pack.wearing(Kind::RIN_POLYMORPH_CONTROL) || !g.state.chooses();
+    let steers = steer(g).await?;
     let full = g.state.shifter();
     let Some(wand) = full.or_else(|| g.state.strains()).filter(|_| steers) else {
         return Ok(false);
@@ -1835,7 +1855,10 @@ pub async fn wrest(g: &mut Game, form: Form) -> Result<(), Halt> {
     const FIGHTS: usize = 40;
     let begun = g.state.hero.turn;
     let due = |s: &State| {
-        let calm = !s.pressed(3) && s.view.prompt.is_none() && !s.view.engulfed && s.hero.hunger < Hunger::Fainting;
+        // A body with no hands zaps nothing.
+        let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+        let calm =
+            hands && !s.pressed(3) && s.view.prompt.is_none() && !s.view.engulfed && s.hero.hunger < Hunger::Fainting;
         // Nobody tells it that the last charge it counts on is there: a Monk came to Vlad with a wand that was empty.
         // A pen that has yet to write such a scroll is none: one with a pen stood before the Wizard's Tower for minutes, and wrested nothing.
         let more = if form == Form::Flayer {
@@ -1849,7 +1872,14 @@ pub async fn wrest(g: &mut Game, form: Form) -> Result<(), Halt> {
     };
     let wand = |s: &State| s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
     refill(g).await?;
+    let Some(body) = g.state.hero.body(form) else {
+        return Ok(());
+    };
     if !due(&g.state) && form == Form::Worm || wand(&g.state).is_none() || !form.dresses() && !undress(g).await? {
+        return Ok(());
+    }
+    // Without the ring the charge made a Valkyrie something with no hands, which was refused every zap after it.
+    if !steer(g).await? {
         return Ok(());
     }
     let mut fights = 0;
@@ -1864,8 +1894,7 @@ pub async fn wrest(g: &mut Game, form: Form) -> Result<(), Halt> {
             break;
         }
         g.keys(format!("z{l}.")).await?;
-        g.answer("Become what kind of monster", format!(r"{}\r", form.name()))
-            .await?;
+        g.answer("Become what kind of monster", format!(r"{body}\r")).await?;
     }
     tracing::info!(form = ?g.state.hero.form, chooses = g.state.chooses(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), charger = ?g.state.charger(), hunger = ?g.state.hero.hunger, near = g.state.pressed(3), turns = g.state.hero.turn - begun, said = ?g.state.view.messages, "wrested the wand of polymorph");
     Ok(())

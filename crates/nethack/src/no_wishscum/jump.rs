@@ -4,6 +4,7 @@
 //! Quest's portal. They tell of levels it has been on alone: where none comes to such a one, the game itself reads, and goes above hers
 //! three times in five.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use super::live::shifted;
@@ -14,8 +15,9 @@ use crate::data::{Class, Kind, Slot};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
+use crate::legs::climb;
 use crate::machine::Step;
-use crate::moves::put_on;
+use crate::moves::{put_on, walk};
 use crate::play::{Game, Halt};
 use crate::state::{Artifact, Bless, Form, Item, Prop, State};
 use crate::text::{Conditions, Load};
@@ -417,7 +419,7 @@ pub async fn warp(g: &mut Game, to: Square) -> Result<bool, Halt> {
     Ok(g.state.hero.at == to)
 }
 
-const WHERE: &str = "Where do you want to be teleported";
+pub(super) const WHERE: &str = "Where do you want to be teleported";
 const AIM: &str = "In what direction";
 
 /// What an arch-lich has to teleport with, the cheapest first: its own power, if it has that, its wand, and a scroll that is not cursed.
@@ -433,11 +435,22 @@ fn slips(s: &State) -> Vec<String> {
         .collect()
 }
 
-/// Whether it may teleport on the Astral Plane, which bars that to all but what covets a relic (`teleport.c` `noteleport_level`), as an arch-lich
-/// does the Book. On no other level that bars it does a hero do so.
+/// Whether it is an arch-lich where the level bars teleports to all but its like: on the Astral Plane, and in the Sanctum.
+fn covets(s: &State) -> bool {
+    let bottom = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) && !climb::hunted(s);
+    s.ruleset.finds_gear && s.hero.form == Some(Form::Lich) && (bottom || s.at_special("astral"))
+}
+
+/// Whether it has nothing to teleport by but what power it may have itself.
+pub fn plods(s: &State) -> bool {
+    slips(s).iter().all(|k| k.starts_with('#'))
+}
+
+/// Whether it may teleport there and has something to do it by: the level bars that to all but what covets a relic (`teleport.c`
+/// `noteleport_level`), as an arch-lich does the Book. On no other level that bars it does a hero do so by will.
 pub fn blinks(s: &State) -> bool {
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    s.ruleset.finds_gear && shown && s.at_special("astral") && s.hero.form == Some(Form::Lich) && !slips(s).is_empty()
+    shown && covets(s) && !slips(s).is_empty()
 }
 
 /// Whether `request` may be such a teleport, or answers where to. Each that moves the hero is counted, and a win tells of it.
@@ -445,7 +458,7 @@ pub fn blinking(s: &State, request: &str) -> bool {
     // The last charge that is wrested asks where to aim it first.
     let aims = |p: &str| p.contains(AIM) && s.pack.holds(Kind::WAN_TELEPORTATION);
     let asked = s.view.prompt.as_deref().is_some_and(|p| p.contains(WHERE) || aims(p));
-    let lich = s.ruleset.finds_gear && s.at_special("astral") && s.hero.form == Some(Form::Lich);
+    let lich = covets(s);
     lich && (asked || slips(s).iter().any(|k| request.contains(k.trim_end_matches(r"\r"))))
 }
 
@@ -474,15 +487,18 @@ pub async fn blink(c: &mut Game, to: Square) -> Result<bool, Halt> {
             break;
         }
     }
-    Ok(c.state.hero.at != at)
+    let went = c.state.hero.at != at;
+    c.state.found.slips |= went;
+    Ok(went)
 }
 
-/// The empty wand of teleportation of an arch-lich on the Astral Plane that has nothing else to teleport with.
+/// The empty wand of teleportation of an arch-lich that has nothing else to teleport with, where the level bars that to others.
 pub fn dregs(s: &State) -> Option<char> {
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    let able = s.ruleset.finds_gear && shown && s.at_special("astral") && s.hero.form == Some(Form::Lich);
+    let able = shown && covets(s);
     let empty = |i: &Item| i.kind == Kind::WAN_TELEPORTATION && i.spe == 0;
-    s.pack.find(empty).filter(|_| able && slips(s).is_empty())?.letter
+    // Nobody knows of a power of its own but by trying: whoever had the energy for one never tried the wand.
+    s.pack.find(empty).filter(|_| able && plods(s))?.letter
 }
 
 /// Zaps that wand once at itself: one time in 121 it has a last charge (`zap.c` `zappable`). Says whether it stands elsewhere.
@@ -493,7 +509,8 @@ pub async fn wrest(c: &mut Game, wand: char, to: Square) -> Result<bool, Halt> {
         let cursor = at.cursor_to(to);
         c.answer(WHERE, format!("@{cursor}.")).await?;
     }
-    Ok(c.state.hero.at != at)
+    // A blow may push it a square.
+    Ok(c.state.hero.at.dist(at) > 2)
 }
 
 /// Goes from deep in the Quest back to its first level with the Bell, by a scroll of teleportation that is cursed or read in confusion. No say is
@@ -549,6 +566,76 @@ pub async fn home(g: &mut Game) -> Result<bool, Halt> {
         None => g.state.legs.quest.stayed = Some(from.turn),
     }
     tracing::info!(went, from = from.place.level, to = ?g.state.hero.place, turns = g.state.hero.turn - from.turn, said = ?g.state.view.messages, text = %g.state.progress().summary, "back to the Quest's first level");
+    Ok(went)
+}
+
+/// Teleports as an arch-lich ([`blink`]) till it stands where it is `good`, by `to`: the game goes on as a copy that came there, whether it has the
+/// say or not. One that `climbs` walks on to the stairs up there and takes them. Says whether it did.
+pub async fn land(
+    g: &mut Game,
+    to: Square,
+    good: impl Fn(&State) -> bool + Copy + Send + Sync + 'static,
+    climbs: bool,
+) -> Result<bool, Halt> {
+    const SETS: usize = 3;
+    const COPIES: usize = 128;
+    /// How often a copy tries, as long as what it teleports by lasts.
+    const TRIES: usize = 4;
+    let s = &g.state;
+    let (place, turn, amulet) = (s.hero.place, s.hero.turn, s.pack.relics().amulet);
+    let vain = s.found.grounded.is_some_and(|(p, t)| p == place && turn < t);
+    // Copies that all stood where they were had no such power, nor a wand or a scroll.
+    if g.copy || vain || s.found.rooted && slips(s).len() < 2 || good(s) && !climbs || !blinks(s) {
+        return Ok(false);
+    }
+    let (mut ends, mut best, mut moved) = (BTreeMap::new(), None, false);
+    for n in 0..SETS {
+        let set = g.copies_from(n * COPIES, COPIES, "a teleport", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                c.state.found.slips = false;
+                shifted(c, i).await?;
+                for _ in 0..TRIES {
+                    if good(&c.state) || !blink(c, to).await? && !blinks(&c.state) {
+                        break;
+                    }
+                }
+                if climbs && good(&c.state) {
+                    walk(c, to, "the stairs up").await?;
+                    c.keys("<").await?;
+                }
+                Ok(())
+            })
+        });
+        let judge = |t: &Tried<()>| {
+            let s = &t.state;
+            moved |= s.found.slips;
+            let there = if climbs { s.hero.place != place } else { good(s) };
+            let end = match t.out {
+                _ if t.died() => "died",
+                _ if there => "there",
+                Ok(()) => "elsewhere",
+                Err(_) => "stopped",
+            };
+            *ends.entry(end).or_insert(0u32) += 1;
+            if there && !t.died() && s.pack.relics().amulet == amulet {
+                Verdict::Worth(i64::from(s.hero.hp) - 10 * s.foes_in(1).count() as i64)
+            } else {
+                Verdict::Never
+            }
+        };
+        if set.better(&mut best, judge).await || best.is_some() || !moved {
+            break;
+        }
+    }
+    let went = best.is_some();
+    g.state.found.rooted = !moved;
+    if let Some((_, best)) = best {
+        g.replay(best.log).await?;
+    } else {
+        g.state.found.grounded = Some((place, turn + 40));
+    }
+    tracing::info!(went, blinks = g.state.found.blinks, ?ends, turns = g.state.hero.turn - turn, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "a lich's teleport");
     Ok(went)
 }
 

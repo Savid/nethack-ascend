@@ -1,6 +1,6 @@
 //! The rules of no-wishscum: a hero that finds its gear. It plays in copies and goes back to saves as in any%, but no copy tries
 //! for a wish or picks among versions of a new level ([`fishes`](crate::guard::fishes)). The game itself comes to each level first,
-//! and copies are made of it there.
+//! and copies are made of it there. From the ritual on copies may come first ([`leads`](crate::guard::leads)).
 //!
 //! All that is its own stands here: its goals, how good a game stands, and what it does.
 
@@ -230,15 +230,26 @@ pub struct Notes {
     /// The level on which no copy of it teleported as a tengu, and till when it tries no more.
     #[serde(default)]
     pub grounded: Option<(Place, i64)>,
+    /// Whether a copy teleported by what the hero has for it, and whether none did when they last tried.
+    #[serde(skip)]
+    pub slips: bool,
+    #[serde(default)]
+    pub rooted: bool,
     /// How often it teleported by itself as a tengu where copies waited for that: each save tells whether a win came by it.
     #[serde(default)]
     pub flits: u32,
     /// How often it teleported on the Astral Plane as an arch-lich, which the level bars to others: a win tells of it.
     #[serde(default)]
     pub blinks: u32,
+    /// How often it did so in the Sanctum, by its own will.
+    #[serde(default)]
+    pub crossed: u32,
     /// How often it teleported by chance as an arch-lich where the level bars that to others: a win tells of it too.
     #[serde(default)]
     pub strayed: u32,
+    /// How many levels it came to as the best of copies that were there first ([`leads`](crate::guard::leads)): a win tells of it.
+    #[serde(default)]
+    pub led: u32,
     /// What its last save since the ritual had to go on by ([`State::means`]).
     #[serde(default)]
     pub means: Option<u32>,

@@ -581,6 +581,13 @@ impl Dungeon {
         }
     }
 
+    /// Takes in that the hero dug there, where the game had refused the step.
+    pub fn opened(&mut self, place: Place, from: Square, dir: Dir) {
+        if let Some(level) = self.levels.get_mut(&place).filter(|l| l.refuses(from, dir)) {
+            Arc::make_mut(level).refused.retain(|r| *r != (from, dir));
+        }
+    }
+
     /// Takes in that the floor there is too hard to dig through.
     pub fn hard(&mut self, place: Place, at: Square) {
         if let Some(level) = self.levels.get_mut(&place) {
@@ -691,7 +698,7 @@ pub struct Level {
     sent: Vec<(Square, Square)>,
     /// Steps that the game refused, whatever the map says of them.
     #[serde(default)]
-    refused: Vec<(Square, Dir)>,
+    pub refused: Vec<(Square, Dir)>,
     /// Those whose floor the hero found too hard to dig through.
     #[serde(default)]
     hard: BTreeSet<u16>,
