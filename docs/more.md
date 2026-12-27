@@ -83,11 +83,11 @@ that did best:
   wands too, find an officer with a bugle, and write scrolls of a kind the hero does not know yet, which seldom works.
 - After a fight or a walk the game goes on as the best copy, and what it holds counts too, also where a monster happened to leave something.
 
-A wand of wishing that a monster leaves is not among these. From the version after 0.18.3 on heroes leave such a wand alone.
+A wand of wishing that a monster leaves is not among these. From the version after 0.18.5 on heroes leave such a wand alone.
 
 No copy is the first on a new level: the hero goes down himself and gets the level that he gets.
 
-A trick that NetHack allows, but may not have meant to, is named in the record of each win that used it, also from the version after 0.18.3 on.
+A trick that NetHack allows, but may not have meant to, is named in the record of each win that used it, also from the version after 0.18.5 on.
 
 Vlad's own throne grants one wish for certain, to whoever sits on it long enough. The hero sits there himself till it does, and no copy sits or
 tells when it will. He asks no other throne and no fountain. After a death the game goes back to a save, and where the throne has not granted its wish
