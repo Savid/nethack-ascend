@@ -65,12 +65,13 @@ With a game of your own it plays a copy: when the hero dies, your game still sta
 
 ## No wishscum
 
-`./ascend --rules no-wishscum` plays with copies and saves, but not to fish for wishes. No copy tries a fountain, a throne or a smoky potion for
-one, or picks the best of many new levels. The hero has to live off what the dungeon holds.
+`./ascend --rules no-wishscum` has one rule beside those of any%: **no fishing for wishes.** Copies, saves and the luck of copies may be used for
+everything else. NetHack stays unchanged, the hero knows only what a player could and what copies saw, and nothing reads or foresees the dice.
 
-**A hero has only the wishes that the game hands over:** three at most from the wand in the Castle's chest, one from Vlad's throne, and the one that
-the Amulet grants whoever first picks it up. No copy makes a wish. Copies help with one of them alone, the last wish left in the Castle's wand,
-which comes loose about once in 120 zaps. The wand is recharged once. The hero reads that scroll himself, and NetHack puts one charge in, never more.
+**A hero has only the wishes that the game hands over:** three at most from the wand in the Castle's chest, one from Vlad's throne, the one that the
+Amulet grants whoever first picks it up, and one from a magic lamp, should he find such a lamp. He asks no fountain, no other throne, and no other wand
+of wishing. No copy makes a wish. Copies help with one of them alone, the last wish left in the Castle's wand, which comes loose about once in 120
+zaps. The wand is recharged once. The hero reads that scroll himself, and NetHack puts one charge in, never more. So far no hero has used a lamp.
 
 **With other things copies do choose by luck,** and both wins so far were played that way. The hero pays what it costs, and the game goes on as the copy
 that did best:
@@ -82,8 +83,11 @@ that did best:
   wands too, find an officer with a bugle, and write scrolls of a kind the hero does not know yet, which seldom works.
 - After a fight or a walk the game goes on as the best copy, and what it holds counts too, also where a monster happened to leave something.
 
-A wand of wishing that a monster leaves is not among these: only the Castle's own grants the hero a wish. That is so from the version after 0.18.3 on.
-Nor does a hero put on a ring of polymorph for copies to wait on, as that would give new bodies for nothing.
+A wand of wishing that a monster leaves is not among these. From the version after 0.18.3 on heroes leave such a wand alone.
+
+No copy is the first on a new level: the hero goes down himself and gets the level that he gets.
+
+A trick that NetHack allows, but may not have meant to, is named in the record of each win that used it, also from the version after 0.18.3 on.
 
 Vlad's own throne grants one wish for certain, to whoever sits on it long enough. The hero sits there himself till it does, and no copy sits or
 tells when it will. He asks no other throne and no fountain. After a death the game goes back to a save, and where the throne has not granted its wish
