@@ -1558,6 +1558,9 @@ async fn devour(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     let ate = g.state.hero.turn > turn;
+    if !g.copy {
+        tracing::info!(name, turns = g.state.hero.turn - turn, hunger = ?g.state.hero.hunger, text = %g.state.progress().summary, "a meal of what it killed");
+    }
     // A meal that was broken off is gone on with.
     let done = g.state.view.messages.iter().any(|m| m.contains("finish eating"));
     if ate && (done || g.state.hero.turn > turn + 40) {

@@ -613,7 +613,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if (r.book || r.candelabrum) && !s.view.engulfed && !s.pressed(1) {
         sanctum::unburden(g).await?;
     }
-    if loot::dine(g).await? {
+    // What it kills on its way feeds it as well as what it carries: a Valkyrie with no food left fainted from Dlvl 10 to 2, and starved seven
+    // times beside what she had killed.
+    if loot::dine(g).await? || !g.state.in_gehennom() && loot::feed(g).await? {
         return Ok(true);
     }
     // A Knight came up eleven levels and died in his own body with two scrolls of charging unread.
@@ -702,8 +704,13 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         () => 70,
     };
     let bare = s.hero.form.is_none() && !s.hero.polymorphed && s.hero.below(least) && !s.view.engulfed;
-    if bare && least > 70 && !s.pressed(1) && s.heeds() && flee::shelter(g, least).await? {
-        return Ok(true);
+    if bare && least > 70 && !s.pressed(1) && s.heeds() {
+        let (turn, hp) = (s.hero.turn, s.hero.hp);
+        if flee::shelter(g, least).await? {
+            let h = &g.state.hero;
+            tracing::info!(turns = h.turn - turn, from = hp, to = h.hp, most = h.hp_max, hunger = ?h.hunger, foes = %g.state.about(), text = %g.state.progress().summary, "rested behind the name");
+            return Ok(true);
+        }
     }
     let s = &g.state;
     if bare && !s.pressed(near) {
