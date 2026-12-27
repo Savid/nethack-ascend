@@ -492,10 +492,10 @@ pub async fn blink(c: &mut Game, to: Square) -> Result<bool, Halt> {
     Ok(went)
 }
 
-/// The empty wand of teleportation of an arch-lich on the Astral Plane that has nothing else to teleport with.
+/// The empty wand of teleportation of an arch-lich that has nothing else to teleport with, where the level bars that to others.
 pub fn dregs(s: &State) -> Option<char> {
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    let able = s.ruleset.finds_gear && shown && s.at_special("astral") && s.hero.form == Some(Form::Lich);
+    let able = shown && covets(s);
     let empty = |i: &Item| i.kind == Kind::WAN_TELEPORTATION && i.spe == 0;
     // Nobody knows of a power of its own but by trying: whoever had the energy for one never tried the wand.
     s.pack.find(empty).filter(|_| able && plods(s))?.letter

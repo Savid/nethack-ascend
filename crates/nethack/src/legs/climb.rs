@@ -10,6 +10,7 @@ use crate::conduct::Conduct;
 use crate::copies::{Tried, Verdict};
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place, Square};
+use crate::guard::leads;
 use crate::legs::planes::to_astral;
 use crate::legs::sanctum::hurry;
 use crate::look::{look_about, map};
@@ -523,10 +524,10 @@ async fn hover(c: &mut Game, i: usize, turns: i64) -> Result<(), Halt> {
         let s = &c.state;
         let Some(up) = way_up(s, i) else { break };
         if s.hero.at == up {
-            // The hero is the first on each level itself.
+            // In the Dungeon the hero is the first on each level itself.
             let above = s.hero.place.level.checked_sub(1);
             let known = above.map(|l| Place::new(s.hero.place.branch, l));
-            if known.is_none_or(|p| s.dungeon.level(p).is_none()) {
+            if known.is_none_or(|p| s.dungeon.level(p).is_none() && !leads(s, p.branch)) {
                 break;
             }
             let turn = s.hero.turn;
