@@ -37,6 +37,8 @@ const DRY: Duration = Duration::from_secs(180);
 /// after a wait, 995 in 1,000 were sooner. An Archeologist sat in a moat for a minute, a Valkyrie looked for stairs as long, and each new fault
 /// of that kind took a minute or more of a game.
 const BARE_STALL: Duration = Duration::from_secs(20);
+/// The same for one in armor. In 26 recorded games that were lost or slow such heroes gained something later than that three times.
+const CLAD_STALL: Duration = Duration::from_secs(12);
 /// The same on a level of the Quest, for a hero that finds its gear. Those that came back with the Bell were through in 18 to 90 s in most
 /// games. The others wore themselves out there, among more and more of what comes for them.
 const QUEST: Duration = Duration::from_secs(75);
@@ -471,6 +473,7 @@ impl State {
             Phase::Stock if c.shared => ALONE,
             Phase::Stock => DRY,
             _ if self.swore(Conduct::Nudist) => BARE_STALL * self.slower(),
+            _ if self.ruleset.wish_fishing => CLAD_STALL * self.slower(),
             _ => STALL,
         };
         stands || now.saturating_sub(c.gained) > most || self.dawdles(now)

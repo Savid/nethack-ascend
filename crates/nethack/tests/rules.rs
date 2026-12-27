@@ -879,10 +879,9 @@ fn both_stairs_up_under_vlads_tower_are_tried_till_one_leads_there() {
     assert_eq!(ways(&[one, other]), [one, other]);
 }
 
-/// A hero without armor that gains nothing for 20 s with four copies at once seldom does later. One with armor is left more time, and so is one
-/// with fewer copies.
+/// A hero that gains nothing for 20 s with four copies at once, or for 12 s in armor, seldom does later. One with fewer copies is left more time.
 #[test]
-fn a_hero_without_armor_that_gets_no_further_goes_back() {
+fn a_hero_that_gets_no_further_goes_back() {
     let ends = |sworn: &[Conduct], threads, secs| {
         let mut s = state((3, [true; 4], 7, 0, 100, false));
         s.reached.extend([Goal::Wish, Goal::Xl, Goal::Kit, Goal::Gear]);
@@ -901,7 +900,8 @@ fn a_hero_without_armor_that_gets_no_further_goes_back() {
     let bare = [Conduct::Nudist, Conduct::Weaponless];
     assert!(!ends(&bare, 4, 19) && ends(&bare, 4, 21));
     assert!(!ends(&bare, 2, 39) && ends(&bare, 2, 41));
-    assert!(!ends(&[], 4, 250) && ends(&[], 4, 310));
+    assert!(!ends(&[], 4, 11) && ends(&[], 4, 13));
+    assert!(!ends(&[], 2, 23) && ends(&[], 2, 25));
 }
 
 /// A hero rises out of Gehennom by cursed potions of gain level, whose name doesn't tell the curse. A Caveman had 57 and forgot it: he climbed on
@@ -1494,9 +1494,10 @@ fn a_full_pack_drops_what_is_of_no_more_use() {
     assert!(NEEDED.iter().chain(&relics[..3]).all(|k| s.pack.holds(*k)));
 }
 
-/// A Rogue's bag was gone, and he began 20 times from the points he had without it. The whole one from before the Quest was gone by then.
+/// A Rogue's bag was gone, and he began 20 times from the points he had without it. The whole one from before the Quest was gone by then. A
+/// Knight's potions of gain level had broken, and what is wrong with the next hero nobody knows: two that fail are enough.
 #[test]
-fn a_hero_without_its_potions_goes_back_to_where_it_was_whole() {
+fn a_hero_that_failed_twice_goes_back_to_where_it_was_whole() {
     let stood = |goals, healing| {
         let mut s = state((goals, [true; 4], 7, 0, 100, false));
         s.reached.extend([Goal::Wish, Goal::Xl, Goal::Kit, Goal::Gear]);
@@ -1518,7 +1519,7 @@ fn a_hero_without_its_potions_goes_back_to_where_it_was_whole() {
     };
     let (whole, further) = (PointId(1), PointId(2));
     let race = race(&ANY);
-    for (healing, second) in [(2, whole), (12, further)] {
+    for healing in [2, 12] {
         let mut run = Archive {
             now: Duration::from_secs(60),
             dice: 0,
@@ -1536,7 +1537,8 @@ fn a_hero_without_its_potions_goes_back_to_where_it_was_whole() {
         };
         line.ended = Some(Duration::from_secs(50));
         run.games.insert(GameId(2), line);
-        assert_eq!(race.restore(&run, GameId(2)).expect("a point").point, second);
+        assert_eq!(race.loses(&run, GameId(2), &stood(3, healing)), None);
+        assert_eq!(race.restore(&run, GameId(2)).expect("a point").point, whole);
     }
 }
 
