@@ -93,12 +93,22 @@ impl Pack {
         inside.reverse();
         for bag in &mut items {
             bag.contents.reverse();
-            number(&mut bag.contents, &inside, &mut taken, &[as_many, alike, now_known]);
-            number(&mut bag.contents, &all, &mut taken, &[as_many, alike]);
+            number(
+                &mut bag.contents,
+                &inside,
+                &mut taken,
+                &[same, as_told, as_many, alike, now_known],
+            );
+            number(&mut bag.contents, &all, &mut taken, &[same, as_told, as_many, alike]);
             bag.contents.reverse();
         }
         for from in [&all, &inside] {
-            number(&mut items, from, &mut taken, &[as_many, alike, now_known]);
+            number(
+                &mut items,
+                from,
+                &mut taken,
+                &[same, as_told, as_many, alike, now_known],
+            );
         }
         for t in items
             .iter_mut()
@@ -147,7 +157,7 @@ impl Pack {
         }
         let mut taken: Vec<u32> = self.items.iter().map(|t| t.id).collect();
         let was = std::mem::take(&mut self.items[bag].contents);
-        number(&mut held, &was, &mut taken, &[as_many, alike, now_known]);
+        number(&mut held, &was, &mut taken, &[same, as_told, as_many, alike, now_known]);
         for t in held.iter_mut().filter(|t| t.id == 0) {
             self.next += 1;
             t.id = self.next;
@@ -325,6 +335,17 @@ fn same_letter(old: &Thing, t: &Thing) -> bool {
     old.letter == t.letter && old.may_be(t)
 }
 
+/// Those that the game tells apart by a blessing are two things, though their names are alike. A throne had shown a Monk one blessed potion of
+/// gain level in her bag, a wish brought one that was cursed, and each was taken for the other: she wished for 177 more that she took for
+/// blessed ones, till her time was up.
+fn same(old: &Thing, t: &Thing) -> bool {
+    as_told(old, t) && old.count == t.count
+}
+
+fn as_told(old: &Thing, t: &Thing) -> bool {
+    old.stem == t.stem && !apart_from(old, t)
+}
+
 fn as_many(old: &Thing, t: &Thing) -> bool {
     old.stem == t.stem && old.count == t.count
 }
@@ -414,6 +435,59 @@ mod tests {
         // What went into a bag that may be one of holding is counted.
         let bag = shown("a bag", |_| " b - a bag containing 1 item\r\n (end)");
         assert_eq!(bag, potions);
+    }
+
+    #[test]
+    fn what_the_game_tells_apart_keeps_its_number_in_a_bag() {
+        // The blessed ones and the others that the bag held, and what went in. The game lists those that it calls blessed first.
+        type Game = fn(&[u8]) -> &'static str;
+        let put_in = |blessed: &str, others: Option<&str>, new: &str, game: Game| {
+            let thing = |id, letter, name: &str| Thing {
+                id,
+                ..Thing::read(letter, name, None, false)
+            };
+            let bag = Thing {
+                contents: [Some(thing(2, None, blessed)), others.map(|o| thing(4, None, o))]
+                    .into_iter()
+                    .flatten()
+                    .collect(),
+                ..thing(1, Some('b'), "a bag containing 2 items")
+            };
+            let mut pack = Pack {
+                next: 9,
+                items: vec![bag, thing(3, Some('c'), new)],
+                ..Pack::default()
+            };
+            let mut term = Term::over(Windows(game, Vec::new()));
+            pack.look(&mut Peek::new(&mut term), true, true, false);
+            let ids = pack.items[0].contents.iter().map(|c| (c.id, c.count, c.bless));
+            ids.collect::<Vec<_>>()
+        };
+        let one = put_in(
+            "a blessed potion of gain level",
+            None,
+            "a potion of gain level",
+            |keys| match keys.last() {
+                Some(b':') => {
+                    " Contents of your bag:\r\n\r\n a blessed potion of gain level\r\n a potion of gain level\r\n (end)"
+                }
+                _ => " b - a bag containing 2 items\r\n (end)",
+            },
+        );
+        assert_eq!(one, [(2, 1, Some(1)), (3, 1, None)]);
+        // The blessed ones stay what they were where the others come to be as many.
+        let many = put_in(
+            "5 blessed potions of gain level",
+            Some("2 potions of gain level"),
+            "3 potions of gain level",
+            |keys| match keys.last() {
+                Some(b':') => {
+                    " Contents of your bag:\r\n\r\n 5 blessed potions of gain level\r\n 5 potions of gain level\r\n (end)"
+                }
+                _ => " b - a bag containing 2 items\r\n (end)",
+            },
+        );
+        assert_eq!(many, [(2, 5, Some(1)), (4, 5, None)]);
     }
 
     #[test]

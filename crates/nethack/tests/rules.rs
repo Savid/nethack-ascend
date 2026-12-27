@@ -13,6 +13,7 @@ use nethack::guard::keys::commands;
 use nethack::image::Character;
 use nethack::kit::{Goal, Wish};
 use nethack::legs::fit::Chore;
+use nethack::legs::planes::Tunnels;
 use nethack::legs::stock::Buy;
 use nethack::map::Dungeon;
 use nethack::map::route::{Way, route};
@@ -127,6 +128,21 @@ fn the_view_s_hero_knows_what_a_thief_had() {
     assert!(s.pack.relics().amulet && s.robbed.is_empty());
     s.take(view(8, r#""less":[2]"#));
     assert!(!s.pack.relics().amulet && s.robbed.len() == 1);
+}
+
+/// What lies in rock hides it, and the game says nothing to a step there. A Barbarian on the Plane of Earth stepped at such a square for ever.
+#[test]
+fn a_tunnel_goes_round_a_step_that_was_refused() {
+    let mut made = dungeon(1, 0);
+    let place = Place::new(Branch::Gehennom, 1);
+    let (from, to) = (Square::new(5, 5), Square::new(6, 5));
+    let first = |d: &Dungeon| Tunnels::new(d.level(place).expect("a level"), to, &[], Some(12)).first(from);
+    assert_eq!(first(&made), Some(Dir::L));
+    Arc::make_mut(&mut made).refused(place, from, Dir::L);
+    assert!(first(&made).is_some_and(|d| d != Dir::L));
+    // Dug through it is open.
+    Arc::make_mut(&mut made).opened(place, from, Dir::L);
+    assert_eq!(first(&made), Some(Dir::L));
 }
 
 /// A Barbarian had an imitation before the Amulet. When a thief took the Amulet she climbed on with the other.
@@ -806,6 +822,24 @@ fn no_question_takes_a_line_of_the_dust_for_its_answer() {
         // Four sits on a throne come after them.
         let keys = lines.replace(r"\e", "!").replace(r"\r", "!").len();
         assert!(lines.ends_with(r"\e") && keys + 4 * "#sit!".len() <= 256, "{keys} keys");
+    }
+}
+
+/// After the ritual a turn is dear, and copies went round and round among fifty dice: of three lines each has its own.
+#[test]
+fn a_thousand_copies_write_apart_in_three_lines() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let hero = r#""whole":1,"hero":{"x":20,"y":5,"dn":0,"dl":3}"#;
+    s.take(view(5, &format!(r#"{hero},"land":[[0,19,{CELLS}]]"#)));
+    s.hero.deeds.insert(Deed::Invoked);
+    let written: std::collections::HashSet<_> = (1..=1000).map(|n| s.scrawl(n).expect("it can write")).collect();
+    assert_eq!(written.len(), 1000);
+    for lines in written {
+        let letters = lines.split(r"\r").map(|l| l.matches(':').count());
+        assert!(lines.matches('E').count() <= 3 && letters.max() <= Some(10), "{lines}");
     }
 }
 
@@ -1682,6 +1716,32 @@ fn a_run_that_ends_for_the_same_lack_twice_goes_back_further() {
     };
     let lack = Some("out of ideas: it stopped: you hold no ring of teleport control");
     let race = race(&ANY);
+    // The line and the fork that took its seat ended once.
+    let fork = Line {
+        origin: Origin::Fork {
+            of: GameId(2),
+            call: 1,
+            plan: String::new(),
+        },
+        ..ended(None, lack)
+    };
+    let once = Archive {
+        now: Duration::from_secs(60),
+        dice: 0,
+        seats: 1,
+        start: None,
+        games: BTreeMap::from([
+            (GameId(1), ended(None, None)),
+            (GameId(2), ended(Some(2), lack)),
+            (GameId(3), fork),
+        ]),
+        points: BTreeMap::from([
+            (PointId(1), point(1, stood(1, 500))),
+            (PointId(2), point(1, stood(2, 600))),
+            (PointId(3), point(2, stood(3, 700))),
+        ]),
+    };
+    assert_eq!(race.restore(&once, GameId(3)).expect("a point").point, PointId(3));
     let mut run = Archive {
         now: Duration::from_secs(60),
         dice: 0,
@@ -2134,4 +2194,36 @@ fn a_leap_counts_for_more_than_the_paper_it_took() {
     assert_eq!(share(&[(jump, 2, Bless::Uncursed)]), paper);
     assert!(share(&[(jump, 1, Bless::Uncursed), (daze, 1, Bless::Uncursed)]) > paper);
     assert_eq!(share(&[(jump, 2, Bless::Cursed)]), share(&[(jump, 5, Bless::Cursed)]));
+}
+
+#[test]
+fn a_ring_goes_on_the_hand_that_no_cursed_weapon_holds() {
+    let (left, right) = (Worn::LEFT_RING, Worn::RIGHT_RING);
+    let (pick, mattock) = (Kind::PICK_AXE, Kind::DWARVISH_MATTOCK);
+    for (weapon, held, ring, cursed, chooses) in [
+        (pick, "right hand", right, true, true),
+        (pick, "right hand", left, false, true),
+        (pick, "right hand", left, true, false),
+        (pick, "left hand", left, true, true),
+        (pick, "left hand", right, true, false),
+        (mattock, "hands", left, false, false),
+    ] {
+        let mut s = State::default();
+        let bless = if cursed { Bless::Cursed } else { Bless::Uncursed };
+        s.pack.items = vec![
+            Item {
+                worn: Worn::WIELDED,
+                name: format!("a cursed {weapon} (weapon in {held})"),
+                ..item(weapon, 1, Bless::Cursed)
+            },
+            Item {
+                worn: ring,
+                ..item(Kind::RIN_FREE_ACTION, 1, bless)
+            },
+            item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
+        ];
+        assert_eq!(s.chooses(), chooses, "{weapon} in {held}, {ring:?} {bless:?}");
+        s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed));
+        assert!(s.chooses());
+    }
 }

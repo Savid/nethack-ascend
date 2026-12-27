@@ -172,18 +172,8 @@ impl<'a> Record<'a> {
             lines: BTreeMap::new(),
             live: BTreeMap::new(),
         };
+        let mut lacked = BTreeSet::new();
         for (id, g) in &run.games {
-            // A game comes after the one that it goes on from.
-            let from = match g.origin {
-                Origin::Restored { point, .. } => run.points.get(&point).filter(|p| p.state.invoked()),
-                _ => None,
-            };
-            let since = from.map(|p| r.rite.get(&p.game).copied().unwrap_or(p.game));
-            if let Some(rite) = since.or(g.state.invoked().then_some(*id)) {
-                r.rite.insert(*id, rite);
-                let lost = g.end.as_ref().is_some_and(bad) && g.state.amulet_at.is_none();
-                *r.fetched.entry(rite).or_default() += usize::from(lost && since.is_some());
-            }
             if g.seated
                 && g.stage != Stage::Ended
                 && let Some(taken) = g.state.amulet_at
@@ -194,8 +184,16 @@ impl<'a> Record<'a> {
             if failed && let Some(taken) = g.state.amulet_at {
                 *r.beaten.entry(taken).or_default() += 1;
             }
-            if let Some(what) = lack(g) {
-                let from = match g.origin {
+            // A fork that took the seat of a line that ended so stands where that stood, and its end is no second one: a Healer with a whole
+            // point behind her began anew from her first turn for it.
+            let mut root = (id, g);
+            while let Origin::Fork { of, .. } = &root.1.origin
+                && let Some(line) = run.games.get(of)
+            {
+                root = (of, line);
+            }
+            if let Some(what) = lack(g).filter(|what| lacked.insert((root.0, *what))) {
+                let from = match root.1.origin {
                     Origin::Restored { point, .. } => Some(point),
                     _ => None,
                 };

@@ -66,7 +66,8 @@ impl State {
             .iter()
             .filter(move |(s, w)| !self.hero.genocided.contains(s) && !(own && *w == "humanoid"))
             .filter(move |(_, w)| match *w {
-                "xorn" => monk,
+                // One without armor goes through the Sanctum and the Plane of Earth in that body.
+                "xorn" => monk && !self.swore(Conduct::Nudist),
                 "cockatrice" => self.swore(Conduct::Weaponless),
                 "worm" => self.swore(Conduct::Nudist),
                 _ => true,

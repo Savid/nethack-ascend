@@ -116,6 +116,13 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let Some(to) = g.state.errand().or(past.then_some(place)) else {
         return Ok(false);
     };
+    // What takes it to the temple is made before the ritual, where it is calm: beside the stairs down after it there was no floor for a pile, or a
+    // crowd stood about it.
+    let s = &g.state;
+    let near = s.pack.relics().book && !s.invoked() && s.dungeon.vibrating() == Some(place) && !s.hexed();
+    if near && jump::plods(s) && (scribe::wing(g).await? || scribe::flights(g).await?) {
+        return Ok(true);
+    }
     if loot::tidy(g).await? || shape::quicken(g).await? || shape::veil(g).await? || past && shape::shift(g).await? {
         return Ok(true);
     }
@@ -281,6 +288,14 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         if s.strides() && worn && s.pack.charges(Kind::WAN_POLYMORPH) > 1 && shape::remake(g, Form::Lich).await? {
             return Ok(true);
         }
+        if sanctum::blink(g).await? {
+            return Ok(true);
+        }
+        let s = &g.state;
+        let makes = s.hero.form == Some(Form::Lich) && !s.legs.sanctum.entered && jump::plods(s);
+        if makes && scribe::wing(g).await? {
+            return Ok(true);
+        }
         let s = &g.state;
         if !s.legs.sanctum.entered && !s.strides() && shape::turn(g, Form::Xorn).await? {
             return Ok(true);
@@ -331,7 +346,10 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         }
         let went = sanctum::take(g).await;
         tracing::info!(?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "toward the temple");
-        g.state.found.balked += 1;
+        // Whoever gets on is not given up: some came through the rock to the temple's hall, and were called back from there.
+        const ON: u8 = 8;
+        let on = g.state.hero.at.x.abs_diff(at.x) >= ON;
+        g.state.found.balked = if on { 0 } else { g.state.found.balked + 1 };
         return match went {
             Err(Halt::Stopped(_)) => Ok(false),
             went => went.map(|()| g.state.hero.turn > turn),
@@ -386,6 +404,9 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
             return Ok(true);
         }
         if whole && g.state.pressed(2) {
+            if jump::plods(&g.state) && scribe::wing(g).await? || sanctum::lead(g).await? {
+                return Ok(true);
+            }
             return down(g).await;
         }
     }
@@ -405,6 +426,11 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
     if above && shown && scribe::arm(g).await? {
         return Ok(true);
     }
+    // A lich teleports into the temple with it, and it goes on with him up from there.
+    let s = &g.state;
+    if above && shown && jump::plods(s) && (scribe::wing(g).await? || scribe::flights(g).await?) {
+        return Ok(true);
+    }
     let s = &g.state;
     if above && on && shown && s.sallies() {
         // Who came up after it is met there.
@@ -421,6 +447,9 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     sanctum::unburden(g).await?;
+    if sanctum::lead(g).await? {
+        return Ok(true);
+    }
     // The graves lie on the only way there, and nobody came through what rises from them. In the rock nothing follows.
     if !g.state.strides() && shape::turn(g, Form::Xorn).await? {
         return Ok(true);
@@ -628,6 +657,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     }
     // The crowd outside of the temple had each copy that left it in ten turns.
     let below = g.state.dungeon.bottom(Branch::Gehennom) == Some(g.state.hero.place);
+    if below && sanctum::blink(g).await? {
+        return Ok(true);
+    }
     if (below || climb::flees(&g.state)) && lift(g, 1).await? || scribe::supply(g).await? {
         return Ok(true);
     }
@@ -1081,7 +1113,8 @@ async fn wings(g: &mut Game, body: Form) -> Result<bool, Halt> {
     let steers = s.chooses() && !s.hero.is(Conditions::STUNNED);
     let due = if steers { s.hero.form.is_none() } else { aloft };
     let able = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
-    let Some(wand) = wand.filter(|_| due && able && s.shifter().is_none() && !s.charges()) else {
+    let wand = wand.filter(|_| due && able && s.shifter().is_none() && !s.charges());
+    let (Some(wand), Some(word)) = (wand, s.hero.body(body)) else {
         return Ok(false);
     };
     let judge = |t: &Tried<bool>| match t.out {
@@ -1109,8 +1142,7 @@ async fn wings(g: &mut Game, body: Form) -> Result<bool, Halt> {
                     if c.state.view.prompt.is_some() {
                         c.keys(".").await?;
                         if steers {
-                            c.answer("Become what kind of monster", format!(r"{}\r", body.name()))
-                                .await?;
+                            c.answer("Become what kind of monster", format!(r"{word}\r")).await?;
                         }
                         break;
                     }

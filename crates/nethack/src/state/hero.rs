@@ -174,6 +174,15 @@ pub enum Form {
     Hulk,
 }
 
+impl Hero {
+    /// The word that asks for a body, unless its kind is wiped out: the game refuses that one (`polyself.c` `polymon`), and the charge is gone
+    /// all the same. Monks took xorns for their Quest, and zapped 19 to 31 charges away in the Sanctum for the body of one.
+    pub fn body(&self, form: Form) -> Option<&'static str> {
+        let gone = Species::named(form.name()).is_some_and(|s| self.genocided.contains(&s));
+        (!gone).then(|| form.name())
+    }
+}
+
 impl Form {
     pub const ALL: [Form; 12] = [
         Form::Lich,
@@ -190,8 +199,8 @@ impl Form {
         Form::Hulk,
     ];
 
-    /// What to ask for.
-    pub fn name(self) -> &'static str {
+    /// What to ask for. Nobody asks but by [`Hero::body`].
+    fn name(self) -> &'static str {
         match self {
             Form::Lich => "arch-lich",
             Form::Vampire => "vampire lord",
