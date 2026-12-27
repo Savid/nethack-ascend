@@ -1302,6 +1302,19 @@ pub(super) async fn lay(c: &mut Game, all: &[char]) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Makes scrolls of teleportation of its old ones for the way to the temple, where no wand of it does that. Says whether it did something.
+pub async fn flights(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let lich = s.hero.form == Some(Form::Lich) && !s.hero.below(50);
+    let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
+    let n = s.pile();
+    let due = s.brews() && n > 0 && s.found.flown < VAIN && !s.pack.holds(Kind::WAN_TELEPORTATION);
+    if g.copy || !due || bodies < if lich { 1 } else { 2 } {
+        return Ok(false);
+    }
+    change(g, Item::sound, n, Kind::SCR_TELEPORTATION).await
+}
+
 /// Makes a wand of teleportation for the way up out of its old wands, by one zap at all of them: with the Amulet it still takes the hero
 /// across a level two times in three (`teleport.c` `tele`), and copies choose where to. Says whether it did something.
 pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
@@ -1312,10 +1325,11 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     let relics = s.pack.relics();
     // One jump to the temple is worth a body, and nearly nobody comes there on foot: in 27 games from the ritual on the eight that
     // teleported there took the Amulet, and none of the others did.
-    let temple = relics.book && !relics.amulet;
+    let temple = (relics.book || s.invoked()) && !relics.amulet;
     /// The charges that are worth a body on the way up.
     const LEAST: i16 = 3;
-    let worth = if temple { 1 } else { LEAST };
+    // An empty one still has a last charge, which copies in there wrest.
+    let worth = if temple { 0 } else { LEAST };
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
     let able = shown && sees && s.hero.form.is_none_or(Form::hands) && s.chooses() && !s.pressed(3);
@@ -1331,6 +1345,9 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
         _ => 2,
     };
     let due = s.pack.charges(Kind::WAN_POLYMORPH) > least && s.pack.charges(Kind::WAN_TELEPORTATION) == 0;
+    // Where no old one has a charge, another empty one is no better than what it holds.
+    let full = s.pack.items.iter().any(|i| i.kind.class() == Class::Wand && i.spe != 0 && i.kind != Kind::WAN_POLYMORPH);
+    let due = due && (full || !temple || !s.pack.holds(Kind::WAN_TELEPORTATION));
     if able && !bare && due && temple && s.found.wings < TRIES {
         return Ok(clear_floor(g).await? == Some(true));
     }
@@ -1422,7 +1439,9 @@ async fn hopped(c: &mut Game, had: &[u32]) -> Result<Option<(char, i16, usize)>,
             }
             charges += 1;
         }
-        if charges > 0 {
+        // An empty one tells nothing but its name, if the hero knows that.
+        let known = |i: &Item| i.letter == Some(l) && i.kind == Kind::WAN_TELEPORTATION;
+        if charges > 0 || c.state.pack.find(known).is_some() {
             return Ok(Some((l, charges, steps)));
         }
     }

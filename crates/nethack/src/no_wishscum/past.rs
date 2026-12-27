@@ -120,7 +120,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     // crowd stood about it.
     let s = &g.state;
     let near = s.pack.relics().book && !s.invoked() && s.dungeon.vibrating() == Some(place) && !s.hexed();
-    if near && jump::plods(s) && scribe::wing(g).await? {
+    if near && jump::plods(s) && (scribe::wing(g).await? || scribe::flights(g).await?) {
         return Ok(true);
     }
     if loot::tidy(g).await? || shape::quicken(g).await? || shape::veil(g).await? || past && shape::shift(g).await? {
@@ -401,6 +401,9 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
             return Ok(true);
         }
         if whole && g.state.pressed(2) {
+            if sanctum::lead(g).await? {
+                return Ok(true);
+            }
             return down(g).await;
         }
     }
@@ -441,6 +444,9 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     sanctum::unburden(g).await?;
+    if sanctum::lead(g).await? {
+        return Ok(true);
+    }
     // The graves lie on the only way there, and nobody came through what rises from them. In the rock nothing follows.
     if !g.state.strides() && shape::turn(g, Form::Xorn).await? {
         return Ok(true);

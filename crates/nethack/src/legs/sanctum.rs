@@ -581,6 +581,106 @@ pub async fn blink(g: &mut Game) -> Result<bool, Halt> {
     }
 }
 
+/// Has the Amulet from the stairs above, by copies that go down first, each to a Sanctum of its own ([`leads`](crate::guard::leads)), and see it
+/// through: teleport to the temple as an arch-lich, or get there on foot, and take it off the high priest. All or nothing, so the hero stands above
+/// till one of them did. Says whether it did.
+pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 3;
+    const COPIES: usize = 64;
+    /// How often a copy teleports, as long as what it does so by lasts.
+    const BLINKS: usize = 6;
+    /// The zaps of an empty wand.
+    const WRINGS: usize = 24;
+    let s = &g.state;
+    let above = s.dungeon.vibrating() == Some(s.hero.place) && s.underfoot() == Terrain::Stairs;
+    // The level that it has been on is made no more.
+    let new = s.dungeon.bottom(Branch::Gehennom).is_some_and(|p| s.dungeon.level(p).is_none());
+    if g.copy || !s.ruleset.finds_gear || !s.invoked() || s.pack.relics().amulet || !above || !new {
+        return Ok(false);
+    }
+    let began_turn = g.state.hero.turn;
+    let mut fates: BTreeMap<String, u32> = BTreeMap::new();
+    let mut judge = |t: &Tried<Option<Step>>| {
+        let s = &t.state;
+        let lifts = matches!(t.out, Ok(Some(_))) || s.pack.relics().amulet || stock::asked(s);
+        let off = target(s).map_or(u8::MAX, |to| to.dist(s.hero.at));
+        let end = match &t.out {
+            _ if t.died() => "died",
+            _ if lifts => "lifts",
+            Ok(_) => "stands",
+            Err(_) => "stopped",
+        };
+        let jumps = s.found.crossed + s.found.strayed;
+        let end = format!("{end} jumps {} in {} {}", jumps.min(3), s.legs.sanctum.entered, if off < 5 { "near" } else if off < 27 { "half" } else { "far" });
+        *fates.entry(end).or_default() += 1;
+        if !lifts && !t.died() || jumps > 0 && t.died() {
+            let why: String = match &t.out {
+                Err(h) => format!("{h:?}").chars().take(90).collect(),
+                _ => String::new(),
+            };
+            tracing::info!(index = t.index, jumps, off, turns = s.hero.turn - began_turn, why, form = ?s.hero.form, hp = s.hero.hp, last = ?s.view.messages.last(), "LED");
+        }
+        if t.died() || !lifts {
+            return Verdict::Never;
+        }
+        Verdict::Worth(i64::from(s.hero.hp) + 40 * i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(5)))
+    };
+    let mut best = None;
+    let (began, mut sets) = (g.clock.now(), 0);
+    // Those that may come to the temple by a jump are worth more tries: each set is a chance of its own, and none costs the hero anything.
+    let jumps = g.state.pack.holds(Kind::WAN_TELEPORTATION) || g.state.pack.holds(Kind::SCR_TELEPORTATION);
+    for n in 0..if jumps { 4 * SETS } else { SETS } {
+        sets += 1;
+        let set = g.copies_from(n * COPIES, COPIES, "down first", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                let holds = c.state.pack.holds(Kind::WAN_TELEPORTATION) || c.state.pack.holds(Kind::SCR_TELEPORTATION);
+                if holds && c.state.hero.form != Some(Form::Lich) {
+                    shape::turn(c, Form::Lich).await?;
+                }
+                enter(c, false).await?;
+                // An empty wand has a last charge one time in 121, and each copy has some turns before the crowd at the stairs is too much.
+                let (mut blinks, mut wrung) = (0, 0);
+                while let Some(to) = target(&c.state).filter(|_| !inside(&c.state)) {
+                    if blinks < BLINKS && leap::blink(c, to).await? {
+                        blinks += 1;
+                        continue;
+                    }
+                    blinks = BLINKS;
+                    let Some(wand) = leap::dregs(&c.state).filter(|_| wrung < WRINGS && i % 8 < 7) else { break };
+                    wrung += 1;
+                    if leap::wrest(c, wand, to).await? {
+                        tracing::info!(index = i, now = ?c.state.hero.at, wrung, hp = c.state.hero.hp, said = ?c.state.view.messages, "WREST");
+                        break;
+                    }
+                }
+                // Once for the high priest's death, and once more for what he leaves.
+                for _ in 0..2 {
+                    let mut t = Trail::of(c, i);
+                    match to_amulet(c, &mut t).await {
+                        Err(Halt::Refused(Refusal::Fishes)) if c.brink.is_some() => return Ok(c.brink.take()),
+                        went => went?,
+                    }
+                }
+                Ok(None)
+            })
+        });
+        if set.better(&mut best, &mut judge).await || best.is_some() {
+            break;
+        }
+    }
+    let went = best.is_some();
+    if let Some((_, best)) = best {
+        let mut log = best.log;
+        log.extend(best.out.ok().flatten());
+        g.replay(log).await?;
+    }
+    let took = g.clock.now().saturating_sub(began);
+    tracing::info!(went, sets, ?took, ?fates, led = g.state.found.led, hp = g.state.hero.hp, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), foes = %g.state.about(), text = %g.state.progress().summary, "down first");
+    Ok(went)
+}
+
 /// Whether it is in his temple, or by the wall of it.
 pub fn inside(s: &State) -> bool {
     const FAR: u8 = 4;

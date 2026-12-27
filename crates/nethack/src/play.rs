@@ -292,14 +292,14 @@ impl Game {
                 self.state.does(&step.request);
             }
             self.state.read(answer);
-            let blinked = blinking.is_some_and(|at| self.state.hero.at != at);
+            let elsewhere = self.state.view.messages.iter().any(|m| m.contains("materialize in "));
+            // `teleport.c` `teleds`. A blow may push the hero a square.
+            let blinked = blinking.is_some_and(|at| self.state.hero.at != at) && elsewhere;
             let count = match self.state.at_special("astral") {
                 true => &mut self.state.found.blinks,
                 false => &mut self.state.found.crossed,
             };
             *count += u32::from(blinked);
-            // `teleport.c` `teleds`.
-            let elsewhere = self.state.view.messages.iter().any(|m| m.contains("materialize in "));
             let strayed = !blinked && elsewhere && stood == Some(self.state.hero.place);
             self.state.found.strayed += u32::from(strayed);
             let to = self.state.hero.place;
