@@ -1551,6 +1551,179 @@ fn a_hero_that_ran_dry_for_the_book_fetches_it_again() {
     }
 }
 
+/// A Rogue on the stairs of Orcus' Town had shades beside her. They came along wherever she went, and she died of them one level further down in
+/// 223 lines, each of which had kept that moment anew. After the ritual such a moment is not given up, as nothing before it is worth more, nor is
+/// the Amulet.
+#[test]
+fn a_moment_wears_out_however_often_it_is_kept() {
+    let stood = |level, turn, charges, goals: &[Goal]| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: dungeon(level, 0),
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 14, turn);
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        s.reached
+            .extend([Goal::Xl, Goal::Bell, Goal::Wand, Goal::Castle, Goal::Valley]);
+        s.reached.extend(goals);
+        if s.reached.contains(&Goal::Invocation) {
+            s.hero.deeds.insert(Deed::Invoked);
+        }
+        if s.reached.contains(&Goal::Amulet) {
+            s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        }
+        // Whoever holds it goes on no trip.
+        s.pack
+            .items
+            .push(item(Kind::CANDELABRUM_OF_INVOCATION, 1, Bless::Uncursed));
+        s.pack.items.push(Item {
+            spe: charges,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        });
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let rite = [
+        Goal::Candelabrum,
+        Goal::Book,
+        Goal::Square,
+        Goal::Invocation,
+        Goal::Amulet,
+    ];
+    for (before, goals, secs, stays) in [(2, 2, 5, false), (3, 4, 5, true), (4, 5, 5, true)] {
+        let (early, late, fell) = (
+            stood(1, 20000, 1, &rite[..before]),
+            stood(12, 21000, 6, &rite[..goals]),
+            stood(13, 21005, 6, &rite[..goals]),
+        );
+        let point = |of, s: &State| Point {
+            game: GameId(of),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new(s.clone()),
+        };
+        let mut run = Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games: BTreeMap::new(),
+            points: BTreeMap::from([(PointId(1), point(1, &early)), (PointId(2), point(1, &late))]),
+        };
+        let (mut from, mut back) = (PointId(2), 0);
+        for n in 1..=40 {
+            let mut line = game(fell.clone(), 1, 1);
+            line.origin = Origin::Restored {
+                point: from,
+                after: None,
+            };
+            line.born = run.now;
+            run.now += Duration::from_secs(secs);
+            line.ended = Some(run.now);
+            line.end = Some(End::Died("killed by a shade".to_owned()));
+            line.stage = Stage::Ended;
+            run.games.insert(GameId(n), line);
+            let to = run.points[&from].state.clone();
+            run.points.insert(PointId(n + 2), point(n, &to));
+            from = race(&NO_WISHSCUM).restore(&run, GameId(n)).expect("a save").point;
+            back += usize::from(run.points[&from].state.hero.turn == 20000);
+        }
+        assert_eq!(
+            back == 0,
+            stays,
+            "{back} of 40 lines of {secs} s went back from {goals} goals"
+        );
+    }
+}
+
+/// An Archeologist with the Amulet began 162 lines on Dlvl 44, each of which left new saves there, and 11 from the save on Dlvl 49 that he won from.
+/// And of the time on the climb three quarters went to lines from two or more levels below the best, which seldom came back up to it.
+#[test]
+fn a_climber_tries_the_top_most_and_now_and_then_the_way_below() {
+    let stood = |level, turn| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: dungeon(level, 0),
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 14, turn);
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        s.hero.deeds.insert(Deed::Invoked);
+        s.amulet_at = Some(20000);
+        s.reached.insert(Goal::Amulet);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let point = |of, s: &State| Point {
+        game: GameId(of),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    let (low, top) = (stood(21, 20100), stood(16, 21000));
+    // Whose lines get further up from it and keep a save there is not worn by them. Those that die up there with none are lost as any other.
+    for (up, few, many) in [(None, 15, 50), (Some(false), 15, 60), (Some(true), 0, 1)] {
+        let mut run = Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::new(),
+            points: BTreeMap::from([(PointId(1), point(1, &low)), (PointId(2), point(1, &top))]),
+        };
+        let (mut from, mut tries) = (PointId(2), Vec::new());
+        let higher = stood(15, 21007);
+        for n in 1..=150 {
+            let mut end = (*run.points[&from].state).clone();
+            tries.push(end.hero.place.level);
+            end.hero.turn += 7;
+            if up.is_some() && end.hero.place.level == 16 {
+                end = higher.clone();
+            }
+            let mut line = game(end.clone(), 1, 1);
+            line.origin = Origin::Restored {
+                point: from,
+                after: None,
+            };
+            line.born = run.now;
+            run.now += Duration::from_secs(30);
+            line.ended = Some(run.now);
+            line.end = Some(End::Died("killed by a vampire lord".to_owned()));
+            line.stage = Stage::Ended;
+            run.games.insert(GameId(n), line);
+            // One that is past saving is kept and never gone back to.
+            if up != Some(false) || end.hero.place.level != 15 {
+                let stage = if end.hero.place.level == 15 {
+                    Kept::Gone
+                } else {
+                    Kept::Ready
+                };
+                run.points.insert(
+                    PointId(n + 2),
+                    Point {
+                        stage,
+                        ..point(n, &end)
+                    },
+                );
+            }
+            from = race(&NO_WISHSCUM).restore(&run, GameId(n)).expect("a save").point;
+        }
+        let below = |of: &[u8]| of.iter().filter(|l| **l == 21).count();
+        assert_eq!(below(&tries[..3]), 0, "{tries:?}");
+        assert!(
+            (few..many).contains(&below(&tries)),
+            "{} of 150, up {up:?}: {tries:?}",
+            below(&tries)
+        );
+    }
+}
+
 /// A Tourist began over 40 times from the vibrating square, and stopped for want of the same ring each time.
 #[test]
 fn a_run_that_ends_for_the_same_lack_twice_goes_back_further() {

@@ -44,6 +44,11 @@ const STUCK: usize = 12;
 const BODY: f64 = 33.0;
 const WHOLE: f64 = 35.0;
 const LOST: f64 = 9.0;
+/// What each doubling of the lines lost from its level, and from its moment, takes from a save on the way up, where a Dlvl counts 10. Of 12,125
+/// lines in 34 games those from the best level or the one below it came to 2.0 new heights an hour, though the hero had been stuck for five
+/// minutes, and those from further down to 0.5. Each doubling took from a line's chances what two Dlvls did.
+const WORE: f64 = 20.0;
+const AGAIN: f64 = 5.0;
 /// What [`State::rank`] counts a want met in full.
 const WANT: i64 = 100;
 /// Dlvls of the climb worth a move, each being some 15 s of it.
@@ -76,8 +81,9 @@ pub struct Record<'a> {
     failed: BTreeMap<PointId, usize>,
     /// The bad ends of games that held the Amulet taken on a turn.
     beaten: BTreeMap<i64, usize>,
-    /// How many games from a moment ended as soon as they began, and how many badly. Each line that begins again keeps its moment anew.
-    sudden: BTreeMap<(Place, i64), (usize, usize)>,
+    /// How many games from a moment ended as soon as they began, how many badly, and how many so or soon that, with the Amulet, kept no save
+    /// further up. Each line that begins again keeps its moment anew.
+    sudden: BTreeMap<(Place, i64), (usize, usize, usize)>,
     /// How many games in a row began on a level with so many goals, and ended badly no further on.
     stuck: BTreeMap<(&'a str, usize), usize>,
     /// By what games ended for want of, the number of goals reached that each began with, and the points they began from.
@@ -163,7 +169,13 @@ impl<'a> Record<'a> {
             lines: BTreeMap::new(),
             live: BTreeMap::new(),
         };
-        for g in run.games.values() {
+        // The depth of the highest level that each game kept a moment on.
+        let mut tops = BTreeMap::<GameId, i16>::new();
+        for p in run.points.values() {
+            let top = tops.entry(p.game).or_insert(i16::MAX);
+            *top = p.state.depth().min(*top);
+        }
+        for (id, g) in &run.games {
             if g.seated
                 && g.stage != Stage::Ended
                 && let Some(taken) = g.state.amulet_at
@@ -192,9 +204,14 @@ impl<'a> Record<'a> {
                 *r.failed.entry(point).or_default() += usize::from(failed);
                 let sudden = g.ended.is_some_and(|t| t.saturating_sub(g.born) < SUDDEN);
                 if let Some(p) = run.points.get(&point) {
-                    let (soon, all) = r.sudden.entry(moment(&p.state)).or_default();
+                    let (soon, all, spent) = r.sudden.entry(moment(&p.state)).or_default();
                     *soon += usize::from(failed && sudden);
                     *all += usize::from(failed);
+                    // One that kept a save further up is no loss of its level: an Archeologist left 19 moments of her highest level untried, 13 of
+                    // them with charges, for one four levels below. In 49 games one that got up and kept none told against its level as much as one
+                    // that did not.
+                    let rose = tops.get(id).is_some_and(|top| *top < p.state.depth());
+                    *spent += usize::from((failed || brief) && !(rose && p.state.pack.relics().amulet));
                 }
                 let from = run.points.get(&point).map(|p| &p.state);
                 let on = from.is_some_and(|p| g.state.reached.len() > p.reached.len());
@@ -296,7 +313,7 @@ impl<'a> Record<'a> {
 
     /// Whether nearly all games from its moment end as soon as they begin.
     fn hopeless(&self, s: &State) -> bool {
-        let (soon, all) = self.sudden.get(&moment(s)).copied().unwrap_or_default();
+        let (soon, all, _) = self.sudden.get(&moment(s)).copied().unwrap_or_default();
         soon >= HOPELESS && 4 * soon > 3 * all
     }
 
@@ -319,23 +336,20 @@ impl<'a> Record<'a> {
         let spent = self.spent.get(&id).copied().unwrap_or(0);
         let rank = p.rank();
         if p.ruleset.finds_gear {
+            let fetches = p.invoked() && !p.pack.relics().amulet;
+            // Counted by point, a moment that each line keeps anew never wears out: in 83 long games 1,107 such lines took four hours and came to
+            // three goals. Who has done the ritual stays there all the same, as a line from before it seldom comes to the Amulet.
+            let of = self.sudden.get(&moment(p)).filter(|_| !fetches);
+            let spent = of.map_or(spent, |(_, _, n)| *n);
             // The way up is walked in bodies, a charge of the wand each, which take it some two levels.
-            let bodies = if p.pack.relics().amulet {
-                5 * i64::from(p.pack.charges(Kind::WAN_POLYMORPH).min(20))
-            } else {
-                0
-            };
+            let bodies = 5 * i64::from(p.pack.charges(Kind::WAN_POLYMORPH).min(20));
             // What a hero grew into is not given up for the deaths on the level it stands on: they count for less the farther on it is.
             // Nor is what it won for its hunger or its wounds there: a Monk that had Vlad's Candelabrum, and was weak, went on from
             // before the tower when a dragon killed it.
             // A visit to the Sanctum takes half a minute, one in fifteen has the Amulet, and before the ritual lies nothing that would help but
             // the wand for one that lost it.
             let able = p.pack.holds(Kind::WAN_POLYMORPH) && p.chooses();
-            let most = if p.invoked() && !p.pack.relics().amulet && able {
-                5 * SPENT
-            } else {
-                SPENT
-            };
+            let most = if fetches && able { 5 * SPENT } else { SPENT };
             // Without what the ritual takes it is no further on than one that has yet to beat Vlad.
             let come = if self.unready(id, point) {
                 p.reached.iter().filter(|g| **g < Goal::Candelabrum).count() as i64 - 1
@@ -351,7 +365,11 @@ impl<'a> Record<'a> {
                 false if bound && p.runs_dry(3) => 1,
                 _ => 0,
             };
-            let goals = 2 * (come - (spent / most) as i64) - dry;
+            let climbs = p.pack.relics().amulet;
+            // Every save with the Amulet has as many. A goal less for each few lines of a moment sent an Archeologist back 162 times to one level,
+            // where each line left new moments, and 11 times to the save below it that he won from.
+            let worn = if climbs { 0 } else { (spent / most) as i64 };
+            let goals = 2 * (come - worn) - dry;
             // One that got nowhere on a level of its Quest begins from the one before, whole, and comes back to it sooner.
             let there = if p.in_branch(Branch::Quest) { 25 } else { 3 } * lost;
             let stock = if p.reached.contains(&Goal::Valley) && !p.invoked() && !p.pack.relics().amulet {
@@ -360,8 +378,13 @@ impl<'a> Record<'a> {
                     + WHOLE * f64::from(p.hero.hp) / f64::from(p.hero.hp_max.max(1));
                 // A level further on is worth next to nothing beside that.
                 (has - LOST * (1.0 + spent as f64).log2()) as i64 + rank[1] / 50
+            } else if climbs {
+                let since = |at: &(Place, i64)| at.0 == p.hero.place && Some(at.1) >= p.amulet_at;
+                let level: usize = self.sudden.iter().filter(|(at, _)| since(at)).map(|(_, n)| n.2).sum();
+                let worn = WORE * (1.0 + level as f64).log2() + AGAIN * (1.0 + spent as f64).log2();
+                rank[1] + bodies - worn as i64
             } else {
-                rank[1] + bodies - (4 * spent * spent + there) as i64
+                rank[1] - (4 * spent * spent + there) as i64
             };
             return Worth {
                 vain: Reverse(self.hopeless(p)),
@@ -511,7 +534,9 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
         return Some(record.begin(id, p, None));
     }
     let trip = line.found.trip;
-    let leads = |p: &Point<State>| !record.hopeless(&p.state) && !record.stuck(&p.state);
+    // Lines lost from a level of the climb count in what its saves are worth.
+    let holds = |p: &Point<State>| p.state.pack.relics().amulet;
+    let leads = |p: &Point<State>| !record.hopeless(&p.state) && (holds(p) || !record.stuck(&p.state));
     let (id, p) = record
         .best(line, |id, p| trip::own(trip, id, p) && leads(p))
         .or_else(|| record.best(line, |_, p| leads(p)))
