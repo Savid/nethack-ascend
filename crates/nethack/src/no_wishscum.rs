@@ -230,12 +230,20 @@ pub struct Notes {
     /// The level on which no copy of it teleported as a tengu, and till when it tries no more.
     #[serde(default)]
     pub grounded: Option<(Place, i64)>,
+    /// Whether a copy teleported by what the hero has for it, and whether none did when they last tried.
+    #[serde(skip)]
+    pub slips: bool,
+    #[serde(default)]
+    pub rooted: bool,
     /// How often it teleported by itself as a tengu where copies waited for that: each save tells whether a win came by it.
     #[serde(default)]
     pub flits: u32,
     /// How often it teleported on the Astral Plane as an arch-lich, which the level bars to others: a win tells of it.
     #[serde(default)]
     pub blinks: u32,
+    /// How often it did so in the Sanctum, by its own will.
+    #[serde(default)]
+    pub crossed: u32,
     /// How often it teleported by chance as an arch-lich where the level bars that to others: a win tells of it too.
     #[serde(default)]
     pub strayed: u32,

@@ -369,6 +369,7 @@ fn end(halt: &Halt, s: &State) -> Option<End> {
         Halt::Over(Death::Ascended) => {
             let told = [
                 (s.found.blinks, "that teleported on the Astral Plane"),
+                (s.found.crossed, "that teleported on the Amulet's level"),
                 (s.found.strayed, "that teleported by chance where the level bars it"),
             ];
             let told = told.iter().filter(|(n, _)| *n > 0);

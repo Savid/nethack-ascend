@@ -1320,6 +1320,9 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     let whole = matches!(s.hero.form, Some(Form::Lich | Form::Vampire)) && !s.hero.below(50);
     let least = if whole { 0 } else { 2 };
     let due = s.pack.charges(Kind::WAN_POLYMORPH) > least && s.pack.charges(Kind::WAN_TELEPORTATION) == 0;
+    if able && !bare && due && s.invoked() && !s.pack.relics().amulet && s.found.wings < TRIES {
+        return Ok(clear_floor(g).await? == Some(true));
+    }
     if !able || !bare || !due || s.found.wings >= TRIES {
         return Ok(false);
     }

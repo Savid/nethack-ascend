@@ -284,7 +284,11 @@ impl Game {
             }
             self.state.read(answer);
             let blinked = blinking.is_some_and(|at| self.state.hero.at != at);
-            self.state.found.blinks += u32::from(blinked);
+            let count = match self.state.at_special("astral") {
+                true => &mut self.state.found.blinks,
+                false => &mut self.state.found.crossed,
+            };
+            *count += u32::from(blinked);
             // `teleport.c` `teleds`.
             let elsewhere = self.state.view.messages.iter().any(|m| m.contains("materialize in "));
             let strayed = !blinked && elsewhere && stood == Some(self.state.hero.place);

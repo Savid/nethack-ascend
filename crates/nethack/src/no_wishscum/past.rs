@@ -281,6 +281,14 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         if s.strides() && worn && s.pack.charges(Kind::WAN_POLYMORPH) > 1 && shape::remake(g, Form::Lich).await? {
             return Ok(true);
         }
+        if sanctum::blink(g).await? {
+            return Ok(true);
+        }
+        let s = &g.state;
+        let makes = s.hero.form == Some(Form::Lich) && !s.legs.sanctum.entered && jump::plods(s);
+        if makes && s.pack.charges(Kind::WAN_POLYMORPH) > 2 && scribe::wing(g).await? {
+            return Ok(true);
+        }
         let s = &g.state;
         if !s.legs.sanctum.entered && !s.strides() && shape::turn(g, Form::Xorn).await? {
             return Ok(true);
@@ -403,6 +411,11 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     if above && shown && scribe::arm(g).await? {
+        return Ok(true);
+    }
+    // A lich teleports into the temple with it, and it goes on with him up from there.
+    let s = &g.state;
+    if above && shown && jump::plods(s) && s.pack.charges(Kind::WAN_POLYMORPH) > 2 && scribe::wing(g).await? {
         return Ok(true);
     }
     let s = &g.state;
@@ -628,6 +641,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     }
     // The crowd outside of the temple had each copy that left it in ten turns.
     let below = g.state.dungeon.bottom(Branch::Gehennom) == Some(g.state.hero.place);
+    if below && sanctum::blink(g).await? {
+        return Ok(true);
+    }
     if (below || climb::flees(&g.state)) && lift(g, 1).await? || scribe::supply(g).await? {
         return Ok(true);
     }
