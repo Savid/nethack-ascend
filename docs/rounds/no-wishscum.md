@@ -3,18 +3,21 @@
 
 [All rulesets](../rounds.md)
 
-Copies are allowed, but not for fishing for wishes: the hero has to live off what the dungeon holds. From version 34 on, copies may help with what pays out once in a game, like the last wish of the Castle's wand, and never with what can be tried again and again for more. On the way up with the Amulet, a hero may turn into a tengu, which teleports by itself now and then. Copies may wait for that too, on levels the hero already knows, as it only moves the hero. On the last level, the Astral Plane, a hero in an arch-lich's body may teleport to the altars. The level bars that to everybody but monsters that covet a relic, as an arch-lich does. NetHack 5.0 allows it unchanged, but may not have meant to. A win that used it says so in its record. The first two wins did not, on that level. But on the floor where the Amulet lies, which bars teleports in the same way, the second winner jumped so by chance, and the first very likely did too: heroes who teleport by themselves now and then do that there as an arch-lich as well, and copies kept a jump that landed well. The way to win leads down past Medusa to the Castle, on through hell below it, and all the way back up.
+There is one rule: no fishing for wishes. A hero has only the wishes that the game hands over: the Castle's wand with its one recharge, Vlad's throne, a magic lamp that it finds, and the Amulet. Copies help with the last wish in the Castle's wand, and with no other. For everything else copies and their luck may be used, most of all the best of up to 512 zaps of polymorph at a pile of old scrolls, which makes scrolls of charging. Both wins so far used that. [The rules](../more.md#no-wishscum) say it in full. They were stricter until 27 December 2026. On the way up with the Amulet, a hero may turn into a tengu, which teleports by itself now and then. Copies may wait for that too, on levels the hero already knows, as it only moves the hero. On the last level, the Astral Plane, a hero in an arch-lich's body may teleport to the altars. The level bars that to everybody but monsters that covet a relic, as an arch-lich does the Book. NetHack 5.0 allows it unchanged, but may not have meant to. A win that used it says so in its record. The way to win leads down past Medusa to the Castle, on through hell below it, and all the way back up.
 
 **A gnome Healer of version 38 is the first to win a whole game,** on 26 December 2026: 24,695 turns in 3 hours and 7 minutes, by one version from the first turn
 to the last. He took the Amulet of Yendor after 24 minutes, and most of the rest went into the way back up. He had four wishes: three from the Castle's
 wand, and the one that the Amulet grants whoever first picks it up. Two djinn also came out of bottles, by turns 15,196 and 15,994, and granted nothing.
 Most likely monsters drank those potions, but the record doesn't show who did. No copy may drink one that could hold a djinni. In the 68 levels
-he knew, we found none that a copy had come to first. A dwarf Valkyrie ascended before him, but several versions had played her on from save to save.
+he knew, we found none that a copy had come to first. He very likely came to the temple with the Amulet by a teleport that he had not chosen: he teleports by himself now and then,
+and did so as an arch-lich, on a floor that bars it to everybody but monsters that covet the Amulet. Copies kept the jump because it landed well. Six replays of that stretch all had one.
+A dwarf Valkyrie ascended before him, but several versions had played her on from save to save.
 
 **A dwarf Archeologist of version 49 is the second to win a whole game,** also on 26 December 2026: 20,914 turns in
 3 hours and 15 minutes, 8 minutes more than the Healer. She had the Amulet of Yendor after 41 minutes. Then nearly an hour and a half went by between two floors near the bottom of hell, where she had
 one hit point left in her own body, until a try got through. She had four wishes too: three from the Castle's wand, and the Amulet's.
-No throne and no djinni granted her one. On the way up through hell she teleported three times as a tengu, which copies had waited for.
+No throne and no djinni granted her one. She too came to the temple by such a chance teleport as an arch-lich: 44 columns in ten turns, which no walk explains. Copies kept it as it landed well.
+On the way up through hell she teleported three times as a tengu, which copies had waited for.
 
 **Three heroes of version 28 and two of version 29 have done the ritual in whole games,** the first in under four minutes. After it come
 the Amulet of Yendor, one floor further down, and the long way back up. Two of version 28 were cut off for lack of memory. We ended the
