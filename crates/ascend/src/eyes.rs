@@ -892,7 +892,7 @@ impl Eyes {
                 from.name_trap(&mut News::default(), came.at, ground::HOLE);
             }
             if let Some(up) = came.stairs.filter(|_| !came.sent) {
-                from.leads(came.at, up, place);
+                from.leads(came.at, up, place, came.from.branch != place.branch);
             }
         }
     }

@@ -321,7 +321,7 @@ impl Dungeon {
     /// Takes in that the hero went by stairs or a portal: where they lead is known at both ends.
     pub fn passes(&mut self, from: Spot, to: Spot) {
         for (here, there) in [(from, to), (to, from)] {
-            self.look(here.place, |level| level.leads(here.at, there.place));
+            self.look(here.place, |level| level.may_lead(here.at, there.place));
         }
     }
 
@@ -525,6 +525,13 @@ impl Dungeon {
         });
     }
 
+    /// Takes in that the pipes broke of a sink, which is a fountain from then on (`fountain.c` `breaksink`).
+    pub fn broken_sink(&mut self, place: Place, at: Square) {
+        if let Some(level) = self.levels.get_mut(&place).filter(|l| l.terrain(at) == Terrain::Sink) {
+            Arc::make_mut(level).broken_sink(at);
+        }
+    }
+
     /// Takes in whose an altar is, as a look from beside it says: -1 for chaotic, 0 for neutral, 1 for lawful.
     pub fn altar(&mut self, place: Place, at: Square, whose: i8) {
         if let Some(level) = self.levels.get_mut(&place) {
@@ -571,6 +578,13 @@ impl Dungeon {
     pub fn refused(&mut self, place: Place, from: Square, dir: Dir) {
         if let Some(level) = self.levels.get_mut(&place) {
             Arc::make_mut(level).refused.push((from, dir));
+        }
+    }
+
+    /// Takes in that the hero dug there, where the game had refused the step.
+    pub fn opened(&mut self, place: Place, from: Square, dir: Dir) {
+        if let Some(level) = self.levels.get_mut(&place).filter(|l| l.refuses(from, dir)) {
+            Arc::make_mut(level).refused.retain(|r| *r != (from, dir));
         }
     }
 
@@ -684,7 +698,7 @@ pub struct Level {
     sent: Vec<(Square, Square)>,
     /// Steps that the game refused, whatever the map says of them.
     #[serde(default)]
-    refused: Vec<(Square, Dir)>,
+    pub refused: Vec<(Square, Dir)>,
     /// Those whose floor the hero found too hard to dig through.
     #[serde(default)]
     hard: BTreeSet<u16>,
@@ -1037,7 +1051,7 @@ impl Level {
         let new = told.stairs.iter().filter(|w| self.stairs.iter().all(|k| k.at != w.at));
         let new: Vec<_> = new.copied().collect();
         self.stairs.extend(new);
-        told.ways.iter().for_each(|(at, to)| self.leads(*at, *to));
+        told.ways.iter().for_each(|(at, to)| self.may_lead(*at, *to));
         let new = told.shops.iter().filter(|r| !self.shops.contains(r));
         let new: Vec<_> = new.copied().collect();
         self.shops.extend(new);
@@ -1058,12 +1072,26 @@ impl Level {
         self.shows([]);
     }
 
-    /// Takes in where the stairs or the portal of a square lead.
+    /// Takes in where the stairs or the portal of a square lead. One way alone goes from here into another branch: that is the last one told of.
     fn leads(&mut self, at: Square, to: Place) {
         let portal = self.trap(at).is_some_and(|t| t.kind == TrapKind::MagicPortal);
-        if (portal || self.stairs.iter().any(|s| s.at == at)) && self.ways.iter().all(|w| w.0 != at) {
+        if portal || self.stairs.iter().any(|s| s.at == at) {
+            let ways = std::mem::take(&mut self.ways);
+            self.ways = ways.into_iter().filter(|w| !self.is_way(*w, at, to)).collect();
             self.ways.push((at, to));
         }
+    }
+
+    /// The same where nothing is known of it: a copy tells what it knew when it was made, and a leap may end beside stairs.
+    fn may_lead(&mut self, at: Square, to: Place) {
+        if !self.ways.iter().any(|w| self.is_way(*w, at, to)) {
+            self.leads(at, to);
+        }
+    }
+
+    /// Whether a way is from the same square, or the one into the same other branch.
+    fn is_way(&self, way: (Square, Place), at: Square, to: Place) -> bool {
+        way.0 == at || way.1 == to && to.branch != self.place.branch
     }
 
     /// Says where the stairs lead, up and down, and the portal, as far as that is known: they were taken, no others may be there,

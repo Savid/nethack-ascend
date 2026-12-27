@@ -105,7 +105,7 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
         }
         // In a wall of water it sees the squares beside it alone, and the floor there looks like rock. A giant struck a Caveman into one on
         // Dlvl 38, and she knew of no way out of it for as long as she played.
-        if swam < 3 && g.state.underfoot() == Terrain::WaterWall {
+        if swam < 3 && g.state.underfoot() == Terrain::WaterWall && !g.state.way(&[]).wet {
             swam += 1;
             ashore(g).await?;
             continue;

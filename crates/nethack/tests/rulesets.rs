@@ -11,7 +11,7 @@ use nethack::conduct::{Conduct, Conducts};
 use nethack::data::role::Role;
 use nethack::data::{Class, Kind, Species};
 use nethack::geom::{COLS, Square};
-use nethack::guard::{Refusal, fishes};
+use nethack::guard::{Refusal, fishes, refuse};
 use nethack::image::Character;
 use nethack::kit::Goal;
 use nethack::machine::{Clock, Lost, Machine, Reply, Step};
@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 const FLOOR: u8 = 19;
 const DOWN: u8 = 26;
 const THRONE: u8 = 35;
+const SINK: u8 = 36;
 const FOUNTAIN: u8 = 37;
 const POTION: char = 's';
 
@@ -409,6 +410,37 @@ fn the_hero_herself_begs_of_no_other_throne() {
             );
         }
     }
+}
+
+/// A sink whose pipes broke is a fountain, which a no-wishscum hero asks for nothing and no copy drinks from, also where the map does not say so
+/// yet: a hero drank on from forty of them.
+#[test]
+fn a_broken_sink_is_a_fountain() {
+    let machine = Arc::new(Fake {
+        world: Mutex::new(World {
+            seen: 30,
+            ..World::new(SINK, NOTE)
+        }),
+        copies: None,
+        copy: false,
+    });
+    let state = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let mut g = Game::new(machine, Arc::new(Time::default()), state);
+    block_on(g.play(Request::Look)).expect("a look");
+    let (place, at) = (g.state.hero.place, g.state.hero.at);
+    let yes = Request::keys("y");
+    g.state.view.prompt = Some("Drink from the fountain?".to_owned());
+    assert!(fishes(&g.state, &yes.json(), place));
+    assert_eq!(block_on(g.play(yes)), Err(Halt::Refused(Refusal::Begs)));
+    g.state.view.prompt = None;
+    let sip = Request::keys("qy");
+    assert_ne!(refuse(&g.state, &sip), Some(Refusal::Begs));
+    Arc::make_mut(&mut g.state.dungeon).broken_sink(place, at);
+    assert!(fishes(&g.state, &sip.json(), place));
+    assert_eq!(block_on(g.play(sip)), Err(Halt::Refused(Refusal::Begs)));
 }
 
 /// No copy zaps the wand that grants while it has a charge, or writes with it. Its last wish pays out once, so copies may zap for that one, and

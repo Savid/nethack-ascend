@@ -13,6 +13,7 @@ use nethack::guard::keys::commands;
 use nethack::image::Character;
 use nethack::kit::{Goal, Wish};
 use nethack::legs::fit::Chore;
+use nethack::legs::planes::Tunnels;
 use nethack::legs::stock::Buy;
 use nethack::map::Dungeon;
 use nethack::map::route::{Way, route};
@@ -127,6 +128,21 @@ fn the_view_s_hero_knows_what_a_thief_had() {
     assert!(s.pack.relics().amulet && s.robbed.is_empty());
     s.take(view(8, r#""less":[2]"#));
     assert!(!s.pack.relics().amulet && s.robbed.len() == 1);
+}
+
+/// What lies in rock hides it, and the game says nothing to a step there. A Barbarian on the Plane of Earth stepped at such a square for ever.
+#[test]
+fn a_tunnel_goes_round_a_step_that_was_refused() {
+    let mut made = dungeon(1, 0);
+    let place = Place::new(Branch::Gehennom, 1);
+    let (from, to) = (Square::new(5, 5), Square::new(6, 5));
+    let first = |d: &Dungeon| Tunnels::new(d.level(place).expect("a level"), to, &[], Some(12)).first(from);
+    assert_eq!(first(&made), Some(Dir::L));
+    Arc::make_mut(&mut made).refused(place, from, Dir::L);
+    assert!(first(&made).is_some_and(|d| d != Dir::L));
+    // Dug through it is open.
+    Arc::make_mut(&mut made).opened(place, from, Dir::L);
+    assert_eq!(first(&made), Some(Dir::L));
 }
 
 /// A Barbarian had an imitation before the Amulet. When a thief took the Amulet she climbed on with the other.
@@ -880,6 +896,51 @@ fn both_stairs_up_under_vlads_tower_are_tried_till_one_leads_there() {
     assert_eq!(ways(&[one, other]), [one, other]);
     // Back down by one of them, where no copy may look, a hero would take that one again and again.
     assert_eq!(from(one, &[one, other]), [other, one]);
+}
+
+/// A level has one way into Vlad's Tower, the last that the screen told of. A Barbarian with the Amulet had both stairs up down for it, and
+/// stood below them for 220 minutes.
+#[test]
+fn the_other_stairs_under_vlads_tower_are_the_way_up() {
+    const TOWER: &str = r#","to":[6,3]"#;
+    let (own, vlads, mimic) = (Square::new(67, 13), Square::new(27, 3), Square::new(40, 5));
+    let sees = |s: &mut State, turn, place: (u8, u8, u8), at: Square, stairs: &[(Square, u8, &str)]| {
+        let ways: Vec<_> = stairs
+            .iter()
+            .map(|(at, up, to)| format!(r#"{{"i":{},"up":{up}{to}}}"#, at.cell()))
+            .collect();
+        let floor = stairs.iter().map(|(at, ..)| *at).chain([mimic]);
+        let land: Vec<_> = floor.map(|at| format!("[{},19]", at.cell())).collect();
+        let hero = format!(
+            r#"{{"x":{},"y":{},"dn":{},"dl":{},"dep":{}}}"#,
+            at.x, at.y, place.0, place.1, place.2
+        );
+        let (land, ways) = (land.join(","), ways.join(","));
+        s.take(view(
+            turn,
+            &format!(r#""whole":1,"hero":{hero},"land":[{land}],"ways":[{ways}]"#),
+        ));
+    };
+    let known = |s: &State| {
+        let level = s.level().expect("a level");
+        (level.ups(), level.way_into(Branch::Vlad))
+    };
+    let below = (1, 13, 39);
+    let mut s = State::default();
+    sees(&mut s, 5, below, vlads, &[(own, 1, TOWER), (vlads, 1, TOWER)]);
+    assert_eq!(known(&s), (vec![own], Some(vlads)));
+    assert_eq!(nethack::legs::vlad::ways_up(&s), [vlads]);
+    // By a leap out of the tower she comes down beside the others.
+    let down = Square::new(19, 10);
+    sees(&mut s, 6, (6, 3, 38), down, &[(down, 0, r#","to":[1,13]"#)]);
+    let told = [(own, 1, ""), (vlads, 1, TOWER)];
+    sees(&mut s, 7, below, Square::new(66, 13), &told);
+    assert_eq!(known(&s), (vec![own], Some(vlads)));
+    // A mimic shows for a third, till somebody touches it.
+    sees(&mut s, 8, below, vlads, &[told[0], told[1], (mimic, 1, "")]);
+    assert!(known(&s).0.contains(&own) && known(&s).1 == Some(vlads));
+    sees(&mut s, 9, below, vlads, &told);
+    assert_eq!(known(&s), (vec![own], Some(vlads)));
 }
 
 /// A hero that gains nothing for 20 s with four copies at once, or for 12 s in armor, seldom does later. One with fewer copies is left more time.
@@ -1963,4 +2024,36 @@ fn a_leap_counts_for_more_than_the_paper_it_took() {
     assert_eq!(share(&[(jump, 2, Bless::Uncursed)]), paper);
     assert!(share(&[(jump, 1, Bless::Uncursed), (daze, 1, Bless::Uncursed)]) > paper);
     assert_eq!(share(&[(jump, 2, Bless::Cursed)]), share(&[(jump, 5, Bless::Cursed)]));
+}
+
+#[test]
+fn a_ring_goes_on_the_hand_that_no_cursed_weapon_holds() {
+    let (left, right) = (Worn::LEFT_RING, Worn::RIGHT_RING);
+    let (pick, mattock) = (Kind::PICK_AXE, Kind::DWARVISH_MATTOCK);
+    for (weapon, held, ring, cursed, chooses) in [
+        (pick, "right hand", right, true, true),
+        (pick, "right hand", left, false, true),
+        (pick, "right hand", left, true, false),
+        (pick, "left hand", left, true, true),
+        (pick, "left hand", right, true, false),
+        (mattock, "hands", left, false, false),
+    ] {
+        let mut s = State::default();
+        let bless = if cursed { Bless::Cursed } else { Bless::Uncursed };
+        s.pack.items = vec![
+            Item {
+                worn: Worn::WIELDED,
+                name: format!("a cursed {weapon} (weapon in {held})"),
+                ..item(weapon, 1, Bless::Cursed)
+            },
+            Item {
+                worn: ring,
+                ..item(Kind::RIN_FREE_ACTION, 1, bless)
+            },
+            item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
+        ];
+        assert_eq!(s.chooses(), chooses, "{weapon} in {held}, {ring:?} {bless:?}");
+        s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed));
+        assert!(s.chooses());
+    }
 }
