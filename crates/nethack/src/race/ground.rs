@@ -174,6 +174,17 @@ impl<'a> Record<'a> {
         };
         let mut lacked = BTreeSet::new();
         for (id, g) in &run.games {
+            // A game comes after the one that it goes on from.
+            let from = match g.origin {
+                Origin::Restored { point, .. } => run.points.get(&point).filter(|p| p.state.invoked()),
+                _ => None,
+            };
+            let since = from.map(|p| r.rite.get(&p.game).copied().unwrap_or(p.game));
+            if let Some(rite) = since.or(g.state.invoked().then_some(*id)) {
+                r.rite.insert(*id, rite);
+                let lost = g.end.as_ref().is_some_and(bad) && g.state.amulet_at.is_none();
+                *r.fetched.entry(rite).or_default() += usize::from(lost && since.is_some());
+            }
             if g.seated
                 && g.stage != Stage::Ended
                 && let Some(taken) = g.state.amulet_at
