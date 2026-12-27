@@ -496,8 +496,8 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
             left
         };
         left -= n;
-        if c.state.fidgets() && c.state.scrawl(n).is_none() {
-            // In the rock it can but wait, a turn for each.
+        if (c.state.fidgets() || c.state.invoked()) && c.state.scrawl(n).is_none() {
+            // In the rock it can but wait, a turn for each. So did one in its own body on the stairs after the ritual, for hundreds of turns.
             dice::fidget(c, n % 211).await?;
         } else {
             c.play(c.state.shifted(n, r"\e")).await?;
