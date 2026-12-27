@@ -174,7 +174,11 @@ the minute, so another 1,000 may well have a game that takes longer.
 NetHack looks at the calendar, and under a full moon every hero has a little more luck. By its reckoning the moon was full from 23 to 26 December
 2026. **All games on this page up to 0.18.1 were played on those days**, the 1,000 in a row too. Only some 30 of the 156 games of 0.18.1 came
 after midnight. Games of other days are counted apart from them.
-@@MOON@@
+
+On 27 December, without that luck, 0.18.2 won all 300 of 300 games. How many was set before the first. They were random heroes of all roles, on
+four computers with 4 CPUs each, and a win took 16.1 s on average. Two of them took more than a minute, 62 s and 236 s. In the slowest, a Rogue's
+scrolls had turned blank during the Quest, and without them he looked for the way out of the Plane of Earth for more than three minutes.
+That fault is not mended yet.
 
 ## Before the first round
 
