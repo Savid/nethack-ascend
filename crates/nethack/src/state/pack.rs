@@ -547,14 +547,28 @@ impl Pack {
         self.items.iter().any(|i| i.kind == kind && i.on())
     }
 
-    /// The keys that take off the amulet worn, if any is. The game does not ask for the letter of the only thing that comes off so.
-    pub fn amulet_off(&self) -> String {
+    /// The keys that take off a ring or an amulet. The game does not ask for the letter of the only thing that comes off so.
+    pub fn takes_off(&self, letter: char) -> String {
         let on = |i: &&Item| i.on() && matches!(i.kind.class(), Class::Amulet | Class::Ring | Class::Tool);
-        let one = self.items.iter().filter(on).count() == 1;
+        match self.items.iter().filter(on).count() {
+            1 => "R".to_owned(),
+            _ => format!("R{letter}"),
+        }
+    }
+
+    /// The keys that take off the amulet worn, if any is.
+    pub fn amulet_off(&self) -> String {
         let amulet = self.items.iter().find(|i| i.worn.has(Worn::AMULET));
         amulet
             .and_then(|i| i.letter)
-            .map_or(String::new(), |l| if one { "R".to_owned() } else { format!("R{l}") })
+            .map_or(String::new(), |l| self.takes_off(l))
+    }
+
+    /// The hand that a ring goes on while a cursed weapon holds the other: the left one, but for the one hero in ten that is left-handed.
+    pub fn ring_hand(&self) -> Option<Worn> {
+        let weapon = self.wielded().filter(|i| i.cursed())?;
+        let left = weapon.name.contains("in left hand");
+        Some(if left { Worn::RIGHT_RING } else { Worn::LEFT_RING })
     }
 
     /// What is worn in an armor slot.
