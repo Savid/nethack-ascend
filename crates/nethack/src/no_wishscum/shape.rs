@@ -47,17 +47,12 @@ impl State {
         let l = self.pack.find(empty)?.letter?;
         // Few cross the Valley on foot.
         let valley = || self.dungeon.special("valley") == Some(self.hero.place) && self.chooses();
-        // Out of charges with the Amulet nothing else opens the closed parts of a maze: forty of a Valkyrie's games ended in one on Dlvl 30.
-        let deep = self.in_gehennom() && self.dungeon.special("valley") != Some(self.hero.place);
-        // From the Valley up it is kept for the Planes: with no body there nobody came through Earth and Air.
-        let climbs = || {
-            let there = deep || self.depth() <= 1 || climb::beneath_medusa(self) || climb::moated(self);
-            self.pack.relics().amulet && self.chooses() && there
-        };
+        // With the Amulet it is kept for Dlvl 1 (`hoards`).
+        let climbs = || self.pack.relics().amulet && self.chooses() && self.depth() <= 1;
         // A Healer with the Bell walked about at the water before her Quest's portal till the line was given up.
         let leaves = || self.in_branch(Branch::Quest) && self.homeward() && self.wants_wings();
         let due = || {
-            climbs() || leaves() || self.in_gehennom() && (self.wants_wings() || valley() && !self.pack.relics().amulet)
+            climbs() || leaves() || self.in_gehennom() && !self.pack.relics().amulet && (self.wants_wings() || valley())
         };
         // On the Planes whoever stands beside it stays there, and no other body is left.
         let calm = !self.pressed(1) || self.in_branch(Branch::Planes);
@@ -144,6 +139,13 @@ impl State {
             self.chooses() || self.pile() > 1
         };
         bound && needs && !self.charges() && !self.invoked() && self.pack.charges(Kind::WAN_POLYMORPH) == 1
+    }
+
+    /// Whether the one charge it has left is for Dlvl 1. With any old scroll it makes one of charging there, and with the Amulet nobody without a body
+    /// came past the Plane of Air: seven heroes on the first levels with no charge did not in 14 games.
+    pub fn hoards(&self) -> bool {
+        let last = self.pack.charges(Kind::WAN_POLYMORPH) == 1 && !self.charges();
+        last && self.chooses() && self.pack.relics().amulet && self.depth() > 1
     }
 
     /// Whether it stands on the vibrating square, where the ritual takes some turns with nobody near.
@@ -600,7 +602,7 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // river of it for six minutes.
     let wakes = form == Form::Flayer && s.pack.relics().candelabrum;
     let kept = s.keeps_last() && !matches!(form, Form::Vampire | Form::Tengu) && !wakes;
-    if bound || !hands || s.shifter().or_else(|| s.strains()).is_none() || !ill && kept {
+    if bound || !hands || s.shifter().or_else(|| s.strains()).is_none() || !ill && (kept || s.hoards()) {
         return Ok(false);
     }
     let chooses = s.chooses();
