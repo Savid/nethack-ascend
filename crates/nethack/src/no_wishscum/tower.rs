@@ -137,16 +137,18 @@ pub async fn enthrone(g: &mut Game) -> Result<bool, Halt> {
         stock::clear(g).await?;
         return Ok(true);
     }
-    let wishes = g.state.hero.wishes;
     g.state.found.sits += 1;
     g.keys(r"#sit\r").await?;
     tracing::info!(sits = g.state.found.sits, said = ?g.state.view.messages, asked = ?g.state.view.prompt, text = %g.state.progress().summary, "on Vlad's throne");
+    // What it was granted is a moment to come back to. The game's own count of wishes is read at saves alone, and by it a win knew nothing of this one.
+    let granted = stock::asked(&g.state);
+    if granted {
+        g.state.found.throned = Some(g.state.hero.turn);
+    }
     if g.state.view.prompt.is_some() {
         steady(g).await?;
     }
-    // What it was granted is a moment to come back to.
-    if g.state.hero.wishes > wishes {
-        g.state.found.throned = Some(g.state.hero.turn);
+    if granted {
         return Err(Stop::Alone.into());
     }
     Ok(true)
