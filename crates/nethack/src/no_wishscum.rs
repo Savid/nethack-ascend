@@ -138,6 +138,9 @@ pub struct Notes {
     /// How often it sat on Vlad's throne.
     #[serde(default)]
     pub sits: u8,
+    /// The wands of wishing it came to hold that are not the Castle's.
+    #[serde(default)]
+    pub strays: Vec<u32>,
     /// The turn that throne granted its wish: each save tells whether a win had it.
     #[serde(default)]
     pub throned: Option<i64>,
@@ -481,6 +484,9 @@ pub fn rank(s: &State) -> Vec<i64> {
 
 /// What it asks for if a wish is granted.
 pub fn wish(s: &State) -> Option<Wish> {
+    if s.declines() {
+        return None;
+    }
     const ARMOR: Wish = Wish::blessed(Kind::GRAY_DRAGON_SCALE_MAIL);
     const CANDLES: Wish = Wish::stack(7, Bless::Blessed, Kind::WAX_CANDLE);
     const CONTROL: Wish = Wish::blessed(Kind::RIN_POLYMORPH_CONTROL);

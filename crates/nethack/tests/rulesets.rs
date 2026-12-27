@@ -14,12 +14,13 @@ use nethack::guard::{Refusal, fishes, refuse};
 use nethack::image::Character;
 use nethack::kit::Goal;
 use nethack::machine::{Clock, Lost, Machine, Reply, Step};
+use nethack::no_wishscum::ready::Part;
 use nethack::play::{Game, Halt};
 use nethack::proto::Request;
 use nethack::race::Race;
 use nethack::rules::{self, Image, Next, Rules, Seat};
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
-use nethack::state::State;
+use nethack::state::{Bless, Item, State};
 use serde_json::{Value, json};
 
 const FLOOR: u8 = 19;
@@ -473,6 +474,90 @@ fn no_copy_tries_the_wand_that_grants() {
     g.state.view.prompt = None;
     let dust = Request::keys("E-").json();
     assert!(!fishes(&g.state, &dust, place));
+}
+
+/// A wand of wishing fell from a dying monster in one copy of a stretch, that copy was played on for what it held, and a Monk had two wishes of
+/// it. No copy is chosen for such a wand now, and nobody zaps it. Only the one out of the Castle's chest grants.
+#[test]
+fn no_wish_comes_of_a_wand_that_is_not_the_castle_s() {
+    let wand = |id, letter, kind| Item {
+        id,
+        letter: Some(letter),
+        kind,
+        look: String::new(),
+        count: 1,
+        bless: Bless::Uncursed,
+        spe: 1,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        artifact: None,
+        of: None,
+        worn: Default::default(),
+        name: "a wand of wishing".to_owned(),
+        contents: Vec::new(),
+    };
+    let zap = |l: char| Request::keys(format!("z{l}"));
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let place = s.hero.place;
+    let (gear, ready) = (s.gear(), s.ready_for(Part::Castle).share);
+    s.pack.items.push(wand(7, 'q', Kind::WAN_WISHING));
+    assert_eq!((s.gear(), s.ready_for(Part::Castle).share), (gear, ready));
+    assert!(s.granter().is_none() && !s.grants());
+    assert_eq!(refuse(&s, &zap('q')), Some(Refusal::StrayWand));
+    assert!(fishes(&s, &zap('q').json(), place) && fishes(&s, &Request::keys("Eq").json(), place));
+    // The other one is spent, so that copies may wrest its last wish, and still not zap this one.
+    s.pack.items.push(wand(8, 'r', Kind::WAN_WISHING));
+    (s.found.bridge.wand, s.found.bridge.dry) = (Some(8), true);
+    assert!(s.granter().is_some_and(|w| w.id == 8) && refuse(&s, &zap('r')).is_none());
+    assert!(fishes(&s, &zap('q').json(), place) && !fishes(&s, &zap('r').json(), place));
+}
+
+/// A hero may zap a wand that she doesn't know and be asked for a wish. She asks for nothing, which declines it. An Escape would come to a thing at
+/// random, after five more questions.
+#[test]
+fn a_wish_of_a_wand_she_did_not_know_is_declined() {
+    for (castle, declines) in [(None, true), (Some(8), true), (Some(7), false)] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max) = (16, 16);
+        s.pack.items.push(Item {
+            id: 7,
+            letter: Some('q'),
+            kind: Kind::WAN_SLEEP,
+            look: String::new(),
+            count: 1,
+            bless: Bless::Uncursed,
+            spe: 4,
+            eroded: 0,
+            greased: false,
+            lit: false,
+            artifact: None,
+            of: None,
+            worn: Default::default(),
+            name: "a pine wand".to_owned(),
+            contents: Vec::new(),
+        });
+        s.found.bridge.wand = castle;
+        s.does(&Request::keys("zq").json());
+        s.view.prompt = Some("For what do you wish?".to_owned());
+        assert_eq!(s.next_wish().is_none(), declines);
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(nethack::moves::steady(&mut g));
+        let world = machine.world.lock().expect("the world");
+        let first: Value = serde_json::from_str(world.asked.first().expect("an answer")).expect("a request");
+        assert_eq!(first["keys"].as_str() == Some(r"nothing\r"), declines, "{first}");
+    }
 }
 
 /// Those that a player reads in `#conduct` are kept, and no other. The game leaves out what a stricter one implies.

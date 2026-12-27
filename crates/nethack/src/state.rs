@@ -405,6 +405,11 @@ impl State {
         }
     }
 
+    /// The wand that the last step zapped.
+    pub fn zapped(&self) -> Option<u32> {
+        self.used.iter().find(|u| matches!(u.how, Use::Zap)).map(|u| u.id)
+    }
+
     /// What was used last was empty.
     fn spent_out(&mut self) {
         let last = self.used.iter().rev().find(|u| matches!(u.how, Use::Zap | Use::Apply));

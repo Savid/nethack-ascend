@@ -138,7 +138,7 @@ impl State {
 
     fn wands(&self) -> u32 {
         self.pack
-            .sum(|i| i.kind.class() == Class::Wand && !i.name.contains("unpaid"))
+            .sum(|i| i.kind.class() == Class::Wand && !i.name.contains("unpaid") && !self.stray(i))
     }
 
     /// The bodies it may yet take: a scroll of charging fills the wand to 4 at the least.

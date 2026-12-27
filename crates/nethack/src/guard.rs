@@ -61,6 +61,7 @@ pub enum Refusal {
     DeathProof(Dir),
     EmptyWand(String),
     BreaksWand(String),
+    StrayWand,
     UncursesJumps,
     JumpsUncontrolled,
     RelicEarly(String),
@@ -162,10 +163,11 @@ pub fn fishes(s: &State, request: &str, to: Place) -> bool {
     let mut walked = false;
     let asks = |what: &str| s.view.prompt.as_deref().is_some_and(|p| p.contains(what));
     let on = |what: Terrain| s.underfoot() == what;
-    let grants = |l: char| s.granter().is_some_and(|w| w.letter == Some(l));
+    let castle = |l: char| s.granter().is_some_and(|w| w.letter == Some(l));
+    let grants = |l: char| castle(l) || s.pack.letter(l).is_some_and(|i| s.stray(i));
     // Its last wish comes 1 time in 121 and turns the wand to dust. As it pays out once, copies may zap for that one, and for no other: the
     // game alone zaps while it has a charge.
-    let lasts = |l: char| grants(l) && s.found.bridge.dry;
+    let lasts = |l: char| castle(l) && s.found.bridge.dry;
     let gambles = |c: Command| match c {
         Command::Step { .. } => {
             walked = true;
@@ -494,6 +496,7 @@ fn zaps(s: &State, i: &Item, aim: Option<Aim>) -> Option<Refusal> {
     let last = |kind: K, keep: u32| s.pack.charges(kind) <= keep && !s.hero.below(20);
     let down = matches!(aim, Some(Aim::Down));
     match (i.kind, aim) {
+        (K::WAN_WISHING, _) if s.ruleset.finds_gear && s.stray(i) => Some(Refusal::StrayWand),
         (K::WAN_WISHING, _) => None,
         // One that nobody has named is known by its chest: a Wizard was refused the zaps that wrest its last wish 864 times.
         _ if i.kind.is_unknown() && s.granter().is_some_and(|w| w.id == i.id) => None,
@@ -763,6 +766,7 @@ impl fmt::Display for Refusal {
             RelicEarly(i) => write!(f, "{i} is used only on the vibrating square"),
             BagExplodes(i) => write!(f, "putting {i} in a bag of holding blows it up with everything in it"),
             Keeps(i) => write!(f, "the line keeps {i}"),
+            StrayWand => f.write_str("no wish comes of a wand of wishing that is not the Castle's"),
             HardFloor => f.write_str("this level's floor cannot be dug through: take its stairs"),
             ElberethInGehennom => f.write_str("Elbereth scares nothing in Gehennom"),
             SitsAtVlads => f.write_str("the throne here is on Vlad's square"),

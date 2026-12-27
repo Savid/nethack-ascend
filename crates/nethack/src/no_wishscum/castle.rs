@@ -15,6 +15,7 @@ use crate::data::{Class, Kind};
 use crate::geom::{Branch, Dir, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
+use crate::legs::stock;
 use crate::map::route::{Reach, Way, route};
 use crate::map::{Door, Level, Terrain};
 use crate::moves::{heal, mend, take_portal, walk, walk_to, walk_until};
@@ -118,10 +119,22 @@ impl Castle {
 }
 
 impl State {
-    /// The wand of wishing, known by its name or by the chest it lay in.
+    /// The wand of wishing out of the Castle's chest, and no other.
     pub fn granter(&self) -> Option<&Item> {
-        let is = |i: &Item| i.kind == Kind::WAN_WISHING || self.found.bridge.wand == Some(i.id);
-        self.pack.find(is)
+        self.pack.find(|i| self.found.bridge.wand == Some(i.id))
+    }
+
+    /// Whether a thing is a wand of wishing that is not the Castle's. One monster in some 15,000 leaves one in Gehennom as it dies (`mon.c`), and of the
+    /// copies of a stretch the one it fell to was played on: a Monk had two wishes of it. Nobody uses such a wand.
+    pub fn stray(&self, i: &Item) -> bool {
+        i.kind == Kind::WAN_WISHING && self.found.bridge.wand != Some(i.id)
+    }
+
+    /// Whether a wish it is asked for comes of a zap of any wand but the Castle's, which it may not have known for what it was.
+    pub fn declines(&self) -> bool {
+        self.ruleset.finds_gear
+            && stock::asked(self)
+            && self.zapped().is_some_and(|id| self.found.bridge.wand != Some(id))
     }
 
     fn castle(&self) -> Option<Castle> {

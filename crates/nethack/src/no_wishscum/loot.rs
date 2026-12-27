@@ -446,7 +446,7 @@ impl State {
     /// What its gear is worth beside what it wears: what may open the Castle above all.
     pub fn gear(&self) -> i64 {
         let any = |is: &dyn Fn(&Item) -> bool| i64::from(self.pack.all().any(is));
-        let mine = |i: &Item| !i.name.contains("unpaid");
+        let mine = |i: &Item| !i.name.contains("unpaid") && !self.stray(i);
         let wands = self.pack.sum(|i| i.kind.class() == Class::Wand && mine(i));
         let potions = self.pack.sum(|i| i.kind.class() == Class::Potion && mine(i));
         50 * self.edge()
