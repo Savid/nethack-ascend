@@ -453,15 +453,16 @@ impl State {
 /// a few short lines in the dust, where three are enough for a thousand copies ([`State::scrawl`]). Eleven letters and five waits had gone round
 /// and round: of 512 copies about 50 had dice of their own, and all the others died their deaths once more. Says whether it did.
 pub async fn parted(c: &mut Game, i: usize) -> Result<bool, Halt> {
-    const SLIPS: usize = 64;
     const TURNS: usize = 5;
     let able = c.state.invoked() && c.state.ruleset.finds_gear && c.state.view.prompt.is_none();
     if i == 0 || !able {
         return Ok(false);
     }
     let writes = c.state.scrawl(1).is_some();
-    let lines = if crate::call::slip(c, (i % SLIPS) as u16 + 1).await? {
-        i / SLIPS
+    // Nobody writes on stairs. Of 768 copies that laid a wand there 72 made the very same one.
+    let slips = if writes { 64 } else { 256 };
+    let lines = if crate::call::slip(c, (i % slips) as u16 + 1).await? {
+        i / slips
     } else if writes {
         i
     } else {
@@ -477,9 +478,12 @@ pub async fn parted(c: &mut Game, i: usize) -> Result<bool, Halt> {
     Ok(true)
 }
 
-/// Gives a copy dice of its own.
+/// Gives a copy dice of its own, after the ritual also among those of the hero's lives from the same save before.
 pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
-    let i = i + 13 * usize::from(c.state.course.dice % 64);
+    // More than a hero has copies of for one thing. Lives next to each other had 755 of 768 dice in common: of a Samurai's copies 378 died and
+    // 300 did nothing in one life, and 378 and 301 in the next. Before the ritual so many letters would take too many turns.
+    let life = if c.state.invoked() { 769 } else { 13 };
+    let i = i + life * usize::from(c.state.course.dice % 64);
     if parted(c, i).await? {
         return Ok(());
     }
