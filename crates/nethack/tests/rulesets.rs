@@ -516,6 +516,68 @@ fn no_wish_comes_of_a_wand_that_is_not_the_castle_s() {
     assert!(fishes(&s, &zap('q').json(), place) && !fishes(&s, &zap('r').json(), place));
 }
 
+/// A copy pays for the scrolls that fire, water or a thief took, and not for one that it read into its wand.
+#[test]
+fn a_copy_pays_for_the_scrolls_it_lost() {
+    let item = |id: u32, kind: Kind, count| Item {
+        id,
+        letter: char::from_digit(id + 9, 36),
+        kind,
+        look: String::new(),
+        count,
+        bless: Bless::Uncursed,
+        spe: 1,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        artifact: None,
+        of: None,
+        worn: Default::default(),
+        name: "a thing".to_owned(),
+        contents: Vec::new(),
+    };
+    let held = |charging, blank, read| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let all = [
+            (Kind::WAN_POLYMORPH, 1),
+            (Kind::SCR_CHARGING, charging),
+            (Kind::SCR_BLANK_PAPER, blank),
+        ];
+        let all = (1..).zip(all).filter(|(_, (_, n))| *n > 0);
+        s.pack.items = all.map(|(id, (kind, n))| item(id, kind, n)).collect();
+        s.found.refills.insert(1, read);
+        s
+    };
+    let lost =
+        |from: (u32, u32), now: (u32, u32), read: u8| held(now.0, now.1, 2 + read).lost_paper(&held(from.0, from.1, 2));
+    assert_eq!(
+        [
+            lost((3, 1), (2, 1), 1),
+            lost((1, 0), (0, 0), 1),
+            lost((1, 4), (0, 4), 1)
+        ],
+        [0; 3]
+    );
+    assert_eq!(lost((4, 0), (3, 0), 0), 100, "one of four");
+    assert_eq!(lost((4, 0), (2, 0), 1), 100, "one read and one burned");
+    assert_eq!(lost((1, 2), (0, 2), 0), 200, "the last that charges");
+    assert_eq!(lost((1, 0), (0, 1), 0), 200, "the last one, soaked");
+    assert_eq!(lost((1, 0), (0, 0), 0), 300, "the last scroll of all");
+    assert_eq!(
+        [lost((0, 3), (0, 1), 0), lost((0, 1), (0, 0), 0)],
+        [0, 100],
+        "old paper"
+    );
+    let other = State {
+        ruleset: &ANY,
+        ..held(3, 0, 0)
+    };
+    assert_eq!(held(0, 0, 0).lost_paper(&other), 0);
+}
+
 /// A hero may zap a wand that she doesn't know and be asked for a wish. She asks for nothing, which declines it. An Escape would come to a thing at
 /// random, after five more questions.
 #[test]

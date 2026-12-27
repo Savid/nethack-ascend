@@ -54,7 +54,8 @@ impl State {
         };
         let raised = 400 * i64::from(h.xl) - 400 * i64::from(from.hero.xl);
         // What a thief takes counts as much as what it wears.
-        let kept = 110 * (self.wardrobe() - from.wardrobe()).min(0) + (self.gear() - from.gear()).min(0);
+        let kept = 110 * (self.wardrobe() - from.wardrobe()).min(0) + (self.gear() - from.gear()).min(0)
+            - self.lost_paper(from);
         // A were's bite turns it into a beast, whose load would crush it, and which wears nothing.
         let bitten = 1500 * i64::from(h.lycanthrope && !from.hero.lycanthrope);
         let welds = |s: &State| s.pack.wielded().is_some_and(|w| w.cursed());
@@ -100,7 +101,7 @@ impl State {
     fn cleared(&self, from: &State) -> bool {
         let (h, was) = (&self.hero, &from.hero);
         let whole = h.hp + h.hp_max / 10 >= was.hp && h.ac <= was.ac && h.conditions == was.conditions;
-        let holds = self.wardrobe() >= from.wardrobe() && self.gear() >= from.gear();
+        let holds = self.wardrobe() >= from.wardrobe() && self.gear() >= from.gear() && self.lost_paper(from) == 0;
         let bitten = h.lycanthrope && !was.lycanthrope;
         self.kills.len() > from.kills.len()
             && h.place == was.place

@@ -272,6 +272,8 @@ fn toll(before: &State, now: &State) -> Option<i64> {
             _ => 0,
         };
     }
+    // One went on as a copy whose last scroll of charging was gone, which is most of the bodies that the Planes ask for.
+    cost += now.lost_paper(before);
     // On the way up a body is a charge of the wand, of which there are few, and nothing gives its HP back.
     if before.ruleset.finds_gear && before.pack.relics().amulet {
         cost += match (before.hero.form, now.hero.form) {
@@ -280,11 +282,6 @@ fn toll(before: &State, now: &State) -> Option<i64> {
         };
         let bodies = |s: &State| i64::from(s.pack.charges(Kind::WAN_POLYMORPH));
         cost += 50 * (bodies(before) - bodies(now)).max(0);
-        // One went on as a copy whose last scroll of charging was gone, which is most of the bodies that the Planes ask for.
-        let scrolls = |s: &State| i64::from(s.pack.count(Kind::SCR_CHARGING));
-        if bodies(now) <= bodies(before) {
-            cost += 100 * (scrolls(before) - scrolls(now)).max(0);
-        }
         // A nymph by the Castle's stairs took a Valkyrie's ring, and with it every body that she would have asked for on the Planes.
         if before.chooses() && !now.pack.holds(Kind::RIN_POLYMORPH_CONTROL) {
             cost += 250;
