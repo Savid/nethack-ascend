@@ -445,6 +445,18 @@ fn carry(new: &[u8], to: i32, at: u64) -> Result<()> {
     Ok(())
 }
 
+/// Where a stopped process and the kernel share what processor it runs on (`rseq(2)`), which glibc sets up as a program starts, and how
+/// long that is: nothing where it has none.
+fn shared(pid: i32) -> (u64, usize) {
+    /// `PTRACE_GET_RSEQ_CONFIGURATION`, whose answer is a pointer, the size, a signature, flags and four bytes of nothing.
+    const RSEQ: Asks = 0x420f;
+    let mut own = [0u32; 6];
+    match pt(RSEQ, pid, size_of_val(&own), own.as_mut_ptr() as usize) {
+        Ok(_) => (u64::from(own[0]) | u64::from(own[1]) << 32, own[2] as usize),
+        Err(_) => (0, 0),
+    }
+}
+
 /// The state of a stopped process's floating point and vector registers.
 fn vectors(pid: i32, write: Option<&mut Vec<u8>>) -> Result<Vec<u8>> {
     let way = if write.is_some() {
@@ -559,7 +571,7 @@ impl Origin {
             let mut bytes = vec![0; (r.to - r.from) as usize];
             mem(copy, r.from, &mut bytes, false).map(|()| bytes)
         };
-        let memory = new.iter().map(read).collect::<Result<Vec<_>>>()?;
+        let mut memory = new.iter().map(read).collect::<Result<Vec<_>>>()?;
         let (mut vector, files) = (vectors(copy, None)?, held(copy)?);
         // Whether it still lives matters no more.
         let _ = winner.go();
@@ -578,6 +590,13 @@ impl Origin {
             let flags = (libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED) as u64;
             let way = (libc::PROT_READ | libc::PROT_WRITE) as u64;
             game.map([more.from, more.to - more.from, way, flags])?;
+        }
+        // Newer kernels end a process that says there that it runs on another processor than it does, as its copy did.
+        let (own, len) = shared(pid);
+        let there = new.iter().zip(&mut memory);
+        if let Some((range, bytes)) = there.into_iter().find(|(r, _)| (r.from..r.to).contains(&own)) {
+            let from = (own - range.from) as usize;
+            mem(pid, own, &mut bytes[from..from + len], false)?;
         }
         let had = ranges(pid)?;
         let mut write = || {
