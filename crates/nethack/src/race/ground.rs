@@ -76,6 +76,10 @@ pub struct Record<'a> {
     failed: BTreeMap<PointId, usize>,
     /// The bad ends of games that held the Amulet taken on a turn.
     beaten: BTreeMap<i64, usize>,
+    /// The bad ends of lines that had all their gear.
+    equipped: usize,
+    /// Whether there is a point from before the Quest to begin from that has not failed too often itself.
+    whole: bool,
     /// How many games from a moment ended as soon as they began, and how many badly. Each line that begins again keeps its moment anew.
     sudden: BTreeMap<(Place, i64), (usize, usize)>,
     /// How many games in a row began on a level with so many goals, and ended badly no further on.
@@ -156,6 +160,8 @@ impl<'a> Record<'a> {
             spent: BTreeMap::new(),
             failed: BTreeMap::new(),
             beaten: BTreeMap::new(),
+            equipped: 0,
+            whole: false,
             sudden: BTreeMap::new(),
             stuck: BTreeMap::new(),
             lacks: BTreeMap::new(),
@@ -172,6 +178,7 @@ impl<'a> Record<'a> {
                 *r.lines.entry(taken).or_default() += 1;
             }
             let failed = g.end.as_ref().is_some_and(bad);
+            r.equipped += usize::from(failed && g.seated && g.state.reached.contains(&Goal::Gear));
             if failed && let Some(taken) = g.state.amulet_at {
                 *r.beaten.entry(taken).or_default() += 1;
             }
@@ -239,6 +246,8 @@ impl<'a> Record<'a> {
                 *r.crowd.entry(at).or_default() += 1;
             }
         }
+        let whole = r.ready().any(|(id, p)| p.state.begins_whole() && !r.vain(id));
+        r.whole = whole;
         r
     }
 
@@ -280,13 +289,20 @@ impl<'a> Record<'a> {
         self.failed.get(&id).is_some_and(|n| *n >= most)
     }
 
-    /// Whether a hero without armor has come to nothing often enough with one Amulet to fetch another. An Archeologist with all she needed went
-    /// on 16 times from the Plane of Air, till her time was up, and from before the Quest the next Amulet is 6 s away.
+    /// Whether its line has come to nothing often enough to begin again from before the Quest. A hero without armor does so by the Amulet that she
+    /// holds: an Archeologist with all she needed went on 16 times from the Plane of Air, till her time was up, and from before the Quest the next
+    /// Amulet is 6 s away. In armor it is as near, and of 1,000 games 904 were won by their first line, 85 by the second and 8 by the third. The
+    /// other three took six or more, all from saves that something was wrong with. A Knight stood in the Sanctum for 279 s, his potions broken,
+    /// and from his save before the Quest he won 12 times of 12, in 7 s at the most.
     fn tired(&self, s: &State) -> bool {
         const TIMES: usize = 4;
+        const TWICE: usize = 2;
+        if !s.swore(Conduct::Nudist) {
+            return self.whole && s.reached.contains(&Goal::Bell) && self.equipped >= TWICE;
+        }
         let beaten = s.amulet_at.and_then(|taken| self.beaten.get(&taken));
         let times = if s.hunted() { 1 } else { TIMES };
-        s.swore(Conduct::Nudist) && beaten.is_some_and(|n| *n >= times)
+        beaten.is_some_and(|n| *n >= times)
     }
 
     /// Whether a point leads to nothing but the same lack again. A Tourist began over 40 times from the vibrating square and stopped for want of
@@ -369,7 +385,7 @@ impl<'a> Record<'a> {
         Worth {
             vain: Reverse(self.vain(id)),
             worn: Reverse(
-                (p.bare_of_all() || p.poor()) && self.failed.get(&id).is_some_and(|n| *n > 0)
+                p.bare_of_all() && self.failed.get(&id).is_some_and(|n| *n > 0)
                     || self.tired(p)
                     || self.dead_end(id, point),
             ),
@@ -682,15 +698,6 @@ impl State {
         const LEAST: u32 = 26;
         let left = self.pack.count(Kind::POT_FULL_HEALING) + self.pack.charges(Kind::WAN_POLYMORPH);
         self.swore(Conduct::Nudist) && self.reached.contains(&Goal::Bell) && left < LEAST
-    }
-
-    /// Whether a hero has lost nearly all potions of full healing on the way to the Amulet. A Rogue whose bag was gone and a Priest who had
-    /// 16 of them one goal before and then none each began some 20 times from such a point, for more than a minute, with a whole one a goal
-    /// or two behind it. Of 398 lines that began again on that way 388 did so with two at the most, and no other point had fewer than six.
-    fn poor(&self) -> bool {
-        const FEW: u32 = 4;
-        let on_its_way = self.reached.contains(&Goal::Bell) && !self.pack.relics().amulet;
-        on_its_way && self.pack.count(Kind::POT_FULL_HEALING) < FEW
     }
 
     /// Whether the Wizard of Yendor lives and is after the Amulet it holds in Gehennom. Without armor 3 of 119 lines from there won, and 103 of
