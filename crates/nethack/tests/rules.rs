@@ -882,6 +882,51 @@ fn both_stairs_up_under_vlads_tower_are_tried_till_one_leads_there() {
     assert_eq!(from(one, &[one, other]), [other, one]);
 }
 
+/// A level has one way into Vlad's Tower, the last that the screen told of. A Barbarian with the Amulet had both stairs up down for it, and
+/// stood below them for 220 minutes.
+#[test]
+fn the_other_stairs_under_vlads_tower_are_the_way_up() {
+    const TOWER: &str = r#","to":[6,3]"#;
+    let (own, vlads, mimic) = (Square::new(67, 13), Square::new(27, 3), Square::new(40, 5));
+    let sees = |s: &mut State, turn, place: (u8, u8, u8), at: Square, stairs: &[(Square, u8, &str)]| {
+        let ways: Vec<_> = stairs
+            .iter()
+            .map(|(at, up, to)| format!(r#"{{"i":{},"up":{up}{to}}}"#, at.cell()))
+            .collect();
+        let floor = stairs.iter().map(|(at, ..)| *at).chain([mimic]);
+        let land: Vec<_> = floor.map(|at| format!("[{},19]", at.cell())).collect();
+        let hero = format!(
+            r#"{{"x":{},"y":{},"dn":{},"dl":{},"dep":{}}}"#,
+            at.x, at.y, place.0, place.1, place.2
+        );
+        let (land, ways) = (land.join(","), ways.join(","));
+        s.take(view(
+            turn,
+            &format!(r#""whole":1,"hero":{hero},"land":[{land}],"ways":[{ways}]"#),
+        ));
+    };
+    let known = |s: &State| {
+        let level = s.level().expect("a level");
+        (level.ups(), level.way_into(Branch::Vlad))
+    };
+    let below = (1, 13, 39);
+    let mut s = State::default();
+    sees(&mut s, 5, below, vlads, &[(own, 1, TOWER), (vlads, 1, TOWER)]);
+    assert_eq!(known(&s), (vec![own], Some(vlads)));
+    assert_eq!(nethack::legs::vlad::ways_up(&s), [vlads]);
+    // By a leap out of the tower she comes down beside the others.
+    let down = Square::new(19, 10);
+    sees(&mut s, 6, (6, 3, 38), down, &[(down, 0, r#","to":[1,13]"#)]);
+    let told = [(own, 1, ""), (vlads, 1, TOWER)];
+    sees(&mut s, 7, below, Square::new(66, 13), &told);
+    assert_eq!(known(&s), (vec![own], Some(vlads)));
+    // A mimic shows for a third, till somebody touches it.
+    sees(&mut s, 8, below, vlads, &[told[0], told[1], (mimic, 1, "")]);
+    assert!(known(&s).0.contains(&own) && known(&s).1 == Some(vlads));
+    sees(&mut s, 9, below, vlads, &told);
+    assert_eq!(known(&s), (vec![own], Some(vlads)));
+}
+
 /// A hero without armor that gains nothing for 20 s with four copies at once seldom does later. One with armor is left more time, and so is one
 /// with fewer copies.
 #[test]

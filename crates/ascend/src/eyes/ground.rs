@@ -507,16 +507,23 @@ impl Ground {
     pub fn came_by(&mut self, news: &mut News, at: Square, up: bool, ladder: bool, to: Option<Place>) {
         self.set(news, at, if ladder { LADDER } else { STAIRS }, 0);
         self.stairs.retain(|w| w.at != at);
+        // No others lead there, but for a ladder.
+        let others = self.stairs.iter_mut().filter(|w| (w.up, w.ladder) == (up, ladder));
+        others.filter(|w| to.is_some() && w.to == to).for_each(|w| w.to = None);
         self.stairs.push(Stair { at, up, ladder, to });
         news.land.insert(at.cell() as u16);
         news.ways = true;
     }
 
     /// Notes where the stairs lead that the hero left the level by, up or down. Those it stood on, or the only ones it knows: it may
-    /// have walked there and climbed them in one request.
-    pub fn leads(&mut self, from: Square, up: bool, to: Place) {
+    /// have walked there and climbed them in one request. `aside` says that they lead into another branch: then those it knows may be the
+    /// others. A Barbarian with the Amulet had the stairs up of a level of Gehennom down as Vlad's, and looked for them for 220 minutes.
+    pub fn leads(&mut self, from: Square, up: bool, to: Place, aside: bool) {
         let mut all = self.stairs.iter().filter(|w| w.up == up);
-        let only = all.next().filter(|_| all.next().is_none()).map(|w| w.at);
+        let only = all
+            .next()
+            .filter(|w| all.next().is_none() && !aside && w.to.is_none())
+            .map(|w| w.at);
         let at = self.stair(from).filter(|w| w.up == up).map(|w| w.at).or(only);
         if let Some(w) = self.stairs.iter_mut().find(|w| Some(w.at) == at) {
             w.to = Some(to);
@@ -683,6 +690,19 @@ mod tests {
             ground.beside(Square::new(42, 8), false).map(|w| w.at),
             Some(Square::new(43, 9))
         );
+    }
+
+    /// The hero knew one of two stairs up, and left by the others: the map then said that both led into Vlad's Tower, and no way led on.
+    #[test]
+    fn stairs_it_did_not_take_lead_nowhere_else() {
+        let (tower, mut news) = (Place::new(Branch::Vlad, 3), News::default());
+        let (own, others) = (Square::new(67, 13), Square::new(27, 3));
+        let mut ground = Ground::new(Place::new(Branch::Gehennom, 13));
+        ground.came_by(&mut news, own, true, false, None);
+        ground.leads(others, true, tower, true);
+        ground.came_by(&mut news, others, true, false, Some(tower));
+        let known: Vec<_> = ground.stairs.iter().map(|w| (w.at, w.to)).collect();
+        assert_eq!(known, [(own, None), (others, Some(tower))]);
     }
 
     /// Heroes took the stairs there for food, and searched the walls for them until their games ended.
