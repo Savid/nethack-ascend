@@ -143,11 +143,11 @@ impl State {
         }
     }
 
-    /// Whether it stands on the stairs to the Sanctum, with nothing on them.
+    /// Whether it stands on the stairs to the Sanctum. What lies there may change too: the relics do not (`zap.c` `obj_resists`).
     fn on_steps(&self) -> bool {
         let at = self.hero.at;
         let down = self.level().and_then(|l| l.way(false)).is_some_and(|w| w.at == at);
-        self.invoked() && down && !self.found.things.contains_key(&(at.cell() as u16))
+        self.invoked() && down
     }
 
     /// The nearest bare floor to lay a pile on: what else lies there would change too.
