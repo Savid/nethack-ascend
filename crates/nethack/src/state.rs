@@ -472,7 +472,10 @@ impl State {
         let here = self.spot();
         let laid = self.laid.iter().filter(|(at, _)| *at == here).map(|(_, i)| i);
         let had: Vec<Item> = self.robbed.iter().chain(laid).cloned().collect();
-        let new = self.pack.next(items, &had, &mut self.wished, &self.dungeon.looks);
+        let fishes = self.ruleset.wish_fishing;
+        let new = self
+            .pack
+            .next(items, &had, &mut self.wished, &self.dungeon.looks, fishes);
         // The Amulet and its imitations look the same, but the game says when the hero takes the one.
         let new = new.with_amulet(self.hero.deeds.contains(&Deed::Amulet), &self.pack, &self.robbed);
         let old = std::mem::replace(&mut self.pack, new);

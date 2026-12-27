@@ -17,7 +17,7 @@ use crate::legs::sanctum;
 use crate::legs::stock::Buy;
 use crate::push::gloves;
 use crate::rules::Offer;
-use crate::state::{Bless, Deed, Prop, State};
+use crate::state::{Bless, Deed, Item, Prop, State};
 use crate::stuck::Trouble;
 use crate::text::{Conditions, Hunger, Load};
 
@@ -33,6 +33,10 @@ const CORNERED: u8 = 3;
 /// them, and 29 s in the newest.
 const STALL: Duration = Duration::from_secs(300);
 const DRY: Duration = Duration::from_secs(180);
+/// The same for one without armor once she has her supplies, with [`THREADS`] copies at once. Of 3,478 times that such a hero did gain something
+/// after a wait, 995 in 1,000 were sooner. An Archeologist sat in a moat for a minute, a Valkyrie looked for stairs as long, and each new fault
+/// of that kind took a minute or more of a game.
+const BARE_STALL: Duration = Duration::from_secs(20);
 /// The same on a level of the Quest, for a hero that finds its gear. Those that came back with the Bell were through in 18 to 90 s in most
 /// games. The others wore themselves out there, among more and more of what comes for them.
 const QUEST: Duration = Duration::from_secs(75);
@@ -263,7 +267,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // A wish is had once. A Ranger and a Caveman among the Castle's soldiers wished 58 times and died, each time from before the wish.
     let granted = after.ruleset.finds_gear && after.hero.wishes > after.course.wishes;
     // Each stack of the ritual's candles is as much to come back to as a wish.
-    let candles = |s: &State| s.pack.sum(crate::state::Item::candle);
+    let candles = |s: &State| s.pack.sum(Item::candle);
     let granted =
         granted || after.ruleset.finds_gear && after.in_branch(Branch::Vlad) && candles(after) > candles(before);
     let arrived = after.hero.place != before.hero.place;
@@ -391,7 +395,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
     let stalled = || {
         after
             .stalled(now)
-            .then(|| "it stood no further on for minutes".to_owned())
+            .then(|| "it stood no further on for too long".to_owned())
     };
     // Kept all the same while no point holds the Amulet.
     let crowded = || {
@@ -466,6 +470,7 @@ impl State {
             _ if self.ruleset.finds_gear && self.in_branch(Branch::Quest) => QUEST,
             Phase::Stock if c.shared => ALONE,
             Phase::Stock => DRY,
+            _ if self.swore(Conduct::Nudist) => BARE_STALL * self.slower(),
             _ => STALL,
         };
         stands || now.saturating_sub(c.gained) > most || self.dawdles(now)
@@ -475,8 +480,12 @@ impl State {
     pub(super) fn dawdles(&self, now: Duration) -> bool {
         let c = &self.course;
         let stocks = self.ruleset.wish_fishing && self.phase() == Phase::Stock;
-        let slower = THREADS.div_ceil(self.threads.max(1));
-        stocks && now.saturating_sub(c.begun) > GEAR * slower * (1 + u32::from(c.nth))
+        stocks && now.saturating_sub(c.begun) > GEAR * self.slower() * (1 + u32::from(c.nth))
+    }
+
+    /// How many times as long it takes with fewer than [`THREADS`] copies at once.
+    fn slower(&self) -> u32 {
+        THREADS.div_ceil(self.threads.max(1))
     }
 
     /// Whether it lost more than half its levels, or too many to wake the Wizard by the drum. Vampires on the climb took heroes from XL 14 to XL 1: of 13
@@ -695,9 +704,16 @@ impl State {
             let rises = safe.chain(open).filter(|i| i.kind == Kind::POT_GAIN_LEVEL);
             u32::from(self.hero.place.level) > 2 * rises.map(|i| i.count).sum::<u32>() + WALKS
         };
-        // Not while a thief has them in sight or let them fall here, nor before the game has told what is in the bag.
-        let theirs = || self.foes().any(|m| self.took(m).is_some());
-        let fell = || self.dropped.iter().any(|(at, _)| at.place == self.hero.place);
+        // Not while a thief has them in sight or let them fall here, nor before the game has told what is in the bag. A Knight's 57 broke
+        // on the Sanctum's hot ground, and for a scroll that lay there he fought on with the Amulet for 279 s.
+        let climbs = |i: &Item| i.kind == Kind::POT_GAIN_LEVEL;
+        let climbs = |i: &Item| climbs(i) || i.contents.iter().any(climbs);
+        let theirs = || {
+            self.taken
+                .iter()
+                .any(|(k, i)| climbs(i) && self.foes().any(|m| m.is(&[*k])))
+        };
+        let fell = || (self.dropped.iter()).any(|(at, i)| climbs(i) && at.place == self.hero.place);
         let told = || self.pack.bag().is_none_or(|b| !b.contents.is_empty());
         // One that finds its gear never had any, and walks: every ritual its copies finished was thrown away for that.
         let rises = bought && self.in_branch(Branch::Gehennom) && self.invoked();
