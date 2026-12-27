@@ -52,6 +52,7 @@ impl Clock for Time {
 struct World {
     turn: i64,
     hp: i32,
+    branch: Branch,
     level: u8,
     at: Square,
     /// What the room has on its square of note, how far it was seen, and where a jackal stands.
@@ -70,6 +71,7 @@ impl World {
         World {
             turn: 1,
             hp: HP,
+            branch: Branch::Doom,
             level: 1,
             at,
             note,
@@ -136,7 +138,7 @@ impl World {
             .map(|s| json!({"i": s.cell(), "mnum": jackal}))
             .collect();
         let row = json!({"t": self.turn, "whole": 1, "land": land, "mon": mon, "ways": ways,
-            "hero": {"x": self.at.x, "y": self.at.y, "dn": 0, "dl": self.level, "dep": self.level, "hp": self.hp, "hpmax": HP,
+            "hero": {"x": self.at.x, "y": self.at.y, "dn": self.branch as u8, "dl": self.level, "dep": self.level, "hp": self.hp, "hpmax": HP,
                 "ac": 4, "xl": 3, "hs": 1, "cap": 0, "cond": 0},
             "inv": [{"n": 1, "let": POTION, "name": "a potion", "cls": "!", "look": smoky}]});
         let near: Vec<_> = self
@@ -392,6 +394,47 @@ fn copies_lead_the_way_from_the_ritual_on() {
     assert_eq!(to.map(|to| fishes(&s, &down, to)), [false, false, true]);
     s.view.prompt = Some("For what do you wish, assistant?".to_owned());
     assert_eq!(to.map(|to| fishes(&s, &down, to)), [true; 3]);
+}
+
+/// What the game takes over from a copy that came first to a level is counted, and what the hero does by herself is not.
+#[test]
+fn a_level_that_a_copy_came_to_first_is_counted() {
+    for led in [false, true] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World {
+                seen: 30,
+                branch: Branch::Planes,
+                ..World::new(DOWN, NOTE)
+            }),
+            copies: Some(Arc::default()),
+            copy: false,
+        });
+        let state = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let mut g = Game::new(machine, Arc::new(Time::default()), state);
+        block_on(g.play(Request::Look)).expect("a look");
+        g.state.hero.deeds.insert(Deed::Invoked);
+        let down = Request::keys(">");
+        if led {
+            let typed = down.clone();
+            let mut set = g.copies(3, "a test", move |_, c| {
+                let typed = typed.clone();
+                Box::pin(async move { c.play(typed).await })
+            });
+            let t = block_on(set.next()).expect("a copy");
+            drop(set);
+            assert_eq!((&t.out, t.log.len()), (&Ok(()), 1));
+            assert_eq!(block_on(g.replay(t.log)), Ok(true));
+        } else {
+            assert_eq!(block_on(g.play(down)), Ok(()));
+        }
+        assert_eq!(
+            (g.state.hero.place, g.state.found.led),
+            (Place::new(Branch::Planes, 2), u32::from(led))
+        );
+    }
 }
 
 /// A no-wishscum hero asks no fountain for a wish, and no throne but Vlad's.
