@@ -525,6 +525,13 @@ impl Dungeon {
         });
     }
 
+    /// Takes in that the pipes broke of a sink, which is a fountain from then on (`fountain.c` `breaksink`).
+    pub fn broken_sink(&mut self, place: Place, at: Square) {
+        if let Some(level) = self.levels.get_mut(&place).filter(|l| l.terrain(at) == Terrain::Sink) {
+            Arc::make_mut(level).broken_sink(at);
+        }
+    }
+
     /// Takes in whose an altar is, as a look from beside it says: -1 for chaotic, 0 for neutral, 1 for lawful.
     pub fn altar(&mut self, place: Place, at: Square, whose: i8) {
         if let Some(level) = self.levels.get_mut(&place) {

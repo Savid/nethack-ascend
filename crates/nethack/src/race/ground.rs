@@ -11,14 +11,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use crate::conduct::Conduct;
-use crate::data::Kind;
+use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
 use crate::no_wishscum::ready::Part;
 use crate::race::trip;
 use crate::race::watch::Course;
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
-use crate::state::{Bless, Relics, State};
+use crate::state::{Bless, Relics, Sighting, State};
 
 /// Bad ends on a level that make its points count as a goal less.
 const DOOMED: usize = 3;
@@ -132,7 +132,12 @@ fn bad(end: &End) -> bool {
 
 /// What a game ended for want of, or could find no way about: no other dice mend that, as they may what killed it.
 fn lack(line: &Line<State>) -> Option<&str> {
-    const LACKS: [&str; 3] = ["out of ideas: ", "it lacks ", "the relic it hunts "];
+    const LACKS: [&str; 4] = [
+        "out of ideas: ",
+        "it lacks ",
+        "the relic it hunts ",
+        "it stood no further on",
+    ];
     match &line.end {
         Some(End::Restore(why)) if LACKS.iter().any(|l| why.starts_with(l)) => Some(why),
         _ => None,
@@ -271,7 +276,8 @@ impl<'a> Record<'a> {
     fn tired(&self, s: &State) -> bool {
         const TIMES: usize = 4;
         let beaten = s.amulet_at.and_then(|taken| self.beaten.get(&taken));
-        s.swore(Conduct::Nudist) && beaten.is_some_and(|n| *n >= TIMES)
+        let times = if s.hunted() { 1 } else { TIMES };
+        s.swore(Conduct::Nudist) && beaten.is_some_and(|n| *n >= times)
     }
 
     /// Whether a point leads to nothing but the same lack again. A Tourist began over 40 times from the vibrating square and stopped for want of
@@ -694,6 +700,14 @@ impl State {
         const FEW: u32 = 4;
         let on_its_way = self.reached.contains(&Goal::Bell) && !self.pack.relics().amulet;
         on_its_way && self.pack.count(Kind::POT_FULL_HEALING) < FEW
+    }
+
+    /// Whether the Wizard of Yendor lives and is after the Amulet it holds in Gehennom. Without armor 3 of 119 lines from there won, and 103 of
+    /// 568 from where he was not seen since he died. With armor it made no difference.
+    fn hunted(&self) -> bool {
+        const WIZARD: Species = Species::WIZARD_OF_YENDOR;
+        let lives = |seen: &Sighting| self.killed(WIZARD).is_none_or(|k| k.turn < seen.turn);
+        self.pack.relics().amulet && self.in_gehennom() && self.sighting(WIZARD).is_some_and(lives)
     }
 
     /// Whether a hero has all it wished for, and nothing behind it yet: the moment before the Quest. It has the Amulet some 6 s after it.

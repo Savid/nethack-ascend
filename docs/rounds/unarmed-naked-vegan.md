@@ -9,7 +9,7 @@ Copies and wishes as in any%, but the hero never strikes a blow with a weapon, n
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/unarmed-naked-vegan-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/unarmed-naked-vegan-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/unarmed-naked-vegan-dark.svg">
-<img src="charts/unarmed-naked-vegan-light.svg" width="100%" alt="260 of 260 heroes now win. Version 1: 47 of 60. Version 2: 56 of 60. Version 3: 56 of 60. Version 4: 191 of 195. Version 5: 260 of 260.">
+<img src="charts/unarmed-naked-vegan-light.svg" width="100%" alt="212 of 213 heroes now win. Version 1: 47 of 60. Version 2: 56 of 60. Version 3: 56 of 60. Version 4: 191 of 195. Version 5: 260 of 260. Version 6: 552 of 552. Version 7: 212 of 213.">
 </picture>
 
 ## The versions
@@ -21,6 +21,8 @@ Copies and wishes as in any%, but the hero never strikes a blow with a weapon, n
 | 3 | [5314765](https://github.com/Savid/nethack-ascend/commit/5314765) | A line whose copies come nowhere goes back too. | Four ran out of time: one hunting for the Candelabrum, one in the Sanctum and two on the last planes, where a crowd is worst without armor. |
 | 4 | v0.16.0 | What was made for any% since: among others, heroes who lost their supplies go back to where they had them. | All four ran out of time: one kept asking for an artifact that it couldn't have, one was in the Sanctum, and two were on the last planes. |
 | 5 | [92af799](https://github.com/Savid/nethack-ascend/commit/92af799) | Some twenty places where slow heroes stood still, or lost what they live on, were found in recorded games and mended. The hero also sees the invisible, and carries tools for the last five levels. | Nothing stopped any of them. |
+| 6 | v0.17.1 | A weak hero that somebody may shoot at gets out of sight first. | All won, but one took 237 seconds, and the 1,000 have to be won within two minutes each. Her pack was so full of empty wands that nothing came out of her bag any more. No other took more than 75 seconds. |
+| 7 | v0.18.1 | A full pack gets room. A hero without its healing potions goes back to where it had them, and one that keeps failing for the same reason goes back further. | One was lost, which ended this count too. He had the Amulet, forgot that his 57 potions for the way up were cursed, as they have to be, and climbed on foot till his time was up. |
 
 ## How far they got
 
@@ -33,11 +35,17 @@ How many heroes got to each place, from the first to the last.
 | 3 | 60 | 60 | 60 | 59 | 59 | 58 | 56 |
 | 4 | 195 | 194 | 194 | 194 | 194 | 193 | 191 |
 | 5 | 260 | 260 | 260 | 260 | 260 | 260 | 260 |
+| 6 | 552 | 552 | 552 | 552 | 552 | 552 | 552 |
+| 7 | 213 | 213 | 213 | 213 | 213 | 213 | 212 |
 
 ## How a version is judged
 
 Random heroes of all roles play whole games from the first turn, one after another on 4 CPUs, for up to 5 minutes each. How many games there will
 be is set before the first, and every one of them counts. Times are those of the games won.
+
+Versions 6 and 7 were each to play 1,000 games in a row, all won and all within two minutes, and stopped at the first that wasn't. So their numbers
+end with the game that failed. Three more games of version 6 are left out because the machine stood still for 12 seconds to 10 minutes in the
+middle of them. They were won too.
 
 Any% stands on armor: it brings the hero to the Amulet with an armor class of -28, and lower is better. Here it stays at 10. In its place come:
 
