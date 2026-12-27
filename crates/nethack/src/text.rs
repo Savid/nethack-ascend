@@ -217,6 +217,8 @@ pub enum Said {
     DjinniNoWish,
     /// A throne vanished, or a fountain dried up.
     SourceGone,
+    /// The pipes of a sink broke, and a fountain stands in its place.
+    PipesBroke,
     /// The hero sat on a throne.
     Enthroned,
     /// It sat on something else, as what lies on a throne.
@@ -307,6 +309,7 @@ const WORDS: &[(&str, Said)] = &[
     ("grateful for its release", Said::DjinniNoWish),
     ("The throne vanishes in a puff of logic", Said::SourceGone),
     ("The fountain dries up", Said::SourceGone),
+    ("The pipes break!", Said::PipesBroke),
     ("You sit on the opulent throne", Said::Enthroned),
     ("You sit on the ", Said::SatOnThing),
     ("You receive a faint telepathic message", Said::QuestCalled),

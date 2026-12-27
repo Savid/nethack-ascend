@@ -140,6 +140,20 @@ impl State {
         }
     }
 
+    /// Whether it goes through the walls of water that part some mazes where the vibrating square is. A Barbarian's copies trod the same part of
+    /// one again and again, half of its squares behind such walls.
+    fn wades(&self) -> bool {
+        let last = self.in_gehennom() && self.dungeon.vibrating() == Some(self.hero.place) && !self.invoked();
+        // In one of those already there is no other way out.
+        let whole = !self.hero.below(50) || self.underfoot() == Terrain::WaterWall;
+        last && whole && self.breathless() && self.pack.relics().book && !self.soaks()
+    }
+
+    /// Whether it is a body that does not breathe.
+    pub fn breathless(&self) -> bool {
+        matches!(self.hero.form, Some(Form::Xorn | Form::Lich | Form::Vampire))
+    }
+
     /// What its body crosses.
     pub fn gait<'a>(&self, avoid: &'a [Square]) -> Way<'a> {
         // Most bodies it did not choose are as large as a dragon's, which stood before a corner for good.
@@ -149,7 +163,7 @@ impl State {
             phases: self.burrows(),
             handless: self.hero.form.is_some_and(|f| !f.hands()),
             // It does not breathe (`trap.c` `drown`). What the water spoils is of no more use then.
-            wet: self.burrows() && (self.pack.relics().amulet || self.invoked() && !self.soaks()),
+            wet: self.burrows() && (self.pack.relics().amulet || self.invoked() && !self.soaks()) || self.wades(),
             resists: self.has(Prop::MagicResistance),
             mazes: self.ruleset.finds_gear,
             shy: self.ruleset.finds_gear,
@@ -1310,7 +1324,15 @@ async fn slip_on(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
     };
     let on = |hand: Worn| g.state.pack.find(|i| i.worn.has(hand));
     let mut off = None;
-    if let (Some(a), Some(b)) = (on(Worn::LEFT_RING), on(Worn::RIGHT_RING)) {
+    // Beside a cursed weapon only the ring of the other hand makes room: a left-handed Valkyrie with one there was refused hers of polymorph
+    // control for ever.
+    let hand = g.state.pack.ring_hand();
+    let worn = match (hand, on(Worn::LEFT_RING), on(Worn::RIGHT_RING)) {
+        (Some(hand), ..) => on(hand).map(|i| vec![i]),
+        (None, Some(a), Some(b)) => Some(vec![a, b]),
+        _ => None,
+    };
+    if let Some(mut worn) = worn {
         // Ixoth had made himself invisible, and a Knight that took off what showed him fought "it" for 900 turns.
         let hunts = g.state.in_branch(Branch::Quest) && g.state.killed(g.state.hero.role.info().nemesis).is_none();
         let fasts = g.state.fasts().map(|w| w.wish.kind);
@@ -1320,13 +1342,12 @@ async fn slip_on(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
             Kind::RIN_FREE_ACTION | Kind::RIN_LEVITATION => 1,
             _ => 0,
         };
-        let mut worn: Vec<&Item> = [a, b].into_iter().filter(|i| !i.cursed()).collect();
+        worn.retain(|i| !i.cursed());
         // Over water the guard lets no ring of levitation off.
         let held_up = drowns(g.state.underfoot());
         worn.sort_by_key(|i| (held_up && i.kind == Kind::RIN_LEVITATION, worth(i)));
-        // A cursed weapon holds one of them on, or both.
         for l in worn.into_iter().filter_map(|i| i.letter).collect::<Vec<_>>() {
-            g.keys(format!("R{l}")).await?;
+            g.keys(g.state.pack.takes_off(l)).await?;
             if g.state.pack.letter(l).is_none_or(|i| !i.on()) {
                 off = Some(l);
                 break;
@@ -1340,7 +1361,7 @@ async fn slip_on(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
     const WHICH: &str = "Right or Left?";
     g.keys(format!("P{letter}")).await?;
     if g.state.view.prompt.as_deref().is_some_and(|p| p.contains(WHICH)) {
-        let hand = if held(&g.state) { "l" } else { "r" };
+        let hand = if hand == Some(Worn::LEFT_RING) { "l" } else { "r" };
         g.answer(WHICH, hand).await?;
     }
     if g.state.pack.wearing(kind) {

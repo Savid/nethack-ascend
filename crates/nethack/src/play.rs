@@ -35,6 +35,8 @@ pub struct Game {
     pub(crate) brink: Option<Step>,
     /// Whether a step of a copy was taken back: its game stands elsewhere than its state says, and plays no more.
     pub(crate) strayed: bool,
+    /// The turn of its last steps, and how many times it played some on that.
+    idle: (i64, u32),
 }
 
 /// Why a leg cannot play on.
@@ -117,6 +119,7 @@ impl Game {
             log: Vec::new(),
             brink: None,
             strayed: false,
+            idle: (0, 0),
         }
     }
 
@@ -246,6 +249,14 @@ impl Game {
 
     /// Runs steps and takes in their answers. Says how many were played and how many came out as they expect.
     async fn run(&mut self, steps: Vec<Step>) -> Result<(usize, usize), Halt> {
+        // Whatever is refused and asked again on the same turn ends here, for no turn does. A Valkyrie's lives stood so for a minute each.
+        const IDLE: u32 = 500;
+        let turn = self.state.hero.turn;
+        self.idle = (turn, if self.idle.0 == turn { self.idle.1 + 1 } else { 0 });
+        if self.idle.1 > IDLE {
+            self.idle.1 = 0;
+            return Err(Stop::Stuck("the same turn".to_owned()).into());
+        }
         self.hear();
         let replies = match self.machine.run(steps.clone()).await {
             Ok(r) => r,

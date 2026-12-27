@@ -369,7 +369,11 @@ pub async fn tread(g: &mut Game) -> Result<(), Halt> {
                 let next = left.iter().copied().min_by_key(|s| at.dist(*s));
                 let next = next.ok_or_else(|| Stop::NoWay("the vibrating square".to_owned()))?;
                 // Who stops to fight on the way is dead ten turns later.
-                let way = c.state.way(&[]);
+                // What the water spoils of a copy's is not the hero's.
+                let way = Way {
+                    wet: c.state.breathless(),
+                    ..c.state.way(&[])
+                };
                 match advance(c, next, way, idle).await {
                     Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => left.retain(|s| *s != next),
                     // What is about it hurts a copy, and not the hero: it goes on till it is dead.
