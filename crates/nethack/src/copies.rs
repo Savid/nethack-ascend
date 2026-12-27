@@ -53,6 +53,29 @@ pub struct Copies<T> {
     hurried: bool,
     longest: Duration,
     end: BoxFuture<'static, ()>,
+    pub why: &'static str,
+    pub stands: Arc<State>,
+    pub tally: Vec<(usize, i64, i64, i64, bool, i64)>,
+}
+
+/// Sheets of charging held, sheets blanked, and scrolls read into wands.
+pub fn sheets(s: &State) -> (i64, i64, i64) {
+    let n = i64::from(s.pack.count(Kind::SCR_CHARGING));
+    let blank = i64::from(s.pack.sum(|i| i.kind == Kind::SCR_BLANK_PAPER));
+    (n, blank, s.found.refills.values().map(|n| i64::from(*n)).sum())
+}
+
+pub fn leaked(a: &State, b: &State) -> i64 {
+    let (a, b) = (sheets(a), sheets(b));
+    a.0 - b.0 - (b.2 - a.2)
+}
+
+impl<T> Drop for Copies<T> {
+    fn drop(&mut self) {
+        if self.tally.iter().any(|t| t.1 > 0 && !t.4) {
+            tracing::info!(why = self.why, had = sheets(&self.stands).0, hp = self.stands.hero.hp, form = ?self.stands.hero.form, turn = self.stands.hero.turn, tally = ?self.tally, "leakset");
+        }
+    }
 }
 
 /// How long the copies of a set play at most. A seat that shows no turn for 60 s goes on from a point.
@@ -125,9 +148,14 @@ impl Game {
             hurried: false,
             longest: LONGEST,
             end: self.clock.sleep(LONGEST),
+            why,
+            stands,
+            tally: Vec::new(),
         }
     }
 }
+
+impl<T> Unpin for Copies<T> {}
 
 impl<T> Stream for Copies<T> {
     type Item = Tried<T>;
@@ -137,6 +165,11 @@ impl<T> Stream for Copies<T> {
             match self.playing.poll_next_unpin(cx) {
                 Poll::Ready(Some(tried)) => {
                     self.landed(tried.is_some());
+                    if let Some(t) = &tried {
+                        let lost = leaked(&self.stands, &t.state);
+                        let hp = 100 * i64::from(t.state.hero.hp) / i64::from(t.state.hero.hp_max.max(1));
+                        self.tally.push((t.index, lost, hp, t.state.hero.turn, t.died(), i64::MIN));
+                    }
                     if tried.is_some() {
                         return Poll::Ready(tried);
                     }
@@ -183,6 +216,12 @@ impl<T> Copies<T> {
         }
     }
 
+    pub fn judged(&mut self, index: usize, worth: i64) {
+        if let Some(t) = self.tally.iter_mut().find(|t| t.0 == index) {
+            t.5 = worth;
+        }
+    }
+
     fn pace(&mut self) {
         if let Some(took) = self.took.filter(|_| self.hurried) {
             let now = self.clock.now().saturating_sub(self.began);
@@ -194,12 +233,16 @@ impl<T> Copies<T> {
     /// Ends the set after `longest` at the most, for copies that have less to do.
     pub fn within(self, longest: Duration) -> Self {
         let end = self.clock.sleep(longest);
-        Copies { longest, end, ..self }
+        let mut s = self;
+        (s.longest, s.end) = (longest, end);
+        s
     }
 
     /// As [`Copies::hurry`] from the start, for a set whose copies are each as likely to be worth nothing.
     pub fn hurried(self) -> Self {
-        Copies { hurried: true, ..self }
+        let mut s = self;
+        s.hurried = true;
+        s
     }
 
     /// What has no more copies made for the set, once one of it will be played: those that have come play on.
@@ -234,7 +277,16 @@ impl<T> Copies<T> {
             if 8 * self.len() <= n || n >= 3 && self.len() <= 1 {
                 self.hurry();
             }
-            match judge(&t) {
+            let v = judge(&t);
+            self.judged(
+                t.index,
+                match &v {
+                    Verdict::Take => i64::MAX,
+                    Verdict::Never => i64::MIN,
+                    Verdict::Worth(w) => *w,
+                },
+            );
+            match v {
                 Verdict::Take => {
                     *best = Some((i64::MAX, t));
                     return true;

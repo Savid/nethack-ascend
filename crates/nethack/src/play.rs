@@ -208,7 +208,17 @@ impl Game {
     /// Runs steps as [`Game::run`] does, all that a game or a copy plays. A copy that may not fish plays them one by one, and what
     /// it saw of a level it was the first on is forgotten.
     async fn step(&mut self, mut steps: Vec<Step>) -> Result<(usize, usize), Halt> {
-        if !self.thrown || self.state.ruleset.wish_fishing {
+        if !self.thrown {
+            let (before, keys) = (self.state.clone(), steps.len());
+            let first = steps.first().map(|s| s.request.chars().take(80).collect::<String>());
+            let came = self.run(steps).await;
+            let lost = crate::copies::leaked(&before, &self.state);
+            if lost > 0 {
+                tracing::info!(lost, had = crate::copies::sheets(&before).0, now = ?crate::copies::sheets(&self.state), keys, ?first, form = ?before.hero.form, turn = before.hero.turn, to = self.state.hero.turn, hp = self.state.hero.hp, said = ?self.state.view.messages, text = %self.state.progress().summary, "leakreal");
+            }
+            return came;
+        }
+        if self.state.ruleset.wish_fishing {
             return self.run(steps).await;
         }
         // Copies that fell and played on took what they saw below for the level above, and heroes looked for the Quest's portal there.

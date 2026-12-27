@@ -513,6 +513,7 @@ where
                 continue;
             }
         };
+        set.judged(t.index, if ran.doomed { ran.worth - 100_000 } else { ran.worth });
         if !matches!(best, Some(Ok((b, _))) if b.rank() >= ran.rank()) {
             let mut log = t.log;
             log.extend(brink);
