@@ -1476,6 +1476,12 @@ impl Level {
         let aside = |p: Place| p.branch != self.place.branch && matches!(p.branch, Branch::Sokoban | Branch::Vlad);
         let out = self.stairs.iter().filter(|s| s.up && !s.to.is_some_and(aside));
         let mut out: Vec<&Stairs> = out.collect();
+        // One alone leads aside. Where both are down for that a mark is wrong, and either may be the way: a Barbarian with the Amulet knew of
+        // no way up under Vlad's Tower for three hours.
+        let ups = || self.stairs.iter().filter(|s| s.up && !s.ladder);
+        if out.is_empty() && ups().count() > 1 {
+            out = ups().collect();
+        }
         // Those known to be come before all others.
         out.sort_by_key(|s| (s.ladder, s.to.is_none()));
         let known = out.iter().take_while(|s| s.to.is_some() && !s.ladder).count();
