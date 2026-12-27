@@ -114,6 +114,24 @@ impl State {
         self.pack.sum(Item::sound)
     }
 
+    /// What the scrolls that a copy lost since `from` are worth, by fire, water or a thief: one read into a wand is spent, not lost. Of 123
+    /// heroes 63 lost some on the way from the Valley to the Candelabrum. The last ones count for most: of 27 who came to the Book with none
+    /// that charges 3 had the Amulet, and of 52 others 15.
+    pub fn lost_paper(&self, from: &State) -> i64 {
+        const SHEET: i64 = 100;
+        if !from.ruleset.finds_gear || !from.pack.holds(Kind::WAN_POLYMORPH) {
+            return 0;
+        }
+        let read = |s: &State| s.found.refills.values().map(|n| i64::from(*n)).sum::<i64>();
+        let worth = |sheets: i64, any: bool| SHEET * (sheets + i64::from(sheets > 0) + i64::from(any));
+        let spent = (read(self) - read(from)).max(0);
+        let had = (i64::from(from.fills()) - spent).max(0);
+        // Whoever read its last one has lost nothing.
+        let any = had > 0 || from.pile() > 0;
+        let now = worth(self.fills().into(), self.fills() + self.pile() > 0);
+        (worth(had, any) - now).max(0)
+    }
+
     /// The sheets it keeps till it has the Book and no relic of it is cursed: the Wizard had cursed those of 18 heroes in 24, and a zap makes
     /// what frees them out of paper. One that has no other body left before Vlad does not come so far, and uses them.
     fn reserve(&self) -> u32 {
