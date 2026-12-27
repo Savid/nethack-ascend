@@ -73,7 +73,7 @@ Amulet grants whoever first picks it up, and one from a magic lamp, should he fi
 of wishing. No copy makes a wish. Copies help with one of them alone, the last wish left in the Castle's wand, which comes loose about once in 120
 zaps. The wand is recharged once. The hero reads that scroll himself, and NetHack puts one charge in, never more. So far no hero has used a lamp.
 
-**With other things copies do choose by luck,** and both wins so far were played that way. The hero pays what it costs, and the game goes on as the copy
+**With other things copies do choose by luck,** and all wins so far were played that way. The hero pays what it costs, and the game goes on as the copy
 that did best:
 
 - One zap of polymorph changes a pile of old scrolls into others. Up to 512 copies zap first, mostly for scrolls of charging, but also for maps,
@@ -85,7 +85,8 @@ that did best:
 
 A wand of wishing that a monster leaves is not among these. From the version after 0.18.5 on heroes leave such a wand alone.
 
-No copy is the first on a new level: the hero goes down himself and gets the level that he gets.
+No copy is the first on a new level: the hero goes down himself and gets the level that he gets. From the version after 0.18.5 on that ends with the ritual. After it
+copies may go first in hell and on the last five levels, and a win tells how often.
 
 A trick that NetHack allows, but may not have meant to, is named in the record of each win that used it, also from the version after 0.18.5 on.
 
@@ -96,7 +97,7 @@ yet he may sit there again. No save is picked for that, and no hero holds more t
 On the way up with the Amulet the hero may become a tengu, and copies wait for its own teleport to the stairs of a level the hero already knows. That
 only moves the hero, and the turns it waits pass in the game.
 
-**Two heroes have won a whole game that way so far,** each in a little over three hours. Most get to the Castle and take its wand of wishing, and some come back with
+**Three heroes have won a whole game that way so far,** the quickest in two and a half hours. Most get to the Castle and take its wand of wishing, and some come back with
 the Candelabrum. Give it time with `--minutes 30`, for which it takes up to 2 GB of memory. A longer game needs more, some 2 MB for each save:
 one had 600 MB after two hours, and one 2 GB after five. Both were played with fewer copies at once than you get, which takes less.
 

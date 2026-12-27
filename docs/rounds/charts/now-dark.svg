@@ -70,7 +70,7 @@
 <rect x="507" y="58" width="228.5" height="559" rx="10" fill="none" stroke="#3a4157" stroke-width="1.5"/>
 <text x="521" y="90" fill="#e4e8f2" font-size="20" font-weight="700">No fishing for</text>
 <text x="521" y="115" fill="#e4e8f2" font-size="20" font-weight="700">wishes</text>
-<text x="521" y="152" fill="#e4e8f2" font-size="24" font-weight="700">2 wins</text>
+<text x="521" y="152" fill="#e4e8f2" font-size="24" font-weight="700">3 wins</text>
 <text x="521" y="174" fill="#98a0b8" font-size="15">in whole games</text>
 <text x="521" y="208" fill="#e4e8f2" font-size="15">It may retry moves,</text>
 <text x="521" y="229" fill="#e4e8f2" font-size="15">but not to pile up</text>
@@ -98,7 +98,7 @@
 <polygon points="701.5 294 706.2 305.5 718.6 306.4 709.1 314.5 712.1 326.6 701.5 320 690.9 326.6 693.9 314.5 684.4 306.4 696.8 305.5" fill="#ffc44d" stroke="#e4e8f2" stroke-width="2" stroke-linejoin="round"/>
 <text x="521" y="487" fill="#98a0b8" font-size="15">Most games get most of</text>
 <text x="521" y="509" fill="#98a0b8" font-size="15">the way down, but only</text>
-<text x="521" y="531" fill="#98a0b8" font-size="15">2 of about 880 were</text>
+<text x="521" y="531" fill="#98a0b8" font-size="15">3 of about 930 were</text>
 <text x="521" y="553" fill="#98a0b8" font-size="15">won.</text>
 <rect x="749.5" y="58" width="228.5" height="559" rx="10" fill="none" stroke="#3a4157" stroke-width="1.5"/>
 <text x="763.5" y="90" fill="#e4e8f2" font-size="20" font-weight="700">One life</text>

@@ -3,7 +3,7 @@
 
 [All rulesets](../rounds.md)
 
-**Where it stands: 2 wins in about 880 whole games,** both on 26 December 2026. Most heroes now get nearly all the way down, and then don't get the Amulet, or don't get back up with it. The newest version that played many games is 51. Within an hour 42 of its 48 heroes had the Book, 26 had done the ritual and 10 had the Amulet. None of them won. No games are being played at the moment, and version 55 hasn't played a counted one yet.
+**Where it stands: 3 wins in about 930 whole games,** the newest and quickest on 27 December 2026, in two and a half hours. Most heroes now get nearly all the way down. What stops them most is the way back up. The newest version is 56. Within an hour 28 of its 43 heroes had the Book, 20 had done the ritual and 14 had the Amulet. One of them won.
 
 There is one rule: no fishing for wishes. A hero has only the wishes that the game hands over: the Castle's wand with its one recharge, Vlad's throne, a magic lamp that it finds, and the Amulet. It may still use copies of the game, and their luck, for everything else. For example, up to 512 copies zap a pile of old scrolls, and the game goes on as the one that made the best new ones. [The rules](../more.md#no-wishscum) say it in full.
 
@@ -13,7 +13,7 @@ The way to win leads down past Medusa to the Castle, and on through hell. On the
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/no-wishscum-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/no-wishscum-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/no-wishscum-dark.svg">
-<img src="charts/no-wishscum-light.svg" width="100%" alt="10 of 17 heroes now get the Book in time. Version 1: 0 of 23. Version 2: 0 of 11. Version 3: 0 of 22. Version 4: 0 of 17. Version 5: 0 of 7. Version 6: 0 of 7. Version 7: 0 of 22. Version 8: 0 of 25. Version 9: 0 of 11. Version 10: 0 of 26. Version 11: 0 of 27. Version 12: 0 of 18. Version 13: 0 of 25. Version 15: 0 of 36. Version 16: 0 of 17. Version 17: 0 of 13. Version 18: 0 of 32. Version 19: 1 of 17. Version 20: 0 of 6. Version 21: 0 of 30. Version 22: 0 of 30. Version 23: 0 of 16. Version 24: 0 of 10. Version 25: 0 of 9. Version 26: 1 of 34. Version 27: 8 of 30. Version 28: 7 of 28. Version 29: 11 of 29. Version 30: 2 of 13. Version 31: 1 of 25. Version 32: 3 of 15. Version 33: 0 of 5. Version 34: 2 of 4. Version 35: 2 of 9. Version 37: 1 of 3. Version 41: 13 of 29. Version 42: 6 of 17. Version 46: 24 of 38. Version 48: 8 of 9. Version 49: 12 of 29. Version 51: 35 of 48. Version 52: 7 of 11. Version 53: 10 of 17.">
+<img src="charts/no-wishscum-light.svg" width="100%" alt="25 of 48 heroes now get the Book in time. Version 1: 0 of 23. Version 2: 0 of 11. Version 3: 0 of 22. Version 4: 0 of 17. Version 5: 0 of 7. Version 6: 0 of 7. Version 7: 0 of 22. Version 8: 0 of 25. Version 9: 0 of 11. Version 10: 0 of 26. Version 11: 0 of 27. Version 12: 0 of 18. Version 13: 0 of 25. Version 15: 0 of 36. Version 16: 0 of 17. Version 17: 0 of 13. Version 18: 0 of 32. Version 19: 1 of 17. Version 20: 0 of 6. Version 21: 0 of 30. Version 22: 0 of 30. Version 23: 0 of 16. Version 24: 0 of 10. Version 25: 0 of 9. Version 26: 1 of 34. Version 27: 8 of 30. Version 28: 7 of 28. Version 29: 11 of 29. Version 30: 2 of 13. Version 31: 1 of 25. Version 32: 3 of 15. Version 33: 0 of 5. Version 34: 2 of 4. Version 35: 2 of 9. Version 37: 1 of 3. Version 41: 13 of 29. Version 42: 6 of 17. Version 46: 24 of 38. Version 48: 8 of 9. Version 49: 12 of 29. Version 51: 35 of 48. Version 52: 7 of 11. Version 53: 10 of 17. Version 56: 25 of 48.">
 </picture>
 
 ## The versions
@@ -77,7 +77,8 @@ The way to win leads down past Medusa to the Castle, and on through hell. On the
 | 52 | [fe23ddc](https://github.com/Savid/nethack-ascend/commit/fe23ddc) | A hero that is weak with hunger eats in the middle of a fight. One with nothing to dig with turns a tool it can spare into a pick-axe, and one that flies lays its paper on the floor and turns it into scrolls there. | Eleven games, as version 53 came soon. |
 | 53 | [ee4368d](https://github.com/Savid/nethack-ascend/commit/ee4368d) | On the Astral Plane a hero teleports to the altars as an arch-lich. Copies of a hero that is held or stands in lava get dice of their own, where one try was played 32 times before. Games of bed308d, in which a hero without a charge left tries an empty wand of teleportation there, count here too. | Seventeen games, as version 54 came soon. Six heroes were still playing with the Amulet when their machines were switched off, so how they would have ended isn't known. |
 | 54 | [d713c3b](https://github.com/Savid/nethack-ascend/commit/d713c3b) | A hero that lacks what the ritual takes, such as candles, goes back to a save that has it. It lightens its pack before a leap, and the ordinary stairs are no longer taken for those to Vlad's Tower. Games of 739dda3, in which only the Castle's own wand may be used for wishes, count here too. | One game, as the machines were switched off. |
-| 55 | [1e7d512](https://github.com/Savid/nethack-ascend/commit/1e7d512) | After the ritual copies go to the Amulet's floor first, each to one of its own, and the hero follows the one that took the Amulet. An arch-lich teleports to the temple there at will, which a win tells of. A hero that runs dry on the way to the Book goes back to a richer save, and one with the Amulet saves on each new height. Heroes that don't breathe walk through walls of water to where the ritual is done. A life that plays 500 times on one turn ends. | Not counted yet: it hasn't played a whole game that counts. |
+| 55 | [1e7d512](https://github.com/Savid/nethack-ascend/commit/1e7d512) | After the ritual copies go to the Amulet's floor first, each to one of its own, and the hero follows the one that took the Amulet. An arch-lich teleports to the temple there at will, which a win tells of. A hero that runs dry on the way to the Book goes back to a richer save, and one with the Amulet saves on each new height. Heroes that don't breathe walk through walls of water to where the ritual is done. A life that plays 500 times on one turn ends. | No whole games, as version 56 came soon. |
+| 56 | [f911040](https://github.com/Savid/nethack-ascend/commit/f911040) | A hero no longer plays a way again that just failed from the same spot, and doesn't stand on one turn for minutes where every move looks deadly. In a new life, on other dice, it does try that way again. | The climb back up with the Amulet. Some weak heroes, such as Healers, didn't grow strong enough on the first levels in time. |
 
 </details>
 
@@ -129,6 +130,7 @@ The way to win leads down past Medusa to the Castle, and on through hell. On the
 | 51 | 48 | 48 | 48 | 48 | 47 | 47 | 46 | 46 | 46 | 38 | 35 | 4 | 0 |
 | 52 | 11 | 11 | 11 | 11 | 11 | 11 | 10 | 10 | 10 | 8 | 7 | 1 | 0 |
 | 53 | 17 | 17 | 16 | 17 | 17 | 17 | 15 | 14 | 13 | 13 | 10 | 2 | 0 |
+| 56 | 48 | 48 | 37 | 48 | 39 | 39 | 36 | 33 | 32 | 29 | 25 | 3 | 0 |
 
 </details>
 
@@ -144,22 +146,23 @@ The way to win leads down past Medusa to the Castle, and on through hell. On the
 | The Book of the Dead | 0 of 10 | 5 of 7 | 5 ([4351305](https://github.com/Savid/nethack-ascend/commit/4351305)) |
 | The ritual | 0 of 10 | 9 of 9 | 5 ([4351305](https://github.com/Savid/nethack-ascend/commit/4351305)) |
 
-## The two wins
+## The three wins
 
-| | A gnome Healer | A dwarf Archeologist |
-| --- | --- | --- |
-| Version | 38 | 49 |
-| Time | 3 hours 7 minutes | 3 hours 15 minutes |
-| Turns | 24,695 | 20,914 |
-| Had the Amulet after | 24 minutes | 41 minutes |
-| Wishes | three from the Castle's wand, one from the Amulet | the same |
+| | A gnome Healer | A dwarf Archeologist | A human Tourist |
+| --- | --- | --- | --- |
+| Version | 38 | 49 | 56 |
+| Time | 3 hours 7 minutes | 3 hours 15 minutes | 2 hours 30 minutes |
+| Turns | 24,695 | 20,914 | 23,375 |
+| Had the Amulet after | 24 minutes | 41 minutes | 76 minutes |
+| Wishes | three from the Castle's wand, one from the Amulet | the same | the same, and one from Vlad's throne |
 
 One version played each of them from the first turn to the last. Two tricks helped that NetHack may not have meant to allow. On the Amulet's floor only
-certain monsters can teleport. Both heroes had taken the body of one, an arch-lich, and very likely came to the temple by a teleport that happened by chance.
-Copies kept it because it landed well. On the way up the Archeologist also teleported three times as a tengu, a monster that does so by itself now and then, and
-copies waited for that.
+certain monsters can teleport. All three heroes had taken the body of one, an arch-lich. The first two very likely came to the temple by a teleport that happened by
+chance, and copies kept it because it landed well. The Tourist teleported on that floor at will, and once more on the last level of all. After the ritual copies had also
+gone first onto six levels, and he followed the best of them. On the way up the Archeologist also teleported three times as a tengu, a monster that does so by itself now and then, and
+copies waited for that. The Tourist had copies wait for it four times.
 
-A dwarf Valkyrie ascended before them, but several versions had played her on from save to save. So she doesn't count.
+A dwarf Valkyrie ascended before all of them, but several versions had played her on from save to save. So she doesn't count.
 
 ## After the first hour
 
@@ -172,9 +175,14 @@ that had 25 games or more. Games that we ended sooner ourselves are left out.
 | 46 | 38 | 32 | 23 | 7 |
 | 49 | 25 | 16 | 8 | 5 |
 | 51 | 48 | 42 | 26 | 10 |
+| 56 | 43 | 28 | 20 | 14 |
 
-**What stops the most is the way from the ritual to the Amulet,** one floor further down. After that come the climb out of hell and the first of the last five
-levels. Of version 51, 39 heroes had four hours or came to an end before. 15 of them had the Amulet by then, and none won.
+**What stops the most is the climb out of hell,** and after it the first of the last five levels. In version 51 the way from the ritual to the Amulet, one floor further
+down, took more time than anything else. Now copies find that way first. Of version 51, 39 heroes had four hours or came to an end before. 15 of them had the Amulet by
+then, and none won. Of version 56 it was 15 of 34, and one won.
+
+Fewer heroes of version 56 got through the first levels. In replays from the same first turns it did as well as the version before. The games of version 51 were played
+under NetHack's full moon, which gives a little luck, and on less busy computers. That may be why, but we don't know.
 
 ## How a version is judged
 
@@ -184,4 +192,4 @@ hours, but the charts and the table of all versions don't count what it reaches 
 
 **A dozen games is a small sample.** All kinds of heroes come up by chance, so versions differ by luck too.
 
-The newest release, 0.18.5, plays by the rules of version 51 and some of what came later. The rest of versions 52 to 55 isn't released yet.
+The newest release, 0.18.5, plays by the rules of version 51 and some of what came later. The rest of versions 52 to 56 isn't released yet.

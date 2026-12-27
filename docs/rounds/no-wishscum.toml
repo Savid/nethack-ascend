@@ -6,9 +6,9 @@
 # A stretch is played on from saves, so it is never counted with the whole games.
 
 title = "No wishscum"
-says = """**Where it stands: 2 wins in about 880 whole games,** both on 26 December 2026. Most heroes now get nearly all the way down, and then don't get \
-the Amulet, or don't get back up with it. The newest version that played many games is 51. Within an hour 42 of its 48 heroes had the Book, 26 had done the ritual \
-and 10 had the Amulet. None of them won. No games are being played at the moment, and version 55 hasn't played a counted one yet.
+says = """**Where it stands: 3 wins in about 930 whole games,** the newest and quickest on 27 December 2026, in two and a half hours. Most heroes now get nearly all the way \
+down. What stops them most is the way back up. The newest version is 56. Within an hour 28 of its 43 heroes had the Book, 20 had done the ritual \
+and 14 had the Amulet. One of them won.
 
 There is one rule: no fishing for wishes. A hero has only the wishes that the game hands over: the Castle's wand with its one recharge, \
 Vlad's throne, a magic lamp that it finds, and the Amulet. It may still use copies of the game, and their luck, for everything else. For example, up to 512 copies \
@@ -19,22 +19,23 @@ A ritual with them opens the floor of the Amulet. Then it's all the way back up,
 # From the first to the last, which is the win. At most 16 letters each.
 points = ["hero level 10", "hero level 14", "20 floors down", "past Medusa", "at the Castle", "wand of wishing", "the Bell", "the Valley", "the Candelabrum", "the Book", "the Amulet", "won"]
 notes = """
-## The two wins
+## The three wins
 
-| | A gnome Healer | A dwarf Archeologist |
-| --- | --- | --- |
-| Version | 38 | 49 |
-| Time | 3 hours 7 minutes | 3 hours 15 minutes |
-| Turns | 24,695 | 20,914 |
-| Had the Amulet after | 24 minutes | 41 minutes |
-| Wishes | three from the Castle's wand, one from the Amulet | the same |
+| | A gnome Healer | A dwarf Archeologist | A human Tourist |
+| --- | --- | --- | --- |
+| Version | 38 | 49 | 56 |
+| Time | 3 hours 7 minutes | 3 hours 15 minutes | 2 hours 30 minutes |
+| Turns | 24,695 | 20,914 | 23,375 |
+| Had the Amulet after | 24 minutes | 41 minutes | 76 minutes |
+| Wishes | three from the Castle's wand, one from the Amulet | the same | the same, and one from Vlad's throne |
 
 One version played each of them from the first turn to the last. Two tricks helped that NetHack may not have meant to allow. On the Amulet's floor only
-certain monsters can teleport. Both heroes had taken the body of one, an arch-lich, and very likely came to the temple by a teleport that happened by chance.
-Copies kept it because it landed well. On the way up the Archeologist also teleported three times as a tengu, a monster that does so by itself now and then, and
-copies waited for that.
+certain monsters can teleport. All three heroes had taken the body of one, an arch-lich. The first two very likely came to the temple by a teleport that happened by
+chance, and copies kept it because it landed well. The Tourist teleported on that floor at will, and once more on the last level of all. After the ritual copies had also
+gone first onto six levels, and he followed the best of them. On the way up the Archeologist also teleported three times as a tengu, a monster that does so by itself now and then, and
+copies waited for that. The Tourist had copies wait for it four times.
 
-A dwarf Valkyrie ascended before them, but several versions had played her on from save to save. So she doesn't count.
+A dwarf Valkyrie ascended before all of them, but several versions had played her on from save to save. So she doesn't count.
 
 ## After the first hour
 
@@ -47,9 +48,14 @@ that had 25 games or more. Games that we ended sooner ourselves are left out.
 | 46 | 38 | 32 | 23 | 7 |
 | 49 | 25 | 16 | 8 | 5 |
 | 51 | 48 | 42 | 26 | 10 |
+| 56 | 43 | 28 | 20 | 14 |
 
-**What stops the most is the way from the ritual to the Amulet,** one floor further down. After that come the climb out of hell and the first of the last five
-levels. Of version 51, 39 heroes had four hours or came to an end before. 15 of them had the Amulet by then, and none won.
+**What stops the most is the climb out of hell,** and after it the first of the last five levels. In version 51 the way from the ritual to the Amulet, one floor further
+down, took more time than anything else. Now copies find that way first. Of version 51, 39 heroes had four hours or came to an end before. 15 of them had the Amulet by
+then, and none won. Of version 56 it was 15 of 34, and one won.
+
+Fewer heroes of version 56 got through the first levels. In replays from the same first turns it did as well as the version before. The games of version 51 were played
+under NetHack's full moon, which gives a little luck, and on less busy computers. That may be why, but we don't know.
 
 ## How a version is judged
 
@@ -59,7 +65,7 @@ hours, but the charts and the table of all versions don't count what it reaches 
 
 **A dozen games is a small sample.** All kinds of heroes come up by chance, so versions differ by luck too.
 
-The newest release, 0.18.5, plays by the rules of version 51 and some of what came later. The rest of versions 52 to 55 isn't released yet.
+The newest release, 0.18.5, plays by the rules of version 51 and some of what came later. The rest of versions 52 to 56 isn't released yet.
 """
 
 # What the first page, docs/rounds.md, shows of these rules, for somebody who has never played NetHack. Its numbers come from the versions that no
@@ -72,8 +78,8 @@ The newest release, 0.18.5, plays by the rules of version 51 and some of what ca
 [front]
 name = "No fishing for wishes"
 rule = "It may retry moves, but not to pile up wishes. It lives off what it finds."
-way = [["20 floors down", 0.2, "20 floors down"], ["at the Castle", 0.26, "halfway down"], ["the Valley", 0.28, "just past halfway down"], ["the Candelabrum", 0.37, "three quarters of the way down"], ["the Book", 0.4, "most of the way down, but only 2 of about 880 were won"], ["the Amulet", 0.5, "down to the Amulet"]]
-won = "2 wins"
+way = [["20 floors down", 0.2, "20 floors down"], ["at the Castle", 0.26, "halfway down"], ["the Valley", 0.28, "just past halfway down"], ["the Candelabrum", 0.37, "three quarters of the way down"], ["the Book", 0.4, "most of the way down, but only 3 of about 930 were won"], ["the Amulet", 0.5, "down to the Amulet"]]
+won = "3 wins"
 measure = "the Valley"
 measured = "games that got past halfway down"
 each = "got that far"
@@ -526,7 +532,16 @@ changed = """After the ritual copies go to the Amulet's floor first, each to one
 An arch-lich teleports to the temple there at will, which a win tells of. \
 A hero that runs dry on the way to the Book goes back to a richer save, and one with the Amulet saves on each new height. Heroes that don't breathe walk through \
 walls of water to where the ritual is done. A life that plays 500 times on one turn ends."""
-stopped = "Not counted yet: it hasn't played a whole game that counts."
+stopped = "No whole games, as version 56 came soon."
+
+[[version]]
+name = "f911040"
+date = 2026-12-27
+changed = """A hero no longer plays a way again that just failed from the same spot, and doesn't stand on one turn for minutes where every move looks deadly. In a new life, on other dice, it does try that way again."""
+since = "the moon was no longer full, which had given heroes a little luck, and the games ran on other computers."
+heroes = 48
+reached = [48, 37, 48, 39, 39, 36, 33, 32, 29, 25, 3, 0]
+stopped = "The climb back up with the Amulet. Some weak heroes, such as Healers, didn't grow strong enough on the first levels in time."
 
 [[stretch]]
 says = "From the ritual to the Amulet within 8 minutes, by 40 heroes saved in whole games"
