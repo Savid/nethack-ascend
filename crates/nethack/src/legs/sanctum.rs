@@ -219,6 +219,14 @@ async fn to_amulet(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         if care(g, LOW).await? {
             continue;
         }
+        // The graveyard between the two halves is full to its walls, and no way on foot leads round it. A xorn's goes through the rock and by its
+        // far door.
+        let s = &g.state;
+        let digs = g.copy && below && s.ruleset.finds_gear && t.index % 4 < 2 && !s.legs.sanctum.entered;
+        let spare = s.hero.form == Some(Form::Lich) && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
+        if digs && spare && shape::turn(g, Form::Xorn).await? {
+            continue;
+        }
         if g.copy && t.index % 4 < 3 && g.state.ruleset.finds_gear && scribe::soothe(g).await? {
             continue;
         }

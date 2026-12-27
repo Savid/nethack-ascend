@@ -331,7 +331,10 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         }
         let went = sanctum::take(g).await;
         tracing::info!(?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "toward the temple");
-        g.state.found.balked += 1;
+        // Whoever gets on is not given up: some came through the rock to the temple's hall, and were called back from there.
+        const ON: u8 = 8;
+        let on = g.state.hero.at.x.abs_diff(at.x) >= ON;
+        g.state.found.balked = if on { 0 } else { g.state.found.balked + 1 };
         return match went {
             Err(Halt::Stopped(_)) => Ok(false),
             went => went.map(|()| g.state.hero.turn > turn),
