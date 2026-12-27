@@ -449,6 +449,16 @@ pub fn blinking(s: &State, request: &str) -> bool {
     lich && (asked || slips(s).iter().any(|k| request.contains(k.trim_end_matches(r"\r"))))
 }
 
+/// Whether it stands as an arch-lich where the level bars teleports to others (`noteleport` in the levels' own files). One that teleports now and
+/// then by itself does so there too, and copies go on from where one came down well: each time is counted, and a win tells of it.
+pub fn strays(s: &State) -> bool {
+    const BARRED: [&str; 6] = ["medusa", "castle", "valley", "wizard1", "wizard2", "wizard3"];
+    let sanctum = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place);
+    let barred =
+        sanctum || s.in_branch(Branch::Vlad) || s.in_branch(Branch::Planes) || BARRED.iter().any(|n| s.at_special(n));
+    s.ruleset.finds_gear && s.hero.form == Some(Form::Lich) && barred
+}
+
 /// Teleports as an arch-lich, to `to` if it has the say. Says whether it stands elsewhere.
 pub async fn blink(c: &mut Game, to: Square) -> Result<bool, Halt> {
     let at = c.state.hero.at;

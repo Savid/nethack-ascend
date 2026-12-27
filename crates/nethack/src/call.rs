@@ -366,10 +366,17 @@ async fn again(g: &mut Game) -> Result<(), Halt> {
 /// How a game ended that stopped on `halt`, if it did.
 fn end(halt: &Halt, s: &State) -> Option<End> {
     Some(match halt {
-        Halt::Over(Death::Ascended) => End::Won(match s.found.blinks {
-            0 => "ascended".to_owned(),
-            n => format!("ascended, as an arch-lich that teleported on the Astral Plane, times: {n}"),
-        }),
+        Halt::Over(Death::Ascended) => {
+            let told = [
+                (s.found.blinks, "that teleported on the Astral Plane"),
+                (s.found.strayed, "that teleported by chance where the level bars it"),
+            ];
+            let told = told.iter().filter(|(n, _)| *n > 0);
+            let told: String = told
+                .map(|(n, how)| format!(", as an arch-lich {how}, times: {n}"))
+                .collect();
+            End::Won(format!("ascended{told}"))
+        }
         Halt::Over(Death::Died(_)) => End::Died(halt.to_string()),
         Halt::Over(Death::Closed) => End::Exited("its terminal closed".to_owned()),
         Halt::Lost(_) => End::Exited(halt.to_string()),
