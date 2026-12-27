@@ -358,6 +358,10 @@ pub async fn tread(g: &mut Game) -> Result<(), Halt> {
             }
             let (mut stops, mut idle) = (0, 0);
             while !is(&c.state) {
+                // Beaten out of a body it has a tenth of its own HP, and those that kept theirs died with a charge in the wand.
+                if digs && c.state.hero.form.is_none() && !c.state.hero.polymorphed {
+                    shape::turn(c, body.unwrap_or(Form::Lich)).await?;
+                }
                 let at = c.state.hero.at;
                 if c.state.hero.place != place {
                     return Err(Stop::NoWay("the vibrating square".to_owned()).into());
