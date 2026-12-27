@@ -768,7 +768,6 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         // Its own HP are those of two bodies or three: of 20 that went over the Valley so 9 came to Air and 3 to the Astral Plane, and 6 and none of
         // 20 that spent charges on it.
         None if !s.hero.polymorphed && valley => climb::open(s, None) && !s.hero.below(40),
-        None if !s.hero.polymorphed => climb::saves(s),
         _ => false,
     };
     // The last charge is the xorn that comes to the Plane of Earth.

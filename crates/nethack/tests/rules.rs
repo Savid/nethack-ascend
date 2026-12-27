@@ -129,6 +129,32 @@ fn the_view_s_hero_knows_what_a_thief_had() {
     assert!(!s.pack.relics().amulet && s.robbed.len() == 1);
 }
 
+/// With the Amulet the last charge is for Dlvl 1 and the Planes, unless a scroll gives the wand more.
+#[test]
+fn the_last_charge_is_for_dlvl_1() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let wand = |spe| Item {
+        spe,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    let ring = item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed);
+    let amulet = item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed);
+    s.hero.place = Place::new(Branch::Gehennom, 9);
+    s.pack.items = vec![wand(1), ring.clone()];
+    assert!(!s.hoards());
+    s.pack.items = vec![wand(1), ring.clone(), amulet.clone()];
+    assert!(s.hoards());
+    s.hero.place = Place::new(Branch::Doom, 1);
+    assert!(!s.hoards());
+    s.hero.place = Place::new(Branch::Doom, 2);
+    assert!(s.hoards());
+    s.pack.items = vec![wand(2), ring, amulet];
+    assert!(!s.hoards());
+}
+
 /// A Barbarian had an imitation before the Amulet. When a thief took the Amulet she climbed on with the other.
 #[test]
 fn what_a_thief_leaves_is_no_amulet() {
