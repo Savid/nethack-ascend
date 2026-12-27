@@ -329,7 +329,10 @@ impl<'a> Record<'a> {
             } else {
                 SPENT
             };
-            let goals = rank[0] - (spent / most) as i64;
+            // The Book is worth no goal to one that came out of it with nothing left: from such saves 3 of 54 heroes did the ritual in 25 minutes, and
+            // 17 of 53 from the save before it that had three charges or more.
+            let dry = p.reached.contains(&Goal::Book) && !p.invoked() && !p.pack.relics().amulet && p.runs_dry();
+            let goals = rank[0] - (spent / most) as i64 - i64::from(dry);
             // One that got nowhere on a level of its Quest begins from the one before, whole, and comes back to it sooner.
             let there = if p.in_branch(Branch::Quest) { 25 } else { 3 } * lost;
             let stock = if p.reached.contains(&Goal::Valley) && !p.invoked() && !p.pack.relics().amulet {

@@ -124,6 +124,11 @@ impl State {
         self.pack.charges(Kind::WAN_POLYMORPH) + if wand { 4 * self.fills() } else { 0 }
     }
 
+    /// Whether it has next to nothing left for the way through Gehennom: one body or none, and no leap.
+    pub fn runs_dry(&self) -> bool {
+        self.bodies() <= 1 && self.leaps_held() == 0
+    }
+
     /// What it has to go on by under the Sanctum's roof and on the way up: its bodies, and the potions that lift it a level.
     pub fn means(&self) -> u32 {
         self.bodies() + 2 * self.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed)
