@@ -60,6 +60,11 @@ impl Level {
         (self.cells[at.cell()], self.sight.cells[at.cell()]) = (altar, altar);
     }
 
+    pub(super) fn broken_sink(&mut self, at: Square) {
+        let fountain = Cell::new(28, 0);
+        (self.cells[at.cell()], self.sight.cells[at.cell()]) = (fountain, fountain);
+    }
+
     /// Takes in what the player's view shows of the ground. `finds` says that the hero found a hidden way.
     pub(super) fn ground(&mut self, g: Ground, finds: bool) {
         let mut now: Vec<u16> = Vec::new();

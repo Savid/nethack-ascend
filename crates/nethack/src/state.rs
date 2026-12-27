@@ -525,6 +525,11 @@ impl State {
             match said {
                 Said::Gained(p) => drop(self.hero.own.insert(p)),
                 Said::Djinni => self.wishes.djinn += 1,
+                // The square under the hero is not drawn, so that no look tells.
+                Said::PipesBroke => {
+                    let (place, at) = (self.hero.place, self.hero.at);
+                    Arc::make_mut(&mut self.dungeon).broken_sink(place, at);
+                }
                 Said::LifeSaved => self.saved_life += 1,
                 Said::CursedItems => {
                     self.hero.cursed_turn = Some(turn);

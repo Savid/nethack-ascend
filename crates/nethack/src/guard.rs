@@ -700,6 +700,8 @@ fn answers(s: &State, text: &str) -> Option<Refusal> {
     match () {
         _ if prompt.contains("Continue eating") => Some(Refusal::Chokes),
         _ if prompt.contains("eat it?") || prompt.contains("eat one?") => eats(s, None),
+        // Whatever the map says is there.
+        _ if prompt.contains("rink from the fountain") && s.ruleset.finds_gear => Some(Refusal::Begs),
         _ if prompt.contains("no return") => climbs(s),
         _ if prompt.contains("Really attack") && !(prompt.contains("peaceful dwarf?") && s.victim().is_some()) => {
             let who = prompt
