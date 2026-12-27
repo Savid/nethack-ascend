@@ -1388,10 +1388,13 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
             let tune = plays(i) && !s.reached.contains(&Goal::Wand);
             let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2 || pen || gold || tune;
             let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || most >= SLIM && s.laid_by(i) || needed;
-            !own && !matches!(
-                i.kind.class(),
-                Class::Wand | Class::Amulet | Class::Ring | Class::Scroll
-            )
+            // For a leap it leaves these too: a Knight with six scrolls for one was ten too heavy, by two amulets and wands that did nothing.
+            let idle = most < SLIM && i.kind != Kind::WAN_POLYMORPH && s.junk(i) > 0;
+            !own && match i.kind.class() {
+                Class::Wand | Class::Amulet => idle,
+                Class::Ring | Class::Scroll => false,
+                _ => true,
+            }
         };
         let heavy = s
             .pack

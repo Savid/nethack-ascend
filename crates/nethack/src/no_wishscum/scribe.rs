@@ -186,13 +186,22 @@ impl State {
     }
 
     /// Whether a relic is known to be cursed.
-    fn jinxed(&self) -> bool {
+    pub fn jinxed(&self) -> bool {
         self.pack.all().any(|i| i.cursed() && RELICS.contains(&i.kind))
     }
 
     /// Whether it has the scroll that frees a relic. A Wizard's own was cursed as well.
     fn frees(&self) -> bool {
         self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed()) > 0
+    }
+
+    /// Whether it has something to lift a curse with, or to make that of.
+    pub fn may_lift(&self) -> bool {
+        let sum = |is: fn(&Item) -> bool| self.pack.sum(is);
+        let paper = sum(Item::sound) + sum(Item::spare) > 0 || self.fills() > 1;
+        let inks = self.pack.holds(Kind::MAGIC_MARKER) && self.found.dry.is_none() && self.blanks() > 0;
+        let zaps = self.shifter().is_some() || self.fills() > 0 && self.pack.holds(Kind::WAN_POLYMORPH);
+        self.frees() || inks || paper && zaps || self.pack.charges(Kind::WAN_CANCELLATION) > 0
     }
 
     /// Whether it looks for any scroll that lies about: a zap makes one of remove curse of it, and it may be one. Three heroes of four stood on
