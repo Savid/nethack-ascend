@@ -21,6 +21,7 @@ use crate::map::{Terrain, TrapKind};
 use crate::moves::{put_on, walk};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
+use crate::push::strike;
 use crate::state::{Bless, Form, Item, State, Worn};
 use crate::text::Conditions;
 
@@ -1332,6 +1333,7 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     const SETS: usize = 3;
     const TRIES: u8 = 2;
+    const BLOWS: usize = 8;
     let s = &g.state;
     let relics = s.pack.relics();
     // One jump to the temple is worth a body, and nearly nobody comes there on foot: in 27 games from the ritual on the eight that
@@ -1420,6 +1422,22 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
                 let Some(wand) = c.state.shifter() else { return Ok(None) };
                 c.keys(format!("z{wand}>")).await?;
                 take_up(c).await?;
+                // In something's arms it does not get down there, and most of what holds a lich is dead in some blows.
+                for n in 0..BLOWS {
+                    let foes: Vec<_> = c
+                        .state
+                        .foes_in(1)
+                        .filter_map(|m| c.state.hero.at.toward(m.at))
+                        .collect();
+                    let Some(dir) = foes
+                        .get((i + n) % foes.len().max(1))
+                        .filter(|_| c.state.view.messages.iter().any(|m| m.contains("cannot reach the")))
+                    else {
+                        break;
+                    };
+                    strike(c, *dir, 2).await?;
+                    take_up(c).await?;
+                }
                 hopped(c, &had).await
             })
         });
