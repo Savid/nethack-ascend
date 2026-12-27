@@ -10,7 +10,7 @@ use futures::future::{BoxFuture, FutureExt, ready};
 use nethack::conduct::{Conduct, Conducts};
 use nethack::data::role::Role;
 use nethack::data::{Class, Kind, Species};
-use nethack::geom::{COLS, Square};
+use nethack::geom::{Branch, COLS, Place, Square};
 use nethack::guard::{Refusal, fishes, refuse};
 use nethack::image::Character;
 use nethack::kit::Goal;
@@ -21,7 +21,7 @@ use nethack::proto::Request;
 use nethack::race::Race;
 use nethack::rules::{self, Image, Next, Rules, Seat};
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
-use nethack::state::{Bless, Form, Item, State};
+use nethack::state::{Bless, Deed, Form, Item, State};
 use serde_json::{Value, json};
 
 const FLOOR: u8 = 19;
@@ -376,6 +376,23 @@ fn no_copy_fishes_where_it_may_not() {
             assert_eq!(block_on(g.play(request.clone())), Ok(()));
         }
     }
+}
+
+/// From the ritual on copies of a no-wishscum hero may be the first on a level of Gehennom and on the Planes, and nowhere else.
+#[test]
+fn copies_lead_the_way_from_the_ritual_on() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, 20);
+    let down = Request::keys(">").json();
+    let to = [(Branch::Gehennom, 21), (Branch::Planes, 1), (Branch::Doom, 12)].map(|(b, l)| Place::new(b, l));
+    assert_eq!(to.map(|to| fishes(&s, &down, to)), [true; 3]);
+    s.hero.deeds.insert(Deed::Invoked);
+    assert_eq!(to.map(|to| fishes(&s, &down, to)), [false, false, true]);
+    s.view.prompt = Some("For what do you wish, assistant?".to_owned());
+    assert_eq!(to.map(|to| fishes(&s, &down, to)), [true; 3]);
 }
 
 /// A no-wishscum hero asks no fountain for a wish, and no throne but Vlad's.

@@ -524,7 +524,10 @@ impl Eyes {
         // Where somebody's wand sent the hero as it came, no stairs are: a Monk went for four false ones.
         let sent = late.messages.iter().any(|m| m.contains("in a different location"));
         if new_level {
-            let near = from.branch != self.place.branch || from.level.abs_diff(self.place.level) == 1;
+            // The Amulet's force throws who climbs in Gehennom down again, beside no stairs (`do.c` `goto_level`): one had 43 false ones on a level.
+            let up = late.climbs() == Some(true);
+            let (low, high) = if up { (self.place, from) } else { (from, self.place) };
+            let near = from.branch != self.place.branch || low.level + 1 == high.level;
             let came = Came {
                 from,
                 at: before.at,

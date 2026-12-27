@@ -937,6 +937,7 @@ async fn camp(g: &mut Game) -> Result<(), Halt> {
 /// Zaps a wand it does not know at the floor, the `nth` of them. Says which of them goes through: the game itself falls first.
 async fn bore(c: &mut Game, nth: usize) -> Result<char, Halt> {
     let none = || Stop::NoWay("a floor to zap".to_owned());
+    let place = c.state.hero.place;
     let new = |i: &&crate::state::Item| i.kind.class() == Class::Wand && i.kind.is_unknown();
     let all: Vec<char> = c.state.pack.items.iter().filter(new).filter_map(|i| i.letter).collect();
     let l = *all.get(nth % all.len().max(1)).ok_or_else(none)?;
@@ -945,6 +946,9 @@ async fn bore(c: &mut Game, nth: usize) -> Result<char, Halt> {
         match c.keys(">").await {
             Err(Halt::Refused(Refusal::Fishes)) => return Ok(l),
             zapped => zapped?,
+        }
+        if c.state.hero.place != place {
+            return Ok(l);
         }
     }
     Err(none().into())

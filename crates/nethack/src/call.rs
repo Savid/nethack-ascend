@@ -376,7 +376,11 @@ fn end(halt: &Halt, s: &State) -> Option<End> {
             let told: String = told
                 .map(|(n, how)| format!(", as an arch-lich {how}, times: {n}"))
                 .collect();
-            End::Won(format!("ascended{told}"))
+            let led = match s.found.led {
+                0 => String::new(),
+                n => format!(", from the best of copies that came first to a level, times: {n}"),
+            };
+            End::Won(format!("ascended{told}{led}"))
         }
         Halt::Over(Death::Died(_)) => End::Died(halt.to_string()),
         Halt::Over(Death::Closed) => End::Exited("its terminal closed".to_owned()),

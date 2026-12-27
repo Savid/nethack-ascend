@@ -1,6 +1,6 @@
 //! The rules of no-wishscum: a hero that finds its gear. It plays in copies and goes back to saves as in any%, but no copy tries
 //! for a wish or picks among versions of a new level ([`fishes`](crate::guard::fishes)). The game itself comes to each level first,
-//! and copies are made of it there.
+//! and copies are made of it there. From the ritual on copies may come first ([`leads`](crate::guard::leads)).
 //!
 //! All that is its own stands here: its goals, how good a game stands, and what it does.
 
@@ -247,6 +247,9 @@ pub struct Notes {
     /// How often it teleported by chance as an arch-lich where the level bars that to others: a win tells of it too.
     #[serde(default)]
     pub strayed: u32,
+    /// How many levels it came to as the best of copies that were there first ([`leads`](crate::guard::leads)): a win tells of it.
+    #[serde(default)]
+    pub led: u32,
     /// What its last save since the ritual had to go on by ([`State::means`]).
     #[serde(default)]
     pub means: Option<u32>,

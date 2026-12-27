@@ -85,7 +85,9 @@ that did best:
 
 A wand of wishing that a monster leaves is not among these. From the version after 0.18.3 on heroes leave such a wand alone.
 
-No copy is the first on a new level: the hero goes down himself and gets the level that he gets.
+On the way down no copy is the first on a new level: the hero goes there himself and gets the level that he gets. From the ritual on, which opens the
+way to the Amulet, copies may go first in hell and on the Planes, and the game goes on from the one that fared best. In the Dungeon above hell the
+hero stays the first, as a magic lamp may lie there. A win that used it says how many times: "from the best of copies that came first to a level".
 
 A trick that NetHack allows, but may not have meant to, is named in the record of each win that used it, also from the version after 0.18.3 on.
 
