@@ -7,7 +7,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use super::live::{apart, search, shifted, stretch};
-use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower};
+use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower, trap};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
@@ -710,7 +710,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         g.play(Request::search(20)).await?;
         return Ok(true);
     }
-    if crouch(g).await? {
+    if crouch(g).await? || trap::drink(g).await? {
         return Ok(true);
     }
     let s = &g.state;
@@ -1011,13 +1011,21 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     shape::refill(g).await?;
+    if shape::cycle(g).await? || trap::drink(g).await? {
+        return Ok(true);
+    }
     if lurks(&g.state) {
         g.state.course.slips = !petrify(g).await?;
         return Ok(true);
     }
     // Beside the portal the last charge of an empty wand is for the next plane's body.
     let next = depth == EARTH && leaves(&g.state) && g.state.shifter().is_none();
-    let body = suits(if next { AIR } else { depth });
+    let lone = shape::lone(&g.state);
+    let body = if lone && shape::LASTS != Form::Xorn {
+        shape::LASTS
+    } else {
+        suits(if next { AIR } else { depth })
+    };
     // He comes to it as it sets foot on Earth, and his touch is a bare hand's.
     if depth == EARTH && petrify(g).await? || crouch(g).await? {
         return Ok(true);
@@ -1037,7 +1045,7 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     // A xorn drops out of the air, and burns in the lava.
     let falls = s.burrows() && body != Form::Xorn;
     // A charge that is spent on Dlvl 1 is one too few on Earth.
-    let walks = depth == 1 && (1..4).contains(&s.pack.charges(Kind::WAN_POLYMORPH));
+    let walks = depth == 1 && !lone && (1..4).contains(&s.pack.charges(Kind::WAN_POLYMORPH));
     if !walks && (s.hero.form.is_none() || falls) && (steady(g).await? || shape::turn(g, body).await?) {
         return Ok(true);
     }

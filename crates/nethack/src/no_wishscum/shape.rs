@@ -328,7 +328,7 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
 
 impl State {
     /// Whether it is the bat, the cloud or the wolf that a vampire turns into.
-    fn flits(&self) -> bool {
+    pub fn flits(&self) -> bool {
         let is = |t: &&str| self.view.text.contains(*t);
         self.hero.polymorphed && [" the Vampire B", " the Fog C", " the Wolf"].iter().any(is)
     }
@@ -349,6 +349,33 @@ impl State {
 async fn flit(g: &mut Game) -> Result<(), Halt> {
     g.keys(r"#monster\r").await?;
     g.answer("Become a", "y").await.map(|_| ())
+}
+
+/// The body for one that gets no other on the way over all the Planes. Each shape of a vampire has all its HP and 500 turns or more, for a turn.
+pub const LASTS: Form = Form::Xorn;
+
+/// Whether the one body it can have yet has to last it over all the Planes.
+pub fn lone(s: &State) -> bool {
+    let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
+    s.ruleset.finds_gear && s.pack.relics().amulet && s.chooses() && bodies <= 1 && !s.charges()
+}
+
+/// Keeps a vampire whole on the Planes, for copies. What swallowed it takes some 16 HP a turn, and each of its shapes has 13 to 60 of its own; a cloud
+/// is let out at once, as nothing swallows what is so big (`mhitm.c` `engulf_target`). Says whether it turned.
+pub async fn ebb(c: &mut Game) -> Result<bool, Halt> {
+    let s = &c.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some();
+    let vampire = s.hero.form == Some(Form::Vampire);
+    let low = if s.view.engulfed { 60 } else { 45 };
+    if !s.ruleset.finds_gear || !shown || !(s.flits() || vampire && s.hero.below(low)) {
+        return Ok(false);
+    }
+    let digs = s.pack.wielded().is_some_and(|i| i.kind.digs() && !i.cursed());
+    if digs && !s.view.engulfed {
+        c.keys(r"w-\e").await?;
+    }
+    flit(c).await?;
+    Ok(true)
 }
 
 /// Turns on till it is a vampire again: nothing else that it is on the way can carry its pack. A bat has no hands and a cloud wears nothing, so what
@@ -408,7 +435,7 @@ async fn take_up(c: &mut Game, had: &[(u32, String)]) -> Result<(), Halt> {
 
 /// Gives a vampire its HP back, for some two turns: copies turn till they are that again, and the hero as the one that has the most. Says
 /// whether it did.
-async fn cycle(g: &mut Game) -> Result<bool, Halt> {
+pub async fn cycle(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     if g.copy || !g.state.wanes() {
         return Ok(false);
@@ -1063,6 +1090,7 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
     }
     let form = match s.hero.form {
         // The genetic engineers that come to a hero on the Planes ask too.
+        _ if lone(s) && !s.in_gehennom() => LASTS,
         _ if s.in_branch(Branch::Planes) => past::suits(s.depth()),
         // One bite of a worm is the high priest's end.
         _ if s.invoked() && !s.pack.relics().amulet && s.foes_in(1).any(|m| m.is(&[Species::HIGH_CLERIC])) => {
