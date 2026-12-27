@@ -742,6 +742,9 @@ impl Eyes {
                 Said::CursesLifted => self.pack.doubted = false,
                 Said::Stole { .. } => self.robbed = true,
                 Said::QuestCalled => self.called = true,
+                // Vlad's bites had cost a Barbarian four levels as a jabberwock. She played the drum where only her old level would have woken the
+                // Wizard, again and again for 40 s.
+                Said::Level(n) => self.now.level = n,
                 _ => {}
             }
             if let Said::Killed(Some(who)) | Said::Died(Some(who)) = said {
