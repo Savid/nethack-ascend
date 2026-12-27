@@ -1081,7 +1081,8 @@ async fn wings(g: &mut Game, body: Form) -> Result<bool, Halt> {
     let steers = s.chooses() && !s.hero.is(Conditions::STUNNED);
     let due = if steers { s.hero.form.is_none() } else { aloft };
     let able = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
-    let Some(wand) = wand.filter(|_| due && able && s.shifter().is_none() && !s.charges()) else {
+    let wand = wand.filter(|_| due && able && s.shifter().is_none() && !s.charges());
+    let (Some(wand), Some(word)) = (wand, s.hero.body(body)) else {
         return Ok(false);
     };
     let judge = |t: &Tried<bool>| match t.out {
@@ -1109,8 +1110,7 @@ async fn wings(g: &mut Game, body: Form) -> Result<bool, Halt> {
                     if c.state.view.prompt.is_some() {
                         c.keys(".").await?;
                         if steers {
-                            c.answer("Become what kind of monster", format!(r"{}\r", body.name()))
-                                .await?;
+                            c.answer("Become what kind of monster", format!(r"{word}\r")).await?;
                         }
                         break;
                     }
