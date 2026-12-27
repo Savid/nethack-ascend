@@ -1173,8 +1173,11 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
     if tracing::enabled!(tracing::Level::DEBUG) {
         tracing::debug!(items = ?g.state.view.items, here = ?g.state.view.here, text = %g.state.view.text, "view");
     }
-    // Where every copy that did something died the best did nothing, and the game stood still: a worm, and a lich that was held.
-    if turns == 0 && g.state.view.same(&before.view) {
+    // Where every copy that did something died the best did nothing, and the game stood still: a worm, and a lich that was held. One word more
+    // on its screen each time hid that, and heroes stood on one turn for three minutes.
+    let here = (g.state.hero.turn, g.state.hero.at);
+    let froze = turns == 0 && g.state.found.froze.replace(here) == Some(here);
+    if froze || turns == 0 && g.state.view.same(&before.view) {
         match beside(&g.state) {
             Some(direction) => {
                 let fight = Request::Fight {

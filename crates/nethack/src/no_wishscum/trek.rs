@@ -38,13 +38,24 @@ const DIG: u32 = 8;
 
 /// Where a crossing leads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Aim {
+pub enum Aim {
     Down,
     Up,
     /// A square of the level.
     At(Square),
     /// A trap door of it, to fall by.
     Door(Square),
+}
+
+/// All that a crossing begins from: the turn, the HP, the hero's square, the squares it knows, and the ways that it sees to its aim.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Moment {
+    turn: i64,
+    hp: i32,
+    at: Square,
+    seen: i64,
+    aim: Aim,
+    ways: Vec<Square>,
 }
 
 /// Goes to a level of this branch by its depth.
@@ -145,7 +156,24 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
             continue;
         }
         let (from, seen) = ((g.state.hero.place, g.state.hero.at), g.state.mapped());
-        let went = scout(g, COPIES, "a crossing", move |g, t| Box::pin(go(g, t, aim))).await;
+        let moment = Moment {
+            turn: g.state.hero.turn,
+            hp: g.state.hero.hp,
+            at: g.state.hero.at,
+            seen,
+            aim,
+            ways: ways(&g.state, aim),
+        };
+        // The dice are the same as well. Of 12,161 sets that were played again so none came off, for a third of the time that crossings took.
+        let went = if g.state.found.foiled.as_ref() == Some(&moment) {
+            g.state.course.vain = g.state.course.vain.saturating_add(1);
+            Err(Stop::Stuck("a crossing".to_owned()).into())
+        } else {
+            scout(g, COPIES, "a crossing", move |g, t| Box::pin(go(g, t, aim))).await
+        };
+        if matches!(went, Err(Halt::Stopped(_))) {
+            g.state.found.foiled = Some(moment);
+        }
         // What they saw of the level counts for the next of them: a way that is shut looks the nearest till somebody stood before it.
         g.hear();
         // Copies are judged by the ground they gain, and under water none knows of any.

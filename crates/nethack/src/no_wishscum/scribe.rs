@@ -527,7 +527,6 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
 /// fire and water took it. Says whether one read it.
 pub async fn trace(g: &mut Game) -> Result<bool, Halt> {
     const MAP: Kind = Kind::SCR_MAGIC_MAPPING;
-    const SETS: usize = 5;
     /// The stacks it lays down, a turn each.
     const LAID: usize = 3;
     let s = &g.state;
@@ -552,70 +551,68 @@ pub async fn trace(g: &mut Game) -> Result<bool, Halt> {
     }
     let held = |s: &State, l: char| s.pack.letter(l).is_some();
     let laid: String = stacks.iter().collect();
-    for n in 0..SETS {
-        let stacks = stacks.clone();
-        let mut died = 0;
-        let mut ends: BTreeMap<String, u32> = BTreeMap::new();
-        let judge = |t: &Tried<bool>| {
-            died += usize::from(t.died());
-            let end = format!("{:?} {}", t.out, t.state.view.messages.last().map_or("", |m| m));
-            *ends.entry(end.chars().take(110).collect()).or_default() += 1;
-            if matches!(t.out, Ok(true)) {
-                Verdict::Take
-            } else {
-                Verdict::Never
-            }
-        };
-        let set = g.copies_from(n * COPIES, COPIES, "a map of its own", move |i, c| {
-            let stacks = stacks.clone();
-            Box::pin(async move {
-                c.copy = true;
-                shifted(c, i).await?;
-                if inks && (i % 2 == 0 || !zaps) {
-                    let made = ink::scribe(c, MAP, 0).await?;
-                    return reads(c, made.into_iter().collect()).await;
-                }
-                match c.state.spread() {
-                    Some(q) if q != c.state.hero.at => walk(c, q, "floor for a pile").await?,
-                    Some(_) => {}
-                    None => return Ok(false),
-                }
-                let Some(wand) = wand else { return Ok(false) };
-                if c.state.shifter().is_none() {
-                    shape::charge(c, wand).await?;
-                }
-                // Past the guard, which keeps what may be holy.
-                for l in stacks.into_iter().filter(|l| held(&c.state, *l)).collect::<Vec<_>>() {
-                    let request = Request::keys(format!("d{l}")).json();
-                    c.replay(vec![Step { request, expect: None }]).await?;
-                }
-                let had: Vec<(u32, u32)> = c.state.pack.items.iter().map(|i| (i.id, i.count)).collect();
-                c.keys(format!("z{wand}")).await?;
-                if c.state.view.prompt.is_none() {
-                    return Ok(false);
-                }
-                c.keys(">").await?;
-                take_up(c).await?;
-                let may = |i: &&Item| i.kind == MAP || i.kind.class() == Class::Scroll && i.kind.is_unknown();
-                let new = c.state.pack.items.iter().filter(may);
-                let new = new.filter(|i| !had.contains(&(i.id, i.count))).filter_map(|i| i.letter);
-                let new = new.collect();
-                reads(c, new).await
-            })
-        });
-        let best = set.best(judge).await;
-        g.hear();
-        let stairs = g.state.level().map(|l| l.stairs.len());
-        tracing::info!(n, copy = ?best.as_ref().map(|t| t.index), died, ?stairs, ?ends, zaps, inks, laid, text = %g.state.progress().summary, "a map of its own");
-        if best.is_some() {
-            return Ok(true);
-        }
-        // What strikes it kills them before they have read.
-        if 4 * died > 3 * COPIES {
-            break;
-        }
+    // The same copies would do the same again, and of 12,892 further sets with other dice 39 made one.
+    let moment = (s.hero.turn, s.hero.hp, laid.clone());
+    if s.found.untraced.as_ref() == Some(&moment) {
+        return Ok(false);
     }
-    Ok(false)
+    let mut died = 0;
+    let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let judge = |t: &Tried<bool>| {
+        died += usize::from(t.died());
+        let end = format!("{:?} {}", t.out, t.state.view.messages.last().map_or("", |m| m));
+        *ends.entry(end.chars().take(110).collect()).or_default() += 1;
+        if matches!(t.out, Ok(true)) {
+            Verdict::Take
+        } else {
+            Verdict::Never
+        }
+    };
+    let set = g.copies(COPIES, "a map of its own", move |i, c| {
+        let stacks = stacks.clone();
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            if inks && (i % 2 == 0 || !zaps) {
+                let made = ink::scribe(c, MAP, 0).await?;
+                return reads(c, made.into_iter().collect()).await;
+            }
+            match c.state.spread() {
+                Some(q) if q != c.state.hero.at => walk(c, q, "floor for a pile").await?,
+                Some(_) => {}
+                None => return Ok(false),
+            }
+            let Some(wand) = wand else { return Ok(false) };
+            if c.state.shifter().is_none() {
+                shape::charge(c, wand).await?;
+            }
+            // Past the guard, which keeps what may be holy.
+            for l in stacks.into_iter().filter(|l| held(&c.state, *l)).collect::<Vec<_>>() {
+                let request = Request::keys(format!("d{l}")).json();
+                c.replay(vec![Step { request, expect: None }]).await?;
+            }
+            let had: Vec<(u32, u32)> = c.state.pack.items.iter().map(|i| (i.id, i.count)).collect();
+            c.keys(format!("z{wand}")).await?;
+            if c.state.view.prompt.is_none() {
+                return Ok(false);
+            }
+            c.keys(">").await?;
+            take_up(c).await?;
+            let may = |i: &&Item| i.kind == MAP || i.kind.class() == Class::Scroll && i.kind.is_unknown();
+            let new = c.state.pack.items.iter().filter(may);
+            let new = new.filter(|i| !had.contains(&(i.id, i.count))).filter_map(|i| i.letter);
+            let new = new.collect();
+            reads(c, new).await
+        })
+    });
+    let best = set.best(judge).await;
+    g.hear();
+    let stairs = g.state.level().map(|l| l.stairs.len());
+    tracing::info!(copy = ?best.as_ref().map(|t| t.index), died, ?stairs, ?ends, zaps, inks, laid, text = %g.state.progress().summary, "a map of its own");
+    if best.is_none() {
+        g.state.found.untraced = Some(moment);
+    }
+    Ok(best.is_some())
 }
 
 /// Goes to a square of its level by a scroll of teleportation, which it makes of its paper where it has none that is not cursed: seventy steps

@@ -221,6 +221,15 @@ pub struct Notes {
     /// The level on which a look on foot found no stairs up.
     #[serde(default)]
     pub walled: Option<Place>,
+    /// The moment at which every copy last failed at a crossing: from there they would all do the same again.
+    #[serde(skip)]
+    pub foiled: Option<trek::Moment>,
+    /// The turn, the HP and the papers with which no copy made a map of its own.
+    #[serde(skip)]
+    pub untraced: Option<(i64, i32, String)>,
+    /// The turn and the square on which the best that copies did last took no turn.
+    #[serde(skip)]
+    pub froze: Option<(i64, Square)>,
     /// The level whose way up was looked at last, and whether a lord of demons is about up there.
     #[serde(default)]
     pub lorded: Option<(Place, bool)>,
