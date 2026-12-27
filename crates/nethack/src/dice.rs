@@ -22,16 +22,18 @@ pub async fn fidget(c: &mut Game, n: usize) -> Result<(), Halt> {
     c.replay(vec![Step { request, expect: None }]).await.map(|_| ())
 }
 
-/// The lines that tell `n` where something strikes the hero. A blow stops the hand after the ten letters of a turn (`engrave.c`), and of 64
-/// copies all but the first ten then had the same dice: they wrote no scroll and took no other body, again and again. So no line has more,
-/// and a second and a third one make up the rest.
-fn quick(n: usize) -> impl Iterator<Item = usize> {
+/// The lines that tell `n` where turns are dear: of ten letters at the most, which are a turn each, so that three do for a thousand. A line uses its
+/// dice as it is given (`engrave.c` `doengrave`), and beside a foe the hand stops after a turn (`monster_nearby`), so there the first one is longer:
+/// in some fights nothing after it made a difference, and 50 copies of each 512 played the same.
+fn quick(n: usize, struck: bool) -> impl Iterator<Item = usize> {
     const TURN: usize = 10;
+    const LONGER: usize = 7;
     let mut left = n;
+    let mut more = if struck { n / TURN % LONGER * TURN } else { 0 };
     std::iter::from_fn(move || {
         let letters = left.checked_sub(1)? % TURN + 1;
         left = (left - letters) / TURN;
-        Some(letters)
+        Some(letters + std::mem::take(&mut more))
     })
 }
 
@@ -51,8 +53,9 @@ impl State {
         // potion broke on a hero as it wrote, was named "E-n ::::", and five seats of its race stood before a bag it never came
         // out of again.
         let line = |letters: usize| format!(r"E-n {}\r\e", ":".repeat(letters));
-        let lines: String = if self.ruleset.finds_gear && self.pressed(1) {
-            quick(n).map(line).collect()
+        let struck = self.pressed(1);
+        let lines: String = if self.ruleset.finds_gear && (struck || self.invoked()) {
+            quick(n, struck).map(line).collect()
         } else {
             (0..n).step_by(LINE).map(|from| line(LINE.min(n - from))).collect()
         };
