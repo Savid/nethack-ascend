@@ -150,6 +150,9 @@ pub struct Course {
     /// Whether the call left it without the potions of its climb.
     #[serde(default)]
     pub spilt: bool,
+    /// Whether water blanked the last of its scrolls in the call.
+    #[serde(default)]
+    pub soaked: bool,
 }
 
 /// The squares of one level where a copy found no portal, or on the Astral Plane the altars it found to be another god's. Every copy that
@@ -223,6 +226,7 @@ impl Course {
             shared: false,
             armed: false,
             spilt: false,
+            soaked: false,
         }
     }
 }
@@ -264,6 +268,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // A cursed bag loses whole stacks as it is opened. A Knight who lost 57 potions so had 45 wishes to make again, and none of the
     // saves he went back to had them, though one from three seconds before did.
     after.course.spilt = !before.restocks() && after.restocks();
+    after.course.soaked = after.soaked(before);
     let goal = after.reached.difference(&before.reached).max().copied();
     let relic = matches!(
         goal,
@@ -392,6 +397,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
             ("Amulet of Yendor", had.amulet && !has.amulet),
             ("weapon", after.lost_sword()),
             ("stock of potions of gain level", after.course.spilt),
+            ("last scroll of a kind, blanked by water,", after.course.soaked),
         ];
         let (what, _) = lost.into_iter().find(|(_, lost)| *lost)?;
         Some(format!("your {what} was lost at T{}", after.hero.turn))
@@ -425,6 +431,16 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
 }
 
 impl State {
+    /// Whether water blanked the last of its scrolls that show a plane's portal, or that take it down Gehennom, since `before`. A Rogue got
+    /// wet on his Quest, and looked for the way out of the Plane of Earth for 220 s. From before the Quest he had the Amulet in 2 s.
+    pub fn soaked(&self, before: &State) -> bool {
+        let on_its_way = before.reached.contains(&Goal::Gear) && !before.pack.relics().amulet;
+        let blank = |s: &State| s.pack.count(Kind::SCR_BLANK_PAPER);
+        let gone = |kind| before.pack.count(kind) > 0 && self.pack.count(kind) == 0;
+        let needed = gone(Kind::SCR_GOLD_DETECTION) || !before.invoked() && gone(Kind::SCR_TELEPORTATION);
+        self.ruleset.wish_fishing && on_its_way && blank(self) > blank(before) && needed
+    }
+
     /// Whether the hero may be restored to as it is.
     pub fn fit(&self) -> bool {
         let h = &self.hero;
