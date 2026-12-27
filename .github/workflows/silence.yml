@@ -16,10 +16,5 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: ascend-${{ matrix.machine }}
-          path: dist
-          run-id: 52049088589
-          github-token: ${{ github.token }}
+      - run: scripts/release-mac
       - run: python3 -u scripts/silence dist/ascend-*
