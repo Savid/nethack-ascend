@@ -116,6 +116,13 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let Some(to) = g.state.errand().or(past.then_some(place)) else {
         return Ok(false);
     };
+    // What takes it to the temple is made before the ritual, where it is calm: beside the stairs down after it there was no floor for a pile, or a
+    // crowd stood about it.
+    let s = &g.state;
+    let near = s.pack.relics().book && !s.invoked() && s.dungeon.vibrating() == Some(place) && !s.hexed();
+    if near && jump::plods(s) && scribe::wing(g).await? {
+        return Ok(true);
+    }
     if loot::tidy(g).await? || shape::quicken(g).await? || shape::veil(g).await? || past && shape::shift(g).await? {
         return Ok(true);
     }
@@ -286,7 +293,7 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         }
         let s = &g.state;
         let makes = s.hero.form == Some(Form::Lich) && !s.legs.sanctum.entered && jump::plods(s);
-        if makes && s.pack.charges(Kind::WAN_POLYMORPH) > 2 && scribe::wing(g).await? {
+        if makes && scribe::wing(g).await? {
             return Ok(true);
         }
         let s = &g.state;
@@ -415,7 +422,7 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
     }
     // A lich teleports into the temple with it, and it goes on with him up from there.
     let s = &g.state;
-    if above && shown && jump::plods(s) && s.pack.charges(Kind::WAN_POLYMORPH) > 2 && scribe::wing(g).await? {
+    if above && shown && jump::plods(s) && scribe::wing(g).await? {
         return Ok(true);
     }
     let s = &g.state;
