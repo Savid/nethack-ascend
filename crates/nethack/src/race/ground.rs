@@ -501,6 +501,8 @@ pub fn again(was: &State, now: Duration) -> State {
         ..was.clone()
     };
     state.legs.hunt = None;
+    // Those tell what its old dice came to.
+    (state.found.foiled, state.found.untraced, state.found.froze) = (None, None, None);
     state
 }
 

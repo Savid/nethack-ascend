@@ -1231,6 +1231,36 @@ fn a_trip_that_dies_where_it_began_ends() {
     assert!(race.moves(&run).is_empty());
 }
 
+/// What came to nothing on the old dice is tried again on new ones, though the save was made right after it.
+#[test]
+fn a_new_life_tries_again_what_failed_in_the_last() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    (s.hero.hp, s.hero.hp_max, s.hero.turn) = (50, 50, 900);
+    s.found.untraced = Some((900, 50, "ab".to_owned()));
+    s.found.froze = Some((900, s.hero.at));
+    let point = Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    let run = Archive {
+        now: Duration::from_secs(1),
+        dice: 0,
+        seats: 1,
+        start: Some(PointId(1)),
+        games: BTreeMap::from([(GameId(1), game(s, 1, 0))]),
+        points: BTreeMap::from([(PointId(1), point)]),
+    };
+    let next = race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("the save").state;
+    assert_eq!((next.found.untraced, next.found.froze), (None, None));
+}
+
 /// A Knight with 3 of Intelligence went on from a save beside a mind flayer, and 25,900 of her lines died there within a second each. A save
 /// that lines live on from for a while is not given up so.
 #[test]
