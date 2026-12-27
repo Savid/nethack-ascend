@@ -1346,8 +1346,8 @@ fn lair(s: &State) -> Option<(Form, Vec<Square>)> {
         // It lies turned over as often as not.
         (6..=9, 3..=9, 9..=12) => (Form::Xorn, 70),
         (6..=9, 69..=75, 9..=12) => (Form::Xorn, 8),
-        (2..=7, 24..=26, 8..=13) => (Form::Xorn, 4),
-        (2..=7, 52..=54, 8..=13) => (Form::Xorn, 74),
+        (2..=7, 27..=29, 8..=13) => (Form::Xorn, 4),
+        (2..=7, 51..=53, 8..=13) => (Form::Xorn, 74),
         _ => return None,
     };
     Some((form, [4, 10, 16].map(|y| Square::new(x, y)).to_vec()))
