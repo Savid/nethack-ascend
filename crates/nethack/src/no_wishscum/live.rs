@@ -602,6 +602,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if loot::beg(g).await? || loot::thin(g).await? {
         return Ok(());
     }
+    if shape::spurn(g).await? {
+        return Ok(());
+    }
     if g.state.eats_kin() && shape::turn(g, Form::Vampire).await? {
         return Ok(());
     }

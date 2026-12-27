@@ -37,7 +37,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::seen::Run;
 use crate::race::trip::Trip;
-use crate::state::{Bless, Prop, State};
+use crate::state::{Artifact, Bless, Prop, State};
 
 /// Its goals: what is its own first, and then those of the route every ruleset ends by.
 pub static GOALS: [Goal; 11] = [
@@ -262,6 +262,9 @@ pub struct Notes {
     /// The scrolls that no copy could write, though the ink did for them.
     #[serde(default)]
     pub unwritten: Vec<Kind>,
+    /// It laid down the Express Card, which it could not bear any longer.
+    #[serde(default)]
+    pub spurned: bool,
     /// Its wand of wishing grants no more.
     #[serde(default)]
     pub spent: bool,
@@ -503,6 +506,12 @@ pub fn wish(s: &State) -> Option<Wish> {
     const CHARGES: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_CHARGING);
     // With what to write on it writes those itself, and what shows it each level's stairs.
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
+    // It charges a wand every hundred turns or so, the one that grants as well, and neither fire nor water spoils it. On Dlvl 1 heroes with a charge
+    // and a scroll to spare won five games of six, and with a charge alone none of five.
+    const CARD: Wish = Wish {
+        artifact: Some(Artifact::Quest),
+        ..Wish::blessed(Kind::CREDIT_CARD)
+    };
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
@@ -524,6 +533,8 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) < 5 && !s.charges() => CHARGES,
         _ if s.invoked() && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) && !s.writes(Kind::SCR_MAGIC_MAPPING) => MAPS,
         _ if s.invoked() => CHARGES,
+        // The card charges two wands as well as one.
+        _ if s.enthroned() && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL) && s.carded() => SHIFTER,
         // Vlad's throne grants it to one with the Candelabrum: bodies are what the way to the Book and the square takes.
         _ if s.enthroned()
             && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL)
@@ -548,6 +559,7 @@ pub fn wish(s: &State) -> Option<Wish> {
         // A zap at its old and blank scrolls makes the charges, for one wish more.
         _ if !s.found.charged && !last && !s.charges() => match () {
             _ if s.pile() > 2 && s.shifter().is_none() => SHIFTER,
+            _ if s.wants_card() => CARD,
             _ if writes => PEN,
             _ => CHARGES,
         },
@@ -564,6 +576,8 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
         // With it and a charge, heroes brought the Bell back in 28 of 58 games, and without in 2 of 51.
         _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
+        // What makes a body and says which, and the way up to the Quest, come first.
+        _ if s.wants_card() => CARD,
         // It writes a map, what else takes it over the mazes, and the minotaurs' end.
         _ if writes => PEN,
         // Eight mazes lie before Vlad's Tower.

@@ -8,6 +8,7 @@ use futures::StreamExt;
 use futures::executor::block_on;
 use futures::future::{BoxFuture, FutureExt, ready};
 use nethack::conduct::{Conduct, Conducts};
+use nethack::data::role::Role;
 use nethack::data::{Class, Kind, Species};
 use nethack::geom::{COLS, Square};
 use nethack::guard::{Refusal, fishes, refuse};
@@ -20,7 +21,7 @@ use nethack::proto::Request;
 use nethack::race::Race;
 use nethack::rules::{self, Image, Next, Rules, Seat};
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
-use nethack::state::{Bless, Item, State};
+use nethack::state::{Alignment, Artifact, Bless, Form, Item, State};
 use serde_json::{Value, json};
 
 const FLOOR: u8 = 19;
@@ -514,6 +515,78 @@ fn no_wish_comes_of_a_wand_that_is_not_the_castle_s() {
     (s.found.bridge.wand, s.found.bridge.dry) = (Some(8), true);
     assert!(s.granter().is_some_and(|w| w.id == 8) && refuse(&s, &zap('r')).is_none());
     assert!(fishes(&s, &zap('q').json(), place) && !fishes(&s, &zap('r').json(), place));
+}
+
+/// The Tourists' Express Card charges wands, and a neutral hero of any other role may be granted it. It burns her at each touch, by up to 20 HP once
+/// she carries it: she wishes for it with HP to spare, and charges nothing by it that she could die of.
+#[test]
+fn a_neutral_hero_wishes_for_the_express_card_and_dies_of_no_charge() {
+    let item = |id, letter, kind, spe, bless, artifact| Item {
+        id,
+        letter: Some(letter),
+        kind,
+        look: String::new(),
+        count: 1,
+        bless,
+        spe,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        artifact,
+        of: None,
+        worn: Default::default(),
+        name: kind.to_string(),
+        contents: Vec::new(),
+    };
+    let hero = |role, alignment, hp: i32, under| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.role, s.hero.alignment) = (role, alignment);
+        (s.hero.hp, s.hero.hp_max, s.hero.under) = (hp, 100, under);
+        s.hero.form = under.map(|_| Form::Lich);
+        // What makes a body, what says which, and the way up to the Quest.
+        s.pack.items = vec![
+            item(1, 'a', Kind::WAN_POLYMORPH, 5, Bless::Blessed, None),
+            item(2, 'b', Kind::RIN_POLYMORPH_CONTROL, 0, Bless::Blessed, None),
+            item(3, 'c', Kind::SCR_TELEPORTATION, 0, Bless::Cursed, None),
+            item(4, 'd', Kind::SCR_CHARGING, 0, Bless::Blessed, None),
+        ];
+        s
+    };
+    for (role, alignment, hp, under, card) in [
+        (Role::Valkyrie, Alignment::Neutral, 41, None, true),
+        (Role::Valkyrie, Alignment::Neutral, 40, None, false),
+        (Role::Valkyrie, Alignment::Neutral, 90, Some((21, 80)), true),
+        (Role::Valkyrie, Alignment::Neutral, 90, Some((20, 80)), false),
+        (Role::Valkyrie, Alignment::Lawful, 90, None, false),
+        (Role::Rogue, Alignment::Chaotic, 90, None, false),
+        (Role::Tourist, Alignment::Neutral, 90, None, false),
+    ] {
+        let wish = hero(role, alignment, hp, under).next_wish().expect("a wish");
+        assert_eq!(
+            wish.kind == Kind::CREDIT_CARD,
+            card,
+            "{role:?} {alignment:?} {hp} {under:?}: {wish}"
+        );
+    }
+    let bears = |role, hp| {
+        let mut s = hero(role, Alignment::Neutral, hp, None);
+        s.pack.items.truncate(3);
+        s.pack.items.push(item(
+            5,
+            'e',
+            Kind::CREDIT_CARD,
+            0,
+            Bless::Blessed,
+            Some(Artifact::Quest),
+        ));
+        assert_ne!(s.next_wish().map(|w| w.kind), Some(Kind::CREDIT_CARD), "a second one");
+        s.charger()
+    };
+    assert_eq!((bears(Role::Healer, 20), bears(Role::Healer, 21)), (None, Some('e')));
+    assert_eq!(bears(Role::Tourist, 1), Some('e'));
 }
 
 /// A hero may zap a wand that she doesn't know and be asked for a wish. She asks for nothing, which declines it. An Escape would come to a thing at

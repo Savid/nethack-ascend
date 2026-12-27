@@ -568,6 +568,9 @@ pub async fn out(g: &mut Game) -> Result<(), Halt> {
         if below && bare && !g.copy && g.state.pack.relics().amulet && shape::turn(g, Form::Xorn).await? {
             continue;
         }
+        if shape::spurn(g).await? {
+            continue;
+        }
         if !g.copy && g.state.eats_kin() && shape::turn(g, Form::Vampire).await? {
             continue;
         }

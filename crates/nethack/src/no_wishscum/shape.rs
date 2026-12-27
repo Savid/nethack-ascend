@@ -15,7 +15,7 @@ use crate::map::{Level, Terrain};
 use crate::moves::{pick_up, put_on, rest};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::{Artifact, Bless, Form, Item, State, Worn};
+use crate::state::{Alignment, Artifact, Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 const COPIES: usize = 12;
@@ -30,6 +30,17 @@ const CURED: &str = "ghoul";
 /// What burns off slime.
 const BURNS: &str = "salamander";
 const ILL: Conditions = Conditions(Conditions::SICK.0 | Conditions::SLIMED.0);
+
+/// The HP that the Express Card costs whoever is no Tourist at each touch, at the most: it guards from magic, which halves that (`artifact.c`
+/// `touch_artifact`).
+const SEARS: i32 = 20;
+
+impl Item {
+    /// Whether it is the Platinum Yendorian Express Card.
+    fn charges_wands(&self) -> bool {
+        self.artifact == Some(Artifact::Quest) && self.kind == Kind::CREDIT_CARD
+    }
+}
 
 impl State {
     /// The wand that changes it.
@@ -86,8 +97,31 @@ impl State {
     /// hundred turns or so (`artifact.c` `invoke_charge_obj`). No answer while it is.
     fn card(&self) -> Option<char> {
         let rested = self.hero.turn >= self.found.tired;
-        let card = |i: &Item| i.artifact == Some(Artifact::Quest) && i.kind == Kind::CREDIT_CARD;
-        self.pack.find(card).filter(|_| rested).and_then(|i| i.letter)
+        let bears = !self.singes() || self.hero.hp > SEARS;
+        self.pack
+            .find(Item::charges_wands)
+            .filter(|_| rested && bears)
+            .and_then(|i| i.letter)
+    }
+
+    /// Whether it carries that relic, tired or not.
+    pub fn carded(&self) -> bool {
+        self.pack.find(Item::charges_wands).is_some()
+    }
+
+    /// Whether that relic burns it: it does so to all but Tourists, at each charge and as often as another body comes or goes.
+    fn singes(&self) -> bool {
+        self.hero.role != Role::Tourist && self.carded()
+    }
+
+    /// Whether it may have that relic by a wish, and bear it. None but the neutral can hold it, nobody is granted that of the own Quest, and the
+    /// first touch burns by 40 HP at the most (`objnam.c` `readobjnam`, `artifact.c` `touch_artifact`).
+    pub fn wants_card(&self) -> bool {
+        const BURNS: i32 = 40;
+        let h = &self.hero;
+        let grants = h.alignment == Alignment::Neutral && h.role != Role::Tourist && !h.favor.angry;
+        let vain = self.wishes.vain.contains(&Artifact::Quest) || self.found.spurned;
+        grants && !vain && !self.carded() && h.hp > BURNS && h.own_hp().0 > SEARS
     }
 
     /// A scroll that charges a wand, or the card that does.
@@ -181,6 +215,33 @@ impl State {
     pub fn burrows(&self) -> bool {
         self.hero.form == Some(Form::Xorn)
     }
+}
+
+/// Sees to it that the Express Card kills nobody. As a body gives out it burns the hero under that (`polyself.c` `rehumanize`), and from Vlad on
+/// three heroes in four have fewer HP of their own than that may take. So before that comes the hero takes another body, and where it has none to
+/// take it lays the card down for good. Says whether it did either.
+pub async fn spurn(g: &mut Game) -> Result<bool, Halt> {
+    /// The hundredths of a body's HP that are left when it gives out soon.
+    const WORN: i32 = 35;
+    let (s, h) = (&g.state, &g.state.hero);
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let own = h.own_hp().0;
+    if g.copy || !shown || !s.singes() || h.form.is_none() || own > SEARS || !h.below(WORN) {
+        return Ok(false);
+    }
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.shifter().is_some() && s.charger().is_some();
+    let form = h.form.filter(|f| f.dresses()).unwrap_or(Form::Lich);
+    if spare && s.chooses() && remake(g, form).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
+    let Some(l) = s.pack.find(Item::charges_wands).and_then(|i| i.letter) else {
+        return Ok(false);
+    };
+    super::scribe::lay(g, &[l]).await?;
+    g.state.found.spurned = !g.state.carded();
+    tracing::info!(own, laid = g.state.found.spurned, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "laid the Express Card down");
+    Ok(g.state.found.spurned)
 }
 
 /// The turns that a relic is tired for after it was invoked, half the time (`artifact.c` `arti_invoke_cost`).
