@@ -497,7 +497,8 @@ pub fn dregs(s: &State) -> Option<char> {
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let able = s.ruleset.finds_gear && shown && s.at_special("astral") && s.hero.form == Some(Form::Lich);
     let empty = |i: &Item| i.kind == Kind::WAN_TELEPORTATION && i.spe == 0;
-    s.pack.find(empty).filter(|_| able && slips(s).is_empty())?.letter
+    // Nobody knows of a power of its own but by trying: whoever had the energy for one never tried the wand.
+    s.pack.find(empty).filter(|_| able && plods(s))?.letter
 }
 
 /// Zaps that wand once at itself: one time in 121 it has a last charge (`zap.c` `zappable`). Says whether it stands elsewhere.
@@ -508,7 +509,8 @@ pub async fn wrest(c: &mut Game, wand: char, to: Square) -> Result<bool, Halt> {
         let cursor = at.cursor_to(to);
         c.answer(WHERE, format!("@{cursor}.")).await?;
     }
-    Ok(c.state.hero.at != at)
+    // A blow may push it a square.
+    Ok(c.state.hero.at.dist(at) > 2)
 }
 
 /// Goes from deep in the Quest back to its first level with the Bell, by a scroll of teleportation that is cursed or read in confusion. No say is

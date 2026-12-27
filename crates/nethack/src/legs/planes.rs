@@ -600,7 +600,7 @@ async fn tunnel(g: &mut Game, to: Square) -> Result<bool, Halt> {
     }
     // With nothing to break one it is pushed.
     let boulder = ahead.is_some_and(|sq| boulders.contains(&sq)) && s.pack.all().any(picks);
-    if boulder || ahead.is_some_and(|sq| solid(level, sq)) {
+    if boulder || ahead.is_some_and(|sq| solid(level, sq)) || level.refuses(s.hero.at, dir) {
         // A zap goes over a boulder, which a pick breaks.
         let tool = match wand.filter(|_| !boulder).or(dry) {
             Some(w) => format!("z{w}"),
@@ -612,7 +612,11 @@ async fn tunnel(g: &mut Game, to: Square) -> Result<bool, Halt> {
                 }
             },
         };
+        let (at, place) = (g.state.hero.at, g.state.hero.place);
         g.keys(format!(r"{tool}{}\e", dir.key())).await?;
+        if !g.state.view.messages.iter().any(|m| m.contains("Nothing happens")) {
+            Arc::make_mut(&mut g.state.dungeon).opened(place, at, dir);
+        }
         return Ok(true);
     }
     // Straight on over what is open.
@@ -631,7 +635,17 @@ async fn tunnel(g: &mut Game, to: Square) -> Result<bool, Halt> {
     {
         run += 1;
     }
+    let (at, place, turn) = (s.hero.at, s.hero.place, s.hero.turn);
     step(g, dir.key().to_string().repeat(run.max(1) as usize)).await?;
+    // Between a boulder and a corner of rock nobody squeezes, and a thing that lies in the rock hides it: copies of a Barbarian that had got out of a
+    // pocket with all their HP stepped at such a square till they were given up, set after set.
+    let free = at.step(dir, 1).is_some_and(|sq| g.state.monster_at(sq).is_none());
+    if free
+        && g.state.view.prompt.is_none()
+        && (g.state.hero.at, g.state.hero.place, g.state.hero.turn) == (at, place, turn)
+    {
+        Arc::make_mut(&mut g.state.dungeon).refused(place, at, dir);
+    }
     Ok(true)
 }
 
@@ -645,12 +659,14 @@ fn solid(level: &Level, at: Square) -> bool {
 
 /// The cheapest ways through Earth to a square, from any other. A zap opens some eight squares in a line, so a turn in the
 /// rock costs a new one, and no hero with a full pack squeezes between two corners of it.
-struct Tunnels {
+pub struct Tunnels {
     to: Square,
     /// What a zap costs that opens rock, in tenths of a step. A pick takes as long for every square.
     zap: Option<u32>,
     solid: Vec<bool>,
     held: Vec<bool>,
+    /// The steps that the game did not let the hero take.
+    refused: Vec<(Square, Dir)>,
     /// What the way on costs from every [`Tunnels::state`], in tenths of a step, as far as the search has come. From rock in
     /// no direction, it is that of a turn.
     cost: Vec<u32>,
@@ -659,7 +675,7 @@ struct Tunnels {
 }
 
 impl Tunnels {
-    fn new(level: &Level, to: Square, held: &[Square], zap: Option<u32>) -> Tunnels {
+    pub fn new(level: &Level, to: Square, held: &[Square], zap: Option<u32>) -> Tunnels {
         let mut squares = vec![false; CELLS];
         for sq in held {
             squares[sq.cell()] = true;
@@ -669,6 +685,7 @@ impl Tunnels {
             zap,
             solid: (0..CELLS).map(|i| solid(level, Square::of_cell(i))).collect(),
             held: squares,
+            refused: level.refused.clone(),
             cost: vec![u32::MAX; CELLS * 5],
             open: BinaryHeap::from([Reverse((0, to, None))]),
         };
@@ -687,10 +704,11 @@ impl Tunnels {
 
     /// What a step costs, and the direction it then digs in. `None` for one the hero cannot take.
     fn step(&self, at: Square, digging: Option<Dir>, dir: Dir, sq: Square) -> Option<(u32, Option<Dir>)> {
-        let rock = self.rock(sq);
+        let refused = self.refused.contains(&(at, dir));
+        let rock = self.rock(sq) || refused && !dir.diagonal();
         // The two squares a diagonal step passes between.
         let shut = |x, y| self.solid[Square::new(x, y).cell()];
-        if dir.diagonal() && (rock || shut(sq.x, at.y) && shut(at.x, sq.y)) {
+        if dir.diagonal() && (rock || shut(sq.x, at.y) && shut(at.x, sq.y) || refused) {
             return None;
         }
         let step = match (rock, self.zap, digging == Some(dir)) {
@@ -699,11 +717,14 @@ impl Tunnels {
             (true, Some(_), true) => 14,
             (true, Some(zap), false) => 14 + zap,
         };
-        Some((step + if self.held[sq.cell()] { 80 } else { 0 }, rock.then_some(dir)))
+        Some((
+            step + if self.held[sq.cell()] { 80 } else { 0 },
+            self.rock(sq).then_some(dir),
+        ))
     }
 
     /// The first step of the cheapest way from a square. Of ways that cost the same, the one whose first step comes first.
-    fn first(&mut self, from: Square) -> Option<Dir> {
+    pub fn first(&mut self, from: Square) -> Option<Dir> {
         if from == self.to {
             return None;
         }
