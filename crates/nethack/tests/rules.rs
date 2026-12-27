@@ -1255,6 +1255,44 @@ fn a_save_where_lines_die_at_once_is_left() {
     }
 }
 
+/// On the climb with the Amulet a crowd often stands where the hero comes up. A save is due on that level all the same once it is calm, and
+/// not a second one, nor one further down.
+#[test]
+fn a_climb_is_saved_once_it_is_calm() {
+    let secs = Duration::from_secs;
+    let at = |dl, turn, crowd: u8| {
+        let mut s = state((4, [true; 4], dl, 0, 100, false));
+        s.ruleset = &NO_WISHSCUM;
+        s.found.wished = true;
+        s.hero.turn = turn;
+        s.hero.at = Square::new(20, 5);
+        s.course = Course::begun(&s, secs(1), 0);
+        s.view.monsters = (0..crowd)
+            .map(|n| Monster {
+                species: Species::named("goblin"),
+                name: "goblin".to_owned(),
+                glyph: 'o',
+                at: Square::new(19 + n, 6),
+                mood: Mood::Hostile,
+                still: false,
+            })
+            .collect();
+        s
+    };
+    let go = |from: &State, dl, turn, crowd, now| {
+        let mut to = at(dl, turn, crowd);
+        to.course = from.course.clone();
+        let offer = nethack::race::watch::note(from, &mut to, secs(now));
+        (to, offer.is_some())
+    };
+    let below = at(12, 100, 0);
+    let (mobbed, saved) = go(&below, 11, 101, 3, 5);
+    assert!(!saved, "in a crowd");
+    let (calm, saved) = go(&mobbed, 11, 140, 0, 6);
+    assert!(saved, "once it is calm");
+    assert!(!go(&calm, 11, 160, 0, 8).1, "a second one on the level");
+}
+
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.
 #[test]
 fn a_seat_goes_back_to_where_it_had_its_potions() {

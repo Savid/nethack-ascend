@@ -102,6 +102,9 @@ pub struct Course {
     /// The wishes it was granted when it did.
     #[serde(default)]
     wishes: u32,
+    /// The depth of that moment, with the Amulet.
+    #[serde(default)]
+    kept: Option<i16>,
     /// When a turn last passed, and the moves since that changed nothing.
     passed: Duration,
     pub idle: u8,
@@ -197,6 +200,7 @@ impl Course {
             gained_turn: state.hero.turn,
             offered: now,
             wishes: state.hero.wishes,
+            kept: state.pack.relics().amulet.then(|| state.depth()),
             passed: now,
             idle: 0,
             short: false,
@@ -307,7 +311,8 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     if seeks && after.found.means.is_none() {
         after.found.means = Some(before.means());
     }
-    let poor = seeks && after.found.means.is_some_and(|had| after.means() < had.min(least));
+    let rises = after.pack.relics().amulet && after.course.kept.is_some_and(|kept| after.depth() < kept);
+    let poor = seeks && !rises && after.found.means.is_some_and(|had| after.means() < had.min(least));
     // Nor on the stairs beside a lord of demons, or among three: a third of the lives of one trial began so, and ended in their first turns.
     let mobbed = seeks && after.pack.relics().amulet && (climb::hunted(after) || after.foes_in(2).count() > 2);
     // Nor on a plane without armor: of 130 lines that began again there 5 won, and of 199 from the level the Amulet lay on 28, as soon.
@@ -323,21 +328,24 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // Whoever lifts the Amulet has it before a turn passes, as it asks what is wished for, and some were dead by the end of the next call. At the
     // next look it is no goal newly reached, and nobody that was hurt by then was kept: of 114 heroes that lifted it 14 never had a save with it.
     let holds = seeks && after.pack.relics().amulet;
+    let climbs = after.ruleset.finds_gear && after.pack.relics().amulet && !after.in_branch(Branch::Planes);
     let lifted = holds && goal.is_some() && after.view.prompt.is_none() && before.hero.turn > 0;
     let owed = holds && after.course.offered.is_zero();
+    // The step that comes up a level is seldom calm enough. Of 799 lives that came above their best save 602 left none up there, and 249 of
+    // these had been there for 50 turns and more: the first fit moment on a level higher than the last save is as good as the arrival.
+    let higher = climbs && after.course.kept.is_some_and(|kept| after.depth() < kept);
     let due = goal.is_some()
         || owed
         || granted
         || plane
         || freed
-        || !stood && !beset && (arrived && since >= hurried || again || filled);
+        || !stood && !beset && ((arrived || higher) && since >= hurried || again || filled);
     // A foe near makes a point no worse: it did as well as others in 14 races. A relic is kept in any
     // state but one past saving.
     // Hurt as it comes off the high priest's altar or up a level, it is still so much further than it was: of ten heroes that took the Amulet
     // five were dead before one of those moments was fit, and began again before the Sanctum.
-    let climbs = after.ruleset.finds_gear && after.pack.relics().amulet && !after.in_branch(Branch::Planes);
-    let gained =
-        climbs && (goal.is_some() || owed || freed || arrived && after.depth() < before.depth() && !after.pressed(1));
+    let up = higher || arrived && after.depth() < before.depth();
+    let gained = climbs && (goal.is_some() || owed || freed || up && !after.pressed(1));
     if !(due && (passed || lifted))
         || !(after.fit() || relic && after.dying().is_none() || (granted || gained) && after.past_saving().is_none())
     {
@@ -348,11 +356,12 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         return None;
     }
     (after.course.offered, after.course.wishes) = (now, after.hero.wishes);
+    after.course.kept = climbs.then(|| after.depth());
     if seeks {
         after.found.means = Some(after.means());
     }
     Some(Offer {
-        fork: goal.is_some() || owed || freed || arrived && after.pack.relics().amulet,
+        fork: goal.is_some() || owed || freed || (arrived || higher) && after.pack.relics().amulet,
         ..moment(after, if goal.is_some() { "leg" } else { "cell" })
     })
 }
