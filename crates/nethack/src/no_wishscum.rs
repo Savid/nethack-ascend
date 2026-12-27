@@ -526,6 +526,16 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.enthroned() && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL) => SHIFTER,
         // Without them there is no ritual, and they are all the way back up in Vlad's Tower.
         _ if s.pack.relics().candelabrum && !s.candled() => CANDLES,
+        // Its paper makes the charges, and nothing makes that ring: an Archeologist with 20 blank sheets, four charges and no ring at all wished
+        // for charges, made eleven scrolls of them besides, and 37 lines of hers ended on Vlad in bodies she had no say in.
+        _ if !last
+            && s.pile() > 2
+            && s.pack.charges(Kind::WAN_POLYMORPH) > 1
+            && !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL)
+            && s.junk_rings().is_empty() =>
+        {
+            CONTROL
+        }
         // A zap at its old and blank scrolls makes the charges, for one wish more.
         _ if !s.found.charged && !last && !s.charges() => match () {
             _ if s.pile() > 2 && s.shifter().is_none() => SHIFTER,

@@ -855,7 +855,7 @@ fn a_look_is_known_by_the_wish_that_brought_it() {
 #[test]
 fn both_stairs_up_under_vlads_tower_are_tried_till_one_leads_there() {
     let (one, other) = (Square::new(13, 16), Square::new(52, 4));
-    let ways = |marked: &[Square]| {
+    let from = |stands: Square, marked: &[Square]| {
         let mut s = State::default();
         let to = |at: &Square| if marked.contains(at) { r#","to":[1,8]"# } else { "" };
         let ways: Vec<_> = [one, other]
@@ -867,16 +867,19 @@ fn both_stairs_up_under_vlads_tower_are_tried_till_one_leads_there() {
             other.cell(),
             Square::new(30, 10).cell()
         );
-        let hero = r#"{"x":30,"y":10,"dn":1,"dl":9,"dep":36}"#;
+        let hero = format!(r#"{{"x":{},"y":{},"dn":1,"dl":9,"dep":36}}"#, stands.x, stands.y);
         s.take(view(
             5,
             &format!(r#""whole":1,"hero":{hero},"land":[{land}],"ways":[{}]"#, ways.join(",")),
         ));
         nethack::legs::vlad::ways_up(&s)
     };
+    let ways = |marked: &[Square]| from(Square::new(30, 10), marked);
     assert_eq!(ways(&[]), [one, other]);
     assert_eq!(ways(&[one]), [other]);
     assert_eq!(ways(&[one, other]), [one, other]);
+    // Back down by one of them, where no copy may look, a hero would take that one again and again.
+    assert_eq!(from(one, &[one, other]), [other, one]);
 }
 
 /// A hero without armor that gains nothing for 20 s with four copies at once seldom does later. One with armor is left more time, and so is one

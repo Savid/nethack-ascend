@@ -1202,8 +1202,8 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
-/// A copy's zap at one of its rings: whether it has what came of that on.
-pub async fn remold(c: &mut Game, ring: char) -> Result<bool, Halt> {
+/// A copy's zap at one of its rings: the letter of what came of that, once it has that on.
+pub async fn remold(c: &mut Game, ring: char) -> Result<Option<char>, Halt> {
     // The hand for it.
     let other = |i: &Item| i.kind.class() == Class::Ring && i.on() && !i.cursed();
     if c.state
@@ -1220,20 +1220,11 @@ pub async fn remold(c: &mut Game, ring: char) -> Result<bool, Halt> {
             .min_by_key(|i| i.kind == Kind::RIN_POLYMORPH_CONTROL)
             .and_then(|i| i.letter)
         else {
-            return Ok(false);
+            return Ok(None);
         };
         c.keys(format!("R{l}")).await?;
     }
-    let Some(new) = rework(c, ring).await? else {
-        return Ok(false);
-    };
-    // It takes it for the one that it wants. The scroll tells whether it is.
-    c.state.pack.learn(|i| {
-        if i.letter == Some(new) && i.kind.class() == Class::Ring {
-            i.kind = Kind::RIN_TELEPORT_CONTROL;
-        }
-    });
-    Ok(true)
+    rework(c, ring).await
 }
 
 /// One copy's try with one ring: its letter, and how much of the log leads to where it is on.

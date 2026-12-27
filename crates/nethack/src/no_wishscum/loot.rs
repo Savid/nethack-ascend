@@ -293,12 +293,15 @@ impl State {
 
     /// What it eats next of what it carries: what spoils or feeds little goes first.
     pub fn meal_here(&self) -> Option<&Item> {
-        let food = |i: &&Item| {
-            // A lichen's never spoils.
-            let odd = matches!(i.kind, Kind::CORPSE | Kind::TIN | Kind::EGG) && !i.name.contains("lichen corpse");
-            i.kind.class() == Class::Food && !odd && !i.kind.is_unknown() && !i.name.contains("unpaid")
-        };
-        self.pack.items.iter().filter(food).min_by_key(|i| i.kind.info().weight)
+        let food = self.pack.items.iter().filter(|i| self.sound(i));
+        food.min_by_key(|i| i.kind.info().weight)
+    }
+
+    /// Whether it is food of its own that has not spoiled.
+    fn sound(&self, i: &Item) -> bool {
+        // A lichen's never spoils.
+        let odd = matches!(i.kind, Kind::CORPSE | Kind::TIN | Kind::EGG) && !i.name.contains("lichen corpse");
+        i.kind.class() == Class::Food && !odd && !i.kind.is_unknown() && !i.name.contains("unpaid")
     }
 
     /// How many meals it carries that keep.
@@ -1633,6 +1636,26 @@ pub async fn feed(g: &mut Game) -> Result<bool, Halt> {
     g.answer("What do you want to eat", l).await?;
     g.state.found.ate = g.state.hero.turn;
     Ok(true)
+}
+
+/// Eats in a fight, weak with hunger, what feeds it most in a turn or three. Says whether it did. For copies alone.
+pub async fn bite(c: &mut Game) -> Result<bool, Halt> {
+    // A food ration takes five turns, and those that weigh less feed it for less.
+    const LONG: u16 = 20;
+    let s = &c.state;
+    if s.hero.hunger < Hunger::Weak || s.hero.polymorphed || s.view.engulfed || s.view.prompt.is_some() {
+        return Ok(false);
+    }
+    let meals = s.pack.items.iter().filter(|i| s.sound(i));
+    let best = meals.max_by_key(|i| Some(i.kind.info().weight).filter(|w| *w < LONG));
+    let Some(l) = best.and_then(|i| i.letter) else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    c.keys("me").await?;
+    c.answer("What do you want to eat", l).await?;
+    c.state.found.ate = c.state.hero.turn;
+    Ok(c.state.hero.turn > turn)
 }
 
 /// Eats what it carries in the Sanctum and on the way up from there, in any body, where nothing would strike it: of 65 lines that a Barbarian

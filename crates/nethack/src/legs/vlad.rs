@@ -53,7 +53,8 @@ pub fn ways_up(s: &State) -> Vec<Square> {
         return vec![known];
     }
     let mut ups: Vec<_> = level.stairs.iter().filter(|w| w.up && !w.ladder).collect();
-    ups.sort_unstable_by_key(|w| (w.to.is_some(), w.at));
+    // Where both are down for it, the one it came back by goes last: no copy looks first where wishes are not fished for.
+    ups.sort_unstable_by_key(|w| (w.to.is_some(), w.at == s.hero.at, w.at));
     if ups.len() > 1 {
         ups.into_iter().map(|w| w.at).collect()
     } else {
