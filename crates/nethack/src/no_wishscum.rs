@@ -236,6 +236,9 @@ pub struct Notes {
     /// How often it teleported on the Astral Plane as an arch-lich, which the level bars to others: a win tells of it.
     #[serde(default)]
     pub blinks: u32,
+    /// How often it teleported by chance as an arch-lich where the level bars that to others: a win tells of it too.
+    #[serde(default)]
+    pub strayed: u32,
     /// What its last save since the ritual had to go on by ([`State::means`]).
     #[serde(default)]
     pub means: Option<u32>,

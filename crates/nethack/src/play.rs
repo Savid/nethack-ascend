@@ -278,11 +278,17 @@ impl Game {
             // One the reader refused has no report: it played nothing.
             let refused = outcome == Outcome::Failed && answer.view.report.is_none();
             let blinking = jump::blinking(&self.state, &step.request).then_some(self.state.hero.at);
+            let stood = jump::strays(&self.state).then_some(self.state.hero.place);
             if !refused {
                 self.state.does(&step.request);
             }
             self.state.read(answer);
-            self.state.found.blinks += u32::from(blinking.is_some_and(|at| self.state.hero.at != at));
+            let blinked = blinking.is_some_and(|at| self.state.hero.at != at);
+            self.state.found.blinks += u32::from(blinked);
+            // `teleport.c` `teleds`.
+            let elsewhere = self.state.view.messages.iter().any(|m| m.contains("materialize in "));
+            let strayed = !blinked && elsewhere && stood == Some(self.state.hero.place);
+            self.state.found.strayed += u32::from(strayed);
             let came = self.state.shows();
             played += 1;
             same += usize::from(step.expect.is_none() || step.expect == came);

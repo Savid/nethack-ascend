@@ -317,7 +317,16 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     let mobbed = seeks && after.pack.relics().amulet && (climb::hunted(after) || after.foes_in(2).count() > 2);
     // Nor on a plane without armor: of 130 lines that began again there 5 won, and of 199 from the level the Amulet lay on 28, as soon.
     let bare = after.swore(Conduct::Nudist) && after.in_branch(Branch::Planes);
-    let beset = after.ruleset.finds_gear && below && !after.pack.relics().amulet || poor || mobbed || bare;
+    // Nor above it after a visit: the Sanctum is what it was when the hero left it then, with the crowd at its stairs. A Samurai went down 1,503
+    // times, and from the 25th minute on he came two squares far.
+    let above = seeks && !after.pack.relics().amulet && after.dungeon.vibrating() == Some(after.hero.place);
+    let slain = after.kills.iter().any(|k| k.species == Species::HIGH_CLERIC);
+    let sanctum = after
+        .dungeon
+        .bottom(Branch::Gehennom)
+        .and_then(|p| after.dungeon.level(p));
+    let visited = above && !slain && sanctum.is_some_and(|l| l.known().next().is_some());
+    let beset = after.ruleset.finds_gear && below && !after.pack.relics().amulet || visited || poor || mobbed || bare;
     // To fill its wand took one 25 seconds at the start of each life, till a save had it full.
     let charges = |s: &State| s.pack.charges(Kind::WAN_POLYMORPH);
     let filled = seeks && before.fills() > after.fills() && charges(after) > charges(before);
