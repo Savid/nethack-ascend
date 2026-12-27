@@ -1436,6 +1436,83 @@ fn a_hero_in_gehennom_goes_back_to_what_it_held() {
     }
 }
 
+/// A hero who comes out of the Wizard's Tower with the Book and an empty wand seldom gets to the ritual. One with the Candelabrum and six charges has
+/// the Book again soon, but not one that is just as poor. With the square found too, nothing is left to walk to.
+#[test]
+fn a_hero_that_ran_dry_for_the_book_fetches_it_again() {
+    let stood = |level, charges, goals: &[Goal]| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: dungeon(level, 0),
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (90, 90, 14);
+        s.hero.turn = 20000 + i64::from(level);
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        s.reached.extend([
+            Goal::Xl,
+            Goal::Bell,
+            Goal::Wand,
+            Goal::Castle,
+            Goal::Valley,
+            Goal::Candelabrum,
+        ]);
+        s.reached.extend(goals);
+        let (held, rite) = (
+            1 + goals.len().min(1),
+            [
+                Kind::BELL_OF_OPENING,
+                Kind::CANDELABRUM_OF_INVOCATION,
+                Kind::SPE_BOOK_OF_THE_DEAD,
+            ],
+        );
+        s.pack.items.extend(rite[..=held].iter().map(|k| Item {
+            spe: 3,
+            ..item(*k, 1, Bless::Uncursed)
+        }));
+        s.pack.items.push(item(Kind::WAX_CANDLE, 7, Bless::Uncursed));
+        s.pack.items.push(Item {
+            spe: charges,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        });
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let square = [Goal::Book, Goal::Square];
+    let cases = [
+        (6, 0, &square[..1], true),
+        (6, 1, &square[..1], true),
+        (3, 1, &square[..1], true),
+        (2, 0, &square[..1], false),
+        (0, 0, &square[..1], false),
+        (6, 2, &square[..1], false),
+        (6, 0, &square[..], false),
+    ];
+    for (had, left, goals, back) in cases {
+        let (before, after) = (stood(9, had, &[]), stood(12, left, goals));
+        let point = |s: &State| Point {
+            game: GameId(1),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new(s.clone()),
+        };
+        let mut lost = game(after.clone(), 1, 1);
+        lost.ended = Some(Duration::from_secs(20));
+        let run = Archive {
+            now: Duration::ZERO,
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games: BTreeMap::from([(GameId(1), lost)]),
+            points: BTreeMap::from([(PointId(1), point(&before)), (PointId(2), point(&after))]),
+        };
+        let to = race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("a save").point;
+        assert_eq!(to == PointId(1), back, "from {had} charges to {left}, with {goals:?}");
+    }
+}
+
 /// A Tourist began over 40 times from the vibrating square, and stopped for want of the same ring each time.
 #[test]
 fn a_run_that_ends_for_the_same_lack_twice_goes_back_further() {
