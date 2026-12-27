@@ -410,6 +410,7 @@ pub async fn warp(g: &mut Game, to: Square) -> Result<bool, Halt> {
 }
 
 const WHERE: &str = "Where do you want to be teleported";
+const AIM: &str = "In what direction";
 
 /// What an arch-lich has to teleport with, the cheapest first: its own power, if it has that, its wand, and a scroll that is not cursed.
 fn slips(s: &State) -> Vec<String> {
@@ -433,7 +434,9 @@ pub fn blinks(s: &State) -> bool {
 
 /// Whether `request` may be such a teleport, or answers where to. Each that moves the hero is counted, and a win tells of it.
 pub fn blinking(s: &State, request: &str) -> bool {
-    let asked = s.view.prompt.as_deref().is_some_and(|p| p.contains(WHERE));
+    // The last charge that is wrested asks where to aim it first.
+    let aims = |p: &str| p.contains(AIM) && s.pack.holds(Kind::WAN_TELEPORTATION);
+    let asked = s.view.prompt.as_deref().is_some_and(|p| p.contains(WHERE) || aims(p));
     let lich = s.ruleset.finds_gear && s.at_special("astral") && s.hero.form == Some(Form::Lich);
     lich && (asked || slips(s).iter().any(|k| request.contains(k.trim_end_matches(r"\r"))))
 }
@@ -452,6 +455,25 @@ pub async fn blink(c: &mut Game, to: Square) -> Result<bool, Halt> {
         if c.state.hero.at != at || c.state.hero.turn > turn {
             break;
         }
+    }
+    Ok(c.state.hero.at != at)
+}
+
+/// The empty wand of teleportation of an arch-lich on the Astral Plane that has nothing else to teleport with.
+pub fn dregs(s: &State) -> Option<char> {
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let able = s.ruleset.finds_gear && shown && s.at_special("astral") && s.hero.form == Some(Form::Lich);
+    let empty = |i: &Item| i.kind == Kind::WAN_TELEPORTATION && i.spe == 0;
+    s.pack.find(empty).filter(|_| able && slips(s).is_empty())?.letter
+}
+
+/// Zaps that wand once at itself: one time in 121 it has a last charge (`zap.c` `zappable`). Says whether it stands elsewhere.
+pub async fn wrest(c: &mut Game, wand: char, to: Square) -> Result<bool, Halt> {
+    let at = c.state.hero.at;
+    c.keys(format!("z{wand}")).await?;
+    if c.answer(AIM, ".").await? {
+        let cursor = at.cursor_to(to);
+        c.answer(WHERE, format!("@{cursor}.")).await?;
     }
     Ok(c.state.hero.at != at)
 }
