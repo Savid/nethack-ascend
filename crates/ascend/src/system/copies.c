@@ -244,6 +244,11 @@ static void serves(void) {
         return;
     words[ask.len] = 0;
     const char *to = words + strlen(words) + 1;
+    if (ask.what == BECOME || ask.what == LEAVE) {
+        /* Its file is here, and ascend may let go of it. */
+        struct told told = {getpid(), taken};
+        write(line, &told, sizeof told);
+    }
     if (ask.what == COPY) {
         copies(words, to, with);
         if (line == with[0])

@@ -150,6 +150,8 @@ pub enum Said {
     CursedItems,
     /// A scroll of remove curse did its work.
     CursesLifted,
+    /// The hero's own experience level is this one now. In another body the status line does not show it.
+    Level(u8),
     /// Potions broke on the hot ground of Gehennom as they were put down.
     Shattered,
     /// The Book of the Dead is cursed: nothing of it can be read on the vibrating square.
@@ -366,6 +368,18 @@ impl Said {
     fn sentence(s: &str) -> Option<Said> {
         let s = s.trim();
         let word = |w: &str| s.strip_prefix(w);
+        // Each role takes leave in its own words (`role.c` `Goodbye`).
+        const LEAVES: [&str; 5] = ["Goodbye", "Fare thee well", "Sayonara", "Aloha", "Farvel"];
+        let level = |s: &str| s.trim_end_matches('.').parse::<u8>().ok();
+        let lost = LEAVES.iter().find_map(|w| word(w)?.strip_prefix(" level "));
+        let won = word("Welcome to experience level ").or_else(|| word("Welcome back to experience level "));
+        if let Some(n) = lost
+            .and_then(level)
+            .map(|n| n.saturating_sub(1).max(1))
+            .or(won.and_then(level))
+        {
+            return Some(Said::Level(n));
+        }
         if let Some(who) = word("You kill ").or_else(|| word("You destroy ")) {
             return Some(Said::Killed(species(who)));
         }
@@ -475,5 +489,16 @@ mod tests {
         assert_eq!(said("The high priest of Moloch's wooden shield is disintegrated!"), []);
         let dead = Said::Died(Some(Species::HIGH_CLERIC));
         assert_eq!(said("The high priest of Moloch is disintegrated!"), [dead]);
+    }
+
+    /// `exper.c`: the level that is left is told, and the one that is come to.
+    #[test]
+    fn a_level_lost_or_won_is_heard_in_another_body() {
+        let said = |m: &str| Said::read(m).collect::<Vec<_>>();
+        assert_eq!(said("Vlad the Impaler bites!  Goodbye level 14."), [Said::Level(13)]);
+        assert_eq!(said("Fare thee well level 9."), [Said::Level(8)]);
+        assert_eq!(said("Welcome to experience level 15."), [Said::Level(15)]);
+        assert_eq!(said("Welcome back to experience level 12."), [Said::Level(12)]);
+        assert_eq!(said("Welcome to David's treasure zoo!"), []);
     }
 }
