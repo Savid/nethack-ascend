@@ -15,6 +15,7 @@ use crate::map::{Level, Terrain};
 use crate::moves::{pick_up, put_on, rest};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
+use crate::push::lifts;
 use crate::state::{Artifact, Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
@@ -72,7 +73,14 @@ impl State {
 
     /// Whether it can say into what. With no such ring a zap makes it any monster, and many copies look for a body that is good for it.
     pub fn chooses(&self) -> bool {
-        self.pack.ring(Kind::RIN_POLYMORPH_CONTROL)
+        const CONTROL: Kind = Kind::RIN_POLYMORPH_CONTROL;
+        let p = &self.pack;
+        // Nothing takes it past a cursed weapon for two hands, or a cursed ring beside a cursed weapon, but a scroll.
+        let bound = |hand| {
+            let both = p.wielded().is_some_and(|w| w.kind.two_handed());
+            both || p.items.iter().any(|i| i.worn.has(hand) && i.cursed())
+        };
+        p.ring(CONTROL) && (p.wearing(CONTROL) || !p.ring_hand().is_some_and(bound) || p.all().any(lifts))
     }
 
     /// Whether it still fetches the Bell, whose nemesis takes every charge there is: a hero that came to him with one lost it. One with
@@ -1079,16 +1087,22 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
     g.answer(ASKS, format!(r"{}\r", form.name())).await
 }
 
-/// Zaps itself and says what it is to be. Says whether it zapped.
-async fn become_a(g: &mut Game, body: &str) -> Result<bool, Halt> {
-    const ZAPS: usize = 100;
-    if g.state.chooses() && !g.state.pack.wearing(Kind::RIN_POLYMORPH_CONTROL) {
-        match put_on(g, Kind::RIN_POLYMORPH_CONTROL).await {
+/// Puts on the ring that lets it say what to become, if it has one. Says whether that is on, or there is none.
+async fn steer(g: &mut Game) -> Result<bool, Halt> {
+    const CONTROL: Kind = Kind::RIN_POLYMORPH_CONTROL;
+    if g.state.chooses() && !g.state.pack.wearing(CONTROL) {
+        match put_on(g, CONTROL).await {
             Err(Halt::Stopped(_) | Halt::Refused(_)) => return Ok(false),
             on => on?,
         }
     }
-    let steers = g.state.pack.wearing(Kind::RIN_POLYMORPH_CONTROL) || !g.state.chooses();
+    Ok(g.state.pack.wearing(CONTROL) || !g.state.chooses())
+}
+
+/// Zaps itself and says what it is to be. Says whether it zapped.
+async fn become_a(g: &mut Game, body: &str) -> Result<bool, Halt> {
+    const ZAPS: usize = 100;
+    let steers = steer(g).await?;
     let full = g.state.shifter();
     let Some(wand) = full.or_else(|| g.state.strains()).filter(|_| steers) else {
         return Ok(false);
@@ -1835,7 +1849,10 @@ pub async fn wrest(g: &mut Game, form: Form) -> Result<(), Halt> {
     const FIGHTS: usize = 40;
     let begun = g.state.hero.turn;
     let due = |s: &State| {
-        let calm = !s.pressed(3) && s.view.prompt.is_none() && !s.view.engulfed && s.hero.hunger < Hunger::Fainting;
+        // A body with no hands zaps nothing.
+        let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+        let calm =
+            hands && !s.pressed(3) && s.view.prompt.is_none() && !s.view.engulfed && s.hero.hunger < Hunger::Fainting;
         // Nobody tells it that the last charge it counts on is there: a Monk came to Vlad with a wand that was empty.
         // A pen that has yet to write such a scroll is none: one with a pen stood before the Wizard's Tower for minutes, and wrested nothing.
         let more = if form == Form::Flayer {
@@ -1850,6 +1867,10 @@ pub async fn wrest(g: &mut Game, form: Form) -> Result<(), Halt> {
     let wand = |s: &State| s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
     refill(g).await?;
     if !due(&g.state) && form == Form::Worm || wand(&g.state).is_none() || !form.dresses() && !undress(g).await? {
+        return Ok(());
+    }
+    // Without the ring the charge made a Valkyrie something with no hands, which was refused every zap after it.
+    if !steer(g).await? {
         return Ok(());
     }
     let mut fights = 0;

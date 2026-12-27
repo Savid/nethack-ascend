@@ -1330,7 +1330,15 @@ async fn slip_on(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
     };
     let on = |hand: Worn| g.state.pack.find(|i| i.worn.has(hand));
     let mut off = None;
-    if let (Some(a), Some(b)) = (on(Worn::LEFT_RING), on(Worn::RIGHT_RING)) {
+    // Beside a cursed weapon only the ring of the other hand makes room: a left-handed Valkyrie with one there was refused hers of polymorph
+    // control for ever.
+    let hand = g.state.pack.ring_hand();
+    let worn = match (hand, on(Worn::LEFT_RING), on(Worn::RIGHT_RING)) {
+        (Some(hand), ..) => on(hand).map(|i| vec![i]),
+        (None, Some(a), Some(b)) => Some(vec![a, b]),
+        _ => None,
+    };
+    if let Some(mut worn) = worn {
         // Ixoth had made himself invisible, and a Knight that took off what showed him fought "it" for 900 turns.
         let hunts = g.state.in_branch(Branch::Quest) && g.state.killed(g.state.hero.role.info().nemesis).is_none();
         let fasts = g.state.fasts().map(|w| w.wish.kind);
@@ -1340,13 +1348,12 @@ async fn slip_on(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
             Kind::RIN_FREE_ACTION | Kind::RIN_LEVITATION => 1,
             _ => 0,
         };
-        let mut worn: Vec<&Item> = [a, b].into_iter().filter(|i| !i.cursed()).collect();
+        worn.retain(|i| !i.cursed());
         // Over water the guard lets no ring of levitation off.
         let held_up = drowns(g.state.underfoot());
         worn.sort_by_key(|i| (held_up && i.kind == Kind::RIN_LEVITATION, worth(i)));
-        // A cursed weapon holds one of them on, or both.
         for l in worn.into_iter().filter_map(|i| i.letter).collect::<Vec<_>>() {
-            g.keys(format!("R{l}")).await?;
+            g.keys(g.state.pack.takes_off(l)).await?;
             if g.state.pack.letter(l).is_none_or(|i| !i.on()) {
                 off = Some(l);
                 break;
@@ -1360,7 +1367,7 @@ async fn slip_on(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
     const WHICH: &str = "Right or Left?";
     g.keys(format!("P{letter}")).await?;
     if g.state.view.prompt.as_deref().is_some_and(|p| p.contains(WHICH)) {
-        let hand = if held(&g.state) { "l" } else { "r" };
+        let hand = if hand == Some(Worn::LEFT_RING) { "l" } else { "r" };
         g.answer(WHICH, hand).await?;
     }
     if g.state.pack.wearing(kind) {

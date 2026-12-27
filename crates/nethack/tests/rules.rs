@@ -2047,3 +2047,35 @@ fn a_leap_counts_for_more_than_the_paper_it_took() {
     assert!(share(&[(jump, 1, Bless::Uncursed), (daze, 1, Bless::Uncursed)]) > paper);
     assert_eq!(share(&[(jump, 2, Bless::Cursed)]), share(&[(jump, 5, Bless::Cursed)]));
 }
+
+#[test]
+fn a_ring_goes_on_the_hand_that_no_cursed_weapon_holds() {
+    let (left, right) = (Worn::LEFT_RING, Worn::RIGHT_RING);
+    let (pick, mattock) = (Kind::PICK_AXE, Kind::DWARVISH_MATTOCK);
+    for (weapon, held, ring, cursed, chooses) in [
+        (pick, "right hand", right, true, true),
+        (pick, "right hand", left, false, true),
+        (pick, "right hand", left, true, false),
+        (pick, "left hand", left, true, true),
+        (pick, "left hand", right, true, false),
+        (mattock, "hands", left, false, false),
+    ] {
+        let mut s = State::default();
+        let bless = if cursed { Bless::Cursed } else { Bless::Uncursed };
+        s.pack.items = vec![
+            Item {
+                worn: Worn::WIELDED,
+                name: format!("a cursed {weapon} (weapon in {held})"),
+                ..item(weapon, 1, Bless::Cursed)
+            },
+            Item {
+                worn: ring,
+                ..item(Kind::RIN_FREE_ACTION, 1, bless)
+            },
+            item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
+        ];
+        assert_eq!(s.chooses(), chooses, "{weapon} in {held}, {ring:?} {bless:?}");
+        s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed));
+        assert!(s.chooses());
+    }
+}
