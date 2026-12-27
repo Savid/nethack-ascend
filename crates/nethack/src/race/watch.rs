@@ -32,6 +32,9 @@ const CORNERED: u8 = 3;
 /// plane was 241 s. By the points of five races a line stocking up went 138 s without a gain at most, on the slowest of
 /// them, and 29 s in the newest.
 const STALL: Duration = Duration::from_secs(300);
+/// The same on the way up through Gehennom with the Amulet. Of 12,463 ways up from a level there 78 took a minute or more, and the visits that
+/// were as long took a sixth of the time.
+const CLIMB_STALL: Duration = Duration::from_secs(60);
 const DRY: Duration = Duration::from_secs(180);
 /// The same for one without armor once she has her supplies, with [`THREADS`] copies at once. Of 3,478 times that such a hero did gain something
 /// after a wait, 995 in 1,000 were sooner. An Archeologist sat in a moat for a minute, a Valkyrie looked for stairs as long, and each new fault
@@ -491,6 +494,7 @@ impl State {
             Phase::Stock if c.shared => ALONE,
             Phase::Stock => DRY,
             _ if self.swore(Conduct::Nudist) => BARE_STALL * self.slower(),
+            _ if self.ruleset.finds_gear && self.in_gehennom() && self.pack.relics().amulet => CLIMB_STALL,
             _ => STALL,
         };
         stands || now.saturating_sub(c.gained) > most || self.dawdles(now)
