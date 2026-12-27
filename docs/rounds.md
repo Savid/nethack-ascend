@@ -20,7 +20,7 @@ NetHack is a dungeon game that few people ever win. The hero must go down some 5
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="rounds/charts/better-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="rounds/charts/better-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="rounds/charts/better-dark.svg">
-<img src="rounds/charts/better-light.svg" width="100%" alt="Anything goes, games won within a minute (the rest were slower or lost): 505 of 520 at first, 1,000 of 1,000 now. No weapons, armor or meat, games won: 47 of 60 at first, 212 of 213 now. No fishing for wishes, games that got past halfway down: 0 of 56 at first, 62 of 76 now.">
+<img src="rounds/charts/better-light.svg" width="100%" alt="Anything goes, games won within a minute (the rest were slower or lost): 505 of 520 at first, 1,000 of 1,000 now. No weapons, armor or meat, games won: 47 of 60 at first, 212 of 213 now. No fishing for wishes, games that got past halfway down: 0 of 56 at first, 69 of 76 now.">
 </picture>
 
 ## The details

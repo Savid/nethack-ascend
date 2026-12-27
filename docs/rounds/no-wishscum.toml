@@ -18,7 +18,7 @@ to the last. He took the Amulet of Yendor after 24 minutes, and most of the rest
 wand, and the one that the Amulet grants whoever first picks it up. Two djinn also came out of bottles, by turns 15,196 and 15,994, and granted nothing.
 Most likely monsters drank those potions, but the record doesn't show who did. No copy may drink one that could hold a djinni. In the 68 levels
 he knew, we found none that a copy had come to first. He very likely came to the temple with the Amulet by a teleport that he had not chosen: he teleports by himself now and then,
-and did so as an arch-lich, on a floor that bars it to everybody but monsters that covet the Amulet. Copies kept the jump because it landed well. Six replays of that stretch all had one.
+and did so as an arch-lich, on a floor that bars it to everybody but monsters that covet the Amulet or one of the other relics. Copies kept the jump because it landed well. Six replays of that stretch all had one.
 A dwarf Valkyrie ascended before him, but several versions had played her on from save to save.
 
 **A dwarf Archeologist of version 49 is the second to win a whole game,** also on 26 December 2026: 20,914 turns in
@@ -495,14 +495,36 @@ stopped = "Seven games, as version 51 came soon. Four of its heroes had the Book
 name = "4dbd16d"
 date = 2026-12-26
 changed = """A fight is tried in 32 copies in place of 64, which leaves more time for the rest. A hero that is shut in on its first level starts again from its first save there, and one with a full pack drops what is of no more use."""
-heroes = 39
-reached = [39, 39, 39, 38, 38, 37, 37, 37, 30, 28, 3, 0]
-playing = true
+heroes = 48
+reached = [48, 48, 48, 47, 47, 46, 46, 46, 38, 35, 4, 0]
+stopped = "The way from the ritual to the Amulet. Within an hour 26 of its 48 heroes did the ritual, and 10 had the Amulet. None won: 15 of the 39 that had their four hours came to the Amulet in that time."
 
 [[version]]
 name = "fe23ddc"
 date = 2026-12-26
 changed = """A hero that is weak with hunger eats in the middle of a fight. One with nothing to dig with turns a tool it can spare into a pick-axe, and one that flies lays its paper on the floor and turns it into scrolls there."""
+heroes = 11
+reached = [11, 11, 11, 11, 11, 10, 10, 10, 8, 7, 1, 0]
+stopped = "Eleven games, as version 53 came soon."
+
+[[version]]
+name = "ee4368d"
+date = 2026-12-26
+changed = """On the Astral Plane a hero teleports to the altars as an arch-lich. Copies of a hero that is held or stands in lava get dice of their own, where one try was played 32 times before. Games of bed308d, in which a hero without a charge left tries an empty wand of teleportation there, count here too."""
+heroes = 17
+reached = [17, 16, 17, 17, 17, 15, 14, 13, 13, 10, 2, 0]
+stopped = "Seventeen games, as version 54 came soon. Six heroes were still playing with the Amulet when their machines were switched off."
+
+[[version]]
+name = "d713c3b"
+date = 2026-12-27
+changed = """A hero that lacks what the ritual takes, such as candles, goes back to a save that has it. It lightens its pack before a leap, and the ordinary stairs are no longer taken for those to Vlad's Tower. Games of 739dda3, in which only the Castle's own wand may be used for wishes, count here too."""
+stopped = "One game, as the machines were switched off and version 55 came soon."
+
+[[version]]
+name = "7ea5150"
+date = 2026-12-27
+changed = """A hero that runs dry on the way to the Book goes back to a richer save, and one with the Amulet saves on each new height. An arch-lich teleports to the temple on the Amulet's floor at will, which a win tells of. Heroes that don't breathe walk through walls of water to where the ritual is done. A life that plays 500 times on one turn ends, and no save is made above the Amulet's floor once the hero has been there."""
 playing = true
 
 [[stretch]]
