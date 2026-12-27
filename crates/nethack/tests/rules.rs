@@ -1255,6 +1255,54 @@ fn a_seat_goes_back_to_where_it_had_its_potions() {
     assert!(race.loses(&run, GameId(1), &after).is_some());
 }
 
+/// Water got into a Rogue's bag on his Quest. He went on with no scroll to find a portal by, and stood on the Plane of Earth for 220 s.
+#[test]
+fn a_hero_whose_last_scrolls_were_blanked_goes_back() {
+    let stood = |gold, jumps, blank| {
+        let mut s = state((0, [false; 4], 7, 0, 100, false));
+        s.ruleset = &ANY;
+        s.reached.insert(Goal::Gear);
+        let rite = [
+            (Kind::WAX_CANDLE, 7),
+            (Kind::SCR_CHARGING, 1),
+            (Kind::SCR_GOLD_DETECTION, gold),
+        ];
+        s.pack.items.extend(rite.map(|(k, n)| item(k, n, Bless::Blessed)));
+        s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 57, Bless::Cursed));
+        s.pack.items.push(item(Kind::SCR_TELEPORTATION, jumps, Bless::Cursed));
+        s.pack.items.push(item(Kind::SCR_BLANK_PAPER, blank, Bless::Uncursed));
+        s
+    };
+    let whole = stood(5, 13, 0);
+    let goes = |mut after: State| {
+        let now = Duration::from_secs(5);
+        nethack::race::watch::note(&whole, &mut after, now);
+        let why = nethack::race::watch::ends(&whole, &after, true, now);
+        let run = Archive {
+            now,
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::from([(GameId(1), game(after.clone(), 1, 2))]),
+            points: BTreeMap::from([(
+                PointId(1),
+                Point {
+                    game: GameId(1),
+                    key: String::new(),
+                    data: Default::default(),
+                    stage: Kept::Ready,
+                    at: Duration::ZERO,
+                    state: Arc::new(whole.clone()),
+                },
+            )]),
+        };
+        why.is_some_and(|why| why.contains("water")) && race(&ANY).loses(&run, GameId(1), &after).is_none()
+    };
+    assert!(goes(stood(0, 4, 18)) && goes(stood(5, 0, 13)));
+    // Some are left, or it read the last itself.
+    assert!(!goes(stood(2, 4, 12)) && !goes(stood(5, 0, 0)));
+}
+
 /// A Knight's 57 potions broke on the hot ground of the Sanctum. A scroll of his lay on that level too, and he was not given up: he fought on
 /// with the Amulet till his time was up.
 #[test]

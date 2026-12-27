@@ -660,10 +660,13 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
     if (state.bare_of_all() || record.tired(state)) && record.ready().any(|(_, p)| p.state.begins_whole()) {
         return None;
     }
-    if state.course.spilt {
+    if state.course.spilt || state.course.soaked {
         // A point of the first levels has them all to wish for yet.
-        let holds =
-            |s: &State| s.reached.contains(&Goal::Gear) && !s.restocks() && s.pack.relics().cover(state.relics_due());
+        let holds = |s: &State| {
+            let reads = |kind| s.pack.count(kind) > 0;
+            let reads = !state.course.soaked || reads(Kind::SCR_GOLD_DETECTION) && reads(Kind::SCR_TELEPORTATION);
+            s.reached.contains(&Goal::Gear) && !s.restocks() && reads && s.pack.relics().cover(state.relics_due())
+        };
         let has = record.ready().any(|(id, p)| holds(&p.state) && !record.vain(id));
         return (!has).then(|| "no point of the run holds what it lost".to_owned());
     }
