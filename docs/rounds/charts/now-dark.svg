@@ -30,10 +30,10 @@
 <text x="173.1" y="302" fill="#e4e8f2" font-size="13">win</text>
 <polygon points="216.5 294 221.2 305.5 233.6 306.4 224.1 314.5 227.1 326.6 216.5 320 205.9 326.6 208.9 314.5 199.4 306.4 211.8 305.5" fill="#ffc44d" stroke="#e4e8f2" stroke-width="2" stroke-linejoin="round"/>
 <text x="36" y="487" fill="#98a0b8" font-size="15">That was version</text>
-<text x="36" y="509" fill="#98a0b8" font-size="15">0.16.0. Each win took</text>
-<text x="36" y="531" fill="#98a0b8" font-size="15">less than a minute,</text>
-<text x="36" y="553" fill="#98a0b8" font-size="15">but some later ones</text>
-<text x="36" y="575" fill="#98a0b8" font-size="15">took longer.</text>
+<text x="36" y="509" fill="#98a0b8" font-size="15">0.16.0, each in less</text>
+<text x="36" y="531" fill="#98a0b8" font-size="15">than a minute. Later</text>
+<text x="36" y="553" fill="#98a0b8" font-size="15">versions lost three</text>
+<text x="36" y="575" fill="#98a0b8" font-size="15">games.</text>
 <rect x="264.5" y="58" width="228.5" height="537" rx="10" fill="none" stroke="#3a4157" stroke-width="1.5"/>
 <text x="278.5" y="90" fill="#e4e8f2" font-size="20" font-weight="700">No weapons,</text>
 <text x="278.5" y="115" fill="#e4e8f2" font-size="20" font-weight="700">armor or meat</text>
