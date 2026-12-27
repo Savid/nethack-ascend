@@ -137,6 +137,16 @@ impl Level {
             taken.extend(stairs.iter().filter_map(|s| Some((s.at, s.to?))));
             self.sight.stairs = stairs.into_iter().map(|s| Stairs { to: None, ..s }).collect();
         }
+        // On stairs that somebody took these show for a mimic (`makemon.c` `set_mimic_sym`). A Healer took one on the ladder down from Vlad's
+        // throne for an altar, and stood up there till his game was stopped. A hole that was dug is among them, and gives way to floor.
+        let hidden = |s: &Stairs| {
+            let shown = self.sight.cells[s.at.cell()].terrain();
+            let turned = self.sight.stairs.iter().any(|k| k.at == s.at && k.up != s.up);
+            let posed = matches!(shown, Terrain::Altar | Terrain::Grave | Terrain::Throne | Terrain::Sink);
+            self.ways.iter().any(|w| w.0 == s.at) && (turned || posed)
+        };
+        let hidden: Vec<Square> = self.stairs.iter().filter(|s| hidden(s)).map(|s| s.at).collect();
+        now.retain(|i| hidden.iter().all(|s| s.cell() != usize::from(*i)));
         self.shows(now);
         taken.into_iter().for_each(|(at, to)| self.leads(at, to));
     }

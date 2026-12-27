@@ -493,6 +493,15 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
     let (id, p) = record
         .best(line, |id, p| trip::own(trip, id, p) && leads(p))
         .or_else(|| record.best(line, |_, p| leads(p)))
+        // What shut the way on the first level may be the hero's own doing: a Samurai stood between two boulders in 133 lines, and each went on
+        // from a save of that. The first save there is from before it.
+        .or_else(|| {
+            let shut = line.ruleset.finds_gear && line.walled_in();
+            let there = record
+                .ready()
+                .filter(|(_, p)| shut && p.state.hero.place == line.hero.place);
+            there.min_by_key(|(id, p)| (p.state.hero.turn, *id))
+        })
         .or_else(|| record.best(line, |_, _| true))?;
     let short = record.short(id, line, |_, _| true);
     let mut restore = record.begin(id, p, short);
