@@ -449,44 +449,34 @@ impl State {
     }
 }
 
-/// Gives a copy dice of its own among the crowds after the ritual, where turns are dear: by names that its hand slips at, which take none, and by
-/// a few short lines in the dust, where three are enough for a thousand copies ([`State::scrawl`]). Eleven letters and five waits had gone round
-/// and round: of 512 copies about 50 had dice of their own, and all the others died their deaths once more. Says whether it did.
-pub async fn parted(c: &mut Game, i: usize) -> Result<bool, Halt> {
-    const SLIPS: usize = 64;
-    const TURNS: usize = 5;
-    let able = c.state.invoked() && c.state.ruleset.finds_gear && c.state.view.prompt.is_none();
-    if i == 0 || !able {
-        return Ok(false);
-    }
-    let writes = c.state.scrawl(1).is_some();
-    let lines = if crate::call::slip(c, (i % SLIPS) as u16 + 1).await? {
-        i / SLIPS
-    } else if writes {
-        i
-    } else {
-        return Ok(false);
-    };
-    if writes {
-        c.play(c.state.shifted(lines, r"\e")).await?;
-        return Ok(true);
-    }
-    for _ in 0..lines % TURNS {
-        c.keys("ms").await?;
-    }
-    Ok(true)
-}
-
 /// Gives a copy dice of its own.
 pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
-    let i = i + 13 * usize::from(c.state.course.dice % 64);
-    if parted(c, i).await? {
+    parts(c, i + 13 * usize::from(c.state.course.dice % 64)).await
+}
+
+/// Gives a copy the `i`th dice after the ones it has. After the ritual, where turns are dear, it does so by names that its hand slips at, which
+/// take none.
+pub async fn parts(c: &mut Game, i: usize) -> Result<(), Halt> {
+    const SLIPS: usize = 128;
+    let able = i > 0 && c.state.invoked() && c.state.ruleset.finds_gear && c.state.view.prompt.is_none();
+    if able && crate::call::slip(c, (i % SLIPS) as u16 + 1).await? {
+        if c.state.scrawl(1).is_some() {
+            return scribbled(c, i / SLIPS).await;
+        }
+        for _ in 0..i / SLIPS {
+            c.keys("ms").await?;
+        }
         return Ok(());
     }
+    scribbled(c, i).await
+}
+
+/// Gives a copy dice of its own by letters in the dust, and where it can write none by moves.
+async fn scribbled(c: &mut Game, i: usize) -> Result<(), Halt> {
     let mut left = i;
     while left > 0 {
         // A request holds no more, and a copy whose letters went beyond did nothing at all.
-        let n = if c.state.scrawl(1).is_some() {
+        let n = if c.state.scrawl(1).is_some() && !c.state.scribbles() {
             left.min(dice::MOST / 2)
         } else {
             left
@@ -494,9 +484,14 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
         left -= n;
         if c.state.fidgets() && c.state.scrawl(n).is_none() {
             // In the rock it can but wait, a turn for each.
-            dice::fidget(c, n % 211).await?;
+            dice::fidget(c, n).await?;
         } else {
+            let writes = c.state.scrawl(1).is_some();
             c.play(c.state.shifted(n, r"\e")).await?;
+            // Where the game lets it write nothing, a xorn in the rock wrote for all of 512 copies, and they had the same dice.
+            if writes && c.state.ruleset.finds_gear && !c.state.view.answered("What do you want to write") {
+                dice::fidget(c, n).await?;
+            }
         }
     }
     Ok(())
@@ -1123,6 +1118,8 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
             // To write takes a turn that a fight has no room for.
             if !c.state.pressed(2) {
                 shifted(c, i).await?;
+            } else if i > 0 {
+                crate::call::slip(c, i as u16).await?;
             }
             Ok(live(c, i, &from).await)
         })
