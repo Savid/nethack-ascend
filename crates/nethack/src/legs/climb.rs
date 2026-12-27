@@ -412,12 +412,7 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
     let tengu = s.hero.form == Some(Form::Tengu);
     // Beneath Orcus two are kept for him and his town.
     let ghosts = warps(s) && (ghostly(s, Some(s.hero.place)) || at_stairs(s) && ghostly(s, above(s)));
-    // Nothing else takes it over his town once he is dead: of 76 Knights that came there on their feet, or on wings, 4 left it.
-    let kept = match beneath_orcus(s) {
-        true => 2,
-        false if ghosts => 0,
-        false => 1,
-    };
+    let kept = if beneath_orcus(s) { 2 } else { 1 };
     let able = s.chooses() && s.in_gehennom() && s.hero.form.is_none_or(Form::hands);
     let turns = tengu || able && s.pack.charges(Kind::WAN_POLYMORPH) > kept;
     let far = s
@@ -501,12 +496,7 @@ fn ghostly(s: &State, at: Option<Place>) -> bool {
     town && s.kills.iter().any(|k| k.species == Species::ORCUS)
 }
 
-/// Whether its last charge is the tengu that crosses the town of a dead Orcus, right above.
-pub fn saves(s: &State) -> bool {
-    s.pack.charges(Kind::WAN_POLYMORPH) == 1 && warps(s) && ghostly(s, above(s)) && open(s, None) && !s.hero.below(40)
-}
-
-/// Whether it has the power for a tengu's teleport at will (`teleport.c` `dotele`). The last one is for Orcus' town, once he is dead: heroes slew
+/// Whether it has the power for a tengu's teleport at will (`teleport.c` `dotele`). One is for Orcus' town, once he is dead: heroes slew
 /// him from below, and died among his ghosts on the sixty squares from there to the stairs up.
 fn warps(s: &State) -> bool {
     s.energy() >= if beneath_orcus(s) { 2 * jump::WARP } else { jump::WARP }
