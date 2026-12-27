@@ -55,6 +55,9 @@ const SETS: u8 = 3;
 /// of any% found no fountain for 290 s, and won 13 s after her first wish.
 /// That was with [`THREADS`] copies at once. With fewer it takes as much longer.
 const GEAR: Duration = Duration::from_secs(25);
+/// It begins anew only if it has gained nothing for so long. On a busy computer a Rogue that lacked little was thrown away after 25 s. Of 4,700
+/// gains on the way to the gear 9 came later than this, all to heroes who had yet to find their first wish.
+const GAINS: Duration = Duration::from_secs(5);
 pub const THREADS: u32 = 4;
 /// The same while one hero stocks up for every seat, which all wait for it. In 9 races none went 4 s without a gain.
 const ALONE: Duration = Duration::from_secs(30);
@@ -483,7 +486,8 @@ impl State {
     pub(super) fn dawdles(&self, now: Duration) -> bool {
         let c = &self.course;
         let stocks = self.ruleset.wish_fishing && self.phase() == Phase::Stock;
-        stocks && now.saturating_sub(c.begun) > GEAR * self.slower() * (1 + u32::from(c.nth))
+        let late = now.saturating_sub(c.begun) > GEAR * self.slower() * (1 + u32::from(c.nth));
+        stocks && late && now.saturating_sub(c.gained) > GAINS * self.slower()
     }
 
     /// How many times as long it takes with fewer than [`THREADS`] copies at once.

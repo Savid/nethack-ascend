@@ -1001,19 +1001,28 @@ fn one_shot_from_a_foe_in_sight_may_be_the_death_of_a_weak_hero() {
     assert!(shot(10, 1, 1) && !shot(10, 0, 4));
 }
 
-/// It is given up after 25 s with four copies at once. A healthy one needs longer with fewer, and is not to be thrown away.
+/// It is given up after 25 s with four copies at once. A healthy one needs longer with fewer, or on a slow computer, and is not to be thrown
+/// away while it still comes by what it lacks.
 #[test]
 fn a_hero_has_longer_for_its_gear_where_fewer_copies_play_at_once() {
-    let given_up = |threads: u32, secs: u64| {
+    let given_up = |threads: u32, secs: u64, gained: u64| {
         let mut s = State::default();
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        if gained > 0 {
+            let (before, mut after) = (s.clone(), s.clone());
+            after.reached.insert(Goal::Wish);
+            nethack::race::watch::note(&before, &mut after, Duration::from_secs(gained));
+            s = after;
+        }
         s.hero.turn = 100;
         s.threads = threads;
         nethack::race::watch::ends(&s, &s, true, Duration::from_secs(secs)).is_some()
     };
     for (threads, limit) in [(16, 25), (4, 25), (3, 50), (2, 50), (1, 100)] {
-        assert!(!given_up(threads, limit), "{threads} threads");
-        assert!(given_up(threads, limit + 1), "{threads} threads");
+        assert!(!given_up(threads, limit, 0), "{threads} threads");
+        assert!(given_up(threads, limit + 1, 0), "{threads} threads");
     }
+    assert!(!given_up(4, 60, 56) && given_up(4, 60, 54));
 }
 
 /// A fork takes the seat of a line that was given up, but not where it still stands at the moment the line had no way on from.
