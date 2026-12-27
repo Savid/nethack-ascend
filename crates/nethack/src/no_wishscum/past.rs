@@ -45,7 +45,7 @@ impl State {
     /// and the ring to choose the body. With both 28 of 58 real heroes came back with the Bell, and without 2 of 51, whatever their class
     /// and armor.
     pub fn quests(&self) -> bool {
-        let fit = self.chooses() && self.shifter().is_some();
+        let fit = self.chooses() && self.alters();
         // One that was let in goes on when its charges are gone.
         let inside = self.in_branch(Branch::Quest) && self.legs.quest.admitted;
         let bound = fit || self.reached.contains(&Goal::Wand) || inside;
@@ -177,7 +177,7 @@ pub async fn dive(g: &mut Game) -> Result<bool, Halt> {
     let here = s.hero.place;
     let due = here.branch == Branch::Gehennom && here.level + 1 < FIRST && !s.pack.relics().candelabrum && s.grown_up();
     // It needs another body where it lands.
-    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges();
+    let spare = s.remakes() > 1 || s.charges();
     // One that fell into the Valley with the scroll for the way up to the Quest read it to go further down, and there is no ritual without
     // the Bell.
     let portal = s.dungeon.way_into(Branch::Quest).map(|(from, _)| s.dungeon.depth(from));
@@ -200,7 +200,7 @@ pub async fn dive(g: &mut Game) -> Result<bool, Halt> {
 impl State {
     /// Whether it has one more body at most, which is a vampire's then: that has all its HP again whenever it wants them.
     pub fn lasts(&self) -> bool {
-        self.pack.charges(Kind::WAN_POLYMORPH) < 3 && !self.charges()
+        self.remakes() < 3 && !self.charges()
     }
 
     /// Whether it goes for the temple on foot, as the arch-lich it is, and keeps its charges for the high priest: before those who walk there
@@ -278,7 +278,7 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         let s = &g.state;
         // Its own body is a crowd's in a turn or two, and a xorn's 40 HP are no more: one whose last xorn ended in the rock stood there for good.
         let worn = s.hero.form.is_none() || s.hero.form == Some(Form::Lich) && s.hero.below(30);
-        if s.strides() && worn && s.pack.charges(Kind::WAN_POLYMORPH) > 1 && shape::remake(g, Form::Lich).await? {
+        if s.strides() && worn && s.remakes() > 1 && shape::remake(g, Form::Lich).await? {
             return Ok(true);
         }
         if sanctum::blink(g).await? {
@@ -298,10 +298,10 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         let s = &g.state;
         let fit = s.burrows() && !s.legs.sanctum.entered && !s.view.engulfed;
         if let Some(nest) = sanctum::nest(s).filter(|_| fit) {
-            let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 2 || s.charges();
+            let spare = s.remakes() > 2 || s.charges();
             let (turn, at) = (s.hero.turn, s.hero.at);
             // One in four has under 30 HP, and is dead before it is through the hall.
-            let frail = s.hero.hp_max < 45 && s.pack.charges(Kind::WAN_POLYMORPH) > 3;
+            let frail = s.hero.hp_max < 45 && s.remakes() > 3;
             if s.buried() && (s.hero.below(80) && spare || frail) && shape::remake(g, Form::Xorn).await? {
                 return Ok(true);
             }
@@ -390,7 +390,7 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
         // A vampire has some 55 HP. A Samurai went down as one 90 times, her charge kept for the worm, and never came to the temple: that one is
         // to be wrested from the empty wand beside him.
         let slight = s.hero.form.is_none() || s.hero.form == Some(Form::Vampire) && s.hero.hp_max < 80;
-        if slight && s.pack.charges(Kind::WAN_POLYMORPH) > 0 && shape::turn(g, Form::Lich).await? {
+        if slight && s.remakes() > 0 && shape::turn(g, Form::Lich).await? {
             return Ok(true);
         }
         if whole && g.state.pressed(2) {
@@ -492,7 +492,7 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         false if s.pack.relics().amulet => 5,
         _ => 3,
     };
-    if !able || s.pack.charges(Kind::WAN_POLYMORPH) < few || near.len() < 2 && !worst && !lurks {
+    if !able || s.remakes() < few || near.len() < 2 && !worst && !lurks {
         return Ok(false);
     }
     let climbs = s.pack.relics().amulet;
@@ -581,7 +581,7 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     // Where nothing is near, one that can be a tengu throws out what that cannot carry up a stair. Copies did so one thing a turn in a body of
     // 25 HP, and most were beaten out of it.
     let calm = !s.pressed(3) && !s.view.engulfed && s.view.prompt.is_none();
-    let flies = s.chooses() && s.in_gehennom() && s.pack.holds(Kind::WAN_POLYMORPH);
+    let flies = s.chooses() && s.in_gehennom() && (s.pack.holds(Kind::WAN_POLYMORPH) || s.morphs());
     if calm && flies && s.pack.weight() > s.climbs_under() {
         return loot::cast(g).await;
     }
@@ -681,7 +681,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if climb::flit(g).await? {
         return Ok(true);
     }
-    let last = if g.state.shifter().is_some() || g.state.charger().is_some() {
+    let last = if g.state.alters() || g.state.charger().is_some() {
         2
     } else {
         1
@@ -730,7 +730,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     let s = &g.state;
-    if s.hero.form.is_none() && s.shifter().is_some() && s.pressed(2) && !s.view.engulfed {
+    if s.hero.form.is_none() && s.alters() && s.pressed(2) && !s.view.engulfed {
         // What flees lets it by, and as an elemental it has no hands for the horn.
         flee::blow(g, false).await?;
     }
@@ -745,7 +745,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     }
     let s = &g.state;
     // With one scroll left each charge is a body for the Planes: four of a Valkyrie's six went in 60 turns before Juiblex' swamp.
-    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 3 && s.fills() > 1;
+    let spare = s.remakes() > 3 && s.fills() > 1;
     let hops = s.pack.charges(Kind::WAN_TELEPORTATION) > 0 && !s.barred.contains(&s.hero.place);
     let lasts = match s.hero.form {
         // The last charges are worth more than another body to one in a whole one: it looks for the way on its feet.
@@ -772,7 +772,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         _ => false,
     };
     // The last charge is the xorn that comes to the Plane of Earth.
-    let keeps = !g.state.in_gehennom() && g.state.pack.charges(Kind::WAN_POLYMORPH) == 1 && g.state.chooses();
+    let keeps = !g.state.in_gehennom() && g.state.remakes() == 1 && g.state.chooses();
     if !lasts && !keeps && shape::turn(g, body).await? {
         return Ok(true);
     }
@@ -856,17 +856,12 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     }
     // A dragon has no hands for a wand, and lasts for some 750 turns: with its lord of demons dead it waits for its own body where it is calm.
     let s = &g.state;
-    if s.hero.form == Some(Form::Dragon)
-        && s.in_gehennom()
-        && !s.pressed(5)
-        && !s.view.engulfed
-        && s.shifter().is_some()
-    {
+    if s.hero.form == Some(Form::Dragon) && s.in_gehennom() && !s.pressed(5) && !s.view.engulfed && s.alters() {
         g.play(Request::search(20)).await?;
         return Ok(true);
     }
     // Nor has a cockatrice, and whoever strikes it turns to stone.
-    if s.hero.form == Some(Form::Cockatrice) && s.in_gehennom() && !s.view.engulfed && s.shifter().is_some() {
+    if s.hero.form == Some(Form::Cockatrice) && s.in_gehennom() && !s.view.engulfed && s.alters() {
         let turns = if s.pressed(5) { 1 } else { 20 };
         g.play(Request::search(turns)).await?;
         return Ok(true);
@@ -1032,7 +1027,7 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     // Beside the portal the last charge of an empty wand is for the next plane's body.
-    let next = depth == EARTH && leaves(&g.state) && g.state.shifter().is_none();
+    let next = depth == EARTH && leaves(&g.state) && !g.state.alters();
     let body = suits(if next { AIR } else { depth });
     // He comes to it as it sets foot on Earth, and his touch is a bare hand's.
     if depth == EARTH && petrify(g).await? || crouch(g).await? {
@@ -1053,7 +1048,7 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     // A xorn drops out of the air, and burns in the lava.
     let falls = s.burrows() && body != Form::Xorn;
     // A charge that is spent on Dlvl 1 is one too few on Earth.
-    let walks = depth == 1 && (1..4).contains(&s.pack.charges(Kind::WAN_POLYMORPH));
+    let walks = depth == 1 && (1..4).contains(&s.remakes());
     if !walks && (s.hero.form.is_none() || falls) && (steady(g).await? || shape::turn(g, body).await?) {
         return Ok(true);
     }
@@ -1097,7 +1092,7 @@ async fn wings(g: &mut Game, body: Form) -> Result<bool, Halt> {
     let steers = s.chooses() && !s.hero.is(Conditions::STUNNED);
     let due = if steers { s.hero.form.is_none() } else { aloft };
     let able = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
-    let Some(wand) = wand.filter(|_| due && able && s.shifter().is_none() && !s.charges()) else {
+    let Some(wand) = wand.filter(|_| due && able && !s.alters() && !s.charges()) else {
         return Ok(false);
     };
     let judge = |t: &Tried<bool>| match t.out {
@@ -1162,7 +1157,7 @@ async fn steady(g: &mut Game) -> Result<bool, Halt> {
         let is = |i: &Item| i.kind == Kind::UNICORN_HORN && !i.cursed();
         s.pack.find(is).and_then(|i| i.letter)
     };
-    let gains = s.shifter().is_some() || horn(s).is_some();
+    let gains = s.alters() || horn(s).is_some();
     if !s.in_branch(Branch::Planes) || !s.hero.is(Conditions::STUNNED) || !gains {
         return Ok(false);
     }

@@ -9,7 +9,7 @@ use futures::executor::block_on;
 use futures::future::{BoxFuture, FutureExt, ready};
 use nethack::conduct::{Conduct, Conducts};
 use nethack::data::{Class, Kind, Species};
-use nethack::geom::{COLS, Square};
+use nethack::geom::{Branch, COLS, Place, Square};
 use nethack::guard::{Refusal, fishes, refuse};
 use nethack::image::Character;
 use nethack::kit::Goal;
@@ -20,7 +20,7 @@ use nethack::proto::Request;
 use nethack::race::Race;
 use nethack::rules::{self, Image, Next, Rules, Seat};
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
-use nethack::state::{Bless, Item, State};
+use nethack::state::{Bless, Form, Item, State, Worn};
 use serde_json::{Value, json};
 
 const FLOOR: u8 = 19;
@@ -514,6 +514,105 @@ fn no_wish_comes_of_a_wand_that_is_not_the_castle_s() {
     (s.found.bridge.wand, s.found.bridge.dry) = (Some(8), true);
     assert!(s.granter().is_some_and(|w| w.id == 8) && refuse(&s, &zap('r')).is_none());
     assert!(fishes(&s, &zap('q').json(), place) && !fishes(&s, &zap('r').json(), place));
+}
+
+/// A ring of polymorph gives bodies for no charge to whoever wears the one that chooses beside it. Copies wear it for the hero, who has it off again. An
+/// elemental has no hands for that: on the Planes it stays on, and whatever the hero does as it changes her, she names the body for the plane she is
+/// on. One that is cursed, or that chooses nothing, is no such ring.
+#[test]
+fn a_ring_of_polymorph_gives_the_body_that_each_plane_asks_for() {
+    let item = |id, letter, kind, bless, worn| Item {
+        id,
+        letter: Some(letter),
+        kind,
+        look: String::new(),
+        count: 1,
+        bless,
+        spe: 0,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        artifact: None,
+        of: None,
+        worn,
+        name: kind.to_string(),
+        contents: Vec::new(),
+    };
+    let hero = |amulet: bool, bless, control: bool, worn| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max) = (16, 16);
+        s.pack.items.push(item(1, 'a', Kind::RIN_POLYMORPH, bless, worn));
+        if control {
+            let other = item(2, 'b', Kind::RIN_POLYMORPH_CONTROL, Bless::Blessed, Worn::RIGHT_RING);
+            s.pack.items.push(other);
+        }
+        if amulet {
+            let it = item(3, 'c', Kind::AMULET_OF_YENDOR, Bless::Uncursed, Worn::default());
+            s.pack.items.push(it);
+        }
+        s
+    };
+    for (bless, control, morphs) in [
+        (Bless::Uncursed, true, true),
+        (Bless::Cursed, true, false),
+        (Bless::Uncursed, false, false),
+    ] {
+        assert_eq!(hero(false, bless, control, Worn::default()).morphs(), morphs);
+    }
+    let plane = |level| Place::new(Branch::Planes, level);
+    let first = Place::new(Branch::Doom, 1);
+    let deep = Place::new(Branch::Gehennom, 9);
+    for (place, depth, amulet, form, worn, body) in [
+        (first, 1, true, None, Worn::LEFT_RING, Some("xorn")),
+        (plane(1), -1, true, Some(Form::Lich), Worn::LEFT_RING, Some("xorn")),
+        (
+            plane(2),
+            -2,
+            true,
+            Some(Form::Xorn),
+            Worn::LEFT_RING,
+            Some("air elemental"),
+        ),
+        (
+            plane(4),
+            -4,
+            true,
+            Some(Form::Air),
+            Worn::LEFT_RING,
+            Some("air elemental"),
+        ),
+        (plane(5), -5, true, Some(Form::Air), Worn::LEFT_RING, Some("arch-lich")),
+        // Elsewhere it is a whole one of the kind that she chose for where she is.
+        (deep, 40, true, Some(Form::Titan), Worn::LEFT_RING, Some("titan")),
+        (deep, 40, false, None, Worn::LEFT_RING, Some("arch-lich")),
+        // A zap asks the same, and whoever zapped says into what.
+        (plane(2), -2, true, None, Worn::default(), None),
+    ] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = hero(amulet, Bless::Uncursed, true, worn);
+        (s.hero.place, s.hero.form) = (place, form);
+        let mut dungeon = serde_json::to_value(&*s.dungeon).expect("the dungeon");
+        dungeon["first"] = json!([[place.branch, depth - i16::from(place.level) + 1]]);
+        s.dungeon = Arc::new(serde_json::from_value(dungeon).expect("the dungeon"));
+        s.view.prompt = Some("Become what kind of monster? [type the name]".to_owned());
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(g.keys("s"));
+        let world = machine.world.lock().expect("the world");
+        let first: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
+        let named = body.map(|b| format!(r"{b}\r"));
+        assert_eq!(
+            first["keys"].as_str().filter(|k| *k != "s"),
+            named.as_deref(),
+            "{place:?} {first}"
+        );
+    }
 }
 
 /// A hero may zap a wand that she doesn't know and be asked for a wish. She asks for nothing, which declines it. An Escape would come to a thing at

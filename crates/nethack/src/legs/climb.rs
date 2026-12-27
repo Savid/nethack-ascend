@@ -73,7 +73,7 @@ pub fn body(s: &State) -> Form {
         return Form::Xorn;
     }
     // The last charge is for that one: it outlasts any crowd that it can leave.
-    if s.pack.charges(Kind::WAN_POLYMORPH) > 1 && open(s, None) {
+    if s.remakes() > 1 && open(s, None) {
         Form::Lich
     } else {
         Form::Vampire
@@ -201,11 +201,7 @@ pub fn flees(s: &State) -> bool {
     // The last two are for Orcus and the lords above him: of 18 heroes that came from Dlvl 41 to the stairs below him in a minute or so 10
     // stayed there, and two had drunk four each on the way, where copies need seconds for a level.
     // One that has no other body left drinks one of them where it is stuck: three Monks stood for minutes below the Wizard's Tower with two.
-    let kept = if s.shifter().is_some() || s.charger().is_some() {
-        2
-    } else {
-        1
-    };
+    let kept = if s.alters() || s.charger().is_some() { 2 } else { 1 };
     if s.ruleset.finds_gear && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) <= kept && beneath_orcus(s) {
         return s.around.nearest(Species::ORCUS, s.hero.at).is_some();
     }
@@ -232,7 +228,7 @@ fn aside(s: &State) -> bool {
 /// Whether it needs a body too large for Juiblex before it goes up: he comes beside whoever holds the Amulet and swallows it, and what he
 /// has swallowed is dead of it in thirty turns.
 pub fn wades(s: &State) -> bool {
-    let able = s.chooses() && (s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charger().is_some());
+    let able = s.chooses() && (s.remakes() > 0 || s.charger().is_some());
     able && s.below_swamp() && s.pack.relics().amulet && !s.hero.form.is_some_and(Form::huge)
 }
 
@@ -252,7 +248,7 @@ pub fn moated(s: &State) -> bool {
 
 /// Whether it needs a body of stone before it goes up.
 pub fn stares(s: &State) -> bool {
-    let able = s.chooses() && s.pack.holds(Kind::WAN_POLYMORPH) && s.pack.relics().amulet;
+    let able = s.chooses() && (s.pack.holds(Kind::WAN_POLYMORPH) || s.morphs()) && s.pack.relics().amulet;
     let proof = matches!(s.hero.form, Some(Form::Xorn | Form::Air));
     able && beneath_medusa(s) && !proof && !s.hero.is(Conditions::BLIND)
 }
@@ -419,7 +415,7 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
         false => 1,
     };
     let able = s.chooses() && s.in_gehennom() && s.hero.form.is_none_or(Form::hands);
-    let turns = tengu || able && s.pack.charges(Kind::WAN_POLYMORPH) > kept;
+    let turns = tengu || able && s.remakes() > kept;
     let far = s
         .level()
         .and_then(Level::up)
@@ -503,7 +499,7 @@ fn ghostly(s: &State, at: Option<Place>) -> bool {
 
 /// Whether its last charge is the tengu that crosses the town of a dead Orcus, right above.
 pub fn saves(s: &State) -> bool {
-    s.pack.charges(Kind::WAN_POLYMORPH) == 1 && warps(s) && ghostly(s, above(s)) && open(s, None) && !s.hero.below(40)
+    s.remakes() == 1 && warps(s) && ghostly(s, above(s)) && open(s, None) && !s.hero.below(40)
 }
 
 /// Whether it has the power for a tengu's teleport at will (`teleport.c` `dotele`). The last one is for Orcus' town, once he is dead: heroes slew
@@ -614,7 +610,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     let mut judge = |t: &Tried<()>| {
         let s = &t.state;
         if t.out.is_ok() && !t.died() && s.depth() < over && s.pack.relics().amulet {
-            let bodies = i64::from(s.pack.charges(Kind::WAN_POLYMORPH)) + 4 * i64::from(s.fills());
+            let bodies = i64::from(s.remakes()) + 4 * i64::from(s.fills());
             return Verdict::Worth(400 + i64::from(s.hero.hp) + 40 * bodies);
         }
         let slain = s.kills.iter().any(|k| LORDS.contains(&k.species) && k.turn > turn);
@@ -653,7 +649,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                 let stony = i % 8 > 4 || i % 4 == 3;
                 // An empty wand has one more in it, one time in 121 (`zap.c` `zappable`), and down here there is time to look for it.
                 const WRESTS: usize = 30;
-                let empty = c.state.shifter().is_none();
+                let empty = !c.state.alters();
                 match i % 4 {
                     _ if empty && !c.state.pressed(1) => {
                         let body = if stony { Form::Cockatrice } else { Form::Dragon };
@@ -662,7 +658,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                     _ if stony => _ = shape::burst(c, Form::Cockatrice).await?,
                     0 => _ = shape::burst(c, Form::Dragon).await?,
                     // He stumbles about for some fifty turns after one gaze, and so do those about him.
-                    2 if i % 8 == 2 && c.state.pack.charges(Kind::WAN_POLYMORPH) > 1 => {
+                    2 if i % 8 == 2 && c.state.remakes() > 1 => {
                         _ = shape::burst(c, Form::Hulk).await?;
                     }
                     2 => _ = shape::turn(c, Form::Vampire).await?,
@@ -684,7 +680,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                     c.state.found.dares = true;
                     let down = c.state.level().and_then(|l| l.way(false)).map(|w| w.at);
                     // Where he fell some wait for the end of that body, and flit on as a tengu.
-                    if stony && i % 16 > 10 && c.state.shifter().is_some() {
+                    if stony && i % 16 > 10 && c.state.alters() {
                         for _ in 0..12 {
                             if c.state.hero.form.is_none() {
                                 break;
@@ -825,7 +821,7 @@ async fn wing(g: &mut Game, t: &Trail, hops: &mut usize) -> Result<bool, Halt> {
 /// the kind they are in. Says whether it changed.
 async fn other(g: &mut Game, t: &Trail, changed: &mut bool) -> Result<bool, Halt> {
     let s = &g.state;
-    let (charges, lord) = (s.pack.charges(Kind::WAN_POLYMORPH), hunted(s));
+    let (charges, lord) = (s.remakes(), hunted(s));
     // Above the Castle it has its own feet, and the Planes want every charge.
     if !s.in_gehennom() && open(s, None) {
         return Ok(false);

@@ -213,6 +213,11 @@ impl Form {
         matches!(self, Form::Lich | Form::Vampire | Form::Flayer)
     }
 
+    /// Whether a ring comes off it again.
+    pub fn sheds_rings(self) -> bool {
+        !matches!(self, Form::Worm | Form::Air)
+    }
+
     /// Whether it holds and uses things.
     pub fn hands(self) -> bool {
         !matches!(self, Form::Worm | Form::Air | Form::Cockatrice | Form::Dragon)

@@ -247,7 +247,7 @@ fn toll(before: &State, now: &State) -> Option<i64> {
         const BODY: i64 = 90;
         let life = |s: &State| {
             let under = if s.hero.form.is_some() { s.hero.own_hp().0 } else { 0 };
-            i64::from(s.hero.hp + under) + BODY * i64::from(s.pack.charges(Kind::WAN_POLYMORPH))
+            i64::from(s.hero.hp + under) + BODY * i64::from(s.remakes())
         };
         return Some((life(before) - life(now)).max(0) / 2);
     }
@@ -278,7 +278,7 @@ fn toll(before: &State, now: &State) -> Option<i64> {
             (Some(_), None) => 50 - 25 * share(before, now) / 100,
             _ => 15 * (100 - share(before, now)) / 100,
         };
-        let bodies = |s: &State| i64::from(s.pack.charges(Kind::WAN_POLYMORPH));
+        let bodies = |s: &State| i64::from(s.remakes());
         cost += 50 * (bodies(before) - bodies(now)).max(0);
         // One went on as a copy whose last scroll of charging was gone, which is most of the bodies that the Planes ask for.
         let scrolls = |s: &State| i64::from(s.pack.count(Kind::SCR_CHARGING));

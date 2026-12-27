@@ -468,7 +468,7 @@ impl State {
         };
         // A charge makes a new hero with a full stomach, whatever its god thinks of it: a Monk came to Dlvl 42 four times with his god angry,
         // and began again on Dlvl 17 each time.
-        let renews = self.ruleset.finds_gear && self.chooses() && self.shifter().is_some();
+        let renews = self.ruleset.finds_gear && self.chooses() && self.alters();
         let feeds = h.hunger < Hunger::Hungry || self.feeds() || renews;
         // One that lives on what a god feeds it starves once that god is angry.
         let heard = !self.ruleset.finds_gear || (!h.favor.angry || renews) && (climbs || !h.lycanthrope);
@@ -604,13 +604,18 @@ impl State {
         // either, and she stood below the Valley with 13 charges till her time was up.
         let quest = self.in_branch(Branch::Quest) && (!r.bell || self.swore(Conduct::Nudist));
         let deep = quest || self.in_branch(Branch::Gehennom) && !r.candelabrum;
-        let deep = deep && self.shifter().is_some();
+        let deep = deep && self.alters();
         if self.course.ringed && deep && !self.chooses() {
             return Some("robbed of the ring for its other bodies".to_owned());
         }
         // A shock bursts it. Of forty heroes in the Valley ten had none, and hardly one of those came to Vlad.
         let bound = self.reached.contains(&Goal::Wand) && !self.pack.relics().amulet;
-        if self.course.shifted && bound && !self.pack.holds(Kind::WAN_POLYMORPH) && !self.pack.items.is_empty() {
+        if self.course.shifted
+            && bound
+            && !self.pack.holds(Kind::WAN_POLYMORPH)
+            && !self.morphs()
+            && !self.pack.items.is_empty()
+        {
             return Some("robbed of the wand for its other bodies".to_owned());
         }
         // A captain's lightning burst a Knight's with the wish in it that takes the hero up to the Quest, and he went down without the Bell.
@@ -629,8 +634,7 @@ impl State {
             && below
             && !self.pack.relics().amulet
             && h.form.is_none()
-            && (self.shifter().is_none() && self.pack.holds(Kind::WAN_POLYMORPH) && h.below(50)
-                || h.below(15) && self.pressed(1))
+            && (!self.alters() && self.pack.holds(Kind::WAN_POLYMORPH) && h.below(50) || h.below(15) && self.pressed(1))
         {
             return Some("no other body to go on in".to_owned());
         }
@@ -649,7 +653,7 @@ impl State {
         // that he left there was the next one to begin from.
         const SHUT_IN: u8 = 3;
         let stays = |(p, _, _, n): (Place, Square, i64, u8)| p == h.place && n >= SHUT_IN;
-        if self.found.bored.is_some_and(stays) && self.shifter().is_none() && !self.charges() {
+        if self.found.bored.is_some_and(stays) && !self.alters() && !self.charges() {
             return Some("shut in for good".to_owned());
         }
         // A werewolf at the foot of the stairs called wolves for as long as a Caveman came back down to them.
@@ -748,7 +752,7 @@ impl State {
         } else if h.is(Conditions::SLIMED)
             && !holds(&[Kind::WAN_FIRE, Kind::SCR_FIRE])
             && self.to_fire().is_none()
-            && self.shifter().is_none()
+            && !self.alters()
         {
             "turning to slime with no fire at hand"
         } else if h.hunger >= Hunger::Fainting && !self.feeds() && !self.ruleset.finds_gear {

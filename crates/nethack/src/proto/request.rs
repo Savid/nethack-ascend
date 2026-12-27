@@ -127,6 +127,14 @@ impl Request {
         }
     }
 
+    /// Whether it answers the same question as `other`.
+    pub fn answers_as(&self, other: &Request) -> bool {
+        match (self, other) {
+            (Request::Send { at: a, .. }, Request::Send { at: b, .. }) => !a.is_empty() && a == b,
+            _ => false,
+        }
+    }
+
     /// `turns` waits, then `keys`: how a copy comes to other dice than its game's.
     pub fn after(turns: u16, keys: impl Into<String>) -> Request {
         let repeat = (turns > 0).then(|| Repeat {

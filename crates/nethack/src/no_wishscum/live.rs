@@ -560,14 +560,18 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if trek::sink(g).await? {
         return Ok(());
     }
+    shape::unring(g).await?;
     // Before it goes anywhere with its paper.
     if g.state.reached.contains(&Goal::Wand) {
+        if shape::mint(g).await? || shape::ring_up(g).await? || shape::freshen(g).await? {
+            return Ok(());
+        }
         // Among the Castle's soldiers it takes a body that stands them before it fights or writes a word: a Ranger with her first wish
         // granted, a wand of polymorph, piled up old scrolls beside a xorn till she died, a line after the other. A Rogue whole but for 15
         // HP fought on two squares from a sergeant, and sergeants ended 113 of his 134 lines.
         let bare = g.state.at_castle() && g.state.hero.form.is_none() && g.state.view.prompt.is_none();
         let near = |s: &State, n: u8| s.foes_in(n).any(|m| !s.spare(m));
-        if bare && near(&g.state, 3) && g.state.shifter().is_some() && shape::turn(g, Form::Lich).await? {
+        if bare && near(&g.state, 3) && g.state.alters() && shape::turn(g, Form::Lich).await? {
             return Ok(());
         }
         let beset = bare && near(&g.state, 1);

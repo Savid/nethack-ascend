@@ -321,7 +321,7 @@ impl<'a> Record<'a> {
         if p.ruleset.finds_gear {
             // The way up is walked in bodies, a charge of the wand each, which take it some two levels.
             let bodies = if p.pack.relics().amulet {
-                5 * i64::from(p.pack.charges(Kind::WAN_POLYMORPH).min(20))
+                5 * i64::from(p.remakes().min(20))
             } else {
                 0
             };
@@ -330,7 +330,7 @@ impl<'a> Record<'a> {
             // before the tower when a dragon killed it.
             // A visit to the Sanctum takes half a minute, one in fifteen has the Amulet, and before the ritual lies nothing that would help but
             // the wand for one that lost it.
-            let able = p.pack.holds(Kind::WAN_POLYMORPH) && p.chooses();
+            let able = (p.pack.holds(Kind::WAN_POLYMORPH) || p.morphs()) && p.chooses();
             let most = if p.invoked() && !p.pack.relics().amulet && able {
                 5 * SPENT
             } else {
