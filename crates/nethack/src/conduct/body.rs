@@ -92,7 +92,8 @@ impl State {
         let sanctum = self.dungeon.bottom(Branch::Gehennom) == Some(self.hero.place) && !self.pack.relics().amulet;
         let earth = self.in_branch(Branch::Planes) && self.depth() == EARTH;
         let delves = sanctum && self.hero.form != Some(Form::Jabberwock) || earth && self.burrows();
-        if delves || rock && (earth || !self.in_branch(Branch::Planes)) {
+        let through = delves || rock && (earth || !self.in_branch(Branch::Planes));
+        if through && self.hero.body(Form::Xorn).is_some() {
             Form::Xorn
         } else {
             Form::Jabberwock
@@ -164,9 +165,11 @@ pub async fn ready(g: &mut Game) -> Result<bool, Halt> {
 
 async fn zap(g: &mut Game) -> Result<(), Halt> {
     put_on(g, Kind::RIN_POLYMORPH_CONTROL).await?;
-    let Some(wand) = g.state.shifter() else { return Ok(()) };
+    let (Some(wand), Some(body)) = (g.state.shifter(), g.state.hero.body(g.state.shape())) else {
+        return Ok(());
+    };
     g.keys(format!("z{wand}.")).await?;
-    g.answer(ASKS, format!(r"{}\r", g.state.shape().name())).await?;
+    g.answer(ASKS, format!(r"{body}\r")).await?;
     // What the new body says may fill more than a line.
     if g.state.view.prompt.is_some() || g.state.view.status.is_none() {
         g.keys(r"\e").await?;

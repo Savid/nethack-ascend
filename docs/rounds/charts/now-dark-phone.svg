@@ -25,8 +25,11 @@
 <polygon points="168 146 172.7 157.5 185.1 158.4 175.6 166.5 178.6 178.6 168 172 157.4 178.6 160.4 166.5 150.9 158.4 163.3 157.5" fill="#ffc44d" stroke="#e4e8f2" stroke-width="2" stroke-linejoin="round"/>
 <text x="206" y="158" fill="#e4e8f2" font-size="20" font-weight="700">1,000 of 1,000</text>
 <text x="206" y="178" fill="#98a0b8" font-size="14">games won</text>
-<text x="206" y="198" fill="#98a0b8" font-size="14">Each win took less</text>
-<text x="206" y="218" fill="#98a0b8" font-size="14">than a minute.</text>
+<text x="206" y="198" fill="#98a0b8" font-size="14">That was version</text>
+<text x="206" y="218" fill="#98a0b8" font-size="14">0.16.0, each in less</text>
+<text x="206" y="238" fill="#98a0b8" font-size="14">than a minute. Later</text>
+<text x="206" y="258" fill="#98a0b8" font-size="14">versions lost three</text>
+<text x="206" y="278" fill="#98a0b8" font-size="14">games.</text>
 <path d="M22 294H378" stroke="#3a4157" stroke-width="1.5"/>
 <text x="22" y="336" fill="#e4e8f2" font-size="20" font-weight="700">No weapons, armor or meat</text>
 <text x="22" y="357" fill="#e4e8f2" font-size="15">The same retries and wishes, but the</text>
@@ -49,8 +52,12 @@
 <text x="32" y="416" fill="#e4e8f2" font-size="13">start</text>
 <text x="124.6" y="416" fill="#e4e8f2" font-size="13">win</text>
 <polygon points="168 408 172.7 419.5 185.1 420.4 175.6 428.5 178.6 440.6 168 434 157.4 440.6 160.4 428.5 150.9 420.4 163.3 419.5" fill="#ffc44d" stroke="#e4e8f2" stroke-width="2" stroke-linejoin="round"/>
-<text x="206" y="420" fill="#e4e8f2" font-size="20" font-weight="700">212 of 213</text>
+<text x="206" y="420" fill="#e4e8f2" font-size="20" font-weight="700">1,000 of 1,000</text>
 <text x="206" y="440" fill="#98a0b8" font-size="14">games won</text>
+<text x="206" y="460" fill="#98a0b8" font-size="14">That was version</text>
+<text x="206" y="480" fill="#98a0b8" font-size="14">0.18.2. Each win</text>
+<text x="206" y="500" fill="#98a0b8" font-size="14">took less than two</text>
+<text x="206" y="520" fill="#98a0b8" font-size="14">minutes.</text>
 <path d="M22 556H378" stroke="#3a4157" stroke-width="1.5"/>
 <text x="22" y="598" fill="#e4e8f2" font-size="20" font-weight="700">No fishing for wishes</text>
 <text x="22" y="619" fill="#e4e8f2" font-size="15">It may retry moves, but not to pile up</text>

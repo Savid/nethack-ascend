@@ -9,7 +9,7 @@ Copies and wishes as in any%, but the hero never strikes a blow with a weapon, n
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/unarmed-naked-vegan-dark-phone.svg">
 <source media="(max-width: 600px)" srcset="charts/unarmed-naked-vegan-light-phone.svg">
 <source media="(prefers-color-scheme: dark)" srcset="charts/unarmed-naked-vegan-dark.svg">
-<img src="charts/unarmed-naked-vegan-light.svg" width="100%" alt="212 of 213 heroes now win. Version 1: 47 of 60. Version 2: 56 of 60. Version 3: 56 of 60. Version 4: 191 of 195. Version 5: 260 of 260. Version 6: 552 of 552. Version 7: 212 of 213.">
+<img src="charts/unarmed-naked-vegan-light.svg" width="100%" alt="1000 of 1000 heroes now win. Version 1: 47 of 60. Version 2: 56 of 60. Version 3: 56 of 60. Version 4: 191 of 195. Version 5: 260 of 260. Version 6: 552 of 552. Version 7: 212 of 213. Version 8: 1000 of 1000.">
 </picture>
 
 ## The versions
@@ -23,6 +23,7 @@ Copies and wishes as in any%, but the hero never strikes a blow with a weapon, n
 | 5 | [92af799](https://github.com/Savid/nethack-ascend/commit/92af799) | Some twenty places where slow heroes stood still, or lost what they live on, were found in recorded games and mended. The hero also sees the invisible, and carries tools for the last five levels. | Nothing stopped any of them. |
 | 6 | v0.17.1 | A weak hero that somebody may shoot at gets out of sight first. | All won, but one took 237 seconds, and the 1,000 have to be won within two minutes each. Her pack was so full of empty wands that nothing came out of her bag any more. No other took more than 75 seconds. |
 | 7 | v0.18.1 | A full pack gets room. A hero without its healing potions goes back to where it had them, and one that keeps failing for the same reason goes back further. | One was lost, which ended this count too. He had the Amulet, forgot that his 57 potions for the way up were cursed, as they have to be, and climbed on foot till his time was up. |
+| 8 | v0.18.2 | A curse that is known stays known. A hero whose potions for the way up are gone, who gets no further for 20 seconds, or whom the Wizard of Yendor hunts again, goes back to before that. | Nothing stopped any of them, and each took less than two minutes. |
 
 ## How far they got
 
@@ -37,6 +38,7 @@ How many heroes got to each place, from the first to the last.
 | 5 | 260 | 260 | 260 | 260 | 260 | 260 | 260 |
 | 6 | 552 | 552 | 552 | 552 | 552 | 552 | 552 |
 | 7 | 213 | 213 | 213 | 213 | 213 | 213 | 212 |
+| 8 | 1000 | 1000 | 1000 | 1000 | 1000 | 1000 | 1000 |
 
 ## How a version is judged
 
@@ -45,7 +47,24 @@ be is set before the first, and every one of them counts. Times are those of the
 
 Versions 6 and 7 were each to play 1,000 games in a row, all won and all within two minutes, and stopped at the first that wasn't. So their numbers
 end with the game that failed. Three more games of version 6 are left out because the machine stood still for 12 seconds to 10 minutes in the
-middle of them. They were won too.
+middle of them. They were won too. **Version 8 is the one that did it.**
+
+## 1,000 games in a row
+
+**Version 0.18.2 won 1,000 of 1,000 games on 27 December 2026, every one within two minutes.** A game that was lost or took longer would have ended
+the run, as it did for 0.17.1 and 0.18.1. How many games and which heroes were set before the first. They were random, 76 or 77 of each role, and
+were shared out over four computers with 4 CPUs each. One warm-up game on each isn't counted. NetHack's own log says of every game that it ascended,
+and that no weapon, armor or animal product was used.
+
+A win took 23.2 s on average, from the start of the program to its end. Eleven took more than a minute, and the slowest, a Tourist's, took 114.5 s. That
+is close to the limit, so another 1,000 may well have a game that takes longer.
+
+Three of the games had to be played again. The computer had fallen asleep in the middle of each and stood still for about ten minutes. All three were
+won, and so were they when played again. That a game is played again then was the rule from before the first one. One of the three was started a
+third time, because its second try was stopped by mistake after 23 seconds, with nothing decided.
+
+NetHack looks at the calendar, and under a full moon every hero has a little more luck. By its reckoning the moon was full from 23 to 26 December
+2026. Versions 1 to 7 were played on those days, and the 1,000 games on the day after, without that luck.
 
 Any% stands on armor: it brings the hero to the Amulet with an armor class of -28, and lower is better. Here it stays at 10. In its place come:
 

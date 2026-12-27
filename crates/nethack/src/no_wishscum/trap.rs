@@ -200,6 +200,9 @@ async fn step(g: &mut Game, trap: Square, form: Form) -> Result<bool, Halt> {
     trek::over(g, beside(&g.state, trap).unwrap_or(trap)).await?;
     // Without the ring it is any of 380, and two of them are such a one.
     let rings = g.state.chooses();
+    let Some(body) = g.state.hero.body(form) else {
+        return Ok(false);
+    };
     let mut judge = |t: &Tried<()>| match t.state.hero.form == Some(form) && !t.died() {
         true => Verdict::Worth(t.state.hero.hp.into()),
         false => Verdict::Never,
@@ -219,8 +222,7 @@ async fn step(g: &mut Game, trap: Square, form: Form) -> Result<bool, Halt> {
                 };
                 c.keys(dir.key()).await?;
                 if rings {
-                    c.answer("Become what kind of monster", format!(r"{}\r", form.name()))
-                        .await?;
+                    c.answer("Become what kind of monster", format!(r"{body}\r")).await?;
                 }
                 Ok(())
             })
