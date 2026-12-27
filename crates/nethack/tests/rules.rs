@@ -13,6 +13,7 @@ use nethack::guard::keys::commands;
 use nethack::image::Character;
 use nethack::kit::{Goal, Wish};
 use nethack::legs::fit::Chore;
+use nethack::legs::planes::Tunnels;
 use nethack::legs::stock::Buy;
 use nethack::map::Dungeon;
 use nethack::map::route::{Way, route};
@@ -127,6 +128,21 @@ fn the_view_s_hero_knows_what_a_thief_had() {
     assert!(s.pack.relics().amulet && s.robbed.is_empty());
     s.take(view(8, r#""less":[2]"#));
     assert!(!s.pack.relics().amulet && s.robbed.len() == 1);
+}
+
+/// What lies in rock hides it, and the game says nothing to a step there. A Barbarian on the Plane of Earth stepped at such a square for ever.
+#[test]
+fn a_tunnel_goes_round_a_step_that_was_refused() {
+    let mut made = dungeon(1, 0);
+    let place = Place::new(Branch::Gehennom, 1);
+    let (from, to) = (Square::new(5, 5), Square::new(6, 5));
+    let first = |d: &Dungeon| Tunnels::new(d.level(place).expect("a level"), to, &[], Some(12)).first(from);
+    assert_eq!(first(&made), Some(Dir::L));
+    Arc::make_mut(&mut made).refused(place, from, Dir::L);
+    assert!(first(&made).is_some_and(|d| d != Dir::L));
+    // Dug through it is open.
+    Arc::make_mut(&mut made).opened(place, from, Dir::L);
+    assert_eq!(first(&made), Some(Dir::L));
 }
 
 /// A Barbarian had an imitation before the Amulet. When a thief took the Amulet she climbed on with the other.
