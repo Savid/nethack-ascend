@@ -4,17 +4,18 @@
 use std::time::Duration;
 
 use super::live::shifted;
-use super::{brawl, trek};
+use super::{brawl, shape, trek};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Kind, Slot};
 use crate::geom::{Branch, CELLS, Place, Spot, Square};
 use crate::look;
 use crate::map::Terrain;
 use crate::map::route::Reach;
-use crate::moves::{mend, put_on, walk_to, walk_until};
+use crate::moves::{mend, put_on, walk, walk_to, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::state::{Form, State};
+use crate::text::Conditions;
 
 const WHAT: &str = "a trap that changes it";
 /// The squares that a copy goes to one after another, each those of a part of the level.
@@ -33,6 +34,14 @@ impl State {
         !matches!(self.hero.form, Some(Form::Flayer | Form::Worm)) && self.shifter().is_none() && !wrests
     }
 
+    fn sipped(&mut self, at: Place, n: u8) {
+        let sips = &mut self.found.sips;
+        match sips.iter_mut().find(|(p, _)| *p == at) {
+            Some((_, had)) => *had = had.saturating_add(n),
+            None => sips.push((at, n)),
+        }
+    }
+
     /// The levels of Gehennom that chance alone filled, the nearest first.
     fn mazes(&self) -> Vec<i16> {
         let d = &self.dungeon;
@@ -45,6 +54,86 @@ impl State {
         depths.sort_by_key(|d| (d.abs_diff(self.depth()), *d));
         depths
     }
+}
+
+/// Drinks from a sink on its way up with the Amulet till that changes it. One sip in 20 does, and says into what with the ring on, and one in 20
+/// breaks the sink (`fountain.c` `drinksink`): of 44 sinks 27 changed a hero first. The game itself drinks, and no copy. Says whether it did
+/// something.
+pub async fn drink(g: &mut Game) -> Result<bool, Halt> {
+    /// One in 60 has done neither by then.
+    const MOST: u8 = 40;
+    let s = &g.state;
+    let place = s.hero.place;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    // In its own body with no charge left. What it knows of the Planes asks for one in another.
+    let bare = s.hero.form.is_none() && !s.hero.polymorphed && s.shifter().is_none() && !s.charges();
+    let due = shown && bare && !g.copy && s.pack.relics().amulet && s.chooses() && !s.in_gehennom();
+    let sips = s.found.sips.iter().find(|(p, _)| *p == place).map_or(0, |(_, n)| *n);
+    let at = s.hero.at;
+    let sink = s
+        .level()
+        .and_then(|l| l.squares(Terrain::Sink).min_by_key(|q| q.dist(at)));
+    let Some(sink) = sink.filter(|_| due && sips < MOST) else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    if s.pressed(1) {
+        return match brawl::out(g).await {
+            Err(Halt::Stopped(_)) => Ok(g.state.hero.turn > turn),
+            fought => fought.map(|()| g.state.hero.turn > turn),
+        };
+    }
+    // Afloat it reaches no water, and dizzy it says nothing of what it is to be.
+    if s.hero.below(60) || s.hero.is(Conditions(Conditions::LEVITATING.0 | Conditions::ASTRAY.0)) {
+        g.play(Request::search(10)).await?;
+        return Ok(g.state.hero.turn > turn);
+    }
+    if !s.pack.wearing(Kind::RIN_POLYMORPH_CONTROL) {
+        match put_on(g, Kind::RIN_POLYMORPH_CONTROL).await {
+            Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
+            on => on?,
+        }
+    }
+    if at != sink {
+        let went = walk(g, sink, "a sink").await;
+        if g.state.hero.at != sink {
+            g.state.sipped(place, 5);
+        }
+        return match went {
+            Err(Halt::Stopped(why)) => {
+                tracing::info!(%why, text = %g.state.progress().summary, "no way to a sink");
+                Ok(g.state.hero.turn > turn)
+            }
+            went => went.map(|()| true),
+        };
+    }
+    // The game's own question tells what is there: with its pipes broken a sink is a fountain, and that is asked for nothing.
+    const ASKS: &str = "rink from the sink";
+    g.keys("q").await?;
+    if !g.state.view.prompt.as_deref().is_some_and(|p| p.contains(ASKS)) {
+        g.state.sipped(place, MOST);
+        g.keys(r"\e").await?;
+        return Ok(true);
+    }
+    g.state.sipped(place, 1);
+    g.answer(ASKS, "y").await?;
+    shape::asked(g).await?;
+    let h = &g.state.hero;
+    tracing::info!(sips = sips + 1, form = ?h.form, hp = h.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a sip from a sink");
+    if g.state.hero.form.is_some() {
+        g.state.found.washed = Some(g.state.hero.turn);
+        // A body is a moment to come back to.
+        return Err(Stop::Alone.into());
+    }
+    // Its stench stays over that one square for some turns.
+    if g.state.view.messages.iter().any(|m| m.contains("stench")) {
+        let free = |q: &Square| g.state.level().is_some_and(|l| l.open(*q)) && g.state.monster_at(*q).is_none();
+        if let Some((dir, _)) = sink.around().find(|(_, q)| free(q)) {
+            g.keys(dir.key()).await?;
+            g.play(Request::search(6)).await?;
+        }
+    }
+    Ok(true)
 }
 
 /// Becomes `form` by a trap: goes to the nearest maze that was not walked over yet, has copies walk over it, and steps on the one that they
