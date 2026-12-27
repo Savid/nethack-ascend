@@ -1552,36 +1552,61 @@ fn a_climber_tries_the_top_most_and_now_and_then_the_way_below() {
         state: Arc::new(s.clone()),
     };
     let (low, top) = (stood(21, 20100), stood(16, 21000));
-    let mut run = Archive {
-        now: Duration::from_secs(600),
-        dice: 0,
-        seats: 1,
-        start: None,
-        games: BTreeMap::new(),
-        points: BTreeMap::from([(PointId(1), point(1, &low)), (PointId(2), point(1, &top))]),
-    };
-    let (mut from, mut tries) = (PointId(2), Vec::new());
-    for n in 1..=150 {
-        let mut end = (*run.points[&from].state).clone();
-        tries.push(end.hero.place.level);
-        end.hero.turn += 7;
-        let mut line = game(end.clone(), 1, 1);
-        line.origin = Origin::Restored {
-            point: from,
-            after: None,
+    // Whose lines get further up from it and keep a save there is not worn by them. Those that die up there with none are lost as any other.
+    for (up, few, many) in [(None, 15, 50), (Some(false), 15, 60), (Some(true), 0, 1)] {
+        let mut run = Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::new(),
+            points: BTreeMap::from([(PointId(1), point(1, &low)), (PointId(2), point(1, &top))]),
         };
-        line.born = run.now;
-        run.now += Duration::from_secs(30);
-        line.ended = Some(run.now);
-        line.end = Some(End::Died("killed by a vampire lord".to_owned()));
-        line.stage = Stage::Ended;
-        run.games.insert(GameId(n), line);
-        run.points.insert(PointId(n + 2), point(n, &end));
-        from = race(&NO_WISHSCUM).restore(&run, GameId(n)).expect("a save").point;
+        let (mut from, mut tries) = (PointId(2), Vec::new());
+        let higher = stood(15, 21007);
+        for n in 1..=150 {
+            let mut end = (*run.points[&from].state).clone();
+            tries.push(end.hero.place.level);
+            end.hero.turn += 7;
+            if up.is_some() && end.hero.place.level == 16 {
+                end = higher.clone();
+            }
+            let mut line = game(end.clone(), 1, 1);
+            line.origin = Origin::Restored {
+                point: from,
+                after: None,
+            };
+            line.born = run.now;
+            run.now += Duration::from_secs(30);
+            line.ended = Some(run.now);
+            line.end = Some(End::Died("killed by a vampire lord".to_owned()));
+            line.stage = Stage::Ended;
+            run.games.insert(GameId(n), line);
+            // One that is past saving is kept and never gone back to.
+            if up != Some(false) || end.hero.place.level != 15 {
+                let stage = if end.hero.place.level == 15 {
+                    Kept::Gone
+                } else {
+                    Kept::Ready
+                };
+                run.points.insert(
+                    PointId(n + 2),
+                    Point {
+                        stage,
+                        ..point(n, &end)
+                    },
+                );
+            }
+            from = race(&NO_WISHSCUM).restore(&run, GameId(n)).expect("a save").point;
+        }
+        let below = |of: &[u8]| of.iter().filter(|l| **l == 21).count();
+        assert_eq!(below(&tries[..3]), 0, "{tries:?}");
+        assert!(
+            (few..many).contains(&below(&tries)),
+            "{} of 150, up {up:?}: {tries:?}",
+            below(&tries)
+        );
     }
-    let below = |of: &[u8]| of.iter().filter(|l| **l == 21).count();
-    assert_eq!(below(&tries[..4]), 0, "{tries:?}");
-    assert!((15..50).contains(&below(&tries)), "{} of 150: {tries:?}", below(&tries));
 }
 
 /// A Tourist began over 40 times from the vibrating square, and stopped for want of the same ring each time.

@@ -81,8 +81,8 @@ pub struct Record<'a> {
     failed: BTreeMap<PointId, usize>,
     /// The bad ends of games that held the Amulet taken on a turn.
     beaten: BTreeMap<i64, usize>,
-    /// How many games from a moment ended as soon as they began, how many badly, and how many so or soon. Each line that begins again keeps
-    /// its moment anew.
+    /// How many games from a moment ended as soon as they began, how many badly, and how many so or soon that, with the Amulet, kept no save
+    /// further up. Each line that begins again keeps its moment anew.
     sudden: BTreeMap<(Place, i64), (usize, usize, usize)>,
     /// How many games in a row began on a level with so many goals, and ended badly no further on.
     stuck: BTreeMap<(&'a str, usize), usize>,
@@ -169,7 +169,13 @@ impl<'a> Record<'a> {
             lines: BTreeMap::new(),
             live: BTreeMap::new(),
         };
-        for g in run.games.values() {
+        // The depth of the highest level that each game kept a moment on.
+        let mut tops = BTreeMap::<GameId, i16>::new();
+        for p in run.points.values() {
+            let top = tops.entry(p.game).or_insert(i16::MAX);
+            *top = p.state.depth().min(*top);
+        }
+        for (id, g) in &run.games {
             if g.seated
                 && g.stage != Stage::Ended
                 && let Some(taken) = g.state.amulet_at
@@ -201,7 +207,11 @@ impl<'a> Record<'a> {
                     let (soon, all, spent) = r.sudden.entry(moment(&p.state)).or_default();
                     *soon += usize::from(failed && sudden);
                     *all += usize::from(failed);
-                    *spent += usize::from(failed || brief);
+                    // One that kept a save further up is no loss of its level: an Archeologist left 19 moments of her highest level untried, 13 of
+                    // them with charges, for one four levels below. In 49 games one that got up and kept none told against its level as much as one
+                    // that did not.
+                    let rose = tops.get(id).is_some_and(|top| *top < p.state.depth());
+                    *spent += usize::from((failed || brief) && !(rose && p.state.pack.relics().amulet));
                 }
                 let from = run.points.get(&point).map(|p| &p.state);
                 let on = from.is_some_and(|p| g.state.reached.len() > p.reached.len());
