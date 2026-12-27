@@ -419,7 +419,7 @@ pub async fn warp(g: &mut Game, to: Square) -> Result<bool, Halt> {
     Ok(g.state.hero.at == to)
 }
 
-const WHERE: &str = "Where do you want to be teleported";
+pub(super) const WHERE: &str = "Where do you want to be teleported";
 const AIM: &str = "In what direction";
 
 /// What an arch-lich has to teleport with, the cheapest first: its own power, if it has that, its wand, and a scroll that is not cursed.

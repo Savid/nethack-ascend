@@ -404,7 +404,7 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
             return Ok(true);
         }
         if whole && g.state.pressed(2) {
-            if sanctum::lead(g).await? {
+            if jump::plods(&g.state) && scribe::wing(g).await? || sanctum::lead(g).await? {
                 return Ok(true);
             }
             return down(g).await;
@@ -428,7 +428,7 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
     }
     // A lich teleports into the temple with it, and it goes on with him up from there.
     let s = &g.state;
-    if above && shown && jump::plods(s) && scribe::wing(g).await? {
+    if above && shown && jump::plods(s) && (scribe::wing(g).await? || scribe::flights(g).await?) {
         return Ok(true);
     }
     let s = &g.state;

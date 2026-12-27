@@ -635,7 +635,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
             _ if t.died() => "died",
             _ if lifts => "lifts",
             Ok(_) => "stands",
-            Err(_) => "stopped",
+            Err(halt) => &format!("{halt:?}").chars().take(50).collect::<String>(),
         };
         let jumps = s.found.crossed + s.found.strayed;
         let end = format!(
