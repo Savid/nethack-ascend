@@ -30,6 +30,10 @@ const SPENT: usize = 6;
 /// Games from one point that ended [`SUDDEN`]ly, after which it is left alone. On one a Knight with 3 of Intelligence lost 25,900 lines to
 /// a mind flayer in 20 minutes, 21 a second.
 const HOPELESS: usize = 12;
+/// Lines lost since a ritual, whichever save they began from, after which a hero goes back to before it. In 156 games the first 100 brought 48
+/// Amulets, 1.3 an hour, and the 25,800 after them 16 in 66 hours. Heroes who began before the Book with three charges or more had 4 in 20
+/// hours, and the crowd in the Sanctum of a new ritual is a new one.
+const RITE: usize = 100;
 const SUDDEN: Duration = Duration::from_secs(3);
 /// The same though some game from it gained a goal. A Monk went back to one 146 times in his five minutes, for all the relics it held.
 const WORN: usize = 15;
@@ -74,6 +78,9 @@ pub struct Record<'a> {
     spent: BTreeMap<PointId, usize>,
     /// How many games from it ended badly.
     failed: BTreeMap<PointId, usize>,
+    /// The game that did the ritual that a game stands after, and how many ended without the Amulet since each.
+    rite: BTreeMap<GameId, GameId>,
+    fetched: BTreeMap<GameId, usize>,
     /// The bad ends of games that held the Amulet taken on a turn.
     beaten: BTreeMap<i64, usize>,
     /// How many games from a moment ended as soon as they began, and how many badly. Each line that begins again keeps its moment anew.
@@ -155,6 +162,8 @@ impl<'a> Record<'a> {
             begun: BTreeMap::new(),
             spent: BTreeMap::new(),
             failed: BTreeMap::new(),
+            rite: BTreeMap::new(),
+            fetched: BTreeMap::new(),
             beaten: BTreeMap::new(),
             sudden: BTreeMap::new(),
             stuck: BTreeMap::new(),
@@ -163,7 +172,18 @@ impl<'a> Record<'a> {
             lines: BTreeMap::new(),
             live: BTreeMap::new(),
         };
-        for g in run.games.values() {
+        for (id, g) in &run.games {
+            // A game comes after the one that it goes on from.
+            let from = match g.origin {
+                Origin::Restored { point, .. } => run.points.get(&point).filter(|p| p.state.invoked()),
+                _ => None,
+            };
+            let since = from.map(|p| r.rite.get(&p.game).copied().unwrap_or(p.game));
+            if let Some(rite) = since.or(g.state.invoked().then_some(*id)) {
+                r.rite.insert(*id, rite);
+                let lost = g.end.as_ref().is_some_and(bad) && g.state.amulet_at.is_none();
+                *r.fetched.entry(rite).or_default() += usize::from(lost && since.is_some());
+            }
             if g.seated
                 && g.stage != Stage::Ended
                 && let Some(taken) = g.state.amulet_at
@@ -294,6 +314,15 @@ impl<'a> Record<'a> {
         })
     }
 
+    /// Whether a hero who stands after a ritual has gone down for the Amulet often enough since.
+    fn stale(&self, p: &Point<State>) -> bool {
+        let rite = self
+            .rite
+            .get(&p.game)
+            .filter(|_| p.state.invoked() && !p.state.pack.relics().amulet);
+        rite.and_then(|r| self.fetched.get(r)).is_some_and(|n| *n >= RITE)
+    }
+
     /// Whether nearly all games from its moment end as soon as they begin.
     fn hopeless(&self, s: &State) -> bool {
         let (soon, all) = self.sudden.get(&moment(s)).copied().unwrap_or_default();
@@ -328,30 +357,30 @@ impl<'a> Record<'a> {
             // What a hero grew into is not given up for the deaths on the level it stands on: they count for less the farther on it is.
             // Nor is what it won for its hunger or its wounds there: a Monk that had Vlad's Candelabrum, and was weak, went on from
             // before the tower when a dragon killed it.
-            // A visit to the Sanctum takes half a minute, one in fifteen has the Amulet, and before the ritual lies nothing that would help but
-            // the wand for one that lost it.
+            // A visit to the Sanctum takes half a minute, and the lines lost since the ritual tell when to stop: each save by itself never came to
+            // many. Without the wand it goes back for that soon.
             let able = p.pack.holds(Kind::WAN_POLYMORPH) && p.chooses();
-            let most = if p.invoked() && !p.pack.relics().amulet && able {
-                5 * SPENT
-            } else {
-                SPENT
-            };
+            let fetches = p.invoked() && !p.pack.relics().amulet && able;
+            let worn = if fetches { 0 } else { (spent / SPENT) as i64 };
+            let vlad = 2 * p.reached.iter().filter(|g| **g < Goal::Candelabrum).count() as i64;
             // Without what the ritual takes it is no further on than one that has yet to beat Vlad.
-            let come = if self.unready(id, point) {
-                p.reached.iter().filter(|g| **g < Goal::Candelabrum).count() as i64 - 1
-            } else {
-                rank[0]
-            };
+            let come = if self.unready(id, point) { vlad / 2 - 1 } else { rank[0] };
             // Counted in halves, as the Book is worth less than any goal to one that came out of it with nothing left: from such saves 3 of 54 heroes
             // did the ritual in 25 minutes, and 17 of 53 from the save before it that had three charges or more. One before it that is no
-            // richer comes after both.
+            // richer comes after both. A hero who has found the square stays, unless a ritual so poor has failed him before.
             let bound = !p.invoked() && !p.pack.relics().amulet && come == rank[0];
+            let failed = p.reached.contains(&Goal::Square) && self.fetched.values().any(|n| *n >= RITE);
             let dry = match p.reached.contains(&Goal::Book) {
-                true if bound && p.runs_dry(2) => 3,
+                true if bound && p.runs_dry(2) => 3 + 2 * i64::from(failed),
                 false if bound && p.runs_dry(3) => 1,
                 _ => 0,
             };
-            let goals = 2 * (come - (spent / most) as i64) - dry;
+            // It comes after any save with the Candelabrum that is not poor, till those are worn, and before all from before Vlad.
+            let goals = if self.stale(point) {
+                vlad + 1
+            } else {
+                2 * (come - worn) - dry
+            };
             // One that got nowhere on a level of its Quest begins from the one before, whole, and comes back to it sooner.
             let there = if p.in_branch(Branch::Quest) { 25 } else { 3 } * lost;
             let stock = if p.reached.contains(&Goal::Valley) && !p.invoked() && !p.pack.relics().amulet {

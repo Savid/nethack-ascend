@@ -1551,6 +1551,94 @@ fn a_hero_that_ran_dry_for_the_book_fetches_it_again() {
     }
 }
 
+/// The first hundred lines after a ritual brought an Amulet or more an hour, and those after them one in four hours. They are counted from the ritual
+/// on, though each keeps the moment anew, and then a hero goes back to before it. A ritual done again counts for itself.
+#[test]
+fn a_ritual_that_brings_no_amulet_is_given_up() {
+    use Goal::{Bell, Book, Candelabrum, Castle, Invocation, Square, Valley, Wand, Xl};
+    let stood = |level, turn, charges, goals: usize| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: dungeon(level, 0),
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 14, turn);
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        let all = [Xl, Bell, Wand, Castle, Valley, Candelabrum, Book, Square, Invocation];
+        s.reached.extend(&all[..goals]);
+        let rite = [
+            (Kind::BELL_OF_OPENING, 2),
+            (Kind::CANDELABRUM_OF_INVOCATION, 6),
+            (Kind::SPE_BOOK_OF_THE_DEAD, 7),
+        ];
+        s.pack
+            .items
+            .extend(rite.iter().filter(|(_, at)| goals >= *at).map(|(k, _)| Item {
+                spe: 3,
+                ..item(*k, 1, Bless::Uncursed)
+            }));
+        s.pack.items.push(item(Kind::WAX_CANDLE, 7, Bless::Uncursed));
+        s.pack.items.push(item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Blessed));
+        s.pack.items.push(Item {
+            spe: charges,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        });
+        if goals > 8 {
+            s.hero.deeds.insert(Deed::Invoked);
+        }
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let point = |of, s: &State| Point {
+        game: GameId(of),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    // What its save at the square held, if it had one, and where it goes after a hundred lines.
+    for (square, back) in [(Some(4), 21000), (Some(0), 20000), (None, 20000)] {
+        let (tower, rite, sanctum) = (stood(9, 20000, 6, 6), stood(18, 22000, 1, 9), stood(19, 22009, 1, 9));
+        let first = square.map(|left| stood(18, 21000, left, 8));
+        let saves = [Some(tower), first, Some(rite.clone())].into_iter().flatten();
+        let mut run = Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games: BTreeMap::from([(GameId(1), game(rite.clone(), 1, 1))]),
+            points: (1..).map(PointId).zip(saves.map(|s| point(1, &s))).collect(),
+        };
+        let race = race(&NO_WISHSCUM);
+        let line = |run: &mut Archive<State>, n, from, s: &State| {
+            let mut line = game(s.clone(), 1, 1);
+            line.origin = Origin::Restored {
+                point: from,
+                after: None,
+            };
+            line.born = run.now;
+            run.now += Duration::from_secs(30);
+            line.ended = Some(run.now);
+            run.games.insert(GameId(n), line);
+            let to = race.restore(run, GameId(n)).expect("a save").point;
+            (to, run.points[&to].state.hero.turn)
+        };
+        let (mut from, mut turn, mut n) = (PointId(run.points.len() as u32), 22000, 1);
+        while turn == 22000 {
+            n += 1;
+            assert!(n < 130, "it stays");
+            run.points.insert(PointId(n + 200), point(n, &rite));
+            (from, turn) = line(&mut run, n, from, &sanctum);
+        }
+        assert_eq!((n, turn), (101, back), "with {square:?}");
+        // The next ritual is as good as the first was.
+        let again = stood(18, 23000, 1, 9);
+        run.points.insert(PointId(500), point(n + 1, &again));
+        assert_eq!(line(&mut run, n + 1, from, &again).1, 23000);
+    }
+}
+
 /// A Tourist began over 40 times from the vibrating square, and stopped for want of the same ring each time.
 #[test]
 fn a_run_that_ends_for_the_same_lack_twice_goes_back_further() {
