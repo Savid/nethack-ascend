@@ -711,7 +711,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             return Ok(());
         }
     }
-    if loot::enchants(g).await? || !deep && loot::tries(g).await? || lake::dip(g).await? {
+    if loot::enchants(g).await? || !deep && loot::tries(g).await? || lake::dip(g).await? || scribe::plate(g).await? {
         return Ok(());
     }
     let place = g.state.hero.place;
