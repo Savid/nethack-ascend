@@ -620,6 +620,9 @@ pub fn wish(s: &State) -> Option<Wish> {
         // A zap makes the ring of any other: of 33 heroes 28 got it so, and those with none to change did without. The last wish is the way up
         // all the same: a Ranger and a Rogue who had the ring for it went down without the Bell.
         _ if !last && !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) && s.junk_rings().is_empty() => CONTROL,
+        // The way up takes a body too, and its paper makes that way once the wand has charges: a Valkyrie with an empty one and fourteen scrolls
+        // wished for the way, and had neither ring nor body for the Quest.
+        _ if last && s.pile() > 2 && s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => CHARGES,
         // The Quest's Bell is still to be had, above Medusa's level.
         _ if s.strands() && !s.bears_up() => JUMPS,
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
@@ -629,6 +632,9 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if writes => PEN,
         // Eight mazes lie before Vlad's Tower.
         _ if !s.pack.relics().candelabrum && s.digger().is_none() && !s.pack.all().any(|i| s.digs_with(i)) => DIG,
+        // Nothing else brings so many at once: of 80 heroes ten were short of bodies to the end, one after 2,500 turns of hunting for paper. Its last
+        // wish had been a wand of digging, beside the pick-axe in its pack.
+        _ if !s.pack.relics().candelabrum && s.short_of_bodies() => CHARGES,
         // A tengu says where they take it: from Vlad to the Wizard, whom no real hero had come to through the mazes, and on to the square.
         _ if !s.pack.relics().book && s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) < 2 => JUMPS,
         _ if !s.pack.relics().candelabrum && s.digger().is_none() => DIG,

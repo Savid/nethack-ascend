@@ -151,8 +151,13 @@ impl State {
     /// Whether it is short of the changes of body that a hero leaves the Castle with: the charges of its wand, and eight for each scroll that fills
     /// it. Of 88 heroes that had so many after the Quest 44 came to the Amulet, and 20 of 65 with fewer.
     pub fn wants_bodies(&self) -> bool {
+        self.outfits() && self.short_of_bodies()
+    }
+
+    /// The same before its last wish too, which may be for them.
+    pub fn short_of_bodies(&self) -> bool {
         const ENOUGH: u32 = 24;
-        self.outfits() && self.pack.charges(Kind::WAN_POLYMORPH) + 8 * self.fills() < ENOUGH
+        self.pack.charges(Kind::WAN_POLYMORPH) + 8 * self.fills() < ENOUGH
     }
 
     /// Whether it has fewer scrolls than it keeps as paper beside those that charge its wand.
