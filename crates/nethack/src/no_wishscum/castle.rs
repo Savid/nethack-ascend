@@ -603,6 +603,8 @@ const BOUT: i64 = 3;
 /// The steps of a copy with the wand in its pack, on its way out: a real hero took it with a captain beside it, and died there before it could
 /// wish.
 const HELD: usize = 12;
+/// What a point of armor that a copy found on the bank and put on is worth, where one killed is worth 25.
+const ARMOR: i64 = 40;
 /// The turns after which it blows its horn again.
 const BLOWN: i64 = 15;
 
@@ -634,6 +636,11 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         }
     }
     if !g.state.pressed(2) && loot::feed(g).await? {
+        return Ok(());
+    }
+    // None of the copies that run ever dresses.
+    let shut_out = !g.state.inside(castle) && g.state.gate(castle) == Gate::Up;
+    if shut_out && loot::dress(g).await? {
         return Ok(());
     }
     let before = g.state.clone();
@@ -915,11 +922,17 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
             last_left = if has { 0 } else { left(s, castle, to) };
         }
         let kills = s.kills.len().saturating_sub(from.kills.len()) as i64;
+        // Not where the armor weighs it down.
+        let clad = if s.hero.load <= from.hero.load {
+            s.clad() - from.clad()
+        } else {
+            0
+        };
         let there = has || !above && s.hero.at.dist(to) <= 1;
         moments.push(Moment {
             turn: s.hero.turn,
             hp,
-            worth: 2 * s.grown() + 25 * kills
+            worth: 2 * s.grown() + 25 * kills + ARMOR * clad.max(0)
                 - 4 * last_left
                 - hurt
                 - s.risk()
