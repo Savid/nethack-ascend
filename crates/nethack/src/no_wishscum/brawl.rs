@@ -236,26 +236,45 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
         None if from.slips_on().is_some() => FEW,
         None => 1,
     };
-    let (mut best, mut most, mut killed): (Option<(i64, Tried<()>)>, i64, usize) = (None, 0, 0);
+    let (mut best, mut most, mut killed): (Option<(i64, Tried<[u64; 4]>)>, i64, usize) = (None, 0, 0);
+    let (set_off, mut sums, mut ended) = (g.clock.now(), [0u64; 4], 0usize);
     for part in 0..parts {
         let set = g.copies_from(part * COPIES, COPIES, "a kill", move |i, c| {
             Box::pin(slay(c, dir, i, kills))
         });
-        let judge = |t: &Tried<()>| match &t.out {
-            Err(Halt::Over(_) | Halt::Lost(_)) => Verdict::Never,
-            _ if t.died() || t.state.kills.len() == kills || t.state.hero.below(50) => Verdict::Never,
-            _ if silent && t.state.plays() => Verdict::Take,
-            _ if !silent && gain(&t.state) >= SCROLL && 10 * t.state.hero.hp >= 9 * from.hero.hp => Verdict::Take,
-            // A scroll is for good, and a tenth of its HP is back in some turns.
-            _ => {
-                (most, killed) = (most.max(gain(&t.state)), killed + 1);
-                Verdict::Worth(t.state.fares(&from) + 2 * gain(&t.state))
+        let judge = |t: &Tried<[u64; 4]>| {
+            ended += 1;
+            if let Ok(took) = &t.out {
+                for (sum, one) in sums.iter_mut().zip(took) {
+                    *sum += one;
+                }
+            }
+            match &t.out {
+                Err(Halt::Over(_) | Halt::Lost(_)) => Verdict::Never,
+                _ if t.died() || t.state.kills.len() == kills || t.state.hero.below(50) => Verdict::Never,
+                _ if silent && t.state.plays() => Verdict::Take,
+                _ if !silent && gain(&t.state) >= SCROLL && 10 * t.state.hero.hp >= 9 * from.hero.hp => Verdict::Take,
+                // A scroll is for good, and a tenth of its HP is back in some turns.
+                _ => {
+                    (most, killed) = (most.max(gain(&t.state)), killed + 1);
+                    Verdict::Worth(t.state.fares(&from) + 2 * gain(&t.state))
+                }
             }
         };
         if set.within(LONGEST).better(&mut best, judge).await || best.is_none() {
             break;
         }
     }
+    tracing::info!(
+        ms = g.clock.now().saturating_sub(set_off).as_millis() as u64,
+        ended,
+        killed,
+        strew_us = sums[0],
+        fight_us = sums[1],
+        loot_us = sums[2],
+        fights = sums[3],
+        "a kill timed"
+    );
     let Some((_, best)) = best else {
         g.state.found.spoiled = from.hero.turn + AGAIN;
         return Ok(false);
@@ -287,8 +306,10 @@ async fn strew(c: &mut Game, i: usize) -> Result<(), Halt> {
 }
 
 /// One copy's kill of whom stands that way, and what it takes up of what he leaves.
-async fn slay(c: &mut Game, dir: Dir, i: usize, kills: usize) -> Result<(), Halt> {
+async fn slay(c: &mut Game, dir: Dir, i: usize, kills: usize) -> Result<[u64; 4], Halt> {
     c.copy = true;
+    let mut took = [0u64; 4];
+    let began = c.clock.now();
     // In the dust, at a turn or three: by slips of the hand, which take none and 24 keys each, a set took 500 ms and not 146. A corridor takes no
     // letters.
     if c.state.scrawl(1).is_none() && c.state.slips_on().is_some() {
@@ -301,7 +322,9 @@ async fn slay(c: &mut Game, dir: Dir, i: usize, kills: usize) -> Result<(), Halt
     } else {
         strew(c, i).await?;
     }
+    took[0] = c.clock.now().saturating_sub(began).as_micros() as u64;
     for _ in 0..3 {
+        took[3] += 1;
         let at = c.state.hero.at.step(dir, 1);
         let there = at.is_some_and(|q| c.state.monster_at(q).is_some());
         if c.state.kills.len() > kills || !there || c.state.view.prompt.is_some() || c.state.hero.below(50) {
@@ -310,10 +333,12 @@ async fn slay(c: &mut Game, dir: Dir, i: usize, kills: usize) -> Result<(), Halt
         let (direction, count, hp) = (dir, 4, c.state.hero.hp_max / 2);
         c.play(Request::Fight { direction, count, hp }).await?;
     }
+    took[1] = c.clock.now().saturating_sub(began).as_micros() as u64 - took[0];
     if c.state.kills.len() > kills {
         loot::uncovers(c, dir).await?;
     }
-    Ok(())
+    took[2] = c.clock.now().saturating_sub(began).as_micros() as u64 - took[0] - took[1];
+    Ok(took)
 }
 
 /// Fights on for a few turns. Says whether a copy lived through it.
