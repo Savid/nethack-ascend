@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, delve, flee, jump, loot, past, quest, scribe, shape, shots, trek, wand};
+use super::{Been, brawl, castle, delve, flee, jump, lake, loot, past, quest, scribe, shape, shots, trek, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Race;
 use crate::data::{Class, Kind, Slot, Species};
@@ -716,7 +716,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             return Ok(());
         }
     }
-    if !deep && loot::tries(g).await? {
+    if !deep && loot::tries(g).await? || lake::dip(g).await? {
         return Ok(());
     }
     let place = g.state.hero.place;
