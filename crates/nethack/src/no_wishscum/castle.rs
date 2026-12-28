@@ -335,6 +335,14 @@ impl State {
         2 * killed.min(400) + 5 * i64::from(b.tune.is_some()) + 10 * b.empty.len() as i64
     }
 
+    /// Whether it can go in as a xorn: with the ring that chooses a body and a charge, and the bridge down or a tune to let it down. No wall of the
+    /// Castle keeps one out (`castle.lua` bars digging alone), and only the bridge spares its scrolls the moat.
+    fn may_burrow(&self) -> bool {
+        let body = self.burrows() || self.hero.form.is_none() && self.chooses() && self.shifter().is_some();
+        let b = &self.found.bridge;
+        body && self.hero.body(Form::Xorn).is_some() && (b.tune.is_some() || b.down)
+    }
+
     /// Whether nobody follows it out: it can shut the bridge, or there is none.
     fn leaves(&self, castle: Castle) -> bool {
         self.found.bridge.tune.is_some() || self.broken(castle)
@@ -693,7 +701,10 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
                 b if b.tune.is_some() => QUIETER,
                 _ => HOWS,
             };
-            let how = hows[i / 4 % hows.len()];
+            let how = match hows[i / 4 % hows.len()] {
+                _ if tower < TOWERS && i / 4 % 2 == 1 && from.may_burrow() => How::Burrow,
+                how => how,
+            };
             Ok((tower, raid(c, castle, tower, how, i, &from).await))
         })
     });
@@ -810,6 +821,8 @@ enum How {
     Dance,
     /// Runs for the tower past all that would fight it.
     Run,
+    /// Runs as a xorn, through the walls. From the gate it is ten steps to the towers on that side, where the way through the throne room is sixty.
+    Burrow,
     /// Plays the tune again and again: the bridge kills who stands on it or in the gate, and the hero learns by it.
     Crush,
 }
@@ -824,6 +837,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
     let mut blown = i64::MIN / 2;
     let (mut volleys, mut fired) = (0, i64::MIN / 2);
     let mut last_left = left(&c.state, castle, to);
+    let runs = matches!(how, How::Run | How::Burrow);
     for n in 0..60 {
         // From here the game rests.
         let hurt = c.state.hero.below(60) && !c.state.inside(castle) && !c.state.pressed(1);
@@ -855,7 +869,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
         } else {
             Ok(false)
         };
-        let flees = matches!(how, How::Dance | How::Hold) || index >= COPIES / 2 && how != How::Run;
+        let flees = matches!(how, How::Dance | How::Hold) || index >= COPIES / 2 && !runs;
         let done = match zapped {
             // Some of them get out of a fight within the walls that goes badly.
             Ok(false) if c.state.hero.below(60) && c.state.inside(castle) && flees && c.state.leaves(castle) => {
@@ -863,10 +877,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
             }
             // A blow at a time, so that a fight has good moments before it goes badly.
             Ok(false)
-                if how != How::Run
-                    && c.state.foes_in(1).any(|m| !c.state.spare(m))
-                    && !c.state.warded()
-                    && !c.state.pinned() =>
+                if !runs && c.state.foes_in(1).any(|m| !c.state.spare(m)) && !c.state.warded() && !c.state.pinned() =>
             {
                 brawl::bout(c, index / 4 * 4 + n % 4, BOUT).await
             }
@@ -936,6 +947,8 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
                 + 20 * s.edge()
                 + if there { 200 } else { 0 }
                 + if has { 5000 } else { 0 }
+                // Without the wand its armor is off, and the charge gone, for nothing.
+                - if how == How::Burrow && !has { 5000 } else { 0 }
                 + if s.found.bridge.grinds() && s.shut_out() {
                     250
                 } else {
@@ -981,6 +994,9 @@ async fn step(c: &mut Game, castle: Castle, tower: usize, how: How, rouses: bool
         };
     }
     let to = castle.at(GOALS[tower]);
+    if how == How::Burrow {
+        return burrow(c, castle, tower).await;
+    }
     // One that has just found the tune uses it.
     let grinds = c.state.found.bridge.grinds()
         || how == How::Run && !c.state.inside(castle) && c.state.found.bridge.tune.is_some();
@@ -1144,6 +1160,26 @@ async fn run(c: &mut Game, castle: Castle, tower: usize) -> Result<(), Halt> {
         return finish(c, tower, false).await;
     }
     rush(c, castle, to).await
+}
+
+/// Takes its armor off while the bridge is up, lets that down, becomes a xorn, which has no breath for a horn, and goes through the walls to a tower.
+async fn burrow(c: &mut Game, castle: Castle, tower: usize) -> Result<(), Halt> {
+    let to = castle.at(GOALS[tower]);
+    if c.state.hero.at == to {
+        return finish(c, tower, false).await;
+    }
+    if c.state.burrows() {
+        return rush(c, castle, to).await;
+    }
+    if c.state.gate(castle) == Gate::Up {
+        // What a curse holds on it bursts.
+        shape::undress(c).await?;
+        return open(c, castle).await;
+    }
+    match shape::burst(c, Form::Xorn).await? {
+        true => Ok(()),
+        false => Err(Stop::Lacks("a xorn's body".to_owned()).into()),
+    }
 }
 
 /// Goes some squares toward one, and strikes only what stands in its way.

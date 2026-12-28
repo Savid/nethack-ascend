@@ -903,7 +903,7 @@ async fn blast(c: &mut Game, foe: Species) -> Result<Option<bool>, Halt> {
 }
 
 /// Takes off what a body too large or too small for it would burst or drop. Says whether it is off, or need not be.
-async fn undress(g: &mut Game) -> Result<bool, Halt> {
+pub async fn undress(g: &mut Game) -> Result<bool, Halt> {
     // A blow stops it. After the ritual no armor is worth what waiting for it costs, and what is left on bursts.
     let tries = if g.state.invoked() { 3 } else { 1 };
     if !g.state.bares() {
