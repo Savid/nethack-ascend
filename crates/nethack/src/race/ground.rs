@@ -370,7 +370,10 @@ impl<'a> Record<'a> {
                 // A level further on is worth next to nothing beside that.
                 (has - LOST * (1.0 + spent as f64).log2()) as i64 + rank[1] / 50
             } else {
-                rank[1] + bodies - (4 * spent * spent + there) as i64
+                // A Dlvl counted as much as a level of experience, and an instrument for nothing.
+                let before = !p.reached.contains(&Goal::Wand) && !p.in_gehennom();
+                let stands = if before { p.promise() } else { rank[1] + bodies };
+                stands - (4 * spent * spent + there) as i64
             };
             return Worth {
                 vain: Reverse(self.hopeless(p)),
