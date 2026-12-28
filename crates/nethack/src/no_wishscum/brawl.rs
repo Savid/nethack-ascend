@@ -100,7 +100,7 @@ impl State {
 
 impl State {
     /// Whether it killed all who were near, where it stood, for a tenth of its HP at the most and with nothing lost.
-    fn cleared(&self, from: &State) -> bool {
+    pub(super) fn cleared(&self, from: &State) -> bool {
         let (h, was) = (&self.hero, &from.hero);
         let whole = h.hp + h.hp_max / 10 >= was.hp && h.ac <= was.ac && h.conditions == was.conditions;
         let holds = self.wardrobe() >= from.wardrobe() && self.gear() >= from.gear();
