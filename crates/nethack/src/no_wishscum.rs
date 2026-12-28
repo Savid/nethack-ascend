@@ -233,6 +233,9 @@ pub struct Notes {
     /// The turn and the square on which the best that copies did last took no turn.
     #[serde(skip)]
     pub froze: Option<(i64, Square)>,
+    /// The sheets that it had when it last tried to make scrolls of charging.
+    #[serde(default)]
+    pub piled: u32,
     /// The turn from which it hunts on above the Quest for what it lacks.
     #[serde(default)]
     pub lingered: Option<i64>,
