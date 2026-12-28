@@ -2,6 +2,7 @@
 //! waits for nothing better. What sends a hero down, what sends it on a trip for gear and what a save is worth all read this table.
 
 use crate::data::{Class, Kind};
+use crate::geom::Branch;
 use crate::kit::Goal;
 use crate::state::{Bless, Item, State};
 use crate::text::Hunger;
@@ -145,6 +146,25 @@ impl State {
     fn bodies(&self) -> u32 {
         let wand = self.pack.holds(Kind::WAN_POLYMORPH);
         self.pack.charges(Kind::WAN_POLYMORPH) + if wand { 4 * self.fills() } else { 0 }
+    }
+
+    /// Whether it is short of the changes of body that a hero leaves the Castle with: the charges of its wand, and eight for each scroll that fills
+    /// it. Of 88 heroes that had so many after the Quest 44 came to the Amulet, and 20 of 65 with fewer.
+    pub fn wants_bodies(&self) -> bool {
+        const ENOUGH: u32 = 24;
+        self.outfits() && self.pack.charges(Kind::WAN_POLYMORPH) + 8 * self.fills() < ENOUGH
+    }
+
+    /// Whether it has nothing to teleport by, for the way from the Castle on: of 67 heroes with that 40 did the ritual in half an hour, and 33 of 86
+    /// without.
+    pub fn wants_teleport(&self) -> bool {
+        let wand = self.pack.charges(Kind::WAN_TELEPORTATION) > 0;
+        self.outfits() && !self.strands() && !wand && !self.pack.holds(Kind::SCR_TELEPORTATION)
+    }
+
+    /// Whether it has all that the Castle's wand grants, and nothing behind it yet that takes more than that.
+    fn outfits(&self) -> bool {
+        self.grown_up() && self.in_branch(Branch::Doom) && !self.pack.relics().candelabrum
     }
 
     /// Whether it has fewer than `least` bodies left for the way through Gehennom, and no leap.

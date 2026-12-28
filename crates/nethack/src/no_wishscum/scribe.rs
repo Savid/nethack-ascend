@@ -28,6 +28,9 @@ use crate::text::Conditions;
 const LEAST: u32 = 2;
 /// Sets of copies in vain, after which it goes on without.
 const VAIN: u8 = 3;
+/// The scrolls beside those that charge which it keeps as paper for what else it lacks on its way: with so many 47 of 76 heroes did the ritual
+/// within half an hour of the Quest, and 26 of 77 with fewer.
+const SPARE: u32 = 5;
 /// A zap makes a stack scrolls of charging 1 time in 67, and of 64 copies some 25 have dice of their own.
 const SETS: usize = 8;
 const COPIES: usize = 64;
@@ -494,12 +497,20 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     // One sheet is worth the charge that the zap takes, and a wand bursts before it has used up so many scrolls.
     let most = if s.booked() { 4 } else { 2 };
     let least = if s.booked() || s.fills() == 0 { 1 } else { LEAST };
-    let due = s.shifter().is_some() && pile >= least && s.fills() < most && (s.found.scribed < VAIN || elsewhere);
+    // Short of bodies it makes more of them of what it can spare: heroes left for the Quest with nine old scrolls, two that charge and an empty wand.
+    let more = s.fills() >= most && s.wants_bodies();
+    let pile = if more { pile.saturating_sub(SPARE) } else { pile };
+    let least = if more { 1 } else { least };
+    let due =
+        s.shifter().is_some() && pile >= least && (s.fills() < most || more) && (s.found.scribed < VAIN || elsewhere);
     if g.copy || !s.brews() || s.may_be_swamp() || s.hexed() && !s.frees() {
         return Ok(false);
     }
     if due {
         return change(g, is, pile, Kind::SCR_CHARGING).await;
+    }
+    if s.wants_teleport() && s.pile() > 0 && s.shifter().is_some() && s.found.flown < VAIN {
+        return change(g, Item::sound, 1, Kind::SCR_TELEPORTATION).await;
     }
     // One sheet and one charge end the minotaurs, and no ink: a zap makes a scroll of genocide as often as one that charges. With the marker
     // wished for last seven heroes in eight met them, and 171 of the 1,875 lines of those ended there.
