@@ -2,7 +2,7 @@
 //! drawbridge. It lets the bridge down by its tune, found as in Mastermind, or by a wand of opening, or breaks it with a wand of
 //! striking and wades the one square of moat it hung over. Then it goes through the throne room to the towers' halls.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -109,6 +109,22 @@ impl Castle {
         let dx = if self.turned { SPAN.0 - x } else { x - SPAN.0 };
         let (x, y) = (i16::from(self.span.x) + dx, i16::from(self.span.y) + y - SPAN.1);
         Square::on_map(x, y).unwrap_or(self.span)
+    }
+
+    /// The part of the Castle that a square lies in, for the log.
+    fn part(self, q: Square) -> &'static str {
+        let dx = i16::from(q.x) - i16::from(self.span.x);
+        let x = SPAN.0 + if self.turned { -dx } else { dx };
+        let y = i16::from(q.y) - i16::from(self.span.y) + SPAN.1;
+        match (x, y) {
+            (..=4, 5..=11) => "bank",
+            (2..=6 | 56..=60, 1..=3 | 13..=15) => "tower",
+            (_, 3 | 13) => "corridor",
+            (5..=14, _) => "hall",
+            (15..=26, _) => "way",
+            (27..=38, _) => "throne",
+            _ => "beyond",
+        }
     }
 
     /// Whether a square is within its walls. The two towers by the bridge stand out past its gate, on the bank's side of that.
@@ -593,6 +609,8 @@ struct Moment {
     steps: usize,
     /// Whether its next step leads to the Valley, where no copy goes first.
     fell: bool,
+    /// Whether the copy died after it.
+    died: bool,
     bridge: Bridge,
     ate: i64,
     left: BTreeSet<u16>,
@@ -665,15 +683,16 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     });
     // What one of them found counts for all, whatever became of it.
     let (mut empty, mut broke, mut tune) = (Vec::new(), Vec::new(), before.found.bridge.tune);
-    let (mut died, mut stood, mut won) = (0, 0, 0);
+    let (mut won, mut ends) = (0, BTreeMap::<_, [usize; 2]>::new());
     let judge = |t: &Tried<(usize, Option<Moment>)>| {
         empty.extend(t.state.found.bridge.empty.iter().copied());
         tune = tune.or(t.state.found.bridge.tune);
         let has = t.state.granter().is_some();
-        let near = |q: &(i16, i16)| castle.at(*q).dist(t.state.hero.at) <= 1;
-        let there = t.state.on_level(before.hero.place) && GOALS[..TOWERS].iter().any(near);
-        died += usize::from(t.died());
-        stood += usize::from(there && !has);
+        let above = !t.state.on_level(before.hero.place);
+        let part = if above { "above" } else { castle.part(t.state.hero.at) };
+        let died = !matches!(&t.out, Ok((_, Some(m))) if !m.died);
+        let end = ends.entry(part).or_default();
+        *end = [end[0] + 1, end[1] + usize::from(died)];
         won += usize::from(has);
         if t.state.found.bridge.gone && !before.found.bridge.gone {
             broke.extend(t.state.found.bridge.vain.last().copied());
@@ -738,7 +757,7 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     };
     let gate = g.state.gate(castle);
     let killed = g.state.kills.len();
-    tracing::info!(killed, tower, died, stood, won, m.worth, same, ?gate, copy = best.index, text = %g.state.progress().summary, at = ?g.state.hero.at, foes = %g.state.about(), "a way in");
+    tracing::info!(killed, tower, won, ?ends, m.worth, same, ?gate, copy = best.index, text = %g.state.progress().summary, at = ?g.state.hero.at, foes = %g.state.about(), "a way in");
     tracing::debug!(view = %g.state.view.text, left = left(&g.state, castle, castle.at(GOALS[tower])), "at the Castle");
     Ok(())
 }
@@ -908,6 +927,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
                 },
             steps: c.log().len(),
             fell,
+            died: false,
             bridge: s.found.bridge.clone(),
             ate: s.found.ate,
             left: s.found.left.clone(),
@@ -927,6 +947,9 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
     for m in moments.iter_mut().filter(|m| m.turn > last) {
         // One in good health may do better the next time.
         m.worth -= (1000 + 20 * (m.turn - last)) * (110 - m.hp) / 110;
+    }
+    for m in &mut moments {
+        m.died = died.is_some();
     }
     // Steps that take no turn get nowhere: a Priest stood there for ever, and the same copy won 250 times.
     let went = |m: &Moment| m.turn > from.hero.turn || m.fell;
