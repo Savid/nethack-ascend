@@ -169,7 +169,12 @@ impl State {
     /// without.
     pub fn wants_teleport(&self) -> bool {
         let wand = self.pack.charges(Kind::WAN_TELEPORTATION) > 0;
-        self.outfits() && !self.strands() && !wand && !self.pack.holds(Kind::SCR_TELEPORTATION)
+        self.leaves_soon() && !wand && !self.pack.holds(Kind::SCR_TELEPORTATION)
+    }
+
+    /// Whether it is on its way from the Castle's wand to the Quest, above Medusa's level, and gets ready for that.
+    pub fn leaves_soon(&self) -> bool {
+        self.outfits() && !self.strands()
     }
 
     /// Whether it has all that the Castle's wand grants, and nothing behind it yet that takes more than that.

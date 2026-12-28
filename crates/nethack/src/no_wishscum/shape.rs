@@ -1378,7 +1378,7 @@ pub async fn tune(g: &mut Game) -> Result<bool, Halt> {
     .await
 }
 
-/// Makes a pick-axe of tools it can spare, for a hero in Gehennom with nothing to dig with: one tool in 50 comes out as one. It walks the
+/// Makes a pick-axe of tools it can spare, for a hero past the Castle's wand with nothing to dig with: one tool in 50 comes out as one. It walks the
 /// mazes else: a Samurai and a Rogue stood shut in one for four minutes each, with charges for ten bodies. Says whether it has one now.
 pub async fn pick(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
@@ -1387,8 +1387,8 @@ pub async fn pick(g: &mut Game) -> Result<bool, Halt> {
         .pack
         .all()
         .any(|i| s.digs_with(i) || i.kind == Kind::WAN_DIGGING && i.spe > 0);
-    let needs =
-        s.in_branch(Branch::Gehennom) && !s.pack.relics().book && !digs && s.level().is_some_and(Level::digs_down);
+    let mazes = || s.in_branch(Branch::Gehennom) && !s.pack.relics().book && s.level().is_some_and(Level::digs_down);
+    let needs = !digs && (s.leaves_soon() || mazes());
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges() && s.shifter().is_some();
     let calm = !s.pressed(2) && !s.view.engulfed && s.view.prompt.is_none() && s.hero.reaches_floor();
     // What clings to its hand lets it apply no other.
