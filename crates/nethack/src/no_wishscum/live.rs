@@ -804,6 +804,14 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
 }
 
 impl State {
+    /// Whether a stretch is but to get past what is near, on a level that it then looks over with no copies. After so many turns on the level
+    /// the copies play on as long as ever.
+    fn slips_by(&self) -> bool {
+        const TURNS: i64 = 600;
+        let been = self.been(self.hero.place);
+        !self.at_ease() && been.dry == 0 && been.turns < TURNS
+    }
+
     /// Whether nothing in sight asks for a try in copies first: the hero is well, and could bear some rounds of all that comes.
     fn at_ease(&self) -> bool {
         const FAR: u8 = NEAR;
@@ -1179,7 +1187,8 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
     g.state.found.ate = best.state.found.ate.min(g.state.hero.turn);
     let gained = g.state.mapped() - before.mapped();
     let turns = g.state.hero.turn - before.hero.turn;
-    tracing::info!(worth, turns, gained, copy = best.index, text = %g.state.progress().summary, "a stretch");
+    let eased = before.slips_by() && g.state.at_ease();
+    tracing::info!(worth, turns, gained, eased, copy = best.index, foes = %before.about(), text = %g.state.progress().summary, "a stretch");
     if tracing::enabled!(tracing::Level::DEBUG) {
         tracing::debug!(items = ?g.state.view.items, here = ?g.state.view.here, text = %g.state.view.text, "view");
     }
@@ -1204,6 +1213,7 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
         let been = g.state.found.levels.entry(before.hero.place).or_default();
         been.turns += turns;
         been.dry = match gained {
+            ..SOME if eased && turns > 0 => 0,
             // What none of so many copies saw in peace no second set will: one stretch in four went ten turns at the most and showed nothing.
             ..SOME if shown < SOME && count < COPIES => been.dry.saturating_add(1).max(DRY),
             ..SOME => been.dry.saturating_add(1),
@@ -1219,6 +1229,9 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
 
 /// Plays on in a copy, and says how good its best moment was and how much of its log leads there.
 async fn live(c: &mut Game, index: usize, from: &State) -> (i64, usize) {
+    /// The turns after which one that has got past what was near is done.
+    const PAST: i64 = 10;
+    let slips = from.slips_by();
     let mut marks: Vec<(i64, i64, usize)> = Vec::new();
     let mut died = None;
     for n in 0..ASKS {
@@ -1237,7 +1250,10 @@ async fn live(c: &mut Game, index: usize, from: &State) -> (i64, usize) {
         }
         marks.push((c.state.hero.turn, c.state.value(from), c.log().len()));
         let turns = c.state.hero.turn - from.hero.turn;
-        if turns >= TURNS || n > 8 && turns == 0 || matches!(done, Err(_) | Ok(false)) {
+        // From there it goes on alone, at a thirtieth of the time: half of the time of all stretches went into copies that looked over a new
+        // level, since a foe was near as they began.
+        let eased = slips && turns >= PAST && c.state.on_level(from.hero.place) && c.state.at_ease();
+        if eased || turns >= TURNS || n > 8 && turns == 0 || matches!(done, Err(_) | Ok(false)) {
             break;
         }
     }
