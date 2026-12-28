@@ -66,6 +66,8 @@ const SPAN: (i16, i16) = (5, 8);
 /// Where the hero plays its tune: beside the bridge, and out of the line of all that shoots and zaps through the gate. From straight
 /// before it a soldier's wand of striking broke the bridge in every third game.
 const BANK: (i16, i16) = (4, 7);
+/// Where it lays down what weighs on it: on the bank, off the way from the bridge to where it plays, and out of the reach of what swims.
+const CACHE: (i16, i16) = (0, 8);
 /// The turns it is at the Castle before it breaks the bridge after all.
 const PATIENCE: i64 = 6000;
 /// Spells it casts at the bridge before it gives that up: in an iron helmet and iron shoes most of a Wizard's fail.
@@ -183,6 +185,11 @@ impl State {
     pub fn sieges(&self) -> bool {
         let begun = |c| self.inside(c) || self.found.bridge.tune.is_some();
         self.granter().is_none() && self.castle().is_some_and(begun)
+    }
+
+    /// Whether it stands within the Castle's walls.
+    pub fn within_castle(&self) -> bool {
+        self.castle().is_some_and(|c| self.inside(c))
     }
 
     fn inside(&self, c: Castle) -> bool {
@@ -641,6 +648,11 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     // None of the copies that run ever dresses.
     let shut_out = !g.state.inside(castle) && g.state.gate(castle) == Gate::Up;
     if shut_out && loot::dress(g).await? {
+        return Ok(());
+    }
+    // Not before it knows the tune, which lets it out again. Those behind the gate, who are always near, keep it from nothing.
+    let sets_out = shut_out && g.state.found.bridge.tune.is_some() && !g.state.reached.contains(&Goal::Wand);
+    if sets_out && !g.state.met(4) && loot::lay_down(g, castle.at(CACHE)).await? {
         return Ok(());
     }
     let before = g.state.clone();
