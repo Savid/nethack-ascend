@@ -300,6 +300,9 @@ pub struct Notes {
     /// The potions and scrolls whose use copies found to be none, by their numbers.
     #[serde(default)]
     pub tried: BTreeSet<u32>,
+    /// The turn before which it reads no scroll of enchant armor: no copy's armor was better for one.
+    #[serde(default)]
+    pub unread: i64,
     /// The armor that a copy put on and could not take off again, or was no better for.
     #[serde(default)]
     pub unfit: BTreeSet<u32>,
