@@ -521,14 +521,15 @@ pub async fn gather(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
-/// Steps onto the body of whom a copy has just killed, and takes up what it wants from under it. Says whether there was a body.
-pub async fn uncovers(c: &mut Game, dir: Dir) -> Result<bool, Halt> {
+/// Steps to where a copy has just killed someone, and takes up what it wants there. His body hides what lies under it, which only a look from there
+/// tells. The rest of his pack may stand by: whoever waited for them to be gone saw nothing of what jackals and coyotes left.
+pub async fn uncovers(c: &mut Game, dir: Dir) -> Result<(), Halt> {
     let at = c.state.hero.at.step(dir, 1);
-    let body = |at: &Square| c.state.found.things.get(&(at.cell() as u16)) == Some(&Kind::CORPSE.0.into());
-    let Some(at) = at.filter(body) else {
-        return Ok(false);
+    let lies = |at: Square| c.state.found.things.get(&(at.cell() as u16)).copied();
+    let Some((at, what)) = at.and_then(|at| Some((at, lies(at)?))) else {
+        return Ok(());
     };
-    walk(c, at, "what lies under a body").await?;
+    c.keys(dir.key()).await?;
     // A body alone it would take up as it is. The floor stands first in the list.
     let more = |s: &State| {
         s.view
@@ -536,11 +537,11 @@ pub async fn uncovers(c: &mut Game, dir: Dir) -> Result<bool, Halt> {
             .as_deref()
             .is_some_and(|h| h.matches(';').count() > 1 || h.contains("objects here"))
     };
-    if c.state.hero.at == at && more(&c.state) {
+    if c.state.hero.at == at && (what != i32::from(Kind::CORPSE.0) || more(&c.state)) {
         pick_up(c).await?;
     }
     c.state.found.left.insert(at.cell() as u16);
-    Ok(true)
+    Ok(())
 }
 
 /// Takes up what it wants of what lies underfoot.

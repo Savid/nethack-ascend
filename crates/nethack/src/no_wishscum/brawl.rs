@@ -280,9 +280,8 @@ async fn slay(c: &mut Game, dir: Dir, i: usize, kills: usize) -> Result<(), Halt
         let (direction, count, hp) = (dir, 4, c.state.hero.hp_max / 2);
         c.play(Request::Fight { direction, count, hp }).await?;
     }
-    // His body hides what lies under it, which only a look from there tells.
-    if c.state.kills.len() > kills && !c.state.pressed(1) && !loot::uncovers(c, dir).await? {
-        loot::gather(c).await?;
+    if c.state.kills.len() > kills {
+        loot::uncovers(c, dir).await?;
     }
     Ok(())
 }
