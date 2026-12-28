@@ -1159,6 +1159,11 @@ fn hastens(s: &State, castle: Castle, to: Square) -> bool {
 /// Runs for a tower, some squares at a time: it strikes only what stands in its way.
 async fn run(c: &mut Game, castle: Castle, tower: usize) -> Result<(), Halt> {
     let to = castle.at(GOALS[tower]);
+    // A pick-axe is still in its hand from the last dig, and most classes have no skill at one.
+    let near = c.state.inside(castle) || c.state.hero.at.dist(castle.span) <= 4;
+    if near && c.state.foes_in(1).next().is_none() && flee::ready(c).await? {
+        return Ok(());
+    }
     if hastens(&c.state, castle, to) && shape::quicken(c).await? {
         return Ok(());
     }
