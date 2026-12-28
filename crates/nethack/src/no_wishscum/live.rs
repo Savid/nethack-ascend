@@ -693,6 +693,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         || shape::forge(g).await?
         || shape::pick(g).await?
         || wand::wish(g).await?
+        || loot::take_back(g).await?
         || shape::grow(g).await?
         || past::on(g).await?
         || castle::storm(g).await?

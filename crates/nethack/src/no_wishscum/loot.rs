@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot, Species};
-use crate::geom::{Branch, Dir, Square};
+use crate::geom::{Branch, Dir, Spot, Square};
 use crate::guard::kept;
 use crate::kit::Goal;
 use crate::map::Terrain;
@@ -394,7 +394,7 @@ impl State {
             .found
             .things
             .iter()
-            .filter(|(cell, _)| !self.found.dropped.contains(cell))
+            .filter(|(cell, _)| !self.found.dropped.contains(cell) && !self.cached(**cell))
             .filter(|(cell, what)| !self.found.left.contains(cell) || self.juggled(**what));
         let worth = new.filter_map(|(cell, what)| {
             let at = Square::of_cell((*cell).into());
@@ -1322,6 +1322,137 @@ impl State {
         let bare = |slot| self.pack.armor(slot).is_none();
         (self.hero.form.is_some() || self.chooses()) && i.slot().is_some_and(bare)
     }
+}
+
+impl State {
+    /// Whether its own things lie on a square of this level, where it laid them down.
+    fn cached(&self, cell: u16) -> bool {
+        let here = |c: &Spot| c.place == self.hero.place && c.at.cell() as u16 == cell;
+        self.found.cache.as_ref().is_some_and(here)
+    }
+
+    /// The heaviest thing it carries that the Castle does not ask for. All that is made into something better or fills a list later stays with it:
+    /// its scrolls, wands and rings, its one tool to dig with, water, and what heals it.
+    fn ballast(&self) -> Option<&Item> {
+        const LEAST: u32 = 5;
+        let digs = self.pack.items.iter().filter(|i| i.kind.digs() && !i.cursed()).count();
+        let meals = self.larder();
+        let own = self.weapon().map(|w| w.id);
+        let idle = |i: &&Item| {
+            let free = !i.on() && !i.worn.has(Worn::WIELDED) && !i.cursed() && !i.name.contains("unpaid");
+            let mine = own == Some(i.id) || self.shoots(i.kind) || i.smoky() || i.artifact.is_some() || kept(self, i);
+            let spare = match i.kind.class() {
+                _ if i.kind.digs() => digs > 1,
+                Class::Weapon | Class::Armor | Class::Gem | Class::Spellbook | Class::Other | Class::Coin => true,
+                Class::Potion => !heals(i.kind) && i.kind != Kind::POT_WATER,
+                // An unknown one may save its life.
+                Class::Amulet => i.kind.is_unknown(),
+                Class::Food => meals > i.count + 1,
+                _ => false,
+            };
+            free && !mine && spare && !self.laid_by(i) && i.letter.is_some() && i.weight() >= LEAST
+        };
+        let idle = self.pack.items.iter().filter(idle);
+        idle.max_by_key(|i| (i.kind.class() != Class::Amulet, i.weight()))
+    }
+}
+
+/// Lays down on `at` what weighs on it, where it goes the quicker for it: under a burden it takes three steps in the time of four. A copy tells
+/// first whether it does. Says whether it did.
+pub async fn lay_down(g: &mut Game, at: Square) -> Result<bool, Halt> {
+    let s = &g.state;
+    let (load, weight, place) = (s.hero.load, s.pack.weight(), s.hero.place);
+    let free = !s.hero.polymorphed && s.hero.form.is_none() && !s.view.engulfed && s.view.prompt.is_none();
+    let due = load > Load::Free && s.found.leaden != weight && s.found.cache.is_none() && s.ballast().is_some();
+    if g.copy || !free || !due {
+        return Ok(false);
+    }
+    let set = g.copies(1, "a load laid down", move |_, c| {
+        Box::pin(async move {
+            c.copy = true;
+            walk(c, at, "a place for what it carries").await?;
+            while c.state.hero.load > Load::Free && !c.state.pressed(2) {
+                let had = c.state.pack.weight();
+                let Some((l, n)) = c.state.ballast().and_then(|i| Some((i.letter?, i.count))) else {
+                    break;
+                };
+                c.keys(format!(r"d{n}{l}\e")).await?;
+                if c.state.pack.weight() >= had {
+                    break;
+                }
+            }
+            Ok(())
+        })
+    });
+    let lighter = |t: &Tried<()>| {
+        let quicker = t.state.hero.load < load && t.state.hero.at == at && t.state.on_level(place);
+        if t.out.is_ok() && !t.died() && quicker {
+            Verdict::Take
+        } else {
+            Verdict::Never
+        }
+    };
+    let Some(best) = set.within(Duration::from_secs(3)).best(lighter).await else {
+        g.state.found.leaden = weight;
+        return Ok(false);
+    };
+    g.replay(best.log).await?;
+    if g.state.pack.weight() < weight {
+        g.state.found.cache = Some(Spot { place, at });
+    }
+    tracing::info!(from = weight, to = g.state.pack.weight(), load = ?g.state.hero.load, "it lays its load down");
+    Ok(true)
+}
+
+/// Takes up again what it laid down before the Castle, once it has the wand. Says whether it did something about it.
+pub async fn take_back(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let Some(cache) = s.found.cache.filter(|c| c.place == s.hero.place) else {
+        return Ok(false);
+    };
+    let free =
+        !s.hero.polymorphed && s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
+    // It does not cross the Castle's rooms once more for this.
+    let calm = !s.within_castle() && !s.pressed(3) && !s.hero.below(40);
+    if g.copy || !free || !calm || !s.reached.contains(&Goal::Wand) {
+        return Ok(false);
+    }
+    if s.hero.at != cache.at {
+        return match walk(g, cache.at, "what it laid down").await {
+            Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => {
+                tracing::info!(at = ?g.state.hero.at, text = %g.state.progress().summary, "no way back to what it laid down");
+                g.state.found.cache = None;
+                Ok(true)
+            }
+            went => went.map(|()| true),
+        };
+    }
+    let weight = s.pack.weight();
+    g.state.found.cache = None;
+    g.keys(",").await?;
+    let whole = |n: &str| {
+        !["corpse", "statue", "boulder", "chest", "large box", "iron ball"]
+            .iter()
+            .any(|w| n.contains(w))
+    };
+    let menu = g.state.view.menu();
+    let keys: String = menu.iter().filter(|(_, n)| whole(n)).map(|(k, _)| *k).collect();
+    if !menu.is_empty() {
+        g.keys(format!(r"{keys}\r")).await?;
+    }
+    // It asks about each that makes the load worse. A burden it had before, and no more than that.
+    for _ in 0..12 {
+        let Some(asked) = g.state.view.prompt.clone() else {
+            break;
+        };
+        g.keys(if asked.contains("a little trouble") { "y" } else { "n" })
+            .await?;
+    }
+    if g.state.view.prompt.is_some() {
+        g.keys(r"\e").await?;
+    }
+    tracing::info!(from = weight, to = g.state.pack.weight(), load = ?g.state.hero.load, "it takes its load up again");
+    Ok(true)
 }
 
 /// Drops what only weighs it down, once it goes slower for it. Says whether it did.
