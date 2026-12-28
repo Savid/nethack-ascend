@@ -276,9 +276,9 @@ pub struct Notes {
     pub veiled: bool,
     #[serde(default)]
     pub dull: BTreeSet<u32>,
-    /// It has zapped itself with a wand of speed monster.
+    /// The turn that the speed out of its wand of speed monster lasts to at least.
     #[serde(default)]
-    pub fast: bool,
+    pub hasted: i64,
     /// It has zapped the wand of wishing.
     #[serde(default)]
     pub wished: bool,
