@@ -13,6 +13,7 @@ use crate::data::{Class, Kind, Slot};
 use crate::dice;
 use crate::geom::{Branch, Place};
 use crate::guard::Refusal;
+use crate::kit::Goal;
 use crate::legs::planes::{EARTH, WATER, readings};
 use crate::machine::Step;
 use crate::map::Terrain;
@@ -271,6 +272,13 @@ fn toll(before: &State, now: &State) -> Option<i64> {
             _ if harm.grave(before.pack.relics()) => 20,
             _ => 0,
         };
+    }
+    // Fire, water and curses take its scrolls of charging on the way down as well, of eight bodies each. A charge that it spent on one is well spent.
+    if before.ruleset.finds_gear && before.reached.contains(&Goal::Wand) && !before.pack.relics().amulet {
+        const SCROLL: i64 = 60;
+        const MOST: i64 = 180;
+        let lost = (before.bodies_left() - now.bodies_left()).max(0) / 8;
+        cost += (SCROLL * lost).min(MOST);
     }
     // On the way up a body is a charge of the wand, of which there are few, and nothing gives its HP back.
     if before.ruleset.finds_gear && before.pack.relics().amulet {

@@ -112,6 +112,11 @@ impl State {
         self.pack.sum(|i| i.kind == Kind::SCR_CHARGING && !i.cursed())
     }
 
+    /// The bodies that it has yet to take: a charge each, and a scroll of charging fills the wand with eight.
+    pub fn bodies_left(&self) -> i64 {
+        i64::from(self.pack.charges(Kind::WAN_POLYMORPH) + 8 * self.fills())
+    }
+
     /// The scrolls that a zap may make something better of.
     pub fn pile(&self) -> u32 {
         self.pack.sum(Item::sound)
