@@ -87,7 +87,9 @@ impl State {
     /// no way back up past Medusa's level goes down without it.
     pub fn saves_charges(&self) -> bool {
         let quest = self.in_branch(Branch::Quest) || !self.strands() || self.grants() || self.jumps();
-        quest && self.quests() && !self.in_gehennom()
+        // One that can choose its body takes them there from before the Castle's wand on.
+        let bound = self.quests() || self.chooses() && self.lacks_bell();
+        quest && bound && !self.in_gehennom()
     }
 
     /// The Tourists' relic, which charges a wand each time it is invoked, as a blessed scroll does for its own hero, and then is tired for a

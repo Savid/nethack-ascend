@@ -21,6 +21,7 @@ use crate::map::route::Reach;
 use crate::moves::{back, beside, mend, steady, take_stairs, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
+use crate::proto::reply::Monster;
 use crate::state::{Form, Item, State};
 use crate::text::{Conditions, Hunger, Load};
 
@@ -270,7 +271,11 @@ impl State {
         let barred = way.is_some_and(|from| self.been(from).dry > VAIN && !self.shut(from));
         // Nor does one that has the Castle's wand look for gear there: a Tourist stood in them for 13,000 turns on his way to the Quest.
         let past = self.reached.contains(&Goal::Wand);
-        past || friends && self.digs() && clad || barred || self.found.levels.iter().any(far)
+        // Nor does one that has all that the Castle asks for, and is up to the levels down to the 12th: of 18 heroes 11 went on to their end with
+        // that, for 13 seconds in the middle where the whole way to the Castle took 70, and most grew by a level or none.
+        const GROWN: u8 = 8;
+        let ready = self.plays() && self.digs() && clad && self.hero.xl >= GROWN;
+        past || ready || friends && self.digs() && clad || barred || self.found.levels.iter().any(far)
     }
 
     /// Whether it is up to a depth: by its level, for which good armor stands in a little where it has the HP.
@@ -318,9 +323,19 @@ impl State {
         (1..SHUT).contains(&been.dry) && hidden && (!self.digs() || self.returns()) && !self.at_castle()
     }
 
-    /// Whether a level showed no way down for all it looked.
+    /// Whether a level showed no way down for all it looked, or the one it stands on shows stairs that it finds no way to.
     fn shut(&self, place: Place) -> bool {
-        self.been(place).dry >= SHUT && self.dungeon.level(place).is_some_and(|l| l.way(false).is_none())
+        let here = place == self.hero.place;
+        let none = |l: &crate::map::Level| l.way(false).is_none() || here && self.cut_off(l);
+        self.been(place).dry >= SHUT && self.dungeon.level(place).is_some_and(|l| none(l))
+    }
+
+    /// Whether nothing but rock and boulders lies between it and the stairs down. Two lay one behind the other in a Knight's only
+    /// corridor: he looked for a hidden way for 54 seconds, and then for 100 more from saves of the same level.
+    fn cut_off(&self, level: &crate::map::Level) -> bool {
+        let boulders = self.boulders();
+        let ways = Reach::new(level, self.hero.at, &self.way(&boulders));
+        level.way(false).is_some_and(|w| ways.cost(w.at).is_none())
     }
 
     /// Whether some level above the Castle showed no way down.
@@ -802,16 +817,38 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
 }
 
 impl State {
+    /// Whether a stretch is but to get past what is near, on a level that it then looks over with no copies. After so many turns on the level
+    /// the copies play on as long as ever.
+    fn slips_by(&self) -> bool {
+        const TURNS: i64 = 600;
+        let been = self.been(self.hero.place);
+        !self.at_ease() && been.dry == 0 && been.turns < TURNS
+    }
+
+    /// Twice what a foe takes of its HP in a turn, by how often it strikes and hits (`mhitu.c` `mattacku`, `mon.c` `mcalcmove`). By the most that a
+    /// blow may take a gnome counted for 18 HP a turn, and a hero of 60 HP with AC 2 played 32 copies to get past one.
+    fn toll(&self, m: &Monster) -> i32 {
+        const UNKNOWN: i32 = 40;
+        let Some(foe) = m.species.map(Species::info) else {
+            return UNKNOWN;
+        };
+        // Armor below 0 counts for a throw of as much.
+        let ac = if self.hero.ac < 0 {
+            self.hero.ac / 2
+        } else {
+            self.hero.ac
+        };
+        let odds = (9 + i32::from(foe.level) + ac).clamp(1, 20);
+        (i32::from(foe.hit) * odds * i32::from(foe.speed) + 239) / 240
+    }
+
     /// Whether nothing in sight asks for a try in copies first: the hero is well, and could bear some rounds of all that comes.
     fn at_ease(&self) -> bool {
         const FAR: u8 = NEAR;
         const ROUNDS: i32 = 4;
         let h = &self.hero;
         let ill = h.polymorphed || h.is(Conditions::ASTRAY) || h.is(Conditions::HELD) || h.is(Conditions::BLIND);
-        let hits: i32 = self
-            .foes_in(FAR)
-            .map(|m| m.species.map_or(40, |s| i32::from(s.info().hit)))
-            .sum();
+        let hits: i32 = self.foes_in(FAR).map(|m| self.toll(m)).sum();
         let clear = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         clear && !ill && !self.danger_beside() && h.hp - ROUNDS * hits > h.hp_max / 2
     }
@@ -1017,7 +1054,6 @@ pub async fn search(g: &mut Game) -> Result<(), Halt> {
     }
     let (before, known) = (g.state.clone(), g.state.mapped());
     let tried = usize::from(g.state.been(before.hero.place).dry);
-    let looks = if tried < 3 { LOOKS } else { BRIEF };
     // Nor does one that is on its way up, or will be, want to fall.
     let stays = before.hero.polymorphed || before.errand().is_some() || before.returns();
     let digs = !stays && before.level().is_some_and(crate::map::Level::digs_down);
@@ -1038,7 +1074,7 @@ pub async fn search(g: &mut Game) -> Result<(), Halt> {
             if i % 8 == 6 {
                 reveal(c).await?;
             }
-            look_on(c, i + COPIES * tried, known, vain, looks).await
+            look_on(c, i + COPIES * tried, known, vain).await
         })
     });
     let mut all: Vec<Vec<u8>> = Vec::new();
@@ -1052,7 +1088,7 @@ pub async fn search(g: &mut Game) -> Result<(), Halt> {
         }
         _ => Verdict::Never,
     };
-    let best = set.within(3 * looks).best(judge).await;
+    let best = set.within(3 * LOOKS).best(judge).await;
     let found = best.is_some();
     let bored = best.as_ref().is_some_and(|b| matches!(b.out, Ok(Looked::Bored)));
     if let Some(best) = best {
@@ -1085,18 +1121,11 @@ pub async fn search(g: &mut Game) -> Result<(), Halt> {
     }
 }
 
-/// How long a copy looks for a hidden way, and how long once a few sets did in vain: of 261 ways found 246 were in the first three.
-const LOOKS: Duration = Duration::from_secs(4);
-const BRIEF: Duration = Duration::from_secs(1);
+/// How long a copy looks for a hidden way: of 409 ways found 381 took their set no longer than this. The next set looks elsewhere.
+const LOOKS: Duration = Duration::from_secs(1);
 
 /// One copy's look about.
-async fn look_on(
-    c: &mut Game,
-    index: usize,
-    known: i64,
-    mut searched: Vec<u8>,
-    looks: Duration,
-) -> Result<Looked, Halt> {
+async fn look_on(c: &mut Game, index: usize, known: i64, mut searched: Vec<u8>) -> Result<Looked, Halt> {
     let began = c.clock.now();
     searched.resize(crate::geom::CELLS, 0);
     let place = c.state.hero.place;
@@ -1107,7 +1136,7 @@ async fn look_on(
             Err(Halt::Over(_) | Halt::Lost(_)) => break,
             Err(_) => brawl::unbars(c, index).await?,
         }
-        if c.past(began, looks) || c.state.hero.place != place || c.state.hero.hunger >= Hunger::Fainting {
+        if c.past(began, LOOKS) || c.state.hero.place != place || c.state.hero.hunger >= Hunger::Fainting {
             break;
         }
     }
@@ -1143,10 +1172,12 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
         })
     });
     // The best moment of the best copy.
-    let mut changes = None;
+    let (mut changes, slips) = (None, before.slips_by());
     let judge = |t: &Tried<(i64, usize)>| {
         changes = changes.or(t.state.found.changes);
         match t.out {
+            // Whoever was near is dead at next to no cost, and the hero goes on alone from there.
+            Ok((_, steps)) if steps > 0 && slips && t.state.at_ease() && t.state.cleared(&before) => Verdict::Take,
             Ok((worth, steps)) if steps > 0 => Verdict::Worth(worth),
             _ => Verdict::Never,
         }
@@ -1180,7 +1211,8 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
     g.state.found.ate = best.state.found.ate.min(g.state.hero.turn);
     let gained = g.state.mapped() - before.mapped();
     let turns = g.state.hero.turn - before.hero.turn;
-    tracing::info!(worth, turns, gained, copy = best.index, text = %g.state.progress().summary, "a stretch");
+    let eased = slips && g.state.at_ease();
+    tracing::info!(worth, turns, gained, eased, copy = best.index, foes = %before.about(), text = %g.state.progress().summary, "a stretch");
     if tracing::enabled!(tracing::Level::DEBUG) {
         tracing::debug!(items = ?g.state.view.items, here = ?g.state.view.here, text = %g.state.view.text, "view");
     }
@@ -1204,7 +1236,12 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
     if g.state.on_level(before.hero.place) {
         let been = g.state.found.levels.entry(before.hero.place).or_default();
         been.turns += turns;
-        been.dry = if gained < 5 { been.dry.saturating_add(1) } else { 0 };
+        been.dry = match gained {
+            // One that was eased past a foe looks on by itself.
+            ..5 if eased && turns > 0 => 0,
+            ..5 => been.dry.saturating_add(1),
+            _ => 0,
+        };
     }
     // Where every copy did best before its first turn, none will ever do better: a Knight in a worm's body stood so for a minute.
     if turns == 0 && gained == 0 && !g.state.pressed(3) && g.state.view.prompt.is_none() {
@@ -1215,6 +1252,9 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
 
 /// Plays on in a copy, and says how good its best moment was and how much of its log leads there.
 async fn live(c: &mut Game, index: usize, from: &State) -> (i64, usize) {
+    /// The turns after which one that has got past what was near is done.
+    const PAST: i64 = 10;
+    let slips = from.slips_by();
     let mut marks: Vec<(i64, i64, usize)> = Vec::new();
     let mut died = None;
     for n in 0..ASKS {
@@ -1233,7 +1273,13 @@ async fn live(c: &mut Game, index: usize, from: &State) -> (i64, usize) {
         }
         marks.push((c.state.hero.turn, c.state.value(from), c.log().len()));
         let turns = c.state.hero.turn - from.hero.turn;
-        if turns >= TURNS || n > 8 && turns == 0 || matches!(done, Err(_) | Ok(false)) {
+        // From there it goes on alone, at a thirtieth of the time: half of the time of all stretches went into copies that looked over a new
+        // level, since a foe was near as they began.
+        let eased = slips && turns >= PAST && c.state.on_level(from.hero.place) && c.state.at_ease();
+        if eased && c.state.cleared(from) {
+            return (c.state.value(from), c.log().len());
+        }
+        if eased || turns >= TURNS || n > 8 && turns == 0 || matches!(done, Err(_) | Ok(false)) {
             break;
         }
     }
