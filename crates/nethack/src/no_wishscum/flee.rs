@@ -434,7 +434,6 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let held = s.pack.wielded();
     let free = held.is_none_or(|w| !w.cursed()) && !s.hero.polymorphed && !s.view.engulfed;
-    let now = held.map_or(0, |w| s.cuts(w));
     // Nobody strikes a cockatrice with a bare hand, and heroes with nothing in theirs stood beside one till they were stone. Anything
     // will do.
     if s.petrifies(3) && s.pack.armor(Slot::Gloves).is_none() {
@@ -451,15 +450,21 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
         g.keys(format!("w{l}")).await?;
         return Ok(g.state.pack.wielded().is_some());
     }
+    if s.pressed(6) { ready(g).await } else { Ok(false) }
+}
+
+/// Takes its own weapon in hand, whoever is near. Says whether it did.
+pub async fn ready(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let held = s.pack.wielded();
+    let free = held.is_none_or(|w| !w.cursed()) && !s.hero.polymorphed && !s.view.engulfed;
+    let now = held.map_or(0, |w| s.cuts(w));
     // A bow is no weapon either: two Monks beat about them with theirs at half of all their saves.
-    if s.martial() && free && held.is_some() && s.pressed(6) {
+    if s.martial() && free && held.is_some() {
         g.keys("w-").await?;
         return Ok(g.state.pack.wielded().is_none());
     }
-    let own = s
-        .weapon()
-        .filter(|w| free && s.cuts(w) > now && s.pressed(6))
-        .and_then(|i| i.letter);
+    let own = s.weapon().filter(|w| free && s.cuts(w) > now).and_then(|i| i.letter);
     let Some(l) = own else { return Ok(false) };
     g.keys(format!("w{l}")).await?;
     Ok(g.state.pack.wielded().is_some_and(|w| w.letter == Some(l)))
