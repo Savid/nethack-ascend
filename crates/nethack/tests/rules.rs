@@ -1285,6 +1285,51 @@ fn a_line_that_only_falls_goes_back_to_the_first_levels() {
     }
 }
 
+/// A Dlvl counted as much as a level of experience, and an instrument for nothing, so lines went on from the deepest save there was.
+#[test]
+fn an_instrument_and_a_level_are_worth_more_than_a_few_floors() {
+    let stood = |xl, dl, horn| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (50, 50, xl);
+        s.hero.place = Place::new(Branch::Doom, dl);
+        if horn {
+            s.pack.items.push(item(Kind::TOOLED_HORN, 1, Bless::Uncursed));
+        }
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let point = |s: &State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    let deep = stood(7, 12, false);
+    for (other, better) in [
+        (stood(7, 6, true), true),
+        (stood(9, 8, false), true),
+        (stood(7, 11, false), false),
+    ] {
+        let mut line = game(deep.clone(), 1, 1);
+        line.ended = Some(Duration::from_secs(5));
+        let run = Archive {
+            now: Duration::from_secs(5),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::from([(GameId(1), line)]),
+            points: BTreeMap::from([(PointId(1), point(&other)), (PointId(2), point(&deep))]),
+        };
+        let next = race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("a save");
+        assert_eq!(next.point == PointId(1), better, "{}", other.progress().summary);
+    }
+}
+
 /// What came to nothing on the old dice is tried again on new ones, though the save was made right after it.
 #[test]
 fn a_new_life_tries_again_what_failed_in_the_last() {

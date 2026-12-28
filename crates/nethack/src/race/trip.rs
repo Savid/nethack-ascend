@@ -203,11 +203,11 @@ fn begin(run: &Run, nth: u16, lacks: bool) -> Option<PointId> {
             let known = s.deepest() <= deep + if s.plays() { 4 } else { 0 };
             early(s) && known && s.hero.xl >= GROWN && s.digs()
         });
-        all.max_by_key(|(id, s)| (worth(*id, s), s.rank(), *id))
+        all.max_by_key(|(id, s)| (worth(*id, s), s.promise(), *id))
     };
     let soon = || {
         let all = ready.iter().filter(|(_, s)| early(s) && s.deepest() <= first);
-        all.max_by_key(|(id, s)| (worth(*id, s), s.rank(), *id))
+        all.max_by_key(|(id, s)| (worth(*id, s), s.promise(), *id))
     };
     let fresh = || {
         if nth % 2 == 1 {

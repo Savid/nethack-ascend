@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 
-use super::live::{apart, search, shifted, stretch};
+use super::live::{READY, apart, search, shifted, stretch};
 use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
@@ -85,6 +85,27 @@ impl State {
             Some(to) => 250 - 5 * i64::from((self.dungeon.depth(to) - self.depth()).abs()),
             None => 5 * i64::from(self.depth()) + self.siege(),
         }
+    }
+
+    /// What a save is worth to go on from before the Castle's wand, in 36ths of the logarithm of how soon a hero is at the Castle at the 10th level.
+    /// Of 1,379 lines on the way there those that began with an instrument came to it within a minute 6.7 times as often as others like them, those
+    /// with something to dig with 2.7 times, and those a level of experience higher 1.7 times. A Dlvl made 1.09 of it, and armor nothing.
+    pub fn promise(&self) -> i64 {
+        const ENOUGH: i64 = 100 * READY as i64;
+        let grown = self.grown();
+        let depth = i64::from(self.depth());
+        let way = match self.errand() {
+            None if self.hero.place.branch != Branch::Quest => self.on_way() - 5 * depth,
+            _ => self.on_way(),
+        };
+        let held = |has: bool, worth: i64| if has { worth } else { 0 };
+        grown.min(ENOUGH) / 5
+            + (grown - ENOUGH).max(0) / 20
+            + held(self.plays(), 70)
+            + held(self.digs(), 35)
+            + held(self.shifter().is_some(), 35)
+            + 3 * depth
+            + way
     }
 }
 
