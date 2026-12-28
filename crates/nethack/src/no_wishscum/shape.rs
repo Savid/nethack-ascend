@@ -1,6 +1,8 @@
 //! Another body, by a wand of polymorph and a ring of polymorph control. What hits the hero wears that body down first, with HP that grow
 //! back, and leaves it as it was before. One zap in five makes it a new human whatever it asks for (`polyself.c`), so copies zap first.
 
+use std::collections::BTreeMap;
+
 use super::live::shifted;
 use super::{brawl, ink, loot, past};
 use crate::copies::{Tried, Verdict};
@@ -1412,6 +1414,98 @@ pub async fn pick(g: &mut Game) -> Result<bool, Halt> {
     recast(g, "a pick-axe", wand, tools, |n| n.contains("pick-axe")).await
 }
 
+/// Makes a sack for its scrolls of charging of a tool that it can spare, in Gehennom, where the instrument has opened the drawbridge for the last
+/// time. One tool in 21 comes out as a sack or an oilskin one, and of a magic one as many as a bag of holding or of tricks (`objects.h`). It takes a
+/// charge, so a hero with few scrolls does without. Copies look into it, and one of tricks bites them. Says whether it has one now.
+pub async fn sew(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 4;
+    const COPIES: usize = 64;
+    /// Two stay at hand, and fewer beside them are not worth the charge.
+    const LEAST: u32 = AT_HAND + 2;
+    let s = &g.state;
+    let tools = s.junk_tools();
+    let rich = s.fills() >= LEAST && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
+    let due = s.in_gehennom() && s.reached.contains(&Goal::Wand) && !s.pack.relics().book && s.satchel().is_none();
+    // A Ranger with 37 HP did it among mummies, and had 8 left when his scrolls lay in it.
+    let whole = !s.pressed(3) && !s.hero.below(60);
+    let calm = whole && !s.view.engulfed && s.view.prompt.is_none() && s.hero.reaches_floor();
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands) && s.pack.free_hand();
+    let ready = due && rich && calm && hands && !s.may_be_swamp() && tools.len() > s.found.sewn;
+    // A tool that is no magic one hardly ever becomes a bag that is.
+    let plain = |i: &Item| {
+        ["bugle", "tooled horn", "wooden", "leash", "oil lamp"]
+            .iter()
+            .any(|w| i.name.contains(w))
+    };
+    let plain = tools.iter().all(|l| s.pack.letter(*l).is_some_and(plain));
+    // What a magic one becomes may be a bag of holding, which serves no more once anything was cursed.
+    let ready = ready && (plain || s.hero.cursed_turn.is_none());
+    let Some(wand) = s.shifter().filter(|_| ready && !g.copy) else {
+        return Ok(false);
+    };
+    if let Some(went) = super::scribe::to_floor(g).await? {
+        return Ok(went);
+    }
+    let (spare, had) = (tools.len(), g.state.pack.items.iter().map(|i| i.id).collect::<Vec<_>>());
+    let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let bags = |n: &str| (n.contains("sack") || n.contains("bag")) && !n.contains("bagpipe");
+    for n in (0..SETS).map(|n| n * COPIES) {
+        let (tools, had) = (tools.clone(), had.clone());
+        let set = g.copies_from(n, COPIES, "a sack", move |i, c| {
+            let (tools, had) = (tools.clone(), had.clone());
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                if !try_tools(c, wand, &tools, bags).await? {
+                    return Ok(None);
+                }
+                let steps = c.log().len();
+                let bag = c.state.pack.find(|i| !had.contains(&i.id) && bags(&i.name));
+                let Some(l) = bag.and_then(|i| i.letter) else {
+                    return Ok(None);
+                };
+                c.keys(format!("a{l}")).await?;
+                let opens = |t: &str| t.contains("Do what with") || t.contains(" is empty");
+                let view = &c.state.view;
+                // A menu asks what to do with it, and a bag of tricks opens none.
+                let asked = view.prompt.as_deref().is_some_and(opens) || !view.menu().is_empty();
+                let opened = asked || view.messages.iter().any(|m| opens(m));
+                tracing::debug!(opened, prompt = ?view.prompt, said = ?view.messages, "a look into a bag");
+                Ok(opened.then_some((l, steps)))
+            })
+        });
+        let judge = |t: &Tried<Option<(char, usize)>>| match &t.out {
+            Ok(Some(_)) if !t.died() && !t.state.hero.below(50) => Verdict::Worth(t.state.hero.hp.into()),
+            out => {
+                let said = t.state.view.messages.last().cloned().unwrap_or_default();
+                let halt = out.as_ref().err().map(|halt| format!("{halt:?}: ")).unwrap_or_default();
+                *ends
+                    .entry(format!("{halt}{said}").chars().take(70).collect())
+                    .or_default() += 1;
+                Verdict::Never
+            }
+        };
+        let Some(best) = set.best(judge).await else { continue };
+        let Ok(Some((l, steps))) = best.out else { continue };
+        if g.replay(best.log[..steps].to_vec()).await? {
+            g.state.pack.learn(|i| {
+                if i.letter == Some(l) && i.kind.is_unknown() {
+                    i.kind = Kind::SACK;
+                }
+            });
+            // Taken for one of holding by its kind it had its scrolls put back each time they came out, and a line without it was given up.
+            g.state.found.holding = !plain;
+        }
+        // One of them is enough: with that one spoiled the next would be no better.
+        g.state.found.sewn = spare;
+        tracing::info!(spare, plain, said = ?g.state.view.messages, text = %g.state.progress().summary, "a sack of another tool");
+        return Ok(true);
+    }
+    g.state.found.sewn = spare;
+    tracing::info!(spare, ?ends, text = %g.state.progress().summary, "no copy made a sack");
+    Ok(false)
+}
+
 /// Has copies change those tools by a zap down, and goes on as one that got what is `wanted`, by its name. Says whether one did.
 async fn recast(
     g: &mut Game,
@@ -1793,7 +1887,7 @@ impl State {
         let rank = |i: &Item| match i.kind {
             Kind::OILSKIN_SACK => 3,
             Kind::BAG_OF_HOLDING if sound(i) => 2,
-            Kind::SACK => 1,
+            Kind::SACK if !self.found.holding || sound(i) => 1,
             _ => 0,
         };
         let bags = self
