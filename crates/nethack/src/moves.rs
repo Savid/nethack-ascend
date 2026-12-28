@@ -21,7 +21,7 @@ use crate::legs::stock::{self, Buy, answer, asked, dig, gamble, round};
 use crate::look::{self, look_about, toward};
 use crate::map::route::{Reach, Way, drowns, route};
 use crate::map::{Door, Dungeon, Level, Stairs, Terrain, Trap, TrapKind};
-use crate::no_wishscum::{shape, trek};
+use crate::no_wishscum::{shape, trek, wand};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -668,6 +668,9 @@ async fn settle(g: &mut Game) -> Result<(), Halt> {
             && let Some(wish) = g.state.next_wish()
         {
             answer(g, wish).await?;
+            if g.state.ruleset.finds_gear {
+                wand::catch(g).await?;
+            }
             continue;
         }
         if shape::asked(g).await? {
