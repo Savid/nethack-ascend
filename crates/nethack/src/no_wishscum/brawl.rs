@@ -220,6 +220,8 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
     const FEW: usize = 2;
     /// What a scroll, or any better thing, adds to its hoard.
     const SCROLL: i64 = 160;
+    /// And a point of armor that it can put on. One in nine of the things that a kill leaves is armor (`mkobj.c` `mkobjprobs`).
+    const ARMOR: i64 = 120;
     const LONGEST: Duration = Duration::from_secs(2);
     /// The turns after which it tries again where none of them killed.
     const AGAIN: i64 = 15;
@@ -228,7 +230,15 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
     };
     let from = g.state.clone();
     let (kills, silent) = (from.kills.len(), !from.plays());
-    let gain = |s: &State| s.hoard() - from.hoard();
+    // Not where the armor weighs it down.
+    let clad = |s: &State| {
+        if s.hero.load <= from.hero.load {
+            s.outfit() - from.outfit()
+        } else {
+            0
+        }
+    };
+    let gain = |s: &State| s.hoard() - from.hoard() + ARMOR * clad(s).max(0);
     let parts = match from.scrawl(1) {
         _ if !silent => 1,
         Some(_) => PARTS,

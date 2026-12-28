@@ -78,6 +78,30 @@ impl State {
         worn.map(|i| i64::from(i.ac())).sum()
     }
 
+    /// What its armor is good for of all that it can wear at once: a weapon for both hands leaves none for a shield.
+    pub fn outfit(&self) -> i64 {
+        const SLOTS: [Slot; 6] = [
+            Slot::Suit,
+            Slot::Cloak,
+            Slot::Helm,
+            Slot::Shield,
+            Slot::Gloves,
+            Slot::Boots,
+        ];
+        let bars = |slot: Slot| match slot {
+            Slot::Suit => self.martial(),
+            Slot::Shield => self.martial() || self.two_handed(),
+            _ => false,
+        };
+        let sound = |i: &&Item| i.on() || !i.cursed() && !i.name.contains("unpaid") && !loot::hampers(i);
+        let best = |slot: Slot| {
+            let of = self.pack.items.iter().filter(|i| i.slot() == Some(slot)).filter(sound);
+            of.map(Item::ac).max().unwrap_or(0).max(0)
+        };
+        let all = SLOTS.into_iter().filter(|slot| !bars(*slot));
+        all.map(|slot| i64::from(best(slot))).sum()
+    }
+
     /// What it holds: that armor, with a point for each thing in its pack.
     fn holds(&self) -> i64 {
         self.wardrobe() + self.pack.items.len() as i64
