@@ -257,6 +257,9 @@ pub async fn sink(g: &mut Game) -> Result<bool, Halt> {
     /// The turns after which copies try again.
     const AGAIN: i64 = 5;
     const WELL: i64 = 1000;
+    /// What a body to come is worth in HP. A hole with three waters about it or more fills one time in two (`dig.c` `fillholetyp`), and washes
+    /// every scroll of charging blank, which are eight bodies each: 47 of 118 heroes lost some there, 213 in all.
+    const CHANGE: i64 = 12;
     let s = &g.state;
     let (place, turn) = (s.hero.place, s.hero.turn);
     let lately = s.found.mired.is_some_and(|t| t <= turn && turn < t + AGAIN);
@@ -265,6 +268,7 @@ pub async fn sink(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     let cures = s.shifter().is_some() || s.charges() || s.horn().is_some();
+    let had = s.bodies_left();
     let set = g.copies(COPIES, "a way out of the swamp", |i, c| {
         Box::pin(async move {
             c.copy = true;
@@ -285,7 +289,8 @@ pub async fn sink(g: &mut Game) -> Result<bool, Halt> {
         let ill = t.state.hero.is(Conditions::SICK);
         match t.out {
             Ok(_) if !t.died() && (cures || !ill) => {
-                Verdict::Worth(i64::from(t.state.hero.hp) + if ill { 0 } else { WELL })
+                let lost = (had - t.state.bodies_left()).max(0);
+                Verdict::Worth(i64::from(t.state.hero.hp) - CHANGE * lost + if ill { 0 } else { WELL })
             }
             _ => Verdict::Never,
         }
