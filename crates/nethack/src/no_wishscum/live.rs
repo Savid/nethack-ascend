@@ -515,6 +515,11 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
             dice::fidget(c, n % 211).await?;
         } else {
             c.play(c.state.shifted(n, r"\e")).await?;
+            // Where a xorn's body ended in the rock nobody writes, though the square looks like floor: all copies of a Ranger in the Valley had the
+            // same dice, and so had those of a Wizard in the Quest.
+            if c.state.view.messages.iter().any(|m| m.contains("can't write here")) {
+                return dice::fidget(c, i % 211).await;
+            }
         }
     }
     Ok(())
