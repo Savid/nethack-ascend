@@ -22,7 +22,7 @@ use crate::moves::{heal, mend, take_portal, walk, walk_to, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::{Form, Item, State, Worn};
+use crate::state::{Form, Item, Pack, State, Worn};
 use crate::text::{Conditions, Load};
 
 /// What it did about the drawbridge.
@@ -82,6 +82,8 @@ const GOALS: [(i16, i16); 9] = [
     (52, 8),
     (55, 8),
 ];
+/// The doors from the throne room to the ways to the towers.
+const LOCKED: [(i16, i16); 2] = [(32, 4), (32, 12)];
 /// How many of them are towers.
 const TOWERS: usize = 4;
 
@@ -1071,6 +1073,15 @@ async fn step(c: &mut Game, castle: Castle, tower: usize, how: How, rouses: bool
     stride(c, to, "the wand's tower").await
 }
 
+impl Pack {
+    /// The letter of a wand whose zap opens a locked door. A wand of opening leaves it closed, and one of fire or cold comes back at the hero.
+    fn splitter(&self) -> Option<char> {
+        const ALL: [Kind; 3] = [Kind::WAN_STRIKING, Kind::WAN_DIGGING, Kind::WAN_OPENING];
+        let holds = |k: &Kind| self.find(|i| i.kind == *k && i.spe > 0)?.letter;
+        ALL.iter().find_map(holds)
+    }
+}
+
 /// Zaps a wand that sleeps or harms all in its line through the open gate, where two stand in that. Says whether it did.
 async fn volley(c: &mut Game, castle: Castle) -> Result<bool, Halt> {
     const RAYS: [Kind; 4] = [Kind::WAN_SLEEP, Kind::WAN_COLD, Kind::WAN_FIRE, Kind::WAN_LIGHTNING];
@@ -1167,6 +1178,18 @@ async fn rush(c: &mut Game, castle: Castle, to: Square) -> Result<(), Halt> {
         let barred = s.view.messages.iter().any(|m| m.contains("is locked"))
             || s.level()
                 .is_some_and(|l| l.terrain(next) == Terrain::Door(Door::Locked));
+        // The ways out of the throne room to the towers are locked, always (`castle.lua`). A kick opens one two times in five for most, and never
+        // under more than a burden, and most copies of a run died in that room. A wand's one zap opens it.
+        let closed = s
+            .level()
+            .is_some_and(|l| l.terrain(next) == Terrain::Door(Door::Closed));
+        let locked = barred || closed && LOCKED.iter().any(|d| castle.at(*d) == next);
+        let vain = s.view.messages.iter().any(|m| m.contains("othing happens"));
+        let burst = if locked && !vain && !s.hero.polymorphed {
+            s.pack.splitter()
+        } else {
+            None
+        };
         // Beyond the throne room's hidden door lie the trap doors, which is no way to a tower.
         let falls = GOALS[TOWERS..].iter().any(|d| castle.at(*d) == to);
         let hidden = falls && s.level().is_some_and(|l| l.terrain(next) == Terrain::SecretDoor);
@@ -1175,6 +1198,8 @@ async fn rush(c: &mut Game, castle: Castle, to: Square) -> Result<(), Halt> {
         } else if hidden {
             // Heroes ran against the wall there for minutes.
             c.play(Request::search(5)).await?;
+        } else if let Some(wand) = burst {
+            c.keys(format!("z{wand}{}", dir.key())).await?;
         } else if barred {
             // Each blow at the lock takes a turn.
             c.keys(format!(r"\x04{}", dir.key())).await?;
