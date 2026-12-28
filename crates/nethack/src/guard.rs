@@ -339,9 +339,10 @@ fn climbs(s: &State) -> Option<Refusal> {
 }
 
 /// Whether the hero is too hurt to land among what it has not seen. Down is also the way off a square that is killing it, but
-/// not with all three relics in Gehennom: two lines that went on down so at a third of their HP were lost.
+/// not with all three relics in Gehennom: two lines that went on down so at a third of their HP were lost. One that finds its gear has no potions to
+/// drink there first. Heroes stood on the stairs down from the Wizard's level with foes about them, and fought till they were dead.
 pub fn hurt_down(s: &State) -> bool {
-    let relics = s.pack.relics().invoke() && s.in_gehennom() && !s.invoked();
+    let relics = s.pack.relics().invoke() && s.in_gehennom() && !s.invoked() && !s.ruleset.finds_gear;
     // At Medusa's one that finds its gear has no rest to come: what flies, spits and swims there wore it down between two digs.
     let isle = s.level().is_some_and(|l| l.isles());
     // Nor has it in Gehennom while something strikes it that it may not see: a Knight stood there with a wand to dig with.
@@ -701,7 +702,10 @@ fn answers(s: &State, text: &str) -> Option<Refusal> {
     let prompt = s.view.prompt.as_deref().unwrap_or_default();
     if prompt.contains("To what level") {
         let level = text.trim_end().parse::<i16>().ok()?;
-        return (s.in_gehennom() && level > s.depth() && hurt_down(s)).then_some(Refusal::DownHurt);
+        // A leap past all the mazes to the vibrating square is worth more than its HP: 63 of a Rogue's 64 copies were asked where to, 39 times, and
+        // were kept from it.
+        let last = s.ruleset.finds_gear && s.pack.relics().book && !s.pack.relics().amulet;
+        return (s.in_gehennom() && level > s.depth() && !last && hurt_down(s)).then_some(Refusal::DownHurt);
     }
     if !text.starts_with('y') {
         return None;
