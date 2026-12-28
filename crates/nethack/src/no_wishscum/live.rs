@@ -1136,7 +1136,9 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
     });
     // The best moment of the best copy.
     let mut changes = None;
+    let (began, clock) = (g.clock.now(), g.clock.clone());
     let judge = |t: &Tried<(i64, usize)>| {
+        tracing::info!(index = t.index, out = ?t.out, ms = clock.now().saturating_sub(began).as_millis(), turns = t.state.hero.turn - before.hero.turn, hp = t.state.hero.hp, mapped = t.state.mapped() - before.mapped(), kills = t.state.kills.len(), count, pressed = before.pressed(2), near = before.pressed(NEAR), start = before.hero.turn, was = before.hero.hp, "STRETCH");
         changes = changes.or(t.state.found.changes);
         match t.out {
             Ok((worth, steps)) if steps > 0 => Verdict::Worth(worth),

@@ -657,6 +657,17 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         }
         match &t.out {
             Ok((tower, Some(m))) => {
+                tracing::info!(
+                    copy = t.index,
+                    tower,
+                    m.worth,
+                    m.turn,
+                    start = before.hero.turn,
+                    was = before.hero.hp,
+                    steps = m.steps,
+                    fell = m.fell,
+                    "CASTLE"
+                );
                 tracing::debug!(copy = t.index, tower, m.worth, m.turn, at = ?t.state.hero.at, turn = t.state.hero.turn, hp = t.state.hero.hp, "a try");
                 if m.fell && m.hp >= 40 {
                     Verdict::Take
