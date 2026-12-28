@@ -78,8 +78,9 @@ impl State {
         worn.map(|i| i64::from(i.ac())).sum()
     }
 
-    /// What its armor is good for of all that it can wear at once: a weapon for both hands leaves none for a shield.
-    pub fn outfit(&self) -> i64 {
+    /// What each part of its body that it can clothe has for it: the best that it holds there, worn or not, and nothing where it is bare. A
+    /// weapon for both hands leaves none for a shield.
+    fn outfit(&self) -> impl Iterator<Item = Option<i64>> {
         const SLOTS: [Slot; 6] = [
             Slot::Suit,
             Slot::Cloak,
@@ -93,13 +94,26 @@ impl State {
             Slot::Shield => self.martial() || self.two_handed(),
             _ => false,
         };
-        let sound = |i: &&Item| i.on() || !i.cursed() && !i.name.contains("unpaid") && !loot::hampers(i);
-        let best = |slot: Slot| {
-            let of = self.pack.items.iter().filter(|i| i.slot() == Some(slot)).filter(sound);
-            of.map(Item::ac).max().unwrap_or(0).max(0)
+        let sound = |i: &&Item| {
+            let left = i.cursed() || i.name.contains("unpaid") || loot::hampers(i) || self.found.unfit.contains(&i.id);
+            i.on() || !left
         };
-        let all = SLOTS.into_iter().filter(|slot| !bars(*slot));
-        all.map(|slot| i64::from(best(slot))).sum()
+        SLOTS.into_iter().filter(move |slot| !bars(*slot)).map(move |slot| {
+            let of = self.pack.items.iter().filter(|i| i.slot() == Some(slot)).filter(sound);
+            of.map(|i| i64::from(i.ac().max(0))).max()
+        })
+    }
+
+    /// The parts of its body that it has nothing for.
+    pub fn gaps(&self) -> i64 {
+        self.outfit().map(|best| i64::from(best.is_none())).sum()
+    }
+
+    /// What all that it can wear at once is good for, and as much as two points for each part of its body that this covers: a better piece may
+    /// come later, and few come at all.
+    pub fn dressed(&self) -> i64 {
+        const PIECE: i64 = 2;
+        self.outfit().flatten().map(|points| PIECE + points).sum()
     }
 
     /// What it holds: that armor, with a point for each thing in its pack.

@@ -194,7 +194,7 @@ impl State {
         let early = self.in_branch(Branch::Doom) || self.in_branch(Branch::Mines);
         let easy = self.risk() < 60 && !self.danger_beside() && !self.foes_in(5).any(Monster::steals);
         let silent = !self.plays() && !self.reached.contains(&Goal::Wand);
-        let due = early && (silent || self.papers() < loot::PAPERS) && !self.at_castle();
+        let due = early && (silent || self.papers() < loot::PAPERS || self.gaps() > 0) && !self.at_castle();
         if !able || !easy || !due || self.hero.turn < self.found.spoiled {
             return None;
         }
@@ -233,12 +233,14 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
     // Not where the armor weighs it down.
     let clad = |s: &State| {
         if s.hero.load <= from.hero.load {
-            s.outfit() - from.outfit()
+            ARMOR * (s.dressed() - from.dressed()).max(0)
         } else {
             0
         }
     };
-    let gain = |s: &State| s.hoard() - from.hoard() + ARMOR * clad(s).max(0);
+    let gain = |s: &State| s.hoard() - from.hoard() + clad(s);
+    // The first scroll of a set is not enough for one that has a bare head or hands: a copy more may cover them.
+    let enough = if from.gaps() > 0 { 3 * ARMOR } else { SCROLL };
     let parts = match from.scrawl(1) {
         _ if !silent => 1,
         Some(_) => PARTS,
@@ -255,7 +257,7 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
             Err(Halt::Over(_) | Halt::Lost(_)) => Verdict::Never,
             _ if t.died() || t.state.kills.len() == kills || t.state.hero.below(50) => Verdict::Never,
             _ if silent && t.state.plays() => Verdict::Take,
-            _ if !silent && gain(&t.state) >= SCROLL && 10 * t.state.hero.hp >= 9 * from.hero.hp => Verdict::Take,
+            _ if !silent && gain(&t.state) >= enough && 10 * t.state.hero.hp >= 9 * from.hero.hp => Verdict::Take,
             // A scroll is for good, and a tenth of its HP is back in some turns.
             _ => {
                 (most, killed) = (most.max(gain(&t.state)), killed + 1);
@@ -272,7 +274,7 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
     };
     let (found, copy) = (gain(&best.state), best.index);
     g.replay(best.log).await?;
-    tracing::info!(found, most, killed, parts, ms = g.clock.now().saturating_sub(began).as_millis(), copy, plays = g.state.plays(), turns = g.state.hero.turn - from.hero.turn, hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a kill");
+    tracing::info!(found, most, killed, parts, ms = g.clock.now().saturating_sub(began).as_millis(), copy, gaps = g.state.gaps(), plays = g.state.plays(), turns = g.state.hero.turn - from.hero.turn, hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a kill");
     Ok(g.state.kills.len() > kills)
 }
 
