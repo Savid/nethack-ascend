@@ -1417,7 +1417,8 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
             let gold = i.kind.class() == Class::Coin;
             // Half of all heroes find no instrument, and a Priest who was born with a harp left it behind on Dlvl 3.
             let tune = plays(i) && !s.reached.contains(&Goal::Wand);
-            let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2 || pen || gold || tune;
+            let full = !i.contents.is_empty();
+            let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2 || pen || gold || tune || full;
             let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || most >= SLIM && s.laid_by(i) || needed;
             // For a leap it leaves these too: a Knight with six scrolls for one was ten too heavy, by two amulets and wands that did nothing.
             let idle = most < SLIM && i.kind != Kind::WAN_POLYMORPH && s.junk(i) > 0;
