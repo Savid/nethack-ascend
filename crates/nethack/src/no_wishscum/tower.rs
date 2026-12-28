@@ -337,9 +337,9 @@ async fn reach(c: &mut Game, to: Square) -> Result<(), Halt> {
     Err(Stop::Stuck("the way to a chest".to_owned()).into())
 }
 
-/// Breaks the lock of the chest underfoot by kicks from the door of its niche, one in five of which does it and two in three of a Monk's
-/// (`dokick.c`), and steps back onto it. Says whether it had a square to kick from.
-async fn kick(g: &mut Game, at: Square) -> Result<bool, Halt> {
+/// Breaks the lock of the chest underfoot by kicks from the door of its niche or a square beside it, one in five of which does it and two in three of
+/// a Monk's (`dokick.c`), and steps back onto it. Says whether it had a square to kick from.
+pub async fn kick(g: &mut Game, at: Square) -> Result<bool, Halt> {
     const KICKS: usize = 8;
     let s = &g.state;
     let stands = |q: Square| {
@@ -347,9 +347,8 @@ async fn kick(g: &mut Game, at: Square) -> Result<bool, Halt> {
             .is_some_and(|l| matches!(l.terrain(q), Terrain::Door(_) | Terrain::Floor))
     };
     let straight = |q: Square| q.x == at.x || q.y == at.y;
-    let door = at
-        .around()
-        .find(|(_, q)| straight(*q) && stands(*q) && s.monster_at(*q).is_none());
+    let free = at.around().filter(|(_, q)| stands(*q) && s.monster_at(*q).is_none());
+    let door = free.min_by_key(|(_, q)| !straight(*q));
     let Some((out, door)) = door.filter(|_| !s.hero.floats()) else {
         return Ok(false);
     };
