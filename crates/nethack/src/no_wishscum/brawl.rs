@@ -3,20 +3,23 @@
 
 use std::time::Duration;
 
+use futures::future::BoxFuture;
+
 use super::{castle, flee, loot, shape, shots};
 use crate::copies::{Tried, Verdict};
-use crate::data::Species;
+use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::guard::Refusal;
+use crate::kit::Goal;
 use crate::machine::Step;
 use crate::map::route::{Reach, route};
 use crate::map::{Level, Terrain};
-use crate::moves::{climb, heal};
+use crate::moves::{beside, climb, heal};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::{Monster, Mood};
 use crate::state::{Form, State};
-use crate::text::{Conditions, Hunger};
+use crate::text::{Conditions, Hunger, Load};
 
 /// Fights take half of all the time up to the Castle's wand. With 64 copies 49 of 78 heroes had it in a quarter of an hour and 22 the Book in twenty
 /// minutes, and with 32 of them 66 and 36, though a third more lives ended.
@@ -173,8 +176,99 @@ impl State {
     }
 }
 
+impl State {
+    /// What it holds of what the way to the Castle and past it takes, for a choice between copies that all did well.
+    fn hoard(&self) -> i64 {
+        let some = |class: Class, most: u32| i64::from(self.pack.sum(|i| i.kind.class() == class).min(most));
+        let pen = i64::from(self.pack.holds(Kind::MAGIC_MARKER));
+        // A zap makes the ring that chooses a body of any other.
+        4 * self.gear() + 300 * pen + 100 * some(Class::Ring, 2) + 20 * some(Class::Amulet, 1)
+    }
+
+    /// The way to whom it can kill at little risk, and who may leave something that he did not carry: Kops don't, nor does who leaves no body
+    /// (`mon.c` `xkilled`).
+    fn prey(&self) -> Option<Dir> {
+        let calm = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let able = calm && !self.hero.polymorphed && !self.hero.below(50) && self.hero.load <= Load::Burdened;
+        let early = self.in_branch(Branch::Doom) || self.in_branch(Branch::Mines);
+        let easy = self.risk() < 60 && !self.danger_beside() && !self.foes_in(5).any(Monster::steals);
+        let silent = !self.plays() && !self.reached.contains(&Goal::Wand);
+        let due = early && (silent || self.papers() < loot::PAPERS) && !self.at_castle();
+        if !able || !easy || !due || self.hero.turn < self.found.spoiled {
+            return None;
+        }
+        let dir = beside(self)?;
+        let foe = self.monster_at(self.hero.at.step(dir, 1)?)?;
+        let leaves = foe.species.is_some_and(|s| !s.is("G_NOCORPSE")) && foe.class() != "KOP";
+        leaves.then_some(dir)
+    }
+}
+
+/// Kills whom it can kill with ease in many copies, and goes on as the one that found most on him: one in six that a hero kills leaves something that
+/// he did not carry (`mon.c` `xkilled`), of any kind that lies about in the dungeon. Heroes went back up for an instrument eleven times in a quarter of
+/// an hour, and killed more than a hundred on the way. Says whether it killed him.
+pub fn spoil(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
+    Box::pin(kill(g))
+}
+
+async fn kill(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    const BLOWS: usize = 8;
+    const LONGEST: Duration = Duration::from_secs(2);
+    /// The turns after which it tries again where none of them killed.
+    const AGAIN: i64 = 15;
+    let Some(dir) = g.state.prey().filter(|_| !g.copy) else {
+        return Ok(false);
+    };
+    let from = g.state.clone();
+    let kills = from.kills.len();
+    let set = g.copies(COPIES, "a kill", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            if i > 0 && !crate::call::slip(c, i as u16).await? {
+                super::live::shifted(c, i).await?;
+            }
+            for _ in 0..BLOWS {
+                let there = c
+                    .state
+                    .hero
+                    .at
+                    .step(dir, 1)
+                    .is_some_and(|q| c.state.monster_at(q).is_some());
+                if c.state.kills.len() > kills || !there || c.state.view.prompt.is_some() || c.state.hero.below(50) {
+                    break;
+                }
+                let (direction, count, hp) = (dir, 1, 0);
+                c.play(Request::Fight { direction, count, hp }).await?;
+            }
+            // His body hides what lies under it, which only a look from there tells.
+            if c.state.kills.len() > kills && !c.state.pressed(1) && !loot::uncovers(c, dir).await? {
+                loot::gather(c).await?;
+            }
+            Ok(())
+        })
+    });
+    let judge = |t: &Tried<()>| match &t.out {
+        Err(Halt::Over(_) | Halt::Lost(_)) => Verdict::Never,
+        _ if t.died() || t.state.kills.len() == kills || t.state.hero.below(50) => Verdict::Never,
+        _ => Verdict::Worth(t.state.fares(&from) + t.state.hoard() - from.hoard()),
+    };
+    let best = set.within(LONGEST).best(judge).await;
+    let found = best.as_ref().map(|t| t.state.hoard() - from.hoard());
+    let Some(best) = best else {
+        g.state.found.spoiled = from.hero.turn + AGAIN;
+        return Ok(false);
+    };
+    g.replay(best.log).await?;
+    tracing::info!(found, plays = g.state.plays(), turns = g.state.hero.turn - from.hero.turn, hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a kill");
+    Ok(g.state.kills.len() > kills)
+}
+
 /// Fights on for a few turns. Says whether a copy lived through it.
 pub async fn on(g: &mut Game) -> Result<bool, Halt> {
+    if spoil(g).await? {
+        return Ok(true);
+    }
     let from = g.state.clone();
     // One that is all but won asks for few.
     let costly = from.danger_beside() || from.foes_in(5).any(Monster::steals);

@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot, Species};
-use crate::geom::{Branch, Square};
+use crate::geom::{Branch, Dir, Square};
 use crate::guard::kept;
 use crate::kit::Goal;
 use crate::map::Terrain;
@@ -518,6 +518,28 @@ pub async fn gather(g: &mut Game) -> Result<bool, Halt> {
         let plays = g.state.pack.find(plays).map(|i| i.name.clone());
         tracing::info!(copy = g.copy, ?plays, here = ?g.state.view.here, said = ?g.state.view.messages, "where an officer fell");
     }
+    Ok(true)
+}
+
+/// Steps onto the body of whom a copy has just killed, and takes up what it wants from under it. Says whether there was a body.
+pub async fn uncovers(c: &mut Game, dir: Dir) -> Result<bool, Halt> {
+    let at = c.state.hero.at.step(dir, 1);
+    let body = |at: &Square| c.state.found.things.get(&(at.cell() as u16)) == Some(&Kind::CORPSE.0.into());
+    let Some(at) = at.filter(body) else {
+        return Ok(false);
+    };
+    walk(c, at, "what lies under a body").await?;
+    // A body alone it would take up as it is. The floor stands first in the list.
+    let more = |s: &State| {
+        s.view
+            .here
+            .as_deref()
+            .is_some_and(|h| h.matches(';').count() > 1 || h.contains("objects here"))
+    };
+    if c.state.hero.at == at && more(&c.state) {
+        pick_up(c).await?;
+    }
+    c.state.found.left.insert(at.cell() as u16);
     Ok(true)
 }
 

@@ -227,6 +227,9 @@ pub struct Notes {
     /// The turn, the HP and the papers with which no copy made a map of its own.
     #[serde(skip)]
     pub untraced: Option<(i64, i32, String)>,
+    /// The turn till which it kills whom it can kill with ease as it comes, as no copy came to the end of the last such fight.
+    #[serde(skip)]
+    pub spoiled: i64,
     /// The turn and the square on which the best that copies did last took no turn.
     #[serde(skip)]
     pub froze: Option<(i64, Square)>,
