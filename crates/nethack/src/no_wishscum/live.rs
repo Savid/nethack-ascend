@@ -21,6 +21,7 @@ use crate::map::route::Reach;
 use crate::moves::{back, beside, mend, steady, take_stairs, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
+use crate::proto::reply::Monster;
 use crate::state::{Form, Item, State};
 use crate::text::{Conditions, Hunger, Load};
 
@@ -816,16 +817,30 @@ impl State {
         !self.at_ease() && been.dry == 0 && been.turns < TURNS
     }
 
+    /// Twice what a foe takes of its HP in a turn, by how often it strikes and hits (`mhitu.c` `mattacku`, `mon.c` `mcalcmove`). By the most that a
+    /// blow may take a gnome counted for 18 HP a turn, and a hero of 60 HP with AC 2 played 32 copies to get past one.
+    fn toll(&self, m: &Monster) -> i32 {
+        const UNKNOWN: i32 = 40;
+        let Some(foe) = m.species.map(Species::info) else {
+            return UNKNOWN;
+        };
+        // Armor below 0 counts for a throw of as much.
+        let ac = if self.hero.ac < 0 {
+            self.hero.ac / 2
+        } else {
+            self.hero.ac
+        };
+        let odds = (9 + i32::from(foe.level) + ac).clamp(1, 20);
+        (i32::from(foe.hit) * odds * i32::from(foe.speed) + 239) / 240
+    }
+
     /// Whether nothing in sight asks for a try in copies first: the hero is well, and could bear some rounds of all that comes.
     fn at_ease(&self) -> bool {
         const FAR: u8 = NEAR;
         const ROUNDS: i32 = 4;
         let h = &self.hero;
         let ill = h.polymorphed || h.is(Conditions::ASTRAY) || h.is(Conditions::HELD) || h.is(Conditions::BLIND);
-        let hits: i32 = self
-            .foes_in(FAR)
-            .map(|m| m.species.map_or(40, |s| i32::from(s.info().hit)))
-            .sum();
+        let hits: i32 = self.foes_in(FAR).map(|m| self.toll(m)).sum();
         let clear = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         clear && !ill && !self.danger_beside() && h.hp - ROUNDS * hits > h.hp_max / 2
     }
