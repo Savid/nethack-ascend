@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::live::{LOWEST, linger, shifted, stretch};
 use super::loot::blade;
-use super::{brawl, delve, flee, ink, jump, loot, shape, shots, trek};
+use super::{brawl, delve, flee, ink, jump, loot, shape, shots, tower, trek};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
 use crate::geom::{Branch, Dir, Square};
@@ -23,7 +23,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::state::{Form, Item, State, Worn};
-use crate::text::Conditions;
+use crate::text::{Conditions, Load};
 
 /// What it did about the drawbridge.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -659,9 +659,16 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     });
     // What one of them found counts for all, whatever became of it.
     let (mut empty, mut broke, mut tune) = (Vec::new(), Vec::new(), before.found.bridge.tune);
+    let (mut died, mut stood, mut won) = (0, 0, 0);
     let judge = |t: &Tried<(usize, Option<Moment>)>| {
         empty.extend(t.state.found.bridge.empty.iter().copied());
         tune = tune.or(t.state.found.bridge.tune);
+        let has = t.state.granter().is_some();
+        let near = |q: &(i16, i16)| castle.at(*q).dist(t.state.hero.at) <= 1;
+        let there = t.state.on_level(before.hero.place) && GOALS[..TOWERS].iter().any(near);
+        died += usize::from(t.died());
+        stood += usize::from(there && !has);
+        won += usize::from(has);
         if t.state.found.bridge.gone && !before.found.bridge.gone {
             broke.extend(t.state.found.bridge.vain.last().copied());
         }
@@ -725,7 +732,7 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     };
     let gate = g.state.gate(castle);
     let killed = g.state.kills.len();
-    tracing::info!(killed, tower, m.worth, same, ?gate, copy = best.index, text = %g.state.progress().summary, at = ?g.state.hero.at, foes = %g.state.about(), "a way in");
+    tracing::info!(killed, tower, died, stood, won, m.worth, same, ?gate, copy = best.index, text = %g.state.progress().summary, at = ?g.state.hero.at, foes = %g.state.about(), "a way in");
     tracing::debug!(view = %g.state.view.text, left = left(&g.state, castle, castle.at(GOALS[tower])), "at the Castle");
     Ok(())
 }
@@ -1211,9 +1218,9 @@ async fn finish(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
 async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
     let held = |s: &State| -> Vec<u32> { s.pack.items.iter().map(|i| i.id).collect() };
     let mut had = held(&g.state);
-    let (mut tipped, mut cleared, mut stray) = (false, false, None);
+    let (mut tipped, mut cleared, mut stray, mut kicked) = (false, false, None, false);
     let place = g.state.hero.at;
-    for n in 0..5 {
+    for n in 0..6 {
         if fights {
             flee::stand(g).await?;
         }
@@ -1281,6 +1288,13 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
             return Ok(());
         }
         if lies {
+            continue;
+        }
+        // Whoever strikes it breaks off the forcing before that has begun (`allmain.c` `stop_occupation`), and a pick-axe forces one lock in seventeen
+        // turns at best. Nothing breaks off a kick, and one in five opens it: a Ranger stood on the chest for 35 turns with two soldiers beside her,
+        // in six sets of copies, and none of them had it open.
+        kicked = !kicked && g.state.hero.load <= Load::Burdened && tower::kick(g, place).await?;
+        if kicked {
             continue;
         }
         // A lock gives way to a weapon alone, or to a pick-axe: a Monk stood on the chest for a hundred turns with bare hands.
