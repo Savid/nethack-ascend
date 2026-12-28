@@ -534,6 +534,39 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     change(g, Item::spoiled, spoiled, Kind::SCR_TELEPORTATION).await
 }
 
+/// Makes scrolls of enchant armor of its old and blank ones on its way to the Castle, by one zap of a wand of polymorph that it found: a stack
+/// stays a stack, and what it does not read is paper to the next zap as before ([`loot::enchants`] keeps enough of it). Of 217 heroes 63 had
+/// such a wand at Dlvl 10, with 15 scrolls in the middle and four pieces of armor. Says whether it did something.
+pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
+    /// It keeps ten, so with fewer there is little to read.
+    const PAPER: u32 = 12;
+    /// The pieces that gain two or three points each.
+    const PIECES: usize = 3;
+    const TRIES: u8 = 2;
+    /// With two left it asks the Castle's wand for no other.
+    const CHARGES: u32 = 3;
+    let s = &g.state;
+    let plain = s
+        .pack
+        .items
+        .iter()
+        .filter(|i| i.on() && i.slot().is_some() && i.spe < 2)
+        .count();
+    let known = s.pack.holds(Kind::SCR_ENCHANT_ARMOR);
+    let due = !s.reached.contains(&Goal::Wand) && s.found.plated < TRIES;
+    let able = s.shifter().is_some() && s.brews() && s.hero.form.is_none() && !s.hero.polymorphed && !s.pressed(4);
+    if g.copy || !due || !able || known || plain < PIECES || s.pile() < PAPER || s.in_shop() {
+        return Ok(false);
+    }
+    // Nobody has counted those of a wand that it found: four to eight, as a rule (`mkobj.c`).
+    shape::sound(g).await?;
+    if g.state.pack.charges(Kind::WAN_POLYMORPH) < CHARGES {
+        return Ok(false);
+    }
+    let n = g.state.pile();
+    change(g, Item::sound, n, Kind::SCR_ENCHANT_ARMOR).await
+}
+
 /// Has copies make a map of the level, of the hero's own paper and by its own charge or ink, and read it: both are but the copies', and what
 /// they saw is told. A zap makes one of a stack 1 time in 22 (`objects.h`). A hero that made it himself paid a charge and a sheet for it, and
 /// fire and water took it. Says whether one read it.
@@ -838,6 +871,7 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
         Kind::SCR_CHARGING => g.state.found.scribed += 1,
         Kind::SCR_MAGIC_MAPPING | Kind::SCR_GENOCIDE => g.state.found.charted += 1,
         Kind::SCR_TELEPORTATION => g.state.found.flown += 1,
+        Kind::SCR_ENCHANT_ARMOR => g.state.found.plated += 1,
         _ => g.state.found.brewed += 1,
     }
     // The blank ones last: those it can write on.
@@ -892,7 +926,9 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     };
     let mut best = None;
     // Most copies that write for dice of their own while something strikes them die of it.
-    let sets = if g.state.pressed(1) { 2 } else { SETS };
+    // One stack in 16 becomes enchant armor, and one in 67 charges.
+    let few = g.state.pressed(1) || to == Kind::SCR_ENCHANT_ARMOR;
+    let sets = if few { 2 } else { SETS };
     for n in (0..sets).map(|n| n * COPIES) {
         let (lays, had) = (lays.clone(), had.clone());
         let set = g.copies_from(n, COPIES, "another pile", move |i, c| {
@@ -1913,6 +1949,11 @@ async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
             // One of cursed paper sends in more of them, and asks the same.
             ink::wipe(c, l).await?;
             c.state.hero.genocided.contains(&Species::MINOTAUR)
+        }
+        Kind::SCR_ENCHANT_ARMOR => {
+            c.keys(format!("r{l}")).await?;
+            // A piece past its best evaporates, and tells as well.
+            said(c, " silver for a ")
         }
         Kind::SCR_CONFUSE_MONSTER => {
             c.keys(format!("r{l}")).await?;
