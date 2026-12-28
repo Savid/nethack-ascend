@@ -181,8 +181,17 @@ impl State {
     fn hoard(&self) -> i64 {
         let some = |class: Class, most: u32| i64::from(self.pack.sum(|i| i.kind.class() == class).min(most));
         let pen = i64::from(self.pack.holds(Kind::MAGIC_MARKER));
+        // Nothing but a hole leads off Medusa's isle.
+        let digs = i64::from(self.digs());
         // A zap makes the ring that chooses a body of any other.
-        4 * self.gear() + 300 * pen + 100 * some(Class::Ring, 2) + 20 * some(Class::Amulet, 1)
+        4 * self.gear() + 300 * pen + 400 * digs + 100 * some(Class::Ring, 2) + 20 * some(Class::Amulet, 1)
+    }
+
+    /// Whether it has nothing to dig with, and that one may leave it a tool for that: nobody smaller than a human leaves what is so heavy (`mon.c`
+    /// `xkilled`).
+    fn lacks_tool(&self, m: &Monster) -> bool {
+        let small = |s: Species| s.is("MZ_TINY") || s.is("MZ_SMALL");
+        !self.digs() && m.species.is_some_and(|s| !small(s))
     }
 
     /// The way to whom it can kill at little risk, and who may leave something that he did not carry: Kops don't, nor does who leaves no body
@@ -193,13 +202,14 @@ impl State {
         let early = self.in_branch(Branch::Doom) || self.in_branch(Branch::Mines);
         let easy = self.risk() < 60 && !self.danger_beside() && !self.foes_in(5).any(Monster::steals);
         let silent = !self.plays() && !self.reached.contains(&Goal::Wand);
-        let due = early && (silent || self.papers() < loot::PAPERS) && !self.at_castle();
+        let due = early && !self.at_castle();
         if !able || !easy || !due || self.hero.turn < self.found.spoiled {
             return None;
         }
         let dir = beside(self)?;
         let foe = self.monster_at(self.hero.at.step(dir, 1)?)?;
-        let leaves = foe.species.is_some_and(|s| !s.is("G_NOCORPSE")) && foe.class() != "KOP";
+        let due = silent || self.papers() < loot::PAPERS || self.lacks_tool(foe);
+        let leaves = due && foe.species.is_some_and(|s| !s.is("G_NOCORPSE")) && foe.class() != "KOP";
         leaves.then_some(dir)
     }
 }
@@ -214,7 +224,7 @@ pub fn spoil(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
 async fn kill(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     /// The parts of such a set for one that has no instrument. One copy in 3,000 finds one, at whatever kill, so to try many at each costs no more
-    /// in all, and it has one sooner.
+    /// in all, and it has one sooner. It is the same for one that has nothing to dig with: one in 2,000 finds a pick-axe or a mattock.
     const PARTS: usize = 6;
     /// And of one that has no dust to write in, whose copies part by slips or by waits.
     const FEW: usize = 2;
@@ -228,9 +238,11 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
     };
     let from = g.state.clone();
     let (kills, silent) = (from.kills.len(), !from.plays());
+    let foe = from.hero.at.step(dir, 1).and_then(|at| from.monster_at(at));
+    let bare = !silent && foe.is_some_and(|m| from.lacks_tool(m));
     let gain = |s: &State| s.hoard() - from.hoard();
     let parts = match from.scrawl(1) {
-        _ if !silent => 1,
+        _ if !silent && !bare => 1,
         Some(_) => PARTS,
         None if from.slips_on().is_some() => FEW,
         None => 1,
@@ -244,7 +256,10 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
             Err(Halt::Over(_) | Halt::Lost(_)) => Verdict::Never,
             _ if t.died() || t.state.kills.len() == kills || t.state.hero.below(50) => Verdict::Never,
             _ if silent && t.state.plays() => Verdict::Take,
-            _ if !silent && gain(&t.state) >= SCROLL && 10 * t.state.hero.hp >= 9 * from.hero.hp => Verdict::Take,
+            _ if bare && t.state.digs() => Verdict::Take,
+            _ if !silent && !bare && gain(&t.state) >= SCROLL && 10 * t.state.hero.hp >= 9 * from.hero.hp => {
+                Verdict::Take
+            }
             // A scroll is for good, and a tenth of its HP is back in some turns.
             _ => {
                 most = most.max(gain(&t.state));
@@ -261,7 +276,7 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
     };
     let (found, copy) = (gain(&best.state), best.index);
     g.replay(best.log).await?;
-    tracing::info!(found, most, copy, plays = g.state.plays(), turns = g.state.hero.turn - from.hero.turn, hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a kill");
+    tracing::info!(found, most, copy, plays = g.state.plays(), turns = g.state.hero.turn - from.hero.turn, digs = g.state.digs(), hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a kill");
     Ok(g.state.kills.len() > kills)
 }
 
