@@ -13,7 +13,7 @@ use crate::map::route::Reach;
 use crate::moves::{SLIM, walk, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::{Form, Item, State, Worn};
+use crate::state::{Form, Item, Prop, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 /// How far it goes for a thing.
@@ -790,12 +790,55 @@ impl State {
     }
 }
 
+/// Whether it is armor that stops magic or turns rays back.
+fn wards(i: &Item) -> bool {
+    i.slot().is_some() && (i.kind.gives(Prop::MagicResistance) || i.kind.gives(Prop::Reflection))
+}
+
+/// Whether it is armor worth the turns that it takes to come off before a body that bursts it: that, or a sound suit.
+fn dear(i: &Item) -> bool {
+    const SOUND: i32 = 3;
+    wards(i) || i.slot() == Some(Slot::Suit) && i.ac() >= SOUND
+}
+
+impl State {
+    /// Whether it wears such armor, which another body may burst.
+    pub fn suited(&self) -> bool {
+        self.pack.items.iter().any(|i| i.on() && dear(i))
+    }
+
+    /// How many pieces of it the hero has, on or in its pack.
+    pub fn suits(&self) -> usize {
+        self.pack.items.iter().filter(|i| dear(i)).count()
+    }
+}
+
+/// Puts armor on again that a change of body took off, once it has the Castle's wand: from there on somebody is near nearly always, and
+/// heroes carried their mail from Vlad to the Sanctum. Says whether it did something.
+pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
+    const NEAR: u8 = 3;
+    let s = &g.state;
+    let bare = |i: &Item| i.slot().is_some_and(|slot| s.pack.armor(slot).is_none());
+    // On the way up with the Amulet only what stops magic is worth the turns.
+    let climbs = s.pack.relics().amulet;
+    let off = |i: &Item| !i.on() && !i.cursed() && i.ac() > 0 && (bare(i) && !climbs || wards(i));
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let due = shown && s.reached.contains(&Goal::Wand) && s.pack.find(off).is_some();
+    Ok(!g.copy && due && dress_with(g, NEAR).await?)
+}
+
 /// Puts on what is better than what it wears. Says whether it did something.
 pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
+    const NEAR: u8 = 6;
+    dress_with(g, NEAR).await
+}
+
+/// Dresses with nobody that may come within `near` squares.
+async fn dress_with(g: &mut Game, near: u8) -> Result<bool, Halt> {
     // Another body than those it chooses wears nothing, and what a Ranger tried on in one counted as unfit from then on.
     let dresses = (g.state.hero.form).map_or(!g.state.hero.polymorphed, Form::dresses);
     // A Ranger in a pocket in the rock carried her shoes and her cloak past what she felt on the other side of it, at AC 10 till she died.
-    if g.state.met(6) || g.state.hero.is(Conditions::BLIND) || !dresses {
+    if g.state.met(near) || g.state.hero.is(Conditions::BLIND) || !dresses {
         return Ok(false);
     }
     const SLOTS: [Slot; 6] = [
@@ -821,9 +864,11 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
         if s.martial() && matches!(slot, Slot::Suit | Slot::Shield) {
             return None;
         }
-        let new = s.pack.items.iter().filter(fits).max_by_key(|i| i.ac())?;
+        // What stops magic or turns rays back is worth more than some points of plain steel.
+        let worth = |i: &Item| i.ac() + if wards(i) { 5 } else { 0 };
+        let new = s.pack.items.iter().filter(fits).max_by_key(|i| worth(i))?;
         let old = s.pack.armor(slot);
-        if old.is_some_and(|o| o.cursed() || o.ac() >= new.ac()) || slot == Slot::Shield && s.two_handed() {
+        if old.is_some_and(|o| o.cursed() || worth(o) >= worth(new)) || slot == Slot::Shield && s.two_handed() {
             return None;
         }
         if slot == Slot::Gloves && s.pack.wielded().is_some_and(Item::cursed) {
@@ -1249,7 +1294,8 @@ impl State {
 
     /// How well it would do without a thing, 0 for one that it had better keep.
     fn junk(&self, i: &Item) -> i64 {
-        let held = i.on() || i.worn.has(Worn::WIELDED) || kept(self, i) || i.smoky() || i.artifact.is_some();
+        let held =
+            i.on() || i.worn.has(Worn::WIELDED) || kept(self, i) || i.smoky() || i.artifact.is_some() || wards(i);
         let mine = self.granter().is_some_and(|w| w.id == i.id) || self.weapon().is_some_and(|w| w.id == i.id);
         if held || mine || self.shoots(i.kind) || i.kind.digs() || plays(i) || i.candle() {
             return 0;
@@ -1340,7 +1386,7 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
     let useless = |i: &&Item| {
         // The guard lets go of no smoky potion either, and a hero stood still asking to drop one.
         let laid_by = s.laid_by(i);
-        let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i) && !i.smoky() && !laid_by;
+        let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i) && !i.smoky() && !laid_by && !wards(i);
         // Its way through the Quest takes one tool to dig with and a meal or two.
         let second = i.kind.digs()
             && s.pack
@@ -1411,6 +1457,7 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
             let tune = plays(i) && !s.reached.contains(&Goal::Wand);
             let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2 || pen || gold || tune;
             let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || most >= SLIM && s.laid_by(i) || needed;
+            let own = own || wards(i);
             // For a leap it leaves these too: a Knight with six scrolls for one was ten too heavy, by two amulets and wands that did nothing.
             let idle = most < SLIM && i.kind != Kind::WAN_POLYMORPH && s.junk(i) > 0;
             !own && match i.kind.class() {
@@ -1436,7 +1483,7 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
                 let slot = i.slot();
                 let small = most < SLIM && matches!(slot, Some(Slot::Gloves | Slot::Shield));
                 let off = small || matches!(slot, Some(Slot::Helm | Slot::Boots)) || below && slot == Some(Slot::Suit);
-                i.on() && !i.cursed() && off
+                i.on() && !i.cursed() && off && !wards(i)
             };
             let worn: Vec<&Item> = s.pack.items.iter().filter(worn).collect();
             let enough = worn
