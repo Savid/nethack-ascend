@@ -223,7 +223,12 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
     const LONGEST: Duration = Duration::from_secs(2);
     /// The turns after which it tries again where none of them killed.
     const AGAIN: i64 = 15;
-    let Some(dir) = g.state.prey().filter(|_| !g.copy) else {
+    if g.state.prey().is_none() || g.copy {
+        return Ok(false);
+    }
+    // One dug through the floor with a pick-axe, and killed with it whoever came next.
+    flee::arm(g).await?;
+    let Some(dir) = g.state.prey() else {
         return Ok(false);
     };
     let from = g.state.clone();
@@ -392,6 +397,7 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
     }
     // Those it cannot strike where it stands, as past a door's corner.
     let mut vain: Vec<Dir> = Vec::new();
+    let mut armed = false;
     for n in 0..24 {
         if c.state.hero.turn >= end || c.state.hero.place != place {
             break;
@@ -447,7 +453,8 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
         if index.is_multiple_of(2) && shots::shoot(c, index / 2 + n / 6).await? {
             continue;
         }
-        if n == 0 && flee::arm(c).await? {
+        // Once, after what it throws or drinks: a bow and a sword would take turns in its hand.
+        if !std::mem::replace(&mut armed, true) && flee::arm(c).await? {
             continue;
         }
         let at = c.state.hero.at;
