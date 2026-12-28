@@ -1471,7 +1471,8 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
             .items
             .iter()
             .filter(spare)
-            .max_by_key(|i| (!turns(i), i.weight()));
+            // A suit goes last, before what a zap makes something better of.
+            .max_by_key(|i| (!turns(i), !dear(i), i.weight()));
         let had = s.pack.weight();
         let but_one = |i: &Item| i.count - u32::from(food(i) && i.count == meals);
         let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, but_one(i)))) else {
