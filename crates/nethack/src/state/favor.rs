@@ -72,13 +72,19 @@ impl Favor {
         self.turn = turn;
     }
 
+    /// The turns till bad Luck goes back a point, where it does (`timeout.c` `nh_timeout`).
+    pub(super) fn mends(&self, amulet: bool) -> Option<i64> {
+        let every = if amulet || self.angry { 300 } else { 600 };
+        (self.luck < self.base).then_some(every - self.turn % every)
+    }
+
     /// The day the game is played on, which it tells again when it is restored.
     pub(super) fn born_under(&mut self, moon: i8) {
         self.fell(self.base - moon);
         self.base = moon;
     }
 
-    pub(super) fn fell(&mut self, by: i8) {
+    pub(crate) fn fell(&mut self, by: i8) {
         self.luck = (self.luck - by).clamp(-10, 10);
     }
 

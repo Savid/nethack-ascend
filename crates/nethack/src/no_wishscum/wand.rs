@@ -10,6 +10,7 @@ use crate::kit::Goal;
 use crate::machine::Step;
 use crate::moves::{mend, pick_up, steady};
 use crate::play::{Game, Halt, Stop};
+use crate::proto::Request;
 use crate::text::{Conditions, Hunger};
 
 /// Uses the wand, once it is held, for what is most wanted. Says whether there was anything to do.
@@ -30,6 +31,11 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
     if !g.state.pressed(3) {
         mend(g, 60).await?;
     }
+    match unlucky(g).await? {
+        Luck::Waits => return Ok(true),
+        Luck::Bars => return Ok(false),
+        Luck::Serves => {}
+    }
     // A marker that was found may be dry, so it writes before it counts on it.
     if !g.state.found.wished && g.state.charger().is_none() {
         ink::write(g, Kind::SCR_CHARGING).await?;
@@ -49,6 +55,18 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
     // The game itself asks for the one wish: no copy sees what comes of it.
     let first = !std::mem::replace(&mut g.state.found.wished, true);
     g.keys(format!("z{wand}")).await?;
+    // The charge is gone. That is no empty wand (`zap.c` `zapnodir`).
+    if g.state
+        .view
+        .messages
+        .iter()
+        .any(|m| m.contains("Unfortunately, nothing happens"))
+    {
+        let count = g.state.luck();
+        g.state.hero.favor.fell((count + 1).max(0));
+        tracing::info!(count, text = %g.state.progress().summary, "its Luck lost it a wish");
+        return Ok(true);
+    }
     if first && another(g).await? {
         return Ok(true);
     }
@@ -104,6 +122,45 @@ async fn another(g: &mut Game) -> Result<bool, Halt> {
     }
     tracing::info!(?was, ?next, aims, said = ?g.state.view.messages, "it was not the Castle's wand");
     Ok(true)
+}
+
+/// What its Luck does to the next wish.
+enum Luck {
+    Serves,
+    /// It let some turns pass, for a point of it to come back.
+    Waits,
+    /// No zap grants anything.
+    Bars,
+}
+
+/// Lets the turns pass that bad Luck of one point takes to be over, where it is calm. A zap of the wand does nothing where Luck and a die of five
+/// from 0 make less than 0, for the charge that it takes (`zap.c` `zapnodir`), and what is granted comes cursed: of 71 heroes with the wand eight
+/// had Luck below 0, six of them by one point.
+async fn unlucky(g: &mut Game) -> Result<Luck, Halt> {
+    const REST: i64 = 40;
+    /// So much bad Luck no die makes up for.
+    const LOST: i8 = -5;
+    let s = &g.state;
+    let luck = s.luck();
+    let bars = luck <= LOST;
+    let calm = !s.pressed(3) && !s.view.engulfed && s.view.prompt.is_none() && s.hero.hunger < Hunger::Weak;
+    let Some(turns) = s.luck_mends().filter(|_| calm && (luck == -1 || bars)) else {
+        return Ok(if bars { Luck::Bars } else { Luck::Serves });
+    };
+    let turn = s.hero.turn;
+    let rest = Request::Rest {
+        count: turns.clamp(1, REST) as u8,
+        near: Some(3),
+    };
+    match g.play(rest).await {
+        Err(Halt::Refused(_)) => {}
+        rested => rested?,
+    }
+    Ok(match () {
+        _ if g.state.hero.turn > turn => Luck::Waits,
+        _ if bars => Luck::Bars,
+        _ => Luck::Serves,
+    })
 }
 
 /// Wrests the last wish from a wand with no charge left, which a zap does 1 time in 121 (`zap.c` `zappable`). It comes once, so copies zap for
