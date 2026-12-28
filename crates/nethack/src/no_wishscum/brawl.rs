@@ -280,7 +280,9 @@ async fn haunt(g: &mut Game) -> Result<bool, Halt> {
     const AGAIN: i64 = 10;
     let s = &g.state;
     let calm = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    let able = calm && !s.hero.below(50) && s.hero.load <= Load::Burdened && !s.danger_beside();
+    // Wraiths and wights drain a level with a touch, and the copies show whom that befell.
+    let deadly = s.foes_in(1).any(|m| m.class() != "WRAITH" && s.dangers(m));
+    let able = calm && !s.hero.below(50) && s.hero.load <= Load::Burdened && !deadly;
     let due = !g.copy && able && s.hero.turn >= s.found.haunted;
     if !due || s.feast().is_none() && s.ghoul().is_none() {
         return Ok(false);
@@ -293,7 +295,7 @@ async fn haunt(g: &mut Game) -> Result<bool, Halt> {
             fell += usize::from(t.state.wake(&from) != 0);
             match t.out {
                 Ok(true) if t.died() || t.state.hero.below(40) => Verdict::Never,
-                Ok(true) if 10 * t.state.hero.hp >= 8 * from.hero.hp => Verdict::Take,
+                Ok(true) if t.state.hero.xl > from.hero.xl && 10 * t.state.hero.hp >= 8 * from.hero.hp => Verdict::Take,
                 Ok(true) => Verdict::Worth(t.state.fares(&from)),
                 _ => Verdict::Never,
             }
@@ -310,6 +312,8 @@ async fn haunt(g: &mut Game) -> Result<bool, Halt> {
     };
     let copy = best.index;
     g.replay(best.log).await?;
+    // It is eaten up, which no view tells of the square that the hero stands on.
+    g.state.found.things.remove(&(g.state.hero.at.cell() as u16));
     tracing::info!(copy, was = xl, xl = g.state.hero.xl, turns = g.state.hero.turn - from.hero.turn, hp = g.state.hero.hp, %foes, said = ?g.state.view.messages, text = %g.state.progress().summary, "a wraith");
     Ok(true)
 }
