@@ -283,7 +283,13 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // An arch-lich that is whole walks through it, and has most of its HP left below: fourteen of them spent 12 charges to two levels down, where
     // they had spent 23 as xorns, and 15 lines, not 25.
     let whole = matches!(s.hero.form, Some(Form::Lich | Form::Vampire)) && !s.hero.below(40);
-    if valley && !whole && s.chooses() && turn(g, Form::Xorn).await? {
+    // In that body its suit stays on.
+    let body = if s.suited() && s.hero.form != Some(Form::Lich) {
+        Form::Lich
+    } else {
+        Form::Xorn
+    };
+    if valley && !whole && s.chooses() && turn(g, body).await? {
         return Ok(true);
     }
     let s = &g.state;
@@ -366,7 +372,7 @@ async fn flit(g: &mut Game) -> Result<(), Halt> {
 /// for their stairs. It puts away what it holds first, and takes up what fell.
 pub async fn flitted(c: &mut Game) -> Result<(), Halt> {
     const TURNS: usize = 6;
-    let climbs = c.state.pack.relics().amulet;
+    let (climbs, suited) = (c.state.pack.relics().amulet, c.state.suited());
     let held = c
         .state
         .pack
@@ -382,7 +388,8 @@ pub async fn flitted(c: &mut Game) -> Result<(), Halt> {
         }
         flit(c).await?;
     }
-    if climbs || c.state.flits() {
+    // On the way up it leaves what fell, but for its suit.
+    if climbs && !suited || c.state.flits() {
         return Ok(());
     }
     take_up(c, &had).await
@@ -398,8 +405,10 @@ async fn take_up(c: &mut Game, had: &[(u32, String)]) -> Result<(), Halt> {
     let fell = had
         .iter()
         .filter(|(id, _)| c.state.pack.items.iter().all(|i| i.id != *id));
+    // What it wore or held is called so in its pack alone: "a plate mail (being worn)" was looked for among what lay there, and never found.
     let fell: Vec<&str> = fell
-        .map(|(_, name)| name.trim_start_matches("an ").trim_start_matches("a "))
+        .map(|(_, name)| name.split(" (").next().unwrap_or(name))
+        .map(|name| name.trim_start_matches("an ").trim_start_matches("a "))
         .collect();
     if fell.is_empty() || c.state.view.engulfed || c.state.view.prompt.is_some() {
         return Ok(());
@@ -612,7 +621,7 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let most = if s.invoked() { 4 * COPIES } else { COPIES };
     // Whoever is struck gets no armor off, and what a second set of copies leaves on bursts. A Samurai whom a crowd met in the Valley
     // took no xorn's body for it, and died there twelve times.
-    let bursts = chooses && form == Form::Xorn && s.pressed(1) && !s.invoked();
+    let bursts = chooses && form == Form::Xorn && s.pressed(1) && !s.invoked() && !s.suited();
     let (sets, copies) = match chooses {
         true => (1 + usize::from(bursts), most),
         false => (BLIND, 64),
@@ -795,16 +804,20 @@ pub async fn devour(g: &mut Game, foe: Species, relic: Kind) -> Result<bool, Hal
                 c.copy = true;
                 shifted(c, i).await?;
                 if worm {
-                    swallow(c, foe, relic, i % 4 != 1).await
+                    let hasty = c.state.bursts_suit(i);
+                    swallow(c, foe, relic, hasty).await
                 } else {
                     rend(c, foe, relic).await
                 }
             })
         });
-        let was = g.state.hero.form;
+        let (was, suits) = (g.state.hero.form, g.state.suits());
         let (mut changed, mut last) = (false, Vec::new());
         let judge = |t: &Tried<bool>| match t.out {
-            Ok(true) if !t.died() => Verdict::Worth(t.state.hero.hp.into()),
+            Ok(true) if !t.died() => {
+                let burst = t.state.suits() < suits;
+                Verdict::Worth(i64::from(t.state.hero.hp) - if burst { 200 } else { 0 })
+            }
             _ => {
                 let h = &t.state.hero;
                 changed |= t.died() || h.form != was;
@@ -930,7 +943,8 @@ async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // On the way up no other body than a xorn is worth the turns: what is left on falls.
     // Nor does a cursed coat keep one from a body so small that it falls off.
     let falls = form == Form::Tengu && !g.state.bares();
-    let ready = form.dresses() || falls || g.state.pack.relics().amulet && form != Form::Xorn;
+    let hurries = !g.state.suited() || g.state.pressed(1);
+    let ready = form.dresses() || falls || g.state.pack.relics().amulet && form != Form::Xorn && hurries;
     if !ready && !undress(g).await? {
         return Ok(false);
     }
@@ -955,12 +969,15 @@ async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
     Ok(changed)
 }
 
-/// A copy's change into `form` whatever that does to its armor. Says whether it changed.
+/// A copy's change into `form` whatever that does to its armor, but for a suit that it has the turns to take off. Says whether it changed.
 pub async fn burst(c: &mut Game, form: Form) -> Result<bool, Halt> {
     let s = &c.state;
     let able = s.shifter().is_some() && s.chooses() && !s.view.engulfed && s.view.prompt.is_none();
     if !able || s.hero.form == Some(form) || !s.hero.form.is_none_or(Form::hands) {
         return Ok(false);
+    }
+    if !form.dresses() && s.suited() && !s.pressed(1) {
+        undress(c).await?;
     }
     change(c, form).await
 }
@@ -1900,6 +1917,13 @@ pub async fn wrest(g: &mut Game, form: Form) -> Result<(), Halt> {
     }
     tracing::info!(form = ?g.state.hero.form, chooses = g.state.chooses(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), charger = ?g.state.charger(), hunger = ?g.state.hero.hunger, near = g.state.pressed(3), turns = g.state.hero.turn - begun, said = ?g.state.view.messages, "wrested the wand of polymorph");
     Ok(())
+}
+
+impl State {
+    /// Whether a copy lets its armor burst to swallow somebody at once: three in four, or one in four in a sound suit.
+    pub fn bursts_suit(&self, index: usize) -> bool {
+        index % 4 == 2 || index % 4 != 1 && !self.suited()
+    }
 }
 
 /// A copy's try at one who has a `relic` and comes to it, as Vlad: as a purple worm, which swallows him whole at one blow of two, whatever his

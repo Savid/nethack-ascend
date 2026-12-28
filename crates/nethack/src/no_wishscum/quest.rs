@@ -21,7 +21,7 @@ use crate::moves::{SLIM, balks, clear_head, mend, pick_up, rest, take_portal, ta
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::{Bless, Form, Item, Sighting, State};
+use crate::state::{Bless, Form, Item, Prop, Sighting, State};
 use crate::text::{Conditions, Hunger};
 
 const BELL: Kind = Kind::BELL_OF_OPENING;
@@ -1050,6 +1050,7 @@ struct Mark {
 fn lost(from: &State, now: &State) -> i64 {
     let harms = harms_between(from, now);
     let costs = harms.iter().map(|h| match h {
+        Harm::Lost(k) if k.gives(Prop::MagicResistance) || k.gives(Prop::Reflection) => 800,
         Harm::Lost(k) if k.class() == Class::Armor => 200,
         Harm::Lost(_) => 100,
         Harm::Cursed(_) => 50,
@@ -1226,7 +1227,8 @@ async fn step(
     let whole = c.state.shifter().is_some() && c.state.foe() == c.state.hero.role.info().nemesis;
     if near && whole && i % 4 != 3 && c.state.duels() && c.state.swallows() && !mind.gaped {
         mind.gaped = true;
-        if shape::swallow(c, who, BELL, i % 4 != 1).await? {
+        let hasty = c.state.bursts_suit(i);
+        if shape::swallow(c, who, BELL, hasty).await? {
             return none;
         }
     }
