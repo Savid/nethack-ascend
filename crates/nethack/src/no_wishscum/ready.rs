@@ -137,7 +137,7 @@ impl State {
         ready.lacks.first().copied()
     }
 
-    fn wands(&self) -> u32 {
+    pub fn wands(&self) -> u32 {
         self.pack
             .sum(|i| i.kind.class() == Class::Wand && !i.name.contains("unpaid") && !self.stray(i))
     }
