@@ -204,16 +204,11 @@ impl State {
     /// Whether it is up to the way past Medusa.
     fn bound(&self) -> bool {
         const READY: u8 = 10;
-        /// Or this with so many HP. Heroes with an instrument that had fallen to the Castle on the 8th or 9th level with that had its wand in 150
-        /// seconds in 37 of 68 games, and on the 10th in 860 of 1,320, and to grow to that had taken 30 seconds of the 172 on the way there.
-        const LEAST: (u8, i32) = (8, 60);
         // There is little to eat from here on, so it goes fed, or with a meal.
         let fed = !self.waits() || self.provided();
         // Nothing but a hole leads off the isle it comes to there.
         let holes = !self.waits() || self.bores();
-        let h = &self.hero;
-        let hale = h.xl >= LEAST.0 && h.own_hp().1 >= LEAST.1;
-        (h.xl >= READY || hale) && fed && holes
+        self.hero.xl >= READY && fed && holes
     }
 
     /// Whether it has the Castle behind it and grows till the Quest takes it, on the portal's level or below. A Ranger that had jumped up
@@ -228,8 +223,8 @@ impl State {
     /// Whether it goes straight down to the Castle: it has what that asks for, and each level it looks about on may be its last.
     fn dives(&self) -> bool {
         const FROM: u8 = 12;
-        /// With so many scrolls it does so from any level: heroes looked about for 25 seconds a game above the 12th with all of that and the 8th
-        /// level, and 34 of 44 came to the Castle with 15 or more, where ten are enough.
+        /// With so many scrolls it does so from any level: heroes looked about for 25 seconds a game above the 12th with all of that, and 34 of
+        /// 44 came to the Castle with 15 or more, where ten are enough.
         const PAPER: u32 = 10;
         let place = self.hero.place;
         let down = place.branch == Branch::Doom && (place.level >= FROM || self.papers() >= PAPER);
