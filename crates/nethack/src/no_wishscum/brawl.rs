@@ -330,7 +330,7 @@ async fn sup(c: &mut Game, i: usize) -> Result<bool, Halt> {
     const STEPS: usize = 24;
     const TURNS: i64 = 20;
     c.copy = true;
-    super::live::shifted(c, i).await?;
+    super::live::apart(c, i).await?;
     flee::arm(c).await?;
     let end = c.state.hero.turn + TURNS;
     for n in 0..STEPS {
