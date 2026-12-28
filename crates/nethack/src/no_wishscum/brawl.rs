@@ -89,7 +89,7 @@ impl State {
             - if ill { 200 } else { 0 }
             - if sick { 1500 } else { 0 }
             - if self.petrifies(1) { 300 } else { 0 }
-            - if lost { 4000 } else { 0 }
+            - if lost || self.unleaps(from) { 4000 } else { 0 }
             - aloft
             // Thrown out of Gehennom by a scroll, a line goes back to its last save.
             - if from.in_gehennom() && !self.in_gehennom() { 3000 } else { 0 }

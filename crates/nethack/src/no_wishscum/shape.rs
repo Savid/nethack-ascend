@@ -726,7 +726,8 @@ pub async fn rouse(g: &mut Game, foe: Species) -> Result<bool, Halt> {
     };
     // Whoever has that body still when he comes has the most of it to come.
     let (mut shaped, mut changed) = (false, false);
-    let was = (g.state.hero.form, g.state.hero.polymorphed);
+    let from = g.state.clone();
+    let was = (from.hero.form, from.hero.polymorphed);
     let mut judge = |t: &Tried<Option<bool>>| match t.out {
         Ok(Some(true)) if !t.died() => {
             let body = if t.state.hero.form == Some(Form::Flayer) {
@@ -734,7 +735,8 @@ pub async fn rouse(g: &mut Game, foe: Species) -> Result<bool, Halt> {
             } else {
                 0
             };
-            Verdict::Worth(body + i64::from(t.state.hero.hp))
+            let lost = if t.state.unleaps(&from) { 2000 } else { 0 };
+            Verdict::Worth(body + i64::from(t.state.hero.hp) - lost)
         }
         _ => {
             shaped |= matches!(t.out, Ok(Some(_)));
@@ -801,10 +803,15 @@ pub async fn devour(g: &mut Game, foe: Species, relic: Kind) -> Result<bool, Hal
                 }
             })
         });
-        let was = g.state.hero.form;
+        let from = g.state.clone();
+        let was = from.hero.form;
         let (mut changed, mut last) = (false, Vec::new());
         let judge = |t: &Tried<bool>| match t.out {
-            Ok(true) if !t.died() => Verdict::Worth(t.state.hero.hp.into()),
+            // Fire and water take the scrolls of its leap too, and with the Book alone few come on from here.
+            Ok(true) if !t.died() => {
+                let lost = if t.state.unleaps(&from) { 2000 } else { 0 };
+                Verdict::Worth(i64::from(t.state.hero.hp) - lost)
+            }
             _ => {
                 let h = &t.state.hero;
                 changed |= t.died() || h.form != was;

@@ -14,6 +14,7 @@ use crate::map::{Level, Terrain, published};
 use crate::moves::{clear_head, cross, drink_to, land, mend, pick_up, put_on, see, take_out, walk_to, walk_until};
 use crate::no_wishscum::{shape, trap, trek};
 use crate::play::{Game, Halt, Stop};
+use crate::proto::Request;
 use crate::state::{Form, Item, Sighting, State};
 use crate::text::Said;
 
@@ -217,6 +218,14 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
         // Without the body nothing told whether he is here, and the level passed for another's.
         if g.state.shifter().is_none() && g.state.hero.form != Some(Form::Flayer) {
             return Err(Stop::Stuck("the blast that wakes the Wizard".to_owned()).into());
+        }
+        // Once he is about there is no calm to make a leap in, which takes it from the Book past all the levels below.
+        const LAGS: u8 = 3;
+        if g.state.may_leap() && g.state.found.lagged < LAGS && !g.state.pressed(2) {
+            let found = &mut g.state.found;
+            (found.lagged, found.hauled, found.brewed, found.flown) = (found.lagged + 1, None, 0, 0);
+            g.play(Request::search(10)).await?;
+            return Err(Stop::Alone.into());
         }
         if shape::rouse(g, WIZARD).await? {
             Arc::make_mut(&mut g.state.dungeon).names(place, "wizard1");

@@ -333,6 +333,9 @@ pub struct Notes {
     /// The level on which it last zapped at all its old scrolls for a leap, and how often.
     #[serde(default)]
     pub hauled: Option<(Place, u8)>,
+    /// How often it waited before the Wizard for other dice to make a leap by.
+    #[serde(default)]
+    pub lagged: u8,
     /// Where it dropped what it had no room for.
     #[serde(skip)]
     pub dropped: BTreeSet<u16>,

@@ -581,6 +581,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if trek::sink(g).await? {
         return Ok(());
     }
+    if scribe::leapt(g).await? {
+        return Ok(());
+    }
     // Before it goes anywhere with its paper.
     if g.state.reached.contains(&Goal::Wand) {
         // Among the Castle's soldiers it takes a body that stands them before it fights or writes a word: a Ranger with her first wish

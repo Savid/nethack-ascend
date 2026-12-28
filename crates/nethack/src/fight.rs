@@ -61,6 +61,7 @@ pub fn worth<T>(before: &State, t: &Tried<T>) -> Option<i64> {
     let drained: i64 = harms.iter().map(drained).sum();
     let drunk = (held(before) - held(&t.state)).max(0);
     let turns = (t.state.hero.turn - before.hero.turn) / 20;
+    let grave = grave + i64::from(t.state.unleaps(before));
     (!t.died()).then(|| share(&t.state) - drunk * POTION - grave * GRAVE - drained * DRAINED - turns)
 }
 

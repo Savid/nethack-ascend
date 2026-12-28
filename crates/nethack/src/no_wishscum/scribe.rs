@@ -255,21 +255,12 @@ impl State {
     /// teleportation that is not cursed. Those made in the Valley, for a leap down Gehennom, cost six charges and brought nobody further.
     fn provides(&self) -> Option<(Is, Kind)> {
         const RICH: u32 = 3;
-        let tried = self.found.brewed.max(self.found.flown);
-        let vain = tried >= VAIN && self.found.laid == Some(self.hero.place);
+        let vain = self.leaves_piles();
         let relics = self.pack.relics();
         let due = relics.candelabrum && !relics.book && !self.invoked();
-        // The leap itself comes before all else, as long as one charge is left for the body that reads: heroes without one stood for twenty minutes
-        // on the levels of the Wizard's Tower.
-        let lacks = self.lacks_leap();
-        if let Some(kind) = lacks.first() {
-            let paper: Is = match () {
-                () if self.pile() > 0 => Item::sound,
-                () if self.fills() > 1 => Item::charges,
-                () => return None,
-            };
-            let able = self.shifter().is_some() && self.zaps() as usize >= lacks.len();
-            return (able && !vain).then_some((paper, *kind));
+        // The leap itself comes before all else.
+        if !self.lacks_leap().is_empty() {
+            return self.provides_leap();
         }
         let able = self.pack.charges(Kind::WAN_POLYMORPH) >= RICH || self.shifter().is_some() && self.fills() > 1;
         if !due || !able || vain {
@@ -350,6 +341,21 @@ pub async fn unhex(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     invoke::lift(g).await
+}
+
+/// Makes the leap from the Book to the vibrating square's level as soon as it has the Candelabrum and nobody is near, before its paper goes for
+/// anything else. Says whether it did something.
+pub async fn leapt(g: &mut Game) -> Result<bool, Halt> {
+    if g.copy || !g.state.may_leap() || !g.state.brews() || g.state.pressed(2) || g.state.may_be_swamp() {
+        return Ok(false);
+    }
+    if haul(g).await? {
+        return Ok(true);
+    }
+    match g.state.provides_leap() {
+        Some((is, kind)) => change(g, is, 1, kind).await,
+        None => Ok(false),
+    }
 }
 
 /// Makes what it goes up with, a thing at a time. Says whether it did something.
@@ -564,6 +570,48 @@ impl State {
         }
         let pair = [Kind::SCR_TELEPORTATION, DAZE].into_iter();
         pair.filter(|k| !self.pack.holds(*k) && !self.writes(*k)).collect()
+    }
+
+    /// Whether it has tried in vain on this level for as long as it does.
+    fn leaves_piles(&self) -> bool {
+        self.found.brewed.max(self.found.flown) >= VAIN && self.found.laid == Some(self.hero.place)
+    }
+
+    /// Of what it makes the next scroll of its leap, one at a time, as long as one charge is left for the body that reads: heroes without a leap
+    /// stood for twenty minutes on the levels of the Wizard's Tower.
+    fn provides_leap(&self) -> Option<(Is, Kind)> {
+        let lacks = self.lacks_leap();
+        let paper: Is = match () {
+            () if self.pile() > 0 => Item::sound,
+            () if self.fills() > 1 => Item::charges,
+            () => return None,
+        };
+        let able = self.shifter().is_some() && self.zaps() as usize >= lacks.len() && !self.leaves_piles();
+        lacks.first().filter(|_| able).map(|kind| (paper, *kind))
+    }
+
+    /// Whether it lacks a leap and has what copies may yet make one of.
+    pub fn may_leap(&self) -> bool {
+        let lacks = self.lacks_leap().len();
+        let stacks = self.pack.items.iter().filter(|i| i.sound()).count() + usize::from(self.fills() > 1);
+        let zaps = self.zaps() as usize;
+        lacks > 0 && stacks > 0 && (zaps >= lacks || zaps > 0 && stacks > 1)
+    }
+
+    /// Whether it lost the whole leap that it held at `from`, for the way down from the Book: to fire, water or a thief. Without one two heroes in
+    /// three never came to the ritual.
+    pub fn unleaps(&self, from: &State) -> bool {
+        let last = from.dungeon.vibrating() == Some(from.hero.place);
+        let due = from.ruleset.finds_gear && from.pack.relics().candelabrum && !from.invoked() && !last;
+        due && from.leaps_held() > 0 && self.leaps_held() == 0
+    }
+
+    /// Whether a scroll of teleportation that is not cursed is half of the one leap that it has, or of one that it may yet make.
+    pub fn saves_scroll(&self) -> bool {
+        let last = self.dungeon.vibrating() == Some(self.hero.place);
+        let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
+        let one = cursed == 0 && self.pack.count(Kind::SCR_TELEPORTATION) == 1;
+        self.pack.relics().candelabrum && !self.invoked() && !last && one
     }
 
     /// How many zaps it has beside the one that makes a tengu of it for the leap. A scroll of charging is four of them at the least.

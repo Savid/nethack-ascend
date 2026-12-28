@@ -272,6 +272,10 @@ fn toll(before: &State, now: &State) -> Option<i64> {
             _ => 0,
         };
     }
+    // Without a leap few come from the Book to the ritual.
+    if now.unleaps(before) {
+        cost += 300;
+    }
     // On the way up a body is a charge of the wand, of which there are few, and nothing gives its HP back.
     if before.ruleset.finds_gear && before.pack.relics().amulet {
         cost += match (before.hero.form, now.hero.form) {
