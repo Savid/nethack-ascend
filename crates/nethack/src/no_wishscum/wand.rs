@@ -6,6 +6,7 @@ use super::{ink, jump, loot, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::guard::Refusal;
+use crate::kit::Goal;
 use crate::machine::Step;
 use crate::moves::{mend, pick_up, steady};
 use crate::play::{Game, Halt, Stop};
@@ -46,8 +47,11 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
         g.state.found.bridge.dry = false;
     }
     // The game itself asks for the one wish: no copy sees what comes of it.
-    g.state.found.wished = true;
+    let first = !std::mem::replace(&mut g.state.found.wished, true);
     g.keys(format!("z{wand}")).await?;
+    if first && another(g).await? {
+        return Ok(true);
+    }
     if g.state.view.messages.iter().any(|m| m.contains("othing happens")) {
         g.state.found.bridge.dry = true;
         wrest(g, wand).await?;
@@ -68,6 +72,37 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
     if g.state.hero.wishes > had {
         return Err(Stop::Alone.into());
     }
+    Ok(true)
+}
+
+/// Whether its first zap told that the wand is not the Castle's, which grants one wish as it lies in its chest (`mkobj.c`). A Healer's did nothing, in two
+/// of her lives, and she zapped on for the wish till she was dead. What a soldier dropped may lie there as well. It takes the next of those that it found
+/// there then, or looks again where it has no other.
+async fn another(g: &mut Game) -> Result<bool, Halt> {
+    let aims = g.state.view.prompt.as_deref().is_some_and(|p| p.contains("direction"));
+    let empty = g.state.view.messages.iter().any(|m| m.contains("othing happens"));
+    if !aims && !empty {
+        return Ok(false);
+    }
+    if aims {
+        g.keys(r"\e").await?;
+    }
+    let pack = &g.state.pack;
+    let held = |id: &u32| pack.find(|i| i.id == *id && !i.on()).is_some();
+    let next = g.state.found.bridge.others.iter().copied().find(held);
+    // One that found no other there wrests it after all.
+    if next.is_none() && g.state.found.bridge.missed {
+        return Ok(false);
+    }
+    let found = &mut g.state.found;
+    let was = found.bridge.wand;
+    found.bridge.others.retain(|id| Some(*id) != next);
+    (found.wished, found.bridge.wand) = (false, next);
+    if next.is_none() {
+        found.bridge.missed = true;
+        g.state.reached.remove(&Goal::Wand);
+    }
+    tracing::info!(?was, ?next, aims, said = ?g.state.view.messages, "it was not the Castle's wand");
     Ok(true)
 }
 
