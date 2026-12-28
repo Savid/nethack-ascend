@@ -4,6 +4,8 @@
 //! fought all that stood beside them drank fourteen potions where they had landed, or fought a hundred turns one step from the
 //! square.
 
+use std::collections::BTreeMap;
+
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::geom::Square;
@@ -253,7 +255,11 @@ async fn probe(g: &mut Game) -> Result<bool, Halt> {
         })
     });
     let mut bound: Vec<Kind> = Vec::new();
+    let mut ends: BTreeMap<String, u32> = BTreeMap::new();
     let judge = |t: &Tried<()>| {
+        let said = t.state.view.messages.join(" ");
+        let end = format!("{} {said}", if t.died() { "died" } else { "lives" });
+        *ends.entry(end.chars().take(160).collect()).or_default() += 1;
         for i in t
             .state
             .pack
@@ -271,7 +277,9 @@ async fn probe(g: &mut Game) -> Result<bool, Halt> {
             Verdict::Never
         }
     };
-    if set.best(judge).await.is_some() || bound.is_empty() {
+    let done = set.best(judge).await.is_some();
+    tracing::info!(done, ?ends, foes = %g.state.about(), text = %g.state.progress().summary, "the ritual tried");
+    if done || bound.is_empty() {
         return Ok(false);
     }
     tracing::info!(?bound, "a relic is cursed");
