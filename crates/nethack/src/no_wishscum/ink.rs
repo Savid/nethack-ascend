@@ -2,6 +2,7 @@
 //! hold four or more. Its ink does for some five scrolls of charging, where a wish for those gives three.
 
 use super::live::shifted;
+use super::scribe::frees;
 use crate::copies::{Tried, Verdict};
 use crate::data::{Kind, Species};
 use crate::play::{Game, Halt};
@@ -43,7 +44,12 @@ impl State {
         let pen = pen.letter.filter(|_| !pen.cursed() || serves(kind))?;
         let blanks = s.pack.items.iter().filter(|i| i.blank());
         let (cursed, sound): (Vec<&Item>, Vec<&Item>) = blanks.partition(|i| i.cursed());
-        let papers = if sound.is_empty() { cursed } else { sound };
+        // One of remove curse on cursed paper alone would free nothing.
+        let papers = if sound.is_empty() && kind != Kind::SCR_REMOVE_CURSE {
+            cursed
+        } else {
+            sound
+        };
         let paper = papers.get(nth % papers.len().max(1))?;
         (hands && sees && inked).then_some((pen, paper.letter?))
     }
@@ -71,18 +77,31 @@ pub async fn write(g: &mut Game, kind: Kind) -> Result<bool, Halt> {
     if g.copy {
         return Ok(scribe(g, kind, 0).await?.is_some());
     }
-    let mut said = Vec::new();
+    // On cursed paper it frees nothing, and nothing tells which paper that is: each copy reads what it wrote, each on another one. A Samurai
+    // freed his Bell with four cursed ones, took it for sound and rang it on the square until it was empty.
+    let reads = kind == Kind::SCR_REMOVE_CURSE;
+    let (mut said, mut cursed) = (Vec::new(), Vec::new());
     let mut best = None;
     for n in (0..SETS).map(|n| n * COPIES) {
         let set = g.copies_from(n, COPIES, "a scroll", move |i, c| {
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
-                scribe(c, kind, 0).await
+                let written = scribe(c, kind, if reads { i } else { 0 }).await?;
+                let steps = c.log().len();
+                let bad = match written.filter(|_| reads) {
+                    Some(l) => frees(c, l).await? == Some(false),
+                    None => false,
+                };
+                Ok((written, steps, bad))
             })
         });
-        let judge = |t: &Tried<Option<char>>| match t.out {
-            Ok(Some(_)) if !t.died() => Verdict::Take,
+        let judge = |t: &Tried<(Option<char>, usize, bool)>| match t.out {
+            Ok((Some(_), _, true)) => {
+                cursed.push(t.index);
+                Verdict::Never
+            }
+            Ok((Some(_), ..)) if !t.died() => Verdict::Take,
             _ => {
                 said.clone_from(&t.state.view.messages);
                 Verdict::Never
@@ -93,14 +112,21 @@ pub async fn write(g: &mut Game, kind: Kind) -> Result<bool, Halt> {
             break;
         }
     }
-    let Some(best) = best else {
-        unwritten(g, kind, &said);
+    let Some(Tried {
+        out: Ok((letter, steps, _)),
+        log,
+        index,
+        ..
+    }) = best
+    else {
+        if !stained(g, kind, None, &cursed) {
+            unwritten(g, kind, &said);
+        }
         return Ok(false);
     };
-    let letter = best.out.ok().flatten();
-    g.replay(best.log).await?;
+    g.replay(log[..steps].to_vec()).await?;
     learn(g, letter, kind);
-    tracing::info!(%kind, copy = best.index, blanks = g.state.blanks(), said = ?g.state.view.messages, "wrote a scroll");
+    tracing::info!(%kind, copy = index, blanks = g.state.blanks(), said = ?g.state.view.messages, "wrote a scroll");
     Ok(true)
 }
 
@@ -176,16 +202,21 @@ pub async fn purge(g: &mut Game) -> Result<bool, Halt> {
         tracing::info!(said = ?g.state.view.messages, gone = ?g.state.hero.genocided, "read a scroll of genocide");
         return Ok(true);
     }
-    let paper = |i: &usize| held.or_else(|| g.state.pen(KIND, *i).map(|(_, paper)| paper));
-    let mut bad: Vec<char> = cursed.iter().filter_map(paper).collect();
+    if !stained(g, KIND, held, &cursed) && held.is_none() {
+        unwritten(g, KIND, &said);
+    }
+    Ok(false)
+}
+
+/// Notes what is cursed where the scrolls that copies wrote were: the paper, or the marker. `held` is one that it had already. Says whether any is.
+fn stained(g: &mut Game, kind: Kind, held: Option<char>, copies: &[usize]) -> bool {
+    let paper = |i: &usize| held.or_else(|| g.state.pen(kind, *i).map(|(_, paper)| paper));
+    let mut bad: Vec<char> = copies.iter().filter_map(paper).collect();
     bad.sort_unstable();
     bad.dedup();
     // It is not each of several papers that is cursed, but what wrote on them.
     let pen = bad.len() > 1;
-    tracing::info!(?bad, pen, "no copy read the minotaurs out of the world");
-    if bad.is_empty() && held.is_none() {
-        unwritten(g, KIND, &said);
-    }
+    tracing::info!(%kind, ?bad, pen, "no copy had a scroll without a curse");
     g.state.pack.learn(|i| {
         let is = if pen {
             i.kind == Kind::MAGIC_MARKER
@@ -196,7 +227,7 @@ pub async fn purge(g: &mut Game) -> Result<bool, Halt> {
             i.bless = Bless::Cursed;
         }
     });
-    Ok(false)
+    !bad.is_empty()
 }
 
 /// Reads a scroll of genocide.

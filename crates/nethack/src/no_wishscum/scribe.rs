@@ -2029,7 +2029,7 @@ async fn charges(c: &mut Game, l: char, wand: char) -> Result<Option<bool>, Halt
 }
 
 /// Whether one that a copy reads lifts curses, or is cursed itself. `None` where it is another scroll.
-async fn frees(c: &mut Game, l: char) -> Result<Option<bool>, Halt> {
+pub async fn frees(c: &mut Game, l: char) -> Result<Option<bool>, Halt> {
     let said = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
     c.keys(format!("r{l}")).await?;
     let helps = said(c, "someone is helping you") || said(c, "Universal Oneness");

@@ -439,8 +439,15 @@ pub async fn lift(g: &mut Game) -> Result<bool, Halt> {
     }
     g.keys(format!("r{l}")).await?;
     tracing::info!(blessed, said = ?g.state.view.messages, "lifted the curse of the relics");
+    let spoiled = g.state.view.messages.iter().any(|m| m.contains("scroll disintegrates"));
+    // Those that lay with it are cursed as well.
+    g.state.pack.learn(|i| {
+        if spoiled && i.kind == Kind::SCR_REMOVE_CURSE && i.letter == Some(l) {
+            i.bless = Bless::Cursed;
+        }
+    });
     // Nothing tells which of them it was: with one scroll for all of them it goes on.
-    if !blessed {
+    if !blessed && !spoiled {
         g.state.hero.cursed_turn = None;
     }
     Ok(true)
