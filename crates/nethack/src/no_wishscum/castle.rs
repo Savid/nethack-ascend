@@ -297,6 +297,10 @@ pub async fn storm(g: &mut Game) -> Result<bool, Halt> {
     if g.state.gate(castle) == Gate::Up && g.state.breaks() && here < PATIENCE {
         return Ok(false);
     }
+    // One of the wands it does not know may be of speed monster, or hide it from the court.
+    if shape::veil(g).await? {
+        return Ok(true);
+    }
     enter(g, castle).await.map(|()| true)
 }
 
@@ -623,6 +627,7 @@ struct Moment {
     died: Option<String>,
     bridge: Bridge,
     ate: i64,
+    hasted: i64,
     left: BTreeSet<u16>,
 }
 
@@ -775,6 +780,7 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
             ..m.bridge
         };
         g.state.found.ate = m.ate;
+        g.state.found.hasted = m.hasted;
         g.state.found.left = m.left;
     }
     g.state.found.bridge.vain.extend(broke);
@@ -968,6 +974,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
             died: None,
             bridge: s.found.bridge.clone(),
             ate: s.found.ate,
+            hasted: s.found.hasted,
             left: s.found.left.clone(),
         });
         let there = s.found.bridge.empty.contains(&tower);
@@ -1168,9 +1175,18 @@ async fn retreat(c: &mut Game, castle: Castle) -> Result<(), Halt> {
     }
 }
 
+/// Whether a zap for speed pays now: before it lets the bridge down, or within the walls with some way to go. The run is some sixty steps.
+fn hastens(s: &State, castle: Castle, to: Square) -> bool {
+    let sets_out = s.hero.at == castle.at(BANK) && s.found.bridge.tune.is_some();
+    sets_out || s.inside(castle) && s.hero.at.dist(to) > 9
+}
+
 /// Runs for a tower, some squares at a time: it strikes only what stands in its way.
 async fn run(c: &mut Game, castle: Castle, tower: usize) -> Result<(), Halt> {
     let to = castle.at(GOALS[tower]);
+    if hastens(&c.state, castle, to) && shape::quicken(c).await? {
+        return Ok(());
+    }
     if c.state.gate(castle) == Gate::Up {
         return open(c, castle).await;
     }
@@ -1183,6 +1199,9 @@ async fn run(c: &mut Game, castle: Castle, tower: usize) -> Result<(), Halt> {
 /// Takes its armor off while the bridge is up, lets that down, becomes a xorn, which has no breath for a horn, and goes through the walls to a tower.
 async fn burrow(c: &mut Game, castle: Castle, tower: usize) -> Result<(), Halt> {
     let to = castle.at(GOALS[tower]);
+    if hastens(&c.state, castle, to) && shape::quicken(c).await? {
+        return Ok(());
+    }
     if c.state.hero.at == to {
         return finish(c, tower, false).await;
     }
