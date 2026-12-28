@@ -1288,7 +1288,9 @@ impl State {
             // Past the Castle's wand they are what it hunts for. A Caveman short of three bodies let two scrolls of charging fall for room, and four old
             // ones that he had killed for.
             Class::Scroll if past && matches!(i.kind, Kind::SCR_CHARGING | Kind::SCR_TELEPORTATION) => 0,
-            Class::Scroll if past && !i.cursed() && (self.papers() <= PAPERS || self.short_of_bodies()) => 1,
+            // The last letter or two are for one more.
+            Class::Scroll if past && !i.cursed() && self.short_of_bodies() => i64::from(self.letters() > 50),
+            Class::Scroll if past && !i.cursed() && self.papers() <= PAPERS => 1,
             Class::Potion | Class::Scroll if self.found.tried.contains(&i.id) => 6,
             Class::Ring | Class::Amulet => 5,
             Class::Potion | Class::Scroll if i.kind.is_unknown() => 4,
