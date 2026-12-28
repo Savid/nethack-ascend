@@ -2,6 +2,7 @@
 //! with the Book for the relics the hero holds, and dies of a death ray beside it.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::data::{Kind, Species};
 use crate::fight::duel;
@@ -39,6 +40,9 @@ const MIDDLE: Square = Square::new(40, 11);
 /// The sets of copies that look for a square with no lava beside it before any other will do. A Wizard who died above lava left the
 /// Book in it.
 const DRY: usize = 3;
+
+/// How often it waits before him for other dice to make a leap by.
+const LAGS: u8 = 3;
 
 /// Takes the Book of the Dead from the Wizard, from anywhere in Gehennom.
 pub async fn book(g: &mut Game) -> Result<(), Halt> {
@@ -159,6 +163,9 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
     }
     let vain = g.state.found.vain.get(TOWER).cloned().unwrap_or_default();
     tracing::info!(?vain, depths = ?depths(&g.state), text = %g.state.progress().summary, "draws the Wizard out");
+    if pace(g).await? {
+        return Err(Stop::Alone.into());
+    }
     let here = g.state.depth();
     let left = depths(&g.state).into_iter().filter(|d| !vain.contains(d));
     // One that can go to any lands where a look tells most: each level of the tower tells which it is.
@@ -220,7 +227,6 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
             return Err(Stop::Stuck("the blast that wakes the Wizard".to_owned()).into());
         }
         // Once he is about there is no calm to make a leap in, which takes it from the Book past all the levels below.
-        const LAGS: u8 = 3;
         if g.state.may_leap() && g.state.found.lagged < LAGS && !g.state.pressed(2) {
             let found = &mut g.state.found;
             (found.lagged, found.hauled, found.brewed, found.flown) = (found.lagged + 1, None, 0, 0);
@@ -244,6 +250,42 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
     }
     g.state.found.vain.entry(TOWER.to_owned()).or_default().push(depth);
     Err(Stop::Alone.into())
+}
+
+/// Looks for the stairs down of all three levels of his tower while he sleeps, where it will have no leap from there. Their floors are too hard to
+/// dig, and the liches come for whoever has the Book: of 17 heroes with no leap who knew the way down from the second level as they took it 11 did the
+/// ritual, and of 71 who knew that of the first alone 23. Says whether it went or looked.
+async fn pace(g: &mut Game) -> Result<bool, Halt> {
+    const FLOORS: u8 = 3;
+    /// The time that it gives to it in all.
+    const LONG: Duration = Duration::from_secs(120);
+    /// The zaps it keeps for him, beside one.
+    const LEAST: u32 = 2;
+    let (s, now) = (&g.state, g.clock.now());
+    let Some(first) = s.dungeon.special("wizard1").filter(|p| s.hero.place.level >= p.level) else {
+        return Ok(false);
+    };
+    let waits = s.may_leap() && s.found.lagged < LAGS;
+    let late = s.found.paced.is_some_and(|t| now.saturating_sub(t) > LONG);
+    let due = !g.copy && !waits && !late && s.plods_on() && s.zaps() >= LEAST;
+    let mut floors = (0..FLOORS).map(|n| Place::new(first.branch, first.level + n));
+    let hides = |p: &Place| s.dungeon.level(*p).is_none_or(|l| l.way(false).is_none());
+    let Some(next) = floors.find(hides).filter(|_| due) else {
+        return Ok(false);
+    };
+    g.state.found.paced.get_or_insert(now);
+    tracing::info!(?next, zaps = g.state.zaps(), text = %g.state.progress().summary, "looks for the stairs below the Wizard");
+    if g.state.hero.place != next {
+        let depth = g.state.dungeon.depth(next);
+        walk_to(g, depth).await?;
+        return Ok(true);
+    }
+    let found = |s: &State| s.level().is_some_and(|l| l.way(false).is_some());
+    match look::look_about(g, "the stairs down", found).await {
+        Err(Halt::Stopped(_)) => {}
+        looked => looked?,
+    }
+    Ok(true)
 }
 
 /// The depths to look for his first level at.

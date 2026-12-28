@@ -91,6 +91,9 @@ pub struct Notes {
     pub quested: Option<Duration>,
     #[serde(default)]
     pub quits: bool,
+    /// When it first looked for the stairs down of the Wizard's Tower while he slept.
+    #[serde(default)]
+    pub paced: Option<Duration>,
     /// The chests of Vlad's that it went to, once for each time.
     #[serde(default)]
     pub shut: Vec<Square>,
