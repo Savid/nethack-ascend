@@ -472,6 +472,15 @@ impl State {
             }
     }
 
+    /// The turns till its bad Luck goes back a point, where nothing that it carries holds that: a cursed or plain artifact of its Quest, or a gray
+    /// stone that may be a luckstone.
+    pub fn luck_mends(&self) -> Option<i64> {
+        let gray = |i: &&Item| i.name.contains("gray stone") || i.name.contains("luckstone");
+        let held = self.fated().is_some_and(|b| b != Bless::Blessed) || self.pack.items.iter().any(|i| gray(&i));
+        let amulet = self.pack.relics().amulet;
+        self.hero.favor.mends(amulet).filter(|_| !held)
+    }
+
     /// Takes in a new pack, and which of what the line keeps is no longer in it.
     fn repack(&mut self, items: Vec<Thing>) {
         let here = self.spot();

@@ -541,6 +541,16 @@ pub fn wish(s: &State) -> Option<Wish> {
         {
             RISES
         }
+        // Below 0 Luck all that is asked for blessed or uncursed comes cursed (`objnam.c` `readobjnam`): that takes charges out of a wand, and a
+        // wand of polymorph, the ring and these scrolls do what they are for all the same.
+        _ if s.luck() < 0 => match () {
+            _ if s.pack.relics().candelabrum && !s.candled() => CANDLES,
+            _ if s.worn_wand() || !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
+            _ if s.strands() && !s.bears_up() => JUMPS,
+            _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
+            _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
+            _ => JUMPS,
+        },
         // The Amulet grants one more. On the way up copies read a map of every level, and the hero keeps the scroll. A body lasts for a few
         // levels.
         // An empty wand is worth more than another one: a scroll puts as many charges into it as that holds, and there are two on the average.
