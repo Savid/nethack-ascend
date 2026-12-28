@@ -1116,6 +1116,8 @@ async fn reveal(c: &mut Game) -> Result<(), Halt> {
 }
 
 pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
+    /// The squares that a stretch has to show, or the level is one nearer to being done with.
+    const SOME: i64 = 5;
     let before = g.state.clone();
     let from = before.clone();
     let count = if before.hero.below(60) || before.pressed(NEAR) {
@@ -1135,9 +1137,12 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
         })
     });
     // The best moment of the best copy.
-    let mut changes = None;
+    let (mut changes, mut shown) = (None, 0);
     let judge = |t: &Tried<(i64, usize)>| {
         changes = changes.or(t.state.found.changes);
+        if t.state.on_level(before.hero.place) {
+            shown = shown.max(t.state.mapped() - before.mapped());
+        }
         match t.out {
             Ok((worth, steps)) if steps > 0 => Verdict::Worth(worth),
             _ => Verdict::Never,
@@ -1196,7 +1201,12 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
     if g.state.on_level(before.hero.place) {
         let been = g.state.found.levels.entry(before.hero.place).or_default();
         been.turns += turns;
-        been.dry = if gained < 5 { been.dry.saturating_add(1) } else { 0 };
+        been.dry = match gained {
+            // What none of so many copies saw in peace no second set will: one stretch in four went ten turns at the most and showed nothing.
+            ..SOME if shown < SOME && count < COPIES => been.dry.saturating_add(1).max(DRY),
+            ..SOME => been.dry.saturating_add(1),
+            _ => 0,
+        };
     }
     // Where every copy did best before its first turn, none will ever do better: a Knight in a worm's body stood so for a minute.
     if turns == 0 && gained == 0 && !g.state.pressed(3) && g.state.view.prompt.is_none() {
