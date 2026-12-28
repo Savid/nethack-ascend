@@ -1390,7 +1390,8 @@ pub async fn pick(g: &mut Game) -> Result<bool, Halt> {
         .all()
         .any(|i| s.digs_with(i) || i.kind == Kind::WAN_DIGGING && i.spe > 0);
     let mazes = || s.in_branch(Branch::Gehennom) && !s.pack.relics().book && s.level().is_some_and(Level::digs_down);
-    let needs = !digs && (s.leaves_soon() || mazes());
+    // One that is about to leap up from the Castle does it above.
+    let needs = !digs && (s.outfits() && !s.jumps() || mazes());
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges() && s.shifter().is_some();
     let calm = !s.pressed(2) && !s.view.engulfed && s.view.prompt.is_none() && s.hero.reaches_floor();
     // What clings to its hand lets it apply no other.
