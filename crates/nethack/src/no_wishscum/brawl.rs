@@ -8,6 +8,7 @@ use futures::future::BoxFuture;
 use super::{castle, flee, loot, shape, shots};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
+use crate::dice;
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
@@ -235,7 +236,7 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
         None if from.slips_on().is_some() => FEW,
         None => 1,
     };
-    let (mut best, mut most): (Option<(i64, Tried<()>)>, i64) = (None, 0);
+    let (mut best, mut most, mut killed): (Option<(i64, Tried<()>)>, i64, usize) = (None, 0, 0);
     for part in 0..parts {
         let set = g.copies_from(part * COPIES, COPIES, "a kill", move |i, c| {
             Box::pin(slay(c, dir, i, kills))
@@ -247,7 +248,7 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
             _ if !silent && gain(&t.state) >= SCROLL && 10 * t.state.hero.hp >= 9 * from.hero.hp => Verdict::Take,
             // A scroll is for good, and a tenth of its HP is back in some turns.
             _ => {
-                most = most.max(gain(&t.state));
+                (most, killed) = (most.max(gain(&t.state)), killed + 1);
                 Verdict::Worth(t.state.fares(&from) + 2 * gain(&t.state))
             }
         };
@@ -261,12 +262,29 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
     };
     let (found, copy) = (gain(&best.state), best.index);
     g.replay(best.log).await?;
-    tracing::info!(found, most, copy, plays = g.state.plays(), turns = g.state.hero.turn - from.hero.turn, hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a kill");
+    tracing::info!(found, most, killed, copy, plays = g.state.plays(), turns = g.state.hero.turn - from.hero.turn, hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a kill");
     Ok(g.state.kills.len() > kills)
 }
 
 /// The slips of the hand of one copy, less one, after which it waits a turn in their place.
 const WAITED: usize = 32;
+
+/// Gives one of some hundred copies beside a foe dice of its own, by as many letters as its number tells: full lines of them, a turn each, and the
+/// rest. By lines of ten letters many used as much of the dice, in other turns, and what a kill leaves hangs on how much is used by then: sets in which
+/// 300 of 384 copies killed someone found as much as 50 with dice of their own would have.
+async fn strew(c: &mut Game, i: usize) -> Result<(), Halt> {
+    if c.state.strewn(1).is_none() {
+        return super::live::shifted(c, i).await;
+    }
+    let mut left = i + 13 * usize::from(c.state.course.dice % 64);
+    while left > 0 {
+        let letters = left.min(dice::LINE);
+        left -= letters;
+        let Some(keys) = c.state.strewn(letters) else { break };
+        c.play(Request::keys(keys)).await?;
+    }
+    Ok(())
+}
 
 /// One copy's kill of whom stands that way, and what it takes up of what he leaves.
 async fn slay(c: &mut Game, dir: Dir, i: usize, kills: usize) -> Result<(), Halt> {
@@ -281,7 +299,7 @@ async fn slay(c: &mut Game, dir: Dir, i: usize, kills: usize) -> Result<(), Halt
             crate::call::slip(c, (i % WAITED) as u16).await?;
         }
     } else {
-        super::live::shifted(c, i).await?;
+        strew(c, i).await?;
     }
     for _ in 0..3 {
         let at = c.state.hero.at.step(dir, 1);
