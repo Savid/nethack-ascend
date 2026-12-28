@@ -187,7 +187,7 @@ impl State {
         let wands = i64::from(self.wands().min(WANDS));
         // A zap makes the ring that chooses a body of any other.
         let rest = 300 * pen + 100 * some(Class::Ring, 2) + 20 * some(Class::Amulet, 1);
-        4 * self.gear() + 160 * wands + 200 * i64::from(self.teleports()) + rest
+        4 * self.gear() + 100 * wands + 200 * i64::from(self.teleports()) + rest
     }
 
     /// Whether it holds what it is known to teleport by.
@@ -236,6 +236,8 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
     const FEW: usize = 2;
     /// What a scroll, or any better thing, adds to its hoard.
     const SCROLL: i64 = 160;
+    /// And a wand to one that has few.
+    const WAND: i64 = 300;
     /// And a point of armor that it can put on. One in nine of the things that a kill leaves is armor (`mkobj.c` `mkobjprobs`).
     const ARMOR: i64 = 120;
     const LONGEST: Duration = Duration::from_secs(2);
@@ -255,8 +257,13 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
         }
     };
     let gain = |s: &State| s.hoard() - from.hoard() + clad(s);
-    // The first scroll of a set is not enough for one that has bare hands or few wands: a copy more may find that.
-    let enough = if from.seeks() { 3 * ARMOR } else { SCROLL };
+    // The first scroll of a set is not enough for one that has bare hands or few wands, nor the first wand for bare hands: a copy more may
+    // cover them.
+    let enough = match () {
+        () if from.gaps() > 0 => 3 * ARMOR,
+        () if from.seeks() => WAND,
+        () => SCROLL,
+    };
     let parts = match from.scrawl(1) {
         _ if !silent => 1,
         Some(_) => PARTS,
