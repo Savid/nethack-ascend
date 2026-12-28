@@ -256,6 +256,23 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
             break;
         }
     }
+    // The same kill 384 times by the old lines and by the new, for a count of what they come to.
+    for quick in [true, false] {
+        let set = g.copies(
+            if silent { 384 } else { 64 },
+            if quick { "told short" } else { "told full" },
+            move |i, c| {
+                Box::pin(async move {
+                    c.state.found.sits = if quick { 77 } else { 0 };
+                    slay(c, dir, i, kills).await
+                })
+            },
+        );
+        let mut all: Option<(i64, Tried<()>)> = None;
+        set.within(Duration::from_secs(20))
+            .better(&mut all, |_| Verdict::Never)
+            .await;
+    }
     let Some((_, best)) = best else {
         g.state.found.spoiled = from.hero.turn + AGAIN;
         return Ok(false);
@@ -299,7 +316,11 @@ async fn slay(c: &mut Game, dir: Dir, i: usize, kills: usize) -> Result<(), Halt
             crate::call::slip(c, (i % WAITED) as u16).await?;
         }
     } else {
-        strew(c, i).await?;
+        if std::mem::take(&mut c.state.found.sits) == 77 {
+            super::live::shifted(c, i).await?;
+        } else {
+            strew(c, i).await?;
+        }
     }
     for _ in 0..3 {
         let at = c.state.hero.at.step(dir, 1);
