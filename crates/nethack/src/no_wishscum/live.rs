@@ -680,6 +680,12 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     // What is near and stays where it is, asleep or shut off, is let be for a while.
     let bides = g.state.hero.turn < g.state.found.waited + 20;
     let comes = beside || !sieges && !bides && g.state.foes_in(near).any(|m| !g.state.spare(m)) && g.state.met(near);
+    // Struck by what it does not see, and well, it looks for that by itself: the best of the copies did no more in a turn or two, for 100 ms.
+    let shown = g.state.view.prompt.is_none() && g.state.view.status.is_some() && !g.state.view.engulfed;
+    let looks = shown && !comes && !sieges && g.state.beset() && !g.state.hero.below(60) && !g.state.in_gehennom();
+    if looks && !g.state.hero.polymorphed {
+        return g.play(Request::search(1)).await;
+    }
     if comes && (near == 1 || !g.state.at_ease()) || g.state.view.engulfed || !sieges && g.state.beset() {
         let (kills, hp) = (g.state.kills.len(), g.state.hero.hp);
         let fought = brawl::out(g).await;
