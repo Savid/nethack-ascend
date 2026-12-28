@@ -692,6 +692,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         || shape::summon(g).await?
         || shape::forge(g).await?
         || shape::pick(g).await?
+        || shape::sew(g).await?
         || wand::wish(g).await?
         || shape::grow(g).await?
         || past::on(g).await?
