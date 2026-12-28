@@ -863,6 +863,9 @@ async fn stroll(g: &mut Game) -> Result<bool, Halt> {
         if brawl::spoil(g).await? {
             continue;
         }
+        if beside(&g.state).is_some() && flee::arm(g).await? {
+            continue;
+        }
         if let Some(direction) = beside(&g.state) {
             // What it thought little of may hit hard.
             let hp = 6 * g.state.hero.hp_max / 10;
