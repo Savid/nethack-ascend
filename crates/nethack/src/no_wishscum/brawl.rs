@@ -264,9 +264,10 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     };
     let from = g.state.clone();
-    let (kills, silent) = (from.kills.len(), !from.plays());
-    // Not where the armor weighs it down, nor past the Castle's wand.
     let past = from.reached.contains(&Goal::Wand);
+    // Past the Castle's wand no instrument does it any good.
+    let (kills, silent) = (from.kills.len(), !past && !from.plays());
+    // Not where the armor weighs it down, nor past that wand.
     let clad = |s: &State| {
         if !past && s.hero.load <= from.hero.load {
             ARMOR * (s.dressed() - from.dressed()).max(0)
