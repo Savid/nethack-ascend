@@ -311,27 +311,77 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     } else {
         COPIES
     };
-    let set = g.copies(count, "a brawl", |i, c| {
+    // All of them are played to their end, and sixteen more twice as long, which are but told of.
+    const MORE: usize = 16;
+    let (began, usual) = (g.clock.now(), count);
+    let clock = g.clock.clone();
+    let mut told: Vec<String> = Vec::new();
+    let mut won = false;
+    let set = g.copies(COPIES + MORE, "a brawl", |i, c| {
         Box::pin(async move {
             c.copy = true;
-            match bout(c, i, TURNS).await {
+            let turns = if i < COPIES { TURNS } else { 2 * TURNS };
+            match bout(c, i % COPIES, turns).await {
                 Err(Halt::Refused(Refusal::Fishes)) => Ok(c.brink.take()),
                 fought => fought.map(|()| None),
             }
         })
     });
-    let judge = |t: &Tried<Option<Step>>| match &t.out {
-        Err(Halt::Over(_) | Halt::Lost(_)) => Verdict::Never,
-        // It is as it stood before it fell. Nobody follows it down, and nothing is known of where it comes to.
-        Ok(Some(_)) => Verdict::Worth(t.state.fares(&from) + t.state.risk() + AWAY),
-        _ if t.died() || t.log.is_empty() => Verdict::Never,
-        // One in which no time passed has all its HP, and has done nothing.
-        _ if t.state.hero.turn == from.hero.turn && t.state.kills.len() == from.kills.len() => Verdict::Never,
-        // It could hardly come out better: whoever was near is dead, and that cost next to nothing.
-        _ if t.state.cleared(&from) => Verdict::Take,
-        _ => Verdict::Worth(t.state.fares(&from)),
+    let judge = |t: &Tried<Option<Step>>| {
+        let at = clock.now().saturating_sub(began).as_millis();
+        let s = &t.state;
+        let how = match &t.out {
+            _ if t.died() => "died",
+            Ok(Some(_)) => "fell",
+            Err(_) => "err",
+            _ if s.hero.turn == from.hero.turn && s.kills.len() == from.kills.len() => "none",
+            _ if s.cleared(&from) => "won",
+            _ => "",
+        };
+        let (turns, kills) = (
+            s.hero.turn - from.hero.turn,
+            s.kills.len().saturating_sub(from.kills.len()),
+        );
+        let away = u8::from(s.hero.place != from.hero.place);
+        let earned = s.found.earned - from.found.earned;
+        told.push(format!(
+            "{} {at} {} {} {turns} {kills} {earned} {away} {} {how}",
+            t.index,
+            s.fares(&from),
+            s.hero.hp,
+            t.log.len()
+        ));
+        // As the usual set would end.
+        if won || t.index >= COPIES || t.index >= usual {
+            return Verdict::Never;
+        }
+        let said = usual_verdict(t, &from);
+        if matches!(said, Verdict::Take) {
+            won = true;
+            return Verdict::Worth(i64::MAX - 1);
+        }
+        said
     };
-    let Some(best) = set.within(LONGEST).best(judge).await else {
+    let best = set.within(3 * LONGEST).best(judge).await;
+    tracing::info!(
+        usual,
+        hp = from.hero.hp,
+        most = from.hero.hp_max,
+        ac = from.hero.ac,
+        xl = from.hero.xl,
+        dl = from.depth(),
+        turn = from.hero.turn,
+        risk = from.risk(),
+        costly,
+        ease = from.at_ease(),
+        beset = from.beset(),
+        dust = from.scrawl(1).is_some(),
+        slips = from.slips_on().is_some(),
+        foes = %from.about(),
+        all = %told.join(";"),
+        "a probe"
+    );
+    let Some(best) = best else {
         return Ok(false);
     };
     let worth = best.state.fares(&from);
@@ -354,6 +404,17 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     tracing::info!(worth, turns, killed, copy, hp = g.state.hero.hp, foes = %g.state.about(), "a brawl");
     tracing::debug!(?log, held = ?g.state.pack.wielded().map(|w| w.name.clone()), said = ?g.state.view.messages, "blows");
     Ok(true)
+}
+
+fn usual_verdict(t: &Tried<Option<Step>>, from: &State) -> Verdict {
+    match &t.out {
+        Err(Halt::Over(_) | Halt::Lost(_)) => Verdict::Never,
+        Ok(Some(_)) => Verdict::Worth(t.state.fares(from) + t.state.risk() + AWAY),
+        _ if t.died() || t.log.is_empty() => Verdict::Never,
+        _ if t.state.hero.turn == from.hero.turn && t.state.kills.len() == from.kills.len() => Verdict::Never,
+        _ if t.state.cleared(from) => Verdict::Take,
+        _ => Verdict::Worth(t.state.fares(from)),
+    }
 }
 
 /// One copy's bout, of so many turns.

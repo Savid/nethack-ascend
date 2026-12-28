@@ -803,7 +803,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
 
 impl State {
     /// Whether nothing in sight asks for a try in copies first: the hero is well, and could bear some rounds of all that comes.
-    fn at_ease(&self) -> bool {
+    pub fn at_ease(&self) -> bool {
         const FAR: u8 = NEAR;
         const ROUNDS: i32 = 4;
         let h = &self.hero;
