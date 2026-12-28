@@ -729,12 +729,23 @@ async fn sorts(c: &mut Game, had: &[u32]) -> Result<Option<Haul>, Halt> {
         .filter_map(|i| Some((i.letter?, i.kind)))
         .collect();
     haul.new = new.len();
-    for (l, kind) in new {
-        let kind = match kind.is_unknown() {
-            true => reveals(c, l, wand).await?,
-            false => Some(kind),
-        };
-        haul.kinds.extend(kind.map(|k| (l, k)));
+    let (told, untold): (Vec<_>, Vec<_>) = new.into_iter().partition(|(_, kind)| !kind.is_unknown());
+    for (l, kind) in told.into_iter().chain(untold) {
+        if !kind.is_unknown() {
+            haul.kinds.push((l, kind));
+            continue;
+        }
+        // Read in the confusion that another brought, one of teleportation takes it off the level, and a copy that goes where the hero has not been
+        // plays no further.
+        match reveals(c, l, wand).await {
+            Err(Halt::Refused(Refusal::Fishes)) => {
+                haul.kinds.push((l, Kind::SCR_TELEPORTATION));
+                break;
+            }
+            Ok(kind) => haul.kinds.extend(kind.map(|k| (l, k))),
+            // What it knew before a scroll was the end of it is as true.
+            Err(_) => break,
+        }
     }
     Ok(Some(haul))
 }
@@ -743,9 +754,8 @@ async fn sorts(c: &mut Game, had: &[u32]) -> Result<Option<Haul>, Halt> {
 async fn reveals(c: &mut Game, l: char, wand: char) -> Result<Option<Kind>, Halt> {
     let from = (c.state.hero.place, c.state.hero.at);
     match c.keys(format!("r{l}")).await {
-        // To a level where it has not been.
-        Err(Halt::Refused(Refusal::Fishes)) => return Ok(Some(Kind::SCR_TELEPORTATION)),
-        Err(Halt::Refused(_)) => return Ok(None),
+        Err(Halt::Refused(why)) if !matches!(why, Refusal::Fishes) => return Ok(None),
+        // Refused so, it goes to a level where it has not been.
         read => read?,
     }
     let said = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
