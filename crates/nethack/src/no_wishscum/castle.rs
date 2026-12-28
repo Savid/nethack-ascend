@@ -666,9 +666,10 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         })
     });
     // What one of them found counts for all, whatever became of it.
-    let (mut empty, mut broke) = (Vec::new(), Vec::new());
+    let (mut empty, mut broke, mut tune) = (Vec::new(), Vec::new(), before.found.bridge.tune);
     let judge = |t: &Tried<(usize, Option<Moment>)>| {
         empty.extend(t.state.found.bridge.empty.iter().copied());
+        tune = tune.or(t.state.found.bridge.tune);
         if t.state.found.bridge.gone && !before.found.bridge.gone {
             broke.extend(t.state.found.bridge.vain.last().copied());
         }
@@ -690,6 +691,7 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     empty.dedup();
     tracing::debug!(?empty, "towers");
     g.state.found.bridge.empty.clone_from(&empty);
+    g.state.found.bridge.tune = tune;
     let Some(best) = best else {
         g.state.found.bridge.vain.extend(broke);
         return stretch(g).await;
@@ -709,7 +711,11 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         return rush(g, castle, castle.at(GOALS[tower])).await;
     }
     if same {
-        g.state.found.bridge = Bridge { empty, ..m.bridge };
+        g.state.found.bridge = Bridge {
+            empty,
+            tune,
+            ..m.bridge
+        };
         g.state.found.ate = m.ate;
         g.state.found.left = m.left;
     }
