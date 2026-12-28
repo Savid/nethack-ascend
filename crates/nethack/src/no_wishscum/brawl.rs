@@ -264,6 +264,31 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
             break;
         }
     }
+    // The same kill by other lines, for a count of what they come to: the letters for each number, and the parts.
+    const WAYS: [(&str, u8, usize); 6] = [
+        ("told 0", 77, 6),
+        ("told 1", 1, 4),
+        ("told 2", 2, 4),
+        ("told 3", 3, 2),
+        ("told 4", 4, 2),
+        ("told 5", 1, 2),
+    ];
+    for (what, step, parts) in WAYS.into_iter().filter(|_| silent && from.scrawl(1).is_some()) {
+        let began = g.clock.now();
+        for part in 0..parts {
+            let set = g.copies_from(part * COPIES, COPIES, what, move |i, c| {
+                Box::pin(async move {
+                    c.state.found.sits = step;
+                    slay(c, dir, i, kills).await
+                })
+            });
+            let mut all: Option<(i64, Tried<()>)> = None;
+            set.within(Duration::from_secs(20))
+                .better(&mut all, |_| Verdict::Never)
+                .await;
+        }
+        tracing::info!(what, ms = g.clock.now().saturating_sub(began).as_millis(), "WAY");
+    }
     let Some((_, best)) = best else {
         g.state.found.spoiled = from.hero.turn + AGAIN;
         return Ok(false);
@@ -356,7 +381,10 @@ async fn slay(c: &mut Game, dir: Dir, i: usize, kills: usize) -> Result<(), Halt
             crate::call::slip(c, (i % WAITED) as u16).await?;
         }
     } else if c.state.strewn(1).is_some() {
-        strew(c, dir, i).await?;
+        match std::mem::take(&mut c.state.found.sits) {
+            77 => super::live::shifted(c, i).await?,
+            step => strew(c, dir, i * usize::from(step.max(1))).await?,
+        }
     } else {
         super::live::shifted(c, i).await?;
     }

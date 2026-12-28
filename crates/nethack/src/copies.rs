@@ -79,6 +79,8 @@ impl Game {
         T: Send + 'static,
         F: for<'g> Fn(usize, &'g mut Game) -> BoxFuture<'g, Result<T, Halt>> + Send + Sync + 'static,
     {
+        static SETS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let set_id = SETS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let (leg, stands) = (Arc::new(leg), Arc::new(self.state.clone()));
         let forks = self.machine().fork(n.min(self.machine().room(why)), why);
         let mut coming = Vec::with_capacity(forks.len());
@@ -95,7 +97,30 @@ impl Game {
                 let out = leg(index, &mut game).await;
                 let copy = game.machine().clone();
                 copy.lands();
-                let (state, log) = game.into_log();
+                let state = game.state.clone();
+                let log = game.log().to_vec();
+                {
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::hash::DefaultHasher::new();
+                    let died = matches!(out, Err(Halt::Over(_)));
+                    let slips = state.slips_on().filter(|_| !died && state.view.prompt.is_none() && state.view.status.is_some());
+                    let exact = slips.is_some();
+                    if let Some((l, name)) = slips {
+                        for keys in [format!(r"\e\eCi{l}{name}\r\e\e"), format!(r"Ci{l}{name}{name}\r\e\e")] {
+                            let request = crate::proto::Request::keys(keys).json();
+                            let _ = game.replay(vec![Step { request, expect: None }]).await;
+                            game.state.pack.letter(l).map(|i| i.name.clone()).hash(&mut h);
+                        }
+                    }
+                    (state.hero.turn, state.hero.hp, &state.view.messages, state.hero.at).hash(&mut h);
+                    if !exact {
+                        state.view.text.hash(&mut h);
+                    }
+                    let had = |k: u32| stands.pack.items.iter().filter(|i| i.id == k).map(|i| i.count).sum::<u32>();
+                    let news = state.pack.items.iter().filter(|i| matches!(i.kind.class(), Class::Scroll | Class::Wand | Class::Ring | Class::Amulet | Class::Potion | Class::Tool) && i.count > had(i.id));
+                    let found = news.map(|i| i.name.clone()).collect::<Vec<_>>().join("+");
+                    tracing::info!(set_id, from, index, print = h.finish(), died, exact, turns = state.hero.turn - stands.hero.turn, late = stands.invoked(), planes = stands.in_branch(crate::geom::Branch::Planes), hands = stands.engraves(), why, found = %found, kills = state.kills.len() - stands.kills.len().min(state.kills.len()), hp = state.hero.hp, "SETS");
+                }
                 heard
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
