@@ -155,6 +155,11 @@ impl State {
         self.outfits() && self.pack.charges(Kind::WAN_POLYMORPH) + 8 * self.fills() < ENOUGH
     }
 
+    /// Whether it has fewer scrolls than it keeps as paper beside those that charge its wand.
+    pub fn wants_spare(&self) -> bool {
+        self.papers().saturating_sub(self.fills()) < super::scribe::SPARE
+    }
+
     /// Whether it has nothing to teleport by, for the way from the Castle on: of 67 heroes with that 40 did the ritual in half an hour, and 33 of 86
     /// without.
     pub fn wants_teleport(&self) -> bool {

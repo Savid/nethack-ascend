@@ -270,7 +270,7 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
         None if from.slips_on().is_some() => FEW,
         None => 1,
     };
-    let (mut best, mut most): (Option<(i64, Tried<()>)>, i64) = (None, 0);
+    let (mut best, mut most, mut killed): (Option<(i64, Tried<()>)>, i64, usize) = (None, 0, 0);
     for part in 0..parts {
         let set = g.copies_from(part * COPIES, COPIES, "a kill", move |i, c| {
             Box::pin(slay(c, dir, i, kills))
@@ -282,7 +282,7 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
             _ if !silent && gain(&t.state) >= enough && 10 * t.state.hero.hp >= 9 * from.hero.hp => Verdict::Take,
             // A scroll is for good, and a tenth of its HP is back in some turns.
             _ => {
-                most = most.max(gain(&t.state));
+                (most, killed) = (most.max(gain(&t.state)), killed + 1);
                 Verdict::Worth(t.state.fares(&from) + 2 * gain(&t.state))
             }
         };
@@ -296,7 +296,7 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
     };
     let (found, copy) = (gain(&best.state), best.index);
     g.replay(best.log).await?;
-    tracing::info!(found, most, copy, gaps = g.state.gaps(), plays = g.state.plays(), turns = g.state.hero.turn - from.hero.turn, hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a kill");
+    tracing::info!(found, most, killed, writes = from.scrawl(1).is_some(), copy, gaps = g.state.gaps(), plays = g.state.plays(), turns = g.state.hero.turn - from.hero.turn, hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a kill");
     Ok(g.state.kills.len() > kills)
 }
 

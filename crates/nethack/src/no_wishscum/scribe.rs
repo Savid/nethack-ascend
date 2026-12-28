@@ -30,7 +30,7 @@ const LEAST: u32 = 2;
 const VAIN: u8 = 3;
 /// The scrolls beside those that charge which it keeps as paper for what else it lacks on its way: with so many 47 of 76 heroes did the ritual
 /// within half an hour of the Quest, and 26 of 77 with fewer.
-const SPARE: u32 = 5;
+pub const SPARE: u32 = 5;
 /// A zap makes a stack scrolls of charging 1 time in 67, and of 64 copies some 25 have dice of their own.
 const SETS: usize = 8;
 const COPIES: usize = 64;

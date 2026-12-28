@@ -254,7 +254,7 @@ impl State {
     fn fetches(&self) -> bool {
         let portal = self.dungeon.way_into(Branch::Quest).map(|(from, _)| from.level);
         // Its leader calls on the portal's level, which is the 16th at the most (`dungeon.lua`).
-        let below = self.hero.place.level >= portal.unwrap_or(16);
+        let below = self.hero.place.level + u8::from(self.lingers()) >= portal.unwrap_or(16);
         self.reached.contains(&Goal::Wand) && self.quests() && !self.strands() && below
     }
 

@@ -476,7 +476,9 @@ impl State {
         if has("scroll") && self.wants_paper() || tuneful(name) && !self.plays() {
             return true;
         }
-        let any = WORDS.iter().any(|w| has(w)) && (!self.choosy() || has(" wand") || has(" ring") || has("amulet"));
+        // With many kinds in its pack it left every scroll, also where it hunted for those alone.
+        let dear = has(" wand") || has(" ring") || has("amulet") || has("scroll") && self.papers() < PAPERS;
+        let any = WORDS.iter().any(|w| has(w)) && (!self.choosy() || dear);
         any || told(name).is_some_and(|k| self.wants_kind(k) > 0)
     }
 }

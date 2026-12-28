@@ -27,7 +27,7 @@ use crate::proto::reply::Monster;
 use crate::push::{self, advance, care};
 use crate::scout::scout;
 use crate::state::{Bless, Form, Item, State};
-use crate::text::Conditions;
+use crate::text::{Conditions, Hunger};
 
 /// The copies of a look for the portal, and how long that takes at the most.
 const COPIES: usize = 48;
@@ -61,10 +61,23 @@ impl State {
         self.in_branch(Branch::Doom) && self.quests() && portal.is_some_and(|p| self.hero.place.level >= p)
     }
 
+    /// Whether it hunts on above the Quest for the scrolls that become what it lacks: one kill in thirty leaves one, and copies choose the one that
+    /// does. Of 35 heroes 8 went into the Quest short of bodies, paper or a teleport.
+    pub fn lingers(&self) -> bool {
+        const TURNS: i64 = 2000;
+        let short = self.wants_bodies() || self.wants_teleport() || self.wants_spare();
+        let since = self.found.lingered.unwrap_or(self.hero.turn);
+        let calm = self.in_branch(Branch::Doom) && !self.strands() && self.hero.hunger < Hunger::Weak;
+        calm && short
+            && self.shifter().is_some()
+            && self.reached.contains(&Goal::Wand)
+            && self.hero.turn < since + TURNS
+    }
+
     /// The level of the Quest's portal, while it is there that the hero goes next.
     pub fn errand(&self) -> Option<Place> {
         let back = self.jumps();
-        let due = self.quests() && (back || self.reached.contains(&Goal::Xl));
+        let due = self.quests() && (back || self.reached.contains(&Goal::Xl)) && !self.lingers();
         let (outside, _) = self.dungeon.way_into(Branch::Quest).filter(|_| due)?;
         // One that turned back in the Valley was taken for thrown out of Gehennom, and sent there again from a save.
         (back || !self.past_medusa() && !self.in_gehennom()).then_some(outside)
@@ -102,6 +115,18 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     loot::scatter(g).await?;
+    if g.state.lingers() && g.state.reached.contains(&Goal::Xl) {
+        g.state.found.lingered.get_or_insert(turn);
+    }
+    // On the portal's own level two of three walked into it by chance.
+    let outside = g.state.dungeon.way_into(Branch::Quest).map(|(from, _)| from);
+    if g.state.lingers() && outside == Some(g.state.hero.place) && !g.state.pressed(4) {
+        mend(g, 80).await?;
+        return match up(g).await {
+            Err(Halt::Stopped(_)) => stretch(g).await.map(|()| true),
+            went => went.map(|()| true),
+        };
+    }
     if tower::snuff(g).await? || tower::enthrone(g).await? || tower::withdraw(g).await? {
         return Ok(true);
     }
