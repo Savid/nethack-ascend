@@ -597,6 +597,10 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         }
         shape::refill(g).await?;
         shape::sound(g).await?;
+        // Before it goes on down: a Rogue with a harp and eight scrolls came whole to eight levels, and left each at once.
+        if shape::sew(g).await? {
+            return Ok(());
+        }
     }
     // With the Book a leap to the vibrating square's level comes before all else. Heroes fought and made scrolls first, till fire or a thief
     // had what they leap by.
