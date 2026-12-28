@@ -289,10 +289,17 @@ async fn haunt(g: &mut Game) -> Result<bool, Halt> {
     }
     let from = s.clone();
     let (mut best, mut fell): (Option<(i64, Tried<bool>)>, usize) = (None, 0);
+    // How the first that felled none came out.
+    let mut vain = String::new();
     for part in 0..PARTS {
         let set = g.copies_from(part * COPIES, COPIES, "a wraith", |i, c| Box::pin(sup(c, i)));
         let judge = |t: &Tried<bool>| {
-            fell += usize::from(t.state.wake(&from) != 0);
+            let felled = t.state.wake(&from) != 0;
+            fell += usize::from(felled);
+            if vain.is_empty() && !felled {
+                let (h, said) = (&t.state.hero, &t.state.view.messages);
+                vain = format!("{:?} T{} HP {}: {}; {said:?}", t.out, h.turn, h.hp, t.state.about());
+            }
             match t.out {
                 Ok(true) if t.died() || t.state.hero.below(40) => Verdict::Never,
                 Ok(true) if t.state.hero.xl > from.hero.xl && 10 * t.state.hero.hp >= 8 * from.hero.hp => Verdict::Take,
@@ -307,7 +314,7 @@ async fn haunt(g: &mut Game) -> Result<bool, Halt> {
     let (foes, xl) = (from.about(), from.hero.xl);
     let Some((_, best)) = best else {
         g.state.found.haunted = from.hero.turn + AGAIN;
-        tracing::info!(fell, xl, %foes, text = %from.progress().summary, "a wraith that no copy ate");
+        tracing::info!(fell, xl, %foes, vain, text = %from.progress().summary, "a wraith that no copy ate");
         return Ok(false);
     };
     let copy = best.index;
@@ -324,8 +331,13 @@ async fn sup(c: &mut Game, i: usize) -> Result<bool, Halt> {
     const TURNS: i64 = 20;
     c.copy = true;
     super::live::shifted(c, i).await?;
+    flee::arm(c).await?;
     let end = c.state.hero.turn + TURNS;
-    for _ in 0..STEPS {
+    for n in 0..STEPS {
+        // A spell of force hits harder than a Wizard's staff, and a dagger flies at one that is still on its way.
+        if i % 4 == 2 && c.state.feast().is_none() && shots::shoot(c, i / 4 + n / 6).await? {
+            continue;
+        }
         let s = &c.state;
         if s.hero.turn >= end || s.view.prompt.is_some() || s.view.engulfed || s.hero.below(40) {
             break;
@@ -347,8 +359,12 @@ async fn sup(c: &mut Game, i: usize) -> Result<bool, Halt> {
         let step = s.step_to(to).filter(|_| body || i % 2 == 1);
         // Who stands in the way is struck down, and a wraith comes by itself.
         if let Some(direction) = strikes.or_else(|| beside(s).filter(|_| step.is_none())) {
-            let (count, hp) = (4, s.hero.hp_max / 2);
+            let (count, hp, turn) = (4, s.hero.hp_max / 2, s.hero.turn);
             c.play(Request::Fight { direction, count, hp }).await?;
+            // Out of a doorway no blow goes aslant.
+            if c.state.hero.turn == turn && c.state.monster_at(to).is_some() {
+                c.play(Request::search(1)).await?;
+            }
         } else if let Some(dir) = step {
             c.keys(dir.key()).await?;
         } else {
