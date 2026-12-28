@@ -836,7 +836,8 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                 plain |= matches!(t.out, Ok((false, None))) && read && t.state.depth() == from;
                 duds += usize::from(t.state.view.messages.iter().any(|m| m.contains("othing happens")));
                 let tengu = t.state.hero.form == Some(Form::Tengu);
-                lifts |= tengu && t.state.hero.load < Load::Overtaxed;
+                // Whoever has teleport control itself reads in any body.
+                lifts |= tengu && t.state.hero.load < Load::Overtaxed || t.state.has(Prop::TeleportControl);
                 if tengu && t.state.hero.load >= Load::Overtaxed && !sags {
                     sags = true;
                     let items = t.state.pack.items.iter().filter(|i| i.weight() > 9);
