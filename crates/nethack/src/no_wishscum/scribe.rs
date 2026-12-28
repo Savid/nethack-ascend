@@ -607,7 +607,7 @@ impl State {
     }
 
     /// How many zaps it has beside the one that makes a tengu of it for the leap. A scroll of charging is four of them at the least.
-    fn zaps(&self) -> u32 {
+    pub fn zaps(&self) -> u32 {
         let fills = if self.charges() { self.fills() } else { 0 };
         (self.pack.charges(Kind::WAN_POLYMORPH) + 4 * fills).saturating_sub(1)
     }

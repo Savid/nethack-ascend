@@ -73,6 +73,17 @@ impl State {
     /// knows, and old food. That is rotten one time in seven and confuses one time in four then, and cursed food is always rotten (`eat.c`
     /// `rottenfood`).
     fn sours(&self) -> Vec<char> {
+        let due = self.pack.relics().book && !self.invoked() && self.pack.holds(Kind::SCR_TELEPORTATION);
+        if due { self.stale() } else { Vec::new() }
+    }
+
+    /// Whether it will have no leap from the Book, not even one by such food.
+    pub fn plods_on(&self) -> bool {
+        self.leaps_held() == 0
+            && !(self.pack.holds(Kind::SCR_TELEPORTATION) && (self.forgets() || !self.stale().is_empty()))
+    }
+
+    fn stale(&self) -> Vec<char> {
         const KEEPS: [Kind; 5] = [
             Kind::CORPSE,
             Kind::TIN,
@@ -87,8 +98,7 @@ impl State {
             Class::Food => !KEEPS.contains(&i.kind) && !odd(i),
             _ => false,
         };
-        let due = self.pack.relics().book && !self.invoked() && self.pack.holds(Kind::SCR_TELEPORTATION);
-        let all = self.pack.items.iter().filter(may).filter(|_| due);
+        let all = self.pack.items.iter().filter(may);
         all.filter_map(|i| i.letter).collect()
     }
 
