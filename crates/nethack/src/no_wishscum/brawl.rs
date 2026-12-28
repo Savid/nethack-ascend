@@ -219,8 +219,11 @@ impl State {
         let some = |class: Class, most: u32| i64::from(self.pack.sum(|i| i.kind.class() == class).min(most));
         let pen = i64::from(self.pack.holds(Kind::MAGIC_MARKER));
         let wands = i64::from(self.wands().min(WANDS));
+        // Of 49 heroes 17 lost lives to hunger before the Castle's wand, most with nothing to eat in their packs. One kill in thirty of those that
+        // take things up leaves food that keeps (`mon.c` `xkilled`), and copies passed it over for a potion.
+        let fed = 200 * i64::from(self.meal_here().is_some());
         // A zap makes the ring that chooses a body of any other.
-        let rest = 300 * pen + 100 * some(Class::Ring, 2) + 20 * some(Class::Amulet, 1);
+        let rest = fed + 300 * pen + 100 * some(Class::Ring, 2) + 20 * some(Class::Amulet, 1);
         4 * self.wares() + 100 * wands + 200 * i64::from(self.teleports()) + rest
     }
 

@@ -706,6 +706,13 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if calm && (loot::enchants(g).await? || scribe::plate(g).await?) {
         return Ok(());
     }
+    // One that goes straight down strolls nowhere, where it would eat: a Ranger with tripe rations in her pack went from hungry to fainting on the
+    // way from Dlvl 17 to 21, and died of that in eight lives.
+    let sees = !g.state.view.engulfed && g.state.view.prompt.is_none();
+    let turn = g.state.hero.turn;
+    if sees && g.state.hero.hunger >= Hunger::Hungry && loot::feed(g).await? && g.state.hero.turn > turn {
+        return Ok(());
+    }
     // Medusa's flock never ends, and in the mazes below her what comes is best left behind.
     let deep = g.state.in_branch(Branch::Doom) && g.state.hero.place.level >= WAITS;
     let sinks = (deep || g.state.exposed())

@@ -31,6 +31,8 @@ const PAPER_FAR: u32 = 120;
 /// three tenths of its HP, so that it reads one only where every other way out of a fight costs more than that.
 const LEAPS: u32 = 4;
 const LEAP: i64 = 300;
+/// The meals that it carries under a burden too, and lays down for nothing: a ration lasts 800 turns, and the way to the Castle's wand is some 10,000.
+const MEALS: u32 = 4;
 
 /// The gold it goes for a shop's goods with: what a wand of striking or of opening is asked for at the least, and what most scrolls are.
 const CHEAP: u32 = 150;
@@ -266,8 +268,8 @@ impl State {
             Class::Food => {
                 let light = info.weight <= 20 && !matches!(kind, Kind::EGG | Kind::TIN | Kind::CORPSE);
                 match self.larder() {
-                    // Whoever has nothing to eat takes a ration however much it carries.
-                    ..2 if light && self.hero.load <= Load::Burdened => 50,
+                    // Whoever has little to eat takes a ration however much it carries: most that starved went under a burden.
+                    ..MEALS if light && self.hero.load <= Load::Burdened => 50,
                     _ if light && self.hero.load == Load::Free => 10,
                     _ => 0,
                 }
@@ -1463,7 +1465,7 @@ impl State {
                 Class::Potion => !heals(i.kind) && i.kind != Kind::POT_WATER,
                 // An unknown one may save its life.
                 Class::Amulet => i.kind.is_unknown(),
-                Class::Food => meals > i.count + 1,
+                Class::Food => meals >= i.count + MEALS,
                 _ => false,
             };
             free && !mine && spare && !self.laid_by(i) && i.letter.is_some() && i.weight() >= LEAST
