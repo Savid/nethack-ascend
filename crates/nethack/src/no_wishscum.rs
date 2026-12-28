@@ -301,6 +301,9 @@ pub struct Notes {
     /// The potions and scrolls whose use copies found to be none, by their numbers.
     #[serde(default)]
     pub tried: BTreeSet<u32>,
+    /// How often it laid its paper down on its way to the Castle, to make scrolls of enchant armor of it.
+    #[serde(default)]
+    pub plated: u8,
     /// The turn before which it reads no scroll of enchant armor: no copy's armor was better for one.
     #[serde(default)]
     pub unread: i64,
