@@ -30,14 +30,14 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::call::{Decision, Move, Why};
-use crate::data::{Kind, Species};
+use crate::data::{Kind, Slot, Species};
 use crate::geom::{Branch, Place, Spot, Square};
 use crate::kit::{Goal, Wish};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::seen::Run;
 use crate::race::trip::Trip;
-use crate::state::{Bless, Prop, State};
+use crate::state::{Bless, Item, Prop, State};
 
 /// Its goals: what is its own first, and then those of the route every ruleset ends by.
 pub static GOALS: [Goal; 11] = [
@@ -511,12 +511,51 @@ pub fn rank(s: &State) -> Vec<i64> {
     vec![s.reached.len() as i64, s.grown() / 20 + s.on_way() + armor]
 }
 
+impl State {
+    /// The mail that stops magic, for one that has nothing that does: death rays, and what Gehennom's casters and the priests of the Sanctum send,
+    /// who else hold a hero fast, stun and daze it (`mcastu.c`). A Monk strikes badly in any mail, and takes the cloak. Asked for at +2 it is that four
+    /// times in five, and at +3 three times in five, else +0 (`objnam.c` `readobjnam`).
+    fn mail(&self) -> Option<Wish> {
+        let stops = |i: &Item| i.slot().is_some() && i.kind.gives(Prop::MagicResistance);
+        // What a curse holds on it leaves no room for another.
+        let stuck = |slot| self.pack.armor(slot).is_some_and(Item::cursed);
+        if self.has(Prop::MagicResistance)
+            || self.pack.items.iter().any(stops)
+            || stuck(Slot::Cloak)
+            || stuck(Slot::Suit)
+        {
+            return None;
+        }
+        Some(Wish::armor(if self.martial() {
+            Kind::CLOAK_OF_MAGIC_RESISTANCE
+        } else {
+            Kind::GRAY_DRAGON_SCALE_MAIL
+        }))
+    }
+
+    /// Whether one of the Castle's wishes is free for armor: it has a body to go on in, and the ring and the way back up to the Quest take no more
+    /// wishes than come after this one. The first gives the wand its charge back, and the `last` is wrested.
+    fn spares_wish(&self, last: bool) -> bool {
+        let bodies = self.pack.charges(Kind::WAN_POLYMORPH) > 0 || self.charges();
+        let rings = self.junk_rings().len();
+        // A zap may still make the ring of another one, but where copies tried that in vain.
+        let vain = rings == 0 || self.found.forged >= rings && self.found.anvil == Some(self.hero.place);
+        let ring = !self.pack.holds(Kind::RIN_POLYMORPH_CONTROL) && (last || vain);
+        let leap = self.strands() && !self.bears_up();
+        let after = match () {
+            _ if last => 0,
+            _ if self.found.charged => 1,
+            _ => 2,
+        };
+        bodies && usize::from(ring) + usize::from(leap) <= after
+    }
+}
+
 /// What it asks for if a wish is granted.
 pub fn wish(s: &State) -> Option<Wish> {
     if s.declines() {
         return None;
     }
-    const ARMOR: Wish = Wish::blessed(Kind::GRAY_DRAGON_SCALE_MAIL);
     const CANDLES: Wish = Wish::stack(7, Bless::Blessed, Kind::WAX_CANDLE);
     const CONTROL: Wish = Wish::blessed(Kind::RIN_POLYMORPH_CONTROL);
     const SHIFTER: Wish = Wish::blessed(Kind::WAN_POLYMORPH);
@@ -534,6 +573,7 @@ pub fn wish(s: &State) -> Option<Wish> {
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
+    let mail = s.mail();
     Some(match () {
         // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there.
         // Without a charge the next wand takes more of them on: 5 of 21 came to Dlvl 41 with that, and 1 of 11 with the potions.
@@ -595,6 +635,8 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if !last && s.strands() && s.pressed(1) && s.hero.below(60) && !s.bears_up() => JUMPS,
         // The wand alone is a body at once, for a hero with soldiers about it, and may make the ring that chooses one.
         _ if !s.pack.holds(Kind::WAN_POLYMORPH) => SHIFTER,
+        // The mail, where the wishes after this one still bring the ring and the way up, if copies made neither.
+        _ if s.spares_wish(last) && mail.is_some() => mail?,
         // A zap makes the ring of any other: of 33 heroes 28 got it so, and those with none to change did without. The last wish is the way up
         // all the same: a Ranger and a Rogue who had the ring for it went down without the Bell.
         _ if !last && !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) && s.junk_rings().is_empty() => CONTROL,
@@ -611,7 +653,7 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if !s.pack.relics().book && s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) < 2 => JUMPS,
         _ if !s.pack.relics().candelabrum && s.digger().is_none() => DIG,
         // What the deep casts at a hero kills one that does not resist it.
-        _ if !s.has(Prop::MagicResistance) => ARMOR,
+        _ if mail.is_some() => mail?,
         _ if !s.candled() => CANDLES,
         _ => LIFE,
     })
