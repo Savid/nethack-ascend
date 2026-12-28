@@ -316,9 +316,19 @@ impl State {
         (1..SHUT).contains(&been.dry) && hidden && (!self.digs() || self.returns()) && !self.at_castle()
     }
 
-    /// Whether a level showed no way down for all it looked.
+    /// Whether a level showed no way down for all it looked, or the one it stands on shows stairs that it finds no way to.
     fn shut(&self, place: Place) -> bool {
-        self.been(place).dry >= SHUT && self.dungeon.level(place).is_some_and(|l| l.way(false).is_none())
+        let here = place == self.hero.place;
+        let none = |l: &crate::map::Level| l.way(false).is_none() || here && self.cut_off(l);
+        self.been(place).dry >= SHUT && self.dungeon.level(place).is_some_and(|l| none(l))
+    }
+
+    /// Whether nothing but rock and boulders lies between it and the stairs down. Two lay one behind the other in a Knight's only
+    /// corridor: he looked for a hidden way for 54 seconds, and then for 100 more from saves of the same level.
+    fn cut_off(&self, level: &crate::map::Level) -> bool {
+        let boulders = self.boulders();
+        let ways = Reach::new(level, self.hero.at, &self.way(&boulders));
+        level.way(false).is_some_and(|w| ways.cost(w.at).is_none())
     }
 
     /// Whether some level above the Castle showed no way down.
