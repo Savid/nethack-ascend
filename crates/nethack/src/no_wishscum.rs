@@ -20,6 +20,7 @@ pub mod scribe;
 pub mod shape;
 pub mod shots;
 pub mod sortie;
+pub mod tithe;
 pub mod tower;
 pub mod trap;
 pub mod trek;
@@ -340,6 +341,9 @@ pub struct Notes {
     /// How often it did so, less those it killed since.
     #[serde(default)]
     pub flights: u8,
+    /// How often it went to Minetown's priest to pay him.
+    #[serde(default)]
+    pub tithed: u8,
     /// How many turns the ground about each square was searched in vain, in the game and its copies.
     #[serde(skip)]
     pub searched: Vec<u8>,
