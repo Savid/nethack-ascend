@@ -515,13 +515,22 @@ async fn open(g: &mut Game, castle: Castle) -> Result<(), Halt> {
             }
         }
         Opener::Horn(letter) => {
-            let bridge = &g.state.found.bridge;
-            let notes = bridge.tune.or_else(|| guess(&bridge.played));
-            let notes = notes.ok_or_else(|| Stop::NoWay("the Castle".to_owned()))?;
+            // Dazed it plays no notes, and deaf it hears no answer to them.
+            let dazed = Conditions(Conditions::ASTRAY.0 | Conditions::HALLUCINATING.0);
+            let tune = g.state.found.bridge.tune;
+            if g.state.hero.is(dazed) || tune.is_none() && g.state.hero.is(Conditions::DEAF) {
+                return g.play(Request::search(4)).await;
+            }
+            let Some(notes) = tune.or_else(|| guess(&g.state.found.bridge.played)) else {
+                // One of the answers was none: it begins again.
+                g.state.found.bridge.played.clear();
+                return Ok(());
+            };
             let said = play(g, letter, notes).await?;
             if moved(&said) {
                 g.state.found.bridge.tune = Some(notes);
-            } else {
+            } else if tune.is_none() && said.contains("strange sound") {
+                // No gear and no tumbler is an answer too, but only to notes that were played (`music.c` `do_play_instrument`).
                 let heard = (notes, count(&said, "gear"), count(&said, "tumbler"));
                 g.state.found.bridge.played.push(heard);
             }
