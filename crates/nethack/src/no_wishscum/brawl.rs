@@ -183,8 +183,9 @@ impl State {
         let pen = i64::from(self.pack.holds(Kind::MAGIC_MARKER));
         // Nothing but a hole leads off Medusa's isle.
         let digs = i64::from(self.digs());
+        let fed = i64::from(self.meal_here().is_some());
         // A zap makes the ring that chooses a body of any other.
-        4 * self.gear() + 300 * pen + 400 * digs + 100 * some(Class::Ring, 2) + 20 * some(Class::Amulet, 1)
+        4 * self.gear() + 300 * pen + 400 * digs + 200 * fed + 100 * some(Class::Ring, 2) + 20 * some(Class::Amulet, 1)
     }
 
     /// Whether it has nothing to dig with, and that one may leave it a tool for that: nobody smaller than a human leaves what is so heavy (`mon.c`
@@ -208,7 +209,9 @@ impl State {
         }
         let dir = beside(self)?;
         let foe = self.monster_at(self.hero.at.step(dir, 1)?)?;
-        let due = silent || self.papers() < loot::PAPERS || self.lacks_tool(foe);
+        // Only who takes things up leaves food that is no body.
+        let feeds = self.meal_here().is_none() && foe.species.is_some_and(|s| s.is("M2_COLLECT"));
+        let due = silent || self.papers() < loot::PAPERS || self.lacks_tool(foe) || feeds;
         let leaves = due && foe.species.is_some_and(|s| !s.is("G_NOCORPSE")) && foe.class() != "KOP";
         leaves.then_some(dir)
     }
