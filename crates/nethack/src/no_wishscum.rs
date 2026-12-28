@@ -10,6 +10,7 @@ pub mod delve;
 pub mod flee;
 pub mod ink;
 pub mod jump;
+pub mod lake;
 pub mod live;
 pub mod loot;
 pub mod past;
@@ -309,6 +310,12 @@ pub struct Notes {
     /// The turn before which it reads no scroll of enchant armor: no copy's armor was better for one.
     #[serde(default)]
     pub unread: i64,
+    /// The turn it got Excalibur from a fountain that copies had dipped its sword into: a win tells of it.
+    #[serde(default)]
+    pub lady: Option<i64>,
+    /// The fountains that it cannot come to, or where no copy got that.
+    #[serde(default)]
+    pub waters: Vec<(Place, Square)>,
     /// The armor that a copy put on and could not take off again, or was no better for.
     #[serde(default)]
     pub unfit: BTreeSet<u32>,
