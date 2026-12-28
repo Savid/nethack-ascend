@@ -533,6 +533,35 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     change(g, Item::spoiled, spoiled, Kind::SCR_TELEPORTATION).await
 }
 
+/// Makes the two scrolls that take it back up past Medusa's level together out of its old ones, before it would wish for some that do. Says whether
+/// it did something.
+pub async fn ascents(g: &mut Game) -> Result<bool, Halt> {
+    /// What it keeps for scrolls of charging.
+    const SHEETS: u32 = 2;
+    let s = &g.state;
+    // The rarer one first: a pair of one scroll is none.
+    let lacks = |k: &Kind| !s.pack.holds(*k);
+    let lacks: Vec<Kind> = [Kind::SCR_CONFUSE_MONSTER, Kind::SCR_TELEPORTATION]
+        .into_iter()
+        .filter(lacks)
+        .collect();
+    let n = lacks.len() as u32;
+    let due = s.strands() && !s.bears_up() && s.brews() && !s.may_be_swamp() && !s.hexed();
+    let able = s.pack.charges(Kind::WAN_POLYMORPH) > n && s.pile() >= n + SHEETS;
+    // One try at each.
+    let untried = |k: &Kind| match *k {
+        Kind::SCR_TELEPORTATION => s.found.flown == 0,
+        _ => s.found.brewed == 0,
+    };
+    match lacks
+        .first()
+        .filter(|_| !g.copy && due && able && lacks.iter().all(untried))
+    {
+        Some(kind) => change(g, Item::sound, 1, *kind).await,
+        None => Ok(false),
+    }
+}
+
 /// Has copies make a map of the level, of the hero's own paper and by its own charge or ink, and read it: both are but the copies', and what
 /// they saw is told. A zap makes one of a stack 1 time in 22 (`objects.h`). A hero that made it himself paid a charge and a sheet for it, and
 /// fire and water took it. Says whether one read it.

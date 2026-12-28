@@ -2,7 +2,7 @@
 //! that is wrested.
 
 use super::live::shifted;
-use super::{ink, jump, loot, shape};
+use super::{ink, jump, loot, scribe, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::guard::Refusal;
@@ -35,6 +35,10 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
     }
     // What it writes for the way up it need not wish for.
     if g.state.found.charged && g.state.shifter().is_some() && jump::write(g).await? {
+        return Ok(true);
+    }
+    // Its old paper may take it up to the Quest as well as a wish does.
+    if g.state.found.wished && scribe::ascents(g).await? {
         return Ok(true);
     }
     if g.state.recharges() {

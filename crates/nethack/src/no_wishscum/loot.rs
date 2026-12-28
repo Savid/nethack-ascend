@@ -13,7 +13,7 @@ use crate::map::route::Reach;
 use crate::moves::{SLIM, walk, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::{Form, Item, State, Worn};
+use crate::state::{Form, Item, Prop, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 /// How far it goes for a thing.
@@ -821,9 +821,11 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
         if s.martial() && matches!(slot, Slot::Suit | Slot::Shield) {
             return None;
         }
-        let new = s.pack.items.iter().filter(fits).max_by_key(|i| i.ac())?;
+        // What stops magic or turns rays back is worth more than some points of plain steel.
+        let worth = |i: &Item| i.ac() + if wards(i) { 5 } else { 0 };
+        let new = s.pack.items.iter().filter(fits).max_by_key(|i| worth(i))?;
         let old = s.pack.armor(slot);
-        if old.is_some_and(|o| o.cursed() || o.ac() >= new.ac()) || slot == Slot::Shield && s.two_handed() {
+        if old.is_some_and(|o| o.cursed() || worth(o) >= worth(new)) || slot == Slot::Shield && s.two_handed() {
             return None;
         }
         if slot == Slot::Gloves && s.pack.wielded().is_some_and(Item::cursed) {
@@ -882,6 +884,18 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     let turn = g.state.hero.turn;
     g.keys(keys).await?;
     Ok(g.state.hero.turn != turn)
+}
+
+/// Whether it is armor that stops magic or turns rays back.
+fn wards(i: &Item) -> bool {
+    i.slot().is_some() && (i.kind.gives(Prop::MagicResistance) || i.kind.gives(Prop::Reflection))
+}
+
+/// Puts on what stops magic or turns rays back, before it goes anywhere with that in its pack. Says whether it did something.
+pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
+    let off = |i: &Item| !i.on() && !i.cursed() && wards(i);
+    let shown = g.state.view.prompt.is_none() && g.state.view.status.is_some() && !g.state.view.engulfed;
+    Ok(!g.copy && shown && g.state.pack.find(off).is_some() && dress(g).await?)
 }
 
 /// Steps on a trap that changes the hero into another, with nothing on that the new body could burst, and dresses again. It is tried
@@ -1249,7 +1263,8 @@ impl State {
 
     /// How well it would do without a thing, 0 for one that it had better keep.
     fn junk(&self, i: &Item) -> i64 {
-        let held = i.on() || i.worn.has(Worn::WIELDED) || kept(self, i) || i.smoky() || i.artifact.is_some();
+        let held =
+            i.on() || i.worn.has(Worn::WIELDED) || kept(self, i) || i.smoky() || i.artifact.is_some() || wards(i);
         let mine = self.granter().is_some_and(|w| w.id == i.id) || self.weapon().is_some_and(|w| w.id == i.id);
         if held || mine || self.shoots(i.kind) || i.kind.digs() || plays(i) || i.candle() {
             return 0;
@@ -1340,7 +1355,7 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
     let useless = |i: &&Item| {
         // The guard lets go of no smoky potion either, and a hero stood still asking to drop one.
         let laid_by = s.laid_by(i);
-        let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i) && !i.smoky() && !laid_by;
+        let idle = !i.on() && !i.worn.has(Worn::WIELDED) && !kept(s, i) && !i.smoky() && !laid_by && !wards(i);
         // Its way through the Quest takes one tool to dig with and a meal or two.
         let second = i.kind.digs()
             && s.pack
