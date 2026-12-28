@@ -131,6 +131,15 @@ async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
             continue;
         }
         let known = ways(&g.state, aim);
+        // Rock parts it from stairs that it knows: a Ranger came down through a wall, and looked for the way back up around that for a thousand turns
+        // and four bodies.
+        let stairs = matches!(aim, Aim::Up | Aim::Down) && !(aim == Aim::Down && digs(&g.state));
+        let parted = stairs && !known.is_empty() && !known.iter().any(|w| near(&g.state, *w));
+        let spare = g.state.pack.charges(Kind::WAN_POLYMORPH) > 1 || g.state.charges();
+        let calm = g.state.in_gehennom() && !g.state.pressed(2) && g.state.chooses();
+        if parted && spare && calm && !g.copy && !g.state.burrows() && shape::turn(g, Form::Xorn).await? {
+            continue;
+        }
         // One that fell into a part of the level it had not seen knew the stairs and no way to them, and stood there for minutes.
         let shut = stood > 0 && aim == Aim::Down && !known.iter().any(|w| near(&g.state, *w));
         let blind = (known.is_empty() || shut) && !(aim == Aim::Down && digs(&g.state));
