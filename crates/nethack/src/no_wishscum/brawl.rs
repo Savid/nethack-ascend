@@ -213,7 +213,10 @@ pub fn spoil(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
 
 async fn kill(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
-    const BLOWS: usize = 8;
+    /// The parts of such a set for one that has no instrument: of what a kill leaves one in 500 is one.
+    const PARTS: usize = 3;
+    /// What a scroll, or any better thing, adds to its hoard.
+    const SCROLL: i64 = 160;
     const LONGEST: Duration = Duration::from_secs(2);
     /// The turns after which it tries again where none of them killed.
     const AGAIN: i64 = 15;
@@ -221,47 +224,67 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     };
     let from = g.state.clone();
-    let kills = from.kills.len();
-    let set = g.copies(COPIES, "a kill", move |i, c| {
-        Box::pin(async move {
-            c.copy = true;
-            if i > 0 && !crate::call::slip(c, i as u16).await? {
-                super::live::shifted(c, i).await?;
+    let (kills, silent) = (from.kills.len(), !from.plays());
+    let gain = |s: &State| s.hoard() - from.hoard();
+    let (mut best, mut most): (Option<(i64, Tried<()>)>, i64) = (None, 0);
+    for part in 0..if silent { PARTS } else { 1 } {
+        let set = g.copies_from(part * COPIES, COPIES, "a kill", move |i, c| {
+            Box::pin(slay(c, dir, i, kills))
+        });
+        let judge = |t: &Tried<()>| match &t.out {
+            Err(Halt::Over(_) | Halt::Lost(_)) => Verdict::Never,
+            _ if t.died() || t.state.kills.len() == kills || t.state.hero.below(50) => Verdict::Never,
+            _ if silent && t.state.plays() => Verdict::Take,
+            _ if !silent && gain(&t.state) >= SCROLL && 10 * t.state.hero.hp >= 9 * from.hero.hp => Verdict::Take,
+            // A scroll is for good, and a tenth of its HP is back in some turns.
+            _ => {
+                most = most.max(gain(&t.state));
+                Verdict::Worth(t.state.fares(&from) + 2 * gain(&t.state))
             }
-            for _ in 0..BLOWS {
-                let there = c
-                    .state
-                    .hero
-                    .at
-                    .step(dir, 1)
-                    .is_some_and(|q| c.state.monster_at(q).is_some());
-                if c.state.kills.len() > kills || !there || c.state.view.prompt.is_some() || c.state.hero.below(50) {
-                    break;
-                }
-                let (direction, count, hp) = (dir, 1, 0);
-                c.play(Request::Fight { direction, count, hp }).await?;
-            }
-            // His body hides what lies under it, which only a look from there tells.
-            if c.state.kills.len() > kills && !c.state.pressed(1) && !loot::uncovers(c, dir).await? {
-                loot::gather(c).await?;
-            }
-            Ok(())
-        })
-    });
-    let judge = |t: &Tried<()>| match &t.out {
-        Err(Halt::Over(_) | Halt::Lost(_)) => Verdict::Never,
-        _ if t.died() || t.state.kills.len() == kills || t.state.hero.below(50) => Verdict::Never,
-        _ => Verdict::Worth(t.state.fares(&from) + t.state.hoard() - from.hoard()),
-    };
-    let best = set.within(LONGEST).best(judge).await;
-    let found = best.as_ref().map(|t| t.state.hoard() - from.hoard());
-    let Some(best) = best else {
+        };
+        if set.within(LONGEST).better(&mut best, judge).await || best.is_none() {
+            break;
+        }
+    }
+    let Some((_, best)) = best else {
         g.state.found.spoiled = from.hero.turn + AGAIN;
         return Ok(false);
     };
+    let (found, copy) = (gain(&best.state), best.index);
     g.replay(best.log).await?;
-    tracing::info!(found, plays = g.state.plays(), turns = g.state.hero.turn - from.hero.turn, hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a kill");
+    tracing::info!(found, most, copy, plays = g.state.plays(), turns = g.state.hero.turn - from.hero.turn, hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a kill");
     Ok(g.state.kills.len() > kills)
+}
+
+/// One copy's kill of whom stands that way, and what it takes up of what he leaves.
+async fn slay(c: &mut Game, dir: Dir, i: usize, kills: usize) -> Result<(), Halt> {
+    /// A slip of the hand takes no turn and 24 keys, and to wait is a turn: with up to 63 slips two thirds of the time went into them.
+    const SLIPS: usize = 32;
+    c.copy = true;
+    if i > 0 && c.state.slips_on().is_none() {
+        super::live::shifted(c, i).await?;
+    } else {
+        for _ in 0..i / SLIPS {
+            c.keys("ms").await?;
+        }
+        if !i.is_multiple_of(SLIPS) {
+            crate::call::slip(c, (i % SLIPS) as u16).await?;
+        }
+    }
+    for _ in 0..3 {
+        let at = c.state.hero.at.step(dir, 1);
+        let there = at.is_some_and(|q| c.state.monster_at(q).is_some());
+        if c.state.kills.len() > kills || !there || c.state.view.prompt.is_some() || c.state.hero.below(50) {
+            break;
+        }
+        let (direction, count, hp) = (dir, 4, c.state.hero.hp_max / 2);
+        c.play(Request::Fight { direction, count, hp }).await?;
+    }
+    // His body hides what lies under it, which only a look from there tells.
+    if c.state.kills.len() > kills && !c.state.pressed(1) && !loot::uncovers(c, dir).await? {
+        loot::gather(c).await?;
+    }
+    Ok(())
 }
 
 /// Fights on for a few turns. Says whether a copy lived through it.
