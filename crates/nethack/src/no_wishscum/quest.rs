@@ -986,7 +986,9 @@ async fn transform(g: &mut Game) -> Result<bool, Halt> {
             shifted(c, i).await?;
             let zaps = !proof && i % 4 < 2 && c.state.pack.charges(Kind::WAN_POLYMORPH) > c.state.fare();
             if swallows && !zaps {
-                return Ok(shape::swallow(c, him, BELL, i % 4 != 2).await? || done(&c.state));
+                // A Tourist let his gray dragon scale mail burst here, and had the Bell with nothing on.
+                let hasty = if c.state.suited() { i % 8 == 3 } else { i % 4 != 2 };
+                return Ok(shape::swallow(c, him, BELL, hasty).await? || done(&c.state));
             }
             for _ in 0..STEPS {
                 if let Some((l, dir)) = c.state.reshapes(false) {
