@@ -24,6 +24,9 @@ use crate::text::{Conditions, Hunger, Load};
 /// Fights take half of all the time up to the Castle's wand. With 64 copies 49 of 78 heroes had it in a quarter of an hour and 22 the Book in twenty
 /// minutes, and with 32 of them 66 and 36, though a third more lives ended.
 const COPIES: usize = 32;
+/// The same on the way to the Castle, where each copy that slips has dice of its own, and not one in four. In 107 sets every one of these sixteen died
+/// in 14, and of the 32 in 13, and the best had killed as many, for half the time.
+const FEWER: usize = 16;
 /// The turns a copy fights for.
 const TURNS: i64 = 8;
 const LONGEST: Duration = Duration::from_secs(3);
@@ -31,6 +34,12 @@ const LONGEST: Duration = Duration::from_secs(3);
 const AWAY: i64 = 400;
 
 impl State {
+    /// Whether it is on its way down to the Castle, and has not been there.
+    fn outbound(&self) -> bool {
+        let there = self.reached.contains(&Goal::Castle) || self.reached.contains(&Goal::Wand);
+        !there && (self.in_branch(Branch::Doom) || self.in_branch(Branch::Mines))
+    }
+
     /// How well it stands in a fight that began at `from`.
     fn fares(&self, from: &State) -> i64 {
         let h = &self.hero;
@@ -306,10 +315,10 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let from = g.state.clone();
     // One that is all but won asks for few.
     let costly = from.danger_beside() || from.foes_in(5).any(Monster::steals);
-    let count = if from.risk() < 60 && !costly {
-        COPIES / 4
-    } else {
-        COPIES
+    let count = match () {
+        _ if from.risk() < 60 && !costly => COPIES / 4,
+        _ if from.outbound() => FEWER,
+        _ => COPIES,
     };
     let set = g.copies(count, "a brawl", |i, c| {
         Box::pin(async move {
@@ -363,8 +372,10 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
     // Copies that do the same come to the same. A slip of the hand takes no turn. Those who hold nothing for it part by what they
     // do: half of them by letters in the dust, for one turn, and the rest by a pause or a kick now and then.
     let own = index >= 4 && c.state.view.prompt.is_none();
-    let slips = own && crate::call::slip(c, index as u16 / 4).await?;
-    let parted = slips || own && index >= COPIES / 2 && super::live::shifted(c, index - COPIES / 2 + 1).await.is_ok();
+    let few = c.copy && c.state.outbound();
+    let slips = own && crate::call::slip(c, if few { (index % FEWER).max(1) } else { index / 4 } as u16).await?;
+    let writes = if few { FEWER } else { COPIES } / 2;
+    let parted = slips || own && index >= writes && super::live::shifted(c, index - writes + 1).await.is_ok();
     if index % 8 == 6 {
         for _ in 0..2 {
             let Some(dir) = c.state.nook() else { break };
