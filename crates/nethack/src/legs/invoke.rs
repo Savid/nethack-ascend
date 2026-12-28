@@ -480,7 +480,23 @@ async fn ritual(g: &mut Game) -> Result<(), Halt> {
         format!(r"a{candles}\e\e\e")
     };
     let rings = g.state.hero.turn;
-    g.keys(format!(r"{light}a{bell}\e\e\er{book}")).await?;
+    let charged = |s: &State| s.pack.charges(Kind::BELL_OF_OPENING) > 0;
+    let full = charged(&g.state);
+    g.keys(format!(r"{light}a{bell}\e\e\e")).await?;
+    // Here a cursed Bell raises the dead in place of its shrill sound, and does not count as rung (`apply.c` `use_bell`): the Book then finds
+    // "something amiss" and names no curse, whichever of 64 copies reads it.
+    let says = |s: &State, what: &str| s.view.messages.iter().any(|m| m.contains(what));
+    let sounds = ["shrill sound", "makes no sound", "sound is muffled"];
+    let rang = says(&g.state, "You ring");
+    if g.state.ruleset.finds_gear && full && rang && !sounds.iter().any(|w| says(&g.state, w)) {
+        g.state.pack.learn(|i| {
+            if i.kind == Kind::BELL_OF_OPENING {
+                i.bless = Bless::Cursed;
+            }
+        });
+        return Err(Stop::Lacks(Kind::SCR_REMOVE_CURSE.to_string()).into());
+    }
+    g.keys(format!("r{book}")).await?;
     // Whatever strikes the hero breaks the reading off, and it reads again while the ring still counts. An Archeologist whom a crowd met on the
     // square read once for each ring, in 64 copies, and none of them did it.
     const RINGS: i64 = 4;
