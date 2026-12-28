@@ -213,8 +213,9 @@ pub fn spoil(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
 
 async fn kill(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
-    /// The parts of such a set for one that has no instrument: of what a kill leaves one in 500 is one.
-    const PARTS: usize = 3;
+    /// The parts of such a set for one that has no instrument. One copy in 3,000 finds one, at whatever kill, so to try many at each costs no more
+    /// in all, and it has one sooner.
+    const PARTS: usize = 6;
     /// What a scroll, or any better thing, adds to its hoard.
     const SCROLL: i64 = 160;
     const LONGEST: Duration = Duration::from_secs(2);
@@ -258,19 +259,9 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
 
 /// One copy's kill of whom stands that way, and what it takes up of what he leaves.
 async fn slay(c: &mut Game, dir: Dir, i: usize, kills: usize) -> Result<(), Halt> {
-    /// A slip of the hand takes no turn and 24 keys, and to wait is a turn: with up to 63 slips two thirds of the time went into them.
-    const SLIPS: usize = 32;
     c.copy = true;
-    if i > 0 && c.state.slips_on().is_none() {
-        super::live::shifted(c, i).await?;
-    } else {
-        for _ in 0..i / SLIPS {
-            c.keys("ms").await?;
-        }
-        if !i.is_multiple_of(SLIPS) {
-            crate::call::slip(c, (i % SLIPS) as u16).await?;
-        }
-    }
+    // In the dust, at a turn or three: by slips of the hand, which take none and 24 keys each, a set took 500 ms and not 146.
+    super::live::shifted(c, i).await?;
     for _ in 0..3 {
         let at = c.state.hero.at.step(dir, 1);
         let there = at.is_some_and(|q| c.state.monster_at(q).is_some());
