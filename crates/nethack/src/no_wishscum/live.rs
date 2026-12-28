@@ -144,6 +144,9 @@ const SHORT: i64 = 250;
 /// The last level that is always above Medusa's (`dungeon.lua`).
 const WAITS: u8 = 20;
 
+/// The level of experience that a hero goes past Medusa with.
+pub const READY: u8 = 10;
+
 /// The highest level the Castle lies on, and the lowest (`dungeon.lua`).
 const LAST: u8 = 25;
 pub const LOWEST: u8 = 29;
@@ -203,7 +206,6 @@ impl State {
 
     /// Whether it is up to the way past Medusa.
     fn bound(&self) -> bool {
-        const READY: u8 = 10;
         /// Or this with so many HP. Heroes with an instrument that had fallen to the Castle on the 8th or 9th level with that had its wand in 150
         /// seconds in 37 of 68 games, and on the 10th in 860 of 1,320, and to grow to that had taken 30 seconds of the 172 on the way there.
         const LEAST: (u8, i32) = (8, 60);
