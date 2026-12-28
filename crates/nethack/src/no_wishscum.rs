@@ -6,6 +6,7 @@
 
 pub mod brawl;
 pub mod castle;
+pub mod cope;
 pub mod delve;
 pub mod flee;
 pub mod ink;
@@ -330,6 +331,9 @@ pub struct Notes {
     /// How many turns the ground about each square was searched in vain, in the game and its copies.
     #[serde(skip)]
     pub searched: Vec<u8>,
+    /// Zaps at its armor for a cloak of magic resistance.
+    #[serde(default)]
+    pub coped: u8,
     /// Zaps at its old scrolls for what takes it up to the Quest.
     #[serde(default)]
     pub hauled: u8,
@@ -598,8 +602,9 @@ pub fn wish(s: &State) -> Option<Wish> {
         // A zap makes the ring of any other: of 33 heroes 28 got it so, and those with none to change did without. The last wish is the way up
         // all the same: a Ranger and a Rogue who had the ring for it went down without the Bell.
         _ if !last && !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) && s.junk_rings().is_empty() => CONTROL,
-        // The Quest's Bell is still to be had, above Medusa's level.
-        _ if s.strands() && !s.bears_up() => JUMPS,
+        // The Quest's Bell is still to be had, above Medusa's level. Ink writes the two scrolls that take it up, and what charges its wands besides.
+        _ if s.strands() && !s.gets_up() && writes => PEN,
+        _ if s.strands() && !s.gets_up() => JUMPS,
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
         // With it and a charge, heroes brought the Bell back in 28 of 58 games, and without in 2 of 51.
         _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,

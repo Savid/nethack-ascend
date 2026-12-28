@@ -95,6 +95,11 @@ impl State {
         cursed || self.pair().is_some()
     }
 
+    /// Whether it holds that, or writes it.
+    pub fn gets_up(&self) -> bool {
+        self.bears_up() || self.unwritten().is_some()
+    }
+
     /// Whether it can go straight to a level of the dungeon it is in, by its depth: with its last charge too.
     pub fn leaps(&self, depth: i16) -> bool {
         let quest = self.in_branch(Branch::Quest) && self.orb().is_some();
