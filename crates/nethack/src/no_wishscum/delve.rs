@@ -18,6 +18,9 @@ use crate::state::State;
 use crate::text::Said;
 
 const COPIES: usize = 32;
+/// Those of a first set where nobody is within so many squares.
+const FEW: usize = 4;
+const QUIET: u8 = 8;
 const LONGEST: Duration = Duration::from_secs(8);
 /// Steps of a copy, of which a dig takes about ten where it is broken off every other turn.
 const STEPS: usize = 60;
@@ -53,7 +56,21 @@ impl State {
 
 /// Digs down in copies, and goes as the first that comes through. A copy is stopped short of the new level, and the game falls first.
 pub async fn through(g: &mut Game) -> Result<Ended, Halt> {
-    let set = g.copies(COPIES, "a hole", |i, c| {
+    // All of a set play at once, till the first is through: with nobody near a few come down as well, at an eighth of the time.
+    // On Medusa's isle the sea may run into the first hole.
+    if !g.state.pressed(QUIET) && !g.state.level().is_some_and(Level::isles) {
+        match holes(g, FEW, COPIES / FEW).await? {
+            Ended::Not => {}
+            ended => return Ok(ended),
+        }
+    }
+    holes(g, COPIES, 1).await
+}
+
+/// One set of so many copies, which are those of a full one by steps of `apart`.
+async fn holes(g: &mut Game, count: usize, apart: usize) -> Result<Ended, Halt> {
+    let set = g.copies(count, "a hole", move |i, c| {
+        let i = i * apart;
         Box::pin(async move {
             c.copy = true;
             shifted(c, i / 4 % 4).await?;
@@ -83,7 +100,7 @@ pub async fn through(g: &mut Game) -> Result<Ended, Halt> {
         isle = g.state.level().is_some_and(Level::isles),
         "a hole"
     );
-    let index = best.index;
+    let index = best.index * apart;
     g.replay(best.log).await?;
     // The very dig that the copy fell by, on the same dice.
     if g.state.hero.place == place {
