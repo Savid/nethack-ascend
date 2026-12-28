@@ -1047,8 +1047,10 @@ pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 16;
     /// Turns that it keeps one for, once no copy was better for it.
     const LATER: i64 = 500;
-    /// The scrolls beside it that a hero with the Castle's wand keeps to make others of.
+    /// The scrolls beside it that a hero with the Castle's wand keeps to make others of, and those that one keeps which made it of such: with ten it
+    /// goes on to the Castle.
     const PAPER: u32 = 5;
+    const MORE: u32 = 10;
     let s = &g.state;
     let mine = |i: &Item| i.kind == Kind::SCR_ENCHANT_ARMOR && !i.cursed() && !i.name.contains("unpaid");
     let Some((id, l)) = s.pack.find(mine).and_then(|i| Some((i.id, i.letter?))) else {
@@ -1064,7 +1066,10 @@ pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
     let dresses = (s.hero.form).map_or(!s.hero.polymorphed, Form::dresses);
     let ill = s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0)) || !dresses;
     let shut = s.view.prompt.is_some() || s.view.status.is_none() || s.view.engulfed || s.in_shop();
-    let poor = s.reached.contains(&Goal::Wand) && s.pile() <= PAPER;
+    let poor = match () {
+        () if s.reached.contains(&Goal::Wand) => s.pile() <= PAPER,
+        () => s.found.plated > 0 && s.papers() <= MORE,
+    };
     if g.copy || had.is_empty() || ill || shut || poor || s.pressed(3) || s.hero.turn < s.found.unread {
         return Ok(false);
     }
