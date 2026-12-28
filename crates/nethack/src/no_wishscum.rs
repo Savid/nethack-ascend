@@ -330,6 +330,12 @@ pub struct Notes {
     /// How many turns the ground about each square was searched in vain, in the game and its copies.
     #[serde(skip)]
     pub searched: Vec<u8>,
+    /// The tools it had when no copy made a sack of them.
+    #[serde(default)]
+    pub sewn: usize,
+    /// Whether the bag it made may be one of holding.
+    #[serde(default)]
+    pub holding: bool,
     /// How often its bag took nothing in.
     #[serde(default)]
     pub unbagged: u8,
