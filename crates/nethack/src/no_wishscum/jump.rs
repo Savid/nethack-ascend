@@ -19,6 +19,7 @@ use crate::legs::climb;
 use crate::machine::Step;
 use crate::moves::{put_on, walk};
 use crate::play::{Game, Halt};
+use crate::proto::Request;
 use crate::state::{Artifact, Bless, Form, Item, Prop, State};
 use crate::text::{Conditions, Load};
 
@@ -28,6 +29,8 @@ const SETS: usize = 3;
 const COPIES: usize = 64;
 /// The sets that look for a ring of teleport control: each has two of them, on the average.
 const STEERS: usize = 4;
+/// What a copy eats or drinks at the most to turn its head.
+const BITES: usize = 6;
 
 impl Item {
     /// Whether it is the Orb of Fate.
@@ -64,6 +67,34 @@ impl State {
         const KEEN: i64 = 20_000;
         let caster = [Role::Wizard, Role::Priest, Role::Healer, Role::Monk].contains(&self.hero.role);
         caster && self.hero.turn > KEEN && self.hero.form.is_none_or(Form::hands)
+    }
+
+    /// What may turn its head on the way down from the Book, where it holds a scroll of teleportation and nothing else that does: potions that nobody
+    /// knows, and old food. That is rotten one time in seven and confuses one time in four then, and cursed food is always rotten (`eat.c`
+    /// `rottenfood`).
+    fn sours(&self) -> Vec<char> {
+        const KEEPS: [Kind; 5] = [
+            Kind::CORPSE,
+            Kind::TIN,
+            Kind::EGG,
+            Kind::LEMBAS_WAFER,
+            Kind::CRAM_RATION,
+        ];
+        let odd = |i: &Item| ["glob", "fortune cookie", "unpaid"].iter().any(|w| i.name.contains(w));
+        let brew = |i: &Item| i.kind.is_unknown() || i.kind == Kind::POT_CONFUSION || i.kind.info().name == "booze";
+        let may = |i: &&Item| match i.kind.class() {
+            Class::Potion => brew(i),
+            Class::Food => !KEEPS.contains(&i.kind) && !odd(i),
+            _ => false,
+        };
+        let due = self.pack.relics().book && !self.invoked() && self.pack.holds(Kind::SCR_TELEPORTATION);
+        let all = self.pack.items.iter().filter(may).filter(|_| due);
+        all.filter_map(|i| i.letter).collect()
+    }
+
+    /// Whether that is all that it could leap by.
+    fn dazes_itself(&self) -> bool {
+        self.obeyed().is_none() && self.pair().is_none() && !self.forgets() && !self.sours().is_empty()
     }
 
     /// The Orb of Fate, a Valkyrie's own: invoked, it takes her to another level as a cursed scroll does, from any level, and is tired for a hundred
@@ -108,15 +139,16 @@ impl State {
         let steers = steers || self.pack.ring(Kind::RIN_TELEPORT_CONTROL);
         let tengu = self.chooses() && self.shifter().is_some();
         let tengu = tengu || self.hero.form == Some(Form::Tengu) || steers || self.molds_control();
-        let alone = || self.forgets() && self.pack.holds(Kind::SCR_TELEPORTATION);
+        let alone = || self.forgets() && self.pack.holds(Kind::SCR_TELEPORTATION) || !self.sours().is_empty();
         // Where only a leap leads that its load keeps it from it goes on foot: a Samurai went up and down one stair 1,770 times, because from
         // below alone the level above seemed a leap away.
         // With the Book it tries again some turns later: what shut the leap may have been a foe, and nothing else is worth as much there.
         const AGAIN: i64 = 20;
+        let again = if self.dazes_itself() { 5 * AGAIN } else { AGAIN };
         let lately = self
             .found
             .unleapt
-            .is_some_and(|t| t <= self.hero.turn && self.hero.turn < t + AGAIN);
+            .is_some_and(|t| t <= self.hero.turn && self.hero.turn < t + again);
         // Whoever is overtaxed invokes all the same.
         let lighter = self.found.heavy.is_none_or(|w| self.pack.weight() < w);
         let light = match self.pack.relics().book || self.orb().is_some() {
@@ -697,7 +729,14 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     let steers = g.state.pack.ring(Kind::RIN_TELEPORT_CONTROL);
     let orb = g.state.orb().is_some();
     let mut tired = false;
-    let rounds = if rings.is_empty() { 1 } else { STEERS + 1 };
+    // One copy in some hundreds leaps by what it ate or drank: it must be a tengu, dazed, and heard all the same.
+    const SOURED: usize = 8;
+    let sours = g.state.dazes_itself();
+    let rounds = match sours {
+        true => SOURED,
+        false if rings.is_empty() => 1,
+        false => STEERS + 1,
+    };
     let mut best = None;
     let strays = |s: &State| s.view.messages.iter().any(|m| m.contains(STRAYS));
     let (mut last, mut lifts, mut sags) = (String::new(), false, false);
@@ -732,8 +771,23 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
                         c.keys(r"Za\e").await?;
                     }
                 }
+                for n in 0..if sours { BITES } else { 0 } {
+                    let all = c.state.sours();
+                    let Some(l) = all
+                        .get((i + n) % all.len().max(1))
+                        .filter(|_| c.state.jumper().is_none())
+                    else {
+                        break;
+                    };
+                    let drinks = c.state.pack.letter(*l).is_some_and(|i| i.kind.class() == Class::Potion);
+                    let keys = format!(r"m{}{l}\e", if drinks { 'q' } else { 'e' });
+                    // Past the guard, which lets nobody eat that is full.
+                    let request = Request::keys(keys).json();
+                    c.replay(vec![Step { request, expect: None }]).await?;
+                }
                 // It may have come to its senses meanwhile.
-                let one = c.state.obeyed().map(|l| vec![l]);
+                let one = c.state.obeyed().or_else(|| c.state.jumper().filter(|_| sours));
+                let one = one.map(|l| vec![l]);
                 for l in one.or(c.state.pair().map(Vec::from)).unwrap_or_default() {
                     let asked = read(c, l, Some(named)).await;
                     // Only a scroll that asks tells that it is that ring. Every copy took its own for one, the hero heard of up to twenty such
@@ -793,7 +847,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
             }
         };
         best = set.best(judge).await;
-        if best.is_some() {
+        if best.is_some() || sours && !lifts {
             break;
         }
     }
