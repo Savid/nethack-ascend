@@ -308,6 +308,17 @@ impl State {
         on && self.papers() < loot::PAPERS && self.up_to(self.depth())
     }
 
+    /// Whether it leaves one of the first two levels as soon as it knows a way down: who lives there teaches it little. Heroes got 5 points of
+    /// experience a second there, 12 on the next two levels and 20 below those, beside the time that copies of a kill took, and lost more lives there up
+    /// to the 4th level than on the next two, 52 to 16 in 226 games.
+    fn passes(&self) -> bool {
+        const LAST: u8 = 2;
+        let place = self.hero.place;
+        let early = place.branch == Branch::Doom && place.level <= LAST && !self.forks();
+        let way = self.digs() || self.level().is_some_and(|l| l.way(false).is_some());
+        early && way && self.up_to(self.depth() + 1)
+    }
+
     /// The nearest thing or boulder that nobody looked under yet, on a level whose stairs are not all known. The map shows what lies
     /// on a stair in its place: heroes searched the walls of a level they had seen all of for a quarter of an hour.
     fn covers(&self) -> Option<Square> {
@@ -886,6 +897,10 @@ async fn stroll(g: &mut Game) -> Result<bool, Halt> {
         if g.state.pressed(2) {
             g.play(Request::search(1)).await?;
             continue;
+        }
+        if g.state.passes() {
+            over = true;
+            break;
         }
         let (at, turn) = (g.state.hero.at, g.state.hero.turn);
         g.play(Request::Explore {
