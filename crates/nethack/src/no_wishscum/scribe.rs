@@ -552,7 +552,7 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
         .filter(|i| i.on() && i.slot().is_some() && i.spe < 2)
         .count();
     let known = s.pack.holds(Kind::SCR_ENCHANT_ARMOR);
-    let due = !s.reached.contains(&Goal::Wand) && s.in_branch(Branch::Doom) && s.found.plated < TRIES;
+    let due = !s.reached.contains(&Goal::Wand) && s.found.plated < TRIES;
     let able = s.shifter().is_some() && s.brews() && s.hero.form.is_none() && !s.hero.polymorphed && !s.pressed(4);
     if g.copy || !due || !able || known || plain < PIECES || s.pile() < PAPER || s.in_shop() {
         return Ok(false);

@@ -13,7 +13,7 @@ use crate::map::route::Reach;
 use crate::moves::{SLIM, walk, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::{Artifact, Form, Item, State, Worn};
+use crate::state::{Artifact, Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 /// How far it goes for a thing.
@@ -1053,7 +1053,7 @@ pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
     const MORE: u32 = 10;
     let s = &g.state;
     let mine = |i: &Item| i.kind == Kind::SCR_ENCHANT_ARMOR && !i.cursed() && !i.name.contains("unpaid");
-    let Some(l) = s.pack.find(mine).and_then(|i| i.letter) else {
+    let Some((id, l)) = s.pack.find(mine).and_then(|i| Some((i.id, i.letter?))) else {
         return Ok(false);
     };
     let had: Vec<(u32, i32)> = s
@@ -1081,8 +1081,10 @@ pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
             c.keys(format!("r{l}")).await
         })
     });
+    let mut black = false;
     let judge = |t: &Tried<()>| {
         let s = &t.state;
+        black |= s.view.messages.iter().any(|m| m.contains(" black for a "));
         // Of two that do as much, the one on the heavier piece: that is worn the longest.
         let rose = |i: &&Item| i.on() && had.iter().any(|(id, ac)| *id == i.id && *ac < i.ac());
         let on = s
@@ -1103,6 +1105,13 @@ pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
     let read = best.is_some();
     if let Some(best) = best {
         g.replay(best.log).await?;
+    } else if black {
+        // One found in eight is cursed (`mkobj.c`), and takes away what others give. Nobody told the hero.
+        g.state.pack.learn(|i| {
+            if i.id == id {
+                i.bless = Bless::Cursed;
+            }
+        });
     } else {
         g.state.found.unread = turn + LATER;
     }
@@ -1110,7 +1119,7 @@ pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
         .filter(|i| i.on() && i.slot().is_some())
         .map(|i| i.name.as_str())
         .collect();
-    tracing::info!(read, before = ac, ac = g.state.hero.ac, worn = %worn.join("; "), paper = g.state.papers(), text = %g.state.progress().summary, "a scroll for its armor");
+    tracing::info!(read, black, before = ac, ac = g.state.hero.ac, worn = %worn.join("; "), paper = g.state.papers(), text = %g.state.progress().summary, "a scroll for its armor");
     Ok(read)
 }
 
