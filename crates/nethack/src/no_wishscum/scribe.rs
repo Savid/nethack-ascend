@@ -481,6 +481,8 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     if g.state.pack.holds(Kind::SCR_GENOCIDE) && ink::purge(g).await? {
         return Ok(true);
     }
+    // Paper that was washed in its bag goes into the same pile: a Samurai laid three sheets, and had eight more in there.
+    shape::stash(g).await?;
     let s = &g.state;
     // With ink a third of its paper gives charges to the Book, and the rest is to write on: a pair for each leap, to the Quest, to the
     // Valley and to Vlad, a map and the minotaurs' end. With no marker, or a dry one and no scroll of charging to fill it, all of it goes at
