@@ -176,10 +176,23 @@ impl State {
     }
 }
 
+/// What a scroll, or any better thing, adds to its hoard.
+const SCROLL: i64 = 160;
+/// The scrolls of charging and of teleportation that count for more than paper there.
+const DEAR: u32 = 6;
+
 impl State {
     /// What it holds of what the way to the Castle and past it takes, for a choice between copies that all did well.
     fn hoard(&self) -> i64 {
         let some = |class: Class, most: u32| i64::from(self.pack.sum(|i| i.kind.class() == class).min(most));
+        // Past the Castle's wand it hunts for paper alone. Copies found a wand there that the hero had let fall for room himself, four times over, and
+        // that ended the set each time.
+        if self.reached.contains(&Goal::Wand) {
+            let dear = [Kind::SCR_CHARGING, Kind::SCR_TELEPORTATION];
+            let dear = self.pack.sum(|i| dear.contains(&i.kind)).min(DEAR);
+            let ring = if self.chooses() { 0 } else { some(Class::Ring, 2) };
+            return SCROLL * (i64::from(self.papers().min(loot::PAPERS) + dear) + ring);
+        }
         let pen = i64::from(self.pack.holds(Kind::MAGIC_MARKER));
         // A zap makes the ring that chooses a body of any other.
         4 * self.gear() + 300 * pen + 100 * some(Class::Ring, 2) + 20 * some(Class::Amulet, 1)
@@ -218,8 +231,6 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
     const PARTS: usize = 6;
     /// And of one that has no dust to write in, whose copies part by slips or by waits.
     const FEW: usize = 2;
-    /// What a scroll, or any better thing, adds to its hoard.
-    const SCROLL: i64 = 160;
     const LONGEST: Duration = Duration::from_secs(2);
     /// The turns after which it tries again where none of them killed.
     const AGAIN: i64 = 15;
