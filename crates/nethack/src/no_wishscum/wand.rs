@@ -77,15 +77,6 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
     tracing::info!(said = ?g.state.view.messages, asked = ?g.state.view.prompt, "a zap of the wand");
     let had = g.state.hero.wishes;
     steady(g).await?;
-    // A full pack drops what is granted. A Barbarian left the five scrolls that take him back up to the Quest on the floor so.
-    let lines = g.state.view.messages.iter().flat_map(|m| m.split("  "));
-    let fell = lines
-        .filter(|m| m.ends_with("to the floor!"))
-        .find_map(|m| m.strip_prefix("The ")?.split_once(" drop"));
-    if let Some(name) = fell.map(|(name, _)| name.to_owned()) {
-        pick_up(g, &[&name]).await?;
-        tracing::info!(%name, said = ?g.state.view.messages, "took up what was granted");
-    }
     // What it was granted is a moment to come back to.
     if g.state.hero.wishes > had {
         return Err(Stop::Alone.into());
@@ -161,6 +152,22 @@ async fn unlucky(g: &mut Game) -> Result<Luck, Halt> {
         _ if bars => Luck::Bars,
         _ => Luck::Serves,
     })
+}
+
+/// Takes up what was granted and fell to the floor, for want of a letter or as the load was too heavy with it, before anything else happens there: a
+/// Barbarian left the five scrolls that take him back up to the Quest on the floor so, and a Valkyrie hers, who fought among soldiers for 200 turns.
+pub async fn catch(g: &mut Game) -> Result<(), Halt> {
+    let lines = g.state.view.messages.iter().flat_map(|m| m.split("  "));
+    let fell = lines
+        .filter(|m| m.ends_with("to the floor!"))
+        .find_map(|m| m.strip_prefix("The ")?.split_once(" drop"));
+    let Some(name) = fell.map(|(name, _)| name.to_owned()) else {
+        return Ok(());
+    };
+    pick_up(g, &[&name]).await?;
+    g.answer("Continue?", "y").await?;
+    tracing::info!(%name, said = ?g.state.view.messages, "took up what was granted");
+    Ok(())
 }
 
 /// Wrests the last wish from a wand with no charge left, which a zap does 1 time in 121 (`zap.c` `zappable`). It comes once, so copies zap for
