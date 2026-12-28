@@ -653,8 +653,9 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         let (from, tower) = (from.clone(), towers[i % towers.len()]);
         Box::pin(async move {
             c.copy = true;
-            // Every letter more in the dust is time for who comes.
-            shifted(c, i % 4 + 4 * (i / 32)).await?;
+            // Each has dice of its own, for a turn in ten letters. With the same for every fourth copy each tower had one game of a set of 32, played
+            // three times over: all but one of 40 heroes had the wand by a copy that runs.
+            shifted(c, i).await?;
             const HOWS: [How; 8] = [
                 How::Go,
                 How::Run,
