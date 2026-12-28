@@ -489,6 +489,15 @@ async fn ritual(g: &mut Game) -> Result<(), Halt> {
     };
     let rings = g.state.hero.turn;
     g.keys(format!(r"{light}a{bell}\e\e\er{book}")).await?;
+    let told = |s: &State, read: usize| {
+        let relics: Vec<String> = RELICS
+            .iter()
+            .filter_map(|k| s.pack.find(|i| i.kind == *k))
+            .map(|i| format!("{} {:?} {} lit={}", i.kind, i.bless, i.spe, i.lit))
+            .collect();
+        tracing::info!(read, rings, turn = s.hero.turn, hp = s.hero.hp, at = ?s.hero.at, square = ?square(s), ?relics, foes = %s.about(), said = ?s.view.messages, "a read of the ritual");
+    };
+    told(&g.state, 0);
     // Whatever strikes the hero breaks the reading off, and it reads again while the ring still counts. An Archeologist whom a crowd met on the
     // square read once for each ring, in 64 copies, and none of them did it.
     const RINGS: i64 = 4;
@@ -499,6 +508,7 @@ async fn ritual(g: &mut Game) -> Result<(), Halt> {
             break;
         }
         g.keys(format!("r{book}")).await?;
+        told(&g.state, 1);
     }
     Ok(())
 }
