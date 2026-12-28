@@ -795,7 +795,9 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     // Another body than those it chooses wears nothing, and what a Ranger tried on in one counted as unfit from then on.
     let dresses = (g.state.hero.form).map_or(!g.state.hero.polymorphed, Form::dresses);
     // A Ranger in a pocket in the rock carried her shoes and her cloak past what she felt on the other side of it, at AC 10 till she died.
-    if g.state.met(6) || g.state.hero.is(Conditions::BLIND) || !dresses {
+    // Mail that stops magic is worth the turns with somebody further off.
+    let off = !g.state.mailed() && g.state.pack.items.iter().any(|i| wards(i) && !i.cursed());
+    if g.state.met(if off { 3 } else { 6 }) || g.state.hero.is(Conditions::BLIND) || !dresses {
         return Ok(false);
     }
     const SLOTS: [Slot; 6] = [
@@ -889,6 +891,18 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
 /// Whether it is armor that stops magic or turns rays back.
 fn wards(i: &Item) -> bool {
     i.slot().is_some() && (i.kind.gives(Prop::MagicResistance) || i.kind.gives(Prop::Reflection))
+}
+
+impl State {
+    /// Whether it wears armor that stops magic or turns rays back, which another body may burst.
+    pub fn mailed(&self) -> bool {
+        self.pack.items.iter().any(|i| i.on() && wards(i))
+    }
+
+    /// Whether it has such armor at all, on or in its pack.
+    pub fn mails(&self) -> bool {
+        self.pack.items.iter().any(wards)
+    }
 }
 
 /// Puts on what stops magic or turns rays back, before it goes anywhere with that in its pack. Says whether it did something.
@@ -1425,7 +1439,9 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
             // Half of all heroes find no instrument, and a Priest who was born with a harp left it behind on Dlvl 3.
             let tune = plays(i) && !s.reached.contains(&Goal::Wand);
             let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2 || pen || gold || tune;
+            // That weighs 40, and neither rust nor fire takes anything of it.
             let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || most >= SLIM && s.laid_by(i) || needed;
+            let own = own || wards(i);
             // For a leap it leaves these too: a Knight with six scrolls for one was ten too heavy, by two amulets and wands that did nothing.
             let idle = most < SLIM && i.kind != Kind::WAN_POLYMORPH && s.junk(i) > 0;
             !own && match i.kind.class() {
@@ -1451,7 +1467,7 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
                 let slot = i.slot();
                 let small = most < SLIM && matches!(slot, Some(Slot::Gloves | Slot::Shield));
                 let off = small || matches!(slot, Some(Slot::Helm | Slot::Boots)) || below && slot == Some(Slot::Suit);
-                i.on() && !i.cursed() && off
+                i.on() && !i.cursed() && off && !wards(i)
             };
             let worn: Vec<&Item> = s.pack.items.iter().filter(worn).collect();
             let enough = worn
