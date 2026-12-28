@@ -216,6 +216,8 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
     /// The parts of such a set for one that has no instrument. One copy in 3,000 finds one, at whatever kill, so to try many at each costs no more
     /// in all, and it has one sooner.
     const PARTS: usize = 6;
+    /// And of one that has no dust to write in, whose copies part by slips or by waits.
+    const FEW: usize = 2;
     /// What a scroll, or any better thing, adds to its hoard.
     const SCROLL: i64 = 160;
     const LONGEST: Duration = Duration::from_secs(2);
@@ -227,8 +229,14 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
     let from = g.state.clone();
     let (kills, silent) = (from.kills.len(), !from.plays());
     let gain = |s: &State| s.hoard() - from.hoard();
+    let parts = match from.scrawl(1) {
+        _ if !silent => 1,
+        Some(_) => PARTS,
+        None if from.slips_on().is_some() => FEW,
+        None => 1,
+    };
     let (mut best, mut most): (Option<(i64, Tried<()>)>, i64) = (None, 0);
-    for part in 0..if silent { PARTS } else { 1 } {
+    for part in 0..parts {
         let set = g.copies_from(part * COPIES, COPIES, "a kill", move |i, c| {
             Box::pin(slay(c, dir, i, kills))
         });
@@ -257,11 +265,24 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.kills.len() > kills)
 }
 
+/// The slips of the hand of one copy, less one, after which it waits a turn in their place.
+const WAITED: usize = 32;
+
 /// One copy's kill of whom stands that way, and what it takes up of what he leaves.
 async fn slay(c: &mut Game, dir: Dir, i: usize, kills: usize) -> Result<(), Halt> {
     c.copy = true;
-    // In the dust, at a turn or three: by slips of the hand, which take none and 24 keys each, a set took 500 ms and not 146.
-    super::live::shifted(c, i).await?;
+    // In the dust, at a turn or three: by slips of the hand, which take none and 24 keys each, a set took 500 ms and not 146. A corridor takes no
+    // letters.
+    if c.state.scrawl(1).is_none() && c.state.slips_on().is_some() {
+        for _ in 0..i / WAITED {
+            c.keys("ms").await?;
+        }
+        if !i.is_multiple_of(WAITED) {
+            crate::call::slip(c, (i % WAITED) as u16).await?;
+        }
+    } else {
+        super::live::shifted(c, i).await?;
+    }
     for _ in 0..3 {
         let at = c.state.hero.at.step(dir, 1);
         let there = at.is_some_and(|q| c.state.monster_at(q).is_some());
