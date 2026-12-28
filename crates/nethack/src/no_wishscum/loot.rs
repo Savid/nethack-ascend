@@ -1069,7 +1069,7 @@ pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
     let ill = s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0)) || !dresses;
     let shut = s.view.prompt.is_some() || s.view.status.is_none() || s.view.engulfed || s.in_shop();
     let poor = match () {
-        () if s.reached.contains(&Goal::Wand) => s.pile() <= PAPER,
+        () if s.reached.contains(&Goal::Wand) => s.pile() <= PAPER || s.saves_paper(),
         () => s.found.plated > 0 && s.papers() <= MORE,
     };
     if g.copy || had.is_empty() || ill || shut || poor || s.pressed(3) || s.hero.turn < s.found.unread {
@@ -1143,6 +1143,7 @@ pub async fn tries(g: &mut Game) -> Result<bool, Halt> {
             .filter(|i| i.on() && i.kind.class() == class)
             .count();
         let fits = match class {
+            Class::Scroll if s.saves_paper() => i.kind.is_unknown(),
             Class::Potion | Class::Scroll => i.kind.is_unknown() || HELPS.contains(&i.kind),
             Class::Ring => rings < 2 && !i.on(),
             Class::Amulet => rings < 1,

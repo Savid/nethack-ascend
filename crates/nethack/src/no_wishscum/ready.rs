@@ -160,6 +160,12 @@ impl State {
         self.pack.charges(Kind::WAN_POLYMORPH) + 8 * self.fills() < ENOUGH
     }
 
+    /// Whether each scroll is worth more to it as paper than as what it is: one more may become a scroll of charging. That is so from the Castle's
+    /// wand on till it has the bodies that it needs.
+    pub fn saves_paper(&self) -> bool {
+        self.reached.contains(&Goal::Wand) && self.short_of_bodies()
+    }
+
     /// Whether it has fewer scrolls than it keeps as paper beside those that charge its wand.
     pub fn wants_spare(&self) -> bool {
         self.papers().saturating_sub(self.fills()) < super::scribe::SPARE
