@@ -68,13 +68,8 @@ pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
         jump::tell(g).await?;
     }
     let s = &g.state;
-    // It needs another body where it lands.
-    // With the Book a leap takes it past two floors that no pick opens and all the mazes below, which cost more bodies than one.
-    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges() || s.pack.relics().book;
-    // Before that it keeps the last one: with one in hand heroes with the Book did the ritual in half a minute.
-    let keeps = s.keeps_leap();
-    let leaps = far && spare && !keeps && s.pack.relics().candelabrum && s.leaps(depth);
-    tracing::info!(depth, spare, leaps, blanks = s.blanks(), text = %s.progress().summary, "to another level");
+    let leaps = far && s.leaps_on(depth);
+    tracing::info!(depth, leaps, blanks = s.blanks(), text = %s.progress().summary, "to another level");
     if leaps && !g.copy && jump::leap(g, depth).await? {
         return Err(Stop::Alone.into());
     }
@@ -83,7 +78,7 @@ pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
         if aim == Aim::Down && g.state.dungeon.vibrating() == Some(g.state.hero.place) {
             break;
         }
-        cross(g, aim).await?;
+        cross(g, aim, far.then_some(depth)).await?;
         // Each level it comes to is a moment to come back to, once the leg ends there.
         if g.state.depth() != depth && g.state.dungeon.vibrating() != Some(g.state.hero.place) {
             return Err(Stop::Alone.into());
@@ -94,22 +89,35 @@ pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
 
 /// Goes to a trap door of this level, or falls by one on the way there.
 pub async fn fall(g: &mut Game, door: Square) -> Result<(), Halt> {
-    cross(g, Aim::Door(door)).await
+    cross(g, Aim::Door(door), None).await
 }
 
 /// Goes to a square of this level.
 pub async fn over(g: &mut Game, at: Square) -> Result<(), Halt> {
-    cross(g, Aim::At(at)).await
+    cross(g, Aim::At(at), None).await
 }
 
-async fn cross(g: &mut Game, aim: Aim) -> Result<(), Halt> {
+/// Goes there or to the next level, and ends once it had better be asked again how it goes on: `leap` is the depth that it would leap to.
+async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
+    /// The turns till it is asked for its leap again.
+    const AGAIN: i64 = 20;
     let place = g.state.hero.place;
+    let asked = g.state.hero.turn;
+    // A worm that swallowed the Wizard zaps and reads nothing.
+    let hands = |s: &State| s.hero.form.is_none_or(Form::hands);
+    let bound = g.state.pack.relics().book && !g.state.invoked() && !g.copy && !hands(&g.state);
     let (mut stood, mut read) = (0, false);
     // The crossings in a row that showed no more of the level, no way on known.
     let (mut dry, mut swam) = (0, 0);
     while !there(&g.state, place, aim) {
         // Its floor may have told only now that no way leads on: heroes looked for one for minutes, the square already found.
         if aim == Aim::Down && g.state.dungeon.vibrating() == Some(place) {
+            return Err(Stop::Alone.into());
+        }
+        // Its leap past all the levels below may be open by now. A Caveman with a cursed scroll of teleportation walked about the Wizard's
+        // level as an arch-lich in 27 lines, as he had been asked for that as a worm alone.
+        let leaps = leap.is_some_and(|d| !g.copy && g.state.hero.turn >= asked + AGAIN && g.state.leaps_on(d));
+        if leaps || bound && hands(&g.state) && !g.state.view.engulfed {
             return Err(Stop::Alone.into());
         }
         if aim == Aim::Down && jump::down(g).await? {
@@ -314,6 +322,15 @@ pub async fn sink(g: &mut Game) -> Result<bool, Halt> {
 }
 
 impl State {
+    /// Whether it leaps to a level below that it goes to.
+    fn leaps_on(&self, depth: i16) -> bool {
+        // It needs another body where it lands.
+        // With the Book a leap takes it past two floors that no pick opens and all the mazes below, which cost more bodies than one.
+        let spare = self.pack.charges(Kind::WAN_POLYMORPH) > 1 || self.charges() || self.pack.relics().book;
+        // Before that it keeps the last one: with one in hand heroes with the Book did the ritual in half a minute.
+        spare && !self.keeps_leap() && self.pack.relics().candelabrum && self.leaps(depth)
+    }
+
     /// Whether another body would give it back the hand that it digs with: one with no hands lets go of what sticks to it (`polyself.c`
     /// `drop_weapon`). It takes a charge, and one for the body after it.
     fn unclasps(&self) -> bool {
@@ -360,7 +377,7 @@ async fn round(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     rest(g, true).await?;
     match up.filter(|_| !bores) {
         Some(up) => {
-            Box::pin(cross(g, Aim::At(up))).await?;
+            Box::pin(cross(g, Aim::At(up), None)).await?;
             g.keys("<").await?;
         }
         // Lava beside every square bars a dig of its own, and no wing.
