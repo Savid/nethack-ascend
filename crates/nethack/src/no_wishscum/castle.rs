@@ -44,6 +44,12 @@ pub struct Bridge {
     casts: u8,
     /// The wand out of its chest.
     pub wand: Option<u32>,
+    /// What other wands lay with it, of which one may be the Castle's in its place.
+    #[serde(default)]
+    pub others: Vec<u32>,
+    /// It has gone back for that wand once, with one in its pack that was none.
+    #[serde(default)]
+    pub missed: bool,
     /// It has no charge left, so the one wish still in it is the last, which is wrested.
     #[serde(default)]
     pub dry: bool,
@@ -1218,7 +1224,7 @@ async fn finish(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
 async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
     let held = |s: &State| -> Vec<u32> { s.pack.items.iter().map(|i| i.id).collect() };
     let mut had = held(&g.state);
-    let (mut tipped, mut cleared, mut stray, mut kicked) = (false, false, None, false);
+    let (mut tipped, mut cleared, mut strays, mut kicked) = (false, false, Vec::new(), false);
     let place = g.state.hero.at;
     for n in 0..6 {
         if fights {
@@ -1231,8 +1237,8 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
         g.keys(":").await?;
         let (shown, shut) = (g.state.here(" wand"), g.state.here("chest") && !tipped);
         // Beside a chest that is shut lies what a soldier fell with: a Samurai zapped a sergeant's wand 316 times for her wish.
-        let strays = shown && shut;
-        let lies = shown && !(strays && cleared);
+        let dropped = shown && shut;
+        let lies = shown && !(dropped && cleared);
         if !lies && !g.state.here("chest") {
             // What a lock is bashed in with breaks one chest in three to bits, and the wand with one of three of those.
             if n > 0 {
@@ -1274,17 +1280,21 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
             g.keys(keys).await?;
         }
         let new = |i: &&Item| i.kind.class() == Class::Wand && !had.contains(&i.id);
-        let mut wand = g.state.pack.items.iter().find(new).map(|i| i.id);
-        if strays && lies {
-            (cleared, stray, had) = (true, wand, held(&g.state));
+        let mut wands: Vec<&Item> = g.state.pack.items.iter().filter(new).collect();
+        // Nobody knows a wand of wishing by its look.
+        wands.sort_by_key(|i| i.kind != Kind::WAN_WISHING && !i.kind.is_unknown());
+        let mut wands: Vec<u32> = wands.into_iter().map(|i| i.id).collect();
+        if dropped && lies {
+            (cleared, strays, had) = (true, wands, held(&g.state));
             continue;
         }
         // It was driven off with the wand out of the chest and on the floor.
         if g.state.view.messages.iter().any(|m| m.contains("chest is empty")) {
-            wand = wand.or(stray);
+            wands.append(&mut strays);
         }
-        if wand.is_some() {
-            g.state.found.bridge.wand = wand;
+        if let Some((wand, others)) = wands.split_first() {
+            let bridge = &mut g.state.found.bridge;
+            (bridge.wand, bridge.others) = (Some(*wand), [others, &strays[..]].concat());
             return Ok(());
         }
         if lies {
