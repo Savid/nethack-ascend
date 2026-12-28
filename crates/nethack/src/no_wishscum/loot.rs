@@ -383,7 +383,8 @@ impl State {
         let lays = self.pack.items.iter().any(|i| i.kind.digs());
         let buys = |k: Kind| match k.class() {
             _ if lays && (self.plays() || !PLAYS.contains(&k)) => false,
-            Class::Scroll => self.gold() >= PAPER_CHEAP && self.papers() < PAPERS,
+            // Its gold is for the priest first.
+            Class::Scroll => self.gold() >= PAPER_CHEAP && self.papers() < PAPERS && !self.pilgrim(),
             _ if PLAYS.contains(&k) => self.gold() >= MUSIC_CHEAP,
             class => self.gold() >= CHEAP && class == Class::Wand,
         };

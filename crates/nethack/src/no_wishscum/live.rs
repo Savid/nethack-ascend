@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, delve, flee, jump, loot, past, quest, scribe, shape, shots, trek, wand};
+use super::{Been, brawl, castle, delve, flee, jump, loot, past, quest, scribe, shape, shots, tithe, trek, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Race;
 use crate::data::{Class, Kind, Slot, Species};
@@ -32,7 +32,7 @@ const ASKS: usize = 60;
 /// A set ends after so long at the most.
 const LONGEST: Duration = Duration::from_secs(8);
 /// Stretches that show nothing new, after which a level is done with.
-const DRY: u8 = 2;
+pub const DRY: u8 = 2;
 
 /// How near a foe is met.
 const NEAR: u8 = 4;
@@ -261,7 +261,13 @@ impl State {
         // It goes to their end, but where their dwarves are its friends, and carry all that off in peace, only when nothing else leads
         // down.
         let friends = matches!(self.hero.race, Race::Dwarf | Race::Gnome);
-        let last = if friends && !self.held_up() { MINED } else { MINES };
+        // The priest of the town there is worth a level more, and the way there at any level.
+        let pilgrim = self.pilgrim();
+        let last = if friends && !self.held_up() {
+            MINED + u8::from(pilgrim)
+        } else {
+            MINES
+        };
         let far = |(p, been): (&Place, &Been)| {
             let shut = been.dry >= 2 * DRY && self.dungeon.level(*p).is_some_and(|l| l.way(false).is_none());
             p.branch == Branch::Mines && (p.level > last || p.level == last && been.dry >= DRY || shut)
@@ -276,7 +282,7 @@ impl State {
         // that, for 13 seconds in the middle where the whole way to the Castle took 70, and most grew by a level or none.
         const GROWN: u8 = 8;
         let ready = self.plays() && self.digs() && clad && self.hero.xl >= GROWN;
-        past || ready || friends && self.digs() && clad || barred || self.found.levels.iter().any(far)
+        past || !pilgrim && (ready || friends && self.digs() && clad) || barred || self.found.levels.iter().any(far)
     }
 
     /// Whether it is up to a depth: by its level, for which good armor stands in a little where it has the HP.
@@ -365,7 +371,7 @@ impl State {
 
     /// Whether it is up to the Mines: by its level, or where it has nothing to dig with past a level that is shut.
     fn mines(&self) -> bool {
-        !self.mined() && (self.hero.xl >= MINER || !self.digs() && self.held_up())
+        !self.mined() && (self.hero.xl >= MINER || !self.digs() && self.held_up() || self.pilgrim())
     }
 
     /// Whether it goes back up for them, or to look for them on a level it has not looked well over.
@@ -434,7 +440,7 @@ impl State {
             }
             Branch::Mines if self.mined() => On::Back,
             Branch::Doom if self.for_mines() => On::Up,
-            Branch::Mines if done && (place.level < MINED || fit) => On::Down,
+            Branch::Mines if done && (place.level < MINED || fit || self.in_town()) => On::Down,
             Branch::Mines if done => On::Camp,
             Branch::Sokoban => On::Back,
             Branch::Doom if done => {
@@ -685,7 +691,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         };
     }
     loot::names_wands(g).await?;
-    if brawl::rob(g).await? {
+    if brawl::rob(g).await? || tithe::pay(g).await? {
         return Ok(());
     }
     if shape::tune(g).await?
@@ -860,6 +866,9 @@ async fn stroll(g: &mut Game) -> Result<bool, Halt> {
         if !g.state.at_ease() || g.state.hero.place != place {
             break;
         }
+        if g.state.alms().is_some() {
+            break;
+        }
         if brawl::spoil(g).await? {
             continue;
         }
@@ -896,7 +905,7 @@ async fn stroll(g: &mut Game) -> Result<bool, Halt> {
         let Some(next) = g
             .state
             .unwalked()
-            .filter(|q| !seen.contains(q) && (!on || g.state.forks() || g.state.combs()))
+            .filter(|q| !seen.contains(q) && (!on || g.state.forks() || g.state.combs() || g.state.in_town()))
         else {
             over = true;
             break;
