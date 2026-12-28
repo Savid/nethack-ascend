@@ -384,7 +384,8 @@ impl State {
         // The way into the Mines is on one of these, and worth a longer look.
         let forks = place.branch == Branch::Doom && (2..=4).contains(&place.level);
         let forks = forks && !self.mined() && self.dungeon.way_into(Branch::Mines).is_none();
-        let done = been.dry >= if forks { 3 * DRY } else { DRY } || been.turns > 3000;
+        // One stretch more, and no four: of 250 that came after another in vain 26 saw more of the level.
+        let done = been.dry >= if forks { DRY + 1 } else { DRY } || been.turns > 3000;
         let level = self.level();
         // There is nothing for it on the island it comes to at Medusa's, and what swims there drowns it.
         let isle = level.is_some_and(|l| l.isles()) && self.bores();
