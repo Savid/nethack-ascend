@@ -53,6 +53,9 @@ pub struct Bridge {
     pub tries: u16,
     /// Those in a row that killed nobody, since the tune is known.
     quiet: u8,
+    /// How long it has been by the bridge with the tune, by [`STAYS`].
+    #[serde(default)]
+    stayed: u8,
 }
 
 /// Squares by the Castle's own map: its columns from the bank inwards.
@@ -90,8 +93,9 @@ struct Castle {
 const CROWD: usize = 3;
 /// Sets of copies in a row that found nobody left to crush, after which it goes in.
 const QUIET: u8 = 2;
-/// And after which it goes within the walls without the wand in reach.
-const STAYS: u8 = 6;
+/// After so many sets of copies by the bridge it goes within the walls without the wand in reach: one that killed nobody counts as `IDLE`.
+const STAYS: u8 = 24;
+const IDLE: u8 = 4;
 
 impl Bridge {
     /// Whether the bridge is its weapon still: it knows the tune, and some come out yet.
@@ -722,6 +726,9 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     } else {
         b.quiet + 1
     };
+    if b.tune.is_some() {
+        b.stayed = b.stayed.saturating_add(if killed { 1 } else { IDLE });
+    }
     let gate = g.state.gate(castle);
     let killed = g.state.kills.len();
     tracing::info!(killed, tower, m.worth, same, ?gate, copy = best.index, text = %g.state.progress().summary, at = ?g.state.hero.at, foes = %g.state.about(), "a way in");
@@ -778,7 +785,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
     // It goes in where a copy came to the wand in one go, and else stays by the bridge that it can shut. Of 36 heroes 24 took the wand so. Those that
     // went on as the copy that came nearest to a tower stood among the army 69 times, for 13 sets of copies each: 26 ended in death and 11 at the wand.
     let b = &from.found.bridge;
-    let stays = b.tune.is_some() && b.quiet < STAYS && !from.broken(castle) && !from.inside(castle);
+    let stays = b.tune.is_some() && b.stayed < STAYS && !from.broken(castle) && !from.inside(castle);
     for n in 0..60 {
         // From here the game rests.
         let hurt = c.state.hero.below(60) && !c.state.inside(castle) && !c.state.pressed(1);
