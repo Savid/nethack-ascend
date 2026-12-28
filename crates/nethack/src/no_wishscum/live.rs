@@ -644,6 +644,10 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if calm && (g.state.fallen().is_some() || g.state.wants_paper()) && loot::gather(g).await? {
         return Ok(());
     }
+    // Before it digs on or goes into the Castle: two heroes stood there with such scrolls and never came to read them.
+    if calm && loot::enchants(g).await? {
+        return Ok(());
+    }
     // Medusa's flock never ends, and in the mazes below her what comes is best left behind.
     let deep = g.state.in_branch(Branch::Doom) && g.state.hero.place.level >= WAITS;
     let sinks = (deep || g.state.exposed())
