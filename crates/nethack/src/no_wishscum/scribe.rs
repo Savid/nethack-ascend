@@ -10,7 +10,7 @@ use super::live::shifted;
 use super::{ink, jump, loot, past, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
-use crate::geom::{Branch, Square};
+use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::legs::{RELICS, invoke};
@@ -1778,8 +1778,11 @@ async fn charges(c: &mut Game, l: char, wand: char) -> Result<Option<bool>, Halt
         c.answer("want to charge", wand).await?;
         return Ok(Some(said(c, " glows ")));
     }
+    // One that read a scroll of confuse monster in another body is confused itself, and the scroll fills it with magic (`read.c`).
+    let filled = said(c, "charged up").then_some(true);
+    let filled = filled.or(said(c, "discharged").then_some(false));
     settle(c).await?;
-    Ok(None)
+    Ok(filled)
 }
 
 /// Whether one that a copy reads lifts curses, or is cursed itself. `None` where it is another scroll.
@@ -1803,25 +1806,38 @@ async fn settle(c: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Whether what a copy just read took it from where it was, or would have on another level. The game asks what to call a scroll that shows nothing,
+/// and the cursor stands in that question then, not on the hero: an escape comes before any look at how far it went. Copies took scrolls of remove
+/// curse and of confuse monster for such as teleport, and their heroes never knew them again.
+async fn warped(c: &mut Game, (place, at): (Place, Square)) -> Result<bool, Halt> {
+    const TELLS: [&str; 4] = [
+        "You materialize",
+        "prevents you from teleporting",
+        "You feel disoriented for a moment",
+        "You feel very disoriented",
+    ];
+    let told = |m: &String| TELLS.iter().any(|t| m.contains(t));
+    let asks = |p: &str| p.contains("To what level") || p.contains(jump::WHERE);
+    let view = &c.state.view;
+    if view.messages.iter().any(told) || view.prompt.as_deref().is_some_and(asks) || c.state.hero.place != place {
+        return Ok(true);
+    }
+    settle(c).await?;
+    Ok(c.state.view.prompt.is_none() && !c.state.view.engulfed && c.state.hero.at.dist(at) > 2)
+}
+
 /// A copy's use of one, to see whether it is of that kind.
 async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
     let said = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
     let is = match kind {
         Kind::SCR_TELEPORTATION => {
-            let (place, at) = (c.state.hero.place, c.state.hero.at);
+            let from = (c.state.hero.place, c.state.hero.at);
             match c.keys(format!("r{l}")).await {
                 // To a level where it has not been.
                 Err(Halt::Refused(Refusal::Fishes)) => return Ok(true),
                 read => read?,
             }
-            let asked = c
-                .state
-                .view
-                .prompt
-                .as_deref()
-                .is_some_and(|p| p.contains("To what level"));
-            let hopped = c.state.hero.at.dist(at) > 2;
-            asked || c.state.hero.place != place || hopped || said(c, "very disoriented")
+            warped(c, from).await?
         }
         Kind::SCR_MAGIC_MAPPING => {
             c.keys(format!("r{l}")).await?;
