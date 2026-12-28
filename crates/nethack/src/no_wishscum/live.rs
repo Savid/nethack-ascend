@@ -27,6 +27,7 @@ use crate::text::{Conditions, Hunger, Load};
 
 /// The copies of a stretch, the turns one takes at the most, and the requests.
 const COPIES: usize = 32;
+const FEWER: usize = 12;
 const TURNS: i64 = 150;
 const ASKS: usize = 60;
 /// A set ends after so long at the most.
@@ -1155,10 +1156,11 @@ async fn reveal(c: &mut Game) -> Result<(), Halt> {
 pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
     let before = g.state.clone();
     let from = before.clone();
-    let count = if before.hero.below(60) || before.pressed(NEAR) {
-        COPIES
-    } else {
-        COPIES / 2
+    // With somebody beside it or a step off no copy takes dice of its own, and they part by what they do alone.
+    let count = match () {
+        _ if before.pressed(2) => FEWER,
+        _ if before.hero.below(60) || before.pressed(NEAR) => COPIES,
+        _ => COPIES / 2,
     };
     let set = g.copies(count, "a stretch", move |i, c| {
         let from = from.clone();
