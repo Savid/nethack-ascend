@@ -1330,6 +1330,29 @@ fn an_instrument_and_a_level_are_worth_more_than_a_few_floors() {
     }
 }
 
+/// A Ranger with a wand of polymorph, the ring for it, a horn and a pick-axe fetched the Bell first, for two minutes, and came to the Castle after
+/// that.
+#[test]
+fn a_hero_with_what_opens_the_castle_goes_there_before_the_quest() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    (s.hero.hp, s.hero.hp_max, s.hero.xl) = (90, 90, 14);
+    s.hero.place = Place::new(Branch::Doom, 10);
+    let ring = item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed);
+    let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+    (wand.spe, wand.letter) = (5, Some('w'));
+    s.pack.items.extend([ring, wand]);
+    assert!(s.quests());
+    s.pack.items.push(item(Kind::TOOLED_HORN, 1, Bless::Uncursed));
+    assert!(s.quests());
+    s.pack.items.push(item(Kind::PICK_AXE, 1, Bless::Uncursed));
+    assert!(!s.quests());
+    s.reached.insert(Goal::Wand);
+    assert!(s.quests());
+}
+
 /// What came to nothing on the old dice is tried again on new ones, though the save was made right after it.
 #[test]
 fn a_new_life_tries_again_what_failed_in_the_last() {

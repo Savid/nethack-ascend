@@ -43,9 +43,11 @@ impl State {
 
     /// Whether it goes for the Bell now: once it has had the Castle's wand, or before that with what decides the Quest, a wand of polymorph
     /// and the ring to choose the body. With both 28 of 58 real heroes came back with the Bell, and without 2 of 51, whatever their class
-    /// and armor.
+    /// and armor. One that holds what opens the Castle too goes there first, and has its wishes for the Quest.
     pub fn quests(&self) -> bool {
-        let fit = self.chooses() && self.shifter().is_some();
+        // In another body it digs nothing, and is no less on its way there.
+        let digs = self.digger().is_some() || self.pack.all().any(|i| self.digs_with(i));
+        let fit = self.chooses() && self.shifter().is_some() && !(self.plays() && digs);
         // One that was let in goes on when its charges are gone.
         let inside = self.in_branch(Branch::Quest) && self.legs.quest.admitted;
         let bound = fit || self.reached.contains(&Goal::Wand) || inside;
