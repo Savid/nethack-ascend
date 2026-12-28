@@ -670,14 +670,29 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
             const TUNED: [How; 8] = [
                 How::Crush,
                 How::Run,
-                How::Crush,
+                How::Run,
                 How::Dance,
                 How::Crush,
                 How::Run,
                 How::Crush,
                 How::Run,
             ];
-            let hows = if from.found.bridge.grinds() { TUNED } else { HOWS };
+            // Of 40 heroes 39 had the wand by one that runs. The others beat who stands there, for the set in which none gets through.
+            const QUIETER: [How; 8] = [
+                How::Go,
+                How::Run,
+                How::Run,
+                How::Dance,
+                How::Run,
+                How::Run,
+                How::Go,
+                How::Run,
+            ];
+            let hows = match &from.found.bridge {
+                b if b.grinds() => TUNED,
+                b if b.tune.is_some() => QUIETER,
+                _ => HOWS,
+            };
             let how = hows[i / 4 % hows.len()];
             Ok((tower, raid(c, castle, tower, how, i, &from).await))
         })
