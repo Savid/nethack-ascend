@@ -229,8 +229,8 @@ impl State {
     fn dives(&self) -> bool {
         const FROM: u8 = 12;
         /// With so many scrolls it does so from any level: heroes looked about for 25 seconds a game above the 12th with all of that and the 8th
-        /// level, and 34 of 44 came to the Castle with 15 or more, where ten are enough.
-        const PAPER: u32 = 10;
+        /// level, and 34 of 44 came to the Castle with 15 or more. With ten asked for some took its wand and were short of paper for more bodies.
+        const PAPER: u32 = 15;
         let place = self.hero.place;
         let down = place.branch == Branch::Doom && (place.level >= FROM || self.papers() >= PAPER);
         down && !self.fetches() && self.digs() && self.bound() && self.plays() && !self.starves()
