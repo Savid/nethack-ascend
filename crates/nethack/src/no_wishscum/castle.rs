@@ -90,6 +90,8 @@ struct Castle {
 const CROWD: usize = 3;
 /// Sets of copies in a row that found nobody left to crush, after which it goes in.
 const QUIET: u8 = 2;
+/// And after which it goes within the walls without the wand in reach.
+const STAYS: u8 = 6;
 
 impl Bridge {
     /// Whether the bridge is its weapon still: it knows the tune, and some come out yet.
@@ -578,6 +580,8 @@ struct Moment {
     steps: usize,
     /// Whether its next step leads to the Valley, where no copy goes first.
     fell: bool,
+    /// Whether it has the wand.
+    has: bool,
     bridge: Bridge,
     ate: i64,
     left: BTreeSet<u16>,
@@ -658,7 +662,8 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         match &t.out {
             Ok((tower, Some(m))) => {
                 tracing::debug!(copy = t.index, tower, m.worth, m.turn, at = ?t.state.hero.at, turn = t.state.hero.turn, hp = t.state.hero.hp, "a try");
-                if m.fell && m.hp >= 40 {
+                // Nor does it wait for the rest of the set once one is out of there with the wand.
+                if m.fell && m.hp >= 40 || m.has && m.hp >= 60 && !t.died() {
                     Verdict::Take
                 } else {
                     Verdict::Worth(m.worth)
@@ -761,6 +766,10 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
     let mut blown = i64::MIN / 2;
     let (mut volleys, mut fired) = (0, i64::MIN / 2);
     let mut last_left = left(&c.state, castle, to);
+    // It goes in where a copy came to the wand in one go, and else stays by the bridge that it can shut. Of 36 heroes 24 took the wand so. Those that
+    // went on as the copy that came nearest to a tower stood among the army 69 times, for 13 sets of copies each: 26 ended in death and 11 at the wand.
+    let b = &from.found.bridge;
+    let stays = b.tune.is_some() && b.quiet < STAYS && !from.broken(castle) && !from.inside(castle);
     for n in 0..60 {
         // From here the game rests.
         let hurt = c.state.hero.below(60) && !c.state.inside(castle) && !c.state.pressed(1);
@@ -873,6 +882,11 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
                 + 20 * s.edge()
                 + if there { 200 } else { 0 }
                 + if has { 5000 } else { 0 }
+                - if stays && !has && !above && s.inside(castle) {
+                    2000
+                } else {
+                    0
+                }
                 + if s.found.bridge.grinds() && s.shut_out() {
                     250
                 } else {
@@ -880,6 +894,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
                 },
             steps: c.log().len(),
             fell,
+            has,
             bridge: s.found.bridge.clone(),
             ate: s.found.ate,
             left: s.found.left.clone(),
