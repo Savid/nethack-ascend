@@ -300,7 +300,7 @@ impl State {
     }
 
     /// Whether its best weapon takes both hands, in hand or not.
-    fn two_handed(&self) -> bool {
+    pub fn two_handed(&self) -> bool {
         self.weapon().is_some_and(|i| i.kind.two_handed())
     }
 
@@ -770,7 +770,7 @@ pub async fn appease(g: &mut Game) -> Result<bool, Halt> {
 
 /// Whether it is armor that hinders whoever wears it. A Valkyrie put boots on that lifted her off the floor of the first level, where no
 /// stairs took her down for 8,000 turns.
-fn hampers(i: &Item) -> bool {
+pub fn hampers(i: &Item) -> bool {
     matches!(
         i.kind,
         Kind::LEVITATION_BOOTS
