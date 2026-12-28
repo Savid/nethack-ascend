@@ -268,7 +268,11 @@ impl State {
         let barred = way.is_some_and(|from| self.been(from).dry > VAIN && !self.shut(from));
         // Nor does one that has the Castle's wand look for gear there: a Tourist stood in them for 13,000 turns on his way to the Quest.
         let past = self.reached.contains(&Goal::Wand);
-        past || friends && self.digs() && clad || barred || self.found.levels.iter().any(far)
+        // Nor does one that has all that the Castle asks for, and is up to the levels down to the 12th: of 18 heroes 11 went on to their end with
+        // that, for 13 seconds in the middle where the whole way to the Castle took 70, and most grew by a level or none.
+        const GROWN: u8 = 8;
+        let ready = self.plays() && self.digs() && clad && self.hero.xl >= GROWN;
+        past || ready || friends && self.digs() && clad || barred || self.found.levels.iter().any(far)
     }
 
     /// Whether it is up to a depth: by its level, for which good armor stands in a little where it has the HP.
