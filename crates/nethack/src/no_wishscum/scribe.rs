@@ -546,6 +546,8 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
 #[derive(Debug)]
 struct Haul {
     kinds: Vec<(char, Kind)>,
+    /// How many stacks it took up that are something else than before.
+    new: usize,
     steps: usize,
 }
 
@@ -652,8 +654,12 @@ async fn haul(g: &mut Game) -> Result<bool, Halt> {
     }
     g.state.found.hauled = Some((here, tried + 1));
     let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
+    let mut ends: BTreeMap<String, u32> = BTreeMap::new();
     let mut judge = |t: &Tried<Option<Haul>>| match &t.out {
         Ok(Some(haul)) if !t.died() => {
+            let kinds = haul.kinds.iter().map(|(_, k)| k.to_string());
+            let kinds: Vec<String> = kinds.map(|k| k.replace("scroll of ", "")).collect();
+            *ends.entry(format!("{} of {}", kinds.join(", "), haul.new)).or_default() += 1;
             let got = |k: &Kind| haul.kinds.iter().any(|(_, of)| of == k);
             match lacks.iter().filter(|k| got(k)).count() {
                 2 => Verdict::Take,
@@ -662,7 +668,11 @@ async fn haul(g: &mut Game) -> Result<bool, Halt> {
                 _ => Verdict::Never,
             }
         }
-        _ => Verdict::Never,
+        out => {
+            let end = format!("{:?}", out.as_ref().map(|_| t.died()));
+            *ends.entry(end.chars().take(60).collect()).or_default() += 1;
+            Verdict::Never
+        }
     };
     let mut best = None;
     for n in (0..SETS).map(|n| n * COPIES) {
@@ -686,7 +696,7 @@ async fn haul(g: &mut Game) -> Result<bool, Halt> {
     }
     let stacks = sheets.len();
     let Some((haul, log)) = best.and_then(|(_, t)| Some((t.out.ok()??, t.log))) else {
-        tracing::info!(stacks, zaps, text = %g.state.progress().summary, "no copy hauled a leap");
+        tracing::info!(stacks, zaps, ?ends, text = %g.state.progress().summary, "no copy hauled a leap");
         return g.play(Request::search(1)).await.map(|()| true);
     };
     let same = g.replay(log[..haul.steps].to_vec()).await?;
@@ -696,7 +706,7 @@ async fn haul(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     let kinds: Vec<String> = haul.kinds.iter().map(|(_, k)| k.to_string()).collect();
-    tracing::info!(stacks, zaps, ?kinds, same, leaps = g.state.leaps_held(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a haul");
+    tracing::info!(stacks, zaps, ?ends, ?kinds, same, leaps = g.state.leaps_held(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a haul");
     Ok(true)
 }
 
@@ -711,12 +721,14 @@ async fn sorts(c: &mut Game, had: &[u32]) -> Result<Option<Haul>, Halt> {
     take_up(c).await?;
     let mut haul = Haul {
         kinds: Vec::new(),
+        new: 0,
         steps: c.log().len(),
     };
     let new = |i: &&Item| i.kind.class() == Class::Scroll && !had.contains(&i.id);
     let new: Vec<(char, Kind)> = (c.state.pack.items.iter().filter(new))
         .filter_map(|i| Some((i.letter?, i.kind)))
         .collect();
+    haul.new = new.len();
     for (l, kind) in new {
         let kind = match kind.is_unknown() {
             true => reveals(c, l, wand).await?,
