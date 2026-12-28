@@ -499,7 +499,10 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let least = if s.booked() || s.fills() == 0 { 1 } else { LEAST };
     // Short of bodies it makes more of them of what it can spare: heroes left for the Quest with nine old scrolls, two that charge and an empty wand.
     let more = s.fills() >= most && s.wants_bodies();
-    let pile = if more { pile.saturating_sub(SPARE) } else { pile };
+    // Those that it makes nothing of are paper for later too: a Caveman short of two bodies, with six old scrolls and seven such, laid down one of the six.
+    let others = s.papers().saturating_sub(s.fills() + s.pile());
+    let kept = if more { SPARE.saturating_sub(others) } else { 0 };
+    let pile = pile.saturating_sub(kept);
     let least = if more { 1 } else { least };
     // It found more since it gave that up here: a Caveman hunted for scrolls for 1,200 turns, and made nothing of the seven that he had.
     let grown = pile > s.found.piled;
