@@ -1343,6 +1343,13 @@ fn a_trip_begins_above_the_level_that_lines_died_on() {
     assert_eq!(begun[2].0, 0, "{begun:?}");
     assert_eq!(begun[3], (1, PointId(2)), "{begun:?}");
     assert_eq!(begun[7], (2, PointId(1)), "{begun:?}");
+
+    // An instrument is worth a few levels.
+    let mut horn = stood(6, 8);
+    horn.pack.items.push(item(Kind::TOOLED_HORN, 1, Bless::Uncursed));
+    run.points.insert(PointId(4), point(&horn));
+    let next = race.restore(&run, GameId(8)).expect("a save");
+    assert_eq!((next.state.found.trip.nth, next.point), (2, PointId(4)));
 }
 
 /// A Dlvl counted as much as a level of experience, and an instrument for nothing, so lines went on from the deepest save there was.

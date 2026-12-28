@@ -219,7 +219,9 @@ fn begin(run: &Run, nth: u16, lacks: bool) -> Option<PointId> {
         all.max_by_key(|(id, s)| (worth(*id, s), s.promise(), *id))
     };
     let soon = || {
-        let all = ready.iter().filter(|(_, s)| early(s) && s.deepest() <= first);
+        // The kills that leave an instrument took an Archeologist 170 s of five minutes, and a trip from Dlvl 5 left him without it again.
+        let known = |s: &State| s.deepest() <= first + if s.plays() { 4 } else { 0 };
+        let all = ready.iter().filter(|(_, s)| early(s) && known(s));
         all.max_by_key(|(id, s)| (worth(*id, s), s.promise(), *id))
     };
     let fresh = || {
