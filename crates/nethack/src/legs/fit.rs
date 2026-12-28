@@ -305,7 +305,9 @@ impl State {
             _ => false,
         };
         let idle = |i: &&Item| !used(i) && i.letter.is_some();
-        if self.pack.free_hand() && self.pack.bag().is_some_and(|b| !b.cursed()) {
+        // One that finds its gear looks for its paper in the open pack: a Priest took two scrolls out of a bag every other turn, and put them back.
+        let bags = !self.ruleset.finds_gear && self.pack.free_hand();
+        if bags && self.pack.bag().is_some_and(|b| !b.cursed()) {
             let at_hand = |i: &Item| match i.kind {
                 Kind::POT_FULL_HEALING => AT_HAND,
                 _ if i.djinni() => self.loop_kept(),
