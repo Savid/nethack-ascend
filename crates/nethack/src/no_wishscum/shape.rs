@@ -1153,6 +1153,13 @@ impl State {
         };
         self.pack.items.iter().filter(junk).filter_map(|i| i.letter).collect()
     }
+
+    /// Whether a ring goes on at all: none does under cursed gloves, nor past a cursed weapon in both hands (`do_wear.c` `accessory_or_armor_on`).
+    fn takes_rings(&self) -> bool {
+        let gloved = self.pack.armor(Slot::Gloves).is_some_and(Item::cursed);
+        let held = self.pack.wielded().is_some_and(|w| w.cursed() && w.kind.two_handed());
+        !gloved && !held
+    }
 }
 
 /// Makes the ring of polymorph control of one it has no use for: a zap down turns a ring into any of the 28 kinds, and breaks one in eight
@@ -1178,13 +1185,18 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
     let charged = s.shifter().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
     // Elsewhere the dice are others: a Barbarian whose copies failed once at the Castle went through the Quest and the Valley without it.
     let untried = s.found.forged < rings.len() || s.found.anvil != Some(s.hero.place);
+    let untried = untried && s.takes_rings();
     let Some(step) = step.filter(|_| calm && charged && !s.chooses() && !rings.is_empty() && untried) else {
         return Ok(false);
     };
-    let judge = |t: &Tried<Option<(char, usize)>>| match t.out {
-        Ok(Some(_)) if !t.died() && !t.state.hero.below(20) => Verdict::Take,
-        _ => Verdict::Never,
+    let worn = |s: &State| {
+        s.pack
+            .items
+            .iter()
+            .filter(|i| i.kind.class() == Class::Ring && i.on())
+            .count()
     };
+    let (had, mut on) = (worn(s), false);
     let mut best = None;
     for n in (0..SETS).map(|n| n * COPIES) {
         let rings = rings.clone();
@@ -1199,8 +1211,16 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
                 try_ring(c, rings[i % rings.len()]).await
             })
         });
+        let judge = |t: &Tried<Option<(char, usize)>>| {
+            on = on || worn(&t.state) > had;
+            match t.out {
+                Ok(Some(_)) if !t.died() && !t.state.hero.below(20) => Verdict::Take,
+                _ => Verdict::Never,
+            }
+        };
         best = set.best(judge).await;
-        if best.is_some() {
+        // Where no copy got one on, something holds its hands that it does not know to be cursed.
+        if best.is_some() || !on && had == 0 {
             break;
         }
     }
@@ -1211,7 +1231,7 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
         Some((ring, log))
     }) else {
         (g.state.found.forged, g.state.found.anvil) = (rings.len(), Some(g.state.hero.place));
-        tracing::info!(rings = rings.len(), "no copy made the ring");
+        tracing::info!(rings = rings.len(), on, "no copy made the ring");
         return Ok(false);
     };
     g.replay(log).await?;
@@ -1287,6 +1307,8 @@ async fn rework(c: &mut Game, ring: char) -> Result<Option<char>, Halt> {
     let Some(l) = came.filter(|i| i.kind.class() == Class::Ring).and_then(|i| i.letter) else {
         return Ok(None);
     };
+    // None goes on the hand that a cursed weapon is in.
+    let left = c.state.pack.ring_hand() == Some(Worn::LEFT_RING);
     c.keys(format!("P{l}")).await?;
     if c.state
         .view
@@ -1294,7 +1316,7 @@ async fn rework(c: &mut Game, ring: char) -> Result<Option<char>, Halt> {
         .as_deref()
         .is_some_and(|p| p.contains("ring-finger"))
     {
-        c.keys("r").await?;
+        c.keys(if left { "l" } else { "r" }).await?;
     }
     if c.state.view.prompt.is_some() || !c.state.pack.letter(l).is_some_and(Item::on) {
         return Ok(None);
