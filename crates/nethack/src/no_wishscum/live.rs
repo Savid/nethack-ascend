@@ -1166,13 +1166,15 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
         })
     });
     // The best moment of the best copy.
-    let (mut changes, mut shown) = (None, 0);
+    let (mut changes, mut shown, slips) = (None, 0, before.slips_by());
     let judge = |t: &Tried<(i64, usize)>| {
         changes = changes.or(t.state.found.changes);
         if t.state.on_level(before.hero.place) {
             shown = shown.max(t.state.mapped() - before.mapped());
         }
         match t.out {
+            // Whoever was near is dead at next to no cost, and the hero goes on alone from there.
+            Ok((_, steps)) if steps > 0 && slips && t.state.at_ease() && t.state.cleared(&before) => Verdict::Take,
             Ok((worth, steps)) if steps > 0 => Verdict::Worth(worth),
             _ => Verdict::Never,
         }
@@ -1206,7 +1208,7 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
     g.state.found.ate = best.state.found.ate.min(g.state.hero.turn);
     let gained = g.state.mapped() - before.mapped();
     let turns = g.state.hero.turn - before.hero.turn;
-    let eased = before.slips_by() && g.state.at_ease();
+    let eased = slips && g.state.at_ease();
     tracing::info!(worth, turns, gained, eased, copy = best.index, foes = %before.about(), text = %g.state.progress().summary, "a stretch");
     if tracing::enabled!(tracing::Level::DEBUG) {
         tracing::debug!(items = ?g.state.view.items, here = ?g.state.view.here, text = %g.state.view.text, "view");
@@ -1272,6 +1274,9 @@ async fn live(c: &mut Game, index: usize, from: &State) -> (i64, usize) {
         // From there it goes on alone, at a thirtieth of the time: half of the time of all stretches went into copies that looked over a new
         // level, since a foe was near as they began.
         let eased = slips && turns >= PAST && c.state.on_level(from.hero.place) && c.state.at_ease();
+        if eased && c.state.cleared(from) {
+            return (c.state.value(from), c.log().len());
+        }
         if eased || turns >= TURNS || n > 8 && turns == 0 || matches!(done, Err(_) | Ok(false)) {
             break;
         }
