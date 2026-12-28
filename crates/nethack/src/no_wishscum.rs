@@ -333,6 +333,12 @@ pub struct Notes {
     /// How many turns the ground about each square was searched in vain, in the game and its copies.
     #[serde(skip)]
     pub searched: Vec<u8>,
+    /// Where it laid down what weighed on it before the Castle, till it has the wand.
+    #[serde(default)]
+    pub cache: Option<Spot>,
+    /// The weight of its pack as nothing it could lay down there made it any quicker.
+    #[serde(skip)]
+    pub leaden: u32,
     /// Where it dropped what it had no room for.
     #[serde(skip)]
     pub dropped: BTreeSet<u16>,
