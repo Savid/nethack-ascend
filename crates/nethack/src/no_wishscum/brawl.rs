@@ -8,6 +8,7 @@ use futures::future::BoxFuture;
 use super::{castle, flee, loot, shape, shots};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
+use crate::dice;
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
@@ -213,9 +214,8 @@ pub fn spoil(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
 
 async fn kill(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
-    /// The parts of such a set for one that has no instrument. One copy in 3,000 finds one, at whatever kill, so to try many at each costs no more
-    /// in all, and it has one sooner.
-    const PARTS: usize = 6;
+    /// The parts of such a set for one that has no instrument, which one kill in 3,000 leaves (`mon.c` `xkilled`, `mkobj.c`).
+    const PARTS: usize = 2;
     /// And of one that has no dust to write in, whose copies part by slips or by waits.
     const FEW: usize = 2;
     /// What a scroll, or any better thing, adds to its hoard.
@@ -235,7 +235,8 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
         None if from.slips_on().is_some() => FEW,
         None => 1,
     };
-    let (mut best, mut most): (Option<(i64, Tried<()>)>, i64) = (None, 0);
+    let began = g.clock.now();
+    let (mut best, mut most, mut killed): (Option<(i64, Tried<()>)>, i64, usize) = (None, 0, 0);
     for part in 0..parts {
         let set = g.copies_from(part * COPIES, COPIES, "a kill", move |i, c| {
             Box::pin(slay(c, dir, i, kills))
@@ -247,7 +248,7 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
             _ if !silent && gain(&t.state) >= SCROLL && 10 * t.state.hero.hp >= 9 * from.hero.hp => Verdict::Take,
             // A scroll is for good, and a tenth of its HP is back in some turns.
             _ => {
-                most = most.max(gain(&t.state));
+                (most, killed) = (most.max(gain(&t.state)), killed + 1);
                 Verdict::Worth(t.state.fares(&from) + 2 * gain(&t.state))
             }
         };
@@ -261,12 +262,33 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
     };
     let (found, copy) = (gain(&best.state), best.index);
     g.replay(best.log).await?;
-    tracing::info!(found, most, copy, plays = g.state.plays(), turns = g.state.hero.turn - from.hero.turn, hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a kill");
+    tracing::info!(found, most, killed, parts, ms = g.clock.now().saturating_sub(began).as_millis(), copy, plays = g.state.plays(), turns = g.state.hero.turn - from.hero.turn, hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a kill");
     Ok(g.state.kills.len() > kills)
 }
 
 /// The slips of the hand of one copy, less one, after which it waits a turn in their place.
 const WAITED: usize = 32;
+
+/// The letters in the dust from one copy of a kill to the next.
+const APART: usize = 3;
+
+/// Strikes whom stands that way after three letters in the dust for each number, 77 to a line and a turn each. What a kill leaves hangs on how much of
+/// the dice is used by then, and copies that are close by soon use as much. At 17 kills 384 copies that wrote lines of ten letters came to six
+/// different finds each in 1,680 ms, and 128 of these to four in 640. The last line and the blow go in one request.
+async fn strew(c: &mut Game, dir: Dir, i: usize) -> Result<(), Halt> {
+    let mut left = APART * i + 13 * usize::from(c.state.course.dice % 64);
+    while left > dice::LINE {
+        left -= dice::LINE;
+        let Some(keys) = c.state.strewn(dice::LINE) else {
+            return Ok(());
+        };
+        c.play(Request::keys(keys)).await?;
+    }
+    match c.state.strewn(left).filter(|_| left > 0) {
+        Some(keys) => c.play(Request::keys(format!("{keys}F{}", dir.key()))).await,
+        None => Ok(()),
+    }
+}
 
 /// One copy's kill of whom stands that way, and what it takes up of what he leaves.
 async fn slay(c: &mut Game, dir: Dir, i: usize, kills: usize) -> Result<(), Halt> {
@@ -280,6 +302,8 @@ async fn slay(c: &mut Game, dir: Dir, i: usize, kills: usize) -> Result<(), Halt
         if !i.is_multiple_of(WAITED) {
             crate::call::slip(c, (i % WAITED) as u16).await?;
         }
+    } else if c.state.strewn(1).is_some() {
+        strew(c, dir, i).await?;
     } else {
         super::live::shifted(c, i).await?;
     }
