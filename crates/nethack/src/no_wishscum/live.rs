@@ -143,6 +143,9 @@ const SHORT: i64 = 250;
 /// The last level that is always above Medusa's (`dungeon.lua`).
 const WAITS: u8 = 20;
 
+/// The level of experience that a hero goes past Medusa with.
+pub const READY: u8 = 10;
+
 /// The highest level the Castle lies on, and the lowest (`dungeon.lua`).
 const LAST: u8 = 25;
 pub const LOWEST: u8 = 29;
@@ -202,7 +205,6 @@ impl State {
 
     /// Whether it is up to the way past Medusa.
     fn bound(&self) -> bool {
-        const READY: u8 = 10;
         // There is little to eat from here on, so it goes fed, or with a meal.
         let fed = !self.waits() || self.provided();
         // Nothing but a hole leads off the isle it comes to there.

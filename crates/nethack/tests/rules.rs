@@ -1231,6 +1231,60 @@ fn a_trip_that_dies_where_it_began_ends() {
     assert!(race.moves(&run).is_empty());
 }
 
+/// An Archeologist of the 6th level fell to Dlvl 12, and 21 of his lines went on from down there, some a level deeper than the last. A level of
+/// experience is a gain, and what he falls is none.
+#[test]
+fn a_line_that_only_falls_goes_back_to_the_first_levels() {
+    let stood = |xl, dl| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (50, 50, xl);
+        s.hero.place = Place::new(Branch::Doom, dl);
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let point = |s: &State, at| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at,
+        state: Arc::new(s.clone()),
+    };
+    let race = race(&NO_WISHSCUM);
+    for grows in [false, true] {
+        let mut run = Archive {
+            now: Duration::from_secs(10),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::new(),
+            points: BTreeMap::from([
+                (PointId(1), point(&stood(3, 4), Duration::from_secs(1))),
+                (PointId(2), point(&stood(6, 12), Duration::from_secs(10))),
+            ]),
+        };
+        let trips = (1..=6u8).map(|n| {
+            let there = stood(if grows { 6 + n } else { 6 }, 12 + n);
+            let mut line = game(there.clone(), 1, 1);
+            line.born = run.now;
+            run.now += Duration::from_secs(3);
+            line.ended = Some(run.now);
+            line.end = Some(End::Died("killed by a troll".to_owned()));
+            run.games.insert(GameId(n.into()), line);
+            let next = race.restore(&run, GameId(n.into())).expect("a save");
+            run.points.insert(PointId(u32::from(n) + 2), point(&there, run.now));
+            (next.state.found.trip.nth, next.point)
+        });
+        let trips: Vec<_> = trips.collect();
+        let first = trips.iter().position(|(nth, _)| *nth > 0);
+        assert_eq!(first, (!grows).then_some(3), "{trips:?}");
+        assert!(grows || trips[3].1 == PointId(1), "{trips:?}");
+    }
+}
+
 /// What came to nothing on the old dice is tried again on new ones, though the save was made right after it.
 #[test]
 fn a_new_life_tries_again_what_failed_in_the_last() {

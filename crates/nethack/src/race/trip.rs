@@ -12,9 +12,10 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::geom::Branch;
-use crate::kit::Goal;
+use crate::kit::{Goal, XL};
+use crate::no_wishscum::live::READY;
 use crate::no_wishscum::ready::Part;
-use crate::rules::{Archive, Kept, Line, Point, PointId};
+use crate::rules::{Archive, End, Kept, Line, Point, PointId};
 use crate::state::State;
 
 type Run = Archive<State>;
@@ -23,6 +24,10 @@ type Run = Archive<State>;
 /// minute, and 16 after four, but no more of them came to the Candelabrum.
 const PATIENCE: Duration = Duration::from_secs(240);
 const BEFORE: Duration = Duration::from_secs(60);
+/// The same on the way to the Castle, and the lines that may end there with nothing gained. In 50 games up to the Castle the first three lines after
+/// a gain took 4,200 s, in which 36 heroes came there, and all that followed them 2,900 s, in which 3 did.
+const HUNTS: Duration = Duration::from_secs(90);
+const LINES: usize = 4;
 /// How long it may stand 20 floors down without what the next walls ask for, where it can make that or have it brought.
 const LACKING: Duration = Duration::from_secs(60);
 /// How many lines of a trip may die before one of them makes a save.
@@ -31,6 +36,10 @@ const DOOMED: usize = 12;
 const GATE: u8 = 20;
 /// The deepest level that may be known where a trip begins, for one after another: what lies below is made anew, with other things on it.
 const FROM: [u8; 3] = [12, 9, 5];
+/// The level of experience from which a trip may begin where the tenth level is known. Those that began on the first five levels brought a hero to the
+/// Castle for each 130 s they took, and those of a hero of the ninth level or more further down for each 80 s. Lesser heroes did so for each 320 s
+/// from the sixth level to the ninth, and in 600 s from below that never.
+const GROWN: u8 = 9;
 
 /// The trip a game is on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -72,7 +81,24 @@ impl State {
 
     /// How far it is, for telling whether a line still gets further. A hero that grows a level is.
     pub fn come(&self) -> (usize, i64) {
-        (self.reached.len(), self.on_way() + 5 * i64::from(self.hero.xl))
+        let xl = i64::from(self.hero.xl);
+        if !self.outbound() {
+            return (self.reached.len(), self.on_way() + 5 * xl);
+        }
+        // What it falls is no gain before it is up to the Castle: an Archeologist of the 6th level fell from Dlvl 9 to 12, went about down there for
+        // two minutes in 21 lines, a level deeper now and then, and began his trip from there too.
+        let enough = if self.found.trip.grows { XL } else { READY };
+        let bound = xl >= i64::from(enough) && self.digs() && self.plays();
+        let deep = if bound { 5 * i64::from(self.depth()) } else { 0 };
+        (self.reached.len(), 5 * xl.min(enough.into()) + 10 * self.keys() + deep)
+    }
+
+    /// Whether it is on its way down to the Castle, and has not been there.
+    fn outbound(&self) -> bool {
+        let there = self.reached.contains(&Goal::Castle) || self.reached.contains(&Goal::Wand);
+        let above = self.in_branch(Branch::Doom) || self.in_branch(Branch::Mines);
+        let left = self.found.quit || self.found.quits;
+        self.ruleset.finds_gear && above && !there && !left && self.errand().is_none()
     }
 }
 
@@ -89,10 +115,16 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     // By its lines and not its saves: 362 died one after another of what stood beside the save they began from, and left none.
     let lines = run.games.values().filter(|l| l.state.found.trip == trip);
     let begun = lines.clone().map(|l| l.born).min().unwrap_or(g.born);
-    let doomed = trip.nth > 0 && mine().next().is_none() && lines.count() > DOOMED;
+    let doomed = trip.nth > 0 && mine().next().is_none() && lines.clone().count() > DOOMED;
     let best = mine().map(|p| p.state.come()).max();
     let further = mine().filter(|p| Some(p.state.come()) == best).map(|p| p.at).min();
-    let stood = run.now.saturating_sub(further.unwrap_or(begun));
+    let further = further.unwrap_or(begun);
+    let stood = run.now.saturating_sub(further);
+    let failed = |l: &&Line<State>| {
+        let bad = matches!(l.end, Some(End::Died(_) | End::Restore(_)));
+        bad && l.ended.is_some_and(|t| t > further)
+    };
+    let spent = g.state.outbound() && lines.filter(failed).count() >= LINES;
     let gate = |p: &&Point<State>| p.state.in_branch(Branch::Doom) && p.state.hero.place.level >= GATE;
     let there = mine().filter(gate).map(|p| p.at).min();
     // Little comes by there that would help: an instrument in seven minutes. A trip is back in one, and one in five brings one.
@@ -100,7 +132,12 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     // The Quest asks for neither: a Valkyrie of XL 15 on her way there was taken back to XL 7 for want of a pick.
     let lacks = g.state.lacks() && !g.state.quests() && there.is_some_and(|t| run.now.saturating_sub(t) > wait);
     let wand = g.state.reached.contains(&Goal::Wand);
-    if !lacks && !doomed && stood <= if wand { PATIENCE } else { BEFORE } {
+    let most = match () {
+        _ if wand => PATIENCE,
+        _ if g.state.outbound() => HUNTS,
+        _ => BEFORE,
+    };
+    if !lacks && !doomed && !spent && stood <= most {
         return None;
     }
     let nth = trip.nth + 1;
@@ -159,7 +196,27 @@ fn begin(run: &Run, nth: u16, lacks: bool) -> Option<PointId> {
         .cycle()
         .skip(usize::from(nth - 1) % FROM.len())
         .take(FROM.len());
-    let best = before.or_else(|| after.into_iter().find_map(above));
+    // By turns from a hero that has grown, if one stood before all that is made anew, and from the first levels.
+    let [deep, _, first] = FROM;
+    let grown = || {
+        let all = ready.iter().filter(|(_, s)| {
+            let known = s.deepest() <= deep + if s.plays() { 4 } else { 0 };
+            early(s) && known && s.hero.xl >= GROWN && s.digs()
+        });
+        all.max_by_key(|(id, s)| (worth(*id, s), s.rank(), *id))
+    };
+    let soon = || {
+        let all = ready.iter().filter(|(_, s)| early(s) && s.deepest() <= first);
+        all.max_by_key(|(id, s)| (worth(*id, s), s.rank(), *id))
+    };
+    let fresh = || {
+        if nth % 2 == 1 {
+            grown().or_else(soon)
+        } else {
+            soon().or_else(grown)
+        }
+    };
+    let best = before.or_else(fresh).or_else(|| after.into_iter().find_map(above));
     best.map(|(id, _)| *id).or(run.start)
 }
 
