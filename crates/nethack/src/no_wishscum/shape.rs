@@ -1780,7 +1780,10 @@ pub async fn sound(g: &mut Game) -> Result<(), Halt> {
 pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     const FEW: i16 = 1;
     let s = &g.state;
-    let bound = s.view.engulfed || s.view.prompt.is_some() || s.recharges();
+    // A worm zaps no wand, and counts no charges in it: at Vlad's
+    // heroes read a second scroll for one that the first had filled in part.
+    let handless = !s.pack.relics().amulet && !s.hero.form.is_none_or(Form::hands);
+    let bound = s.view.engulfed || s.view.prompt.is_some() || s.recharges() || handless;
     let low = |kind: Kind, most: i16| {
         // Of two wands the one that it charged less often, once both are as low.
         let wands = || s.pack.items.iter().filter(|i| i.kind == kind);
