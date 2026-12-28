@@ -223,9 +223,16 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
     const LONGEST: Duration = Duration::from_secs(2);
     /// The turns after which it tries again where none of them killed.
     const AGAIN: i64 = 15;
-    let Some(dir) = g.state.prey().filter(|_| !g.copy) else {
+    let Some(mut dir) = g.state.prey().filter(|_| !g.copy) else {
         return Ok(false);
     };
+    if !g.state.plays() && !g.state.reached.contains(&Goal::Wand) && wound(g, dir).await? {
+        // It may have fled, or left the hero no longer up to it.
+        let Some(next) = g.state.prey() else {
+            return Ok(true);
+        };
+        dir = next;
+    }
     let from = g.state.clone();
     let (kills, silent) = (from.kills.len(), !from.plays());
     let gain = |s: &State| s.hoard() - from.hoard();
@@ -263,6 +270,54 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
     g.replay(best.log).await?;
     tracing::info!(found, most, copy, plays = g.state.plays(), turns = g.state.hero.turn - from.hero.turn, hp = g.state.hero.hp, said = ?g.state.view.messages, text = %g.state.progress().summary, "a kill");
     Ok(g.state.kills.len() > kills)
+}
+
+/// Strikes whom stands that way till one more blow may kill him, before hundreds of copies are to do so: more than half of the time of such a set
+/// went into their blows, and a kill took 7.6 turns. It goes on as the copy that hit him most often before the blow that killed him, up to that blow.
+/// Says whether it struck him.
+async fn wound(g: &mut Game, dir: Dir) -> Result<bool, Halt> {
+    const COPIES: usize = 12;
+    const BLOWS: usize = 12;
+    const LONGEST: Duration = Duration::from_secs(1);
+    let from = g.state.clone();
+    let kills = from.kills.len();
+    let set = g.copies(COPIES, "a wound", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            super::live::shifted(c, i).await?;
+            let mut hits = 0;
+            for _ in 0..BLOWS {
+                let at = c.state.hero.at.step(dir, 1);
+                let there = at.is_some_and(|q| c.state.monster_at(q).is_some());
+                if !there || c.state.view.prompt.is_some() || c.state.hero.below(60) {
+                    break;
+                }
+                let steps = c.log().len();
+                let (direction, count, hp) = (dir, 1, c.state.hero.hp_max / 2);
+                c.play(Request::Fight { direction, count, hp }).await?;
+                if c.state.kills.len() > kills {
+                    return Ok(Some((hits, steps)));
+                }
+                hits += i64::from(!c.state.view.messages.iter().any(|m| m.contains("You miss")));
+            }
+            Ok(None)
+        })
+    });
+    let judge = |t: &Tried<Option<(i64, usize)>>| match t.out {
+        Ok(Some((hits, _))) if hits > 0 && 10 * t.state.hero.hp >= 8 * from.hero.hp => {
+            Verdict::Worth(100 * hits + i64::from(t.state.hero.hp))
+        }
+        _ => Verdict::Never,
+    };
+    let Some(best) = set.within(LONGEST).best(judge).await else {
+        return Ok(false);
+    };
+    let (hits, steps) = best.out.ok().flatten().unwrap_or_default();
+    let mut log = best.log;
+    log.truncate(steps);
+    g.replay(log).await?;
+    tracing::info!(hits, copy = best.index, turns = g.state.hero.turn - from.hero.turn, hp = g.state.hero.hp, text = %g.state.progress().summary, "a wound");
+    Ok(true)
 }
 
 /// The slips of the hand of one copy, less one, after which it waits a turn in their place.
