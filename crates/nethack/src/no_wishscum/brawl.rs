@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 
+use super::live::READY;
 use super::{castle, flee, loot, shape, shots};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
@@ -32,6 +33,13 @@ const LONGEST: Duration = Duration::from_secs(3);
 const AWAY: i64 = 400;
 
 impl State {
+    /// Whether it is yet to grow to the level that it goes past Medusa with.
+    fn grows(&self) -> bool {
+        let there = self.reached.contains(&Goal::Castle) || self.reached.contains(&Goal::Wand);
+        let above = self.in_branch(Branch::Doom) || self.in_branch(Branch::Mines);
+        above && !there && self.hero.xl < READY
+    }
+
     /// How well it stands in a fight that began at `from`.
     fn fares(&self, from: &State) -> i64 {
         let h = &self.hero;
@@ -57,6 +65,11 @@ impl State {
             _ => 0,
         };
         let raised = 400 * i64::from(h.xl) - 400 * i64::from(from.hero.xl);
+        // A hero that grows is whole again after a rest, which takes no copies, and what it flees from it has learnt nothing of. For half of its HP
+        // it might have killed a warg, a twelfth of a level, and left it by the stairs in five sets on end.
+        let grows = from.grows();
+        let learnt = if grows { 25 * (self.grown() - from.grown()) } else { 0 };
+        let spared = if grows { 7 * (hp - 500).max(0) / 10 } else { 0 };
         // What a thief takes counts as much as what it wears.
         let kept = 110 * (self.wardrobe() - from.wardrobe()).min(0) + (self.gear() - from.gear()).min(0);
         // A were's bite turns it into a beast, whose load would crush it, and which wears nothing.
@@ -80,6 +93,8 @@ impl State {
             + down
             + 80 * kills
             + raised
+            + learnt
+            - spared
             + worn(self)
             + 40 * self.edge()
             - self.risk()
