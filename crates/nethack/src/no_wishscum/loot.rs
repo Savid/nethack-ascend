@@ -13,7 +13,7 @@ use crate::map::route::Reach;
 use crate::moves::{SLIM, walk, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::{Form, Item, State, Worn};
+use crate::state::{Artifact, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 /// How far it goes for a thing.
@@ -201,6 +201,8 @@ impl State {
     pub fn cuts(&self, i: &Item) -> i64 {
         match blade(self.hero.role, i.kind) {
             0 => 0,
+            // Up to 5 more to hit, and 10 more to a blow (`artilist.h`).
+            hits if i.artifact == Some(Artifact::Excalibur) => hits + i64::from(i.spe) + 8,
             hits => (hits + i64::from(i.spe) - i64::from(i.eroded)).max(1),
         }
     }
@@ -1038,8 +1040,77 @@ pub async fn names_wands(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
-/// What does it good at once, and is no use to it in its pack.
-const HELPS: [Kind; 3] = [Kind::SCR_ENCHANT_ARMOR, Kind::SCR_ENCHANT_WEAPON, Kind::POT_GAIN_LEVEL];
+/// Reads a scroll of enchant armor that it knows, wherever it stands. The game picks the piece, and one past +3 may go up in smoke instead
+/// (`read.c`), so copies read first and the hero goes on as the one whose armor came out best. Such a scroll was tried once among what it did
+/// not know, by four copies with the same dice, and stayed in the pack for good where they had bad luck. Says whether it read.
+pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 16;
+    /// Turns that it keeps one for, once no copy was better for it.
+    const LATER: i64 = 500;
+    /// The scrolls beside it that a hero with the Castle's wand keeps to make others of.
+    const PAPER: u32 = 5;
+    let s = &g.state;
+    let mine = |i: &Item| i.kind == Kind::SCR_ENCHANT_ARMOR && !i.cursed() && !i.name.contains("unpaid");
+    let Some(l) = s.pack.find(mine).and_then(|i| i.letter) else {
+        return Ok(false);
+    };
+    let had: Vec<(u32, i32)> = s
+        .pack
+        .items
+        .iter()
+        .filter(|i| i.on() && i.slot().is_some())
+        .map(|i| (i.id, i.ac()))
+        .collect();
+    let dresses = (s.hero.form).map_or(!s.hero.polymorphed, Form::dresses);
+    let ill = s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0)) || !dresses;
+    let shut = s.view.prompt.is_some() || s.view.status.is_none() || s.view.engulfed || s.in_shop();
+    let poor = s.reached.contains(&Goal::Wand) && s.pile() <= PAPER;
+    if g.copy || had.is_empty() || ill || shut || poor || s.pressed(3) || s.hero.turn < s.found.unread {
+        return Ok(false);
+    }
+    let (ac, turn) = (s.hero.ac, s.hero.turn);
+    let set = g.copies(COPIES, "a scroll for its armor", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            super::live::shifted(c, i).await?;
+            c.keys(format!("r{l}")).await
+        })
+    });
+    let judge = |t: &Tried<()>| {
+        let s = &t.state;
+        // Of two that do as much, the one on the heavier piece: that is worn the longest.
+        let rose = |i: &&Item| i.on() && had.iter().any(|(id, ac)| *id == i.id && *ac < i.ac());
+        let on = s
+            .pack
+            .items
+            .iter()
+            .filter(rose)
+            .map(|i| i64::from(i.kind.info().ac))
+            .max();
+        match on {
+            Some(on) if t.out.is_ok() && !t.died() && s.hero.ac < ac => {
+                Verdict::Worth(100 * i64::from(ac - s.hero.ac) + on)
+            }
+            _ => Verdict::Never,
+        }
+    };
+    let best = set.within(Duration::from_secs(3)).best(judge).await;
+    let read = best.is_some();
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+    } else {
+        g.state.found.unread = turn + LATER;
+    }
+    let worn: Vec<&str> = (g.state.pack.items.iter())
+        .filter(|i| i.on() && i.slot().is_some())
+        .map(|i| i.name.as_str())
+        .collect();
+    tracing::info!(read, before = ac, ac = g.state.hero.ac, worn = %worn.join("; "), paper = g.state.papers(), text = %g.state.progress().summary, "a scroll for its armor");
+    Ok(read)
+}
+
+/// What does it good at once, and is no use to it in its pack. Scrolls of enchant armor that it knows are read by [`enchants`].
+const HELPS: [Kind; 2] = [Kind::SCR_ENCHANT_WEAPON, Kind::POT_GAIN_LEVEL];
 
 /// Tries each thing it does not know the use of in copies, once, and goes on as the best of them where one came out better for it.
 /// Says whether it did.
@@ -1072,12 +1143,13 @@ pub async fn tries(g: &mut Game) -> Result<bool, Halt> {
     }
     let from = s.clone();
     let count = (EACH * all.len()).min(MOST);
-    let each = all.clone();
+    let (each, n) = (all.clone(), all.len());
     let set = g.copies(count, "what it does not know", move |i, c| {
         let (_, l, class) = each[i % each.len()];
         Box::pin(async move {
             c.copy = true;
-            super::live::shifted(c, i / 4).await?;
+            // Those that try the same have dice of their own.
+            super::live::shifted(c, i / n).await?;
             match class {
                 Class::Scroll => c.keys(format!("r{l}")).await?,
                 Class::Potion => crate::moves::drink_letter(c, l).await?,
