@@ -330,6 +330,9 @@ pub struct Notes {
     /// How many turns the ground about each square was searched in vain, in the game and its copies.
     #[serde(skip)]
     pub searched: Vec<u8>,
+    /// Zaps at its old scrolls for what takes it up to the Quest.
+    #[serde(default)]
+    pub hauled: u8,
     /// Where it dropped what it had no room for.
     #[serde(skip)]
     pub dropped: BTreeSet<u16>,
