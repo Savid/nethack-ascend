@@ -501,12 +501,18 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let more = s.fills() >= most && s.wants_bodies();
     let pile = if more { pile.saturating_sub(SPARE) } else { pile };
     let least = if more { 1 } else { least };
-    let due =
-        s.shifter().is_some() && pile >= least && (s.fills() < most || more) && (s.found.scribed < VAIN || elsewhere);
-    if g.copy || !s.brews() || s.may_be_swamp() || s.hexed() && !s.frees() {
+    // It found more since it gave that up here: a Caveman hunted for scrolls for 1,200 turns, and made nothing of the seven that he had.
+    let grown = pile > s.found.piled;
+    let untried = s.found.scribed < VAIN || elsewhere || grown;
+    let due = s.shifter().is_some() && pile >= least && (s.fills() < most || more) && untried;
+    // Above the Castle whoever strikes it is fought first: three tries went by beside a titanothere, whose blows took the dice of most copies.
+    let struck = s.pressed(1) && s.hero.place.branch == Branch::Doom && !s.at_castle();
+    if g.copy || struck || !s.brews() || s.may_be_swamp() || s.hexed() && !s.frees() {
         return Ok(false);
     }
     if due {
+        let found = &mut g.state.found;
+        (found.piled, found.scribed) = (pile, if grown { 0 } else { found.scribed });
         return change(g, is, pile, Kind::SCR_CHARGING).await;
     }
     if s.wants_teleport() && s.pile() > 0 && s.shifter().is_some() && s.found.flown < VAIN {
