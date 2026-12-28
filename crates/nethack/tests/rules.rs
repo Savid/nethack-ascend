@@ -1285,6 +1285,66 @@ fn a_line_that_only_falls_goes_back_to_the_first_levels() {
     }
 }
 
+/// An Archeologist's trip began on the level where his last two lines had died, and 11 more did there. He had passed the Quest's portal, and
+/// after that no count of his lines ended the trip.
+#[test]
+fn a_trip_begins_above_the_level_that_lines_died_on() {
+    let stood = |xl, dl| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: Arc::new(Dungeon::new("r".into())),
+            ..State::default()
+        };
+        let hero = format!(r#"{{"x":1,"y":1,"dn":0,"dl":{dl},"dep":{dl}}}"#);
+        s.take(view(0, &format!(r#""whole":1,"hero":{hero},"land":[[0,19,{CELLS}]]"#)));
+        assert!(s.level().is_some_and(|l| !l.id.is_empty()));
+        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (80, 80, xl);
+        s.pack.items.push(item(Kind::PICK_AXE, 1, Bless::Uncursed));
+        s.found.quested = Some(Duration::from_secs(2));
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let point = |s: &State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::from_secs(1),
+        state: Arc::new(s.clone()),
+    };
+    let (first, above, there) = (stood(4, 4), stood(9, 11), stood(9, 12));
+    let race = race(&NO_WISHSCUM);
+    let mut run = Archive {
+        now: Duration::from_secs(1),
+        dice: 0,
+        seats: 1,
+        start: None,
+        games: BTreeMap::new(),
+        points: BTreeMap::from([
+            (PointId(1), point(&first)),
+            (PointId(2), point(&above)),
+            (PointId(3), point(&there)),
+        ]),
+    };
+    let (mut state, mut begun) = (there.clone(), Vec::new());
+    for n in 1..=8 {
+        let mut line = game(state, 1, 1);
+        line.born = run.now;
+        run.now += Duration::from_secs(2);
+        line.ended = Some(run.now);
+        run.games.insert(GameId(n), line);
+        let next = race.restore(&run, GameId(n)).expect("a save");
+        begun.push((next.state.found.trip.nth, next.point));
+        state = State {
+            found: next.state.found,
+            ..there.clone()
+        };
+    }
+    assert_eq!(begun[2].0, 0, "{begun:?}");
+    assert_eq!(begun[3], (1, PointId(2)), "{begun:?}");
+    assert_eq!(begun[7], (2, PointId(1)), "{begun:?}");
+}
+
 /// A Dlvl counted as much as a level of experience, and an instrument for nothing, so lines went on from the deepest save there was.
 #[test]
 fn an_instrument_and_a_level_are_worth_more_than_a_few_floors() {

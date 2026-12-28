@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::geom::Branch;
 use crate::kit::{Goal, XL};
+use crate::map::Level;
 use crate::no_wishscum::live::READY;
 use crate::no_wishscum::ready::Part;
 use crate::rules::{Archive, End, Kept, Line, Point, PointId};
@@ -90,15 +91,19 @@ impl State {
         let enough = if self.found.trip.grows { XL } else { READY };
         let bound = xl >= i64::from(enough) && self.digs() && self.plays();
         let deep = if bound { 5 * i64::from(self.depth()) } else { 0 };
-        (self.reached.len(), 5 * xl.min(enough.into()) + 10 * self.keys() + deep)
+        // Whoever gave the Quest up is further on than it was in there.
+        let done = if self.found.quit || self.found.quits { 3000 } else { 0 };
+        (
+            self.reached.len(),
+            done + 5 * xl.min(enough.into()) + 10 * self.keys() + deep,
+        )
     }
 
     /// Whether it is on its way down to the Castle, and has not been there.
     fn outbound(&self) -> bool {
         let there = self.reached.contains(&Goal::Castle) || self.reached.contains(&Goal::Wand);
         let above = self.in_branch(Branch::Doom) || self.in_branch(Branch::Mines);
-        let left = self.found.quit || self.found.quits;
-        self.ruleset.finds_gear && above && !there && !left && self.errand().is_none()
+        self.ruleset.finds_gear && above && !there && self.errand().is_none()
     }
 }
 
@@ -120,11 +125,8 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     let further = mine().filter(|p| Some(p.state.come()) == best).map(|p| p.at).min();
     let further = further.unwrap_or(begun);
     let stood = run.now.saturating_sub(further);
-    let failed = |l: &&Line<State>| {
-        let bad = matches!(l.end, Some(End::Died(_) | End::Restore(_)));
-        bad && l.ended.is_some_and(|t| t > further)
-    };
-    let spent = g.state.outbound() && lines.filter(failed).count() >= LINES;
+    let since = lines.filter(|l| failed(l) && l.ended.is_some_and(|t| t > further));
+    let spent = g.state.outbound() && since.count() >= LINES;
     let gate = |p: &&Point<State>| p.state.in_branch(Branch::Doom) && p.state.hero.place.level >= GATE;
     let there = mine().filter(gate).map(|p| p.at).min();
     // Little comes by there that would help: an instrument in seven minutes. A trip is back in one, and one in five brings one.
@@ -159,6 +161,11 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
         grows: !wand && !g.state.reached.contains(&Goal::Xl) && g.state.at_castle() && g.state.plays(),
     };
     Some((start, to, format!("trip {nth}: {why}")))
+}
+
+/// Whether a line came to a bad end.
+fn failed(g: &Line<State>) -> bool {
+    matches!(g.end, Some(End::Died(_) | End::Restore(_)))
 }
 
 /// The best save to begin the `nth` trip from.
@@ -196,12 +203,18 @@ fn begin(run: &Run, nth: u16, lacks: bool) -> Option<PointId> {
         .cycle()
         .skip(usize::from(nth - 1) % FROM.len())
         .take(FROM.len());
-    // By turns from a hero that has grown, if one stood before all that is made anew, and from the first levels.
+    // By turns from a hero that has grown, if one stood before all that is made anew, and from the first levels. A level that a line ended on is
+    // not made anew for one that knows it: an Archeologist's trip began on the one where his last two lines had died, and 11 more did there.
     let [deep, _, first] = FROM;
+    let failed = run.games.values().filter(|g| failed(g));
+    let deadly: BTreeSet<&str> = failed.filter_map(|g| Some(g.state.level()?.id.as_str())).collect();
     let grown = || {
         let all = ready.iter().filter(|(_, s)| {
             let known = s.deepest() <= deep + if s.plays() { 4 } else { 0 };
-            early(s) && known && s.hero.xl >= GROWN && s.digs()
+            let below = |l: &Level| l.place.branch == Branch::Doom && l.place.level >= s.hero.place.level;
+            let mut levels = s.dungeon.levels();
+            let made = levels.any(|l| below(l) && deadly.contains(l.id.as_str()));
+            early(s) && known && s.hero.xl >= GROWN && s.digs() && !made
         });
         all.max_by_key(|(id, s)| (worth(*id, s), s.promise(), *id))
     };
