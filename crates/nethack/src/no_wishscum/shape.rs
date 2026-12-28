@@ -489,34 +489,42 @@ async fn physic(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
-/// Makes it fast for good by a wand of speed monster, which lasts in every body. Says whether it zapped.
+/// The turns that a zap of a wand of speed monster at itself makes it very fast for, or some more (`zap.c` `zapyourself`): it acts five times in
+/// three turns. No zap makes it fast for good.
+const HASTE: i64 = 50;
+
+/// Makes it very fast for a while, by a wand of speed monster. Says whether it zapped.
 pub async fn quicken(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let hands = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
-    let wand = |i: &Item| i.kind == Kind::WAN_SPEED_MONSTER && !i.name.contains("unpaid");
-    let due = !s.found.fast && hands && !s.pressed(3);
+    let wand = |i: &Item| i.kind == Kind::WAN_SPEED_MONSTER && i.spe > 0 && !i.name.contains("unpaid");
+    let due = s.found.hasted <= s.hero.turn && hands;
     let Some(l) = s.pack.find(wand).filter(|_| due).and_then(|i| i.letter) else {
         return Ok(false);
     };
-    g.state.found.fast = true;
+    let turn = s.hero.turn;
     g.keys(format!("z{l}.")).await?;
-    tracing::info!(said = ?g.state.view.messages, "fast for good");
+    // It is not asked again soon where nothing happened.
+    g.state.found.hasted = turn + HASTE;
     Ok(true)
 }
 
 /// Makes it invisible for good, by a wand of make invisible or one that copies find to be that. Whoever does not see it strikes beside it two
 /// times in three as it moves (`monmove.c` `set_apparxy`), and from the Castle on that is nearly all: soldiers, minotaurs, liches, the priests
-/// of the Sanctum and most demons. Only a shopkeeper minds. Says whether it zapped.
+/// of the Sanctum and most demons. Only a shopkeeper minds. A wand that they find to
+/// make it fast it knows from then on. Says whether it zapped.
 pub async fn veil(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 16;
     let s = &g.state;
     let hands = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
-    let past = s.reached.contains(&Goal::Wand) || s.in_gehennom();
+    let past = s.reached.contains(&Goal::Wand) || s.in_gehennom() || s.at_castle();
     let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::HALLUCINATING.0));
-    if s.found.veiled || s.hero.invisible || !hands || !past || !sees || s.pressed(2) || g.copy {
+    let seen = !s.found.veiled && !s.hero.invisible;
+    let slow = s.pack.find(|i| i.kind == Kind::WAN_SPEED_MONSTER).is_none();
+    if !seen && !slow || !hands || !past || !sees || s.pressed(2) || g.copy {
         return Ok(false);
     }
-    let known = |i: &&Item| i.kind == Kind::WAN_MAKE_INVISIBLE && !s.found.dull.contains(&i.id);
+    let known = |i: &&Item| seen && i.kind == Kind::WAN_MAKE_INVISIBLE && !s.found.dull.contains(&i.id);
     let odd = |i: &&Item| {
         let wand = i.kind.class() == Class::Wand && i.kind.is_unknown();
         wand && !s.found.dull.contains(&i.id) && !i.name.contains("unpaid")
@@ -529,7 +537,9 @@ pub async fn veil(g: &mut Game) -> Result<bool, Halt> {
     if tries.is_empty() {
         return Ok(false);
     }
-    let vanishes = |s: &State| s.view.messages.iter().any(|m| m.contains("ll of a sudden"));
+    let says = |s: &State, what: &str| s.view.messages.iter().any(|m| m.contains(what));
+    let vanishes = move |s: &State| seen && says(s, "ll of a sudden");
+    let speeds = move |s: &State| slow && says(s, "You are suddenly moving");
     let letters: Vec<char> = tries.iter().map(|(_, l)| *l).collect();
     let set = g.copies(COPIES.max(letters.len()), "out of sight", move |i, c| {
         let l = letters[i % letters.len()];
@@ -540,20 +550,31 @@ pub async fn veil(g: &mut Game) -> Result<bool, Halt> {
         })
     });
     let judge = |t: &Tried<()>| {
-        if t.out.is_ok() && !t.died() && vanishes(&t.state) {
+        if t.out.is_ok() && !t.died() && (vanishes(&t.state) || speeds(&t.state)) {
             Verdict::Take
         } else {
             Verdict::Never
         }
     };
     let best = set.best(judge).await;
-    g.state.found.dull.extend(tries.iter().map(|(id, _)| *id));
+    // With one of them found the others may still do the other thing.
+    let dull = |n: usize| best.as_ref().is_none_or(|b| b.index % tries.len() == n);
+    let dull = tries
+        .iter()
+        .enumerate()
+        .filter(|(n, _)| dull(*n))
+        .map(|(_, (id, _))| *id);
+    g.state.found.dull.extend(dull);
     let Some(best) = best else {
         return Ok(false);
     };
     g.replay(best.log).await?;
-    g.state.found.veiled = vanishes(&g.state);
-    tracing::info!(veiled = g.state.found.veiled, text = %g.state.progress().summary, "out of sight");
+    g.state.found.veiled |= vanishes(&g.state);
+    let fast = speeds(&g.state);
+    if fast {
+        g.state.found.hasted = g.state.hero.turn + HASTE;
+    }
+    tracing::info!(veiled = g.state.found.veiled, fast, text = %g.state.progress().summary, "out of sight");
     Ok(true)
 }
 
