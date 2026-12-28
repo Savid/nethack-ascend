@@ -475,7 +475,10 @@ impl State {
             return true;
         }
         // With many kinds in its pack it left every scroll, also where it hunted for those alone.
-        let dear = has(" wand") || has(" ring") || has("amulet") || has("scroll") && self.papers() < PAPERS;
+        let dear = has(" wand")
+            || has(" ring")
+            || has("amulet")
+            || has("scroll") && (self.papers() < PAPERS || self.lingers());
         let any = WORDS.iter().any(|w| has(w)) && (!self.choosy() || dear);
         any || told(name).is_some_and(|k| self.wants_kind(k) > 0)
     }
@@ -1285,7 +1288,7 @@ impl State {
             // Past the Castle's wand they are what it hunts for. A Caveman short of three bodies let two scrolls of charging fall for room, and four old
             // ones that he had killed for.
             Class::Scroll if past && matches!(i.kind, Kind::SCR_CHARGING | Kind::SCR_TELEPORTATION) => 0,
-            Class::Scroll if past && !i.cursed() && self.papers() <= PAPERS => 1,
+            Class::Scroll if past && !i.cursed() && (self.papers() <= PAPERS || self.short_of_bodies()) => 1,
             Class::Potion | Class::Scroll if self.found.tried.contains(&i.id) => 6,
             Class::Ring | Class::Amulet => 5,
             Class::Potion | Class::Scroll if i.kind.is_unknown() => 4,
