@@ -232,6 +232,9 @@ pub struct Notes {
     /// The turn till which it kills whom it can kill with ease as it comes, as no copy came to the end of the last such fight.
     #[serde(skip)]
     pub spoiled: i64,
+    /// The turn till which it lets wraiths be, as no copy came to eat one.
+    #[serde(skip)]
+    pub haunted: i64,
     /// The turn and the square on which the best that copies did last took no turn.
     #[serde(skip)]
     pub froze: Option<(i64, Square)>,

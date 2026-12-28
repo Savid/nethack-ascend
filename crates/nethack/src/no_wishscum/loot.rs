@@ -1781,8 +1781,20 @@ async fn devour(g: &mut Game) -> Result<bool, Halt> {
     if g.state.hero.at != at {
         return Ok(false);
     }
-    let ask = format!("{name} corpse here; eat it?");
     let turn = g.state.hero.turn;
+    let ate = partakes(g, name).await?;
+    // A meal that was broken off is gone on with.
+    let done = g.state.view.messages.iter().any(|m| m.contains("finish eating"));
+    if ate && (done || g.state.hero.turn > turn + 40) {
+        g.state.found.ate = g.state.hero.turn;
+    }
+    Ok(ate)
+}
+
+/// Eats the body underfoot that has this name. Says whether time passed on it.
+pub async fn partakes(g: &mut Game, name: &str) -> Result<bool, Halt> {
+    let ask = format!("{name} corpse here; eat it?");
+    let (at, turn) = (g.state.hero.at, g.state.hero.turn);
     g.keys("e").await?;
     for _ in 0..6 {
         let Some(asked) = g.state.view.prompt.clone() else {
@@ -1803,11 +1815,7 @@ async fn devour(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     let ate = g.state.hero.turn > turn;
-    // A meal that was broken off is gone on with.
-    let done = g.state.view.messages.iter().any(|m| m.contains("finish eating"));
-    if ate && (done || g.state.hero.turn > turn + 40) {
-        g.state.found.ate = g.state.hero.turn;
-    } else if !ate {
+    if !ate {
         // There is none after all.
         g.state.found.things.remove(&(at.cell() as u16));
     }

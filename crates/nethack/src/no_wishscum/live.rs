@@ -672,6 +672,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if g.state.eats_kin() && shape::turn(g, Form::Vampire).await? {
         return Ok(());
     }
+    if brawl::wraith(g).await? {
+        return Ok(());
+    }
     if g.state.in_branch(Branch::Quest) {
         return quest::on(g).await;
     }

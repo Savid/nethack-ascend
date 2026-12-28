@@ -31,6 +31,8 @@ const LONGEST: Duration = Duration::from_secs(3);
 const AWAY: i64 = 400;
 /// The wands that it looks for on whom it kills. Each is a chance of one that puts to sleep, teleports, digs or makes monsters into others.
 const WANDS: u32 = 10;
+/// How near it goes for a wraith, or for its body.
+const HAUNT: u8 = 8;
 
 impl State {
     /// How well it stands in a fight that began at `from`.
@@ -220,11 +222,143 @@ impl State {
     }
 }
 
+impl State {
+    /// Whether what lies on a square is a body.
+    fn body_at(&self, at: Square) -> bool {
+        self.found.things.get(&(at.cell() as u16)) == Some(&Kind::CORPSE.0.into())
+    }
+
+    /// Where a wraith fell a moment ago and left its body.
+    fn feast(&self) -> Option<Square> {
+        // A body does no harm for thirty turns (`eat.c` `eatcorpse`).
+        const FRESH: i64 = 30;
+        let fell = self.kills.iter().rev().take(8).filter(|k| k.species == Species::WRAITH);
+        let here = fell.filter(|k| k.at.place == self.hero.place && k.turn + FRESH > self.hero.turn);
+        let near = here
+            .map(|k| k.at.at)
+            .filter(|at| at.dist(self.hero.at) <= HAUNT && self.body_at(*at));
+        near.min_by_key(|at| at.dist(self.hero.at))
+    }
+
+    /// The nearest wraith that it can come to.
+    fn ghoul(&self) -> Option<Square> {
+        let near = self
+            .foes_in(HAUNT)
+            .filter(|m| m.is(&[Species::WRAITH]) && !self.spare(m));
+        let at = near.min_by_key(|m| m.at.dist(self.hero.at))?.at;
+        self.reached_by(Species::WRAITH, HAUNT).then_some(at)
+    }
+
+    /// What the wraiths that it killed since `from` left it: a body to eat, or nothing.
+    fn wake(&self, from: &State) -> i64 {
+        let new = self.kills.iter().skip(from.kills.len());
+        let fell = new.filter(|k| k.species == Species::WRAITH);
+        fell.map(|k| if self.body_at(k.at.at) { 300 } else { -150 }).sum()
+    }
+
+    /// The first step of the way to a square, past all who stand about.
+    fn step_to(&self, at: Square) -> Option<Dir> {
+        let others = self.view.monsters.iter().map(|m| m.at).filter(|q| *q != at);
+        let shut: Vec<Square> = others.chain(self.boulders()).collect();
+        let path = route(self.level()?, self.hero.at, at, &self.way(&shut))?;
+        path.first().map(|p| p.0)
+    }
+}
+
+/// Kills a wraith that is near in many copies, and goes on as one that ate its body: that is a level each time (`eat.c` `cpostfx`), and nothing else
+/// that a kill leaves is worth as much. One wraith in three leaves a body, one in nine in a graveyard (`mon.c` `corpse_chance`), and one body in
+/// seven rots away under the first bite. Says whether it ate one.
+pub fn wraith(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
+    Box::pin(haunt(g))
+}
+
+async fn haunt(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    const PARTS: usize = 2;
+    const LONGEST: Duration = Duration::from_secs(2);
+    /// The turns after which it tries again where none of them ate.
+    const AGAIN: i64 = 10;
+    let s = &g.state;
+    let calm = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let able = calm && !s.hero.below(50) && s.hero.load <= Load::Burdened && !s.danger_beside();
+    let due = !g.copy && able && s.hero.turn >= s.found.haunted;
+    if !due || s.feast().is_none() && s.ghoul().is_none() {
+        return Ok(false);
+    }
+    let from = s.clone();
+    let (mut best, mut fell): (Option<(i64, Tried<bool>)>, usize) = (None, 0);
+    for part in 0..PARTS {
+        let set = g.copies_from(part * COPIES, COPIES, "a wraith", |i, c| Box::pin(sup(c, i)));
+        let judge = |t: &Tried<bool>| {
+            fell += usize::from(t.state.wake(&from) != 0);
+            match t.out {
+                Ok(true) if t.died() || t.state.hero.below(40) => Verdict::Never,
+                Ok(true) if 10 * t.state.hero.hp >= 8 * from.hero.hp => Verdict::Take,
+                Ok(true) => Verdict::Worth(t.state.fares(&from)),
+                _ => Verdict::Never,
+            }
+        };
+        if set.within(LONGEST).better(&mut best, judge).await || best.is_some() || fell == 0 {
+            break;
+        }
+    }
+    let (foes, xl) = (from.about(), from.hero.xl);
+    let Some((_, best)) = best else {
+        g.state.found.haunted = from.hero.turn + AGAIN;
+        tracing::info!(fell, xl, %foes, text = %from.progress().summary, "a wraith that no copy ate");
+        return Ok(false);
+    };
+    let copy = best.index;
+    g.replay(best.log).await?;
+    tracing::info!(copy, was = xl, xl = g.state.hero.xl, turns = g.state.hero.turn - from.hero.turn, hp = g.state.hero.hp, %foes, said = ?g.state.view.messages, text = %g.state.progress().summary, "a wraith");
+    Ok(true)
+}
+
+/// One copy's meal: it lets the wraith come or goes to meet it, strikes it down, and eats what it leaves. Says whether it ate.
+async fn sup(c: &mut Game, i: usize) -> Result<bool, Halt> {
+    const STEPS: usize = 24;
+    const TURNS: i64 = 20;
+    c.copy = true;
+    super::live::shifted(c, i).await?;
+    let end = c.state.hero.turn + TURNS;
+    for _ in 0..STEPS {
+        let s = &c.state;
+        if s.hero.turn >= end || s.view.prompt.is_some() || s.view.engulfed || s.hero.below(40) {
+            break;
+        }
+        let (at, xl) = (s.hero.at, s.hero.xl);
+        let Some(to) = s.feast().or_else(|| s.ghoul()) else {
+            break;
+        };
+        let body = s.feast().is_some();
+        if body && to == at {
+            loot::partakes(c, "wraith").await?;
+            let rose = c.state.view.messages.iter().any(|m| m.contains("more experienced"));
+            if rose || c.state.hero.xl > xl {
+                return Ok(true);
+            }
+            continue;
+        }
+        let strikes = at.toward(to).filter(|_| !body && to.beside(at));
+        let step = s.step_to(to).filter(|_| body || i % 2 == 1);
+        // Who stands in the way is struck down, and a wraith comes by itself.
+        if let Some(direction) = strikes.or_else(|| beside(s).filter(|_| step.is_none())) {
+            let (count, hp) = (4, s.hero.hp_max / 2);
+            c.play(Request::Fight { direction, count, hp }).await?;
+        } else if let Some(dir) = step {
+            c.keys(dir.key()).await?;
+        } else {
+            c.play(Request::search(1)).await?;
+        }
+    }
+    Ok(false)
+}
+
 /// Kills whom it can kill with ease in many copies, and goes on as the one that found most on him: one in six that a hero kills leaves something that
 /// he did not carry (`mon.c` `xkilled`), of any kind that lies about in the dungeon. Heroes went back up for an instrument eleven times in a quarter of
-/// an hour, and killed more than a hundred on the way. Says whether it killed him.
+/// an hour, and killed more than a hundred on the way. A wraith's body comes before all that. Says whether it killed him.
 pub fn spoil(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
-    Box::pin(kill(g))
+    Box::pin(async move { Ok(haunt(g).await? || kill(g).await?) })
 }
 
 async fn kill(g: &mut Game) -> Result<bool, Halt> {
@@ -256,7 +390,7 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
             0
         }
     };
-    let gain = |s: &State| s.hoard() - from.hoard() + clad(s);
+    let gain = |s: &State| s.hoard() - from.hoard() + clad(s) + 2 * s.wake(&from);
     // The first scroll of a set is not enough for one that has bare hands or few wands, nor the first wand for bare hands: a copy more may
     // cover them.
     let enough = match () {
@@ -363,8 +497,8 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
         // One in which no time passed has all its HP, and has done nothing.
         _ if t.state.hero.turn == from.hero.turn && t.state.kills.len() == from.kills.len() => Verdict::Never,
         // It could hardly come out better: whoever was near is dead, and that cost next to nothing.
-        _ if t.state.cleared(&from) => Verdict::Take,
-        _ => Verdict::Worth(t.state.fares(&from)),
+        _ if t.state.cleared(&from) && t.state.wake(&from) >= 0 => Verdict::Take,
+        _ => Verdict::Worth(t.state.fares(&from) + t.state.wake(&from)),
     };
     let Some(best) = set.within(LONGEST).best(judge).await else {
         return Ok(false);

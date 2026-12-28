@@ -421,10 +421,12 @@ fn eats(s: &State, i: Option<&Item>) -> Option<Refusal> {
     if i.is_some_and(|i| i.kind.class() != Class::Food) {
         return None;
     }
-    if s.hero.hunger == Hunger::Satiated && !s.hero.is(Conditions::STONING) {
+    let here = s.view.here.as_deref().or(s.view.prompt.as_deref()).unwrap_or_default();
+    // A wraith feeds nobody, and only one that is about to choke anyway chokes on it. One that finds its gear eats it in copies first.
+    let light = s.ruleset.finds_gear && i.is_none() && corpse(here) == Some(Species::WRAITH);
+    if s.hero.hunger == Hunger::Satiated && !s.hero.is(Conditions::STONING) && !light {
         return Some(Refusal::Chokes);
     }
-    let here = s.view.here.as_deref().or(s.view.prompt.as_deref()).unwrap_or_default();
     let of = match i {
         Some(i) if i.kind == K::CORPSE && kept(s, i) => return Some(Refusal::Keeps(i.name.clone())),
         Some(i) if i.kind == K::CORPSE => i.of,
