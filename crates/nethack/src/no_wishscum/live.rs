@@ -645,7 +645,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         return Ok(());
     }
     // Before it digs on or goes into the Castle: two heroes stood there with such scrolls and never came to read them.
-    if calm && loot::enchants(g).await? {
+    if calm && (loot::enchants(g).await? || scribe::plate(g).await?) {
         return Ok(());
     }
     // Medusa's flock never ends, and in the mazes below her what comes is best left behind.
