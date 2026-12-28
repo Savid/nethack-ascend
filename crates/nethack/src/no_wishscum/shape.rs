@@ -12,7 +12,7 @@ use crate::legs::climb;
 use crate::legs::vlad::DEEPEST;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
-use crate::moves::{pick_up, put_on, rest};
+use crate::moves::{pick_up, put_on, rest, take_out};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::lifts;
@@ -1323,7 +1323,9 @@ impl State {
             ];
             let used =
                 i.on() || i.worn.has(Worn::WIELDED) || i.artifact.is_some() || i.candle() || i.kind.digs() && picks < 2;
-            !KEPT.contains(&i.kind) && !used && i.contents.is_empty() && !i.name.contains("unpaid")
+            // Its scrolls lie in that from the Castle's wand on.
+            let bag = self.satchel() == i.letter && self.reached.contains(&Goal::Wand);
+            !KEPT.contains(&i.kind) && !used && !bag && i.contents.is_empty() && !i.name.contains("unpaid")
         };
         self.pack
             .items
@@ -1774,11 +1776,92 @@ pub async fn sound(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
+impl State {
+    /// The bag that its scrolls of charging lie in: what fire burns and a curse falls on is the open pack alone (`zap.c` `destroy_items`), and no
+    /// water comes into an oilskin sack (`trap.c` `water_damage`). A bag of holding eats what is in it once it is cursed, so it serves till
+    /// anything was. One that nobody knows may be a bag of tricks.
+    fn satchel(&self) -> Option<char> {
+        let sound = |i: &Item| !i.cursed() && self.hero.cursed_turn.is_none();
+        let rank = |i: &Item| match i.kind {
+            Kind::OILSKIN_SACK => 3,
+            Kind::BAG_OF_HOLDING if sound(i) => 2,
+            Kind::SACK => 1,
+            _ => 0,
+        };
+        let bags = self
+            .pack
+            .items
+            .iter()
+            .filter(|i| rank(i) > 0 && !i.name.contains("unpaid"));
+        bags.max_by_key(|i| rank(i)).and_then(|i| i.letter)
+    }
+}
+
+/// Keeps its scrolls of charging in a bag, all but one, from the Castle's wand on, and takes the next one out once that is read. Of 185 heroes 78
+/// lost 216 of them to fire, curses and thieves on the way to the Book. Says whether it did something.
+async fn stash(g: &mut Game) -> Result<bool, Halt> {
+    const VAIN: u8 = 3;
+    let s = &g.state;
+    let scroll = |i: &Item| i.kind == Kind::SCR_CHARGING && !i.cursed();
+    let open: u32 = s.pack.items.iter().filter(|i| scroll(i)).map(|i| i.count).sum();
+    let inside = s.fills() - open;
+    let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands) && s.pack.free_hand();
+    // In water all that comes out is blank at once: a Rogue took four out so in one hole of Juiblex's, which looked like floor to him still.
+    let told = |m: &String| {
+        ["urbulence", "touch bottom", "aren't drowning"]
+            .iter()
+            .any(|w| m.contains(w))
+    };
+    let wet = matches!(s.underfoot(), Terrain::Water | Terrain::Raised | Terrain::WaterWall)
+        || s.view.messages.iter().any(told)
+        || s.may_be_swamp() && s.shifter().is_some();
+    let able = shown && sees && hands && !wet && s.hero.load < Load::Overtaxed && s.found.unbagged < VAIN;
+    // What was washed blank in a sack is paper for a zap, and those lay down the open pack alone.
+    let paper = |i: &Item| i.kind.class() == Class::Scroll && !scroll(i);
+    let blank = s.pack.items.iter().flat_map(|i| &i.contents).any(paper);
+    if !able || open + inside == 0 && !blank || !s.reached.contains(&Goal::Wand) {
+        return Ok(false);
+    }
+    let (bag, calm) = (s.satchel(), !s.pressed(1));
+    // Without a charge it needs the next one whoever stands about it.
+    if inside > 0 && (open == 0 || bag.is_none()) && (calm || s.shifter().is_none()) {
+        let count = if bag.is_none() { u32::MAX } else { 1 };
+        let out = take_out(g, scroll, count).await?.is_some();
+        g.state.found.unbagged = if out { 0 } else { g.state.found.unbagged + 1 };
+        tracing::info!(out, inside, open, text = %g.state.progress().summary, "a scroll out of its bag");
+        return Ok(true);
+    }
+    if blank && !s.pressed(3) && !s.hero.below(50) && !g.copy {
+        let out = take_out(g, paper, u32::MAX).await?.is_some();
+        g.state.found.unbagged = if out { 0 } else { g.state.found.unbagged + 1 };
+        tracing::info!(out, text = %g.state.progress().summary, "blank paper out of its bag");
+        return Ok(true);
+    }
+    let stacks = s.pack.items.iter().filter(|i| scroll(i));
+    let most = stacks.max_by_key(|i| i.count).and_then(|i| Some((i.letter?, i.count)));
+    // It can wait till nobody is near and the hero is hale.
+    let idle = !s.pressed(3) && !s.hero.below(50) && !g.copy;
+    let (Some(bag), Some((l, count))) = (bag.filter(|_| idle && open > 1), most) else {
+        return Ok(false);
+    };
+    let n = if count < open { count } else { count - 1 };
+    let some = if n < count { n.to_string() } else { String::new() };
+    g.keys(format!(r"a{bag}s{some}{l}\e")).await?;
+    let now: u32 = g.state.pack.items.iter().filter(|i| scroll(i)).map(|i| i.count).sum();
+    let went = now < open;
+    g.state.found.unbagged = if went { 0 } else { g.state.found.unbagged + 1 };
+    tracing::info!(went, n, fills = g.state.fills(), said = ?g.state.view.messages, text = %g.state.progress().summary, "scrolls into its bag");
+    Ok(true)
+}
+
 /// Charges the wand of polymorph on its last charge, and once it is empty where the next charge may well burst it. With paper to write on a
 /// dry marker comes first. With a scroll to spare it charges the wand of digging of one that has nothing else to dig with: a Valkyrie with
 /// the Bell looked for the stairs of four levels for as long as the Quest had taken her.
 pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     const FEW: i16 = 1;
+    stash(g).await?;
     let s = &g.state;
     // A worm zaps no wand, and counts no charges in it: at Vlad's
     // heroes read a second scroll for one that the first had filled in part.
