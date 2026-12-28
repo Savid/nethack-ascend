@@ -617,8 +617,8 @@ struct Moment {
     steps: usize,
     /// Whether its next step leads to the Valley, where no copy goes first.
     fell: bool,
-    /// Whether the copy died after it.
-    died: bool,
+    /// What the copy died of after it.
+    died: Option<String>,
     bridge: Bridge,
     ate: i64,
     left: BTreeSet<u16>,
@@ -711,15 +711,21 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     // What one of them found counts for all, whatever became of it.
     let (mut empty, mut broke, mut tune) = (Vec::new(), Vec::new(), before.found.bridge.tune);
     let (mut won, mut ends) = (0, BTreeMap::<_, [usize; 2]>::new());
+    let mut slain: BTreeMap<String, usize> = BTreeMap::new();
     let judge = |t: &Tried<(usize, Option<Moment>)>| {
         empty.extend(t.state.found.bridge.empty.iter().copied());
         tune = tune.or(t.state.found.bridge.tune);
         let has = t.state.granter().is_some();
         let above = !t.state.on_level(before.hero.place);
         let part = if above { "above" } else { castle.part(t.state.hero.at) };
-        let died = !matches!(&t.out, Ok((_, Some(m))) if !m.died);
+        let died = !matches!(&t.out, Ok((_, Some(m))) if m.died.is_none());
         let end = ends.entry(part).or_default();
         *end = [end[0] + 1, end[1] + usize::from(died)];
+        if let Ok((_, Some(Moment { died: Some(by), .. }))) = &t.out
+            && part != "bank"
+        {
+            *slain.entry(by.clone()).or_default() += 1;
+        }
         won += usize::from(has);
         if t.state.found.bridge.gone && !before.found.bridge.gone {
             broke.extend(t.state.found.bridge.vain.last().copied());
@@ -784,7 +790,7 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     };
     let gate = g.state.gate(castle);
     let killed = g.state.kills.len();
-    tracing::info!(killed, tower, won, ?ends, m.worth, same, ?gate, copy = best.index, text = %g.state.progress().summary, at = ?g.state.hero.at, foes = %g.state.about(), "a way in");
+    tracing::info!(killed, tower, won, ?ends, ?slain, m.worth, same, ?gate, copy = best.index, text = %g.state.progress().summary, at = ?g.state.hero.at, foes = %g.state.about(), "a way in");
     tracing::debug!(view = %g.state.view.text, left = left(&g.state, castle, castle.at(GOALS[tower])), "at the Castle");
     Ok(())
 }
@@ -832,7 +838,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
     let to = castle.at(GOALS[tower]);
     let place = c.state.hero.place;
     let mut moments: Vec<Moment> = Vec::new();
-    let mut died = None;
+    let (mut died, mut by) = (None, None);
     let mut held = 0;
     let mut blown = i64::MIN / 2;
     let (mut volleys, mut fired) = (0, i64::MIN / 2);
@@ -911,6 +917,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
         if let Err(Halt::Over(how_it_died)) = &done {
             tracing::debug!(index, n, ?how, turn = c.state.hero.turn, at = ?c.state.hero.at, by = ?how_it_died, about = %c.state.about(), "a death");
             died = Some(c.state.hero.turn);
+            by = done.as_ref().err().map(ToString::to_string);
             break;
         }
         // Up the stairs it rests, and comes back.
@@ -956,7 +963,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
                 },
             steps: c.log().len(),
             fell,
-            died: false,
+            died: None,
             bridge: s.found.bridge.clone(),
             ate: s.found.ate,
             left: s.found.left.clone(),
@@ -978,7 +985,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
         m.worth -= (1000 + 20 * (m.turn - last)) * (110 - m.hp) / 110;
     }
     for m in &mut moments {
-        m.died = died.is_some();
+        m.died = died.map(|_| by.clone().unwrap_or_default());
     }
     // Steps that take no turn get nowhere: a Priest stood there for ever, and the same copy won 250 times.
     let went = |m: &Moment| m.turn > from.hero.turn || m.fell;
