@@ -233,6 +233,9 @@ pub struct Notes {
     /// The turn and the square on which the best that copies did last took no turn.
     #[serde(skip)]
     pub froze: Option<(i64, Square)>,
+    /// The turn from which it hunts on above the Quest for what it lacks.
+    #[serde(default)]
+    pub lingered: Option<i64>,
     /// The level whose way up was looked at last, and whether a lord of demons is about up there.
     #[serde(default)]
     pub lorded: Option<(Place, bool)>,
