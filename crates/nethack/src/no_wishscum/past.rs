@@ -41,15 +41,18 @@ impl State {
         Some(self.level()?.trap_of(TrapKind::MagicPortal)?.at)
     }
 
-    /// Whether it goes for the Bell now: once it has had the Castle's wand, or before that with what decides the Quest, a wand of polymorph
-    /// and the ring to choose the body. With both 28 of 58 real heroes came back with the Bell, and without 2 of 51, whatever their class
-    /// and armor.
+    /// Whether it goes for the Bell now: once it has had the Castle's wand, whatever it holds before that. A wand of polymorph and the ring to
+    /// choose the body decide the Quest, and those who had both by the 14th level went there first: 30 of 45 came to the Castle, half of them
+    /// after 340 seconds, and one had its wand in five minutes. Of 152 others 116 came there, half after 259, and 36 had it.
     pub fn quests(&self) -> bool {
-        let fit = self.chooses() && self.shifter().is_some();
-        // One that was let in goes on when its charges are gone.
+        // One that was let in goes on.
         let inside = self.in_branch(Branch::Quest) && self.legs.quest.admitted;
-        let bound = fit || self.reached.contains(&Goal::Wand) || inside;
-        bound && !self.reached.contains(&Goal::Bell) && !self.found.quit && quest::walks(self)
+        (self.reached.contains(&Goal::Wand) || inside) && self.lacks_bell()
+    }
+
+    /// Whether the Quest is still before it, now or once it has the Castle's wand.
+    pub fn lacks_bell(&self) -> bool {
+        !self.reached.contains(&Goal::Bell) && !self.found.quit && quest::walks(self)
     }
 
     /// Whether it will come back up from the level below, and so has to come to that by the stairs.
