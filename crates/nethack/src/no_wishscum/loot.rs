@@ -445,11 +445,19 @@ impl State {
 
     /// What its gear is worth beside what it wears: what may open the Castle above all.
     pub fn gear(&self) -> i64 {
+        const BODY: i64 = 30;
         let any = |is: &dyn Fn(&Item) -> bool| i64::from(self.pack.all().any(is));
         let mine = |i: &Item| !i.name.contains("unpaid") && !self.stray(i);
         let wands = self.pack.sum(|i| i.kind.class() == Class::Wand && mine(i));
         let potions = self.pack.sum(|i| i.kind.class() == Class::Potion && mine(i));
+        // A scroll of charging that burns or is cursed is eight bodies less to come.
+        let bodies = if self.reached.contains(&Goal::Wand) {
+            BODY * self.bodies_left()
+        } else {
+            0
+        };
         50 * self.edge()
+            + bodies
             + 50 * i64::from(wands)
             + 400 * any(&|i| plays(i) && mine(i))
             + 100 * any(&|i| i.kind.digs() && mine(i))
