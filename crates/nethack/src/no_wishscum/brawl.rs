@@ -30,6 +30,8 @@ const TURNS: i64 = 8;
 const LONGEST: Duration = Duration::from_secs(3);
 /// What it counts to be gone from a fight that is being lost, through the floor.
 const AWAY: i64 = 400;
+/// The wands that it looks for on whom it kills. Each is a chance of one that puts to sleep, teleports, digs or makes monsters into others.
+const WANDS: u32 = 10;
 
 impl State {
     /// How well it stands in a fight that began at `from`.
@@ -182,8 +184,22 @@ impl State {
     fn hoard(&self) -> i64 {
         let some = |class: Class, most: u32| i64::from(self.pack.sum(|i| i.kind.class() == class).min(most));
         let pen = i64::from(self.pack.holds(Kind::MAGIC_MARKER));
+        let wands = i64::from(self.wands().min(WANDS));
         // A zap makes the ring that chooses a body of any other.
-        4 * self.gear() + 300 * pen + 100 * some(Class::Ring, 2) + 20 * some(Class::Amulet, 1)
+        let rest = 300 * pen + 100 * some(Class::Ring, 2) + 20 * some(Class::Amulet, 1);
+        4 * self.gear() + 160 * wands + 200 * i64::from(self.teleports()) + rest
+    }
+
+    /// Whether it holds what it is known to teleport by.
+    fn teleports(&self) -> bool {
+        self.pack.holds(Kind::WAN_TELEPORTATION) || self.pack.holds(Kind::SCR_TELEPORTATION)
+    }
+
+    /// Whether it lacks what one kill in some hundred leaves: something to put on, wands, or a teleport whose look it knows.
+    fn seeks(&self) -> bool {
+        let known = |k: &Kind| matches!(*k, Kind::WAN_TELEPORTATION | Kind::SCR_TELEPORTATION);
+        let leaps = self.teleports() || !self.dungeon.looks.values().any(known);
+        self.gaps() > 0 || self.wands() < WANDS || !leaps
     }
 
     /// The way to whom it can kill at little risk, and who may leave something that he did not carry: Kops don't, nor does who leaves no body
@@ -194,7 +210,7 @@ impl State {
         let early = self.in_branch(Branch::Doom) || self.in_branch(Branch::Mines);
         let easy = self.risk() < 60 && !self.danger_beside() && !self.foes_in(5).any(Monster::steals);
         let silent = !self.plays() && !self.reached.contains(&Goal::Wand);
-        let due = early && (silent || self.papers() < loot::PAPERS || self.gaps() > 0) && !self.at_castle();
+        let due = early && (silent || self.papers() < loot::PAPERS || self.seeks()) && !self.at_castle();
         if !able || !easy || !due || self.hero.turn < self.found.spoiled {
             return None;
         }
@@ -239,8 +255,8 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
         }
     };
     let gain = |s: &State| s.hoard() - from.hoard() + clad(s);
-    // The first scroll of a set is not enough for one that has a bare head or hands: a copy more may cover them.
-    let enough = if from.gaps() > 0 { 3 * ARMOR } else { SCROLL };
+    // The first scroll of a set is not enough for one that has bare hands or few wands: a copy more may find that.
+    let enough = if from.seeks() { 3 * ARMOR } else { SCROLL };
     let parts = match from.scrawl(1) {
         _ if !silent => 1,
         Some(_) => PARTS,
