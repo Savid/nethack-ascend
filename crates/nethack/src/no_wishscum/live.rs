@@ -203,7 +203,7 @@ impl State {
 
     /// Whether it is up to the way past Medusa.
     fn bound(&self) -> bool {
-        const READY: u8 = 10;
+        const READY: u8 = 12;
         // There is little to eat from here on, so it goes fed, or with a meal.
         let fed = !self.waits() || self.provided();
         // Nothing but a hole leads off the isle it comes to there.
