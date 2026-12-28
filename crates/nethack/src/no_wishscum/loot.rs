@@ -1354,6 +1354,7 @@ impl State {
             .items
             .iter()
             .any(|o| o.id < i.id && o.kind == i.kind && o.look == i.look);
+        let past = self.reached.contains(&Goal::Wand);
         match i.kind.class() {
             Class::Gem | Class::Other => 9,
             Class::Weapon | Class::Armor | Class::Spellbook => 8,
@@ -1366,6 +1367,10 @@ impl State {
             Class::Wand if i.spe <= 0 || IDLE.iter().any(|w| i.name.contains(w)) => 3,
             // A magic marker writes on them.
             Class::Scroll if i.kind == Kind::SCR_BLANK_PAPER && self.blanks() <= 6 => 0,
+            // Past the Castle's wand they are what it hunts for. A Caveman short of three bodies let two scrolls of charging fall for room, and four old
+            // ones that he had killed for.
+            Class::Scroll if past && matches!(i.kind, Kind::SCR_CHARGING | Kind::SCR_TELEPORTATION) => 0,
+            Class::Scroll if past && !i.cursed() && self.papers() <= PAPERS => 1,
             Class::Potion | Class::Scroll if self.found.tried.contains(&i.id) => 6,
             Class::Ring | Class::Amulet => 5,
             Class::Potion | Class::Scroll if i.kind.is_unknown() => 4,
