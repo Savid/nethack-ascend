@@ -224,30 +224,21 @@ impl State {
         self.hexed() && !frees && !self.writes(Kind::SCR_REMOVE_CURSE) && self.pile() == 0
     }
 
-    /// What it makes of its old scrolls once it has the Book, where it can write no more, and of how many. A leap over the mazes below the
-    /// Wizard's Tower is worth three charges: a Monk with eight of them fought there for 180 lines. And the ritual fails with a relic that the
-    /// Wizard has cursed.
-    fn barters(&self, leap: bool) -> Option<(Kind, u32)> {
-        const LEAP: u32 = 3;
-        let bodies = self.pack.charges(Kind::WAN_POLYMORPH);
-        if self.jinxed() {
+    /// What it makes of its old scrolls once it has the Book, where it can write no more, and of how many: the leap over the mazes below the
+    /// Wizard's Tower, where a Monk with eight charges fought for 180 lines, by the same rule as before the Book. And the ritual fails with a relic
+    /// that the Wizard has cursed.
+    fn barters(&self, leap: bool) -> Option<(Is, Kind, u32)> {
+        if !self.pack.relics().book || self.invoked() || self.jinxed() {
             return None;
         }
-        let n = self.pile();
-        let bound = self.pack.relics().book && !self.invoked() && self.found.brewed < VAIN && n > 0;
-        let lacks = |k: &Kind| !self.pack.holds(*k) && !self.writes(*k);
-        let mut pair = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER]
-            .into_iter()
-            .filter(lacks);
         // One sheet is enough for each: of 512 copies some fifteen make either.
-        let able = bodies >= LEAP || bodies > 0 && self.fills() > 0;
-        let far = leap && able && !self.bears_up() && pair.clone().count() <= n as usize;
-        let hexed = !leap && bodies > 1 && self.hexed() && !self.frees() && !self.writes(Kind::SCR_REMOVE_CURSE);
-        let kind = pair
-            .next()
-            .filter(|_| far)
-            .or(hexed.then_some(Kind::SCR_REMOVE_CURSE))?;
-        bound.then_some((kind, if far { 1 } else { n }))
+        if leap {
+            return self.provides_leap().map(|(is, kind)| (is, kind, 1));
+        }
+        let (n, bodies) = (self.pile(), self.pack.charges(Kind::WAN_POLYMORPH));
+        let bound = self.found.brewed < VAIN && n > 0 && bodies > 1;
+        let hexed = self.hexed() && !self.frees() && !self.writes(Kind::SCR_REMOVE_CURSE);
+        (bound && hexed).then_some((Item::sound, Kind::SCR_REMOVE_CURSE, n))
     }
 
     /// What it makes for the way from the Book while it is rich, once it has the Candelabrum: a leap to the vibrating square's level, and of its old
@@ -415,8 +406,8 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     if haul(g).await? {
         return Ok(true);
     }
-    if let Some((kind, n)) = g.state.barters(leap) {
-        return change(g, Item::sound, n, kind).await;
+    if let Some((is, kind, n)) = g.state.barters(leap) {
+        return change(g, is, n, kind).await;
     }
     if let Some((is, kind)) = g.state.provides() {
         return change(g, is, 1, kind).await;
@@ -559,12 +550,13 @@ struct Haul {
 }
 
 impl State {
-    /// Which of the two scrolls that make a leap together it neither holds nor writes, once it has the Candelabrum, for the way from the Book to the
+    /// Which of the two scrolls that make a leap together it neither holds nor writes, from the Candelabrum on, for the way from the Book to the
     /// vibrating square's level.
     fn lacks_leap(&self) -> Vec<Kind> {
         let relics = self.pack.relics();
         let last = self.dungeon.vibrating() == Some(self.hero.place);
-        let due = relics.candelabrum && !relics.book && !self.invoked() && !last;
+        // What the Wizard cursed comes first: without that there is no ritual.
+        let due = relics.candelabrum && !self.invoked() && !last && !self.jinxed();
         if !due || self.leaps_held() > 0 {
             return Vec::new();
         }
