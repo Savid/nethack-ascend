@@ -330,6 +330,9 @@ pub struct Notes {
     /// How many turns the ground about each square was searched in vain, in the game and its copies.
     #[serde(skip)]
     pub searched: Vec<u8>,
+    /// The level on which it last zapped at all its old scrolls for a leap, and how often.
+    #[serde(default)]
+    pub hauled: Option<(Place, u8)>,
     /// Where it dropped what it had no room for.
     #[serde(skip)]
     pub dropped: BTreeSet<u16>,
