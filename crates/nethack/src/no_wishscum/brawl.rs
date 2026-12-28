@@ -82,6 +82,7 @@ impl State {
             + worn(self)
             + 40 * self.edge()
             - self.risk()
+            - self.forfeits(from)
             + if self.shut_out() { 100 } else { 0 }
             - self.wronged(from)
             - if hp < 250 { 400 } else { 0 }
@@ -112,6 +113,7 @@ impl State {
             && holds
             && !bitten
             && self.wronged(from) == 0
+            && self.forfeits(from) == 0
     }
 
     /// The first step of the way to the nearest that may harm it.
