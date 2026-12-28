@@ -193,7 +193,7 @@ impl State {
             let dear = [Kind::SCR_CHARGING, Kind::SCR_TELEPORTATION];
             let dear = self.pack.sum(|i| dear.contains(&i.kind)).min(DEAR);
             let ring = if self.chooses() { 0 } else { some(Class::Ring, 2) };
-            return SCROLL * (i64::from(self.papers().min(loot::PAPERS) + dear) + ring);
+            return SCROLL * (i64::from(self.papers() + dear) + ring);
         }
         let pen = i64::from(self.pack.holds(Kind::MAGIC_MARKER));
         let wands = i64::from(self.wands().min(WANDS));
@@ -226,7 +226,9 @@ impl State {
         let early = self.in_branch(Branch::Doom) || self.in_branch(Branch::Mines);
         let easy = self.risk() < 60 && !self.danger_beside() && !self.foes_in(5).any(Monster::steals);
         let silent = !self.plays() && !self.reached.contains(&Goal::Wand);
-        let due = early && (silent || self.papers() < loot::PAPERS || self.seeks()) && !self.at_castle();
+        // Above the Quest it hunts on for the scroll that it lacks, however many others it has.
+        let paper = self.papers() < loot::PAPERS || self.lingers();
+        let due = early && (silent || paper || self.seeks()) && !self.at_castle();
         if !able || !easy || !due || self.hero.turn < self.found.spoiled {
             return None;
         }
