@@ -63,7 +63,8 @@ pub async fn to(g: &mut Game, depth: i16) -> Result<(), Halt> {
     // The mazes between Vlad's Tower and the Wizard's ended most lines that walked them. One level down is a hole away.
     let far = depth < g.state.depth() || depth > g.state.depth() + 1;
     // The Wizard and the liches curse what it carries, and such a scroll takes it over all the mazes below his tower at once.
-    if far && !g.copy && g.state.pack.relics().book && g.state.hero.cursed_turn.is_some() && !g.state.leaps(depth) {
+    let lacks = !g.state.leaps(depth) || g.state.leaps_held() == 0;
+    if far && !g.copy && g.state.pack.relics().book && g.state.hero.cursed_turn.is_some() && lacks {
         jump::tell(g).await?;
     }
     let s = &g.state;
