@@ -25,7 +25,7 @@ with open(f"{here}/objects.tsv", "w") as f:
 COSTLY = set("DRLI STON SLIM DGST SITM SGLD SEDU SSEX WERE ENCH DISN CURS RUST CORR DCAY PLYS SLEE DETH PEST FAMN POLY DRIN SPEL CLRC DRST DRDX DRCO".split())
 KEPT = ["M1_FLY", "M1_SWIM", "M1_AMPHIBIOUS", "M1_WALLWALK", "M1_TUNNEL", "M1_POIS", "M1_ACID", "M1_TPORT", "M1_MINDLESS", "M1_NOEYES",
         "M1_NOLIMBS", "M1_NOHANDS", "M1_NOHEAD", "M1_SEE_INVIS", "M2_WERE", "M2_HUMAN", "M2_ELF", "M2_DWARF", "M2_GNOME", "M2_ORC", "M2_UNDEAD", "M2_DEMON", "M2_MINION", "M2_HOSTILE", "M2_PEACEFUL", "M3_COVETOUS", "M3_WANTSALL", "M2_LORD", "M2_PRINCE",
-        "M3_WANTSAMUL", "M3_WAITFORU", "G_NOCORPSE", "MR_DISINT", "MR_DEATH"]
+        "M3_WANTSAMUL", "M3_WAITFORU", "G_NOCORPSE", "MZ_TINY", "MZ_SMALL", "MR_DISINT", "MR_DEATH"]
 src = subprocess.run(["cpp", "-P", "-DMON=MON", "-DMAIL_STRUCTURES", f"{inc}/monsters.h"], capture_output=True, text=True, check=True).stdout
 with open(f"{here}/monsters.tsv", "w") as f:
     for e in re.split(r"\bMON\(", src):
