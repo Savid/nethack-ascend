@@ -1146,8 +1146,11 @@ async fn rush(c: &mut Game, castle: Castle, to: Square) -> Result<(), Halt> {
             }
         }
         let s = &c.state;
+        // Round who stands in the open, where that is no long way: a blow at each takes some turns, with all the others about it.
+        let foes: Vec<Square> = s.foes_in(8).map(|m| m.at).collect();
         let way = Way {
             secrets: true,
+            swaps: &foes,
             ..s.way(&[])
         };
         let path = s.level().and_then(|l| route(l, s.hero.at, to, &way));
