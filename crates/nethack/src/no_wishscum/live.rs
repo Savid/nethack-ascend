@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, delve, flee, jump, loot, past, quest, scribe, shape, shots, trek, wand};
+use super::{Been, brawl, castle, cope, delve, flee, jump, loot, past, quest, scribe, shape, shots, trek, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Race;
 use crate::data::{Class, Kind, Slot, Species};
@@ -592,7 +592,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             return Ok(());
         }
         let beset = bare && near(&g.state, 1);
-        if !beset && scribe::stock(g).await? {
+        if !beset && (scribe::stock(g).await? || cope::make(g).await?) {
             return Ok(());
         }
         shape::refill(g).await?;
