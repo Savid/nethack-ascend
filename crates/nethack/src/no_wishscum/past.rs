@@ -126,7 +126,7 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     if near && jump::plods(s) && (scribe::wing(g).await? || scribe::flights(g).await?) {
         return Ok(true);
     }
-    if loot::tidy(g).await? || shape::quicken(g).await? || shape::veil(g).await? || past && shape::shift(g).await? {
+    if loot::tidy(g).await? || shape::veil(g).await? || past && shape::shift(g).await? {
         return Ok(true);
     }
     if jump::up(g).await? {

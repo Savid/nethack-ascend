@@ -576,9 +576,6 @@ pub async fn tidy(g: &mut Game) -> Result<bool, Halt> {
     if g.state.pressed(4) || g.state.hero.polymorphed {
         return Ok(false);
     }
-    if super::shape::quicken(g).await? {
-        return Ok(true);
-    }
     Ok(give_back(g).await? || feed(g).await? || dress(g).await? || shed(g).await? || gather(g).await?)
 }
 
@@ -1275,6 +1272,8 @@ impl State {
             Class::Tool if self.wants_kind(i.kind) == 0 && i.contents.is_empty() => 8,
             // Asleep, the priests of the Sanctum let it by, and a scroll charges the wand.
             Class::Wand if matches!(i.kind, Kind::WAN_DIGGING | Kind::WAN_SLEEP) => 0,
+            // Its speed is for the run through the Castle.
+            Class::Wand if i.kind == Kind::WAN_SPEED_MONSTER && i.spe > 0 && !self.reached.contains(&Goal::Wand) => 0,
             // One zap at a pile of the others makes new ones of them.
             Class::Wand if i.spe <= 0 || IDLE.iter().any(|w| i.name.contains(w)) => 3,
             // A magic marker writes on them.
