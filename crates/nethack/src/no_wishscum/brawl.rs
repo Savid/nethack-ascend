@@ -320,8 +320,8 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     let set = g.copies(COPIES + MORE, "a brawl", |i, c| {
         Box::pin(async move {
             c.copy = true;
-            let turns = if i < COPIES { TURNS } else { 2 * TURNS };
-            match bout(c, i % COPIES, turns).await {
+            c.state.found.sits = if i < COPIES { 0 } else { 77 };
+            match bout(c, i % COPIES, TURNS).await {
                 Err(Halt::Refused(Refusal::Fishes)) => Ok(c.brink.take()),
                 fought => fought.map(|()| None),
             }
@@ -424,8 +424,13 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
     // Copies that do the same come to the same. A slip of the hand takes no turn. Those who hold nothing for it part by what they
     // do: half of them by letters in the dust, for one turn, and the rest by a pause or a kick now and then.
     let own = index >= 4 && c.state.view.prompt.is_none();
-    let slips = own && crate::call::slip(c, index as u16 / 4).await?;
-    let parted = slips || own && index >= COPIES / 2 && super::live::shifted(c, index - COPIES / 2 + 1).await.is_ok();
+    // Each of sixteen its own dice.
+    let spread = c.state.found.sits == 77;
+    c.state.found.sits = 0;
+    let slips = own && crate::call::slip(c, if spread { index as u16 } else { index as u16 / 4 }).await?;
+    let parted = slips
+        || spread && index >= 8 && super::live::shifted(c, index).await.is_ok()
+        || !spread && own && index >= COPIES / 2 && super::live::shifted(c, index - COPIES / 2 + 1).await.is_ok();
     if index % 8 == 6 {
         for _ in 0..2 {
             let Some(dir) = c.state.nook() else { break };
