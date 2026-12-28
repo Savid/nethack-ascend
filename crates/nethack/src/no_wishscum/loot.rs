@@ -13,7 +13,7 @@ use crate::map::route::Reach;
 use crate::moves::{SLIM, walk, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::{Form, Item, State, Worn};
+use crate::state::{Artifact, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 /// How far it goes for a thing.
@@ -201,6 +201,8 @@ impl State {
     pub fn cuts(&self, i: &Item) -> i64 {
         match blade(self.hero.role, i.kind) {
             0 => 0,
+            // Up to 5 more to hit, and 10 more to a blow (`artilist.h`).
+            hits if i.artifact == Some(Artifact::Excalibur) => hits + i64::from(i.spe) + 8,
             hits => (hits + i64::from(i.spe) - i64::from(i.eroded)).max(1),
         }
     }
