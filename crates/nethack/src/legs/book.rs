@@ -217,6 +217,10 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
         }
         // Without the body nothing told whether he is here, and the level passed for another's.
         if g.state.shifter().is_none() && g.state.hero.form != Some(Form::Flayer) {
+            // A drum wakes him as well, for one that has no body left: a hero with one stood on his level in good health until the time was up.
+            if g.state.pack.charges(Kind::DRUM_OF_EARTHQUAKE) > 0 && drum_square(&g.state, true).is_some() {
+                return wake(g).await;
+            }
             return Err(Stop::Stuck("the blast that wakes the Wizard".to_owned()).into());
         }
         if shape::rouse(g, WIZARD).await? {
