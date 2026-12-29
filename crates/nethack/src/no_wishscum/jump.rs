@@ -61,6 +61,12 @@ impl State {
         Some([letter(Kind::SCR_CONFUSE_MONSTER)?, letter(Kind::SCR_TELEPORTATION)?])
     }
 
+    /// Whether it has to take another body to leap: it has the pair and no scroll that is cursed, and is not dazed.
+    fn wants_body(&self) -> bool {
+        let own = !self.hero.form.is_some_and(Form::hands);
+        own && !self.hero.is(Conditions::CONFUSED) && self.obeyed().is_none() && self.pair().is_some()
+    }
+
     /// Whether it has forgotten the spell it began with, which it did 20,000 turns into the game (`spell.c`): to cast one that is confuses nine
     /// in ten who try, for no paper and no ink.
     fn forgets(&self) -> bool {
@@ -752,8 +758,18 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
+                let ring = rings.get(i % rings.len().max(1));
+                // The scroll that confuses does so in a monster's body alone, whoever has the say of where it goes: all 64 copies of a Ranger with
+                // teleport control read both in its own, and stayed on the level.
+                let steered = ring.is_some() || steers || c.state.has(Prop::TeleportControl);
+                if steered && c.state.wants_body() {
+                    let changed = shape::turn(c, Form::Lich).await? || shape::turn(c, Form::Vampire).await?;
+                    if !changed {
+                        return Ok((false, None));
+                    }
+                }
                 let mut made = None;
-                let ready = match rings.get(i % rings.len().max(1)) {
+                let ready = match ring {
                     Some(ring) => {
                         made = shape::remold(c, *ring).await?;
                         made.is_some()
