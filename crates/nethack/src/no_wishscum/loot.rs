@@ -23,7 +23,9 @@ const FAR: u32 = 40;
 /// How many scrolls it wants by the Castle, where each may become one of charging, and how far it goes for one. Of 32 heroes with the wand
 /// those with 14 came eight levels deeper in the same time than those with 3. With 16 for the most 38 of 48 had them all a quarter into their way, after
 /// 139 s of 524, and copies chose no scroll any more of what 130 later kills left.
-pub const PAPERS: u32 = 32;
+const PAPERS: u32 = 32;
+/// And where its pack is short of letters. A Healer took up scrolls till all were taken, and threw 35 stacks of them away again.
+const PAPERS_SHORT: u32 = 16;
 const PAPER_FAR: u32 = 120;
 
 /// The gold it goes for a shop's goods with: what a wand of striking or of opening is asked for at the least, and what most scrolls are.
@@ -230,7 +232,8 @@ impl State {
             Class::Wand | Class::Amulet | Class::Ring => 60,
             _ if kind == Kind::GOLD_PIECE => 5,
             Class::Scroll if self.wants_paper() => 90,
-            Class::Scroll if self.papers() < PAPERS => 40,
+            Class::Scroll if self.lacks_paper() => 40,
+            Class::Scroll if self.choosy() => 0,
             Class::Potion if self.hero.load > Load::Free => 0,
             Class::Potion | Class::Scroll => 30,
             Class::Armor => {
@@ -387,7 +390,7 @@ impl State {
         let lays = self.pack.items.iter().any(|i| i.kind.digs());
         let buys = |k: Kind| match k.class() {
             _ if lays && (self.plays() || !PLAYS.contains(&k)) => false,
-            Class::Scroll => self.gold() >= PAPER_CHEAP && self.papers() < PAPERS,
+            Class::Scroll => self.gold() >= PAPER_CHEAP && self.lacks_paper(),
             _ if PLAYS.contains(&k) => self.gold() >= MUSIC_CHEAP,
             class => self.gold() >= CHEAP && class == Class::Wand,
         };
@@ -430,6 +433,11 @@ impl State {
             .sum(|i| i.kind.class() == Class::Scroll && !i.cursed() && !i.name.contains("unpaid"))
     }
 
+    /// Whether it takes up more of them.
+    pub fn lacks_paper(&self) -> bool {
+        self.papers() < if self.choosy() { PAPERS_SHORT } else { PAPERS }
+    }
+
     /// The nearest thing of a kind that lies where it can come to and is no shop's.
     fn nearest(&self, is: impl Fn(Kind) -> bool) -> Option<Square> {
         let level = self.level()?;
@@ -465,7 +473,7 @@ impl State {
     /// Whether a line of a list names something it wants.
     fn wants_name(&self, name: &str) -> bool {
         if name.contains("for sale") || name.contains("zorkmid") {
-            let paper = name.contains("scroll") && self.papers() < PAPERS;
+            let paper = name.contains("scroll") && self.lacks_paper();
             return paper || name.contains(" wand") || tuneful(name) && !self.plays();
         }
         const WORDS: [&str; 7] = ["gold piece", "scroll", "potion", " wand", " ring", "amulet", "ration"];
@@ -642,7 +650,7 @@ pub async fn give_back(g: &mut Game) -> Result<bool, Halt> {
         .split("unpaid, ")
         .nth(1)
         .and_then(|p| p.split(' ').next()?.parse::<u32>().ok());
-    let paper = name.contains("scroll") && g.state.papers() < PAPERS;
+    let paper = name.contains("scroll") && g.state.lacks_paper();
     let wanted = paper || name.contains(" wand") || g.state.pack.letter(l).is_some_and(plays);
     if wanted && price.is_some_and(|p| p <= g.state.gold()) {
         pay(g).await?;
@@ -1391,7 +1399,12 @@ pub async fn thin(g: &mut Game) -> Result<bool, Halt> {
         .items
         .iter()
         .filter(|i| i.letter.is_some() && s.junk(i) > 0 && !s.laid_by(i));
-    let Some(i) = junk.max_by_key(|i| (s.junk(i), i.weight())) else {
+    // Each stack of scrolls has one letter, whatever its size.
+    let small = |i: &Item| match i.kind.class() {
+        Class::Scroll => -i64::from(i.count),
+        _ => -1,
+    };
+    let Some(i) = junk.max_by_key(|i| (s.junk(i), small(i), i.weight())) else {
         return Ok(false);
     };
     let Some(l) = i.letter else { return Ok(false) };

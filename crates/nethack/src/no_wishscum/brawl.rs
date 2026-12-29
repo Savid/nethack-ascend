@@ -210,7 +210,7 @@ impl State {
         let early = self.in_branch(Branch::Doom) || self.in_branch(Branch::Mines);
         let easy = self.risk() < 60 && !self.danger_beside() && !self.foes_in(5).any(Monster::steals);
         let silent = !self.plays() && !self.reached.contains(&Goal::Wand);
-        let due = early && (silent || self.papers() < loot::PAPERS || self.seeks()) && !self.at_castle();
+        let due = early && (silent || self.lacks_paper() || self.seeks()) && !self.at_castle();
         if !able || !easy || !due || self.hero.turn < self.found.spoiled {
             return None;
         }
