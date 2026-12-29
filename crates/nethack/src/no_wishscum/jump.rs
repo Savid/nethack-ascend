@@ -17,7 +17,7 @@ use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::legs::climb;
 use crate::machine::Step;
-use crate::moves::{put_on, walk};
+use crate::moves::{put_on, take_out, walk};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
 use crate::state::{Artifact, Bless, Form, Item, Prop, State};
@@ -556,7 +556,17 @@ pub async fn home(g: &mut Game) -> Result<bool, Halt> {
     let deep = s.in_branch(Branch::Quest) && s.hero.place.level > FIRST + 1 && s.pack.holds(Kind::BELL_OF_OPENING);
     let shown = s.view.prompt.is_none() && !s.view.engulfed && !s.hero.is(Conditions::BLIND);
     let lately = s.legs.quest.stayed.is_some_and(|t| s.hero.turn < t + AGAIN);
-    if !deep || !shown || lately || g.copy || !s.strays() && !tell(g).await? {
+    if !deep || !shown || lately || g.copy {
+        return Ok(false);
+    }
+    // One in its bag is as good: a Rogue with eleven there walked up from the nemesis for six minutes, with the Wizard beside him.
+    if !s.strays() && s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 0 {
+        match take_out(g, |i| i.is(Kind::SCR_TELEPORTATION, Bless::Cursed), 1).await {
+            Err(Halt::Stopped(_)) => g.state.legs.quest.stayed = Some(g.state.hero.turn),
+            done => _ = done?,
+        }
+    }
+    if !g.state.strays() && !tell(g).await? {
         return Ok(false);
     }
     let from = g.state.hero.clone();
