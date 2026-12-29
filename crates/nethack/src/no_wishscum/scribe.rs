@@ -583,7 +583,9 @@ pub async fn haul(g: &mut Game) -> Result<bool, Halt> {
     /// No more of one stack than it has use for: the 14 blank sheets of a Samurai became as many scrolls of teleportation, which are no paper again.
     /// And of more than four one stack in four breaks, not one in eight.
     const MOST: u32 = 3;
-    const EACH_KIND: i64 = 10;
+    /// What both that take it there are worth, and a scroll of charging beside them.
+    const ALL: i64 = 40;
+    const FILL: i64 = 15;
     let s = &g.state;
     let lacks = s.lacks_way();
     // Two for each way.
@@ -613,16 +615,22 @@ pub async fn haul(g: &mut Game) -> Result<bool, Halt> {
     }
     g.state.found.hauled += 1;
     let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
-    let all = lacks.len() as i64;
+    let all = ALL + if lacks.contains(&Kind::SCR_CHARGING) { FILL } else { 0 };
     let mut judge = |t: &Tried<Option<Haul>>| match &t.out {
         Ok(Some(haul)) if !t.died() => {
             let got = |k: &Kind| haul.kinds.iter().any(|(_, of, _)| of == k);
-            let n = lacks.iter().filter(|k| got(k)).count() as i64;
-            // Another scroll of one of them is a leap more or some bodies.
+            let way = PAIR.iter().filter(|k| lacks.contains(k)).filter(|k| !got(k)).count();
+            // One of the two alone takes it nowhere, and the other costs a charge more.
+            let way = if way == 0 {
+                ALL
+            } else {
+                ALL / 4 * i64::from(PAIR.iter().any(got))
+            };
+            let fills = haul.kinds.iter().filter(|(_, k, _)| *k == Kind::SCR_CHARGING);
             let more: u32 = haul.kinds.iter().map(|(.., n)| n - 1).sum();
-            match n {
+            match way + FILL * i64::from(fills.count() > 0) {
                 0 => Verdict::Never,
-                n => Verdict::Worth(EACH_KIND * n + i64::from(more.min(9))),
+                n => Verdict::Worth(n + i64::from(more.min(9))),
             }
         }
         _ => Verdict::Never,
@@ -650,7 +658,7 @@ pub async fn haul(g: &mut Game) -> Result<bool, Halt> {
             })
         });
         set.better(&mut best, &mut judge).await;
-        if best.as_ref().is_some_and(|(worth, _)| *worth >= EACH_KIND * all) {
+        if best.as_ref().is_some_and(|(worth, _)| *worth >= all) {
             break;
         }
     }
