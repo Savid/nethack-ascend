@@ -470,6 +470,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
     let (mut dressed, mut toolless, mut dazzled, mut strained) = (0, Vec::new(), Vec::new(), false);
     let (mut helps, mut carried) = (false, false);
     let (mut left, mut stands, mut stood) = (None, 0, None);
+    let mut last = None;
     while g.state.depth() == plane {
         let at = g.state.hero.at;
         let level = g.state.level();
@@ -534,6 +535,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         let seen = spotted(&g.state, t);
         let to = seen.or(mark);
         let to = to.ok_or_else(|| Stop::NoWay("the plane's portal".to_owned()))?;
+        last = (!inside).then_some((at, to));
         let rest = if seen.is_some() && g.state.ruleset.finds_gear {
             0
         } else {
@@ -647,6 +649,13 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         }
         left = Some(at);
         advance(g, to, g.state.way(&[]), idle).await?;
+    }
+    // It went through somewhere on the way to that square, which is for whoever comes back to this plane. Nobody saw the portal itself.
+    if let Some((at, to)) = last {
+        let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
+        if shared.here(&t.before) && t.before.depth() == plane {
+            shared.warms(at, to, (0, 0));
+        }
     }
     Ok(())
 }

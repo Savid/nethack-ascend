@@ -148,6 +148,25 @@ fn the_warmth_of_the_amulet_leaves_no_square_out_that_may_hold_the_portal() {
     assert!(run(8, 10) && run(28, 14) && !run(6, 10));
 }
 
+/// A hero that dies on the next plane goes on from a save on the last one, whose portal its copies had found.
+#[test]
+fn what_was_found_out_about_a_plane_is_there_when_a_hero_comes_back_to_it() {
+    let on = |dl: u8| {
+        let mut s = State {
+            dungeon: dungeon(dl, 0),
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Gehennom, dl);
+        s
+    };
+    let (first, next) = (on(1), on(2));
+    let mut bare = Bare::default().from(&first);
+    bare.portal = Some(Square::new(20, 10));
+    let bare = bare.from(&next);
+    assert!(bare.here(&next) && bare.portal.is_none() && bare.knows(&first));
+    assert_eq!(bare.from(&first).portal, Some(Square::new(20, 10)));
+}
+
 /// What lies in rock hides it, and the game says nothing to a step there. A Barbarian on the Plane of Earth stepped at such a square for ever.
 #[test]
 fn a_tunnel_goes_round_a_step_that_was_refused() {
