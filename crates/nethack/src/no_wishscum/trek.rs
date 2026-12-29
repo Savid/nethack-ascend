@@ -257,10 +257,9 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
     Ok(())
 }
 
-/// Whether it stands in deep water where it did not mean to go, in a body that does not breathe.
+/// Whether it can climb out of deep water now where it did not mean to go.
 fn sunk(s: &State) -> bool {
-    let deep = matches!(s.underfoot(), Terrain::Water | Terrain::Raised) && !s.hero.floats();
-    deep && s.breathless() && !s.way(&[]).wet && !s.view.engulfed && s.view.prompt.is_none()
+    s.sunk() && !s.view.engulfed && s.view.prompt.is_none()
 }
 
 /// Clears the shore from under water and climbs out, in a body that does not breathe. A blow knocks an arch-lich off the Castle's bank into the
