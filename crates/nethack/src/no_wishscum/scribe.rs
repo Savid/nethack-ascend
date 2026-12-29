@@ -1376,7 +1376,9 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
         _ if whole => 0,
         _ => 2,
     };
-    let due = s.pack.charges(Kind::WAN_POLYMORPH) > least && s.pack.charges(Kind::WAN_TELEPORTATION) == 0;
+    // With the Amulet the last charge is for Dlvl 1: a Monk three levels up from the Sanctum put it to eight hops.
+    let due =
+        s.pack.charges(Kind::WAN_POLYMORPH) > least && s.pack.charges(Kind::WAN_TELEPORTATION) == 0 && !s.hoards();
     // Where no old one has a charge, another empty one is no better than what it holds.
     let full = s
         .pack
