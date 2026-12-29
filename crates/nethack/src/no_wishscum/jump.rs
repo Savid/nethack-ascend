@@ -927,6 +927,10 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     tracing::info!(depth, from, to = g.state.depth(), hp = g.state.hero.hp, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a leap");
     // A tengu has some 25 HP, and the liches that want the Book land beside it.
     let bowed = g.state.hero.load >= Load::Overtaxed;
+    // What it left behind to be light enough, or what fell off so small a body, nobody took from it.
+    if went {
+        g.state.sheds_armor();
+    }
     if went && (g.state.pack.relics().book || bowed) && g.state.hero.form == Some(Form::Tengu) {
         shape::turn(g, Form::Vampire).await?;
     }
