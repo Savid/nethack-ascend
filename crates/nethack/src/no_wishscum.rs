@@ -636,6 +636,8 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
         // It writes a map, what else takes it over the mazes, and the minotaurs' end.
         _ if writes => PEN,
+        // Bodies for the whole way down and up again are worth more than eight holes.
+        _ if s.lacks_spin() => SPIN,
         // Eight mazes lie before Vlad's Tower.
         _ if !s.pack.relics().candelabrum && s.digger().is_none() && !s.pack.all().any(|i| s.digs_with(i)) => DIG,
         // A tengu says where they take it: from Vlad to the Wizard, whom no real hero had come to through the mazes, and on to the square.
