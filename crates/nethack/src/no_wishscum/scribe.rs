@@ -35,6 +35,8 @@ const SPARE: u32 = 5;
 /// The same for one that has its leaps already: every fourth hero of 30 came to the Valley with 19 bodies or fewer, and most of those with four to
 /// twelve old sheets that nothing asked for.
 const SPARE_WITH_LEAPS: u32 = 2;
+/// The sheets that it keeps to write on.
+const INKED: u32 = 6;
 /// A zap makes a stack scrolls of charging 1 time in 67, and of 64 copies some 25 have dice of their own.
 const SETS: usize = 8;
 const COPIES: usize = 64;
@@ -121,19 +123,46 @@ impl State {
         self.pack.sum(Item::sound)
     }
 
-    /// How many old sheets of one stack it makes scrolls of teleportation of before it goes down from the Castle, as a stack stays a stack: of 50 heroes that
-    /// took the Book the 11 with two of them or more all came to the Amulet, and 18 of the 39 with fewer, and most went into the Valley with one.
-    fn flock(&self) -> Option<u32> {
+    /// Its old sheets by stacks. Blank ones are one, whatever letters they are under: they merge as it lays them down.
+    fn stacks(&self) -> Vec<u32> {
+        let old = self
+            .pack
+            .items
+            .iter()
+            .filter(|i| i.sound() && !i.blank())
+            .map(|i| i.count);
+        let clean = self
+            .pack
+            .items
+            .iter()
+            .filter(|i| i.sound() && i.blank())
+            .map(|i| i.count)
+            .sum();
+        old.chain([clean]).filter(|n| *n > 0).collect()
+    }
+
+    /// The next scroll that it makes several of by one zap at one stack, as a stack stays a stack, of how many sheets, and how many it wants for all such.
+    /// First what takes it up to the Quest or down again, where its paper is all of one stack: no zap makes two kinds of that ([`haul`]). Then four of
+    /// teleportation for the way down from the Castle: of 50 heroes that took the Book the 11 with two of them or more all came to the Amulet, and 18 of the
+    /// 39 with fewer, and most went into the Valley with one.
+    fn batch(&self) -> Option<(Kind, u32, u32)> {
         /// Of more than four one stack in four breaks under a zap, not one in eight.
         const MOST: u32 = 4;
-        const LEAST: u32 = 3;
+        let zaps = self.pack.charges(Kind::WAN_POLYMORPH) > 1 || self.shifter().is_some() && self.fills() > 0;
+        let stacks = self.stacks();
+        let n = stacks.iter().copied().max().unwrap_or(0).min(MOST);
+        // A Samurai with a xorn at him laid them down in 298 copies that died of it.
+        if !zaps || n < LEAST || self.pressed(2) || self.found.flown.max(self.found.brewed) >= VAIN {
+            return None;
+        }
+        let lacks = self.lacks_way();
+        if let Some(kind) = PAIR.iter().rev().find(|k| stacks.len() == 1 && lacks.contains(k)) {
+            return Some((*kind, n, if *kind == Kind::SCR_TELEPORTATION { 2 * n } else { n }));
+        }
         // The way up to the Quest, out of it and down again takes three.
         let need = if self.lacks_bell() { 5 } else { 3 };
-        let zaps = self.pack.charges(Kind::WAN_POLYMORPH) > 1 || self.shifter().is_some() && self.fills() > 0;
-        let short = self.pack.count(Kind::SCR_TELEPORTATION) < need;
-        let stack = self.pack.items.iter().filter(|i| i.sound()).map(|i| i.count).max()?;
-        let due = self.sets_out() && zaps && short && self.found.flown < VAIN;
-        (due && stack >= LEAST).then_some(stack.min(MOST))
+        let short = self.sets_out() && self.pack.count(Kind::SCR_TELEPORTATION) < need;
+        short.then_some((Kind::SCR_TELEPORTATION, n, n))
     }
 
     /// What it has more of than all its leaps take, of the two scrolls for them, and how many. The one zap for its way makes the same scroll of many
@@ -520,7 +549,9 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let clean = s.pack.sum(|i| i.blank() && !i.cursed());
     let pen = s.pack.holds(Kind::MAGIC_MARKER) && !(s.dried().is_some() && s.charger().is_none());
     let writes = if pen {
-        clean.saturating_sub((clean / 3 + 1).max(3))
+        // A marker writes five or six scrolls: of the heroes of a race with eight blank sheets or more those with one kept two in three for it, and
+        // came to the Valley with 25 bodies in the middle and five to nineteen sheets, those without with 95.
+        clean.saturating_sub((clean / 3 + 1).max(3)).min(INKED)
     } else {
         0
     };
@@ -548,10 +579,15 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     if haul(g).await? {
         return Ok(true);
     }
-    // Before all of its paper goes for charges.
-    if let Some(n) = g.state.flock() {
-        return change(g, Item::sound, n, Kind::SCR_TELEPORTATION).await;
+    // One with no scroll that charges makes that first, and keeps what its leaps take if four sheets are left for it: an Archeologist made three scrolls of
+    // teleportation of his five, and had no body left.
+    const PLENTY: u32 = 4;
+    let batch = g.state.batch();
+    let first = due && g.state.fills() == 0;
+    if let Some((kind, n, _)) = batch.filter(|_| !first) {
+        return change(g, Item::sound, n, kind).await;
     }
+    let pile = pile - batch.map_or(0, |(.., all)| all.min(pile.saturating_sub(PLENTY)));
     let s = &g.state;
     let bare = s.shifter().is_some() && s.fills() < most && (s.found.scribed < VAIN || elsewhere);
     if let Some((of, n)) = s.surplus().filter(|(_, n)| bare && *n > pile) {
@@ -673,18 +709,25 @@ pub async fn haul(g: &mut Game) -> Result<bool, Halt> {
     let tries = if s.strands() { 2 } else { 4 };
     // What it can write on is worth more as it is.
     let pen = s.pack.holds(Kind::MAGIC_MARKER);
-    let paper = || s.pack.items.iter().filter(|i| i.sound() && !(pen && i.blank()));
-    let pile: u32 = paper().map(|i| i.count.min(MOST)).sum();
-    let lays = |i: &Item| {
-        let few = if i.count > MOST {
-            MOST.to_string()
-        } else {
-            String::new()
+    let paper = s.pack.items.iter().filter(|i| i.sound() && !(pen && i.blank()));
+    // Blank ones are one stack on the floor, whatever letters they were under: an Archeologist laid 14 of his 19 down, and one scroll that charges came of them.
+    let (mut pile, mut clean, mut stacks, mut sheets) = (0, 0, 0, Vec::new());
+    for i in paper {
+        let few = i.count.min(if i.blank() { MOST - clean } else { MOST });
+        let Some(l) = i.letter.filter(|_| few > 0) else {
+            continue;
         };
-        Some(format!("d{few}{}", i.letter?))
-    };
-    let sheets: Vec<String> = paper().filter_map(lays).collect();
-    let due = !lacks.is_empty() && pile as usize >= EACH * lacks.len() && s.found.hauled < tries;
+        stacks += usize::from(!i.blank() || clean == 0);
+        clean += if i.blank() { few } else { 0 };
+        pile += few;
+        sheets.push(if few < i.count {
+            format!("d{few}{l}")
+        } else {
+            format!("d{l}")
+        });
+    }
+    let unlike = stacks >= lacks.iter().filter(|k| PAIR.contains(k)).count();
+    let due = !lacks.is_empty() && unlike && pile as usize >= EACH * lacks.len() && s.found.hauled < tries;
     // The last charge is a body.
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1;
     let able = spare && s.brews() && !s.may_be_swamp() && !s.hexed() && !s.pressed(1);
@@ -1165,15 +1208,19 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     // The blank ones last: those it can write on.
     let laid = n;
     let mut stacks: Vec<&Item> = g.state.pack.items.iter().filter(|i| is(i)).collect();
-    // Of several sheets for its leaps each has to come out right, so those are of one stack.
-    let whole = |i: &Item| to != Kind::SCR_TELEPORTATION || i.count >= laid;
+    // Several that are for its leaps are of one stack, and each comes out right with the others. Blank ones are one stack together.
+    let clean: u32 = stacks.iter().filter(|i| i.blank()).map(|i| i.count).sum();
+    let whole = |i: &Item| !PAIR.contains(&to) || (if i.blank() { clean } else { i.count }) >= laid;
     stacks.sort_by_key(|i| (!whole(i), i.blank()));
     // What a zap makes of cursed paper is cursed, and of other paper it is not.
     let hexes = stacks.iter().all(|i| i.cursed());
     let (mut lays, mut sheets) = (Vec::new(), Vec::new());
+    let (mut largest, mut blanks) = (1, 0);
     for i in stacks {
         let few = i.count.min(n);
         n -= few;
+        blanks += if i.blank() { few } else { 0 };
+        largest = largest.max(few).max(blanks);
         if let Some(l) = i.letter.filter(|_| few > 0) {
             sheets.push((i.id, few));
             lays.push(if few == i.count {
@@ -1253,9 +1300,12 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
             })
         });
         let whole = set.better(&mut best, &mut judge).await;
-        // A stack of one that came right is one scroll, and the whole pile lies there but once.
+        // A stack of one that came right is one scroll, and the whole pile lies there but once. Two stacks hardly ever come right in one copy: by the
+        // odds of the game all eight sets made four scrolls that charge of twelve sheets, and three sets, till the largest stack was right, made 3.6.
         if whole
-            || best.as_ref().is_some_and(|(worth, _)| 2 * worth >= i64::from(laid))
+            || best
+                .as_ref()
+                .is_some_and(|(worth, _)| 2 * worth >= i64::from(laid) || *worth >= i64::from(largest))
             || 4 * died.load(Ordering::Relaxed) > 3 * (n + COPIES)
             || 2 * barred.load(Ordering::Relaxed) > n + COPIES
             || hexed.load(Ordering::Relaxed)
