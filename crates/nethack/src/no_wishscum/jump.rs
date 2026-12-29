@@ -61,9 +61,10 @@ impl State {
         Some([letter(Kind::SCR_CONFUSE_MONSTER)?, letter(Kind::SCR_TELEPORTATION)?])
     }
 
-    /// Whether it has to take another body to leap: it has the pair and no scroll that is cursed, and is not dazed.
+    /// Whether it has to take another body to leap: it has the pair and no scroll that is cursed, and is not dazed. A worm reads both as it is, and zaps
+    /// nothing: a Samurai who had swallowed the Wizard stood there with the pair and a ring of teleport control, and 47 sets of copies stayed.
     fn wants_body(&self) -> bool {
-        let own = !self.hero.form.is_some_and(Form::hands);
+        let own = self.hero.form.is_none();
         own && !self.hero.is(Conditions::CONFUSED) && self.obeyed().is_none() && self.pair().is_some()
     }
 
