@@ -15,7 +15,7 @@ use crate::guard::{kept, refuse};
 use crate::kit::{Phase, Wish};
 use crate::look::{self, Onward};
 use crate::machine::Step;
-use crate::map::route::{Reach, route};
+use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Terrain, TrapKind};
 use crate::moves::{back, follow, jump, land, sit_out, steady, take_out, walk, walk_until};
 use crate::play::{Game, Halt, Stop};
@@ -661,14 +661,21 @@ pub async fn ashore(g: &mut Game) -> Result<(), Halt> {
     };
     let mut shut: Option<Square> = None;
     for _ in 0..STEPS {
-        let (at, dry) = (g.state.hero.at, dry(&g.state));
+        let (at, mut dry) = (g.state.hero.at, dry(&g.state));
         if dry.contains(&at) {
             break;
         }
-        let to = dry
-            .into_iter()
-            .min_by_key(|q| q.dist(at))
-            .unwrap_or(Square::new(40, 10));
+        // From the Castle's moat the nearest floor may lie behind its wall.
+        let swims = Way {
+            wet: true,
+            ..Way::default()
+        };
+        let leads = |q: &Square| {
+            let level = g.state.level();
+            !g.state.ruleset.finds_gear || level.is_some_and(|l| route(l, at, *q, &swims).is_some())
+        };
+        dry.sort_by_key(|q| q.dist(at));
+        let to = dry.into_iter().find(leads).unwrap_or(Square::new(40, 10));
         let free = |q: Square| {
             let hard = g
                 .state

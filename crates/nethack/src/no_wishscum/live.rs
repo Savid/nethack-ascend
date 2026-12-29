@@ -616,6 +616,18 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if g.state.hero.skills.iter().any(|k| k.ripe) && g.state.view.prompt.is_none() {
         enhance(g).await?;
     }
+    // A blow knocks it off the Castle's bank into the moat. A body that does not breathe stays down there, where it sees the squares beside it
+    // alone, and no copy found the way out. A Wizard walked about in there for 600 turns, till that body was over, and drowned: eleven times in a row.
+    let s = &g.state;
+    let wet = matches!(s.underfoot(), Terrain::Water | Terrain::Raised) && !s.hero.floats();
+    if wet && s.breathless() && !s.way(&[]).wet && !s.view.engulfed && s.view.prompt.is_none() {
+        let (turn, from) = (s.hero.turn, s.hero.at);
+        stock::ashore(g).await?;
+        tracing::info!(?from, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "out of the water");
+        if g.state.hero.turn > turn {
+            return Ok(());
+        }
+    }
     if trek::sink(g).await? {
         return Ok(());
     }
