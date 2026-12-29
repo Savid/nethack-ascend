@@ -547,6 +547,8 @@ pub fn wish(s: &State) -> Option<Wish> {
     const CONTROL: Wish = Wish::blessed(Kind::RIN_POLYMORPH_CONTROL);
     const SHIFTER: Wish = Wish::blessed(Kind::WAN_POLYMORPH);
     const DIG: Wish = Wish::blessed(Kind::WAN_DIGGING);
+    // Another body every hundred turns or so for no charge, and sooner to copies that wear it.
+    const SPIN: Wish = Wish::blessed(Kind::RIN_POLYMORPH);
     // Asked for three it is granted three half the time, asked for two it is two times in three, and else one.
     const JUMPS: Wish = Wish::stack(3, Bless::Cursed, Kind::SCR_TELEPORTATION);
     const MAPS: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_MAGIC_MAPPING);
@@ -582,6 +584,8 @@ pub fn wish(s: &State) -> Option<Wish> {
         },
         // The Amulet grants one more. On the way up copies read a map of every level, and the hero keeps the scroll. A body lasts for a few
         // levels.
+        // Of 251 hours that heroes climbed 154 went by with no charge and nothing to make one of.
+        _ if s.invoked() && s.lacks_spin() => SPIN,
         // An empty wand is worth more than another one: a scroll puts as many charges into it as that holds, and there are two on the average.
         _ if s.invoked() && (s.worn_wand() || !s.pack.holds(Kind::WAN_POLYMORPH)) => SHIFTER,
         // Three scrolls of charging are a dozen bodies or more, or as many ways across a level. A Valkyrie went up with one charge and three
@@ -589,6 +593,7 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked() && s.pack.charges(Kind::WAN_POLYMORPH) < 5 && !s.charges() => CHARGES,
         _ if s.invoked() && !s.pack.holds(Kind::SCR_MAGIC_MAPPING) && !s.writes(Kind::SCR_MAGIC_MAPPING) => MAPS,
         _ if s.invoked() => CHARGES,
+        _ if s.enthroned() && s.lacks_spin() => SPIN,
         // Vlad's throne grants it to one with the Candelabrum: bodies are what the way to the Book and the square takes.
         _ if s.enthroned()
             && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL)

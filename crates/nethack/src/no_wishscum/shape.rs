@@ -92,6 +92,11 @@ impl State {
         self.chooses() && !self.ring_bound() && items().any(sound)
     }
 
+    /// Whether a wish for a ring of polymorph would give it what no zap can: it says into what, both hands are free, and it has no ring to make one of.
+    pub fn lacks_spin(&self) -> bool {
+        self.chooses() && !self.pack.holds(Kind::RIN_POLYMORPH) && !self.ring_bound() && self.blank_rings().is_empty()
+    }
+
     /// Whether a curse keeps a hand from one of those two rings, which take both.
     fn ring_bound(&self) -> bool {
         let both = [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH];
