@@ -1,5 +1,6 @@
 //! What it takes up, wears and eats of what it finds.
 
+use std::cell::LazyCell;
 use std::time::Duration;
 
 use crate::copies::{Tried, Verdict};
@@ -346,7 +347,7 @@ impl State {
         const PEOPLES: [&str; 5] = ["M2_HUMAN", "M2_DWARF", "M2_ELF", "M2_GNOME", "M2_ORC"];
         let carries = |s: Species| !s.is("M2_UNDEAD") && PEOPLES.iter().any(|p| s.is(p));
         let silent = self.pack.find(plays).is_none();
-        let ways = Reach::new(level, self.hero.at, &self.way(&self.boulders()));
+        let ways = LazyCell::new(|| Reach::new(level, self.hero.at, &self.way(&self.boulders())));
         let here = self
             .kills
             .iter()
@@ -388,8 +389,7 @@ impl State {
             class => self.gold() >= CHEAP && class == Class::Wand,
         };
         let done = self.reached.contains(&Goal::Wand);
-        let boulders = self.boulders();
-        let ways = Reach::new(level, self.hero.at, &self.way(&boulders));
+        let ways = LazyCell::new(|| Reach::new(level, self.hero.at, &self.way(&self.boulders())));
         let new = self
             .found
             .things
@@ -401,9 +401,10 @@ impl State {
             let kind = of(*what).filter(|k| !kept(at) || buys(*k))?;
             let worth = self.wants_kind(kind);
             let worth = if choosy && worth < DEAR { 0 } else { worth };
-            let cost = ways
-                .cost(at)
-                .filter(|_| worth > 0 && level.terrain(at) != Terrain::Water)?;
+            if worth == 0 || level.terrain(at) == Terrain::Water {
+                return None;
+            }
+            let cost = ways.cost(at)?;
             let far = match kind.class() {
                 // What it laid down before a shop it comes back for from anywhere.
                 _ if kind.digs() => u32::MAX,
@@ -429,8 +430,7 @@ impl State {
     /// The nearest thing of a kind that lies where it can come to and is no shop's.
     fn nearest(&self, is: impl Fn(Kind) -> bool) -> Option<Square> {
         let level = self.level()?;
-        let boulders = self.boulders();
-        let ways = Reach::new(level, self.hero.at, &self.way(&boulders));
+        let ways = LazyCell::new(|| Reach::new(level, self.hero.at, &self.way(&self.boulders())));
         let all = self.found.things.iter().filter(|(cell, what)| {
             let free = !level.shop(Square::of_cell((**cell).into())) && !self.found.left.contains(cell);
             free && of(**what).is_some_and(&is)
