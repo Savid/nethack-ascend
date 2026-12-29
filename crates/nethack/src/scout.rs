@@ -17,6 +17,7 @@ use crate::legs::planes::{EARTH, WATER, readings};
 use crate::machine::Step;
 use crate::map::Terrain;
 use crate::no_wishscum::live;
+use crate::no_wishscum::trek::{USED, dry};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Death;
@@ -295,6 +296,15 @@ fn toll(before: &State, now: &State) -> Option<i64> {
         }
         let hops = |s: &State| i64::from(s.pack.charges(Kind::WAN_TELEPORTATION));
         cost += 4 * (hops(before) - hops(now)).max(0);
+    }
+    // In some mazes of Gehennom the walls are of water, and it runs into every other hole. A copy that fell into seven of them, one after another,
+    // was as good as any other by its HP.
+    if now.ruleset.finds_gear && now.depth() > WATER {
+        const WASHED: i64 = 10;
+        /// So that it still counts for more than one that did not come through.
+        const MOST: i64 = 250;
+        let washed = before.pack.sum(dry).saturating_sub(now.pack.sum(dry) + USED);
+        cost += (WASHED * i64::from(washed)).min(MOST);
     }
     let short = (50 - share(before, now)).max(0);
     // The Plane of Water turns those it reaches to water, and no win missed them.
