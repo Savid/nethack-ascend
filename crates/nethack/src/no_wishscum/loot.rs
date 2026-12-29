@@ -1609,7 +1609,7 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
             // The ritual takes seven.
             Class::Tool if i.candle() => false,
             // The drawbridge is behind it.
-            Class::Tool if s.in_gehennom() && plays(i) => true,
+            Class::Tool if s.in_gehennom() && plays(i) => !s.wants_sack(),
             Class::Tool => s.wants_kind(i.kind) == 0 && !i.kind.digs() && !plays(i) && i.contents.is_empty(),
             Class::Food => i.kind.info().weight > 20,
             _ => false,

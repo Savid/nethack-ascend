@@ -29,6 +29,14 @@ impl State {
         sacks.into_iter().find_map(of).and_then(|i| i.letter)
     }
 
+    /// Whether it has too many of them to go without a sack, and a wand to make one with. A Ranger dropped his bugle for its weight before he
+    /// had a quiet turn for that, and had 6 of 9 waters left at Vlad's.
+    pub fn wants_sack(&self) -> bool {
+        const LEAST: u32 = 4;
+        let rich = self.pack.sum(boils) >= LEAST && self.pack.charges(Kind::WAN_POLYMORPH) > 1;
+        rich && self.satchel().is_none() && !self.pack.relics().amulet && self.found.sewn == 0
+    }
+
     /// Whether it has hands, eyes and a quiet moment for a sack. In water all that comes out of one is wet at once.
     fn sorts(&self) -> bool {
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
@@ -57,17 +65,15 @@ pub async fn stash(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Makes a sack of a tool that it can spare, once its instrument has opened the drawbridge for the last time. One tool in 21 comes out as a sack or
-/// an oilskin one (`objects.h`). It takes a charge, so a hero with few potions does without. Copies look into it, as one of tricks bites. Says
-/// whether it did something.
+/// an oilskin one (`objects.h`). It takes a charge, so a hero with few potions does without. Copies look into it, as one of tricks bites. It
+/// tries once. Says whether it did something.
 pub async fn sew(g: &mut Game) -> Result<bool, Halt> {
     const SETS: usize = 4;
     const COPIES: usize = 64;
-    const LEAST: u32 = 4;
     let s = &g.state;
     let tools = s.junk_tools();
-    let rich = s.pack.sum(boils) >= LEAST && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
-    let due = s.in_gehennom() && !s.pack.relics().amulet && s.satchel().is_none() && tools.len() > s.found.sewn;
-    let ready = due && rich && s.sorts() && s.hero.reaches_floor() && !s.may_be_swamp();
+    let due = s.in_gehennom() && s.wants_sack() && !tools.is_empty();
+    let ready = due && s.sorts() && s.hero.reaches_floor() && !s.may_be_swamp();
     let Some(wand) = s.shifter().filter(|_| ready && !g.copy) else {
         return Ok(false);
     };
