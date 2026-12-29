@@ -148,6 +148,10 @@ impl Game {
             let request = Request::answer(PRICE, format!(r"{price}\r")).json();
             self.step(vec![Step { request, expect: None }]).await?;
         }
+        if let Some(answer) = self.state.becomes().filter(|a| !r.answers_as(a)) {
+            let request = answer.json();
+            self.step(vec![Step { request, expect: None }]).await?;
+        }
         if let Request::Fight { direction, count, .. } = &mut r {
             *count = (*count).min(self.state.blows(*direction));
         }
@@ -311,6 +315,7 @@ impl Game {
                 false => &mut self.state.found.crossed,
             };
             *count += u32::from(blinked);
+            self.state.found.molts += u32::from(self.state.molted());
             let strayed = !blinked && elsewhere && stood == Some(self.state.hero.place);
             self.state.found.strayed += u32::from(strayed);
             let to = self.state.hero.place;

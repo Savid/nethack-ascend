@@ -145,7 +145,7 @@ impl State {
     /// The bodies it may yet take: a scroll of charging fills the wand to 4 at the least.
     fn bodies(&self) -> u32 {
         let wand = self.pack.holds(Kind::WAN_POLYMORPH);
-        self.pack.charges(Kind::WAN_POLYMORPH) + if wand { 4 * self.fills() } else { 0 }
+        self.remakes() + if wand { 4 * self.fills() } else { 0 }
     }
 
     /// Whether it is short of the changes of body that a hero leaves the Castle with: the charges of its wand, and eight for each scroll that fills
