@@ -137,14 +137,15 @@ fn the_warmth_of_the_amulet_leaves_no_square_out_that_may_hold_the_portal() {
     let felt = |from: (u8, u8), to: (u8, u8), off: (i32, i32)| {
         let mut bare = Bare::default();
         bare.warms(Square::new(from.0, from.1), Square::new(to.0, to.1), off);
-        move |x, y| bare.may(Square::new(x, y))
+        move |x, y| bare.against(Square::new(x, y)) == 0
     };
     let (hot, warm) = (felt((20, 10), (20, 10), (0, 3)), felt((20, 10), (20, 10), (8, 12)));
-    assert!(hot(23, 10) && !hot(23, 11) && hot(20, 10));
-    assert!(!warm(28, 10) && warm(28, 11) && warm(32, 10) && !warm(32, 11));
+    // Each may have been felt a square to the side.
+    assert!(hot(24, 10) && hot(24, 11) && !hot(24, 12) && !hot(25, 10) && hot(20, 10));
+    assert!(!warm(26, 10) && warm(27, 10) && warm(33, 10) && !warm(34, 10));
     // On its way from one to the other it was 12 off at the first, and at the last it is 20.
     let run = felt((20, 10), (28, 2), (8, 12));
-    assert!(run(8, 10) && run(28, 14) && !run(7, 10));
+    assert!(run(8, 10) && run(28, 14) && !run(6, 10));
 }
 
 /// What lies in rock hides it, and the game says nothing to a step there. A Barbarian on the Plane of Earth stepped at such a square for ever.

@@ -80,7 +80,10 @@ pub async fn cross(g: &mut Game) -> Result<(), Halt> {
         })
         .await;
         let bare = &g.state.course.bare;
-        let fits = (0..CELLS).map(Square::of_cell).filter(|s| bare.may(*s)).count();
+        let fits = (0..CELLS)
+            .map(Square::of_cell)
+            .filter(|s| bare.against(*s) == 0)
+            .count();
         tracing::info!(warm = bare.warm(), fits, portal = ?bare.portal, went = went.is_ok(), text = %g.state.progress().summary, "looked for the portal");
         went
     } else {
@@ -314,8 +317,11 @@ pub fn warms(s: &mut State, from: Square) {
         all.any(|m| m.contains("Amulet of Yendor") && m.contains(what))
     };
     if let Some((_, off)) = WARM.iter().find(|(what, _)| said(what)) {
+        let at = s.hero.at;
+        // No run goes farther: it was another game that stood there.
+        let from = if from.dist(at) > RUN { at } else { from };
         let mut bare = std::mem::take(&mut s.course.bare).from(s);
-        bare.warms(from, s.hero.at, *off);
+        bare.warms(from, at, *off);
         s.course.bare = bare;
     }
 }
@@ -424,9 +430,11 @@ async fn sweep(g: &mut Game, t: &mut Trail, marks: Vec<Square>) -> Result<(), Ha
     over(g, t, own, rest).await
 }
 
+/// The most squares of a run.
+const RUN: u8 = 12;
+
 /// The squares of a straight run between two squares, without either. None where it went another way.
 pub fn crossed(from: Square, to: Square) -> Vec<Square> {
-    const RUN: u8 = 12;
     let (x, y) = (from.x.abs_diff(to.x), from.y.abs_diff(to.y));
     if x != 0 && y != 0 && x != y || x.max(y) > RUN {
         return Vec::new();
@@ -444,12 +452,11 @@ pub fn crossed(from: Square, to: Square) -> Vec<Square> {
 /// copies some four have the same dice.
 const HALF: u32 = 40;
 
-/// Leaves the squares out where the portal can't be by what the Amulet told, unless that leaves none.
+/// Leaves only the squares that the least of what the Amulet told speaks against: once those were looked at the next come.
 fn cools(bare: &Bare, marks: &mut Vec<Square>, rest: &mut Vec<Square>) {
-    if marks.iter().chain(rest.iter()).any(|m| bare.may(*m)) {
-        marks.retain(|m| bare.may(*m));
-        rest.retain(|m| bare.may(*m));
-    }
+    let least = marks.iter().chain(rest.iter()).map(|m| bare.against(*m)).min();
+    marks.retain(|m| Some(bare.against(*m)) == least);
+    rest.retain(|m| Some(bare.against(*m)) == least);
 }
 
 /// Over a plane to its portal, or as long as nobody has seen that to the nearest of the squares it may be on, the `rest` last.
@@ -461,7 +468,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         _ => Kind::RIN_LEVITATION,
     };
     let (mut dressed, mut toolless, mut dazzled, mut strained) = (0, Vec::new(), Vec::new(), false);
-    let mut helps = false;
+    let (mut helps, mut carried) = (false, false);
     let (mut left, mut stands, mut stood) = (None, 0, None);
     while g.state.depth() == plane {
         let at = g.state.hero.at;
@@ -481,15 +488,19 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
             }
         }
         // Of a run the squares on its way hold no portal either: it would have been taken through.
-        let ran = stood.filter(|_| !g.state.view.engulfed);
+        let inside = g.state.view.engulfed;
+        let ran = stood.filter(|_| !inside && !carried);
         let ran = ran.map_or(Vec::new(), |(from, _)| crossed(from, at));
-        stood = Some((at, turn));
+        (stood, carried) = (Some((at, turn)), inside);
         let mut warm = false;
         if !marks.is_empty() || !rest.is_empty() {
             // What has swallowed the hero carries it over a portal. And it sees rock for what it is only from beside it: floor that is dark and out of
             // sight is drawn blank as well, and of 244 open squares of an Earth 26 passed for rock and were never looked at.
-            let inside = g.state.view.engulfed;
-            let rock = |s: &Square| level.is_some_and(|l| solid(l, *s) && !l.traps_may(*s));
+            let hidden = |s: &Square| {
+                let view = &g.state.view;
+                view.monsters.iter().any(|m| m.at == *s) || view.items.iter().any(|i| i.at == *s)
+            };
+            let rock = |s: &Square| level.is_some_and(|l| solid(l, *s) && !l.traps_may(*s)) && !hidden(s);
             let sees = !g.state.hero.is(Conditions::BLIND);
             let beside = at.around().map(|(_, s)| s).filter(|s| sees && rock(s));
             let found = beside.chain([at]).filter(|_| !inside);
