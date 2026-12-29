@@ -21,7 +21,7 @@ use nethack::no_wishscum::ready::Part;
 use nethack::proto::reply::{Monster, Mood, Thing};
 use nethack::proto::{Request, Row, View};
 use nethack::race::Race;
-use nethack::race::watch::Course;
+use nethack::race::watch::{Bare, Course};
 use nethack::rules::*;
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
 use nethack::state::{Alignment, Artifact, Bless, Deed, Form, Item, Kill, Prop, Relics, Sighting, State, Tries, Worn};
@@ -128,6 +128,23 @@ fn the_view_s_hero_knows_what_a_thief_had() {
     assert!(s.pack.relics().amulet && s.robbed.is_empty());
     s.take(view(8, r#""less":[2]"#));
     assert!(!s.pack.relics().amulet && s.robbed.len() == 1);
+}
+
+/// The Amulet is warm somewhere on the way between two squares, and the game measures as the crow flies: a run aslant goes farther than its steps.
+/// A square that is taken for too far off would hide the portal from every copy.
+#[test]
+fn the_warmth_of_the_amulet_leaves_no_square_out_that_may_hold_the_portal() {
+    let felt = |from: (u8, u8), to: (u8, u8), off: (i32, i32)| {
+        let mut bare = Bare::default();
+        bare.warms(Square::new(from.0, from.1), Square::new(to.0, to.1), off);
+        move |x, y| bare.may(Square::new(x, y))
+    };
+    let (hot, warm) = (felt((20, 10), (20, 10), (0, 3)), felt((20, 10), (20, 10), (8, 12)));
+    assert!(hot(23, 10) && !hot(23, 11) && hot(20, 10));
+    assert!(!warm(28, 10) && warm(28, 11) && warm(32, 10) && !warm(32, 11));
+    // On its way from one to the other it was 12 off at the first, and at the last it is 20.
+    let run = felt((20, 10), (28, 2), (8, 12));
+    assert!(run(8, 10) && run(28, 14) && !run(7, 10));
 }
 
 /// What lies in rock hides it, and the game says nothing to a step there. A Barbarian on the Plane of Earth stepped at such a square for ever.
