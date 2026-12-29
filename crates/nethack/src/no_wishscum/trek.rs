@@ -266,6 +266,8 @@ pub async fn sink(g: &mut Game) -> Result<bool, Halt> {
     /// The turns after which copies try again.
     const AGAIN: i64 = 5;
     const WELL: i64 = 1000;
+    /// What each scroll and potion is worth that stays dry.
+    const DRY: i64 = 40;
     let s = &g.state;
     let (place, turn) = (s.hero.place, s.hero.turn);
     let lately = s.found.mired.is_some_and(|t| t <= turn && turn < t + AGAIN);
@@ -290,18 +292,22 @@ pub async fn sink(g: &mut Game) -> Result<bool, Halt> {
             }
         })
     });
+    let had = g.state.pack.sum(dry);
     let judge = |t: &Tried<Option<Step>>| {
         let ill = t.state.hero.is(Conditions::SICK);
+        // His water runs into every other hole that is dug there, and blanks what whoever digs it carries, in a bag too: a hero with 58 potions of
+        // gain level and 12 scrolls of charging came out with water and paper.
+        let washed = had.saturating_sub(USED + t.state.pack.sum(dry));
         match t.out {
             Ok(_) if !t.died() && (cures || !ill) => {
-                Verdict::Worth(i64::from(t.state.hero.hp) + if ill { 0 } else { WELL })
+                Verdict::Worth(i64::from(t.state.hero.hp) + if ill { 0 } else { WELL } - DRY * i64::from(washed))
             }
             _ => Verdict::Never,
         }
     };
     let best = set.best(judge).await;
     let ill = best.as_ref().map(|t| t.state.hero.is(Conditions::SICK));
-    tracing::info!(left = best.is_some(), ?ill, was = g.state.hero.is(Conditions::SICK), text = %g.state.progress().summary, "a way out of the swamp");
+    tracing::info!(left = best.is_some(), ?ill, had, dry = best.as_ref().map(|t| t.state.pack.sum(dry)), was = g.state.hero.is(Conditions::SICK), text = %g.state.progress().summary, "a way out of the swamp");
     let Some(best) = best else {
         g.state.found.mired = Some(turn);
         return Ok(false);
@@ -310,6 +316,18 @@ pub async fn sink(g: &mut Game) -> Result<bool, Halt> {
     log.extend(best.out.ok().flatten());
     g.replay(log).await?;
     Ok(g.state.hero.place != place)
+}
+
+/// How many of those a copy reads and drinks on its way: where more are gone, they were washed.
+pub const USED: u32 = 3;
+
+/// Whether it is a scroll or a potion that water would spoil.
+pub fn dry(i: &Item) -> bool {
+    match i.kind.class() {
+        Class::Scroll => i.kind != Kind::SCR_BLANK_PAPER,
+        Class::Potion => i.kind != Kind::POT_WATER,
+        _ => false,
+    }
 }
 
 impl State {
