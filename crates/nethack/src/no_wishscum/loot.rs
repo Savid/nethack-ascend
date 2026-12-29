@@ -1618,6 +1618,12 @@ fn turns(i: &Item) -> bool {
 
 /// Drops what it can spare till its pack weighs no more than `most`: `SLIM` squeezes between two corners of rock. Says whether it does.
 pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
+    pare(g, most, most < SLIM).await
+}
+
+/// Drops what it can spare till its pack weighs no more than `most`, and where it `leaps` also what it would go on with otherwise. Says whether it
+/// does.
+pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
     while g.state.pack.weight() > most {
         let s = &g.state;
         let digs = s.pack.items.iter().filter(|i| i.kind.digs()).count();
@@ -1632,9 +1638,9 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
             // Half of all heroes find no instrument, and a Priest who was born with a harp left it behind on Dlvl 3.
             let tune = plays(i) && !s.reached.contains(&Goal::Wand);
             let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2 || pen || gold || tune;
-            let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || most >= SLIM && s.laid_by(i) || needed;
+            let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || !leaps && s.laid_by(i) || needed;
             // For a leap it leaves these too: a Knight with six scrolls for one was ten too heavy, by two amulets and wands that did nothing.
-            let idle = most < SLIM && i.kind != Kind::WAN_POLYMORPH && s.junk(i) > 0;
+            let idle = leaps && i.kind != Kind::WAN_POLYMORPH && s.junk(i) > 0;
             !own && match i.kind.class() {
                 Class::Wand | Class::Amulet => idle,
                 Class::Ring | Class::Scroll => false,
@@ -1653,10 +1659,10 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
             // The lightest thing it wears that is enough stays behind. In Gehennom no other way leads on, and what it goes on in is
             // another body.
             // Nor does one through the Caveman's Quest: in plate mail he stood before a gap in the rock till he starved.
-            let below = s.in_gehennom() || most < SLIM || s.in_branch(Branch::Quest) && s.found.slow >= 3;
+            let below = s.in_gehennom() || leaps || s.in_branch(Branch::Quest) && s.found.slow >= 3;
             let worn = |i: &&Item| {
                 let slot = i.slot();
-                let small = most < SLIM && matches!(slot, Some(Slot::Gloves | Slot::Shield));
+                let small = leaps && matches!(slot, Some(Slot::Gloves | Slot::Shield));
                 let off = small || matches!(slot, Some(Slot::Helm | Slot::Boots)) || below && slot == Some(Slot::Suit);
                 i.on() && !i.cursed() && off
             };
@@ -1666,7 +1672,7 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
                 .filter(|i| had - i.weight() <= most)
                 .min_by_key(|i| i.weight());
             // A body that carries next to nothing wears next to nothing.
-            let heaviest = worn.iter().filter(|_| most < SLIM).max_by_key(|i| i.weight());
+            let heaviest = worn.iter().filter(|_| leaps).max_by_key(|i| i.weight());
             let Some((l, suit)) = enough
                 .or(heaviest)
                 .and_then(|i| Some((i.letter?, i.slot() == Some(Slot::Suit))))
