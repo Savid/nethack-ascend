@@ -20,8 +20,9 @@ use crate::text::{Conditions, Hunger, Load};
 const FAR: u32 = 40;
 
 /// How many scrolls it wants by the Castle, where each may become one of charging, and how far it goes for one. Of 32 heroes with the wand
-/// those with 14 came eight levels deeper in the same time than those with 3.
-pub const PAPERS: u32 = 16;
+/// those with 14 came eight levels deeper in the same time than those with 3. With 16 for the most 38 of 48 had them all a quarter into their way, after
+/// 139 s of 524, and took none of what 130 more kills and six levels left.
+pub const PAPERS: u32 = 32;
 const PAPER_FAR: u32 = 120;
 
 /// The gold it goes for a shop's goods with: what a wand of striking or of opening is asked for at the least, and what most scrolls are.
