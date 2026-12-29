@@ -1581,6 +1581,9 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
     }) else {
         (g.state.found.forged, g.state.found.anvil) = (rings.len(), Some(g.state.hero.place));
         tracing::info!(rings = rings.len(), "no copy made the ring");
+        // Of 256 copies with two charges eight or so are asked. A Healer's wand had one less than it took it for, and it tried on every level down
+        // to the Castle and lost 150 s to that.
+        sound(g).await?;
         return Ok(false);
     };
     g.replay(log).await?;
