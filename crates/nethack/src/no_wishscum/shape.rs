@@ -2233,8 +2233,13 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
         let burst = g.copy && g.state.view.messages.iter().any(|m| m.contains("explodes"));
         return if burst { Err(Stop::Hurt.into()) } else { Ok(()) };
     }
+    // Where none that read one lived it does something else first. In a crowd a Priest asked 64 copies 20 and 36 times in a row, in the same moment.
+    let turn = g.state.hero.turn;
+    if g.state.found.unread.is_some_and(|t| (t..t + AGAIN).contains(&turn)) {
+        return Ok(());
+    }
     let said = |s: &State, what: &str| s.view.messages.iter().any(|m| m.contains(what));
-    let (mut cursed, mut burst) = (false, false);
+    let (mut cursed, mut burst, mut lived) = (false, false, false);
     let left = g.state.pack.letter(wand).map_or(0, |i| i.spe);
     let mut best = None;
     for n in 0..SETS {
@@ -2257,17 +2262,19 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
             _ if card => Verdict::Never,
             _ => {
                 cursed |= said(&t.state, "vibrates briefly") || said(&t.state, "othing happens");
+                lived |= t.out.is_ok();
                 Verdict::Never
             }
         };
         // Seven charges burst it for certain: a Monk found that out for sixteen seconds of each of her lives.
-        if set.better(&mut best, judge).await || best.is_none() && burst {
+        if set.better(&mut best, judge).await || best.is_none() && (burst || !lived) {
             break;
         }
     }
     let Some((_, best)) = best else {
         let shifts = g.state.pack.letter(wand).is_some_and(|i| i.kind == Kind::WAN_POLYMORPH);
         g.state.found.sated |= shifts && burst;
+        g.state.found.unread = (!lived).then_some(turn);
         if card {
             g.state.found.tired = g.state.hero.turn + RESTS / 2;
             tracing::info!(burst, "the card charged nothing");
