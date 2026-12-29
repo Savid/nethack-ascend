@@ -49,7 +49,7 @@ impl Item {
 
     /// Whether it is a scroll of no use to a hero with the wand: a zap changes it as well as a blank one. Of twenty heroes in the Valley
     /// none had more than four blank ones, and ten had such as these.
-    fn old(&self) -> bool {
+    pub fn old(&self) -> bool {
         const USED: [Kind; 9] = [
             Kind::SCR_BLANK_PAPER,
             Kind::SCR_CHARGING,

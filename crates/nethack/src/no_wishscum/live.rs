@@ -645,7 +645,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             return Ok(());
         }
         let beset = bare && near(&g.state, 1);
-        if !beset && scribe::stock(g).await? {
+        if !beset && (lake::rinse(g).await? || scribe::stock(g).await?) {
             return Ok(());
         }
         shape::refill(g).await?;

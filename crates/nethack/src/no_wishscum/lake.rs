@@ -1,4 +1,4 @@
-//! Excalibur. The Lady of the Lake gives it once in a game, to a lawful hero of the 5th level that dips a long sword into a fountain: one dip in
+//! What a fountain is for: Excalibur, and paper that is all of one stack. The Lady of the Lake gives it once in a game, to a lawful hero of the 5th level that dips a long sword into a fountain: one dip in
 //! 6 of a Knight's, and one in 30 of anybody else's (`fountain.c` `dipfountain`). Copies dip, and the hero goes on as one that got it. A demon
 //! may come out of the water as well, and grant a wish: a copy that is asked for one ends there, as any does that comes by a wish
 //! ([`fishes`](crate::guard::fishes)), and is never the one that the hero goes on as.
@@ -9,11 +9,12 @@ use super::live::shifted;
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::geom::{Branch, Square};
+use crate::kit::Goal;
 use crate::map::Terrain;
 use crate::map::route::Reach;
 use crate::moves::walk;
 use crate::play::{Game, Halt, Stop};
-use crate::state::{Alignment, Artifact, Item, State};
+use crate::state::{Alignment, Artifact, Form, Item, State};
 use crate::text::Conditions;
 
 impl Item {
@@ -35,15 +36,14 @@ impl State {
     }
 
     /// The nearest fountain of its level that it has not dipped into in vain. Minetown's watch minds what becomes of theirs.
-    fn lake(&self) -> Option<Square> {
-        const FAR: u32 = 30;
+    fn lake(&self, far: u32) -> Option<Square> {
         let level = self.level().filter(|_| self.in_branch(Branch::Doom))?;
         let boulders = self.boulders();
         let ways = Reach::new(level, self.hero.at, &self.way(&boulders));
         let new = |q: &Square| !self.found.waters.contains(&(self.hero.place, *q));
         let all = level.squares(Terrain::Fountain).filter(new);
         let near = all.filter_map(|q| Some((ways.cost(q)?, q))).min();
-        near.filter(|(cost, _)| *cost <= FAR).map(|(_, q)| q)
+        near.filter(|(cost, _)| *cost <= far).map(|(_, q)| q)
     }
 }
 
@@ -51,13 +51,14 @@ impl State {
 pub async fn dip(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     const SETS: usize = 2;
+    const FAR: u32 = 30;
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let ill = s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0)) || s.hero.polymorphed;
     if g.copy || !shown || ill || !s.hero.reaches_floor() || s.pressed(4) || s.hero.below(60) {
         return Ok(false);
     }
-    let Some((sword, at)) = s.brand().zip(s.lake()) else {
+    let Some((sword, at)) = s.brand().zip(s.lake(FAR)) else {
         return Ok(false);
     };
     let here = (s.hero.place, at);
@@ -139,4 +140,90 @@ async fn dipped(c: &mut Game, sword: char) -> Result<bool, Halt> {
         }
     }
     Ok(false)
+}
+
+/// Goes to the fountain behind the Castle's bridge (`castle.lua`) with its old scrolls, where those are of many kinds, and has copies dip them, a turn for
+/// each kind: water leaves them blank (`trap.c` `water_damage`), and blank ones become one stack on the floor. One zap makes one kind of a stack. Of twelve
+/// sheets of six kinds it made four scrolls that charge in eight sets of copies, and of twelve blank ones it makes twelve in four. Says whether it did something.
+pub async fn rinse(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 32;
+    /// The throne room lies between the towers and the fountain.
+    const FAR: u32 = 100;
+    /// Fewer sheets, or of fewer kinds, are not worth the way.
+    const SHEETS: u32 = 8;
+    const STACKS: usize = 3;
+    /// The times that it sets out for it.
+    const TRIES: u8 = 4;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+    let able = shown && sees && s.hero.reaches_floor() && s.hero.form.is_none_or(Form::hands);
+    // What takes it up to the Quest one zap makes of unlike stacks, so that comes first.
+    let due =
+        s.at_castle() && s.reached.contains(&Goal::Wand) && s.shifter().is_some() && (s.bears_up() || !s.strands());
+    let old: Vec<u32> = s.pack.items.iter().filter(|i| i.old()).map(|i| i.count).collect();
+    let many = old.len() >= STACKS && old.iter().sum::<u32>() >= SHEETS;
+    if g.copy || !able || !due || !many || s.found.rinses >= TRIES || s.pressed(3) || s.hero.below(60) {
+        return Ok(false);
+    }
+    let Some(at) = s.lake(FAR) else { return Ok(false) };
+    let here = (s.hero.place, at);
+    if s.hero.at != at {
+        g.state.found.rinses += 1;
+        match walk(g, at, "a fountain").await {
+            Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => {
+                g.state.found.waters.push(here);
+                return Ok(true);
+            }
+            went => went?,
+        }
+    }
+    if (g.state.hero.place, g.state.hero.at) != here || g.state.pressed(1) {
+        return Ok(true);
+    }
+    let (turn, had) = (g.state.hero.turn, g.state.blanks());
+    let set = g.copies(COPIES, "a rinse", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            rinsed(c).await
+        })
+    });
+    let judge = |t: &Tried<()>| match t.state.blanks() {
+        now if now > had && t.out.is_ok() && !t.died() => {
+            let spent = t.state.hero.turn - turn + t.state.risk() / 4;
+            Verdict::Worth(100 * i64::from(now) + i64::from(t.state.hero.hp) - spent)
+        }
+        _ => Verdict::Never,
+    };
+    let best = set.within(Duration::from_secs(4)).best(judge).await;
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+    }
+    // What it did not dip there it goes on with as it is.
+    g.state.found.waters.push(here);
+    tracing::info!(kinds = old.len(), had, now = g.state.blanks(), turns = g.state.hero.turn - turn, text = %g.state.progress().summary, "its old scrolls into a fountain");
+    Ok(true)
+}
+
+/// Dips one kind of old scroll after the other till all are blank, the fountain is dry or somebody has come out of it.
+async fn rinsed(c: &mut Game) -> Result<(), Halt> {
+    const DIPS: usize = 24;
+    for _ in 0..DIPS {
+        let next = c.state.pack.items.iter().find(|i| i.old()).and_then(|i| i.letter);
+        let Some(l) = next.filter(|_| c.state.underfoot() == Terrain::Fountain && !c.state.pressed(1)) else {
+            break;
+        };
+        c.keys(r"#dip\r").await?;
+        c.answer("want to dip?", l).await?;
+        c.answer(" into the fountain", "y").await?;
+        if c.state.view.prompt.is_some() {
+            c.keys(r"\e").await?;
+        }
+    }
+    // Those that are cursed alike are one stack in its hand as well, at no time, once it moves a letter to itself (`invent.c` `doorganize_core`).
+    if let Some(l) = c.state.pack.items.iter().filter(|i| i.blank()).max_by_key(|i| i.count).and_then(|i| i.letter) {
+        c.keys(format!(r"#adjust\r{l}{l}\e")).await?;
+    }
+    Ok(())
 }

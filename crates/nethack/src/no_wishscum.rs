@@ -351,6 +351,9 @@ pub struct Notes {
     /// The fountains that it cannot come to, or where no copy got that.
     #[serde(default)]
     pub waters: Vec<(Place, Square)>,
+    /// How often it set out for the Castle's fountain with its old scrolls.
+    #[serde(default)]
+    pub rinses: u8,
     /// The armor that a copy put on and could not take off again, or was no better for.
     #[serde(default)]
     pub unfit: BTreeSet<u32>,
