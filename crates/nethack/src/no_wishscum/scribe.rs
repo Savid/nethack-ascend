@@ -619,6 +619,8 @@ pub async fn haul(g: &mut Game) -> Result<bool, Halt> {
     /// What both that take it there are worth, and a scroll of charging beside them.
     const ALL: i64 = 40;
     const FILL: i64 = 15;
+    /// Each copy reads whatever its zap made, so a set takes four seconds. Four stacks bring both in 1 copy of 41, so more sets than these find none.
+    const SETS: usize = 4;
     let s = &g.state;
     let lacks = s.lacks_way();
     // Two for each way.
@@ -692,7 +694,9 @@ pub async fn haul(g: &mut Game) -> Result<bool, Halt> {
             })
         });
         set.better(&mut best, &mut judge).await;
-        if best.as_ref().is_some_and(|(worth, _)| *worth >= all) {
+        // Two sets are enough for one that charges beside them: another zap makes that as well, and two heroes waited half a minute for all three.
+        let enough = if n == 0 { all } else { ALL };
+        if best.as_ref().is_some_and(|(worth, _)| *worth >= enough) {
             break;
         }
     }
