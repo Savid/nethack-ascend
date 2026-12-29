@@ -567,6 +567,9 @@ pub struct Quest {
     /// When no copy of the hero with the Bell came back to the Quest's first level by a scroll.
     #[serde(default)]
     pub stayed: Option<i64>,
+    /// Whether the Bell was fetched from Gehennom, and has yet to be brought there.
+    #[serde(default)]
+    pub fetched: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
