@@ -2,7 +2,7 @@
 //! that is wrested.
 
 use super::live::shifted;
-use super::{ink, jump, loot, shape};
+use super::{ink, jump, loot, scribe, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::guard::Refusal;
@@ -30,6 +30,10 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
     };
     if !g.state.pressed(3) {
         mend(g, 60).await?;
+    }
+    // A wand that digs or teleports need not be wished for where a zap makes it.
+    if scribe::rearm(g).await? {
+        return Ok(true);
     }
     match unlucky(g).await? {
         Luck::Waits => return Ok(true),
