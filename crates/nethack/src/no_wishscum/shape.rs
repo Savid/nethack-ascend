@@ -92,6 +92,11 @@ impl State {
         self.chooses() && !self.ring_bound() && items().any(sound)
     }
 
+    /// Whether a wish for a ring of polymorph would give it what no zap can: it says into what, both hands are free, and it has no ring to make one of.
+    pub fn lacks_spin(&self) -> bool {
+        self.chooses() && !self.pack.holds(Kind::RIN_POLYMORPH) && !self.ring_bound() && self.blank_rings().is_empty()
+    }
+
     /// Whether a curse keeps a hand from one of those two rings, which take both.
     fn ring_bound(&self) -> bool {
         let both = [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH];
@@ -626,14 +631,14 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     if !g.state.morphs() || (g.state.found.stiff..g.state.found.stiff + AGAIN).contains(&begun) {
         return Ok(false);
     }
-    // With somebody at it a charge is quicker than a long wait.
-    let sets = if g.state.pressed(1) && g.state.shifter().is_some() {
-        2
-    } else {
-        SETS.len()
-    };
+    // Whoever stands beside it kills most copies in those turns: a charge is for that, and the wait for where it is calm.
+    let pressed = g.state.pressed(2);
+    if pressed && g.state.shifter().is_some() {
+        return Ok(false);
+    }
+    let sets = if pressed { 1 } else { SETS.len() };
     let mut ends: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
-    let mut stuck = false;
+    let (mut stuck, mut waited, mut asked) = (false, 0, false);
     // Whoever stands about it may have beaten the new body down again by then.
     let had = if g.state.hero.form == Some(form) {
         g.state.hero.hp
@@ -646,6 +651,8 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
         }
         _ => {
             stuck |= t.state.found.stuck;
+            waited += usize::from(t.out.is_ok() && !t.died());
+            asked |= t.state.found.asked;
             let end = format!("{:?} died {}", t.out, t.died());
             *ends.entry(end.chars().take(80).collect()).or_default() += 1;
             Verdict::Never
@@ -668,6 +675,21 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     }
     let Some(best) = best else {
         g.state.found.stiff = begun;
+        // So many turns with no change: it is another ring.
+        const ENOUGH: usize = 128;
+        if waited >= ENOUGH && !asked {
+            let is = |i: &&Item| i.kind == Kind::RIN_POLYMORPH;
+            if let Some(look) = g.state.pack.items.iter().find(is).map(Item::known_by) {
+                Arc::make_mut(&mut g.state.dungeon).looks.remove(&look);
+            }
+            g.state.pack.learn(|i| {
+                if i.kind == Kind::RIN_POLYMORPH {
+                    i.kind = Kind::unknown(Class::Ring);
+                }
+            });
+            g.state.found.minted += 1;
+            tracing::info!(waited, "no ring of polymorph after all");
+        }
         g.state.pack.learn(|i| {
             if stuck && i.kind == Kind::RIN_POLYMORPH {
                 i.bless = Bless::Cursed;
@@ -714,6 +736,7 @@ async fn waits(c: &mut Game, body: &str, turns: u8) -> Result<bool, Halt> {
         return Ok(false);
     }
     let mut asked = false;
+    c.state.found.asked = false;
     let end = c.state.hero.turn + i64::from(turns);
     // What takes no turn is no wait.
     for _ in 0..turns {
@@ -724,6 +747,7 @@ async fn waits(c: &mut Game, body: &str, turns: u8) -> Result<bool, Halt> {
         bide(c, end).await?;
     }
     asked = asked || c.answer(BECOMES, format!(r"{body}\r")).await?;
+    c.state.found.asked = asked;
     if c.state.view.prompt.is_some() || c.state.view.status.is_none() {
         c.keys(r"\e").await?;
     }
@@ -751,7 +775,7 @@ async fn bide(c: &mut Game, end: i64) -> Result<(), Halt> {
 
 /// Says which hand a ring goes on, if the game asks.
 async fn finger(g: &mut Game) -> Result<(), Halt> {
-    let asked = |p: &str| p.contains("ring-finger");
+    let asked = |p: &str| p.contains("Right or Left?");
     if g.state.view.prompt.as_deref().is_some_and(asked) {
         let left = g.state.pack.ring_hand() == Some(Worn::LEFT_RING);
         g.keys(if left { "l" } else { "r" }).await?;
@@ -1764,6 +1788,9 @@ async fn prove(c: &mut Game, ring: char) -> Result<Proof, Halt> {
     let end = c.state.hero.turn + WAITS;
     for _ in 0..WAITS {
         is = is || c.answer(BECOMES, format!(r"{body}\r")).await?;
+        if is {
+            tracing::info!(look, ?kind, turn = c.state.hero.turn, left = end - c.state.hero.turn, form = ?c.state.hero.form, answered = ?c.state.view.answered, said = ?c.state.view.messages, prompt = ?c.state.view.prompt, foes = %c.state.about(), "a ring changed a copy");
+        }
         if is || !on(c) || c.state.hero.turn >= end {
             break;
         }
@@ -1846,7 +1873,7 @@ async fn rework(c: &mut Game, ring: char) -> Result<Option<char>, Halt> {
         .view
         .prompt
         .as_deref()
-        .is_some_and(|p| p.contains("ring-finger"))
+        .is_some_and(|p| p.contains("Right or Left?"))
     {
         c.keys("r").await?;
     }
