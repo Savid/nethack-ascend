@@ -162,6 +162,12 @@ impl State {
         self.outfits() && !self.strands() && !wand && !self.pack.holds(Kind::SCR_TELEPORTATION)
     }
 
+    /// Whether it is about to leave the Castle or is on its way from there to the Valley: all that is left in the wand is the wish to be wrested.
+    pub fn sets_out(&self) -> bool {
+        let granted = self.reached.contains(&Goal::Wand) && self.found.wished && !self.recharges();
+        (self.grown_up() || granted) && self.in_branch(Branch::Doom) && !self.pack.relics().candelabrum
+    }
+
     /// Whether it has all that the Castle's wand grants, and nothing behind it yet that takes more than that.
     fn outfits(&self) -> bool {
         self.grown_up() && self.in_branch(Branch::Doom) && !self.pack.relics().candelabrum
