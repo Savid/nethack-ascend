@@ -908,7 +908,10 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     let Some((made, log)) = best.and_then(|(_, t)| Some((t.out.ok()?, t.log))) else {
         tracing::info!(%to, empty, laid, ?spoiled, ?ends, "no copy made it");
         // Nobody told it which of its paper is cursed: a Monk laid the same seven sheets three times.
-        for (id, _) in sheets.iter().filter(|(_, few)| spoiled.contains(few)) {
+        // Only what is cursed alike comes back as one stack, so one of the whole pile tells of every sheet in it: a Rogue laid the same two single
+        // sheets again and again for five minutes.
+        let all = spoiled.contains(&laid);
+        for (id, _) in sheets.iter().filter(|(_, few)| all || spoiled.contains(few)) {
             g.state.pack.learn(|i| {
                 if i.id == *id {
                     i.bless = Bless::Cursed;
