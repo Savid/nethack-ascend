@@ -111,6 +111,19 @@ fn the_amulet_s_own_wish_is_for_the_climb() {
     assert!(breathes(&s));
 }
 
+/// NetHack takes the Luck of a full moon out of a save, and gives it again on such a day alone (`save.c`, `allmain.c`). A Knight born under one and played
+/// on later asked the Amulet for blessed scrolls with a Luck of -1 that he took for 0, and they came cursed.
+#[test]
+fn a_hero_played_on_another_day_has_no_luck_of_the_moon() {
+    let mut s = State::default();
+    s.take(says(1, "You are lucky!  Full moon tonight."));
+    assert_eq!(s.luck(), 1);
+    s.restored();
+    assert_eq!(s.luck(), 0);
+    s.take(says(1, "You are lucky!  Full moon tonight."));
+    assert_eq!(s.luck(), 1);
+}
+
 /// The view counts a thing that is picked up again as new. A hero who had the Amulet back from a thief took it for an imitation.
 #[test]
 fn the_view_s_hero_knows_what_a_thief_had() {

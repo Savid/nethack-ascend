@@ -94,7 +94,10 @@ async fn run(race: Race) -> Result<(Session, Vec<u8>)> {
         tracing_subscriber::registry().with(lines).with(most).init();
     }
     let mut rules = nethack::race::Race::new(no_image(), race.theirs.hero.clone(), race.ruleset, race.sworn);
-    rules.from = race.from;
+    rules.from = race.from.map(|mut s| {
+        s.restored();
+        s
+    });
     let cpus = std::thread::available_parallelism()?.get();
     rules.threads = race.places.min(cpus) as u32;
     let (log, rows) = tokio::sync::mpsc::unbounded_channel();

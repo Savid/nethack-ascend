@@ -489,6 +489,11 @@ impl State {
             }
     }
 
+    /// Of a hero that is played on from a record: the game tells of a full moon again when it is restored on such a day, and nothing on any other.
+    pub fn restored(&mut self) {
+        self.hero.favor.born_under(0);
+    }
+
     /// The turns till its bad Luck goes back a point, where nothing that it carries holds that: a cursed or plain artifact of its Quest, or a gray
     /// stone that may be a luckstone.
     pub fn luck_mends(&self) -> Option<i64> {
