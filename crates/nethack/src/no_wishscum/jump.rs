@@ -691,8 +691,9 @@ pub async fn land(
 pub async fn light(c: &mut Game, climbs: bool) -> Result<bool, Halt> {
     if c.state.hero.form != Some(Form::Tengu) {
         let most = c.state.leaps_under();
+        // In plate mail, which falls off a tengu, that is more than squeezes through a gap in the rock, but what it leaves is the same.
         // What cures it first makes something else of it.
-        let turned = (climbs || loot::slim(c, most).await?) && shape::turn(c, Form::Tengu).await?;
+        let turned = (climbs || loot::pare(c, most, true).await?) && shape::turn(c, Form::Tengu).await?;
         if !turned || c.state.hero.form != Some(Form::Tengu) {
             return Ok(false);
         }
@@ -704,7 +705,7 @@ pub async fn light(c: &mut Game, climbs: bool) -> Result<bool, Halt> {
             && if climbs {
                 loot::cast(c).await?
             } else {
-                loot::slim(c, had - 1).await?
+                loot::pare(c, had - 1, true).await?
             };
         if !lighter {
             return Ok(false);
