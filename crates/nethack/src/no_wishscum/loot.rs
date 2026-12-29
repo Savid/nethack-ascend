@@ -1821,6 +1821,9 @@ async fn devour(g: &mut Game) -> Result<bool, Halt> {
 /// mend nothing. Says whether it did.
 pub async fn beg(g: &mut Game) -> Result<bool, Halt> {
     const AGAIN: i64 = 25;
+    /// The same where it is in no danger: a god that heard it once is deaf for some hundred turns (`pray.c`). A Wizard with a cursed thing in his hand
+    /// asked every 25 turns, an eighth of his time.
+    const LATER: i64 = 200;
     let s = &g.state;
     let hungry = s.hero.hunger >= Hunger::Weak && s.meal_here().is_none();
     // Another body's HP are few, and it leaves the hero's own when they are gone.
@@ -1839,7 +1842,11 @@ pub async fn beg(g: &mut Game) -> Result<bool, Halt> {
     // What sticks to its hand keeps that off the pick it carries. One stood before a wall for minutes with a cursed mace.
     let bound = s.clings() && s.pack.all().any(|i| i.kind.digs());
     let asks = (hungry || dying || beast || doomed || bound) && !s.in_gehennom() && !s.view.engulfed;
-    let wait = if doomed { 1 } else { AGAIN };
+    let wait = match () {
+        _ if doomed => 1,
+        _ if hungry || dying => AGAIN,
+        _ => LATER,
+    };
     if !asks || s.view.prompt.is_some() || s.hero.turn < s.found.begged + wait {
         return Ok(false);
     }
