@@ -4,7 +4,7 @@
 //! What cannot see the hero walks at random and what stands by it in conflict fights the rest, so the first four are
 //! walked unseen with the ring of conflict on. The last is not begun with it: the guardian Angel would turn on the hero.
 
-use std::cmp::Reverse;
+use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeSet, BinaryHeap};
 use std::sync::{Arc, PoisonError};
 
@@ -412,6 +412,22 @@ async fn sweep(g: &mut Game, t: &mut Trail, marks: Vec<Square>) -> Result<(), Ha
     over(g, t, own, rest).await
 }
 
+/// The squares of a straight run between two squares, without either. None where it went another way.
+pub fn crossed(from: Square, to: Square) -> Vec<Square> {
+    const RUN: u8 = 12;
+    let (x, y) = (from.x.abs_diff(to.x), from.y.abs_diff(to.y));
+    if x != 0 && y != 0 && x != y || x.max(y) > RUN {
+        return Vec::new();
+    }
+    let on = |a: u8, b: u8, n: u8| match a.cmp(&b) {
+        Ordering::Less => a + n,
+        Ordering::Equal => a,
+        Ordering::Greater => a - n,
+    };
+    let all = (1..x.max(y)).map(|n| Square::new(on(from.x, to.x, n), on(from.y, to.y, n)));
+    all.collect()
+}
+
 /// The turns of silence that make it half as likely that the portal is within the reach of the Amulet's warmth: at 14 in 15 each, ten.
 const HALF: u32 = 10;
 
@@ -451,6 +467,9 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
                 }
             }
         }
+        // Of a run the squares on its way hold no portal either: it would have been taken through.
+        let ran = stood.filter(|_| !g.state.view.engulfed);
+        let ran = ran.map_or(Vec::new(), |(from, _)| crossed(from, at));
         stood = Some((at, turn));
         if marks.len() + rest.len() > 1 {
             // What has swallowed the hero carries it over a portal.
@@ -461,6 +480,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
                 let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
                 if let Some(bare) = shared.of(&g.state) {
                     bare.extend(found);
+                    bare.extend(ran);
                     marks.retain(|m| !bare.contains(m));
                     rest.retain(|m| !bare.contains(m));
                     cools(&shared, &mut marks, &mut rest);
