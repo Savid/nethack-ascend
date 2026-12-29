@@ -259,6 +259,9 @@ pub struct Notes {
     /// When no copy that wore it was changed.
     #[serde(skip)]
     pub stiff: i64,
+    /// Its zaps at old scrolls for its way to the Quest and back down.
+    #[serde(default)]
+    pub hauled: u8,
     /// Its zaps at idle wands.
     #[serde(default)]
     pub rearmed: u8,

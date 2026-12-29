@@ -507,9 +507,14 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     if g.copy || !s.brews() || s.may_be_swamp() || s.hexed() && !s.frees() {
         return Ok(false);
     }
+    // One zap may make what takes it on its way as well.
+    if haul(g).await? {
+        return Ok(true);
+    }
     if due {
         return change(g, is, pile, Kind::SCR_CHARGING).await;
     }
+    let s = &g.state;
     if s.wants_teleport() && s.pile() > 0 && s.shifter().is_some() && s.found.flown < VAIN {
         return change(g, Item::sound, 1, Kind::SCR_TELEPORTATION).await;
     }
@@ -532,6 +537,190 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     change(g, Item::spoiled, spoiled, Kind::SCR_TELEPORTATION).await
+}
+
+/// The two that take it past Medusa's level together, read by one in another body.
+const PAIR: [Kind; 2] = [Kind::SCR_CONFUSE_MONSTER, Kind::SCR_TELEPORTATION];
+
+/// What a zap at all its old scrolls brought a copy: what each stack is, as far as it is good for something, and how much of the log leads there.
+#[derive(Debug)]
+struct Haul {
+    kinds: Vec<(char, Kind, u32)>,
+    steps: usize,
+}
+
+impl State {
+    /// What it would wish for that a zap at old scrolls may make: the way back up to the Quest, or with the Bell the leap down to the Valley, and with
+    /// that a charge for its wands.
+    fn lacks_way(&self) -> Vec<Kind> {
+        let up = self.strands() && !self.bears_up();
+        let back =
+            self.reached.contains(&Goal::Bell) && self.in_branch(Branch::Doom) && !self.pack.relics().candelabrum;
+        let down = back && !self.past_medusa() && self.chooses() && self.leaps_held() == 0;
+        if !up && !down {
+            return Vec::new();
+        }
+        let mut lacks: Vec<Kind> = PAIR
+            .into_iter()
+            .filter(|k| !self.pack.holds(*k) && !self.writes(*k))
+            .collect();
+        if lacks.is_empty() {
+            return lacks;
+        }
+        if self.fills() == 0 {
+            lacks.push(Kind::SCR_CHARGING);
+        }
+        lacks
+    }
+}
+
+/// Makes the scrolls that take it back up to the Quest or down again, and one that charges, of its old ones by one zap at them all, before it wishes for any. Ten
+/// become all three 1 time in 67 (`objects.h`), so of 512 copies some see that, and the hero goes on as the one that got the most. Says whether
+/// it did something.
+pub async fn haul(g: &mut Game) -> Result<bool, Halt> {
+    /// Fewer than so many scrolls for each that it lacks bring them too seldom.
+    const EACH: usize = 2;
+    const EACH_KIND: i64 = 10;
+    let s = &g.state;
+    let lacks = s.lacks_way();
+    // Two for each way.
+    let tries = if s.strands() { 2 } else { 4 };
+    // What it can write on is worth more as it is.
+    let pen = s.pack.holds(Kind::MAGIC_MARKER);
+    let paper = || s.pack.items.iter().filter(|i| i.sound() && !(pen && i.blank()));
+    let pile: u32 = paper().map(|i| i.count).sum();
+    let sheets: Vec<String> = paper().filter_map(|i| Some(format!("d{}", i.letter?))).collect();
+    let due = !lacks.is_empty() && pile as usize >= EACH * lacks.len() && s.found.hauled < tries;
+    // The last charge is a body.
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1;
+    let able = spare && s.brews() && !s.may_be_swamp() && !s.hexed() && !s.pressed(1);
+    if g.copy || !due || !able {
+        return Ok(false);
+    }
+    if let Some(went) = to_floor(g).await? {
+        return Ok(went);
+    }
+    g.state.found.hauled += 1;
+    let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
+    let all = lacks.len() as i64;
+    let mut judge = |t: &Tried<Option<Haul>>| match &t.out {
+        Ok(Some(haul)) if !t.died() => {
+            let got = |k: &Kind| haul.kinds.iter().any(|(_, of, _)| of == k);
+            let n = lacks.iter().filter(|k| got(k)).count() as i64;
+            // Another scroll of one of them is a leap more or some bodies.
+            let more: u32 = haul.kinds.iter().map(|(.., n)| n - 1).sum();
+            match n {
+                0 => Verdict::Never,
+                n => Verdict::Worth(EACH_KIND * n + i64::from(more.min(9))),
+            }
+        }
+        _ => Verdict::Never,
+    };
+    let mut best = None;
+    for n in (0..SETS).map(|n| n * COPIES) {
+        let (sheets, had) = (sheets.clone(), had.clone());
+        let set = g.copies_from(n, COPIES, "a haul", move |i, c| {
+            let (sheets, had) = (sheets.clone(), had.clone());
+            Box::pin(async move {
+                c.copy = true;
+                let writes = c.state.engraves();
+                if !writes {
+                    shifted(c, i).await?;
+                }
+                // Past the guard, as for any other pile.
+                for keys in sheets {
+                    let request = Request::keys(keys).json();
+                    c.replay(vec![Step { request, expect: None }]).await?;
+                }
+                if writes {
+                    dusted(c, i).await?;
+                }
+                sorts(c, &had).await
+            })
+        });
+        set.better(&mut best, &mut judge).await;
+        if best.as_ref().is_some_and(|(worth, _)| *worth >= EACH_KIND * all) {
+            break;
+        }
+    }
+    let Some((haul, log)) = best.and_then(|(_, t)| Some((t.out.ok()??, t.log))) else {
+        tracing::info!(pile = g.state.pile(), text = %g.state.progress().summary, "no copy hauled what it lacks");
+        // Another turn has other dice.
+        return g.play(Request::search(1)).await.map(|()| true);
+    };
+    let same = g.replay(log[..haul.steps].to_vec()).await?;
+    if same {
+        for (l, kind, _) in &haul.kinds {
+            learn(g, &[*l], |i| i.kind = *kind);
+        }
+    }
+    let kinds: Vec<String> = haul.kinds.iter().map(|(_, k, n)| format!("{n} {k}")).collect();
+    tracing::info!(?kinds, same, lacks = g.state.lacks_way().len(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a haul");
+    Ok(true)
+}
+
+/// A copy's zap at what lies under it, and one look at each new scroll: it reads one of each stack, and what happens tells its kind.
+async fn sorts(c: &mut Game, had: &[u32]) -> Result<Option<Haul>, Halt> {
+    let Some(wand) = c.state.shifter() else { return Ok(None) };
+    c.keys(format!("z{wand}")).await?;
+    if c.state.view.prompt.is_none() {
+        return Ok(None);
+    }
+    c.keys(">").await?;
+    take_up(c).await?;
+    let mut haul = Haul {
+        kinds: Vec::new(),
+        steps: c.log().len(),
+    };
+    let new = |i: &&Item| i.kind.class() == Class::Scroll && !had.contains(&i.id);
+    let new: Vec<(char, Kind, u32)> = (c.state.pack.items.iter().filter(new))
+        .filter_map(|i| Some((i.letter?, i.kind, i.count)))
+        .collect();
+    let (told, untold): (Vec<_>, Vec<_>) = new.into_iter().partition(|(_, kind, _)| !kind.is_unknown());
+    haul.kinds.extend(
+        told.into_iter()
+            .filter(|(_, k, _)| k == &Kind::SCR_CHARGING || PAIR.contains(k)),
+    );
+    for (l, _, n) in untold {
+        // Read in the confusion that another brought, one of teleportation takes it off the level, and a copy that goes where the hero has not been
+        // plays no further.
+        match reveals(c, l, wand).await {
+            Err(Halt::Refused(Refusal::Fishes)) => {
+                haul.kinds.push((l, Kind::SCR_TELEPORTATION, n));
+                break;
+            }
+            Ok(kind) => haul.kinds.extend(kind.map(|k| (l, k, n))),
+            // What it knew before a scroll was the end of it is as true.
+            Err(_) => break,
+        }
+    }
+    Ok(Some(haul))
+}
+
+/// The kind of an unknown scroll by what happens as a copy reads it, where it is one of those that take the hero up, or that charge.
+async fn reveals(c: &mut Game, l: char, wand: char) -> Result<Option<Kind>, Halt> {
+    let from = (c.state.hero.place, c.state.hero.at);
+    match c.keys(format!("r{l}")).await {
+        Err(Halt::Refused(why)) if !matches!(why, Refusal::Fishes) => return Ok(None),
+        // Refused so, it goes to a level where it has not been.
+        read => read?,
+    }
+    let said = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
+    let asks = |c: &Game, what: &str| c.state.view.prompt.as_deref().is_some_and(|p| p.contains(what));
+    let kind = if said(c, "charging scroll") || asks(c, "want to charge") {
+        c.answer("want to charge", wand).await?;
+        // A cursed one takes charges.
+        said(c, " glows ").then_some(Kind::SCR_CHARGING)
+    } else if said(c, "charged up") {
+        // Read in the confusion that the one before brought.
+        Some(Kind::SCR_CHARGING)
+    } else if said(c, "begin to glow") || said(c, "glow a brilliant") || said(c, "feel confused") {
+        Some(Kind::SCR_CONFUSE_MONSTER)
+    } else {
+        warped(c, from).await?.then_some(Kind::SCR_TELEPORTATION)
+    };
+    settle(c).await?;
+    Ok(kind)
 }
 
 /// Has copies make a map of the level, of the hero's own paper and by its own charge or ink, and read it: both are but the copies', and what
