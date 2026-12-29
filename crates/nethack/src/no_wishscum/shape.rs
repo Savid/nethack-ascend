@@ -698,7 +698,10 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
         g.state.found.stiff = begun;
         // So many turns with no change: it is another ring.
         const ENOUGH: usize = 128;
-        if waited >= ENOUGH && !asked {
+        /// The changes after which it is that ring for sure. A body with no hands gives its copies few dice of their own: a Samurai that sixty changes had
+        /// come to took it for another ring then.
+        const PROVED: u32 = 5;
+        if waited >= ENOUGH && !asked && g.state.found.molts < PROVED {
             let is = |i: &&Item| i.kind == Kind::RIN_POLYMORPH;
             if let Some(look) = g.state.pack.items.iter().find(is).map(Item::known_by) {
                 Arc::make_mut(&mut g.state.dungeon).looks.remove(&look);
