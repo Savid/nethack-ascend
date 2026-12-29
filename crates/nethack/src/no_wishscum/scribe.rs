@@ -652,24 +652,31 @@ pub async fn haul(g: &mut Game) -> Result<bool, Halt> {
     let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
     let all = ALL + if lacks.contains(&Kind::SCR_CHARGING) { FILL } else { 0 };
     let was = g.state.hero.polymorphed;
-    let mut judge = |t: &Tried<Option<Haul>>| match &t.out {
-        Ok(Some(haul)) if !t.died() && !warps(was, &t.state) => {
-            let got = |k: &Kind| haul.kinds.iter().any(|(_, of, _)| of == k);
-            let way = PAIR.iter().filter(|k| lacks.contains(k)).filter(|k| !got(k)).count();
-            // One of the two alone takes it nowhere, and the other costs a charge more.
-            let way = if way == 0 {
-                ALL
-            } else {
-                ALL / 4 * i64::from(PAIR.iter().any(got))
-            };
-            let fills = haul.kinds.iter().filter(|(_, k, _)| *k == Kind::SCR_CHARGING);
-            let more: u32 = haul.kinds.iter().map(|(.., n)| n - 1).sum();
-            match way + FILL * i64::from(fills.count() > 0) {
-                0 => Verdict::Never,
-                n => Verdict::Worth(n + i64::from(more.min(9))),
-            }
+    // Where every copy of a set died no other dice help. A Ranger with 17 HP near a xorn laid her paper down in vain for two thirds of her time.
+    let lived = AtomicBool::new(false);
+    let mut judge = |t: &Tried<Option<Haul>>| {
+        if !t.died() {
+            lived.store(true, Ordering::Relaxed);
         }
-        _ => Verdict::Never,
+        match &t.out {
+            Ok(Some(haul)) if !t.died() && !warps(was, &t.state) => {
+                let got = |k: &Kind| haul.kinds.iter().any(|(_, of, _)| of == k);
+                let way = PAIR.iter().filter(|k| lacks.contains(k)).filter(|k| !got(k)).count();
+                // One of the two alone takes it nowhere, and the other costs a charge more.
+                let way = if way == 0 {
+                    ALL
+                } else {
+                    ALL / 4 * i64::from(PAIR.iter().any(got))
+                };
+                let fills = haul.kinds.iter().filter(|(_, k, _)| *k == Kind::SCR_CHARGING);
+                let more: u32 = haul.kinds.iter().map(|(.., n)| n - 1).sum();
+                match way + FILL * i64::from(fills.count() > 0) {
+                    0 => Verdict::Never,
+                    n => Verdict::Worth(n + i64::from(more.min(9))),
+                }
+            }
+            _ => Verdict::Never,
+        }
     };
     let mut best = None;
     for n in (0..SETS).map(|n| n * COPIES) {
@@ -696,7 +703,7 @@ pub async fn haul(g: &mut Game) -> Result<bool, Halt> {
         set.better(&mut best, &mut judge).await;
         // Two sets are enough for one that charges beside them: another zap makes that as well, and two heroes waited half a minute for all three.
         let enough = if n == 0 { all } else { ALL };
-        if best.as_ref().is_some_and(|(worth, _)| *worth >= enough) {
+        if best.as_ref().is_some_and(|(worth, _)| *worth >= enough) || !lived.load(Ordering::Relaxed) {
             break;
         }
     }
