@@ -14,7 +14,7 @@ use crate::guard::Refusal;
 use crate::legs::stock::{ashore, dig};
 use crate::look;
 use crate::machine::Step;
-use crate::map::route::{Reach, Way};
+use crate::map::route::{Reach, Way, drowns, route};
 use crate::map::{Level, Terrain, Trap, TrapKind};
 use crate::moves::{SLIM, beside, climb, mend};
 use crate::play::{Game, Halt, Stop};
@@ -252,6 +252,113 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
         }
         if stood > 4 {
             return Err(Stop::Stuck("a crossing".to_owned()).into());
+        }
+    }
+    Ok(())
+}
+
+/// Whether it stands in deep water where it did not mean to go, in a body that does not breathe.
+fn sunk(s: &State) -> bool {
+    let deep = matches!(s.underfoot(), Terrain::Water | Terrain::Raised) && !s.hero.floats();
+    deep && s.breathless() && !s.way(&[]).wet && !s.view.engulfed && s.view.prompt.is_none()
+}
+
+/// Clears the shore from under water and climbs out, in a body that does not breathe. A blow knocks an arch-lich off the Castle's bank into the
+/// moat, and all that would fight it gathers there. It found no free square to climb out on, or carried too much to, stood in there till that
+/// body was over, and drowned, line after line. Copies tell whether it is over soon, as its turns are counted: another begins them anew. Says
+/// whether it did something.
+pub async fn surface(g: &mut Game) -> Result<bool, Halt> {
+    const LOOKS: usize = 4;
+    if !sunk(&g.state) {
+        return Ok(false);
+    }
+    let (from, begun, kills) = (g.state.hero.at, g.state.hero.turn, g.state.kills.len());
+    // Crawled out in its own body it stands among them all with the HP that it had before.
+    let renews = g.state.alters() && g.state.chooses();
+    let set = g.copies(LOOKS, "under water", |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            clear(c).await
+        })
+    });
+    let best = set
+        .best(|t: &Tried<()>| match &t.out {
+            Ok(()) if !t.died() && (t.state.breathless() || !renews && !drowns(t.state.underfoot())) => {
+                let out = i64::from(!sunk(&t.state));
+                Verdict::Worth(50 * out + 10 * t.state.kills.len() as i64 + i64::from(t.state.hero.hp) / 10)
+            }
+            _ => Verdict::Never,
+        })
+        .await;
+    let mut renewed = false;
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+    } else {
+        renewed = renews && shape::remake(g, Form::Lich).await?;
+        if !renewed {
+            clear(g).await?;
+        }
+    }
+    let turns = g.state.hero.turn - begun;
+    let killed = g.state.kills.len() - kills;
+    tracing::info!(?from, at = ?g.state.hero.at, turns, killed, renewed, out = !sunk(&g.state), said = ?g.state.view.messages, text = %g.state.progress().summary, "under water");
+    Ok(turns > 0)
+}
+
+/// Strikes who stands on the shore beside it, for some turns, and climbs out once nobody does. What does not swim cannot reach it down there
+/// (`mhitu.c` `mattacku`), and it can strike them (`hack.c` `domove_fight_empty`).
+async fn clear(g: &mut Game) -> Result<(), Halt> {
+    const TURNS: i64 = 40;
+    let begun = g.state.hero.turn;
+    while sunk(&g.state) && g.state.hero.turn < begun + TURNS {
+        let (s, at, turn) = (&g.state, g.state.hero.at, g.state.hero.turn);
+        let dry = |q: Square| s.level().is_some_and(|l| l.terrain(q) == Terrain::Floor);
+        let foe = |q: Square| s.monster_at(q).is_some_and(|m| !s.spare(m));
+        // It sees who swims beside it, and nobody on the shore.
+        let aims: Vec<Dir> = at
+            .around()
+            .filter(|(_, q)| dry(*q) || foe(*q))
+            .map(|(d, _)| d)
+            .collect();
+        let swims = Way {
+            wet: true,
+            ..Way::default()
+        };
+        let mut shores: Vec<Square> = s.level().map_or(Vec::new(), |l| l.squares(Terrain::Floor).collect());
+        shores.sort_by_key(|q| q.dist(at));
+        // The nearest floor may lie behind the Castle's wall.
+        let way = s
+            .level()
+            .and_then(|l| shores.iter().find_map(|q| route(l, at, *q, &swims)));
+        let next = way.and_then(|w| w.first().map(|(d, _)| *d));
+        let mut met = false;
+        for dir in aims {
+            match g.keys(format!("F{}", dir.key())).await {
+                Err(Halt::Refused(_)) => continue,
+                struck => struck?,
+            }
+            if !sunk(&g.state) {
+                break;
+            }
+            let empty = |m: &String| m.contains("attack nothing") || m.contains("attack the water");
+            met |= !g.state.view.messages.iter().any(empty);
+        }
+        if met || !sunk(&g.state) {
+            continue;
+        }
+        let Some(dir) = next else { break };
+        // Whoever breathes down there by magic climbs out under a burden and no more (`hack.c` `water_turbulence`).
+        while g.state.hero.load > Load::Burdened {
+            let had = g.state.pack.weight();
+            if had == 0 || !loot::slim(g, had - 1).await? && !loot::pare(g, had - 1, true).await? {
+                break;
+            }
+            g.state.sheds_armor();
+        }
+        g.keys(format!("m{}", dir.key())).await?;
+        if g.state.hero.turn == turn {
+            break;
         }
     }
     Ok(())
