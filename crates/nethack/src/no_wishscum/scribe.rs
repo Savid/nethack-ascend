@@ -121,10 +121,11 @@ impl State {
     /// What it has more of than all its leaps take, of the two scrolls for them, and how many. The one zap for its way makes the same scroll of many
     /// sheets, and nothing counted those as paper any more: a Ranger went to the Valley with eleven that confuse, an empty wand and no scroll for it.
     fn surplus(&self) -> Option<(Is, u32)> {
-        const LEAPS: u32 = 4;
+        // Two leaps are little worth to one that has no body left for what comes after.
+        let leaps = if self.fills() == 0 { 2 } else { 4 };
         let daze: Is = |i| i.kind == Kind::SCR_CONFUSE_MONSTER && i.spare();
         let leap: Is = |i| i.kind == Kind::SCR_TELEPORTATION && i.spare();
-        let more = |is: Is| (is, self.pack.sum(is).saturating_sub(LEAPS));
+        let more = |is: Is| (is, self.pack.sum(is).saturating_sub(leaps));
         [daze, leap]
             .map(more)
             .into_iter()
