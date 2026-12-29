@@ -23,6 +23,9 @@ type Run = Archive<State>;
 /// minute, and 16 after four, but no more of them came to the Candelabrum.
 const PATIENCE: Duration = Duration::from_secs(240);
 const BEFORE: Duration = Duration::from_secs(60);
+/// The same before the wand for a line that lost no life since it last got further. Of 197 such that had stood above the Castle for 40 s 90 got
+/// further in the next 20, and 12 of 71 that had lost four lives or more. At the Castle 24 of 44 did in the next 50, and 16 of 64 that had lost any.
+const WHOLE: Duration = Duration::from_secs(120);
 /// How long it may stand 20 floors down without what the next walls ask for, where it can make that or have it brought.
 const LACKING: Duration = Duration::from_secs(60);
 /// How many lines of a trip may die before one of them makes a save.
@@ -89,10 +92,12 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     // By its lines and not its saves: 362 died one after another of what stood beside the save they began from, and left none.
     let lines = run.games.values().filter(|l| l.state.found.trip == trip);
     let begun = lines.clone().map(|l| l.born).min().unwrap_or(g.born);
-    let doomed = trip.nth > 0 && mine().next().is_none() && lines.count() > DOOMED;
+    let doomed = trip.nth > 0 && mine().next().is_none() && lines.clone().count() > DOOMED;
     let best = mine().map(|p| p.state.come()).max();
     let further = mine().filter(|p| Some(p.state.come()) == best).map(|p| p.at).min();
-    let stood = run.now.saturating_sub(further.unwrap_or(begun));
+    let since = further.unwrap_or(begun);
+    let stood = run.now.saturating_sub(since);
+    let whole = lines.max_by_key(|l| l.born).is_none_or(|l| l.born <= since);
     let gate = |p: &&Point<State>| p.state.in_branch(Branch::Doom) && p.state.hero.place.level >= GATE;
     let there = mine().filter(gate).map(|p| p.at).min();
     // Little comes by there that would help: an instrument in seven minutes. A trip is back in one, and one in five brings one.
@@ -100,7 +105,12 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     // The Quest asks for neither: a Valkyrie of XL 15 on her way there was taken back to XL 7 for want of a pick.
     let lacks = g.state.lacks() && !g.state.quests() && there.is_some_and(|t| run.now.saturating_sub(t) > wait);
     let wand = g.state.reached.contains(&Goal::Wand);
-    if !lacks && !doomed && stood <= if wand { PATIENCE } else { BEFORE } {
+    let patience = match () {
+        _ if wand => PATIENCE,
+        _ if whole => WHOLE,
+        _ => BEFORE,
+    };
+    if !lacks && !doomed && stood <= patience {
         return None;
     }
     let nth = trip.nth + 1;
