@@ -21,7 +21,7 @@ use crate::moves::{SLIM, balks, clear_head, mend, pick_up, rest, take_portal, ta
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::{Bless, Form, Item, Sighting, State};
+use crate::state::{Bless, Form, Item, Prop, Sighting, State};
 use crate::text::{Conditions, Hunger};
 
 const BELL: Kind = Kind::BELL_OF_OPENING;
@@ -34,6 +34,8 @@ const KEPT: u32 = 2;
 const STALE: i64 = 300;
 /// Turns that he takes to come to a hero he has seen.
 const COMES: i64 = 40;
+/// Turns after which it gives up one whom it does not find, for a save that still has him. He comes to a hero every few turns, where he is not hurt.
+const GONE: i64 = 3000;
 /// How long the copies of a leg play, and how much longer they are waited for. A leg that gains little ground is given that time once
 /// more the next time, up to so many times: a long way with a crowd on it is only crossed whole.
 const LEG: Duration = Duration::from_secs(3);
@@ -108,6 +110,20 @@ impl State {
         let there = his.at.place.branch == Branch::Quest && his.at.place.level < last;
         let missed = self.legs.quest.missed.is_some_and(|t| his.turn <= t);
         (there && !missed && self.bell_spot().is_none()).then_some(his.at.place.level)
+    }
+
+    /// Whether the nemesis does not come any more after it saw him, and its body would not see him if he did. Six of the thirteen make themselves
+    /// invisible (`mcastu.c`), and of the bodies that it chooses only a mind flayer sees that. Cavemen and Knights went about his level as an
+    /// arch-lich for 7,000 to 18,000 turns, while something cast spells at them.
+    fn veiled(&self) -> bool {
+        let who = self.foe();
+        let seen = self.sees(who, u8::MAX) || self.hero.form == Some(Form::Flayer) || self.has(Prop::SeeInvisible);
+        let late = |s: &Sighting| s.at.place.branch == Branch::Quest && self.hero.turn > s.turn + COMES;
+        self.duels()
+            && self.bell_spot().is_none()
+            && !seen
+            && self.body() == Form::Flayer
+            && self.sighting(who).is_some_and(late)
     }
 
     /// The body that it fights in here. A human in the flayer's eats the brains of his own kind, which costs 2 to 5 Luck in each turn of it
@@ -744,6 +760,19 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         g.state.legs.quest.missed = g.state.sighting(g.state.foe()).map(|s| s.turn);
         g.state.found.slow = 0;
         return Ok(());
+    }
+    if g.state.veiled() && (g.state.morphs() || g.state.spares()) && shape::turn(g, Form::Flayer).await? {
+        return Ok(());
+    }
+    let his = g
+        .state
+        .sighting(g.state.foe())
+        .filter(|s| s.at.place.branch == Branch::Quest);
+    if aim == Aim::Nemesis(None) && g.state.found.slow >= SLOW && his.is_some_and(|s| g.state.hero.turn > s.turn + GONE)
+    {
+        tracing::info!(?his, text = %g.state.progress().summary, "the nemesis does not come any more");
+        g.state.hunts(BELL);
+        return Err(lose(g, BELL));
     }
     // What he became is weak, and falls to whatever strikes it in the dark. A Samurai looked for a gray ooze for 8,000 turns, whose glob he had
     // walked over: the Bell lies about where it was last seen, or an earlier save has him.
