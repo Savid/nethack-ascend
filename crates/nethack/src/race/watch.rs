@@ -174,9 +174,80 @@ pub struct Bare {
     /// Where one saw the plane's portal.
     #[serde(default)]
     pub portal: Option<Square>,
+    /// What the Amulet told of how far off that is.
+    #[serde(default)]
+    warm: Vec<Felt>,
+    /// The turns that copies stood about a square with the Amulet on, and it told nothing.
+    #[serde(default)]
+    quiet: Vec<(Square, u32)>,
+}
+
+/// That the Amulet was warm somewhere between two squares, with the portal farther off than the one distance and no farther than the other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Felt {
+    from: Square,
+    to: Square,
+    near: i32,
+    far: i32,
+}
+
+impl Felt {
+    /// Whether the portal may be there. The game measures as the crow flies (`hack.h` `distu`).
+    fn may(&self, at: Square) -> bool {
+        // The least and the most that a stretch of squares is off from one, along a row or a column.
+        let off = |at: u8, a: u8, b: u8| {
+            let most = at.abs_diff(a).max(at.abs_diff(b));
+            let least = at.abs_diff(at.clamp(a.min(b), a.max(b)));
+            (i32::from(least), i32::from(most))
+        };
+        let (x, y) = (off(at.x, self.from.x, self.to.x), off(at.y, self.from.y, self.to.y));
+        x.0.pow(2) + y.0.pow(2) <= self.far.pow(2) && (self.near == 0 || x.1.pow(2) + y.1.pow(2) > self.near.pow(2))
+    }
 }
 
 impl Bare {
+    /// How far the Amulet's warmth goes.
+    const REACH: i32 = 12;
+
+    /// Notes that the Amulet was warm on the way between two squares of this level.
+    pub fn warms(&mut self, from: Square, to: Square, (near, far): (i32, i32)) {
+        let felt = Felt { from, to, near, far };
+        if !self.warm.contains(&felt) {
+            self.warm.push(felt);
+        }
+    }
+
+    /// Takes in what another felt on the same level. Says whether that was new.
+    pub fn learns(&mut self, other: &Bare) -> bool {
+        let had = self.warm.len();
+        if other.level == self.level {
+            let new = other.warm.iter().filter(|f| !self.warm.contains(f));
+            let new: Vec<Felt> = new.copied().collect();
+            self.warm.extend(new);
+        }
+        self.warm.len() > had
+    }
+
+    /// Notes that so many turns about a square told nothing.
+    pub fn quiets(&mut self, at: Square, turns: u32) {
+        match self.quiet.iter_mut().find(|(s, _)| *s == at) {
+            Some((_, had)) => *had += turns,
+            None => self.quiet.push((at, turns)),
+        }
+    }
+
+    /// Whether the portal may be there by all that the Amulet told of it.
+    pub fn may(&self, at: Square) -> bool {
+        self.warm.iter().all(|f| f.may(at))
+    }
+
+    /// The turns within its reach of a square that told nothing. It tells once in 15 (`wizard.c` `amulet`).
+    pub fn silent(&self, at: Square) -> u32 {
+        let off = |s: &Square| i32::from(at.x.abs_diff(s.x)).pow(2) + i32::from(at.y.abs_diff(s.y)).pow(2);
+        let near = self.quiet.iter().filter(|(s, _)| off(s) <= Bare::REACH.pow(2));
+        near.map(|(_, turns)| turns).sum()
+    }
+
     /// Begun anew where the hero is on another level.
     pub fn from(mut self, s: &State) -> Bare {
         if self.of(s).is_none() {
