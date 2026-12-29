@@ -1346,6 +1346,8 @@ async fn slip_on(g: &mut Game, kind: Kind) -> Result<Option<char>, Halt> {
             k if fasts == Some(k) => 3,
             Kind::RIN_SEE_INVISIBLE | Kind::RIN_LEVITATION if hunts => 2,
             Kind::RIN_FREE_ACTION | Kind::RIN_LEVITATION => 1,
+            // Alone, without the one that says into what, it kills.
+            Kind::RIN_POLYMORPH => -1,
             _ => 0,
         };
         worn.retain(|i| !i.cursed());

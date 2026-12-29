@@ -344,7 +344,7 @@ pub async fn tread(g: &mut Game) -> Result<(), Halt> {
     let each = shares.len().max(1);
     shares = shares.into_iter().cycle().take(walkers).collect();
     // Rock is no wall to a xorn, and the copies' charges are not the hero's.
-    let digs = g.state.chooses() && g.state.shifter().is_some() && g.state.hero.form.is_none_or(Form::hands);
+    let digs = g.state.chooses() && g.state.alters() && g.state.hero.form.is_none_or(Form::hands);
     let stood = Arc::new(Mutex::new(Vec::new()));
     let told = stood.clone();
     let set = g.copies(shares.len(), "a walk over the level", move |i, c| {
