@@ -749,8 +749,10 @@ async fn waits(c: &mut Game, body: &str, turns: u8) -> Result<bool, Halt> {
         c.keys(r"\e").await?;
     }
     unring(c).await?;
-    let form = c.state.hero.form;
-    c.state.found.stuck = c.state.pack.wearing(Kind::RIN_POLYMORPH) && form.is_none_or(Form::sheds_rings);
+    if !c.state.keeps_ring_on() {
+        let form = c.state.hero.form;
+        c.state.found.stuck = c.state.pack.wearing(Kind::RIN_POLYMORPH) && form.is_none_or(Form::sheds_rings);
+    }
     Ok(asked && !c.state.found.stuck)
 }
 
@@ -811,24 +813,51 @@ async fn wear_both(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// Puts the ring of polymorph on for good, beside the one that chooses. Says whether it did something.
+pub async fn ring_up(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let hands = s.hero.form.is_none_or(Form::hands);
+    let on = s.pack.wearing(Kind::RIN_POLYMORPH) && s.pack.wearing(Kind::RIN_POLYMORPH_CONTROL);
+    if g.copy || !shown || !hands || on || !s.morphs() || !s.keeps_ring_on() || s.pressed(1) {
+        return Ok(false);
+    }
+    let turn = s.hero.turn;
+    if (s.found.stiff..s.found.stiff + AGAIN).contains(&turn) {
+        return Ok(false);
+    }
+    let on = match wear_both(g).await {
+        Err(Halt::Stopped(_) | Halt::Refused(_)) => false,
+        on => on?,
+    };
+    if !on {
+        g.state.found.stiff = turn;
+    }
+    tracing::info!(on, said = ?g.state.view.messages, "the ring of polymorph stays on");
+    Ok(g.state.hero.turn > turn)
+}
+
 /// Takes the ring of polymorph off, which would change it once more. What has no limbs gets no ring off (`do_wear.c` `select_off`): an elemental and
 /// a worm wear it on, and say into what each time that it changes them ([`State::becomes`]).
 pub async fn unring(g: &mut Game) -> Result<(), Halt> {
     let s = &g.state;
     let free = s.view.prompt.is_none() && s.view.status.is_some() && s.hero.form.is_none_or(Form::sheds_rings);
     let on = |i: &Item| i.kind == Kind::RIN_POLYMORPH && i.on();
-    match s
-        .pack
-        .find(on)
-        .filter(|_| free)
-        .and_then(|i| i.letter)
-    {
+    let stays = s.keeps_ring_on() && s.pack.wearing(Kind::RIN_POLYMORPH_CONTROL);
+    match s.pack.find(on).filter(|_| free && !stays).and_then(|i| i.letter) {
         Some(l) => g.keys(g.state.pack.takes_off(l)).await,
         None => Ok(()),
     }
 }
 
 impl State {
+    /// Whether it wears the ring all the time, from the Castle's wand on: it gives a whole body every hundred turns or so while the hero goes on, and
+    /// sooner to the copies that walk and fight for it. From Vlad to the ritual that hand is for the ring that says where a leap goes.
+    fn keeps_ring_on(&self) -> bool {
+        let leaps = self.pack.relics().candelabrum && !self.invoked() && self.pack.ring(Kind::RIN_TELEPORT_CONTROL);
+        self.reached.contains(&Goal::Wand) && !leaps
+    }
+
     /// Whether a ring of polymorph just made something else of it.
     pub fn molted(&self) -> bool {
         self.view.answered(BECOMES) && self.pack.wearing(Kind::RIN_POLYMORPH)
