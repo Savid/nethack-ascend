@@ -557,7 +557,10 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                     }
                     c.play(Request::search(1)).await?;
                 }
-                if !shape::turn(c, Form::Cockatrice).await? {
+                // What falls off so small a body it takes up at the end. While it did so first, whoever struck it turned to stone unheard: of 128 copies some 120
+                // came back in their own body, and none knew of anybody that fell.
+                let had = shape::holds(&c.state);
+                if !shape::burst(c, Form::Cockatrice).await? {
                     return Ok(fell);
                 }
                 for n in 0..TURNS {
@@ -581,6 +584,9 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                     if c.state.hero.form != Some(Form::Cockatrice) {
                         break;
                     }
+                }
+                if fell.0 > 0 {
+                    shape::take_up(c, &had).await?;
                 }
                 Ok(fell)
             })
