@@ -14,7 +14,7 @@ use crate::map::route::Reach;
 use crate::moves::{SLIM, walk, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::{Artifact, Bless, Form, Item, State, Worn};
+use crate::state::{Artifact, Bless, Form, Item, Kill, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 
 /// How far it goes for a thing.
@@ -553,6 +553,62 @@ pub async fn uncovers(c: &mut Game, dir: Dir) -> Result<(), Halt> {
     }
     c.state.found.left.insert(at.cell() as u16);
     Ok(())
+}
+
+impl State {
+    /// Where a scroll lies near it, or where one fell that may have had one: with hands and a mind each has a scroll of teleportation about one time in
+    /// ten that deep (`makemon.c` `m_initinv`, `muse.c` `rnd_defensive_item`), and its body lies on top of that.
+    fn leaf(&self) -> Option<Square> {
+        const NEAR: u32 = 10;
+        let level = self.level()?;
+        let new = |cell: &u16| !self.found.left.contains(cell) && !self.found.dropped.contains(cell);
+        let had = |s: Species| !s.is("M1_MINDLESS") && !s.is("M1_NOHANDS");
+        let ways = LazyCell::new(|| Reach::new(level, self.hero.at, &self.way(&self.boulders())));
+        let things = self.found.things.iter().filter(|(cell, _)| new(cell));
+        let near = things.filter_map(|(cell, what)| {
+            let at = Square::of_cell((*cell).into());
+            let far = match of(*what) {
+                Some(kind) if kind.class() == Class::Scroll => FAR,
+                _ => NEAR,
+            };
+            let fell = |k: &Kill| k.at.place == self.hero.place && k.at.at == at && had(k.species);
+            if far == NEAR && !self.kills.iter().rev().any(fell)
+                || level.shop(at)
+                || level.terrain(at) == Terrain::Water
+            {
+                return None;
+            }
+            ways.cost(at).filter(|c| *c <= far).map(|cost| (cost, *cell))
+        });
+        near.min().map(|(_, cell)| Square::of_cell(cell.into()))
+    }
+}
+
+/// Steps aside for a scroll on its way through Gehennom, once for each square, where nobody is near. Heroes crossed those levels in one go and saw to
+/// what lay about only between two of them: 29 of 38 who took the Book without a leap had left scrolls lying that they had seen. Says whether it
+/// went for one.
+pub async fn glean(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let able = s.hero.form.is_none_or(Form::hands) && !s.hero.polymorphed && s.hero.reaches_floor();
+    let clear = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0)) && s.hero.load <= Load::Burdened;
+    let calm = !s.pressed(2) && !s.hero.below(50) && !s.may_be_swamp();
+    if g.copy || !shown || !able || !clear || !calm || !s.short_of_paper() {
+        return Ok(false);
+    }
+    let Some(at) = s.leaf() else { return Ok(false) };
+    let (turn, had) = (s.hero.turn, s.papers());
+    g.state.found.left.insert(at.cell() as u16);
+    match walk(g, at, "a scroll").await {
+        Err(Halt::Stopped(_)) => {}
+        went => went?,
+    }
+    if g.state.hero.at == at {
+        pick_up(g).await?;
+    }
+    let turns = g.state.hero.turn - turn;
+    tracing::info!(turns, had, now = g.state.papers(), leaps = g.state.leaps_held(), there = g.state.hero.at == at, here = ?g.state.view.here, text = %g.state.progress().summary, "went for a scroll");
+    Ok(turns > 0)
 }
 
 /// Takes up what it wants of what lies underfoot.

@@ -135,7 +135,7 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
         if !falls || g.state.hero.below(50) || stood > 0 {
             rest(g, stood > 0).await?;
         }
-        if lay_picks(g).await? {
+        if loot::glean(g).await? || lay_picks(g).await? {
             continue;
         }
         let known = ways(&g.state, aim);
