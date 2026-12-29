@@ -269,6 +269,11 @@ pub struct Notes {
     /// When no copy that wore it was changed.
     #[serde(skip)]
     pub stiff: i64,
+    /// How often no copy made one of a spare ring, and where that was last.
+    #[serde(default)]
+    pub minted: u8,
+    #[serde(default)]
+    pub mint: Option<Place>,
     /// That it did not come off this copy again.
     #[serde(skip)]
     pub stuck: bool,

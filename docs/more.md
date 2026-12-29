@@ -80,9 +80,9 @@ that did best:
   teleports, genocide, taming, and what lifts a curse. The same goes for a spare ring that becomes one of polymorph control, a tool that becomes a
   pick-axe or an instrument for the Castle's drawbridge, and old wands, armor or potions that become better ones.
 - A ring of polymorph turns whoever wears it into something else about once in 100 turns, and a hero who also wears a ring of polymorph control says
-  into what. So a ring of polymorph gives him one new body after the other, and no wand has to be charged for that. Copies wear it for up to 24
-  turns when he needs a body, and the game goes on as one that changed. A win says so in its record: "in bodies by a ring of polymorph that copies
-  wore", with the number of times.
+  into what. So a ring of polymorph gives him one new body after the other, and no wand has to be charged for that. Copies make the ring out of a
+  spare one if he has none, wear it for up to 24 turns when he needs a body, and the game goes on as one that changed. A win says so in its record:
+  "in bodies by a ring of polymorph that copies wore", with the number of times.
 - Copies read a scroll of charging first, up to 256 of them, so a wand is nearly always filled to the brim. They wrest the last charge from other empty
   wands too, find an officer with a bugle, and write scrolls of a kind the hero does not know yet, which seldom works.
 - After a fight or a walk the game goes on as the best copy, and what it holds counts too, also where a monster happened to leave something.

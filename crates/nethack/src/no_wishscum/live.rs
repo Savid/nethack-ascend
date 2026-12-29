@@ -622,7 +622,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     shape::unring(g).await?;
     // Before it goes anywhere with its paper.
     if g.state.reached.contains(&Goal::Wand) {
-        if shape::freshen(g).await? {
+        if shape::mint(g).await? || shape::freshen(g).await? {
             return Ok(());
         }
         // Among the Castle's soldiers it takes a body that stands them before it fights or writes a word: a Ranger with her first wish
