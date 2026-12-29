@@ -15,7 +15,7 @@ use crate::look;
 use crate::map::TrapKind;
 use crate::map::route::{Reach, Way};
 use crate::moves::{CONTROL, clear_head, fit_down, jump, land, obtain, put_on, steady, take_out};
-use crate::no_wishscum::{ink, loot, scribe, trek};
+use crate::no_wishscum::{ink, loot, scribe, shape, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::push::{advance, care, rings, shelter};
 use crate::scout::{Trail, scout};
@@ -285,6 +285,11 @@ async fn probe(g: &mut Game) -> Result<bool, Halt> {
 
 /// Whether a relic is cursed, as a copy uses it away from the square.
 pub async fn spoils(c: &mut Game, relic: Kind) -> Result<bool, Halt> {
+    // A vampire holds no silver: 229 of 247 tests of its Bell told nothing, and passed for those of a clean one. What a copy turns into costs the
+    // hero no charge.
+    if relic == Kind::BELL_OF_OPENING && c.state.hero.form == Some(Form::Vampire) {
+        shape::burst(c, Form::Lich).await?;
+    }
     let says = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
     let find = |c: &Game| c.state.pack.find(|i| i.kind == relic).cloned();
     // What it knew of it may be over: the candles tell anew.

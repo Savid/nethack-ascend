@@ -1269,6 +1269,59 @@ fn a_new_life_tries_again_what_failed_in_the_last() {
     assert_eq!((next.found.untraced, next.found.froze), (None, None));
 }
 
+/// A relic that the last life found cursed is so in the save too, unless something cursed what that life held after it.
+#[test]
+fn a_new_life_knows_what_the_last_found_cursed() {
+    let stood = |hexed, bless| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.turn) = (50, 50, 900);
+        s.hero.cursed_turn = hexed;
+        for (id, (_, kind)) in (1..).zip(RELICS).take(3) {
+            let bless = if id == 1 { bless } else { Bless::Uncursed };
+            s.pack.items.push(Item {
+                id,
+                spe: 3,
+                ..item(kind, 1, bless)
+            });
+        }
+        s
+    };
+    let cases = [
+        (Some(800), Some(800), Bless::Cursed, true),
+        (Some(800), Some(950), Bless::Cursed, false),
+        (Some(800), Some(800), Bless::Uncursed, false),
+        (None, None, Bless::Cursed, false),
+    ];
+    for (saved, last, found, knows) in cases {
+        let point = Point {
+            game: GameId(1),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new(stood(saved, Bless::Uncursed)),
+        };
+        let run = Archive {
+            now: Duration::from_secs(1),
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games: BTreeMap::from([(GameId(1), game(stood(last, found), 1, 1))]),
+            points: BTreeMap::from([(PointId(1), point)]),
+        };
+        let next = race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("the save").state;
+        let bound: Vec<bool> = next.pack.items.iter().map(Item::cursed).collect();
+        assert_eq!(
+            bound,
+            [knows, false, false],
+            "saved {saved:?}, last {last:?}, {found:?}"
+        );
+    }
+}
+
 /// A Knight with 3 of Intelligence went on from a save beside a mind flayer, and 25,900 of her lines died there within a second each. A save
 /// that lines live on from for a while is not given up so.
 #[test]

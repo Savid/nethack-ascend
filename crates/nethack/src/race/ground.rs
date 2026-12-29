@@ -14,11 +14,12 @@ use crate::conduct::Conduct;
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
+use crate::legs::RELICS;
 use crate::no_wishscum::ready::Part;
 use crate::race::trip;
 use crate::race::watch::Course;
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
-use crate::state::{Bless, Relics, Sighting, State};
+use crate::state::{Bless, Item, Relics, Sighting, State};
 
 /// Bad ends on a level that make its points count as a goal less.
 const DOOMED: usize = 3;
@@ -539,11 +540,31 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
     let short = record.short(id, line, |_, _| true);
     let mut restore = record.begin(id, p, short);
     restore.state.found.trip = trip;
+    if line.ruleset.finds_gear {
+        tell_bound(line, &mut restore.state);
+    }
     // Its copies looked over the very plane it comes back to.
     if line.ruleset.finds_gear && line.course.bare.here(&restore.state) {
         restore.state.course.bare.clone_from(&line.course.bare);
     }
     Some(restore)
+}
+
+/// Tells a new life which relics the last one found cursed, where they were so when the save was made: nothing has cursed what the line held since. A
+/// curse shows on the vibrating square, in a crowd: 76 of 161 lives that stood there with one had tested nothing and learned of it only then.
+fn tell_bound(line: &State, next: &mut State) {
+    if line.hero.cursed_turn.is_none() || line.hero.cursed_turn != next.hero.cursed_turn {
+        return;
+    }
+    let bound = |i: &Item| {
+        let same = |had: &Item| had.id == i.id && had.kind == i.kind && had.cursed();
+        RELICS.contains(&i.kind) && line.pack.items.iter().any(same)
+    };
+    next.pack.learn(|i| {
+        if bound(i) {
+            i.bless = Bless::Cursed;
+        }
+    });
 }
 
 /// A seat's first game, from the run's first view.
