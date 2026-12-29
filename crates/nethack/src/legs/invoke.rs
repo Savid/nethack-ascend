@@ -487,15 +487,17 @@ async fn ritual(g: &mut Game) -> Result<(), Halt> {
         format!(r"a{candles}\e\e\e")
     };
     let rings = g.state.hero.turn;
-    let charged = |s: &State| s.pack.charges(Kind::BELL_OF_OPENING) > 0;
-    let full = charged(&g.state);
+    let near = g.state.foes_in(2).count();
     g.keys(format!(r"{light}a{bell}\e\e\e")).await?;
     // Here a cursed Bell raises the dead in place of its shrill sound, and does not count as rung (`apply.c` `use_bell`): the Book then finds
-    // "something amiss" and names no curse, whichever of 64 copies reads it.
-    let says = |s: &State, what: &str| s.view.messages.iter().any(|m| m.contains(what));
-    let sounds = ["shrill sound", "makes no sound", "sound is muffled"];
-    let rang = says(&g.state, "You ring");
-    if g.state.ruleset.finds_gear && full && rang && !sounds.iter().any(|w| says(&g.state, w)) {
+    // "something amiss" and names no curse, whichever of 64 copies reads it. One that was thrown off the square hears no shrill sound either.
+    let s = &g.state;
+    let says = |what: &str| s.view.messages.iter().any(|m| m.contains(what));
+    let sounds = ["shrill sound", "makes no sound", "sound is muffled"]
+        .into_iter()
+        .any(says);
+    let raised = says("You ring") && !sounds && square(s) == Some(s.hero.at) && s.foes_in(2).count() > near;
+    if s.ruleset.finds_gear && raised {
         g.state.pack.learn(|i| {
             if i.kind == Kind::BELL_OF_OPENING {
                 i.bless = Bless::Cursed;
