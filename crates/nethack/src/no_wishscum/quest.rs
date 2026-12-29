@@ -797,7 +797,9 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         && calm
         && let Some(l) = g.state.jumper()
     {
-        g.keys(format!(r"r{l}")).await?;
+        // With teleport control it asks to what level, and counts from the Quest's first. No answer means nowhere: nine of nine such scrolls went
+        // for nothing.
+        jump::read(g, l, Some(i16::from(place.level) + 1)).await?;
         tracing::info!(from = place.level, to = g.state.hero.place.level, said = ?g.state.view.messages, "a jump in the Quest");
         g.state.found.slow = 0;
         if g.state.hero.place != place {

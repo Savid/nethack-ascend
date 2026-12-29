@@ -251,7 +251,7 @@ const ASKS: &str = "To what level";
 
 /// Reads one of them, and goes where it wants to if it has the say: a Rogue who had learned that by what he ate read four in vain. Says
 /// whether it had.
-async fn read(g: &mut Game, l: char, to: Option<i16>) -> Result<bool, Halt> {
+pub async fn read(g: &mut Game, l: char, to: Option<i16>) -> Result<bool, Halt> {
     /// Above Medusa's level in every game, and no higher than the Quest's portal ever is (`dungeon.lua`).
     const ABOVE: i16 = 11;
     if g.state.orb() == Some(l) {
