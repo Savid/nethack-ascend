@@ -436,6 +436,8 @@ pub async fn lift(g: &mut Game) -> Result<bool, Halt> {
         .or_else(|| g.state.pack.find(relic));
     if let Some(r) = bound.and_then(|i| i.letter).filter(|_| !blessed) {
         g.keys(format!("w{r}")).await?;
+        let held = g.state.pack.wielded().map(|i| (i.name.clone(), i.bless));
+        tracing::info!(relic = %r, ?held, said = ?g.state.view.messages, "took a relic in hand");
     }
     g.keys(format!("r{l}")).await?;
     tracing::info!(blessed, said = ?g.state.view.messages, "lifted the curse of the relics");
