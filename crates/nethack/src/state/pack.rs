@@ -209,15 +209,27 @@ impl Item {
 
     /// What it takes off AC as it is.
     pub fn ac(&self) -> i32 {
+        let worn_away = i32::from(self.eroded).min(self.base_ac());
+        self.ac_new() - worn_away
+    }
+
+    /// The same, were it not rusted, burnt or rotted.
+    pub fn ac_new(&self) -> i32 {
+        if self.likely().info().class != Class::Armor {
+            return 0;
+        }
+        self.base_ac() + i32::from(self.spe)
+    }
+
+    /// What one of its kind takes off, with no enchantment.
+    fn base_ac(&self) -> i32 {
         let info = self.likely().info();
         if info.class != Class::Armor {
             return 0;
         }
         // The looks of cloaks change places each game, and all but one of them takes off 1.
         let untold = self.kind.is_unknown() && self.likely().shuffled();
-        let base = if untold { 1 } else { i32::from(info.ac) };
-        let worn_away = i32::from(self.eroded).min(base);
-        base + i32::from(self.spe) - worn_away
+        if untold { 1 } else { i32::from(info.ac) }
     }
 
     pub fn weight(&self) -> u32 {

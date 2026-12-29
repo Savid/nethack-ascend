@@ -53,23 +53,34 @@ fn asks(depth: i16) -> u8 {
     }
 }
 
+/// The best piece for each slot, by what it takes off AC.
+fn best_of_each<'a>(items: impl Iterator<Item = &'a Item> + Clone, worth: fn(&Item) -> i32) -> i64 {
+    const SLOTS: [Slot; 7] = [
+        Slot::Suit,
+        Slot::Cloak,
+        Slot::Helm,
+        Slot::Shield,
+        Slot::Gloves,
+        Slot::Boots,
+        Slot::Shirt,
+    ];
+    let best = |slot: Slot| {
+        let of = items.clone().filter(|i| i.slot() == Some(slot));
+        of.map(worth).max().unwrap_or(0)
+    };
+    SLOTS.into_iter().map(|slot| i64::from(best(slot))).sum()
+}
+
 impl State {
     /// What its armor is good for, worn or not.
     pub fn wardrobe(&self) -> i64 {
-        const SLOTS: [Slot; 7] = [
-            Slot::Suit,
-            Slot::Cloak,
-            Slot::Helm,
-            Slot::Shield,
-            Slot::Gloves,
-            Slot::Boots,
-            Slot::Shirt,
-        ];
-        let best = |slot: Slot| {
-            let of = self.pack.items.iter().filter(|i| i.slot() == Some(slot));
-            of.map(Item::ac).max().unwrap_or(0)
-        };
-        SLOTS.into_iter().map(|slot| i64::from(best(slot))).sum()
+        best_of_each(self.pack.items.iter(), Item::ac)
+    }
+
+    /// The same with what it laid down of its own will, and as if nothing were rusted, burnt or rotted: what it has not lost.
+    pub fn outfit(&self) -> i64 {
+        let laid = self.laid.iter().map(|(_, i)| i);
+        best_of_each(self.pack.items.iter().chain(laid), Item::ac_new)
     }
 
     /// What the armor it wears is good for.
