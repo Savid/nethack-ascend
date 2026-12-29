@@ -308,8 +308,18 @@ pub async fn tread(g: &mut Game) -> Result<(), Halt> {
             x > 0 && y > 0 && x != y && s.dist(up) > OFF
         })
     };
-    let may = move |l: &Level, s: &Square| MAY.holds(*s) && l.traps_may(*s) && clear(l.up(), s);
     let place = g.state.hero.place;
+    // Gold lies over what a cursed scroll of gold detection marked, and hides what ground that is.
+    let up = g.state.level().and_then(Level::up);
+    let marked = g.state.found.marked.iter().filter(|(at, _)| *at == place);
+    let marked = marked
+        .flat_map(|(_, marks)| marks)
+        .filter(|s| MAY.holds(**s) && clear(up, s));
+    let marked: Arc<[Square]> = marked.copied().collect();
+    let may = move |l: &Level, s: &Square| match &marked[..] {
+        [] => MAY.holds(*s) && l.traps_may(*s) && clear(l.up(), s),
+        marked => marked.contains(s),
+    };
     // What earlier copies stood on.
     let mut trodden = match g.state.found.trodden.take() {
         Some((at, trodden)) if at == place => trodden,
@@ -339,7 +349,7 @@ pub async fn tread(g: &mut Game) -> Result<(), Halt> {
     let told = stood.clone();
     let set = g.copies(shares.len(), "a walk over the level", move |i, c| {
         let mut left = shares[i].clone();
-        let told = told.clone();
+        let (told, may) = (told.clone(), may.clone());
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
@@ -831,11 +841,18 @@ pub async fn find_traps(g: &mut Game) -> Result<Vec<Square>, Halt> {
     // There no more is known than what is in sight, and the one trap is the portal: the mark is gone with the map. By the player's view
     // all copies of a race read their scrolls there and saw no portal.
     let fades = g.state.level().is_some_and(Level::fades);
-    if cursed || g.state.hero.cursed_turn.is_some() || fades {
+    if cursed || g.state.hero.cursed_turn.is_some() || fades || g.state.ruleset.finds_gear {
         g.keys(format!("{drink}r{scroll}")).await?;
+        let greedy = greedy(&g.state);
+        let (new, traps) = (g.state.shown('$').len(), g.state.shown('^').len());
+        tracing::info!(cursed, greedy, gold = gold.len(), new, traps, said = ?g.state.view.messages, prompt = ?g.state.view.prompt, "read a scroll of gold detection");
         marks = if fades { g.state.shown('^') } else { Vec::new() };
         if marks.is_empty() {
             marks = g.state.shown('$');
+            if greedy {
+                let new = marks.iter().copied().filter(|m| !gold.contains(m));
+                g.state.found.marked = Some((g.state.hero.place, new.collect()));
+            }
         }
         g.keys(format!(r"\e\e{clear}")).await?;
         if let ([at], true) = (&marks[..], fades) {
@@ -852,6 +869,13 @@ pub async fn find_traps(g: &mut Game) -> Result<Vec<Square>, Halt> {
         marks.extend(level.traps.iter().map(|t| t.at));
     }
     Ok(marks)
+}
+
+/// Whether the game says that a scroll of gold detection was cursed, and marked traps with gold (`detect.c` `display_trap_map`). One that shows gold
+/// itself says "very greedy, and sense gold".
+pub fn greedy(s: &State) -> bool {
+    let says = |what: &str| s.view.messages.iter().any(|m| m.contains(what));
+    says("very greedy") && !says("sense gold")
 }
 
 /// The letter of one in the open pack, or taken out of the bag.
