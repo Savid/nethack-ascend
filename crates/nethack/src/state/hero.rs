@@ -45,6 +45,9 @@ pub struct Hero {
     pub prayed: Option<i64>,
     /// The turn it last lost HP.
     pub struck: Option<i64>,
+    /// The turn it last lost HP with nobody in sight who may have taken them, and nobody killed in that step.
+    #[serde(default)]
+    pub ambushed: Option<i64>,
     /// The turns of those of its kills that mend its alignment, as the game's words told them.
     pub slain: Vec<i64>,
     /// What it has by itself, as far as the game has said. What its gear gives is [`Pack::gives`](super::Pack::gives).
@@ -289,6 +292,7 @@ impl Default for Hero {
             alignment: Alignment::Lawful,
             prayed: None,
             struck: None,
+            ambushed: None,
             slain: Vec::new(),
             own: BTreeSet::new(),
             invisible: false,

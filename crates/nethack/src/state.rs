@@ -182,6 +182,10 @@ impl State {
     /// last known of them stands.
     pub fn read(&mut self, mut a: Answer) {
         let before = self.hero.conditions;
+        // How far off one may be who struck it.
+        const NEAR: u8 = 10;
+        let seen = |s: &State| s.foes_in(NEAR).any(|m| m.glyph != 'I');
+        let (hp, fought) = (self.hero.hp, (seen(self), self.kills.len()));
         for row in a.rows {
             self.take(row);
         }
@@ -197,6 +201,9 @@ impl State {
             self.legs.quest.admitted = level > 1;
         }
         self.see(a.view);
+        if self.hero.hp < hp && fought == (false, self.kills.len()) && !seen(self) {
+            self.hero.ambushed = Some(self.hero.turn);
+        }
         // One that it wrests is dust as it should be. The watch looks once a turn, and the next message had covered this one by then: heroes
         // who had just had their last wish were taken for robbed of it, and sent back.
         if self.view.messages.iter().any(|m| m.contains("turns to dust")) {
