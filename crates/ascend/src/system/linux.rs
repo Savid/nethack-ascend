@@ -74,25 +74,35 @@ pub fn ends_with(_: u32) {
 /// container may wait for nobody: they would pile up there by the thousand, till no more could be made. The game may be one that the
 /// process `started` started in its turn.
 pub fn buries(game: i32, started: i32) {
-    let me = std::process::id() as i32;
     // SAFETY: it takes plain values.
     unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) };
     std::thread::spawn(move || {
+        let named = |pid| status(pid, "Name:");
         loop {
-            let ended = |pid: &i32| {
-                *pid != game
-                    && *pid != started
-                    && parent(*pid) == Some(me)
-                    && status(*pid, "State:").is_some_and(|s| s.starts_with('Z'))
-                    && status(*pid, "Name:") == status(game, "Name:")
-            };
-            for pid in processes().filter(ended) {
+            // Linux names one child that has ended. To look for them among all processes of the machine took a twentieth of the time of a game,
+            // and more where several are played.
+            while let Some(pid) = ended() {
+                // Whoever started one of the others waits for it.
+                if pid == game || pid == started || named(pid) != named(game) {
+                    break;
+                }
                 // SAFETY: as above.
                 unsafe { libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) };
             }
             std::thread::sleep(Duration::from_millis(500));
         }
     });
+}
+
+/// A child of this process that has ended and that nobody has waited for yet. It is left as it is.
+fn ended() -> Option<i32> {
+    // SAFETY: the call fills the plain struct, which outlives it, or leaves it all zero.
+    unsafe {
+        let mut one: libc::siginfo_t = std::mem::zeroed();
+        let how = libc::WEXITED | libc::WNOHANG | libc::WNOWAIT;
+        let done = libc::waitid(libc::P_ALL, 0, &mut one, how);
+        Some(one.si_pid()).filter(|pid| done == 0 && *pid > 0)
+    }
 }
 
 /// Goes on as the user and the group that the game `pid` plays as, with nothing left of root's rights but those of looking into other
