@@ -439,6 +439,15 @@ pub async fn lift(g: &mut Game) -> Result<bool, Halt> {
             .find(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed())
             .cloned()
     };
+    // One in its bag counts as held, and nobody makes another for it: four heroes stood on the square with four or more in there, and none was read
+    // for up to half an hour.
+    if scroll(&g.state).is_none() {
+        let sound = |i: &Item| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed();
+        match take_out(g, sound, 1).await {
+            Err(Halt::Stopped(_)) => {}
+            took => _ = took?,
+        }
+    }
     if scroll(&g.state).is_none() && !g.copy {
         if g.state.blanks() == 0 {
             scribe::wash(g).await?;
