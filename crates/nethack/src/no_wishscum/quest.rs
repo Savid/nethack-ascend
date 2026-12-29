@@ -34,8 +34,9 @@ const KEPT: u32 = 2;
 const STALE: i64 = 300;
 /// Turns that he takes to come to a hero he has seen.
 const COMES: i64 = 40;
-/// Turns after which it gives up one whom it does not find, for a save that still has him. He comes to a hero every few turns, where he is not hurt.
-const GONE: i64 = 3000;
+/// Turns after which it gives up one whom it does not find, for a save that still has him. Those that looked with eyes for the invisible had him
+/// after 400 to 1,250.
+const GONE: i64 = 2000;
 /// How long the copies of a leg play, and how much longer they are waited for. A leg that gains little ground is given that time once
 /// more the next time, up to so many times: a long way with a crowd on it is only crossed whole.
 const LEG: Duration = Duration::from_secs(3);
@@ -762,8 +763,8 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         return Ok(());
     }
     let since = |s: &State| {
-        let his = s.sighting(s.foe()).filter(|h| h.at.place.branch == Branch::Quest)?;
-        Some(his.turn.max(s.legs.quest.unveiled.unwrap_or(0)))
+        let his = s.sighting(s.foe()).filter(|h| h.at.place.branch == Branch::Quest);
+        his.map(|h| h.turn).max(s.legs.quest.unveiled)
     };
     if g.state.veiled() && (g.state.morphs() || g.state.spares()) && shape::turn(g, Form::Flayer).await? {
         if g.state.sighting(g.state.foe()).map(|s| s.turn) == since(&g.state) {
@@ -771,13 +772,15 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         }
         return Ok(());
     }
-    if aim == Aim::Nemesis(None)
-        && g.state.found.slow >= SLOW
-        && since(&g.state).is_some_and(|t| g.state.hero.turn > t + GONE)
-    {
-        tracing::info!(his = ?g.state.sighting(g.state.foe()), text = %g.state.progress().summary, "the nemesis does not come any more");
-        g.state.hunts(BELL);
-        return Err(lose(g, BELL));
+    if aim == Aim::Nemesis(None) && g.state.found.slow >= SLOW {
+        // One whom a zap made another out of its sight it never saw.
+        let from = since(&g.state).unwrap_or(g.state.hero.turn);
+        g.state.legs.quest.unveiled = g.state.legs.quest.unveiled.max(Some(from));
+        if g.state.hero.turn > from + GONE {
+            tracing::info!(his = ?g.state.sighting(g.state.foe()), text = %g.state.progress().summary, "the nemesis does not come any more");
+            g.state.hunts(BELL);
+            return Err(lose(g, BELL));
+        }
     }
     // What he became is weak, and falls to whatever strikes it in the dark. A Samurai looked for a gray ooze for 8,000 turns, whose glob he had
     // walked over: the Bell lies about where it was last seen, or an earlier save has him.
