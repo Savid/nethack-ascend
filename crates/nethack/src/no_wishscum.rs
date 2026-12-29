@@ -203,6 +203,9 @@ pub struct Notes {
     /// The level that it tried to leap down Gehennom from.
     #[serde(default)]
     pub dived: Option<Place>,
+    /// The level that a leap by a scroll did not take it from, though it had the say. It walks from there.
+    #[serde(default)]
+    pub unled: Option<Place>,
     /// The turn its rules last began on, and how often in a row.
     #[serde(skip)]
     pub still: (i64, u8),

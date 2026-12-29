@@ -1449,7 +1449,8 @@ pub async fn jump(g: &mut Game, depth: i16) -> Result<(), Halt> {
     }
     let cursed = |i: &Item| i.is(Kind::SCR_TELEPORTATION, Bless::Cursed);
     // With no wish to have scrolls by, it walks.
-    if g.state.ruleset.finds_gear && !(g.state.pack.all().any(cursed) && g.state.steers()) {
+    let unled = g.state.found.unled == Some(g.state.hero.place);
+    if g.state.ruleset.finds_gear && (unled || !(g.state.pack.all().any(cursed) && g.state.steers())) {
         return walk_to(g, depth).await;
     }
     if g.state.in_gehennom() && !g.state.pack.all().any(cursed) {
@@ -1472,6 +1473,15 @@ pub async fn jump(g: &mut Game, depth: i16) -> Result<(), Halt> {
         free_hands(g).await?;
     }
     fit_down(g).await?;
+    // No copy goes first to a level that nobody has seen. What one did up to there left the game at the question of the level, which the next
+    // keys answered with nothing: heroes read 13 scrolls so in the Valley, one after another.
+    if g.state.ruleset.finds_gear {
+        let (from, had) = (g.state.hero.place, g.state.pack.sum(cursed));
+        let went = leap(g, depth).await;
+        let vain = g.state.hero.place == from && g.state.pack.sum(cursed) < had;
+        g.state.found.unled = vain.then_some(from);
+        return went;
+    }
     const LANDINGS: usize = 6;
     let calm = |t: &Tried<()>| -10 * t.state.foes_in(4).count() as i64;
     g.rehearse((LANDINGS, LANDINGS), "jump", 0, calm, move |_, c| {
