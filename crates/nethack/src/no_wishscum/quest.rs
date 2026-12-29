@@ -761,16 +761,21 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         g.state.found.slow = 0;
         return Ok(());
     }
+    let since = |s: &State| {
+        let his = s.sighting(s.foe()).filter(|h| h.at.place.branch == Branch::Quest)?;
+        Some(his.turn.max(s.legs.quest.unveiled.unwrap_or(0)))
+    };
     if g.state.veiled() && (g.state.morphs() || g.state.spares()) && shape::turn(g, Form::Flayer).await? {
+        if g.state.sighting(g.state.foe()).map(|s| s.turn) == since(&g.state) {
+            g.state.legs.quest.unveiled = Some(g.state.hero.turn);
+        }
         return Ok(());
     }
-    let his = g
-        .state
-        .sighting(g.state.foe())
-        .filter(|s| s.at.place.branch == Branch::Quest);
-    if aim == Aim::Nemesis(None) && g.state.found.slow >= SLOW && his.is_some_and(|s| g.state.hero.turn > s.turn + GONE)
+    if aim == Aim::Nemesis(None)
+        && g.state.found.slow >= SLOW
+        && since(&g.state).is_some_and(|t| g.state.hero.turn > t + GONE)
     {
-        tracing::info!(?his, text = %g.state.progress().summary, "the nemesis does not come any more");
+        tracing::info!(his = ?g.state.sighting(g.state.foe()), text = %g.state.progress().summary, "the nemesis does not come any more");
         g.state.hunts(BELL);
         return Err(lose(g, BELL));
     }
