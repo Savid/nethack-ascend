@@ -1271,9 +1271,10 @@ async fn undress(g: &mut Game) -> Result<bool, Halt> {
 async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // On the way up no other body than a xorn is worth the turns: what is left on falls.
     // Nor does a cursed coat keep one from a body so small that it falls off.
-    let falls = form == Form::Tengu && !g.state.bares();
-    let ready = form.dresses() || falls || g.state.pack.relics().amulet && form != Form::Xorn;
-    if !ready && !undress(g).await? {
+    let falls = |s: &State| form == Form::Tengu && !s.bares();
+    let ready = form.dresses() || falls(&g.state) || g.state.pack.relics().amulet && form != Form::Xorn;
+    // That it is cursed shows as it is taken off: 64 copies of a Healer in plate mail gave their leap up there, nine times over.
+    if !ready && !undress(g).await? && !falls(&g.state) {
         return Ok(false);
     }
     // Nobody zaps under such a load (`zap.c` `dozap`): the ghoul that a sickness had made of a hero stood at the stairs for five minutes with
