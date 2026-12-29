@@ -307,6 +307,10 @@ pub async fn spoils(c: &mut Game, relic: Kind) -> Result<bool, Halt> {
         }
         Kind::BELL_OF_OPENING => {
             c.keys(format!(r"a{letter}\e\e\e")).await?;
+            // It never rang: that tells nothing.
+            if says(c, "can't handle") {
+                return Err(Stop::Lacks("hand that holds silver".to_owned()).into());
+            }
             it.spe > 0 && !says(c, "othing happens") && !says(c, "opens") && near(c) > foes
         }
         _ => {
@@ -353,6 +357,18 @@ pub async fn tell(g: &mut Game) -> Result<(), Halt> {
         }
     });
     Ok(())
+}
+
+impl State {
+    /// Whether it can take the relic in hand that it knows to be cursed. The Bell is of silver: a vampire, or whoever a werebeast has bitten, holds it
+    /// on the vibrating square alone (`artifact.c` `retouch_object`). A Tourist read one scroll after another for whatever else she had in hand, and
+    /// stood on the square with a cursed Bell.
+    pub fn takes_bound(&self) -> bool {
+        let bound = self.pack.find(|i| RELICS.contains(&i.kind) && i.cursed());
+        let silver = bound.is_some_and(|i| i.kind == Kind::BELL_OF_OPENING);
+        let shuns = self.hero.lycanthrope || self.hero.form == Some(Form::Vampire);
+        !silver || !shuns || square(self) == Some(self.hero.at)
+    }
 }
 
 /// Whether a relic is cursed, or may be since something cursed what the hero carries.
@@ -425,6 +441,9 @@ pub async fn lift(g: &mut Game) -> Result<bool, Halt> {
         ink::write(g, Kind::SCR_REMOVE_CURSE).await?;
     }
     clear_head(g).await?;
+    if !g.state.takes_bound() {
+        return Ok(false);
+    }
     let Some((l, blessed)) = scroll(&g.state).and_then(|i| Some((i.letter?, i.bless == Bless::Blessed))) else {
         return Ok(false);
     };

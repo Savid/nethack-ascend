@@ -368,7 +368,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     }
     // At once: a Caveman set out with the scroll unread in four lines of six, and read it in none.
     let calm = !g.state.pressed(2) && !g.state.view.engulfed && g.state.view.prompt.is_none();
-    if g.state.jinxed() && !g.state.invoked() && g.state.frees() && calm && !g.copy {
+    if g.state.jinxed() && !g.state.invoked() && g.state.frees() && g.state.takes_bound() && calm && !g.copy {
         return invoke::lift(g).await;
     }
     // Past the leap it has no paper and no charge left for that: a Barbarian stood on the square with fourteen candles and a cursed Candelabrum
