@@ -18,6 +18,7 @@ use crate::proto::Request;
 use crate::push::lifts;
 use crate::state::{Artifact, Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
+use std::sync::Arc;
 
 const COPIES: usize = 12;
 /// Sets of 64 for one that has no choice: eight or so of the 280 monsters that a zap may make of it will do.
@@ -816,7 +817,12 @@ pub async fn unring(g: &mut Game) -> Result<(), Halt> {
     let s = &g.state;
     let free = s.view.prompt.is_none() && s.view.status.is_some() && s.hero.form.is_none_or(Form::sheds_rings);
     let on = |i: &Item| i.kind == Kind::RIN_POLYMORPH && i.on();
-    match s.pack.find(on).filter(|_| free).and_then(|i| i.letter) {
+    match s
+        .pack
+        .find(on)
+        .filter(|_| free)
+        .and_then(|i| i.letter)
+    {
         Some(l) => g.keys(g.state.pack.takes_off(l)).await,
         None => Ok(()),
     }
@@ -1442,6 +1448,26 @@ impl State {
     }
 }
 
+impl State {
+    /// The rings that may become one of polymorph: beside those of no use the one on its other hand, and a second one of polymorph control.
+    fn blank_rings(&self) -> Vec<char> {
+        let kept = [Kind::RIN_FREE_ACTION, Kind::RIN_LEVITATION, Kind::RIN_TELEPORT_CONTROL];
+        let control = |i: &&Item| i.kind == Kind::RIN_POLYMORPH_CONTROL;
+        let chooser = self
+            .pack
+            .items
+            .iter()
+            .filter(control)
+            .max_by_key(|i| i.on())
+            .map(|i| i.id);
+        let blank = |i: &&Item| {
+            let used = kept.contains(&i.kind) || Some(i.id) == chooser || i.name.contains("unpaid");
+            i.kind.class() == Class::Ring && !used && !i.cursed()
+        };
+        self.pack.items.iter().filter(blank).filter_map(|i| i.letter).collect()
+    }
+}
+
 /// Makes the ring of polymorph control of one it has no use for: a zap down turns a ring into any of the 28 kinds, and breaks one in eight
 /// (`zap.c` `poly_obj`). Copies zap, put on what came of it, and learn what that is as they zap themselves: only with that ring are they
 /// asked what to become. The hero plays what such a copy did up to there. Says whether it has it.
@@ -1509,6 +1535,221 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
     });
     tracing::info!(made = g.state.chooses(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), said = ?g.state.view.messages, "a ring");
     Ok(true)
+}
+
+/// Makes a ring of polymorph of one it has no use for, as [`forge`] makes the other: one zap in 28 does, and what a ring is shows as it changes the
+/// copy that has both on, 1 turn in 100. A zap leaves a curse on it (`zap.c` `poly_obj`), and one that does not come off again is none to have. It is
+/// worth the last charge, as it takes the place of all that would come after. Says whether it has it.
+pub async fn mint(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 8;
+    const COPIES: usize = 128;
+    /// The sets in vain after which it goes on without.
+    const VAIN: u8 = 2;
+    let s = &g.state;
+    let rings = s.blank_rings();
+    let calm = !s.pressed(4) && !s.view.engulfed && s.view.prompt.is_none() && s.hero.reaches_floor();
+    let hands = s.hero.form.is_none_or(Form::hands) && !s.hero.is(Conditions::BLIND) && !s.in_branch(Branch::Planes);
+    let due = s.chooses()
+        && !s.ring_bound()
+        && !s.pack.holds(Kind::RIN_POLYMORPH)
+        && s.shifter().is_some()
+        && !rings.is_empty();
+    let untried = s.found.minted < VAIN && s.found.mint != Some(s.hero.place);
+    if g.copy || !calm || !hands || !due || !untried || s.in_shop() {
+        return Ok(false);
+    }
+    if let Some(went) = super::scribe::to_floor(g).await? {
+        g.state.found.mint = (!went).then_some(g.state.hero.place);
+        return Ok(went);
+    }
+    // A zap breaks one that is cursed 1 time in 3, and what comes of it is of no use.
+    let rings = sound_rings(g, rings).await?;
+    if rings.is_empty() {
+        return Ok(false);
+    }
+    let begun = g.clock.now();
+    let (mut best, mut told, mut ends) = (None, None, std::collections::BTreeMap::new());
+    let mut looks = std::collections::BTreeMap::new();
+    for n in (0..SETS).map(|n| n * COPIES) {
+        let judge = |t: &Tried<Proof>| {
+            let (end, verdict) = match &t.out {
+                Ok(Proof::Is { look, sound: Some(_) }) => {
+                    told = Some(look.clone());
+                    ("sound", Verdict::Take)
+                }
+                Ok(Proof::Is { look, sound: None }) => {
+                    told = Some(look.clone());
+                    ("cursed", Verdict::Never)
+                }
+                Ok(Proof::Not(look)) => {
+                    *looks.entry(look.clone()).or_insert(0u32) += 1;
+                    ("no change", Verdict::Never)
+                }
+                Ok(Proof::Nothing) => ("no ring", Verdict::Never),
+                Err(Halt::Over(_)) => ("died", Verdict::Never),
+                Err(_) => ("stopped", Verdict::Never),
+            };
+            *ends.entry(end).or_insert(0u32) += 1;
+            verdict
+        };
+        let rings = rings.clone();
+        let set = g.copies_from(n, COPIES, "a ring of polymorph", move |i, c| {
+            let rings = rings.clone();
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                prove(c, rings[i % rings.len()]).await
+            })
+        });
+        best = set.best(judge).await;
+        // From now on the look of a ring tells, and copies need not wear each.
+        if let Some(look) = told.take() {
+            Arc::make_mut(&mut g.state.dungeon)
+                .looks
+                .insert(look, Kind::RIN_POLYMORPH);
+        }
+        if best.is_some() {
+            break;
+        }
+    }
+    let took = (g.clock.now() - begun).as_secs();
+    let Some((ring, log)) = best.and_then(|t| {
+        let Ok(Proof::Is {
+            sound: Some((ring, steps)),
+            ..
+        }) = t.out
+        else {
+            return None;
+        };
+        let mut log = t.log;
+        log.truncate(steps);
+        Some((ring, log))
+    }) else {
+        (g.state.found.minted, g.state.found.mint) = (g.state.found.minted + 1, Some(g.state.hero.place));
+        tracing::info!(rings = rings.len(), ?ends, ?looks, took, foes = %g.state.about(), text = %g.state.progress().summary, "no copy made a ring of polymorph");
+        return Ok(false);
+    };
+    if g.replay(log).await? {
+        g.state.pack.learn(|i| {
+            if i.letter == Some(ring) && i.kind.class() == Class::Ring {
+                (i.kind, i.bless) = (Kind::RIN_POLYMORPH, Bless::Uncursed);
+            }
+        });
+    }
+    tracing::info!(made = g.state.morphs(), ?ends, ?looks, took, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), said = ?g.state.view.messages, text = %g.state.progress().summary, "a ring of polymorph");
+    Ok(true)
+}
+
+/// Those of the rings that come off again, as a copy for each sees that puts it on. None where the ring on its other hand does not.
+async fn sound_rings(g: &mut Game, rings: Vec<char>) -> Result<Vec<char>, Halt> {
+    let all = rings.clone();
+    let set = g.copies(rings.len(), "what a ring bears", move |i, c| {
+        let l = all[i];
+        Box::pin(async move {
+            c.copy = true;
+            let on = |c: &Game, l| c.state.pack.letter(l).is_some_and(Item::on);
+            let worn = |i: &Item| i.kind.class() == Class::Ring && i.on() && i.kind != Kind::RIN_POLYMORPH_CONTROL;
+            if let Some(o) = c.state.pack.find(worn).and_then(|i| i.letter) {
+                c.keys(c.state.pack.takes_off(o)).await?;
+                if on(c, o) {
+                    return Ok(Some(o));
+                }
+            }
+            c.keys(format!("P{l}")).await?;
+            finger(c).await?;
+            if on(c, l) {
+                c.keys(c.state.pack.takes_off(l)).await?;
+            }
+            Ok(on(c, l).then_some(l))
+        })
+    });
+    let mut cursed = Vec::new();
+    let judge = |t: &Tried<Option<char>>| {
+        cursed.extend(t.out.as_ref().ok().copied().flatten());
+        Verdict::Never
+    };
+    set.best(judge).await;
+    g.state.pack.learn(|i| {
+        if i.letter.is_some_and(|l| cursed.contains(&l)) {
+            i.bless = Bless::Cursed;
+        }
+    });
+    if g.state.ring_bound() {
+        return Ok(Vec::new());
+    }
+    Ok(rings.into_iter().filter(|l| !cursed.contains(l)).collect())
+}
+
+/// What a copy learned of the ring that it made.
+enum Proof {
+    /// It is one of polymorph, by its look. One that comes off again has its letter, and how much of the log leads to where it is in the pack.
+    Is {
+        look: String,
+        sound: Option<(char, usize)>,
+    },
+    Not(String),
+    /// The zap left none.
+    Nothing,
+}
+
+/// One copy's try with one ring: changes it, and wears what came of that till it changes the copy. What kills the copy meanwhile does the hero nothing.
+async fn prove(c: &mut Game, ring: char) -> Result<Proof, Halt> {
+    const WAITS: i64 = 60;
+    let Some(body) = c.state.hero.body(Form::Lich) else {
+        return Ok(Proof::Nothing);
+    };
+    let had: Vec<u32> = c.state.pack.items.iter().map(|i| i.id).collect();
+    if !c.state.pack.wearing(Kind::RIN_POLYMORPH_CONTROL) {
+        put_on(c, Kind::RIN_POLYMORPH_CONTROL).await?;
+    }
+    let Some(wand) = c.state.shifter() else {
+        return Ok(Proof::Nothing);
+    };
+    if c.state.pack.letter(ring).is_some_and(Item::on) {
+        c.keys(c.state.pack.takes_off(ring)).await?;
+    }
+    c.keys(format!("d{ring}")).await?;
+    c.keys(format!("z{wand}>")).await?;
+    c.keys(",").await?;
+    if !c.state.view.menu().is_empty() {
+        c.keys(r".\r").await?;
+    }
+    let steps = c.log().len();
+    let made = |i: &&Item| i.kind.class() == Class::Ring && !i.on() && !had.contains(&i.id);
+    let pack = &c.state.pack;
+    let Some((l, look, kind)) = (pack.items.iter().find(made))
+        .or_else(|| pack.letter(ring))
+        .and_then(|i| Some((i.letter?, i.known_by(), i.kind)))
+    else {
+        return Ok(Proof::Nothing);
+    };
+    if !kind.is_unknown() && kind != Kind::RIN_POLYMORPH {
+        return Ok(Proof::Not(look));
+    }
+    // The hand for it.
+    let other = |i: &Item| i.kind.class() == Class::Ring && i.on() && i.kind != Kind::RIN_POLYMORPH_CONTROL;
+    if let Some(o) = pack.find(other).and_then(|i| i.letter) {
+        c.keys(c.state.pack.takes_off(o)).await?;
+    }
+    c.keys(format!("P{l}")).await?;
+    finger(c).await?;
+    let on = |c: &Game| c.state.pack.letter(l).is_some_and(Item::on);
+    let mut is = kind == Kind::RIN_POLYMORPH;
+    let end = c.state.hero.turn + WAITS;
+    for _ in 0..WAITS {
+        is = is || c.answer(BECOMES, format!(r"{body}\r")).await?;
+        if is || !on(c) || c.state.hero.turn >= end {
+            break;
+        }
+        bide(c, end).await?;
+    }
+    if !is {
+        return Ok(Proof::Not(look));
+    }
+    let worn = on(c);
+    c.keys(c.state.pack.takes_off(l)).await?;
+    let sound = (worn && !on(c)).then_some((l, steps));
+    Ok(Proof::Is { look, sound })
 }
 
 /// A copy's zap at one of its rings: the letter of what came of that, once it has that on.
