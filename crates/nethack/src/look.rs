@@ -170,7 +170,10 @@ pub async fn map_told(g: &mut Game) -> bool {
         mapped(g);
         return true;
     }
-    let told = finds && matches!(scribe::trace(g).await, Ok(true));
+    // It takes a sheet, a pen and some turns. With a foe beside it on Earth 60 or more of the 64 copies died in 222 sets of 279, a quarter of one hero's
+    // time there, and two came back with a map.
+    let beset = finds && g.state.in_branch(Branch::Planes) && g.state.pressed(1);
+    let told = finds && !beset && matches!(scribe::trace(g).await, Ok(true));
     if told {
         mapped(g);
     }
