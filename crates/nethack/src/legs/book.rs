@@ -47,8 +47,9 @@ pub async fn book(g: &mut Game) -> Result<(), Halt> {
     }
     let taken = (g.state.legs.holder(BOOK)).is_some_and(|h| h.dead || h.species != WIZARD);
     let done = g.state.drummed() || g.state.pack.relics().book;
-    let drums = g.state.pack.all().any(|i| i.kind == Kind::DRUM_OF_EARTHQUAKE);
-    if !done && !taken && g.state.fell(WIZARD).is_none() && g.state.ruleset.finds_gear && !drums {
+    // One that finds its gear draws him out with a drum in its pack as well: to look for a square in the drum's reach takes copies that go first
+    // to levels nobody has seen, and a hero with one went to and fro above his tower with all it needed until the time was up.
+    if !done && !taken && g.state.fell(WIZARD).is_none() && g.state.ruleset.finds_gear {
         // One seen in the middle of his tower, by a blind mind flayer, sleeps there.
         let sleeps = |s: &State| s.sighting(WIZARD).is_none_or(|w| w.at.at.dist(MIDDLE) <= 6);
         if sleeps(&g.state) {
