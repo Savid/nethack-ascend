@@ -70,10 +70,7 @@ impl State {
         if !self.engraves() {
             return None;
         }
-        // Over what is burned into the floor no dust takes a letter: every copy made on the Castle's chest had the same dice, and so did
-        // those of a Samurai that stood on some words in Gehennom for a minute.
-        let burned = self.here("burned into") || self.found.scorched == Some((self.hero.place, self.hero.at));
-        if self.bare(self.hero.at) && !burned {
+        if self.writes_here() {
             return Some(lines.to_owned());
         }
         let boulders = self.boulders();
@@ -93,6 +90,14 @@ impl State {
         }
         let back = at.toward(self.hero.at)?;
         Some(format!(r"{}\e{lines}{}\e", off.key(), back.key()))
+    }
+
+    /// Whether it writes where it stands, and need not step aside for that, away from what it laid down there.
+    pub fn writes_here(&self) -> bool {
+        // Over what is burned into the floor no dust takes a letter: every copy made on the Castle's chest had the same dice, and so did
+        // those of a Samurai that stood on some words in Gehennom for a minute.
+        let burned = self.here("burned into") || self.found.scorched == Some((self.hero.place, self.hero.at));
+        self.engraves() && self.bare(self.hero.at) && !burned
     }
 
     /// Whether a square is plain floor, which takes writing.

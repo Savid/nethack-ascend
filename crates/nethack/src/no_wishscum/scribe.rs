@@ -668,7 +668,7 @@ pub async fn haul(g: &mut Game) -> Result<bool, Halt> {
             let (sheets, had) = (sheets.clone(), had.clone());
             Box::pin(async move {
                 c.copy = true;
-                let writes = c.state.engraves();
+                let writes = c.state.writes_here();
                 if !writes {
                     shifted(c, i).await?;
                 }
@@ -1132,7 +1132,14 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
             empty |= made.empty;
             hexed.fetch_or(made.spoiled.contains(&laid), Ordering::Relaxed);
             let blind = t.state.hero.is(Conditions::BLIND) || !t.state.hero.reaches_floor();
-            barred.fetch_add(usize::from(made.empty || blind), Ordering::Relaxed);
+            // One stack in eight vanishes under a zap, and one in three that is cursed.
+            let bare = t
+                .state
+                .view
+                .messages
+                .iter()
+                .any(|m| m.contains("nothing here to pick up"));
+            barred.fetch_add(usize::from(made.empty || blind || bare), Ordering::Relaxed);
             spoiled.extend(&made.spoiled);
             let new = t
                 .state
@@ -1161,8 +1168,9 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
             Box::pin(async move {
                 c.copy = true;
                 // What it writes in the dust comes last: each turn after that brings copies back to the same dice, and each stack that it lays
-                // down takes one. A body that cannot write goes a step for other dice, so that comes first.
-                let writes = c.state.engraves();
+                // down takes one. Who cannot write there goes a step for other dice, so that comes first: a Samurai stood on the words that are burned
+                // into the floor at the Castle's chest, and 479 of 512 copies were no longer on their pile as they zapped.
+                let writes = c.state.writes_here();
                 if !writes {
                     shifted(c, i).await?;
                 }
@@ -1822,7 +1830,7 @@ pub async fn rearm(g: &mut Game) -> Result<bool, Halt> {
             Box::pin(async move {
                 c.copy = true;
                 // What it writes in the dust comes last, as for any other pile.
-                let writes = c.state.engraves();
+                let writes = c.state.writes_here();
                 if !writes {
                     shifted(c, i).await?;
                 }
