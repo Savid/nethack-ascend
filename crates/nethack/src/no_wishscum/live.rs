@@ -688,6 +688,12 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if brawl::rob(g).await? {
         return Ok(());
     }
+    // What it killed spoils in 40 turns, and a rest for its wounds takes hundreds. Heroes that rested or went down first ate a quarter of what
+    // their kills would have fed them, and one life in six before level 10 ended in a faint.
+    let settled = !g.state.pressed(4) && g.state.view.prompt.is_none();
+    if settled && !deep && !g.state.reached.contains(&Goal::Wand) && loot::feed(g).await? {
+        return Ok(());
+    }
     if shape::tune(g).await?
         || shape::summon(g).await?
         || shape::forge(g).await?
