@@ -1594,6 +1594,8 @@ pub async fn mint(g: &mut Game) -> Result<bool, Halt> {
     // A zap breaks one that is cursed 1 time in 3, and what comes of it is of no use.
     let rings = sound_rings(g, rings).await?;
     if rings.is_empty() {
+        g.state.found.mint = Some(g.state.hero.place);
+        tracing::info!(bound = g.state.ring_bound(), "no sound ring for one of polymorph");
         return Ok(false);
     }
     let begun = g.clock.now();
@@ -1615,6 +1617,7 @@ pub async fn mint(g: &mut Game) -> Result<bool, Halt> {
                     ("no change", Verdict::Never)
                 }
                 Ok(Proof::Nothing) => ("no ring", Verdict::Never),
+                Ok(Proof::Empty) => ("no charge", Verdict::Never),
                 Err(Halt::Over(_)) => ("died", Verdict::Never),
                 Err(_) => ("stopped", Verdict::Never),
             };
@@ -1637,9 +1640,18 @@ pub async fn mint(g: &mut Game) -> Result<bool, Halt> {
                 .looks
                 .insert(look, Kind::RIN_POLYMORPH);
         }
-        if best.is_some() {
+        if best.is_some() || ends.contains_key("no charge") {
             break;
         }
+    }
+    if best.is_none() && ends.contains_key("no charge") {
+        g.state.pack.learn(|i| {
+            if i.kind == Kind::WAN_POLYMORPH {
+                i.spe = 0;
+            }
+        });
+        tracing::info!(?ends, "no charge for a ring of polymorph");
+        return Ok(false);
     }
     let took = (g.clock.now() - begun).as_secs();
     let Some((ring, log)) = best.and_then(|t| {
@@ -1719,6 +1731,8 @@ enum Proof {
     Not(String),
     /// The zap left none.
     Nothing,
+    /// There was no charge in the wand.
+    Empty,
 }
 
 /// One copy's try with one ring: changes it, and wears what came of that till it changes the copy. What kills the copy meanwhile does the hero nothing.
@@ -1738,7 +1752,11 @@ async fn prove(c: &mut Game, ring: char) -> Result<Proof, Halt> {
         c.keys(c.state.pack.takes_off(ring)).await?;
     }
     c.keys(format!("d{ring}")).await?;
-    c.keys(format!("z{wand}>")).await?;
+    c.keys(format!("z{wand}")).await?;
+    if c.state.view.prompt.is_none() {
+        return Ok(Proof::Empty);
+    }
+    c.keys(">").await?;
     c.keys(",").await?;
     if !c.state.view.menu().is_empty() {
         c.keys(r".\r").await?;
