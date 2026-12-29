@@ -899,6 +899,7 @@ impl State {
         // A whole one of the kind that it is in, which it chose for where it is.
         let form = match self.hero.form {
             _ if planes => past::suits(self.depth()),
+            _ if self.veiled() => Form::Flayer,
             Some(form) if form.hands() || form == Form::Air => form,
             // What has no hands it was for one blow.
             _ if amulet => climb::body(self),

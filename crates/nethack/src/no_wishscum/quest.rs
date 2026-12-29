@@ -115,7 +115,7 @@ impl State {
     /// Whether the nemesis does not come any more after it saw him, and its body would not see him if he did. Six of the thirteen make themselves
     /// invisible (`mcastu.c`), and of the bodies that it chooses only a mind flayer sees that. Cavemen and Knights went about his level as an
     /// arch-lich for 7,000 to 18,000 turns, while something cast spells at them.
-    fn veiled(&self) -> bool {
+    pub(super) fn veiled(&self) -> bool {
         let who = self.foe();
         let seen = self.sees(who, u8::MAX) || self.hero.form == Some(Form::Flayer) || self.has(Prop::SeeInvisible);
         let late = |s: &Sighting| s.at.place.branch == Branch::Quest && self.hero.turn > s.turn + COMES;
