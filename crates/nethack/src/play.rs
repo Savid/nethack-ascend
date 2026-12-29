@@ -305,12 +305,10 @@ impl Game {
                 self.state.does(&step.request);
             }
             self.state.read(answer);
-            let since = if self.state.hero.place == from {
-                off
-            } else {
-                self.state.hero.at
-            };
-            planes::warms(&mut self.state, since);
+            // What it felt on its way off a plane says nothing of the next.
+            if self.state.hero.place == from {
+                planes::warms(&mut self.state, off);
+            }
             // `teleport.c` `teleds`. A blow may push the hero a square while the game asks where to.
             let elsewhere = self.state.view.messages.iter().any(|m| m.contains("materialize in "));
             let blinked = elsewhere && blinking.is_some_and(|at| self.state.hero.at != at);
