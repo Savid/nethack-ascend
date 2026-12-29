@@ -253,6 +253,21 @@ pub struct Notes {
     /// How often it teleported by itself as a tengu where copies waited for that: each save tells whether a win came by it.
     #[serde(default)]
     pub flits: u32,
+    /// How often it became something else by a ring of polymorph that copies wore: a win tells of it.
+    #[serde(default)]
+    pub molts: u32,
+    /// When no copy that wore it was changed.
+    #[serde(skip)]
+    pub stiff: i64,
+    /// That it did not come off this copy again.
+    #[serde(skip)]
+    pub stuck: bool,
+    /// That it changed this copy.
+    #[serde(skip)]
+    pub asked: bool,
+    /// The turns that this copy wears that ring for.
+    #[serde(skip)]
+    pub waits: u8,
     /// How often it teleported on the Astral Plane as an arch-lich, which the level bars to others: a win tells of it.
     #[serde(default)]
     pub blinks: u32,

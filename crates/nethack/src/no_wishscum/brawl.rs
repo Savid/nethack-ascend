@@ -41,7 +41,7 @@ impl State {
         // Another body ends either, and little else does: one that Juiblex has swallowed is dead in some turns. Each of his blows
         // brings that nearer, and to stay by him with a wand to spare ended one line in five.
         let sick = h.is(Conditions(Conditions::SICK.0 | Conditions::SLIMED.0));
-        let lost = sick && self.shifter().is_none();
+        let lost = sick && !self.alters();
         // A lich burns slowly there, and fought on till it went under.
         let lost = lost || self.in_lava();
         // The body that flies over it gives out sooner or later, and the hero falls in: a Knight fought on so in 67 lives.
