@@ -14,7 +14,7 @@ use crate::guard::Refusal;
 use crate::legs::stock::{ashore, dig};
 use crate::look;
 use crate::machine::Step;
-use crate::map::route::{Reach, Way};
+use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Terrain, Trap, TrapKind};
 use crate::moves::{SLIM, beside, climb, mend};
 use crate::play::{Game, Halt, Stop};
@@ -255,6 +255,67 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
         }
     }
     Ok(())
+}
+
+/// Clears the shore from under water and climbs out, in a body that does not breathe. A blow knocks an arch-lich off the Castle's bank into the
+/// moat, and all that would fight it gathers there. It found no free square to climb out on, stood in there till that body was over, and
+/// drowned, line after line. But what does not swim cannot reach it down there (`mhitu.c` `mattacku`), and it can strike them (`hack.c`
+/// `domove_fight_empty`). Says whether it did something.
+pub async fn surface(g: &mut Game) -> Result<bool, Halt> {
+    /// Other rules look at it again after so many turns.
+    const TURNS: i64 = 40;
+    let sunk = |s: &State| {
+        let deep = matches!(s.underfoot(), Terrain::Water | Terrain::Raised) && !s.hero.floats();
+        deep && s.breathless() && !s.way(&[]).wet && !s.view.engulfed && s.view.prompt.is_none()
+    };
+    let (from, begun, kills) = (g.state.hero.at, g.state.hero.turn, g.state.kills.len());
+    while sunk(&g.state) && g.state.hero.turn < begun + TURNS {
+        let (s, at, turn) = (&g.state, g.state.hero.at, g.state.hero.turn);
+        let dry = |q: Square| s.level().is_some_and(|l| l.terrain(q) == Terrain::Floor);
+        let foe = |q: Square| s.monster_at(q).is_some_and(|m| !s.spare(m));
+        // It sees who swims beside it, and nobody on the shore.
+        let aims: Vec<Dir> = at
+            .around()
+            .filter(|(_, q)| dry(*q) || foe(*q))
+            .map(|(d, _)| d)
+            .collect();
+        let swims = Way {
+            wet: true,
+            ..Way::default()
+        };
+        let mut shores: Vec<Square> = s.level().map_or(Vec::new(), |l| l.squares(Terrain::Floor).collect());
+        shores.sort_by_key(|q| q.dist(at));
+        // The nearest floor may lie behind the Castle's wall.
+        let way = s
+            .level()
+            .and_then(|l| shores.iter().find_map(|q| route(l, at, *q, &swims)));
+        let next = way.and_then(|w| w.first().map(|(d, _)| *d));
+        let mut met = false;
+        for dir in aims {
+            match g.keys(format!("F{}", dir.key())).await {
+                Err(Halt::Refused(_)) => continue,
+                struck => struck?,
+            }
+            if !sunk(&g.state) {
+                break;
+            }
+            met |= !g.state.view.messages.iter().any(|m| m.contains("attack nothing"));
+        }
+        if met || !sunk(&g.state) {
+            continue;
+        }
+        let Some(dir) = next else { break };
+        g.keys(format!("m{}", dir.key())).await?;
+        if g.state.hero.turn == turn {
+            break;
+        }
+    }
+    let turns = g.state.hero.turn - begun;
+    if turns > 0 {
+        let killed = g.state.kills.len() - kills;
+        tracing::info!(?from, at = ?g.state.hero.at, turns, killed, out = !sunk(&g.state), said = ?g.state.view.messages, text = %g.state.progress().summary, "under water");
+    }
+    Ok(turns > 0)
 }
 
 /// Digs down from Juiblex's level before it does anything else there: he comes beside whoever he has seen one turn in 20 or so, and what he has
