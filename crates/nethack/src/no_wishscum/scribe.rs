@@ -19,7 +19,7 @@ use crate::look;
 use crate::machine::Step;
 use crate::map::route::{Reach, Way};
 use crate::map::{Terrain, TrapKind};
-use crate::moves::{put_on, walk};
+use crate::moves::{put_on, take_out, walk};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
 use crate::state::{Bless, Form, Item, State, Worn};
@@ -861,6 +861,22 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
         && let Some(went) = to_floor(g).await?
     {
         return Ok(went);
+    }
+    // Paper in its bag counts, and lies in no hand: all 512 copies of a hero whose sheets were in there zapped a bare floor, 40 times in a row.
+    let loose = |s: &State| -> u32 { s.pack.items.iter().filter(|i| is(i)).map(|i| i.count).sum() };
+    while loose(&g.state) < n {
+        let had = loose(&g.state);
+        match take_out(g, is, n - had).await {
+            Err(Halt::Stopped(_)) => break,
+            took => took?,
+        };
+        if loose(&g.state) <= had {
+            break;
+        }
+    }
+    n = n.min(loose(&g.state));
+    if n == 0 {
+        return Ok(false);
     }
     let here = Some(g.state.hero.place);
     if g.state.found.laid != here {
