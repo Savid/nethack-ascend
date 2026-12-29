@@ -212,8 +212,9 @@ async fn wrest(g: &mut Game, wand: char) -> Result<(), Halt> {
             })
         });
         made += COPIES;
+        let was = g.state.hero.polymorphed;
         let judge = |t: &Tried<Option<Step>>| match t.out {
-            Ok(Some(_)) if !t.died() => Verdict::Worth(-t.state.hero.turn),
+            Ok(Some(_)) if !t.died() && !scribe::warps(was, &t.state) => Verdict::Worth(-t.state.hero.turn),
             _ => Verdict::Never,
         };
         let mut log = Vec::new();

@@ -636,8 +636,9 @@ pub async fn haul(g: &mut Game) -> Result<bool, Halt> {
     g.state.found.hauled += 1;
     let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
     let all = lacks.len() as i64;
+    let was = g.state.hero.polymorphed;
     let mut judge = |t: &Tried<Option<Haul>>| match &t.out {
-        Ok(Some(haul)) if !t.died() => {
+        Ok(Some(haul)) if !t.died() && !warps(was, &t.state) => {
             let got = |k: &Kind| haul.kinds.iter().any(|(_, of, _)| of == k);
             let n = lacks.iter().filter(|k| got(k)).count() as i64;
             // Another scroll of one of them is a leap more or some bodies.
@@ -1110,7 +1111,9 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     let died = AtomicUsize::new(0);
     // Those that could make nothing whatever their dice, and whether the pile came out as the right scroll and cursed.
     let (barred, hexed) = (AtomicUsize::new(0), AtomicBool::new(false));
+    let was = g.state.hero.polymorphed;
     let mut judge = |t: &Tried<Made>| match &t.out {
+        Ok(_) if warps(was, &t.state) => Verdict::Never,
         // No other makes more.
         Ok(made) if made.count >= laid && !t.died() => Verdict::Take,
         Ok(made) if made.count > 0 && !t.died() => Verdict::Worth(made.count.into()),
@@ -1781,9 +1784,10 @@ pub async fn rearm(g: &mut Game) -> Result<bool, Halt> {
     g.state.found.rearmed += 1;
     let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
     let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let was = g.state.hero.polymorphed;
     let mut judge = |t: &Tried<Option<Arms>>| {
         let worth = match &t.out {
-            Ok(Some(arms)) if !t.died() => arms.worth,
+            Ok(Some(arms)) if !t.died() && !warps(was, &t.state) => arms.worth,
             _ => 0,
         };
         let end = match &t.out {
@@ -2166,6 +2170,12 @@ async fn take_up(g: &mut Game) -> Result<(), Halt> {
         g.keys("y").await?;
     }
     Ok(())
+}
+
+/// Whether a copy became a monster that it did not choose. A ring of polymorph that is on asks into what on any turn, and the Escape after a line in
+/// the dust answers that with a random one (`polyself.c`), which may burst its armor and have no hands.
+pub fn warps(was: bool, s: &State) -> bool {
+    s.hero.polymorphed && !was
 }
 
 /// Gives a copy that can write dice of its own right before a zap. Beside a foe the hand stops after a turn, so a line there is as long as one can

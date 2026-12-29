@@ -1494,7 +1494,7 @@ pub async fn portal(g: &mut Game) -> Result<(), Halt> {
 async fn burrow(g: &mut Game) -> Result<bool, Halt> {
     const KEPT: u32 = 2;
     let s = &g.state;
-    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > KEPT || s.charges();
+    let spare = s.remakes() > KEPT || s.charges();
     let able = s.chooses() && s.bares() && spare && !s.pressed(3) && !s.hero.is(Conditions::ASTRAY);
     Ok(able && shape::turn(g, Form::Xorn).await?)
 }
