@@ -287,6 +287,34 @@ impl State {
         Some((paper, kind))
     }
 
+    /// What it makes of a sheet, once it has the Bell, for a leap from the Quest's portal to the Valley: a scroll of teleportation and one of confuse
+    /// monster, where it holds neither a cursed one nor the pair. Of 76 heroes 37 leapt, half of them within 12 seconds, and 39 went on foot, half
+    /// within 85, at three lives each. Most of those had the paper, and many the one scroll without the other.
+    fn descends(&self) -> Option<(Is, Kind)> {
+        /// The bodies it has to have for it: one for each zap, one to read in, and three for Vlad.
+        const LEAST: u32 = 6;
+        let relics = self.pack.relics();
+        let due = self.reached.contains(&Goal::Bell) && self.in_branch(Branch::Doom) && !relics.candelabrum;
+        let calm = !self.pressed(2) && !self.view.engulfed && self.view.prompt.is_none();
+        let able = self.chooses() && self.shifter().is_some() && self.hero.form.is_none_or(Form::hands);
+        // A pack that no copy could lighten enough for a tengu is no lighter for a scroll.
+        let light = self.found.heavy.is_none_or(|w| self.pack.weight() < w);
+        if !due || !calm || !able || !light || self.bodies() < LEAST || self.leaps_held() > 0 {
+            return None;
+        }
+        let lacks: Vec<Kind> = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER]
+            .into_iter()
+            .filter(|k| !self.pack.holds(*k))
+            .collect();
+        let kind = *lacks.first()?;
+        let tries = if kind == Kind::SCR_TELEPORTATION {
+            self.found.flown
+        } else {
+            self.found.brewed
+        };
+        (tries < VAIN && self.pile() as usize >= lacks.len()).then_some((Item::sound, kind))
+    }
+
     /// Whether it has less to write on than two leaps past the mazes take.
     fn lacks_paper(&self) -> bool {
         const LEAPS: u32 = 4;
@@ -468,6 +496,14 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         return ink::write(g, kind).await;
     }
     if up { curse(g).await } else { Ok(false) }
+}
+
+/// Makes what it lacks for the leap from the Quest to the Valley. Says whether it did something for it.
+pub async fn descend(g: &mut Game) -> Result<bool, Halt> {
+    match g.state.descends().filter(|_| !g.copy) {
+        Some((is, kind)) => change(g, is, 1, kind).await,
+        None => Ok(false),
+    }
 }
 
 /// Makes scrolls of charging of its old and blank ones by one zap, the last charge too: each of them gives the wand more. Heroes came to the
