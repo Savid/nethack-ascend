@@ -651,11 +651,16 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // A Knight came up eleven levels and died in his own body with two scrolls of charging unread.
     shape::refill(g).await?;
     // Most at once: frost breaks them, and a lich's touch cost one hero six. The rest is for a level that is shut, as the lairs of the demon
-    // lords are, for one of those lords, and for when it is beaten.
+    // lords are, for one of those lords, and for when it is beaten. Of few more are kept: no climb had over seven levels that held it.
     const KEPT: u32 = 4;
+    const FEW: u32 = 8;
     const WRESTS: usize = 6;
     let held = g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
-    if held > KEPT && lift(g, held - KEPT).await? {
+    let few = climb::few(&g.state);
+    let now = g.clock.now();
+    g.state.climbs_on(now);
+    let kept = if few { FEW } else { KEPT };
+    if held > kept && lift(g, held - kept).await? {
         return Ok(true);
     }
     // The crowd outside of the temple had each copy that left it in ten turns.
@@ -663,7 +668,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if below && sanctum::blink(g).await? {
         return Ok(true);
     }
-    if (below || climb::flees(&g.state)) && lift(g, 1).await? || scribe::supply(g).await? {
+    if (below && !few || climb::flees(&g.state)) && lift(g, 1).await? || scribe::supply(g).await? {
         return Ok(true);
     }
     if lighten(g).await? {
@@ -700,13 +705,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if climb::flit(g).await? {
         return Ok(true);
     }
-    let last = if g.state.shifter().is_some() || g.state.charger().is_some() {
-        2
-    } else {
-        1
-    };
-    let spare = held > last || !climb::beneath_orcus(&g.state);
-    if spare && !open(&g.state) && lift(g, 1).await? {
+    if !few && !open(&g.state) && lift(g, 1).await? {
         return Ok(true);
     }
     let deep = g.state.in_gehennom() && open(&g.state);

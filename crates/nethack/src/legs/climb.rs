@@ -196,20 +196,26 @@ pub fn beneath_orcus(s: &State) -> bool {
     s.in_gehennom() && s.hero.place.level >= least && !s.kills.iter().any(|k| k.species == Species::ORCUS)
 }
 
-/// Whether the hero had better leave this level by a potion than cross it: a demon lord's at once, another one hale.
-pub fn flees(s: &State) -> bool {
-    let crowd = s.foes_in(1).count();
-    // The last two are for Orcus and the lords above him: of 18 heroes that came from Dlvl 41 to the stairs below him in a minute or so 10
-    // stayed there, and two had drunk four each on the way, where copies need seconds for a level.
-    // One that has no other body left drinks one of them where it is stuck: three Monks stood for minutes below the Wizard's Tower with two.
-    let kept = if s.shifter().is_some() || s.charger().is_some() {
-        2
+/// Whether its potions are too few to leave this part of the dungeon by them alone. They are then for the levels that hold it up: of 354 that
+/// 21 heroes with the Amulet climbed in Gehennom half took them 8 s or less, the eleven lowest too, and 46 took 96 % of the hours. Which ones no
+/// rule tells beforehand, but for the lords': the Wizard's Tower was behind them in seconds, or never.
+pub fn few(s: &State) -> bool {
+    let above = if s.in_gehennom() {
+        i16::from(s.hero.place.level)
     } else {
-        1
+        s.depth() - 1
     };
-    if s.ruleset.finds_gear && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) <= kept && beneath_orcus(s) {
-        return s.around.nearest(Species::ORCUS, s.hero.at).is_some();
+    s.ruleset.finds_gear && (s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) as i16) < above
+}
+
+/// Whether the hero had better leave this level by a potion than cross it: a demon lord's at once, another one hale. One of few goes where it
+/// is held up, or by the three lords who do that: Baalzebub's level took it 24 s.
+pub fn flees(s: &State) -> bool {
+    if few(s) {
+        let lords = [Species::JUIBLEX, Species::ORCUS, Species::ASMODEUS];
+        return s.balks() || lords.iter().any(|l| s.around.nearest(*l, s.hero.at).is_some());
     }
+    let crowd = s.foes_in(1).count();
     hunted(s) || !s.hero.below(LOW) && (crowd > 2 || crowd > 0 && s.hero.below(60))
 }
 
@@ -944,7 +950,7 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
     if t.idle < 2 && !g.state.hero.floats() && g.state.pack.ring(Kind::RIN_LEVITATION) {
         return rings(g, &[Kind::RIN_LEVITATION, Kind::RIN_FREE_ACTION]).await;
     }
-    let saves = g.state.ruleset.finds_gear && beneath_orcus(&g.state);
+    let saves = few(&g.state) && !g.state.balks();
     if !saves && drink_one(g).await? || take_out(g, |i| i.kind.digs(), 1).await?.is_some() {
         return Ok(());
     }
