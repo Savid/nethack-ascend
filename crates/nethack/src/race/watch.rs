@@ -571,8 +571,11 @@ impl State {
         const BALKED: u8 = 2;
         let h = &self.hero;
         let holds = |kinds: &[Kind]| self.pack.all().any(|i| kinds.contains(&i.kind));
-        // A trap that throws it out of Gehennom leaves it all of the way there to go again.
-        let out = self.ruleset.finds_gear && self.reached.contains(&Goal::Valley) && !self.pack.relics().amulet;
+        // A trap that throws it out of Gehennom leaves it all of the way there to go again. One that had yet to fetch the Bell is there on its
+        // own: a Rogue came out of the Quest with it 25 times in 94 seconds, and each time went on from a save in the Quest.
+        let errand = self.lacks_bell() || self.legs.quest.fetched;
+        let out =
+            self.ruleset.finds_gear && self.reached.contains(&Goal::Valley) && !self.pack.relics().amulet && !errand;
         if out
             && self.in_branch(Branch::Doom)
             && self.dungeon.special("castle").is_some_and(|c| c.level >= h.place.level)
