@@ -982,6 +982,16 @@ fn heals(k: Kind) -> bool {
     [Kind::POT_HEALING, Kind::POT_EXTRA_HEALING, Kind::POT_FULL_HEALING].contains(&k)
 }
 
+/// Whether water makes water of it, which is worth more to it than what it is (`trap.c` `water_damage`): one zap at a stack of that makes as many
+/// potions of gain level. Acid blows up.
+pub fn dilutes(i: &Item) -> bool {
+    i.kind.class() == Class::Potion
+        && !heals(i.kind)
+        && !i.smoky()
+        && ![Kind::POT_WATER, Kind::POT_ACID, Kind::POT_GAIN_LEVEL].contains(&i.kind)
+        && !i.name.contains("unpaid")
+}
+
 /// Takes what it holds for what its copies found such things to be.
 fn names(g: &mut Game) {
     g.hear();
@@ -1139,6 +1149,8 @@ pub async fn tries(g: &mut Game) -> Result<bool, Halt> {
             .filter(|i| i.on() && i.kind.class() == class)
             .count();
         let fits = match class {
+            // Past the Castle, whose chest holds one, that is for the way up with the Amulet.
+            Class::Potion if i.kind == Kind::POT_GAIN_LEVEL => !s.reached.contains(&Goal::Wand),
             Class::Potion | Class::Scroll => i.kind.is_unknown() || HELPS.contains(&i.kind),
             Class::Ring => rings < 2 && !i.on(),
             Class::Amulet => rings < 1,
@@ -1188,7 +1200,10 @@ pub async fn tries(g: &mut Game) -> Result<bool, Halt> {
     });
     let stands = |s: &State| s.value(&from) + 10 * i64::from(s.hero.hp_max);
     let before = stands(&from) + 10;
+    // Its copies tell what a potion is, and the hero drinks none but for a level: it is water to be, and of ten that heroes came by before the
+    // Castle's wand two were left.
     let judge = |t: &Tried<()>| match (&t.out, stands(&t.state)) {
+        _ if all[t.index % all.len()].2 == Class::Potion && t.state.hero.xl <= from.hero.xl => Verdict::Never,
         (Ok(()), worth) if worth > before && !t.state.hero.is(Conditions::BLIND) => Verdict::Worth(worth),
         _ => Verdict::Never,
     };
@@ -1370,6 +1385,7 @@ impl State {
             // A zap makes charges and leaps of any paper, and of a ring the one that chooses a body. Of 20 scrolls that a hero came by before the
             // Castle's wand he threw two or three away for their letters.
             Class::Scroll | Class::Ring => 1,
+            Class::Potion if dilutes(i) => 1,
             Class::Potion if self.found.tried.contains(&i.id) => 6,
             Class::Amulet => 5,
             Class::Potion if i.kind.is_unknown() => 4,
@@ -1436,7 +1452,7 @@ impl State {
             let spare = match i.kind.class() {
                 _ if i.kind.digs() => digs > 1,
                 Class::Weapon | Class::Armor | Class::Gem | Class::Spellbook | Class::Other | Class::Coin => true,
-                Class::Potion => !heals(i.kind) && i.kind != Kind::POT_WATER,
+                Class::Potion => !heals(i.kind) && i.kind != Kind::POT_WATER && !dilutes(i),
                 // An unknown one may save its life.
                 Class::Amulet => i.kind.is_unknown(),
                 Class::Food => meals > i.count + 1,
@@ -1573,7 +1589,10 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
                 .any(|o| o.kind.digs() && o.id != i.id && !o.cursed());
         // What a copy tried on or drank in vain, and a second pick-axe: with these on it most heroes went slower by a quarter.
         let vain = s.found.unfit.contains(&i.id)
-            || i.kind.class() == Class::Potion && !heals(i.kind) && s.found.tried.contains(&i.id);
+            || i.kind.class() == Class::Potion
+                && !heals(i.kind)
+                && s.found.tried.contains(&i.id)
+                && (s.hero.load > Load::Burdened || !dilutes(i));
         idle && match i.kind.class() {
             _ if second || vain => true,
             Class::Food if meals(i) => true,
