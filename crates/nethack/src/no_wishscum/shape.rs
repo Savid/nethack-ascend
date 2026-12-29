@@ -63,12 +63,17 @@ impl State {
         let l = self.oldest(|i| i.spe == 0)?.letter?;
         // Few cross the Valley on foot.
         let valley = || self.dungeon.special("valley") == Some(self.hero.place) && self.chooses();
-        // With the Amulet it is kept for Dlvl 1 (`hoards`).
-        let climbs = || self.pack.relics().amulet && self.chooses() && self.depth() <= 1;
+        // Out of charges with the Amulet nothing else opens the closed parts of a maze: forty of a Valkyrie's games ended in one on Dlvl 30. The
+        // wand is dust after it, so on Dlvl 1 it is one body and no more, and nobody came past the Plane of Air with that.
+        let deep = self.in_gehennom() && self.dungeon.special("valley") != Some(self.hero.place);
+        let climbs = || {
+            let there = deep || self.depth() <= 1 || climb::beneath_medusa(self) || climb::moated(self);
+            self.pack.relics().amulet && self.chooses() && there
+        };
         // A Healer with the Bell walked about at the water before her Quest's portal till the line was given up.
         let leaves = || self.in_branch(Branch::Quest) && self.homeward() && self.wants_wings();
         let due = || {
-            climbs() || leaves() || self.in_gehennom() && !self.pack.relics().amulet && (self.wants_wings() || valley())
+            climbs() || leaves() || self.in_gehennom() && (self.wants_wings() || valley() && !self.pack.relics().amulet)
         };
         // On the Planes whoever stands beside it stays there, and no other body is left.
         let calm = !self.pressed(1) || self.in_branch(Branch::Planes);
