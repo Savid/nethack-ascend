@@ -2435,7 +2435,7 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     let spare = s.fills() > 1 && !s.pressed(3);
     let dig = || low(Kind::WAN_DIGGING, 0).filter(|_| !digs && spare && s.reached.contains(&Goal::Wand));
     // Fire, water and curses take what lies in its pack as paper, and no charge out of a wand. Heroes with two of these wands carried an empty one
-    // beside six and fourteen scrolls, and lost six of them to one curse.
+    // beside up to fourteen scrolls, and one curse took the three that a Tourist had left.
     let second = || {
         let mut wands = s.pack.items.iter().filter(|i| i.kind == Kind::WAN_POLYMORPH);
         let more = spare && wands.clone().count() > 1;
