@@ -57,7 +57,10 @@ impl State {
     fn lacks(&self) -> bool {
         let before = !self.reached.contains(&Goal::Wand) && self.in_branch(Branch::Doom);
         let deep = before && self.hero.place.level >= GATE && !self.hero.polymorphed;
-        deep && self.ready_for(Part::Castle).barred
+        // A pick is for the isle that the stairs to Medusa's level end on. Below her stairs lead on, and the Castle's towers have doors (`castle.lua`):
+        // a Samurai with an instrument stood before its bridge, whole, and gave that up for an early save four times in one game, once at level 15.
+        let past = self.past_medusa() && self.plays();
+        deep && !past && self.ready_for(Part::Castle).barred
     }
 
     /// How many it holds of the few things that a wall may ask for and that are not had for the asking: a save with one of them is worth
