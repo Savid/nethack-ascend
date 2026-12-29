@@ -580,6 +580,9 @@ impl State {
 pub async fn haul(g: &mut Game) -> Result<bool, Halt> {
     /// Fewer than so many scrolls for each that it lacks bring them too seldom.
     const EACH: usize = 2;
+    /// No more of one stack than it has use for: the 14 blank sheets of a Samurai became as many scrolls of teleportation, which are no paper again.
+    /// And of more than four one stack in four breaks, not one in eight.
+    const MOST: u32 = 3;
     const EACH_KIND: i64 = 10;
     let s = &g.state;
     let lacks = s.lacks_way();
@@ -588,8 +591,16 @@ pub async fn haul(g: &mut Game) -> Result<bool, Halt> {
     // What it can write on is worth more as it is.
     let pen = s.pack.holds(Kind::MAGIC_MARKER);
     let paper = || s.pack.items.iter().filter(|i| i.sound() && !(pen && i.blank()));
-    let pile: u32 = paper().map(|i| i.count).sum();
-    let sheets: Vec<String> = paper().filter_map(|i| Some(format!("d{}", i.letter?))).collect();
+    let pile: u32 = paper().map(|i| i.count.min(MOST)).sum();
+    let lays = |i: &Item| {
+        let few = if i.count > MOST {
+            MOST.to_string()
+        } else {
+            String::new()
+        };
+        Some(format!("d{few}{}", i.letter?))
+    };
+    let sheets: Vec<String> = paper().filter_map(lays).collect();
     let due = !lacks.is_empty() && pile as usize >= EACH * lacks.len() && s.found.hauled < tries;
     // The last charge is a body.
     let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 1;
