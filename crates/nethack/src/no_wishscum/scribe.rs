@@ -491,7 +491,14 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     // Once Vlad's stairs are found the map that led there is worth a charge or more: ten of eighteen heroes came down from him with one, and with
     // an empty wand.
     let found = s.dungeon.way_into(Branch::Vlad).is_some() && !s.invoked() && s.fills() == 0;
-    let is: Is = if found { |i| i.sound() || i.map() } else { Item::sound };
+    // On the way up nothing that is written on it is worth a full wand to one on its last charge: a Valkyrie climbed on with that, a map and
+    // a scroll of genocide.
+    let last = s.pack.relics().amulet && s.chooses() && s.pack.charges(Kind::WAN_POLYMORPH) == 1 && !s.charges();
+    let is: Is = match () {
+        _ if last && s.pack.sum(Item::sound) == 0 => Item::spare,
+        _ if found => |i| i.sound() || i.map(),
+        _ => Item::sound,
+    };
     let pile = s.pack.sum(is).saturating_sub(writes);
     let elsewhere = s.found.laid != Some(s.hero.place);
     // One sheet is worth the charge that the zap takes, and a wand bursts before it has used up so many scrolls.
@@ -501,8 +508,12 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let more = s.fills() >= most && s.wants_bodies();
     let pile = if more { pile.saturating_sub(SPARE) } else { pile };
     let least = if more { 1 } else { least };
-    let due =
-        s.shifter().is_some() && pile >= least && (s.fills() < most || more) && (s.found.scribed < VAIN || elsewhere);
+    let due = s.shifter().is_some()
+        && pile >= least
+        && (s.fills() < most || more)
+        && (s.found.scribed < VAIN || elsewhere)
+        // To a wand that bursts at the next one the last charge is a body yet, and the scroll nothing.
+        && !(last && !s.fillable());
     if g.copy || !s.brews() || s.may_be_swamp() || s.hexed() && !s.frees() {
         return Ok(false);
     }
