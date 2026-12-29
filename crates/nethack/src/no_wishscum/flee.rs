@@ -54,10 +54,11 @@ impl State {
         (200 * hits / i64::from(self.hero.hp.max(1))).min(400)
     }
 
-    /// Whether something strikes it that it does not see. A search shows where that stands. A fall to a level hurts too.
+    /// Whether something strikes it that it does not see. A search shows where that stands. A fall to a level hurts too. Who took its HP
+    /// and is dead since is none: heroes fought on with nobody, 71 sets of copies and 42 seconds a game up to the Valley.
     pub fn beset(&self) -> bool {
         let struck = |t| self.hero.turn <= t + 2 && t > self.shown.arrived;
-        self.hero.struck.is_some_and(struck) && !self.pressed(2)
+        self.hero.ambushed.is_some_and(struck) && !self.pressed(2)
     }
 
     /// Whether one is near whose touch and hiss turn to stone.
