@@ -16,7 +16,7 @@ use nethack::legs::fit::Chore;
 use nethack::legs::planes::Tunnels;
 use nethack::legs::stock::Buy;
 use nethack::map::Dungeon;
-use nethack::map::route::{Way, route};
+use nethack::map::route::{Reach, Way, route};
 use nethack::no_wishscum::ready::Part;
 use nethack::proto::reply::{Monster, Mood, Thing};
 use nethack::proto::{Request, Row, View};
@@ -469,6 +469,14 @@ fn shortest(block: &[u8], from: usize, to: usize) {
     }
     let path = route(level, from, to, &Way::default());
     assert_eq!(path.as_ref().map(Vec::len), far.get(&to).copied());
+    // A search that ends sooner says the same of all that it was asked for.
+    let (whole, most) = (Reach::new(level, from, &Way::default()), 6);
+    let near = Reach::within(level, from, most, &Way::default());
+    assert_eq!(Reach::of(level, from, to, &Way::default()), whole.cost(to));
+    for q in (0..CELLS).map(Square::of_cell) {
+        let within = |r: &Reach| r.cost(q).filter(|c| *c <= most);
+        assert_eq!(within(&near), within(&whole));
+    }
     let mut s = from;
     for (d, t) in path.unwrap_or_default() {
         assert_eq!(s.step(d, 1), Some(t));
