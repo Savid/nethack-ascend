@@ -552,7 +552,7 @@ pub async fn trace(g: &mut Game) -> Result<bool, Halt> {
     let stacks: Vec<char> = scrolls.filter_map(|i| i.letter).take(LAID).collect();
     // A copy fills an empty wand first, by the hero's scroll.
     let wand = s.shifter().or_else(|| {
-        let wand = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH)?.letter;
+        let wand = s.newest()?.letter;
         wand.filter(|_| s.charger().is_some() && stacks.len() > 1)
     });
     let (zaps, inks) = (wand.is_some() && !stacks.is_empty(), s.writes(MAP));
@@ -923,8 +923,9 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
             });
         }
         if empty {
+            let zapped = g.state.shifter();
             g.state.pack.learn(|i| {
-                if i.kind == Kind::WAN_POLYMORPH {
+                if i.kind == Kind::WAN_POLYMORPH && i.letter == zapped {
                     i.spe = 0;
                 }
             });

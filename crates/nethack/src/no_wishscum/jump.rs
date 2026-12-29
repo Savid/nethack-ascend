@@ -864,8 +864,9 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
         g.state.found.unleapt = Some(g.state.hero.turn);
         // Its wand has less than it counted: an Archeologist set out for the same leap again and again, and every copy's zap came to nothing.
         if duds > COPIES / 2 {
+            let zapped = g.state.shifter();
             g.state.pack.learn(|i| {
-                if i.kind == Kind::WAN_POLYMORPH && i.spe > 0 {
+                if i.kind == Kind::WAN_POLYMORPH && i.letter == zapped {
                     i.spe = 0;
                 }
             });

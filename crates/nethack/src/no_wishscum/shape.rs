@@ -1,6 +1,8 @@
 //! Another body, by a wand of polymorph and a ring of polymorph control. What hits the hero wears that body down first, with HP that grow
 //! back, and leaves it as it was before. One zap in five makes it a new human whatever it asks for (`polyself.c`), so copies zap first.
 
+use std::cmp::Reverse;
+
 use super::live::shifted;
 use super::{brawl, ink, loot, past};
 use crate::copies::{Tried, Verdict};
@@ -33,18 +35,32 @@ const BURNS: &str = "salamander";
 const ILL: Conditions = Conditions(Conditions::SICK.0 | Conditions::SLIMED.0);
 
 impl State {
-    /// The wand that changes it.
+    /// The wand that changes it. Of two the one that was filled more often goes first: the other takes more scrolls yet.
     pub fn shifter(&self) -> Option<char> {
-        let wand = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe > 0;
-        self.pack.find(wand).and_then(|i| i.letter)
+        self.oldest(|i| i.spe > 0).and_then(|i| i.letter)
+    }
+
+    /// Of its wands of polymorph that are so, the one filled most often.
+    pub(super) fn oldest(&self, is: impl Fn(&Item) -> bool) -> Option<&Item> {
+        let wands = self
+            .pack
+            .items
+            .iter()
+            .filter(|i| i.kind == Kind::WAN_POLYMORPH && is(i));
+        wands.min_by_key(|i| Reverse(self.refilled(i)))
+    }
+
+    /// Its wand of polymorph that takes most scrolls yet.
+    pub(super) fn newest(&self) -> Option<&Item> {
+        let wands = self.pack.items.iter().filter(|i| i.kind == Kind::WAN_POLYMORPH);
+        wands.min_by_key(|i| self.refilled(i))
     }
 
     /// A wand of polymorph that is empty, or that nobody told the charges of. One zap in 121 has one more (`zap.c` `zappable`), and where
     /// only wings lead on that is worth its turns: a Knight with the Bell stood before the stairs' own island for ten minutes. The wand is
     /// dust after it, so that is for Gehennom alone, and for a hero that cannot charge it: of forty in the Valley ten had lost theirs.
     pub(super) fn strains(&self) -> Option<char> {
-        let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0;
-        let l = self.pack.find(empty)?.letter?;
+        let l = self.oldest(|i| i.spe == 0)?.letter?;
         // Few cross the Valley on foot.
         let valley = || self.dungeon.special("valley") == Some(self.hero.place) && self.chooses();
         // With the Amulet it is kept for Dlvl 1 (`hoards`).
@@ -114,12 +130,11 @@ impl State {
     /// Whether its wand of polymorph was charged so often that the next charge or the one after it is the last. No zap makes another
     /// of it (`zap.c` `poly_obj`), so that takes a wish.
     pub fn worn_wand(&self) -> bool {
-        self.wand_refills() >= 5 || self.found.sated
+        self.wand_refills() >= 5
     }
 
     fn wand_refills(&self) -> u8 {
-        let wands = self.pack.items.iter().filter(|i| i.kind == Kind::WAN_POLYMORPH);
-        wands.map(|i| self.refilled(i)).min().unwrap_or(0)
+        self.newest().map_or(0, |i| self.refilled(i))
     }
 
     /// Whether it can charge a wand, by a scroll it holds or one it writes.
@@ -572,7 +587,7 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
 /// A copy's zaps of an empty wand of polymorph, `most` of them, for its last charge and a body of `form`, where it can say into what. Says
 /// whether it has that.
 pub async fn strain(c: &mut Game, form: Form, most: usize) -> Result<bool, Halt> {
-    let wand = |s: &State| s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
+    let wand = |s: &State| s.oldest(|_| true).and_then(|i| i.letter);
     let Some(body) = c.state.hero.body(form) else {
         return Ok(false);
     };
@@ -661,11 +676,7 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
             }
         });
         // It fills an empty wand before it wrests the last charge and is left with dust and three scrolls.
-        let wand = g
-            .state
-            .pack
-            .find(|i| i.kind == Kind::WAN_POLYMORPH)
-            .and_then(|i| i.letter);
+        let wand = g.state.newest().and_then(|i| i.letter);
         if let Some(l) = wand.filter(|_| lost) {
             charge(g, l).await?;
             if g.state.shifter().is_some() {
@@ -1128,8 +1139,10 @@ async fn become_a(g: &mut Game, body: &str) -> Result<bool, Halt> {
         }
     }
     // Nobody told it how many charges a wished wand has: a Caveman counted one more, and met Vlad 40 times with a wand that did nothing.
-    if full.is_some() && g.state.shifter().is_none() && g.state.view.prompt.is_none() {
-        refill(g).await?;
+    if full.is_some() && g.state.shifter() != full && g.state.view.prompt.is_none() {
+        if g.state.shifter().is_none() {
+            refill(g).await?;
+        }
         if let Some(l) = g.state.shifter() {
             g.keys(format!("z{l}.")).await?;
         }
@@ -1660,10 +1673,13 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
         }
     }
     let Some((_, best)) = best else {
-        let shifts = g.state.pack.letter(wand).is_some_and(|i| i.kind == Kind::WAN_POLYMORPH);
+        let shifts = |i: &&Item| i.kind == Kind::WAN_POLYMORPH;
+        let id = g.state.pack.letter(wand).filter(shifts).map(|i| i.id);
         // One time in five a wand bursts on its fifth charge, whatever the scroll. By a cursed one the other copies charged nothing either: a
         // Monk before the ritual kept a blessed scroll beside an empty wand for a quarter of an hour.
-        g.state.found.sated |= shifts && burst && !cursed;
+        if let Some(id) = id.filter(|_| burst && !cursed) {
+            g.state.found.refills.insert(id, BURSTS);
+        }
         if card {
             g.state.found.tired = g.state.hero.turn + RESTS / 2;
             tracing::info!(burst, "the card charged nothing");
@@ -1830,7 +1846,6 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     let digs = s.digger().is_some() || s.pack.all().any(|i| s.digs_with(i));
     let spare = s.fills() > 1 && !s.pressed(3);
     let dig = || low(Kind::WAN_DIGGING, 0).filter(|_| !digs && spare && s.reached.contains(&Goal::Wand));
-    let body = body.filter(|_| !s.found.sated);
     match body.or_else(dig).filter(|_| !bound) {
         Some(wand) => charge(g, wand).await,
         None => Ok(()),

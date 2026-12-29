@@ -124,6 +124,8 @@ enum Use {
     /// A unicorn horn.
     Cure,
     Drop,
+    /// What a scroll is to charge.
+    Charge,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -354,6 +356,17 @@ impl State {
             self.wished = (!words.is_empty()).then(|| Wished::new(&words, self.luck()));
             return;
         }
+        if self
+            .view
+            .prompt
+            .as_deref()
+            .is_some_and(|p| p.contains("want to charge"))
+        {
+            let what = keys::decode(&step.keys).into_iter().next();
+            let id = what.and_then(|l| self.pack.letter(l)).map(|i| i.id);
+            self.used.extend(id.map(|id| Used { id, how: Use::Charge }));
+            return;
+        }
         for c in keys::commands(self, &step.keys) {
             let Command::Use {
                 verb,
@@ -395,7 +408,7 @@ impl State {
                 Use::Zap if self.found.counted.contains(&(u.id, refills, true)) => 0,
                 Use::Zap => 1,
                 Use::Apply => 0,
-                Use::Lift { .. } | Use::Cure | Use::Drop => continue,
+                Use::Lift { .. } | Use::Cure | Use::Drop | Use::Charge => continue,
             };
             self.pack.learn(|i| {
                 if i.id == u.id {
@@ -592,7 +605,8 @@ impl State {
                 Said::NothingHappens | Said::Deafening => self.spent_out(),
                 // A blessed scroll gives it 4 at the least.
                 Said::Recharged => {
-                    let wand = self.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).map(|i| i.id);
+                    let told = self.used.iter().find(|u| matches!(u.how, Use::Charge)).map(|u| u.id);
+                    let wand = told.or_else(|| self.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).map(|i| i.id));
                     if let Some(id) = wand {
                         *self.found.refills.entry(id).or_default() += 1;
                     }

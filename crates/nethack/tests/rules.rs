@@ -171,6 +171,40 @@ fn the_last_charge_is_for_dlvl_1() {
     assert!(!s.hoards());
 }
 
+/// A wand that was filled five times takes no more scrolls to speak of. The Amulet gives a new one for it, which the hero fills from then on,
+/// and it zaps what is left in the old one first.
+#[test]
+fn a_new_wand_takes_the_place_of_a_worn_one() {
+    let wand = |id, spe| Item {
+        id,
+        spe,
+        letter: Some(if id == 1 { 'a' } else { 'b' }),
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let here = r#""whole":1,"hero":{"x":20,"y":5,"dn":1,"dl":21},"over":[[1,21,0,{"msanctum":1}]]"#;
+    s.take(view(5, here));
+    s.hero.deeds.insert(Deed::Invoked);
+    s.pack.items = vec![wand(1, 3)];
+    let asks = |s: &State| s.next_wish().map(|w| w.kind);
+    s.found.refills.insert(1, 4);
+    assert_eq!(asks(&s), Some(Kind::POT_GAIN_LEVEL));
+    s.found.refills.insert(1, 5);
+    assert_eq!(asks(&s), Some(Kind::WAN_POLYMORPH));
+    s.hero.favor.luck = -1;
+    assert_eq!(asks(&s), Some(Kind::POT_GAIN_LEVEL));
+    s.hero.favor.luck = 0;
+    s.pack.items = vec![wand(2, 6), wand(1, 3)];
+    assert!(!s.worn_wand() && s.shifter() == Some('a'));
+    s.view.prompt = Some("What do you want to charge? [ab or ?*]".to_owned());
+    s.does(r#"{"cmd":"send","keys":"b"}"#);
+    s.take(says(9, "Your wand of polymorph glows blue for a moment."));
+    assert_eq!((s.found.refills[&1], s.found.refills[&2]), (5, 1));
+}
+
 /// A Barbarian had an imitation before the Amulet. When a thief took the Amulet she climbed on with the other.
 #[test]
 fn what_a_thief_leaves_is_no_amulet() {

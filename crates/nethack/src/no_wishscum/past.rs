@@ -390,7 +390,7 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
     // The Amulet grants scrolls of charging. The last one before is for the bodies it takes there.
     let had = s.pack.charges(Kind::WAN_POLYMORPH);
     let wand = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH).and_then(|i| i.letter);
-    if let Some(wand) = wand.filter(|_| above && shown && had < 2 && s.charges() && !s.found.sated && !s.pressed(1)) {
+    if let Some(wand) = wand.filter(|_| above && shown && had < 2 && s.charges() && !s.pressed(1)) {
         shape::charge(g, wand).await?;
         if g.state.pack.charges(Kind::WAN_POLYMORPH) > had {
             return Ok(true);
@@ -1109,8 +1109,7 @@ async fn wings(g: &mut Game, body: Form) -> Result<bool, Halt> {
     let s = &g.state;
     // Each of 16 that won did so in another body, a lich's or a titan's, and most come to the last plane with a tenth of their own HP.
     let sets = if s.at_special("astral") { 4 } else { 1 };
-    let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0;
-    let wand = s.pack.find(empty).and_then(|i| i.letter);
+    let wand = s.oldest(|i| i.spe == 0).and_then(|i| i.letter);
     let aloft = (WATER..=AIR).contains(&s.depth()) && !s.hero.floats();
     let steers = s.chooses() && !s.hero.is(Conditions::STUNNED);
     let due = if steers { s.hero.form.is_none() } else { aloft };

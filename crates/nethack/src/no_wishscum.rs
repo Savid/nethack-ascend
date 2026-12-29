@@ -156,7 +156,7 @@ pub struct Notes {
     /// How often its copies went for the relic of its own Quest.
     #[serde(default)]
     pub touched: u8,
-    /// How often it charged each wand.
+    /// How often it charged each wand. One that blew up in every copy counts for one that no scroll fills again.
     #[serde(default)]
     pub refills: BTreeMap<u32, u8>,
     /// The wands of polymorph that copies counted the charges of, how often each had been charged, and whether they counted its last one.
@@ -209,9 +209,6 @@ pub struct Notes {
     /// It has filled its marker again, which takes ink once.
     #[serde(default)]
     pub inked: bool,
-    /// Its wand of polymorph blew up in every copy that charged it: from the eighth charge on each does (`read.c` `recharge`).
-    #[serde(default)]
-    pub sated: bool,
     /// How often it stepped into water to wash its scrolls blank.
     #[serde(default)]
     pub soaks: u8,
@@ -540,6 +537,9 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.invoked()
             && s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place)
             && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0
+            // A wand that takes two more scrolls at the most is empty before the Planes, and nobody came past Air without a body: a new one comes
+            // first.
+            && (s.luck() < 0 || !s.worn_wand())
             && (s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charges()) =>
         {
             RISES
