@@ -1195,7 +1195,9 @@ pub async fn take_out(g: &mut Game, is: impl Fn(&Item) -> bool, count: u32) -> R
         let mixed = b.contents.iter().any(|i| i.kind.class() != item.kind.class());
         Some((b.letter?, item, mixed))
     };
-    let Some((bag, item, mixed)) = pack.items.iter().find_map(held).filter(|_| pack.free_hand()) else {
+    // A body with no hands opens none: an elemental over the Plane of Air asked for the scrolls that lift a curse again and again, and never went on.
+    let able = pack.free_hand() && g.state.hero.form.is_none_or(Form::hands);
+    let Some((bag, item, mixed)) = pack.items.iter().find_map(held).filter(|_| able) else {
         return Ok(None);
     };
     // So laden the game lets nothing be applied, and takes the keys for commands of its own.
