@@ -1659,7 +1659,9 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     }
     let Some((_, best)) = best else {
         let shifts = g.state.pack.letter(wand).is_some_and(|i| i.kind == Kind::WAN_POLYMORPH);
-        g.state.found.sated |= shifts && burst;
+        // One time in five a wand bursts on its fifth charge, whatever the scroll. By a cursed one the other copies charged nothing either: a
+        // Monk before the ritual kept a blessed scroll beside an empty wand for a quarter of an hour.
+        g.state.found.sated |= shifts && burst && !cursed;
         if card {
             g.state.found.tired = g.state.hero.turn + RESTS / 2;
             tracing::info!(burst, "the card charged nothing");
