@@ -2235,7 +2235,7 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     }
     // Where none that read one lived it does something else first. In a crowd a Priest asked 64 copies 20 and 36 times in a row, in the same moment.
     let turn = g.state.hero.turn;
-    if g.state.found.unread.is_some_and(|t| (t..t + AGAIN).contains(&turn)) {
+    if g.state.found.unfilled.is_some_and(|t| (t..t + AGAIN).contains(&turn)) {
         return Ok(());
     }
     let said = |s: &State, what: &str| s.view.messages.iter().any(|m| m.contains(what));
@@ -2274,7 +2274,7 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
     let Some((_, best)) = best else {
         let shifts = g.state.pack.letter(wand).is_some_and(|i| i.kind == Kind::WAN_POLYMORPH);
         g.state.found.sated |= shifts && burst;
-        g.state.found.unread = (!lived).then_some(turn);
+        g.state.found.unfilled = (!lived).then_some(turn);
         if card {
             g.state.found.tired = g.state.hero.turn + RESTS / 2;
             tracing::info!(burst, "the card charged nothing");

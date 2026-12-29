@@ -271,7 +271,7 @@ pub struct Notes {
     pub stiff: i64,
     /// When no copy came through that read a scroll of charging.
     #[serde(skip)]
-    pub unread: Option<i64>,
+    pub unfilled: Option<i64>,
     /// Its zaps at old scrolls for its way to the Quest and back down.
     #[serde(default)]
     pub hauled: u8,
