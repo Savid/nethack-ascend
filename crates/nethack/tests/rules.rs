@@ -12,6 +12,7 @@ use nethack::geom::{Branch, CELLS, COLS, Dir, Place, Spot, Square};
 use nethack::guard::keys::commands;
 use nethack::image::Character;
 use nethack::kit::{Goal, Wish};
+use nethack::legs::climb;
 use nethack::legs::fit::Chore;
 use nethack::legs::planes::Tunnels;
 use nethack::legs::stock::Buy;
@@ -1363,6 +1364,34 @@ fn a_climb_is_saved_once_it_is_calm() {
     let (calm, saved) = go(&mobbed, 11, 140, 0, 6);
     assert!(saved, "once it is calm");
     assert!(!go(&calm, 11, 160, 0, 8).1, "a second one on the level");
+}
+
+/// Most levels are behind a hero with the Amulet in seconds, and a few hold it for hours: those are what it has a few potions for. With one
+/// for each level it does not wait.
+#[test]
+fn a_few_potions_are_for_the_levels_that_hold_it() {
+    let secs = Duration::from_secs;
+    let at = |ruleset, level, potions| {
+        let mut s = State {
+            ruleset,
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        s.pack.items.push(item(Kind::POT_GAIN_LEVEL, potions, Bless::Cursed));
+        s
+    };
+    let mut s = at(&NO_WISHSCUM, 23, 8);
+    s.climbs_on(secs(100));
+    assert!(!climb::flees(&s), "just come there");
+    s.climbs_on(secs(200));
+    assert!(climb::flees(&s), "after 100 s");
+    s.hero.place.level = 22;
+    s.climbs_on(secs(201));
+    assert!(!climb::flees(&s), "a level further up");
+    s.course.balked = Some((s.hero.place, 3));
+    s.climbs_on(secs(202));
+    assert!(climb::flees(&s), "where three lines in a row came to nothing");
+    assert!(!climb::few(&at(&NO_WISHSCUM, 23, 23)) && !climb::few(&at(&ANY, 23, 8)));
 }
 
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.

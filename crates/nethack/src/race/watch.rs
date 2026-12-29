@@ -123,6 +123,12 @@ pub struct Course {
     pub vain: u8,
     #[serde(default)]
     pub bare: Bare,
+    /// How many lines in a row began on a level and came to nothing there, as it was restored to that.
+    #[serde(default)]
+    pub balked: Option<(Place, usize)>,
+    /// The level it climbs with the Amulet, since when, and whether that has held it up.
+    #[serde(default)]
+    pub held: Option<(Place, Duration, bool)>,
     /// The most HP it could hold: Death's touch takes it for good, and a hero is hurt by what it had. And its highest XL.
     strongest: i32,
     highest: u8,
@@ -209,6 +215,8 @@ impl Course {
             beaten: 0,
             vain: 0,
             bare: state.course.bare.clone(),
+            balked: state.course.balked,
+            held: None,
             strongest: match state.hero.form {
                 None => state.course.strongest.max(state.hero.hp_max),
                 Some(_) => state.course.strongest,
@@ -494,6 +502,30 @@ impl State {
             _ => STALL,
         };
         stands || now.saturating_sub(c.gained) > most || self.dawdles(now)
+    }
+
+    /// Notes whether the level it climbs holds it up: line after line from there came to nothing, or this one stands there for long. A level up by a
+    /// potion is no gain to its rank, which counts those too.
+    pub fn climbs_on(&mut self, now: Duration) {
+        const LINES: usize = 3;
+        const LONG: Duration = Duration::from_secs(90);
+        let here = self.hero.place;
+        let since = self
+            .course
+            .held
+            .filter(|(at, ..)| *at == here)
+            .map_or(now, |(_, t, _)| t);
+        let vain = self
+            .course
+            .balked
+            .is_some_and(|(at, lines)| at == here && lines >= LINES);
+        self.course.held = Some((here, since, vain || now.saturating_sub(since) > LONG));
+    }
+
+    pub fn balks(&self) -> bool {
+        self.course
+            .held
+            .is_some_and(|(at, _, held)| held && at == self.hero.place)
     }
 
     /// Whether it had better begin anew than go on for its gear.
