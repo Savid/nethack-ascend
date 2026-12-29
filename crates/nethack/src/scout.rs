@@ -13,6 +13,7 @@ use crate::data::{Class, Kind, Slot};
 use crate::dice;
 use crate::geom::{Branch, Place};
 use crate::guard::Refusal;
+use crate::legs::climb;
 use crate::legs::planes::{EARTH, WATER, readings};
 use crate::machine::Step;
 use crate::map::Terrain;
@@ -23,7 +24,7 @@ use crate::proto::Request;
 use crate::proto::reply::Death;
 use crate::proto::request::WAIT;
 use crate::race::watch::Bare;
-use crate::state::State;
+use crate::state::{Bless, State};
 
 /// The most requests a copy plays on a level, and the most time it has from when its set was begun. Each blow stops the digging on
 /// the Plane of Earth: at 160 requests hale copies ended there well on their way, and a seat with room for one stood for 357 s.
@@ -281,6 +282,12 @@ fn toll(before: &State, now: &State) -> Option<i64> {
         };
         let bodies = |s: &State| i64::from(s.remakes());
         cost += 50 * (bodies(before) - bodies(now)).max(0);
+        // Fire boils a third of its potions at a time, whatever the hero itself withstands: of 16 that two heroes kept three lifted them, and most
+        // others boiled within four minutes.
+        let lifts = |s: &State| i64::from(s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed));
+        if climb::few(before) {
+            cost += 50 * (lifts(before) - lifts(now)).max(0);
+        }
         // One went on as a copy whose last scroll of charging was gone, which is most of the bodies that the Planes ask for.
         let scrolls = |s: &State| i64::from(s.pack.count(Kind::SCR_CHARGING));
         if bodies(now) <= bodies(before) {
