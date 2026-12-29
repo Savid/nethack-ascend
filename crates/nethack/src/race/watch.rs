@@ -236,6 +236,11 @@ impl Bare {
         }
     }
 
+    /// Whether the Amulet was warm for it.
+    pub fn warm(&self) -> bool {
+        !self.warm.is_empty()
+    }
+
     /// Whether the portal may be there by all that the Amulet told of it.
     pub fn may(&self, at: Square) -> bool {
         self.warm.iter().all(|f| f.may(at))
