@@ -32,6 +32,9 @@ const VAIN: u8 = 3;
 /// The scrolls beside those that charge which it keeps as paper for what else it lacks on its way: with so many 47 of 76 heroes did the ritual
 /// within half an hour of the Quest, and 26 of 77 with fewer.
 const SPARE: u32 = 5;
+/// The same for one that has its leaps already: every fourth hero of 30 came to the Valley with 19 bodies or fewer, and most of those with four to
+/// twelve old sheets that nothing asked for.
+const SPARE_WITH_LEAPS: u32 = 2;
 /// A zap makes a stack scrolls of charging 1 time in 67, and of 64 copies some 25 have dice of their own.
 const SETS: usize = 8;
 const COPIES: usize = 64;
@@ -532,7 +535,9 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let least = if s.booked() || s.fills() == 0 { 1 } else { LEAST };
     // Short of bodies it makes more of them of what it can spare: heroes left for the Quest with nine old scrolls, two that charge and an empty wand.
     let more = s.fills() >= most && s.wants_bodies();
-    let pile = if more { pile.saturating_sub(SPARE) } else { pile };
+    let leaps = s.pack.count(Kind::SCR_TELEPORTATION) >= 3;
+    let spare = if leaps { SPARE_WITH_LEAPS } else { SPARE };
+    let pile = if more { pile.saturating_sub(spare) } else { pile };
     let least = if more { 1 } else { least };
     let due =
         s.shifter().is_some() && pile >= least && (s.fills() < most || more) && (s.found.scribed < VAIN || elsewhere);
