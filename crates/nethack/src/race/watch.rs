@@ -213,7 +213,7 @@ impl Course {
                 None => state.course.strongest.max(state.hero.hp_max),
                 Some(_) => state.course.strongest,
             },
-            clad: state.clad(),
+            clad: state.clad_new(),
             ringed: state.chooses(),
             shifted: state.shifter().is_some(),
             wishing: state.grants(),
@@ -237,7 +237,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     if after.hero.form.is_none() {
         after.course.strongest = after.course.strongest.max(after.hero.hp_max);
     }
-    after.course.clad = after.course.clad.max(after.clad());
+    after.course.clad = after.course.clad.max(after.clad_new());
     after.course.ringed |= after.chooses();
     if after.pack.holds(Kind::WAN_POLYMORPH) {
         after.course.shifted = after.shifter().is_some();
@@ -563,7 +563,13 @@ impl State {
 
     /// Takes in that it left armor behind of its own will.
     pub fn sheds_armor(&mut self) {
-        self.course.clad = self.clad();
+        self.course.clad = self.clad_new();
+    }
+
+    /// What the armor it wears would be good for as new. Rust in the Castle's moat was taken for theft.
+    fn clad_new(&self) -> i64 {
+        let worn = self.pack.items.iter().filter(|i| i.on());
+        worn.map(|i| i64::from(i.ac_new())).sum()
     }
 
     /// Why the hero is as good as dead: what ends it has no cure at hand, or nothing it can do passes a turn alive.
@@ -589,13 +595,18 @@ impl State {
         }
         // A nymph takes in a few turns what it took thousands to find. In Gehennom another body matters more, and some armor is left behind
         // for a way on. One with the Bell is on its way there: a Wizard was called back from the Castle 11 times.
+        // Nor is one sent back that stands well all the same: of 133 that lost so much 27 had an AC of -10 or better afterwards, nearly all with
+        // most of their HP, and 11 more one of 0 or better with another body to take.
         const ROBBED: i64 = 5;
+        const WELL: i32 = -10;
+        let well = h.ac <= WELL || h.ac <= 0 && self.chooses() && self.alters();
         if self.ruleset.finds_gear
             && !self.in_gehennom()
             && !self.reached.contains(&Goal::Bell)
             && !self.in_branch(Branch::Planes)
             && !self.invoked()
-            && self.wardrobe() + ROBBED <= self.course.clad
+            && !well
+            && self.armor_left() + ROBBED <= self.course.clad
             && !self.pack.items.is_empty()
         {
             return Some("robbed of its armor".to_owned());

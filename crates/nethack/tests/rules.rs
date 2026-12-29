@@ -1443,6 +1443,37 @@ fn a_hero_without_potions_to_rise_by_waits_only_for_those() {
     assert!(!given_up(&[&bag], &[]) && !given_up(&[], &[&bag]));
 }
 
+/// Heroes at the Castle were sent back as robbed whose mail had rusted in the moat, who had laid it down, or who stood well without it.
+#[test]
+fn a_hero_that_finds_its_gear_is_robbed_only_by_what_leaves_it_worse_off() {
+    let mail = Item {
+        worn: Worn::ARMOR,
+        ..item(Kind::SILVER_DRAGON_SCALE_MAIL, 1, Bless::Uncursed)
+    };
+    let robbed = |ac: i32, left: Option<Item>, laid: bool| {
+        let mut s = State::default();
+        s.ruleset = &NO_WISHSCUM;
+        s.hero.place = Place::new(Branch::Doom, 12);
+        (s.hero.xl, s.hero.hp, s.hero.hp_max, s.hero.ac) = (12, 90, 90, ac);
+        s.pack.items = vec![mail.clone()];
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s.pack.items = vec![item(Kind::SCR_CHARGING, 1, Bless::Uncursed)];
+        s.pack.items.extend(left);
+        if laid {
+            s.laid.push((s.spot(), mail.clone()));
+        }
+        s.past_saving().is_some_and(|why| why.contains("robbed of its armor"))
+    };
+    let rusty = Item {
+        eroded: 3,
+        spe: -3,
+        ..mail.clone()
+    };
+    assert!(robbed(3, None, false));
+    assert!(!robbed(3, None, true) && !robbed(3, Some(rusty), false));
+    assert!(!robbed(-10, None, false) && robbed(-9, None, false));
+}
+
 /// The Wizard of Yendor came back to life by an Archeologist without armor, who then began 25 times from beside him, for 70 s. From before the
 /// ritual the next Amulet was out of Gehennom in seconds.
 #[test]
