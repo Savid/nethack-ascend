@@ -170,10 +170,27 @@ struct Entry {
 
 impl Reach {
     pub fn new(level: &Level, from: Square, way: &Way) -> Reach {
-        Reach::until(level, from, None, way)
+        Reach::until(level, from, None, |_, _| false, way)
     }
 
-    fn until(level: &Level, from: Square, goal: Option<Square>, way: &Way) -> Reach {
+    /// The same for what costs no more than `most`. Of anything further it may say too much, or that there is no way.
+    pub fn within(level: &Level, from: Square, most: u32, way: &Way) -> Reach {
+        Reach::until(level, from, None, |cost, _| cost > most, way)
+    }
+
+    /// What it costs to come to one square, as [`Reach::new`] has it, with no look at what is further.
+    pub fn of(level: &Level, from: Square, to: Square, way: &Way) -> Option<u32> {
+        Reach::until(level, from, None, |_, at| at == to, way).cost(to)
+    }
+
+    /// Goes on until it is `done` at a square, whose cost it knows then, as that of all it came to before.
+    fn until(
+        level: &Level,
+        from: Square,
+        goal: Option<Square>,
+        done: impl Fn(u32, Square) -> bool,
+        way: &Way,
+    ) -> Reach {
         let mut r = Reach {
             cost: vec![u32::MAX; CELLS],
             by: vec![None; CELLS],
@@ -191,7 +208,7 @@ impl Reach {
             })
         };
         while let Some(Reverse((cost, at))) = open.pop() {
-            if Some(at) == goal {
+            if done(cost, at) {
                 break;
             }
             if cost > r.cost[at.cell()] {
@@ -265,5 +282,5 @@ fn tight(level: &Level, at: Square, dir: Dir) -> bool {
 
 /// The cheapest way from one square to another: the steps, and the squares they enter.
 pub fn route(level: &Level, from: Square, to: Square, way: &Way) -> Option<Vec<(Dir, Square)>> {
-    Reach::until(level, from, Some(to), way).path(to)
+    Reach::until(level, from, Some(to), |_, at| at == to, way).path(to)
 }

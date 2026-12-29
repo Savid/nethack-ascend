@@ -726,7 +726,7 @@ fn left(s: &State, castle: Castle, to: Square) -> i64 {
     let reach = |to: Square| {
         let level = s.level();
         level
-            .and_then(|l| Reach::new(l, s.hero.at, &way).cost(to))
+            .and_then(|l| Reach::of(l, s.hero.at, to, &way))
             .map_or(150, |c| i64::from(c.min(150)))
     };
     match s.gate(castle) {
