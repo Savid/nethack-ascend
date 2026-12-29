@@ -416,12 +416,12 @@ pub async fn flitted(c: &mut Game) -> Result<(), Halt> {
 }
 
 /// What it holds, by its number and name.
-fn holds(s: &State) -> Vec<(u32, String)> {
+pub fn holds(s: &State) -> Vec<(u32, String)> {
     s.pack.items.iter().map(|i| (i.id, i.name.clone())).collect()
 }
 
 /// Takes up again what it held before and what now lies under it.
-async fn take_up(c: &mut Game, had: &[(u32, String)]) -> Result<(), Halt> {
+pub async fn take_up(c: &mut Game, had: &[(u32, String)]) -> Result<(), Halt> {
     let fell = had
         .iter()
         .filter(|(id, _)| c.state.pack.items.iter().all(|i| i.id != *id));
