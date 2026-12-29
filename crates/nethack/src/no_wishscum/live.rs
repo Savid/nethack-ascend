@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, delve, flee, jump, lake, loot, past, quest, scribe, shape, shots, trek, wand};
+use super::{Been, brawl, castle, delve, flee, jump, lake, loot, past, quest, sack, scribe, shape, shots, trek, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Race;
 use crate::data::{Class, Kind, Slot, Species};
@@ -639,6 +639,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         }
         shape::refill(g).await?;
         shape::sound(g).await?;
+        if sack::sew(g).await? || sack::stash(g).await? {
+            return Ok(());
+        }
     }
     // With the Book a leap to the vibrating square's level comes before all else. Heroes fought and made scrolls first, till fire or a thief
     // had what they leap by.

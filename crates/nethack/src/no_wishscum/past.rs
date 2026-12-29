@@ -7,7 +7,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use super::live::{apart, search, shifted, stretch};
-use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower};
+use super::{brawl, castle, flee, jump, loot, quest, sack, scribe, shape, sortie, tower};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
@@ -652,6 +652,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     }
     // A Knight came up eleven levels and died in his own body with two scrolls of charging unread.
     shape::refill(g).await?;
+    if sack::stash(g).await? {
+        return Ok(true);
+    }
     // Most at once: frost breaks them, and a lich's touch cost one hero six. The rest is for a level that is shut, as the lairs of the demon
     // lords are, for one of those lords, and for when it is beaten. Of few more are kept: no climb had over seven levels that held it.
     const KEPT: u32 = 4;
@@ -1010,7 +1013,10 @@ async fn wring(g: &mut Game) -> Result<bool, Halt> {
 /// Goes up by `n` of the cursed potions it made, a level for each. Says whether it did.
 async fn lift(g: &mut Game, n: u32) -> Result<bool, Halt> {
     let left = |s: &State| s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
-    if left(&g.state) < n || g.state.view.engulfed {
+    let s = &g.state;
+    // Without hands it gets at none that lies in its sack.
+    let opens = s.pack.free_hand() && s.hero.form.is_none_or(Form::hands);
+    if left(s) < n || s.view.engulfed || !opens && !s.pack.items.iter().any(climb::lifts) {
         return Ok(false);
     }
     let (turn, from) = (g.state.hero.turn, g.state.depth());

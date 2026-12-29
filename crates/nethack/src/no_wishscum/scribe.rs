@@ -410,7 +410,8 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let sum = |is: fn(&Item) -> bool| s.pack.items.iter().filter(|i| is(i)).map(|i| i.count).sum::<u32>();
     let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
-    let (water, lifts) = (sum(Item::water), sum(Item::lifts));
+    // What lies in its sack is taken out for the zap.
+    let (water, lifts) = (s.pack.sum(Item::water), sum(Item::lifts));
     let paper = s.blanks();
     if stock(g).await? || chart(g).await? {
         return Ok(true);

@@ -1637,6 +1637,12 @@ fn turns(i: &Item) -> bool {
     matches!(i.kind.class(), Class::Potion | Class::Scroll)
 }
 
+/// Whether its potions for the way up lie in it. They are dropped after what it wears on its head, hands and feet: from the Candelabrum on armor made
+/// no difference to how far heroes came.
+fn full(i: &Item) -> bool {
+    i.contents.iter().any(super::sack::boils)
+}
+
 /// Drops what it can spare till its pack weighs no more than `most`: `SLIM` squeezes between two corners of rock. Says whether it does.
 pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
     while g.state.pack.weight() > most {
@@ -1653,7 +1659,8 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
             // Half of all heroes find no instrument, and a Priest who was born with a harp left it behind on Dlvl 3.
             let tune = plays(i) && !s.reached.contains(&Goal::Wand);
             let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2 || pen || gold || tune;
-            let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || most >= SLIM && s.laid_by(i) || needed;
+            let own =
+                i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || most >= SLIM && s.laid_by(i) || needed || full(i);
             // For a leap it leaves these too: a Knight with six scrolls for one was ten too heavy, by two amulets and wands that did nothing.
             let idle = most < SLIM && i.kind != Kind::WAN_POLYMORPH && s.junk(i) > 0;
             !own && match i.kind.class() {
@@ -1692,7 +1699,14 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
                 .or(heaviest)
                 .and_then(|i| Some((i.letter?, i.slot() == Some(Slot::Suit))))
             else {
-                return Ok(false);
+                let Some(l) = s.pack.find(full).and_then(|i| i.letter) else {
+                    return Ok(false);
+                };
+                g.keys(format!(r"d{l}\e")).await?;
+                if g.state.pack.weight() >= had {
+                    return Ok(false);
+                }
+                continue;
             };
             if let Some(cloak) = s.pack.armor(Slot::Cloak).filter(|_| suit).and_then(|c| c.letter) {
                 g.keys(format!(r"T{cloak}\e")).await?;

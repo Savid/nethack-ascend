@@ -16,6 +16,7 @@ pub mod loot;
 pub mod past;
 pub mod quest;
 pub mod ready;
+pub mod sack;
 pub mod scribe;
 pub mod shape;
 pub mod shots;
@@ -351,6 +352,12 @@ pub struct Notes {
     /// The fountains that it cannot come to, or where no copy got that.
     #[serde(default)]
     pub waters: Vec<(Place, Square)>,
+    /// How often in a row nothing went into its sack.
+    #[serde(default)]
+    pub unbagged: u8,
+    /// How many tools it had when it last had copies make a sack of one.
+    #[serde(default)]
+    pub sewn: usize,
     /// The armor that a copy put on and could not take off again, or was no better for.
     #[serde(default)]
     pub unfit: BTreeSet<u32>,
