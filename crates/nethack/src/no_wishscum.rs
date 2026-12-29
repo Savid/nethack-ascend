@@ -206,6 +206,9 @@ pub struct Notes {
     /// The level that a leap by a scroll did not take it from, though it had the say. It walks from there.
     #[serde(default)]
     pub unled: Option<Place>,
+    /// Whether the body it is in has no hands to zap with, as the game told it.
+    #[serde(default)]
+    pub paws: bool,
     /// The turn its rules last began on, and how often in a row.
     #[serde(skip)]
     pub still: (i64, u8),

@@ -823,6 +823,12 @@ pub(super) async fn to_floor(g: &mut Game) -> Result<Option<bool>, Halt> {
 
 /// Lays so many of what `is` at its feet and changes them.
 async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt> {
+    // Vlad's throne turns one in dragon scales into that dragon, which zaps nothing: 512 copies of a hero found that out every ten seconds.
+    let hands = g.state.hero.form.is_some_and(Form::hands) || !g.state.hero.polymorphed;
+    g.state.found.paws &= !hands;
+    if g.state.found.paws || g.state.hero.form.is_some_and(|f| !f.hands()) {
+        return Ok(false);
+    }
     if !(n == 1 && g.state.on_steps())
         && let Some(went) = to_floor(g).await?
     {
@@ -927,6 +933,9 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     }
     let Some((made, log)) = best.and_then(|(_, t)| Some((t.out.ok()?, t.log))) else {
         tracing::info!(%to, empty, laid, ?spoiled, ?ends, "no copy made it");
+        g.state.found.paws = ends
+            .keys()
+            .any(|e| e.contains("able to zap anything in your current form"));
         // Nobody told it which of its paper is cursed: a Monk laid the same seven sheets three times.
         // Only what is cursed alike comes back as one stack, so one of the whole pile tells of every sheet in it: a Rogue laid the same two single
         // sheets again and again for five minutes.
