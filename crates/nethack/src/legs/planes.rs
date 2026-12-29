@@ -275,7 +275,7 @@ fn spotted(s: &State, t: &Trail) -> Option<Square> {
 /// needs no xorn's body any more, so one charge turns him to stone, and the last one is its wings.
 pub fn lurks(s: &State) -> bool {
     let xorn = s.ruleset.finds_gear && s.depth() == EARTH && s.hero.form == Some(Form::Xorn);
-    xorn && s.chooses() && s.shifter().is_some() && haunted(s) && leaves(s) && !s.course.slips
+    xorn && s.chooses() && s.alters() && haunted(s) && leaves(s) && !s.course.slips
 }
 
 /// Whether it stands beside the portal of its plane, as far as it or a copy of it saw that.
@@ -400,7 +400,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
             && at.dist(to) <= CHANGES
             && g.state.hero.form != Some(Form::Air)
             && g.state.chooses()
-            && g.state.pack.holds(Kind::WAN_POLYMORPH);
+            && (g.state.pack.holds(Kind::WAN_POLYMORPH) || g.state.morphs());
         if changes && at.dist(to) == 1 {
             g.state
                 .course
@@ -409,7 +409,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
             if lurks(&g.state) {
                 return Ok(());
             }
-            if g.copy && !strained && g.state.shifter().is_none() {
+            if g.copy && !strained && !g.state.alters() {
                 strained = true;
                 shape::strain(g, Form::Air, STRAINS).await?;
                 continue;
@@ -1144,7 +1144,7 @@ fn dazzles(s: &State, dazzled: &mut Vec<(Square, i64)>) -> Option<String> {
 /// Takes a new body for the Astral Plane, for a hero that finds its gear and has one left. Says whether it did.
 async fn change_again(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
-    let may = s.ruleset.finds_gear && s.chooses() && s.shifter().is_some();
+    let may = s.ruleset.finds_gear && s.chooses() && s.alters();
     if !may || s.hero.is(Conditions::STUNNED) || s.view.engulfed || s.view.prompt.is_some() {
         return Ok(false);
     }
