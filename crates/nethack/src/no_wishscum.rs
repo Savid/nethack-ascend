@@ -269,6 +269,9 @@ pub struct Notes {
     /// When no copy that wore it was changed.
     #[serde(skip)]
     pub stiff: i64,
+    /// Its zaps at idle wands.
+    #[serde(default)]
+    pub rearmed: u8,
     /// How often no copy made one of a spare ring, and where that was last.
     #[serde(default)]
     pub minted: u8,

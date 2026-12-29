@@ -1533,6 +1533,193 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+impl State {
+    /// The wands that do nothing for it, with a charge left in each: a zap makes others of them, and leaves them their charges (`zap.c` `poly_obj`).
+    fn idle_wands(&self) -> Vec<char> {
+        const IDLE: [&str; 8] = [
+            "light",
+            "nothing",
+            "enlightenment",
+            "probing",
+            "undead turning",
+            "slow monster",
+            "locking",
+            "magic missile",
+        ];
+        // One of each of these opens or finds a door, or makes it fast.
+        const ONE: [Kind; 4] = [
+            Kind::WAN_STRIKING,
+            Kind::WAN_OPENING,
+            Kind::WAN_SECRET_DOOR_DETECTION,
+            Kind::WAN_SPEED_MONSTER,
+        ];
+        let full = |i: &&Item| i.kind.class() == Class::Wand && i.spe != 0 && !i.name.contains("unpaid");
+        let twin = |i: &Item| {
+            let same = |o: &Item| o.kind == i.kind && o.id < i.id && o.spe != 0;
+            ONE.contains(&i.kind) && self.pack.items.iter().any(same)
+        };
+        let idle = |i: &&Item| match i.kind {
+            // Its copies zapped it and learned nothing (`loot::names_wands`), which no good one lets them do.
+            k if k.is_unknown() => self.found.tried.contains(&i.id),
+            Kind::WAN_MAKE_INVISIBLE => self.found.veiled || self.hero.invisible,
+            k => IDLE.contains(&k.info().name) || twin(i),
+        };
+        let all = self.pack.items.iter().filter(full).filter(idle);
+        all.filter_map(|i| i.letter).collect()
+    }
+}
+
+/// Makes wands that dig, teleport or put to sleep of its idle ones by one zap at them all, before it wishes for any: 40 in 1,000 dig, 45 teleport and 50
+/// put to sleep (`objects.h`), and one in three breaks. Of heroes with the Castle's wand 22 in 47 wished for one that digs, and carried three or
+/// four of no use. Copies engrave with each new one and zap it, and the hero goes on as the one that got the most. Says whether it did something.
+pub async fn rearm(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 4;
+    const TRIES: u8 = 2;
+    /// Fewer bring too little for the charge.
+    const FEWEST: usize = 2;
+    /// A full wand that digs and one that teleports, for a hero with neither.
+    const GOOD: i64 = 240;
+    let s = &g.state;
+    let old = s.idle_wands();
+    // The next one is the ring's, and the last a body.
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > 2 || s.shifter().is_some() && s.charges();
+    if g.copy || !spare || old.len() < FEWEST || s.found.rearmed >= TRIES || !s.brews() || s.pressed(1) {
+        return Ok(false);
+    }
+    if let Some(went) = to_floor(g).await? {
+        return Ok(went);
+    }
+    g.state.found.rearmed += 1;
+    let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
+    let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let mut judge = |t: &Tried<Option<Arms>>| {
+        let worth = match &t.out {
+            Ok(Some(arms)) if !t.died() => arms.worth,
+            _ => 0,
+        };
+        let end = match &t.out {
+            Ok(Some(_)) => worth.to_string(),
+            Ok(None) => "no zap".to_owned(),
+            Err(Halt::Over(_)) => "died".to_owned(),
+            Err(_) => "stopped".to_owned(),
+        };
+        *ends.entry(end).or_default() += 1;
+        if worth > 0 {
+            Verdict::Worth(worth)
+        } else {
+            Verdict::Never
+        }
+    };
+    let mut best = None;
+    for n in 0..SETS {
+        let (lays, had) = (old.clone(), had.clone());
+        let set = g.copies_from(n * COPIES, COPIES, "other wands", move |i, c| {
+            let (lays, had) = (lays.clone(), had.clone());
+            Box::pin(async move {
+                c.copy = true;
+                // What it writes in the dust comes last, as for any other pile.
+                let writes = c.state.engraves();
+                if !writes {
+                    shifted(c, i).await?;
+                }
+                lay(c, &lays).await?;
+                if writes {
+                    dusted(c, i).await?;
+                }
+                let Some(wand) = c.state.shifter() else { return Ok(None) };
+                c.keys(format!("z{wand}")).await?;
+                if c.state.view.prompt.is_none() {
+                    return Ok(None);
+                }
+                c.keys(">").await?;
+                take_up(c).await?;
+                armed(c, &had).await.map(Some)
+            })
+        });
+        set.better(&mut best, &mut judge).await;
+        if best.as_ref().is_some_and(|(worth, _)| *worth >= GOOD) {
+            break;
+        }
+    }
+    let Some((arms, log)) = best.and_then(|(_, t)| Some((t.out.ok()??, t.log))) else {
+        tracing::info!(old = old.len(), ?ends, text = %g.state.progress().summary, "no copy made another wand");
+        return Ok(true);
+    };
+    if g.replay(log[..arms.steps].to_vec()).await? {
+        for (l, kind, charges) in &arms.kinds {
+            learn(g, &[*l], |i| (i.kind, i.spe) = (*kind, *charges));
+        }
+    }
+    let kinds: Vec<String> = arms.kinds.iter().map(|(_, k, n)| format!("{k} {n}")).collect();
+    tracing::info!(old = old.len(), ?kinds, worth = arms.worth, ?ends, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "other wands");
+    Ok(true)
+}
+
+/// What a copy has of the wands that are new in its pack: it engraves with each, which tells what digs, burns or stops the bugs (`engrave.c`), zaps itself
+/// with what that did not tell, for one that teleports, and counts the charges of the good ones.
+async fn armed(c: &mut Game, had: &[u32]) -> Result<Arms, Halt> {
+    const MOST: i16 = 8;
+    let new = |i: &&Item| i.kind.class() == Class::Wand && !had.contains(&i.id);
+    let new: Vec<char> = c.state.pack.items.iter().filter(new).filter_map(|i| i.letter).collect();
+    let mut arms = Arms {
+        kinds: Vec::new(),
+        worth: 0,
+        steps: c.log().len(),
+    };
+    let says = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
+    let holds = |s: &State, kinds: &[Kind]| kinds.iter().any(|k| s.pack.charges(*k) > 0);
+    let (digs, hops, lulls) = (
+        holds(&c.state, &[Kind::WAN_DIGGING]),
+        holds(&c.state, &[Kind::WAN_TELEPORTATION]),
+        holds(&c.state, &[Kind::WAN_SLEEP, Kind::WAN_DEATH]),
+    );
+    for l in new {
+        let (place, at) = (c.state.hero.place, c.state.hero.at);
+        let known = |c: &Game| c.state.pack.letter(l).map(|i| i.kind).filter(|k| !k.is_unknown());
+        let mut kind = known(c);
+        let mut used = 0;
+        if kind.is_none() {
+            c.keys(format!("E{l}")).await?;
+            c.answer("add to the current", "n").await?;
+            c.answer("What do you want to", r"x\r").await?;
+            let lulls = says(c, "stop moving");
+            settle(c).await?;
+            kind = known(c).or(lulls.then_some(Kind::WAN_SLEEP));
+            used = 1;
+        }
+        if kind.is_none() && !c.state.hero.is(Conditions::BLIND) {
+            c.keys(format!("z{l}")).await?;
+            if c.answer("In what direction", ".").await? {
+                // The Castle bars it, and says so.
+                let hops = warped(c, (place, at)).await?;
+                kind = known(c).or(hops.then_some(Kind::WAN_TELEPORTATION));
+                used += 1;
+            }
+            settle(c).await?;
+        }
+        // What a full one is worth for each charge, and what the first of its kind is besides.
+        let (each, first) = match kind {
+            Some(Kind::WAN_DIGGING) => (10, if digs { 0 } else { 60 }),
+            Some(Kind::WAN_TELEPORTATION) => (10, if hops { 0 } else { 60 }),
+            Some(Kind::WAN_SLEEP | Kind::WAN_DEATH) => (6, if lulls { 0 } else { 30 }),
+            Some(Kind::WAN_COLD | Kind::WAN_FIRE | Kind::WAN_LIGHTNING) => (2, 0),
+            _ => continue,
+        };
+        let mut charges = used;
+        while charges < MOST {
+            c.keys(format!(r"z{l}\e")).await?;
+            if !says(c, "glows and fades") {
+                break;
+            }
+            charges += 1;
+        }
+        settle(c).await?;
+        arms.kinds.extend(kind.map(|k| (l, k, charges)));
+        arms.worth += each * i64::from(charges) + first;
+    }
+    Ok(arms)
+}
+
 /// A copy zaps itself with each wand that is new in its pack till one takes it elsewhere, and that one till it is empty. Its letter, its charges,
 /// and how much of the log leads to before.
 async fn hopped(c: &mut Game, had: &[u32]) -> Result<Option<(char, i16, usize)>, Halt> {
