@@ -118,6 +118,20 @@ impl State {
         self.pack.sum(Item::sound)
     }
 
+    /// What it has more of than all its leaps take, of the two scrolls for them, and how many. The one zap for its way makes the same scroll of many
+    /// sheets, and nothing counted those as paper any more: a Ranger went to the Valley with eleven that confuse, an empty wand and no scroll for it.
+    fn surplus(&self) -> Option<(Is, u32)> {
+        const LEAPS: u32 = 4;
+        let daze: Is = |i| i.kind == Kind::SCR_CONFUSE_MONSTER && i.spare();
+        let leap: Is = |i| i.kind == Kind::SCR_TELEPORTATION && i.spare();
+        let more = |is: Is| (is, self.pack.sum(is).saturating_sub(LEAPS));
+        [daze, leap]
+            .map(more)
+            .into_iter()
+            .max_by_key(|(_, n)| *n)
+            .filter(|(_, n)| *n >= LEAST)
+    }
+
     /// The sheets it keeps till it has the Book and no relic of it is cursed: the Wizard had cursed those of 18 heroes in 24, and a zap makes
     /// what frees them out of paper. One that has no other body left before Vlad does not come so far, and uses them.
     fn reserve(&self) -> u32 {
@@ -510,6 +524,11 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     // One zap may make what takes it on its way as well.
     if haul(g).await? {
         return Ok(true);
+    }
+    let s = &g.state;
+    let bare = s.shifter().is_some() && s.fills() < most && (s.found.scribed < VAIN || elsewhere);
+    if let Some((of, n)) = s.surplus().filter(|(_, n)| bare && *n > pile) {
+        return change(g, of, n, Kind::SCR_CHARGING).await;
     }
     if due {
         return change(g, is, pile, Kind::SCR_CHARGING).await;
