@@ -13,11 +13,11 @@ use crate::legs::vlad;
 use crate::look;
 use crate::map::Terrain;
 use crate::map::route::Way;
-use crate::moves::{beside, mend, steady, take_stairs};
+use crate::moves::{beside, mend, put_on, steady, take_stairs};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::{advance, care, strike};
-use crate::state::{Form, Item, State};
+use crate::state::{Form, Item, Pack, State};
 use crate::text::Conditions;
 
 impl State {
@@ -137,8 +137,22 @@ pub async fn enthrone(g: &mut Game) -> Result<bool, Halt> {
         stock::clear(g).await?;
         return Ok(true);
     }
+    // One such sit in 39 makes another monster of whoever sits there, which is one hero in five before the wish comes. With the ring on it says which.
+    let controls = |p: &Pack| p.ring(Kind::RIN_POLYMORPH_CONTROL) && !p.wearing(Kind::RIN_POLYMORPH_CONTROL);
+    if controls(&g.state.pack) && g.state.hero.form.is_none_or(Form::hands) {
+        match put_on(g, Kind::RIN_POLYMORPH_CONTROL).await {
+            Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
+            on => on?,
+        }
+    }
     g.state.found.sits += 1;
     g.keys(r"#sit\r").await?;
+    const BECOMES: &str = "Become what kind of monster";
+    if let Some(lich) = g.state.hero.body(Form::Lich)
+        && g.state.view.prompt.as_deref().is_some_and(|p| p.contains(BECOMES))
+    {
+        g.answer(BECOMES, format!(r"{lich}\r")).await?;
+    }
     tracing::info!(sits = g.state.found.sits, said = ?g.state.view.messages, asked = ?g.state.view.prompt, text = %g.state.progress().summary, "on Vlad's throne");
     // What it was granted is a moment to come back to. The game's own count of wishes is read at saves alone, and by it a win knew nothing of this one.
     let granted = stock::asked(&g.state);
