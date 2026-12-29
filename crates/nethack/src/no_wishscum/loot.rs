@@ -1278,9 +1278,12 @@ impl State {
             Class::Wand if i.spe <= 0 || IDLE.iter().any(|w| i.name.contains(w)) => 3,
             // A magic marker writes on them.
             Class::Scroll if i.kind == Kind::SCR_BLANK_PAPER && self.blanks() <= 6 => 0,
-            Class::Potion | Class::Scroll if self.found.tried.contains(&i.id) => 6,
-            Class::Ring | Class::Amulet => 5,
-            Class::Potion | Class::Scroll if i.kind.is_unknown() => 4,
+            // A zap makes charges and leaps of any paper, and of a ring the one that chooses a body. Of 20 scrolls that a hero came by before the
+            // Castle's wand he threw two or three away for their letters.
+            Class::Scroll | Class::Ring => 1,
+            Class::Potion if self.found.tried.contains(&i.id) => 6,
+            Class::Amulet => 5,
+            Class::Potion if i.kind.is_unknown() => 4,
             Class::Food if i.kind.info().weight <= 5 => 3,
             _ if twin => 2,
             _ => 0,
