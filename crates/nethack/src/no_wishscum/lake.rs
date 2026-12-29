@@ -2,10 +2,14 @@
 //! 6 of a Knight's, and one in 30 of anybody else's (`fountain.c` `dipfountain`). Copies dip, and the hero goes on as one that got it. A demon
 //! may come out of the water as well, and grant a wish: a copy that is asked for one ends there, as any does that comes by a wish
 //! ([`fishes`](crate::guard::fishes)), and is never the one that the hero goes on as.
+//!
+//! And water: a potion that is dipped twice is that, and never cursed (`trap.c` `water_damage`), so all of them lie in one stack, of which one zap
+//! makes as many potions of gain level.
 
 use std::time::Duration;
 
 use super::live::shifted;
+use super::loot;
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::geom::{Branch, Square};
@@ -13,7 +17,7 @@ use crate::map::Terrain;
 use crate::map::route::Reach;
 use crate::moves::walk;
 use crate::play::{Game, Halt, Stop};
-use crate::state::{Alignment, Artifact, Item, State};
+use crate::state::{Alignment, Artifact, Bless, Item, State};
 use crate::text::Conditions;
 
 impl Item {
@@ -139,4 +143,82 @@ async fn dipped(c: &mut Game, sword: char) -> Result<bool, Halt> {
         }
     }
     Ok(false)
+}
+
+fn water(s: &State) -> u32 {
+    s.pack.count_of(Kind::POT_WATER, Bless::Uncursed)
+}
+
+/// Goes to a fountain near it with the potions that do nothing for it, and has copies dip each till it is water: the hero goes on as the one with the
+/// most. Says whether it did something.
+pub async fn wash(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 32;
+    /// Fewer are not worth the way.
+    const LEAST: usize = 3;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let ill = s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0)) || s.hero.polymorphed;
+    let held = s.pack.items.iter().filter(|i| loot::dilutes(i)).count();
+    if g.copy || !shown || ill || held < LEAST || !s.hero.reaches_floor() || s.pressed(4) || s.hero.below(60) {
+        return Ok(false);
+    }
+    let Some(at) = s.lake() else { return Ok(false) };
+    let here = (s.hero.place, at);
+    match walk(g, at, "a fountain").await {
+        Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => {
+            g.state.found.waters.push(here);
+            return Ok(true);
+        }
+        went => went?,
+    }
+    if (g.state.hero.place, g.state.hero.at) != here || g.state.pressed(2) {
+        return Ok(true);
+    }
+    let (turn, had) = (g.state.hero.turn, water(&g.state));
+    let set = g.copies(COPIES, "water", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            soak(c).await
+        })
+    });
+    let judge = |t: &Tried<()>| match water(&t.state) {
+        now if now > had && t.out.is_ok() && !t.died() && !t.state.hero.below(50) => {
+            let spent = t.state.hero.turn - turn + t.state.risk() / 4;
+            Verdict::Worth(100 * i64::from(now) + i64::from(t.state.hero.hp) - spent)
+        }
+        _ => Verdict::Never,
+    };
+    let best = set.within(Duration::from_secs(3)).best(judge).await;
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+    }
+    // What is left of it did all it could.
+    g.state.found.waters.push(here);
+    tracing::info!(held, had, now = water(&g.state), turns = g.state.hero.turn - turn, text = %g.state.progress().summary, "its potions into a fountain");
+    Ok(true)
+}
+
+/// Dips one potion after the other till all are water, the fountain is dry or somebody has come out of it.
+async fn soak(c: &mut Game) -> Result<(), Halt> {
+    const DIPS: usize = 40;
+    for _ in 0..DIPS {
+        let next = c
+            .state
+            .pack
+            .items
+            .iter()
+            .find(|i| loot::dilutes(i))
+            .and_then(|i| i.letter);
+        let Some(l) = next.filter(|_| c.state.underfoot() == Terrain::Fountain && !c.state.pressed(1)) else {
+            break;
+        };
+        c.keys(r"#dip\r").await?;
+        c.answer("want to dip?", l).await?;
+        c.answer(" into the fountain", "y").await?;
+        if c.state.view.prompt.is_some() {
+            c.keys(r"\e").await?;
+        }
+    }
+    Ok(())
 }

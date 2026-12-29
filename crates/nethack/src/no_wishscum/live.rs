@@ -764,7 +764,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             return Ok(());
         }
     }
-    if !deep && loot::tries(g).await? || lake::dip(g).await? {
+    if !deep && loot::tries(g).await? || lake::dip(g).await? || lake::wash(g).await? {
         return Ok(());
     }
     let place = g.state.hero.place;
