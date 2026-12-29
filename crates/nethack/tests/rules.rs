@@ -1233,6 +1233,13 @@ fn a_trip_that_dies_where_it_began_ends() {
     }
     assert!(dead > 5, "a few deaths are no reason");
 
+    // Nor does one on its way from the Castle's wand to the Bell go on another.
+    let line = run.games.get_mut(&GameId(1)).expect("the line");
+    let before = line.state.clone();
+    Arc::make_mut(&mut line.state).reached.insert(Goal::Wand);
+    assert!(race.moves(&run).is_empty());
+    let line = run.games.get_mut(&GameId(1)).expect("the line");
+    line.state = before;
     let line = run.games.get_mut(&GameId(1)).expect("the line");
     let relic = item(RELICS[1].1, 1, Bless::Blessed);
     Arc::make_mut(&mut line.state).pack.items.push(relic);

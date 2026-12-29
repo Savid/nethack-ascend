@@ -87,6 +87,12 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     if g.state.invoked() || relics.candelabrum || relics.book || relics.amulet {
         return None;
     }
+    // From the Castle's wand to the Bell nothing is wanted that lies before the Castle, and a trip gave up the wand. After 38 of them in 528 games
+    // a hero came to its next goal once in 905 seconds, and one that stood on past its four minutes once in 432.
+    let reached = |goal: Goal| g.state.reached.contains(&goal);
+    if reached(Goal::Wand) && !reached(Goal::Bell) && !g.state.in_gehennom() {
+        return None;
+    }
     let trip = g.state.found.trip;
     let mine = || run.points.values().filter(|p| p.state.found.trip == trip);
     // By its lines and not its saves: 362 died one after another of what stood beside the save they began from, and left none.
