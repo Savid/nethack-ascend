@@ -230,6 +230,9 @@ pub struct Notes {
     /// The turn, the HP and the papers with which no copy made a map of its own.
     #[serde(skip)]
     pub untraced: Option<(i64, i32, String)>,
+    /// The level, its floor within reach and how often its copies looked over that for the Quest's portal in vain.
+    #[serde(skip)]
+    pub paced: Option<(Place, usize, u8)>,
     /// The turn till which it kills whom it can kill with ease as it comes, as no copy came to the end of the last such fight.
     #[serde(skip)]
     pub spoiled: i64,

@@ -32,6 +32,8 @@ use crate::text::Conditions;
 /// The copies of a look for the portal, and how long that takes at the most.
 const COPIES: usize = 48;
 const LONGEST: Duration = Duration::from_secs(15);
+/// The times that it is asked for a look at the same floor for each one that it takes.
+const AGAIN: u8 = 4;
 /// Looks for the stairs up in vain, after which it goes on without the Bell.
 const VAIN: u8 = 12;
 
@@ -1433,12 +1435,22 @@ pub async fn portal(g: &mut Game) -> Result<(), Halt> {
         return Err(Stop::NoWay("the Quest's portal".to_owned()).into());
     };
     let near = Reach::new(level, g.state.hero.at, &g.state.way(&g.state.boulders()));
-    let floor = level.squares(Terrain::Floor);
-    let floor: Vec<Square> = floor
-        .filter(|s| level.trap(*s).is_none() && near.cost(*s).is_some())
-        .collect();
-    let floor = Arc::new(floor);
+    let floor = level.squares(Terrain::Floor).filter(|s| level.trap(*s).is_none());
+    let (floor, apart): (Vec<Square>, Vec<Square>) = floor.partition(|s| near.cost(*s).is_some());
     let (place, all) = (g.state.hero.place, floor.len());
+    let same = g.state.found.paced.filter(|(p, n, _)| (*p, *n) == (place, all));
+    let vain = same.map_or(0, |(_, _, n)| n);
+    g.state.found.paced = Some((place, all, vain.wrapping_add(1)));
+    // The same floor again is worth a look now and then, as somebody may stand on the portal. In between it goes for what floor it knows of and has
+    // no way to, by its pick or through hidden doors, and then through the rock. Of 82 heroes with the wand five looked over the same squares 10
+    // to 120 times, one for nine minutes.
+    let floor = match vain % AGAIN {
+        0 => floor,
+        1 if !apart.is_empty() => apart,
+        2 if !apart.is_empty() && burrow(g).await? => return Ok(()),
+        _ => return search(g).await,
+    };
+    let floor = Arc::new(floor);
     let set = g.copies(COPIES, "the Quest's portal", move |i, c| {
         let floor = floor.clone();
         Box::pin(async move {
@@ -1481,6 +1493,15 @@ pub async fn portal(g: &mut Game) -> Result<(), Halt> {
         walk(g, to, "the Quest's portal").await?;
     }
     Ok(())
+}
+
+/// Becomes a xorn, for floor that it has no way to, where that leaves it the charges that the Quest takes. Says whether it did.
+async fn burrow(g: &mut Game) -> Result<bool, Halt> {
+    const KEPT: u32 = 2;
+    let s = &g.state;
+    let spare = s.pack.charges(Kind::WAN_POLYMORPH) > KEPT || s.charges();
+    let able = s.chooses() && s.bares() && spare && !s.pressed(3) && !s.hero.is(Conditions::ASTRAY);
+    Ok(able && shape::turn(g, Form::Xorn).await?)
 }
 
 /// Goes up a level, once it has found the way.
