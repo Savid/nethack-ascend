@@ -410,8 +410,9 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let sum = |is: fn(&Item) -> bool| s.pack.items.iter().filter(|i| is(i)).map(|i| i.count).sum::<u32>();
     let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
-    // What lies in its sack is taken out for the zap.
-    let (water, lifts) = (s.pack.sum(Item::water), sum(Item::lifts));
+    // What lies in its sack is taken out for the zap, by a free hand.
+    let water: u32 = s.pack.at_hand().filter(|i| i.water()).map(|i| i.count).sum();
+    let lifts = sum(Item::lifts);
     let paper = s.blanks();
     if stock(g).await? || chart(g).await? {
         return Ok(true);
@@ -436,9 +437,12 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     }
     // What it goes up with can wait till it has the Book: at the start of the way down that took a hero half a minute.
     let up = s.pack.relics().book || s.pack.relics().amulet || s.invoked();
-    if up && bodies > 1 && water >= LEAST && s.found.brewed < VAIN {
-        return change(g, Item::water, water, Kind::POT_GAIN_LEVEL).await;
+    let brews = up && bodies > 1 && water >= LEAST && s.found.brewed < VAIN;
+    // Where none comes out it goes on to the rest.
+    if brews && change(g, Item::water, water, Kind::POT_GAIN_LEVEL).await? {
+        return Ok(true);
     }
+    let s = &g.state;
     let lifts = lifts > 0;
     // The last paper is for a charge. Gold detection shows a confused reader the portals of the Planes.
     let spare = !leap || paper > 1 || s.charger().is_some();
