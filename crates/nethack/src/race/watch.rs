@@ -180,6 +180,9 @@ pub struct Bare {
     /// The turns that copies stood about a square with the Amulet on, and it told nothing.
     #[serde(default)]
     quiet: Vec<(Square, u32)>,
+    /// The same of the levels before it, the last at the end: a hero that dies on the next plane goes on from a save on this one.
+    #[serde(default)]
+    past: Vec<Bare>,
 }
 
 /// That the Amulet was warm somewhere between two squares, with the portal farther off than the one distance and no farther than the other.
@@ -255,15 +258,30 @@ impl Bare {
         near.map(|(_, turns)| turns).sum()
     }
 
-    /// Begun anew where the hero is on another level.
+    /// That of the level the hero is on: begun anew on another one, and taken up again where it comes back to one.
     pub fn from(mut self, s: &State) -> Bare {
-        if self.of(s).is_none() {
-            self = Bare {
+        /// As many as there are planes.
+        const PAST: usize = 5;
+        if !self.here(s) {
+            let mut past = std::mem::take(&mut self.past);
+            let back = past.iter().position(|b| b.here(s)).map(|i| past.remove(i));
+            if self.warm() || self.portal.is_some() || !self.squares.is_empty() {
+                past.push(self);
+            }
+            past.drain(..past.len().saturating_sub(PAST));
+            let begun = || Bare {
                 level: s.level().map_or(String::new(), |l| l.id.clone()),
                 ..Bare::default()
             };
+            self = back.unwrap_or_else(begun);
+            self.past = past;
         }
         self
+    }
+
+    /// Whether it says anything of the level the hero is on, or did before the hero left that.
+    pub fn knows(&self, s: &State) -> bool {
+        self.here(s) || self.past.iter().any(|b| b.here(s))
     }
 
     /// Whether it says anything of the level the hero is on.
