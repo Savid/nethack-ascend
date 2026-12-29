@@ -739,7 +739,10 @@ pub async fn reads_traps(g: &mut Game) -> Result<bool, Halt> {
         }
         let holds = |kind| s.pack.find(|i| i.kind == kind && !i.cursed()).is_some();
         let dazed = s.hero.is(Conditions::CONFUSED);
+        // A cursed one marks the traps whoever reads it, confused or not.
+        let marks = !holds(TRAPS) && s.pack.holds(TRAPS);
         let lacks = match () {
+            () if marks => None,
             () if !holds(TRAPS) => Some(TRAPS),
             () if !dazed && !holds(DAZE) && s.dazes() == 0 => Some(DAZE),
             () => None,
@@ -755,14 +758,15 @@ pub async fn reads_traps(g: &mut Game) -> Result<bool, Halt> {
                 }
                 change(g, paper, 1, kind).await?;
             }
-            None if !dazed && s.hero.form.is_none() => {
+            None if !marks && !dazed && s.hero.form.is_none() => {
                 if !shape::turn(g, Form::Lich).await? {
                     break;
                 }
             }
             None => {
                 look::find_traps(g).await?;
-                tracing::info!(saw = g.state.feels(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "read for the square itself");
+                let marks = g.state.found.marked.as_ref().map(|(_, m)| m.len());
+                tracing::info!(saw = g.state.feels(), ?marks, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "read for the square itself");
                 break;
             }
         }
@@ -936,6 +940,7 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
                 i.bless = Bless::Cursed;
             }
         });
+        learn(g, &made.cursed, |i| i.bless = Bless::Cursed);
         // Only what was in vain counts.
         let f = &mut g.state.found;
         (f.scribed, f.charted, f.brewed, f.flown) = (0, 0, 0, 0);
@@ -1679,6 +1684,8 @@ struct Made {
     empty: bool,
     /// How many are in each stack that takes charges instead.
     spoiled: Vec<u32>,
+    /// Those that do their work with a curse on them.
+    cursed: Vec<char>,
 }
 
 fn learn(g: &mut Game, letters: &[char], tell: impl Fn(&mut Item)) {
@@ -1756,6 +1763,12 @@ async fn zapped(c: &mut Game, had: &[(u32, u32)], to: Kind) -> Result<Made, Halt
                 made.spoiled.push(count);
             }
             frees == Some(true)
+        } else if to == TRAPS && (kind == to || kind.is_unknown()) {
+            let greedy = detects(c, l).await?;
+            if greedy == Some(true) {
+                made.cursed.push(l);
+            }
+            greedy.is_some()
         } else {
             kind == to || kind.is_unknown() && proves(c, l, to).await?
         };
@@ -1796,6 +1809,18 @@ pub async fn frees(c: &mut Game, l: char) -> Result<Option<bool>, Halt> {
     let frees = helps.then(|| !said(c, "scroll disintegrates"));
     settle(c).await?;
     Ok(frees)
+}
+
+/// Whether one of gold detection that a copy reads is cursed. `None` where it is another scroll.
+async fn detects(c: &mut Game, l: char) -> Result<Option<bool>, Halt> {
+    let said = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
+    c.keys(format!("r{l}")).await?;
+    let greedy = said(c, "very greedy");
+    let is = ["materially poor", "gold between your", "entrapped"]
+        .iter()
+        .any(|w| said(c, w));
+    settle(c).await?;
+    Ok((greedy || is).then_some(greedy))
 }
 
 /// Out of what a scroll asks.
@@ -1850,11 +1875,6 @@ async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
             // One of cursed paper sends in more of them, and asks the same.
             ink::wipe(c, l).await?;
             c.state.hero.genocided.contains(&Species::MINOTAUR)
-        }
-        TRAPS => {
-            c.keys(format!("r{l}")).await?;
-            let signs = ["very greedy", "materially poor", "gold between your", "entrapped"];
-            signs.iter().any(|w| said(c, w))
         }
         Kind::SCR_CONFUSE_MONSTER => {
             c.keys(format!("r{l}")).await?;

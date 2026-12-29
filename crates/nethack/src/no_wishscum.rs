@@ -123,6 +123,9 @@ pub struct Notes {
     /// The squares that copies stood on as they looked for the vibrating one, and the level.
     #[serde(skip)]
     pub trodden: Option<(Place, BTreeSet<u16>)>,
+    /// The squares that a cursed scroll of gold detection marked, of which one is the vibrating one, and the level.
+    #[serde(default)]
+    pub marked: Option<(Place, Vec<Square>)>,
     /// When no copy last leapt.
     #[serde(skip)]
     pub unleapt: Option<i64>,
