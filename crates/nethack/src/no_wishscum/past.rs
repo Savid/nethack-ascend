@@ -525,12 +525,16 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     }
     let climbs = s.pack.relics().amulet;
     let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let mut words = Vec::new();
     let mut judge = |t: &Tried<(usize, usize, usize)>| {
         let end = match &t.out {
             Ok(fell) => format!("{fell:?} {:?}", t.state.hero.form),
             Err(halt) => format!("{halt:?}"),
         };
         *ends.entry(end.chars().take(80).collect()).or_default() += 1;
+        if words.len() < 4 {
+            words.push(t.state.view.messages.join("  "));
+        }
         match t.out {
             // On the way up its own HP and the charges are worth more than those who only stand about.
             Ok((some, worst, him)) if some > 0 && (worst > 0 || !climbs) && (him > 0 || !lurks) && !t.died() => {
@@ -559,7 +563,11 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                     }
                     c.play(Request::search(1)).await?;
                 }
-                if !shape::turn(c, Form::Cockatrice).await? {
+                // Whoever strikes it in the turn of the zap turns to stone too, also where that blow costs it the body. So it listens before anything else,
+                // and what fell off so small a body it takes up at the end.
+                let had = shape::holds(&c.state);
+                let turn = c.state.hero.turn;
+                if !shape::burst(c, Form::Cockatrice).await? && c.state.hero.turn == turn {
                     return Ok(fell);
                 }
                 for n in 0..TURNS {
@@ -584,6 +592,9 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                         break;
                     }
                 }
+                if fell.0 > 0 {
+                    shape::take_up(c, &had).await?;
+                }
                 Ok(fell)
             })
         });
@@ -592,7 +603,7 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     let Some((worth, best)) = best else {
-        tracing::info!(lurks, veiled, ?ends, foes = %g.state.about(), text = %g.state.progress().summary, "nobody to stone");
+        tracing::info!(lurks, veiled, ?ends, ?words, foes = %g.state.about(), text = %g.state.progress().summary, "nobody to stone");
         return Ok(false);
     };
     let fell = best.out.as_ref().ok().copied();
