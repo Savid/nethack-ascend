@@ -137,9 +137,14 @@ impl State {
         self.newest().map_or(0, |i| self.refilled(i))
     }
 
+    /// Whether a scroll can fill one of its wands of polymorph again.
+    pub(super) fn fillable(&self) -> bool {
+        self.wand_refills() < BURSTS
+    }
+
     /// Whether it can charge a wand, by a scroll it holds or one it writes.
     pub fn charges(&self) -> bool {
-        self.wand_refills() < BURSTS && (self.charger().is_some() || self.writes(Kind::SCR_CHARGING))
+        self.fillable() && (self.charger().is_some() || self.writes(Kind::SCR_CHARGING))
     }
 
     /// Whether the one charge it has left is the one that Vlad falls to, or makes scrolls of charging of its old ones. In the Quest it may
