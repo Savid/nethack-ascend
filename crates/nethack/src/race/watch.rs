@@ -15,6 +15,7 @@ use crate::legs::book::DRUMMER;
 use crate::legs::climb;
 use crate::legs::sanctum;
 use crate::legs::stock::Buy;
+use crate::map::TrapKind;
 use crate::push::gloves;
 use crate::rules::Offer;
 use crate::state::{Bless, Deed, Item, Prop, State};
@@ -263,6 +264,7 @@ impl Bare {
         /// As many as there are planes.
         const PAST: usize = 5;
         if !self.here(s) {
+            self.finds(s);
             let mut past = std::mem::take(&mut self.past);
             let back = past.iter().position(|b| b.here(s)).map(|i| past.remove(i));
             if self.warm() || self.portal.is_some() || !self.squares.is_empty() {
@@ -277,6 +279,13 @@ impl Bare {
             self.past = past;
         }
         self
+    }
+
+    /// Takes in where a hero that has been on its level knows the portal. That of Water drifts with its bubble.
+    pub fn finds(&mut self, s: &State) {
+        let level = s.dungeon.levels().find(|l| l.id == self.level && l.special != "water");
+        let seen = level.and_then(|l| l.trap_of(TrapKind::MagicPortal));
+        self.portal = self.portal.or(seen.map(|t| t.at));
     }
 
     /// Whether it says anything of the level the hero is on, or did before the hero left that.
