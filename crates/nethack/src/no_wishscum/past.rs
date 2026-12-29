@@ -511,7 +511,7 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         false if s.pack.relics().amulet => 5,
         _ => 3,
     };
-    if !able || s.pack.charges(Kind::WAN_POLYMORPH) < few || near.len() < 2 && !worst && !lurks {
+    if !able || s.hoards() || s.pack.charges(Kind::WAN_POLYMORPH) < few || near.len() < 2 && !worst && !lurks {
         return Ok(false);
     }
     let climbs = s.pack.relics().amulet;
