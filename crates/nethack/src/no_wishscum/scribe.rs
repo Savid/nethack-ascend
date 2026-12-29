@@ -4,12 +4,13 @@
 //! and read or drink one of what came of it, and the hero zaps as the copy did that has what it wants.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::live::shifted;
 use super::{ink, jump, loot, past, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
+use crate::dice;
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
@@ -862,10 +863,17 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     let (mut empty, mut spoiled) = (false, Vec::new());
     let mut ends: BTreeMap<String, u32> = BTreeMap::new();
     let died = AtomicUsize::new(0);
+    // Those that could make nothing whatever their dice, and whether the pile came out as the right scroll and cursed.
+    let (barred, hexed) = (AtomicUsize::new(0), AtomicBool::new(false));
     let mut judge = |t: &Tried<Made>| match &t.out {
+        // No other makes more.
+        Ok(made) if made.count >= laid && !t.died() => Verdict::Take,
         Ok(made) if made.count > 0 && !t.died() => Verdict::Worth(made.count.into()),
         Ok(made) => {
             empty |= made.empty;
+            hexed.fetch_or(made.spoiled.contains(&laid), Ordering::Relaxed);
+            let blind = t.state.hero.is(Conditions::BLIND) || !t.state.hero.reaches_floor();
+            barred.fetch_add(usize::from(made.empty || blind), Ordering::Relaxed);
             spoiled.extend(&made.spoiled);
             let new = t
                 .state
@@ -891,20 +899,30 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
             let (lays, had) = (lays.clone(), had.clone());
             Box::pin(async move {
                 c.copy = true;
-                // Nobody writes in the dust under a pile, so that comes first.
-                shifted(c, i).await?;
+                // What it writes in the dust comes last: each turn after that brings copies back to the same dice, and each stack that it lays
+                // down takes one. A body that cannot write goes a step for other dice, so that comes first.
+                let writes = c.state.engraves();
+                if !writes {
+                    shifted(c, i).await?;
+                }
                 // Past the guard, which keeps what may be holy.
                 for keys in lays {
                     let request = Request::keys(keys).json();
                     c.replay(vec![Step { request, expect: None }]).await?;
                 }
+                if writes {
+                    dusted(c, i).await?;
+                }
                 zapped(c, &had, to).await
             })
         });
-        set.better(&mut best, &mut judge).await;
+        let whole = set.better(&mut best, &mut judge).await;
         // A stack of one that came right is one scroll, and the whole pile lies there but once.
-        if best.as_ref().is_some_and(|(worth, _)| 2 * worth >= i64::from(laid))
+        if whole
+            || best.as_ref().is_some_and(|(worth, _)| 2 * worth >= i64::from(laid))
             || 4 * died.load(Ordering::Relaxed) > 3 * (n + COPIES)
+            || 2 * barred.load(Ordering::Relaxed) > n + COPIES
+            || hexed.load(Ordering::Relaxed)
         {
             break;
         }
@@ -1713,6 +1731,25 @@ async fn take_up(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Gives a copy that can write dice of its own right before a zap. Beside a foe the hand stops after a turn, so a line there is as long as one can
+/// be, and each copy writes three letters more than the one before it: in lines of ten letters 512 copies had some 30 dice between them.
+async fn dusted(c: &mut Game, i: usize) -> Result<(), Halt> {
+    const APART: usize = 3;
+    /// The most lines, a turn each.
+    const LINES: usize = 5;
+    if c.state.invoked() || !c.state.pressed(1) {
+        return shifted(c, i).await;
+    }
+    let mut left = (APART * i + 13 * usize::from(c.state.course.dice % 64)) % (LINES * dice::LINE);
+    while left > 0 {
+        let n = left.min(dice::LINE);
+        left -= n;
+        let Some(keys) = c.state.strewn(n) else { break };
+        c.play(Request::keys(keys)).await?;
+    }
+    Ok(())
+}
+
 async fn zapped(c: &mut Game, had: &[(u32, u32)], to: Kind) -> Result<Made, Halt> {
     let Some(wand) = c.state.shifter() else {
         return Ok(Made::default());
@@ -1793,7 +1830,8 @@ async fn charges(c: &mut Game, l: char, wand: char) -> Result<Option<bool>, Halt
             .is_some_and(|p| p.contains("want to charge"));
     if is {
         c.answer("want to charge", wand).await?;
-        return Ok(Some(said(c, " glows ")));
+        // A wand that was charged often may burst, which tells nothing of the scroll (`read.c` `recharge`).
+        return Ok((!said(c, "explodes")).then(|| said(c, " glows ")));
     }
     // One that read a scroll of confuse monster in another body is confused itself, and the scroll fills it with magic (`read.c`).
     let filled = said(c, "charged up").then_some(true);

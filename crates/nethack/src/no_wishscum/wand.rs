@@ -170,6 +170,9 @@ async fn wrest(g: &mut Game, wand: char) -> Result<(), Halt> {
     const COPIES: usize = 64;
     /// Four sets in five wrest it within as many turns.
     const ZAPS: usize = 3;
+    /// The copies after which the letters in the dust begin again.
+    const MOST_COPIES: usize = 4 * COPIES;
+    let mut made = 0;
     let (begun, hp) = (g.state.hero.turn, g.state.hero.hp);
     while g.state.view.prompt.is_none() {
         // A Wizard with food in its pack gave its second wish up as it grew hungry.
@@ -189,7 +192,9 @@ async fn wrest(g: &mut Game, wand: char) -> Result<(), Halt> {
             // It is held on to, for later.
             return Ok(());
         }
-        let set = g.copies(COPIES, "the last wish", move |i, c| {
+        // Each letter in the dust is one die, and the hero's own zap uses a few. With the same copies again nearly all of their zaps came to dice
+        // that had failed: heroes with an empty wand and nobody near made up to 50 sets.
+        let set = g.copies_from(made % MOST_COPIES, COPIES, "the last wish", move |i, c| {
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
@@ -202,6 +207,7 @@ async fn wrest(g: &mut Game, wand: char) -> Result<(), Halt> {
                 Ok(None)
             })
         });
+        made += COPIES;
         let judge = |t: &Tried<Option<Step>>| match t.out {
             Ok(Some(_)) if !t.died() => Verdict::Worth(-t.state.hero.turn),
             _ => Verdict::Never,
