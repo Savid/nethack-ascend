@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::live::{LOWEST, linger, shifted, stretch};
 use super::loot::blade;
-use super::{brawl, delve, flee, ink, jump, loot, shape, shots, tower, trek};
+use super::{brawl, delve, flee, ink, jump, loot, scribe, shape, shots, tower, trek};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind};
 use crate::geom::{Branch, Dir, Square};
@@ -404,12 +404,17 @@ impl State {
 /// Comes from anywhere above to the Valley, by the first of the trap doors at the far end of the Castle, or the next where that is none.
 pub async fn fall(g: &mut Game) -> Result<(), Halt> {
     const DOORS: [i16; 5] = [40, 44, 48, 52, 55];
+    const NEAR: i16 = 3;
     // One that has not seen it goes down till it does: a Monk stood by the Quest's portal for minutes.
     let lies = |s: &State| s.dungeon.special("castle").map(|p| s.dungeon.depth(p));
     let depth = lies(&g.state).unwrap_or(i16::from(LOWEST));
     // A vault's portal took one there, where he stood for four minutes: back is by the one he stands before.
     if g.state.in_branch(Branch::Ludios) {
         return take_portal(g).await;
+    }
+    // Some levels are walked sooner than a leap is made.
+    if depth - g.state.depth() > NEAR && scribe::descend(g).await? {
+        return Ok(());
     }
     if leap(g, depth).await? {
         return Ok(());
