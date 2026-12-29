@@ -164,7 +164,8 @@ impl State {
 
     /// Whether it has all that the Castle's wand grants, and nothing behind it yet that takes more than that.
     fn outfits(&self) -> bool {
-        self.grown_up() && self.in_branch(Branch::Doom) && !self.pack.relics().candelabrum
+        // On the way up it has laid the Candelabrum down, and a Valkyrie on Dlvl 2 put her last charge to scrolls of teleportation.
+        self.grown_up() && self.in_branch(Branch::Doom) && !self.pack.relics().candelabrum && !self.invoked()
     }
 
     /// Whether it has fewer than `least` bodies left for the way through Gehennom, and no leap.
