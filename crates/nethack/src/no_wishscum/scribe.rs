@@ -261,15 +261,21 @@ impl State {
             return None;
         }
         let n = self.pile();
-        let bound = self.pack.relics().book && !self.invoked() && self.found.brewed < VAIN && n > 0;
+        let bound = self.pack.relics().book && !self.invoked() && n > 0;
         let lacks = |k: &Kind| !self.pack.holds(*k) && !self.writes(*k);
+        // The dearer first. What it eats or drinks may confuse it too, so that one alone is worth a sheet.
         let mut pair = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER]
             .into_iter()
             .filter(lacks);
         // One sheet is enough for each: of 512 copies some fifteen make either.
         let able = bodies >= LEAP || bodies > 0 && self.fills() > 0;
-        let far = leap && able && !self.bears_up() && pair.clone().count() <= n as usize;
-        let hexed = !leap && bodies > 1 && self.hexed() && !self.frees() && !self.writes(Kind::SCR_REMOVE_CURSE);
+        let far = leap && able && !self.bears_up() && !self.tires();
+        let hexed = !leap
+            && self.found.brewed < VAIN
+            && bodies > 1
+            && self.hexed()
+            && !self.frees()
+            && !self.writes(Kind::SCR_REMOVE_CURSE);
         let kind = pair
             .next()
             .filter(|_| far)
@@ -284,8 +290,11 @@ impl State {
         const RICH: u32 = 3;
         let relics = self.pack.relics();
         let due = relics.candelabrum && !relics.book && !self.invoked();
-        let able = self.pack.charges(Kind::WAN_POLYMORPH) >= RICH || self.shifter().is_some() && self.fills() > 1;
-        if !due || !able || self.found.brewed >= VAIN {
+        let leaps = self.leaps_held() > 0;
+        let able = self.pack.charges(Kind::WAN_POLYMORPH) >= RICH
+            || self.shifter().is_some() && self.fills() > u32::from(leaps);
+        let vain = if leaps { self.found.brewed >= VAIN } else { self.tires() };
+        if !due || !able || vain {
             return None;
         }
         let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
@@ -296,11 +305,11 @@ impl State {
         } else {
             1u32.saturating_sub(cursed)
         };
-        let leaps = self.leaps_held() > 0;
-        // One that charges is paper to a zap as well, for the leap alone.
+        // A map is paper to a zap as well, for the leap alone, and so is one that charges beside another.
         let paper: Is = match () {
             () if self.pile() > 0 => Item::sound,
-            () if self.fills() >= RICH && !leaps => Item::charges,
+            () if !leaps && self.pack.sum(Item::map) > 0 => Item::map,
+            () if !leaps && self.fills() > 1 => Item::charges,
             () => return None,
         };
         let kind = match () {
@@ -311,6 +320,24 @@ impl State {
             () => return None,
         };
         Some((paper, kind))
+    }
+
+    /// Whether it tried for its leap in vain as often as it does, and on this level too: another has other dice.
+    fn tires(&self) -> bool {
+        self.found.brewed.max(self.found.flown) >= VAIN && self.found.laid == Some(self.hero.place)
+    }
+
+    /// What it makes the next scroll of its leap of, from the Candelabrum on, where it has none.
+    fn leapless(&self) -> Option<(Is, Kind)> {
+        let last = self.dungeon.vibrating() == Some(self.hero.place);
+        let relics = self.pack.relics();
+        if !relics.candelabrum || last || self.jinxed() || self.leaps_held() > 0 {
+            return None;
+        }
+        let after = || self.barters(true).map(|(kind, _)| (Item::sound as Is, kind));
+        let next = if relics.book { after() } else { self.provides() };
+        // What it can write it writes.
+        next.filter(|(_, kind)| !self.writes(*kind))
     }
 
     /// Whether it has less to write on than two leaps past the mazes take.
@@ -532,6 +559,11 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
         s.shifter().is_some() && pile >= least && (s.fills() < most || more) && (s.found.scribed < VAIN || elsewhere);
     if g.copy || !s.brews() || s.may_be_swamp() || s.hexed() && !s.frees() {
         return Ok(false);
+    }
+    // The leap from the Book comes before all charges but the one for it. All old paper became scrolls that charge before anybody asked for a leap: of 61
+    // heroes who took the Book with nothing to teleport by 23 had paper and charges for it as they came from Vlad.
+    if let Some((of, kind)) = g.state.leapless() {
+        return change(g, of, 1, kind).await;
     }
     // One zap may make what takes it on its way as well.
     if haul(g).await? {
