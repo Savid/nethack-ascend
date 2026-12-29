@@ -118,15 +118,32 @@ impl State {
         self.pack.sum(Item::sound)
     }
 
+    /// How many old sheets of one stack it makes scrolls of teleportation of before it goes down from the Castle, as a stack stays a stack: of 50 heroes that
+    /// took the Book the 11 with two of them or more all came to the Amulet, and 18 of the 39 with fewer, and most went into the Valley with one.
+    fn flock(&self) -> Option<u32> {
+        /// Of more than four one stack in four breaks under a zap, not one in eight.
+        const MOST: u32 = 4;
+        const LEAST: u32 = 3;
+        // The way up to the Quest, out of it and down again takes three.
+        let need = if self.lacks_bell() { 5 } else { 3 };
+        let zaps = self.pack.charges(Kind::WAN_POLYMORPH) > 1 || self.shifter().is_some() && self.fills() > 0;
+        let short = self.pack.count(Kind::SCR_TELEPORTATION) < need;
+        let stack = self.pack.items.iter().filter(|i| i.sound()).map(|i| i.count).max()?;
+        let due = self.sets_out() && zaps && short && self.found.flown < VAIN;
+        (due && stack >= LEAST).then_some(stack.min(MOST))
+    }
+
     /// What it has more of than all its leaps take, of the two scrolls for them, and how many. The one zap for its way makes the same scroll of many
     /// sheets, and nothing counted those as paper any more: a Ranger went to the Valley with eleven that confuse, an empty wand and no scroll for it.
     fn surplus(&self) -> Option<(Is, u32)> {
         // Two leaps are little worth to one that has no body left for what comes after.
         let leaps = if self.fills() == 0 { 2 } else { 4 };
+        // The way up to the Quest, out of it and down again takes three more.
+        let trip = if self.lacks_bell() { 3 } else { 0 };
         let daze: Is = |i| i.kind == Kind::SCR_CONFUSE_MONSTER && i.spare();
         let leap: Is = |i| i.kind == Kind::SCR_TELEPORTATION && i.spare();
-        let more = |is: Is| (is, self.pack.sum(is).saturating_sub(leaps));
-        [daze, leap]
+        let more = |(is, leaps): (Is, u32)| (is, self.pack.sum(is).saturating_sub(leaps));
+        [(daze, leaps), (leap, leaps + trip)]
             .map(more)
             .into_iter()
             .max_by_key(|(_, n)| *n)
@@ -525,6 +542,10 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     // One zap may make what takes it on its way as well.
     if haul(g).await? {
         return Ok(true);
+    }
+    // Before all of its paper goes for charges.
+    if let Some(n) = g.state.flock() {
+        return change(g, Item::sound, n, Kind::SCR_TELEPORTATION).await;
     }
     let s = &g.state;
     let bare = s.shifter().is_some() && s.fills() < most && (s.found.scribed < VAIN || elsewhere);
@@ -1137,9 +1158,11 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
         _ => g.state.found.brewed += 1,
     }
     // The blank ones last: those it can write on.
-    let mut stacks: Vec<&Item> = g.state.pack.items.iter().filter(|i| is(i)).collect();
-    stacks.sort_by_key(|i| i.blank());
     let laid = n;
+    let mut stacks: Vec<&Item> = g.state.pack.items.iter().filter(|i| is(i)).collect();
+    // Of several sheets for its leaps each has to come out right, so those are of one stack.
+    let whole = |i: &Item| to != Kind::SCR_TELEPORTATION || i.count >= laid;
+    stacks.sort_by_key(|i| (!whole(i), i.blank()));
     // What a zap makes of cursed paper is cursed, and of other paper it is not.
     let hexes = stacks.iter().all(|i| i.cursed());
     let (mut lays, mut sheets) = (Vec::new(), Vec::new());
