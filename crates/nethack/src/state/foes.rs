@@ -128,17 +128,19 @@ impl State {
     }
 
     fn comes_near(&self, r: u8, of: impl Fn(&Monster) -> bool) -> bool {
+        let all: Vec<&Monster> = self.foes_in(r).filter(|m| of(m)).collect();
+        // Mostly nobody is, and a search of the level is dear.
+        let Some(level) = self.level().filter(|_| !all.is_empty()) else {
+            return !all.is_empty();
+        };
         let boulders = self.boulders();
         let way = Way {
             avoid: &boulders,
             ..Way::default()
         };
-        let near = self.level().map(|l| Reach::new(l, self.hero.at, &way));
-        let comes = |m: &Monster| {
-            near.as_ref()
-                .is_none_or(|n| n.cost(m.at).is_some_and(|c| c <= 3 * u32::from(r)))
-        };
-        self.foes_in(r).any(|m| of(m) && comes(m))
+        let far = 3 * u32::from(r);
+        let near = Reach::within(level, self.hero.at, far, &way);
+        all.iter().any(|m| near.cost(m.at).is_some_and(|c| c <= far))
     }
 
     /// Whether what stands beside the hero can cost it more than HP: a level, an item, its life in the water.
