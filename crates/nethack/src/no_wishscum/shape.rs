@@ -1808,10 +1808,9 @@ async fn prove(c: &mut Game, ring: char) -> Result<Proof, Halt> {
     let mut is = kind == Kind::RIN_POLYMORPH;
     let end = c.state.hero.turn + WAITS;
     for _ in 0..WAITS {
-        is = is || c.answer(BECOMES, format!(r"{body}\r")).await?;
-        if is {
-            tracing::info!(look, ?kind, turn = c.state.hero.turn, left = end - c.state.hero.turn, form = ?c.state.hero.form, answered = ?c.state.view.answered, said = ?c.state.view.messages, prompt = ?c.state.view.prompt, foes = %c.state.about(), "a ring changed a copy");
-        }
+        // A genetic engineer's touch does the same: a Samurai took a ring for this one with it beside her, and copies wore that in vain for two minutes.
+        let touched = c.state.foes_in(2).any(|m| m.is(&[Species::GENETIC_ENGINEER]));
+        is = is || c.answer(BECOMES, format!(r"{body}\r")).await? && !touched;
         if is || !on(c) || c.state.hero.turn >= end {
             break;
         }
