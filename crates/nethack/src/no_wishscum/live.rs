@@ -338,7 +338,7 @@ impl State {
         const LAST: u8 = 10;
         let place = self.hero.place;
         let on = place.branch == Branch::Doom && place.level <= LAST && !self.reached.contains(&Goal::Wand);
-        on && self.lacks_paper() && self.up_to(self.depth())
+        on && self.takes_paper() && self.up_to(self.depth())
     }
 
     /// The nearest thing or boulder that nobody looked under yet, on a level whose stairs are not all known. The map shows what lies

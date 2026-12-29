@@ -232,7 +232,7 @@ impl State {
             Class::Wand | Class::Amulet | Class::Ring => 60,
             _ if kind == Kind::GOLD_PIECE => 5,
             Class::Scroll if self.wants_paper() => 90,
-            Class::Scroll if self.lacks_paper() => 40,
+            Class::Scroll if self.takes_paper() => 40,
             Class::Scroll if self.choosy() => 0,
             Class::Potion if self.hero.load > Load::Free => 0,
             Class::Potion | Class::Scroll => 30,
@@ -390,7 +390,7 @@ impl State {
         let lays = self.pack.items.iter().any(|i| i.kind.digs());
         let buys = |k: Kind| match k.class() {
             _ if lays && (self.plays() || !PLAYS.contains(&k)) => false,
-            Class::Scroll => self.gold() >= PAPER_CHEAP && self.lacks_paper(),
+            Class::Scroll => self.gold() >= PAPER_CHEAP && self.takes_paper(),
             _ if PLAYS.contains(&k) => self.gold() >= MUSIC_CHEAP,
             class => self.gold() >= CHEAP && class == Class::Wand,
         };
@@ -434,7 +434,7 @@ impl State {
     }
 
     /// Whether it takes up more of them.
-    pub fn lacks_paper(&self) -> bool {
+    pub fn takes_paper(&self) -> bool {
         self.papers() < if self.choosy() { PAPERS_SHORT } else { PAPERS }
     }
 
@@ -473,7 +473,7 @@ impl State {
     /// Whether a line of a list names something it wants.
     fn wants_name(&self, name: &str) -> bool {
         if name.contains("for sale") || name.contains("zorkmid") {
-            let paper = name.contains("scroll") && self.lacks_paper();
+            let paper = name.contains("scroll") && self.takes_paper();
             return paper || name.contains(" wand") || tuneful(name) && !self.plays();
         }
         const WORDS: [&str; 7] = ["gold piece", "scroll", "potion", " wand", " ring", "amulet", "ration"];
@@ -650,7 +650,7 @@ pub async fn give_back(g: &mut Game) -> Result<bool, Halt> {
         .split("unpaid, ")
         .nth(1)
         .and_then(|p| p.split(' ').next()?.parse::<u32>().ok());
-    let paper = name.contains("scroll") && g.state.lacks_paper();
+    let paper = name.contains("scroll") && g.state.takes_paper();
     let wanted = paper || name.contains(" wand") || g.state.pack.letter(l).is_some_and(plays);
     if wanted && price.is_some_and(|p| p <= g.state.gold()) {
         pay(g).await?;
