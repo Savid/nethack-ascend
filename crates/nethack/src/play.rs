@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crate::geom::{Branch, Place};
 use crate::guard::{self, Refusal};
+use crate::legs::planes;
 use crate::legs::stock::asked;
 use crate::machine::{Clock, Lost, Machine, Step};
 use crate::map::Dungeon;
@@ -299,10 +300,17 @@ impl Game {
             // What a copy played before it is expected to come out the same.
             let follows = !self.thrown && step.expect.is_some();
             let (from, known) = (self.state.hero.place, self.state.dungeon.clone());
+            let off = self.state.hero.at;
             if !refused {
                 self.state.does(&step.request);
             }
             self.state.read(answer);
+            let since = if self.state.hero.place == from {
+                off
+            } else {
+                self.state.hero.at
+            };
+            planes::warms(&mut self.state, since);
             // `teleport.c` `teleds`. A blow may push the hero a square while the game asks where to.
             let elsewhere = self.state.view.messages.iter().any(|m| m.contains("materialize in "));
             let blinked = elsewhere && blinking.is_some_and(|at| self.state.hero.at != at);

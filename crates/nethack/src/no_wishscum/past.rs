@@ -15,7 +15,7 @@ use crate::dice;
 use crate::geom::{Branch, CELLS, Place, Shown, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
-use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross, leaves, lurks};
+use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross, feels, leaves, lurks};
 use crate::legs::{climb, sanctum};
 use crate::look::map_told;
 use crate::map::route::{Reach, Way, route};
@@ -1064,7 +1064,7 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
         }
         return Ok(true);
     }
-    if wings(g, body).await? {
+    if feels(g).await? || wings(g, body).await? {
         return Ok(true);
     }
     let s = &g.state;

@@ -26,6 +26,7 @@ use crate::push::{
     advance, after, at_thief, bide, care, dulled, letter, lift_curses, lifts, regain, rings, sharpen, step, strike,
     swim, uncurse, vanish, ward,
 };
+use crate::race::watch::Bare;
 use crate::scout::{TRIES, Trail, scout};
 use crate::state::foes::RAY;
 use crate::state::{Alignment, Artifact, Bless, Form, Item, State};
@@ -292,6 +293,52 @@ fn haunted(s: &State) -> bool {
         .is_some_and(|w| s.killed(WIZARD).is_none_or(|k| w.turn > k.turn))
 }
 
+/// Takes in how far off the portal of its plane is by the Amulet's warmth, which whoever wears or wields it feels once in 15 turns (`wizard.c`
+/// `amulet`), on the way from a square to where the hero stands now.
+pub fn warms(s: &mut State, from: Square) {
+    /// Farther off than the one distance, and no farther than the other.
+    const WARM: [(&str, (i32, i32)); 3] = [
+        ("feels hot!", (0, 3)),
+        ("feels very warm", (3, 8)),
+        ("feels warm", (8, 12)),
+    ];
+    if !s.in_branch(Branch::Planes) {
+        return;
+    }
+    let said = |what: &str| {
+        let mut all = s.view.messages.iter();
+        all.any(|m| m.contains("Amulet of Yendor") && m.contains(what))
+    };
+    if let Some((_, off)) = WARM.iter().find(|(what, _)| said(what)) {
+        let mut bare = std::mem::take(&mut s.course.bare).from(s);
+        bare.warms(from, s.hero.at, *off);
+        s.course.bare = bare;
+    }
+}
+
+/// Puts the Amulet on where its warmth is what leads to a portal. Says whether it did. A Valkyrie came to Earth with six charges, looked for its
+/// portal for eight minutes and went over a fifth of the plane, with the Amulet in her pack.
+pub async fn feels(g: &mut Game) -> Result<bool, Halt> {
+    const REAL: Kind = Kind::AMULET_OF_YENDOR;
+    let s = &g.state;
+    let bare = &s.course.bare;
+    let known = known(s) || bare.here(s) && bare.portal.is_some();
+    let due = s.depth() == 1 && !s.pressed(1) || (FIRE..=EARTH).contains(&s.depth()) && !known;
+    let able = !s.view.engulfed && s.view.prompt.is_none();
+    // Cursed it stays on, which is no loss but to one that has another to put on later.
+    let other = |k: Kind| s.pack.holds(k);
+    let better = s.pack.wearing(Kind::AMULET_OF_LIFE_SAVING)
+        || s.pack.find(|i| i.kind == REAL).is_some_and(Item::cursed)
+            && (other(Kind::AMULET_OF_LIFE_SAVING) || other(Kind::AMULET_OF_MAGICAL_BREATHING));
+    if !due || !able || better || !s.pack.holds(REAL) || s.pack.wearing(REAL) {
+        return Ok(false);
+    }
+    let turn = s.hero.turn;
+    wear_amulet(g, REAL).await?;
+    tracing::info!(on = g.state.pack.wearing(REAL), said = ?g.state.view.messages, text = %g.state.progress().summary, "the Amulet on");
+    Ok(g.state.hero.turn > turn)
+}
+
 /// How near Earth's portal a hero is that looks for the square beside it.
 const CHANGES: u8 = 8;
 
@@ -323,34 +370,57 @@ async fn sweep(g: &mut Game, t: &mut Trail, marks: Vec<Square>) -> Result<(), Ha
         return over(g, t, Vec::new(), Vec::new()).await;
     }
     let level = g.state.level().ok_or_else(|| Stop::NoWay("a plane".to_owned()))?;
+    // Neither Earth's portal nor Fire's is near where the hero comes in (`earth.lua`, `fire.lua`).
+    let entry = level.entry;
+    let near = |s: &Square| entry.x > 0 && s.x.abs_diff(entry.x) <= 4 && s.y.abs_diff(entry.y) <= 3;
     let far = |s: &Square| match g.state.depth() {
         // Air's is in the third across from where the hero comes in, off the edge.
         AIR if level.entry.x < 40 => (56..79).contains(&s.x) && (1..20).contains(&s.y),
         AIR => s.x <= 24 && (1..20).contains(&s.y),
-        _ => marks.is_empty() || marks.contains(s),
+        _ if marks.is_empty() => !near(s),
+        _ => marks.contains(s),
     };
     let mut squares: Vec<Square> = (0..CELLS)
         .map(Square::of_cell)
         .filter(|s| far(s) && level.traps_may(*s))
         .collect();
-    if let Some(bare) = t.bare.lock().unwrap_or_else(PoisonError::into_inner).of(&g.state) {
-        squares.retain(|s| !bare.contains(s));
-    }
     // Three columns abreast, for a tunnel shows what lies on both sides of it.
     squares.sort_unstable_by_key(|s| (s.x / 3, s.y, s.x));
-    // One square in twenty of Earth's rock is open.
-    let worth = |s: &Square| if solid(level, *s) { 1 } else { 20 };
-    let all: usize = squares.iter().map(worth).sum();
+    // One square in twenty of Earth's rock is open. And where the Amulet told nothing for long the portal hardly is.
+    let mut worth: Vec<u32> = Vec::new();
+    {
+        let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(bare) = shared.of(&g.state) {
+            squares.retain(|s| !bare.contains(s));
+            cools(&shared, &mut squares, &mut Vec::new());
+        }
+        let quiet = |s: &Square| if shared.here(&g.state) { shared.silent(*s) } else { 0 };
+        let open = |s: &Square| if solid(level, *s) { 50 } else { 1000 };
+        worth.extend(squares.iter().map(|s| open(s) >> (quiet(s) / HALF).min(10)));
+    }
+    let all: usize = worth.iter().map(|w| *w as usize).sum();
     // Where few squares are left, several copies go to each.
     let shares = if marks.is_empty() { TRIES } else { COPIES };
     let (mut end, copy, share) = (0, g.copy, t.index % shares);
-    let (own, rest) = squares.into_iter().partition(|s| {
+    let mut worth = worth.into_iter();
+    let (own, rest) = squares.into_iter().partition(|_| {
         let from = end;
-        end += worth(s);
-        !copy || from * shares < (share + 1) * all && end * shares > share * all
+        end += worth.next().unwrap_or(0) as usize;
+        !copy || from < end && from * shares < (share + 1) * all && end * shares > share * all
     });
     uncurse(g).await?;
     over(g, t, own, rest).await
+}
+
+/// The turns of silence that make it half as likely that the portal is within the reach of the Amulet's warmth: at 14 in 15 each, ten.
+const HALF: u32 = 10;
+
+/// Leaves the squares out where the portal can't be by what the Amulet told, unless that leaves none.
+fn cools(bare: &Bare, marks: &mut Vec<Square>, rest: &mut Vec<Square>) {
+    if marks.iter().chain(rest.iter()).any(|m| bare.may(*m)) {
+        marks.retain(|m| bare.may(*m));
+        rest.retain(|m| bare.may(*m));
+    }
 }
 
 /// Over a plane to its portal, or as long as nobody has seen that to the nearest of the squares it may be on, the `rest` last.
@@ -362,26 +432,50 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         _ => Kind::RIN_LEVITATION,
     };
     let (mut dressed, mut toolless, mut dazzled, mut strained) = (0, Vec::new(), Vec::new(), false);
-    let (mut left, mut stands) = (None, 0);
+    let mut helps = false;
+    let (mut left, mut stands, mut stood) = (None, 0, None);
     while g.state.depth() == plane {
         let at = g.state.hero.at;
         let level = g.state.level();
+        let turn = g.state.hero.turn;
+        {
+            let mut bare = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
+            if bare.here(&g.state) {
+                let told = bare.learns(&g.state.course.bare);
+                let (from, since) = stood.unwrap_or((at, turn));
+                // It stood somewhere on the way between.
+                let about = Square::new(from.x.midpoint(at.x), from.y.midpoint(at.y));
+                let turns = u32::try_from(turn - since).unwrap_or(0);
+                if g.copy && !told && turns > 0 && g.state.pack.wearing(Kind::AMULET_OF_YENDOR) {
+                    bare.quiets(about, turns);
+                }
+            }
+        }
+        stood = Some((at, turn));
         if marks.len() + rest.len() > 1 {
             // What has swallowed the hero carries it over a portal.
             let inside = g.state.view.engulfed;
             let none = |m: &mut Square| *m == at && !inside || !level.is_some_and(|l| l.traps_may(*m));
             let found: Vec<Square> = marks.extract_if(.., none).collect();
-            if let Some(bare) = t.bare.lock().unwrap_or_else(PoisonError::into_inner).of(&g.state) {
-                bare.extend(found);
-                marks.retain(|m| !bare.contains(m));
-                rest.retain(|m| !bare.contains(m));
+            {
+                let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
+                if let Some(bare) = shared.of(&g.state) {
+                    bare.extend(found);
+                    marks.retain(|m| !bare.contains(m));
+                    rest.retain(|m| !bare.contains(m));
+                    cools(&shared, &mut marks, &mut rest);
+                }
             }
+            // Those that come to help go for squares apart from each other.
+            helps |= marks.is_empty();
             if marks.is_empty() {
                 marks.append(&mut rest);
             }
         }
         let side = |m: &Square| m.x % 3 != 1 && level.is_some_and(|l| solid(l, *m));
-        let mark = marks.iter().copied().min_by_key(|m| (side(m), at.dist(*m), m.x, m.y));
+        let apart = |m: &Square| if helps { (7 * m.cell() + 13 * t.index) % 5 } else { 0 };
+        let mark = marks.iter().copied();
+        let mark = mark.min_by_key(|m| (side(m), usize::from(at.dist(*m)) + apart(m), m.x, m.y));
         let seen = spotted(&g.state, t);
         let to = seen.or(mark);
         let to = to.ok_or_else(|| Stop::NoWay("the plane's portal".to_owned()))?;
