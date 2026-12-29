@@ -165,6 +165,14 @@ fn what_was_found_out_about_a_plane_is_there_when_a_hero_comes_back_to_it() {
     let bare = bare.from(&next);
     assert!(bare.here(&next) && bare.portal.is_none() && bare.knows(&first));
     assert_eq!(bare.from(&first).portal, Some(Square::new(20, 10)));
+    // Where it saw the portal for itself on its way through, no copy had to.
+    let mut on_the_next = next.clone();
+    let mut both = (*first.dungeon).clone();
+    both.portal(first.hero.place, Square::new(30, 12));
+    on_the_next.dungeon = Arc::new(both);
+    let mut bare = Bare::default().from(&first);
+    bare.finds(&on_the_next);
+    assert_eq!(bare.from(&next).from(&first).portal, Some(Square::new(30, 12)));
 }
 
 /// What lies in rock hides it, and the game says nothing to a step there. A Barbarian on the Plane of Earth stepped at such a square for ever.

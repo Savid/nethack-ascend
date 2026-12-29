@@ -478,6 +478,8 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         {
             let mut bare = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
             if bare.here(&g.state) {
+                // Where one stands and is not taken through there is none.
+                bare.portal = bare.portal.filter(|p| *p != at || g.state.view.engulfed);
                 let told = bare.learns(&g.state.course.bare);
                 let (from, since) = stood.unwrap_or((at, turn));
                 // It stood somewhere on the way between.
@@ -650,11 +652,15 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         left = Some(at);
         advance(g, to, g.state.way(&[]), idle).await?;
     }
-    // It went through somewhere on the way to that square, which is for whoever comes back to this plane. Nobody saw the portal itself.
+    // It went through by its one step to that square, or somewhere on the way there, which is for whoever comes back to this plane. Nobody saw the
+    // portal itself.
     if let Some((at, to)) = last {
         let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
         if shared.here(&t.before) && t.before.depth() == plane {
-            shared.warms(at, to, (0, 0));
+            match at.dist(to) {
+                1 => shared.portal = Some(to),
+                _ => shared.warms(at, to, (0, 0)),
+            }
         }
     }
     Ok(())
