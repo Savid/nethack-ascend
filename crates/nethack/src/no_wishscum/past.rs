@@ -1,6 +1,7 @@
 //! The way past what it grows on: the Quest first, for its Bell, while it is still above Medusa's level. No hero that has not wished
 //! for the means crosses the water there on its way back up. Then the Castle, and on from there.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -523,18 +524,26 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     let climbs = s.pack.relics().amulet;
-    let judge = |t: &Tried<(usize, usize, usize)>| match t.out {
-        // On the way up its own HP and the charges are worth more than those who only stand about.
-        Ok((some, worst, him)) if some > 0 && (worst > 0 || !climbs) && (him > 0 || !lurks) && !t.died() => {
-            let hp = i64::from(if t.state.hero.form.is_some() {
-                60
-            } else {
-                t.state.hero.hp
-            });
-            let stay = t.state.foes_in(1).count() as i64;
-            Verdict::Worth(60 * some as i64 + 400 * (worst + him) as i64 + 4 * hp - 30 * stay)
+    let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let mut judge = |t: &Tried<(usize, usize, usize)>| {
+        let end = match &t.out {
+            Ok(fell) => format!("{fell:?} {:?}", t.state.hero.form),
+            Err(halt) => format!("{halt:?}"),
+        };
+        *ends.entry(end.chars().take(80).collect()).or_default() += 1;
+        match t.out {
+            // On the way up its own HP and the charges are worth more than those who only stand about.
+            Ok((some, worst, him)) if some > 0 && (worst > 0 || !climbs) && (him > 0 || !lurks) && !t.died() => {
+                let hp = i64::from(if t.state.hero.form.is_some() {
+                    60
+                } else {
+                    t.state.hero.hp
+                });
+                let stay = t.state.foes_in(1).count() as i64;
+                Verdict::Worth(60 * some as i64 + 400 * (worst + him) as i64 + 4 * hp - 30 * stay)
+            }
+            _ => Verdict::Never,
         }
-        _ => Verdict::Never,
     };
     let mut best = None;
     for n in 0..SETS {
@@ -578,11 +587,14 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                 Ok(fell)
             })
         });
-        if set.better(&mut best, judge).await {
+        if set.better(&mut best, &mut judge).await {
             break;
         }
     }
-    let Some((worth, best)) = best else { return Ok(false) };
+    let Some((worth, best)) = best else {
+        tracing::info!(lurks, veiled, ?ends, foes = %g.state.about(), text = %g.state.progress().summary, "nobody to stone");
+        return Ok(false);
+    };
     let fell = best.out.as_ref().ok().copied();
     let same = g.replay(best.log).await?;
     if fell.is_some_and(|f| f.2 > 0) {
