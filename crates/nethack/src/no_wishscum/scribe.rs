@@ -237,7 +237,18 @@ impl State {
             .pack
             .find(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed())
             .is_some();
-        self.hexed() && !frees && !self.writes(Kind::SCR_REMOVE_CURSE) && self.pile() == 0
+        self.hexed() && !frees && !self.writes(Kind::SCR_REMOVE_CURSE) && self.pile() == 0 || self.short_of_paper()
+    }
+
+    /// Whether it is on its way through Gehennom to the vibrating square with no scroll of teleportation or next to no paper. Of 42 heroes who came from
+    /// Vlad with two scrolls or fewer 2 had a whole leap at the Book, and of 74 with six or more 62: without one half of them never came past the
+    /// Wizard's Tower, whose floors nobody digs.
+    pub fn short_of_paper(&self) -> bool {
+        const SHEETS: u32 = 4;
+        let last = self.dungeon.vibrating() == Some(self.hero.place);
+        let below = self.in_branch(Branch::Gehennom) || self.in_branch(Branch::Vlad);
+        let bound = self.ruleset.finds_gear && below && !last && !self.invoked() && !self.pack.relics().amulet;
+        bound && (self.papers() < SHEETS || !self.pack.holds(Kind::SCR_TELEPORTATION) && self.leaps_held() == 0)
     }
 
     /// What it makes of its old scrolls once it has the Book, where it can write no more, and of how many. A leap over the mazes below the
