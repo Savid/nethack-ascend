@@ -15,7 +15,7 @@ use crate::dice;
 use crate::geom::{Branch, CELLS, Place, Shown, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
-use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross, feels, leaves, lurks};
+use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross, feels, haunted, leaves, lurks};
 use crate::legs::{climb, sanctum};
 use crate::look::map_told;
 use crate::map::route::{Reach, Way, route};
@@ -494,17 +494,23 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         "master lich",
         "minotaur",
     ];
+    const UNSEEN: char = 'I';
     let s = &g.state;
     // A lord of demons is beside whoever has the Amulet a turn later.
     let far = if s.pack.relics().amulet { 4 } else { 1 };
     let near: Vec<&Monster> = s.foes_in(far).filter(|m| m.petrifies()).collect();
-    let worst = near.iter().any(|m| WORST.iter().any(|w| m.name.contains(w)));
+    // He makes himself invisible a turn or two after the hero comes to Earth, and is a mark of something unseen from then on. A Rogue with 14 charges died
+    // beside such a mark in 60 lives, for 43 minutes, and was over all the Planes ten minutes after one of them found him in sight.
+    let veiled =
+        s.depth() == EARTH && haunted(s) && !s.hero.is(Conditions::BLIND) && !s.sees(Species::WIZARD_OF_YENDOR, far);
+    let veiled = veiled && s.foes_in(far).any(|m| m.glyph == UNSEEN);
+    let worst = veiled || near.iter().any(|m| WORST.iter().any(|w| m.name.contains(w)));
     let able = s.hero.form.is_none_or(Form::hands) && s.chooses() && !s.view.engulfed && s.view.prompt.is_none();
     // On the way up each charge is some levels.
     // With him gone nothing keeps the hero from teleporting to the stairs, and it wants no other body for that.
     // On Earth he is always there. Of heroes with two or three charges on Dlvl 1 none of 12 came past Air when only three were enough for him,
     // and 7 of 13 since two are.
-    let him = s.depth() == EARTH && s.sees(Species::WIZARD_OF_YENDOR, far);
+    let him = veiled || s.depth() == EARTH && s.sees(Species::WIZARD_OF_YENDOR, far);
     let lurks = lurks(s);
     let few = match worst {
         _ if lurks => 1,
@@ -550,7 +556,8 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                 for n in 0..TURNS {
                     // Yeenoghu's flail does not touch it, and it touches him.
                     let at = c.state.hero.at;
-                    let worst = c.state.foes_in(1).find(|m| WORST.iter().any(|w| m.name.contains(w)));
+                    let bad = |m: &&Monster| veiled && m.glyph == UNSEEN || WORST.iter().any(|w| m.name.contains(w));
+                    let worst = c.state.foes_in(1).find(bad);
                     match worst.and_then(|m| at.toward(m.at)).filter(|_| i % 4 != 0) {
                         _ if n == 0 => {}
                         Some(dir) => c.keys(format!("F{}", dir.key())).await?,
@@ -558,9 +565,10 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                     }
                     for m in c.state.view.messages.iter().flat_map(|m| m.split("  ")) {
                         if m.contains("turns to stone") {
+                            let him = m.contains("Wizard of Yendor") || veiled && m.starts_with("It ");
                             fell.0 += 1;
-                            fell.1 += usize::from(WORST.iter().any(|w| m.contains(w)));
-                            fell.2 += usize::from(m.contains("Wizard of Yendor"));
+                            fell.1 += usize::from(him || WORST.iter().any(|w| m.contains(w)));
+                            fell.2 += usize::from(him);
                         }
                     }
                     if c.state.hero.form != Some(Form::Cockatrice) {
@@ -580,7 +588,7 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     if fell.is_some_and(|f| f.2 > 0) {
         g.state.falls(Species::WIZARD_OF_YENDOR, g.state.hero.turn);
     }
-    tracing::info!(worth, lurks, ?fell, same, hp = g.state.hero.hp, form = ?g.state.hero.form, foes = %g.state.about(), text = %g.state.progress().summary, "to stone");
+    tracing::info!(worth, lurks, veiled, ?fell, same, hp = g.state.hero.hp, form = ?g.state.hero.form, foes = %g.state.about(), text = %g.state.progress().summary, "to stone");
     Ok(true)
 }
 
