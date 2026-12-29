@@ -68,17 +68,21 @@ pub async fn cross(g: &mut Game) -> Result<(), Halt> {
         course.tried = course.tried.saturating_add(1);
         came
     } else if blank(&g.state) || !told(g).await? {
-        // Open ground alone holds a portal (`mkmaze.c` `bad_location`), and a map shows what is open in Earth's rock.
-        let mut open = Vec::new();
-        if g.state.depth() == EARTH && look::map_told(g).await {
-            let may = |l: &Level, s: Square| !solid(l, s) && l.traps_may(s);
-            let all = (0..CELLS).map(Square::of_cell);
-            open = all.filter(|s| g.state.level().is_some_and(|l| may(l, *s))).collect();
+        // Open ground alone holds a portal (`mkmaze.c` `bad_location`), and a map shows most of what is open in Earth's rock. Once the Amulet was
+        // warm that tells more.
+        let (place, bare) = (g.state.hero.place, &g.state.course.bare);
+        let told = g.state.found.mapped.contains(&place) || bare.here(&g.state) && bare.warm();
+        if g.state.depth() == EARTH && !told {
+            look::map_told(g).await;
         }
-        scout(g, TRIES, "a look for the portal", move |g, t| {
-            Box::pin(sweep(g, t, open.clone()))
+        let went = scout(g, TRIES, "a look for the portal", |g, t| {
+            Box::pin(sweep(g, t, Vec::new()))
         })
-        .await
+        .await;
+        let bare = &g.state.course.bare;
+        let fits = (0..CELLS).map(Square::of_cell).filter(|s| bare.may(*s)).count();
+        tracing::info!(warm = bare.warm(), fits, portal = ?bare.portal, went = went.is_ok(), text = %g.state.progress().summary, "looked for the portal");
+        went
     } else {
         let n = if g.state.ruleset.finds_gear { 2 * COPIES } else { COPIES };
         scout(g, n, "planes", |g, t| Box::pin(to_astral(g, t))).await
@@ -382,20 +386,28 @@ async fn sweep(g: &mut Game, t: &mut Trail, marks: Vec<Square>) -> Result<(), Ha
     };
     let mut squares: Vec<Square> = (0..CELLS)
         .map(Square::of_cell)
-        .filter(|s| far(s) && level.traps_may(*s))
+        .filter(|s| far(s) && (level.traps_may(*s) || solid(level, *s)))
         .collect();
     // Three columns abreast, for a tunnel shows what lies on both sides of it.
     squares.sort_unstable_by_key(|s| (s.x / 3, s.y, s.x));
-    // One square in twenty of Earth's rock is open. And where the Amulet told nothing for long the portal hardly is.
+    // One square in twenty of Earth's rock is open, and fewer where it was seen for rock. And where the Amulet told nothing for long the portal hardly is.
     let mut worth: Vec<u32> = Vec::new();
     {
         let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(bare) = shared.of(&g.state) {
+            // Where all were looked at, one was so by mistake.
+            if squares.iter().all(|s| bare.contains(s)) {
+                bare.clear();
+            }
             squares.retain(|s| !bare.contains(s));
             cools(&shared, &mut squares, &mut Vec::new());
         }
         let quiet = |s: &Square| if shared.here(&g.state) { shared.silent(*s) } else { 0 };
-        let open = |s: &Square| if solid(level, *s) { 50 } else { 1000 };
+        let open = |s: &Square| match solid(level, *s) {
+            true if level.traps_may(*s) => 50,
+            true => 20,
+            false => 1000,
+        };
         worth.extend(squares.iter().map(|s| open(s) >> (quiet(s) / HALF).min(10)));
     }
     let all: usize = worth.iter().map(|w| *w as usize).sum();
@@ -428,8 +440,9 @@ pub fn crossed(from: Square, to: Square) -> Vec<Square> {
     all.collect()
 }
 
-/// The turns of silence that make it half as likely that the portal is within the reach of the Amulet's warmth: at 14 in 15 each, ten.
-const HALF: u32 = 10;
+/// The turns of silence that make it half as likely that the portal is within the reach of the Amulet's warmth: at 14 in 15 each ten, but of the
+/// copies some four have the same dice.
+const HALF: u32 = 40;
 
 /// Leaves the squares out where the portal can't be by what the Amulet told, unless that leaves none.
 fn cools(bare: &Bare, marks: &mut Vec<Square>, rest: &mut Vec<Square>) {
@@ -471,11 +484,15 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         let ran = stood.filter(|_| !g.state.view.engulfed);
         let ran = ran.map_or(Vec::new(), |(from, _)| crossed(from, at));
         stood = Some((at, turn));
-        if marks.len() + rest.len() > 1 {
-            // What has swallowed the hero carries it over a portal.
+        let mut warm = false;
+        if !marks.is_empty() || !rest.is_empty() {
+            // What has swallowed the hero carries it over a portal. And it sees rock for what it is only from beside it: floor that is dark and out of
+            // sight is drawn blank as well, and of 244 open squares of an Earth 26 passed for rock and were never looked at.
             let inside = g.state.view.engulfed;
-            let none = |m: &mut Square| *m == at && !inside || !level.is_some_and(|l| l.traps_may(*m));
-            let found: Vec<Square> = marks.extract_if(.., none).collect();
+            let rock = |s: &Square| level.is_some_and(|l| solid(l, *s) && !l.traps_may(*s));
+            let sees = !g.state.hero.is(Conditions::BLIND);
+            let beside = at.around().map(|(_, s)| s).filter(|s| sees && rock(s));
+            let found = beside.chain([at]).filter(|_| !inside);
             {
                 let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
                 if let Some(bare) = shared.of(&g.state) {
@@ -483,6 +500,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
                     bare.extend(ran);
                     marks.retain(|m| !bare.contains(m));
                     rest.retain(|m| !bare.contains(m));
+                    warm = shared.warm();
                     cools(&shared, &mut marks, &mut rest);
                 }
             }
@@ -492,10 +510,16 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
                 marks.append(&mut rest);
             }
         }
-        let side = |m: &Square| m.x % 3 != 1 && level.is_some_and(|l| solid(l, *m));
+        // Open ground comes first, and of rock what nobody has seen, three columns abreast. Where it is warm every square counts.
+        let late = |m: &Square| match level {
+            Some(l) if !solid(l, *m) => 0,
+            _ if warm => 1,
+            Some(l) if l.traps_may(*m) => u8::from(m.x % 3 != 1),
+            _ => 2,
+        };
         let apart = |m: &Square| if helps { (7 * m.cell() + 13 * t.index) % 5 } else { 0 };
         let mark = marks.iter().copied();
-        let mark = mark.min_by_key(|m| (side(m), usize::from(at.dist(*m)) + apart(m), m.x, m.y));
+        let mark = mark.min_by_key(|m| (late(m), usize::from(at.dist(*m)) + apart(m), m.x, m.y));
         let seen = spotted(&g.state, t);
         let to = seen.or(mark);
         let to = to.ok_or_else(|| Stop::NoWay("the plane's portal".to_owned()))?;
