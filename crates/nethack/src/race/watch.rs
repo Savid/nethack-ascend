@@ -194,10 +194,12 @@ struct Felt {
 impl Felt {
     /// Whether the portal may be there. The game measures as the crow flies (`hack.h` `distu`).
     fn may(&self, at: Square) -> bool {
-        // The least and the most that a stretch of squares is off from one, along a row or a column.
+        // The least and the most that a stretch of squares is off from one, along a row or a column. It may have been a square to the side: for other
+        // dice a copy steps off, writes and steps back, all in one request.
         let off = |at: u8, a: u8, b: u8| {
-            let most = at.abs_diff(a).max(at.abs_diff(b));
-            let least = at.abs_diff(at.clamp(a.min(b), a.max(b)));
+            let (low, high) = (a.min(b).saturating_sub(1), a.max(b) + 1);
+            let most = at.abs_diff(low).max(at.abs_diff(high));
+            let least = at.abs_diff(at.clamp(low, high));
             (i32::from(least), i32::from(most))
         };
         let (x, y) = (off(at.x, self.from.x, self.to.x), off(at.y, self.from.y, self.to.y));
@@ -241,9 +243,9 @@ impl Bare {
         !self.warm.is_empty()
     }
 
-    /// Whether the portal may be there by all that the Amulet told of it.
-    pub fn may(&self, at: Square) -> bool {
-        self.warm.iter().all(|f| f.may(at))
+    /// How much of what the Amulet told says that the portal is not there. Of 43 times one was wrong, by thirty squares, and it left none for the others.
+    pub fn against(&self, at: Square) -> usize {
+        self.warm.iter().filter(|f| !f.may(at)).count()
     }
 
     /// The turns within its reach of a square that told nothing. It tells once in 15 (`wizard.c` `amulet`).
