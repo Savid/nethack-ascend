@@ -714,7 +714,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         1
     };
     let spare = held > last || !climb::beneath_orcus(&g.state);
-    if spare && !open(&g.state) && lift(g, 1).await? {
+    if spare && (climb::by_medusa(&g.state) || !open(&g.state)) && lift(g, 1).await? {
         return Ok(true);
     }
     let deep = g.state.in_gehennom() && open(&g.state);
@@ -727,6 +727,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         true if lair.is_some() => lair.unwrap_or(Form::Xorn),
         true if hunted => Form::Air,
         true => climb::body(&g.state),
+        false if climb::soars(&g.state) => Form::Vampire,
         false => Form::Xorn,
     };
     if petrify(g).await? {
@@ -791,6 +792,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Some(Form::Titan) => s.may_be_swamp() || !s.hero.below(50),
         // Its HP come back too slowly to go on in it for long.
         Some(Form::Xorn) if climb::beneath_medusa(s) => !s.hero.below(25),
+        // With the ring wings cost it nothing.
+        Some(Form::Xorn) if s.molts() && climb::soars(s) => false,
         Some(Form::Xorn) => body == Form::Xorn || !spare && !s.hero.below(60),
         // Above the Castle its own feet are quicker, no body ends in the middle of the rock, and the Planes want every charge.
         None if !s.hero.polymorphed && !s.in_gehennom() => climb::open(s, None),

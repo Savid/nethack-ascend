@@ -19,7 +19,7 @@ use nethack::legs::stock::Buy;
 use nethack::map::Dungeon;
 use nethack::map::route::{Reach, Way, route};
 use nethack::no_wishscum::ready::Part;
-use nethack::proto::reply::{Monster, Mood, Thing};
+use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Thing};
 use nethack::proto::{Request, Row, View};
 use nethack::race::Race;
 use nethack::race::watch::Course;
@@ -1417,6 +1417,59 @@ fn a_hero_teleports_up_the_dungeon_where_lines_failed() {
     assert!(climb::driven(&s), "with a charge that takes it no further");
     s.hero.place.level = 3;
     assert!(!climb::driven(&s), "near the Planes");
+}
+
+/// On one of Medusa's levels a hidden door shuts off the stairs up. A Samurai went for them on the sea's bottom, as wings seemed to lead nowhere, and
+/// 65 of 66 lines of hers ended among the eels.
+#[test]
+fn a_hero_with_the_amulet_flies_over_medusas_sea() {
+    let maps = include_str!("../src/map/published.txt");
+    let drawn = maps.split("\n\n").find(|m| m.starts_with("= medusa-2 "));
+    let rows = drawn
+        .expect("her second level")
+        .lines()
+        .filter_map(|l| l.strip_prefix(':'));
+    let mut land = Vec::new();
+    for (y, row) in (1..).zip(rows) {
+        for (x, c) in (3..).zip(row.chars()) {
+            // What is hidden looks like the wall that it is in.
+            let code = match c {
+                '}' => 38,
+                '|' | 'S' => 1,
+                '-' => 2,
+                '+' => 15,
+                _ => 19,
+            };
+            // Nobody has seen its stairs.
+            if ![(7, 10), (71, 11)].contains(&(x, y)) {
+                land.push(format!("[{},{code}]", Square::new(x, y).cell()));
+            }
+        }
+    }
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let hero = r#"{"x":62,"y":11,"dn":0,"dl":22,"dep":22}"#;
+    let row = view(5, &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")));
+    s.read(Answer {
+        outcome: Outcome::Done,
+        view: View::default(),
+        rows: vec![row],
+    });
+    assert_eq!(s.dungeon.special("medusa"), Some(s.hero.place));
+    s.pack.items.push(item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed));
+    let form = |s: &mut State, form, x| {
+        (s.hero.form, s.hero.at) = (Some(form), Square::new(x, 11));
+        climb::soars(s)
+    };
+    assert!(!form(&mut s, Form::Xorn, 62), "without the Amulet");
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(form(&mut s, Form::Xorn, 62), "on the shore");
+    assert!(!form(&mut s, Form::Xorn, 71), "in her house");
+    assert!(!form(&mut s, Form::Xorn, 58), "in the water");
+    assert!(!form(&mut s, Form::Xorn, 10), "beside the stairs");
+    assert!(form(&mut s, Form::Vampire, 58), "on wings");
 }
 
 /// Below Orcus' town the last potion is worth more than some levels, and to be past the town more than both.

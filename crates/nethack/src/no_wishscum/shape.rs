@@ -92,6 +92,11 @@ impl State {
         self.chooses() && !self.ring_bound() && items().any(sound)
     }
 
+    /// Whether it looks for a body by that ring now. What no copy did it tries again some turns later.
+    pub fn molts(&self) -> bool {
+        self.morphs() && !(self.found.stiff..self.found.stiff + AGAIN).contains(&self.hero.turn)
+    }
+
     /// Whether a wish for a ring of polymorph would give it what no zap can: it says into what, both hands are free, and it has no ring to make one of.
     pub fn lacks_spin(&self) -> bool {
         self.chooses() && !self.pack.holds(Kind::RIN_POLYMORPH) && !self.ring_bound() && self.blank_rings().is_empty()
@@ -649,7 +654,7 @@ pub async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     /// The first of the copies of each set, how many they are, and the turns that they wait. Of 64 that wait 8 turns three or four change.
     const SETS: [(usize, usize, u8); 3] = [(0, 64, 8), (64, 192, 8), (256, 256, 24)];
     let begun = g.state.hero.turn;
-    if !g.state.morphs() || (g.state.found.stiff..g.state.found.stiff + AGAIN).contains(&begun) {
+    if !g.state.molts() {
         return Ok(false);
     }
     // Whoever stands beside it kills most copies in those turns: a charge is for that, and the wait for where it is calm.

@@ -54,8 +54,9 @@ pub fn open(s: &State, form: Option<Form>) -> bool {
         phases: false,
         wet: false,
         handless: form == Some(Form::Air),
-        // Only what the Valley's own map hides is there for certain: the stairs from below are in a closet with a locked door.
-        secrets: s.dungeon.special("valley") == Some(s.hero.place) && form != Some(Form::Air),
+        // Only what these levels' own maps hide is there for certain: the Valley's stairs from below are in a closet with a locked door, and on
+        // one of Medusa's four levels those up are behind a hidden one.
+        secrets: form != Some(Form::Air) && (s.dungeon.special("valley") == Some(s.hero.place) || by_medusa(s)),
         avoid: &held,
         ..s.gait(&[])
     };
@@ -282,6 +283,30 @@ pub fn beneath_medusa(s: &State) -> bool {
     may && s.dungeon.special("medusa").is_none_or(|p| p.level == above)
 }
 
+/// Whether one that finds its gear stands on Medusa's own level with the Amulet.
+pub fn by_medusa(s: &State) -> bool {
+    s.ruleset.finds_gear && s.pack.relics().amulet && s.dungeon.special("medusa") == Some(s.hero.place)
+}
+
+/// Whether it goes over Medusa's sea on wings, or is on them there. On the sea's bottom a xorn makes two squares in five turns, among eels and
+/// trolls: on the level whose stairs up are behind a hidden door, where no way for wings was known, 6 of 76 lines came to them, and on one as
+/// wide 19 of 66, 16 of them on wings. She turns a vampire to stone, so it takes them on the shore, out of her sight.
+pub fn soars(s: &State) -> bool {
+    /// The squares that are worth another body.
+    const FAR: u8 = 15;
+    let Some(level) = s.level().filter(|_| by_medusa(s) && s.chooses()) else {
+        return false;
+    };
+    let at = s.hero.at;
+    let far = level.up().is_some_and(|up| up.dist(at) > FAR);
+    let solid = matches!(level.terrain(at), Terrain::Unseen | Terrain::Rock | Terrain::Wall);
+    let wet = |q: Square| level.terrain(q) == Terrain::Water;
+    let shore = !solid && !wet(at) && at.around().any(|(_, q)| wet(q));
+    let seen = s.around.nearest(Species::MEDUSA, at).is_some_and(|her| s.clear_to(her));
+    let takes = s.hero.form == Some(Form::Vampire) || far && shore && !seen;
+    takes && open(s, Some(Form::Vampire))
+}
+
 /// Whether the Castle and its moat may lie between it and the stairs up.
 pub fn moated(s: &State) -> bool {
     s.dungeon.special("castle") == Some(s.hero.place) && s.pack.relics().amulet && s.chooses()
@@ -339,6 +364,11 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         // The hero takes its body on the stairs itself.
         let dresses = g.state.ruleset.finds_gear && (wades(&g.state) || stares(&g.state) || wary(&g.state));
         if g.copy && up == Some(g.state.hero.at) && g.state.hero.turn > begun && dresses {
+            return Ok(());
+        }
+        // And its wings on Medusa's shore.
+        let bare = g.state.hero.form != Some(Form::Vampire) && g.state.molts();
+        if g.copy && g.state.hero.turn > begun && bare && soars(&g.state) {
             return Ok(());
         }
         let left = up.map_or(100, |at| left(&g.state, at));
