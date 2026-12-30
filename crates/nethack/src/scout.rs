@@ -308,6 +308,7 @@ fn toll(before: &State, now: &State) -> Option<i64> {
         /// So that it still counts for more than one that did not come through.
         const MOST: i64 = 250;
         let washed = before.pack.sum(dry).saturating_sub(now.pack.sum(dry) + USED);
+        let washed = washed.max(now.soaked(before));
         cost += (WASHED * i64::from(washed)).min(MOST);
     }
     let short = (50 - share(before, now)).max(0);

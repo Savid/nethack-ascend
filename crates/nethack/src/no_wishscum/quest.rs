@@ -1143,6 +1143,8 @@ fn lost(from: &State, now: &State) -> i64 {
     /// A scroll of charging. In 11 of 710 sets the hero went on as a copy that had lost some there, up to seven at once, and nothing told of it.
     /// One of teleportation counts as much: it is a leap, and takes a scroll of charging to make anew.
     const SCROLL: i64 = 150;
+    /// And one of any kind it needs that is wet: a zap makes one kind again of all of them. A Healer went under in most legs of his Quest.
+    const WET: i64 = 50;
     let harms = harms_between(from, now);
     let costs = harms.iter().map(|h| match h {
         Harm::Lost(k) if k.class() == Class::Armor => 200,
@@ -1155,6 +1157,7 @@ fn lost(from: &State, now: &State) -> i64 {
     // Poison takes HP for good, and the longer it stays the more of what lives there comes at it.
     costs.sum::<i64>()
         + SCROLL * (now.forfeits(from) + now.leaps_lost(from))
+        + WET * i64::from(now.soaked(from))
         + (now.hero.turn - from.hero.turn) / 20
         + 8 * i64::from((from.hero.hp_max - now.hero.hp_max).max(0))
 }

@@ -1541,6 +1541,31 @@ fn a_scroll_of_teleportation_counts_between_copies_from_the_wand_to_the_ritual()
     }
 }
 
+/// Three sheets less were taken for read, and heroes with three went on as copies that had them all wet.
+#[test]
+fn a_scroll_that_is_gone_is_soaked_only_where_a_blank_one_came() {
+    let holds = |leaps: u32, other: u32, blank: u32| {
+        let mut s = State::default();
+        let all = [
+            (Kind::SCR_TELEPORTATION, leaps),
+            (Kind::SCR_MAGIC_MAPPING, other),
+            (Kind::SCR_BLANK_PAPER, blank),
+        ];
+        let has = all.into_iter().filter(|(_, n)| *n > 0);
+        s.pack.items.extend(has.map(|(kind, n)| item(kind, n, Bless::Uncursed)));
+        s
+    };
+    let from = holds(3, 2, 1);
+    for (now, wet) in [
+        (holds(0, 0, 6), 3),
+        (holds(2, 0, 1), 0),
+        (holds(3, 0, 3), 0),
+        (holds(1, 2, 2), 1),
+    ] {
+        assert_eq!(now.soaked(&from), wet, "{:?}", now.pack.items);
+    }
+}
+
 /// Heroes at the Castle were sent back as robbed whose mail had rusted in the moat, who had laid it down, or who stood well without it.
 #[test]
 fn a_hero_that_finds_its_gear_is_robbed_only_by_what_leaves_it_worse_off() {

@@ -61,14 +61,15 @@ pub async fn through(g: &mut Game) -> Result<Ended, Halt> {
             delve(c, i).await
         })
     });
-    let (place, fills) = (g.state.hero.place, g.state.fills());
+    let from = g.state.clone();
+    let (place, fills) = (from.hero.place, from.fills());
     let had = g.state.pack.sum(dry);
     let judge = |t: &Tried<Ended>| {
         tracing::debug!(copy = t.index, out = ?t.out, steps = t.log.len(), turn = t.state.hero.turn, hp = t.state.hero.hp, at = ?t.state.hero.at, said = ?t.state.view.messages.last(), about = %t.state.about(), "a delve");
         match t.out {
             // The sea ran into its first hole, and washed four scrolls of charging blank.
             Ok(Ended::Through) | Err(Halt::Refused(Refusal::Fishes))
-                if t.state.fills() < fills || t.state.pack.sum(dry) + USED < had =>
+                if t.state.fills() < fills || t.state.soaked(&from) > 0 || t.state.pack.sum(dry) + USED < had =>
             {
                 Verdict::Worth(2)
             }
