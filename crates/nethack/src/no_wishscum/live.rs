@@ -628,6 +628,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if g.state.hero.skills.iter().any(|k| k.ripe) && g.state.view.prompt.is_none() {
         enhance(g).await?;
     }
+    Box::pin(flee::prove(g)).await?;
     if trek::surface(g).await? || trek::sink(g).await? {
         return Ok(());
     }

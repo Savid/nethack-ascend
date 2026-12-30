@@ -1856,6 +1856,39 @@ async fn devour(g: &mut Game) -> Result<bool, Halt> {
     Ok(ate)
 }
 
+/// Frees its hand of a cursed weapon by a scroll, as one of remove curse does and one of enchant weapon (`wield.c` `chwepon`): each copy reads another
+/// one that is either or may be. At a Luck of 0 no god lifts such a curse (`pray.c`): of 189 prayers for that 7 were heard, and a Rogue went about with
+/// a pick-axe and a cursed flail for six minutes, the scroll in his pack. Says whether it did.
+async fn unbind(g: &mut Game) -> Result<bool, Halt> {
+    const FREES: [Kind; 2] = [Kind::SCR_REMOVE_CURSE, Kind::SCR_ENCHANT_WEAPON];
+    let may = |i: &&Item| {
+        let fits = FREES.contains(&i.kind) || i.kind.class() == Class::Scroll && i.kind.is_unknown();
+        fits && !i.cursed() && !i.name.contains("unpaid")
+    };
+    let scrolls = g.state.pack.items.iter().filter(may).filter_map(|i| i.letter);
+    let scrolls: Vec<char> = scrolls.collect();
+    if scrolls.is_empty() || g.state.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0)) {
+        return Ok(false);
+    }
+    let all = scrolls.clone();
+    let set = g.copies(all.len(), "a scroll for its hand", move |i, c| {
+        let l = all[i];
+        Box::pin(async move {
+            c.copy = true;
+            c.keys(format!(r"r{l}\e")).await
+        })
+    });
+    let judge = |t: &Tried<()>| match t.out {
+        Ok(()) if !t.died() && !t.state.clings() => Verdict::Take,
+        _ => Verdict::Never,
+    };
+    let best = set.within(Duration::from_secs(3)).best(judge).await;
+    tracing::info!(scrolls = scrolls.len(), freed = best.is_some(), text = %g.state.progress().summary, "a scroll for its hand");
+    let Some(best) = best else { return Ok(false) };
+    g.replay(best.log).await?;
+    Ok(true)
+}
+
 /// Prays once a copy that did was heard, weak with hunger and nothing to eat or near death, as even a prayer in time may
 /// mend nothing. Says whether it did.
 pub async fn beg(g: &mut Game) -> Result<bool, Halt> {
@@ -1889,7 +1922,10 @@ pub async fn beg(g: &mut Game) -> Result<bool, Halt> {
     if !asks || s.view.prompt.is_some() || s.hero.turn < s.found.begged + wait {
         return Ok(false);
     }
-    let turn = s.hero.turn;
+    if bound && !dying && !doomed && unbind(g).await? {
+        return Ok(true);
+    }
+    let turn = g.state.hero.turn;
     let set = g.copies(8, "a prayer", |i, c| {
         Box::pin(async move {
             c.copy = true;

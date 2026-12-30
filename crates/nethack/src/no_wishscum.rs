@@ -370,7 +370,7 @@ pub struct Notes {
     /// The armor that a copy put on and could not take off again, or was no better for.
     #[serde(default)]
     pub unfit: BTreeSet<u32>,
-    /// The scrolls of teleportation that copies read in the Valley, and that left them there.
+    /// The things that are not cursed, as copies found: scrolls of teleportation that left them in the Valley, and weapons that let go of their hands.
     #[serde(default)]
     pub plain: BTreeSet<u32>,
     /// It reads a cursed one now without a say in where that takes it, as copies did.

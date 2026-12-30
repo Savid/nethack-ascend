@@ -2,6 +2,7 @@
 //! dust.
 
 use super::loot::plays;
+use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::guard::prayer_heard;
@@ -12,7 +13,7 @@ use crate::moves::beside;
 use crate::play::{Game, Halt};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::{Form, Item, State};
+use crate::state::{Bless, Form, Item, State};
 use crate::text::{Conditions, Hunger};
 
 /// How far the stairs may be.
@@ -451,6 +452,44 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
         return Ok(g.state.pack.wielded().is_some());
     }
     if s.pressed(6) { ready(g).await } else { Ok(false) }
+}
+
+/// Sees in a copy whether the weapon that it would take in hand next sticks to that, and counts that one as cursed. Twelve heroes of 104 had such a one
+/// in hand, that kept them from digging with what they carried.
+pub async fn prove(g: &mut Game) -> Result<(), Halt> {
+    let s = &g.state;
+    let held = s.pack.wielded();
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let free = shown && held.is_none_or(|w| !w.cursed()) && !s.hero.polymorphed;
+    let now = held.map_or(0, |w| s.cuts(w));
+    let told = |i: &Item| ["uncursed", "blessed"].iter().any(|w| i.name.contains(w));
+    let new = |i: &&Item| !g.copy && free && s.cuts(i) > now && !told(i) && !s.found.plain.contains(&i.id);
+    let Some((id, l)) = s.weapon().filter(new).and_then(|i| Some((i.id, i.letter?))) else {
+        return Ok(());
+    };
+    let mut sticks = false;
+    let set = g.copies(1, "a weapon", move |_, c| {
+        Box::pin(async move {
+            c.copy = true;
+            c.keys(format!("w{l}")).await
+        })
+    });
+    let judge = |t: &Tried<()>| {
+        sticks = t.state.clings();
+        Verdict::Never
+    };
+    set.best(judge).await;
+    if sticks {
+        tracing::info!(weapon = %l, text = %g.state.progress().summary, "a weapon that would stick to its hand");
+        g.state.pack.learn(|i| {
+            if i.id == id {
+                i.bless = Bless::Cursed;
+            }
+        });
+    } else {
+        g.state.found.plain.insert(id);
+    }
+    Ok(())
 }
 
 /// Takes its own weapon in hand, whoever is near. Says whether it did.
