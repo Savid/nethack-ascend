@@ -177,6 +177,7 @@ impl State {
             // What it had not tried, as a scroll that takes it off the level, may cost it all the way there.
             - if from.in_gehennom() && !self.in_gehennom() { 5000 } else { 0 }
             - self.wronged(from)
+            - self.robbed_of(from)
             - 1500 * i64::from(h.lycanthrope && !from.hero.lycanthrope)
             - (h.turn - from.hero.turn) / 10
     }
