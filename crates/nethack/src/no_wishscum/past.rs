@@ -827,7 +827,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Some(Form::Lich | Form::Vampire) if hops => true,
         // The high priest's temple has no door that anyone knows of: a Monk stood in it for 200 turns, whole, with a charge and a scroll.
         Some(Form::Lich) if s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) => body == Form::Lich,
-        Some(Form::Lich) => body == Form::Lich || !spare,
+        // The ring's bodies cost nothing: a Barbarian with it stood for 38 minutes as an arch-lich in the water that he had waded into as a xorn.
+        Some(Form::Lich) => body == Form::Lich || !spare && !s.morphs(),
         // Rock shuts one with wings in.
         Some(Form::Vampire) => body != Form::Xorn,
         Some(Form::Air) => true,

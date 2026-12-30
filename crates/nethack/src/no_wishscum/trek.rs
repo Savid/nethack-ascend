@@ -305,6 +305,10 @@ pub async fn surface(g: &mut Game) -> Result<bool, Halt> {
             strike_up(g).await?;
         }
     }
+    // With the Amulet a xorn goes on from there, under water and through the rock, and the ring gives that body for nothing.
+    if sunk(&g.state) && g.state.pack.relics().amulet && g.state.morphs() {
+        renewed |= shape::turn(g, Form::Xorn).await?;
+    }
     let turns = g.state.hero.turn - begun;
     let killed = g.state.kills.len() - kills;
     tracing::info!(?from, at = ?g.state.hero.at, turns, killed, over, renewed, out = !sunk(&g.state), said = ?g.state.view.messages, text = %g.state.progress().summary, "under water");
