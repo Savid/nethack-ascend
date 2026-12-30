@@ -433,8 +433,21 @@ pub async fn take_up(c: &mut Game, had: &[(u32, String)]) -> Result<(), Halt> {
     let fell = had
         .iter()
         .filter(|(id, _)| c.state.pack.items.iter().all(|i| i.id != *id));
+    // What it wore has another name on the floor.
+    const WORN: [&str; 6] = [
+        " (being ",
+        " (weapon ",
+        " (wielded",
+        " (alternate ",
+        " (on ",
+        " (at the ready",
+    ];
     let fell: Vec<&str> = fell
-        .map(|(_, name)| name.trim_start_matches("an ").trim_start_matches("a "))
+        .map(|(_, name)| {
+            let ends = WORN.iter().filter_map(|w| name.find(w)).min();
+            let name = &name[..ends.unwrap_or(name.len())];
+            name.trim_start_matches("an ").trim_start_matches("a ")
+        })
         .collect();
     if fell.is_empty() || c.state.view.engulfed || c.state.view.prompt.is_some() {
         return Ok(());
