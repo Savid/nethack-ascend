@@ -1,0 +1,250 @@
+//! Orcus, slain on the way down: he waits on the stairs down of his town till he sees who comes, and follows whoever stands beside him. On the level
+//! below he turns to stone on a cockatrice, far from the shades of his town, and the way up through that is open to a teleport from then on.
+
+use super::live::shifted;
+use super::{loot, shape};
+use crate::copies::{Tried, Verdict};
+use crate::data::{Kind, Species};
+use crate::geom::{Branch, Place, Square};
+use crate::map::Level;
+use crate::map::route::{Reach, Way};
+use crate::play::{Game, Halt, Stop};
+use crate::proto::Request;
+use crate::push::advance;
+use crate::state::{Form, State};
+use crate::text::Hunger;
+
+/// The levels below those that may be his town (`dungeon.lua`).
+const BELOW: std::ops::RangeInclusive<u8> = 11..=16;
+
+/// What a copy came to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Went {
+    /// He isn't on the level above.
+    Nobody,
+    /// He is, and lives.
+    Seen,
+    Slain,
+}
+
+fn slew(s: &State) -> bool {
+    s.kills.iter().any(|k| k.species == Species::ORCUS)
+}
+
+impl State {
+    /// Whether it is on its way down with the Candelabrum, before the ritual.
+    fn descends(&self) -> bool {
+        let r = self.pack.relics();
+        self.ruleset.finds_gear && self.in_branch(Branch::Gehennom) && r.candelabrum && !r.amulet && !self.invoked()
+    }
+
+    /// The stairs up from where it may draw him down, once on each level: near ones that it knows. It has a body for that, one for what comes after
+    /// it and one for its leap.
+    fn lures(&self) -> Option<Square> {
+        const NEAR: u32 = 20;
+        const BODIES: u32 = 3;
+        const HALE: i32 = 60;
+        let here = self.hero.place;
+        let up = self.level().and_then(Level::up)?;
+        let above = Place::new(here.branch, here.level.checked_sub(1)?);
+        // Neither the Wizard's Tower nor another level that it knows by name is his town.
+        let other = self.dungeon.tower(above) == Some(true)
+            || self.dungeon.level(above).is_some_and(|l| !l.special.is_empty())
+            || self.found.town.is_some_and(|t| t != above.level);
+        let due = self.descends() && BELOW.contains(&here.level) && !other && !slew(self);
+        let hands = self.hero.form.is_none_or(Form::hands);
+        let able = self.chooses() && self.remakes() > 0 && self.remakes() + 3 * self.fills() >= BODIES && hands;
+        let calm = !self.pressed(2) && !self.view.engulfed && self.view.prompt.is_none() && self.view.status.is_some();
+        let whole = self.hero.own_hp().0 >= HALE && !self.hero.below(60) && self.hero.hunger < Hunger::Hungry;
+        if !(due && able && calm && whole) || self.found.lured.contains(&here.level) {
+            return None;
+        }
+        let reach = Reach::new(self.level()?, self.hero.at, &self.way(&[]));
+        reach.cost(up).filter(|c| *c <= NEAR).map(|_| up)
+    }
+}
+
+/// Draws Orcus down from his town and stones him, where copies find him right above. Says whether it did something.
+pub async fn draw(g: &mut Game) -> Result<bool, Halt> {
+    const FIRST: usize = 16;
+    const EACH: usize = 64;
+    const SETS: usize = 6;
+    if g.copy {
+        return Ok(false);
+    }
+    if waits(g).await? || open(g).await? {
+        return Ok(true);
+    }
+    let Some(up) = g.state.lures() else { return Ok(false) };
+    let from = g.state.clone();
+    let here = from.hero.place;
+    // A life that ends in this is no reason for the next to try it again (`ground.rs`).
+    g.state.found.lured.insert(here.level);
+    let (mut came, mut seen, mut best, mut first) = (0, 0, None, 0);
+    for n in 0..=SETS {
+        let count = if n == 0 { FIRST } else { EACH };
+        let set = g.copies_from(first, count, "Orcus drawn down", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                fetch(c, up, i).await
+            })
+        });
+        first += count;
+        let judge = |t: &Tried<Went>| {
+            came += usize::from(t.out.is_ok());
+            seen += usize::from(matches!(t.out, Ok(Went::Seen | Went::Slain)));
+            let (had, has) = (from.pack.relics(), t.state.pack.relics());
+            let whole = has.cover(had) && t.state.hero.place == here && !t.died();
+            if t.out != Ok(Went::Slain) || !whole {
+                return Verdict::Never;
+            }
+            let crowd = t.state.foes_in(2).count() as i64;
+            Verdict::Worth(i64::from(t.state.hero.own_hp().0) + 40 * i64::from(t.state.remakes()) - 30 * crowd)
+        };
+        set.better(&mut best, judge).await;
+        // Most copies that come up see him at once, where he is.
+        if best.is_some() || 3 * seen <= came {
+            break;
+        }
+    }
+    let slain = best.is_some();
+    tracing::info!(came, seen, slain, tried = first, charges = from.remakes(), turn = from.hero.turn, text = %from.progress().summary, "Orcus drawn down");
+    let Some((_, best)) = best else { return Ok(false) };
+    g.replay(best.log).await?;
+    if let Some(k) = g.state.kills.iter().rfind(|k| k.species == Species::ORCUS) {
+        g.state.found.statue = Some(k.at);
+        g.state.found.shed = Some(g.state.hero.place);
+    }
+    tracing::info!(same = slew(&g.state), turns = g.state.hero.turn - from.hero.turn, hp = ?g.state.hero.own_hp(), foes = %g.state.about(), text = %g.state.progress().summary, "Orcus slain");
+    Ok(true)
+}
+
+/// A copy's way up to him and down again, and its turns as a cockatrice beside him: whoever strikes one with a bare hand or a sting turns to stone, and
+/// so does who it touches (`mhitu.c` `passiveum`, `uhitm.c`). It changes below: so small a body gets no pack up a stair (`hack.c` `weight_cap`).
+async fn fetch(c: &mut Game, up: Square, i: usize) -> Result<Went, Halt> {
+    const STEPS: u16 = 40;
+    const LOOKS: usize = 3;
+    const TURNS: i64 = 12;
+    let here = c.state.hero.place;
+    let near = |s: &State, n: u8| s.sees(Species::ORCUS, n);
+    for idle in 0..STEPS {
+        if c.state.hero.at == up || c.state.hero.place != here {
+            break;
+        }
+        let way = Way {
+            secrets: true,
+            ..c.state.way(&[])
+        };
+        advance(c, up, way, idle / 8).await?;
+    }
+    if c.state.hero.at != up || c.state.hero.place != here {
+        return Err(Stop::NoWay("the stairs up".to_owned()).into());
+    }
+    // He may have followed it down already.
+    if !near(&c.state, 1) {
+        c.keys("<").await?;
+        if c.state.hero.place == here {
+            return Err(Stop::Stuck("the stairs up".to_owned()).into());
+        }
+        // He stands on the other end of these stairs, and is moved off them as somebody comes.
+        for _ in 0..i % LOOKS {
+            if near(&c.state, 1) {
+                break;
+            }
+            c.keys("ms").await?;
+        }
+        if !near(&c.state, 8) {
+            return Ok(Went::Nobody);
+        }
+        c.keys(">").await?;
+    }
+    if c.state.hero.place != here || !near(&c.state, 2) {
+        return Ok(Went::Seen);
+    }
+    if !shape::burst(c, Form::Cockatrice).await? {
+        return Ok(Went::Seen);
+    }
+    let end = c.state.hero.turn + TURNS;
+    while c.state.hero.turn < end && c.state.hero.form == Some(Form::Cockatrice) && !slew(&c.state) {
+        let at = c.state.around.nearest(Species::ORCUS, c.state.hero.at);
+        let dir = at.and_then(|at| c.state.hero.at.toward(at)).filter(|_| i % 4 != 0);
+        match dir.filter(|_| near(&c.state, 1)) {
+            Some(dir) => c.keys(format!("F{}", dir.key())).await?,
+            None => c.keys("ms").await?,
+        }
+    }
+    Ok(if slew(&c.state) { Went::Slain } else { Went::Seen })
+}
+
+/// Waits for the end of the body that it took for him, which can move nowhere under the pack and has no hands, and takes up what fell off it. Says whether
+/// it did something.
+async fn waits(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    if s.found.shed != Some(s.hero.place) || !s.descends() || s.view.engulfed || s.view.prompt.is_some() {
+        return Ok(false);
+    }
+    if s.hero.form == Some(Form::Cockatrice) {
+        let turn = s.hero.turn;
+        g.play(Request::search(if s.pressed(3) { 1 } else { 20 })).await?;
+        return Ok(g.state.hero.turn > turn);
+    }
+    if s.pressed(1) {
+        return Ok(false);
+    }
+    g.state.found.shed = None;
+    // What it put off lies where it stood.
+    loot::pick_all(g, |_| true).await?;
+    tracing::info!(load = ?g.state.hero.load, text = %g.state.progress().summary, "in its own body again");
+    Ok(true)
+}
+
+/// Breaks what is left of him for the wand that he always has (`makemon.c` `m_initweap`): his statue holds it. Only what digs by hand does that. Says
+/// whether it did something.
+async fn open(g: &mut Game) -> Result<bool, Halt> {
+    const BLOWS: usize = 12;
+    let s = &g.state;
+    let Some(spot) = s.found.statue.filter(|_| s.found.shed.is_none()) else {
+        return Ok(false);
+    };
+    let pick = s.pack.find(|i| i.kind == Kind::PICK_AXE).and_then(|i| i.letter);
+    let hands = s.hero.form.is_none_or(Form::hands) && !s.hero.polymorphed;
+    let dir = s.hero.at.toward(spot.at).filter(|_| s.hero.at.dist(spot.at) == 1);
+    let calm = !s.pressed(3) && !s.view.engulfed && s.view.prompt.is_none();
+    if s.hero.place == spot.place && !calm {
+        return Ok(false);
+    }
+    g.state.found.statue = None;
+    let (Some(l), Some(dir), true) = (pick, dir, hands && g.state.hero.place == spot.place) else {
+        return Ok(false);
+    };
+    let (turn, wands) = (g.state.hero.turn, |s: &State| {
+        s.pack.items.iter().filter(|i| i.name.contains("wand")).count()
+    });
+    let had = wands(&g.state);
+    let mut broke = false;
+    for _ in 0..BLOWS {
+        g.keys(format!("a{l}")).await?;
+        if !g
+            .answer("In what direction do you want to dig", dir.key().to_string())
+            .await?
+        {
+            break;
+        }
+        broke = g
+            .state
+            .view
+            .messages
+            .iter()
+            .any(|m| m.contains("statue") && (m.contains("shatter") || m.contains("break")));
+        if broke || g.state.pressed(2) {
+            break;
+        }
+    }
+    if broke {
+        g.keys(format!("m{}", dir.key())).await?;
+        loot::pick_all(g, |name| name.contains("wand")).await?;
+    }
+    tracing::info!(broke, wands = wands(&g.state) - had, turns = g.state.hero.turn - turn, said = ?g.state.view.messages, text = %g.state.progress().summary, "the statue of Orcus");
+    Ok(g.state.hero.turn > turn)
+}

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, delve, flee, jump, lake, loot, past, quest, scribe, shape, shots, trek, wand};
+use super::{Been, brawl, castle, delve, flee, jump, lake, loot, lure, past, quest, scribe, shape, shots, trek, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Race;
 use crate::data::{Class, Kind, Slot, Species};
@@ -608,6 +608,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         return went.map(|_| ());
     }
     shots::learn(g).await?;
+    if lure::draw(g).await? {
+        return Ok(());
+    }
     if g.state.hero.load >= Load::Overtaxed && g.state.view.prompt.is_none() && loot::shed(g).await? {
         return Ok(());
     }
