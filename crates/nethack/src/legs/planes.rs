@@ -96,7 +96,13 @@ pub async fn cross(g: &mut Game) -> Result<(), Halt> {
 /// Has copies read for the portal where the hero is short of scrolls. Says whether it goes on without searching the plane: a hero whose
 /// copies read and saw no mark stood on Fire for 206 s.
 async fn told(g: &mut Game) -> Result<bool, Halt> {
-    if g.state.depth() > 0 || g.state.depth() == WATER || !short(&g.state) {
+    // One that finds its gear has them read whatever it holds: a scroll read costs it a turn or two in the crowd where it comes in.
+    let reads = if g.state.ruleset.finds_gear {
+        !known(&g.state)
+    } else {
+        short(&g.state)
+    };
+    if g.state.depth() > 0 || g.state.depth() == WATER || !reads {
         return Ok(true);
     }
     clear(g).await?;
