@@ -619,7 +619,9 @@ impl<'a> Record<'a> {
         // went by at depths where a line before had found them.
         if state.ruleset.finds_gear {
             let dungeon = Arc::make_mut(&mut state.dungeon);
-            self.run.games.values().for_each(|g| dungeon.recall(&g.state.dungeon));
+            let games = self.run.games.values();
+            let told: BTreeSet<Place> = games.flat_map(|g| dungeon.recall(&g.state.dungeon)).collect();
+            state.found.recalled += told.len() as u32;
         }
         if let Some(taken) = p.state.amulet_at {
             *self.lines.entry(taken).or_default() += 1;
