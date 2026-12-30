@@ -1123,9 +1123,12 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     // A xorn drops out of the air, and burns in the lava.
     let falls = s.burrows() && body != Form::Xorn;
+    // Rock shuts any other body in, and by the ring a xorn's costs it nothing: an arch-lich stood there for 140 s, 11 a turn.
+    let other = |f: Form| !matches!(f, Form::Xorn | Form::Air | Form::Cockatrice);
+    let shut = depth == EARTH && body == Form::Xorn && s.morphs() && s.hero.form.is_some_and(other) && !s.pressed(1);
     // A charge that is spent on Dlvl 1 is one too few on Earth.
     let walks = depth == 1 && (1..4).contains(&s.remakes());
-    if !walks && (s.hero.form.is_none() || falls) && (steady(g).await? || shape::turn(g, body).await?) {
+    if !walks && (s.hero.form.is_none() || falls || shut) && (steady(g).await? || shape::turn(g, body).await?) {
         return Ok(true);
     }
     // One zap in 121 gets the last charge out, and nothing hurries it on Dlvl 1: a set of copies finds it nine times in ten.
