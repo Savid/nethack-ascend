@@ -349,7 +349,7 @@ impl Made {
             dir: dir.to_owned(),
             files,
             laid,
-            syscall: File::open(format!("/proc/{}/syscall", made.0))?,
+            syscall: File::open(format!("/proc/{}/syscall", made.pid))?,
             made,
             keys: ends.keys,
             screen: ends.screen,
@@ -358,7 +358,7 @@ impl Made {
     }
 
     pub fn pid(&self) -> i32 {
-        self.made.0
+        self.made.pid
     }
 
     /// What Linux tells of how it ended: the last field has the signal or the code.
@@ -381,7 +381,7 @@ impl Made {
         }
         let _stays = self.comes();
         let owns: Vec<_> = ends.iter().zip(to).map(|(ends, dir)| ends.own(dir)).collect();
-        let made = ptrace::fork(self.pid(), from, &owns)?;
+        let made = ptrace::fork(&mut self.made, from, &owns)?;
         drop(owns);
         made.into_iter()
             .zip(ends)
@@ -708,6 +708,18 @@ mod tests {
             assert_eq!(open, dir.join("level"));
         }
         let mut best = copies.pop().ok_or_else(|| Error::other("no copy"))?;
+        // It is the last of a line so long that its memory was renewed on the way, some of it from before and some since.
+        let mut at = b.clone();
+        for i in 0..40 {
+            asks(&mut best, if i == 3 { "z=$m$l" } else { "" })?;
+            let to = top.join(format!("line-{i}"));
+            best = best
+                .fork(&at, std::slice::from_ref(&to))?
+                .pop()
+                .ok_or_else(|| Error::other("no copy"))?;
+            at = to;
+        }
+        assert_eq!(asks(&mut best, "echo $z")?, "onetwo");
         asks(&mut best, DOUBLE)?;
         assert_eq!(asks(&mut source, "echo $l")?, "one");
         held.becomes(&mut best, b"\n")?;
