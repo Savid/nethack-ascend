@@ -397,6 +397,8 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     if spoil(g).await? {
         return Ok(true);
     }
+    // Every copy takes the best weapon in hand first: a Rogue took up a flail that the last one he killed had left, and it stuck to his hand.
+    Box::pin(flee::prove(g)).await?;
     let from = g.state.clone();
     // One that is all but won asks for few.
     let costly = from.danger_beside() || from.foes_in(5).any(Monster::steals);
