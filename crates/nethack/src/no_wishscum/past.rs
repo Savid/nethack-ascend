@@ -575,7 +575,7 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                 // It holds nothing to write with now: what it does in each turn is what parts it from the others.
                 let strikes = |n: usize| {
                     if first {
-                        i / (2 * KOPS) >> (n % 4) & 1 == 0
+                        ((i / (2 * KOPS)) >> (n % 4)) & 1 == 0
                     } else {
                         i % 4 != 0
                     }
