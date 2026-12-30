@@ -773,7 +773,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         true => climb::body(&g.state),
         false => Form::Xorn,
     };
-    if petrify(g).await? {
+    if Box::pin(petrify(g)).await? {
         return Ok(true);
     }
     // Its own HP come back only while it is in its own body, and it is that again wherever the next one ends.
@@ -1094,14 +1094,14 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     }
     shape::refill(g).await?;
     if lurks(&g.state) {
-        g.state.course.slips = !petrify(g).await?;
+        g.state.course.slips = !Box::pin(petrify(g)).await?;
         return Ok(true);
     }
     // Beside the portal the last charge of an empty wand is for the next plane's body.
     let next = depth == EARTH && leaves(&g.state) && !g.state.alters();
     let body = suits(if next { AIR } else { depth });
     // He comes to it as it sets foot on Earth, and his touch is a bare hand's.
-    if depth == EARTH && petrify(g).await? || crouch(g).await? {
+    if depth == EARTH && Box::pin(petrify(g)).await? || crouch(g).await? {
         return Ok(true);
     }
     // Over the first four nothing is as good as wings, but on the last one it needs eyes for the altars and hands for the doors.
@@ -1137,7 +1137,7 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     let (turn, at) = (g.state.hero.turn, g.state.hero.at);
-    let went = cross(g).await;
+    let went = Box::pin(cross(g)).await;
     tracing::info!(?went, turns = g.state.hero.turn - turn, from = ?at, at = ?g.state.hero.at, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "over the Planes");
     let stood = g.state.hero.at == at && g.state.depth() == depth && !g.state.at_special("astral");
     g.state.course.shut = if stood { g.state.course.shut + 1 } else { 0 };

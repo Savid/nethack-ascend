@@ -685,8 +685,8 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if past::dive(g).await?
         || shape::shift(g).await?
         || past::plunge(g).await?
-        || past::climb(g).await?
-        || past::planes(g).await?
+        || Box::pin(past::climb(g)).await?
+        || Box::pin(past::planes(g)).await?
     {
         return Ok(());
     }
