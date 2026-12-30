@@ -39,6 +39,8 @@ const COMES: i64 = 40;
 const GONE: i64 = 2000;
 /// Turns without a sight of him on his level after which it looks on the one above.
 const CLIMBS: i64 = 400;
+/// How many levels above his own it looks on.
+const ABOVE: u8 = 2;
 /// How long the copies of a leg play, and how much longer they are waited for. A leg that gains little ground is given that time once
 /// more the next time, up to so many times: a long way with a crowd on it is only crossed whole.
 const LEG: Duration = Duration::from_secs(3);
@@ -774,7 +776,13 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     // Where he went up to he is no more.
     if aim == Aim::Nemesis(None) && g.state.fled_to().is_some() && g.state.found.slow >= 2 {
         g.state.legs.quest.missed = g.state.sighting(g.state.foe()).map(|s| s.turn);
-        g.state.legs.quest.above = None;
+        // A Caveman's dragon stood two levels above his own, and four times it turned back on the one between.
+        let last = g.state.dungeon.bottom(Branch::Quest).map_or(0, |p| p.level);
+        let on = |l: &u8| *l == place.level && *l > 2 && *l + ABOVE > last;
+        g.state.legs.quest.above = g.state.legs.quest.above.filter(on).map(|l| l - 1);
+        if g.state.legs.quest.above.is_some() {
+            g.state.legs.quest.climbed = Some(g.state.hero.turn);
+        }
         g.state.found.slow = 0;
         return Ok(());
     }
@@ -820,7 +828,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         g.state.found.slow = 0;
         return Ok(());
     }
-    // Of seven that were found after a long hunt six stood on a level above their own.
+    // Of eight that were found after a long hunt seven stood on a level above their own, two of them on the second.
     if aim == Aim::Nemesis(None) && g.state.dungeon.bottom(Branch::Quest) == Some(place) {
         let turn = g.state.hero.turn;
         let from = since(&g.state).max(g.state.legs.quest.climbed);
