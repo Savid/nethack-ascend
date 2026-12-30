@@ -610,7 +610,10 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     let slips = s.slips_on().map(|(l, _)| l);
     let used = |i: &Item| {
         let small = [Class::Wand, Class::Ring, Class::Amulet, Class::Scroll, Class::Potion].contains(&i.kind.class());
-        small || i.on() || i.letter == slips || loot::plays(i) || i.kind.class() == Class::Food && i.weight() <= 60
+        // A thousand gold pieces weigh ten, and Asmodeus and Baalzebub fight whoever has none for them (`minion.c` `demon_talk`).
+        let price = i.kind.class() == Class::Coin;
+        let meal = i.kind.class() == Class::Food && i.weight() <= 60;
+        small || price || meal || i.on() || i.letter == slips || loot::plays(i)
     };
     let heavy = s
         .pack
