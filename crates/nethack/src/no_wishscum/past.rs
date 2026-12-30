@@ -703,10 +703,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let hidden = |s: &State| s.level().is_some_and(|l| l.up().is_none());
     if hidden(&g.state) && !g.state.view.engulfed {
         map_told(g).await;
-        Box::pin(scan(g)).await?;
+        scan(g).await?;
     }
-    // On the heap, as is the look before it: without that a hero's turn took more than the 2 MB of a thread's stack in a build for tests.
-    if Box::pin(climb::flit(g)).await? {
+    if climb::flit(g).await? {
         return Ok(true);
     }
     let last = if g.state.alters() || g.state.charger().is_some() {
