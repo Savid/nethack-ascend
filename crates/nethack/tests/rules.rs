@@ -1386,6 +1386,10 @@ fn the_last_potion_is_for_the_town_of_orcus() {
     assert!(!climb::flees(&s), "below it");
     s.hero.place.level = 13;
     assert!(climb::flees(&s), "in it, whoever is in sight");
+    s.hero.place.level = 38;
+    assert!(climb::spares(&s), "where the Amulet was lifted");
+    s.course.balked = 3;
+    assert!(!climb::spares(&s), "where line after line comes to nothing");
     s.pack.items.clear();
     assert!(!climb::flees(&s), "with none left");
 }
