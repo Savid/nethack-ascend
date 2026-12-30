@@ -660,6 +660,11 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if done && !last && !g.copy && !s.invoked() && s.in_gehennom() && s.candled() && jump::leap(g, DEEPEST).await? {
         return Ok(());
     }
+    let clads = g.state.in_gehennom() && g.state.pack.relics().candelabrum
+        || g.state.invoked() && !g.state.pack.relics().amulet;
+    if clads && Box::pin(loot::don(g)).await? {
+        return Ok(());
+    }
     if scribe::unhex(g).await? {
         return Ok(());
     }

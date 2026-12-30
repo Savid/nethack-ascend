@@ -283,6 +283,9 @@ pub struct Notes {
     /// When no copy came through that read a scroll of charging.
     #[serde(skip)]
     pub unfilled: Option<i64>,
+    /// The turn till which it puts nothing on with the Amulet, as no copy was better for it.
+    #[serde(skip)]
+    pub undressed: i64,
     /// Its zaps at old scrolls for its way to the Quest and back down.
     #[serde(default)]
     pub hauled: u8,
