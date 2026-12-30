@@ -51,8 +51,14 @@ where
     if !found(&g.state) {
         map_told(g).await;
     }
-    if g.state.ruleset.finds_gear && g.state.in_gehennom() && !g.copy && trek::explore(g, &found).await? {
-        return Ok(());
+    if g.state.ruleset.finds_gear && g.state.in_gehennom() && !g.copy {
+        if trek::explore(g, &found).await? {
+            return Ok(());
+        }
+        // Nobody finds stairs by a walk that something lies on, and the bare map of what it saw shows them at no time.
+        if g.state.view.prompt.is_none() && g.state.view.status.is_some() && !g.state.view.engulfed {
+            past::bare(g).await?;
+        }
     }
     for _ in 0..SETS {
         if found(&g.state) {
