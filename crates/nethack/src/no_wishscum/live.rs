@@ -31,6 +31,9 @@ const TURNS: i64 = 150;
 const ASKS: usize = 60;
 /// A set ends after so long at the most.
 const LONGEST: Duration = Duration::from_secs(8);
+/// And so long after three in four of its copies have landed, before the Castle's wand. In 82 such sets that is an eighth of their time. In six of
+/// them another copy would have been chosen, worth 35 less in the middle, where a scroll counts for 160. With no such while it was 17.
+const REST: Duration = Duration::from_millis(100);
 /// Stretches that show nothing new, after which a level is done with.
 const DRY: u8 = 2;
 
@@ -1230,7 +1233,14 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
             _ => Verdict::Never,
         }
     };
-    let Some(best) = set.within(LONGEST).best(judge).await else {
+    // Before the Castle's wand time is all it runs for.
+    let set = set.within(LONGEST);
+    let set = if before.reached.contains(&Goal::Wand) {
+        set
+    } else {
+        set.ending(REST)
+    };
+    let Some(best) = set.best(judge).await else {
         if before.hero.below(60) || before.pressed(NEAR) || before.beset() {
             return Err(Stop::Fight.into());
         }

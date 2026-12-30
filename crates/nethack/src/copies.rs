@@ -52,6 +52,8 @@ pub struct Copies<T> {
     took: Option<Duration>,
     hurried: bool,
     longest: Duration,
+    /// What the rest get once they are hurried: so many times as long as three in four took, and so much more at the least.
+    rest: (u32, Duration),
     end: BoxFuture<'static, ()>,
 }
 
@@ -124,6 +126,7 @@ impl Game {
             took: None,
             hurried: false,
             longest: LONGEST,
+            rest: (TIMES, LEAST),
             end: self.clock.sleep(LONGEST),
         }
     }
@@ -186,7 +189,8 @@ impl<T> Copies<T> {
     fn pace(&mut self) {
         if let Some(took) = self.took.filter(|_| self.hurried) {
             let now = self.clock.now().saturating_sub(self.began);
-            let end = (took * TIMES).max(now + LEAST).min(self.longest.max(now));
+            let (times, least) = self.rest;
+            let end = (took * times).max(now + least).min(self.longest.max(now));
             self.end = self.clock.sleep(end - now);
         }
     }
@@ -195,6 +199,14 @@ impl<T> Copies<T> {
     pub fn within(self, longest: Duration) -> Self {
         let end = self.clock.sleep(longest);
         Copies { longest, end, ..self }
+    }
+
+    /// Gives the rest no more than `least` once they are hurried, for a set whose choice seldom falls on one of them.
+    pub fn ending(self, least: Duration) -> Self {
+        Copies {
+            rest: (1, least),
+            ..self
+        }
     }
 
     /// As [`Copies::hurry`] from the start, for a set whose copies are each as likely to be worth nothing.
