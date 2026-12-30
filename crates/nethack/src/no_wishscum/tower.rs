@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use super::live::shifted;
-use super::{brawl, loot, shape, trek};
+use super::{brawl, loot, scribe, shape, trek};
 use crate::copies::{Tried, Verdict};
 use crate::data::Kind;
 use crate::geom::{Branch, Place, Square};
@@ -137,6 +137,10 @@ pub async fn enthrone(g: &mut Game) -> Result<bool, Halt> {
         stock::clear(g).await?;
         return Ok(true);
     }
+    if g.state.greasy() {
+        g.play(Request::search(10)).await?;
+        return Ok(true);
+    }
     // One such sit in 39 makes another monster of whoever sits there, which is one hero in five before the wish comes. With the ring on it says which.
     let controls = |p: &Pack| p.ring(Kind::RIN_POLYMORPH_CONTROL) && !p.wearing(Kind::RIN_POLYMORPH_CONTROL);
     if controls(&g.state.pack) && g.state.hero.form.is_none_or(Form::hands) {
@@ -164,6 +168,12 @@ pub async fn enthrone(g: &mut Game) -> Result<bool, Halt> {
     }
     if granted {
         return Err(Stop::Alone.into());
+    }
+    // One sit in 39 greases it, and its rings and weapon fall onto the throne: its own ring of polymorph control was sent away with what lay
+    // there, or left beside it, in 13 games of 32.
+    if g.state.view.messages.iter().any(|m| m.contains("greasy liquid")) {
+        g.state.found.greased = Some(g.state.hero.turn);
+        scribe::take_up(g).await?;
     }
     Ok(true)
 }
