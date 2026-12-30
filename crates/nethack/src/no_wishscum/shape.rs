@@ -645,7 +645,7 @@ pub async fn strain(c: &mut Game, form: Form, most: usize) -> Result<bool, Halt>
 
 /// Has copies wear the ring of polymorph for some turns, and goes on as one that it changed into `form`, for no charge: of so many there are always
 /// some, but where something kills them first. The ring is off again then, or it would change her once more. Says whether it is in that body.
-async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
+pub async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     /// The first of the copies of each set, how many they are, and the turns that they wait. Of 64 that wait 8 turns three or four change.
     const SETS: [(usize, usize, u8); 3] = [(0, 64, 8), (64, 192, 8), (256, 256, 24)];
     let begun = g.state.hero.turn;
