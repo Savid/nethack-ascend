@@ -1363,7 +1363,7 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
                     look_on(c, mid, flies && c.state.hero.form != Some(Form::Air), idle).await?;
                     idle = if c.state.hero.turn == turn { idle + 1 } else { 0 };
                 }
-                Ok(())
+                last_look(c).await
             })
         });
         let judge = |t: &Tried<()>| match t.state.level().and_then(|l| l.up()) {
@@ -1473,7 +1473,7 @@ async fn scan(g: &mut Game) -> Result<bool, Halt> {
                     look_on(c, mid, false, idle).await?;
                     idle = if c.state.hero.turn == turn { idle + 1 } else { 0 };
                 }
-                Ok(true)
+                last_look(c).await.map(|()| true)
             })
         });
         let before = landed;
@@ -1526,6 +1526,14 @@ async fn look_on(c: &mut Game, mid: Square, flies: bool, idle: u16) -> Result<()
     }
     // The game says nothing of such a sight. It draws whatever lies or stands on the stairs in their place.
     if had >= c.state.level().map_or(0, unseen_squares) + SIGHT {
+        bare(c).await?;
+    }
+    Ok(())
+}
+
+/// What a copy does last that found no stairs: they may lie under a thing in a part where there was little new to see.
+async fn last_look(c: &mut Game) -> Result<(), Halt> {
+    if c.state.level().is_some_and(|l| l.up().is_none()) {
         bare(c).await?;
     }
     Ok(())
