@@ -662,7 +662,12 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     let slips = s.slips_on().map(|(l, _)| l);
     let used = |i: &Item| {
         let small = [Class::Wand, Class::Ring, Class::Amulet, Class::Scroll, Class::Potion].contains(&i.kind.class());
-        small || i.on() || i.letter == slips || loot::plays(i) || i.kind.class() == Class::Food && i.weight() <= 60
+        small
+            || i.on()
+            || i.letter == slips
+            || loot::plays(i)
+            || loot::lasts(i)
+            || i.kind.class() == Class::Food && i.weight() <= 60
     };
     let heavy = s
         .pack
@@ -717,7 +722,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if below && sanctum::blink(g).await? {
         return Ok(true);
     }
-    if (below || climb::flees(&g.state)) && lift(g, 1).await? || scribe::supply(g).await? {
+    if (below || climb::flees(&g.state)) && lift(g, 1).await? {
+        return Ok(true);
+    }
+    if Box::pin(loot::don(g)).await? || scribe::supply(g).await? {
         return Ok(true);
     }
     if lighten(g).await? {
