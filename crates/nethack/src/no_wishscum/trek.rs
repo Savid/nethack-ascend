@@ -1115,7 +1115,7 @@ fn far(s: &State, to: Square) -> u32 {
         secrets: true,
         ..s.way(&eyes)
     };
-    let cost = |way: &Way| s.level().and_then(|l| Reach::new(l, s.hero.at, way).cost(to));
+    let cost = |way: &Way| s.level().and_then(|l| Reach::of(l, s.hero.at, to, way));
     cost(&way).unwrap_or(UNSEEN)
 }
 
@@ -1131,7 +1131,7 @@ fn left_to(s: &State, to: Square) -> u32 {
         digs: s.pack.all().any(|i| s.digs_with(i)),
         ..s.way(&[])
     };
-    let dug = s.level().and_then(|l| Reach::new(l, s.hero.at, &way).cost(to));
+    let dug = s.level().and_then(|l| Reach::of(l, s.hero.at, to, &way));
     dug.unwrap_or(UNSEEN + 2 * u32::from(s.hero.at.dist(to)))
 }
 
