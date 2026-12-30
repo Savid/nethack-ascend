@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use super::live::shifted;
 use super::{loot, shape};
 use crate::copies::{Tried, Verdict};
-use crate::data::{Kind, Species};
+use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Place, Spot, Square};
 use crate::map::Level;
 use crate::map::route::{Reach, Way};
@@ -129,13 +129,18 @@ async fn drawn(g: &mut Game) -> Result<bool, Halt> {
                 return Verdict::Never;
             }
             let crowd = t.state.foes_in(2).count() as i64;
-            // It stands there as that for hundreds of turns, and can go nowhere.
-            let hp = 3 * i64::from(t.state.hero.hp) + i64::from(t.state.hero.own_hp().0);
-            Verdict::Worth(hp + 40 * i64::from(t.state.remakes()) - 30 * crowd)
+            let hp = i64::from(t.state.hero.hp) + i64::from(t.state.hero.own_hp().0);
+            let worn = t
+                .state
+                .pack
+                .items
+                .iter()
+                .filter(|i| i.kind.class() == Class::Armor)
+                .count() as i64;
+            Verdict::Worth(hp + 20 * worn + 40 * i64::from(t.state.remakes()) - 30 * crowd)
         };
         set.better(&mut best, judge).await;
-        // Most copies that come up see him at once, where he is. The first few only look: a Wizard went on as the one of them that slew him, with 7 HP,
-        // and was dead before anything was saved.
+        // Most copies that come up see him at once, where he is. The first few only look.
         if n > 0 && best.is_some() || 3 * seen <= came {
             break;
         }
@@ -143,13 +148,21 @@ async fn drawn(g: &mut Game) -> Result<bool, Halt> {
     let slain = best.is_some();
     tracing::info!(came, ?ends, slain, tried = first, charges, turn, text = %g.state.progress().summary, "Orcus drawn down");
     let Some((_, best)) = best else { return Ok(false) };
+    let left = best.state.found.lure.clone();
+    let count = |s: &State, class| s.pack.items.iter().filter(|i| i.kind.class() == class).count();
+    let (wands, armor) = (count(&g.state, Class::Wand), count(&g.state, Class::Armor));
     g.replay(best.log).await?;
-    if let Some(k) = g.state.kills.iter().rfind(|k| k.species == Species::ORCUS) {
-        let at = k.at;
-        let lure = g.state.found.lure.get_or_insert_default();
-        (lure.statue, lure.shed) = (Some(at), Some(Spot { place: here, at: up }));
+    // One that came to something else than its copy did sees to the rest itself.
+    if g.state.hero.form == Some(Form::Cockatrice) {
+        settles(&mut g.state, up);
+    } else {
+        g.state.found.lure = left;
     }
-    tracing::info!(same = slew(&g.state), turns = g.state.hero.turn - turn, hp = ?g.state.hero.own_hp(), foes = %g.state.about(), text = %g.state.progress().summary, "Orcus slain");
+    let (wands, armor) = (
+        (wands, count(&g.state, Class::Wand)),
+        (armor, count(&g.state, Class::Armor)),
+    );
+    tracing::info!(same = slew(&g.state), ?wands, ?armor, form = ?g.state.hero.form, turns = g.state.hero.turn - turn, hp = ?g.state.hero.own_hp(), foes = %g.state.about(), text = %g.state.progress().summary, "Orcus slain");
     Ok(true)
 }
 
@@ -207,7 +220,38 @@ async fn fetch(c: &mut Game, up: Square, i: usize) -> Result<Went, Halt> {
             None => c.keys("ms").await?,
         }
     }
-    Ok(if slew(&c.state) { Went::Slain } else { Went::Lives })
+    if !slew(&c.state) {
+        return Ok(Went::Lives);
+    }
+    // It plays on till it stands there in a body for the way, with what fell off it and his wand: a Wizard went on as the copy that slew him, with 8 HP
+    // as a cockatrice and 3 of his own, and a gargoyle had him in the next turns.
+    const CALLS: usize = 200;
+    settles(&mut c.state, up);
+    for _ in 0..CALLS {
+        let did = match waits(c).await {
+            Ok(false) => open(c).await,
+            did => did,
+        };
+        match did {
+            Ok(true) => {}
+            // What it could not do there is no reason to throw him away.
+            Ok(false) | Err(Halt::Stopped(_) | Halt::Refused(_)) => break,
+            Err(halt) => return Err(halt),
+        }
+    }
+    if c.state.hero.form.is_none() && c.state.hero.below(60) {
+        shape::burst(c, Form::Lich).await?;
+    }
+    Ok(Went::Slain)
+}
+
+/// Notes what is left to do where he turned to stone.
+fn settles(s: &mut State, up: Square) {
+    let place = s.hero.place;
+    if let Some(at) = s.kills.iter().rfind(|k| k.species == Species::ORCUS).map(|k| k.at) {
+        let lure = s.found.lure.get_or_insert_default();
+        (lure.statue, lure.shed) = (Some(at), Some(Spot { place, at: up }));
+    }
 }
 
 /// Waits for the end of the body that it took for him, which can move nowhere under the pack and has no hands, and takes up what fell off it. Says whether
@@ -247,7 +291,9 @@ async fn waits(g: &mut Game) -> Result<bool, Halt> {
     g.state.found.lure.get_or_insert_default().shed = None;
     const HEAVY: [&str; 6] = ["rock", "boulder", "statue", "corpse", "chest", "box"];
     loot::pick_all(g, |_, name| !HEAVY.iter().any(|w| name.contains(w))).await?;
-    tracing::info!(load = ?g.state.hero.load, text = %g.state.progress().summary, "in its own body again");
+    if !g.copy {
+        tracing::info!(load = ?g.state.hero.load, text = %g.state.progress().summary, "in its own body again");
+    }
     Ok(true)
 }
 
@@ -271,10 +317,7 @@ async fn open(g: &mut Game) -> Result<bool, Halt> {
     let (Some(l), Some(dir), true) = (pick, dir, hands && g.state.hero.place == spot.place) else {
         return Ok(false);
     };
-    let (turn, wands) = (g.state.hero.turn, |s: &State| {
-        s.pack.items.iter().filter(|i| i.name.contains("wand")).count()
-    });
-    let had = wands(&g.state);
+    let turn = g.state.hero.turn;
     let mut broke = false;
     for _ in 0..BLOWS {
         g.keys(format!("a{l}")).await?;
@@ -298,6 +341,8 @@ async fn open(g: &mut Game) -> Result<bool, Halt> {
         g.keys(format!("m{}", dir.key())).await?;
         loot::pick_all(g, |_, name| name.contains(" wand")).await?;
     }
-    tracing::info!(broke, wands = wands(&g.state) - had, turns = g.state.hero.turn - turn, said = ?g.state.view.messages, text = %g.state.progress().summary, "the statue of Orcus");
+    if !g.copy {
+        tracing::info!(broke, turns = g.state.hero.turn - turn, said = ?g.state.view.messages, text = %g.state.progress().summary, "the statue of Orcus");
+    }
     Ok(g.state.hero.turn > turn)
 }
