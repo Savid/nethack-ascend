@@ -26,10 +26,10 @@ pub const STUB: [u8; 35] = [
     0x0f, 0x05, 0x48, 0x89, 0x43, 0x28, 0x48, 0x83, 0xc3, 0x30, 0x49, 0xff, 0xcc, 0x75, 0xde, 0xcc,
 ];
 
-/// `at` with the table at `table`, of `calls` calls, for the stub to run.
-pub fn runs(at: &Regs, table: u64, calls: u64) -> Regs {
+/// `at` about to run the stub at `stub`, for the table at `table`, of `calls` calls.
+pub fn runs(at: &Regs, stub: u64, table: u64, calls: u64) -> Regs {
     let mut r = *at;
-    (r.rbx, r.r12) = (table, calls);
+    (r.rip, r.rbx, r.r12) = (stub, table, calls);
     r
 }
 
