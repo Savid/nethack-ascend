@@ -28,6 +28,7 @@ pub mod wand;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
+use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 
 use crate::call::{Decision, Move, Why};
@@ -692,8 +693,13 @@ pub fn wish(s: &State) -> Option<Wish> {
 /// The turns a hero waits that was refused with nobody near.
 const WAIT: u16 = 10;
 
-/// Plays on from where the hero stands.
-pub async fn play(g: &mut Game) -> Result<(), Halt> {
+/// Plays on from where the hero stands. It is on the heap, and made only for a hero that plays so: as a part of every move of any ruleset it took more
+/// than the 2 MB that a thread has for its stack, in a build for tests.
+pub fn play(g: &mut Game) -> BoxFuture<'_, Result<(), Halt>> {
+    Box::pin(forage(g))
+}
+
+async fn forage(g: &mut Game) -> Result<(), Halt> {
     if flee::guarded(&g.state) {
         return g.keys(r"Croesus\r").await;
     }
