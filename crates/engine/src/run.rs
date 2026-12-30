@@ -148,6 +148,8 @@ pub(crate) struct Unit {
     /// The last turn of its game, and when it came, or when it was made, came up or was adopted.
     pub turn: i64,
     pub moved: Instant,
+    /// How many sets of copies it had asked for by then.
+    pub sets: u64,
     /// The start of the standstill last told of.
     pub told: Option<Instant>,
     /// The forks being made of it.
@@ -156,6 +158,13 @@ pub(crate) struct Unit {
     pub forked: u64,
     /// How its end is told of when the engine ended it.
     put_out: Option<&'static str>,
+}
+
+impl Unit {
+    /// Notes that it does not stand still.
+    pub fn moves(&mut self) {
+        (self.moved, self.sets) = (Instant::now(), self.doing.sets());
+    }
 }
 
 /// A fork's play, which ends before its game does.
@@ -396,6 +405,7 @@ impl<R: Rules> Run<R> {
             doing: doing.clone(),
             turn: 0,
             moved: Instant::now(),
+            sets: 0,
             told: None,
             round: None,
             forked: 0,
@@ -423,7 +433,7 @@ impl<R: Rules> Run<R> {
 
     fn live(&mut self, game: GameId) {
         let Some(unit) = self.units.get_mut(&game) else { return };
-        unit.moved = Instant::now();
+        unit.moves();
         if let Some(line) = self
             .archive
             .games

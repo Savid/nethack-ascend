@@ -26,6 +26,8 @@ pub struct Doing(Mutex<State>, AtomicU64);
 #[derive(Default)]
 struct State {
     set: Weak<Set>,
+    /// When it asked for that.
+    forked: Option<Instant>,
     /// When a copy last answered.
     landed: Option<Instant>,
     /// When the game itself was asked what it has not answered.
@@ -153,6 +155,7 @@ impl Doing {
             doing: self.clone(),
         });
         state.set = Arc::downgrade(&set);
+        state.forked = Some(Instant::now());
         set
     }
 
@@ -208,6 +211,15 @@ impl Doing {
     /// Notes that it asked for room and there was none.
     pub fn short(&self) {
         self.state().short.get_or_insert_with(Instant::now);
+    }
+
+    /// How many sets of copies it asked for, and when it did for the last.
+    pub fn sets(&self) -> u64 {
+        self.1.load(Ordering::Relaxed)
+    }
+
+    pub fn forked(&self) -> Option<Instant> {
+        self.state().forked
     }
 
     pub fn landed(&self) -> Option<Instant> {
