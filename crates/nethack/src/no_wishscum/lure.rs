@@ -57,9 +57,8 @@ impl State {
     /// The stairs up from where it may draw him down, once on each level: near ones that it knows. It has a body for that, one for what comes after
     /// it and one for its leap.
     fn lures(&self) -> Option<Square> {
-        const NEAR: u32 = 20;
+        const NEAR: u32 = 40;
         const BODIES: u32 = 3;
-        const HALE: i32 = 30;
         let here = self.hero.place;
         let up = self.level().and_then(Level::up)?;
         let above = Place::new(here.branch, here.level.checked_sub(1)?);
@@ -71,7 +70,8 @@ impl State {
         let hands = self.hero.form.is_none_or(Form::hands);
         let able = self.chooses() && self.remakes() > 0 && self.remakes() + 3 * self.fills() >= BODIES && hands;
         let calm = !self.pressed(2) && !self.view.engulfed && self.view.prompt.is_none() && self.view.status.is_some();
-        let whole = self.hero.own_hp().0 >= HALE && !self.hero.below(60) && self.hero.hunger < Hunger::Hungry;
+        // Its own HP are few all the way down, in 12 heroes of 23 under 30, and it has the next body for when this one ends.
+        let whole = !self.hero.below(60) && self.hero.hunger < Hunger::Hungry;
         if !(due && able && calm && whole) || self.found.lure.as_ref().is_some_and(|l| l.levels.contains(&here.level)) {
             return None;
         }
