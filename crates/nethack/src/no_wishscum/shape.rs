@@ -1721,7 +1721,7 @@ pub async fn mint(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Those of the rings that come off again, as a copy for each sees that puts it on. None where the ring on its other hand does not.
-async fn sound_rings(g: &mut Game, rings: Vec<char>) -> Result<Vec<char>, Halt> {
+pub(super) async fn sound_rings(g: &mut Game, rings: Vec<char>) -> Result<Vec<char>, Halt> {
     let all = rings.clone();
     let set = g.copies(rings.len(), "what a ring bears", move |i, c| {
         let l = all[i];
