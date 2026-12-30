@@ -1016,6 +1016,7 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
                 - 4 * last_left
                 - hurt
                 - s.risk()
+                - s.robbed_of(from)
                 - 12 * (10 - turns).max(0)
                 - turns / 20
                 - if s.starves() { 200 } else { 0 }

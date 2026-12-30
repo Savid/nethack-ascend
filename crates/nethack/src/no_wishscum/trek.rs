@@ -1198,12 +1198,12 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
         let adrift =
             aim == Aim::Down && g.state.hero.is(Conditions::LEVITATING) && !t.before.hero.is(Conditions::LEVITATING);
         let left = if adrift { left + UNSEEN } else { left };
-        // Water blanks its scrolls, those of charging too, and a shock may burst the wand that gives it its bodies.
+        // Water blanks its scrolls, those of charging too, a shock may burst the wand that gives it its bodies, and thieves are about.
         let washed = g.state.blanks().saturating_sub(t.before.blanks()).min(20);
-        let bursts = t.before.pack.holds(Kind::WAN_POLYMORPH) && !g.state.pack.holds(Kind::WAN_POLYMORPH);
+        let robbed = (g.state.robbed_of(&t.before) / 20) as u32;
         // A scroll that takes it above the Castle ends the line as a death does.
         let thrown = t.before.in_gehennom() && !g.state.in_gehennom();
-        let lost = 3 * washed + if bursts { 100 } else { 0 } + if thrown { 400 } else { 0 };
+        let lost = 3 * washed + robbed + if thrown { 400 } else { 0 };
         t.mark(g, 2 * left + CROWD * crowd + gone + lost).await?;
         // A flame lights the candles of the ritual on the way, and they burned out in one crossing.
         if climb(g).await?

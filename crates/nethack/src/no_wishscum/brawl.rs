@@ -34,6 +34,30 @@ const AWAY: i64 = 400;
 const WANDS: u32 = 10;
 
 impl State {
+    /// What the relics are worth that it has no more, and the wand and the rings that give it its bodies, beside a fight's thousand for all its HP. A thief is gone at once with what he took,
+    /// and nobody stands beside a copy that he robbed: it looked better than the others. Lives in 38 games ended for the want of an Amulet that was
+    /// lost, and 24 of 172 heroes lost the ring that says into what they change.
+    pub(super) fn robbed_of(&self, from: &State) -> i64 {
+        let rings = |s: &State| {
+            2000 * i64::from(s.pack.ring(Kind::RIN_POLYMORPH_CONTROL))
+                + 1000 * i64::from(s.pack.ring(Kind::RIN_POLYMORPH))
+        };
+        let had = Relics {
+            amulet: from.pack.relics().amulet,
+            ..if self.invoked() {
+                Relics::default()
+            } else {
+                from.pack.relics()
+            }
+        };
+        let burst = from.pack.holds(Kind::WAN_POLYMORPH) && !self.pack.holds(Kind::WAN_POLYMORPH);
+        3000 * (had.of(had) - self.pack.relics().of(had)) as i64
+            + (rings(from) - rings(self)).max(0)
+            + 2000 * i64::from(burst)
+    }
+}
+
+impl State {
     /// How well it stands in a fight that began at `from`.
     fn fares(&self, from: &State) -> i64 {
         let h = &self.hero;
@@ -63,22 +87,7 @@ impl State {
         let kept = 110 * (self.wardrobe() - from.wardrobe()).min(0) + (self.gear() - from.gear()).min(0);
         // A scroll of charging is eight bodies, and counts as a quarter of its HP. More than three are worth no death.
         let burnt = 240 * self.forfeits(from).min(3);
-        // A thief is gone at once with what he took, and nobody stands beside a copy that he robbed: it looked better than the others. Lives
-        // in 38 games ended for the want of an Amulet that was lost, and 24 of 172 heroes lost the ring that says into what they change.
-        let rings = |s: &State| {
-            2000 * i64::from(s.pack.ring(Kind::RIN_POLYMORPH_CONTROL))
-                + 1000 * i64::from(s.pack.ring(Kind::RIN_POLYMORPH))
-        };
-        let had = Relics {
-            amulet: from.pack.relics().amulet,
-            ..if self.invoked() {
-                Relics::default()
-            } else {
-                from.pack.relics()
-            }
-        };
-        let robbed = 3000 * (had.of(had) - self.pack.relics().of(had)) as i64;
-        let kept = kept - robbed + (rings(self) - rings(from)).min(0);
+        let kept = kept - self.robbed_of(from);
         // A were's bite turns it into a beast, whose load would crush it, and which wears nothing.
         let bitten = 1500 * i64::from(h.lycanthrope && !from.hero.lycanthrope);
         let welds = |s: &State| s.pack.wielded().is_some_and(|w| w.cursed());
