@@ -441,12 +441,7 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let bound = s.ruleset.finds_gear && s.pack.relics().amulet && !g.copy && shown;
     let below = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place);
-    let shut = below
-        || s.barred.contains(&s.hero.place)
-        || hunted(s)
-        || s.found
-            .grounded
-            .is_some_and(|(p, t)| p == s.hero.place && s.hero.turn < t);
+    let shut = below || s.barred.contains(&s.hero.place) || hunted(s) || grounded(s);
     let tengu = s.hero.form == Some(Form::Tengu);
     // Beneath Orcus two are kept for him and his town.
     let ghosts = warps(s) && (ghostly(s, Some(s.hero.place)) || at_stairs(s) && ghostly(s, above(s)));
@@ -469,6 +464,15 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
     let beset = !tengu && !ghosts && s.foes_in(2).count() > if warps(s) { 3 } else { 1 };
     if !bound || shut || !turns || !far || beneath || beset {
         return Ok(false);
+    }
+    // With no charge a copy is a tengu only if the ring of polymorph changes it in those few turns, as it does one in 25: up to ten sets of 128 found
+    // none that was. The hero is one first, by copies that wait for the ring, and all of the next copies are.
+    if !tengu && s.pack.charges(Kind::WAN_POLYMORPH) == 0 {
+        return if s.pressed(3) {
+            Ok(false)
+        } else {
+            shape::molt(g, Form::Tengu).await
+        };
     }
     let (from, place, begun) = (s.depth(), s.hero.place, g.clock.now());
     let (mut ends, mut barred) = (BTreeMap::new(), false);
@@ -531,6 +535,12 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
     }
     tracing::info!(went, flits = g.state.found.flits, ?ends, hp = g.state.hero.hp, weight = g.state.pack.weight(), text = %g.state.progress().summary, "a tengu's teleport");
     Ok(went)
+}
+
+/// Whether no copy of it teleported here as a tengu when they last tried, and it tries no more for now.
+pub fn grounded(s: &State) -> bool {
+    let here = |(place, turn): (Place, i64)| place == s.hero.place && s.hero.turn < turn;
+    s.found.grounded.is_some_and(here)
 }
 
 /// Whether Orcus is dead, and `at` one of the levels that his town may be.
