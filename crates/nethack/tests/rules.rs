@@ -1360,6 +1360,52 @@ fn a_trip_begins_after_so_many_copies_and_not_by_the_clock() {
     assert_eq!(moves(600, 0), on(0));
 }
 
+/// A Samurai with the Amulet was moved back to one save 94 times, each time after the 20 s that a game is left alone.
+#[test]
+fn a_hero_is_moved_to_the_same_save_three_times_and_no_more() {
+    let stood = |level: u8| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.turn) = (50, 50, 20_000 - i64::from(level));
+        s.hero.place = Place::new(Branch::Doom, level);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        s
+    };
+    let point = |level: u8| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(stood(level)),
+    };
+    // Each game that began there kept the moment anew.
+    let moved = |begun: u32| {
+        let mut games = BTreeMap::from([(GameId(1), game(stood(9), 1, 0))]);
+        for n in 0..begun {
+            let mut line = game(stood(8), 1, 0);
+            line.stage = Stage::Ended;
+            line.origin = Origin::Restored {
+                point: PointId(1 + n % 2),
+                after: None,
+            };
+            games.insert(GameId(2 + n), line);
+        }
+        let run = Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games,
+            points: BTreeMap::from([(PointId(1), point(5)), (PointId(2), point(5))]),
+        };
+        !race(&NO_WISHSCUM).moves(&run).is_empty()
+    };
+    assert_eq!([0, 2, 3, 4].map(moved), [true, true, false, false]);
+}
+
 /// By the copies that it makes a hero with the Amulet would have stood on one level of the Dungeons for a quarter of an hour on a slow machine.
 #[test]
 fn a_hero_with_the_amulet_stands_still_for_less_long_above_gehennom() {

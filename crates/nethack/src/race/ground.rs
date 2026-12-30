@@ -55,6 +55,10 @@ const SETTLE: Duration = Duration::from_secs(20);
 const BRIEF: Duration = Duration::from_secs(20);
 /// How long a seat is left to climb as far by itself, onto a level of its own: a third of them do.
 const PATIENCE: Duration = Duration::from_secs(30);
+/// Games begun from one moment after which a hero that finds its gear is moved there no more out of a game that goes on. In 173 recorded games 714
+/// such moves to a moment begun from less often came to a new best place once in 550 s, as those left alone did in 610, and 561 to one that had
+/// been begun from three times or more once in 1,900. A Samurai was sent back 94 times, for 34 of his 70 minutes.
+const OFTEN: usize = 3;
 /// How many seats stay off the line of one Amulet, while another holds one. Its thief comes at the same turn in every game of
 /// it: one race had all six on one, and won on another.
 const APART: usize = 2;
@@ -278,6 +282,19 @@ impl<'a> Record<'a> {
         let most = usize::from(self.run.seats).saturating_sub(APART).max(1);
         s.amulet_at
             .is_some_and(|t| self.lines.get(&t).is_some_and(|n| *n >= most))
+    }
+
+    /// How many games began from its moment, whichever of them kept it.
+    fn begun_there(&self, p: &Point<State>) -> usize {
+        let twins = self
+            .run
+            .points
+            .iter()
+            .filter(|(_, q)| moment(&q.state) == moment(&p.state));
+        twins
+            .filter_map(|(id, _)| self.begun.get(id))
+            .map(|n| usize::from(*n))
+            .sum()
     }
 
     fn vain(&self, id: PointId) -> bool {
@@ -613,6 +630,7 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
                 && !p.state.bare_of_all()
                 && !record.tired(&p.state)
         };
+        let ahead = |p: &Point<State>| ahead(p) && !(p.state.ruleset.finds_gear && record.begun_there(p) >= OFTEN);
         // What it lacks a goal for it goes to at once. A climb is waited for.
         let due = |p: &Point<State>| p.state.rank()[0] > g.state.rank()[0] || run.now.saturating_sub(p.at) >= PATIENCE;
         let due = record
