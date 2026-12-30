@@ -37,10 +37,10 @@ const fn code(words: [u32; 9]) -> [u8; 36] {
     out
 }
 
-/// `at` with the table at `table`, of `calls` calls, for the stub to run.
-pub fn runs(at: &Regs, table: u64, calls: u64) -> Regs {
+/// `at` about to run the stub at `stub`, for the table at `table`, of `calls` calls.
+pub fn runs(at: &Regs, stub: u64, table: u64, calls: u64) -> Regs {
     let mut r = *at;
-    (r.regs[19], r.regs[20]) = (table, calls);
+    (r.pc, r.regs[19], r.regs[20]) = (stub, table, calls);
     r
 }
 
