@@ -172,9 +172,6 @@ pub enum Form {
     Dragon,
     /// One gaze of it confuses all that it sees (`polyself.c` `dogaze`), and it is slow.
     Hulk,
-    /// Whoever strikes it is frozen for up to four turns two times in three, whatever he resists (`mhitu.c` `passiveum`). It has neither eyes nor
-    /// hands.
-    Cube,
 }
 
 impl Hero {
@@ -187,7 +184,7 @@ impl Hero {
 }
 
 impl Form {
-    pub const ALL: [Form; 13] = [
+    pub const ALL: [Form; 12] = [
         Form::Lich,
         Form::Vampire,
         Form::Flayer,
@@ -200,7 +197,6 @@ impl Form {
         Form::Jabberwock,
         Form::Dragon,
         Form::Hulk,
-        Form::Cube,
     ];
 
     /// What to ask for. Nobody asks but by [`Hero::body`].
@@ -218,7 +214,6 @@ impl Form {
             Form::Jabberwock => "jabberwock",
             Form::Dragon => "black dragon",
             Form::Hulk => "umber hulk",
-            Form::Cube => "gelatinous cube",
         }
     }
 
@@ -234,10 +229,7 @@ impl Form {
 
     /// Whether it holds and uses things.
     pub fn hands(self) -> bool {
-        !matches!(
-            self,
-            Form::Worm | Form::Air | Form::Cockatrice | Form::Dragon | Form::Cube
-        )
+        !matches!(self, Form::Worm | Form::Air | Form::Cockatrice | Form::Dragon)
     }
 
     /// Whether it is too large to be swallowed (`mhitm.c` `engulf_target`).
@@ -260,7 +252,6 @@ impl Form {
             Form::Jabberwock => &[" the Jabberwock"],
             Form::Dragon => &[" the Black D"],
             Form::Hulk => &[" the Umber H"],
-            Form::Cube => &[" the Gelat"],
         }
     }
 }
