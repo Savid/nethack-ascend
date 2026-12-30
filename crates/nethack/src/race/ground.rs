@@ -539,6 +539,8 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
     let short = record.short(id, line, |_, _| true);
     let mut restore = record.begin(id, p, short);
     restore.state.found.trip = trip;
+    // It is the same level for every line of the game.
+    restore.state.found.town = restore.state.found.town.or(line.found.town);
     // Its copies looked over the very plane it comes back to.
     if line.ruleset.finds_gear && line.course.bare.here(&restore.state) {
         restore.state.course.bare.clone_from(&line.course.bare);

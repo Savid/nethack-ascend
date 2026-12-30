@@ -665,6 +665,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if below && sanctum::blink(g).await? {
         return Ok(true);
     }
+    climb::spots_town(&mut g.state);
     if (below || climb::flees(&g.state)) && lift(g, 1).await? || scribe::supply(g).await? {
         return Ok(true);
     }

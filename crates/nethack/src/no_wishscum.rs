@@ -246,6 +246,9 @@ pub struct Notes {
     /// The turn and the square on which the best that copies did last took no turn.
     #[serde(skip)]
     pub froze: Option<(i64, Square)>,
+    /// The level of Gehennom that is Orcus' town, once it was there with the Amulet.
+    #[serde(default)]
+    pub town: Option<u8>,
     /// The level whose way up was looked at last, and whether a lord of demons is about up there.
     #[serde(default)]
     pub lorded: Option<(Place, bool)>,
