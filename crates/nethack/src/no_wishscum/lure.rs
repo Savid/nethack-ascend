@@ -168,7 +168,9 @@ async fn fetch(c: &mut Game, up: Square, i: usize) -> Result<Went, Halt> {
     let end = c.state.hero.turn + TURNS;
     while c.state.hero.turn < end && c.state.hero.form == Some(Form::Cockatrice) && !slew(&c.state) {
         let at = c.state.around.nearest(Species::ORCUS, c.state.hero.at);
-        let dir = at.and_then(|at| c.state.hero.at.toward(at)).filter(|_| i % 4 != 0);
+        let dir = at
+            .and_then(|at| c.state.hero.at.toward(at))
+            .filter(|_| !i.is_multiple_of(4));
         match dir.filter(|_| near(&c.state, 1)) {
             Some(dir) => c.keys(format!("F{}", dir.key())).await?,
             None => c.keys("ms").await?,
