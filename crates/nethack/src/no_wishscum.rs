@@ -280,6 +280,9 @@ pub struct Notes {
     /// The turn till which it puts nothing on with the Amulet, as no copy was better for it.
     #[serde(skip)]
     pub undressed: i64,
+    /// The turn that it began to get its own HP back in Vlad's Tower.
+    #[serde(default)]
+    pub healing: Option<i64>,
     /// Its zaps at old scrolls for its way to the Quest and back down.
     #[serde(default)]
     pub hauled: u8,
