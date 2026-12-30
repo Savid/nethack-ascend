@@ -440,10 +440,12 @@ async fn vary(g: &mut Game) -> Result<(), Halt> {
     let handless = g.state.hero.form.is_some_and(|f| !f.hands());
     // After the ritual there is no turn to lose: on the stairs below Orcus one kicked at the air four times more in each life, and 400 of those
     // were over before its first move.
-    let deep = g.state.ruleset.finds_gear && g.state.invoked() && g.state.in_gehennom();
+    let deep =
+        g.state.ruleset.finds_gear && g.state.invoked() && (g.state.in_gehennom() || g.state.pack.relics().amulet);
     let hurried = handless || g.state.pressed(3) || deep;
     // Four names more part the game from its last life, and not its copies: the best of them came to the same moment of the same dice again, and a
-    // Samurai died one death in every four of his lives there.
+    // Samurai died one death in every four of his lives there. So it is above Gehennom: a Ranger with the Amulet came to one and the same moment of a
+    // fight on Medusa's isle six times, from three saves, and to another beside the Wizard seven times.
     if deep {
         g.state.course.dice = owed.div_ceil(4);
     }
