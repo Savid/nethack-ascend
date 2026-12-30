@@ -34,6 +34,7 @@ use crate::call::{Decision, Move, Why};
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place, Spot, Square};
 use crate::kit::{Goal, Wish};
+use crate::legs::stock;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::seen::Run;
@@ -551,6 +552,21 @@ pub fn next(s: &State, last: Option<&Result<(), Halt>>) -> Decision {
         return Decision::Play(Move::Steady);
     }
     Decision::Play(Move::Forage)
+}
+
+/// Whether a question or a menu hides the game from a hero with the Amulet, but for one that grants a wish.
+pub fn hides(s: &State) -> bool {
+    let holds = s.ruleset.finds_gear && s.pack.relics().amulet;
+    holds && (s.view.prompt.is_some() || s.view.status.is_none()) && !stock::asked(s)
+}
+
+/// Answers what hides the game, and no more: what comes next it finds out in copies. It fought on by itself till six tenths of its HP were left, which
+/// ended the line: 20 of a Caveman's 69 lives on Air, 12 of them once a genetic engineer had asked him what to become.
+pub async fn shows(g: &mut Game) -> Result<(), Halt> {
+    if shape::asked(g).await? {
+        return Ok(());
+    }
+    g.keys(r"\e").await
 }
 
 /// Whether it holds the wand out of the Castle's chest.
