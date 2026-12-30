@@ -1333,6 +1333,25 @@ fn a_trip_begins_after_so_many_copies_and_not_by_the_clock() {
     assert_eq!(moves(600, 0), on(0));
 }
 
+/// By the copies that it makes a hero with the Amulet would have stood on one level of the Dungeons for a quarter of an hour on a slow machine.
+#[test]
+fn a_hero_with_the_amulet_stands_still_for_less_long_above_gehennom() {
+    let stalled = |branch, tries| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(branch, 10);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        s.course.goes_on(40_000);
+        s.course.tries += tries;
+        s.stalled(Duration::from_secs(60))
+    };
+    let there = |branch| [stalled(branch, 8_900), stalled(branch, 9_100), stalled(branch, 22_600)];
+    assert_eq!(there(Branch::Doom), [false, true, true]);
+    assert_eq!(there(Branch::Gehennom), [false, false, true]);
+}
+
 /// What came to nothing on the old dice is tried again on new ones, though the save was made right after it.
 #[test]
 fn a_new_life_tries_again_what_failed_in_the_last() {
