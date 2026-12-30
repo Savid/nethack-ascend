@@ -458,7 +458,8 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
         .level()
         .and_then(Level::up)
         .is_some_and(|up| tengu || left(s, up) > NEAR);
-    let far = far || ghosts || driven;
+    let known = s.level().and_then(Level::up).is_some();
+    let far = far || ghosts || driven && known;
     // Copies look first whether a lord of demons is about up there.
     let lords = s.in_gehennom() && above(s).is_some() && s.found.lorded != Some((s.hero.place, false));
     // In the Dungeon the hero itself is the first on a level.
@@ -550,7 +551,15 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
 
 /// Whether what lies above asks for a xorn: Medusa, whose gaze does nothing to one, or the Planes.
 fn asks_xorn(s: &State) -> bool {
-    s.depth() <= 3 || beneath_medusa(s)
+    s.depth() <= 3 || beneath_medusa(s) || may_be_medusas(s)
+}
+
+/// Whether its own level may be Medusa's, which does not always tell its name: nobody teleports there, and a tengu beside her is stone.
+fn may_be_medusas(s: &State) -> bool {
+    let here = s.hero.place.level;
+    let last = s.dungeon.bottom(Branch::Doom).map_or(here, |p| p.level);
+    let may = s.in_branch(Branch::Doom) && (last.saturating_sub(4)..last).contains(&here);
+    may && s.dungeon.special("medusa").is_none_or(|p| p.level == here)
 }
 
 /// Whether it goes up the Dungeon as a tengu, too, by its ring of polymorph: where lines before it came to nothing. The others were through in some
