@@ -524,7 +524,7 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     if !able || s.remakes() < few || near.len() < 2 && !worst && !lurks {
         return Ok(false);
     }
-    let climbs = s.pack.relics().amulet;
+    let (climbs, fills) = (s.pack.relics().amulet, s.fills());
     let mut ends: BTreeMap<String, u32> = BTreeMap::new();
     let mut words = Vec::new();
     let mut judge = |t: &Tried<(usize, usize, usize)>| {
@@ -545,7 +545,9 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                     t.state.hero.hp
                 });
                 let stay = t.state.foes_in(1).count() as i64;
-                Verdict::Worth(60 * some as i64 + 400 * (worst + him) as i64 + 4 * hp - 30 * stay)
+                // A scroll of charging that burnt or was cursed meanwhile is eight bodies, and counts as forty HP.
+                let lost = i64::from(fills.saturating_sub(t.state.fills()));
+                Verdict::Worth(60 * some as i64 + 400 * (worst + him) as i64 + 4 * hp - 160 * lost - 30 * stay)
             }
             _ => Verdict::Never,
         }
