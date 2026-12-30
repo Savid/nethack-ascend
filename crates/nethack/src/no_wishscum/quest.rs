@@ -34,8 +34,8 @@ const KEPT: u32 = 2;
 const STALE: i64 = 300;
 /// Turns that he takes to come to a hero he has seen.
 const COMES: i64 = 40;
-/// Turns after which it gives up one whom it does not find, for a save that still has him. Those that looked with eyes for the invisible had him
-/// after 400 to 1,250.
+/// Turns after which it gives up one whom it does not find, for a save of before it looked for him. That is time for two rounds of his level and
+/// the two above it. A Caveman went about them for 14,000 turns, and from before he came there he had the Bell sooner.
 const GONE: i64 = 2000;
 /// Turns without a sight of him on his level after which it looks on the one above.
 const CLIMBS: i64 = 400;
@@ -806,11 +806,12 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         }
         return Ok(());
     }
-    if aim == Aim::Nemesis(None) && g.state.found.slow >= SLOW {
-        // One whom a zap made another out of its sight it never saw.
-        let from = since(&g.state).unwrap_or(g.state.hero.turn);
-        g.state.legs.quest.unveiled = g.state.legs.quest.unveiled.max(Some(from));
-        if g.state.hero.turn > from + GONE {
+    if aim == Aim::Nemesis(None) {
+        let turn = g.state.hero.turn;
+        let seen = g.state.sighting(g.state.foe()).map(|h| h.turn);
+        let from = g.state.legs.quest.sought.filter(|t| seen <= Some(*t)).unwrap_or(turn);
+        g.state.legs.quest.sought = Some(from);
+        if turn > from + GONE {
             tracing::info!(his = ?g.state.sighting(g.state.foe()), text = %g.state.progress().summary, "the nemesis does not come any more");
             g.state.hunts(BELL);
             return Err(lose(g, BELL));
