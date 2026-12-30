@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use futures::future::BoxFuture;
 
-use super::{castle, flee, loot, shape, shots};
+use super::{castle, flee, loot, shape, shots, tower};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
 use crate::dice;
@@ -758,6 +758,9 @@ pub async fn out(g: &mut Game) -> Result<(), Halt> {
             continue;
         }
         if !g.copy && g.state.eats_kin() && shape::turn(g, Form::Vampire).await? {
+            continue;
+        }
+        if !g.copy && tower::snuff(g).await? {
             continue;
         }
         let kills = g.state.kills.len();

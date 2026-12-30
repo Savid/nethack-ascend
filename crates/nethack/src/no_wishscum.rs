@@ -145,6 +145,9 @@ pub struct Notes {
     /// The wands of wishing it came to hold that are not the Castle's.
     #[serde(default)]
     pub strays: Vec<u32>,
+    /// The last turn on which it put out the candles in its pack.
+    #[serde(default)]
+    pub snuffed: i64,
     /// The turn that throne granted its wish: each save tells whether a win had it.
     #[serde(default)]
     pub throned: Option<i64>,
