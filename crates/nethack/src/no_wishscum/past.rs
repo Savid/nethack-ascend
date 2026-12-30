@@ -1339,7 +1339,7 @@ async fn scan(g: &mut Game) -> Result<bool, Halt> {
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let last = s.dungeon.bottom(Branch::Gehennom) == Some(place);
     let due = s.pack.relics().amulet && s.in_gehennom() && !last && !g.copy && shown;
-    let shut = s.barred.contains(&place) || climb::hunted(s);
+    let shut = jump::forbids(s) || s.barred.contains(&place) || climb::hunted(s);
     let vain = s.found.scanned.is_some_and(|(p, t)| p == place && s.hero.turn < t);
     let tengu = s.hero.form == Some(Form::Tengu);
     let hands = s.hero.form.is_none_or(Form::hands);
