@@ -119,7 +119,7 @@ impl State {
     }
 
     /// Whether it stands before its Quest's leader, who has not let it in yet.
-    pub fn waits(&self) -> bool {
+    pub fn unlet(&self) -> bool {
         self.in_branch(Branch::Quest) && self.hero.place.level == 1 && !self.legs.quest.admitted && self.quests()
     }
 
@@ -2171,7 +2171,7 @@ pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
     let spare = !s.chooses() && !s.in_gehennom() && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
     // The ring of polymorph keeps it an arch-lich that nothing there ends: a Ranger with the Castle's wand waited before the leader for 24,000 turns, and
     // grew one level by what came by. The zap ends any body and makes a new hero all the same (`polyself.c` `polyself`).
-    let bare = s.hero.form.is_none() || s.waits() && s.hero.form.is_some_and(Form::hands);
+    let bare = s.hero.form.is_none() || s.unlet() && s.hero.form.is_some_and(Form::hands);
     let small = xl < XL && (s.saves_charges() || spare) && bare && !s.pressed(6);
     if !starves && !small || s.shifter().is_none() || s.view.engulfed || s.view.prompt.is_some() {
         return Ok(false);

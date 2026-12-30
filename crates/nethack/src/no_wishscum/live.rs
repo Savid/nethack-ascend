@@ -681,7 +681,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     }
     if g.state.in_branch(Branch::Quest) {
         // Its zaps for a new hero came further down alone, and one that was through the portal never made any.
-        if g.state.waits() && shape::grow(g).await? {
+        if g.state.unlet() && shape::grow(g).await? {
             return Ok(());
         }
         return quest::on(g).await;
