@@ -248,19 +248,28 @@ pub async fn trap(g: &mut Game, kind: TrapKind, what: &str) -> Result<Square, Ha
             obtain(g, Wish::plain(Kind::POT_CONFUSION)).await?;
         }
         // Hers is not spent for want of a copy: two lines read their last on the Plane of Air, and stood on Fire's.
-        let mut marks = None;
+        let (mut marks, mut died) = (None, false);
         for _ in 0..if g.copy { 0 } else { READINGS } {
             if g.machine().room("a scroll read") == 0 {
                 g.clock.sleep(SOON).await;
                 continue;
             }
-            let set = g.copies(READERS, "a scroll read", |_, c| {
+            let set = g.copies(READERS, "a scroll read", move |_, c| {
                 Box::pin(async move {
                     c.copy = true;
-                    find_traps(c).await
+                    let read = find_traps(c).await;
+                    // What a copy saw counts, whatever became of it: among foes each died as it cleared its head again.
+                    match (seen(&c.state, kind), read) {
+                        (seen, read) if seen.is_empty() => read.map(|marks| (marks, false)),
+                        (seen, Ok(_) | Err(Halt::Over(_))) => Ok((seen, true)),
+                        (_, Err(halt)) => Err(halt),
+                    }
                 })
             });
-            let read = set.best(first);
+            let read = set.best(|t| {
+                died |= t.died();
+                first(t)
+            });
             marks = read.await.and_then(|t| t.out.ok());
             g.hear();
             if marks.is_some() {
@@ -268,7 +277,18 @@ pub async fn trap(g: &mut Game, kind: TrapKind, what: &str) -> Result<Square, Ha
             }
         }
         let marks = match marks {
-            Some(marks) => marks,
+            Some((marks, sure)) => {
+                // No trap but the portal lies on Earth, Air or Water (`earth.lua`, `air.lua`, `water.lua`).
+                if let ([mark], true, TrapKind::MagicPortal, true) =
+                    (&marks[..], sure, kind, g.state.in_branch(Branch::Planes))
+                {
+                    let place = g.state.hero.place;
+                    Arc::make_mut(&mut g.state.dungeon).portal(place, *mark);
+                }
+                marks
+            }
+            // The hero does not do what killed each of them: a Valkyrie read beside the Wizard and an Elvenking in 142 lives, and died of it in all.
+            None if died && g.state.ruleset.finds_gear => return Err(Stop::NoWay(what.to_owned()).into()),
             None => find_traps(g).await?,
         };
         if at(&g.state).is_none() {
@@ -287,6 +307,15 @@ pub async fn trap(g: &mut Game, kind: TrapKind, what: &str) -> Result<Square, Ha
         }
     }
     at(&g.state).ok_or_else(|| Stop::NoWay(what.to_owned()).into())
+}
+
+/// The trap of that kind on its level, or what a cursed scroll of gold detection marked there as one of some kind.
+fn seen(s: &State, kind: TrapKind) -> Vec<Square> {
+    if let Some(trap) = s.level().and_then(|l| l.trap_of(kind)) {
+        return vec![trap.at];
+    }
+    let marked = s.found.marked.iter().filter(|(at, _)| *at == s.hero.place);
+    marked.flat_map(|(_, all)| all.iter().copied()).collect()
 }
 
 /// Whether the hero holds what [`trap`] reads.
