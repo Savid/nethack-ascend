@@ -663,6 +663,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     }
     let clads = g.state.in_gehennom() && g.state.pack.relics().candelabrum
         || g.state.invoked() && !g.state.pack.relics().amulet;
+    if Box::pin(shape::fetch(g)).await? {
+        return Ok(());
+    }
     if clads && Box::pin(loot::don(g)).await? {
         return Ok(());
     }

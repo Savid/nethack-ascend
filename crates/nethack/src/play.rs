@@ -329,10 +329,20 @@ impl Game {
             if !refused {
                 self.state.does(&step.request);
             }
+            let light = if self.state.ruleset.finds_gear {
+                self.state.light()
+            } else {
+                Vec::new()
+            };
+            let stands = (self.state.hero.place, self.state.hero.at);
             self.state.read(answer);
             // What it felt on its way off a plane says nothing of the next.
             if self.state.hero.place == from {
                 planes::warms(&mut self.state, off);
+            }
+            let fell = self.state.sheds(&light, stands);
+            if fell && !self.copy {
+                tracing::info!(request = %step.request, form = ?self.state.hero.form, said = ?self.state.view.messages, "its light armor fell off it");
             }
             // `teleport.c` `teleds`. A blow may push the hero a square while the game asks where to.
             let elsewhere = self.state.view.messages.iter().any(|m| m.contains("materialize in "));

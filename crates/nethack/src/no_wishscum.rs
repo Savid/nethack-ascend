@@ -374,6 +374,9 @@ pub struct Notes {
     /// The gloves or boots that it put on last.
     #[serde(default)]
     pub donned: Option<u32>,
+    /// Where a body with no hands dropped the light armor that it had on, and what that was.
+    #[serde(default)]
+    pub shed: Option<(Place, Square, Vec<String>)>,
     /// The things that are not cursed, as copies found: scrolls of teleportation that left them in the Valley, and weapons that let go of their hands.
     #[serde(default)]
     pub plain: BTreeSet<u32>,
