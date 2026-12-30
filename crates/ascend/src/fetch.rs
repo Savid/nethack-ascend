@@ -32,6 +32,9 @@ const TOLD: &[&str] = if MAC {
 /// Its makefiles have the compiler make it as it is written, and name this in a comment beside that. It plays the same, at half the
 /// time. `scripts/release` says so too.
 const FAST: &str = "CCFLAGS=-O2 -I../nhlua/lua/src";
+/// The same where the system has its libraries for that: the game with all it needs in one file. A copy of a process takes a list of all
+/// that it is loaded from along, and five libraries make that five times as long.
+const ALONE: &str = "LFLAGS=-static";
 
 /// The built game's folder, file by file, in a program that `scripts/release` made.
 #[cfg(feature = "whole")]
@@ -289,6 +292,9 @@ fn build(home: &Path, play: &Path) -> Result<()> {
             wrong.join("\n")
         )))
     };
+    let libraries = "#include <curses.h>\nint main(void) { return !initscr(); }";
+    let alone = !MAC && compiles(libraries, &["-static", "-lncursesw", "-ltinfo"]);
+    let told = [TOLD, if alone { &[ALONE] } else { &[] }].concat();
     let tree = work.join(TREE);
     // The game knows its folder by name from the first, and is moved there once all of it is made.
     let made = work.join("made");
@@ -300,11 +306,11 @@ fn build(home: &Path, play: &Path) -> Result<()> {
         // Its makefiles do not name all that a part is made of, such as Lua, and jobs side by side may come to one too early: the rest
         // is made one by one then.
         for what in ["luabin", "all"] {
-            let told = [&[&*place, what], TOLD].concat();
+            let told = [&[&*place, what], &*told].concat();
             run("make", &[&[&*jobs], &*told].concat(), &tree, None).or_else(|_| run("make", &told, &tree, None))?;
         }
         let place = format!("HACKDIR={}", made.display());
-        run("make", &[&[&*place, "install"], TOLD].concat(), &tree, None)?;
+        run("make", &[&[&*place, "install"], &*told].concat(), &tree, None)?;
         Ok::<_, Error>(())
     })?;
     std::fs::rename(&made, play)?;
@@ -325,25 +331,26 @@ fn genuine(source: &[u8]) -> Result<()> {
     )))
 }
 
+fn works(what: &str, args: &[&str], input: &str) -> bool {
+    let c = Command::new(what)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    c.is_ok_and(|mut c| {
+        // One that reads nothing may be gone by now.
+        let _ = c.stdin.take().map(|mut to| to.write_all(input.as_bytes()));
+        c.wait().is_ok_and(|s| s.success())
+    })
+}
+
+fn compiles(code: &str, with: &[&str]) -> bool {
+    works("cc", &[&["-x", "c", "-", "-o", "/dev/null"], with].concat(), code)
+}
+
 /// Whether the machine has what NetHack is built with, or else what to install.
 fn needs() -> Result<()> {
-    let works = |what: &str, args: &[&str], input: &str| {
-        let c = Command::new(what)
-            .args(args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn();
-        c.is_ok_and(|mut c| {
-            // One that reads nothing may be gone by now.
-            let _ = c.stdin.take().map(|mut to| to.write_all(input.as_bytes()));
-            c.wait().is_ok_and(|s| s.success())
-        })
-    };
-    let compiles = |code: &str, with: &[&str]| {
-        let args = [&["-x", "c", "-", "-o", "/dev/null"], with].concat();
-        works("cc", &args, code)
-    };
     let mut lacks = Vec::new();
     if !compiles("int main(void) { return 0; }", &[]) {
         lacks.push("a C compiler");
