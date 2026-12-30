@@ -108,6 +108,11 @@ pub struct Course {
     /// Whether it goes on from beside Earth's portal with the Wizard alive.
     #[serde(default)]
     pub slips: bool,
+    /// Whether it waited on the stairs of Dlvl 1 for the Wizard, and the turn in which it left him behind there.
+    #[serde(default)]
+    pub waited: bool,
+    #[serde(default)]
+    pub rid: Option<i64>,
     /// The furthest it stood, and when it got there, by the clock and by the game's turns.
     best: Vec<i64>,
     gained: Duration,
@@ -322,6 +327,8 @@ impl Course {
             gained_tries: state.course.tries,
             shut: 0,
             slips: false,
+            waited: false,
+            rid: state.course.rid,
             best: state.rank(),
             gained: now,
             gained_turn: state.hero.turn,
