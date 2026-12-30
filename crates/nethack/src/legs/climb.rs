@@ -614,10 +614,15 @@ fn at_stairs(s: &State) -> bool {
     s.level().and_then(Level::up) == Some(s.hero.at)
 }
 
-/// The level above, where the hero knows the way up from it.
+/// The level above, where the hero knows the way up from it, or knows it for the town of an Orcus who lives. One with no potion left has to be rid
+/// of him wherever its stairs are: with him dead 20 visits of 160 came through that town, and of 1,795 others 5. Of 15 climbs that knew those
+/// stairs 9 slew him from below, and of 12 that did not 9 never tried.
 fn above(s: &State) -> Option<Place> {
     let place = Place::new(s.hero.place.branch, s.hero.place.level.checked_sub(1)?);
-    s.dungeon.level(place).and_then(|l| l.up()).map(|_| place)
+    let known = s.dungeon.level(place).is_some_and(|l| l.up().is_some());
+    let town = s.in_gehennom() && s.found.town == Some(place.level) && !ghostly(s, Some(place));
+    let dry = s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0;
+    (known || town && dry).then_some(place)
 }
 
 /// Over a demon lord's level at one go, from the calm of the one below: he is beside whoever holds the Amulet in a turn or two, and heroes that
