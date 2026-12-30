@@ -1360,6 +1360,23 @@ fn a_trip_begins_after_so_many_copies_and_not_by_the_clock() {
     assert_eq!(moves(600, 0), on(0));
 }
 
+/// Its first level lies one above that which leads there, and leads nowhere.
+#[test]
+fn sokoban_is_no_step_on_the_way_out() {
+    let rank = |branch, level| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(branch, level);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        (s.depth(), s.rank())
+    };
+    let ((depth, first), (_, next)) = (rank(Branch::Sokoban, 4), rank(Branch::Sokoban, 3));
+    let (_, below) = rank(Branch::Doom, u8::try_from(depth).expect("a level") + 1);
+    assert!(below > first && first > next);
+}
+
 /// A Samurai with the Amulet was moved back to one save 94 times, each time after the 20 s that a game is left alone.
 #[test]
 fn a_hero_is_moved_to_the_same_save_three_times_and_no_more() {

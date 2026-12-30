@@ -589,7 +589,15 @@ pub fn rank(s: &State) -> Vec<i64> {
         // in a game, and each life began from before that.
         let slew = s.kills.iter().any(|k| k.species == Species::ORCUS);
         let lifts = i64::from(s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed).min(4));
-        let up = 10 * i64::from(60 - s.depth()) + 30 * i64::from(slew) + 10 * lifts;
+        // Sokoban and Vlad's Tower stand over the level that leads there, and all of that way has to be gone back: a Samurai came to the first level of
+        // the one by the wrong stairs, and it passed for a level nearer to the end.
+        let level = i16::from(s.hero.place.level);
+        let depth = match s.hero.place.branch {
+            Branch::Sokoban => s.depth() + 2 * (5 - level),
+            Branch::Vlad => s.depth() + 2 * (4 - level),
+            _ => s.depth(),
+        };
+        let up = 10 * i64::from(60 - depth) + 30 * i64::from(slew) + 10 * lifts;
         return vec![s.reached.len() as i64, up];
     }
     let armor = i64::from((10 - s.hero.ac).clamp(0, 20));
