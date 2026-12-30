@@ -110,6 +110,9 @@ pub struct Notes {
     /// The depths it has looked over in vain, by what it looked for.
     #[serde(default)]
     pub vain: BTreeMap<String, Vec<i16>>,
+    /// What it looked for in vain on all levels that may have it: no map rules one of them out from then on.
+    #[serde(default)]
+    pub missed: Vec<String>,
     /// The levels it left by a hole to come up elsewhere on them.
     #[serde(default)]
     pub rounds: Vec<Place>,

@@ -437,6 +437,16 @@ pub async fn tread(g: &mut Game) -> Result<(), Halt> {
 /// hunts for Vlad that went on to that after three sets took 133 and 145 s.
 pub const SEEKS: usize = 8;
 
+impl State {
+    /// Whether a level has not `what` it looks for, as a map of it was read: heroes went back up to levels that they had one of. Once none of the levels
+    /// had it a map proves nothing, as something may lie on what it did not show: a Samurai had read one of all five that Vlad's Tower may rise from, and
+    /// went to none of them again for 9,000 turns.
+    pub fn ruled_out(&self, what: &str, depth: i16) -> bool {
+        let missed = self.found.missed.iter().any(|m| m == what);
+        !missed && self.found.mapped.iter().any(|p| self.dungeon.depth(*p) == depth)
+    }
+}
+
 /// Jumps to the one of some levels, by their depths, that holds what is to be `found`, and goes to where it shows. A level is
 /// made as the hero first comes to it, so every copy gets another one there. The game lands as the copy that found it did, which
 /// gives it the same level, and is told what that copy saw of it. A copy that has seen `enough` of a level tells of it and is done,
@@ -554,8 +564,7 @@ where
     let mut gone = g.state.found.vain.get(what).cloned().unwrap_or_default();
     while (sets >= SEEKS || finds) && !found(&g.state) && (finds || !g.past(began, WHILE)) {
         let here = g.state.depth();
-        // What is not on a map that was read is not there: heroes went back up to levels that they had one of.
-        let read = |s: &State, d: i16| s.found.mapped.iter().any(|p| s.dungeon.depth(*p) == d);
+        let read = |s: &State, d: i16| s.ruled_out(what, d);
         let left = depths(&g.state)
             .into_iter()
             .filter(|d| !gone.contains(d) && !read(&g.state, *d));
@@ -595,8 +604,11 @@ where
     if found(&g.state) {
         return Ok(());
     }
-    // Once all are looked over in vain they are looked over again.
+    // Once all are looked over in vain they are looked over again, and on foot.
     g.state.found.vain.remove(what);
+    if finds && !g.state.found.missed.iter().any(|m| m == what) {
+        g.state.found.missed.push(what.to_owned());
+    }
     Err(Stop::NoWay(what.to_owned()).into())
 }
 

@@ -1721,6 +1721,20 @@ fn a_relic_takes_one_scroll_that_frees_it() {
     assert_eq!(s.cursed_relics(), 2);
 }
 
+/// A hero that had read a map of each level Vlad's Tower may rise from went to none of them again, though one had left its stairs out.
+#[test]
+fn a_map_rules_a_level_out_till_none_of_them_had_what_it_looks_for() {
+    let mut s = State::default();
+    let place = Place::new(Branch::Doom, 9);
+    s.found.mapped.push(place);
+    let (here, next) = (s.dungeon.depth(place), s.dungeon.depth(Place::new(Branch::Doom, 10)));
+    let told = |s: &State, what| [s.ruled_out(what, here), s.ruled_out(what, next)];
+    assert_eq!(told(&s, "Vlad's Tower"), [true, false]);
+    s.found.missed.push("Vlad's Tower".to_owned());
+    assert_eq!(told(&s, "Vlad's Tower"), [false, false]);
+    assert_eq!(told(&s, "a portal"), [true, false]);
+}
+
 /// Heroes at the Castle were sent back as robbed whose mail had rusted in the moat, who had laid it down, or who stood well without it.
 #[test]
 fn a_hero_that_finds_its_gear_is_robbed_only_by_what_leaves_it_worse_off() {
