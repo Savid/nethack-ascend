@@ -699,34 +699,45 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     change(g, Item::spoiled, spoiled, Kind::SCR_TELEPORTATION).await
 }
 
-/// Makes scrolls of enchant armor of its old and blank ones on its way to the Castle, by one zap of a wand of polymorph that it found: a stack
-/// stays a stack, and what it does not read is paper to the next zap as before ([`loot::enchants`] keeps enough of it). Of 217 heroes 63 had
-/// such a wand at Dlvl 10, with 15 scrolls in the middle and four pieces of armor. Says whether it did something.
+/// Makes scrolls of enchant armor of its old and blank ones, by one zap of a wand of polymorph: a stack stays a stack, and what it does not read
+/// is paper to the next zap as before. On its way to the Castle it does so with a wand that it found, and [`loot::enchants`] keeps enough paper: of
+/// 217 heroes 63 had such a wand at Dlvl 10, with 15 scrolls in the middle and four pieces of armor. With the Castle's wand it does so for the
+/// light armor that stays on through its changes: 46 heroes with the Candelabrum held four points of that in the middle, and of 13 who were
+/// given twenty points more after the ritual 12 came out of Gehennom, and six of the same 13 without. Says whether it did something.
 pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
-    /// It keeps ten, so with fewer there is little to read.
+    /// It keeps ten on its way there, so with fewer there is little to read.
     const PAPER: u32 = 12;
     /// The pieces that gain two or three points each.
     const PIECES: usize = 3;
-    const TRIES: u8 = 2;
+    /// Zaps on its way to the Castle, and in all.
+    const TRIES: [u8; 2] = [2, 4];
     /// With two left it asks the Castle's wand for no other.
     const CHARGES: u32 = 3;
     let s = &g.state;
-    let plain = s
-        .pack
-        .items
-        .iter()
-        .filter(|i| i.on() && i.slot().is_some() && i.spe < 2)
-        .count();
-    let known = s.pack.holds(Kind::SCR_ENCHANT_ARMOR);
-    let due = !s.reached.contains(&Goal::Wand) && s.found.plated < TRIES;
-    let able = s.shifter().is_some() && s.brews() && s.hero.form.is_none() && !s.hero.polymorphed && !s.pressed(4);
-    if g.copy || !due || !able || known || plain < PIECES || s.pile() < PAPER || s.in_shop() {
+    let armed = s.reached.contains(&Goal::Wand);
+    let gains = |i: &&Item| i.on() && i.slot().is_some() && i.spe < 2 && (!armed || loot::clings(i));
+    let plain = s.pack.items.iter().filter(gains).count();
+    // Cursed ones take away from its armor: heroes came to the Castle with one to three of them, and with nothing to read.
+    let known = s.pack.sum(|i| i.kind == Kind::SCR_ENCHANT_ARMOR && !i.cursed()) > 0;
+    let due = s.found.plated < TRIES[usize::from(armed)] && !known && !s.in_shop();
+    let whole = s.hero.form.map_or(!s.hero.polymorphed, Form::dresses);
+    let able = match armed {
+        // What charges the wand comes first, and past the Book it needs all that it has for bodies.
+        true => {
+            let relics = s.pack.relics();
+            whole && s.fills() >= LEAST && s.pile() >= LEAST && plain > 1 && !relics.book && !s.pressed(1)
+        }
+        false => whole && s.hero.form.is_none() && s.pile() >= PAPER && plain >= PIECES && !s.pressed(4),
+    };
+    if g.copy || !due || !able || s.shifter().is_none() || !s.brews() {
         return Ok(false);
     }
-    // Nobody has counted those of a wand that it found: four to eight, as a rule (`mkobj.c`).
-    shape::sound(g).await?;
-    if g.state.pack.charges(Kind::WAN_POLYMORPH) < CHARGES {
-        return Ok(false);
+    if !armed {
+        // Nobody has counted those of a wand that it found: four to eight, as a rule (`mkobj.c`).
+        shape::sound(g).await?;
+        if g.state.pack.charges(Kind::WAN_POLYMORPH) < CHARGES {
+            return Ok(false);
+        }
     }
     let n = g.state.pile();
     change(g, Item::sound, n, Kind::SCR_ENCHANT_ARMOR).await
