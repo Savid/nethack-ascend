@@ -471,7 +471,7 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
         return if s.pressed(3) {
             Ok(false)
         } else {
-            shape::molt(g, Form::Tengu).await
+            Box::pin(shape::molt(g, Form::Tengu)).await
         };
     }
     let (from, place, begun) = (s.depth(), s.hero.place, g.clock.now());
