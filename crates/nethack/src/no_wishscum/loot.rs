@@ -910,12 +910,17 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
 /// Whether it is armor for a part that a lich, a xorn, a titan and a tengu have alike, light enough to go up in: what is on there stays on through
 /// their changes (`polyself.c` `break_armor`), where a suit and a cloak burst.
 pub fn lasts(i: &Item) -> bool {
+    clings(i) && i.ac() > 0
+}
+
+/// Whether it is of that kind, though rust or fire has made it worth nothing till it is enchanted.
+pub fn clings(i: &Item) -> bool {
     const LIGHT: u32 = 50;
     let slot = i.slot();
     let part = [Slot::Helm, Slot::Gloves, Slot::Boots, Slot::Shield]
         .iter()
         .any(|p| slot == Some(*p));
-    part && i.kind.class() == Class::Armor && i.weight() <= LIGHT && i.ac() > 0 && !hampers(i)
+    part && i.kind.class() == Class::Armor && i.weight() <= LIGHT && !hampers(i)
 }
 
 /// Whether it had it on before: that tells its enchantment.
@@ -1186,14 +1191,13 @@ pub async fn names_wands(g: &mut Game) -> Result<(), Halt> {
 
 /// Reads a scroll of enchant armor that it knows, wherever it stands. The game picks the piece, and one past +3 may go up in smoke instead
 /// (`read.c`), so copies read first and the hero goes on as the one whose armor came out best. Such a scroll was tried once among what it did
-/// not know, by four copies with the same dice, and not at all from Dlvl 20 on. Says whether it read.
+/// not know, by four copies with the same dice, and not at all from Dlvl 20 on. With the Castle's wand it reads for its light armor alone, two
+/// points or more a scroll: a worm or a xorn bursts the rest long before the way up. Says whether it read.
 pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
-    const COPIES: usize = 16;
+    const COPIES: usize = 32;
     /// Turns that it keeps one for, once no copy was better for it.
     const LATER: i64 = 500;
-    /// The scrolls beside it that a hero with the Castle's wand keeps to make others of, and those that one keeps which made it of such: with ten it
-    /// goes on to the Castle.
-    const PAPER: u32 = 5;
+    /// The scrolls beside it that one keeps which made it of such: with ten it goes on to the Castle.
     const MORE: u32 = 10;
     let s = &g.state;
     let mine = |i: &Item| i.kind == Kind::SCR_ENCHANT_ARMOR && !i.cursed() && !i.name.contains("unpaid");
@@ -1210,10 +1214,8 @@ pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
     let dresses = (s.hero.form).map_or(!s.hero.polymorphed, Form::dresses);
     let ill = s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0)) || !dresses;
     let shut = s.view.prompt.is_some() || s.view.status.is_none() || s.view.engulfed || s.in_shop();
-    let poor = match () {
-        () if s.reached.contains(&Goal::Wand) => s.pile() <= PAPER,
-        () => s.found.plated > 0 && s.papers() <= MORE,
-    };
+    let armed = s.reached.contains(&Goal::Wand);
+    let poor = !armed && s.found.plated > 0 && s.papers() <= MORE;
     if g.copy || had.is_empty() || ill || shut || poor || s.pressed(3) || s.hero.turn < s.found.unread {
         return Ok(false);
     }
@@ -1229,18 +1231,12 @@ pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
     let judge = |t: &Tried<()>| {
         let s = &t.state;
         black |= s.view.messages.iter().any(|m| m.contains(" black for a "));
-        // Of two that do as much, the one on the heavier piece: that is worn the longest.
         let rose = |i: &&Item| i.on() && had.iter().any(|(id, ac)| *id == i.id && *ac < i.ac());
-        let on = s
-            .pack
-            .items
-            .iter()
-            .filter(rose)
-            .map(|i| i64::from(i.kind.info().ac))
-            .max();
-        match on {
-            Some(on) if t.out.is_ok() && !t.died() && s.hero.ac < ac => {
-                Verdict::Worth(100 * i64::from(ac - s.hero.ac) + on)
+        let gain = i64::from(ac - s.hero.ac);
+        // Of two that do as much, the one on a piece that stays on through its changes.
+        match s.pack.items.iter().find(rose).map(lasts) {
+            Some(stays) if t.out.is_ok() && !t.died() && gain > 0 && (!armed || stays && gain > 1) => {
+                Verdict::Worth(2 * gain + i64::from(stays))
             }
             _ => Verdict::Never,
         }

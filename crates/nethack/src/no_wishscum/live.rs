@@ -647,7 +647,8 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             return Ok(());
         }
         let beset = bare && near(&g.state, 1);
-        if !beset && scribe::stock(g).await? {
+        // Its armor before the rest of its paper goes for bodies.
+        if !beset && (loot::enchants(g).await? || scribe::plate(g).await? || scribe::stock(g).await?) {
             return Ok(());
         }
         shape::refill(g).await?;
