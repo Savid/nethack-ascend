@@ -1012,7 +1012,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Wrests the last charge from an empty wand of teleportation where no way leads to the stairs, one time in 121 (`zap.c` `zappable`), and
-/// goes on as the copy that it took nearest to them. Says whether it did.
+/// goes on as the copy that it took nearest to them. The wand is dust then, and the last one is for the Astral Plane: a Monk that burnt hers so far
+/// below died there 248 times. Says whether it did.
 async fn wring(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 128;
     const ZAPS: usize = 12;
@@ -1025,7 +1026,7 @@ async fn wring(g: &mut Game) -> Result<bool, Halt> {
     // Nobody teleports in the Valley.
     let barred = s.barred.contains(&s.hero.place) || s.dungeon.special("valley") == Some(s.hero.place);
     let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
-    let able = calm && hands && !barred;
+    let able = calm && hands && !barred && !s.saves_blink();
     let up = s.level().and_then(Level::up);
     let (Some(wand), Some(up)) = (
         wand.filter(|_| able && s.pack.charges(Kind::WAN_TELEPORTATION) == 0),

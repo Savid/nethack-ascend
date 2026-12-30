@@ -1352,7 +1352,14 @@ impl State {
     fn junk(&self, i: &Item) -> i64 {
         let held = i.on() || i.worn.has(Worn::WIELDED) || kept(self, i) || i.smoky() || i.artifact.is_some();
         let mine = self.granter().is_some_and(|w| w.id == i.id) || self.weapon().is_some_and(|w| w.id == i.id);
-        if held || mine || self.shoots(i.kind) || i.kind.digs() || plays(i) || i.candle() {
+        if held
+            || mine
+            || self.saves_blink() && i.blinks()
+            || self.shoots(i.kind)
+            || i.kind.digs()
+            || plays(i)
+            || i.candle()
+        {
             return 0;
         }
         const IDLE: [&str; 8] = [
@@ -1740,7 +1747,7 @@ pub async fn cast(g: &mut Game) -> Result<bool, Halt> {
                 i.kind,
                 Kind::WAN_POLYMORPH | Kind::WAN_TELEPORTATION | Kind::SCR_CHARGING
             ),
-        };
+        } || s.saves_blink() && i.blinks();
         !held && !used
     };
     let mut spares: Vec<&Item> = s.pack.items.iter().filter(spare).collect();

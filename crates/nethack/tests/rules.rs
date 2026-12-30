@@ -1606,6 +1606,57 @@ fn a_scroll_of_teleportation_counts_between_copies_from_the_wand_to_the_ritual()
     }
 }
 
+/// A Monk burnt her last wand of teleportation in Gehennom with the ring of polymorph on, and stood on the Astral Plane without one for 40 minutes.
+#[test]
+fn the_last_thing_to_teleport_by_is_kept_for_the_astral_plane() {
+    let (wand, leap, plain) = (Kind::WAN_TELEPORTATION, Kind::SCR_TELEPORTATION, Bless::Uncursed);
+    let holds = |place: Place, ring: bool, amulet: bool, means: &[(Kind, i16, Bless)]| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = place;
+        let rings = [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH];
+        s.pack
+            .items
+            .extend(rings.iter().filter(|_| ring).map(|k| item(*k, 1, plain)));
+        if amulet {
+            s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, plain));
+        }
+        let means = means.iter().map(|(k, spe, bless)| Item {
+            spe: *spe,
+            ..item(*k, 1, *bless)
+        });
+        s.pack.items.extend(means);
+        s
+    };
+    let (above, below) = (Place::new(Branch::Doom, 17), Place::new(Branch::Gehennom, 9));
+    let empty = [(wand, 0, plain)];
+    let two = [(wand, 0, plain), (leap, 0, plain)];
+    for (place, ring, amulet, means, saves, lost) in [
+        (above, false, true, &empty[..], true, 1000),
+        (below, true, true, &empty, true, 1000),
+        (below, false, true, &empty, false, 300),
+        (above, false, false, &empty, false, 0),
+        (above, false, true, &two, false, 1000),
+        (above, false, true, &[(leap, 0, plain)], true, 1000),
+        // Neither works.
+        (
+            above,
+            false,
+            true,
+            &[(wand, -1, plain), (leap, 0, Bless::Cursed)],
+            false,
+            0,
+        ),
+    ] {
+        let s = holds(place, ring, amulet, means);
+        assert_eq!(s.saves_blink(), saves, "{place:?} {ring} {means:?}");
+        assert_eq!(holds(place, ring, amulet, &[]).blinks_lost(&s), lost);
+        assert_eq!(holds(place, ring, amulet, &empty).blinks_lost(&s), 0);
+    }
+}
+
 /// A wet scroll of teleportation counted as a lost leap and as wet, and with burnt ones beside it a copy that came through for less than one that did not.
 #[test]
 fn a_lost_scroll_counts_once_on_a_way_and_never_undoes_coming_through() {

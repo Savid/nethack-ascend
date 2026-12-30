@@ -287,13 +287,14 @@ fn toll(before: &State, now: &State) -> Option<(i64, i64)> {
     }
     // There it dies sooner or later, and what it has is for the way: it pays 10 HP for a square, of all it has with the bodies it may take.
     // By what is worth HP elsewhere the copy that stood still was the best one, till the hero was dead.
+    let grounded = now.blinks_lost(before) / 8;
     if before.ruleset.finds_gear && (before.at_special("astral") || before.at_special("water")) {
         const BODY: i64 = 90;
         let life = |s: &State| {
             let under = if s.hero.form.is_some() { s.hero.own_hp().0 } else { 0 };
             i64::from(s.hero.hp + under) + BODY * i64::from(s.remakes())
         };
-        return Some(((life(before) - life(now)).max(0) / 2, 0));
+        return Some(((life(before) - life(now)).max(0) / 2 + grounded, 0));
     }
     let mut cost = 0;
     for harm in harms_between(before, now) {
@@ -333,7 +334,7 @@ fn toll(before: &State, now: &State) -> Option<(i64, i64)> {
             cost += 25 * now.foes_in(1).count() as i64;
         }
         let hops = |s: &State| i64::from(s.pack.charges(Kind::WAN_TELEPORTATION));
-        cost += 4 * (hops(before) - hops(now)).max(0);
+        cost += 4 * (hops(before) - hops(now)).max(0) + grounded;
     }
     let short = (50 - share(before, now)).max(0);
     // The Plane of Water turns those it reaches to water, and no win missed them.

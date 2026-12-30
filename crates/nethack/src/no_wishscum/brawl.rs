@@ -53,6 +53,7 @@ impl State {
         3000 * (had.of(had) - self.pack.relics().of(had)) as i64
             + (rings(from) - rings(self)).max(0)
             + 2000 * i64::from(self.burst(from))
+            + self.blinks_lost(from)
     }
 
     /// Whether the wand that gives it its bodies is gone.

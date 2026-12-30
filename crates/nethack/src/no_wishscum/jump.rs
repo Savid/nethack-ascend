@@ -37,6 +37,13 @@ impl Item {
     pub(super) fn leaps(&self) -> bool {
         self.artifact == Some(Artifact::Quest) && self.name.contains("Orb of Fate")
     }
+
+    /// Whether an arch-lich can teleport by it on the Astral Plane: a scroll that is not cursed, or a wand. An empty one has a last charge one
+    /// time in 121, and copies find it (`zap.c` `zappable`).
+    pub(super) fn blinks(&self) -> bool {
+        let scroll = self.kind == Kind::SCR_TELEPORTATION && !self.cursed();
+        scroll || self.kind == Kind::WAN_TELEPORTATION && self.spe >= 0
+    }
 }
 
 impl State {
@@ -45,6 +52,33 @@ impl State {
     pub fn strands(&self) -> bool {
         let isle = || self.reached.contains(&Goal::Wand) && self.level().is_some_and(|l| l.isles());
         !self.reached.contains(&Goal::Bell) && self.in_branch(Branch::Doom) && (self.past_medusa() || isle())
+    }
+
+    /// Whether it does not use up the last thing it has to teleport by, as that is for the Astral Plane: of 20 heroes there the 12 with one won within
+    /// 70 seconds on the average, and the 8 without in 493, or not at all. Without a body of its own choosing it may need it to come out of
+    /// Gehennom.
+    fn hoards_blink(&self) -> bool {
+        self.wants_blink() && (!self.in_gehennom() || self.morphs())
+    }
+
+    fn wants_blink(&self) -> bool {
+        self.ruleset.finds_gear && self.pack.relics().amulet && !self.at_special("astral")
+    }
+
+    /// Whether what it has is that last one.
+    pub fn saves_blink(&self) -> bool {
+        self.hoards_blink() && self.pack.sum(Item::blinks) == 1
+    }
+
+    /// What it counts to have none left of those that it had at `from`, beside a fight's thousand for all its HP. An empty wand that is dust is a
+    /// loss too, and one that its last charge was zapped from is none.
+    pub fn blinks_lost(&self, from: &State) -> i64 {
+        let has = |s: &State| s.pack.sum(Item::blinks) > 0;
+        match from.wants_blink() && has(from) && !has(self) {
+            true if from.hoards_blink() => 1000,
+            true => 300,
+            false => 0,
+        }
     }
 
     pub fn jumper(&self) -> Option<char> {
@@ -461,11 +495,13 @@ pub async fn warp(g: &mut Game, to: Square) -> Result<bool, Halt> {
 pub(super) const WHERE: &str = "Where do you want to be teleported";
 const AIM: &str = "In what direction";
 
-/// What an arch-lich has to teleport with, the cheapest first: its own power, if it has that, its wand, and a scroll that is not cursed.
+/// What an arch-lich has to teleport with, the cheapest first: its own power, if it has that, its wand, and a scroll that is not cursed, unless
+/// that is the last thing for the Astral Plane.
 fn slips(s: &State) -> Vec<String> {
     let wand = s.pack.find(|i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0);
     let scroll = s.pack.find(|i| i.kind == Kind::SCR_TELEPORTATION && !i.cursed());
-    let scroll = scroll.filter(|_| !s.hero.is(Conditions(Conditions::CONFUSED.0 | Conditions::BLIND.0)));
+    let scroll =
+        scroll.filter(|_| !s.saves_blink() && !s.hero.is(Conditions(Conditions::CONFUSED.0 | Conditions::BLIND.0)));
     let power = (s.energy() >= WARP).then(|| r"#teleport\r".to_owned());
     power
         .into_iter()
