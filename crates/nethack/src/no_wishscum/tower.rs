@@ -57,15 +57,19 @@ const SEARCHES: u8 = 3;
 /// none, the others marked as looked into while they were locked.
 const TRIES: usize = 6;
 
-/// Puts out the candles that a flame lit in its pack. Seven of them burned out on the way from Vlad to the Book, 600 turns after he fell.
-/// Says whether it did.
+/// Puts out the candles that a flame lit in its pack. Seven of them burned out on the way from Vlad to the Book, 600 turns after he fell. In a crowd
+/// it does so now and then, as the next flame lights them again: there is one about most of the time, and in one save of eight they burned. Says
+/// whether it did.
 pub async fn snuff(g: &mut Game) -> Result<bool, Halt> {
+    const AGAIN: i64 = 20;
     let lit = |s: &State| s.pack.find(|i: &Item| i.candle() && i.lit).and_then(|i| i.letter);
     let s = &g.state;
     let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
-    let Some(l) = lit(s).filter(|_| hands && !s.invoked() && !s.pressed(3)) else {
+    let spare = !s.pressed(3) || s.hero.turn >= s.found.snuffed + AGAIN && !s.hero.below(40);
+    let Some(l) = lit(s).filter(|_| hands && !s.invoked() && spare) else {
         return Ok(false);
     };
+    g.state.found.snuffed = g.state.hero.turn;
     g.keys(format!("a{l}")).await?;
     // On the Candelabrum a flame lights them again.
     g.answer("Attach", "n").await?;
