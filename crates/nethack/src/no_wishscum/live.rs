@@ -299,7 +299,15 @@ impl State {
         // It goes to their end, but where their dwarves are its friends, and carry all that off in peace, only when nothing else leads
         // down.
         let friends = matches!(self.hero.race, Race::Dwarf | Race::Gnome);
-        let last = if friends && !self.held_up() { MINED } else { MINES };
+        // Nor does one of the 8th level with a pick go below their fourth: in 49 games heroes of that level and the next grew there by less than a
+        // level in a hundred seconds and found 8 scrolls, and by three levels with 35 scrolls on Dlvl 5 to 9.
+        const GROWN: u8 = 8;
+        const UPPER: u8 = 4;
+        let last = match () {
+            () if friends && !self.held_up() => MINED,
+            () if self.digs() && self.hero.xl >= GROWN => UPPER,
+            () => MINES,
+        };
         let far = |(p, been): (&Place, &Been)| {
             let shut = been.dry >= 2 * DRY && self.dungeon.level(*p).is_some_and(|l| l.way(false).is_none());
             p.branch == Branch::Mines && (p.level > last || p.level == last && been.dry >= DRY || shut)
@@ -312,7 +320,6 @@ impl State {
         let past = self.reached.contains(&Goal::Wand);
         // Nor does one that has all that the Castle asks for, and is up to the levels down to the 12th: of 18 heroes 11 went on to their end with
         // that, for 13 seconds in the middle where the whole way to the Castle took 70, and most grew by a level or none.
-        const GROWN: u8 = 8;
         let ready = self.plays() && self.digs() && clad && self.hero.xl >= GROWN;
         past || ready || friends && self.digs() && clad || barred || self.found.levels.iter().any(far)
     }
