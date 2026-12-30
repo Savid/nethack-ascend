@@ -72,6 +72,13 @@ const SHUT: u16 = 8;
 /// Flights up the stairs with nobody killed after which a hero does better on other dice.
 const DRIVEN_OFF: u8 = 8;
 
+/// The copies that a hero who finds its gear made in a second on the machine that its patience was measured on: 77 in the first minute that it got no
+/// further, and 75 in the first two. In the Quest each of them plays for longer.
+const PACE: u64 = 75;
+const QUEST_PACE: u64 = 42;
+/// How many times as long as there it may take at the most, for one that plays on without copies.
+const SLOWEST: u32 = 4;
+
 /// What the run's rules note of a game. Times are since the run began.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Course {
@@ -87,6 +94,13 @@ pub struct Course {
     pub nth: u16,
     #[serde(default)]
     begun: Duration,
+    /// The copies that the run's games made up to here, one after another, and up to where this one began and where it stood the furthest.
+    #[serde(default)]
+    pub tries: u64,
+    #[serde(default)]
+    pub begun_tries: u64,
+    #[serde(default)]
+    gained_tries: u64,
     /// How many looks for the way over a plane have left it where it stood, one after another.
     #[serde(default)]
     pub shut: u16,
@@ -186,6 +200,11 @@ impl Bare {
 }
 
 impl Course {
+    /// Counts on from `tries` copies.
+    pub fn goes_on(&mut self, tries: u64) {
+        (self.tries, self.begun_tries, self.gained_tries) = (tries, tries, tries);
+    }
+
     /// Of a game that begins at `state`.
     pub fn begun(state: &State, now: Duration, vary: u16) -> Course {
         Course {
@@ -193,6 +212,9 @@ impl Course {
             dice: 0,
             nth: 0,
             begun: now,
+            tries: state.course.tries,
+            begun_tries: state.course.tries,
+            gained_tries: state.course.tries,
             shut: 0,
             slips: false,
             best: state.rank(),
@@ -232,6 +254,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     if rank > after.course.best {
         after.course.best = rank;
         (after.course.gained, after.course.gained_turn) = (now, after.hero.turn);
+        after.course.gained_tries = after.course.tries;
     }
     // Another body's HP are not its own.
     if after.hero.form.is_none() {
@@ -418,7 +441,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
     // Kept all the same while no point holds the Amulet.
     let crowded = || {
         let most = if after.swore(Conduct::Nudist) { BARE } else { ASTRAL };
-        (after.course.tried >= SETS && now.saturating_sub(after.course.gained) > most)
+        (after.course.tried >= SETS && after.stood(now, most))
             .then(|| "it found no way over the Astral Plane".to_owned())
     };
     let failed = || {
@@ -496,7 +519,29 @@ impl State {
             _ if self.swore(Conduct::Nudist) => BARE_STALL * self.slower(),
             _ => STALL,
         };
-        stands || now.saturating_sub(c.gained) > most || self.dawdles(now)
+        stands || self.stood(now, most) || self.dawdles(now)
+    }
+
+    /// Whether it has stood no further on for `most`.
+    fn stood(&self, now: Duration, most: Duration) -> bool {
+        let c = &self.course;
+        let tries = c.tries.saturating_sub(c.gained_tries);
+        self.waited(tries, now.saturating_sub(c.gained), most)
+    }
+
+    /// Whether `most` is over for what `took` so long and so many copies. For a hero that finds its gear the copies tell, and not the clock: one
+    /// machine makes as many in a minute as another in two and a half, and there heroes went back to an early save after half as many tries.
+    pub fn waited(&self, tries: u64, took: Duration, most: Duration) -> bool {
+        if self.ruleset.finds_gear {
+            let pace = if self.in_branch(Branch::Quest) {
+                QUEST_PACE
+            } else {
+                PACE
+            };
+            tries > pace * most.as_secs() || took > SLOWEST * most
+        } else {
+            took > most
+        }
     }
 
     /// Whether it had better begin anew than go on for its gear.

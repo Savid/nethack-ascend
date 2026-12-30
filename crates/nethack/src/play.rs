@@ -1,6 +1,7 @@
 //! A game being played, or a copy of one: what a leg acts through. The same leg plays both.
 
 use std::fmt;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -38,6 +39,8 @@ pub struct Game {
     pub(crate) strayed: bool,
     /// The turn of its last steps, and how many times it played some on that.
     idle: (i64, u32),
+    /// How many copies it has made since the call began.
+    pub(crate) tries: AtomicU64,
 }
 
 /// Why a leg cannot play on.
@@ -121,6 +124,7 @@ impl Game {
             brink: None,
             strayed: false,
             idle: (0, 0),
+            tries: AtomicU64::new(0),
         }
     }
 

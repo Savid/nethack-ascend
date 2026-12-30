@@ -1246,6 +1246,47 @@ fn a_trip_that_dies_where_it_began_ends() {
     assert!(race.moves(&run).is_empty());
 }
 
+/// On a machine that made half as many copies a second, heroes went back to an early save after half as many tries.
+#[test]
+fn a_trip_begins_after_so_many_copies_and_not_by_the_clock() {
+    let moves = |secs, tries: u64| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (50, 50, 8);
+        s.hero.place = Place::new(Branch::Doom, 8);
+        // What an older run made says nothing of this one.
+        s.course.tries = 40_000;
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        let point = Point {
+            game: GameId(1),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new(s.clone()),
+        };
+        s.course.tries += tries;
+        let run = Archive {
+            now: Duration::from_secs(secs),
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games: BTreeMap::from([(GameId(1), game(s, 1, 0))]),
+            points: BTreeMap::from([(PointId(1), point)]),
+        };
+        let mut moves = race(&NO_WISHSCUM).moves(&run);
+        let went = moves.pop().map(|m| m.restore.state.course);
+        went.map(|c| (c.tries, c.begun_tries))
+    };
+    let on = |tries: u64| Some((40_000 + tries, 40_000 + tries));
+    assert_eq!((moves(60, 8_000), moves(300, 8_000)), (None, None));
+    assert_eq!((moves(60, 10_000), moves(300, 10_000)), (on(10_000), on(10_000)));
+    // One that plays on without copies is not left to stand for good.
+    assert_eq!(moves(600, 0), on(0));
+}
+
 /// What came to nothing on the old dice is tried again on new ones, though the save was made right after it.
 #[test]
 fn a_new_life_tries_again_what_failed_in_the_last() {
