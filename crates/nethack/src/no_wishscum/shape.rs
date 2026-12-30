@@ -1701,7 +1701,9 @@ pub async fn mint(g: &mut Game) -> Result<bool, Halt> {
         tracing::info!(rings = rings.len(), ?ends, ?looks, took, foes = %g.state.about(), text = %g.state.progress().summary, "no copy made a ring of polymorph");
         return Ok(false);
     };
-    if g.replay(log).await? {
+    let same = g.replay(log).await?;
+    g.state.mars();
+    if same {
         g.state.pack.learn(|i| {
             if i.letter == Some(ring) && i.kind.class() == Class::Ring {
                 (i.kind, i.bless) = (Kind::RIN_POLYMORPH, Bless::Uncursed);
@@ -2042,6 +2044,7 @@ async fn recast(
         };
         if let Some(best) = set.best(judge).await {
             g.replay(best.log).await?;
+            g.state.mars();
             tracing::info!(spare, said = ?g.state.view.messages, what, "a tool of another");
             return Ok(true);
         }
