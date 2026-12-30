@@ -913,6 +913,11 @@ pub fn lasts(i: &Item) -> bool {
     clings(i) && i.ac() > 0
 }
 
+/// How many such pieces it holds.
+pub fn light(s: &State) -> i64 {
+    s.pack.items.iter().filter(|i| lasts(i)).count() as i64
+}
+
 /// Whether it is of that kind, though rust or fire has made it worth nothing till it is enchanted.
 pub fn clings(i: &Item) -> bool {
     const LIGHT: u32 = 50;

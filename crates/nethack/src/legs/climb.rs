@@ -691,6 +691,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                             }
                             c.keys("ms").await?;
                         }
+                        shape::regain(c).await?;
                         if c.state.hero.form.is_none() && jump::light(c, true).await? {
                             return hover(c, i, 12).await;
                         }
