@@ -8,6 +8,7 @@
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::conduct::Conduct;
@@ -489,6 +490,12 @@ impl<'a> Record<'a> {
         state.course.vary = vary;
         // What the lines before it tried counts on, as the clock does.
         state.course.goes_on(tries(self.run));
+        // And what they saw of the levels that it knows, which are the same ones: in 177 recorded games half of the time of the looks for stairs up
+        // went by at depths where a line before had found them.
+        if state.ruleset.finds_gear {
+            let dungeon = Arc::make_mut(&mut state.dungeon);
+            self.run.games.values().for_each(|g| dungeon.recall(&g.state.dungeon));
+        }
         if let Some(taken) = p.state.amulet_at {
             *self.lines.entry(taken).or_default() += 1;
         }

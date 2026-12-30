@@ -16,8 +16,8 @@ use nethack::legs::climb;
 use nethack::legs::fit::Chore;
 use nethack::legs::planes::Tunnels;
 use nethack::legs::stock::Buy;
-use nethack::map::Dungeon;
 use nethack::map::route::{Reach, Way, route};
+use nethack::map::{Dungeon, Terrain};
 use nethack::no_wishscum::ready::Part;
 use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Thing};
 use nethack::proto::{Request, Row, View};
@@ -799,6 +799,28 @@ fn a_hero_learns_that_its_hands_are_stuck_as_it_begins_to_write() {
     assert!(s.writes_here());
     s.take(says(6, "You have no free hand to write with!"));
     assert!(!s.writes_here());
+}
+
+/// A line that begins again from a save knew nothing of what the one before it had seen of that very level, and looked for the same stairs again.
+#[test]
+fn a_line_knows_what_another_saw_of_its_level() {
+    let hero = r#"{"x":30,"y":10,"dn":1,"dl":8,"dep":36}"#;
+    let mut saved = State::default();
+    let here = Square::new(30, 10).cell();
+    saved.take(view(
+        5,
+        &format!(r#""whole":1,"hero":{hero},"land":[[{here},{FLOOR}]]"#),
+    ));
+    let mut other = saved.clone();
+    let there = Square::new(40, 10).cell();
+    other.take(view(6, &format!(r#""land":[[{there},{FLOOR}]]"#)));
+    let sees = |s: &State| {
+        s.level()
+            .is_some_and(|l| l.terrain(Square::new(40, 10)) == Terrain::Floor)
+    };
+    assert!(sees(&other) && !sees(&saved));
+    Arc::make_mut(&mut saved.dungeon).recall(&other.dungeon);
+    assert!(sees(&saved));
 }
 
 /// The street of Minetown was a shop to a fifth of the heroes, and a whole level round a keeper who had come out after one: they took
