@@ -560,8 +560,12 @@ pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
             regain(c).await
         })
     });
+    let mut bare = false;
     let judge = |t: &Tried<bool>| {
         let s = &t.state;
+        // So the game says on bare floor and on stairs.
+        let empty = |m: &String| m.contains("nothing here to pick up") || m.contains("solidly affixed");
+        bare |= s.hero.at == at && s.view.messages.iter().any(empty);
         let worth = PIECE * (held(s) - had) - i64::from(hp - s.hero.hp);
         let kept = s.hero.place == place && s.pack.relics() == relics && (form.is_none() || s.hero.form == form);
         if matches!(t.out, Ok(true)) && !t.died() && kept && held(s) > had && worth > 0 {
@@ -575,10 +579,13 @@ pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
     if let Some(best) = best {
         g.replay(best.log).await?;
         g.state.found.shed = None;
+    } else if bare {
+        // Whoever came by had it: a Rogue who had rested there for 250 turns kept going back for nothing.
+        g.state.found.shed = None;
     } else {
         g.state.found.undressed = g.state.hero.turn + WAIT;
     }
-    tracing::info!(went, had, holds = held(&g.state), of = names.len(), was = hp, hp = g.state.hero.hp, ?form, text = %g.state.progress().summary, "back for its light armor");
+    tracing::info!(went, had, holds = held(&g.state), of = names.len(), bare, was = hp, hp = g.state.hero.hp, ?form, text = %g.state.progress().summary, "back for its light armor");
     Ok(went)
 }
 
