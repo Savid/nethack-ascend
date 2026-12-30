@@ -557,11 +557,11 @@ pub async fn uncovers(c: &mut Game, dir: Dir) -> Result<(), Halt> {
 
 /// Takes up what it wants of what lies underfoot.
 async fn pick_up(g: &mut Game) -> Result<(), Halt> {
-    pick_all(g, |_| false).await
+    pick_all(g, State::wants_name).await
 }
 
-/// Takes up that and whatever else `takes` by its name.
-pub async fn pick_all(g: &mut Game, takes: impl Fn(&str) -> bool + Send) -> Result<(), Halt> {
+/// Takes up what lies underfoot as far as `takes` says so by its name.
+pub async fn pick_all(g: &mut Game, takes: impl Fn(&State, &str) -> bool + Send) -> Result<(), Halt> {
     g.keys(",").await?;
     let menu: Vec<(char, String)> = g
         .state
@@ -573,7 +573,7 @@ pub async fn pick_all(g: &mut Game, takes: impl Fn(&str) -> bool + Send) -> Resu
     if !menu.is_empty() {
         let keys: String = menu
             .iter()
-            .filter(|(_, n)| g.state.wants_name(n) || takes(n))
+            .filter(|(_, n)| takes(&g.state, n))
             .map(|(k, _)| *k)
             .collect();
         g.keys(format!(r"{keys}\r")).await?;

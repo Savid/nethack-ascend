@@ -13,6 +13,7 @@ use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place, Spot, Square};
 use crate::map::Level;
 use crate::map::route::{Reach, Way};
+use crate::moves::walk;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::advance;
@@ -29,8 +30,8 @@ pub struct Lure {
     pub levels: BTreeSet<u8>,
     /// Where he turned to stone on it, till it has seen to that.
     statue: Option<Spot>,
-    /// The level on which it took a body too small for its armor, till it is itself again.
-    shed: Option<Place>,
+    /// Where it took a body too small for its armor, till it is itself again and has that back.
+    shed: Option<Spot>,
 }
 
 /// What a copy came to.
@@ -146,7 +147,7 @@ async fn drawn(g: &mut Game) -> Result<bool, Halt> {
     if let Some(k) = g.state.kills.iter().rfind(|k| k.species == Species::ORCUS) {
         let at = k.at;
         let lure = g.state.found.lure.get_or_insert_default();
-        (lure.statue, lure.shed) = (Some(at), Some(here));
+        (lure.statue, lure.shed) = (Some(at), Some(Spot { place: here, at: up }));
     }
     tracing::info!(same = slew(&g.state), turns = g.state.hero.turn - turn, hp = ?g.state.hero.own_hp(), foes = %g.state.about(), text = %g.state.progress().summary, "Orcus slain");
     Ok(true)
@@ -214,7 +215,10 @@ async fn fetch(c: &mut Game, up: Square, i: usize) -> Result<Went, Halt> {
 async fn waits(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let shed = s.found.lure.as_ref().and_then(|l| l.shed);
-    if shed != Some(s.hero.place) || !s.descends() || s.view.engulfed || s.view.prompt.is_some() {
+    let Some(shed) = shed.filter(|at| at.place == s.hero.place) else {
+        return Ok(false);
+    };
+    if !s.descends() || s.view.engulfed || s.view.prompt.is_some() {
         return Ok(false);
     }
     if s.hero.form == Some(Form::Cockatrice) {
@@ -225,9 +229,24 @@ async fn waits(g: &mut Game) -> Result<bool, Halt> {
     if s.pressed(1) {
         return Ok(false);
     }
+    // A life that began again from there may be itself again elsewhere: a Knight's lost Excalibur and all of her armor so.
+    if s.hero.at != shed.at {
+        let turn = s.hero.turn;
+        match walk(g, shed.at, "what fell off it").await {
+            Err(Halt::Stopped(_)) if g.state.hero.turn == turn => {
+                g.state.found.lure.get_or_insert_default().shed = None;
+                return Ok(false);
+            }
+            Err(Halt::Stopped(_)) => return Ok(true),
+            went => went?,
+        }
+        if g.state.hero.at != shed.at {
+            return Ok(true);
+        }
+    }
     g.state.found.lure.get_or_insert_default().shed = None;
-    // What it put off lies where it stood.
-    loot::pick_all(g, |_| true).await?;
+    const HEAVY: [&str; 6] = ["rock", "boulder", "statue", "corpse", "chest", "box"];
+    loot::pick_all(g, |_, name| !HEAVY.iter().any(|w| name.contains(w))).await?;
     tracing::info!(load = ?g.state.hero.load, text = %g.state.progress().summary, "in its own body again");
     Ok(true)
 }
@@ -277,7 +296,7 @@ async fn open(g: &mut Game) -> Result<bool, Halt> {
     }
     if broke {
         g.keys(format!("m{}", dir.key())).await?;
-        loot::pick_all(g, |name| name.contains("wand")).await?;
+        loot::pick_all(g, |_, name| name.contains(" wand")).await?;
     }
     tracing::info!(broke, wands = wands(&g.state) - had, turns = g.state.hero.turn - turn, said = ?g.state.view.messages, text = %g.state.progress().summary, "the statue of Orcus");
     Ok(g.state.hero.turn > turn)
