@@ -771,7 +771,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         return Ok(());
     }
     // No way leads up from here.
-    let tried = g.state.legs.quest.climbed.is_some_and(|t| g.state.hero.turn > t + STALE);
+    let tried = g.state.hero.turn > g.state.legs.quest.climbed.unwrap_or(i64::MAX - STALE) + STALE;
     let vain = tried || g.state.found.slow >= SLOW;
     if matches!(aim, Aim::Up(_) | Aim::Look(true)) && g.state.legs.quest.above.is_some() && vain {
         g.state.legs.quest.above = None;
