@@ -887,7 +887,12 @@ impl State {
     /// sooner to the copies that walk and fight for it. From Vlad to the ritual that hand is for the ring that says where a leap goes.
     fn keeps_ring_on(&self) -> bool {
         let leaps = self.pack.relics().candelabrum && !self.invoked() && self.pack.ring(Kind::RIN_TELEPORT_CONTROL);
-        self.reached.contains(&Goal::Wand) && !leaps
+        self.reached.contains(&Goal::Wand) && !leaps && !self.greasy()
+    }
+
+    /// Whether the grease of Vlad's throne may still be on its hands. It lasts 100 to 200 turns, and every ring that it puts on slips off again.
+    pub(super) fn greasy(&self) -> bool {
+        self.found.greased.is_some_and(|t| self.hero.turn < t + 200)
     }
 
     /// Whether a ring of polymorph just made something else of it.
