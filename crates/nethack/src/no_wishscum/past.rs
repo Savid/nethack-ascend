@@ -526,7 +526,8 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                 t.state.hero.hp
             });
             let stay = t.state.foes_in(1).count() as i64;
-            Verdict::Worth(60 * some as i64 + 400 * (worst + him) as i64 + 4 * hp - 30 * stay)
+            let light = 4 * shape::PIECE * loot::light(&t.state);
+            Verdict::Worth(60 * some as i64 + 400 * (worst + him) as i64 + 4 * hp + light - 30 * stay)
         }
         _ => Verdict::Never,
     };
@@ -543,6 +544,9 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                         break;
                     }
                     c.play(Request::search(1)).await?;
+                }
+                if i % 2 == 1 {
+                    shape::aside(c, Form::Cockatrice).await?;
                 }
                 if !shape::turn(c, Form::Cockatrice).await? {
                     return Ok(fell);
@@ -567,6 +571,7 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                         break;
                     }
                 }
+                shape::regain(c).await?;
                 Ok(fell)
             })
         });

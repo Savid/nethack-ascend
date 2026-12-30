@@ -365,6 +365,9 @@ pub struct Notes {
     /// The armor that a copy put on and could not take off again, or was no better for.
     #[serde(default)]
     pub unfit: BTreeSet<u32>,
+    /// Where a body with no hands dropped the light armor that it had on, and what that was.
+    #[serde(default)]
+    pub shed: Option<(Place, Square, Vec<String>)>,
     /// The scrolls of teleportation that copies read in the Valley, and that left them there.
     #[serde(default)]
     pub plain: BTreeSet<u32>,
