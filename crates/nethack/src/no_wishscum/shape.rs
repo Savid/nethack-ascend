@@ -6,19 +6,20 @@ use super::{brawl, ink, loot, past};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
-use crate::geom::{Branch, Dir, Square};
+use crate::geom::{Branch, Dir, Place, Square};
 use crate::kit::{Goal, XL};
 use crate::legs::climb;
 use crate::legs::vlad::DEEPEST;
 use crate::map::route::{Reach, Way};
 use crate::map::{Level, Terrain};
-use crate::moves::{pick_up, put_on, rest};
+use crate::moves::{pick_up, put_on, rest, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::lifts;
 use crate::state::{Artifact, Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 use std::sync::Arc;
+use std::time::Duration;
 
 const COPIES: usize = 12;
 /// Sets of 64 for one that has no choice: eight or so of the 280 monsters that a zap may make of it will do.
@@ -31,6 +32,8 @@ const KEPT: u32 = 2;
 const CURED: &str = "ghoul";
 /// What burns off slime.
 const BURNS: &str = "salamander";
+/// The HP that a piece of light armor is worth: some four points of it.
+pub const PIECE: i64 = 25;
 const ILL: Conditions = Conditions(Conditions::SICK.0 | Conditions::SLIMED.0);
 
 impl State {
@@ -444,7 +447,15 @@ pub async fn take_up(c: &mut Game, had: &[(u32, String)]) -> Result<(), Halt> {
     let fell = had
         .iter()
         .filter(|(id, _)| c.state.pack.items.iter().all(|i| i.id != *id));
-    // What it wore has another name on the floor.
+    let fell: Vec<&str> = fell.map(|(_, name)| plain(name)).collect();
+    if fell.is_empty() || c.state.view.engulfed || c.state.view.prompt.is_some() {
+        return Ok(());
+    }
+    lift(c, &fell).await
+}
+
+/// The name of a thing as it lies there: with no article, and no word of who wore it.
+fn plain(name: &str) -> &str {
     const WORN: [&str; 6] = [
         " (being ",
         " (weapon ",
@@ -453,19 +464,16 @@ pub async fn take_up(c: &mut Game, had: &[(u32, String)]) -> Result<(), Halt> {
         " (on ",
         " (at the ready",
     ];
-    let fell: Vec<&str> = fell
-        .map(|(_, name)| {
-            let ends = WORN.iter().filter_map(|w| name.find(w)).min();
-            let name = &name[..ends.unwrap_or(name.len())];
-            name.trim_start_matches("an ").trim_start_matches("a ")
-        })
-        .collect();
-    if fell.is_empty() || c.state.view.engulfed || c.state.view.prompt.is_some() {
-        return Ok(());
-    }
-    pick_up(c, &fell).await?;
+    let ends = WORN.iter().filter_map(|w| name.find(w)).min();
+    let name = &name[..ends.unwrap_or(name.len())];
+    name.trim_start_matches("an ").trim_start_matches("a ")
+}
+
+/// Takes up what lies under it by these names.
+async fn lift(c: &mut Game, names: &[&str]) -> Result<(), Halt> {
+    pick_up(c, names).await?;
     // So much is heavy, and it asks for each.
-    for _ in 0..fell.len() {
+    for _ in 0..names.len() {
         let heavy = |p: &str| ["trouble", "difficulty", "Continue"].iter().any(|w| p.contains(w));
         if !c.state.view.prompt.as_deref().is_some_and(heavy) {
             break;
@@ -473,6 +481,119 @@ pub async fn take_up(c: &mut Game, had: &[(u32, String)]) -> Result<(), Halt> {
         c.keys("y").await?;
     }
     Ok(())
+}
+
+impl State {
+    /// The light armor that it has on, by its number and name.
+    pub fn light(&self) -> Vec<(u32, String)> {
+        let on = self.pack.items.iter().filter(|i| i.on() && loot::lasts(i));
+        on.map(|i| (i.id, plain(&i.name).to_owned())).collect()
+    }
+
+    /// Notes what of the light armor that it `had` on is gone from its pack: a worm, a cockatrice, a dragon, a bat and whatever else the ring makes
+    /// of it drop that where they are (`polyself.c` `break_armor`). Says whether something is.
+    pub fn sheds(&mut self, had: &[(u32, String)], (place, at): (Place, Square)) -> bool {
+        let gone = had.iter().filter(|(id, _)| self.pack.items.iter().all(|i| i.id != *id));
+        let gone: Vec<String> = gone.map(|(_, name)| name.clone()).collect();
+        // What a spell or a blast destroyed lies nowhere.
+        let turned = self.view.messages.iter().any(|m| m.contains("You turn into "));
+        if gone.is_empty() || self.view.status.is_none() || !turned {
+            return false;
+        }
+        match &mut self.found.shed {
+            Some((p, a, names)) if (*p, *a) == (place, at) => names.extend(gone),
+            shed => *shed = Some((place, at, gone)),
+        }
+        true
+    }
+}
+
+/// A copy's step off the stairs down before it changes into a body that drops its light armor: that would fall to the level below.
+pub async fn aside(c: &mut Game, form: Form) -> Result<(), Halt> {
+    let s = &c.state;
+    let down = s.level().and_then(|l| l.way(false)).is_some_and(|w| w.at == s.hero.at);
+    let free = |q: Square| s.bare(q) && s.monster_at(q).is_none();
+    let next = s.hero.at.around().find(|(_, q)| free(*q));
+    match next.filter(|_| down && !form.hands() && !s.light().is_empty()) {
+        Some((dir, _)) => c.keys(dir.key()).await,
+        None => Ok(()),
+    }
+}
+
+/// Takes up the light armor that fell off it where it stands. A worm can, and a snake that the ring made of it waits till it has hands again. Says
+/// whether it tried.
+pub async fn regain(c: &mut Game) -> Result<bool, Halt> {
+    let s = &c.state;
+    let Some((place, at, names)) = s.found.shed.clone() else {
+        return Ok(false);
+    };
+    let whole = s
+        .hero
+        .form
+        .map_or(!s.hero.polymorphed, |f| f.hands() || f == Form::Worm);
+    let shut = s.view.engulfed || s.view.prompt.is_some();
+    if (s.hero.place, s.hero.at) != (place, at) || !whole || shut {
+        return Ok(false);
+    }
+    c.state.found.shed = None;
+    let fell: Vec<&str> = names.iter().map(String::as_str).collect();
+    lift(c, &fell).await?;
+    Ok(true)
+}
+
+/// Goes back for the light armor that fell off it on this level. Heroes who were a worm or a cockatrice for a few turns went on without theirs, up
+/// through Gehennom too. Somebody is mostly near and may have struck it a square away from there, so copies go first. Says whether it did.
+pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 32;
+    const FAR: u8 = 30;
+    /// The turns till it tries again.
+    const WAIT: i64 = 15;
+    let s = &g.state;
+    let Some((place, at, names)) = s.found.shed.clone() else {
+        return Ok(false);
+    };
+    let held = loot::light;
+    let has = |n: &String| s.pack.items.iter().any(|i| plain(&i.name) == n.as_str());
+    if s.hero.place != place || names.iter().all(has) {
+        g.state.found.shed = None;
+        return Ok(false);
+    }
+    let whole = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    if g.copy || !whole || !shown || s.hero.turn < s.found.undressed || s.hero.at.dist(at) > FAR {
+        return Ok(false);
+    }
+    let (had, hp, form, relics) = (held(s), s.hero.hp, s.hero.form, s.pack.relics());
+    let set = g.copies(COPIES, "its armor on the floor", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            if c.state.hero.at != at {
+                walk(c, at, "its light armor").await?;
+            }
+            regain(c).await
+        })
+    });
+    let judge = |t: &Tried<bool>| {
+        let s = &t.state;
+        let worth = PIECE * (held(s) - had) - i64::from(hp - s.hero.hp);
+        let kept = s.hero.place == place && s.pack.relics() == relics && (form.is_none() || s.hero.form == form);
+        if matches!(t.out, Ok(true)) && !t.died() && kept && held(s) > had && worth > 0 {
+            Verdict::Worth(worth)
+        } else {
+            Verdict::Never
+        }
+    };
+    let best = set.within(Duration::from_secs(2)).best(judge).await;
+    let went = best.is_some();
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+        g.state.found.shed = None;
+    } else {
+        g.state.found.undressed = g.state.hero.turn + WAIT;
+    }
+    tracing::info!(went, had, holds = held(&g.state), of = names.len(), was = hp, hp = g.state.hero.hp, ?form, text = %g.state.progress().summary, "back for its light armor");
+    Ok(went)
 }
 
 /// Gives a vampire its HP back, for some two turns: copies turn till they are that again, and the hero as the one that has the most. Says
@@ -1010,7 +1131,8 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
         match t.out {
             Ok(true) if !t.died() => {
                 let dust = if fills && !held { 1000 } else { 0 };
-                Verdict::Worth(i64::from(t.state.hero.hp) - 5 * i64::from(t.state.hero.ac) - dust)
+                let light = PIECE * loot::light(&t.state);
+                Verdict::Worth(i64::from(t.state.hero.hp) - 5 * i64::from(t.state.hero.ac) + light - dust)
             }
             _ => Verdict::Never,
         }
@@ -1023,6 +1145,9 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
                 shifted(c, i).await?;
                 if bursts && i >= copies {
                     return change(c, form, 0).await;
+                }
+                if i % 2 == 1 {
+                    aside(c, form).await?;
                 }
                 zap(c, form).await
             })
@@ -1356,9 +1481,10 @@ pub async fn burst_past(c: &mut Game, form: Form, kops: usize) -> Result<bool, H
     // What falls off is taken up again at once, in one move: the worm that swallowed the high priest left his gloves, boots, helm and shield by
     // the altar in every game.
     let had = holds(&c.state);
-    let light = c.state.invoked() && c.state.pack.items.iter().any(|i| i.on() && loot::lasts(i));
+    let light = c.state.pack.items.iter().any(|i| i.on() && loot::lasts(i));
     let changed = change(c, form, kops).await?;
-    if light && changed && !form.hands() {
+    // A cockatrice can lift none of it.
+    if light && changed && !form.hands() && form != Form::Cockatrice {
         take_up(c, &had).await?;
         let holds = c.state.pack.items.iter().filter(|i| loot::lasts(i)).count();
         tracing::debug!(holds, said = ?c.state.view.messages, prompt = ?c.state.view.prompt, "took up what fell off it");
@@ -2638,6 +2764,7 @@ pub async fn swallow(c: &mut Game, foe: Species, relic: Kind, hasty: bool) -> Re
             continue;
         }
         c.keys(r",.\r\e").await?;
+        regain(c).await?;
         c.keys(dir.key()).await?;
         // The Wizard takes them all from who meets him.
         pick_up(c, &["papyrus", "silver bell", "candelabrum"]).await?;
