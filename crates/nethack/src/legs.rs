@@ -570,6 +570,12 @@ pub struct Quest {
     /// When it first took a body that sees the invisible to look for the nemesis, since it last saw him.
     #[serde(default)]
     pub unveiled: Option<i64>,
+    /// The level above his own on which it looks for a nemesis that it did not find on his.
+    #[serde(default)]
+    pub above: Option<u8>,
+    /// When it last went up to look for him there.
+    #[serde(default)]
+    pub climbed: Option<i64>,
     /// Whether the Bell was fetched from Gehennom, and has yet to be brought there.
     #[serde(default)]
     pub fetched: bool,
