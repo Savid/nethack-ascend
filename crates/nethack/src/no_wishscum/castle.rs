@@ -147,6 +147,12 @@ impl Castle {
         (9..=53).contains(&x) && matches!(y, 0 | 16)
     }
 
+    /// Whether a hero there may shut the bridge by its tune: from the bank beside it, and not from the bridge itself. That crushes six in ten who
+    /// stand on it as it goes up, and drops the others into the moat (`dbridge.c` `do_entity`), where three sheets in four turn blank.
+    fn shuts_from(self, q: Square) -> bool {
+        q.dist(self.span) == 1 && !self.holds(q)
+    }
+
     fn inward(self) -> Dir {
         if self.turned { Dir::H } else { Dir::L }
     }
@@ -399,7 +405,7 @@ pub async fn shut(g: &mut Game) -> Result<bool, Halt> {
     let Some(castle) = g.state.castle() else {
         return Ok(false);
     };
-    let near = g.state.hero.at.dist(castle.span) <= 1 && !g.state.inside(castle);
+    let near = castle.shuts_from(g.state.hero.at);
     let horn = g.state.pack.find(loot::plays).and_then(|i| i.letter);
     let (Some(horn), Some(tune)) = (horn, g.state.found.bridge.tune) else {
         return Ok(false);
@@ -630,6 +636,9 @@ const BOUT: i64 = 3;
 const HELD: usize = 12;
 /// What a point of armor that a copy found on the bank and put on is worth, where one killed is worth 25.
 const ARMOR: i64 = 40;
+/// What a scroll that it cannot well replace is worth. A dip in the moat blanked nearly all the paper of 15 heroes in 49, and nothing in the choice
+/// between copies told of it.
+const SHEET: i64 = 100;
 /// The turns after which it blows its horn again.
 const BLOWN: i64 = 15;
 
@@ -1008,11 +1017,13 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
         } else {
             0
         };
+        let washed = (from.dear() - s.dear()).max(0);
         let there = has || !above && s.hero.at.dist(to) <= 1;
         moments.push(Moment {
             turn: s.hero.turn,
             hp,
             worth: 2 * s.grown() + 25 * kills + ARMOR * clad.max(0)
+                - SHEET * washed
                 - 4 * last_left
                 - hurt
                 - s.risk()
@@ -1516,6 +1527,11 @@ mod tests {
             for bank in [(4, 8), (1, 8), (0, 6), (4, 10), (-1, 2)] {
                 assert!(!c.holds(c.at(bank)), "{bank:?} of {c:?}");
             }
+            assert!(c.shuts_from(c.at(BANK)));
+            assert!(
+                !c.shuts_from(c.span) && !c.shuts_from(c.at((6, 8))),
+                "on the bridge or in its gate"
+            );
         }
     }
 
