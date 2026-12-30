@@ -167,7 +167,9 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
         .map(|l| g.state.dungeon.depth(Place::new(Branch::Gehennom, l)))
         .collect();
     let tells = |d: i16| firsts.iter().filter(|f| (**f..**f + 3).contains(&d)).count();
-    let order = |d: &i16| match g.state.leaps(*d) {
+    // This one counts like those: a Monk who could leap ranked each of two levels before the one he stood on, and walked up and down between them
+    // 59,750 times, for six minutes.
+    let order = |d: &i16| match *d == here || g.state.leaps(*d) {
         true => (usize::MAX - tells(*d), false, d.abs_diff(here)),
         false => (usize::MAX, *d < here, d.abs_diff(here)),
     };
