@@ -244,6 +244,9 @@ pub struct Notes {
     /// The turn, the HP and the papers with which no copy made a map of its own.
     #[serde(skip)]
     pub untraced: Option<(i64, i32, String)>,
+    /// The level on which it does not know the vibrating square, and how often its copies looked for that in vain.
+    #[serde(skip)]
+    pub unfelt: Option<(Place, u8)>,
     /// The level, its floor within reach and how often its copies looked over that for the Quest's portal in vain.
     #[serde(skip)]
     pub paced: Option<(Place, usize, u8)>,

@@ -1688,6 +1688,39 @@ fn a_level_that_the_hero_came_to_in_its_middle_is_not_the_castle_s() {
     }
 }
 
+/// Heroes laid down scrolls of charging for what their copies can make and read of any paper but what they read, and cursed paper is none.
+#[test]
+fn copies_make_what_shows_the_vibrating_square_of_any_sound_paper() {
+    let (fill, daze, gold) = (Kind::SCR_CHARGING, Kind::SCR_CONFUSE_MONSTER, Kind::SCR_GOLD_DETECTION);
+    let lays = |scrolls: &[(Kind, Bless)]| {
+        let mut s = State::default();
+        let all = ('a'..).zip(scrolls).map(|(l, (kind, bless))| Item {
+            letter: Some(l),
+            ..item(*kind, 1, *bless)
+        });
+        s.pack.items.extend(all);
+        s.lays_for_square()
+    };
+    let (sound, cursed) = (Bless::Uncursed, Bless::Cursed);
+    assert_eq!(lays(&[(daze, sound), (fill, sound)]), Some((1, vec!['b'])));
+    assert_eq!(lays(&[(daze, sound), (gold, sound)]), Some((0, vec![])));
+    // Both of one stack are never made.
+    assert_eq!(lays(&[(fill, sound)]), None);
+    let leap = Kind::SCR_TELEPORTATION;
+    assert_eq!(lays(&[(fill, sound), (leap, sound)]), Some((2, vec!['a', 'b'])));
+    assert_eq!(lays(&[(daze, sound), (fill, cursed)]), None);
+}
+
+#[test]
+fn a_relic_takes_one_scroll_that_frees_it() {
+    let mut s = State::default();
+    let [candles, bell, book] = nethack::legs::RELICS;
+    let relics = [(candles, Bless::Cursed), (bell, Bless::Uncursed), (book, Bless::Cursed)];
+    s.pack.items.extend(relics.map(|(kind, bless)| item(kind, 1, bless)));
+    s.pack.items.push(item(Kind::SCR_CHARGING, 5, Bless::Cursed));
+    assert_eq!(s.cursed_relics(), 2);
+}
+
 /// Heroes at the Castle were sent back as robbed whose mail had rusted in the moat, who had laid it down, or who stood well without it.
 #[test]
 fn a_hero_that_finds_its_gear_is_robbed_only_by_what_leaves_it_worse_off() {
