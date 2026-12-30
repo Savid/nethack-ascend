@@ -112,7 +112,7 @@ impl State {
             .take(if deadly { 2 } else { 1 })
             .find(|k| match *k {
                 Kind::WAN_DEATH => self.spare_rays() > 0,
-                k => self.pack.charges(*k) > 0,
+                k => self.pack.charges(k) > 0,
             })?;
         Some((wand, self.hero.at.toward(foe.at)?))
     }
