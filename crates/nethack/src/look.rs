@@ -216,13 +216,16 @@ fn mapped(g: &mut Game) {
     }
 }
 
-/// Reads a scroll of magic mapping, if it holds one. Says whether it showed the whole level, once it showed any: the blind read none.
+/// Reads a scroll of magic mapping, if it holds one. Says whether it showed the whole level, once it showed any: the blind read none. Whoever is
+/// confused sees one square in seven, and is not told so as with a cursed one (`read.c` `seffect_magic_mapping`, `detect.c` `do_mapping`).
 pub async fn map(c: &mut Game) -> Result<Option<bool>, Halt> {
+    let mut dazed = false;
     if let Some(scroll) = at_hand(c, Kind::SCR_MAGIC_MAPPING).await? {
+        dazed = c.state.hero.is(Conditions::CONFUSED);
         c.keys(format!(r"r{scroll}\e")).await?;
     }
     let said = |what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
-    Ok(said("map coalesces in your mind").then(|| !said("can't grasp the details")))
+    Ok(said("map coalesces in your mind").then(|| !dazed && !said("can't grasp the details")))
 }
 
 /// Finds the trap of a kind on this level. A copy reads the hero's scroll of gold detection, confused by her potion, and tells what
