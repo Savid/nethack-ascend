@@ -812,7 +812,7 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     // Another body than those it chooses wears nothing, and what a Ranger tried on in one counted as unfit from then on.
     let dresses = (g.state.hero.form).map_or(!g.state.hero.polymorphed, Form::dresses);
     // A Ranger in a pocket in the rock carried her shoes and her cloak past what she felt on the other side of it, at AC 10 till she died.
-    if g.state.met(6) || g.state.hero.is(Conditions::BLIND) || !dresses {
+    if g.state.met(6) || g.state.hero.is(Conditions::BLIND) || !dresses || g.state.hero.turn < g.state.found.undressed {
         return Ok(false);
     }
     const SLOTS: [Slot; 6] = [
@@ -831,7 +831,7 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
         .and_then(|i| i.letter);
     let keys = SLOTS.into_iter().find_map(|slot| {
         let sound = |i: &&Item| {
-            let left = s.found.unfit.contains(&i.id);
+            let left = s.found.unfit.contains(&i.id) && !tried_on(i);
             !i.on() && !i.cursed() && !left && !hampers(i) && !i.name.contains("unpaid")
         };
         let fits = |i: &&Item| i.slot() == Some(slot) && sound(i);
@@ -891,7 +891,13 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
             }
         };
         if set.within(Duration::from_secs(2)).best(fit).await.is_some() {
-            tracing::info!(%name, "it does not fit");
+            let known = g.state.pack.letter(l).is_some_and(tried_on);
+            tracing::info!(%name, known, "it does not fit");
+            // It had that on before, and somebody came as the copy tried.
+            if known {
+                g.state.found.undressed = g.state.hero.turn + 20;
+                return Ok(false);
+            }
             g.state.found.unfit.insert(id);
             return Ok(true);
         }
@@ -899,6 +905,129 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
     let turn = g.state.hero.turn;
     g.keys(keys).await?;
     Ok(g.state.hero.turn != turn)
+}
+
+/// Whether it is armor for a part that a lich, a xorn, a titan and a tengu have alike, light enough to go up in: what is on there stays on through
+/// their changes (`polyself.c` `break_armor`), where a suit and a cloak burst.
+pub fn lasts(i: &Item) -> bool {
+    const LIGHT: u32 = 50;
+    let slot = i.slot();
+    let part = [Slot::Helm, Slot::Gloves, Slot::Boots, Slot::Shield]
+        .iter()
+        .any(|p| slot == Some(*p));
+    part && i.kind.class() == Class::Armor && i.weight() <= LIGHT && i.ac() > 0 && !hampers(i)
+}
+
+/// Whether it had it on before: that tells its enchantment.
+fn tried_on(i: &Item) -> bool {
+    let mut signs = i.name.char_indices().filter(|(_, c)| matches!(c, '+' | '-'));
+    signs.any(|(n, _)| i.name[n + 1..].starts_with(|c: char| c.is_ascii_digit()))
+}
+
+impl State {
+    /// What it holds for each part of it that is bare in the body it is in, the best for each, but for those that it `left`.
+    fn bare_parts(&self, left: &[u32]) -> Vec<char> {
+        let h = &self.hero;
+        let whole = h.form.map_or(!h.polymorphed, Form::dresses);
+        if !whole && !h.form.is_some_and(Form::hands) {
+            return Vec::new();
+        }
+        let parts: &[Slot] = if whole {
+            &[
+                Slot::Boots,
+                Slot::Gloves,
+                Slot::Helm,
+                Slot::Shield,
+                Slot::Suit,
+                Slot::Cloak,
+            ]
+        } else {
+            &[Slot::Boots, Slot::Gloves, Slot::Helm, Slot::Shield]
+        };
+        let bars = |slot: Slot| match slot {
+            Slot::Suit => self.pack.armor(Slot::Cloak).is_some() || self.martial(),
+            Slot::Shield => self.two_handed() || self.martial(),
+            Slot::Gloves => self.pack.wielded().is_some_and(Item::cursed),
+            _ => false,
+        };
+        let best = |slot: &Slot| {
+            let fits = |i: &&Item| {
+                // A curse keeps on what is not to come off again, but for the rings under gloves and the bodies that burst a coat.
+                let stays = [Slot::Boots, Slot::Helm, Slot::Shield].contains(slot);
+                // A fitting that a foe broke off made it unfit for good: rogues carried the helm and the shield that they came to the Valley in
+                // through all of Gehennom and up again.
+                let known = tried_on(i) || !self.found.unfit.contains(&i.id);
+                let sound = !i.on() && (stays || !i.cursed()) && !hampers(i) && known && !left.contains(&i.id);
+                i.slot() == Some(*slot) && i.kind.class() == Class::Armor && i.ac() > 0 && sound
+            };
+            let bare = self.pack.armor(*slot).is_none() && !bars(*slot);
+            let new = self.pack.items.iter().filter(fits).max_by_key(|i| i.ac());
+            new.filter(|_| bare).and_then(|i| i.letter)
+        };
+        parts.iter().filter_map(best).collect()
+    }
+}
+
+/// Puts on, from the Book on, what it holds for the parts of it that are bare. Somebody is nearly always near then, and each piece takes a turn or
+/// some: copies do it first, and it goes on as the one that came out of it best. Says whether it did.
+pub async fn don(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 32;
+    const TRIES: usize = 3;
+    const WAIT: i64 = 15;
+    /// The HP that a point of armor is worth: at AC -6 four blows in five land down there, and at -20 one in two, and each does ten less.
+    const POINT: i64 = 6;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    if g.copy || !shown || s.hero.turn < s.found.undressed || s.bare_parts(&[]).is_empty() {
+        return Ok(false);
+    }
+    let (ac, hp, form, turn) = (s.hero.ac, s.hero.hp, s.hero.form, s.hero.turn);
+    let (relics, was) = (s.pack.relics(), s.hero.floats());
+    let set = g.copies(COPIES, "its armor", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            super::live::shifted(c, i).await?;
+            // Some put on only the first, where the rest would cost a body.
+            let mut left = Vec::new();
+            for _ in 0..1 + i % 6 {
+                let Some(l) = c.state.bare_parts(&left).first().copied() else {
+                    break;
+                };
+                for _ in 0..TRIES {
+                    if c.state.pack.letter(l).is_none_or(Item::on) {
+                        break;
+                    }
+                    c.keys(format!(r"W{l}\e")).await?;
+                }
+                if !c.state.pack.letter(l).is_some_and(Item::on) {
+                    left.extend(c.state.pack.letter(l).map(|i| i.id));
+                }
+            }
+            Ok(())
+        })
+    });
+    let judge = |t: &Tried<()>| {
+        let s = &t.state;
+        let gain = i64::from(ac - s.hero.ac);
+        let worth = POINT * gain - i64::from(hp - s.hero.hp);
+        let floats = s.hero.floats() && !was;
+        let whole = !t.died() && s.pack.relics() == relics && s.hero.form == form && gain > 0 && !floats;
+        if whole && worth > 0 {
+            Verdict::Worth(worth)
+        } else {
+            Verdict::Never
+        }
+    };
+    let best = set.within(Duration::from_secs(2)).best(judge).await;
+    let put = best.is_some();
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+    }
+    if !put || g.state.bare_parts(&[]).is_empty() || g.state.hero.turn == turn {
+        g.state.found.undressed = g.state.hero.turn + WAIT;
+    }
+    tracing::info!(put, from = ac, ac = g.state.hero.ac, had = hp, hp = g.state.hero.hp, turns = g.state.hero.turn - turn, ?form, text = %g.state.progress().summary, "its armor");
+    Ok(put)
 }
 
 /// Steps on a trap that changes the hero into another, with nothing on that the new body could burst, and dresses again. It is tried
@@ -1751,7 +1880,8 @@ pub async fn cast(g: &mut Game) -> Result<bool, Halt> {
         !held && !used
     };
     let mut spares: Vec<&Item> = s.pack.items.iter().filter(spare).collect();
-    spares.sort_by_key(|i| (i.kind.class() == Class::Wand, std::cmp::Reverse(i.weight())));
+    // The light armor that stays on through its changes goes last: the hero went up through Gehennom with nothing on but two rings.
+    spares.sort_by_key(|i| (lasts(i), i.kind.class() == Class::Wand, std::cmp::Reverse(i.weight())));
     let spares: Vec<_> = spares
         .iter()
         .filter_map(|i| Some((i.letter?, i.on(), i.count)))
