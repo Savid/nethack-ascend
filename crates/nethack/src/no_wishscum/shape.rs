@@ -416,13 +416,14 @@ pub async fn flitted(c: &mut Game) -> Result<(), Halt> {
         c.keys(r"w-\e").await?;
     }
     let had = holds(&c.state);
+    let light = c.state.pack.items.iter().any(|i| i.on() && loot::lasts(i));
     for n in 0..TURNS {
         if n > 0 && !c.state.flits() {
             break;
         }
         flit(c).await?;
     }
-    if climbs || c.state.flits() {
+    if climbs && !light || c.state.flits() {
         return Ok(());
     }
     take_up(c, &had).await
@@ -440,6 +441,8 @@ async fn take_up(c: &mut Game, had: &[(u32, String)]) -> Result<(), Halt> {
         .filter(|(id, _)| c.state.pack.items.iter().all(|i| i.id != *id));
     let fell: Vec<&str> = fell
         .map(|(_, name)| name.trim_start_matches("an ").trim_start_matches("a "))
+        // What it wore lies there with no word of that.
+        .map(|name| name.split(" (being worn").next().unwrap_or(name))
         .collect();
     if fell.is_empty() || c.state.view.engulfed || c.state.view.prompt.is_some() {
         return Ok(());
@@ -1311,7 +1314,17 @@ pub async fn burst(c: &mut Game, form: Form) -> Result<bool, Halt> {
     if !able || s.hero.form == Some(form) || !s.hero.form.is_none_or(Form::hands) {
         return Ok(false);
     }
-    change(c, form).await
+    // What falls off is taken up again at once, in one move: the worm that swallowed the high priest left his gloves, boots, helm and shield by
+    // the altar in every game.
+    let had = holds(&c.state);
+    let light = c.state.invoked() && c.state.pack.items.iter().any(|i| i.on() && loot::lasts(i));
+    let changed = change(c, form).await?;
+    if light && changed && !form.hands() {
+        take_up(c, &had).await?;
+        let holds = c.state.pack.items.iter().filter(|i| loot::lasts(i)).count();
+        tracing::debug!(holds, said = ?c.state.view.messages, prompt = ?c.state.view.prompt, "took up what fell off it");
+    }
+    Ok(changed)
 }
 
 impl State {
