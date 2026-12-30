@@ -2,6 +2,7 @@
 //! waits first, and what one shows the game will show too, if it is played the same.
 
 use std::pin::Pin;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
@@ -114,6 +115,7 @@ impl Game {
             }) as BoxFuture<'static, _>
         };
         let playing: FuturesUnordered<_> = (from..).zip(forks).map(play).collect();
+        self.tries.fetch_add(playing.len() as u64, Ordering::Relaxed);
         Copies {
             forked: playing.len(),
             came: 0,

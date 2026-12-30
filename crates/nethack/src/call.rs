@@ -286,8 +286,9 @@ pub async fn play(game: rules::Game<State>, ask: Ask, new: bool) -> Turn<State> 
     if silent {
         came = again(&mut g).await;
     }
-    let shared = g.machine().hosts() > 1;
+    let (shared, tries) = (g.machine().hosts() > 1, g.tries.into_inner());
     let mut after = g.state;
+    after.course.tries += tries;
     after.course.shared = shared;
     match &came {
         Err(Halt::Stopped(Stop::Fight)) => after.course.beaten = after.course.beaten.saturating_add(1),

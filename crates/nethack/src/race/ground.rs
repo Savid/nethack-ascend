@@ -194,12 +194,17 @@ impl<'a> Record<'a> {
                 r.lacks.entry(what).or_default().push((goals, from));
             }
             // Whatever ended it so soon, a fault of the engine's too, may well come again.
-            let brief = g.ended.is_some_and(|t| t.saturating_sub(g.born) < BRIEF);
+            let tries = g.state.course.tries.saturating_sub(g.state.course.begun_tries);
+            let within = |most| {
+                let took = g.ended.map(|t| t.saturating_sub(g.born));
+                took.is_some_and(|took| !g.state.waited(tries, took, most))
+            };
+            let brief = within(BRIEF);
             if let Origin::Restored { point, .. } = g.origin {
                 *r.begun.entry(point).or_default() += 1;
                 *r.spent.entry(point).or_default() += usize::from(failed || brief);
                 *r.failed.entry(point).or_default() += usize::from(failed);
-                let sudden = g.ended.is_some_and(|t| t.saturating_sub(g.born) < SUDDEN);
+                let sudden = within(SUDDEN);
                 if let Some(p) = run.points.get(&point) {
                     let (soon, all) = r.sudden.entry(moment(&p.state)).or_default();
                     *soon += usize::from(failed && sudden);
@@ -465,6 +470,8 @@ impl<'a> Record<'a> {
         }
         let mut state = again(&p.state, self.run.now);
         state.course.vary = vary;
+        // What the lines before it tried counts on, as the clock does.
+        state.course.goes_on(tries(self.run));
         if let Some(taken) = p.state.amulet_at {
             *self.lines.entry(taken).or_default() += 1;
         }
@@ -492,6 +499,11 @@ impl<'a> Record<'a> {
 /// more, and 3 of 728 others.
 pub fn slips(nth: u16) -> u16 {
     nth.saturating_mul(4)
+}
+
+/// The copies that the run's games made, one after another.
+pub fn tries(run: &Run) -> u64 {
+    run.games.values().map(|g| g.state.course.tries).max().unwrap_or(0)
 }
 
 /// What was known of a game that is played on, on other dice, with which it may find now what it did not then.
