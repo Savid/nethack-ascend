@@ -234,7 +234,9 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
             }
             // Where no floor is to be dug there are wings.
             Err(Halt::Stopped(Stop::NoWay(_))) if !g.state.hero.floats() && shape::turn(g, Form::Vampire).await? => {}
-            Err(Halt::Stopped(why)) if stood < 3 => {
+            // One that steps to and fro never stands: a Monk with no way on known did between two squares for a minute, and on. Of 97 that had
+            // found none after four of these 7 did later.
+            Err(Halt::Stopped(why)) if stood < 3 && dry < 8 => {
                 g.play(Request::Look).await?;
                 tracing::info!(%why, view = %g.state.view.text, "no crossing");
             }
