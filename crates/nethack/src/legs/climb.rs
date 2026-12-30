@@ -441,7 +441,7 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let bound = s.ruleset.finds_gear && s.pack.relics().amulet && !g.copy && shown;
     let below = s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place);
-    let shut = below || s.barred.contains(&s.hero.place) || hunted(s) || grounded(s);
+    let shut = below || jump::forbids(s) || s.barred.contains(&s.hero.place) || hunted(s) || grounded(s);
     let tengu = s.hero.form == Some(Form::Tengu);
     // Beneath Orcus two are kept for him and his town.
     let ghosts = warps(s) && (ghostly(s, Some(s.hero.place)) || at_stairs(s) && ghostly(s, above(s)));
