@@ -92,6 +92,11 @@ impl State {
         self.chooses() && !self.ring_bound() && items().any(sound)
     }
 
+    /// Whether it looks for a body by that ring now. What no copy did it tries again some turns later.
+    pub fn molts(&self) -> bool {
+        self.morphs() && !(self.found.stiff..self.found.stiff + AGAIN).contains(&self.hero.turn)
+    }
+
     /// Whether a wish for a ring of polymorph would give it what no zap can: it says into what, both hands are free, and it has no ring to make one of.
     pub fn lacks_spin(&self) -> bool {
         self.chooses() && !self.pack.holds(Kind::RIN_POLYMORPH) && !self.ring_bound() && self.blank_rings().is_empty()

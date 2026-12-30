@@ -18,7 +18,7 @@ use nethack::legs::stock::Buy;
 use nethack::map::Dungeon;
 use nethack::map::route::{Reach, Way, route};
 use nethack::no_wishscum::ready::Part;
-use nethack::proto::reply::{Monster, Mood, Thing};
+use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Thing};
 use nethack::proto::{Request, Row, View};
 use nethack::race::Race;
 use nethack::race::watch::{Bare, Course};
@@ -1595,6 +1595,79 @@ fn a_climb_is_saved_once_it_is_calm() {
     let (calm, saved) = go(&mobbed, 11, 140, 0, 6);
     assert!(saved, "once it is calm");
     assert!(!go(&calm, 11, 160, 0, 8).1, "a second one on the level");
+}
+
+/// On one of Medusa's levels a hidden door shuts off the stairs up. A Samurai went for them on the sea's bottom, as wings seemed to lead nowhere, and
+/// 65 of 66 lines of hers ended among the eels.
+#[test]
+fn a_hero_with_the_amulet_flies_over_medusas_sea() {
+    let maps = include_str!("../src/map/published.txt");
+    let drawn = maps.split("\n\n").find(|m| m.starts_with("= medusa-2 "));
+    let rows = drawn
+        .expect("her second level")
+        .lines()
+        .filter_map(|l| l.strip_prefix(':'));
+    let mut land = Vec::new();
+    for (y, row) in (1..).zip(rows) {
+        for (x, c) in (3..).zip(row.chars()) {
+            // What is hidden looks like the wall that it is in.
+            let code = match c {
+                '}' => 38,
+                '|' | 'S' => 1,
+                '-' => 2,
+                '+' => 15,
+                _ => 19,
+            };
+            // Nobody has seen its stairs.
+            if ![(7, 10), (71, 11)].contains(&(x, y)) {
+                land.push(format!("[{},{code}]", Square::new(x, y).cell()));
+            }
+        }
+    }
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let hero = r#"{"x":62,"y":11,"dn":0,"dl":22,"dep":22}"#;
+    let row = view(5, &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")));
+    s.read(Answer {
+        outcome: Outcome::Done,
+        view: View::default(),
+        rows: vec![row],
+    });
+    assert_eq!(s.dungeon.special("medusa"), Some(s.hero.place));
+    s.pack.items.push(item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed));
+    let form = |s: &mut State, form, x| {
+        (s.hero.form, s.hero.at) = (Some(form), Square::new(x, 11));
+        climb::soars(s)
+    };
+    assert!(!form(&mut s, Form::Xorn, 62), "without the Amulet");
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(form(&mut s, Form::Xorn, 62), "on the shore");
+    assert!(!form(&mut s, Form::Xorn, 71), "in her house");
+    assert!(!form(&mut s, Form::Xorn, 58), "in the water");
+    assert!(!form(&mut s, Form::Xorn, 10), "beside the stairs");
+    assert!(form(&mut s, Form::Vampire, 58), "on wings");
+}
+
+/// Below Orcus' town the last potion is worth more than some levels, and to be past the town more than both.
+#[test]
+fn a_climb_goes_on_from_where_it_had_its_potion() {
+    let up = |level, held: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        s.found.town = Some(13);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        if held {
+            s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
+        }
+        s.rank()
+    };
+    assert!(up(21, true) > up(13, false), "the potion before eight levels");
+    assert!(up(12, false) > up(14, true), "the town behind it before the potion");
 }
 
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.
