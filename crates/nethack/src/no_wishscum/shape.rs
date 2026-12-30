@@ -2276,8 +2276,13 @@ pub async fn charge(g: &mut Game, wand: char) -> Result<(), Halt> {
         }
     }
     let Some((_, best)) = best else {
-        let shifts = g.state.pack.letter(wand).is_some_and(|i| i.kind == Kind::WAN_POLYMORPH);
-        g.state.found.sated |= shifts && burst;
+        // A cursed scroll fills nothing, and bursts a wand as often as another does. A Tourist's burst his in one copy so, and two more such wands and
+        // two good scrolls were of no use to him for the rest of his game.
+        let shifts = |i: &&Item| i.kind == Kind::WAN_POLYMORPH && burst && !cursed;
+        if let Some(id) = g.state.pack.letter(wand).filter(shifts).map(|i| i.id) {
+            g.state.found.refills.insert(id, BURSTS);
+            g.state.found.sated |= g.state.wand_refills() >= BURSTS;
+        }
         g.state.found.unfilled = (!lived).then_some(turn);
         if card {
             g.state.found.tired = g.state.hero.turn + RESTS / 2;
