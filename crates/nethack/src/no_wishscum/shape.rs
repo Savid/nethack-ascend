@@ -691,9 +691,14 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     } else {
         0
     };
+    // They wait beside whoever is there, on the Planes for up to 24 turns with the Wizard of Yendor about: one that he took the Amulet from is no
+    // better for its body, and what else is gone counts.
+    let from = g.state.clone();
+    let holds = |s: &State| s.pack.relics().amulet || !from.pack.relics().amulet;
     let mut judge = |t: &Tried<bool>| match t.out {
-        Ok(true) if !t.died() && t.state.hero.hp > had && !t.state.hero.below(25) => {
-            Verdict::Worth(i64::from(t.state.hero.hp) - 5 * i64::from(t.state.hero.ac))
+        Ok(true) if !t.died() && holds(&t.state) && t.state.hero.hp > had && !t.state.hero.below(25) => {
+            let gone = t.state.robbed_of(&from) / 10;
+            Verdict::Worth(i64::from(t.state.hero.hp) - 5 * i64::from(t.state.hero.ac) - gone)
         }
         _ => {
             stuck |= t.state.found.stuck;
