@@ -1738,8 +1738,16 @@ pub async fn pick_up(g: &mut Game, names: &[&str]) -> Result<(), Halt> {
     if g.state.view.menu().is_empty() {
         return Ok(());
     }
-    // The list's own search marks what it finds, on every page, and unmarks what was marked.
-    let marks: String = names.iter().map(|n| format!(r":{n}\r")).collect();
+    // The list's own search marks what it finds, on every page, and unmarks what was marked. A request holds 256 keys: the ten names of what fell off
+    // a Priest that became a cockatrice were more, and the copies in which the Wizard turned to stone on her were given up for it.
+    const MOST: usize = 200;
+    let mut marks = String::new();
+    for n in names {
+        if marks.len() + n.len() > MOST && !marks.is_empty() {
+            g.keys(std::mem::take(&mut marks)).await?;
+        }
+        marks += &format!(r":{n}\r");
+    }
     g.keys(format!(r"{marks}\r")).await
 }
 
