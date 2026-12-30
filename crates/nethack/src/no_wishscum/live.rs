@@ -1221,7 +1221,11 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
     });
     // The best moment of the best copy.
     let (mut changes, slips) = (None, before.slips_by());
+    let (clock, began, mut landed) = (g.clock.clone(), g.clock.now(), Vec::new());
     let judge = |t: &Tried<(i64, usize)>| {
+        let (worth, steps) = t.out.as_ref().copied().unwrap_or((i64::MIN, 0));
+        let ms = clock.now().saturating_sub(began).as_millis();
+        landed.push((ms, t.index, if steps > 0 { worth } else { i64::MIN }));
         changes = changes.or(t.state.found.changes);
         match t.out {
             // Whoever was near is dead at next to no cost, and the hero goes on alone from there.
@@ -1230,7 +1234,10 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
             _ => Verdict::Never,
         }
     };
-    let Some(best) = set.within(LONGEST).best(judge).await else {
+    let best = set.within(LONGEST).best(judge).await;
+    let ms = g.clock.now().saturating_sub(began).as_millis();
+    tracing::info!(count, ms, chosen = ?best.as_ref().map(|b| b.index), ?landed, "how its copies landed");
+    let Some(best) = best else {
         if before.hero.below(60) || before.pressed(NEAR) || before.beset() {
             return Err(Stop::Fight.into());
         }
