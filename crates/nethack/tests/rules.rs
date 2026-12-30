@@ -1491,6 +1491,34 @@ fn a_hero_without_potions_to_rise_by_waits_only_for_those() {
     assert!(!given_up(&[&bag], &[]) && !given_up(&[], &[&bag]));
 }
 
+/// Copies went on that had lost up to seven scrolls of charging at once, and nothing told of it. One that read or washed them has lost none.
+#[test]
+fn a_hero_has_lost_the_scrolls_of_charging_that_neither_filled_a_wand_nor_turned_blank() {
+    let holds = |spe: i16, scrolls: &[(Kind, u32, Bless)]| {
+        let mut s = State::default();
+        s.reached.insert(Goal::Wand);
+        s.pack.items.push(Item {
+            spe,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        });
+        let all = scrolls.iter().map(|(kind, count, bless)| item(*kind, *count, *bless));
+        s.pack.items.extend(all);
+        s
+    };
+    let (fill, blank, plain) = (Kind::SCR_CHARGING, Kind::SCR_BLANK_PAPER, Bless::Uncursed);
+    let from = holds(3, &[(fill, 7, plain)]);
+    for (now, lost) in [
+        (holds(3, &[]), 7),
+        (holds(3, &[(fill, 7, Bless::Cursed)]), 7),
+        (holds(1, &[(fill, 5, plain)]), 2),
+        (holds(0, &[(fill, 7, plain)]), 0),
+        (holds(8, &[(fill, 6, plain)]), 0),
+        (holds(3, &[(blank, 7, plain)]), 0),
+    ] {
+        assert_eq!(now.forfeits(&from), lost, "{:?}", now.pack.items);
+    }
+}
+
 /// Heroes at the Castle were sent back as robbed whose mail had rusted in the moat, who had laid it down, or who stood well without it.
 #[test]
 fn a_hero_that_finds_its_gear_is_robbed_only_by_what_leaves_it_worse_off() {
