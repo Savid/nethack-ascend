@@ -27,6 +27,10 @@ const PAPERS: u32 = 32;
 /// And where its pack is short of letters. A Healer took up scrolls till all were taken, and threw 35 stacks of them away again.
 const PAPERS_SHORT: u32 = 16;
 const PAPER_FAR: u32 = 120;
+/// The scrolls of teleportation that it keeps on the way to the Castle's wand for the leaps past it, and what each is worth: as much as three tenths
+/// of its HP, so that it reads one of them only where every other way out of a fight costs more than that.
+const LEAPS: u32 = 2;
+const LEAP: i64 = 300;
 /// The meals that it carries under a burden too, and lays down for nothing: a ration lasts 800 turns, and the way to the Castle's wand is some 10,000.
 const MEALS: u32 = 4;
 
@@ -435,6 +439,18 @@ impl State {
             .sum(|i| i.kind.class() == Class::Scroll && !i.cursed() && !i.name.contains("unpaid"))
     }
 
+    /// How many it has of those that its leaps, its bodies and its relics hang on.
+    pub fn dear(&self) -> i64 {
+        const ALL: [Kind; 5] = [
+            Kind::SCR_TELEPORTATION,
+            Kind::SCR_CONFUSE_MONSTER,
+            Kind::SCR_CHARGING,
+            Kind::SCR_GENOCIDE,
+            Kind::SCR_REMOVE_CURSE,
+        ];
+        i64::from(self.pack.sum(|i| ALL.contains(&i.kind)))
+    }
+
     /// Whether it takes up more of them.
     pub fn takes_paper(&self) -> bool {
         self.papers() < if self.choosy() { PAPERS_SHORT } else { PAPERS }
@@ -462,7 +478,14 @@ impl State {
         let mine = |i: &Item| !i.name.contains("unpaid") && !self.stray(i);
         let wands = self.pack.sum(|i| i.kind.class() == Class::Wand && mine(i));
         let potions = self.pack.sum(|i| i.kind.class() == Class::Potion && mine(i));
+        // Of 94 that 49 heroes found 29 went on the way to the Castle, mostly by copies that read them in a fight.
+        let leaps = if self.reached.contains(&Goal::Wand) {
+            0
+        } else {
+            self.pack.count(Kind::SCR_TELEPORTATION).min(LEAPS)
+        };
         50 * self.edge()
+            + LEAP * i64::from(leaps)
             + 50 * i64::from(wands)
             + 400 * any(&|i| plays(i) && mine(i))
             + 100 * any(&|i| i.kind.digs() && mine(i))
