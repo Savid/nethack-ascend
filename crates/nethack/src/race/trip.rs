@@ -115,7 +115,10 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     }
     let nth = trip.nth + 1;
     let near = (!wand && !lacks && !doomed).then(|| near(run, trip)).flatten();
-    let start = near.or_else(|| begin(run, nth, lacks))?;
+    let early = begin(run, nth, lacks)?;
+    // Where the wall stands high up, the early save is often the later one: in 16 of 62 trips, by 2,000 turns in the middle.
+    let turn = |id: &PointId| run.points.get(id).map(|p| p.state.hero.turn);
+    let start = near.filter(|n| turn(n) > turn(&early)).unwrap_or(early);
     // A game played on from a save at the Castle has nothing before it to find anything on, and began there anew every 20 seconds.
     if lacks && run.points.get(&start).is_some_and(|p| p.state.hero.place.level >= GATE) {
         return None;
@@ -135,7 +138,7 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
     Some((start, to, format!("trip {nth}: {why}")))
 }
 
-/// The furthest save of a trip that stands above the wall it came to, where no other trip came so deep: the first way back from a new wall. It knows
+/// The furthest save of a trip that stands above the wall it came to, where no other trip came so deep: the first way back from a new wall, if it is the later one. It knows
 /// neither the level that the trip stood on nor the one before, and is not below Medusa's. In the middle 65 trips began 3,000 turns before the wall,
 /// and the nearest such save stood 1,200 before it.
 fn near(run: &Run, trip: Trip) -> Option<PointId> {
