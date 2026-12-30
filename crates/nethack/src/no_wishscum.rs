@@ -149,6 +149,9 @@ pub struct Notes {
     /// The last turn on which it put out the candles in its pack.
     #[serde(default)]
     pub snuffed: i64,
+    /// The turn that throne sprayed it with grease: its rings and what it wields slip from its hands for up to 200 turns.
+    #[serde(default)]
+    pub greased: Option<i64>,
     /// The turn that throne granted its wish: each save tells whether a win had it.
     #[serde(default)]
     pub throned: Option<i64>,

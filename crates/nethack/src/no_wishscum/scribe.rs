@@ -2278,7 +2278,8 @@ fn learn(g: &mut Game, letters: &[char], tell: impl Fn(&mut Item)) {
     g.state.learn_looks();
 }
 
-async fn take_up(g: &mut Game) -> Result<(), Halt> {
+/// Takes up all that lies under it.
+pub(super) async fn take_up(g: &mut Game) -> Result<(), Halt> {
     g.keys(",").await?;
     if !g.state.view.menu().is_empty() {
         g.keys(r".\r").await?;
