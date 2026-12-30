@@ -671,8 +671,15 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
             return Verdict::Worth(i64::from(hp) - 30 * crowd);
         }
         let far = s.level().and_then(Level::up).map_or(99, |u| u.dist(s.hero.at));
+        // Why one that slew him is no good: 5,119 copies of a Valkyrie did as a dragon that goes straight back down, and one of them came there.
+        let why = match &t.out {
+            _ if !slain => String::new(),
+            _ if t.died() => " died".to_owned(),
+            Ok(()) => format!(" whole {hale}"),
+            Err(halt) => format!(" {halt:?}").chars().take(60).collect(),
+        };
         let end = format!(
-            "{} slain {slain} depth {} {} off",
+            "{} slain {slain} depth {} {} off{why}",
             t.index % 8,
             s.depth(),
             far / 10 * 10
