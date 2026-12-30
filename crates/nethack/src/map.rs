@@ -186,6 +186,16 @@ impl Dungeon {
             }
             any |= self.meet(m);
         }
+        self.recall(told);
+        self.names_towers();
+        any
+    }
+
+    /// Takes in what another line of the same game saw of the levels that this one knows. They were made once, before both.
+    pub fn recall(&mut self, told: &Dungeon) {
+        if told.root != self.root {
+            return;
+        }
         let mut news = Vec::new();
         for (place, level) in &mut self.levels {
             let of = told.levels.get(place);
@@ -195,8 +205,6 @@ impl Dungeon {
             }
         }
         news.into_iter().for_each(|place| self.look(place, |_| {}));
-        self.names_towers();
-        any
     }
 
     /// Takes in that no jump goes deeper than a level: it has the vibrating square. That is on the 19th of Gehennom at the least
