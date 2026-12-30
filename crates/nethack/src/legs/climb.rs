@@ -192,7 +192,8 @@ const TOWN: u8 = 10;
 
 /// Whether Orcus' level is this one or still above, by where he was seen, or else by where his town may be (`dungeon.lua`).
 pub fn beneath_orcus(s: &State) -> bool {
-    let least = s.sighting(Species::ORCUS).map_or(TOWN, |seen| seen.at.place.level);
+    let seen = s.sighting(Species::ORCUS).map(|seen| seen.at.place.level);
+    let least = s.found.town.or(seen).unwrap_or(TOWN);
     s.in_gehennom() && s.hero.place.level >= least && !s.kills.iter().any(|k| k.species == Species::ORCUS)
 }
 
