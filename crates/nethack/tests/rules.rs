@@ -1287,6 +1287,72 @@ fn a_trip_begins_after_so_many_copies_and_not_by_the_clock() {
     assert_eq!(moves(600, 0), on(0));
 }
 
+/// A wall that a line comes to for the first time gives way to the nearest save above it, and the same wall after that to an early one. So does
+/// one so high up that the early save is the later of the two.
+#[test]
+fn a_new_wall_gives_way_to_the_nearest_save_above_it() {
+    let stood = |levels: [u8; 5]| {
+        let mut points = BTreeMap::new();
+        let mut last = State::default();
+        for (id, level) in (1..).zip(levels) {
+            let mut s = State {
+                ruleset: &NO_WISHSCUM,
+                ..State::default()
+            };
+            (s.hero.hp, s.hero.hp_max, s.hero.xl) = (50, 50, 8);
+            s.hero.place = Place::new(Branch::Doom, level);
+            s.hero.turn = 100 * i64::from(level);
+            s.course = Course::begun(&s, Duration::ZERO, 0);
+            last = s.clone();
+            let point = Point {
+                game: GameId(1),
+                key: String::new(),
+                data: Default::default(),
+                stage: Kept::Ready,
+                at: Duration::from_secs(id),
+                state: Arc::new(s),
+            };
+            points.insert(PointId(id as u32), point);
+        }
+        Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: Some(PointId(1)),
+            games: BTreeMap::from([(GameId(1), game(last, 1, 0))]),
+            points,
+        }
+    };
+    let race = race(&NO_WISHSCUM);
+    let high = race.moves(&stood([1, 6, 9, 11, 12])).remove(0).restore;
+    assert_eq!(high.point, PointId(5));
+    let mut run = stood([1, 6, 9, 16, 18]);
+    let first = race.moves(&run).remove(0).restore;
+    assert_eq!(first.point, PointId(4));
+    // The trip comes to the 18th again, by a save on the 16th that would be the nearest.
+    let old = run.games.remove(&GameId(1)).expect("the line");
+    run.games.insert(GameId(1), game((*old.state).clone(), 1, 1));
+    let mut on = first.state;
+    for (id, level) in [(6, 16), (7, 18)] {
+        on.hero.place.level = level;
+        on.hero.turn = 1000 + 100 * i64::from(level);
+        let point = Point {
+            at: Duration::from_secs(600 + u64::from(level)),
+            game: GameId(2),
+            state: Arc::new(on.clone()),
+            ..run.points[&PointId(4)].clone()
+        };
+        run.points.insert(PointId(id), point);
+    }
+    let mut line = game(on, 1, 0);
+    line.born = Duration::from_secs(601);
+    run.games.insert(GameId(2), line);
+    run.now = Duration::from_secs(1200);
+    let second = race.moves(&run).remove(0).restore;
+    assert_eq!(second.state.found.trip.nth, 2);
+    assert_eq!(second.point, PointId(3));
+}
+
 /// What came to nothing on the old dice is tried again on new ones, though the save was made right after it.
 #[test]
 fn a_new_life_tries_again_what_failed_in_the_last() {
