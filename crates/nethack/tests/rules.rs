@@ -19,7 +19,7 @@ use nethack::legs::stock::Buy;
 use nethack::map::Dungeon;
 use nethack::map::route::{Reach, Way, route};
 use nethack::no_wishscum::ready::Part;
-use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Thing};
+use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
 use nethack::proto::{Request, Row, View};
 use nethack::race::Race;
 use nethack::race::watch::{Bare, Course};
@@ -1672,6 +1672,18 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
     assert!(!s.nears_shed());
     s.hero.at = Square::new(61, 11);
     assert!(s.nears_shed(), "beside it");
+    // Nor is it a bat there for some HP, which drops the rest into the water.
+    (s.hero.at, s.view.status) = (Square::new(58, 11), Some(Status::default()));
+    let wanes = |s: &mut State, hp| {
+        (s.hero.hp, s.hero.hp_max) = (hp, 100);
+        s.wanes()
+    };
+    assert!(wanes(&mut s, 40), "with nothing on");
+    s.pack.items.push(Item {
+        worn: Worn(4),
+        ..item(Kind::HELMET, 1, Bless::Uncursed)
+    });
+    assert!(!wanes(&mut s, 40) && wanes(&mut s, 20));
 }
 
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.
