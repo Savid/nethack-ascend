@@ -286,7 +286,7 @@ pub fn leaves(s: &State) -> bool {
 }
 
 /// Whether the Wizard was seen since one fell last.
-fn haunted(s: &State) -> bool {
+pub fn haunted(s: &State) -> bool {
     const WIZARD: Species = Species::WIZARD_OF_YENDOR;
     s.sighting(WIZARD)
         .is_some_and(|w| s.killed(WIZARD).is_none_or(|k| w.turn > k.turn))
