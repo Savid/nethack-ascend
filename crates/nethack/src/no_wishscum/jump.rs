@@ -739,8 +739,11 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     // A zap makes a ring of teleport control of a spare one 1 time in 28, and whoever has it on goes in the body that it is in, with all that
     // it carries. A copy learns that it is that ring as the scroll asks where to. A tengu has 25 HP, and most copies died in it or could not
     // read under their load.
+    // The curse of the spare one stays on it. 11 heroes of 52 had such a one on for the rest of their game, where the ring of polymorph was to go, and
+    // six of them never made that.
     let rings = if g.state.molds_control() {
-        g.state.junk_rings()
+        let spare = g.state.junk_rings();
+        shape::sound_rings(g, spare).await?
     } else {
         Vec::new()
     };
