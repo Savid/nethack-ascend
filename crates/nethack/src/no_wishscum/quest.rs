@@ -120,6 +120,14 @@ impl State {
         (there && !missed && self.bell_spot().is_none()).then_some(his.at.place.level)
     }
 
+    /// Whether it had looked for the nemesis in vain when it was kept, and since then has not seen him.
+    pub fn misses_him(&self) -> bool {
+        let quest = &self.legs.quest;
+        let seen = self.sighting(self.foe()).map(|h| h.turn);
+        let vain = quest.climbed.is_some_and(|t| seen.is_none_or(|seen| seen <= t));
+        self.in_branch(Branch::Quest) && !self.pack.holds(BELL) && self.bell_spot().is_none() && vain
+    }
+
     /// Whether the nemesis does not come any more after it saw him, and its body would not see him if he did. Six of the thirteen make themselves
     /// invisible (`mcastu.c`), and of the bodies that it chooses only a mind flayer sees that. Cavemen and Knights went about his level as an
     /// arch-lich for 7,000 to 18,000 turns, while something cast spells at them.
