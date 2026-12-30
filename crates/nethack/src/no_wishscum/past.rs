@@ -786,7 +786,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         Some(Form::Vampire) => body != Form::Xorn,
         Some(Form::Air) => true,
         // Where no copy teleports it takes a whole body back that costs it nothing.
-        Some(Form::Tengu) if s.morphs() && climb::grounded(s) => false,
+        Some(Form::Tengu) if s.morphs() && (climb::grounded(s) || s.depth() <= 3) => false,
         Some(Form::Tengu) => climb::open(s, None) && !s.hero.below(40),
         Some(Form::Titan) => s.may_be_swamp() || !s.hero.below(50),
         // Its HP come back too slowly to go on in it for long.
@@ -1338,7 +1338,7 @@ async fn scan(g: &mut Game) -> Result<bool, Halt> {
     let place = s.hero.place;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let last = s.dungeon.bottom(Branch::Gehennom) == Some(place);
-    let due = s.pack.relics().amulet && s.in_gehennom() && !last && !g.copy && shown;
+    let due = s.pack.relics().amulet && (s.in_gehennom() || climb::driven(s)) && !last && !g.copy && shown;
     let shut = jump::forbids(s) || s.barred.contains(&place) || climb::hunted(s);
     let vain = s.found.scanned.is_some_and(|(p, t)| p == place && s.hero.turn < t);
     let tengu = s.hero.form == Some(Form::Tengu);

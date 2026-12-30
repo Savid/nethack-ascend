@@ -451,15 +451,19 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
         false if ghosts => 0,
         false => 1,
     };
-    let able = s.chooses() && s.in_gehennom() && s.hero.form.is_none_or(Form::hands);
-    let turns = tengu || able && s.remakes() > kept;
+    let driven = driven(s);
+    let able = s.chooses() && s.hero.form.is_none_or(Form::hands);
+    let turns = tengu || able && (driven || s.in_gehennom() && s.remakes() > kept);
     let far = s
         .level()
         .and_then(Level::up)
         .is_some_and(|up| tengu || left(s, up) > NEAR);
-    let far = far || ghosts;
+    let far = far || ghosts || driven;
     // Copies look first whether a lord of demons is about up there.
-    let beneath = !ghosts && at_stairs(s) && above(s).is_some() && s.found.lorded != Some((s.hero.place, false));
+    let lords = s.in_gehennom() && above(s).is_some() && s.found.lorded != Some((s.hero.place, false));
+    // In the Dungeon the hero itself is the first on a level.
+    let first = !s.in_gehennom() && (seen_above(s).is_none() || asks_xorn(s));
+    let beneath = !ghosts && at_stairs(s) && (lords || first);
     // It has some 25 HP, and two beside it have them before the first teleport.
     let beset = !tengu && !ghosts && s.foes_in(2).count() > if warps(s) { 3 } else { 1 };
     if !bound || shut || !turns || !far || beneath || beset {
@@ -467,7 +471,8 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
     }
     // With no charge a copy is a tengu only if the ring of polymorph changes it in those few turns, as it does one in 25: up to ten sets of 128 found
     // none that was. The hero is one first, by copies that wait for the ring, and all of the next copies are.
-    if !tengu && s.pack.charges(Kind::WAN_POLYMORPH) == 0 {
+    let spares = !s.in_gehennom() && s.morphs();
+    if !tengu && (s.pack.charges(Kind::WAN_POLYMORPH) == 0 || spares) {
         return if s.pressed(3) {
             Ok(false)
         } else {
@@ -475,6 +480,8 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
         };
     }
     let (from, place, begun) = (s.depth(), s.hero.place, g.clock.now());
+    // One that stands on those stairs already is no further for a copy that stayed there.
+    let stood = !s.in_gehennom() && at_stairs(s);
     let (mut ends, mut barred) = (BTreeMap::new(), false);
     // From where it is calm it can wait for one that comes through a crowd above.
     let sets = if g.state.pressed(3) { 4 } else { 10 };
@@ -498,7 +505,11 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
             let end = match &t.out {
                 _ if t.died() => "died",
                 // It has some 25 HP: one that came up into a crowd is no better off.
-                Ok(_) if (up > 0 || at_stairs(s)) && s.pack.relics().amulet && s.hero.form == Some(Form::Tengu) => {
+                Ok(_)
+                    if (up > 0 || at_stairs(s) && !stood)
+                        && s.pack.relics().amulet
+                        && s.hero.form == Some(Form::Tengu) =>
+                {
                     let crowd = s.foes_in(2).count() as i64;
                     let worth = 100 * (up - 1).max(0) + i64::from(s.hero.hp) - 20 * crowd - 60 * i64::from(hunted(s));
                     if worth > 0 {
@@ -537,6 +548,28 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
     Ok(went)
 }
 
+/// Whether what lies above asks for a xorn: Medusa, whose gaze does nothing to one, or the Planes.
+fn asks_xorn(s: &State) -> bool {
+    s.depth() <= 3 || beneath_medusa(s)
+}
+
+/// Whether it goes up the Dungeon as a tengu, too, by its ring of polymorph: where lines before it came to nothing. The others were through in some
+/// twenty turns a level, most of them in rock. A Wizard with that ring and 205 energy died forty times on Dlvl 10 and 11, among elves between her and
+/// stairs that she knew. The last charge is for Earth, but a Rogue who kept it came there in none of 65 lines.
+pub fn driven(s: &State) -> bool {
+    const LINES: usize = 2;
+    const ALL: usize = 8;
+    let least = if s.morphs() { LINES } else { ALL };
+    let up = s.in_branch(Branch::Doom) && !asks_xorn(s) && s.pack.relics().amulet;
+    up && s.ruleset.finds_gear && s.chooses() && s.remakes() > 0 && s.course.fell >= least
+}
+
+/// The level above, if anybody was there.
+fn seen_above(s: &State) -> Option<Place> {
+    let place = Place::new(s.hero.place.branch, s.hero.place.level.checked_sub(1)?);
+    s.dungeon.level(place).map(|_| place)
+}
+
 /// Whether no copy of it teleported here as a tengu when they last tried, and it tries no more for now.
 pub fn grounded(s: &State) -> bool {
     let here = |(place, turn): (Place, i64)| place == s.hero.place && s.hero.turn < turn;
@@ -572,9 +605,8 @@ async fn hover(c: &mut Game, i: usize, turns: i64) -> Result<(), Halt> {
         let Some(up) = way_up(s, i) else { break };
         if s.hero.at == up {
             // In the Dungeon the hero is the first on each level itself.
-            let above = s.hero.place.level.checked_sub(1);
-            let known = above.map(|l| Place::new(s.hero.place.branch, l));
-            if known.is_none_or(|p| s.dungeon.level(p).is_none() && !leads(s, p.branch)) {
+            let known = seen_above(s).is_some() || leads(s, s.hero.place.branch);
+            if !known || !s.in_gehennom() && asks_xorn(s) {
                 break;
             }
             let turn = s.hero.turn;

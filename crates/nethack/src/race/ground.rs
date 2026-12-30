@@ -268,6 +268,18 @@ impl<'a> Record<'a> {
         self.lost.get(at).copied().unwrap_or(0) + usize::from((crowded || beset || self.full(s)) && !self.won(s))
     }
 
+    /// How many lines with the Amulet came to nothing on that level of the Dungeon or on the one above.
+    fn fell(&self, s: &State) -> usize {
+        let Place { branch, level } = s.hero.place;
+        if !s.pack.relics().amulet || branch != Branch::Doom {
+            return 0;
+        }
+        let near = |p: Place| p.branch == branch && (level.saturating_sub(1)..=level).contains(&p.level);
+        let games = self.run.games.values();
+        let of = games.filter(|g| g.state.amulet_at.is_some() && near(g.state.hero.place));
+        of.filter(|g| g.end.as_ref().is_some_and(bad)).count()
+    }
+
     /// Whether as many seats play for its Amulet as may.
     fn full(&self, s: &State) -> bool {
         let most = usize::from(self.run.seats).saturating_sub(APART).max(1);
@@ -467,6 +479,7 @@ impl<'a> Record<'a> {
         state.course.vary = vary;
         let row = self.stuck.get(&(level(&p.state), p.state.reached.len()));
         state.course.balked = row.copied().unwrap_or_default();
+        state.course.fell = self.fell(&p.state);
         if let Some(taken) = p.state.amulet_at {
             *self.lines.entry(taken).or_default() += 1;
         }

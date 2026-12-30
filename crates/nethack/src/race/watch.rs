@@ -124,6 +124,9 @@ pub struct Course {
     /// How many lines in a row began on the level it was restored to, and came to nothing there.
     #[serde(default)]
     pub balked: usize,
+    /// How many lines with the Amulet came to nothing on the level of the Dungeon that it was restored to, or on the one above.
+    #[serde(default)]
+    pub fell: usize,
     #[serde(default)]
     pub bare: Bare,
     /// The most HP it could hold: Death's touch takes it for good, and a hero is hurt by what it had. And its highest XL.
@@ -212,6 +215,7 @@ impl Course {
             beaten: 0,
             vain: 0,
             balked: state.course.balked,
+            fell: state.course.fell,
             bare: state.course.bare.clone(),
             strongest: match state.hero.form {
                 None => state.course.strongest.max(state.hero.hp_max),

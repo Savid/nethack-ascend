@@ -1394,6 +1394,31 @@ fn the_last_potion_is_for_the_town_of_orcus() {
     assert!(!climb::flees(&s), "with none left");
 }
 
+/// Above Gehennom a hero with a ring of polymorph goes up on its feet till two lines came to nothing there, and keeps its last charge for longer.
+#[test]
+fn a_hero_teleports_up_the_dungeon_where_lines_failed() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Doom, 11);
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    s.pack.items.push(item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed));
+    s.pack.items.push(item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed));
+    assert!(!climb::driven(&s), "the first line");
+    s.course.fell = 2;
+    assert!(climb::driven(&s), "after two");
+    s.pack.items.pop();
+    let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+    wand.spe = 1;
+    s.pack.items.push(wand);
+    assert!(!climb::driven(&s), "with a charge alone");
+    s.course.fell = 8;
+    assert!(climb::driven(&s), "with a charge that takes it no further");
+    s.hero.place.level = 3;
+    assert!(!climb::driven(&s), "near the Planes");
+}
+
 /// Below Orcus' town the last potion is worth more than some levels, and to be past the town more than both.
 #[test]
 fn a_climb_goes_on_from_where_it_had_its_potion() {
