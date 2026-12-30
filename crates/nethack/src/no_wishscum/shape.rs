@@ -986,7 +986,7 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
                 c.copy = true;
                 shifted(c, i).await?;
                 if bursts && i >= copies {
-                    return change(c, form).await;
+                    return change(c, form, 0).await;
                 }
                 zap(c, form).await
             })
@@ -1041,7 +1041,7 @@ pub async fn renew(g: &mut Game) -> Result<bool, Halt> {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
-            become_a(c, "human").await
+            become_a(c, "human", 0).await
         })
     });
     let judge = |t: &Tried<bool>| {
@@ -1297,7 +1297,7 @@ async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
             return Ok(false);
         }
     }
-    let changed = change(g, form).await?;
+    let changed = change(g, form, 0).await?;
     if changed && form != Form::Tengu {
         take_up(g, &had).await?;
     }
@@ -1306,12 +1306,18 @@ async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
 
 /// A copy's change into `form` whatever that does to its armor. Says whether it changed.
 pub async fn burst(c: &mut Game, form: Form) -> Result<bool, Halt> {
+    burst_past(c, form, 0).await
+}
+
+/// The same with dice of its own at no time: it asks first for a Kop, `kops` times. None is to be had, and the game throws a die to find that out
+/// before it asks again (`makemon.c` `mkclass_poly`). It asks five times at the most.
+pub async fn burst_past(c: &mut Game, form: Form, kops: usize) -> Result<bool, Halt> {
     let s = &c.state;
     let able = s.alters() && s.chooses() && !s.view.engulfed && s.view.prompt.is_none();
     if !able || s.hero.form == Some(form) || !s.hero.form.is_none_or(Form::hands) {
         return Ok(false);
     }
-    change(c, form).await
+    change(c, form, kops).await
 }
 
 impl State {
@@ -1395,7 +1401,7 @@ pub async fn scorch(c: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Changes it into `form` with what it has on.
-async fn change(g: &mut Game, form: Form) -> Result<bool, Halt> {
+async fn change(g: &mut Game, form: Form, kops: usize) -> Result<bool, Halt> {
     let ill = g.state.hero.is(ILL);
     let body = match () {
         _ if g.state.hero.is(Conditions::SLIMED) => Some(BURNS),
@@ -1403,7 +1409,7 @@ async fn change(g: &mut Game, form: Form) -> Result<bool, Halt> {
         _ => g.state.hero.body(form),
     };
     let Some(body) = body else { return Ok(false) };
-    if !become_a(g, body).await? {
+    if !become_a(g, body, kops).await? {
         return Ok(false);
     }
     let h = &g.state.hero;
@@ -1456,8 +1462,8 @@ async fn steer(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.pack.wearing(CONTROL) || !g.state.chooses())
 }
 
-/// Zaps itself and says what it is to be. Says whether it zapped.
-async fn become_a(g: &mut Game, body: &str) -> Result<bool, Halt> {
+/// Zaps itself and says what it is to be, after so many Kops. Says whether it zapped.
+async fn become_a(g: &mut Game, body: &str, kops: usize) -> Result<bool, Halt> {
     const ZAPS: usize = 100;
     /// The turns that a copy of something else wears the ring for.
     const WAITS: u8 = 8;
@@ -1487,7 +1493,10 @@ async fn become_a(g: &mut Game, body: &str) -> Result<bool, Halt> {
             g.keys(format!("z{l}.")).await?;
         }
     }
-    g.answer("Become what kind of monster", format!(r"{body}\r")).await?;
+    for _ in 0..kops {
+        g.answer(BECOMES, r"K\r").await?;
+    }
+    g.answer(BECOMES, format!(r"{body}\r")).await?;
     if g.state.view.prompt.is_some() || g.state.view.status.is_none() {
         g.keys(r"\e").await?;
     }
@@ -2180,7 +2189,7 @@ pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
-            become_a(c, "human").await
+            become_a(c, "human", 0).await
         })
     });
     let mut empty = false;
@@ -2560,7 +2569,7 @@ pub async fn swallow(c: &mut Game, foe: Species, relic: Kind, hasty: bool) -> Re
     }
     let changed = match c.state.hero.form {
         Some(Form::Worm) => true,
-        _ if hasty => change(c, Form::Worm).await?,
+        _ if hasty => change(c, Form::Worm, 0).await?,
         _ => zap(c, Form::Worm).await?,
     };
     if !changed {
