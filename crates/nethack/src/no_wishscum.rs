@@ -255,6 +255,9 @@ pub struct Notes {
     /// The level on which no copy of it teleported as a tengu, and till when it tries no more.
     #[serde(default)]
     pub grounded: Option<(Place, i64)>,
+    /// The level on which copies teleported about for its stairs up in vain, and till when they do so no more.
+    #[serde(skip)]
+    pub scanned: Option<(Place, i64)>,
     /// Whether a copy teleported by what the hero has for it, and whether none did when they last tried.
     #[serde(skip)]
     pub slips: bool,

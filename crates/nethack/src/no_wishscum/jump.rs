@@ -461,8 +461,8 @@ pub async fn warp(g: &mut Game, to: Square) -> Result<bool, Halt> {
 pub(super) const WHERE: &str = "Where do you want to be teleported";
 const AIM: &str = "In what direction";
 
-/// What an arch-lich has to teleport with, the cheapest first: its own power, if it has that, its wand, and a scroll that is not cursed.
-fn slips(s: &State) -> Vec<String> {
+/// What it has to teleport with, the cheapest first: its own power, if its body has that, its wand, and a scroll that is not cursed.
+pub(super) fn slips(s: &State) -> Vec<String> {
     let wand = s.pack.find(|i| i.kind == Kind::WAN_TELEPORTATION && i.spe > 0);
     let scroll = s.pack.find(|i| i.kind == Kind::SCR_TELEPORTATION && !i.cursed());
     let scroll = scroll.filter(|_| !s.hero.is(Conditions(Conditions::CONFUSED.0 | Conditions::BLIND.0)));
