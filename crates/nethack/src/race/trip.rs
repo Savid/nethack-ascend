@@ -26,6 +26,9 @@ const BEFORE: Duration = Duration::from_secs(60);
 /// The same before the wand for a line that lost no life since it last got further. Of 197 such that had stood above the Castle for 40 s 90 got
 /// further in the next 20, and 12 of 71 that had lost four lives or more. At the Castle 24 of 44 did in the next 50, and 16 of 64 that had lost any.
 const WHOLE: Duration = Duration::from_secs(120);
+/// Both are halved for a trip that has not come to the Castle: above that a line is past where it stood within a minute of half of its trips, and at
+/// the Castle, where all the way there is to go again, of one in ten.
+const ABOVE: u32 = 2;
 /// How long it may stand 20 floors down without what the next walls ask for, where it can make that or have it brought.
 const LACKING: Duration = Duration::from_secs(60);
 /// How many lines of a trip may die before one of them makes a save.
@@ -110,6 +113,8 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
         _ if whole => WHOLE,
         _ => BEFORE,
     };
+    let above = !wand && !g.state.at_castle() && !mine().any(|p| p.state.at_castle());
+    let patience = if above { patience / ABOVE } else { patience };
     if !lacks && !doomed && stood <= patience {
         return None;
     }
