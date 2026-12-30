@@ -50,10 +50,14 @@ impl State {
                 from.pack.relics()
             }
         };
-        let burst = from.pack.holds(Kind::WAN_POLYMORPH) && !self.pack.holds(Kind::WAN_POLYMORPH);
         3000 * (had.of(had) - self.pack.relics().of(had)) as i64
             + (rings(from) - rings(self)).max(0)
-            + 2000 * i64::from(burst)
+            + 2000 * i64::from(self.burst(from))
+    }
+
+    /// Whether the wand that gives it its bodies is gone.
+    pub(super) fn burst(&self, from: &State) -> bool {
+        from.pack.holds(Kind::WAN_POLYMORPH) && !self.pack.holds(Kind::WAN_POLYMORPH)
     }
 }
 
@@ -86,7 +90,9 @@ impl State {
         // What a thief takes counts as much as what it wears.
         let kept = 110 * (self.wardrobe() - from.wardrobe()).min(0) + (self.gear() - from.gear()).min(0);
         // A scroll of charging is eight bodies, and counts as a quarter of its HP. More than three are worth no death.
-        let burnt = 240 * self.forfeits(from).min(3);
+        // A wand that is gone counts by itself, with its charges.
+        let gone = self.burst(from).then(|| from.pack.charges(Kind::WAN_POLYMORPH) / 8);
+        let burnt = 240 * (self.forfeits(from) - i64::from(gone.unwrap_or(0))).clamp(0, 3);
         let kept = kept - self.robbed_of(from);
         // A were's bite turns it into a beast, whose load would crush it, and which wears nothing.
         let bitten = 1500 * i64::from(h.lycanthrope && !from.hero.lycanthrope);
@@ -207,14 +213,15 @@ impl State {
 }
 
 impl State {
-    /// What it holds of what the way to the Castle and past it takes, for a choice between copies that all did well.
+    /// What it holds of what the way to the Castle and past it takes, for a choice between copies that all did well. A lost leap counts in the fight
+    /// itself: here it would be worth eight times as much, more than all its HP.
     fn hoard(&self) -> i64 {
         let some = |class: Class, most: u32| i64::from(self.pack.sum(|i| i.kind.class() == class).min(most));
         let pen = i64::from(self.pack.holds(Kind::MAGIC_MARKER));
         let wands = i64::from(self.wands().min(WANDS));
         // A zap makes the ring that chooses a body of any other.
         let rest = 300 * pen + 100 * some(Class::Ring, 2) + 20 * some(Class::Amulet, 1);
-        4 * self.gear() + 100 * wands + 200 * i64::from(self.teleports()) + rest
+        4 * self.wares() + 100 * wands + 200 * i64::from(self.teleports()) + rest
     }
 
     /// Whether it holds what it is known to teleport by.
@@ -669,7 +676,7 @@ pub async fn clear(g: &mut Game) -> Result<bool, Halt> {
     let judge = |t: &Tried<()>| match &t.out {
         _ if t.died() || t.state.hero.below(40) => Verdict::Never,
         _ if t.state.kills.len() == from.kills.len() => Verdict::Never,
-        _ => Verdict::Worth(t.state.fares(&from) + t.state.gear()),
+        _ => Verdict::Worth(t.state.fares(&from) + t.state.wares()),
     };
     let best = set.within(LONGEST).best(judge).await;
     tracing::info!(cleared = best.is_some(), ?at, "a way that is barred");

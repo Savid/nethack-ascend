@@ -1200,7 +1200,11 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
         let left = if adrift { left + UNSEEN } else { left };
         // Water blanks its scrolls, those of charging too, a shock may burst the wand that gives it its bodies, and thieves are about.
         let washed = g.state.blanks().saturating_sub(t.before.blanks()).min(20);
-        let robbed = (g.state.robbed_of(&t.before) / 20) as u32;
+        // With the Amulet the rings count in what the way has cost it (`scout.rs`).
+        let robbed = match t.before.pack.relics().amulet {
+            true => 100 * u32::from(g.state.burst(&t.before)),
+            false => (g.state.robbed_of(&t.before) / 20) as u32,
+        };
         // A scroll that takes it above the Castle ends the line as a death does.
         let thrown = t.before.in_gehennom() && !g.state.in_gehennom();
         let lost = 3 * washed + robbed + if thrown { 400 } else { 0 };

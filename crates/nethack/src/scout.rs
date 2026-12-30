@@ -155,7 +155,7 @@ impl Trail {
         // Standing still is no way on.
         if !self.whole
             && turn > self.before.hero.turn
-            && let Some(worth) = toll(&self.before, &g.state).map(|cost| -i64::from(left) - cost)
+            && let Some(worth) = toll(&self.before, &g.state).map(|(cost, paper)| -i64::from(left) - cost - paper)
         {
             let ran = Ran {
                 worth,
@@ -227,9 +227,52 @@ impl Trail {
     }
 }
 
-/// What the hero of `now` has paid since `before`, in steps it would walk again to have it back. `None` for what no way is
-/// worth.
-fn toll(before: &State, now: &State) -> Option<i64> {
+/// What a copy is worth that came through at such a cost, and with so much of its paper gone: that alone never makes it less than one that did not
+/// come through, which is worth nothing at the best.
+pub fn arrival(cost: i64, paper: i64) -> i64 {
+    let rest = THROUGH - cost;
+    (rest - paper).max(rest.min(1))
+}
+
+/// What its lost scrolls and potions cost it, each counted once: those of charging and of teleportation by their price, however they went, and the
+/// others that water, fire or a thief took, but for a few that it may have read.
+pub fn paper(before: &State, now: &State) -> i64 {
+    /// The most that count by their price of either kind.
+    const FEW: i64 = 3;
+    const WASHED: i64 = 10;
+    const MOST: i64 = 250;
+    if !now.ruleset.finds_gear {
+        return 0;
+    }
+    let climbs = before.pack.relics().amulet;
+    let bodies = |s: &State| i64::from(s.remakes());
+    let fills = i64::from(before.fills().saturating_sub(now.fills()));
+    // On the way down fire and curses take its scrolls of charging, and water those of its leaps. On the way up one went on as a copy whose last
+    // scroll of charging was gone, which is most of the bodies that the Planes ask for. A cursed one fills nothing, and counted as kept: seven of
+    // 23 such scrolls that heroes lost in Gehennom with the Amulet were cursed.
+    let (dear, price) = match () {
+        () if !climbs => (now.forfeits(before).min(FEW) + now.leaps_lost(before).min(FEW), 60),
+        () if bodies(now) <= bodies(before) => (fills, 100),
+        () => (0, 100),
+    };
+    // In some mazes of Gehennom the walls are of water, and it runs into every other hole. A copy that fell into seven of them, one after another,
+    // was as good as any other by its HP.
+    let washed = if now.depth() > WATER {
+        let gone = |k: Kind| before.pack.count(k).saturating_sub(now.pack.count(k));
+        let leaps = if climbs { 0 } else { gone(Kind::SCR_TELEPORTATION) };
+        let counted = u32::try_from(dear).unwrap_or(0).min(gone(Kind::SCR_CHARGING) + leaps);
+        let all = before.pack.sum(dry).saturating_sub(now.pack.sum(dry));
+        let wet = now.soaked(before).saturating_sub(counted);
+        all.saturating_sub(counted.max(USED)).max(wet)
+    } else {
+        0
+    };
+    price * dear + (WASHED * i64::from(washed)).min(MOST)
+}
+
+/// What the hero of `now` has paid since `before`, in steps it would walk again to have it back, and what for its [`paper`]. `None` for what no way
+/// is worth.
+fn toll(before: &State, now: &State) -> Option<(i64, i64)> {
     let robbed = before.pack.relics().amulet && !now.pack.relics().amulet;
     // A ritual that was broken off has spent one of the Bell's three charges, and only a finished one is played.
     let charges = |s: &State| s.pack.charges(Kind::BELL_OF_OPENING);
@@ -250,7 +293,7 @@ fn toll(before: &State, now: &State) -> Option<i64> {
             let under = if s.hero.form.is_some() { s.hero.own_hp().0 } else { 0 };
             i64::from(s.hero.hp + under) + BODY * i64::from(s.remakes())
         };
-        return Some((life(before) - life(now)).max(0) / 2);
+        return Some(((life(before) - life(now)).max(0) / 2, 0));
     }
     let mut cost = 0;
     for harm in harms_between(before, now) {
@@ -273,10 +316,6 @@ fn toll(before: &State, now: &State) -> Option<i64> {
             _ => 0,
         };
     }
-    // Fire and curses take its scrolls of charging on the way down as well, and water those of its leaps.
-    if now.ruleset.finds_gear && !before.pack.relics().amulet {
-        cost += 60 * (now.forfeits(before).min(3) + now.leaps_lost(before).min(3));
-    }
     // On the way up a body is a charge of the wand, of which there are few, and nothing gives its HP back.
     if before.ruleset.finds_gear && before.pack.relics().amulet {
         cost += match (before.hero.form, now.hero.form) {
@@ -285,12 +324,6 @@ fn toll(before: &State, now: &State) -> Option<i64> {
         };
         let bodies = |s: &State| i64::from(s.remakes());
         cost += 50 * (bodies(before) - bodies(now)).max(0);
-        // One went on as a copy whose last scroll of charging was gone, which is most of the bodies that the Planes ask for. A cursed one fills
-        // nothing, and counted as kept: with the Amulet seven of 23 such scrolls that heroes lost in Gehennom were cursed.
-        let scrolls = |s: &State| i64::from(s.fills());
-        if bodies(now) <= bodies(before) {
-            cost += 100 * (scrolls(before) - scrolls(now)).max(0);
-        }
         // A nymph by the Castle's stairs took a Valkyrie's ring, and with it every body that she would have asked for on the Planes.
         if before.chooses() && !now.pack.holds(Kind::RIN_POLYMORPH_CONTROL) {
             cost += 250;
@@ -302,16 +335,6 @@ fn toll(before: &State, now: &State) -> Option<i64> {
         let hops = |s: &State| i64::from(s.pack.charges(Kind::WAN_TELEPORTATION));
         cost += 4 * (hops(before) - hops(now)).max(0);
     }
-    // In some mazes of Gehennom the walls are of water, and it runs into every other hole. A copy that fell into seven of them, one after another,
-    // was as good as any other by its HP.
-    if now.ruleset.finds_gear && now.depth() > WATER {
-        const WASHED: i64 = 10;
-        /// So that it still counts for more than one that did not come through.
-        const MOST: i64 = 250;
-        let washed = before.pack.sum(dry).saturating_sub(now.pack.sum(dry) + USED);
-        let washed = washed.max(now.soaked(before));
-        cost += (WASHED * i64::from(washed)).min(MOST);
-    }
     let short = (50 - share(before, now)).max(0);
     // The Plane of Water turns those it reaches to water, and no win missed them.
     let full = |s: &State| i64::from(s.pack.count(Kind::POT_FULL_HEALING) + s.pack.count(Kind::POT_WATER));
@@ -320,7 +343,7 @@ fn toll(before: &State, now: &State) -> Option<i64> {
     } else {
         0
     };
-    Some(cost + short * short / 5 + 10 * drunk.max(0))
+    Some((cost + short * short / 5 + 10 * drunk.max(0), paper(before, now)))
 }
 
 /// Whether water blanked its scrolls on the way up. With nothing to read for the portals it has the least to do and is the first to
@@ -485,12 +508,12 @@ where
             };
             let ran = match &end {
                 Ok(()) | Err(Halt::Refused(Refusal::Fishes)) => {
-                    toll(&trail.before, &c.state).map(|cost| match blanked(&trail.before, &c.state) {
+                    toll(&trail.before, &c.state).map(|(cost, paper)| match blanked(&trail.before, &c.state) {
                         true => Ran {
                             through: false,
                             ..through(0)
                         },
-                        false => through(THROUGH - cost),
+                        false => through(arrival(cost, paper)),
                     })
                 }
                 Err(Halt::Over(Death::Ascended)) => Some(through(ASCENDED + left)),

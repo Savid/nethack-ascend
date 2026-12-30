@@ -24,6 +24,7 @@ use nethack::race::Race;
 use nethack::race::watch::{Bare, Course};
 use nethack::rules::*;
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
+use nethack::scout;
 use nethack::state::{Alignment, Artifact, Bless, Deed, Form, Item, Kill, Prop, Relics, Sighting, State, Tries, Worn};
 use nethack::text::{Conditions, Hunger};
 use proptest::prelude::*;
@@ -1584,6 +1585,47 @@ fn a_scroll_of_teleportation_counts_between_copies_from_the_wand_to_the_ritual()
         assert_eq!(from.gear() - now.gear() > 300, lost > 0);
         assert_eq!(from.leaps_lost(&now), 0);
     }
+}
+
+/// A wet scroll of teleportation counted as a lost leap and as wet, and with burnt ones beside it a copy that came through for less than one that did not.
+#[test]
+fn a_lost_scroll_counts_once_on_a_way_and_never_undoes_coming_through() {
+    let holds = |amulet: bool, scrolls: &[(Kind, u32, Bless)]| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Doom, 20);
+        s.reached.insert(Goal::Wand);
+        if amulet {
+            s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        }
+        s.pack.items.extend(scrolls.iter().map(|(k, n, b)| item(*k, *n, *b)));
+        s
+    };
+    let (leap, fill, map) = (Kind::SCR_TELEPORTATION, Kind::SCR_CHARGING, Kind::SCR_MAGIC_MAPPING);
+    let (blank, plain) = (Kind::SCR_BLANK_PAPER, Bless::Uncursed);
+    let had = [(leap, 3, plain), (fill, 3, plain), (map, 6, plain)];
+    for (amulet, has, cost) in [
+        (false, vec![(blank, 3, plain), (fill, 3, plain), (map, 6, plain)], 180),
+        (false, vec![(leap, 3, plain), (map, 6, plain)], 180),
+        (false, vec![(leap, 3, plain), (fill, 3, plain), (blank, 6, plain)], 30),
+        (true, vec![(leap, 3, plain), (fill, 1, plain), (map, 6, plain)], 200),
+        (
+            true,
+            vec![(leap, 3, plain), (fill, 3, Bless::Cursed), (map, 6, plain)],
+            300,
+        ),
+    ] {
+        assert_eq!(
+            scout::paper(&holds(amulet, &had), &holds(amulet, &has)),
+            cost,
+            "{has:?}"
+        );
+    }
+    assert_eq!((scout::arrival(0, 180), scout::arrival(20, 360)), (120, 1));
+    // What else it paid tells as before.
+    assert_eq!(scout::arrival(480, 180), scout::arrival(480, 0));
 }
 
 /// Three sheets less were taken for read, and heroes with three went on as copies that had them all wet.

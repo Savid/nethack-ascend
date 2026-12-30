@@ -458,14 +458,18 @@ impl State {
         self.pack.sum(|i| i.kind == Kind::GOLD_PIECE)
     }
 
-    /// What its gear is worth beside what it wears: what may open the Castle above all.
+    /// What its gear is worth beside what it wears, with the scrolls of its leaps.
     pub fn gear(&self) -> i64 {
+        self.wares() + LEAP * i64::from(self.leaps_left().min(LEAPS))
+    }
+
+    /// The same without what those are worth more than any scroll: what may open the Castle above all.
+    pub fn wares(&self) -> i64 {
         let any = |is: &dyn Fn(&Item) -> bool| i64::from(self.pack.all().any(is));
         let mine = |i: &Item| !i.name.contains("unpaid") && !self.stray(i);
         let wands = self.pack.sum(|i| i.kind.class() == Class::Wand && mine(i));
         let potions = self.pack.sum(|i| i.kind.class() == Class::Potion && mine(i));
         50 * self.edge()
-            + LEAP * i64::from(self.leaps_left().min(LEAPS))
             + 50 * i64::from(wands)
             + 400 * any(&|i| plays(i) && mine(i))
             + 100 * any(&|i| i.kind.digs() && mine(i))

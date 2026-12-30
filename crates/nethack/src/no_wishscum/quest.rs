@@ -1157,7 +1157,7 @@ fn lost(from: &State, now: &State) -> i64 {
     // Poison takes HP for good, and the longer it stays the more of what lives there comes at it.
     costs.sum::<i64>()
         + SCROLL * (now.forfeits(from) + now.leaps_lost(from))
-        + WET * i64::from(now.soaked(from))
+        + WET * (i64::from(now.soaked(from)) - now.leaps_lost(from)).max(0)
         + (now.hero.turn - from.hero.turn) / 20
         + 8 * i64::from((from.hero.hp_max - now.hero.hp_max).max(0))
 }
