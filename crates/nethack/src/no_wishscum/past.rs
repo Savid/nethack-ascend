@@ -16,7 +16,7 @@ use crate::dice;
 use crate::geom::{Branch, CELLS, Place, Shown, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
-use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross, feels, haunted, leaves, lurks, packs};
+use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross, feels, haunted, leaves, lurks};
 use crate::legs::{climb, sanctum};
 use crate::look::map_told;
 use crate::map::route::{Reach, Way, route};
@@ -28,7 +28,7 @@ use crate::proto::reply::Monster;
 use crate::push::{self, advance, care};
 use crate::scout::scout;
 use crate::state::{Bless, Form, Item, State};
-use crate::text::{Conditions, Load};
+use crate::text::Conditions;
 
 /// The copies of a look for the portal, and how long that takes at the most.
 const COPIES: usize = 48;
@@ -619,142 +619,18 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         tracing::info!(lurks, veiled, ?ends, ?words, foes = %g.state.about(), text = %g.state.progress().summary, "nobody to stone");
         return Ok(false);
     };
-    let fell = best.out.as_ref().ok().copied();
+    let (copy, fell) = (best.index, best.out.as_ref().ok().copied());
     let same = g.replay(best.log).await?;
     if fell.is_some_and(|f| f.2 > 0) {
         g.state.falls(Species::WIZARD_OF_YENDOR, g.state.hero.turn);
     }
-    tracing::info!(worth, lurks, veiled, ?fell, same, hp = g.state.hero.hp, form = ?g.state.hero.form, foes = %g.state.about(), text = %g.state.progress().summary, "to stone");
+    tracing::info!(worth, lurks, veiled, copy, ?fell, same, hp = g.state.hero.hp, form = ?g.state.hero.form, foes = %g.state.about(), text = %g.state.progress().summary, "to stone");
     Ok(true)
 }
 
-/// Leaves the Wizard behind on Dlvl 1. He is on Earth as the hero sets foot there, killed before or not: the game makes a new one then, or fetches
-/// the one that it left on another level (`do.c` `goto_level`, `wizard.c` `resurrect`), and one that is about follows from anywhere. Only one that
-/// can't move as the hero goes stays, and as no turn has passed the game does not fetch him either. After that he comes by chance alone, once in
-/// some 900 turns. So copies wait on the stairs till that chance brings him, and whoever strikes a gelatinous cube is frozen, whatever he resists.
-/// The hero goes on as the one that had him so, and up. No copy goes there: none may see a plane before the hero. Says whether it went.
-async fn numb(g: &mut Game) -> Result<bool, Halt> {
-    const COPIES: usize = 64;
-    const SETS: usize = 2;
-    const WIZARD: Species = Species::WIZARD_OF_YENDOR;
-    /// He comes by one in six of what befalls the hero every 50 to 249 turns (`wizard.c` `intervene`).
-    const TURNS: i64 = 260;
-    /// This body, a xorn for Earth and the wings for Air.
-    const CHARGES: u32 = 3;
-    const BLOWS: usize = 12;
-    let s = &g.state;
-    let up = s.level().and_then(Level::up);
-    let bodily = s.hero.form.map_or(!s.hero.polymorphed, Form::hands) && s.chooses() && s.shifter().is_some();
-    let calm = !s.pressed(1) && !s.view.engulfed && s.view.prompt.is_none();
-    let due = s.depth() == 1 && s.pack.relics().amulet && !s.course.waited && s.killed(WIZARD).is_some();
-    let Some(up) = up.filter(|_| due && bodily && calm && s.pack.charges(Kind::WAN_POLYMORPH) >= CHARGES) else {
-        return Ok(false);
-    };
-    g.state.course.waited = true;
-    match packs(g).await {
-        Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
-        done => done?,
-    }
-    match walk(g, up, "the last stairs").await {
-        Err(Halt::Stopped(_)) => return Ok(false),
-        went => went?,
-    }
-    let mut ends: BTreeMap<String, u32> = BTreeMap::new();
-    let mut judge = |t: &Tried<Result<usize, &'static str>>| {
-        let end = match &t.out {
-            Ok(Ok(_)) => "frozen".to_owned(),
-            Ok(Err(why)) => (*why).to_owned(),
-            Err(halt) => format!("{halt:?}").chars().take(40).collect(),
-        };
-        *ends.entry(end).or_default() += 1;
-        match t.out {
-            Ok(Ok(_)) if !t.died() && t.state.pack.relics().amulet => {
-                Verdict::Worth(i64::from(t.state.hero.own_hp().0 + t.state.hero.hp))
-            }
-            _ => Verdict::Never,
-        }
-    };
-    let (turn, mut best) = (g.state.hero.turn, None);
-    for n in 0..SETS {
-        let set = g.copies_from(n * COPIES, COPIES, "the Wizard left behind", move |i, c| {
-            Box::pin(async move {
-                c.copy = true;
-                shifted(c, i).await?;
-                let came = |s: &State| s.sees(WIZARD, 8) || s.view.messages.iter().any(|m| m.contains("voice booms"));
-                while !came(&c.state) {
-                    if c.state.hero.turn >= turn + TURNS {
-                        return Ok(Err("he did not come"));
-                    }
-                    // It ends as he comes beside it: a counted search goes on under his blows.
-                    let rest = Request::Rest {
-                        count: 100,
-                        near: Some(3),
-                    };
-                    let at = c.state.hero.turn;
-                    match c.play(rest).await {
-                        Ok(()) if c.state.hero.turn > at => {}
-                        Ok(()) | Err(Halt::Refused(_)) => c.play(Request::search(2)).await?,
-                        Err(halt) => return Err(halt),
-                    }
-                }
-                shape::burst(c, Form::Cube).await?;
-                for _ in 0..BLOWS {
-                    if c.state.hero.form != Some(Form::Cube) {
-                        return Ok(Err("beaten"));
-                    }
-                    let froze = c.state.view.messages.iter().any(|m| m.contains("is frozen by you"));
-                    let (steps, hp) = (c.log().len(), c.state.hero.hp);
-                    let goes = froze && c.state.hero.at == up && c.state.hero.load <= Load::Burdened;
-                    c.play(Request::search(1)).await?;
-                    // One that is still so when the next turn is over could not move as it began.
-                    let still =
-                        c.state.hero.hp >= hp && !c.state.view.messages.iter().any(|m| m.contains("Wizard of Yendor"));
-                    if goes && still {
-                        return Ok(Ok(steps));
-                    }
-                }
-                Ok(Err("not frozen"))
-            })
-        });
-        set.within(LONGEST).better(&mut best, &mut judge).await;
-        if best.is_some() {
-            break;
-        }
-    }
-    let Some((_, best)) = best else {
-        tracing::info!(?ends, text = %g.state.progress().summary, "the Wizard was not left behind");
-        return Ok(false);
-    };
-    let Ok(Ok(steps)) = best.out else { return Ok(false) };
-    let mut log = best.log;
-    log.truncate(steps);
-    let same = g.replay(log).await?;
-    let turn = g.state.hero.turn;
-    g.keys("<").await?;
-    g.answer("no return", "y").await?;
-    let s = &g.state;
-    let about = s.sees(WIZARD, 8)
-        || s.view
-            .messages
-            .iter()
-            .any(|m| m.contains("Wizard of Yendor") || m.contains("voice booms"));
-    let left = s.depth() == EARTH && !about;
-    tracing::info!(left, same, ?ends, hp = s.hero.hp, own = ?s.hero.own_hp(), form = ?s.hero.form, foes = %s.about(), said = ?s.view.messages, text = %s.progress().summary, "the Wizard left behind");
-    if left {
-        g.state.course.rid = Some(turn);
-    }
-    Ok(true)
-}
-
-/// Waits as a cockatrice for who strikes it, as its pack holds so small a body down, and on Earth as a cube, which finds no way there. Says whether
-/// it is one.
+/// Waits as a cockatrice for who strikes it: its pack holds so small a body down. Says whether it is one.
 async fn crouch(g: &mut Game) -> Result<bool, Halt> {
-    let lies = match g.state.hero.form {
-        Some(Form::Cockatrice) => true,
-        Some(Form::Cube) => g.state.depth() == EARTH,
-        _ => false,
-    };
-    if !lies {
+    if g.state.hero.form != Some(Form::Cockatrice) {
         return Ok(false);
     }
     let turn = g.state.hero.turn;
@@ -1235,9 +1111,6 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     if feels(g).await? || wings(g, body).await? {
-        return Ok(true);
-    }
-    if numb(g).await? {
         return Ok(true);
     }
     let s = &g.state;
