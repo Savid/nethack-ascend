@@ -647,7 +647,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
             return Ok(());
         }
         let beset = bare && near(&g.state, 1);
-        // Its armor before the rest of its paper goes for bodies.
+        // Its armor before the rest of its paper goes for bodies, and after what its leaps take.
         if !beset && (loot::enchants(g).await? || scribe::plate(g).await? || scribe::stock(g).await?) {
             return Ok(());
         }
