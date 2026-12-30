@@ -659,6 +659,7 @@ impl State {
                 // Heard late, it may be of a level she has left.
                 Said::NoTeleport if self.shown.unsure => {}
                 Said::NoTeleport => drop(self.barred.insert(self.hero.place)),
+                Said::PaidOff => self.unbars(self.hero.place),
                 // In Gehennom only the Valley, the three levels of the Wizard and the vibrating square's have such a floor, and his end on
                 // 18 at the lowest (`dungeon.lua`). A Knight with no scroll of teleportation left dug at that one in five places, and was
                 // given up.
@@ -795,12 +796,19 @@ impl State {
         let his = self.taken.extract_if(.., |(thief, _)| *thief == species);
         self.dropped.extend(his.map(|(_, lost)| (at, lost)));
         self.kills.push(Kill { species, turn, at });
-        // A lord of demons kept everybody from teleporting where he was (`teleport.c` `noteleport_level`), and one who fell beside the hero had come
-        // with it from the level above or below.
         if climb::LORDS.contains(&species) {
-            let near = |p: &Place| p.branch == place.branch && p.level.abs_diff(place.level) < 2;
-            self.barred.retain(|p| !near(p));
+            self.unbars(place);
         }
+    }
+
+    /// A lord of demons who is dead or paid off kept everybody from teleporting where he was (`teleport.c` `noteleport_level`), and one who left
+    /// beside the hero had come with it from the level above or below. Copies teleport there again at once, and not after the 10,000 turns that
+    /// they give a level which bars it.
+    fn unbars(&mut self, place: Place) {
+        let near = |p: &Place| p.branch == place.branch && p.level.abs_diff(place.level) < 2;
+        self.barred.retain(|p| !near(p));
+        self.found.grounded = self.found.grounded.filter(|(p, _)| !near(p));
+        self.found.scanned = self.found.scanned.filter(|(p, _)| !near(p));
     }
 
     /// The weapon it wielded. Only the words tell that it fell or was taken, and the pack still has it till the next look.
