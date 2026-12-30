@@ -13,7 +13,7 @@ use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
 use crate::dice;
-use crate::geom::{Branch, CELLS, Place, Shown, Square};
+use crate::geom::{Branch, CELLS, Dir, Place, Shown, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross, feels, haunted, leaves, lurks};
@@ -21,13 +21,13 @@ use crate::legs::{climb, sanctum};
 use crate::look::map_told;
 use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Terrain, TrapKind};
-use crate::moves::{SLIM, back, beside, mend, take_stairs, walk};
+use crate::moves::{SLIM, back, beside, mend, take_out, take_stairs, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::push::{self, advance, care};
 use crate::scout::scout;
-use crate::state::{Bless, Form, Item, State};
+use crate::state::{Bless, Form, Item, Sighting, State};
 use crate::text::Conditions;
 
 /// The copies of a look for the portal, and how long that takes at the most.
@@ -470,6 +470,96 @@ async fn down(g: &mut Game) -> Result<bool, Halt> {
     }
     tracing::info!(went = g.state.hero.place != place, text = %g.state.progress().summary, "down to the Sanctum");
     Ok(g.state.hero.place != place)
+}
+
+/// Sends a ray of death at the Wizard on Earth. He appears beside whoever brings the Amulet there, makes himself invisible a turn or two later, and
+/// follows through every portal while he lives (`dog.c` `keepdogs`). Nothing but his armor class keeps the ray off him (`zap.c` `zap_hit`). It comes straight
+/// back off the rock, and ends the hero, but for a lich's or a vampire's body and one who resists magic (`zhitu`). So copies choose which way and when, and
+/// a charge is spent only where he falls. It takes no charge of polymorph. Says whether he fell.
+async fn smite(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    const SETS: usize = 2;
+    /// Turns of a copy.
+    const TURNS: usize = 6;
+    /// How long after he was seen last he may still be about, and how long it does something else where no copy had him.
+    const FRESH: i64 = 20;
+    const AGAIN: i64 = 4;
+    const WIZARD: Species = Species::WIZARD_OF_YENDOR;
+    const UNSEEN: char = 'I';
+    let ray = |i: &Item| i.kind == Kind::WAN_DEATH && i.spe > 0;
+    let s = &g.state;
+    let turn = s.hero.turn;
+    let here = |w: &Sighting| w.at.place == s.hero.place && turn <= w.turn + FRESH;
+    let about = s.sighting(WIZARD).is_some_and(here) || s.foes_in(1).any(|m| m.glyph == UNSEEN);
+    let able = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
+    let vain = s.found.smote.is_some_and(|t| (t..t + AGAIN).contains(&turn));
+    if s.depth() != EARTH || !able || vain || !about || !haunted(s) || s.pack.charges(Kind::WAN_DEATH) == 0 {
+        return Ok(false);
+    }
+    let judge = |t: &Tried<bool>| match t.out {
+        Ok(true) if !t.died() => {
+            let rays = i64::from(t.state.pack.charges(Kind::WAN_DEATH));
+            let lost = if t.state.pack.relics().amulet { 0 } else { 300 };
+            let stay = t.state.foes_in(1).count() as i64;
+            let turns = t.state.hero.turn - turn;
+            Verdict::Worth(2000 + 2 * i64::from(t.state.hero.hp) + 100 * rays - lost - 30 * stay - 8 * turns)
+        }
+        _ => Verdict::Never,
+    };
+    let mut best = None;
+    for n in 0..SETS {
+        let set = g.copies_from(n * COPIES, COPIES, "a ray of death", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                let had = c.state.kills_of(WIZARD);
+                // The first eight zap at once, each another way: with the dice of the moment all that zap the same way do the same.
+                let first = i < Dir::ALL.len();
+                if !first {
+                    apart(c, i).await?;
+                }
+                if c.state.pack.find(ray).is_none() {
+                    take_out(c, ray, 1).await?;
+                }
+                for n in 0..TURNS {
+                    let s = &c.state;
+                    let Some(wand) = s.pack.find(ray).and_then(|i| i.letter) else {
+                        break;
+                    };
+                    let seen = s.view.monsters.iter().find(|m| m.is(&[WIZARD]));
+                    let him = seen.or(s.foes_in(1).find(|m| m.glyph == UNSEEN)).map(|m| m.at);
+                    let way = match him {
+                        _ if first && n == 0 && i > 0 => Some(Dir::ALL[i]),
+                        Some(at) => s.hero.at.toward(at),
+                        None => Some(Dir::ALL[(i + n) % Dir::ALL.len()]),
+                    };
+                    match way.filter(|_| !s.view.engulfed) {
+                        Some(dir) => c.keys(format!("z{wand}{}", dir.key())).await?,
+                        None => c.play(Request::search(1)).await?,
+                    }
+                    let fell = |m: &String| m.contains("You kill it") || m.contains("You destroy it");
+                    if c.state.kills_of(WIZARD) > had || c.state.view.messages.iter().any(fell) {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            })
+        });
+        if set.better(&mut best, judge).await {
+            break;
+        }
+    }
+    let Some((worth, best)) = best else {
+        g.state.found.smote = Some(turn);
+        tracing::info!(foes = %g.state.about(), text = %g.state.progress().summary, "no copy's ray of death had the Wizard");
+        return Ok(false);
+    };
+    let (copy, had) = (best.index, g.state.kills_of(WIZARD));
+    let same = g.replay(best.log).await?;
+    if g.state.kills_of(WIZARD) == had {
+        g.state.falls(WIZARD, g.state.hero.turn);
+    }
+    tracing::info!(worth, copy, same, turns = g.state.hero.turn - turn, rays = g.state.pack.charges(Kind::WAN_DEATH), hp = g.state.hero.hp, form = ?g.state.hero.form, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a ray of death for the Wizard");
+    Ok(true)
 }
 
 /// Lets who stands about it strike a cockatrice: bare hands, claws and teeth turn to stone on that, a prince of demons too (`mhitu.c`
@@ -1093,6 +1183,10 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     let holds = s.pack.relics().amulet && (s.in_branch(Branch::Planes) || depth == 1);
     if !holds || s.view.prompt.is_some() || s.view.status.is_none() {
         return Ok(false);
+    }
+    // Before anything that takes a turn beside him.
+    if smite(g).await? {
+        return Ok(true);
     }
     shape::refill(g).await?;
     if lurks(&g.state) {

@@ -268,6 +268,9 @@ pub struct Notes {
     /// How far it has come with those by the stairs of the Sanctum.
     #[serde(default)]
     pub sorties: sortie::Sorties,
+    /// When no copy's ray of death had the Wizard on Earth.
+    #[serde(skip)]
+    pub smote: Option<i64>,
     /// It has made itself invisible, and the unknown wands that copies found not to.
     #[serde(default)]
     pub veiled: bool,
