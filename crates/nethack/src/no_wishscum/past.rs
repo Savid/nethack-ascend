@@ -1042,6 +1042,9 @@ async fn wring(g: &mut Game) -> Result<bool, Halt> {
             for _ in 0..ZAPS {
                 let (at, place) = (c.state.hero.at, c.state.hero.place);
                 c.keys(format!("z{wand}.")).await?;
+                // With teleport control it asks, and stays where it is without an answer: a Monk burnt her wand so in ten lives. The cursor looked to her
+                // copies like the place that they had come to.
+                c.answer(jump::WHERE, "@<.").await?;
                 if c.state.hero.place != place || c.state.hero.at.dist(at) > 3 {
                     return Ok(true);
                 }

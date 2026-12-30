@@ -592,8 +592,12 @@ async fn hop(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     };
     let scroll = keys.strip_prefix('r').and_then(|l| l.chars().next());
     let (from, place) = (s.hero.at, s.hero.place);
+    // With teleport control it asks where to, and does not go without an answer. A wall takes nobody, and it comes down anywhere then
+    // (`teleport.c` `scrolltele`), as the copies of others do.
+    let wall = s.level().and_then(|l| l.squares(Terrain::Wall).next());
+    let nowhere = wall.map_or(String::new(), |w| from.cursor_to(w));
     let set = g.copies(COPIES, "a hop", move |i, c| {
-        let keys = keys.clone();
+        let (keys, nowhere) = (keys.clone(), nowhere.clone());
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
@@ -601,6 +605,7 @@ async fn hop(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
                 Err(Halt::Refused(Refusal::Fishes)) => return Ok(true),
                 hopped => hopped?,
             }
+            c.answer(jump::WHERE, format!("@{nowhere}.")).await?;
             if c.state.hero.place != place {
                 return Ok(true);
             }
