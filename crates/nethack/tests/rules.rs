@@ -12,6 +12,7 @@ use nethack::geom::{Branch, CELLS, COLS, Dir, Place, Spot, Square};
 use nethack::guard::keys::commands;
 use nethack::image::Character;
 use nethack::kit::{Goal, Wish};
+use nethack::legs::climb;
 use nethack::legs::fit::Chore;
 use nethack::legs::planes::Tunnels;
 use nethack::legs::stock::Buy;
@@ -1370,6 +1371,23 @@ fn a_climb_is_saved_once_it_is_calm() {
     let (calm, saved) = go(&mobbed, 11, 140, 0, 6);
     assert!(saved, "once it is calm");
     assert!(!go(&calm, 11, 160, 0, 8).1, "a second one on the level");
+}
+
+/// The last potion takes a hero with the Amulet over Orcus' town, and is no use on the level below it, where he may have followed.
+#[test]
+fn the_last_potion_is_for_the_town_of_orcus() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, 14);
+    s.found.town = Some(13);
+    s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
+    assert!(!climb::flees(&s), "below it");
+    s.hero.place.level = 13;
+    assert!(climb::flees(&s), "in it, whoever is in sight");
+    s.pack.items.clear();
+    assert!(!climb::flees(&s), "with none left");
 }
 
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.
