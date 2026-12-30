@@ -432,9 +432,10 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     let s = &g.state;
-    let sum = |is: fn(&Item) -> bool| s.pack.items.iter().filter(|i| is(i)).map(|i| i.count).sum::<u32>();
     let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
-    let (water, lifts) = (sum(Item::water), sum(Item::lifts));
+    // What lies in its sack is taken out for the zap, by a free hand.
+    let near = |is: fn(&Item) -> bool| s.pack.at_hand().filter(|i| is(i)).map(|i| i.count).sum::<u32>();
+    let (water, lifts) = (near(Item::water), near(Item::lifts));
     let paper = s.blanks();
     if stock(g).await? || chart(g).await? {
         return Ok(true);
@@ -2455,9 +2456,8 @@ async fn proves(c: &mut Game, l: char, kind: Kind) -> Result<bool, Halt> {
 async fn curse(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let letter = |is: &dyn Fn(&Item) -> bool| s.pack.find(is).and_then(|i| i.letter);
-    let potion = letter(&Item::lifts);
     let scroll = letter(&|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed());
-    let (Some(potion), Some(scroll)) = (potion, scroll) else {
+    let Some(scroll) = scroll.filter(|_| s.pack.at_hand().any(Item::lifts)) else {
         return Ok(false);
     };
     if s.dazes() == 0 {
@@ -2471,6 +2471,14 @@ async fn curse(g: &mut Game) -> Result<bool, Halt> {
     let dazer = letter(&|i| i.kind == Kind::POT_CONFUSION).map(|l| format!("q{l}"));
     let dazer = dazer.or_else(|| letter(&|i| i.kind == Kind::SCR_CONFUSE_MONSTER).map(|l| format!("r{l}")));
     let Some(dazer) = dazer else { return Ok(false) };
+    let potion = match letter(&Item::lifts) {
+        Some(l) => l,
+        // It lies in its sack, and goes back in later.
+        None => match take_out(g, Item::lifts, u32::MAX).await {
+            Err(Halt::Stopped(_)) | Ok(None) => return Ok(false),
+            took => took?.unwrap_or_default(),
+        },
+    };
     let judge = |t: &Tried<Option<usize>>| match t.out {
         Ok(Some(_)) if !t.died() => Verdict::Take,
         _ => Verdict::Never,

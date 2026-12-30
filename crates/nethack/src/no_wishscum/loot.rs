@@ -8,7 +8,7 @@ use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Spot, Square};
 use crate::guard::kept;
-use crate::kit::Goal;
+use crate::kit::{Goal, XL};
 use crate::map::Terrain;
 use crate::map::route::Reach;
 use crate::moves::{SLIM, walk, walk_until};
@@ -1147,6 +1147,10 @@ pub async fn tries(g: &mut Game) -> Result<bool, Halt> {
             .filter(|i| i.on() && i.kind.class() == class)
             .count();
         let fits = match class {
+            // Once it needs no level more it keeps that of the Castle's chest for the way up with the Amulet.
+            Class::Potion if i.kind == Kind::POT_GAIN_LEVEL => {
+                !i.cursed() && !(s.reached.contains(&Goal::Wand) && s.hero.xl >= XL)
+            }
             Class::Potion | Class::Scroll => i.kind.is_unknown() || HELPS.contains(&i.kind),
             Class::Ring => rings < 2 && !i.on(),
             Class::Amulet => rings < 1,
@@ -1378,6 +1382,7 @@ impl State {
             // A zap makes charges and leaps of any paper, and of a ring the one that chooses a body. Of 20 scrolls that a hero came by before the
             // Castle's wand he threw two or three away for their letters.
             Class::Scroll | Class::Ring => 1,
+            Class::Potion if i.kind == Kind::POT_GAIN_LEVEL => 0,
             Class::Potion if self.found.tried.contains(&i.id) => 6,
             Class::Amulet => 5,
             Class::Potion if i.kind.is_unknown() => 4,
@@ -1586,7 +1591,10 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
                 .any(|o| o.kind.digs() && o.id != i.id && !o.cursed());
         // What a copy tried on or drank in vain, and a second pick-axe: with these on it most heroes went slower by a quarter.
         let vain = s.found.unfit.contains(&i.id)
-            || i.kind.class() == Class::Potion && !heals(i.kind) && s.found.tried.contains(&i.id);
+            || i.kind.class() == Class::Potion
+                && !heals(i.kind)
+                && i.kind != Kind::POT_GAIN_LEVEL
+                && s.found.tried.contains(&i.id);
         idle && match i.kind.class() {
             _ if second || vain => true,
             Class::Food if meals(i) => true,
@@ -1603,7 +1611,7 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
             // The ritual takes seven.
             Class::Tool if i.candle() => false,
             // The drawbridge is behind it.
-            Class::Tool if s.in_gehennom() && plays(i) => true,
+            Class::Tool if s.in_gehennom() && plays(i) => !s.wants_sack(),
             Class::Tool => s.wants_kind(i.kind) == 0 && !i.kind.digs() && !plays(i) && i.contents.is_empty(),
             Class::Food => i.kind.info().weight > 20,
             _ => false,
@@ -1631,6 +1639,12 @@ fn turns(i: &Item) -> bool {
     matches!(i.kind.class(), Class::Potion | Class::Scroll)
 }
 
+/// Whether it is a potion for the way up, or the sack that they lie in. They are dropped after what it wears on its head, hands and feet: from the
+/// Candelabrum on armor made no difference to how far heroes came.
+fn lifts(i: &Item) -> bool {
+    i.kind == Kind::POT_GAIN_LEVEL || i.contents.iter().any(super::sack::boils)
+}
+
 /// Drops what it can spare till its pack weighs no more than `most`: `SLIM` squeezes between two corners of rock. Says whether it does.
 pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
     pare(g, most, most < SLIM).await
@@ -1653,7 +1667,7 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
             // Half of all heroes find no instrument, and a Priest who was born with a harp left it behind on Dlvl 3.
             let tune = plays(i) && !s.reached.contains(&Goal::Wand);
             let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2 || pen || gold || tune;
-            let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || !leaps && s.laid_by(i) || needed;
+            let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || !leaps && s.laid_by(i) || needed || lifts(i);
             // For a leap it leaves these too: a Knight with six scrolls for one was ten too heavy, by two amulets and wands that did nothing.
             let idle = leaps && i.kind != Kind::WAN_POLYMORPH && s.junk(i) > 0;
             !own && match i.kind.class() {
@@ -1692,7 +1706,14 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
                 .or(heaviest)
                 .and_then(|i| Some((i.letter?, i.slot() == Some(Slot::Suit))))
             else {
-                return Ok(false);
+                let Some(l) = s.pack.find(lifts).and_then(|i| i.letter) else {
+                    return Ok(false);
+                };
+                g.keys(format!(r"d{l}\e")).await?;
+                if g.state.pack.weight() >= had {
+                    return Ok(false);
+                }
+                continue;
             };
             if let Some(cloak) = s.pack.armor(Slot::Cloak).filter(|_| suit).and_then(|c| c.letter) {
                 g.keys(format!(r"T{cloak}\e")).await?;
@@ -1725,6 +1746,7 @@ pub async fn cast(g: &mut Game) -> Result<bool, Halt> {
         let used = match i.kind.class() {
             Class::Amulet | Class::Ring | Class::Coin => true,
             Class::Potion => i.cursed(),
+            Class::Tool if lifts(i) => true,
             _ => matches!(
                 i.kind,
                 Kind::WAN_POLYMORPH | Kind::WAN_TELEPORTATION | Kind::SCR_CHARGING

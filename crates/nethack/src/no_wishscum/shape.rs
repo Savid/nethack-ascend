@@ -1922,7 +1922,7 @@ impl State {
     }
 
     /// The tools it can spare, by their letters.
-    fn junk_tools(&self) -> Vec<char> {
+    pub(super) fn junk_tools(&self) -> Vec<char> {
         let tools = |i: &&Item| i.kind.class() == Class::Tool;
         let picks = self.pack.items.iter().filter(|i| i.kind.digs()).count();
         let junk = |i: &&Item| {
@@ -2123,7 +2123,12 @@ async fn duel(c: &mut Game, wand: char, index: usize) -> Result<bool, Halt> {
 }
 
 /// One copy's try: drops some of the tools, changes them, and picks up what is wanted.
-async fn try_tools(c: &mut Game, wand: char, tools: &[char], wanted: fn(&str) -> bool) -> Result<bool, Halt> {
+pub(super) async fn try_tools(
+    c: &mut Game,
+    wand: char,
+    tools: &[char],
+    wanted: fn(&str) -> bool,
+) -> Result<bool, Halt> {
     const PILE: usize = 4;
     /// The zaps of an empty wand.
     const ZAPS: usize = 40;

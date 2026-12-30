@@ -245,7 +245,8 @@ pub fn flees(s: &State) -> bool {
 pub async fn drink_one(g: &mut Game) -> Result<bool, Halt> {
     let potion = match letter(&g.state, lifts) {
         Some(l) => Some(l),
-        None => take_out(g, lifts, KEPT).await?,
+        // Of few the others stay where no fire comes to them.
+        None => take_out(g, lifts, if g.state.ruleset.finds_gear { 1 } else { KEPT }).await?,
     };
     if let Some(l) = potion {
         g.keys(format!(r"\eq{l}\e")).await?;

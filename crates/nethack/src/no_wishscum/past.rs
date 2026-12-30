@@ -7,7 +7,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use super::live::{apart, search, shifted, stretch};
-use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower};
+use super::{brawl, castle, flee, jump, loot, quest, sack, scribe, shape, sortie, tower};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
@@ -670,6 +670,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if (rises || climb::flees(&g.state)) && lift(g, 1).await? || scribe::supply(g).await? {
         return Ok(true);
     }
+    if sack::stash(g).await? {
+        return Ok(true);
+    }
     if lighten(g).await? {
         return Ok(true);
     }
@@ -1013,7 +1016,11 @@ async fn wring(g: &mut Game) -> Result<bool, Halt> {
 /// Goes up by `n` of the cursed potions it made, a level for each. Says whether it did.
 async fn lift(g: &mut Game, n: u32) -> Result<bool, Halt> {
     let left = |s: &State| s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
-    if left(&g.state) < n || g.state.view.engulfed {
+    let s = &g.state;
+    // Without hands it gets at none that lies in its sack.
+    let opens = s.pack.free_hand() && s.hero.form.is_none_or(Form::hands);
+    let near: u32 = s.pack.items.iter().filter(|i| climb::lifts(i)).map(|i| i.count).sum();
+    if left(s) < n || s.view.engulfed || !opens && near < n {
         return Ok(false);
     }
     let (turn, from) = (g.state.hero.turn, g.state.depth());
