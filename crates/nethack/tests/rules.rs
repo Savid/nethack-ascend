@@ -782,6 +782,24 @@ fn a_hero_steps_aside_to_write_where_nothing_lies() {
     }
 }
 
+/// Monsters curse what a hero holds untold. The game tells of it as the hero begins to write, and from then on copies write nothing over a pile.
+#[test]
+fn a_hero_learns_that_its_hands_are_stuck_as_it_begins_to_write() {
+    let mut s = State::default();
+    let hero = r#"{"x":30,"y":10,"dn":0,"dl":2,"dep":2}"#;
+    let land = format!("[{},{FLOOR}]", Square::new(30, 10).cell());
+    s.take(view(5, &format!(r#""whole":1,"hero":{hero},"land":[{land}]"#)));
+    for (kind, worn) in [(Kind::KATANA, Worn::WIELDED), (Kind::SHIELD_OF_REFLECTION, Worn(8))] {
+        s.pack.items.push(Item {
+            worn,
+            ..item(kind, 1, Bless::Uncursed)
+        });
+    }
+    assert!(s.writes_here());
+    s.take(says(6, "You have no free hand to write with!"));
+    assert!(!s.writes_here());
+}
+
 /// The street of Minetown was a shop to a fifth of the heroes, and a whole level round a keeper who had come out after one: they took
 /// nothing there and dug no hole.
 #[test]

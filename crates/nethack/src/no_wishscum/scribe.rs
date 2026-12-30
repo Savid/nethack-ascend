@@ -1403,6 +1403,7 @@ pub(super) async fn to_floor(g: &mut Game) -> Result<Option<bool>, Halt> {
         return Ok(Some(false));
     };
     if floor == g.state.hero.at {
+        writable(g).await?;
         return Ok(None);
     }
     let turn = g.state.hero.turn;
@@ -1411,6 +1412,25 @@ pub(super) async fn to_floor(g: &mut Game) -> Result<Option<bool>, Halt> {
         went => went?,
     }
     Ok(Some(g.state.hero.turn > turn))
+}
+
+/// Begins to write where copies are to write over a pile, and leaves off, which takes no time. Nobody tells it that its shield was cursed, and with a
+/// cursed weapon in the other hand it writes nothing: the letters then ran as commands, and 63 of 64 copies of a Samurai walked off their paper, six
+/// sets in a row, until it had no try left for a scroll of teleportation.
+async fn writable(g: &mut Game) -> Result<(), Halt> {
+    if !g.state.writes_here() {
+        return Ok(());
+    }
+    g.keys("E-").await?;
+    if g.state.view.prompt.is_some() {
+        return g.keys(r"\e").await;
+    }
+    // What the game said of its hands or of the words there is known now. Whatever else kept it from writing, copies step aside for that first.
+    if g.state.writes_here() {
+        g.state.mars();
+    }
+    tracing::info!(said = ?g.state.view.messages, at = ?g.state.hero.at, "no writing over a pile here");
+    Ok(())
 }
 
 /// Lays so many of what `is` at its feet and changes them.
