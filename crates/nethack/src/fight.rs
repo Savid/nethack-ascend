@@ -213,7 +213,8 @@ impl State {
         const WIZARD: Species = Species::WIZARD_OF_YENDOR;
         let earth = self.depth() == EARTH && self.killed(WIZARD).is_none_or(|k| k.at.place != self.hero.place);
         let before = self.reached.contains(&Goal::Wand) && !self.in_branch(Branch::Planes);
-        let kept = if self.ruleset.finds_gear && (before || earth) { KEPT } else { 0 };
+        let due = self.ruleset.finds_gear && (before || earth);
+        let kept = if due { KEPT } else { 0 };
         self.pack.charges(Kind::WAN_DEATH).saturating_sub(kept)
     }
 
