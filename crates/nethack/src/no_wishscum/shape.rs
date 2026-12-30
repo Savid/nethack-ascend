@@ -422,13 +422,14 @@ pub async fn flitted(c: &mut Game) -> Result<(), Halt> {
         c.keys(r"w-\e").await?;
     }
     let had = holds(&c.state);
+    let light = c.state.pack.items.iter().any(|i| i.on() && loot::lasts(i));
     for n in 0..TURNS {
         if n > 0 && !c.state.flits() {
             break;
         }
         flit(c).await?;
     }
-    if climbs || c.state.flits() {
+    if climbs && !light || c.state.flits() {
         return Ok(());
     }
     take_up(c, &had).await
@@ -1385,7 +1386,17 @@ pub async fn burst_past(c: &mut Game, form: Form, kops: usize) -> Result<bool, H
     if !able || s.hero.form == Some(form) || !s.hero.form.is_none_or(Form::hands) {
         return Ok(false);
     }
-    change(c, form, kops).await
+    // What falls off is taken up again at once, in one move: the worm that swallowed the high priest left his gloves, boots, helm and shield by
+    // the altar in every game.
+    let had = holds(&c.state);
+    let light = c.state.invoked() && c.state.pack.items.iter().any(|i| i.on() && loot::lasts(i));
+    let changed = change(c, form, kops).await?;
+    if light && changed && !form.hands() {
+        take_up(c, &had).await?;
+        let holds = c.state.pack.items.iter().filter(|i| loot::lasts(i)).count();
+        tracing::debug!(holds, said = ?c.state.view.messages, prompt = ?c.state.view.prompt, "took up what fell off it");
+    }
+    Ok(changed)
 }
 
 impl State {
