@@ -222,8 +222,8 @@ pub fn spares(s: &State) -> bool {
     s.ruleset.finds_gear && last && beneath_orcus(s) && s.course.balked < LINES
 }
 
-/// Whether the hero of `now` lost its last potion of that kind below the town, and did not drink it there. Of 29 climbs with one left above the
-/// Sanctum 18 came to the town with none, most of them within one way up, for which copies paid no more than for 20 steps.
+/// Whether the hero of `now` lost its last potion of that kind below the town, and did not drink it there. Of 28 climbs with one left above the
+/// Sanctum 15 came to the town with none, most of them within one way up, for which copies paid no more than for 20 steps.
 pub fn spilt(before: &State, now: &State) -> bool {
     let held = |s: &State| s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 0;
     let below = now.hero.place.level >= now.found.town.unwrap_or(TOWN);
@@ -233,9 +233,8 @@ pub fn spilt(before: &State, now: &State) -> bool {
 /// Whether the hero had better leave this level by a potion than cross it: a demon lord's at once, another one hale.
 pub fn flees(s: &State) -> bool {
     let held = s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
-    // Of 57 tries to drink one in the town 45 took the hero over it, and of 1,955 visits without one 25 came through. Heroes that waited till Orcus was
-    // in sight died there with it, 260 times of 328. The last is for nowhere else below the town: of 18 that were drunk on the level under it, where
-    // he had followed, two brought the hero past.
+    // Of 127 tries to drink one in the town 97 took the hero over it, and of 1,740 visits without one, while Orcus lived, none came through. Heroes that
+    // waited till he was in sight died there with it, 229 times of 339. The last is for nowhere else below the town.
     if held > 0 && in_town(s) {
         return true;
     }
