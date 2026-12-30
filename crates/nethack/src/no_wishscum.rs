@@ -591,6 +591,7 @@ pub fn wish(s: &State) -> Option<Wish> {
     // wand leaves no wand to charge.
     // One lifts it out of the Sanctum and one over Orcus. Asked for two it is granted two in four of six, and three of three in three.
     const RISES: Wish = Wish::stack(2, Bless::Cursed, Kind::POT_GAIN_LEVEL);
+    const LIFTS: Wish = Wish::stack(3, Bless::Cursed, Kind::POT_GAIN_LEVEL);
     const CHARGES: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_CHARGING);
     // With what to write on it writes those itself, and what shows it each level's stairs.
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
@@ -601,10 +602,15 @@ pub fn wish(s: &State) -> Option<Wish> {
         // Without a charge the next wand takes more of them on: 5 of 21 came to Dlvl 41 with that, and 1 of 11 with the potions.
         _ if s.invoked()
             && s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place)
-            && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0
+            && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) < 2
             && (s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charges()) =>
         {
-            RISES
+            // With one it has two at the least, whatever comes.
+            if s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 1 {
+                LIFTS
+            } else {
+                RISES
+            }
         }
         // Below 0 Luck all that is asked for blessed or uncursed comes cursed (`objnam.c` `readobjnam`): that takes charges out of a wand, and a
         // wand of polymorph, the ring and these scrolls do what they are for all the same.
@@ -677,6 +683,9 @@ pub fn wish(s: &State) -> Option<Wish> {
         // A tengu says where they take it: from Vlad to the Wizard, whom no real hero had come to through the mazes, and on to the square.
         _ if !s.pack.relics().book && s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) < 2 => JUMPS,
         _ if !s.pack.relics().candelabrum && s.digger().is_none() => DIG,
+        // Drunk in Orcus' town one of them took 45 heroes of 57 over it, and without one 25 visits of 1,955 got past him. The mail that they asked
+        // for in its place told nothing about who took the Amulet.
+        _ if s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) < 2 => LIFTS,
         // What the deep casts at a hero kills one that does not resist it.
         _ if !s.has(Prop::MagicResistance) => ARMOR,
         _ if !s.candled() => CANDLES,
