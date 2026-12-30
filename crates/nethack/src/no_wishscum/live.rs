@@ -329,12 +329,17 @@ impl State {
         past || ready || friends && self.digs() && clad || barred || self.found.levels.iter().any(far)
     }
 
-    /// Whether it is up to a depth: by its level, for which good armor stands in a little where it has the HP.
+    /// Whether it is up to a depth.
     fn up_to(&self, depth: i16) -> bool {
+        self.falls_short(depth) == 0
+    }
+
+    /// How many levels it lacks for a depth: good armor stands in a little for them where it has the HP.
+    pub(super) fn falls_short(&self, depth: i16) -> u8 {
         let h = &self.hero;
         let hale = i32::from(depth) * 5 + 10 <= h.hp_max;
         let armor = if hale { (8 - h.ac).clamp(0, 9) / 3 } else { 0 };
-        h.xl + armor as u8 >= asks(depth)
+        asks(depth).saturating_sub(h.xl + armor as u8)
     }
 
     /// Whether the way into the Mines may be here, which is worth a longer look.
