@@ -19,7 +19,7 @@ use crate::moves::{beside, climb, heal};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::{Monster, Mood};
-use crate::state::{Form, State};
+use crate::state::{Form, Relics, State};
 use crate::text::{Conditions, Hunger, Load};
 
 /// Fights take half of all the time up to the Castle's wand. With 64 copies 49 of 78 heroes had it in a quarter of an hour and 22 the Book in twenty
@@ -61,6 +61,21 @@ impl State {
         let raised = 400 * i64::from(h.xl) - 400 * i64::from(from.hero.xl);
         // What a thief takes counts as much as what it wears.
         let kept = 110 * (self.wardrobe() - from.wardrobe()).min(0) + (self.gear() - from.gear()).min(0);
+        // A thief is gone at once with what he took, and nobody stands beside a copy that he robbed: it looked better than the others. Lives
+        // in 38 games ended for the want of an Amulet that was lost, and 24 of 172 heroes lost the ring that says into what they change.
+        let rings = |s: &State| {
+            2000 * i64::from(s.pack.ring(Kind::RIN_POLYMORPH_CONTROL)) + 1000 * i64::from(s.pack.ring(Kind::RIN_POLYMORPH))
+        };
+        let had = Relics {
+            amulet: from.pack.relics().amulet,
+            ..if self.invoked() {
+                Relics::default()
+            } else {
+                from.pack.relics()
+            }
+        };
+        let robbed = 3000 * (had.of(had) - self.pack.relics().of(had)) as i64;
+        let kept = kept - robbed + (rings(self) - rings(from)).min(0);
         // A were's bite turns it into a beast, whose load would crush it, and which wears nothing.
         let bitten = 1500 * i64::from(h.lycanthrope && !from.hero.lycanthrope);
         let welds = |s: &State| s.pack.wielded().is_some_and(|w| w.cursed());
