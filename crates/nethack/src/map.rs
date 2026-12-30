@@ -192,19 +192,25 @@ impl Dungeon {
     }
 
     /// Takes in what another line of the same game saw of the levels that this one knows. They were made once, before both.
-    pub fn recall(&mut self, told: &Dungeon) {
+    /// Says on which of them it told of stairs that this one did not know.
+    pub fn recall(&mut self, told: &Dungeon) -> Vec<Place> {
+        let (mut news, mut stairs) = (Vec::new(), Vec::new());
         if told.root != self.root {
-            return;
+            return stairs;
         }
-        let mut news = Vec::new();
         for (place, level) in &mut self.levels {
             let of = told.levels.get(place);
             if let Some(told) = of.filter(|t| !Arc::ptr_eq(t, level) && t.id == level.id && level.lacks(t)) {
+                let had = level.stairs.len();
                 Arc::make_mut(level).hear(told);
                 news.push(*place);
+                if level.stairs.len() > had {
+                    stairs.push(*place);
+                }
             }
         }
         news.into_iter().for_each(|place| self.look(place, |_| {}));
+        stairs
     }
 
     /// Takes in that no jump goes deeper than a level: it has the vibrating square. That is on the 19th of Gehennom at the least

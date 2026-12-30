@@ -390,11 +390,15 @@ fn end(halt: &Halt, s: &State) -> Option<End> {
                 0 => String::new(),
                 n => format!(", from the best of copies that came first to a level, times: {n}"),
             };
+            let recalled = match s.found.recalled {
+                0 => String::new(),
+                n => format!(", by stairs that only a line before it had found, levels: {n}"),
+            };
             let lady = match s.found.lady {
                 None => String::new(),
                 Some(turn) => format!(", with Excalibur from the best of copies that dipped a sword, on turn {turn}"),
             };
-            End::Won(format!("ascended{told}{led}{lady}"))
+            End::Won(format!("ascended{told}{led}{recalled}{lady}"))
         }
         Halt::Over(Death::Died(_)) => End::Died(halt.to_string()),
         Halt::Over(Death::Closed) => End::Exited("its terminal closed".to_owned()),
