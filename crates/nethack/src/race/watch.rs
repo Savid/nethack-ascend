@@ -500,7 +500,8 @@ impl State {
         hale && heard
             && !self.submerged()
             && self.found.flights < DRIVEN_OFF / 3
-            && !(self.ruleset.finds_gear && self.stranded())
+            && !(self.ruleset.finds_gear
+                && (self.stranded() || self.behind_moat() && !self.reached.contains(&Goal::Wand)))
             && !self.drained()
             && feeds
             && h.hunger < Hunger::Weak

@@ -494,6 +494,17 @@ impl Dungeon {
             (Branch::Quest, 5..) => &[&goal],
             _ => return,
         };
+        // Stairs down were seen since, and it is a maze that looked like it.
+        if self
+            .level(place)
+            .is_some_and(|l| l.special == "castle" && !l.stairs.iter().all(|s| s.up))
+        {
+            self.met
+                .iter_mut()
+                .filter(|m| m.place == place)
+                .for_each(|m| m.special.clear());
+            self.look(place, Level::unname);
+        }
         let Some(level) = self.level(place).filter(|l| l.special.is_empty() && l.sight.news) else {
             return;
         };
@@ -503,6 +514,7 @@ impl Dungeon {
             .iter()
             .filter(free)
             .filter(|n| !n.starts_with("wizard") || self.tower(place) != Some(false))
+            .filter(|n| **n != "castle" || level.may_be_castle())
             .find(|n| published::known(n, seen) == Some(true));
         let is = is.map(|n| (*n).to_owned());
         self.look(place, |level| level.sight.news = false);
@@ -1182,6 +1194,12 @@ impl Level {
         if !self.special.is_empty() {
             self.fill(&self.fits());
         }
+    }
+
+    /// Whether it may be the Castle's by where the hero came to it and by its stairs. Whoever comes down there lands in the first ten columns, or the
+    /// last where it lies the other way, and no stairs lead on (`castle.lua`). A Healer went about the towers of a maze for 700 sets of copies.
+    pub fn may_be_castle(&self) -> bool {
+        !(11..69).contains(&self.entry.x) && self.stairs.iter().all(|s| s.up)
     }
 
     /// Takes back the name of a level, with all that its map told: hidden doors too, which are wall or rock again.

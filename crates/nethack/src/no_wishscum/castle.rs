@@ -17,7 +17,7 @@ use crate::guard::Refusal;
 use crate::kit::Goal;
 use crate::legs::stock;
 use crate::map::route::{Reach, Way, route};
-use crate::map::{Door, Level, Terrain};
+use crate::map::{Door, Level, Terrain, Trap, TrapKind};
 use crate::moves::{heal, mend, take_portal, walk, walk_to, walk_until};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -139,6 +139,14 @@ impl Castle {
         x >= 6 || x >= 1 && (matches!(y, 1..=4 | 12..=15))
     }
 
+    /// Whether a square lies on one of the two strips of floor between the moat and the edge of the level, which no way leads off.
+    fn cuts_off(self, q: Square) -> bool {
+        let dx = i16::from(q.x) - i16::from(self.span.x);
+        let x = SPAN.0 + if self.turned { -dx } else { dx };
+        let y = i16::from(q.y) - i16::from(self.span.y) + SPAN.1;
+        (9..=53).contains(&x) && matches!(y, 0 | 16)
+    }
+
     fn inward(self) -> Dir {
         if self.turned { Dir::H } else { Dir::L }
     }
@@ -179,6 +187,12 @@ impl State {
     /// Whether it stands on the Castle's level, and can tell how that lies.
     pub fn at_castle(&self) -> bool {
         self.castle().is_some()
+    }
+
+    /// Whether it climbed out of the moat on the wrong side. An arch-lich walks there under water, and three of 102 heroes stood there, one of them for
+    /// 320 seconds: the wand's towers are as far from everywhere on it.
+    pub fn behind_moat(&self) -> bool {
+        self.castle().is_some_and(|c| c.cuts_off(self.hero.at)) && !self.hero.floats() && !self.burrows()
     }
 
     /// Whether it has begun to go for the wand: what it does about who comes at it is for [`enter`] to say then.
@@ -293,6 +307,10 @@ pub async fn storm(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     g.state.found.bridge.from.get_or_insert(castle.span.x);
+    // The last save on the bank is worth more, and has its paper dry.
+    if g.state.behind_moat() {
+        return Err(Stop::Fight.into());
+    }
     // Whoever is here and can open it begins: the bridge kills for the hero, while the mazes above killed one that went back to grow.
     if g.state.gate(castle) == Gate::Up && !g.state.opens() {
         return Ok(false);
@@ -798,10 +816,15 @@ fn left(s: &State, castle: Castle, to: Square) -> i64 {
         digs,
         ..s.way(&[])
     };
+    /// What a way over trap doors is longer by.
+    const OVER: u32 = 40;
     let reach = |to: Square| {
         let level = s.level();
         level
-            .and_then(|l| Reach::of(l, s.hero.at, to, &way))
+            .and_then(|l| {
+                let over = || Some(Reach::of(&open_floor(l)?, s.hero.at, to, &way)? + OVER);
+                Reach::of(l, s.hero.at, to, &way).or_else(over)
+            })
             .map_or(150, |c| i64::from(c.min(150)))
     };
     match s.gate(castle) {
@@ -809,6 +832,51 @@ fn left(s: &State, castle: Castle, to: Square) -> i64 {
         Gate::Broken => 160 + reach(castle.at(BANK)),
         Gate::Up if s.found.bridge.tune.is_some() => 70 + reach(castle.at(BANK)),
         Gate::Up => 320 - 8 * s.found.bridge.played.len().min(12) as i64 + reach(castle.at(BANK)),
+    }
+}
+
+/// The level with no trap doors on it, if it has some.
+fn open_floor(level: &Level) -> Option<Level> {
+    let door = |t: &Trap| t.kind == TrapKind::TrapDoor;
+    let mut bare = level.traps.iter().any(door).then(|| level.clone())?;
+    bare.traps.retain(|t| !door(t));
+    Some(bare)
+}
+
+/// Steps over a trap door where all other ways to a tower are shut: one time in five a hero that knows of it does not fall (`trap.c` `dotrap`). They
+/// lie in a corridor one square wide behind the throne room, and a Rogue stood among them for 5,000 turns, till hunger had her. Says whether it did
+/// something. For copies alone.
+async fn vault(c: &mut Game, castle: Castle, to: Square) -> Result<bool, Halt> {
+    let s = &c.state;
+    let way = Way {
+        secrets: true,
+        ..s.way(&[])
+    };
+    let Some(level) = s.level().filter(|_| s.inside(castle) && !s.hero.floats()) else {
+        return Ok(false);
+    };
+    let shut = || route(level, s.hero.at, to, &way).is_none();
+    let Some(path) = open_floor(level)
+        .filter(|_| shut())
+        .and_then(|l| route(&l, s.hero.at, to, &way))
+    else {
+        return Ok(false);
+    };
+    let falls = |q: Square| level.trap(q).is_some_and(|t| t.kind == TrapKind::TrapDoor);
+    let Some(n) = path.iter().position(|(_, q)| falls(*q)) else {
+        return Ok(false);
+    };
+    if n > 0 {
+        return walk(c, path[n - 1].1, "a trap door").await.map(|()| true);
+    }
+    let stepped = async {
+        c.keys(path[0].0.key()).await?;
+        c.answer("Really step", "y").await.map(|_| ())
+    };
+    match stepped.await {
+        // No copy goes to the Valley first.
+        Err(Halt::Refused(_)) => Err(Stop::Stuck("a trap door".to_owned()).into()),
+        done => done.map(|()| true),
     }
 }
 
@@ -1102,6 +1170,9 @@ async fn step(c: &mut Game, castle: Castle, tower: usize, how: How, rouses: bool
     if c.state.hero.at == to {
         return finish(c, tower, true).await;
     }
+    if tower < TOWERS && vault(c, castle, to).await? {
+        return Ok(());
+    }
     stride(c, to, "the wand's tower").await
 }
 
@@ -1184,6 +1255,9 @@ async fn run(c: &mut Game, castle: Castle, tower: usize) -> Result<(), Halt> {
     }
     if c.state.hero.at == to {
         return finish(c, tower, false).await;
+    }
+    if tower < TOWERS && vault(c, castle, to).await? {
+        return Ok(());
     }
     rush(c, castle, to).await
 }
@@ -1433,6 +1507,11 @@ mod tests {
             let c = Castle { span, turned };
             assert!(GOALS[..TOWERS].iter().all(|t| c.holds(c.at(*t))), "{c:?}");
             assert!(c.holds(c.at((6, 8))), "its gate");
+            assert!(
+                c.cuts_off(c.at((30, 0))) && c.cuts_off(c.at((30, 16))),
+                "behind the moat"
+            );
+            assert!(!c.cuts_off(c.at((30, 3))) && !c.cuts_off(c.at(BANK)), "{c:?}");
             for bank in [(4, 8), (1, 8), (0, 6), (4, 10), (-1, 2)] {
                 assert!(!c.holds(c.at(bank)), "{bank:?} of {c:?}");
             }
