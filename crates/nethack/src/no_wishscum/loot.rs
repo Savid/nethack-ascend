@@ -993,6 +993,7 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
     }
     let (ac, hp, form, turn) = (s.hero.ac, s.hero.hp, s.hero.form, s.hero.turn);
     let (relics, was) = (s.pack.relics(), s.hero.floats());
+    let from = s.clone();
     let set = g.copies(COPIES, "its armor", move |i, c| {
         Box::pin(async move {
             c.copy = true;
@@ -1019,7 +1020,9 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
     let judge = |t: &Tried<()>| {
         let s = &t.state;
         let gain = i64::from(ac - s.hero.ac);
-        let worth = POINT * gain - i64::from(hp - s.hero.hp);
+        // A thief or a shock may have had the wand that it teleports by on the Astral Plane, or the one for its bodies.
+        let gone = s.robbed_of(&from) / 10;
+        let worth = POINT * gain - i64::from(hp - s.hero.hp) - gone;
         let floats = s.hero.floats() && !was;
         let whole = !t.died() && s.pack.relics() == relics && s.hero.form == form && gain > 0 && !floats;
         if whole && worth > 0 {
