@@ -43,7 +43,7 @@ impl State {
     fn lures(&self) -> Option<Square> {
         const NEAR: u32 = 20;
         const BODIES: u32 = 3;
-        const HALE: i32 = 60;
+        const HALE: i32 = 30;
         let here = self.hero.place;
         let up = self.level().and_then(Level::up)?;
         let above = Place::new(here.branch, here.level.checked_sub(1)?);
