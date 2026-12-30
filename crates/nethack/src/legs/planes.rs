@@ -189,8 +189,8 @@ fn ahead(plane: i16) -> u32 {
     100 * (plane - WATER) as u32
 }
 
-/// From Dlvl 1 to Earth, by a potion from any square or by the stairs.
-async fn leave(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
+/// Has at hand what it wants on the Planes, before it goes there.
+pub async fn packs(g: &mut Game) -> Result<(), Halt> {
     vanish(g).await?;
     // The Wizard's theft takes an artifact of the Quest before the Amulet.
     take_out(g, |i| i.artifact == Some(Artifact::Quest), 1).await?;
@@ -198,6 +198,12 @@ async fn leave(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     for kind in [Kind::SCR_GOLD_DETECTION, Kind::POT_CONFUSION, Kind::SCR_EARTH] {
         take_out(g, |i| i.kind == kind, PLANES).await?;
     }
+    Ok(())
+}
+
+/// From Dlvl 1 to Earth, by a potion from any square or by the stairs.
+async fn leave(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
+    packs(g).await?;
     while !g.state.in_branch(Branch::Planes) {
         let up = g.state.level().and_then(Level::up);
         let left = up.map_or(100, |at| u32::from(g.state.hero.at.dist(at)));
@@ -293,11 +299,11 @@ pub fn leaves(s: &State) -> bool {
     seen.is_some_and(|p| s.hero.at.dist(p) == 1)
 }
 
-/// Whether the Wizard was seen since one fell last.
+/// Whether the Wizard was seen since one fell last, or was left behind.
 pub fn haunted(s: &State) -> bool {
     const WIZARD: Species = Species::WIZARD_OF_YENDOR;
-    s.sighting(WIZARD)
-        .is_some_and(|w| s.killed(WIZARD).is_none_or(|k| w.turn > k.turn))
+    let rid = s.killed(WIZARD).map(|k| k.turn).max(s.course.rid);
+    s.sighting(WIZARD).is_some_and(|w| rid.is_none_or(|t| w.turn > t))
 }
 
 /// Takes in how far off the portal of its plane is by the Amulet's warmth, which whoever wears or wields it feels once in 15 turns (`wizard.c`
