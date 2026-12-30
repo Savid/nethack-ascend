@@ -615,8 +615,8 @@ fn at_stairs(s: &State) -> bool {
 }
 
 /// The level above, where the hero knows the way up from it, or knows it for the town of an Orcus who lives. One with no potion left has to be rid
-/// of him wherever its stairs are: with him dead 20 visits of 160 came through that town, and of 1,795 others 5. Of 15 climbs that knew those
-/// stairs 9 slew him from below, and of 12 that did not 9 never tried.
+/// of him wherever its stairs are: of 8 climbs that slew him from below without one 6 came past the town, and of 11 that did neither none. Seven of
+/// those did not know the stairs, and never tried.
 fn above(s: &State) -> Option<Place> {
     let place = Place::new(s.hero.place.branch, s.hero.place.level.checked_sub(1)?);
     let known = s.dungeon.level(place).is_some_and(|l| l.up().is_some());
