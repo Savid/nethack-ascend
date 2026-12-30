@@ -775,11 +775,14 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     }
     // Where he went up to he is no more.
     if aim == Aim::Nemesis(None) && g.state.fled_to().is_some() && g.state.found.slow >= 2 {
-        g.state.legs.quest.missed = g.state.sighting(g.state.foe()).map(|s| s.turn);
+        let seen = g.state.sighting(g.state.foe()).map(|s| s.turn);
+        g.state.legs.quest.missed = seen;
         // A Caveman's dragon stood two levels above his own, and four times it turned back on the one between.
         let last = g.state.dungeon.bottom(Branch::Quest).map_or(0, |p| p.level);
-        let on = |l: &u8| *l == place.level && *l > 2 && *l + ABOVE > last;
-        g.state.legs.quest.above = g.state.legs.quest.above.filter(on).map(|l| l - 1);
+        let first = place.level > 2 && place.level + ABOVE > last;
+        // One that it saw since it went up, and here, went on up.
+        let fled = place.level > 1 && seen > g.state.legs.quest.climbed;
+        g.state.legs.quest.above = (first || fled).then(|| place.level - 1);
         if g.state.legs.quest.above.is_some() {
             g.state.legs.quest.climbed = Some(g.state.hero.turn);
         }
@@ -787,8 +790,7 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         return Ok(());
     }
     // No way leads up from here.
-    let tried = g.state.hero.turn > g.state.legs.quest.climbed.unwrap_or(i64::MAX - STALE) + STALE;
-    let vain = tried || g.state.found.slow >= SLOW;
+    let vain = g.state.found.slow >= SLOW;
     if matches!(aim, Aim::Up(_) | Aim::Look(true)) && g.state.legs.quest.above.is_some() && vain {
         g.state.legs.quest.above = None;
         g.state.found.slow = 0;
@@ -983,6 +985,9 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         tracing::info!(?aim, text = %g.state.progress().summary, foes = %g.state.about(), "no copy came further in the Quest");
         if g.state.pressed(2) {
             return brawl::out(g).await;
+        }
+        if g.state.legs.quest.above.is_some() {
+            g.state.found.slow = (g.state.found.slow + 1).min(SLOW);
         }
         g.play(Request::search(10)).await?;
         return search(g).await;
