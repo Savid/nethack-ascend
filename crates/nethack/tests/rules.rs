@@ -1519,6 +1519,28 @@ fn a_hero_has_lost_the_scrolls_of_charging_that_neither_filled_a_wand_nor_turned
     }
 }
 
+/// Copies read them in fights that others got out of, and fire and water took them.
+#[test]
+fn a_scroll_of_teleportation_counts_between_copies_from_the_wand_to_the_ritual() {
+    let holds = |wand: bool, invoked: bool, scrolls: u32| {
+        let mut s = State::default();
+        if wand {
+            s.reached.insert(Goal::Wand);
+        }
+        if invoked {
+            s.hero.deeds.insert(Deed::Invoked);
+        }
+        s.pack.items.push(item(Kind::SCR_TELEPORTATION, scrolls, Bless::Cursed));
+        s
+    };
+    for (wand, invoked, lost) in [(true, false, 2), (false, false, 0), (true, true, 0)] {
+        let (from, now) = (holds(wand, invoked, 3), holds(wand, invoked, 1));
+        assert_eq!(now.leaps_lost(&from), lost);
+        assert_eq!(from.gear() - now.gear() > 300, lost > 0);
+        assert_eq!(from.leaps_lost(&now), 0);
+    }
+}
+
 /// Heroes at the Castle were sent back as robbed whose mail had rusted in the moat, who had laid it down, or who stood well without it.
 #[test]
 fn a_hero_that_finds_its_gear_is_robbed_only_by_what_leaves_it_worse_off() {

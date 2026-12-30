@@ -273,9 +273,9 @@ fn toll(before: &State, now: &State) -> Option<i64> {
             _ => 0,
         };
     }
-    // Fire and curses take its scrolls of charging on the way down as well.
+    // Fire and curses take its scrolls of charging on the way down as well, and water those of its leaps.
     if now.ruleset.finds_gear && !before.pack.relics().amulet {
-        cost += 60 * now.forfeits(before).min(3);
+        cost += 60 * (now.forfeits(before).min(3) + now.leaps_lost(before).min(3));
     }
     // On the way up a body is a charge of the wand, of which there are few, and nothing gives its HP back.
     if before.ruleset.finds_gear && before.pack.relics().amulet {
