@@ -15,6 +15,7 @@ use crate::map::{Level, Terrain};
 use crate::moves::{pick_up, put_on, rest};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
+use crate::proto::request::Repeat;
 use crate::push::lifts;
 use crate::state::{Artifact, Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
@@ -664,6 +665,38 @@ pub async fn strain(c: &mut Game, form: Form, most: usize) -> Result<bool, Halt>
         }
     }
     Ok(false)
+}
+
+/// The same in a send or two, for a copy that has nothing else to do: the zaps stop at the question what to become.
+pub async fn wrest_body(c: &mut Game, form: Form) -> Result<bool, Halt> {
+    const SENDS: usize = 2;
+    const ZAPS: u16 = 20;
+    let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0;
+    let s = &c.state;
+    let able = s.chooses() && !s.hero.is(ILL) && s.hero.form.is_none_or(Form::hands) && s.view.prompt.is_none();
+    let wand = s.pack.find(empty).and_then(|i| i.letter).filter(|_| able);
+    let (Some(l), Some(body)) = (wand, s.hero.body(form)) else {
+        return Ok(false);
+    };
+    if !steer(c).await? {
+        return Ok(false);
+    }
+    for _ in 0..SENDS {
+        let zaps = Request::Send {
+            keys: r"\e".to_owned(),
+            repeat: Some(Repeat {
+                keys: format!("z{l}."),
+                times: ZAPS,
+            }),
+            guard: vec![BECOMES.to_owned()],
+            at: Vec::new(),
+        };
+        c.play(zaps).await?;
+        if c.answer(BECOMES, format!(r"{body}\r")).await? {
+            break;
+        }
+    }
+    Ok(c.state.hero.form == Some(form))
 }
 
 /// Has copies wear the ring of polymorph for some turns, and goes on as one that it changed into `form`, for no charge: of so many there are always
