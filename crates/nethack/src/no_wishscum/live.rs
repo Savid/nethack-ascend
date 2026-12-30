@@ -16,8 +16,8 @@ use crate::legs::fit::enhance;
 use crate::legs::stock::{self, dig};
 use crate::legs::vlad::DEEPEST;
 use crate::look;
-use crate::map::Terrain;
 use crate::map::route::Reach;
+use crate::map::{Level, Terrain};
 use crate::moves::{back, beside, mend, steady, take_stairs, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -713,7 +713,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if sinks {
         match delve::through(g).await? {
             delve::Ended::Through => return Ok(()),
-            delve::Ended::Hard if g.state.hero.place.level >= LAST => {
+            delve::Ended::Hard
+                if g.state.hero.place.level >= LAST && g.state.level().is_some_and(Level::may_be_castle) =>
+            {
                 let place = g.state.hero.place;
                 Arc::make_mut(&mut g.state.dungeon).names(place, "castle");
                 return Ok(());
@@ -845,6 +847,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
                 .messages
                 .iter()
                 .any(|m| m.contains("here is too hard to dig"));
+            let hard = hard && g.state.level().is_some_and(Level::may_be_castle);
             if hard && place.branch == Branch::Doom && place.level >= LAST && g.state.hero.place == place {
                 Arc::make_mut(&mut g.state.dungeon).names(place, "castle");
                 return Ok(());

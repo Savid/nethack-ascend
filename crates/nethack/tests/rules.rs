@@ -1450,6 +1450,22 @@ fn a_hero_without_potions_to_rise_by_waits_only_for_those() {
     assert!(!given_up(&[&bag], &[]) && !given_up(&[], &[&bag]));
 }
 
+/// A maze passed for the Castle's level, and a hero went about towers that were not there.
+#[test]
+fn a_level_that_the_hero_came_to_in_its_middle_is_not_the_castle_s() {
+    for (x, may) in [(4, true), (10, true), (39, false), (40, false), (69, true), (76, true)] {
+        let mut s = State {
+            dungeon: Arc::new(Dungeon::new("r".into())),
+            ..State::default()
+        };
+        let hero = format!(r#"{{"x":{x},"y":10,"dn":0,"dl":25,"dep":25}}"#);
+        let land = format!("[0,19,{CELLS}]");
+        s.take(view(1, &format!(r#""whole":1,"hero":{hero},"land":[{land}]"#)));
+        let level = s.level().expect("the level it stands on");
+        assert_eq!(level.may_be_castle(), may, "column {x}");
+    }
+}
+
 /// Heroes at the Castle were sent back as robbed whose mail had rusted in the moat, who had laid it down, or who stood well without it.
 #[test]
 fn a_hero_that_finds_its_gear_is_robbed_only_by_what_leaves_it_worse_off() {
