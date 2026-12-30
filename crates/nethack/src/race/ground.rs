@@ -373,7 +373,7 @@ impl<'a> Record<'a> {
                 rank[1] + bodies - (4 * spent * spent + there) as i64
             };
             return Worth {
-                vain: Reverse(self.hopeless(p)),
+                vain: Reverse(self.hopeless(p) || p.misses_him()),
                 worn: Reverse(false),
                 keeps: goals.max(0) as usize,
                 restocks: Reverse(false),

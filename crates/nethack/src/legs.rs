@@ -567,6 +567,18 @@ pub struct Quest {
     /// When no copy of the hero with the Bell came back to the Quest's first level by a scroll.
     #[serde(default)]
     pub stayed: Option<i64>,
+    /// When it first took a body that sees the invisible to look for the nemesis, since it last saw him.
+    #[serde(default)]
+    pub unveiled: Option<i64>,
+    /// Since when it looks for the nemesis without a sight of him.
+    #[serde(default)]
+    pub sought: Option<i64>,
+    /// The level above his own on which it looks for a nemesis that it did not find on his.
+    #[serde(default)]
+    pub above: Option<u8>,
+    /// When it last went up to look for him there.
+    #[serde(default)]
+    pub climbed: Option<i64>,
     /// Whether the Bell was fetched from Gehennom, and has yet to be brought there.
     #[serde(default)]
     pub fetched: bool,

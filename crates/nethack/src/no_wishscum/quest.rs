@@ -21,7 +21,7 @@ use crate::moves::{SLIM, balks, clear_head, mend, pick_up, rest, take_portal, ta
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
-use crate::state::{Bless, Form, Item, Sighting, State};
+use crate::state::{Bless, Form, Item, Prop, Sighting, State};
 use crate::text::{Conditions, Hunger};
 
 const BELL: Kind = Kind::BELL_OF_OPENING;
@@ -34,6 +34,13 @@ const KEPT: u32 = 2;
 const STALE: i64 = 300;
 /// Turns that he takes to come to a hero he has seen.
 const COMES: i64 = 40;
+/// Turns after which it gives up one whom it does not find, for a save of before it looked for him. That is time for two rounds of his level and
+/// the two above it. A Caveman went about them for 14,000 turns, and from before he came there he had the Bell sooner.
+const GONE: i64 = 2000;
+/// Turns without a sight of him on his level after which it looks on the one above.
+const CLIMBS: i64 = 400;
+/// How many levels above his own it looks on.
+const ABOVE: u8 = 2;
 /// How long the copies of a leg play, and how much longer they are waited for. A leg that gains little ground is given that time once
 /// more the next time, up to so many times: a long way with a crowd on it is only crossed whole.
 const LEG: Duration = Duration::from_secs(3);
@@ -101,13 +108,40 @@ impl State {
     }
 
     /// The level above his own that the nemesis went to when he was hurt. Nothing moves on a level that the hero is not on: a Caveman whose
-    /// dragon had gone up beside him looked for it on the last level for 9,000 turns.
+    /// dragon had gone up beside him looked for it on the last level for 9,000 turns. He also goes unseen: then it is where the hero looks next.
     fn fled_to(&self) -> Option<u8> {
         let last = self.dungeon.bottom(Branch::Quest)?.level;
-        let his = self.sighting(self.foe())?;
+        let his = self.sighting(self.foe());
+        let unseen = his.is_none_or(|h| self.legs.quest.climbed.is_some_and(|t| h.turn <= t));
+        if let Some(above) = self.legs.quest.above.filter(|_| unseen && self.bell_spot().is_none()) {
+            return Some(above);
+        }
+        let his = his?;
         let there = his.at.place.branch == Branch::Quest && his.at.place.level < last;
         let missed = self.legs.quest.missed.is_some_and(|t| his.turn <= t);
         (there && !missed && self.bell_spot().is_none()).then_some(his.at.place.level)
+    }
+
+    /// Whether it had looked for the nemesis in vain when it was kept, and since then has not seen him.
+    pub fn misses_him(&self) -> bool {
+        let quest = &self.legs.quest;
+        let seen = self.sighting(self.foe()).map(|h| h.turn);
+        let vain = quest.climbed.is_some_and(|t| seen.is_none_or(|seen| seen <= t));
+        self.in_branch(Branch::Quest) && !self.pack.holds(BELL) && self.bell_spot().is_none() && vain
+    }
+
+    /// Whether the nemesis does not come any more after it saw him, and its body would not see him if he did. Six of the thirteen make themselves
+    /// invisible (`mcastu.c`), and of the bodies that it chooses only a mind flayer sees that. Cavemen and Knights went about his level as an
+    /// arch-lich for 7,000 to 18,000 turns, while something cast spells at them.
+    pub(super) fn veiled(&self) -> bool {
+        let who = self.foe();
+        let seen = self.sees(who, u8::MAX) || self.hero.form == Some(Form::Flayer) || self.has(Prop::SeeInvisible);
+        let late = |s: &Sighting| s.at.place.branch == Branch::Quest && self.hero.turn > s.turn + COMES;
+        self.duels()
+            && self.bell_spot().is_none()
+            && !seen
+            && self.body() == Form::Flayer
+            && self.sighting(who).is_some_and(late)
     }
 
     /// The body that it fights in here. A human in the flayer's eats the brains of his own kind, which costs 2 to 5 Luck in each turn of it
@@ -741,9 +775,47 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     }
     // Where he went up to he is no more.
     if aim == Aim::Nemesis(None) && g.state.fled_to().is_some() && g.state.found.slow >= 2 {
-        g.state.legs.quest.missed = g.state.sighting(g.state.foe()).map(|s| s.turn);
+        let seen = g.state.sighting(g.state.foe()).map(|s| s.turn);
+        g.state.legs.quest.missed = seen;
+        // A Caveman's dragon stood two levels above his own, and four times it turned back on the one between.
+        let last = g.state.dungeon.bottom(Branch::Quest).map_or(0, |p| p.level);
+        let first = place.level > 2 && place.level + ABOVE > last;
+        // One that it saw since it went up, and here, went on up.
+        let fled = place.level > 1 && seen > g.state.legs.quest.climbed;
+        g.state.legs.quest.above = (first || fled).then(|| place.level - 1);
+        if g.state.legs.quest.above.is_some() {
+            g.state.legs.quest.climbed = Some(g.state.hero.turn);
+        }
         g.state.found.slow = 0;
         return Ok(());
+    }
+    // No way leads up from here.
+    let vain = g.state.found.slow >= SLOW;
+    if matches!(aim, Aim::Up(_) | Aim::Look(true)) && g.state.legs.quest.above.is_some() && vain {
+        g.state.legs.quest.above = None;
+        g.state.found.slow = 0;
+        return Ok(());
+    }
+    let since = |s: &State| {
+        let his = s.sighting(s.foe()).filter(|h| h.at.place.branch == Branch::Quest);
+        his.map(|h| h.turn).max(s.legs.quest.unveiled)
+    };
+    if g.state.veiled() && (g.state.morphs() || g.state.spares()) && shape::turn(g, Form::Flayer).await? {
+        if g.state.sighting(g.state.foe()).map(|s| s.turn) == since(&g.state) {
+            g.state.legs.quest.unveiled = Some(g.state.hero.turn);
+        }
+        return Ok(());
+    }
+    if aim == Aim::Nemesis(None) {
+        let turn = g.state.hero.turn;
+        let seen = g.state.sighting(g.state.foe()).map(|h| h.turn);
+        let from = g.state.legs.quest.sought.filter(|t| seen <= Some(*t)).unwrap_or(turn);
+        g.state.legs.quest.sought = Some(from);
+        if turn > from + GONE {
+            tracing::info!(his = ?g.state.sighting(g.state.foe()), text = %g.state.progress().summary, "the nemesis does not come any more");
+            g.state.hunts(BELL);
+            return Err(lose(g, BELL));
+        }
     }
     // What he became is weak, and falls to whatever strikes it in the dark. A Samurai looked for a gray ooze for 8,000 turns, whose glob he had
     // walked over: the Bell lies about where it was last seen, or an earlier save has him.
@@ -758,6 +830,18 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         g.state.legs.felled(foe, at);
         g.state.found.slow = 0;
         return Ok(());
+    }
+    // Of eight that were found after a long hunt seven stood on a level above their own, two of them on the second.
+    if aim == Aim::Nemesis(None) && g.state.dungeon.bottom(Branch::Quest) == Some(place) {
+        let turn = g.state.hero.turn;
+        let from = since(&g.state).max(g.state.legs.quest.climbed);
+        if g.state.found.slow >= SLOW || from.is_some_and(|t| turn > t + CLIMBS) {
+            tracing::info!(his = ?g.state.sighting(foe), text = %g.state.progress().summary, "it looks for the nemesis on the level above");
+            g.state.legs.quest.above = Some(place.level - 1);
+            g.state.legs.quest.climbed = Some(turn);
+            g.state.found.slow = 0;
+            return Ok(());
+        }
     }
     if aim == Aim::Portal(None) {
         return past::portal(g).await;
@@ -902,6 +986,9 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         tracing::info!(?aim, text = %g.state.progress().summary, foes = %g.state.about(), "no copy came further in the Quest");
         if g.state.pressed(2) {
             return brawl::out(g).await;
+        }
+        if g.state.legs.quest.above.is_some() {
+            g.state.found.slow = (g.state.found.slow + 1).min(SLOW);
         }
         g.play(Request::search(10)).await?;
         return search(g).await;
