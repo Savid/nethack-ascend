@@ -731,6 +731,55 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// Has copies wear the ring of polymorph till it makes a new man of one, with as many hundredths of its own HP as before (`polyself.c` `newman`), and
+/// goes on as the one with the most. Only as that does it get them back. Says whether it is one.
+pub async fn mortal(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: [(usize, usize); 2] = [(0, 64), (64, 192)];
+    const TURNS: u8 = 8;
+    let begun = g.state.hero.turn;
+    let stiff = (g.state.found.stiff..g.state.found.stiff + AGAIN).contains(&begun);
+    if !g.state.morphs() || stiff || g.state.pressed(2) {
+        return Ok(false);
+    }
+    let body = match g.state.hero.race {
+        Race::Human => "human",
+        Race::Elf => "elf",
+        Race::Dwarf => "dwarf",
+        Race::Gnome => "gnome",
+        Race::Orc => "orc",
+    };
+    let judge = |t: &Tried<bool>| {
+        let h = &t.state.hero;
+        match t.out {
+            Ok(true) if !t.died() && h.form.is_none() && !h.polymorphed => Verdict::Worth(i64::from(h.hp + h.hp_max)),
+            _ => Verdict::Never,
+        }
+    };
+    let mut best = None;
+    for (from, copies) in SETS {
+        let set = g.copies_from(from, copies, "its own body by the ring", move |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                wears(c, body, TURNS).await
+            })
+        });
+        best = set.best(judge).await;
+        if best.is_some() {
+            break;
+        }
+    }
+    let Some(best) = best else {
+        g.state.found.stiff = begun;
+        tracing::info!(text = %g.state.progress().summary, "no copy was itself again by the ring");
+        return Ok(false);
+    };
+    g.replay(best.log).await?;
+    let h = &g.state.hero;
+    tracing::info!(turns = h.turn - begun, own = ?h.own_hp(), xl = h.xl, text = %g.state.progress().summary, "its own body by the ring");
+    Ok(true)
+}
+
 /// Changes a body that is half worn for a whole one of the same kind, as that costs nothing with the ring: in a crowd every copy of a hero whose body had
 /// ended was dead before the next one came. Says whether it did.
 pub async fn freshen(g: &mut Game) -> Result<bool, Halt> {
@@ -885,7 +934,7 @@ impl State {
     /// sooner to the copies that walk and fight for it. From Vlad to the ritual that hand is for the ring that says where a leap goes.
     fn keeps_ring_on(&self) -> bool {
         let leaps = self.pack.relics().candelabrum && !self.invoked() && self.pack.ring(Kind::RIN_TELEPORT_CONTROL);
-        self.reached.contains(&Goal::Wand) && !leaps
+        self.reached.contains(&Goal::Wand) && !leaps && !self.heals()
     }
 
     /// Whether a ring of polymorph just made something else of it.

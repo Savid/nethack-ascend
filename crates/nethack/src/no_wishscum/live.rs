@@ -592,6 +592,44 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     }
 }
 
+/// The turns that it has to get its own HP back in Vlad's Tower: a level has somebody new come every fifty.
+const HEALS: i64 = 700;
+
+impl State {
+    /// Whether it gets its own HP back in Vlad's Tower, once it has the Candelabrum and before it wakes the Wizard: they come back only in its own body,
+    /// a turn in three, and nowhere below does anybody let it rest. Of 46 heroes the middle one came into the Valley with half of them, and to the
+    /// Amulet with a tenth.
+    pub fn heals(&self) -> bool {
+        let r = self.pack.relics();
+        let there = self.ruleset.finds_gear && self.in_branch(Branch::Vlad) && r.candelabrum && !r.book;
+        let (own, most) = self.hero.own_hp();
+        let since = self.found.healing.unwrap_or(self.hero.turn);
+        there && 100 * own < 90 * most && self.hero.turn < since + HEALS && self.hero.hunger < Hunger::Weak
+    }
+}
+
+/// Rests for that, as a man: with the ring of polymorph it is one again at once. Says whether it did something.
+async fn heals(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    if g.copy || !shown || !s.heals() || s.pressed(2) {
+        return Ok(false);
+    }
+    g.state.found.healing.get_or_insert(g.state.hero.turn);
+    if g.state.hero.form.is_some_and(Form::hands) && !shape::mortal(g).await? {
+        return Ok(false);
+    }
+    shape::unring(g).await?;
+    if g.state.hero.form.is_none() && loot::don(g).await? {
+        return Ok(true);
+    }
+    let turn = g.state.hero.turn;
+    let near = if g.state.pressed(3) { 1 } else { 3 };
+    crate::moves::rest(g, 40, near).await?;
+    tracing::info!(turns = g.state.hero.turn - turn, own = ?g.state.hero.own_hp(), form = ?g.state.hero.form, foes = %g.state.about(), text = %g.state.progress().summary, "it heals in the tower");
+    Ok(g.state.hero.turn > turn)
+}
+
 /// One turn of the wheel: goes on where the level is done with and the hero up to the next, and else plays a stretch.
 async fn wheel(g: &mut Game) -> Result<(), Halt> {
     // The Amulet asks what for, whichever way it came to the hero. Of four that took it one let two of those wishes go with an Escape.
@@ -659,8 +697,8 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if done && !last && !g.copy && !s.invoked() && s.in_gehennom() && s.candled() && jump::leap(g, DEEPEST).await? {
         return Ok(());
     }
-    let clads =
-        g.state.in_gehennom() && g.state.pack.relics().book || g.state.invoked() && !g.state.pack.relics().amulet;
+    let clads = g.state.in_gehennom() && g.state.pack.relics().candelabrum
+        || g.state.invoked() && !g.state.pack.relics().amulet;
     if clads && loot::don(g).await? {
         return Ok(());
     }
@@ -686,6 +724,9 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     }
     if g.state.in_branch(Branch::Quest) {
         return quest::on(g).await;
+    }
+    if heals(g).await? {
+        return Ok(());
     }
     if past::dive(g).await?
         || shape::shift(g).await?
