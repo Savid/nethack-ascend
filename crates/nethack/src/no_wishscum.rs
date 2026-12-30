@@ -251,15 +251,9 @@ pub struct Notes {
     /// The level of Gehennom that is Orcus' town, once it was there with the Amulet.
     #[serde(default)]
     pub town: Option<u8>,
-    /// The levels of Gehennom from which it tried to draw Orcus down.
+    /// What it did to draw Orcus down.
     #[serde(default)]
-    pub lured: BTreeSet<u8>,
-    /// Where he turned to stone on it, till it has seen to that.
-    #[serde(default)]
-    pub statue: Option<Spot>,
-    /// The level on which it took a body too small for its armor, till it is itself again.
-    #[serde(default)]
-    pub shed: Option<Place>,
+    pub lure: Option<Box<lure::Lure>>,
     /// The level whose way up was looked at last, and whether a lord of demons is about up there.
     #[serde(default)]
     pub lorded: Option<(Place, bool)>,

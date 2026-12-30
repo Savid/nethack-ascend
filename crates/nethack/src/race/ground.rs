@@ -544,7 +544,10 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
     // It is the same level for every line of the game.
     restore.state.found.town = restore.state.found.town.or(line.found.town);
     // What came of that once is no better in the next life.
-    restore.state.found.lured.extend(&line.found.lured);
+    if let Some(lure) = &line.found.lure {
+        let tried = restore.state.found.lure.get_or_insert_default();
+        tried.levels.extend(&lure.levels);
+    }
     // Its copies looked over the very plane it comes back to.
     if line.ruleset.finds_gear && line.course.bare.here(&restore.state) {
         restore.state.course.bare.clone_from(&line.course.bare);
