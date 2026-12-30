@@ -4,8 +4,10 @@
 #![allow(unsafe_code)]
 
 use std::ffi::CString;
+use std::fs::{File, OpenOptions};
 use std::io::{Error, ErrorKind, Result};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
 use libc::{c_long, c_void};
@@ -50,6 +52,7 @@ fn stopped(pid: i32) -> Result<i32> {
         Err(Error::other(format!("the game ended: {st:x}")))
     }
 }
+const PAGE: usize = 4096;
 /// The set of a process's general registers.
 const GENERAL: usize = 1;
 
@@ -111,6 +114,8 @@ fn mem(pid: i32, at: u64, buf: &mut [u8], write: bool) -> Result<()> {
 struct Stopped {
     pid: i32,
     at: Regs,
+    /// Where it holds [`STUB`]. The player's own game has none, and the copies made of it get one.
+    stub: Option<u64>,
 }
 
 impl Stopped {
@@ -162,15 +167,65 @@ impl Stopped {
         }
         Ok((answer, child))
     }
-    /// Maps memory of nobody's at a place: mmap has six arguments, the last two left as none.
-    fn map(&self, a: [u64; 4]) -> Result<()> {
+    /// Maps memory of nobody's, as `mmap` takes its first four arguments, and says where. The last two are left as none.
+    fn map(&self, a: [u64; 4]) -> Result<u64> {
         let nobodys = [a[0], a[1], a[2], a[3], u64::MAX, 0];
         set(self.pid, &machine::calls(&self.at, libc::SYS_mmap, nobodys))?;
-        if self.makes()?.0 == a[0] {
-            Ok(())
+        let at = self.makes()?.0;
+        if a[0] == at || a[0] == 0 && (at as i64) > 0 {
+            Ok(at)
         } else {
             Err(Error::other("the game's memory does not grow"))
         }
+    }
+    /// Its memory, to be written where the game itself may not.
+    fn memory(&self) -> Result<File> {
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(format!("/proc/{}/mem", self.pid))
+    }
+    /// Gives it a page with [`STUB`], for itself and for all copies made of it.
+    fn lays_stub(&mut self) -> Result<u64> {
+        let way = (libc::PROT_READ | libc::PROT_EXEC) as u64;
+        let at = self.map([0, PAGE as u64, way, (libc::MAP_PRIVATE | libc::MAP_ANONYMOUS) as u64])?;
+        self.memory()?.write_all_at(&STUB, at)?;
+        self.stub = Some(at);
+        Ok(at)
+    }
+    /// Puts all memory of its own in the place of itself, page by page as it is. Linux ties each part of a copy's memory to the same part
+    /// of every game it comes from that a copy still lives of, and each new copy to all of those: after a quarter of an hour, with some
+    /// hundred moments kept, that took a fourth of all the time.
+    fn renews(&self) -> Result<()> {
+        let parts = parts(self.pid)?;
+        let read = |part: &Part| {
+            let mut bytes = vec![0; (part.to - part.from) as usize];
+            mem(self.pid, part.from, &mut bytes, false).map(|()| bytes)
+        };
+        let bytes = parts.iter().map(read).collect::<Result<Vec<_>>>()?;
+        let to = self.memory()?;
+        // The kernel writes what processor it runs on into that memory, and ends a process that has something else there.
+        let (shared, len, signature) = shared(self.pid);
+        let tells = |on: bool| match len {
+            0 => Ok(()),
+            _ => {
+                let own = [shared, len as u64, u64::from(!on), signature.into()];
+                self.call(libc::SYS_rseq, own).map(drop)
+            }
+        };
+        tells(false)?;
+        for (part, bytes) in parts.iter().zip(&bytes) {
+            let grows = if part.stack { libc::MAP_GROWSDOWN } else { 0 };
+            let flags = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED | grows;
+            self.map([part.from, part.to - part.from, part.way, flags as u64])?;
+            // What is empty is so already, and takes no room.
+            for (i, page) in bytes.chunks(PAGE).enumerate() {
+                if page.iter().any(|b| *b != 0) {
+                    to.write_all_at(page, part.from + (i * PAGE) as u64)?;
+                }
+            }
+        }
+        tells(true)
     }
     fn go(self) -> Result<()> {
         set(self.pid, &self.at)?;
@@ -283,22 +338,38 @@ fn hold(pid: i32) -> Result<Stopped> {
             machine::place(&was)
         )));
     };
-    Ok(Stopped { pid, at })
+    Ok(Stopped { pid, at, stub: None })
 }
 
-/// Forks `pid`, blocked in its wait for a key, a child for each of `owns`; every one waits for a key as `pid` does.
-pub fn fork(pid: i32, from: &Path, owns: &[Own]) -> Result<Vec<Made>> {
-    let parent = hold(pid)?;
+/// How many games in a row are made one of another before the next has its memory renewed, of which copies are made. That takes as long as
+/// some ten copies more, and what is kept of the games in between shares no memory with later ones.
+const LINE: u32 = 16;
+
+/// Forks `game`, blocked in its wait for a key, a child for each of `owns`; every one waits for a key as it does.
+pub fn fork(game: &mut Made, from: &Path, owns: &[Own]) -> Result<Vec<Made>> {
+    let parent = Stopped {
+        stub: game.stub,
+        ..hold(game.pid)?
+    };
+    if game.line >= LINE {
+        if let Err(e) = parent.renews() {
+            // Part of its memory may be lost.
+            game.kill();
+            return Err(e);
+        }
+        game.line = 0;
+    }
     let made = parent.fork(from, owns, libc::CLONE_PARENT);
     parent.go()?;
-    made
+    let mut made = made?;
+    made.iter_mut().for_each(|copy| copy.line = game.line + 1);
+    Ok(made)
 }
 
 impl Stopped {
     /// A child for each of `owns`, whose parent is this game's own with `CLONE_PARENT` among the `flags`.
     fn fork(&self, from: &Path, owns: &[Own], flags: i32) -> Result<Vec<Made>> {
         use std::os::unix::ffi::OsStrExt;
-        use std::os::unix::fs::FileExt;
         let at = self.at;
         let held = held(self.pid)?;
         // The child's lowest free descriptor, which each open of the setup takes and gives back.
@@ -311,10 +382,17 @@ impl Stopped {
         let mut out = Vec::new();
         for own in owns {
             let (_, child) = self.call(libc::SYS_clone, [(flags | libc::SIGCHLD) as u64, 0, 0, 0])?;
-            let made = Made::new(child);
+            let mut made = Made::new(child);
             stopped(child)?;
-            // The setup's system calls as a table below the stack, which a stub over the child's own copy of the code at
-            // its wait runs in one go; stack and code are put back after.
+            let mut copy = Stopped {
+                pid: child,
+                at,
+                stub: self.stub,
+            };
+            let stub = copy.stub.map_or_else(|| copy.lays_stub(), Ok)?;
+            made.stub = Some(stub);
+            // The setup's system calls as a table below the stack, which the stub runs in one go; the stack is put back after. The game's
+            // own code is not written to: each copy would have to be given all of it that was ever run.
             let cwd = libc::AT_FDCWD as u64;
             let mut paths: Vec<u8> = Vec::new();
             let mut path = |p: &Path| {
@@ -367,14 +445,7 @@ impl Stopped {
             let mut kept = vec![0u8; size];
             mem(child, scratch, &mut kept, false)?;
             mem(child, scratch, &mut data, true)?;
-            let text = std::fs::OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(format!("/proc/{child}/mem"))?;
-            let mut code = [0u8; STUB.len()];
-            text.read_exact_at(&mut code, machine::place(&at))?;
-            text.write_all_at(&STUB, machine::place(&at))?;
-            set(child, &machine::runs(&at, scratch, calls.len() as u64))?;
+            set(child, &machine::runs(&at, stub, scratch, calls.len() as u64))?;
             pt(libc::PTRACE_CONT, child, 0, 0)?;
             let st = stopped(child)?;
             if libc::WSTOPSIG(st) != libc::SIGTRAP {
@@ -391,9 +462,8 @@ impl Stopped {
                     )));
                 }
             }
-            text.write_all_at(&code, machine::place(&at))?;
             mem(child, scratch, &mut kept, true)?;
-            Stopped { pid: child, at }.go()?;
+            copy.go()?;
             out.push(made);
         }
         Ok(out)
@@ -431,9 +501,51 @@ fn ranges(pid: i32) -> Result<Vec<Range>> {
     Ok(maps.lines().filter_map(range).collect())
 }
 
+/// A part of a process's memory with pages of its own, and how it may use it.
+struct Part {
+    from: u64,
+    to: u64,
+    way: u64,
+    stack: bool,
+}
+
+/// The parts of `pid`'s memory that hold pages of its own, those of the heap in one.
+fn parts(pid: i32) -> Result<Vec<Part>> {
+    let smaps = std::fs::read_to_string(format!("/proc/{pid}/smaps"))?;
+    let hex = |s| u64::from_str_radix(s, 16).ok();
+    let mut parts: Vec<Part> = Vec::new();
+    let mut last = None;
+    for line in smaps.lines() {
+        let mut words = line.split_ascii_whitespace();
+        let Some(first) = words.next() else { continue };
+        if first == "Anonymous:" {
+            let Some((part, heap)) = last.take().filter(|_| words.next() != Some("0")) else {
+                continue;
+            };
+            let part: Part = part;
+            match parts.last_mut().filter(|before| heap && before.to == part.from) {
+                Some(before) => before.to = part.to,
+                None => parts.push(part),
+            }
+        } else if let Some((from, to)) = first.split_once('-')
+            && let (Some(from), Some(to), Some(way)) = (hex(from), hex(to), words.next())
+        {
+            let may = |what: char, flag: i32| if way.contains(what) { flag as u64 } else { 0 };
+            let name = words.nth(3).unwrap_or_default();
+            let part = Part {
+                from,
+                to,
+                way: may('r', libc::PROT_READ) | may('w', libc::PROT_WRITE) | may('x', libc::PROT_EXEC),
+                stack: name == "[stack]",
+            };
+            last = way.ends_with('p').then_some((part, name == "[heap]"));
+        }
+    }
+    Ok(parts)
+}
+
 /// Writes whole pages into the memory of `to`, each only where it differs from what is there.
 fn carry(new: &[u8], to: i32, at: u64) -> Result<()> {
-    const PAGE: usize = 4096;
     let mut old = vec![0; new.len()];
     mem(to, at, &mut old, false)?;
     for (i, page) in new.chunks(PAGE).enumerate() {
@@ -445,15 +557,15 @@ fn carry(new: &[u8], to: i32, at: u64) -> Result<()> {
     Ok(())
 }
 
-/// Where a stopped process and the kernel share what processor it runs on (`rseq(2)`), which glibc sets up as a program starts, and how
-/// long that is: nothing where it has none.
-fn shared(pid: i32) -> (u64, usize) {
+/// Where a stopped process and the kernel share what processor it runs on (`rseq(2)`), which glibc sets up as a program starts, how
+/// long that is, and what it is signed with: nothing where it has none.
+fn shared(pid: i32) -> (u64, usize, u32) {
     /// `PTRACE_GET_RSEQ_CONFIGURATION`, whose answer is a pointer, the size, a signature, flags and four bytes of nothing.
     const RSEQ: Asks = 0x420f;
     let mut own = [0u32; 6];
     match pt(RSEQ, pid, size_of_val(&own), own.as_mut_ptr() as usize) {
-        Ok(_) => (u64::from(own[0]) | u64::from(own[1]) << 32, own[2] as usize),
-        Err(_) => (0, 0),
+        Ok(_) => (u64::from(own[0]) | u64::from(own[1]) << 32, own[2] as usize, own[3]),
+        Err(_) => (0, 0, 0),
     }
 }
 
@@ -471,7 +583,14 @@ fn vectors(pid: i32, write: Option<&mut Vec<u8>>) -> Result<Vec<u8>> {
 }
 
 /// A copy's process, which ends with this: also where making it, or another of its set, failed halfway.
-pub struct Made(pub i32, Option<OwnedFd>);
+pub struct Made {
+    pub pid: i32,
+    file: Option<OwnedFd>,
+    /// See [`Stopped`].
+    stub: Option<u64>,
+    /// How many games in a row were made one of another since one had its memory renewed, down to this.
+    line: u32,
+}
 
 impl Made {
     /// The process `pid`, which cannot have ended yet.
@@ -479,25 +598,35 @@ impl Made {
         // SAFETY: the calls take plain values, and the descriptor is nobody else's. Linux has it since 5.3.
         unsafe {
             let fd = libc::syscall(libc::SYS_pidfd_open, pid, 0) as i32;
-            Made(pid, (fd >= 0).then(|| OwnedFd::from_raw_fd(fd)))
+            Made {
+                pid,
+                file: (fd >= 0).then(|| OwnedFd::from_raw_fd(fd)),
+                stub: None,
+                line: 0,
+            }
+        }
+    }
+
+    fn kill(&self) {
+        // SAFETY: the calls take plain values.
+        unsafe {
+            // By its number another might be meant, which has got it since this one ended.
+            let none = std::ptr::null::<libc::siginfo_t>();
+            match &self.file {
+                Some(fd) => libc::syscall(libc::SYS_pidfd_send_signal, fd.as_raw_fd(), libc::SIGKILL, none, 0),
+                None => libc::kill(self.pid, libc::SIGKILL).into(),
+            };
         }
     }
 }
 
 impl Drop for Made {
     fn drop(&mut self) {
+        self.kill();
         let mut status = 0;
-        // SAFETY: the calls take plain values, and the status outlives the one that fills it.
-        unsafe {
-            // By its number another might be meant, which has got it since this one ended.
-            let none = std::ptr::null::<libc::siginfo_t>();
-            match &self.1 {
-                Some(fd) => libc::syscall(libc::SYS_pidfd_send_signal, fd.as_raw_fd(), libc::SIGKILL, none, 0),
-                None => libc::kill(self.0, libc::SIGKILL).into(),
-            };
-            // One that is held tells of its stop first.
-            while libc::waitpid(self.0, &mut status, libc::__WALL) == self.0 && libc::WIFSTOPPED(status) {}
-        }
+        // One that is held tells of its stop first.
+        // SAFETY: it takes plain values, and the status outlives it.
+        while unsafe { libc::waitpid(self.pid, &mut status, libc::__WALL) } == self.pid && libc::WIFSTOPPED(status) {}
     }
 }
 
@@ -538,16 +667,17 @@ impl Origin {
         )?;
         let none = || Error::other("the game was not copied");
         let between = made.first().ok_or_else(none)?;
-        let (between, copies) = (
-            between.0,
-            settled(between.0)?.fork(own.dir, std::slice::from_ref(own), 0),
-        );
+        let game = Stopped {
+            stub: between.stub,
+            ..settled(between.pid)?
+        };
+        let (between, copies) = (between.pid, game.fork(own.dir, std::slice::from_ref(own), 0));
         // The game made it, and would come upon its end where it waits for a child of its own, such as a shell.
         drop(made);
         let _ = self.game().call(libc::SYS_wait4, [between as u64, 0, 0, 0]);
         let made = copies?.pop().ok_or_else(none)?;
         // All later ones are made of this one, and take that from it.
-        goes_first(made.0);
+        goes_first(made.pid);
         Ok(made)
     }
 
@@ -584,7 +714,13 @@ impl Origin {
             }
         }
         // What malloc mapped apart from the heap since, or let go of.
-        let within = |r: &Range, of: &[Range]| of.iter().any(|o| o.from <= r.from && r.to <= o.to);
+        let within = |r: &Range, of: &[Range]| {
+            // Parts that lie side by side in one may be one in the other. Linux tells of them in their order.
+            let end = of
+                .iter()
+                .fold(r.from, |end, o| if o.from <= end { end.max(o.to) } else { end });
+            r.to <= end
+        };
         for more in new.iter().filter(|r| r.bare && !within(r, &old)) {
             // The parts it has are written over below.
             let flags = (libc::MAP_PRIVATE | libc::MAP_ANONYMOUS | libc::MAP_FIXED) as u64;
@@ -592,7 +728,7 @@ impl Origin {
             game.map([more.from, more.to - more.from, way, flags])?;
         }
         // Newer kernels end a process that says there that it runs on another processor than it does, as its copy did.
-        let (own, len) = shared(pid);
+        let (own, len, _) = shared(pid);
         let there = new.iter().zip(&mut memory);
         if let Some((range, bytes)) = there.into_iter().find(|(r, _)| (r.from..r.to).contains(&own)) {
             let from = (own - range.from) as usize;
