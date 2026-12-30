@@ -154,6 +154,12 @@ impl State {
         matches!(self.hero.form, Some(Form::Xorn | Form::Lich | Form::Vampire))
     }
 
+    /// Whether it stands in deep water where it did not mean to go, in a body that does not breathe.
+    pub fn submerged(&self) -> bool {
+        let deep = matches!(self.underfoot(), Terrain::Water | Terrain::Raised) && !self.hero.floats();
+        self.ruleset.finds_gear && deep && self.breathless() && !self.way(&[]).wet
+    }
+
     /// What its body crosses.
     pub fn gait<'a>(&self, avoid: &'a [Square]) -> Way<'a> {
         // Most bodies it did not choose are as large as a dragon's, which stood before a corner for good.
