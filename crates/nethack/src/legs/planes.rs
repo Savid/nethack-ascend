@@ -288,9 +288,13 @@ pub fn lurks(s: &State) -> bool {
 
 /// Whether it stands beside the portal of its plane, as far as it or a copy of it saw that.
 pub fn leaves(s: &State) -> bool {
+    gate(s).is_some_and(|p| s.hero.at.dist(p) == 1)
+}
+
+/// The portal of its plane, as far as it or a copy of it saw that.
+pub fn gate(s: &State) -> Option<Square> {
     let bare = &s.course.bare;
-    let seen = portal(s).or(if bare.here(s) { bare.portal } else { None });
-    seen.is_some_and(|p| s.hero.at.dist(p) == 1)
+    portal(s).or(if bare.here(s) { bare.portal } else { None })
 }
 
 /// Whether the Wizard was seen since one fell last.

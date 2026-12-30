@@ -1093,15 +1093,20 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     shape::refill(g).await?;
-    if lurks(&g.state) {
-        g.state.course.slips = !Box::pin(petrify(g)).await?;
-        return Ok(true);
+    // Beside the portal it goes through with him alive where no copy had him. To return there with no turn passed ended the line: nine of the ten that
+    // a Valkyrie brought so far in eight minutes.
+    let portal = lurks(&g.state);
+    if portal {
+        if Box::pin(petrify(g)).await? {
+            return Ok(true);
+        }
+        g.state.course.slips = true;
     }
     // Beside the portal the last charge of an empty wand is for the next plane's body.
     let next = depth == EARTH && leaves(&g.state) && !g.state.alters();
     let body = suits(if next { AIR } else { depth });
     // He comes to it as it sets foot on Earth, and his touch is a bare hand's.
-    if depth == EARTH && Box::pin(petrify(g)).await? || crouch(g).await? {
+    if depth == EARTH && !portal && Box::pin(petrify(g)).await? || crouch(g).await? {
         return Ok(true);
     }
     // Over the first four nothing is as good as wings, but on the last one it needs eyes for the altars and hands for the doors.
