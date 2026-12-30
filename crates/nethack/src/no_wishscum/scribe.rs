@@ -712,8 +712,9 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
 /// Makes scrolls of enchant armor of its old and blank ones, by one zap of a wand of polymorph: a stack stays a stack, and what it does not read
 /// is paper to the next zap as before. On its way to the Castle it does so with a wand that it found, and [`loot::enchants`] keeps enough paper: of
 /// 217 heroes 63 had such a wand at Dlvl 10, with 15 scrolls in the middle and four pieces of armor. With the Castle's wand it does so for the
-/// light armor that stays on through its changes: 46 heroes with the Candelabrum held four points of that in the middle, and of 13 who were
-/// given twenty points more after the ritual 12 came out of Gehennom, and six of the same 13 without. Says whether it did something.
+/// light armor that stays on through its changes: 46 heroes with the Candelabrum held four points of that in the middle, and of 15 who were
+/// given twenty points more after the ritual 12 came out of Gehennom, and six of the same 15 without. Its leaps come first: with two scrolls of
+/// teleportation or more at the Book 11 heroes of 11 came to the Amulet, and 18 of 39 with fewer. Says whether it did something.
 pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
     /// It keeps ten on its way there, so with fewer there is little to read.
     const PAPER: u32 = 12;
@@ -735,7 +736,10 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
         // What charges the wand comes first, and past the Book it needs all that it has for bodies.
         true => {
             let relics = s.pack.relics();
-            whole && s.fills() >= LEAST && s.pile() >= LEAST && plain > 1 && !relics.book && !s.pressed(1)
+            let spare = whole && s.fills() >= LEAST && s.pile() >= LEAST && plain > 1 && !relics.book && !s.pressed(2);
+            // Nor before the Castle's wishes are granted, or where one scroll for a leap is still to be made of it ([`State::batch`]).
+            let leaps = s.batch().is_none() && !(s.wants_teleport() && s.found.flown < VAIN);
+            spare && leaps && (s.sets_out() || s.in_gehennom())
         }
         false => whole && s.hero.form.is_none() && s.pile() >= PAPER && plain >= PIECES && !s.pressed(4),
     };
@@ -748,6 +752,10 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
         if g.state.pack.charges(Kind::WAN_POLYMORPH) < CHARGES {
             return Ok(false);
         }
+    }
+    // The way up to the Quest and down again comes before it too.
+    if armed && haul(g).await? {
+        return Ok(true);
     }
     let n = g.state.pile();
     change(g, Item::sound, n, Kind::SCR_ENCHANT_ARMOR).await
