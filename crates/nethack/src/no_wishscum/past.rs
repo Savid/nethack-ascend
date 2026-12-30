@@ -15,7 +15,7 @@ use crate::dice;
 use crate::geom::{Branch, CELLS, Dir, Place, Shown, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
-use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross, leaves, lurks};
+use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross, haunted, leaves, lurks};
 use crate::legs::{climb, sanctum};
 use crate::look::map_told;
 use crate::map::route::{Reach, Way, route};
