@@ -213,6 +213,7 @@ impl Move {
             body::ready(g).await?;
         }
         match self {
+            Move::Steady if no_wishscum::hides(&g.state) => no_wishscum::shows(g).await,
             Move::Steady if g.state.spent() => fight(g).await,
             Move::Steady => steady(g).await,
             Move::Fit => legs::fit::fit(g).await,
