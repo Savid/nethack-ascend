@@ -1,7 +1,7 @@
 //! Orcus, slain on the way down: he waits on the stairs down of his town till he sees who comes, and follows whoever stands beside him. On the level
 //! below he turns to stone on a cockatrice, far from the shades of his town, and the way up through that is open to a teleport from then on.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
@@ -34,12 +34,16 @@ pub struct Lure {
 }
 
 /// What a copy came to.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Went {
     /// He isn't on the level above.
     Nobody,
-    /// He is, and lives.
-    Seen,
+    /// He is, and did not come along.
+    Stayed,
+    /// He came along, and the copy got no such body.
+    Same,
+    /// He came along and lives.
+    Lives,
     Slain,
 }
 
@@ -102,7 +106,7 @@ async fn drawn(g: &mut Game) -> Result<bool, Halt> {
     let (here, turn, had, charges) = (s.hero.place, s.hero.turn, s.pack.relics(), s.remakes());
     // A life that ends in this is no reason for the next to try it again (`ground.rs`).
     g.state.found.lure.get_or_insert_default().levels.insert(here.level);
-    let (mut came, mut seen, mut best, mut first) = (0, 0, None, 0);
+    let (mut came, mut seen, mut best, mut first, mut ends) = (0, 0, None, 0, BTreeMap::new());
     for n in 0..=SETS {
         let count = if n == 0 { FIRST } else { EACH };
         let set = g.copies_from(first, count, "Orcus drawn down", move |i, c| {
@@ -115,7 +119,10 @@ async fn drawn(g: &mut Game) -> Result<bool, Halt> {
         first += count;
         let judge = |t: &Tried<Went>| {
             came += usize::from(t.out.is_ok());
-            seen += usize::from(matches!(t.out, Ok(Went::Seen | Went::Slain)));
+            seen += usize::from(t.out.as_ref().is_ok_and(|w| *w != Went::Nobody));
+            if let Ok(w) = &t.out {
+                *ends.entry(*w).or_insert(0u32) += 1;
+            }
             let whole = t.state.pack.relics().cover(had) && t.state.hero.place == here && !t.died();
             if t.out != Ok(Went::Slain) || !whole {
                 return Verdict::Never;
@@ -133,7 +140,7 @@ async fn drawn(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     let slain = best.is_some();
-    tracing::info!(came, seen, slain, tried = first, charges, turn, text = %g.state.progress().summary, "Orcus drawn down");
+    tracing::info!(came, ?ends, slain, tried = first, charges, turn, text = %g.state.progress().summary, "Orcus drawn down");
     let Some((_, best)) = best else { return Ok(false) };
     g.replay(best.log).await?;
     if let Some(k) = g.state.kills.iter().rfind(|k| k.species == Species::ORCUS) {
@@ -149,7 +156,7 @@ async fn drawn(g: &mut Game) -> Result<bool, Halt> {
 /// so does who it touches (`mhitu.c` `passiveum`, `uhitm.c`). It changes below: so small a body gets no pack up a stair (`hack.c` `weight_cap`).
 async fn fetch(c: &mut Game, up: Square, i: usize) -> Result<Went, Halt> {
     const STEPS: u16 = 40;
-    const LOOKS: usize = 3;
+    const LOOKS: usize = 4;
     const TURNS: i64 = 12;
     let here = c.state.hero.place;
     let near = |s: &State, n: u8| s.sees(Species::ORCUS, n);
@@ -172,11 +179,9 @@ async fn fetch(c: &mut Game, up: Square, i: usize) -> Result<Went, Halt> {
         if c.state.hero.place == here {
             return Err(Stop::Stuck("the stairs up".to_owned()).into());
         }
-        // He stands on the other end of these stairs, and is moved off them as somebody comes.
+        // He stands on the other end of these stairs, and is moved off them as somebody comes. He follows once he has seen who it is, which takes him
+        // a turn of his own (`dog.c` `keepdogs`, `monmove.c` `dochug`): of 338 copies that left at once none had him with it.
         for _ in 0..i % LOOKS {
-            if near(&c.state, 1) {
-                break;
-            }
             c.keys("ms").await?;
         }
         if !near(&c.state, 8) {
@@ -185,10 +190,10 @@ async fn fetch(c: &mut Game, up: Square, i: usize) -> Result<Went, Halt> {
         c.keys(">").await?;
     }
     if c.state.hero.place != here || !near(&c.state, 2) {
-        return Ok(Went::Seen);
+        return Ok(Went::Stayed);
     }
     if !shape::burst(c, Form::Cockatrice).await? {
-        return Ok(Went::Seen);
+        return Ok(Went::Same);
     }
     let end = c.state.hero.turn + TURNS;
     while c.state.hero.turn < end && c.state.hero.form == Some(Form::Cockatrice) && !slew(&c.state) {
@@ -201,7 +206,7 @@ async fn fetch(c: &mut Game, up: Square, i: usize) -> Result<Went, Halt> {
             None => c.keys("ms").await?,
         }
     }
-    Ok(if slew(&c.state) { Went::Slain } else { Went::Seen })
+    Ok(if slew(&c.state) { Went::Slain } else { Went::Lives })
 }
 
 /// Waits for the end of the body that it took for him, which can move nowhere under the pack and has no hands, and takes up what fell off it. Says whether
