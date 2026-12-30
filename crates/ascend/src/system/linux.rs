@@ -11,9 +11,9 @@ use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -342,6 +342,40 @@ pub struct Made {
 
 type Files = Arc<Vec<(OsString, Kept)>>;
 
+/// Files of copies that rest, as they were laid out, for the next copy that needs the same: to write a level and to remove it takes many
+/// times as long as to give it another name. Late in a game each copy has fifty. They lie beside the folder of the copy that left them.
+static SHELF: Mutex<Vec<(Kept, PathBuf)>> = Mutex::new(Vec::new());
+/// How many lie there at most: those of three copies late in a game. Copies rest and play by turns.
+const SHELF_ROOM: usize = 192;
+
+fn shelf() -> MutexGuard<'static, Vec<(Kept, PathBuf)>> {
+    SHELF.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Puts `files` into the folder `dir`, those that lie on the shelf from there.
+fn land(files: &[(OsString, Kept)], dir: &Path) -> Result<()> {
+    let mut lack = Vec::new();
+    {
+        let mut shelf = shelf();
+        for (name, kept) in files {
+            let same = |(other, _): &(Kept, PathBuf)| match (kept, other) {
+                (Kept::File(data), Kept::File(other)) => Arc::ptr_eq(data, other),
+                (Kept::Link(to), Kept::Link(other)) => to == other,
+                _ => false,
+            };
+            let mut there = || {
+                let last = shelf.iter().rposition(same)?;
+                // It is gone with the copy that left it, if that is.
+                Some(std::fs::rename(shelf.swap_remove(last).1, dir.join(name)).is_ok())
+            };
+            if !std::iter::from_fn(&mut there).any(|came| came) {
+                lack.push((name.clone(), kept.clone()));
+            }
+        }
+    }
+    lay_out(&lack, dir)
+}
+
 impl Made {
     /// The game's own end of its screen is let go of here: that closes with the game, and so tells of its end.
     fn over(made: ptrace::Made, ends: Ends, dir: &Path, files: Files, laid: bool) -> Result<Made> {
@@ -401,7 +435,7 @@ impl Made {
     /// Puts its files into its folder, if they are not there.
     pub fn lands(&mut self) -> Result<()> {
         if !self.laid {
-            lay_out(&self.files, &self.dir)?;
+            land(&self.files, &self.dir)?;
             self.laid = true;
         }
         Ok(())
@@ -414,12 +448,23 @@ impl Made {
         }
         self.reads()?;
         self.laid = false;
+        let mut shelf = shelf();
         for (name, kept) in self.files.iter() {
             let at = self.dir.join(name);
             match kept {
                 Kept::Dir => std::fs::remove_dir_all(at)?,
-                _ => std::fs::remove_file(at)?,
+                Kept::Link(_) | Kept::File(_) => {
+                    // A name of its own each time: another file by an old one would be taken for what lay there.
+                    static NEXT: AtomicU64 = AtomicU64::new(0);
+                    let to = self.dir.with_file_name(format!("shelf-{}", NEXT.fetch_add(1, Relaxed)));
+                    std::fs::rename(at, &to)?;
+                    shelf.push((kept.clone(), to));
+                }
             }
+        }
+        let over = shelf.len().saturating_sub(SHELF_ROOM);
+        for (_, at) in shelf.drain(..over) {
+            let _ = std::fs::remove_file(at);
         }
         Ok(())
     }
@@ -651,6 +696,16 @@ mod tests {
         }
         copy.rests()?;
         assert!(!a.join("level").exists() && !a.join("other").exists());
+        // Whoever plays on with the files that one left writes to no other's.
+        let c = top.join("c");
+        let mut next = one(copy.fork(a, std::slice::from_ref(&c))?)?;
+        assert_eq!(asks(&mut next, READ)?, "two");
+        asks(&mut next, "echo six >level; echo six >other")?;
+        while !next.waits() {
+            next.nap(Duration::from_millis(1));
+        }
+        next.rests()?;
+        assert_eq!(asks(&mut next, READ)?, "six");
         for made in [&mut its, &mut copy] {
             assert_eq!(asks(made, READ)?, "two");
             assert_eq!(asks(made, "read -r l <other; echo $l")?, "new");
@@ -667,7 +722,7 @@ mod tests {
             assert_eq!(asks(made, READ)?, "two");
             assert_eq!(asks(made, "read -r l <other; echo $l")?, "new");
         }
-        drop((back, save, its, source, held));
+        drop((back, save, its, next, source, held));
         game.kill()?;
         game.wait()?;
         std::fs::remove_dir_all(top)
