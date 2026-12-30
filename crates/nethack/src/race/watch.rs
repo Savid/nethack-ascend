@@ -337,7 +337,8 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // With him dead the rest of the way is another one: most heroes that slew him died of who had come down with them, or on the way through his
     // town, and had to slay him again.
     let slew = |s: &State| s.kills.iter().any(|k| k.species == Species::ORCUS);
-    let freed = seeks && after.pack.relics().amulet && slew(after) && !slew(before);
+    let freed = seeks && after.pack.relics().amulet || after.descends();
+    let freed = freed && slew(after) && !slew(before);
     // Whoever lifts the Amulet has it before a turn passes, as it asks what is wished for, and some were dead by the end of the next call. At the
     // next look it is no goal newly reached, and nobody that was hurt by then was kept: of 114 heroes that lifted it 14 never had a save with it.
     let holds = seeks && after.pack.relics().amulet;
@@ -358,7 +359,7 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // Hurt as it comes off the high priest's altar or up a level, it is still so much further than it was: of ten heroes that took the Amulet
     // five were dead before one of those moments was fit, and began again before the Sanctum.
     let up = higher || arrived && after.depth() < before.depth();
-    let gained = climbs && (goal.is_some() || owed || freed || up && !after.pressed(1));
+    let gained = freed || climbs && (goal.is_some() || owed || up && !after.pressed(1));
     if !(due && (passed || lifted))
         || !(after.fit() || relic && after.dying().is_none() || (granted || gained) && after.past_saving().is_none())
     {

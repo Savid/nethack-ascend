@@ -577,7 +577,9 @@ pub fn rank(s: &State) -> Vec<i64> {
         return vec![s.reached.len() as i64, up];
     }
     let armor = i64::from((10 - s.hero.ac).clamp(0, 20));
-    vec![s.reached.len() as i64, s.grown() / 20 + s.on_way() + armor]
+    // Slain on the way down Orcus is worth going back for, though it is in a small body then and hurt: about as much as all its HP (`ground.rs`).
+    let slew = 1500 * i64::from(s.kills.iter().any(|k| k.species == Species::ORCUS));
+    vec![s.reached.len() as i64, s.grown() / 20 + s.on_way() + armor + slew]
 }
 
 /// What it asks for if a wish is granted.

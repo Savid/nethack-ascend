@@ -121,11 +121,14 @@ async fn drawn(g: &mut Game) -> Result<bool, Halt> {
                 return Verdict::Never;
             }
             let crowd = t.state.foes_in(2).count() as i64;
-            Verdict::Worth(i64::from(t.state.hero.own_hp().0) + 40 * i64::from(t.state.remakes()) - 30 * crowd)
+            // It stands there as that for hundreds of turns, and can go nowhere.
+            let hp = 3 * i64::from(t.state.hero.hp) + i64::from(t.state.hero.own_hp().0);
+            Verdict::Worth(hp + 40 * i64::from(t.state.remakes()) - 30 * crowd)
         };
         set.better(&mut best, judge).await;
-        // Most copies that come up see him at once, where he is.
-        if best.is_some() || 3 * seen <= came {
+        // Most copies that come up see him at once, where he is. The first few only look: a Wizard went on as the one of them that slew him, with 7 HP,
+        // and was dead before anything was saved.
+        if n > 0 && best.is_some() || 3 * seen <= came {
             break;
         }
     }
