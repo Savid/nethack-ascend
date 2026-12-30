@@ -166,6 +166,11 @@ fn what_was_found_out_about_a_plane_is_there_when_a_hero_comes_back_to_it() {
     let bare = bare.from(&next);
     assert!(bare.here(&next) && bare.portal.is_none() && bare.knows(&first));
     assert_eq!(bare.from(&first).portal, Some(Square::new(20, 10)));
+    // So are the places that copies looked at on the Plane of Water, and a set of them goes on from there.
+    let mut bare = Bare::default().from(&first);
+    bare.looks = 7;
+    let bare = bare.from(&first).from(&next);
+    assert_eq!((bare.looks, bare.from(&first).looks), (0, 7));
     // Where it saw the portal for itself on its way through, no copy had to.
     let mut on_the_next = next.clone();
     let mut both = (*first.dungeon).clone();

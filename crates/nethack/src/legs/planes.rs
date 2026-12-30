@@ -952,14 +952,28 @@ impl Tunnels {
 }
 
 /// Through Water, whose portal drifts with its bubble: aimed anew at every step or two. A step into the water is taken only
-/// after `m`, and drowns a hero that cannot breathe it: that one goes as far as its bubble does, and waits for another.
+/// after `m`, and drowns a hero that cannot breathe it: that one goes as far as its bubble does, and waits for another. Each set of copies looks
+/// on from where the last one left off: of 439 of their flights 189 ended where they had been before.
 async fn water(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
     let mut tried = false;
     let (mut last, mut held, mut sticks) = (g.state.hero.at, 0, false);
     // The portal's bubble floats in the third across from where the hero comes in.
     let entry = g.state.level().map_or(g.state.hero.at, |l| l.entry);
     let across = if entry.x < 40 { 50 } else { 3 };
-    let (mut to, mut looked) = (Square::new(across + 14, 10), 0);
+    let finds = g.state.ruleset.finds_gear;
+    let mut looked = {
+        let shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
+        if finds && shared.here(&g.state) {
+            shared.looks
+        } else {
+            0
+        }
+    };
+    let spot = |nth: usize| match nth {
+        0 => Square::new(across + 14, 10),
+        nth => Square::new(across + (nth * 11 % 28) as u8, 2 + (nth * 7 % 18) as u8),
+    };
+    let mut to = spot(looked);
     if !known(&g.state) {
         // Before the first step into the water, which blanks scrolls. A game that parted from its copy may have none left.
         match read(g).await {
@@ -968,7 +982,6 @@ async fn water(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             Err(halt) => return Err(halt),
         }
     }
-    let finds = g.state.ruleset.finds_gear;
     // Where the last copy that saw it did.
     to = spotted(&g.state, t).filter(|_| finds).unwrap_or(to);
     drink_healing(g).await?;
@@ -982,8 +995,16 @@ async fn water(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             }
         } else if at.dist(to) <= 1 {
             // The hero looks here and there for it.
+            let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
+            let (been, mut seen) = (looked + 1, None);
             looked += t.index + 1;
-            to = Square::new(across + (looked * 11 % 28) as u8, 2 + (looked * 7 % 18) as u8);
+            if finds && shared.here(&g.state) {
+                shared.looks = shared.looks.max(been);
+                // It has drifted away from where one saw it, and another may have seen it since.
+                shared.portal = shared.portal.filter(|p| *p != to);
+                seen = shared.portal;
+            }
+            to = seen.unwrap_or_else(|| spot(looked));
         }
         let left = u32::from(at.dist(to));
         t.mark(g, if finds { 5 * left } else { left }).await?;

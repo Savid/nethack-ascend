@@ -184,6 +184,9 @@ pub struct Bare {
     /// The turns that copies stood about a square with the Amulet on, and it told nothing.
     #[serde(default)]
     quiet: Vec<(Square, u32)>,
+    /// The places on the Plane of Water that copies have been to for its portal, one after another. It drifts, and may come by one of them again.
+    #[serde(default)]
+    pub looks: usize,
     /// The same of the levels before it, the last at the end: a hero that dies on the next plane goes on from a save on this one.
     #[serde(default)]
     past: Vec<Bare>,
@@ -270,7 +273,7 @@ impl Bare {
             self.finds(s);
             let mut past = std::mem::take(&mut self.past);
             let back = past.iter().position(|b| b.here(s)).map(|i| past.remove(i));
-            if self.warm() || self.portal.is_some() || !self.squares.is_empty() {
+            if self.warm() || self.portal.is_some() || !self.squares.is_empty() || self.looks > 0 {
                 past.push(self);
             }
             past.drain(..past.len().saturating_sub(PAST));
