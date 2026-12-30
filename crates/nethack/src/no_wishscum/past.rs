@@ -545,9 +545,10 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                     t.state.hero.hp
                 });
                 let stay = t.state.foes_in(1).count() as i64;
+                let light = 4 * shape::PIECE * loot::light(&t.state);
                 // A scroll of charging that burnt or was cursed meanwhile is eight bodies, and counts as forty HP.
                 let lost = i64::from(fills.saturating_sub(t.state.fills()));
-                Verdict::Worth(60 * some as i64 + 400 * (worst + him) as i64 + 4 * hp - 160 * lost - 30 * stay)
+                Verdict::Worth(60 * some as i64 + 400 * (worst + him) as i64 + 4 * hp + light - 160 * lost - 30 * stay)
             }
             _ => Verdict::Never,
         }
@@ -570,6 +571,10 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                         break;
                     }
                     c.play(Request::search(1)).await?;
+                }
+                // What falls off it on the stairs down lies on the level below.
+                if !first && i % 4 >= 2 {
+                    shape::aside(c, Form::Cockatrice).await?;
                 }
                 // Whoever strikes it in the turn of the zap turns to stone too, also where that blow costs it the body. So it listens before anything else,
                 // and what fell off so small a body it takes up at the end.
