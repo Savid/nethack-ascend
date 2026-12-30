@@ -213,6 +213,14 @@ fn in_town(s: &State) -> bool {
     s.in_branch(Branch::Gehennom) && s.found.town == Some(s.hero.place.level)
 }
 
+/// Whether its last potion is kept for that town where the Amulet was lifted: of 38 heroes those that drank none there were out of the Sanctum in
+/// half a minute, three or four lives in. Two never came out, so it is for where three lines in a row came to nothing.
+pub fn spares(s: &State) -> bool {
+    const LINES: usize = 3;
+    let last = s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 1;
+    s.ruleset.finds_gear && last && beneath_orcus(s) && s.course.balked < LINES
+}
+
 /// Whether the hero had better leave this level by a potion than cross it: a demon lord's at once, another one hale.
 pub fn flees(s: &State) -> bool {
     let held = s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
