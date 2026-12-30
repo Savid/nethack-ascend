@@ -389,8 +389,17 @@ pub async fn shut(g: &mut Game) -> Result<bool, Halt> {
     if !near || g.state.gate(castle) != Gate::Open {
         return Ok(false);
     }
-    let said = play(g, horn, tune).await?;
-    Ok(moved(&said))
+    let from = g.state.hero.at;
+    let blank = |s: &State| {
+        s.pack
+            .sum(|i| i.kind.class() == Class::Scroll && i.name.contains("unlabeled"))
+    };
+    let had = blank(&g.state);
+    let played = play(g, horn, tune).await;
+    let said = &g.state.view.messages;
+    let ended = played.as_ref().err().map(ToString::to_string);
+    tracing::info!(copy = g.copy, on = from == castle.span, ?from, to = ?g.state.hero.at, blanked = blank(&g.state).saturating_sub(had), ?ended, ?said, "the bridge is shut");
+    Ok(moved(&played?))
 }
 
 impl State {
@@ -842,6 +851,11 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
         if n > 0 && hurt && c.state.gate(castle) == Gate::Up {
             break;
         }
+        let blank = |s: &State| {
+            s.pack
+                .sum(|i| i.kind.class() == Class::Scroll && i.name.contains("unlabeled"))
+        };
+        let (had, at, about) = (blank(&c.state), c.state.hero.at, c.state.about().to_string());
         let zaps = n < 4 && index % 3 == 1;
         // What swims there and what comes over keep off that name in the dust, all but soldiers, and the tune is played on behind it.
         let bold = |m: &Monster| m.defies_elbereth();
@@ -902,6 +916,9 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
             },
             done => done,
         };
+        if blank(&c.state) > had {
+            tracing::info!(index, n, ?how, ?at, to = ?c.state.hero.at, span = ?castle.span, blanked = blank(&c.state) - had, about, gate = ?c.state.gate(castle), said = ?c.state.view.messages, "a copy got wet");
+        }
         if index == 0 {
             tracing::debug!(n, ?how, turn = c.state.hero.turn, at = ?c.state.hero.at, done = ?done.as_ref().map_err(ToString::to_string), said = ?c.state.view.messages, text = %c.state.view.text.lines().next().unwrap_or(""), answered = ?c.state.view.answered, "a step");
         }
