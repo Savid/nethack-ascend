@@ -144,11 +144,14 @@ impl Level {
         }
         // On stairs that somebody took these show for a mimic (`makemon.c` `set_mimic_sym`). A Healer took one on the ladder down from Vlad's
         // throne for an altar, and stood up there till his game was stopped. A hole that was dug is among them, and gives way to floor.
+        // And the ground under a thing or a monster is told as floor. A Healer whose copies had found the only stairs down from the Wizard's first level forgot
+        // them as he saw what lay there, and looked for them for nine minutes.
         let hidden = |s: &Stairs| {
             let shown = self.sight.cells[s.at.cell()].terrain();
             let turned = self.sight.stairs.iter().any(|k| k.at == s.at && k.up != s.up);
             let posed = matches!(shown, Terrain::Altar | Terrain::Grave | Terrain::Throne | Terrain::Sink);
-            self.ways.iter().any(|w| w.0 == s.at) && (turned || posed)
+            let laden = shown == Terrain::Floor && g.laden.contains(&s.at);
+            laden || self.ways.iter().any(|w| w.0 == s.at) && (turned || posed)
         };
         let hidden: Vec<Square> = self.stairs.iter().filter(|s| hidden(s)).map(|s| s.at).collect();
         now.retain(|i| hidden.iter().all(|s| s.cell() != usize::from(*i)));
