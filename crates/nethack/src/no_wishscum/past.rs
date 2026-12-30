@@ -606,7 +606,11 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                     }
                 }
                 if fell.0 > 0 {
-                    shape::take_up(c, &had).await?;
+                    // It has him, whatever lies there.
+                    match shape::take_up(c, &had).await {
+                        Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
+                        took => took?,
+                    }
                 }
                 Ok(fell)
             })
