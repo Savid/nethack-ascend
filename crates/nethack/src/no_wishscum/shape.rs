@@ -542,11 +542,23 @@ pub async fn regain(c: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+impl State {
+    /// Whether the light armor that fell off it on this level is near enough to go back for. On Medusa's the way there is over her sea: whoever goes up
+    /// flies on, and takes up only what lies beside it.
+    pub fn nears_shed(&self) -> bool {
+        const FAR: u8 = 30;
+        const BESIDE: u8 = 1;
+        let sea = self.dungeon.special("medusa") == Some(self.hero.place);
+        let most = if sea { BESIDE } else { FAR };
+        let shed = self.found.shed.as_ref();
+        shed.is_some_and(|(place, at, _)| *place == self.hero.place && self.hero.at.dist(*at) <= most)
+    }
+}
+
 /// Goes back for the light armor that fell off it on this level. Heroes who were a worm or a cockatrice for a few turns went on without theirs, up
 /// through Gehennom too. Somebody is mostly near and may have struck it a square away from there, so copies go first. Says whether it did.
 pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 32;
-    const FAR: u8 = 30;
     /// The turns till it tries again.
     const WAIT: i64 = 15;
     let s = &g.state;
@@ -561,10 +573,11 @@ pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
     }
     let whole = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    if g.copy || !whole || !shown || s.hero.turn < s.found.undressed || s.hero.at.dist(at) > FAR {
+    if g.copy || !whole || !shown || s.hero.turn < s.found.undressed || !s.nears_shed() {
         return Ok(false);
     }
     let (had, hp, form, relics) = (held(s), s.hero.hp, s.hero.form, s.pack.relics());
+    let from = s.clone();
     let set = g.copies(COPIES, "its armor on the floor", move |i, c| {
         Box::pin(async move {
             c.copy = true;
@@ -581,7 +594,9 @@ pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
         // So the game says on bare floor and on stairs.
         let empty = |m: &String| m.contains("nothing here to pick up") || m.contains("solidly affixed");
         bare |= s.hero.at == at && s.view.messages.iter().any(empty);
-        let worth = PIECE * (held(s) - had) - i64::from(hp - s.hero.hp);
+        // What it teleports by on the Astral Plane, and what gives it its bodies, is worth more than a helm.
+        let gone = s.robbed_of(&from) / 10;
+        let worth = PIECE * (held(s) - had) - i64::from(hp - s.hero.hp) - gone;
         let kept = s.hero.place == place && s.pack.relics() == relics && (form.is_none() || s.hero.form == form);
         if matches!(t.out, Ok(true)) && !t.died() && kept && held(s) > had && worth > 0 {
             Verdict::Worth(worth)
