@@ -177,14 +177,23 @@ impl State {
             let clear = !self.found.things.contains_key(&(q.cell() as u16)) && self.monster_at(q).is_none();
             self.bare(q) && clear && !self.boulders().contains(&q)
         };
-        if free(at) {
+        // A zap down makes other words of what copies wrote there in the dust, and two times in five they are cut or burned into the floor for good
+        // (`zap.c` `zap_updown`). No hand writes over those, and 63 of 64 copies walked off their next pile.
+        let marred = self.found.scorched == Some((self.hero.place, at));
+        if free(at) && !marred {
             return Some(at);
         }
         let level = self.level()?;
         let reach = Reach::new(level, at, &self.way(&[]));
-        let floor = level.squares(Terrain::Floor).filter(|q| free(*q));
+        let floor = level.squares(Terrain::Floor).filter(|q| *q != at && free(*q));
         let near = floor.filter_map(|q| Some((reach.cost(q)?, q))).min();
-        near.filter(|(cost, _)| *cost < FAR).map(|(_, q)| q)
+        let near = near.filter(|(cost, _)| *cost < FAR).map(|(_, q)| q);
+        near.or(free(at).then_some(at))
+    }
+
+    /// Marks the floor that it zapped a pile on, which the next one keeps away from.
+    pub(super) fn mars(&mut self) {
+        self.found.scorched = Some((self.hero.place, self.hero.at));
     }
 
     /// The marker, once its ink does for no scroll of charging. Ink fills it once in its life, to 50 or more however little it had
@@ -733,6 +742,7 @@ pub async fn haul(g: &mut Game) -> Result<bool, Halt> {
         return g.play(Request::search(1)).await.map(|()| true);
     };
     let same = g.replay(log[..haul.steps].to_vec()).await?;
+    g.state.mars();
     if same {
         for (l, kind, _) in &haul.kinds {
             learn(g, &[*l], |i| i.kind = *kind);
@@ -1262,6 +1272,7 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
         return g.play(Request::search(1)).await.map(|()| true);
     };
     let same = g.replay(log[..made.steps].to_vec()).await?;
+    g.state.mars();
     if same {
         learn(g, &made.letters, |i| {
             i.kind = to;
@@ -1896,7 +1907,9 @@ pub async fn rearm(g: &mut Game) -> Result<bool, Halt> {
         tracing::info!(old = old.len(), ?ends, text = %g.state.progress().summary, "no copy made another wand");
         return Ok(true);
     };
-    if g.replay(log[..arms.steps].to_vec()).await? {
+    let same = g.replay(log[..arms.steps].to_vec()).await?;
+    g.state.mars();
+    if same {
         for (l, kind, charges) in &arms.kinds {
             learn(g, &[*l], |i| (i.kind, i.spe) = (*kind, *charges));
         }
