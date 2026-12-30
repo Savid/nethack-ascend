@@ -27,6 +27,8 @@ const DOOMED: usize = 3;
 const VAIN: usize = 5;
 /// Bad ends of games from one point that make it count as a goal less, for a hero that finds its gear.
 const SPENT: usize = 6;
+/// The same for one that has done the ritual and has yet to take the Amulet.
+const VISITS: usize = 2;
 /// Games from one point that ended [`SUDDEN`]ly, after which it is left alone. On one a Knight with 3 of Intelligence lost 25,900 lines to
 /// a mind flayer in 20 minutes, 21 a second.
 const HOPELESS: usize = 12;
@@ -337,11 +339,10 @@ impl<'a> Record<'a> {
             // What a hero grew into is not given up for the deaths on the level it stands on: they count for less the farther on it is.
             // Nor is what it won for its hunger or its wounds there: a Monk that had Vlad's Candelabrum, and was weak, went on from
             // before the tower when a dragon killed it.
-            // A visit to the Sanctum takes half a minute, one in fifteen has the Amulet, and before the ritual lies nothing that would help but
-            // the wand for one that lost it.
-            let able = (p.pack.holds(Kind::WAN_POLYMORPH) || p.morphs()) && p.chooses();
-            let most = if p.invoked() && !p.pack.relics().amulet && able {
-                5 * SPENT
+            // A save from after the ritual gave an Amulet for each 280 s of its first two lives and for each 1,270 s of all that came later, and one
+            // from before it, where the hero does the ritual anew, for each 620 s.
+            let most = if p.invoked() && !p.pack.relics().amulet {
+                VISITS
             } else {
                 SPENT
             };
