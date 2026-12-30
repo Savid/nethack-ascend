@@ -565,8 +565,8 @@ pub fn rank(s: &State) -> Vec<i64> {
         // in a game, and each life began from before that.
         let slew = s.kills.iter().any(|k| k.species == Species::ORCUS);
         let lifts = i64::from(s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed).min(4));
-        // Below his town one without that potion is no further on than one that holds it ten levels lower: a visit there with one, drunk at once, came
-        // through 45 times of 57, and one without 25 times of 1,955. Of 30 hours of lives that began there without one 12 went by while an
+        // Below his town one without that potion is no further on than one that holds it ten levels lower: all ten climbs that came there with one got
+        // past it, and of 1,740 visits without one, while he lived, none. Of 31 hours of lives that began there without one 12 went by while an
         // earlier save of the same climb had it.
         let strands = s.ruleset.finds_gear && lifts == 0 && climb::beneath_orcus(s);
         let up = 10 * i64::from(60 - s.depth()) + 30 * i64::from(slew) + 10 * lifts - 100 * i64::from(strands);
