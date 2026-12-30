@@ -861,8 +861,14 @@ fn a_line_knows_what_another_saw_of_its_level() {
             .is_some_and(|l| l.terrain(Square::new(40, 10)) == Terrain::Floor)
     };
     assert!(sees(&other) && !sees(&saved));
-    Arc::make_mut(&mut saved.dungeon).recall(&other.dungeon);
-    assert!(sees(&saved));
+    let told = Arc::make_mut(&mut saved.dungeon).recall(&other.dungeon);
+    assert!(sees(&saved) && told.is_empty());
+    // A win tells of the levels whose stairs one line knew only from another, each once.
+    let (place, up) = (other.hero.place, Square::new(50, 10));
+    Arc::make_mut(&mut other.dungeon).stands(place, up, true);
+    let mut tells = || Arc::make_mut(&mut saved.dungeon).recall(&other.dungeon);
+    assert_eq!((tells(), tells()), (vec![place], Vec::new()));
+    assert_eq!(saved.level().and_then(|l| l.up()), Some(up));
 }
 
 /// The street of Minetown was a shop to a fifth of the heroes, and a whole level round a keeper who had come out after one: they took
