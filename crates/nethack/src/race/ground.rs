@@ -48,6 +48,10 @@ const LOST: f64 = 9.0;
 const WANT: i64 = 100;
 /// Dlvls of the climb worth a move, each being some 15 s of it.
 const CLIMB: i64 = 10;
+/// What being out of Gehennom with the Amulet adds to a save, in what [`State::rank`] counts: ten levels. The ring of polymorph is worth four, and deaths
+/// on its level take from a save. In 72 recorded games that had come out 687 lives began in Gehennom again: one in 1,700 s of them came to a new best
+/// place, and one in 180 s of those begun above, sooner still for heroes with no body left.
+const OUT: i64 = 100;
 /// How long a game plays before its seat is moved: about what a move costs, twice. A point is ready some 6 s after its moment,
 /// and a game restored from it is up in 1 to 4 s.
 const SETTLE: Duration = Duration::from_secs(20);
@@ -392,7 +396,12 @@ impl<'a> Record<'a> {
                 // A level further on is worth next to nothing beside that.
                 (has - LOST * (1.0 + spent as f64).log2()) as i64 + rank[1] / 50
             } else {
-                rank[1] + bodies - (4 * spent * spent + there) as i64
+                let out = if p.pack.relics().amulet && !p.in_gehennom() {
+                    OUT
+                } else {
+                    0
+                };
+                rank[1] + bodies + out - (4 * spent * spent + there) as i64
             };
             return Worth {
                 vain: Reverse(self.hopeless(p) || p.misses_him()),

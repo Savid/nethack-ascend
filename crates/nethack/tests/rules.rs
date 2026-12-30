@@ -1530,6 +1530,50 @@ fn a_crowd_alone_is_worth_no_cockatrice_with_the_amulet() {
     assert_eq!((s.depth(), past::gathers(&s)), (-1, true), "on Earth");
 }
 
+/// A Tourist that had climbed out went back into Gehennom 61 times, where it still had its ring or fewer lines had died.
+#[test]
+fn a_hero_that_came_out_of_gehennom_does_not_begin_again_in_it() {
+    let point = |branch, level, charges| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.turn) = (50, 50, 20_000);
+        s.hero.place = Place::new(branch, level);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+        wand.spe = charges;
+        s.pack.items.push(wand);
+        Point {
+            game: GameId(1),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new(s),
+        }
+    };
+    let from = |points: [Point<State>; 2]| {
+        let ended = (*points[0].state).clone();
+        let run = Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::from([(GameId(1), game(ended, 1, 1))]),
+            points: (1..).map(PointId).zip(points).collect(),
+        };
+        race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("a point").point
+    };
+    let valley = || point(Branch::Gehennom, 1, 8);
+    assert_eq!(from([point(Branch::Doom, 25, 0), valley()]), PointId(1), "no body left");
+    assert_eq!(
+        from([point(Branch::Doom, 25, 0), point(Branch::Doom, 22, 0)]),
+        PointId(2),
+        "the higher one"
+    );
+}
+
 /// A Samurai with the Amulet was moved back to one save 94 times, each time after the 20 s that a game is left alone.
 #[test]
 fn a_hero_is_moved_to_the_same_save_three_times_and_no_more() {
