@@ -136,7 +136,7 @@ impl State {
 
 impl State {
     /// What it costs to get out of a fight down to a depth that it is not up to, for one that has the HP to fight on. A Healer of the 3rd level fled
-    /// so three times in half a second, down to the 9th level with four fifths of his HP: of 204 such flights 194 were made with 40% and more.
+    /// so three times in half a second, down to the 9th level. Of 204 such flights 194 were made with 40% of the HP and more, half of them with 81%.
     fn rash(&self, depth: i16) -> i64 {
         /// Two levels too few take back what it counts to be away.
         const LEVEL: i64 = AWAY / 2;
