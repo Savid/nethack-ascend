@@ -352,6 +352,15 @@ pub struct Notes {
     /// Where it stood last on words that no dust covers, burned or engraved: nothing it writes there gives a copy other dice.
     #[serde(default)]
     pub scorched: Option<(Place, Square)>,
+    /// The level and the turn before which no copy teleports about it for its stairs up again.
+    #[serde(default)]
+    pub scanned: Option<(Place, i64)>,
+    /// Where its copies last looked through rock for those in vain, and how many squares nobody had seen then.
+    #[serde(default)]
+    pub looked: Option<(Place, Square, u32)>,
+    /// The part of a level that it goes to for them, till it has seen that.
+    #[serde(default)]
+    pub aim: Option<(Place, Square)>,
     /// The potions and scrolls whose use copies found to be none, by their numbers.
     #[serde(default)]
     pub tried: BTreeSet<u32>,

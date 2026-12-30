@@ -17,6 +17,7 @@ use nethack::legs::planes::Tunnels;
 use nethack::legs::stock::Buy;
 use nethack::map::route::{Reach, Way, route};
 use nethack::map::{Dungeon, Terrain};
+use nethack::no_wishscum::past::unseen;
 use nethack::no_wishscum::ready::Part;
 use nethack::proto::reply::{Monster, Mood, Thing};
 use nethack::proto::{Request, Row, View};
@@ -780,6 +781,47 @@ fn a_hero_steps_aside_to_write_where_nothing_lies() {
         s.ruleset = &NO_WISHSCUM;
         assert!(s.scrawl(3).is_none() && s.fidgets());
     }
+}
+
+/// The Amulet shows what lies within nine or ten columns and five or six rows. Looks for the stairs up went to eight fixed places, from none of which
+/// the last columns of a maze can be seen, and a part passed for seen with an eighth of its squares.
+#[test]
+fn a_look_for_the_stairs_goes_where_most_is_unseen() {
+    let shows = |mid: &Square, q: Square| {
+        let (x, y) = (i16::from(q.x) - i16::from(mid.x), i16::from(q.y) - i16::from(mid.y));
+        (-9..=10).contains(&x) && (-5..=6).contains(&y)
+    };
+    let all: Vec<Square> = (1..=78)
+        .flat_map(|x| (1..=19).map(move |y| Square::new(x, y)))
+        .collect();
+    let level = |seen: &dyn Fn(Square) -> bool| {
+        let mut s = State::default();
+        let land: Vec<_> = all
+            .iter()
+            .filter(|q| seen(**q))
+            .map(|q| format!("[{},{FLOOR}]", q.cell()))
+            .collect();
+        let hero = r#"{"x":2,"y":2,"dn":1,"dl":8,"dep":36}"#;
+        s.take(view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+        ));
+        s
+    };
+    let corner = |q: Square| q.x > 70 && q.y > 9;
+    let s = level(&|q| !corner(q));
+    let mids = unseen(s.level().expect("a level"));
+    assert!(
+        all.iter()
+            .filter(|q| corner(**q))
+            .all(|q| mids.iter().any(|mid| shows(mid, *q))),
+        "{mids:?}"
+    );
+    // Of a level that nobody has seen the first places show the most, each of them something new.
+    let s = level(&|q| q.x < 3 && q.y < 3);
+    let mids = unseen(s.level().expect("a level"));
+    let shown = all.iter().filter(|q| mids.iter().any(|mid| shows(mid, **q))).count();
+    assert!(mids.len() > 7 && 10 * shown > 9 * all.len(), "{shown} {mids:?}");
 }
 
 /// A line that begins again from a save knew nothing of what the one before it had seen of that very level, and looked for the same stairs again.

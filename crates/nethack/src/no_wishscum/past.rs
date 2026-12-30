@@ -751,6 +751,14 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if hidden(&g.state) && !g.state.view.engulfed {
         map_told(g).await;
     }
+    // Of what it saw on its way here the map shows a thing that lies on the stairs, and not those.
+    let shown = |s: &State| s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    if hidden(&g.state) && g.state.in_gehennom() && shown(&g.state) {
+        bare(g).await?;
+    }
+    if hidden(&g.state) {
+        Box::pin(scan(g)).await?;
+    }
     if climb::flit(g).await? {
         return Ok(true);
     }
@@ -904,7 +912,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         }
         // To tell of a map takes no turn: it goes on at once, or passes for one that is out of ideas.
         if hidden(s) {
-            let went = prospect(g).await?;
+            let went = Box::pin(prospect(g)).await?;
             if hidden(&g.state) {
                 g.state.found.walled = Some(g.state.hero.place);
                 if went {
@@ -1313,6 +1321,10 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
     const SETS: usize = 2;
     /// The last such sight is 45 turns ago at the most (`allmain.c`), and the way there takes as long.
     const TURNS: i64 = 150;
+    /// How near the same spot is.
+    const SAME: u8 = 10;
+    /// The squares that are worth a step to see.
+    const WORTH: u32 = 4;
     // A game that was just made may have no room for copies yet.
     for _ in 0..20 {
         if g.machine().room("a map read") > 0 {
@@ -1324,7 +1336,14 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     let end = g.state.hero.turn + TURNS;
-    for n in 0..SETS {
+    // A look from the same spot finds what the one before it did: of 2,829 sets where one had looked in vain 56 found the stairs, and of 6,244 after two
+    // or more 46, where one in four of the first ones did. It goes on its way first.
+    let dark = g.state.level().map_or(0, unseen_squares);
+    let seen_since = |had: u32| had >= dark + SIGHT;
+    let again = g.state.found.looked.is_some_and(|(place, at, had)| {
+        place == g.state.hero.place && at.dist(g.state.hero.at) <= SAME && !seen_since(had)
+    });
+    for n in 0..if again { 0 } else { SETS } {
         bare(g).await?;
         if g.state.level().is_some_and(|l| l.up().is_some()) {
             return Ok(true);
@@ -1359,29 +1378,135 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
             return Ok(true);
         }
     }
-    // What stands about it kills the copies before they see enough: it goes the way of the one that came the farthest.
-    let (turn, parts) = (g.state.hero.turn, parts(&g.state));
+    let here = &g.state;
+    let (turn, place, at) = (here.hero.turn, here.hero.place, here.hero.at);
+    if !again {
+        g.state.found.looked = Some((place, at, here.level().map_or(0, unseen_squares)));
+    }
+    // What stands about it kills the copies before they see enough: it goes the way of the one that came the farthest, to one part of the level till
+    // that is seen. With an aim for each copy the hero followed whichever stood nearest to its own: a Samurai went to and fro between two squares of
+    // a wall for a quarter of an hour, and in 177 games 58 ways in 100 were of three turns or fewer.
+    let kept = g.state.found.aim.filter(|(on, _)| *on == place).map(|(_, mid)| mid);
+    let aim = aim(&g.state, kept);
+    g.state.found.aim = aim.map(|mid| (place, mid));
     let went = scout(g, COPIES, "a way through rock", move |g, t| {
-        let mid = parts[t.index % parts.len()];
         Box::pin(async move {
+            let mut mid = aim;
             while let Some(level) = g.state.level().filter(|l| l.up().is_none()) {
-                let left = 30 * unseen(level).len() as u32 + u32::from(g.state.hero.at.dist(mid));
-                t.mark(g, left).await?;
-                look_on(g, mid, false, t.idle).await?;
+                let dark = unseen_squares(level);
+                mid = self::aim(&g.state, mid);
+                let to = mid.unwrap_or(g.state.hero.at);
+                t.mark(g, dark / WORTH + u32::from(g.state.hero.at.dist(to))).await?;
+                look_on(g, to, false, t.idle).await?;
             }
             Ok(())
         })
     })
     .await;
-    tracing::info!(?went, turns = g.state.hero.turn - turn, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "a way through rock");
+    tracing::info!(?went, ?aim, again, turns = g.state.hero.turn - turn, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "a way through rock");
     match went {
         Err(Halt::Stopped(_)) => Ok(false),
         went => went.map(|_| g.state.hero.turn > turn),
     }
 }
 
+/// Finds the stairs up by copies that teleport, each to another part of the level that nobody has seen, and wait there for the Amulet's sight of what
+/// lies about it ([`prospect`]), or see them from where they land. The hero stays where it is, as it is, and what a copy spends on that it still has.
+/// Says whether one found them. Of 655 such looks on levels that let it teleport 453 did, in less than a second each, where the first look through
+/// rock found them one time in four.
+async fn scan(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 128;
+    /// How many sets look while they see more of the level.
+    const SETS: usize = 3;
+    /// The last such sight is 45 turns ago at the most (`allmain.c`).
+    const TURNS: i64 = 48;
+    /// The turns after which it tries again what no copy did, and for good where the level bars it.
+    const AGAIN: i64 = 40;
+    const NEVER: i64 = 10_000;
+    /// With the Amulet one teleport in three only makes its head spin (`teleport.c`).
+    const TRIES: usize = 3;
+    let s = &g.state;
+    let place = s.hero.place;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let due = s.pack.relics().amulet && s.in_gehennom() && !g.copy && shown;
+    let shut = jump::forbids(s) || s.barred.contains(&place) || climb::hunted(s);
+    let vain = s.found.scanned.is_some_and(|(p, t)| p == place && s.hero.turn < t);
+    let hands = s.hero.form.is_none_or(Form::hands);
+    let changes = hands && s.chooses() && (s.morphs() || s.pack.holds(Kind::WAN_POLYMORPH));
+    let power = (s.hero.form == Some(Form::Tengu) || changes) && s.energy() >= jump::WARP;
+    let tools = hands && !jump::plods(s);
+    if !due || shut || vain || !power && !tools {
+        return Ok(false);
+    }
+    let (at, mut landed, mut died, mut barred) = (s.hero.at, 0, 0, false);
+    for n in 0..SETS {
+        let (aims, had) = (parts(&g.state), g.state.level().map_or(0, unseen_squares));
+        let set = g.copies_from(n * COPIES, COPIES, "a look by teleports", move |i, c| {
+            let mid = aims[i % aims.len()];
+            Box::pin(async move {
+                c.copy = true;
+                apart(c, i).await?;
+                // One in four goes by what the hero holds, if that is anything.
+                if power && (!tools || i % 4 != 3) && !jump::flutters(c).await? {
+                    return Ok(false);
+                }
+                let from = c.state.hero.at;
+                for _ in 0..TRIES {
+                    let own = c.state.hero.form == Some(Form::Tengu);
+                    let Some(how) = jump::slips(&c.state).into_iter().find(|k| own || !k.starts_with('#')) else {
+                        break;
+                    };
+                    c.keys(how).await?;
+                    // Where that is rock it comes down anywhere.
+                    let to = c.state.hero.at.cursor_to(mid);
+                    c.answer(jump::WHERE, format!("@{to}.")).await?;
+                    if c.state.hero.at.dist(from) > 3 || c.state.barred.contains(&place) {
+                        break;
+                    }
+                }
+                if c.state.hero.at.dist(from) <= 3 {
+                    return Ok(false);
+                }
+                let (end, mut idle) = (c.state.hero.turn + TURNS, 0);
+                while c.state.level().is_some_and(|l| l.up().is_none()) && c.state.hero.turn < end && idle < 6 {
+                    let turn = c.state.hero.turn;
+                    look_on(c, mid, false, idle).await?;
+                    idle = if c.state.hero.turn == turn { idle + 1 } else { 0 };
+                }
+                Ok(true)
+            })
+        });
+        let before = landed;
+        let judge = |t: &Tried<bool>| {
+            // Those that die there saw something first.
+            landed += usize::from(matches!(t.out, Ok(true)) || t.state.hero.at.dist(at) > 3);
+            died += usize::from(t.died());
+            barred |= t.state.barred.contains(&place);
+            match t.state.level().and_then(|l| l.up()) {
+                Some(_) if t.state.hero.place == place => Verdict::Take,
+                _ => Verdict::Never,
+            }
+        };
+        let best = set.within(LONGEST).best(judge).await.map(|t| t.index);
+        g.hear();
+        let up = g.state.level().and_then(Level::up);
+        let dark = g.state.level().map_or(0, unseen_squares);
+        tracing::info!(n, copy = ?best, ?up, landed, died, barred, had, dark, energy = g.state.energy(), form = ?g.state.hero.form, text = %g.state.progress().summary, "a look by teleports");
+        if up.is_some() {
+            return Ok(true);
+        }
+        if barred || landed == before || had < dark + SIGHT {
+            break;
+        }
+    }
+    let wait = if barred { NEVER } else { AGAIN };
+    g.state.found.scanned = Some((place, g.state.hero.turn + wait));
+    Ok(false)
+}
+
 /// One move of a look through rock.
 async fn look_on(c: &mut Game, mid: Square, flies: bool, idle: u16) -> Result<(), Halt> {
+    let had = c.state.level().map_or(0, unseen_squares);
     let explore = Request::Explore {
         count: 30,
         near: Some(1),
@@ -1399,8 +1524,8 @@ async fn look_on(c: &mut Game, mid: Square, flies: bool, idle: u16) -> Result<()
         },
         went => went?,
     }
-    let saw = |m: &String| m.contains("sense your surroundings");
-    if c.state.view.messages.iter().any(saw) {
+    // The game says nothing of such a sight. It draws whatever lies or stands on the stairs in their place.
+    if had >= c.state.level().map_or(0, unseen_squares) + SIGHT {
         bare(c).await?;
     }
     Ok(())
@@ -1464,23 +1589,62 @@ fn parts(s: &State) -> Vec<Square> {
     }
 }
 
-/// The middles of the parts of a level that nobody has seen, each as wide and high as the Amulet's sight.
-fn unseen(level: &Level) -> Vec<Square> {
-    /// The squares with a floor or a door in one that was seen. A maze has 90.
-    const SEEN: usize = 25;
-    let known: Vec<Square> = level.known().collect();
-    let mids: Vec<Square> = (0..8)
-        .map(|n| Square::new(10 + 19 * (n / 2), 5 + 10 * (n % 2)))
-        .collect();
-    let seen = |mid: &&Square| {
-        known
-            .iter()
-            .filter(|q| q.x.abs_diff(mid.x) < 10 && q.y.abs_diff(mid.y) < 6)
-            .count()
-    };
-    let dark: Vec<Square> = mids.iter().filter(|mid| seen(mid) < SEEN).copied().collect();
-    // Seen from afar, a part keeps some of its corners.
-    if dark.is_empty() { mids } else { dark }
+/// The fewest squares seen at once that tell of the Amulet's sight, and that are worth a way there.
+const SIGHT: u32 = 20;
+
+/// Whether that sight shows a square to one that stands at `mid` (`detect.c` `do_vicinity_map`).
+fn shows(mid: Square, q: Square) -> bool {
+    let (x, y) = (i16::from(q.x) - i16::from(mid.x), i16::from(q.y) - i16::from(mid.y));
+    (-9..=10).contains(&x) && (-5..=6).contains(&y)
+}
+
+/// The squares inside of a level that nobody has seen, wall or floor.
+fn dark(level: &Level) -> impl Iterator<Item = Square> {
+    let inside = |q: &Square| (1..=78).contains(&q.x) && (1..=19).contains(&q.y);
+    level.squares(Terrain::Unseen).filter(inside)
+}
+
+fn unseen_squares(level: &Level) -> u32 {
+    dark(level).count() as u32
+}
+
+/// Where to look from for what nobody has seen of a level, the places that show the most of it first.
+pub fn unseen(level: &Level) -> Vec<Square> {
+    /// So many show a level whole.
+    const MOST: usize = 8;
+    let mut left: Vec<Square> = dark(level).collect();
+    let mut mids: Vec<Square> = Vec::new();
+    while mids.len() < MOST {
+        // From each of these all that the sight shows is inside of the level.
+        let all = (5..=34).flat_map(|x| (6..=13).map(move |y| Square::new(2 * x, y)));
+        let count = |mid: &Square| left.iter().filter(|q| shows(*mid, **q)).count();
+        let Some((n, mid)) = all.map(|mid| (count(&mid), mid)).max_by_key(|(n, _)| *n) else {
+            break;
+        };
+        // The last corners are worth a way of their own only where nothing else is left.
+        if n == 0 || n < SIGHT as usize && !mids.is_empty() {
+            break;
+        }
+        left.retain(|q| !shows(mid, *q));
+        mids.push(mid);
+    }
+    if mids.is_empty() {
+        // All of it was seen, and something hides the stairs.
+        mids = (0..8)
+            .map(|n| Square::new(10 + 19 * (n / 2), 5 + 10 * (n % 2)))
+            .collect();
+    }
+    mids
+}
+
+/// The one part of its level that it goes to for the stairs up: the one that it went to before while that is dark, or else the nearest, and in a lair
+/// one of those where they are.
+fn aim(s: &State, kept: Option<Square>) -> Option<Square> {
+    let level = s.level()?;
+    let hides = |mid: &Square| dark(level).filter(|q| shows(*mid, *q)).count() >= SIGHT as usize;
+    let near = |all: Vec<Square>| all.into_iter().min_by_key(|mid| mid.dist(s.hero.at));
+    let lair = || lair(s).and_then(|(_, first)| near(first.into_iter().filter(|m| hides(m)).collect()));
+    kept.filter(|m| hides(m)).or_else(lair).or_else(|| near(unseen(level)))
 }
 
 /// A move of the other rulesets. Its type is written out, as one of them plays this very file.
