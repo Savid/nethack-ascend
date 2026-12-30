@@ -10,6 +10,8 @@ use crate::copies::{Harm, Tried, Verdict};
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Spot, Square};
 use crate::guard::Refusal;
+use crate::kit::Goal;
+use crate::legs::planes::EARTH;
 use crate::moves::{rest, steady, walk_until};
 use crate::no_wishscum::shape;
 use crate::play::{Game, Halt, Stop};
@@ -202,6 +204,17 @@ impl State {
     /// Where the last of a kind died.
     pub fn fell(&self, foe: Species) -> Option<Spot> {
         self.killed(foe).map(|k| k.at)
+    }
+
+    /// The rays of death that it has for whoever stands in its way. A hero that finds its gear keeps the last two from the Castle's wand on for the Wizard on
+    /// Earth, who is there whatever it did to him before, and whom nothing else ends without a charge of polymorph.
+    pub fn spare_rays(&self) -> u32 {
+        const KEPT: u32 = 2;
+        const WIZARD: Species = Species::WIZARD_OF_YENDOR;
+        let earth = self.depth() == EARTH && self.killed(WIZARD).is_none_or(|k| k.at.place != self.hero.place);
+        let before = self.reached.contains(&Goal::Wand) && !self.in_branch(Branch::Planes);
+        let kept = if self.ruleset.finds_gear && (before || earth) { KEPT } else { 0 };
+        self.pack.charges(Kind::WAN_DEATH).saturating_sub(kept)
     }
 
     /// The keys that zap a wand of death at a monster in line and in sight, when more than `keep` charges are held.

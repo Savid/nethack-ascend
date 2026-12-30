@@ -517,6 +517,9 @@ fn zaps(s: &State, i: &Item, aim: Option<Aim>) -> Option<Refusal> {
         // The ray goes on past each to whoever has the Amulet.
         (K::WAN_DEATH, Some(Aim::At(d))) if s.ruleset.finds_gear && beyond(s, d) => None,
         (K::WAN_DEATH, Some(Aim::At(d))) if foe(d).is_some_and(Monster::death_proof) => Some(Refusal::DeathProof(d)),
+        (K::WAN_DEATH, Some(_)) if s.ruleset.finds_gear && s.spare_rays() == 0 && !s.in_branch(Branch::Planes) => {
+            Some(Refusal::DeathWandKept)
+        }
         (K::WAN_DEATH, Some(aim)) if last(K::WAN_DEATH, 3) && !s.pack.relics().amulet => {
             // Whoever has the Amulet too: with a red dragon as its thief every copy ended at this, for 300 s.
             let thief = push::holder(s).map(|m| m.at);
@@ -764,7 +767,7 @@ impl fmt::Display for Refusal {
             QuestWallsHold => f.write_str("the Quest's walls do not dig"),
             FireBurnsPack => f.write_str("the blast burns the armor you wear and boils the potions in your open pack"),
             FireWandKept => f.write_str("that is your wand of fire's last charge, the only cure you hold for sliming"),
-            DeathWandKept => f.write_str("its last three death rays are for the Wizard and the high priest"),
+            DeathWandKept => f.write_str("its last death rays are for the Wizard and the high priest"),
             DeathProof(d) => write!(f, "the nearest monster toward {} does not die of a death ray", d.key()),
             EmptyWand(i) => write!(f, "{i} is empty"),
             BreaksWand(i) => write!(f, "applying {i} breaks it: zap it with z"),

@@ -333,7 +333,8 @@ pub async fn lull(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     const FAR: u8 = 8;
     let s = &c.state;
     let kinds = [Kind::WAN_SLEEP, Kind::WAN_DEATH, Kind::WAN_COLD];
-    let wand = |k: &Kind| s.pack.find(|i| i.kind == *k && i.spe != 0).and_then(|i| i.letter);
+    let spare = |i: &Item| i.spe != 0 && (i.kind != Kind::WAN_DEATH || s.spare_rays() > 0);
+    let wand = |k: &Kind| s.pack.find(|i| i.kind == *k && spare(i)).and_then(|i| i.letter);
     let Some(l) = kinds
         .iter()
         .find_map(wand)
@@ -392,6 +393,7 @@ pub async fn zap(c: &mut Game, nth: usize) -> Result<bool, Halt> {
             && i.letter != own
             && i.spe != 0
             && (i.kind != Kind::WAN_STRIKING || i.spe > SPARED)
+            && (i.kind != Kind::WAN_DEATH || s.spare_rays() > 0)
             && s.granter().is_none_or(|w| w.id != i.id)
     };
     let of = |fit: &dyn Fn(&Item) -> bool| {
