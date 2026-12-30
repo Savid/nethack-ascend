@@ -667,7 +667,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                 }
                 c.keys("<").await?;
                 // Whoever comes up a stair stands on the one down.
-                let down = Some(c.state.hero.at).filter(|_| c.state.hero.place != here);
+                let down = (c.state.hero.place != here).then_some(c.state.hero.at);
                 if c.state.hero.form == Some(Form::Hulk) {
                     shape::gaze(c).await?;
                     shape::burst(c, Form::Vampire).await?;
