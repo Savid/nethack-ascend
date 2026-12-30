@@ -17,9 +17,41 @@ use nethack::legs::climb;
 use nethack::legs::fit::Chore;
 use nethack::legs::planes::Tunnels;
 use nethack::legs::stock::Buy;
-use nethack::map::Dungeon;
 use nethack::map::route::{Reach, Way, route};
 use nethack::no_wishscum::past;
+use nethack::no_wishscum::ready::Part;
+use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
+use nethack::proto::{Request, Row, View};
+use nethack::race::Race;
+use nethack::race::watch::{Bare, Course};
+use nethack::rules::*;
+use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
+use nethack::scout;
+use nethack::state::{Alignment, Artifact, Bless, Deed, Form, Item, Kill, Prop, Relics, Sighting, State, Tries, Worn};
+use nethack::text::{Conditions, Hunger};
+use proptest::prelude::*;
+
+fn item(kind: Kind, count: u32, bless: Bless) -> Item {
+    Item {
+        id: 1,
+        letter: None,
+        kind,
+        count,
+        bless,
+        spe: 0,
+        eroded: 0,
+        greased: false,
+        lit: false,
+        look: String::new(),
+        artifact: None,
+        of: None,
+        worn: Worn(0),
+        name: String::new(),
+        contents: Vec::new(),
+    }
+}
+
+use nethack::map::{Dungeon, Terrain};
 use nethack::no_wishscum::ready::Part;
 use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
 use nethack::proto::{Request, Row, View};
@@ -860,6 +892,28 @@ fn a_charge_counts_for_the_wand_that_was_named() {
     assert!(s.worn_wand());
     s.found.refills.insert(1, 7);
     assert_eq!(s.takes_charge(Kind::WAN_POLYMORPH, i16::MAX), None);
+}
+
+/// A line that begins again from a save knew nothing of what the one before it had seen of that very level, and looked for the same stairs again.
+#[test]
+fn a_line_knows_what_another_saw_of_its_level() {
+    let hero = r#"{"x":30,"y":10,"dn":1,"dl":8,"dep":36}"#;
+    let mut saved = State::default();
+    let here = Square::new(30, 10).cell();
+    saved.take(view(
+        5,
+        &format!(r#""whole":1,"hero":{hero},"land":[[{here},{FLOOR}]]"#),
+    ));
+    let mut other = saved.clone();
+    let there = Square::new(40, 10).cell();
+    other.take(view(6, &format!(r#""land":[[{there},{FLOOR}]]"#)));
+    let sees = |s: &State| {
+        s.level()
+            .is_some_and(|l| l.terrain(Square::new(40, 10)) == Terrain::Floor)
+    };
+    assert!(sees(&other) && !sees(&saved));
+    Arc::make_mut(&mut saved.dungeon).recall(&other.dungeon);
+    assert!(sees(&saved));
 }
 
 /// The street of Minetown was a shop to a fifth of the heroes, and a whole level round a keeper who had come out after one: they took
