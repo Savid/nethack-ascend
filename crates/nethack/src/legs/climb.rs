@@ -429,7 +429,7 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
     if !bound || shut || !turns || !far || beneath || beset {
         return Ok(false);
     }
-    let (from, place, begun) = (s.depth(), s.hero.place, g.clock.now());
+    let (from, place, fills, begun) = (s.depth(), s.hero.place, s.fills(), g.clock.now());
     let (mut ends, mut barred) = (BTreeMap::new(), false);
     // From where it is calm it can wait for one that comes through a crowd above.
     let sets = if g.state.pressed(3) { 4 } else { 10 };
@@ -457,7 +457,9 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
                     let crowd = s.foes_in(2).count() as i64;
                     let worth = 100 * (up - 1).max(0) + i64::from(s.hero.hp) - 20 * crowd - 60 * i64::from(hunted(s));
                     if worth > 0 {
-                        return Verdict::Worth(worth);
+                        // A scroll of charging that burnt or was cursed on the way is eight bodies, and worth a level.
+                        let lost = i64::from(fills.saturating_sub(s.fills()));
+                        return Verdict::Worth((worth - 100 * lost).max(1));
                     }
                     "up in a crowd"
                 }
