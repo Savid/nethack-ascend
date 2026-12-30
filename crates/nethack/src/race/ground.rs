@@ -465,6 +465,8 @@ impl<'a> Record<'a> {
         }
         let mut state = again(&p.state, self.run.now);
         state.course.vary = vary;
+        let row = self.stuck.get(&(level(&p.state), p.state.reached.len()));
+        state.course.balked = row.copied().unwrap_or_default();
         if let Some(taken) = p.state.amulet_at {
             *self.lines.entry(taken).or_default() += 1;
         }

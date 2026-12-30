@@ -121,6 +121,9 @@ pub struct Course {
     /// How many stretches in a row none of its copies came through, and it played up to a moment of one that died, or not a turn.
     #[serde(default)]
     pub vain: u8,
+    /// How many lines in a row began on the level it was restored to, and came to nothing there.
+    #[serde(default)]
+    pub balked: usize,
     #[serde(default)]
     pub bare: Bare,
     /// The most HP it could hold: Death's touch takes it for good, and a hero is hurt by what it had. And its highest XL.
@@ -208,6 +211,7 @@ impl Course {
             tried: 0,
             beaten: 0,
             vain: 0,
+            balked: state.course.balked,
             bare: state.course.bare.clone(),
             strongest: match state.hero.form {
                 None => state.course.strongest.max(state.hero.hp_max),
