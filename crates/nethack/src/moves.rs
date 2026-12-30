@@ -110,7 +110,7 @@ impl State {
         let wand = [Kind::WAN_TELEPORTATION, Kind::WAN_DEATH]
             .into_iter()
             .take(if deadly { 2 } else { 1 })
-            .find(|k| match k {
+            .find(|k| match *k {
                 Kind::WAN_DEATH => self.spare_rays() > 0,
                 k => self.pack.charges(*k) > 0,
             })?;
