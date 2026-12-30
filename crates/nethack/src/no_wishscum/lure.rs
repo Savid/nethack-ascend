@@ -11,6 +11,7 @@ use super::{loot, shape};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Place, Spot, Square};
+use crate::legs::climb;
 use crate::map::Level;
 use crate::map::route::{Reach, Way};
 use crate::moves::walk;
@@ -108,6 +109,8 @@ async fn drawn(g: &mut Game) -> Result<bool, Halt> {
     // A life that ends in this is no reason for the next to try it again (`ground.rs`).
     g.state.found.lure.get_or_insert_default().levels.insert(here.level);
     let (mut came, mut seen, mut best, mut first, mut ends) = (0, 0, None, 0, BTreeMap::new());
+    // Of the cockatrices and of the dragons those that slew him, and those that lived through what came after.
+    let mut slew_him = [[0u32; 2]; 2];
     for n in 0..=SETS {
         let count = if n == 0 { FIRST } else { EACH };
         let set = g.copies_from(first, count, "Orcus drawn down", move |i, c| {
@@ -125,6 +128,11 @@ async fn drawn(g: &mut Game) -> Result<bool, Halt> {
                 *ends.entry(*w).or_insert(0u32) += 1;
             }
             let whole = t.state.pack.relics().cover(had) && t.state.hero.place == here && !t.died();
+            if slew(&t.state) {
+                let kind = &mut slew_him[t.index % 2];
+                kind[0] += 1;
+                kind[1] += u32::from(whole);
+            }
             if t.out != Ok(Went::Slain) || !whole {
                 return Verdict::Never;
             }
@@ -146,14 +154,14 @@ async fn drawn(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     let slain = best.is_some();
-    tracing::info!(came, ?ends, slain, tried = first, charges, turn, text = %g.state.progress().summary, "Orcus drawn down");
+    tracing::info!(came, ?ends, ?slew_him, slain, tried = first, charges, turn, text = %g.state.progress().summary, "Orcus drawn down");
     let Some((_, best)) = best else { return Ok(false) };
     let left = best.state.found.lure.clone();
     let count = |s: &State, class| s.pack.items.iter().filter(|i| i.kind.class() == class).count();
     let (wands, armor) = (count(&g.state, Class::Wand), count(&g.state, Class::Armor));
     g.replay(best.log).await?;
     // One that came to something else than its copy did sees to the rest itself.
-    if g.state.hero.form == Some(Form::Cockatrice) {
+    if matches!(g.state.hero.form, Some(Form::Cockatrice | Form::Dragon)) {
         settles(&mut g.state, up);
     } else {
         g.state.found.lure = left;
@@ -187,6 +195,12 @@ async fn fetch(c: &mut Game, up: Square, i: usize) -> Result<Went, Halt> {
     if c.state.hero.at != up || c.state.hero.place != here {
         return Err(Stop::NoWay("the stairs up".to_owned()).into());
     }
+    // Half of them slay him up there as a black dragon, as 15 copies of 100 did on the way up. That tears its armor and leaves nothing of his, and it
+    // has some 100 HP to wait with till it has hands again.
+    let dragon = i % 2 == 1;
+    if dragon && !shape::burst(c, Form::Dragon).await? {
+        return Ok(Went::Same);
+    }
     // He may have followed it down already.
     if !near(&c.state, 1) {
         c.keys("<").await?;
@@ -195,18 +209,24 @@ async fn fetch(c: &mut Game, up: Square, i: usize) -> Result<Went, Halt> {
         }
         // He stands on the other end of these stairs, and is moved off them as somebody comes. He follows once he has seen who it is, which takes him
         // a turn of his own (`dog.c` `keepdogs`, `monmove.c` `dochug`): of 338 copies that left at once none had him with it.
-        for _ in 0..i % LOOKS {
+        for _ in 0..if dragon { 0 } else { i / 2 % LOOKS } {
             c.keys("ms").await?;
         }
         if !near(&c.state, 8) {
             return Ok(Went::Nobody);
         }
+        if dragon && climb::slay(c).await.is_err() {
+            return Ok(Went::Lives);
+        }
         c.keys(">").await?;
     }
-    if c.state.hero.place != here || !near(&c.state, 2) {
+    if dragon && !slew(&c.state) && climb::slay(c).await.is_err() {
+        return Ok(Went::Lives);
+    }
+    if c.state.hero.place != here || !dragon && !near(&c.state, 2) {
         return Ok(Went::Stayed);
     }
-    if !shape::burst(c, Form::Cockatrice).await? {
+    if !dragon && !shape::burst(c, Form::Cockatrice).await? {
         return Ok(Went::Same);
     }
     let end = c.state.hero.turn + TURNS;
@@ -214,7 +234,7 @@ async fn fetch(c: &mut Game, up: Square, i: usize) -> Result<Went, Halt> {
         let at = c.state.around.nearest(Species::ORCUS, c.state.hero.at);
         let dir = at
             .and_then(|at| c.state.hero.at.toward(at))
-            .filter(|_| !i.is_multiple_of(4));
+            .filter(|_| !i.is_multiple_of(8));
         match dir.filter(|_| near(&c.state, 1)) {
             Some(dir) => c.keys(format!("F{}", dir.key())).await?,
             None => c.keys("ms").await?,
@@ -225,7 +245,7 @@ async fn fetch(c: &mut Game, up: Square, i: usize) -> Result<Went, Halt> {
     }
     // It plays on till it stands there in a body for the way, with what fell off it and his wand: a Wizard went on as the copy that slew him, with 8 HP
     // as a cockatrice and 3 of his own, and a gargoyle had him in the next turns.
-    const CALLS: usize = 200;
+    const CALLS: usize = 300;
     settles(&mut c.state, up);
     for _ in 0..CALLS {
         let did = match waits(c).await {
@@ -265,9 +285,19 @@ async fn waits(g: &mut Game) -> Result<bool, Halt> {
     if !s.descends() || s.view.engulfed || s.view.prompt.is_some() {
         return Ok(false);
     }
-    if s.hero.form == Some(Form::Cockatrice) {
+    if matches!(s.hero.form, Some(Form::Cockatrice | Form::Dragon)) {
         let turn = s.hero.turn;
-        g.play(Request::search(if s.pressed(3) { 1 } else { 20 })).await?;
+        // A dragon bites who stands beside it. Who strikes the other turns to stone.
+        let bites = s.hero.form == Some(Form::Dragon);
+        let foe = s
+            .foes_in(1)
+            .next()
+            .and_then(|m| s.hero.at.toward(m.at))
+            .filter(|_| bites);
+        match foe {
+            Some(dir) => g.keys(format!("F{}", dir.key())).await?,
+            None => g.play(Request::search(if s.pressed(3) { 1 } else { 20 })).await?,
+        }
         return Ok(g.state.hero.turn > turn);
     }
     if s.pressed(1) {

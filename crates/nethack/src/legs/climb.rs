@@ -792,7 +792,7 @@ async fn sit(c: &mut Game) -> Result<(), Halt> {
 
 /// A copy's few turns as a black dragon, till the lord of demons that is about is no more: he comes beside whoever holds the Amulet, and his
 /// magic resistance does not help him. An error where he lives.
-async fn slay(c: &mut Game) -> Result<(), Halt> {
+pub async fn slay(c: &mut Game) -> Result<(), Halt> {
     const TURNS: i64 = 20;
     let begun = c.state.hero.turn;
     if c.state.hero.form != Some(Form::Dragon) && !shape::burst(c, Form::Dragon).await? {
