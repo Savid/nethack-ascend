@@ -230,6 +230,15 @@ impl State {
         self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed()) > 0
     }
 
+    /// Whether it sets out for the Wizard without the scroll that takes his curse off a relic. Of 43 heroes with the Book 13 had a cursed relic, and 33
+    /// of 42 came to it with no such scroll and with neither the paper nor the charge for one.
+    pub fn lacks_lift(&self) -> bool {
+        // Out of the Quest its paper is for the way back down first.
+        let bound = self.reached.contains(&Goal::Wand) && !self.lacks_bell() && !self.in_branch(Branch::Quest);
+        let bound = bound && !self.strands();
+        bound && !self.pack.relics().book && !self.invoked() && !self.frees()
+    }
+
     /// Whether it has something to lift a curse with, or to make that of.
     pub fn may_lift(&self) -> bool {
         let sum = |is: fn(&Item) -> bool| self.pack.sum(is);
@@ -534,6 +543,9 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let more = s.fills() >= most && s.wants_bodies();
     let pile = if more { pile.saturating_sub(SPARE) } else { pile };
     let least = if more { 1 } else { least };
+    // One sheet stays back for the scroll that frees a relic.
+    const MUCH: u32 = 4;
+    let pile = pile - u32::from(s.lacks_lift() && pile >= MUCH);
     let due =
         s.shifter().is_some() && pile >= least && (s.fills() < most || more) && (s.found.scribed < VAIN || elsewhere);
     if g.copy || !s.brews() || s.may_be_swamp() || s.hexed() && !s.frees() {
@@ -565,6 +577,22 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     {
         return change(g, paper, n, Kind::SCR_GENOCIDE).await;
     }
+    // The Wizard and his liches curse the relics once it has the Book, and by then its paper is gone. One sheet becomes that scroll 1 time in 18, and
+    // one more where there is plenty, as fire and water take some on the way.
+    if s.lacks_lift() && !s.pressed(1) {
+        const LIFT: Kind = Kind::SCR_REMOVE_CURSE;
+        if s.writes(LIFT) && ink::write(g, LIFT).await? {
+            return Ok(true);
+        }
+        let s = &g.state;
+        let bodies = s.pack.charges(Kind::WAN_POLYMORPH);
+        let rich = bodies > 1 && s.fills() > 0 || bodies > 3;
+        if rich && s.pile() > 0 && s.found.freed < VAIN {
+            let n = if s.pile() > SPARE { 2 } else { 1 };
+            return change(g, Item::sound, n, LIFT).await;
+        }
+    }
+    let s = &g.state;
     // Cursed ones take it to another level by themselves, and a tengu says to which.
     let spoiled = s.pack.sum(Item::spoiled);
     let flies = s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 0;
@@ -709,7 +737,7 @@ pub async fn haul(g: &mut Game) -> Result<bool, Halt> {
                 let more: u32 = haul.kinds.iter().map(|(.., n)| n - 1).sum();
                 match way + FILL * i64::from(fills.count() > 0) {
                     0 => Verdict::Never,
-                    n => Verdict::Worth(n + i64::from(more.min(9))),
+                    n => Verdict::Worth(n + i64::from(more.min(9)) + i64::from(got(&Kind::SCR_REMOVE_CURSE))),
                 }
             }
             _ => Verdict::Never,
@@ -781,7 +809,7 @@ async fn sorts(c: &mut Game, had: &[u32]) -> Result<Option<Haul>, Halt> {
     let (told, untold): (Vec<_>, Vec<_>) = new.into_iter().partition(|(_, kind, _)| !kind.is_unknown());
     haul.kinds.extend(
         told.into_iter()
-            .filter(|(_, k, _)| k == &Kind::SCR_CHARGING || PAIR.contains(k)),
+            .filter(|(_, k, _)| [Kind::SCR_CHARGING, Kind::SCR_REMOVE_CURSE].contains(k) || PAIR.contains(k)),
     );
     for (l, _, n) in untold {
         // Read in the confusion that another brought, one of teleportation takes it off the level, and a copy that goes where the hero has not been
@@ -799,7 +827,7 @@ async fn sorts(c: &mut Game, had: &[u32]) -> Result<Option<Haul>, Halt> {
     Ok(Some(haul))
 }
 
-/// The kind of an unknown scroll by what happens as a copy reads it, where it is one of those that take the hero up, or that charge.
+/// The kind of an unknown scroll by what happens as a copy reads it, where it is one of those that take the hero up, that charge or that lift curses.
 async fn reveals(c: &mut Game, l: char, wand: char) -> Result<Option<Kind>, Halt> {
     let from = (c.state.hero.place, c.state.hero.at);
     match c.keys(format!("r{l}")).await {
@@ -818,6 +846,9 @@ async fn reveals(c: &mut Game, l: char, wand: char) -> Result<Option<Kind>, Halt
         Some(Kind::SCR_CHARGING)
     } else if said(c, "begin to glow") || said(c, "glow a brilliant") || said(c, "feel confused") {
         Some(Kind::SCR_CONFUSE_MONSTER)
+    } else if said(c, "someone is helping you") || said(c, "you need some help") {
+        // No scroll of remove curse names itself, and the hero laid those that it had under the next zap.
+        (!said(c, "scroll disintegrates")).then_some(Kind::SCR_REMOVE_CURSE)
     } else {
         warped(c, from).await?.then_some(Kind::SCR_TELEPORTATION)
     };
@@ -1152,6 +1183,7 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
         Kind::SCR_MAGIC_MAPPING | Kind::SCR_GENOCIDE => g.state.found.charted += 1,
         Kind::SCR_TELEPORTATION => g.state.found.flown += 1,
         Kind::SCR_ENCHANT_ARMOR => g.state.found.plated += 1,
+        Kind::SCR_REMOVE_CURSE => g.state.found.freed += 1,
         _ => g.state.found.brewed += 1,
     }
     // The blank ones last: those it can write on.
@@ -1291,7 +1323,7 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
         learn(g, &made.cursed, |i| i.bless = Bless::Cursed);
         // Only what was in vain counts.
         let f = &mut g.state.found;
-        (f.scribed, f.charted, f.brewed, f.flown) = (0, 0, 0, 0);
+        (f.scribed, f.charted, f.brewed, f.flown, f.freed) = (0, 0, 0, 0, 0);
     }
     tracing::info!(%to, count = made.count, same, cursed = made.cursed.len(), said = ?g.state.view.messages, text = %g.state.progress().summary, "another pile");
     Ok(true)
@@ -2465,6 +2497,9 @@ async fn curse(g: &mut Game) -> Result<bool, Halt> {
     let letter = |is: &dyn Fn(&Item) -> bool| s.pack.find(is).and_then(|i| i.letter);
     let potion = letter(&Item::lifts);
     let scroll = letter(&|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed());
+    // Its last one before the ritual is for the relics.
+    let spare = s.invoked() || s.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed()) > 1;
+    let scroll = scroll.filter(|_| spare);
     let (Some(potion), Some(scroll)) = (potion, scroll) else {
         return Ok(false);
     };

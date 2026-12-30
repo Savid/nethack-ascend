@@ -2217,3 +2217,26 @@ fn a_ring_goes_on_the_hand_that_no_cursed_weapon_holds() {
         assert!(s.chooses());
     }
 }
+
+/// A hero sets out for the Wizard with one scroll that takes a curse off a relic, and makes it before it has the Book.
+#[test]
+fn it_takes_a_scroll_against_the_wizards_curse_along() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, 1);
+    s.reached.insert(Goal::Wand);
+    s.reached.insert(Goal::Bell);
+    assert!(s.lacks_lift());
+    s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Cursed));
+    assert!(s.lacks_lift(), "a cursed one frees nothing");
+    s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed));
+    assert!(!s.lacks_lift());
+    s.pack.items.clear();
+    s.hero.place = Place::new(Branch::Quest, 5);
+    assert!(!s.lacks_lift(), "its paper is for the way back down first");
+    s.hero.place = Place::new(Branch::Gehennom, 12);
+    s.pack.items.push(item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed));
+    assert!(!s.lacks_lift(), "with the Book other rules make it");
+}

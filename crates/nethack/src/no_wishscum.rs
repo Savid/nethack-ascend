@@ -190,6 +190,9 @@ pub struct Notes {
     pub charted: u8,
     #[serde(default)]
     pub flown: u8,
+    /// How often in a row a pile brought no scroll that lifts a curse.
+    #[serde(default)]
+    pub freed: u8,
     /// Whether it was shut in with none to dig with but a cursed pick-axe, which it takes from then on.
     #[serde(default)]
     pub grips: bool,

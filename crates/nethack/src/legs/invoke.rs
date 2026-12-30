@@ -387,6 +387,10 @@ async fn clean(g: &mut Game) -> Result<(), Halt> {
             return Ok(());
         }
         if g.state.ruleset.finds_gear {
+            // Copies that tried the relics since found none of them cursed, and it has one scroll at the most.
+            if !g.state.hexed() {
+                return Ok(());
+            }
             if lift(g).await? {
                 continue;
             }
