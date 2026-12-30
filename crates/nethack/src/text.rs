@@ -236,6 +236,8 @@ pub enum Said {
     Vibration,
     /// The level lets nobody teleport within it.
     NoTeleport,
+    /// A lord of demons took his price, and is gone for good.
+    PaidOff,
     /// The Amulet's holder was thrown back down.
     MysteriousForce,
     /// A level teleport or a dig the level does not allow.
@@ -320,6 +322,8 @@ const WORDS: &[(&str, Said)] = &[
     ("You feel a strange vibration", Said::Vibration),
     ("at the top of a stairwell leading down", Said::Stairwell),
     ("mysterious force prevents you from teleporting", Said::NoTeleport),
+    ("vanishes, laughing about cowardly mortals", Said::PaidOff),
+    ("scowls at you menacingly, then vanishes", Said::PaidOff),
     ("Double Trouble...", Said::Doubled),
     ("mysterious force", Said::MysteriousForce),
     ("You feel very disoriented for a moment", Said::LevelForbids),
