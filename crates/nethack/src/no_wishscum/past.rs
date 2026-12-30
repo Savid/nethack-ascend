@@ -481,6 +481,7 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     const SETS: usize = 2;
     const TURNS: usize = 8;
     const WAITS: usize = 12;
+    const KOPS: usize = 4;
     /// Those worth a charge by themselves: they are beside the hero again wherever it goes, or shut its way.
     const WORST: [&str; 11] = [
         "Wizard of Yendor",
@@ -554,7 +555,12 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         let set = g.copies_from(n * COPIES, COPIES, "a cockatrice", move |i, c| {
             Box::pin(async move {
                 c.copy = true;
-                apart(c, i).await?;
+                // To write in the dust takes a turn beside him, and of a Healer's copies most were dead before they zapped. With nothing to get other
+                // dice by at no time every other copy zaps at once, and goes its own way from there.
+                let first = i % 2 == 1 && !lurks && c.state.slips_on().is_none();
+                if !first {
+                    apart(c, i).await?;
+                }
                 let mut fell = (0, 0, 0);
                 // He is beside it again a few turns after it comes out of the rock.
                 for _ in 0..if lurks { WAITS } else { 0 } {
@@ -566,8 +572,17 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                 // Whoever strikes it in the turn of the zap turns to stone too, also where that blow costs it the body. So it listens before anything else,
                 // and what fell off so small a body it takes up at the end.
                 let had = shape::holds(&c.state);
+                // It holds nothing to write with now: what it does in each turn is what parts it from the others.
+                let strikes = |n: usize| {
+                    if first {
+                        i / (2 * KOPS) >> (n % 4) & 1 == 0
+                    } else {
+                        i % 4 != 0
+                    }
+                };
                 let turn = c.state.hero.turn;
-                if !shape::burst(c, Form::Cockatrice).await? && c.state.hero.turn == turn {
+                let kops = if first { i / 2 % KOPS } else { 0 };
+                if !shape::burst_past(c, Form::Cockatrice, kops).await? && c.state.hero.turn == turn {
                     return Ok(fell);
                 }
                 for n in 0..TURNS {
@@ -575,7 +590,7 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                     let at = c.state.hero.at;
                     let bad = |m: &&Monster| veiled && m.glyph == UNSEEN || WORST.iter().any(|w| m.name.contains(w));
                     let worst = c.state.foes_in(1).find(bad);
-                    match worst.and_then(|m| at.toward(m.at)).filter(|_| i % 4 != 0) {
+                    match worst.and_then(|m| at.toward(m.at)).filter(|_| strikes(n)) {
                         _ if n == 0 => {}
                         Some(dir) => c.keys(format!("F{}", dir.key())).await?,
                         None => c.play(Request::search(1)).await?,
