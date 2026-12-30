@@ -102,6 +102,20 @@ impl State {
 }
 
 impl State {
+    /// What it costs to get out of a fight down to a depth that it is not up to, for one that has the HP to fight on. A Healer of the 3rd level fled
+    /// so three times in half a second, down to the 9th level with four fifths of his HP: of 204 such flights 194 were made with 40% and more.
+    fn rash(&self, depth: i16) -> i64 {
+        /// Two levels too few take back what it counts to be away.
+        const LEVEL: i64 = AWAY / 2;
+        let early = self.in_branch(Branch::Doom) && !self.reached.contains(&Goal::Wand);
+        let hale = !self.hero.below(40);
+        if early && hale {
+            LEVEL * i64::from(self.falls_short(depth))
+        } else {
+            0
+        }
+    }
+
     /// Whether it killed all who were near, where it stood, for a tenth of its HP at the most and with nothing lost.
     pub(super) fn cleared(&self, from: &State) -> bool {
         let (h, was) = (&self.hero, &from.hero);
@@ -381,13 +395,18 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
     });
     let judge = |t: &Tried<Option<Step>>| match &t.out {
         Err(Halt::Over(_) | Halt::Lost(_)) => Verdict::Never,
-        // It is as it stood before it fell. Nobody follows it down, and nothing is known of where it comes to.
-        Ok(Some(_)) => Verdict::Worth(t.state.fares(&from) + t.state.risk() + AWAY),
+        // It is as it stood before it left. Nobody follows it, and nothing is known of where it comes to but whether that is deeper.
+        Ok(Some(_)) => {
+            let rises = t.state.level().and_then(Level::up) == Some(t.state.hero.at);
+            let rash = if rises { 0 } else { t.state.rash(from.depth() + 1) };
+            Verdict::Worth(t.state.fares(&from) + t.state.risk() + AWAY - rash)
+        }
         _ if t.died() || t.log.is_empty() => Verdict::Never,
         // One in which no time passed has all its HP, and has done nothing.
         _ if t.state.hero.turn == from.hero.turn && t.state.kills.len() == from.kills.len() => Verdict::Never,
         // It could hardly come out better: whoever was near is dead, and that cost next to nothing.
         _ if t.state.cleared(&from) => Verdict::Take,
+        _ if t.state.depth() > from.depth() => Verdict::Worth(t.state.fares(&from) - t.state.rash(t.state.depth())),
         _ => Verdict::Worth(t.state.fares(&from)),
     };
     let Some(best) = set.within(LONGEST).best(judge).await else {
