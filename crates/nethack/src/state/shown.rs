@@ -94,6 +94,8 @@ pub struct Ground {
     pub boulders: Vec<(u32, Square)>,
     /// The squares on which no boulder lies.
     pub clear: Vec<Square>,
+    /// Those on which some other thing does, or on which a monster stands.
+    pub laden: Vec<Square>,
     /// Whether this is all that is known of it.
     pub whole: bool,
 }
@@ -373,6 +375,9 @@ impl State {
                     g.boulders.push((i.into(), at));
                 } else {
                     g.clear.push(at);
+                    if run.what != 0 {
+                        g.laden.push(at);
+                    }
                 }
                 // What a thief drops lies where he stood.
                 if row.gone.contains(&i) {
@@ -380,6 +385,7 @@ impl State {
                 }
             }
         }
+        g.laden.extend(row.mon.iter().map(|m| Square::of_cell(m.i.into())));
         g.stairs = row.ways.as_ref().map(|ways| {
             let stairs = ways.iter().map(|w| Stairs {
                 at: Square::of_cell(w.i.into()),
