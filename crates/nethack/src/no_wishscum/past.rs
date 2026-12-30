@@ -781,6 +781,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         // Rock shuts one with wings in.
         Some(Form::Vampire) => body != Form::Xorn,
         Some(Form::Air) => true,
+        // Where no copy teleports it takes a whole body back that costs it nothing.
+        Some(Form::Tengu) if s.morphs() && climb::grounded(s) => false,
         Some(Form::Tengu) => climb::open(s, None) && !s.hero.below(40),
         Some(Form::Titan) => s.may_be_swamp() || !s.hero.below(50),
         // Its HP come back too slowly to go on in it for long.
