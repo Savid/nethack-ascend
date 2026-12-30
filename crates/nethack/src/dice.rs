@@ -4,6 +4,7 @@
 //! 100 waits.
 
 use crate::geom::Square;
+use crate::legs::planes::gate;
 use crate::machine::Step;
 use crate::map::{Door, Level, Terrain, TrapKind};
 use crate::play::{Game, Halt};
@@ -140,7 +141,9 @@ impl State {
         let mut steps = Vec::new();
         let ground = |at: Square| self.level().map_or(Terrain::Unseen, |l| l.terrain(at));
         let door = |at: Square| matches!(ground(at), Terrain::Door(_));
-        for (dir, at) in self.hero.at.around() {
+        // A step for other dice is none to the next plane: copies that were to wait beside Earth's portal for the Wizard died on Air.
+        let portal = gate(self);
+        for (dir, at) in self.hero.at.around().filter(|(_, at)| Some(*at) != portal) {
             let slant = dir.diagonal() && (door(at) || door(self.hero.at));
             // Over the Planes of Air and Water there is no floor, and a copy that found none waited up to 89 turns there.
             let open = match ground(at) {
