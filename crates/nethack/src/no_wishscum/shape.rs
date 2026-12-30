@@ -666,8 +666,13 @@ pub async fn strain(c: &mut Game, form: Form, most: usize) -> Result<bool, Halt>
 async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     /// The first of the copies of each set, how many they are, and the turns that they wait. Of 64 that wait 8 turns three or four change.
     const SETS: [(usize, usize, u8); 3] = [(0, 64, 8), (64, 192, 8), (256, 256, 24)];
+    /// The same turns where it falls without wings, on the Planes past Earth: it has some ten to live there.
+    const SOON: i64 = 2;
     let begun = g.state.hero.turn;
-    if !g.state.morphs() || (g.state.found.stiff..g.state.found.stiff + AGAIN).contains(&begun) {
+    let planes = g.state.in_branch(Branch::Planes);
+    let falls = planes && form == Form::Air && !g.state.hero.floats();
+    let again = if falls { SOON } else { AGAIN };
+    if !g.state.morphs() || (g.state.found.stiff..g.state.found.stiff + again).contains(&begun) {
         return Ok(false);
     }
     // Whoever stands beside it kills most copies in those turns: a charge is for that, and the wait for where it is calm.
@@ -675,7 +680,9 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     if pressed && g.state.shifter().is_some() {
         return Ok(false);
     }
-    let sets = if pressed { 1 } else { SETS.len() };
+    // On the Planes nothing gets calmer. Of 29 visits to Air where the first 64 copies found no wings by the ring 27 ended there, and on Earth half of
+    // the heroes that found no body by it had five turns left.
+    let sets = if pressed && !planes { 1 } else { SETS.len() };
     let mut ends: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     let (mut stuck, mut waited, mut asked) = (false, 0, false);
     // Whoever stands about it may have beaten the new body down again by then.
