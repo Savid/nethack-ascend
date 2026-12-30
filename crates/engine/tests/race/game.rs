@@ -228,6 +228,16 @@ impl Rules for Counting {
             if how == "hang" {
                 pending::<()>().await;
             }
+            // Set after set of copies, none of which brings it on.
+            let vain = match how {
+                "sets" => (12, 16),
+                "endless" => (u32::MAX, 2),
+                _ => (0, 0),
+            };
+            for _ in 0..vain.0 {
+                join_all(game.machine.fork(1, "fish")).await;
+                tokio::time::sleep(Duration::from_secs(vain.1)).await;
+            }
             let mut steps = vec![by, 1];
             let why = match how {
                 "search" => Some("sanctum"),
