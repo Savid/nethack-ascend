@@ -412,11 +412,15 @@ pub async fn sink(g: &mut Game) -> Result<bool, Halt> {
         })
     });
     let had = g.state.pack.sum(dry);
+    let from = g.state.clone();
     let judge = |t: &Tried<Option<Step>>| {
         let ill = t.state.hero.is(Conditions::SICK);
         // His water runs into every other hole that is dug there, and blanks what whoever digs it carries, in a bag too: a hero with 58 potions of
-        // gain level and 12 scrolls of charging came out with water and paper.
-        let washed = had.saturating_sub(USED + t.state.pack.sum(dry));
+        // gain level and 12 scrolls of charging came out with water and paper. Of 36 later ones five came out with three scrolls less, and counted
+        // as dry.
+        let washed = had
+            .saturating_sub(USED + t.state.pack.sum(dry))
+            .max(t.state.soaked(&from));
         match t.out {
             Ok(_) if !t.died() && (cures || !ill) => {
                 Verdict::Worth(i64::from(t.state.hero.hp) + if ill { 0 } else { WELL } - DRY * i64::from(washed))

@@ -141,6 +141,21 @@ impl State {
         i64::from(from.leaps_left().saturating_sub(self.leaps_left()))
     }
 
+    /// How many of the scrolls that its leaps, its bodies and its relics hang on water has blanked since `from`. What it read leaves no blank one.
+    pub fn soaked(&self, from: &State) -> u32 {
+        const DEAR: [Kind; 5] = [
+            Kind::SCR_TELEPORTATION,
+            Kind::SCR_CONFUSE_MONSTER,
+            Kind::SCR_CHARGING,
+            Kind::SCR_GENOCIDE,
+            Kind::SCR_REMOVE_CURSE,
+        ];
+        let dear = |s: &State| s.pack.sum(|i| DEAR.contains(&i.kind));
+        let blank = |s: &State| s.pack.sum(Item::blank);
+        let gone = dear(from).saturating_sub(dear(self));
+        gone.min(blank(self).saturating_sub(blank(from)))
+    }
+
     /// The scrolls that a zap may make something better of.
     pub fn pile(&self) -> u32 {
         self.pack.sum(Item::sound)
