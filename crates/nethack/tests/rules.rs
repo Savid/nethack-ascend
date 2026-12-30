@@ -1564,13 +1564,10 @@ fn a_hero_that_came_out_of_gehennom_does_not_begin_again_in_it() {
         };
         race(&NO_WISHSCUM).restore(&run, GameId(1)).expect("a point").point
     };
-    let valley = || point(Branch::Gehennom, 1, 8);
-    assert_eq!(from([point(Branch::Doom, 25, 0), valley()]), PointId(1), "no body left");
-    assert_eq!(
-        from([point(Branch::Doom, 25, 0), point(Branch::Doom, 22, 0)]),
-        PointId(2),
-        "the higher one"
-    );
+    // Nobody has told it how deep Gehennom lies, so that level counts as a Dlvl higher than the one in the Dungeons.
+    let (low, high) = (|| point(Branch::Doom, 10, 0), point(Branch::Doom, 8, 0));
+    assert_eq!(from([low(), point(Branch::Gehennom, 9, 8)]), PointId(1), "no body left");
+    assert_eq!(from([low(), high]), PointId(2), "the higher one");
 }
 
 /// A Samurai with the Amulet was moved back to one save 94 times, each time after the 20 s that a game is left alone.
