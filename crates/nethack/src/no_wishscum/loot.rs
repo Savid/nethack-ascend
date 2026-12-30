@@ -27,6 +27,10 @@ const PAPERS: u32 = 32;
 /// And where its pack is short of letters. A Healer took up scrolls till all were taken, and threw 35 stacks of them away again.
 const PAPERS_SHORT: u32 = 16;
 const PAPER_FAR: u32 = 120;
+/// The scrolls of teleportation that count in the choice between copies from the Castle's wand to the ritual, and what each is worth: as much as
+/// three tenths of its HP, so that it reads one only where every other way out of a fight costs more than that.
+const LEAPS: u32 = 4;
+const LEAP: i64 = 300;
 
 /// The gold it goes for a shop's goods with: what a wand of striking or of opening is asked for at the least, and what most scrolls are.
 const CHEAP: u32 = 150;
@@ -461,6 +465,7 @@ impl State {
         let wands = self.pack.sum(|i| i.kind.class() == Class::Wand && mine(i));
         let potions = self.pack.sum(|i| i.kind.class() == Class::Potion && mine(i));
         50 * self.edge()
+            + LEAP * i64::from(self.leaps_left().min(LEAPS))
             + 50 * i64::from(wands)
             + 400 * any(&|i| plays(i) && mine(i))
             + 100 * any(&|i| i.kind.digs() && mine(i))

@@ -124,6 +124,23 @@ impl State {
         ((bodies(from) - bodies(self)).max(0) / 8 - washed.max(0)).max(0)
     }
 
+    /// The scrolls of teleportation that it has for its leaps, from the Castle's wand to the ritual. In 103 games copies read or lost two of them a
+    /// hero in fights, water and fire, and a scroll of charging, eight bodies, was laid under a zap for the next.
+    pub fn leaps_left(&self) -> u32 {
+        if self.invoked() || !self.reached.contains(&Goal::Wand) {
+            return 0;
+        }
+        self.pack.sum(|i| i.kind == Kind::SCR_TELEPORTATION)
+    }
+
+    /// How many of those it has lost since `from`.
+    pub fn leaps_lost(&self, from: &State) -> i64 {
+        if self.invoked() {
+            return 0;
+        }
+        i64::from(from.leaps_left().saturating_sub(self.leaps_left()))
+    }
+
     /// The scrolls that a zap may make something better of.
     pub fn pile(&self) -> u32 {
         self.pack.sum(Item::sound)
