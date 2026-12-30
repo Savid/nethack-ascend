@@ -221,6 +221,14 @@ pub fn spares(s: &State) -> bool {
     s.ruleset.finds_gear && last && beneath_orcus(s) && s.course.balked < LINES
 }
 
+/// Whether the hero of `now` lost its last potion of that kind below the town, and did not drink it there. Of 29 climbs with one left above the
+/// Sanctum 18 came to the town with none, most of them within one way up, for which copies paid no more than for 20 steps.
+pub fn spilt(before: &State, now: &State) -> bool {
+    let held = |s: &State| s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 0;
+    let below = now.hero.place.level >= now.found.town.unwrap_or(TOWN);
+    beneath_orcus(before) && now.in_gehennom() && below && held(before) && !held(now)
+}
+
 /// Whether the hero had better leave this level by a potion than cross it: a demon lord's at once, another one hale.
 pub fn flees(s: &State) -> bool {
     let held = s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
