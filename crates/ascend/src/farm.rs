@@ -282,20 +282,13 @@ impl Farm {
         done.unwrap_or_else(|e| Err(refused(e)))
     }
 
-    /// Works in a game once one of the cores is free for it.
-    async fn within<T: Send + 'static>(
-        &self,
-        vm: &str,
-        work: impl FnOnce(&mut Session) -> Result<T, VmError> + Send + 'static,
-    ) -> Result<T, VmError> {
+    /// Works in a game once one of the cores is free for it. It does so on the thread of whoever asks: to wake another for each request and
+    /// to be woken by it takes as long as many a request, and the game would have to follow from core to core.
+    async fn within<T>(&self, vm: &str, work: impl FnOnce(&mut Session) -> Result<T, VmError>) -> Result<T, VmError> {
         let slot = self.slot(vm)?;
         let rank = held(&self.0.vms).get(vm).map(|vm| vm.rank.clone()).unwrap_or_default();
-        let place = self.0.cores.place(rank).await;
-        self.work(move |_| {
-            let _place = place;
-            work(held(&slot).as_mut().ok_or_else(|| refused("another took its game"))?)
-        })
-        .await
+        let _place = self.0.cores.place(rank).await;
+        work(held(&slot).as_mut().ok_or_else(|| refused("another took its game"))?)
     }
 
     fn copies(&self, source: &mut Option<Session>, count: usize) -> Result<Vec<Session>, VmError> {

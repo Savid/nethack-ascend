@@ -66,10 +66,12 @@ async fn keeps(mut rows: UnboundedReceiver<Row>, note: Arc<Note>, mut events: Op
 
 /// Plays it, and gives back the game that won as it stood before its last keys, with those keys. Else says why none did.
 pub fn play(race: Race) -> Result<(Session, Vec<u8>)> {
-    // The games share this machine's cores, and so many threads and no more serve them.
-    let threads = 2 * std::thread::available_parallelism()?.get();
+    // The games share this machine's cores, and so many threads and no more serve them. A copy plays on the thread of its rules, and there
+    // are as many beside those.
+    let cores = std::thread::available_parallelism()?.get();
     let mut runtime = tokio::runtime::Builder::new_multi_thread();
-    let runtime = runtime.enable_all().max_blocking_threads(threads).build()?;
+    let runtime = runtime.enable_all().worker_threads(cores + race.places);
+    let runtime = runtime.max_blocking_threads(2 * cores).build()?;
     runtime.block_on(run(race))
 }
 
