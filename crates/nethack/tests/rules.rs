@@ -1909,10 +1909,23 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
     assert!(!form(&mut s, Form::Vampire, 76), "in the wall by the sea");
     assert!(!climb::open(&s, Some(Form::Vampire)) && climb::entombed(&s));
     // It turns back for nothing that fell off it on the shore.
+    s.hero.at = Square::new(58, 11);
     s.found.shed = Some((s.hero.place, Square::new(62, 11), vec!["+2 helmet".to_owned()]));
     assert!(!s.nears_shed());
     s.hero.at = Square::new(61, 11);
     assert!(s.nears_shed(), "beside it");
+    // Nor is it a bat there for some HP, which drops the rest into the water.
+    (s.hero.at, s.view.status) = (Square::new(58, 11), Some(Status::default()));
+    let wanes = |s: &mut State, hp| {
+        (s.hero.hp, s.hero.hp_max) = (hp, 100);
+        s.wanes()
+    };
+    assert!(wanes(&mut s, 40), "with nothing on");
+    s.pack.items.push(Item {
+        worn: Worn(4),
+        ..item(Kind::HELMET, 1, Bless::Uncursed)
+    });
+    assert!(!wanes(&mut s, 40) && wanes(&mut s, 20));
 }
 
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.

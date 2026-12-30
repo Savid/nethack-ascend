@@ -467,6 +467,8 @@ impl State {
         // One that did so at three quarters of them before a single foe never came to a blow.
         let low = match () {
             () if self.over_lava() => LAST,
+            // A bat and a cloud drop what is on its head, hands and feet, and over a sea that is gone.
+            () if self.underfoot() == Terrain::Water && !self.light().is_empty() => 30,
             () if self.foes_in(3).next().is_some() => 50,
             () => 75,
         };
