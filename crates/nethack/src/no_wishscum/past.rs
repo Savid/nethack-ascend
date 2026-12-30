@@ -33,6 +33,8 @@ use crate::text::Conditions;
 /// The copies of a look for the portal, and how long that takes at the most.
 const COPIES: usize = 48;
 const LONGEST: Duration = Duration::from_secs(15);
+/// The mark of something that it felt or that struck it, and that it does not see.
+const UNSEEN: char = 'I';
 /// Looks for the stairs up in vain, after which it goes on without the Bell.
 const VAIN: u8 = 12;
 
@@ -494,7 +496,6 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         "master lich",
         "minotaur",
     ];
-    const UNSEEN: char = 'I';
     let s = &g.state;
     // A lord of demons is beside whoever has the Amulet a turn later.
     let far = if s.pack.relics().amulet { 4 } else { 1 };
@@ -1085,6 +1086,17 @@ pub fn suits(depth: i16) -> Form {
     }
 }
 
+impl State {
+    /// Whether it comes to Earth as a lich. The Wizard is beside it there at once, and an Elvenking and a minotaur stand two steps off (`earth.lua`). A
+    /// lich has the HP of three xorns for the same charge, keeps its armor on, and his touch of death ends the body of a xorn and does nothing to
+    /// the undead (`mcastu.c`). It has to have feet for the way to the stairs, and charges for a cockatrice, a xorn and the wings after it.
+    fn fronts(&self) -> bool {
+        let up = self.level().and_then(Level::up).is_some();
+        let bodies = self.pack.charges(Kind::WAN_POLYMORPH) > 3 && self.chooses();
+        up && bodies && self.hero.form.is_none() && self.hero.body(Form::Lich).is_some() && climb::open(self, None)
+    }
+}
+
 /// Over the Planes, in the body that each asks for: through Earth's rock as a xorn, and over what lies beyond on wings. Says whether there
 /// was anything to do.
 pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
@@ -1101,7 +1113,10 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     }
     // Beside the portal the last charge of an empty wand is for the next plane's body.
     let next = depth == EARTH && leaves(&g.state) && g.state.shifter().is_none();
-    let body = suits(if next { AIR } else { depth });
+    let body = match depth {
+        1 if g.state.fronts() => Form::Lich,
+        _ => suits(if next { AIR } else { depth }),
+    };
     // He comes to it as it sets foot on Earth, and his touch is a bare hand's.
     if depth == EARTH && petrify(g).await? || crouch(g).await? {
         return Ok(true);
@@ -1118,8 +1133,18 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     let s = &g.state;
-    // A xorn drops out of the air, and burns in the lava.
-    let falls = s.burrows() && body != Form::Xorn;
+    // A Caveman came five times as a vampire, stayed one, and got nowhere.
+    let walls = depth == EARTH && matches!(s.hero.form, Some(Form::Lich | Form::Vampire));
+    // Its HP are for the turns till a copy has turned him to stone, and only then is it time for the rock.
+    let bides = haunted(s)
+        && s.foes_in(4)
+            .any(|m| m.glyph == UNSEEN || m.is(&[Species::WIZARD_OF_YENDOR]));
+    if walls && bides && s.pack.charges(Kind::WAN_POLYMORPH) > 1 && !s.hero.below(35) && !s.view.engulfed {
+        g.play(Request::search(1)).await?;
+        return Ok(true);
+    }
+    // A xorn drops out of the air, and burns in the lava. Rock shuts a lich and a vampire in.
+    let falls = walls || s.burrows() && body != Form::Xorn;
     // A charge that is spent on Dlvl 1 is one too few on Earth.
     let walks = depth == 1 && (1..4).contains(&s.pack.charges(Kind::WAN_POLYMORPH));
     if !walks && (s.hero.form.is_none() || falls) && (steady(g).await? || shape::turn(g, body).await?) {
