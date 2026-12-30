@@ -61,6 +61,8 @@ impl State {
         let raised = 400 * i64::from(h.xl) - 400 * i64::from(from.hero.xl);
         // What a thief takes counts as much as what it wears.
         let kept = 110 * (self.wardrobe() - from.wardrobe()).min(0) + (self.gear() - from.gear()).min(0);
+        // A scroll of charging is eight bodies, and counts as a quarter of its HP. More than three are worth no death.
+        let burnt = 240 * self.forfeits(from).min(3);
         // A were's bite turns it into a beast, whose load would crush it, and which wears nothing.
         let bitten = 1500 * i64::from(h.lycanthrope && !from.hero.lycanthrope);
         let welds = |s: &State| s.pack.wielded().is_some_and(|w| w.cursed());
@@ -78,7 +80,7 @@ impl State {
             -1 => -back,
             _ => 0,
         };
-        hp + kept - bitten - welded - if brief { 250 } else { 0 } - if fled { 300 } else { 0 }
+        hp + kept - burnt - bitten - welded - if brief { 250 } else { 0 } - if fled { 300 } else { 0 }
             + down
             + 80 * kills
             + raised

@@ -113,6 +113,17 @@ impl State {
         self.pack.sum(|i| i.kind == Kind::SCR_CHARGING && !i.cursed())
     }
 
+    /// How many scrolls of charging it has lost since `from`, past the Castle's wand: burnt, cursed, stolen or left behind. Each is eight bodies.
+    /// What it read fills a wand, and what turned blank one zap makes anew.
+    pub fn forfeits(&self, from: &State) -> i64 {
+        let bodies = |s: &State| i64::from(s.pack.charges(Kind::WAN_POLYMORPH) + 8 * s.fills());
+        let washed = i64::from(self.blanks()) - i64::from(from.blanks());
+        if !from.reached.contains(&Goal::Wand) {
+            return 0;
+        }
+        ((bodies(from) - bodies(self)).max(0) / 8 - washed.max(0)).max(0)
+    }
+
     /// The scrolls that a zap may make something better of.
     pub fn pile(&self) -> u32 {
         self.pack.sum(Item::sound)

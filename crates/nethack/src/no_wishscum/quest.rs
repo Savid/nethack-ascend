@@ -974,7 +974,10 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         // One that is through in good health is not bettered by much.
         let left =
             t.out.as_ref().is_ok_and(|o| o.0 != Left::Nothing) || t.state.pack.holds(BELL) && !held || t.state.is_out();
-        let sound = steps == t.log.len() && t.state.ails() <= ails + 60 && !t.state.hero.below(READY);
+        let sound = steps == t.log.len()
+            && t.state.ails() <= ails + 60
+            && !t.state.hero.below(READY)
+            && t.state.forfeits(&from) == 0;
         if left && sound {
             Verdict::Take
         } else {
@@ -1136,6 +1139,8 @@ struct Mark {
 
 /// What a copy has lost of its gear counts against it. Its armor class and Luck are counted by themselves.
 fn lost(from: &State, now: &State) -> i64 {
+    /// A scroll of charging. In 11 of 710 sets the hero went on as a copy that had lost some there, up to seven at once, and nothing told of it.
+    const SCROLL: i64 = 150;
     let harms = harms_between(from, now);
     let costs = harms.iter().map(|h| match h {
         Harm::Lost(k) if k.class() == Class::Armor => 200,
@@ -1147,6 +1152,7 @@ fn lost(from: &State, now: &State) -> i64 {
     });
     // Poison takes HP for good, and the longer it stays the more of what lives there comes at it.
     costs.sum::<i64>()
+        + SCROLL * now.forfeits(from)
         + (now.hero.turn - from.hero.turn) / 20
         + 8 * i64::from((from.hero.hp_max - now.hero.hp_max).max(0))
 }
