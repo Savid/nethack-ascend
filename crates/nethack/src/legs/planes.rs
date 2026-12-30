@@ -337,7 +337,8 @@ pub async fn feels(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let bare = &s.course.bare;
     let known = known(s) || bare.here(s) && bare.portal.is_some();
-    let due = s.depth() == 1 && !s.pressed(1) || (FIRE..=EARTH).contains(&s.depth()) && !known;
+    // It takes a turn that no copy looked at: a Caveman in a crowd on Air had 20 of 80 HP after it, and was dead a turn later.
+    let due = !s.pressed(1) && (s.depth() == 1 || (FIRE..=EARTH).contains(&s.depth()) && !known);
     let able = !s.view.engulfed && s.view.prompt.is_none();
     // Cursed it stays on, which is no loss but to one that has another to put on later.
     let other = |k: Kind| s.pack.holds(k);
