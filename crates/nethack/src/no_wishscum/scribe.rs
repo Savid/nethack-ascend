@@ -280,8 +280,16 @@ impl State {
         let sum = |is: fn(&Item) -> bool| self.pack.sum(is);
         let paper = sum(Item::sound) + sum(Item::spare) > 0 || self.fills() > 1;
         let inks = self.pack.holds(Kind::MAGIC_MARKER) && self.found.dry.is_none() && self.blanks() > 0;
-        let zaps = self.shifter().is_some() || self.fills() > 0 && self.pack.holds(Kind::WAN_POLYMORPH);
-        self.frees() || inks || paper && zaps || self.pack.charges(Kind::WAN_CANCELLATION) > 0
+        let fills = self.fills() > 0 && self.pack.holds(Kind::WAN_POLYMORPH) && !self.found.sated;
+        let zaps = self.shifter().is_some() || fills;
+        // That wand takes the Bell's charges with its curse, so nobody zaps it at that. A Knight who had one and nothing else stood on the vibrating
+        // square with a cursed Bell for half an hour, and no save of those was given up.
+        let bell = self
+            .pack
+            .find(|i| i.kind == Kind::BELL_OF_OPENING && i.cursed())
+            .is_some();
+        let cancels = !bell && self.pack.charges(Kind::WAN_CANCELLATION) > 0;
+        self.frees() || inks || paper && zaps || cancels
     }
 
     /// Whether it looks for any scroll that lies about: a zap makes one of remove curse of it, and it may be one. Three heroes of four stood on
