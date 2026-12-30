@@ -1,6 +1,8 @@
 //! Orcus, slain on the way down: he waits on the stairs down of his town till he sees who comes, and follows whoever stands beside him. On the level
 //! below he turns to stone on a cockatrice, far from the shades of his town, and the way up through that is open to a teleport from then on.
 
+use futures::future::BoxFuture;
+
 use super::live::shifted;
 use super::{loot, shape};
 use crate::copies::{Tried, Verdict};
@@ -64,8 +66,14 @@ impl State {
     }
 }
 
-/// Draws Orcus down from his town and stones him, where copies find him right above. Says whether it did something.
-pub async fn draw(g: &mut Game) -> Result<bool, Halt> {
+/// Draws Orcus down from his town and stones him, where copies find him right above. Says whether it did something. It is made here and not where it
+/// is waited for, as a thread's stack has little left there.
+#[inline(never)]
+pub fn draw(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
+    Box::pin(drawn(g))
+}
+
+async fn drawn(g: &mut Game) -> Result<bool, Halt> {
     const FIRST: usize = 16;
     const EACH: usize = 64;
     const SETS: usize = 6;
@@ -76,8 +84,8 @@ pub async fn draw(g: &mut Game) -> Result<bool, Halt> {
         return Ok(true);
     }
     let Some(up) = g.state.lures() else { return Ok(false) };
-    let from = g.state.clone();
-    let here = from.hero.place;
+    let s = &g.state;
+    let (here, turn, had, charges) = (s.hero.place, s.hero.turn, s.pack.relics(), s.remakes());
     // A life that ends in this is no reason for the next to try it again (`ground.rs`).
     g.state.found.lured.insert(here.level);
     let (mut came, mut seen, mut best, mut first) = (0, 0, None, 0);
@@ -94,8 +102,7 @@ pub async fn draw(g: &mut Game) -> Result<bool, Halt> {
         let judge = |t: &Tried<Went>| {
             came += usize::from(t.out.is_ok());
             seen += usize::from(matches!(t.out, Ok(Went::Seen | Went::Slain)));
-            let (had, has) = (from.pack.relics(), t.state.pack.relics());
-            let whole = has.cover(had) && t.state.hero.place == here && !t.died();
+            let whole = t.state.pack.relics().cover(had) && t.state.hero.place == here && !t.died();
             if t.out != Ok(Went::Slain) || !whole {
                 return Verdict::Never;
             }
@@ -109,14 +116,14 @@ pub async fn draw(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     let slain = best.is_some();
-    tracing::info!(came, seen, slain, tried = first, charges = from.remakes(), turn = from.hero.turn, text = %from.progress().summary, "Orcus drawn down");
+    tracing::info!(came, seen, slain, tried = first, charges, turn, text = %g.state.progress().summary, "Orcus drawn down");
     let Some((_, best)) = best else { return Ok(false) };
     g.replay(best.log).await?;
     if let Some(k) = g.state.kills.iter().rfind(|k| k.species == Species::ORCUS) {
         g.state.found.statue = Some(k.at);
         g.state.found.shed = Some(g.state.hero.place);
     }
-    tracing::info!(same = slew(&g.state), turns = g.state.hero.turn - from.hero.turn, hp = ?g.state.hero.own_hp(), foes = %g.state.about(), text = %g.state.progress().summary, "Orcus slain");
+    tracing::info!(same = slew(&g.state), turns = g.state.hero.turn - turn, hp = ?g.state.hero.own_hp(), foes = %g.state.about(), text = %g.state.progress().summary, "Orcus slain");
     Ok(true)
 }
 

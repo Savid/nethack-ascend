@@ -608,8 +608,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         return went.map(|_| ());
     }
     shots::learn(g).await?;
-    // Boxed, as what all of them hold together is more than a thread has for its stack.
-    if Box::pin(lure::draw(g)).await? {
+    if lure::draw(g).await? {
         return Ok(());
     }
     if g.state.hero.load >= Load::Overtaxed && g.state.view.prompt.is_none() && loot::shed(g).await? {
