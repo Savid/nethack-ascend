@@ -472,7 +472,10 @@ impl State {
         let feeds = h.hunger < Hunger::Hungry || self.feeds() || renews;
         // One that lives on what a god feeds it starves once that god is angry.
         let heard = !self.ruleset.finds_gear || (!h.favor.angry || renews) && (climbs || !h.lycanthrope);
+        // Knocked into the Castle's moat an arch-lich stays down there until that body is over, and drowns: of 63 lines that drowned so 42 had begun
+        // from a save under water, up to five times from the same one. From the last one on the bank the blow may miss.
         hale && heard
+            && !self.submerged()
             && self.found.flights < DRIVEN_OFF / 3
             && !(self.ruleset.finds_gear && self.stranded())
             && !self.drained()
