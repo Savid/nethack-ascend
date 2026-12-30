@@ -700,6 +700,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let hidden = |s: &State| s.level().is_some_and(|l| l.up().is_none());
     if hidden(&g.state) && !g.state.view.engulfed {
         map_told(g).await;
+        scan(g).await?;
     }
     if climb::flit(g).await? {
         return Ok(true);
@@ -1317,6 +1318,90 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
         Err(Halt::Stopped(_)) => Ok(false),
         went => went.map(|_| g.state.hero.turn > turn),
     }
+}
+
+/// Finds the stairs up by copies that teleport, each to another part of the level that nobody has seen, and wait there for the Amulet's sight of what
+/// lies about it ([`prospect`]), or see them from where they land. What a copy spends on that the hero still has: a charge for a tengu's body,
+/// which teleports at will, one of its wand, a scroll. Says whether one found them.
+async fn scan(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 128;
+    /// The last such sight is 45 turns ago at the most (`allmain.c`).
+    const TURNS: i64 = 50;
+    /// The turns after which it tries again what no copy did.
+    const AGAIN: i64 = 60;
+    /// With the Amulet one teleport in three only makes its head spin (`teleport.c`).
+    const TRIES: usize = 3;
+    let s = &g.state;
+    let place = s.hero.place;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let last = s.dungeon.bottom(Branch::Gehennom) == Some(place);
+    let due = s.pack.relics().amulet && s.in_gehennom() && !last && !g.copy && shown;
+    let shut = s.barred.contains(&place) || climb::hunted(s);
+    let vain = s.found.scanned.is_some_and(|(p, t)| p == place && s.hero.turn < t);
+    let tengu = s.hero.form == Some(Form::Tengu);
+    let hands = s.hero.form.is_none_or(Form::hands);
+    let turns = tengu || hands && s.chooses() && s.pack.charges(Kind::WAN_POLYMORPH) > 0;
+    let power = turns && s.energy() >= jump::WARP;
+    let tools = hands && !jump::plods(s);
+    let dark = parts(s);
+    if !due || shut || vain || !power && !tools || dark.is_empty() {
+        return Ok(false);
+    }
+    let end = s.hero.turn + TURNS;
+    let set = g.copies(COPIES, "a look by teleports", move |i, c| {
+        let mid = dark[i % dark.len()];
+        Box::pin(async move {
+            c.copy = true;
+            apart(c, i).await?;
+            // One in four goes by what the hero holds, if that is anything.
+            if power && (!tools || i % 4 != 3) && !jump::light(c, true).await? {
+                return Ok(false);
+            }
+            let from = c.state.hero.at;
+            for _ in 0..TRIES {
+                let own = c.state.hero.form == Some(Form::Tengu);
+                let Some(how) = jump::slips(&c.state).into_iter().find(|k| own || !k.starts_with('#')) else {
+                    break;
+                };
+                c.keys(how).await?;
+                // Where that is rock it comes down anywhere.
+                let to = c.state.hero.at.cursor_to(mid);
+                c.answer(jump::WHERE, format!("@{to}.")).await?;
+                if c.state.hero.at.dist(from) > 3 || c.state.barred.contains(&place) {
+                    break;
+                }
+            }
+            if c.state.hero.at.dist(from) <= 3 {
+                return Ok(false);
+            }
+            let mut idle = 0;
+            while c.state.level().is_some_and(|l| l.up().is_none()) && c.state.hero.turn < end && idle < 6 {
+                let turn = c.state.hero.turn;
+                look_on(c, mid, false, idle).await?;
+                idle = if c.state.hero.turn == turn { idle + 1 } else { 0 };
+            }
+            Ok(true)
+        })
+    });
+    let (mut landed, mut died, mut barred) = (0, 0, false);
+    let judge = |t: &Tried<bool>| {
+        landed += usize::from(matches!(t.out, Ok(true)));
+        died += usize::from(t.died());
+        barred |= t.state.barred.contains(&place);
+        match t.state.level().and_then(|l| l.up()) {
+            Some(_) if t.state.hero.place == place => Verdict::Take,
+            _ => Verdict::Never,
+        }
+    };
+    let best = set.within(LONGEST).best(judge).await.map(|t| t.index);
+    g.hear();
+    let up = g.state.level().and_then(Level::up);
+    if up.is_none() {
+        let wait = if barred { 10_000 } else { AGAIN };
+        g.state.found.scanned = Some((place, g.state.hero.turn + wait));
+    }
+    tracing::info!(copy = ?best, ?up, landed, died, barred, energy = g.state.energy(), form = ?g.state.hero.form, text = %g.state.progress().summary, "a look by teleports");
+    Ok(up.is_some())
 }
 
 /// One move of a look through rock.
