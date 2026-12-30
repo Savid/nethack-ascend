@@ -127,7 +127,11 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
         return None;
     }
     let nth = trip.nth + 1;
-    let start = begin(run, nth, lacks)?;
+    let near = (!wand && !lacks && !doomed).then(|| near(run, trip)).flatten();
+    let early = begin(run, nth, lacks)?;
+    // Where the wall stands high up, the early save is often the later one: in 16 of 62 trips, by 2,000 turns in the middle.
+    let turn = |id: &PointId| run.points.get(id).map(|p| p.state.hero.turn);
+    let start = near.filter(|n| turn(n) > turn(&early)).unwrap_or(early);
     // A game played on from a save at the Castle has nothing before it to find anything on, and began there anew every 20 seconds.
     if lacks && run.points.get(&start).is_some_and(|p| p.state.hero.place.level >= GATE) {
         return None;
@@ -145,6 +149,25 @@ pub fn next(run: &Run, g: &Line<State>) -> Option<(PointId, Trip, String)> {
         grows: !wand && !g.state.reached.contains(&Goal::Xl) && g.state.at_castle() && g.state.plays(),
     };
     Some((start, to, format!("trip {nth}: {why}")))
+}
+
+/// The furthest save of a trip that stands above the wall it came to, where no other trip came so deep: the first way back from a new wall, if it is
+/// the later one. It knows neither the level that the trip stood on nor the one before, and is not below Medusa's. In the middle 65 trips began
+/// 3,000 turns before the wall, and the nearest such save stood 1,200 before it.
+fn near(run: &Run, trip: Trip) -> Option<PointId> {
+    const ABOVE: u8 = 2;
+    let mine = || run.points.iter().filter(|(_, p)| p.state.found.trip == trip);
+    let wall = mine().map(|(_, p)| p.state.deepest()).max()?;
+    let others = run.points.values().filter(|p| p.state.found.trip != trip);
+    if others.map(|p| p.state.deepest()).max().is_some_and(|deep| deep >= wall) {
+        return None;
+    }
+    let begun: BTreeSet<u32> = run.games.values().map(|g| g.state.found.trip.start).collect();
+    let fit = |s: &State| s.fit() && s.dying().is_none() && early(s) && !s.past_medusa();
+    let above = mine().filter(|(id, p)| {
+        p.stage == Kept::Ready && fit(&p.state) && p.state.deepest() + ABOVE <= wall && !begun.contains(&id.0)
+    });
+    above.max_by_key(|(id, p)| (p.state.rank(), **id)).map(|(id, _)| *id)
 }
 
 /// The best save to begin the `nth` trip from.
