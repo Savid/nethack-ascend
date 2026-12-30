@@ -1211,7 +1211,8 @@ async fn look_on(c: &mut Game, index: usize, known: i64, mut searched: Vec<u8>) 
 
 /// Zaps a wand that shows hidden doors, where it holds one.
 async fn reveal(c: &mut Game) -> Result<(), Halt> {
-    let shows = |i: &crate::state::Item| i.kind == Kind::WAN_SECRET_DOOR_DETECTION && !i.name.contains(":0)");
+    // Its name doesn't always tell that it is empty: a Healer's copies asked for one 508 times, and were refused.
+    let shows = |i: &crate::state::Item| i.kind == Kind::WAN_SECRET_DOOR_DETECTION && i.spe > 0;
     match c.state.pack.find(shows).and_then(|i| i.letter) {
         Some(l) => c.keys(format!("z{l}")).await,
         None => Ok(()),

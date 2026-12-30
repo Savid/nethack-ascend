@@ -1380,6 +1380,8 @@ impl State {
             Class::Wand if i.spe <= 0 || IDLE.iter().any(|w| i.name.contains(w)) => 3,
             // A magic marker writes on them.
             Class::Scroll if i.kind == Kind::SCR_BLANK_PAPER && self.blanks() <= 6 => 0,
+            // Each gives it some six bodies: a hero with 47 other things threw three of them away at once.
+            Class::Scroll if i.kind == Kind::SCR_CHARGING => 0,
             // A zap makes charges and leaps of any paper, and of a ring the one that chooses a body. Of 20 scrolls that a hero came by before the
             // Castle's wand he threw two or three away for their letters.
             Class::Scroll | Class::Ring => 1,
