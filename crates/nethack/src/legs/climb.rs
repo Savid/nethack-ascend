@@ -666,6 +666,8 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                     _ => {}
                 }
                 c.keys("<").await?;
+                // Whoever comes up a stair stands on the one down.
+                let down = Some(c.state.hero.at).filter(|_| c.state.hero.place != here);
                 if c.state.hero.form == Some(Form::Hulk) {
                     shape::gaze(c).await?;
                     shape::burst(c, Form::Vampire).await?;
@@ -679,7 +681,6 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                     }
                     // With him gone it can teleport up there, once it has hands again. What else is by the stairs is left for that.
                     c.state.found.dares = true;
-                    let down = c.state.level().and_then(|l| l.way(false)).map(|w| w.at);
                     // Where he fell some wait for the end of that body, and flit on as a tengu.
                     if stony && i % 16 > 10 && c.state.alters() {
                         for _ in 0..12 {
@@ -692,9 +693,14 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                             return hover(c, i, 12).await;
                         }
                     }
-                    // The others go on over his town at once, or the hero does from below: whole, or it dies among them.
-                    if down == Some(c.state.hero.at) && (stony || i % 8 > 3) {
-                        return c.keys(">").await;
+                    // The hero goes on over his town from below, whole. Of 11,264 copies that slew him as a dragon and went on at once 26 came over it, and of
+                    // 1,222 that were to go straight back down 298 were there as good as new. Two heroes' maps had more than one way down by those stairs, and
+                    // of 5,731 such copies of theirs one came back: they went by the first on the map.
+                    if down == Some(c.state.hero.at) {
+                        c.keys(">").await?;
+                        if c.state.hero.place == here {
+                            return Ok(());
+                        }
                     }
                 }
                 let mut t = Trail::of(c, i);
