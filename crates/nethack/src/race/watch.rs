@@ -579,13 +579,17 @@ impl State {
         let h = &self.hero;
         // On the way up it is mostly in a body that has few to begin with. In a crowd the same deaths come again.
         let climbs = self.ruleset.finds_gear && self.pack.relics().amulet;
+        // Out of Gehennom neither its HP nor its hunger or its god tell how far a save leads: of 155 lives begun there from one that these had made
+        // unfit one in 90 s came to a new best place, of those from fit ones one in 170 s, and of those sent back into Gehennom instead one in 1,500 s.
+        // A Caveman whose god was angry on Dlvl 7 began again on Dlvl 29.
+        let out = climbs && self.in_branch(Branch::Doom);
         // Somebody always stands about where it comes to a plane, and most come there with their heads spinning from the scroll that showed
         // the portal: no such moment was ever kept, and whoever died on the fourth plane began again on Dlvl 1.
         let plane = climbs && self.in_branch(Branch::Planes);
         let hale = if climbs {
             // Beaten out of the body it comes in it has its own HP, all of them.
             let (own, most) = h.own_hp();
-            let hale = 3 * h.hp >= h.hp_max || plane && h.form.is_some() && 2 * own >= most;
+            let hale = out || 3 * h.hp >= h.hp_max || plane && h.form.is_some() && 2 * own >= most;
             let near = if plane {
                 self.foes_in(1).count() > 1
             } else {
@@ -605,7 +609,7 @@ impl State {
         let renews = self.ruleset.finds_gear && self.chooses() && self.alters();
         let feeds = h.hunger < Hunger::Hungry || self.feeds() || renews;
         // One that lives on what a god feeds it starves once that god is angry.
-        let heard = !self.ruleset.finds_gear || (!h.favor.angry || renews) && (climbs || !h.lycanthrope);
+        let heard = !self.ruleset.finds_gear || out || (!h.favor.angry || renews) && (climbs || !h.lycanthrope);
         // Knocked into the Castle's moat an arch-lich stays down there until that body is over, and drowns: of 63 lines that drowned so 42 had begun
         // from a save under water, up to five times from the same one. From the last one on the bank the blow may miss.
         hale && heard
@@ -614,8 +618,7 @@ impl State {
             && !(self.ruleset.finds_gear
                 && (self.stranded() || self.behind_moat() && !self.reached.contains(&Goal::Wand)))
             && !self.drained()
-            && feeds
-            && h.hunger < Hunger::Weak
+            && (out || feeds && h.hunger < Hunger::Weak)
             && !h.is(Conditions::DEADLY)
             && (plane || !h.is(Conditions::ASTRAY))
     }

@@ -1377,6 +1377,35 @@ fn sokoban_is_no_step_on_the_way_out() {
     assert!(below > first && first > next);
 }
 
+/// A Caveman whose god was angry on Dlvl 7 began again on Dlvl 29, as every save out of Gehennom counted as unfit.
+#[test]
+fn a_save_out_of_gehennom_is_fit_whatever_its_god_thinks() {
+    let fit = |branch, amulet, change: fn(&mut State)| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(branch, 7);
+        (s.hero.hp, s.hero.hp_max) = (60, 60);
+        if amulet {
+            s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        }
+        change(&mut s);
+        s.fit()
+    };
+    let ills: [fn(&mut State); 3] = [
+        |s| s.hero.favor.angry = true,
+        |s| s.hero.hunger = Hunger::Weak,
+        |s| s.hero.hp = 9,
+    ];
+    for ill in ills {
+        assert!(fit(Branch::Doom, true, ill));
+        assert!(!fit(Branch::Gehennom, true, ill), "in Gehennom");
+        assert!(!fit(Branch::Doom, false, ill), "without the Amulet");
+    }
+    assert!(!fit(Branch::Doom, true, |s| s.hero.conditions = Conditions::DEADLY));
+}
+
 /// A Samurai with the Amulet was moved back to one save 94 times, each time after the 20 s that a game is left alone.
 #[test]
 fn a_hero_is_moved_to_the_same_save_three_times_and_no_more() {
