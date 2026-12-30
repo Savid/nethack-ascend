@@ -118,6 +118,11 @@ impl State {
         self.pack.charges(Kind::WAN_POLYMORPH) + if self.morphs() { ALWAYS } else { 0 }
     }
 
+    /// Whether it stands before its Quest's leader, who has not let it in yet.
+    pub fn waits(&self) -> bool {
+        self.in_branch(Branch::Quest) && self.hero.place.level == 1 && !self.legs.quest.admitted && self.quests()
+    }
+
     /// Whether it still fetches the Bell, whose nemesis takes every charge there is: a hero that came to him with one lost it. One with
     /// no way back up past Medusa's level goes down without it.
     pub fn saves_charges(&self) -> bool {
@@ -2166,8 +2171,7 @@ pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
     let spare = !s.chooses() && !s.in_gehennom() && s.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
     // The ring of polymorph keeps it an arch-lich that nothing there ends: a Ranger with the Castle's wand waited before the leader for 24,000 turns, and
     // grew one level by what came by. The zap ends any body and makes a new hero all the same (`polyself.c` `polyself`).
-    let waits = s.in_branch(Branch::Quest) && s.hero.place.level == 1 && !s.legs.quest.admitted;
-    let bare = s.hero.form.is_none() || waits && s.hero.form.is_some_and(Form::hands);
+    let bare = s.hero.form.is_none() || s.waits() && s.hero.form.is_some_and(Form::hands);
     let small = xl < XL && (s.saves_charges() || spare) && bare && !s.pressed(6);
     if !starves && !small || s.shifter().is_none() || s.view.engulfed || s.view.prompt.is_some() {
         return Ok(false);
