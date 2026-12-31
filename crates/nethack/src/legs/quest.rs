@@ -226,7 +226,7 @@ impl State {
     /// Whether the Quest's leader is an enemy before he let the hero in, or finds it on another side than it was born to: he never will.
     pub fn spurned(&self) -> bool {
         let angry = (self.sighting(self.hero.role.info().leader)).is_some_and(|s| !s.peaceful);
-        let shut = angry || self.turned() && self.in_branch(Branch::Quest);
+        let shut = angry || self.ruleset.finds_gear && self.turned() && self.in_branch(Branch::Quest);
         shut && !self.legs.quest.admitted && !self.pack.relics().bell
     }
 

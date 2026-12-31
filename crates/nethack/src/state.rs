@@ -358,7 +358,7 @@ impl State {
             return;
         }
         let charges = |p: &str| p.contains("want to charge");
-        if self.view.prompt.as_deref().is_some_and(charges) {
+        if self.ruleset.finds_gear && self.view.prompt.as_deref().is_some_and(charges) {
             let to = keys::decode(&step.keys).first().and_then(|l| self.pack.letter(*l));
             self.used.extend(to.map(|i| Used {
                 id: i.id,
@@ -561,7 +561,8 @@ impl State {
         for said in Said::read(message) {
             match said {
                 Said::Gained(p) => drop(self.hero.own.insert(p)),
-                Said::Lost(p) => drop(self.hero.own.remove(&p)),
+                Said::Lost(p) if self.ruleset.finds_gear => drop(self.hero.own.remove(&p)),
+                Said::Lost(_) => {}
                 Said::Djinni => self.wishes.djinn += 1,
                 // The square under the hero is not drawn, so that no look tells.
                 Said::PipesBroke => {
@@ -575,7 +576,8 @@ impl State {
                 }
                 Said::CursesLifted => self.uncursed(),
                 Said::Amiss => self.hero.cursed_turn = Some(turn),
-                Said::Fumbled => self.fumbles(),
+                Said::Fumbled if self.ruleset.finds_gear => self.fumbles(),
+                Said::Fumbled => {}
                 Said::Flickered => self.pack.learn(|i| {
                     if i.kind == Kind::CANDELABRUM_OF_INVOCATION {
                         i.bless = Bless::Cursed;

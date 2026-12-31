@@ -357,6 +357,29 @@ fn a_look_about_leaves_no_question_open() {
     assert!(matches!(&asked[..], [one] if one["keys"] == r"\e"), "{asked:?}");
 }
 
+/// The Amulet shows its hero the level now and then, and the game waits with a cursor there, which would take the next keys. So that is closed first.
+#[test]
+fn the_map_that_the_amulet_opens_is_closed_before_the_next_keys() {
+    for (message, first) in [
+        ("You sense your surroundings.", r"\e"),
+        ("You hear the splashing.", "l"),
+    ] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State::default();
+        (s.hero.hp, s.hero.hp_max) = (16, 16);
+        s.view.messages = vec![message.to_owned()];
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(g.keys("l"));
+        let world = machine.world.lock().expect("the world");
+        let asked: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
+        assert_eq!(asked["keys"].as_str(), Some(first));
+    }
+}
+
 /// With one life she fights, rests and goes down, for hundreds of turns, and asks for no copy.
 #[test]
 fn one_life_is_played_without_a_copy() {

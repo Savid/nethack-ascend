@@ -72,6 +72,7 @@ pub async fn cross(g: &mut Game) -> Result<(), Halt> {
         // warm that tells more.
         let (place, bare) = (g.state.hero.place, &g.state.course.bare);
         let told = g.state.found.mapped.contains(&place) || bare.here(&g.state) && bare.warm();
+        let told = told && g.state.ruleset.finds_gear;
         if g.state.depth() == EARTH && !told {
             look::map_told(g).await;
         }
@@ -279,11 +280,11 @@ async fn wall_in(g: &mut Game) -> Result<(), Halt> {
     }
 }
 
-/// The same, or where a copy of a hero that finds its gear saw it.
+/// The same, or where a copy saw it or went through it.
 fn spotted(s: &State, t: &Trail) -> Option<Square> {
     let own = portal(s);
     let mut shared = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
-    if !s.ruleset.finds_gear || !shared.here(s) {
+    if !shared.here(s) {
         return own;
     }
     shared.portal = own.or(shared.portal);
@@ -325,7 +326,7 @@ pub fn warms(s: &mut State, from: Square) {
         ("feels very warm", (3, 8)),
         ("feels warm", (8, 12)),
     ];
-    if !s.in_branch(Branch::Planes) {
+    if !s.ruleset.finds_gear || !s.in_branch(Branch::Planes) {
         return;
     }
     let said = |what: &str| {
@@ -395,7 +396,7 @@ async fn to_portal(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
 /// have left of theirs, till it steps into it. Those where a copy of an earlier set found none are left out: far ones took a line on
 /// Earth 130 s, few copies coming so far through the crowd.
 async fn sweep(g: &mut Game, t: &mut Trail, marks: Vec<Square>) -> Result<(), Halt> {
-    if g.state.ruleset.finds_gear && spotted(&g.state, t).is_some() {
+    if spotted(&g.state, t).is_some() {
         uncurse(g).await?;
         return over(g, t, Vec::new(), Vec::new()).await;
     }
@@ -499,13 +500,15 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
             let mut bare = t.bare.lock().unwrap_or_else(PoisonError::into_inner);
             if bare.here(&g.state) {
                 // Where one stands and is not taken through there is none.
-                bare.portal = bare.portal.filter(|p| *p != at || g.state.view.engulfed);
+                let looks = g.state.ruleset.finds_gear || !marks.is_empty() || !rest.is_empty();
+                bare.portal = bare.portal.filter(|p| !looks || *p != at || g.state.view.engulfed);
                 let told = bare.learns(&g.state.course.bare);
                 let (from, since) = stood.unwrap_or((at, turn));
                 // It stood somewhere on the way between.
                 let about = Square::new(from.x.midpoint(at.x), from.y.midpoint(at.y));
                 let turns = u32::try_from(turn - since).unwrap_or(0);
-                if g.copy && !told && turns > 0 && g.state.pack.wearing(Kind::AMULET_OF_YENDOR) {
+                let feels = g.state.ruleset.finds_gear && g.state.pack.wearing(Kind::AMULET_OF_YENDOR);
+                if g.copy && !told && turns > 0 && feels {
                     bare.quiets(about, turns);
                 }
             }
@@ -558,11 +561,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         let to = seen.or(mark);
         let to = to.ok_or_else(|| Stop::NoWay("the plane's portal".to_owned()))?;
         last = (!inside).then_some((at, to));
-        let rest = if seen.is_some() && g.state.ruleset.finds_gear {
-            0
-        } else {
-            marks.len() as u32
-        };
+        let rest = if seen.is_some() { 0 } else { marks.len() as u32 };
         t.mark(g, ahead(plane) + u32::from(at.dist(to)) + rest).await?;
         // The Wizard is turned to stone beside the portal. With a charge left it goes through as it is: an elemental that takes its body at home
         // has three times the HP (`polyself.c` `polymon`), and that one lasts over Air, Fire and Water. An empty wand it zaps here, where it is not
@@ -679,7 +678,8 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
         if shared.here(&t.before) && t.before.depth() == plane {
             match at.dist(to) {
                 1 => shared.portal = Some(to),
-                _ => shared.warms(at, to, (0, 0)),
+                _ if t.before.ruleset.finds_gear => shared.warms(at, to, (0, 0)),
+                _ => {}
             }
         }
     }

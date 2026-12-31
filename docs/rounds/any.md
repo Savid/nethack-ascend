@@ -3,7 +3,9 @@
 
 [All rulesets](../rounds.md)
 
-The hero may try everything in thousands of copies of the game, and goes on as the copy that did best. Nearly every hero wins that way, so each round looks for a place where a few got stuck, and gets them out. That a fix works is tested at that very place. The whole games below show that nothing else got worse.
+**Where it stands: solved, but for a rare slow or lost game.** Version 0.16.0 won 1,000 of 1,000 games in a row on 26 December 2026, each in less than a minute. The moon was full that day, which gives every hero in NetHack a little luck. A day later, without that luck, version 0.18.2 won 300 of 300, two of them in more than a minute. Versions since 0.16.0 have lost five games, which are [told of below](#slow-and-lost-games-since-then). The newest release, 0.18.7, won all 200 of its games, the slowest in 28 s. No version after 0.16.0 has played 1,000 in a row under these rules.
+
+The hero may try everything in thousands of copies of the game, and goes on as the copy that did best. Nearly every hero wins that way, so each round looks for a place where a few got stuck, and gets them out.
 
 <picture>
 <source media="(max-width: 600px) and (prefers-color-scheme:dark)" srcset="charts/any-dark-phone.svg">
@@ -139,53 +141,52 @@ of the 260 took 54 s.
 
 </details>
 
-## How a round goes
-
-1. Whole games are played till some get stuck. The cause that costs the most games is the one to fix.
-2. The fix is tried on saved moments of other games that got stuck in the same way: 20 tries with the old version, and 20 with the new one
-   (`scripts/play-on`).
-3. Both versions play fresh games with random heroes, to see that the fix does no harm. Wins may not get 5% slower on average.
-
-A round has its line here from before its first game, and keeps it if it comes to nothing. Times are the average of the games won, on 4 CPUs,
-from the start of the program to its end. Four seconds of that are the picture of the win, which stands so long before the program ends. Between
-two rounds other things change too, so a round need not start from where the last one ended.
-
 ## 1,000 games in a row
 
 The goal was that one version wins 1,000 of 1,000 games within two minutes each, and later within one. **Version 0.16.0 did both at once, on 26
 December 2026.** Every game that was started counts, and a single one lost or too slow would have ended the run. That is how the first try went, on
-0.15.0: its 22nd game was won, but took 206 s. After the fixes of round 5 the count began again from zero, on 0.16.0.
+0.15.0: its 22nd game was won, but took 206 s. After the fixes of round 5 the count began again from zero.
 
-One warm-up game that isn't counted came before the first, so that NetHack was in place. The heroes were random, 76 or 77 of each role. They
-played one after another on 4 CPUs, from the first turn on, with the file that was released. NetHack's own log says of each that it ascended. A
-win took 15.1 s on average, and 99 of 100 took less than 28 s. Four took more than 40 s, and the slowest, a Monk's, took 57.9 s. That is close to
-the minute, so another 1,000 may well have a game that takes longer.
+The heroes were random, 76 or 77 of each role. They played one after another on 4 CPUs, from the first turn on, with the file that was released.
+NetHack's own log says of each that it ascended. A win took 15.1 s on average, and 99 of 100 took less than 28 s. The slowest took 57.9 s. That is close
+to the minute, so another 1,000 may well have a game that takes longer.
 
 ## Slow and lost games since then
 
 - **0.16.0** won all 480 of a further set of games, not of all roles. Two of them took more than a minute, 77.7 s and 274.3 s.
-- **0.17.0** won all 104 of the games it was compared with a newer version by. Two took 105 s and 121 s: both heroes had lost nearly all of their
-  healing potions, and began again and again from a save where they were gone. 0.18.0 sends such a hero back to where it had them.
-- **0.18.1** lost a game. A Knight's bag was cursed as he came to the last level of Gehennom. He put his 57 potions for the way up on the floor to
-  lift the curse, and they broke on the hot ground. He took the Amulet all the same, and fought on without a way up till his five minutes were
-  over. 0.18.2 sends such a hero back too. In another set 0.18.1 won all 156 games, one of them in 61 s.
+- **0.17.0** won all 104 games of a comparison. Two took 105 s and 121 s: both heroes had lost nearly all of their healing potions, and began again and
+  again from a save where they were gone. 0.18.0 sends such a hero back to where it had them.
+- **0.18.1** lost a game. A Knight put his 57 potions for the way up on hot ground, and they broke. He took the Amulet all the same, and fought on
+  without a way up till his five minutes were over. 0.18.2 sends such a hero back too. In another set 0.18.1 won all 156 games, one of them in 61 s.
 - **0.18.2** lost two of some 55 games on a Mac that had to translate the program for its own processor, and played three games at once. A Rogue
   stood at the ritual without candles, and a Samurai looked for the way out of the Plane of Air, till their five minutes were over. At least 15
-  of the wins there took 60 to 89 s. On an ordinary computer it won all 300 games told of below, two of them slowly.
+  of the wins there took 60 to 89 s. On ordinary computers it won all 300 games told of below, two of them slowly.
 - **0.18.3** won all of some 110 games, one of them in 273 s. There is no record of it, so what held it up isn't known.
+- **Up to 0.18.3** a game that was won could still break in its very last step. With a new Linux kernel (seen on 7.3) NetHack could crash before it wrote
+  the win to its log, as 2 of 10 games did on one computer. On a Mac the program could hang there. 0.18.5 mends both.
+- **0.18.6** lost two of about 190 games. A Barbarian on her way up had a cursed sword stuck to one hand and a cursed shield to the other. Such hands open
+  no bag, and her potions were in it. A Healer stood at the ritual with a cursed relic, and the water of her Quest had blanked all of her scrolls that
+  could lift the curse. 0.18.7 sends both back to where that wasn't so.
+- **A build on the way to 0.18.7** lost its first game, and 0.18.6 loses from the same save. A disenchanter had taken 8 points of a Monk's armor, and he
+  died on the last planes in every life begun after that. 0.18.7 goes back to before such a loss.
 
 ## The full moon
 
 NetHack looks at the calendar, and under a full moon every hero has a little more luck. By its reckoning the moon was full from 23 to 26 December
 2026. **All games on this page up to 0.18.1 were played on those days**, the 1,000 in a row too. Only some 30 of the 156 games of 0.18.1 came
-after midnight. Games of other days are counted apart from them.
+after midnight.
 
 On 27 December, without that luck, 0.18.2 won all 300 of 300 games. How many was set before the first. They were random heroes of all roles, on
 four computers with 4 CPUs each, and a win took 16.1 s on average. Two of them took more than a minute, 62 s and 236 s. In the slowest, a Rogue's
-scrolls had turned blank during the Quest, and without them he looked for the way out of the Plane of Earth for more than three minutes.
-That fault is not mended yet.
+scrolls had turned blank in water during the Quest, and without them he looked for the way out of the Plane of Earth for more than three minutes.
+Since 0.18.7 a hero whose scrolls all turn blank goes back to a save from before the water.
 
-## Before the first round
+## How a round goes
 
-528 recorded games of many older versions were searched for two places where heroes got stuck. The magic portal out of
-the Quest failed in 10 of them. In 32 there was no way to the Quest's leader, and 7 of those were lost.
+1. Whole games are played till some get stuck. The cause that costs the most games is the one to fix.
+2. The fix is tried on saved moments of games that got stuck that way, 20 times with the old version and 20 with the new one (`scripts/play-on`).
+3. Both versions play fresh games with random heroes, to see that the fix does no harm. Wins may not get 5% slower on average.
+
+A round has its line here from before its first game, and keeps it if it comes to nothing. Times are the average of the games won, on 4 CPUs,
+from the start of the program to its end. Four seconds of that are the picture of the win, which stands so long before the program ends. Other
+things change between two rounds too, so a round need not start from where the last one ended.

@@ -139,12 +139,17 @@ impl State {
         if moved {
             self.shown.arrived = row.t;
         }
+        // A cursed scroll of remove curse says first what any does, and then that it is gone: it lifted nothing (`read.c` `seffect_remove_curse`).
+        let gone = |s: &Said| matches!(s, Said::Message(_, text) if text.contains("scroll disintegrates"));
+        let vain = row.said.iter().any(gone);
         for said in &row.said {
             match said {
                 Said::Message(turn, text) => {
                     self.welcome(text);
                     self.count(*turn);
-                    self.hear(*turn, text);
+                    if !vain || !text.contains("someone is helping you") {
+                        self.hear(*turn, text);
+                    }
                     if row.heard.is_empty() {
                         self.shown.note(message(*turn, text));
                     }
@@ -210,7 +215,7 @@ impl State {
             for i in &mut lost {
                 let held = self.pack.items.iter().any(|p| p.letter == i.letter && p.id != i.id);
                 let taken = held || inv.iter().any(|t| t.letter == i.letter && !i.same(t));
-                if i.kind != Kind::AMULET_OF_YENDOR || taken {
+                if !self.ruleset.finds_gear || i.kind != Kind::AMULET_OF_YENDOR || taken {
                     i.letter = None;
                 }
             }
@@ -419,6 +424,9 @@ impl State {
         self.shown.depth = row.hero.as_ref().and_then(|h| h.dep).unwrap_or(self.shown.depth);
         let dungeon = Arc::make_mut(&mut self.dungeon);
         dungeon.comes(to, self.shown.depth, id);
+        if self.ruleset.finds_gear {
+            dungeon.walks(place);
+        }
         dungeon.shows(place, g, row.finds());
         if from.place != place {
             dungeon.came(from, to);

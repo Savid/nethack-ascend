@@ -9,6 +9,7 @@ use crate::machine::Step;
 use crate::map::{Door, Level, Terrain, TrapKind};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
+use crate::proto::reply::Monster;
 use crate::state::{Form, State};
 use crate::text::{Conditions, Load};
 
@@ -142,15 +143,36 @@ impl State {
             Terrain::Water | Terrain::Raised => !self.hero.floats(),
             _ => false,
         };
-        let wet = self.ruleset.finds_gear && wet;
-        hands && !laden && !wet && self.pack.free_hand() && !floats && !self.view.engulfed && !self.kept_off()
+        let barred = self.ruleset.finds_gear && (laden || wet);
+        hands && !barred && self.pack.free_hand() && !floats && !self.view.engulfed && !self.kept_off()
     }
 
     /// Whether somebody holds it, and with that its arms, or it is in lava: it cannot write there (`engrave.c` `can_reach_floor`,
-    /// `u_can_engrave`). All copies of one in an owlbear's hug had the same dice.
+    /// `u_can_engrave`). All copies of one in an owlbear's hug had the same dice, and in 14 of 30 games without armor somebody hugged her.
     fn kept_off(&self) -> bool {
-        let bound = Conditions(Conditions::HELD.0 | Conditions::GRABBED.0 | Conditions::IN_LAVA.0);
-        self.ruleset.finds_gear && self.hero.is(bound)
+        /// Whoever has a hug for an attack (`monsters.h` `AT_HUGS`).
+        const HUGGERS: [&str; 9] = [
+            "couatl",
+            "guardian naga",
+            "python",
+            "owlbear",
+            "carnivorous ape",
+            "rope golem",
+            "pit fiend",
+            "kraken",
+            "salamander",
+        ];
+        let hugs = |m: &Monster| m.species.is_some_and(|s| HUGGERS.contains(&s.info().names[0]));
+        let held = self.hero.is(Conditions(Conditions::HELD.0 | Conditions::GRABBED.0));
+        // A hero that finds its gear has dice of other kinds, and takes whoever holds it for one of these.
+        let arms = held
+            && (self.ruleset.finds_gear
+                || self
+                    .hero
+                    .at
+                    .around()
+                    .any(|(_, at)| self.monster_at(at).is_some_and(hugs)));
+        arms || self.hero.is(Conditions::IN_LAVA)
     }
 
     /// The steps and blows open to a body that cannot write, and none that the game takes no turn and no dice for: an Escape follows each.

@@ -245,7 +245,7 @@ impl Dungeon {
         self.look(place, |level| {
             level.stairs.retain(|s| s.at != at);
             level.ways.retain(|w| w.0 != at);
-            if !level.shams.contains(&at) {
+            if level.walked && !level.shams.contains(&at) {
                 level.shams.push(at);
             }
         });
@@ -515,6 +515,7 @@ impl Dungeon {
     /// the Quest's go.
     pub(crate) fn fits(&mut self, place: Place, code: &str) {
         let goal = format!("{code}-goal");
+        let walked = self.level(place).is_some_and(|l| l.walked);
         let may: &[&str] = match (place.branch, place.level) {
             // The Castle ends the Dungeons, on their 25th level at the highest (`dungeon.lua`). A maze above that looked like it, and a
             // hero went about its halls for 20 minutes.
@@ -525,15 +526,17 @@ impl Dungeon {
             (Branch::Gehennom, 6..=7) => &["asmodeus", "baalz"],
             (Branch::Gehennom, 8) => &["baalz"],
             (Branch::Gehennom, 9) => &["baalz", "wizard1", "wizard2", "wizard3", "fakewiz1", "fakewiz2"],
-            (Branch::Gehennom, 10..=15) => &["orcus", "wizard1", "wizard2", "wizard3", "fakewiz1", "fakewiz2"],
-            (Branch::Gehennom, 16..) => &["wizard1", "wizard2", "wizard3", "fakewiz1", "fakewiz2"],
+            (Branch::Gehennom, 10..=15) if walked => {
+                &["orcus", "wizard1", "wizard2", "wizard3", "fakewiz1", "fakewiz2"]
+            }
+            (Branch::Gehennom, 10..) => &["wizard1", "wizard2", "wizard3", "fakewiz1", "fakewiz2"],
             (Branch::Quest, 5..) => &[&goal],
             _ => return,
         };
         // Stairs down were seen since, and it is a maze that looked like it.
         if self
             .level(place)
-            .is_some_and(|l| l.special == "castle" && !l.stairs.iter().all(|s| s.up))
+            .is_some_and(|l| walked && l.special == "castle" && !l.stairs.iter().all(|s| s.up))
         {
             self.met
                 .iter_mut()
@@ -553,7 +556,7 @@ impl Dungeon {
             .iter()
             .filter(free)
             .filter(|n| !n.starts_with("wizard") || self.tower(place) != Some(false))
-            .filter(|n| **n != "castle" || level.may_be_castle())
+            .filter(|n| !walked || **n != "castle" || level.may_be_castle())
             .find(|n| published::known(n, seen) == Some(true) || by_stairs(n));
         let is = is.map(|n| (*n).to_owned());
         self.look(place, |level| level.sight.news = false);
@@ -716,6 +719,13 @@ impl Dungeon {
             .or_insert_with(|| Arc::new(Level::blank(to, depth, id)));
     }
 
+    /// Takes in that the hero of a level finds its gear.
+    pub(crate) fn walks(&mut self, place: Place) {
+        if let Some(level) = self.levels.get_mut(&place).filter(|l| !l.walked) {
+            Arc::make_mut(level).walked = true;
+        }
+    }
+
     /// Takes in what the ground shows. `finds` says that the hero found a hidden way.
     pub(crate) fn shows(&mut self, place: Place, g: Ground, finds: bool) {
         self.look(place, |level| level.ground(g, finds));
@@ -746,8 +756,12 @@ impl Dungeon {
     }
 }
 
-/// The Wizard's Tower stands in the middle of its three levels, whichever way they are flipped.
+/// The Wizard's Tower stands in the middle of its three levels, whichever way they are flipped. Mirrored it reaches a column further.
 const TOWER: Room = Room {
+    low: Square::new(25, 5),
+    high: Square::new(54, 17),
+};
+const MIRRORED: Room = Room {
     low: Square::new(25, 5),
     high: Square::new(55, 17),
 };
@@ -816,6 +830,9 @@ pub struct Level {
     /// Whether the hero stands inside of the Wizard's Tower there.
     #[serde(default)]
     within: bool,
+    /// Whether its hero finds its gear, and walks the levels that others jump or rise past. More is made of NetHack's own maps for that one.
+    #[serde(default)]
+    walked: bool,
 }
 
 /// Terrain as two letters a cell.
@@ -1125,6 +1142,7 @@ impl Level {
             refused: Vec::new(),
             hard: BTreeSet::new(),
             within: false,
+            walked: false,
             inner: Room {
                 low: Square::new(2, 1),
                 high: Square::new(77, 19),
@@ -1190,7 +1208,7 @@ impl Level {
             self.special.clone_from(&told.special);
         }
         // What many copies saw a part of each may be enough together to know the level by NetHack's own maps.
-        self.sight.news = true;
+        self.sight.news |= self.walked;
         self.shows([]);
         self.draw();
     }
@@ -1292,7 +1310,7 @@ impl Level {
             .map(|w| w.at)
             .collect();
         let lies = |l: &published::Laid| l.places("down").any(|q| downs.contains(&q));
-        if fits.iter().any(lies) {
+        if self.walked && fits.iter().any(lies) {
             fits.retain(lies);
         }
         fits
@@ -1481,7 +1499,10 @@ impl Level {
             let blank = self.cells[i].terrain() == Terrain::Rock && told.is_some_and(|t| !Cell::drawn(Some(t)).solid());
             // A copy tells of a wall now and then where the map has floor, by something that was drawn there for a moment. One such square shut a corridor of the
             // Castle that is one wide, and a Ranger's copies stood before it for ten minutes. What the hero saw itself stays.
-            let walled = told == Some(Terrain::Floor) && self.cells[i].terrain() == Terrain::Wall && self.unseen(i);
+            let walled = self.walked
+                && told == Some(Terrain::Floor)
+                && self.cells[i].terrain() == Terrain::Wall
+                && self.unseen(i);
             if self.saw(i) && !blank && !walled {
                 // It passes for wall or rock until it is found. And what a copy broke through is no hidden way: a Caveman searched for a door in
                 // the outer wall of Asmodeus' lair, where there is none.
@@ -1502,7 +1523,7 @@ impl Level {
         }
         for (thing, up) in [("up", true), ("down", false)] {
             // Ground that something lies or stands on shows as floor. A Ranger in the Sanctum had seen a thing on its only stairs, and looked for them for 240 s.
-            let laden = |at: Square| self.terrain(at) == Terrain::Floor;
+            let laden = |at: Square| self.walked && self.terrain(at) == Terrain::Floor;
             if let [at] = published::places(fits, thing)[..]
                 && (self.drawn.contains(&(at.cell() as u16)) || laden(at))
                 && self.way(up).is_none()
@@ -1630,8 +1651,13 @@ impl Level {
             || match self.special.as_str() {
                 "sanctum" => sanctum(),
                 "astral" => true,
-                n => TOWER.holds(s) && (n.starts_with("wizard") || self.may_be_tower()),
+                n => self.tower().holds(s) && (n.starts_with("wizard") || self.may_be_tower()),
             }
+    }
+
+    /// Where the Wizard's Tower stands on it.
+    fn tower(&self) -> &'static Room {
+        if self.walked { &MIRRORED } else { &TOWER }
     }
 
     /// Whether it is one of the three with the Wizard's Tower, or may be and nothing seen tells against it. A xorn went up to the walls of one
@@ -1662,7 +1688,7 @@ impl Level {
             || quest
             || branch
             || HARD.contains(&n)
-            || n.starts_with("wizard") && TOWER.holds(s)
+            || n.starts_with("wizard") && self.tower().holds(s)
     }
 
     /// Whether a dig down goes through its floor, by the special levels that have a hard one and by where a branch ends.
@@ -1902,6 +1928,7 @@ mod tests {
             at: Square::new(66, 17),
         };
         let mut level = Level::blank(entry, 45, "a level".to_owned());
+        level.walked = true;
         level.special = "sanctum".to_owned();
         let laid = published::fitting("sanctum", entry.at, |_| None)[0];
         let up = published::places(&[laid], "up")[0];
@@ -1993,6 +2020,7 @@ mod tests {
         let come = |at: Square, about: Terrain| {
             let entry = Spot { place, at };
             let mut level = Level::blank(entry, 39, "a level".to_owned());
+            level.walked = true;
             for (_, q) in at.around() {
                 level.cells[q.cell()] = Cell::drawn(Some(about));
             }
@@ -2100,6 +2128,7 @@ mod tests {
             assert_eq!(up(&dungeon), Some(stairs));
             // Both lead to the level above. Mirrored, the tower has its outer wall at column 55: a Ranger dug at that for 249 s, for the ladder.
             let mut level = Level::clone(dungeon.level(place).expect("the tower"));
+            level.walked = true;
             let above = Place::new(Branch::Gehennom, 11);
             level.stairs.iter_mut().for_each(|s| s.to = Some(above));
             assert_eq!(level.leading(above).map(|s| s.at), Some(stairs));

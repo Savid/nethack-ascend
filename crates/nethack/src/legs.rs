@@ -421,7 +421,8 @@ async fn pursue(g: &mut Game, relic: Kind) -> Result<(), Halt> {
             let died = g.state.killed(his.species).map_or(g.state.hero.turn, |k| k.turn);
             let found = recover(g, relic, &names, his.at.at, glyph, !wizard).await;
             // Broken off, it lies there still.
-            if found.is_err() && !g.state.pack.holds(relic) && g.state.legs.holder(relic).is_none() {
+            let lies = found.is_err() && g.state.ruleset.finds_gear;
+            if lies && !g.state.pack.holds(relic) && g.state.legs.holder(relic).is_none() {
                 g.state.legs.holders.push(his);
             }
             found?;
@@ -467,7 +468,8 @@ async fn pursue(g: &mut Game, relic: Kind) -> Result<(), Halt> {
             }
             g.state.legs.forget(relic);
             let found = recover(g, relic, &names, last.at, glyph, true).await;
-            if found.is_err() && !g.state.pack.holds(relic) && g.state.legs.holder(relic).is_none() {
+            let lies = found.is_err() && g.state.ruleset.finds_gear;
+            if lies && !g.state.pack.holds(relic) && g.state.legs.holder(relic).is_none() {
                 g.state.legs.holders.push(Holder { at: last, ..his });
             }
             if !found? {

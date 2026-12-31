@@ -1364,7 +1364,12 @@ impl State {
     pub fn browses(&self) -> bool {
         let asks = self.view.prompt.as_deref().is_some_and(|p| p.contains(BECOMES));
         let said = || self.view.messages.iter().any(|m| m.contains(SENSED));
-        self.ruleset.finds_gear && !asks && !stock::asked(self) && said()
+        let shut = if self.ruleset.finds_gear {
+            !asks && !stock::asked(self)
+        } else {
+            self.view.prompt.is_none()
+        };
+        shut && said()
     }
 
     /// The question that a ring on its hand may ask in the middle of whatever it does, if [`State::becomes`] answers that. The one that chooses asks it

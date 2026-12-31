@@ -260,7 +260,12 @@ pub async fn trap(g: &mut Game, kind: TrapKind, what: &str) -> Result<Square, Ha
                     c.copy = true;
                     let read = find_traps(c).await;
                     // What a copy saw counts, whatever became of it: among foes each died as it cleared its head again.
-                    match (seen(&c.state, kind), read) {
+                    let saw = if c.state.ruleset.finds_gear {
+                        seen(&c.state, kind)
+                    } else {
+                        Vec::new()
+                    };
+                    match (saw, read) {
                         (seen, read) if seen.is_empty() => read.map(|marks| (marks, false)),
                         (seen, Ok(_) | Err(Halt::Over(_))) => Ok((seen, true)),
                         (_, Err(halt)) => Err(halt),
@@ -957,7 +962,7 @@ pub async fn find_traps(g: &mut Game) -> Result<Vec<Square>, Halt> {
         marks = if fades { g.state.shown('^') } else { Vec::new() };
         if marks.is_empty() {
             marks = g.state.shown('$');
-            if greedy {
+            if greedy && g.state.ruleset.finds_gear {
                 let new = marks.iter().copied().filter(|m| !gold.contains(m));
                 g.state.found.marked = Some((g.state.hero.place, new.collect()));
             }

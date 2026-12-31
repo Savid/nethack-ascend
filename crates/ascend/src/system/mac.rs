@@ -294,6 +294,17 @@ impl Line {
         Ok(!self.ended)
     }
 
+    /// Asks for what comes with a file, and holds that till it is there: macOS may lose a socket on its way that nobody else holds.
+    fn hands(&mut self, what: Ask, words: &[u8], file: &UnixStream) -> Result<()> {
+        self.taken = None;
+        self.asks(what, words, Some([file.as_raw_fd(); 2]))?;
+        self.waits(Some(LONG))?;
+        match self.ended {
+            true => Err(Error::other("the game ended as it was handed over")),
+            false => Ok(()),
+        }
+    }
+
     fn told(&self) -> libc::pollfd {
         libc::pollfd {
             fd: self.to.as_raw_fd(),
@@ -455,10 +466,9 @@ impl Held {
         let from = stands(copy.line.pid)?;
         // Its far end is the copy's from now on, and closes with its end.
         let (ends, lives) = UnixStream::pair()?;
-        let files = |file: &UnixStream| Some([file.as_raw_fd(); 2]);
-        copy.line.asks(Ask::Become, &both(&from, &self.play), files(&lives))?;
+        copy.line.hands(Ask::Become, &both(&from, &self.play), &lives)?;
         copy.line.types(keys)?;
-        line.asks(Ask::Leave, b"", files(&ends))?;
+        line.hands(Ask::Leave, b"", &ends)?;
         line.ended = true;
         copy.line.ended = true;
         Ok(())
