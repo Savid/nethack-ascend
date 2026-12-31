@@ -5041,6 +5041,45 @@ fn no_pick_axe_is_taken_up_that_is_laid_down_again_at_once() {
     assert!(s.wants_name("a pick-axe"), "light enough with it");
 }
 
+/// Heroes drank themselves out of Orcus' town with him and his zombies beside them, who came along, and died on the level above.
+#[test]
+fn who_stands_beside_it_comes_along_and_is_stepped_away_from() {
+    let at = Square::new(20, 10);
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        dungeon: Arc::new(Dungeon::new("r".into())),
+        ..State::default()
+    };
+    let land: Vec<String> = (17..24)
+        .flat_map(|x| (8..13).map(move |y| format!("[{},{FLOOR}]", Square::new(x, y).cell())))
+        .collect();
+    let hero = r#"{"x":20,"y":10,"dn":1,"dl":12,"dep":38}"#;
+    s.take(view(
+        5,
+        &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+    ));
+    let beside = |name: &str, still| Monster {
+        species: Species::named(name),
+        name: name.to_owned(),
+        glyph: '&',
+        at: Square::new(21, 10),
+        mood: Mood::Hostile,
+        still,
+    };
+    assert!(!s.trailed());
+    for (name, still, comes) in [
+        ("Orcus", false, true),
+        ("Orcus", true, false),
+        ("cockatrice", false, false),
+    ] {
+        s.view.monsters = vec![beside(name, still)];
+        assert_eq!(s.trailed(), comes, "{name}, still {still}");
+    }
+    s.view.monsters = vec![beside("human zombie", false)];
+    let to: BTreeSet<Square> = (0..8).filter_map(|n| at.step(s.sidles(n)?, 1)).collect();
+    assert!(to.len() > 1 && to.iter().all(|q| q.x == 19), "{to:?}");
+}
+
 /// A Rogue and a Valkyrie went on as copies that had lost their speed boots on the Quest, at the price of any other piece of armor.
 #[test]
 fn speed_boots_that_are_gone_cost_a_copy_dear() {

@@ -9,7 +9,7 @@ use std::time::Duration;
 use crate::conduct::Conduct;
 use crate::copies::{Tried, Verdict};
 use crate::data::{Kind, Species};
-use crate::geom::{Branch, Place, Square};
+use crate::geom::{Branch, Dir, Place, Square};
 use crate::guard::leads;
 use crate::legs::planes::to_astral;
 use crate::legs::sanctum::hurry;
@@ -21,6 +21,7 @@ use crate::no_wishscum::live::shifted;
 use crate::no_wishscum::{flee, jump, loot, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
+use crate::proto::reply::Monster;
 use crate::push::{advance, at_thief, care, letter, regain, rings, strike};
 use crate::scout::{Trail, scout};
 use crate::state::{Bless, Form, Item, State};
@@ -214,12 +215,73 @@ pub async fn to_top(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
 async fn drink_up(g: &mut Game, t: &mut Trail, n: u32) -> Result<(), Halt> {
     let goal = g.state.depth() - n as i16;
     care(g, LOW).await?;
-    drink(g, n, t.index).await?;
-    if g.state.depth() <= goal {
+    let leaves = g.copy && g.state.ruleset.finds_gear;
+    // Its dice first, and then away from who would come along: a line in the dust gives those time to come up to it again. One in four drinks at once all
+    // the same: beside Orcus none of a set came up that stepped away.
+    let shift = if leaves && g.state.trailed() && !t.index.is_multiple_of(4) {
+        g.play(g.state.shifted(t.index, r"\e")).await?;
+        sidestep(g, t.index).await?;
+        0
+    } else {
+        t.index
+    };
+    drink(g, n, shift).await?;
+    if g.state.depth() <= goal && !(leaves && g.state.trailed()) {
         return Ok(());
     }
+    // One that brought somebody up with it is played where none came alone.
     t.mark(g, g.state.depth() as u32 * LEVEL).await?;
     Err(Stop::Stuck("the rise".to_owned()).into())
+}
+
+impl State {
+    /// Whether somebody stands beside it who comes along to any level that it goes to (`mondata.c` `levl_follower`, `dog.c` `keepdogs`): not who sleeps
+    /// or is held.
+    pub fn trailed(&self) -> bool {
+        self.trailing(self.hero.at) > 0
+    }
+
+    /// How many of those would stand beside it at a square.
+    fn trailing(&self, at: Square) -> usize {
+        let stalks = |s: Species| s.is("M2_STALK");
+        let comes = |m: &&Monster| m.at.dist(at) <= 1 && !m.still && m.species.is_some_and(stalks);
+        self.foes().filter(comes).count()
+    }
+
+    /// The step after which the fewest of them stand beside it, one or another of those by `nth`. A xorn takes it through rock, where hardly any of them
+    /// goes.
+    pub fn sidles(&self, nth: usize) -> Option<Dir> {
+        let steps = self.steps();
+        let rock = |q: Square| {
+            let solid = |l: &Level| matches!(l.terrain(q), Terrain::Rock | Terrain::Wall);
+            self.burrows() && self.level().is_some_and(solid) && self.monster_at(q).is_none()
+        };
+        let open = |(d, q): &(Dir, Square)| steps.contains(&d.key().to_string()) || rock(*q);
+        let ways = self.hero.at.around().filter(open);
+        let mut ways: Vec<(usize, Dir)> = ways.map(|(d, q)| (self.trailing(q), d)).collect();
+        let least = ways.iter().map(|(n, _)| *n).min()?;
+        ways.retain(|(n, _)| *n == least);
+        Some(ways[nth % ways.len()].1)
+    }
+}
+
+/// Goes some steps off from who would come along with it. For copies alone: where none gets clear of them it goes up as it stands.
+async fn sidestep(c: &mut Game, nth: usize) -> Result<(), Halt> {
+    const STEPS: usize = 5;
+    for n in 0..STEPS {
+        let s = &c.state;
+        if !s.trailed() || s.view.engulfed || s.view.prompt.is_some() {
+            break;
+        }
+        let Some(dir) = s.sidles(nth + n) else { break };
+        let (at, turn) = (s.hero.at, s.hero.turn);
+        loot::quiet(c.keys(dir.key()).await)?;
+        // Held, or before what it cannot pass.
+        if c.state.hero.at == at && c.state.hero.turn == turn {
+            break;
+        }
+    }
+    Ok(())
 }
 
 /// Drinks `n` potions in one request, `shift` letters in the dust later.
@@ -272,6 +334,9 @@ pub fn flees(s: &State) -> bool {
 
 /// Rises by one potion, if one is left.
 pub async fn drink_one(g: &mut Game) -> Result<bool, Halt> {
+    if g.copy && g.state.ruleset.finds_gear && !g.state.hero.below(50) {
+        sidestep(g, g.state.hero.turn as usize).await?;
+    }
     let potion = match letter(&g.state, lifts) {
         Some(l) => Some(l),
         None => take_out(g, lifts, KEPT).await?,
