@@ -1454,6 +1454,8 @@ pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
     let ill = s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0)) || !dresses;
     let shut = s.view.prompt.is_some() || s.view.status.is_none() || s.view.engulfed || s.in_shop();
     let armed = s.reached.contains(&Goal::Wand);
+    // Before the Valley a point is worth a sheet too.
+    let least = if s.gears_up() { 0 } else { 1 };
     let poor = !armed && s.found.plated > 0 && s.papers() <= MORE;
     if g.copy || had.is_empty() || ill || shut || poor || s.pressed(3) || s.hero.turn < s.found.unread {
         return Ok(false);
@@ -1474,7 +1476,7 @@ pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
         let gain = i64::from(ac - s.hero.ac);
         // Of two that do as much, the one on a piece that stays on through its changes.
         match s.pack.items.iter().find(rose).map(lasts) {
-            Some(stays) if t.out.is_ok() && !t.died() && gain > 0 && (!armed || stays && gain > 1) => {
+            Some(stays) if t.out.is_ok() && !t.died() && gain > 0 && (!armed || stays && gain > least) => {
                 Verdict::Worth(2 * gain + i64::from(stays))
             }
             _ => Verdict::Never,

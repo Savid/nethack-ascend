@@ -250,6 +250,20 @@ impl State {
         self.reserve().saturating_sub(self.pack.sum(frees))
     }
 
+    /// Whether it has the Castle's wand and has yet to enter Gehennom: what its paper makes of its armor there it wears all the way down and up. Winners enter
+    /// the Valley at AC -24 in the middle, and it came there at -13, with four sheets in five kept for later.
+    pub fn gears_up(&self) -> bool {
+        let below = self.reached.contains(&Goal::Valley) || self.in_gehennom();
+        self.ruleset.finds_gear && self.reached.contains(&Goal::Wand) && !below
+    }
+
+    /// The scroll that it has yet to make for its pack before the Valley: one that frees a relic, and one that finds portals.
+    fn lacks_kit(&self) -> Option<Kind> {
+        let good = |k: &Kind| self.pack.count(*k) > self.pack.count_of(*k, Bless::Cursed);
+        let lacks = [Kind::SCR_REMOVE_CURSE, TRAPS].into_iter().find(|k| !good(k));
+        lacks.filter(|_| self.gears_up() && self.found.brewed < VAIN)
+    }
+
     /// The sheets that its leaps still take, which no armor gets: one to Vlad's Tower, one to the Wizard's and one from there to the vibrating square,
     /// each a scroll of teleportation and one that confuses, but for a cursed one, which does alone. A Monk came to Gehennom with eight sheets and
     /// made scrolls of enchant armor of them. He walked down from Dlvl 38 for 337 s and never had the Book, and with two leaps he had it after 85.
@@ -257,7 +271,8 @@ impl State {
         let relics = self.pack.relics();
         let leaps: u32 = match () {
             () if self.invoked() || !self.reached.contains(&Goal::Wand) => 0,
-            () if relics.book => 1,
+            // The rest of its paper there is for its armor.
+            () if relics.book || self.gears_up() => 1,
             () if relics.candelabrum => 2,
             () => 3,
         };
@@ -868,31 +883,57 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
     const PAPER: u32 = 12;
     /// The pieces that gain two or three points each.
     const PIECES: usize = 3;
-    /// Zaps on its way to the Castle, and in all.
+    /// Zaps on its way to the Castle, and in all, and while it gears up with the Castle's wand.
     const TRIES: [u8; 2] = [2, 4];
+    const GEARS: u8 = 12;
+    /// What it brings each piece to then: at five the next goes up in smoke four times in five.
+    const MOST: i16 = 5;
     /// With two left it asks the Castle's wand for no other.
     const CHARGES: u32 = 3;
     let s = &g.state;
     let armed = s.reached.contains(&Goal::Wand);
     // Past the Castle one that rust and fire can take gains as well, whatever its enchantment (`proof.rs`).
     let hardens = armed && s.tempers();
-    let short = |i: &Item| i.spe < 2 || hardens && i.frail();
+    let gears = s.gears_up();
+    let short = |i: &Item| i.spe < if gears { MOST } else { 2 } || hardens && i.frail();
     let gains = |i: &&Item| i.on() && i.slot().is_some() && short(i) && (!armed || loot::clings(i));
     let plain = s.pack.items.iter().filter(gains).count();
     // Cursed ones take away from its armor: heroes came to the Castle with one to three of them, and with nothing to read.
     let known = s.pack.sum(|i| i.kind == Kind::SCR_ENCHANT_ARMOR && !i.cursed()) > 0;
-    let due = s.found.plated < TRIES[usize::from(armed)] && !known && !s.in_shop();
+    let tries = if gears { GEARS } else { TRIES[usize::from(armed)] };
+    let due = s.found.plated < tries && !known && !s.in_shop();
     let whole = s.hero.form.map_or(!s.hero.polymorphed, Form::dresses);
     let able = match armed {
         // What charges the wand comes first, and past the Book it needs all that it has for bodies. After the ritual it lays the Book down.
         true => {
             let relics = s.pack.relics();
-            let paper = s.pile() >= LEAST + s.withholds() + s.leap_sheets() || s.beyond() >= LEAST;
-            let spare =
-                whole && s.fills() >= LEAST && paper && plain > 1 && !relics.book && !s.invoked() && !s.pressed(2);
-            // Nor before the Castle's wishes are granted, or where one scroll for a leap is still to be made of it ([`State::batch`]).
-            let leaps = s.batch().is_none() && !(s.wants_teleport() && s.found.flown < VAIN);
-            spare && leaps && (s.sets_out() || s.in_gehennom())
+            if gears {
+                // What takes it up to the Quest and back comes first. The rest is for its armor, and one scroll that charges is enough beside that.
+                let way = !s.lacks_way().is_empty() && s.batch().is_some();
+                let calm = !s.pressed(2) && !s.in_shop();
+                let bound = s.sets_out() || s.in_branch(Branch::Quest);
+                let rich = s.fills() > 0 && s.shifter().is_some() && s.brews();
+                if let Some(kind) = s.lacks_kit()
+                    && !g.copy
+                    && whole
+                    && calm
+                    && bound
+                    && rich
+                    && !way
+                    && s.pile() > s.leap_sheets()
+                {
+                    return change(g, Item::sound, 1, kind).await;
+                }
+                let paper = s.pile() >= 1 + s.leap_sheets();
+                whole && rich && paper && plain > 0 && calm && bound && !way
+            } else {
+                let paper = s.pile() >= LEAST + s.withholds() + s.leap_sheets() || s.beyond() >= LEAST;
+                let spare =
+                    whole && s.fills() >= LEAST && paper && plain > 1 && !relics.book && !s.invoked() && !s.pressed(2);
+                // Nor before the Castle's wishes are granted, or where one scroll for a leap is still to be made of it ([`State::batch`]).
+                let leaps = s.batch().is_none() && !(s.wants_teleport() && s.found.flown < VAIN);
+                spare && leaps && (s.sets_out() || s.in_gehennom())
+            }
         }
         false => whole && s.hero.form.is_none() && s.pile() >= PAPER && plain >= PIECES && !s.pressed(4),
     };
@@ -912,9 +953,13 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
     }
     // On its way there ten stay unread, and are paper as before.
     let s = &g.state;
-    let kept = if armed { s.withholds() + s.leap_sheets() } else { 0 };
+    let kept = match armed {
+        true if gears => s.leap_sheets(),
+        true => s.withholds() + s.leap_sheets(),
+        false => 0,
+    };
     let n = s.pile().saturating_sub(kept);
-    if armed && n < LEAST {
+    if armed && !gears && n < LEAST {
         return change(g, Item::charges, s.beyond(), Kind::SCR_ENCHANT_ARMOR).await;
     }
     // One of them becomes the scroll that confuses.
@@ -1757,7 +1802,7 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     let mut best = None;
     // Most copies that write for dice of their own while something strikes them die of it.
     // One stack in 16 becomes enchant armor, and one in 67 charges.
-    let few = g.state.pressed(1) || to == Kind::SCR_ENCHANT_ARMOR;
+    let few = g.state.pressed(1) || to == Kind::SCR_ENCHANT_ARMOR && !g.state.gears_up();
     let sets = if few { 2 } else { SETS };
     for n in (0..sets).map(|n| n * COPIES) {
         let (lays, had) = (lays.clone(), had.clone());

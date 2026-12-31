@@ -1631,6 +1631,12 @@ fn armor_leaves_the_sheets_that_the_leaps_take() {
     };
     assert_eq!(s.leap_sheets(), 0, "before the Castle's wand");
     s.reached.insert(Goal::Wand);
+    assert_eq!(
+        s.leap_sheets(),
+        2,
+        "one leap till it is in the Valley: the rest is for its armor"
+    );
+    s.reached.insert(Goal::Valley);
     s.pack.items.push(item(Kind::SCR_TELEPORTATION, 2, Bless::Uncursed));
     assert_eq!(s.leap_sheets(), 4, "one more of those, and three that confuse");
     s.pack
