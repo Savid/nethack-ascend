@@ -2145,11 +2145,12 @@ pub async fn dine(g: &mut Game) -> Result<bool, Halt> {
 /// left behind by then. It chokes on none before it is satiated (`eat.c` `bite`). A Tourist that was fed had a ration on Dlvl 12 and lost it by
 /// Dlvl 9, and stood on the Plane of Earth fainting for 212 s. Says whether it ate.
 pub async fn dine_ahead(g: &mut Game) -> Result<bool, Halt> {
-    /// Its turns, less those that the rings and the Amulet take.
-    const LASTS: i64 = 700;
     let s = &g.state;
+    // Its turns, less those that the rings and the Amulet take. From the Book on not so long: a curse makes rations rot, and of 50 heroes with the Amulet
+    // 17 were weak with hunger there, 15 of them with no ration left.
+    let lasts = if s.pack.relics().book && !s.invoked() { 200 } else { 700 };
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    let due = s.hero.hunger == Hunger::Fed && s.hero.turn > s.found.ate + LASTS;
+    let due = s.hero.hunger == Hunger::Fed && s.hero.turn > s.found.ate + lasts;
     let calm = shown && !g.copy && !s.in_branch(Branch::Planes) && s.foes_in(5).next().is_none();
     // Not what feeds it for less, nor the tripe that some bring up again.
     let feeds = |i: &&Item| {
