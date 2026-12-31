@@ -102,12 +102,15 @@ pub async fn vault(g: &mut Game) -> Result<bool, Halt> {
     const CROWD: usize = 3;
     /// The turns till it tries again what no copy did.
     const AGAIN: i64 = 20;
+    const BALKED: usize = 3;
     let s = &g.state;
     let done = s.candled() && (s.found.throned.is_some() || !s.on_level(Place::new(Branch::Vlad, 1)));
     let lately = s.found.unleapt.is_some_and(|t| s.hero.turn < t + AGAIN);
     let due = s.in_branch(Branch::Vlad) && s.bound_down() && done && s.foes_in(2).count() >= CROWD;
     let above = s.dungeon.depth(Place::new(Branch::Vlad, 1)) - 1;
-    if g.copy || !due || lately || s.leaps_held() == 0 || !s.leaps(above) {
+    // The last one takes it from there to the Wizard, but where lives before this one came to nothing in the tower.
+    let kept = if s.course.balked < BALKED { 1 } else { 0 };
+    if g.copy || !due || lately || s.leaps_held() <= kept || !s.leaps(above) {
         return Ok(false);
     }
     let went = jump::leap(g, above).await?;
