@@ -657,7 +657,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         }
         let beset = bare && near(&g.state, 1);
         // What it holds for a bare part goes on first, a shield too: that is one more piece for the scrolls.
-        if !beset && g.state.gears_up() && Box::pin(loot::don(g)).await? {
+        if !beset && (loot::lace(g).await? || g.state.gears_up() && Box::pin(loot::don(g)).await?) {
             return Ok(());
         }
         // Before the Quest and all that wears it down there.
@@ -695,7 +695,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if Box::pin(shape::fetch(g)).await? {
         return Ok(());
     }
-    if clads && Box::pin(loot::don(g)).await? {
+    if loot::lace(g).await? || clads && Box::pin(loot::don(g)).await? {
         return Ok(());
     }
     if scribe::unhex(g).await? {
