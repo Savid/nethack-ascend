@@ -424,11 +424,14 @@ pub async fn plunge(g: &mut Game) -> Result<bool, Halt> {
     // Whoever comes to those stairs is no reason to stay: a Knight was beaten off them as she fought there, and never came back to them.
     if above && on && shown && s.strides() {
         let whole = matches!(s.hero.form, Some(Form::Lich | Form::Vampire)) && !s.hero.below(60);
-        // A vampire has some 55 HP. A Samurai went down as one 90 times, her charge kept for the worm, and never came to the temple: that one is
-        // to be wrested from the empty wand beside him.
-        let slight = s.hero.form.is_none() || s.hero.form == Some(Form::Vampire) && s.hero.hp_max < 80;
-        if slight && s.remakes() > 0 && shape::turn(g, Form::Lich).await? {
-            return Ok(true);
+        if s.wants_lich() {
+            let wrung = s.remakes() == 0;
+            if shape::turn(g, Form::Lich).await? {
+                return Ok(true);
+            }
+            if wrung {
+                g.state.gives_up(shape::WRUNG, true);
+            }
         }
         if whole && g.state.pressed(2) {
             if jump::plods(&g.state) && scribe::wing(g).await? || sanctum::lead(g).await? {

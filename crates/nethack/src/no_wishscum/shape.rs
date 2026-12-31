@@ -61,11 +61,29 @@ impl State {
         // A Healer with the Bell walked about at the water before her Quest's portal till the line was given up.
         let leaves = || self.in_branch(Branch::Quest) && self.homeward() && self.wants_wings();
         let due = || {
-            climbs() || leaves() || self.in_gehennom() && (self.wants_wings() || valley() && !self.pack.relics().amulet)
+            climbs()
+                || leaves()
+                || self.wrings_body()
+                || self.in_gehennom() && (self.wants_wings() || valley() && !self.pack.relics().amulet)
         };
         // On the Planes whoever stands beside it stays there, and no other body is left.
         let calm = !self.pressed(1) || self.in_branch(Branch::Planes);
         (self.shifter().is_none() && calm && !self.charges() && due()).then_some(l)
+    }
+
+    /// Whether the last charge of an empty wand is all that gives it another body on the stairs that the ritual opened: in the Sanctum an arch-lich alone
+    /// teleports, and next to nobody came to the high priest on foot. A Monk with three such wands went down and up again there as a vampire, 109 times
+    /// in 300 s, killed no priest and never had the Amulet.
+    fn wrings_body(&self) -> bool {
+        let there = self.dungeon.vibrating() == Some(self.hero.place) && self.invoked() && !self.pack.relics().amulet;
+        there && self.chooses() && !self.morphs() && !self.gave_up(WRUNG)
+    }
+
+    /// Whether it is to be an arch-lich before it goes down there, and has something for that. A vampire has some 55 HP: a Samurai went down as one 90
+    /// times, her charge kept for the worm, and never came to the temple: that one is to be wrested from the empty wand beside him.
+    pub fn wants_lich(&self) -> bool {
+        let slight = self.hero.form.is_none() || self.hero.form == Some(Form::Vampire) && self.hero.hp_max < 80;
+        slight && (self.remakes() > 0 || self.strains().is_some())
     }
 
     /// Whether its armor comes off for a body that would burst it, or it gets nowhere with that on. A Ranger with the Bell took his cloak off
@@ -1360,6 +1378,8 @@ impl State {
 /// The turns after which it tries again what no copy did by the ring.
 const AGAIN: i64 = 15;
 
+/// The sets of copies for a body by the last charge of an empty wand.
+pub const WRUNG: &str = "a body out of an empty wand";
 const BECOMES: &str = "Become what kind of monster";
 /// What the game says as it opens the map of what is around the hero.
 const SENSED: &str = "You sense your surroundings";

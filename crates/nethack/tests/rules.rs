@@ -22,6 +22,7 @@ use nethack::map::route::{Reach, Way, route};
 use nethack::map::{Dungeon, Terrain};
 use nethack::no_wishscum::past;
 use nethack::no_wishscum::ready::Part;
+use nethack::no_wishscum::shape;
 use nethack::no_wishscum::trek;
 use nethack::no_wishscum::vain::DOWN_FIRST;
 use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
@@ -1305,6 +1306,36 @@ fn the_vibrating_square_lies_deep() {
         dungeon.deepest(Place::new(Branch::Gehennom, level));
         assert_eq!(dungeon.vibrating().map(|p| p.level), last);
     }
+}
+
+/// After the ritual an empty wand of polymorph is worth its last charge to a vampire that has no other body: an arch-lich alone teleports in the Sanctum.
+#[test]
+fn a_vampire_wrests_the_body_for_the_sanctum() {
+    let mut dungeon = Dungeon::new("r".into());
+    dungeon.deepest(Place::new(Branch::Gehennom, 20));
+    let mut s = State {
+        dungeon: Arc::new(dungeon),
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = s.dungeon.vibrating().expect("the square's level");
+    (s.hero.form, s.hero.hp, s.hero.hp_max) = (Some(Form::Vampire), 30, 51);
+    let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+    wand.letter = Some('w');
+    s.pack.items = vec![wand, item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed)];
+    assert!(!s.wants_lich(), "before the ritual");
+    s.hero.deeds.insert(Deed::Invoked);
+    assert!(s.wants_lich());
+    let with = |change: fn(&mut State)| {
+        let mut s = s.clone();
+        change(&mut s);
+        s.wants_lich()
+    };
+    assert!(with(|s| s.pack.items[0].spe = 3), "a charge does it as before");
+    assert!(!with(|s| s.pack.items.truncate(1)), "it would be anything");
+    assert!(!with(|s| s.hero.hp_max = 90), "it has HP enough");
+    assert!(!with(|s| s.hero.form = Some(Form::Lich)));
+    assert!(!with(|s| s.gives_up(shape::WRUNG, true)), "no copy got one");
 }
 
 /// A hole lay right behind the only door on, and a Healer looked for stairs down for 300 s on Dlvl 1.
