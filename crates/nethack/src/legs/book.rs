@@ -152,6 +152,8 @@ const SIDES: [[Square; 2]; 2] = [
 /// outside, so it does that on each that may be the first, the nearest one down before any above.
 async fn draw_out(g: &mut Game) -> Result<(), Halt> {
     const TOWER: &str = "the Wizard's Tower";
+    /// Those of the four squares that a round of blasts was vain from.
+    const SQUARES: &str = "the squares by the Wizard's Tower";
     leave_tower(g, DEEPEST).await?;
     if g.state.wants_trap() {
         trap::change(g, Form::Flayer).await?;
@@ -189,11 +191,25 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
         tracing::info!(depth, tower = ?tells(&g.state), named = ?g.state.level().map(|l| l.special.clone()), first = ?g.state.dungeon.special("wizard1"), "a map of a level that may have the Wizard's Tower");
         return Err(Stop::Alone.into());
     }
-    let near = |side: &[Square; 2]| side[0].dist(g.state.hero.at);
-    let mut sides = SIDES;
-    sides.sort_by_key(near);
+    // After one side in vain it takes the other: a Valkyrie sent 1,146 blasts from the two squares above the tower, for all the 350 s that she had.
+    let told = |n: i16| 4 * depth + n;
+    let tried = g.state.found.vain.get(SQUARES).cloned().unwrap_or_default();
+    let lava = |at: Square| g.state.level().is_some_and(|l| l.terrain(at) == Terrain::Lava);
+    let dry: Vec<(i16, Square)> = (0..).zip(SIDES.concat()).filter(|(_, at)| !lava(*at)).collect();
+    let mut squares: Vec<_> = dry
+        .iter()
+        .copied()
+        .filter(|(n, _)| !tried.contains(&told(*n)))
+        .collect();
+    let again = squares.len() < dry.len() && !squares.is_empty();
+    if squares.is_empty() {
+        // None of them brought him, which may have been the dice's fault.
+        g.state.found.vain.remove(SQUARES);
+        squares = dry;
+    }
+    squares.sort_by_key(|(n, _)| SIDES[*n as usize / 2][0].dist(g.state.hero.at));
     let mut stood = 0;
-    for at in sides.concat() {
+    for (n, at) in squares {
         // Those of the other side reach no further.
         if stood == 2 {
             break;
@@ -205,7 +221,12 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
             shape::turn(g, Form::Xorn).await?;
         }
         match trek::over(g, at).await {
-            Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => continue,
+            Err(Halt::Stopped(Stop::NoWay(_) | Stop::Stuck(_))) => {
+                if again {
+                    g.state.found.vain.entry(SQUARES.to_owned()).or_default().push(told(n));
+                }
+                continue;
+            }
             went => went?,
         }
         stood += 1;
@@ -231,9 +252,10 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
             shape::devour(g, WIZARD, BOOK).await?;
             return Ok(());
         }
+        g.state.found.vain.entry(SQUARES.to_owned()).or_default().push(told(n));
     }
     // Heroes who came to neither square left his level for the next, and looked for a way down till the end.
-    if stood < 2 {
+    if stood < 2 && !again {
         // With no other way there it goes as that, and has one charge left for the blast.
         if g.state.remakes() > 1 && shape::turn(g, Form::Xorn).await? {
             return Err(Stop::Alone.into());

@@ -1422,6 +1422,7 @@ pub async fn rouse(g: &mut Game, foe: Species) -> Result<bool, Halt> {
     // Whoever has that body still when he comes has the most of it to come.
     let (mut shaped, mut changed) = (false, false);
     let was = (g.state.hero.form, g.state.hero.polymorphed);
+    let mut ends = std::collections::BTreeMap::new();
     let mut judge = |t: &Tried<Option<bool>>| match t.out {
         Ok(Some(true)) if !t.died() => {
             let body = if t.state.hero.form == Some(Form::Flayer) {
@@ -1432,6 +1433,12 @@ pub async fn rouse(g: &mut Game, foe: Species) -> Result<bool, Halt> {
             Verdict::Worth(body + i64::from(t.state.hero.hp))
         }
         _ => {
+            let out = match &t.out {
+                _ if t.died() => "died".to_owned(),
+                Ok(sent) => format!("{sent:?} {:?} energy {}", t.state.hero.form, t.state.energy() / 10 * 10),
+                Err(halt) => format!("{halt}").chars().take(40).collect(),
+            };
+            *ends.entry(out).or_insert(0u32) += 1;
             shaped |= matches!(t.out, Ok(Some(_)));
             changed |= was != (t.state.hero.form, t.state.hero.polymorphed);
             Verdict::Never
@@ -1452,7 +1459,7 @@ pub async fn rouse(g: &mut Game, foe: Species) -> Result<bool, Halt> {
         }
     }
     let Some((_, best)) = best else {
-        tracing::info!(shaped, changed, text = %g.state.progress().summary, "no blast brought him");
+        tracing::info!(shaped, changed, at = ?g.state.hero.at, ?ends, text = %g.state.progress().summary, "no blast brought him");
         // The wand has nothing left, whatever it is counted on for: a Knight stood there for three minutes with it.
         if !shaped && !changed && g.state.hero.form != Some(Form::Flayer) {
             g.state.pack.learn(|i| {
