@@ -1130,13 +1130,7 @@ impl State {
         let digs = self.pack.all().any(tool) && self.level().is_none_or(Level::digs_down);
         // Thrown out of that body in the rock it takes it again at once: a Monk stood shut in for 213 s.
         let shut = self.level().is_some() && self.walled();
-        shown
-            && own
-            && !digs
-            && self.bears_change()
-            && self.in_gehennom()
-            && (!tried || shut)
-            && !self.pressed(2)
+        shown && own && !digs && self.bears_change() && self.in_gehennom() && (!tried || shut) && !self.pressed(2)
     }
 
     /// Whether a hero of its own body may leave the one that saved it, or that woke the Wizard, for its own again: with a charge left for the next time,
