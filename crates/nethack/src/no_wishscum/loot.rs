@@ -229,9 +229,22 @@ impl State {
         let sword = i.artifact == Some(Artifact::Excalibur) || i.name.contains("Demonbane");
         let gold = || self.pack.sum(|i| i.kind == Kind::GOLD_PIECE) > 0;
         let lords = [Species::ASMODEUS, Species::BAALZEBUB];
-        let due = || near("asmodeus", 2, 7, Species::ASMODEUS) || near("baalz", 6, 9, Species::BAALZEBUB);
+        let due =
+            || near("asmodeus", 2, 7, Species::ASMODEUS) && !self.shunned() || near("baalz", 6, 9, Species::BAALZEBUB);
         let angry = || self.view.monsters.iter().any(|m| m.hostile() && m.is(&lords));
         self.ruleset.finds_gear && sword && self.in_gehennom() && gold() && due() && !angry()
+    }
+
+    /// Whether Asmodeus is gone from his lair. He stands beside its stairs down (`asmodeus.lua`), and comes to the Amulet wherever it is on his level
+    /// (`wizard.c` `tactics`). A Valkyrie fought the crowd in there with an elven spear, her Excalibur in the pack for him, in 82 sets of copies that
+    /// never saw him.
+    fn shunned(&self) -> bool {
+        const COMES: i64 = 10;
+        let place = self.hero.place;
+        let since = self.found.came.filter(|c| c.0 == place).map(|c| c.1);
+        let seen = self.view.monsters.iter().any(|m| m.is(&[Species::ASMODEUS]));
+        let his = self.dungeon.special("asmodeus") == Some(place) && self.pack.relics().amulet;
+        his && !seen && since.is_some_and(|turn| self.hero.turn > turn + COMES)
     }
 
     fn weapon_of(&self, may: impl Fn(&Item) -> bool) -> Option<&Item> {
