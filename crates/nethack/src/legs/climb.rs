@@ -49,8 +49,19 @@ pub const LORDS: [Species; 5] = [
 /// Whether its stairs up are to be come to in a body.
 pub fn open(s: &State, form: Option<Form>) -> bool {
     let held: Vec<Square> = s.boulders();
+    // Nobody flies in the rock (`hack.c` `switch_terrain`), and the game lets who does not onto no water: a Monk that was a xorn below Medusa's sea
+    // became a vampire there, found no way for wings, and was told that there is one, for seven minutes.
+    let rock = |at| {
+        let solid = [
+            Terrain::Rock,
+            Terrain::Wall,
+            Terrain::SecretDoor,
+            Terrain::SecretCorridor,
+        ];
+        s.level().is_some_and(|l| solid.contains(&l.terrain(at)))
+    };
     let way = Way {
-        floats: matches!(form, Some(Form::Vampire | Form::Air | Form::Titan)),
+        floats: matches!(form, Some(Form::Vampire | Form::Air | Form::Titan)) && !rock(s.hero.at),
         phases: false,
         wet: false,
         handless: form == Some(Form::Air),
