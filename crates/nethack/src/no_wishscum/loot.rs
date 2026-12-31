@@ -1004,7 +1004,7 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
             return None;
         }
         // What keeps magic off counts for more than any points.
-        let rank = |i: &Item| (i.shields_magic(), i.ac());
+        let rank = |i: &Item| (i.shields_magic(), s.speeds(i), i.ac());
         let new = s.pack.items.iter().filter(fits).max_by_key(|i| rank(i))?;
         let old = s.pack.armor(slot);
         if old.is_some_and(|o| o.cursed() || rank(o) >= rank(new)) || slot == Slot::Shield && s.two_handed() {
@@ -1154,6 +1154,12 @@ fn tried_on(i: &Item) -> bool {
 }
 
 impl State {
+    /// Whether these make a hero that stays in its own body very fast, which it takes for any points: a Samurai wished for them at +2, and went on in snow
+    /// boots of +3.
+    fn speeds(&self, i: &Item) -> bool {
+        self.ruleset.own_body && i.kind == Kind::SPEED_BOOTS
+    }
+
     /// What it holds for each part of it that is bare in the body it is in, the best for each, but for those that it `left`.
     fn bare_parts(&self, left: &[u32]) -> Vec<char> {
         let h = &self.hero;
@@ -1197,7 +1203,7 @@ impl State {
                 .items
                 .iter()
                 .filter(fits)
-                .max_by_key(|i| (i.shields_magic(), i.ac()));
+                .max_by_key(|i| (i.shields_magic(), self.speeds(i), i.ac()));
             new.filter(|_| bare).and_then(|i| i.letter)
         };
         parts.iter().filter_map(best).collect()

@@ -792,7 +792,7 @@ fn lasting(s: &State, last: bool) -> Wish {
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
     let has = |k| s.pack.holds(k);
     let climbs = s.strands() && !s.bears_up();
-    // Below 0 Luck what it asks for blessed comes cursed, and that is no armor to put on.
+    // Below 0 Luck what it asks for blessed comes cursed. Cursed boots are as fast and cursed mail as good, for one that never takes them off, but no ring is.
     let sound = s.luck() >= 0;
     let warded = s.has(Prop::MagicResistance) || has(MAIL.kind) || has(COAT.kind);
     match () {
@@ -811,13 +811,12 @@ fn lasting(s: &State, last: bool) -> Wish {
         // Without the Bell there is no ritual, and the last wish is the way up to it.
         _ if climbs && (last || !sound || s.pressed(1) && s.hero.below(60)) => JUMPS,
         _ if !has(SHIFTER.kind) => SHIFTER,
-        _ if !sound => JUMPS,
         _ if !has(BOOTS.kind) => BOOTS,
         _ if climbs => JUMPS,
         _ if !warded && s.martial() => COAT,
         _ if !has(MAIL.kind) && !s.martial() => MAIL,
-        _ if !has(FREE.kind) => FREE,
-        _ if !has(FLIES.kind) => FLIES,
+        _ if !has(FREE.kind) && sound => FREE,
+        _ if !has(FLIES.kind) && sound => FLIES,
         _ => LIFE,
     }
 }

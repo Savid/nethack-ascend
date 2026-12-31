@@ -4307,7 +4307,11 @@ fn a_hero_of_its_own_body_wishes_for_what_lasts() {
     }
     let lasting = [Kind::WAN_POLYMORPH, Kind::SPEED_BOOTS, Kind::GRAY_DRAGON_SCALE_MAIL];
     assert_eq!(asked, lasting);
-    s.ruleset = &NO_WISHSCUM;
     s.pack.items.truncate(2);
+    // Cursed ones are as fast.
+    s.hero.favor.luck = -1;
+    assert_eq!(asks(&s), Some(Kind::SPEED_BOOTS));
+    s.hero.favor.luck = 0;
+    s.ruleset = &NO_WISHSCUM;
     assert_eq!(asks(&s), Some(Kind::RIN_POLYMORPH_CONTROL));
 }
