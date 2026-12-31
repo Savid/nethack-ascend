@@ -1427,6 +1427,10 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     if (depth == 1 || depth == EARTH) && !portal && Box::pin(loot::don(g)).await? {
         return Ok(true);
     }
+    // Nobody comes to it here for the turn or five of a meal, and on Earth no god hears one that is weak with hunger.
+    if depth == 1 && g.state.meal_here().is_some() && Box::pin(loot::dine(g)).await? {
+        return Ok(true);
+    }
     // Over the first four nothing is as good as wings, but on the last one it needs eyes for the altars and hands for the doors.
     if depth < WATER && g.state.hero.form == Some(Form::Air) {
         match beside(&g.state) {
