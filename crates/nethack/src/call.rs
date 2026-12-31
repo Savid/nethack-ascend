@@ -377,6 +377,7 @@ fn end(halt: &Halt, s: &State) -> Option<End> {
                     "as an arch-lich that teleported by chance where the level bars it",
                 ),
                 (s.found.molts, "in bodies by a ring of polymorph that copies wore"),
+                (s.found.granted, "with a djinni's wish out of a potion"),
             ];
             let told = told.iter().filter(|(n, _)| *n > 0);
             let told: String = told.map(|(n, how)| format!(", {how}, times: {n}")).collect();

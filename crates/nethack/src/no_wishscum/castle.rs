@@ -178,11 +178,21 @@ impl State {
         i.kind == Kind::WAN_WISHING && self.found.bridge.wand != Some(i.id)
     }
 
-    /// Whether a wish it is asked for comes of a zap of any wand but the Castle's, which it may not have known for what it was.
+    /// Whether a wish it is asked for is none of its own: of a zap of any wand but the Castle's, which it may not have known for what it was, of a
+    /// fountain, or of a throne that is not Vlad's.
     pub fn declines(&self) -> bool {
-        self.ruleset.finds_gear
-            && stock::asked(self)
-            && self.zapped().is_some_and(|id| self.found.bridge.wand != Some(id))
+        let said = |what: &str| self.view.messages.iter().any(|m| m.contains(what));
+        let strays = || self.zapped().is_some_and(|id| self.found.bridge.wand != Some(id));
+        let begged =
+            || said("grants you a wish") || said("You sit on the opulent throne") && !self.in_branch(Branch::Vlad);
+        self.ruleset.finds_gear && stock::asked(self) && (strays() || begged())
+    }
+
+    /// What it types where it is asked for a wish: what it has most need of, or that it wants nothing, which declines it. A potion that it drinks to
+    /// rise may let a djinni out that grants one, and the Escape behind the letter had the game pick a crossbow for a Priest.
+    pub fn wish_words(&self) -> Option<String> {
+        let asked = self.ruleset.finds_gear && stock::asked(self);
+        asked.then(|| self.next_wish().map_or("nothing".to_owned(), |w| w.to_string()))
     }
 
     fn castle(&self) -> Option<Castle> {
