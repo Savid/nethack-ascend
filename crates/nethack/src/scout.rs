@@ -111,6 +111,12 @@ impl Ran {
     fn settles(&self) -> bool {
         self.through && self.worth >= THROUGH - DEAR
     }
+
+    /// Whether to play it after one whole set though it came only a part of the way: it moved, and lived on for a while. The second sets took
+    /// 116 s of a win. One that came through with its scrolls blanked is worth nothing, where a part of the way is always worth less.
+    fn moves(&self) -> bool {
+        !self.through && !self.doomed && self.worth < 0
+    }
 }
 
 /// What coming through is worth over a moment at the very end: a life saved on the way, and not one near death besides. Where
@@ -398,7 +404,8 @@ const SHORT: Duration = Duration::from_secs(2);
 const SOON: Duration = Duration::from_millis(250);
 
 /// Plays `leg` in `n` copies for `why`, and in the game what the best of them played. Answers whether that came through.
-/// Where the best does not settle it, more are tried from other dice, two sets or [`TRIES`] in all, while there is time. Where all
+/// Where the best does not settle it, more are tried from other dice, two sets or [`TRIES`] in all, while there is time. With the Amulet one that
+/// came a part of the way and lived is enough, unless the stretch before came to nothing. Where all
 /// still die the game plays the first turns of one that lived longest: a set made again of the same moment would only die again.
 /// A game that parted from its copy is a stop, and the leg goes on from where that left it, with copies of its own.
 pub async fn scout<F>(g: &mut Game, n: usize, why: &'static str, leg: F) -> Result<bool, Halt>
@@ -409,7 +416,10 @@ where
     let (mut began, mut best, mut tried) = (g.clock.now(), None, 0);
     let mut first = None;
     let bare = Shared::new(Mutex::new(g.state.course.bare.clone().from(&g.state)));
-    let most = TRIES.max(2 * n);
+    let (whole, most) = (n, TRIES.max(2 * n));
+    // Not on the Astral Plane, where lines bled to death by parts of the way, nor after a stretch that came to nothing.
+    let climbs = g.state.ruleset.finds_gear && g.state.pack.relics().amulet;
+    let goes_on = climbs && g.state.course.vain == 0 && !g.state.at_special("astral");
     while tried < most && first.is_none_or(|first| !g.past(first, longest(&g.state))) {
         let room = g.machine().room(why);
         let short = room < n.min(FEWEST);
@@ -433,7 +443,7 @@ where
         (g.state.course.bare).clone_from(&bare.lock().unwrap_or_else(PoisonError::into_inner));
         if landed {
             (began, tried) = (g.clock.now(), tried + n);
-            if matches!(&best, Some(Ok((ran, _))) if ran.settles()) {
+            if matches!(&best, Some(Ok((ran, _))) if ran.settles() || goes_on && tried >= whole && ran.moves()) {
                 break;
             }
         } else if g.past(began, ROOM) {
