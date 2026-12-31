@@ -2946,6 +2946,8 @@ impl State {
         // The last scroll is for its bodies till it stands above the Sanctum with two of them left: with none or one 16 heroes took 307 seconds from there,
         // and with more than two no less than with two.
         let spare = self.fills() > 1 || there && self.pack.charges(Kind::WAN_POLYMORPH) > 1;
+        // On the way there a relic may be cursed yet, and the second scroll is the paper for what lifts that where it has no other.
+        let spare = spare && (there || self.fills() > 2 || self.frees() || self.has_paper());
         let due = relics.book && !relics.amulet && self.has_say() && self.fills_wands() && spare;
         let few = if self.fills() > 1 { 2 } else { 0 };
         self.takes_charge(HOPS, few)
