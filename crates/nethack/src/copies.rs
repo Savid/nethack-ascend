@@ -41,6 +41,7 @@ pub struct Tried<T> {
 /// Dropping it stops and deletes those still playing, so whoever has seen enough just leaves. It ends after a while without
 /// the ones that have not landed: one copy that never answers would hold the game still until its seat is taken from it.
 pub struct Copies<T> {
+    why: &'static str,
     playing: FuturesUnordered<BoxFuture<'static, Option<Tried<T>>>>,
     /// What ends the wait for a copy that has not come.
     coming: Vec<AbortHandle>,
@@ -56,6 +57,27 @@ pub struct Copies<T> {
     end: BoxFuture<'static, ()>,
     /// Told to the game once the set is over.
     _fate: Fate,
+}
+
+/// When the best copy of a set changed, for the log: it tells what a set would have lost that ended some time after its last better one.
+#[derive(Default)]
+pub struct Bests(Vec<String>);
+
+impl Bests {
+    /// Notes one that beats all before it, `at` so long after the set began.
+    pub fn notes(&mut self, at: Duration, worth: i64, how: &str, now: &State) {
+        let (secs, depth, hp, turn) = (at.as_secs_f32(), now.depth(), now.hero.hp, now.hero.turn);
+        self.0
+            .push(format!("{secs:.2} {worth} {how} Dlvl {depth} HP {hp} T{turn}"));
+    }
+
+    /// Logs the set, unless it was over at once. `had` is what the best of a set before it was worth, `landed` how many of its copies came back.
+    pub fn says(&self, why: &str, had: Option<i64>, landed: usize, forked: usize, took: Duration) {
+        const SHORT: Duration = Duration::from_millis(500);
+        if took > SHORT {
+            tracing::info!(why, ?took, landed, forked, ?had, bests = ?self.0, "a set got better");
+        }
+    }
 }
 
 /// Counts the copies of a set that came back alive and those that died.
@@ -162,6 +184,7 @@ impl Game {
         self.tries.fetch_add(playing.len() as u64, Ordering::Relaxed);
         let forked = playing.len();
         Copies {
+            why,
             forked,
             came: 0,
             playing,
@@ -283,27 +306,35 @@ impl<T> Copies<T> {
         mut judge: impl FnMut(&Tried<T>) -> Verdict,
     ) -> bool {
         let n = self.len();
+        let (had, mut bests) = (best.as_ref().map(|(worth, _)| *worth), Bests::default());
+        let mut taken = false;
         while let Some(t) = self.next().await {
+            let at = self.clock.now().saturating_sub(self.began);
             // One that never answers held a Tourist over a scroll for 45 s, none of the others being worth playing.
             if 8 * self.len() <= n || n >= 3 && self.len() <= 1 {
                 self.hurry();
             }
             match judge(&t) {
                 Verdict::Take => {
+                    bests.notes(at, i64::MAX, "taken", &t.state);
                     *best = Some((i64::MAX, t));
-                    return true;
+                    taken = true;
+                    break;
                 }
                 Verdict::Never => {}
                 Verdict::Worth(score) => {
                     let beats = |(s, b): &(i64, Tried<T>)| score > *s || score == *s && t.index < b.index;
                     if best.as_ref().is_none_or(beats) {
+                        bests.notes(at, score, if t.died() { "died" } else { "lives" }, &t.state);
                         *best = Some((score, t));
                     }
                     self.hurry();
                 }
             }
         }
-        false
+        let took = self.clock.now().saturating_sub(self.began);
+        bests.says(self.why, had, self.came, n, took);
+        taken
     }
 }
 

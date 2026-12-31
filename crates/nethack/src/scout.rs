@@ -10,7 +10,7 @@ use futures::StreamExt;
 use futures::future::{BoxFuture, Either, select};
 
 use crate::conduct::Conduct;
-use crate::copies::{Harm, harms_between};
+use crate::copies::{Bests, Harm, harms_between};
 use crate::data::{Class, Kind, Slot};
 use crate::dice;
 use crate::geom::{Branch, Place, Square};
@@ -449,7 +449,10 @@ where
     let leg = Arc::new(leg);
     let (mut began, mut best, mut tried) = (g.clock.now(), None, 0);
     let mut first = None;
-    let (mut ends, start) = (Ends::default(), began);
+    let mut ends = Ends {
+        start: began,
+        ..Ends::default()
+    };
     let bare = Shared::new(Mutex::new(g.state.course.bare.clone().from(&g.state)));
     let most = TRIES.max(2 * n);
     while tried < most && first.is_none_or(|first| !g.past(first, longest(&g.state))) {
@@ -488,7 +491,7 @@ where
             g.clock.sleep(SOON).await;
         }
     }
-    ends.says(g, why, tried, start, &best);
+    ends.says(g, why, tried, &best);
     let (turn, from) = (g.state.hero.turn, g.state.hero.place);
     let (vain, mut first) = (g.state.course.vain, false);
     // Sets of few copies say little of the way.
@@ -530,12 +533,16 @@ where
 /// How the copies of a stretch ended, for the log.
 #[derive(Default)]
 struct Ends {
+    start: Duration,
     /// By their last words, and how many ended so.
     fates: BTreeMap<String, u32>,
     /// What they asked of the game, all together.
     asked: usize,
     /// The turns that the one that lived longest played.
     turns: i64,
+    /// How many came back, and each that was the best when it did.
+    came: usize,
+    bests: Bests,
     /// When the best of them last changed, and when the last one landed.
     bettered: Duration,
     landed: Duration,
@@ -543,8 +550,10 @@ struct Ends {
 
 impl Ends {
     /// Logs a stretch that took long.
-    fn says(&self, g: &Game, why: &str, tried: usize, start: Duration, best: &Best) {
+    fn says(&self, g: &Game, why: &str, tried: usize, best: &Best) {
+        let start = self.start;
         let took = g.clock.now().saturating_sub(start);
+        self.bests.says(why, None, self.came, tried, took);
         if took <= SLOW {
             return;
         }
@@ -667,6 +676,7 @@ where
             set.hurry();
         }
         ends.landed = g.clock.now();
+        ends.came += 1;
         let out = t.out.and_then(|(ran, (fate, asked, turns))| {
             *ends.fates.entry(fate).or_default() += 1;
             ends.asked += asked;
@@ -681,6 +691,13 @@ where
             }
         };
         if !matches!(best, Some(Ok((b, _))) if b.rank() >= ran.rank()) {
+            let how = match (ran.through, ran.died) {
+                (true, _) => "through",
+                (_, true) => "died",
+                _ => "lives",
+            };
+            let at = ends.landed.saturating_sub(ends.start);
+            ends.bests.notes(at, ran.worth, how, &t.state);
             let mut log = t.log;
             log.extend(brink);
             *best = Some(Ok((ran, log)));
