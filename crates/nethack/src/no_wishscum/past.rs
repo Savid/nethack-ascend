@@ -684,11 +684,17 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     }
     // Naming it gives copies other dice at no time.
     let slips = s.slips_on().map(|(l, _)| l);
+    // Earth is rock, and who can't become what goes through it digs. Its wand is empty by then: a Barbarian who had laid down the pick-axe looked for the
+    // way to the portal there for 204 s.
+    let picks = |i: &Item| i.kind == Kind::PICK_AXE;
+    let shut = !(s.chooses() && s.alters());
+    let last = |i: &Item| shut && picks(i) && !s.pack.items.iter().any(|o| picks(o) && o.id < i.id);
     let used = |i: &Item| {
         let small = [Class::Wand, Class::Ring, Class::Amulet, Class::Scroll, Class::Potion].contains(&i.kind.class());
         small
             || i.on()
             || i.letter == slips
+            || last(i)
             || loot::plays(i)
             || loot::lasts(i)
             || i.wards()
