@@ -283,7 +283,8 @@ pub struct Notes {
     /// When no copy came through that read a scroll of charging.
     #[serde(skip)]
     pub unfilled: Option<i64>,
-    /// The turn till which it puts nothing on with the Amulet, as no copy was better for it.
+    /// The turn till which it puts nothing on with the Amulet, as no copy was better for it. A new body tries at once: with 4 HP of her own none of a
+    /// Valkyrie's copies came back with her helm, and the arch-lich that she was a turn later left it there.
     #[serde(skip)]
     pub undressed: i64,
     /// Its zaps at old scrolls for its way to the Quest and back down.
