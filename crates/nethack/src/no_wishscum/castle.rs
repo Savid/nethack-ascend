@@ -775,7 +775,7 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     });
     // What one of them found counts for all, whatever became of it.
     let (mut empty, mut broke, mut tune) = (Vec::new(), Vec::new(), before.found.bridge.tune);
-    let (mut won, mut ends) = (0, BTreeMap::<_, [usize; 2]>::new());
+    let (mut won, mut ends) = (Vec::new(), BTreeMap::<_, [usize; 2]>::new());
     let judge = |t: &Tried<(usize, Option<Moment>)>| {
         empty.extend(t.state.found.bridge.empty.iter().copied());
         tune = tune.or(t.state.found.bridge.tune);
@@ -785,7 +785,7 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         let died = !matches!(&t.out, Ok((_, Some(m))) if !m.died);
         let end = ends.entry(part).or_default();
         *end = [end[0] + 1, end[1] + usize::from(died)];
-        won += usize::from(has);
+        won.extend(t.out.as_ref().ok().filter(|_| has).map(|(tower, _)| *tower));
         if t.state.found.bridge.gone && !before.found.bridge.gone {
             broke.extend(t.state.found.bridge.vain.last().copied());
         }
@@ -802,6 +802,8 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         }
     };
     let best = set.within(LONGEST).best(judge).await;
+    // Where one of them took the wand the chest stands, whatever another saw: its way was thrown away for that.
+    empty.retain(|t| !won.contains(t));
     empty.sort_unstable();
     empty.dedup();
     tracing::debug!(?empty, "towers");
@@ -853,7 +855,7 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     };
     let gate = g.state.gate(castle);
     let killed = g.state.kills.len();
-    tracing::info!(killed, tower, won, ?ends, m.worth, same, ?gate, copy = best.index, text = %g.state.progress().summary, at = ?g.state.hero.at, foes = %g.state.about(), "a way in");
+    tracing::info!(killed, tower, won = won.len(), ?ends, m.worth, same, ?gate, copy = best.index, text = %g.state.progress().summary, at = ?g.state.hero.at, foes = %g.state.about(), "a way in");
     tracing::debug!(view = %g.state.view.text, left = left(&g.state, castle, castle.at(GOALS[tower])), "at the Castle");
     Ok(())
 }
@@ -1465,7 +1467,11 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
                 return Err(Stop::Lacks("the wand of its chest".to_owned()).into());
             }
             // One that had taken the wand looked again, and the Barbarian whose copy it was gave up the last tower for empty.
-            if !g.state.hero.is(Conditions::BLIND) && g.state.granter().is_none() {
+            // Nor does one tell anything that the game did not answer, as in a monster's belly: heroes had all four towers for empty, and began
+            // to go round them anew 22 times.
+            let told = g.state.view.here.is_some() && !g.state.view.engulfed;
+            tracing::info!(tower, told, here = ?g.state.view.here, said = ?g.state.view.messages, engulfed = g.state.view.engulfed, "no chest in a tower");
+            if told && !g.state.hero.is(Conditions::BLIND) && g.state.granter().is_none() {
                 g.state.found.bridge.empty.push(tower);
             }
             return Ok(());
