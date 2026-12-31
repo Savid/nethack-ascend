@@ -781,7 +781,9 @@ impl State {
         // One without armor goes nowhere without it. A Healer lost it with the Bell in hand, the point she was sent back to had no ring
         // either, and she stood below the Valley with 13 charges till her time was up.
         let quest = self.in_branch(Branch::Quest) && (!r.bell || self.swore(Conduct::Nudist));
-        let deep = quest || self.in_branch(Branch::Gehennom) && !r.candelabrum;
+        // That is for the way down to Vlad. The ritual takes the Candelabrum out of the pack, and with the Amulet 14 of a Samurai's 30 lives were ended so:
+        // a cursed ring held the hand, and the save that each began from was no better.
+        let deep = quest || self.in_branch(Branch::Gehennom) && !self.reached.contains(&Goal::Candelabrum);
         let deep = deep && self.alters();
         if self.course.ringed && deep && !self.has_say() {
             return Some("robbed of the ring for its other bodies".to_owned());
