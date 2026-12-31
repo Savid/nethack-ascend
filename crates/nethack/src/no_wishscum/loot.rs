@@ -966,9 +966,10 @@ pub async fn saves(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Whether it is armor for a part that a lich, a xorn, a titan and a tengu have alike, light enough to go up in: what is on there stays on through
-/// their changes (`polyself.c` `break_armor`), where a suit and a cloak burst.
+/// their changes (`polyself.c` `break_armor`), where a suit and a cloak burst. A helmet keeps
+/// tentacles off its brain whatever its AC.
 pub fn lasts(i: &Item) -> bool {
-    clings(i) && i.ac() > 0
+    clings(i) && (i.ac() > 0 || i.slot() == Some(Slot::Helm))
 }
 
 /// How many such pieces it holds, and what keeps magic off them.
@@ -1152,6 +1153,69 @@ pub async fn warded(g: &mut Game) -> Result<bool, Halt> {
         g.state.found.unfit.insert(id);
     }
     tracing::info!(copy = g.copy, on, said = ?g.state.view.messages, text = %g.state.progress().summary, "what keeps magic off it");
+    Ok(g.state.hero.turn > turn)
+}
+
+impl State {
+    /// The helmet that it puts on where it has none on, whatever it does for its AC, a greased one first. Every body that it chooses and that has hands
+    /// has a head for one.
+    pub fn bareheaded(&self) -> Option<&Item> {
+        let able = self.hero.form.map_or(!self.hero.polymorphed, Form::hands);
+        let bare = self.pack.armor(Slot::Helm).is_none() && self.reached.contains(&Goal::Wand);
+        let fits = |i: &&Item| {
+            let sound = !i.cursed() && !hampers(i) && !i.name.contains("unpaid");
+            i.slot() == Some(Slot::Helm) && sound && !self.found.hats.contains(&i.id)
+        };
+        let all = self.pack.items.iter().filter(|_| able && bare);
+        all.filter(fits).max_by_key(|i| (i.greased, i.ac()))
+    }
+}
+
+/// Puts on a helmet, which turns seven in eight of a mind flayer's tentacles and mostly all of them while it is greased (`uhitm.c` `mhitm_ad_drin`). A
+/// brain that is eaten ends it in any body, whatever its HP: of 35 lives that ended so 14 had one in the pack. [`dress`] put none on that rust
+/// had made worth nothing. A copy tells what one of a kind that it does not know does. Says whether it did.
+pub async fn hat(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed && !s.in_shop();
+    let able = shown && !g.copy && !s.pressed(2);
+    let Some((id, l, new)) =
+        (s.bareheaded().filter(|_| able)).and_then(|i| Some((i.id, i.letter?, i.kind.is_unknown())))
+    else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    let keys = format!(r"W{l}\e");
+    if new {
+        let mut harms = false;
+        let judge = |t: &Tried<()>| {
+            let mine = t.state.pack.items.iter().find(|i| i.id == id);
+            harms |= mine.is_none_or(|i| hampers(i) || i.cursed());
+            match mine {
+                Some(i) if !t.died() && i.on() && !hampers(i) => Verdict::Take,
+                _ => Verdict::Never,
+            }
+        };
+        let set = g.copies(1, "a helmet", move |_, c| {
+            let keys = keys.clone();
+            Box::pin(async move {
+                c.copy = true;
+                c.keys(keys).await
+            })
+        });
+        let best = set.within(Duration::from_secs(2)).best(judge).await;
+        if harms {
+            g.state.found.hats.insert(id);
+        }
+        let Some(best) = best else { return Ok(false) };
+        g.replay(best.log).await?;
+    } else {
+        g.keys(keys).await?;
+    }
+    let on = g.state.pack.armor(Slot::Helm).is_some();
+    if !on && g.state.hero.turn > turn && !g.state.pressed(2) {
+        g.state.found.hats.insert(id);
+    }
+    tracing::info!(on, new, form = ?g.state.hero.form, said = ?g.state.view.messages, text = %g.state.progress().summary, "a helmet");
     Ok(g.state.hero.turn > turn)
 }
 
