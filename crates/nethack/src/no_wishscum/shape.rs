@@ -18,6 +18,7 @@ use crate::proto::Request;
 use crate::push::{lifts, spoils};
 use crate::state::{Artifact, Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 const COPIES: usize = 12;
@@ -31,6 +32,8 @@ const KEPT: u32 = 2;
 const CURED: &str = "ghoul";
 /// What burns off slime.
 const BURNS: &str = "salamander";
+/// The sets in the Valley after which a hero no longer waits for the ring to make a xorn of it.
+const TRIES: u8 = 2;
 const ILL: Conditions = Conditions(Conditions::SICK.0 | Conditions::SLIMED.0);
 
 impl State {
@@ -348,6 +351,63 @@ async fn riot(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
+/// How near a hero came to the way down out of the Valley, and how many sets of copies in a row brought it no nearer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bogged {
+    best: u32,
+    vain: u8,
+    /// Those of them that it made as an arch-lich or a vampire once a xorn's body was due.
+    missed: u8,
+}
+
+impl State {
+    /// Notes how a set of copies on the way down through the Valley left it, `left` steps from the way on.
+    pub fn bogs_down(&mut self, left: Option<u32>) {
+        let there = self.dungeon.special("valley") == Some(self.hero.place) && !self.pack.relics().amulet;
+        let Some(left) = left.filter(|_| there) else {
+            self.found.bogged = None;
+            return;
+        };
+        let due = self.bogs() && matches!(self.hero.form, Some(Form::Lich | Form::Vampire));
+        self.found.bogged = Some(match self.found.bogged.take() {
+            Some(b) if left >= b.best => Bogged {
+                best: b.best,
+                vain: b.vain.saturating_add(1),
+                missed: (b.missed + u8::from(due)) % (2 * TRIES),
+            },
+            _ => Bogged {
+                best: left,
+                vain: 0,
+                missed: 0,
+            },
+        });
+    }
+
+    /// Whether it gets no further down through the Valley in the body it is in.
+    fn bogs(&self) -> bool {
+        const VAIN: u8 = 2;
+        let there = self.dungeon.special("valley") == Some(self.hero.place) && !self.pack.relics().amulet;
+        there && self.found.bogged.as_ref().is_some_and(|b| b.vain >= VAIN)
+    }
+
+    /// Whether the ring gave it no xorn's body for so many sets there.
+    fn unspun(&self) -> bool {
+        self.bogs() && self.found.bogged.as_ref().is_some_and(|b| b.missed >= TRIES)
+    }
+
+    /// The body that an arch-lich or a vampire takes there once it gets no further as it is: a xorn's by the ring, or else by a charge that is not its
+    /// last, or else a vampire's.
+    pub fn sinks_as(&self) -> Option<Form> {
+        let spare = self.pack.charges(Kind::WAN_POLYMORPH) > 1;
+        let able = self.bogs() && (spare || self.morphs());
+        able.then_some(if self.unspun() && !spare {
+            Form::Vampire
+        } else {
+            Form::Xorn
+        })
+    }
+}
+
 /// Sees to the body it goes through Gehennom in, once it is in need of it. Says whether it changed.
 pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // The worm that swallows the Wizard puts no ring on, and with this one it leaps as it is once it has the Book.
@@ -405,12 +465,15 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // An arch-lich that is whole walks through it, and has most of its HP left below: fourteen of them spent 12 charges to two levels down, where
     // they had spent 23 as xorns, and 15 lines, not 25.
     let whole = matches!(s.hero.form, Some(Form::Lich | Form::Vampire)) && !s.hero.below(40);
+    // With the ring it is whole again after each try: a Ranger stood there as an arch-lich among ghosts for 192 s, and a Knight at a door for 25 sets
+    // of copies in a row.
+    let sinks = s.sinks_as().filter(|_| whole && !g.copy);
     let form = if climb::in_valley(s) {
         climb::body(s)
     } else {
-        Form::Xorn
+        sinks.unwrap_or(Form::Xorn)
     };
-    if valley && !whole && s.chooses() && turn(g, form).await? {
+    if valley && (!whole || sinks.is_some()) && s.chooses() && turn(g, form).await? {
         return Ok(true);
     }
     let s = &g.state;
@@ -846,13 +909,13 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     }
     // Whoever stands beside it kills most copies in those turns: a charge is for that, and the wait for where it is calm.
     let pressed = g.state.pressed(2);
-    if pressed && g.state.shifter().is_some() && !g.state.keeps_for_town() {
+    if pressed && g.state.shifter().is_some() && !g.state.keeps_for_town() && !g.state.bogs() {
         return Ok(false);
     }
     // On the Planes nothing gets calmer. Of 29 visits to Air where the first 64 copies found no wings by the ring 27 ended there, and on Earth half of
     // the heroes that found no body by it had five turns left.
     // Nor beside those that hold it up.
-    let stays = planes || g.state.swaps_body();
+    let stays = planes || g.state.swaps_body() || g.state.bogs();
     let sets = if pressed && !stays { 1 } else { SETS.len() };
     let mut ends: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     let (mut stuck, mut waited, mut asked) = (false, 0, false);
@@ -1307,7 +1370,9 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let common = matches!(form, Form::Lich | Form::Xorn | Form::Vampire);
     let few = s.pack.charges(Kind::WAN_POLYMORPH) <= KEPT && !s.charges();
     // Where it gets no further it is in need: beside a crowd that ring was not asked while it had a charge, nor the charge used.
-    let needs = s.pressed(2) && (s.hero.below(40) || s.swaps_body()) || shut_in;
+    let needs = s.pressed(2) && (s.hero.below(40) || s.swaps_body())
+        || shut_in
+        || s.unspun() && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
     let waits = !g.copy && !ill && s.morphs() && common && few && !needs;
     if waits || bound || !hands || !wand && !(g.copy && s.morphs()) || wand && !ill && kept {
         return Ok(false);
