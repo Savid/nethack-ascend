@@ -3026,6 +3026,40 @@ fn a_hero_has_lost_the_scrolls_of_charging_that_neither_filled_a_wand_nor_turned
     }
 }
 
+/// On the way down through Gehennom a charge less is a charge spent, but for one that has bodies to spare.
+#[test]
+fn a_hero_with_few_bodies_counts_each_charge_on_its_way_to_the_amulet() {
+    let holds = |branch: Branch, amulet: bool, spe: i16, scrolls: u32| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(branch, 5);
+        s.pack.items.push(Item {
+            spe,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        });
+        if scrolls > 0 {
+            s.pack.items.push(item(Kind::SCR_CHARGING, scrolls, Bless::Uncursed));
+        }
+        if amulet {
+            s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        }
+        s
+    };
+    for (branch, amulet, scrolls, spent) in [
+        (Branch::Gehennom, false, 0, 3),
+        (Branch::Gehennom, false, 2, 3),
+        (Branch::Gehennom, false, 3, 0),
+        (Branch::Gehennom, true, 0, 0),
+        (Branch::Doom, false, 0, 0),
+    ] {
+        let (from, now) = (holds(branch, amulet, 5, scrolls), holds(branch, amulet, 2, scrolls));
+        assert_eq!(now.charges_spent(&from), spent, "{branch:?} {amulet} {scrolls}");
+        assert_eq!(from.charges_spent(&now), 0, "a wand that was filled");
+    }
+}
+
 /// Copies read them in fights that others got out of, and fire and water took them.
 #[test]
 fn a_scroll_of_teleportation_counts_between_copies_from_the_wand_to_the_ritual() {

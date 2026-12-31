@@ -169,6 +169,30 @@ impl State {
         self.pack.charges(Kind::WAN_POLYMORPH) + if self.morphs() { ALWAYS } else { 0 }
     }
 
+    /// Whether it goes easy on what gives it its bodies: from the Valley down to the Amulet, with fewer left than the way there takes and the climb asks
+    /// for. Of 99 heroes 78 took the Amulet with fewer than ten. It goes without nothing for that: the ring is asked before the wand, and a copy that
+    /// did as well with a charge less is the better one.
+    pub fn sparing(&self) -> bool {
+        /// Ten for the climb, and as many for the way to it.
+        const ENOUGH: u32 = 20;
+        /// What a scroll of charging puts into the wand, on the average.
+        const FILL: u32 = 6;
+        let bodies = self.pack.charges(Kind::WAN_POLYMORPH) + FILL * self.fills();
+        let bound = self.in_gehennom() && !self.pack.relics().amulet;
+        self.ruleset.finds_gear && bound && bodies < ENOUGH
+    }
+
+    /// The charges of the wand of polymorph that it spent since `from`, where it was [`sparing`](State::sparing) of them. By the scroll, of eight each,
+    /// up to seven of them counted for nothing between two copies.
+    pub fn charges_spent(&self, from: &State) -> i64 {
+        let charges = |s: &State| i64::from(s.pack.charges(Kind::WAN_POLYMORPH));
+        if from.sparing() {
+            (charges(from) - charges(self)).max(0)
+        } else {
+            0
+        }
+    }
+
     /// Whether it stands before its Quest's leader, who has not let it in yet.
     pub fn unlet(&self) -> bool {
         self.in_branch(Branch::Quest) && self.hero.place.level == 1 && !self.legs.quest.admitted && self.quests()
@@ -956,7 +980,8 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     }
     // Whoever stands beside it kills most copies in those turns: a charge is for that, and the wait for where it is calm.
     let pressed = g.state.pressed(2);
-    if pressed && g.state.shifter().is_some() && !g.state.keeps_for_town() && !g.state.bogs() {
+    let zaps = pressed && g.state.shifter().is_some() && !g.state.sparing();
+    if zaps && !g.state.keeps_for_town() && !g.state.bogs() {
         return Ok(false);
     }
     // On the Planes nothing gets calmer. Of 29 visits to Air where the first 64 copies found no wings by the ring 27 ended there, and on Earth half of
@@ -1564,6 +1589,11 @@ pub async fn renew(g: &mut Game) -> Result<bool, Halt> {
 /// waits no longer (`monmove.c` `m_move`), so copies send them out till it comes in sight. Says whether it did.
 pub async fn rouse(g: &mut Game, foe: Species) -> Result<bool, Halt> {
     const COPIES: usize = 64;
+    // He sleeps, and the ring has the time to give it that body for no charge.
+    let hands = g.state.hero.form.is_none_or(Form::hands);
+    if hands && !g.copy && g.state.hero.form != Some(Form::Flayer) && g.state.sparing() {
+        molt(g, Form::Flayer).await?;
+    }
     // Two of the 380 bodies that a zap may give one without the ring have such a mind.
     let sets = if g.state.chooses() || g.state.hero.form == Some(Form::Flayer) {
         1
