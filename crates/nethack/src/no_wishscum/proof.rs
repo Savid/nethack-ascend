@@ -10,7 +10,7 @@ use crate::data::Kind;
 use crate::kit::Goal;
 use crate::play::{Game, Halt};
 use crate::proto::Request;
-use crate::state::{Artifact, Bless, Form, Item, State};
+use crate::state::{Bless, Form, Item, State};
 use crate::text::Conditions;
 use std::time::Duration;
 
@@ -35,12 +35,6 @@ impl Item {
     pub fn frail(&self) -> bool {
         self.on() && loot::clings(self) && !self.proof() && self.kind != Kind::SHIELD_OF_REFLECTION
     }
-
-    /// Whether it is an artifact that keeps magic from whoever wears it, in nearly every body.
-    fn wards(&self) -> bool {
-        const NAMES: [&str; 2] = ["Aethiopica", "Overworld"];
-        self.on() && self.artifact == Some(Artifact::Quest) && NAMES.iter().any(|n| self.name.contains(n))
-    }
 }
 
 impl State {
@@ -48,7 +42,8 @@ impl State {
     /// it does nothing to any of them (`mcastu.c`).
     pub fn frail(&self) -> usize {
         let items = || self.pack.items.iter();
-        match items().any(|i| i.stops_magic() || i.wards()) {
+        // The Sceptre falls with each body that has no hands, and the Orb is too heavy for the way up.
+        match items().any(|i| i.wards() && (i.on() || i.stops_magic())) {
             true => 0,
             false => items().filter(|i| i.frail()).count(),
         }
