@@ -3155,6 +3155,11 @@ fn six_lives_in_vain_send_a_climb_back_to_a_lower_save() {
     };
     assert_eq!(begins(&saves[1], 20), [2, 2, 2, 2, 2, 2, 1]);
     assert_eq!(begins(&saves[1], 19), [2, 2, 2, 2, 2, 2, 1]);
+    // Nor do few HP send it back.
+    let mut hurt = saves[1].clone();
+    hurt.hero.hp = 9;
+    assert!(!hurt.fit() && hurt.fit_hurt());
+    assert_eq!(begins(&hurt, 20), [2, 2, 2, 2, 2, 2, 1]);
 }
 
 /// A Rogue stood before one Castle for 920 sets of copies. After thirty the next life begins before it, where a save is of a hero about as strong, and
