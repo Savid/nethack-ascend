@@ -135,7 +135,7 @@ pub async fn to_astral(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
             WATER => water(g, t).await?,
             _ => to_portal(g, t).await?,
         }
-        if lurks(&g.state) {
+        if lurks(&g.state) || spent(&g.state) {
             return Ok(());
         }
     }
@@ -290,6 +290,16 @@ fn spotted(s: &State, t: &Trail) -> Option<Square> {
 pub fn lurks(s: &State) -> bool {
     let xorn = s.ruleset.finds_gear && s.depth() == EARTH && s.hero.form == Some(Form::Xorn);
     xorn && s.chooses() && s.alters() && haunted(s) && leaves(s) && !s.course.slips
+}
+
+/// Whether a xorn stands beside Earth's portal with next to no HP left, and has another such body by the ring or a charge to spare. Of 40 heroes that came
+/// to Air with less than a third of their HP seven got over it, and nine of 24 with more than two thirds.
+pub fn spent(s: &State) -> bool {
+    const LEAST: i32 = 34;
+    /// The bodies that Earth's portal is worth one of: the next ones are for Air, and for the Astral Plane.
+    const BODIES: u32 = 3;
+    let xorn = s.ruleset.finds_gear && s.depth() == EARTH && s.hero.form == Some(Form::Xorn);
+    xorn && s.hero.below(LEAST) && s.chooses() && s.remakes() >= BODIES && leaves(s) && !s.course.slips
 }
 
 /// Whether it stands beside the portal of its plane, as far as it or a copy of it saw that.
@@ -582,7 +592,7 @@ async fn over(g: &mut Game, t: &mut Trail, mut marks: Vec<Square>, mut rest: Vec
                 .course
                 .bare
                 .clone_from(&t.bare.lock().unwrap_or_else(PoisonError::into_inner));
-            if lurks(&g.state) {
+            if lurks(&g.state) || spent(&g.state) {
                 return Ok(());
             }
             if g.copy && !strained && !g.state.alters() {

@@ -16,7 +16,7 @@ use crate::dice;
 use crate::geom::{Branch, CELLS, Place, Shown, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
-use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross, feels, haunted, leaves, lurks};
+use crate::legs::planes::{AIR, EARTH, FIRE, WATER, cross, feels, haunted, leaves, lurks, spent};
 use crate::legs::{climb, sanctum};
 use crate::look::map_told;
 use crate::map::route::{Reach, Way, route};
@@ -1243,12 +1243,20 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     shape::refill(g).await?;
     // Beside the portal it goes through with him alive where no copy had him. To return there with no turn passed ended the line: nine of the ten that
     // a Valkyrie brought so far in eight minutes.
-    let portal = lurks(&g.state);
+    let (portal, worn) = (lurks(&g.state), spent(&g.state));
     if portal {
         if Box::pin(petrify(g)).await? {
             return Ok(true);
         }
         g.state.course.slips = true;
+    }
+    // Asked for once: it goes through as it is where no copy had one.
+    if worn {
+        g.state.course.slips = true;
+        if shape::remake(g, Form::Xorn).await? {
+            tracing::info!(hp = g.state.hero.hp, foes = %g.state.about(), text = %g.state.progress().summary, "a whole body for the portal");
+            return Ok(true);
+        }
     }
     // Beside the portal the last charge of an empty wand is for the next plane's body.
     let next = depth == EARTH && leaves(&g.state) && !g.state.alters();

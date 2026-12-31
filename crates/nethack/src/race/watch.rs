@@ -110,7 +110,7 @@ pub struct Course {
     /// How many looks for the way over a plane have left it where it stood, one after another.
     #[serde(default)]
     pub shut: u16,
-    /// Whether it goes on from beside Earth's portal with the Wizard alive.
+    /// Whether it goes on from beside Earth's portal with the Wizard alive, or with as little left of its body as it had.
     #[serde(default)]
     pub slips: bool,
     /// The furthest it stood, and when it got there, by the clock and by the game's turns.
