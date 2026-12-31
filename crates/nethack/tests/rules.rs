@@ -1626,6 +1626,31 @@ fn a_leap_leaves_gold_and_what_digs_behind_before_the_armor() {
     assert_eq!(first(&s, 60), Some(Kind::GOLD_PIECE), "the sword stays in hand");
 }
 
+/// Asmodeus took no gold of a Samurai with Excalibur in hand, and was the end of 36 of her lives.
+#[test]
+fn a_sword_that_demon_lords_hate_is_no_weapon_by_their_lairs() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.role = Role::Samurai;
+    let sword = Item {
+        artifact: Some(Artifact::Excalibur),
+        worn: Worn::WIELDED,
+        ..item(Kind::LONG_SWORD, 1, Bless::Blessed)
+    };
+    let katana = item(Kind::KATANA, 1, Bless::Uncursed);
+    s.pack.items = vec![sword, katana, item(Kind::GOLD_PIECE, 208, Bless::Uncursed)];
+    let holds = |s: &State| s.weapon().map(|i| i.kind);
+    s.hero.place = Place::new(Branch::Gehennom, 3);
+    assert_eq!(holds(&s), Some(Kind::KATANA));
+    s.hero.place = Place::new(Branch::Gehennom, 14);
+    assert_eq!(holds(&s), Some(Kind::LONG_SWORD), "neither of them lives there");
+    s.hero.place = Place::new(Branch::Gehennom, 3);
+    s.pack.items.pop();
+    assert_eq!(holds(&s), Some(Kind::LONG_SWORD), "nothing to pay with");
+}
+
 /// A lich cursed a Priest's candles when all of his paper had gone into armor.
 #[test]
 fn armor_leaves_two_sheets_for_what_frees_a_relic() {

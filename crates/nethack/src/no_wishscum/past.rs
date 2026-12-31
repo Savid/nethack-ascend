@@ -735,6 +735,14 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         let place = s.hero.place;
         Arc::make_mut(&mut g.state.dungeon).knows_shore(place);
     }
+    // Asmodeus and Baalzebub ask for gold of who has no such sword in hand, and are gone for good with it.
+    let s = &g.state;
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands) && !s.view.engulfed;
+    if hands && s.pack.wielded().is_some_and(|w| !w.cursed() && s.provokes(w)) {
+        let other = s.weapon().and_then(|i| i.letter).unwrap_or('-');
+        g.keys(format!(r"w{other}\e")).await?;
+        tracing::info!(%other, held = ?g.state.pack.wielded().map(|i| &i.name), text = %g.state.progress().summary, "a sword that lords of demons hate is put away");
+    }
     if climb::emerge(g).await? {
         return Ok(true);
     }

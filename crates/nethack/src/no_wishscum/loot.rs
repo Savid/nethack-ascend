@@ -207,12 +207,34 @@ impl State {
         self.weapon_of(|i| !(by && i.iron()))
     }
 
+    /// Whether a lord of demons who takes gold to let it by may come to it, and is an enemy at once for what this is: whoever wields Excalibur or
+    /// Demonbane he asks for none (`minion.c` `demon_talk`). A Samurai with 208 gold pieces died of Asmodeus 36 times. With no gold, or once one of
+    /// them strikes at it, that is no matter.
+    pub fn provokes(&self, i: &Item) -> bool {
+        // From the level below on, as he may stand where the stairs lead.
+        let near = |name: &str, first: u8, last: u8, lord: Species| {
+            let level = self.hero.place.level;
+            let there = match self.dungeon.special(name) {
+                Some(p) => (p.level..=p.level + 1).contains(&level),
+                None => (first..=last + 1).contains(&level),
+            };
+            there && self.killed(lord).is_none()
+        };
+        let sword = i.artifact == Some(Artifact::Excalibur) || i.name.contains("Demonbane");
+        let gold = || self.pack.sum(|i| i.kind == Kind::GOLD_PIECE) > 0;
+        let lords = [Species::ASMODEUS, Species::BAALZEBUB];
+        let due = || near("asmodeus", 2, 7, Species::ASMODEUS) || near("baalz", 6, 9, Species::BAALZEBUB);
+        let angry = || self.view.monsters.iter().any(|m| m.hostile() && m.is(&lords));
+        self.ruleset.finds_gear && sword && self.in_gehennom() && gold() && due() && !angry()
+    }
+
     fn weapon_of(&self, may: impl Fn(&Item) -> bool) -> Option<&Item> {
         if self.martial() {
             return None;
         }
         let one = self.pack.armor(Slot::Shield).is_some_and(Item::cursed) || self.shielded();
-        let fit = |i: &&Item| self.cuts(i) > 0 && !i.cursed() && !i.name.contains("unpaid") && may(i);
+        let fit =
+            |i: &&Item| self.cuts(i) > 0 && !i.cursed() && !i.name.contains("unpaid") && may(i) && !self.provokes(i);
         let own = self.pack.items.iter().filter(fit);
         own.filter(|i| !(one && i.kind.two_handed()))
             .max_by_key(|i| (self.cuts(i), i.worn.has(Worn::WIELDED)))

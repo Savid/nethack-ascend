@@ -126,7 +126,8 @@ impl State {
             return Some(Chore::Wield('-'));
         }
         let wielded = self.pack.wielded();
-        let takes = |i: &&Item| (self.is_weapon(i) || self.stands_in(i)) && self.bears() && !self.sears(i);
+        let takes =
+            |i: &&Item| (self.is_weapon(i) || self.stands_in(i)) && self.bears() && !self.sears(i) && !self.provokes(i);
         let swords = self.pack.items.iter().filter(takes).filter(|_| !self.hero.polymorphed);
         let sword = swords.min_by_key(|i| self.blade_rank(i).unwrap_or(usize::MAX))?;
         (wielded.is_none_or(|w| w.id != sword.id && !w.cursed())).then_some(Chore::Wield(sword.letter?))
