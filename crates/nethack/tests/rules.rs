@@ -1044,6 +1044,28 @@ fn no_last_charge_is_wrested_into_a_floor_that_seems_to_be_the_towers() {
     }
 }
 
+/// Scrolls of charging are for the wand that gives bodies, till there is a third or no such wand takes one.
+#[test]
+fn two_scrolls_of_charging_are_kept_for_bodies() {
+    let hero = |things: &[(Kind, u32)]| {
+        let mut s = State::default();
+        for (kind, count) in things {
+            s.pack.items.push(Item {
+                letter: Some('a'),
+                ..item(*kind, *count, Bless::Uncursed)
+            });
+        }
+        s.spares_fill()
+    };
+    const FILL: Kind = Kind::SCR_CHARGING;
+    const BODY: Kind = Kind::WAN_POLYMORPH;
+    assert!(!hero(&[(FILL, 2), (BODY, 1)]));
+    assert!(hero(&[(FILL, 3), (BODY, 1)]));
+    assert!(hero(&[(FILL, 1)]));
+    assert!(!hero(&[(FILL, 1), (BODY, 1), (Kind::AMULET_OF_YENDOR, 1)]));
+    assert!(hero(&[(FILL, 2), (BODY, 1), (Kind::AMULET_OF_YENDOR, 1)]));
+}
+
 /// Each life has other dice for its copies, and they bring the Amulet more often than a hero that goes down by itself.
 #[test]
 fn each_life_sends_copies_down_to_the_sanctum_first() {

@@ -367,10 +367,11 @@ impl State {
         holy || self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed()) > 0
     }
 
-    /// Whether the second of two scrolls that charge is all it has against a relic's curse, from Vlad's Tower to the ritual. It goes on no wand of digging
-    /// and no pen then. The last one is no paper: the wand may need it for the zap.
+    /// Whether the second of two scrolls that charge is all it has against a relic's curse, from Vlad's Tower to the vibrating square's level, and there
+    /// while one is or may be cursed. It goes on no other wand and no pen then. The last one is no paper: the wand may need it for the zap.
     pub fn hoards(&self) -> bool {
-        let due = self.pack.relics().candelabrum && !self.invoked();
+        let clean = self.dungeon.vibrating() == Some(self.hero.place) && !self.hexed();
+        let due = self.pack.relics().candelabrum && !self.invoked() && !clean;
         due && self.fills() == 2 && !self.has_paper() && !self.frees()
     }
 
@@ -619,18 +620,16 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     let bores = |i: &Item| i.kind == Kind::WAN_DIGGING && i.spe <= 0 && !i.name.contains("unpaid");
     let sinks = s.reached.contains(&Goal::Bell) && !s.invoked() && s.digger().is_none() && !(leap && s.bears_up());
     let wand = s.pack.find(bores).and_then(|i| i.letter);
-    let mapped = s.pack.holds(Kind::SCR_MAGIC_MAPPING) || !s.writes(Kind::SCR_MAGIC_MAPPING);
-    let spare = s.fills() > 2 || bodies > 1 && mapped && s.charges() && !s.hoards();
-    if let Some(l) = wand.filter(|_| sinks && spare) {
+    if let Some(l) = wand.filter(|_| sinks && s.spares_fill()) {
         return shape::charge(g, l).await.map(|()| true);
     }
     let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER).and_then(|i| i.letter);
     // Full again it writes three such scrolls for the one it takes, and a map tells the way to Vlad's stairs at once, where a look for
     // them took minutes.
     let kept = u32::from(if leap { paper < 2 } else { bodies < 3 });
-    // With nothing to write on it is worth none: a Wizard went to the vibrating square with fifty charges in his, no paper and no scroll that charges.
-    let sheets = paper > 0 || water > 0;
-    let refills = s.fills() > kept && (leap && sheets || paper > 1) && !s.hoards();
+    // With less than that to write on it is no better than another wand.
+    let pays = paper > 2 || paper > 0 && s.spares_fill();
+    let refills = s.fills() > kept && (leap || paper > 1) && pays;
     if let Some(l) = pen.filter(|_| s.found.dry.is_some() && !s.found.inked && refills) {
         return shape::ink(g, l).await.map(|()| true);
     }
@@ -693,7 +692,7 @@ async fn atlas(g: &mut Game) -> Result<bool, Halt> {
     let paper: Is = match s.surplus() {
         _ if s.pile() > s.reserve() => Item::sound,
         Some((is, _)) => is,
-        None if s.fills() > 1 => Item::charges,
+        None if s.spares_fill() => Item::charges,
         None => return Ok(false),
     };
     if !able || s.found.charted >= VAIN && !s.afresh() {
