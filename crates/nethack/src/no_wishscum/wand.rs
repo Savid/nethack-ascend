@@ -75,12 +75,18 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
         tracing::info!(count, text = %g.state.progress().summary, "its Luck lost it a wish");
         return Ok(true);
     }
-    if first && another(g).await? {
+    // One of wishing asks for no direction (`zap.c` `zapnodir`), at whatever zap.
+    let aims = |s: &State| s.view.prompt.as_deref().is_some_and(|p| p.contains("direction"));
+    if (first || aims(&g.state)) && another(g).await? {
         return Ok(true);
     }
     if g.state.view.messages.iter().any(|m| m.contains("othing happens")) {
         g.state.found.bridge.dry = true;
         wrest(g, wand).await?;
+        // A Rogue wrested the last of three wands that he had found there for 62 turns, was asked for a direction, and fell into the Valley with no wish.
+        if aims(&g.state) && another(g).await? {
+            return Ok(true);
+        }
     }
     tracing::info!(said = ?g.state.view.messages, asked = ?g.state.view.prompt, "a zap of the wand");
     let had = g.state.hero.wishes;
