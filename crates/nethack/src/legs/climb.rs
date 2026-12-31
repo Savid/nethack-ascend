@@ -154,6 +154,9 @@ pub struct Held {
     form: Option<Form>,
     best: u32,
     vain: u8,
+    /// The lives that ended on it one after another.
+    #[serde(default)]
+    lives: u8,
     /// How often it was given up as it was: each time another body is tried ([`body`]).
     pub round: u8,
 }
@@ -170,7 +173,9 @@ impl State {
     fn chills_none(&self) -> bool {
         const COLD: [&str; 5] = ["GHOST", "WRAITH", "ZOMBIE", "MUMMY", "LICH"];
         let proof = |s: Species| COLD.contains(&s.info().class) || s.info().names[0] == "earth elemental";
-        self.hero.form == Some(Form::Lich) && self.foes_in(1).any(|m| m.species.is_some_and(proof))
+        // What it holds it strikes with, and the cold comes on top.
+        let bare = self.hero.form == Some(Form::Lich) && self.pack.wielded().is_none();
+        bare && self.foes_in(1).any(|m| m.species.is_some_and(proof))
     }
 
     /// Notes how a set of copies on its way up left it. A Barbarian stood as an arch-lich on one square of the Valley for 854 s, among wraiths and ghosts,
@@ -187,12 +192,13 @@ impl State {
         let (now, form) = (left(self, up), self.hero.form);
         let most = if self.chills_none() { 1 } else { VAIN };
         let was = self.found.held.take().filter(|h| h.place == place);
-        let round = was.as_ref().map_or(0, |h| h.round);
+        let (round, lives) = was.as_ref().map_or((0, 0), |h| (h.round, h.lives));
         let new = Held {
             place,
             form,
             best: now,
             vain: 0,
+            lives,
             round,
         };
         // How far it is depends on the body.
@@ -200,11 +206,37 @@ impl State {
             Some(h) if h.form == form && now + 1 >= h.best => match h.vain + 1 {
                 vain if vain >= most => Held {
                     round: round.wrapping_add(1),
+                    lives: 0,
                     ..new
                 },
                 vain => Held { vain, ..h },
             },
             _ => new,
+        });
+    }
+
+    /// Takes over how the life before it got on, where that ended on the level it begins on again: three of those are worth as much as three vain sets. An
+    /// Archeologist's lives in the Wizard's Tower ended after one set each, 24 to 129 of them in the same body.
+    pub fn holds_on(&mut self, line: &State) {
+        const LIVES: u8 = 3;
+        let place = self.hero.place;
+        let known = self.level().and_then(Level::up).is_some();
+        let bound = self.in_gehennom() && self.pack.relics().amulet && known;
+        if !bound || line.hero.place != place {
+            return;
+        }
+        let here = |s: &State| s.found.held.clone().filter(|h| h.place == place);
+        let was = here(line).or_else(|| here(self));
+        let (round, lives) = was.map_or((0, 1), |h| (h.round, h.lives + 1));
+        let vain = lives >= LIVES;
+        // How near it came in another life says nothing of this one.
+        self.found.held = Some(Held {
+            place,
+            form: None,
+            best: u32::MAX,
+            vain: 0,
+            lives: if vain { 0 } else { lives },
+            round: round.wrapping_add(u8::from(vain)),
         });
     }
 }

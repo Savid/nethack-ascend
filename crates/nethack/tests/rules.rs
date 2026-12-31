@@ -1866,6 +1866,15 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
 /// A hero with the Amulet and both rings of polymorph, on a level of Gehennom whose stairs up are at the end of a hall that the map's `symbol` fills from 20 to 23. Notes one
 /// set of copies after another that leave it on a square in a body, and says which it is to have then.
 fn walks_up(symbol: u8) -> impl FnMut(u8, Form) -> Form {
+    let mut s = hall(symbol);
+    move |x, form| {
+        (s.hero.at, s.hero.form) = (Square::new(x, 8), Some(form));
+        s.holds_up();
+        climb::body(&s)
+    }
+}
+
+fn hall(symbol: u8) -> State {
     let symbol = |x: u8| if (20..24).contains(&x) { symbol } else { 19 };
     let land: Vec<String> = (5..40)
         .map(|x| format!("[{},{}]", Square::new(x, 8).cell(), symbol(x)))
@@ -1888,11 +1897,7 @@ fn walks_up(symbol: u8) -> impl FnMut(u8, Form) -> Form {
     for kind in [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH, Kind::AMULET_OF_YENDOR] {
         s.pack.items.push(item(kind, 1, Bless::Uncursed));
     }
-    move |x, form| {
-        (s.hero.at, s.hero.form) = (Square::new(x, 8), Some(form));
-        s.holds_up();
-        climb::body(&s)
-    }
+    s
 }
 
 /// An arch-lich's touch is cold and nothing else, which no ghost minds: one stood in the Valley for 854 s and took only other arch-liches' bodies.
@@ -1905,6 +1910,24 @@ fn a_hero_that_gets_no_further_with_the_amulet_takes_another_body() {
     // It stays one as long as that gets on, and then has wings.
     assert_eq!([16, 20, 24, 24, 24].map(|x| walks(x, xorn)), [xorn; 5]);
     assert_eq!(walks(24, xorn), Form::Vampire);
+}
+
+/// Lives that end one after another on the level that they begin on count as its sets do, as most end after the first.
+#[test]
+fn lives_that_end_on_one_level_with_the_amulet_take_another_body() {
+    let mut save = hall(19);
+    save.hero.form = Some(Form::Lich);
+    let bodies = [(); 3].map(|()| {
+        let line = save.clone();
+        save.learns_from(&line);
+        climb::body(&save)
+    });
+    assert_eq!(bodies, [Form::Lich, Form::Lich, Form::Xorn]);
+    let mut above = save.clone();
+    above.hero.place.level -= 1;
+    let had = save.found.held.clone();
+    save.learns_from(&above);
+    assert_eq!(save.found.held, had, "one that got up a level");
 }
 
 /// Water and lava that only wings lead over are no place for a xorn: one stood by Juiblex' for 226 s, who swallows a vampire and no titan.
