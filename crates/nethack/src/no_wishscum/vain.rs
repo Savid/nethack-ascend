@@ -2,11 +2,13 @@
 //! help. Each is asked again after some time.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
 use crate::data::{Class, Kind};
-use crate::geom::{Place, Square};
+use crate::geom::{Branch, Place, Square};
+use crate::legs::{climb, planes};
 use crate::state::State;
 
 /// The lives that go without a kind of set that came to nothing, after which one tries it again.
@@ -15,6 +17,89 @@ const RESTS: u8 = 4;
 /// The copies that go down to the Sanctum before the hero does. Where some came near the altar each life sends them again, as it has dice of its own: 6 of
 /// 8 such tries brought the Amulet. Where next to none did 2 of 18 were any good, and a Healer made ten in a row for 81 seconds.
 pub const DOWN_FIRST: &str = "down first";
+
+/// How near it came on a level to where it goes, how many tries in a row brought it no nearer, and how long those took.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Tries {
+    near: u8,
+    vain: u8,
+    took: Duration,
+}
+
+/// What a life may try in vain at a place before the next one does better.
+enum Limit {
+    Tries(u8),
+    Time(Duration),
+}
+
+impl State {
+    /// The places where a hero that finds its gear is worse off by another try from where it stands than by a new life from its save. In some 200 recorded
+    /// games that was so nowhere else on the climb: in Orcus' town and on the levels about it both came to the same.
+    fn limit(&self) -> Option<(Limit, &'static str)> {
+        let bottom = self.dungeon.bottom(Branch::Gehennom);
+        let below = [self.dungeon.vibrating(), bottom].contains(&Some(self.hero.place));
+        let has = self.pack.relics().amulet;
+        match () {
+            () if !self.ruleset.finds_gear => None,
+            // Of 645 tries with fewer than two in vain behind them 79 came through, and of 577 others 3, one in 470 s. New lives in the same games
+            // came up once in 100 s.
+            () if climb::in_valley(self) => Some((Limit::Tries(2), "the stairs up of the Valley")),
+            // Of 429 looks for the portal after the second two ended with it, in 900 s, and new lives in the same games came on once in 180.
+            () if has && self.in_branch(Branch::Planes) && self.depth() == planes::AIR => {
+                Some((Limit::Tries(2), "the portal of the Plane of Air"))
+            }
+            // A Rogue three squares from the stairs that the ritual opened had 34 tries in 178 seconds, and a Barbarian in the rock above the temple 12
+            // in 78, where nothing killed them. Tries tell nothing there: 13 took one hero 18 s, and then it was on those stairs.
+            () if self.invoked() && !has && below => Some((Limit::Time(Duration::from_secs(20)), "the Amulet")),
+            () => None,
+        }
+    }
+
+    /// Takes note of a try that began at `from` to come to one of `to`, and whether it `came` there.
+    pub fn tried(&mut self, from: Square, to: &[Square], took: Duration, came: bool) {
+        if came || self.limit().is_none() {
+            self.found.tries = None;
+            return;
+        }
+        let off = |at: Square| to.iter().map(|q| q.dist(at)).min().unwrap_or(0);
+        let now = off(self.hero.at);
+        let before = self.found.tries.unwrap_or(Tries {
+            near: off(from),
+            vain: 0,
+            took: Duration::ZERO,
+        });
+        let near = before.near.min(off(from));
+        self.found.tries = Some(if now < near {
+            Tries {
+                near: now,
+                vain: 0,
+                took: Duration::ZERO,
+            }
+        } else {
+            Tries {
+                near,
+                vain: before.vain.saturating_add(1),
+                took: before.took + took,
+            }
+        });
+    }
+
+    /// Whether its last try brought it no nearer: a save from there is none to begin again from.
+    pub fn last_in_vain(&self) -> bool {
+        self.found.tries.is_some_and(|t| t.vain > 0)
+    }
+
+    /// Why it had better begin again from a save, if it tried in vain for long enough.
+    pub fn in_vain(&self) -> Option<String> {
+        let tries = self.found.tries?;
+        let (limit, what) = self.limit()?;
+        let over = match limit {
+            Limit::Tries(most) => tries.vain >= most,
+            Limit::Time(most) => tries.took >= most,
+        };
+        over.then(|| format!("nothing brings it nearer to {what}"))
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Stale {
