@@ -744,7 +744,7 @@ pub async fn light(c: &mut Game, climbs: bool) -> Result<bool, Halt> {
         let had = c.state.pack.weight();
         let lighter = had > 0
             && if climbs {
-                loot::cast(c).await?
+                loot::cast(c, true).await?
             } else {
                 loot::pare(c, had - 1, true).await?
             };

@@ -801,10 +801,39 @@ fn what_the_line_keeps_is_passed_over_for_the_next_thing() {
         let kind = first.kind;
         s.pack.items = vec![first, item(2, 'b', Kind::POT_BLINDNESS, "")];
         let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
-        block_on(nethack::no_wishscum::loot::cast(&mut g)).expect("no refusal");
+        block_on(nethack::no_wishscum::loot::cast(&mut g, true)).expect("no refusal");
         let world = machine.world.lock().expect("the world");
         let asked: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
         assert_eq!(asked["keys"], r"db\e", "{kind}");
+    }
+    // What it may not drop stays on, and its light armor too, but where it may go up bare.
+    let on = |kind| Item {
+        worn: Worn(1),
+        ..item(1, 'a', kind, "")
+    };
+    for (first, bare, keys) in [
+        (on(Kind::SHIELD_OF_REFLECTION), true, None),
+        (on(Kind::IRON_SHOES), false, None),
+        (on(Kind::IRON_SHOES), true, Some(r"Ta\e")),
+    ] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max) = (16, 16);
+        s.view.status = Some(Default::default());
+        s.pack.items = vec![first];
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        block_on(nethack::no_wishscum::loot::cast(&mut g, bare)).expect("no refusal");
+        let world = machine.world.lock().expect("the world");
+        let asked = world.asked.first();
+        let asked = asked.map(|r| serde_json::from_str::<Value>(r).expect("a request")["keys"].clone());
+        assert_eq!(asked.as_ref().and_then(Value::as_str), keys, "{bare}");
     }
 }
 

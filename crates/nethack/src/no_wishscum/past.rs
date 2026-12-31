@@ -677,7 +677,8 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     let calm = !s.pressed(3) && !s.view.engulfed && s.view.prompt.is_none();
     let flies = s.chooses() && s.in_gehennom() && (s.pack.holds(Kind::WAN_POLYMORPH) || s.morphs());
     if calm && flies && s.pack.weight() > s.climbs_under() {
-        return loot::cast(g).await;
+        // Its light armor it keeps: a copy that is too heavy with it as a tengu lays it down itself, and any other way leads up with it on.
+        return loot::cast(g, false).await;
     }
     // Naming it gives copies other dice at no time.
     let slips = s.slips_on().map(|(l, _)| l);

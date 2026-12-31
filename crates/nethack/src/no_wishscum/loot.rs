@@ -7,7 +7,7 @@ use crate::copies::{Tried, Verdict};
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Spot, Square};
-use crate::guard::kept;
+use crate::guard::{self, kept};
 use crate::kit::Goal;
 use crate::map::Terrain;
 use crate::map::route::Reach;
@@ -2064,8 +2064,9 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
     Ok(true)
 }
 
-/// Drops the heaviest thing that is of no use on the way up with the Amulet. Says whether it did.
-pub async fn cast(g: &mut Game) -> Result<bool, Halt> {
+/// Drops the heaviest thing that is of no use on the way up with the Amulet, and its light armor only where it may go up `bare`: a copy that does so is
+/// judged by what it has left. Says whether it did.
+pub async fn cast(g: &mut Game, bare: bool) -> Result<bool, Halt> {
     let s = &g.state;
     let welded = s.pack.items.iter().any(|i| i.cursed() && i.worn.has(Worn::WIELDED));
     let spare = |i: &&Item| {
@@ -2078,7 +2079,7 @@ pub async fn cast(g: &mut Game) -> Result<bool, Halt> {
                 Kind::WAN_POLYMORPH | Kind::WAN_TELEPORTATION | Kind::SCR_CHARGING
             ),
         } || s.saves_blink() && i.blinks();
-        !held && !used
+        !held && !used && (bare || !lasts(i) && !i.wards())
     };
     let mut spares: Vec<&Item> = s.pack.items.iter().filter(spare).collect();
     // The light armor that lasts through its changes goes last: the hero went up through Gehennom with nothing on but two rings.
@@ -2089,18 +2090,26 @@ pub async fn cast(g: &mut Game) -> Result<bool, Halt> {
             std::cmp::Reverse(i.weight()),
         )
     });
-    let spares: Vec<_> = spares
-        .iter()
-        .filter_map(|i| Some((i.letter?, i.on(), i.count)))
-        .collect();
+    let keys = |i: &&Item| {
+        let l = i.letter?;
+        let count = if i.count > 1 {
+            i.count.to_string()
+        } else {
+            String::new()
+        };
+        let off = i.on().then(|| format!(r"T{l}\e"));
+        let drops = format!(r"d{count}{l}\e");
+        // What the line keeps it passes over, and has it on: heroes asked to drop the same thing up to 86 times in a game, and waited ten turns each time.
+        let refused = |k: &String| guard::refuse(s, &Request::keys(k.as_str())).is_some();
+        let kept = refused(&drops) || off.as_ref().is_some_and(refused);
+        (!kept).then(|| (i.name.clone(), off, drops))
+    };
+    let spares: Vec<_> = spares.iter().filter_map(keys).collect();
     let had = s.pack.weight();
-    for (l, on, n) in spares {
-        let count = if n > 1 { n.to_string() } else { String::new() };
+    for (name, off, drops) in spares {
         // What is cursed stays on, and only a try tells of some.
-        let off = on.then(|| format!(r"T{l}\e"));
-        for keys in off.into_iter().chain([format!(r"d{count}{l}\e")]) {
+        for keys in off.into_iter().chain([drops]) {
             match g.keys(keys).await {
-                // What the line keeps it passes over: heroes asked to drop the same thing up to 86 times in a game, and waited ten turns each time.
                 Err(Halt::Refused(why)) => {
                     tracing::debug!(%why, "kept what weighs it down");
                     break;
@@ -2109,6 +2118,9 @@ pub async fn cast(g: &mut Game) -> Result<bool, Halt> {
             }
         }
         if g.state.pack.weight() < had {
+            if !g.copy {
+                tracing::info!(%name, was = had, weight = g.state.pack.weight(), light = light(&g.state), "laid down what weighs it down");
+            }
             return Ok(true);
         }
     }
