@@ -8,6 +8,7 @@ use crate::machine::Step;
 use crate::map::{Door, Level, Terrain, TrapKind};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
+use crate::proto::reply::Monster;
 use crate::state::{Form, State};
 use crate::text::Conditions;
 
@@ -46,7 +47,8 @@ impl State {
         let hands = self.hero.form.is_none_or(Form::hands);
         // On wings she reaches the floor. A Healer in another body with a ring of levitation on was taken for one, wrote nothing, and
         // made 60,000 tries on the same dice.
-        if self.hero.is(Conditions::LEVITATING) || self.view.engulfed || !self.pack.free_hand() || !hands {
+        let floats = self.hero.is(Conditions::LEVITATING);
+        if floats || self.view.engulfed || !self.pack.free_hand() || !hands || self.hugged() {
             return None;
         }
         // It answers whether to add to what is written there, and is taken for a letter where nothing is. The blank passes a
@@ -100,7 +102,33 @@ impl State {
 
     /// Whether it does so for want of a floor to write on.
     pub fn fidgets(&self) -> bool {
-        self.ruleset.finds_gear && self.hero.form.is_some() && self.view.prompt.is_none()
+        self.ruleset.finds_gear && (self.hero.form.is_some() || self.hugged()) && self.view.prompt.is_none()
+    }
+
+    /// Whether somebody's arms are about it, or it is in lava: it cannot write there (`engrave.c` `can_reach_floor`, `u_can_engrave`). All copies of
+    /// one in an owlbear's hug had the same dice, and in 14 of 30 games without armor somebody hugged her.
+    fn hugged(&self) -> bool {
+        /// Whoever has a hug for an attack (`monsters.h` `AT_HUGS`).
+        const HUGGERS: [&str; 9] = [
+            "couatl",
+            "guardian naga",
+            "python",
+            "owlbear",
+            "carnivorous ape",
+            "rope golem",
+            "pit fiend",
+            "kraken",
+            "salamander",
+        ];
+        let hugs = |m: &Monster| m.species.is_some_and(|s| HUGGERS.contains(&s.info().names[0]));
+        let held = self.hero.is(Conditions(Conditions::HELD.0 | Conditions::GRABBED.0));
+        let arms = held
+            && self
+                .hero
+                .at
+                .around()
+                .any(|(_, at)| self.monster_at(at).is_some_and(hugs));
+        arms || self.hero.is(Conditions::IN_LAVA)
     }
 
     /// The steps and blows open to a body that cannot write.

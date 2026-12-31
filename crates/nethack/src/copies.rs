@@ -328,6 +328,7 @@ pub fn harms_between(before: &State, after: &State) -> Vec<Harm> {
     let dear = |i: &Item| {
         i.on()
             || i.artifact.is_some()
+            || i.kind == Kind::SPE_BOOK_OF_THE_DEAD && !after.invoked()
             || matches!(i.kind.class(), Class::Amulet | Class::Ring | Class::Wand | Class::Tool)
     };
     for i in before.pack.all() {

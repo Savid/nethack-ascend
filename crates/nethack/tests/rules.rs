@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use nethack::call::{Decision, Move};
 use nethack::conduct::{Conduct, Conducts};
+use nethack::copies::{Harm, harms_between};
 use nethack::data::{Class, Kind, Slot, Species};
 use nethack::geom::{Branch, CELLS, COLS, Dir, Place, Spot, Square};
 use nethack::guard::keys::commands;
@@ -733,6 +734,63 @@ fn a_hero_steps_aside_to_write_where_nothing_lies() {
     for (aloft, writes) in [(Conditions::FLYING, true), (Conditions::LEVITATING, false)] {
         s.hero.conditions = aloft;
         assert_eq!(s.scrawl(3).is_some(), writes);
+    }
+    // With an owlbear's arms about her she does not come down to it, and whoever else holds her leaves her hands free.
+    (s.hero.form, s.hero.conditions) = (None, Conditions::HELD);
+    for (name, writes) in [("giant mimic", true), ("owlbear", false)] {
+        s.view.monsters = vec![Monster {
+            species: Species::named(name),
+            name: name.to_owned(),
+            glyph: 'Y',
+            at: Square::new(31, 10),
+            mood: Mood::Hostile,
+            still: false,
+        }];
+        assert_eq!(s.scrawl(3).is_some(), writes, "{name}");
+    }
+    (s.hero.conditions, s.view.monsters) = (Conditions::IN_LAVA, Vec::new());
+    assert_eq!(s.scrawl(3), None);
+}
+
+/// The Book is a book to the game, and no copy that the Wizard had robbed of it counted as worse for that.
+#[test]
+fn a_copy_that_lost_the_book_has_come_to_harm() {
+    let mut before = State::default();
+    before.pack.items = vec![item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed)];
+    let mut after = before.clone();
+    assert_eq!(harms_between(&before, &after), []);
+    after.pack.items.clear();
+    let lost = Harm::Lost(Kind::SPE_BOOK_OF_THE_DEAD);
+    assert_eq!(harms_between(&before, &after), [lost]);
+    // Once it was read it is only heavy.
+    after.hero.deeds.insert(Deed::Invoked);
+    assert_eq!(harms_between(&before, &after), []);
+}
+
+/// A cursed scroll of remove curse says what a sound one does, and then that it is gone. A hero took all it had for free of its curses then.
+#[test]
+fn a_cursed_scroll_lifts_no_curse() {
+    for (said, freed) in [
+        (r#"[9,"You feel like someone is helping you."]"#, true),
+        (
+            r#"[9,"You feel like someone is helping you."],[9,"The scroll disintegrates."]"#,
+            false,
+        ),
+    ] {
+        let mut s = State::default();
+        let scroll = Item {
+            letter: Some('a'),
+            ..item(Kind::SCR_REMOVE_CURSE, 1, Bless::Blessed)
+        };
+        let ring = Item {
+            id: 2,
+            ..item(Kind::RIN_CONFLICT, 1, Bless::Cursed)
+        };
+        s.pack.items = vec![scroll, ring];
+        s.does(&Request::keys("ra").json());
+        s.take(view(9, &format!(r#""said":[{said}]"#)));
+        let sound = s.pack.items.iter().all(|i| !i.cursed());
+        assert_eq!(sound, freed);
     }
 }
 
