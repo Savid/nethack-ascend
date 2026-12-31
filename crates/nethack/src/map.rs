@@ -1138,6 +1138,8 @@ impl Level {
         if self.special.is_empty() && !told.special.starts_with("wizard") {
             self.special.clone_from(&told.special);
         }
+        // What many copies saw a part of each may be enough together to know the level by NetHack's own maps.
+        self.sight.news = true;
         self.shows([]);
         self.draw();
     }
