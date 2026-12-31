@@ -1813,7 +1813,7 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     let able = shown && sees && s.hero.reaches_floor() && s.hero.form.is_none_or(Form::hands);
     // Before the ritual its scrolls are the way there, and lift the curses that spoil it.
     let able = able && s.foes_in(1).count() < 2 && s.invoked();
-    if !able || s.found.piles >= PILES || !s.chooses() {
+    if !able || s.found.piles >= PILES || !s.chooses() || s.is_dud("arms") {
         return Ok(false);
     }
     if soak(g).await? {
@@ -1924,6 +1924,7 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
     g.state.found.piles += u8::from(ends.keys().any(|e| !e.starts_with("Over")));
     let Some((arms, log)) = best.and_then(|(_, t)| Some((t.out.ok()??, t.log))) else {
         tracing::info!(?ends, "no copy made arms");
+        g.state.notes_dud("arms");
         return Ok(true);
     };
     let same = g.replay(log[..arms.steps].to_vec()).await?;
@@ -2136,7 +2137,7 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
         .items
         .iter()
         .any(|i| i.kind.class() == Class::Wand && i.spe != 0 && i.kind != Kind::WAN_POLYMORPH);
-    let due = due && (full || !temple || !s.pack.holds(Kind::WAN_TELEPORTATION));
+    let due = due && (full || !temple || !s.pack.holds(Kind::WAN_TELEPORTATION)) && !s.is_dud("wings");
     if able && !bare && !steps && due && temple && s.found.wings < TRIES {
         return Ok(clear_floor(g).await? == Some(true));
     }
@@ -2199,6 +2200,7 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     }
     let Some(((l, charges, steps), log)) = best.and_then(|(_, t)| Some((t.out.ok()??, t.log))) else {
         tracing::info!(?lays, ?ends, "no copy made wings");
+        g.state.notes_dud("wings");
         return Ok(true);
     };
     if g.replay(log[..steps].to_vec()).await? {

@@ -884,6 +884,29 @@ fn no_copy_has_the_dice_of_one_of_the_life_before() {
     assert!(second.len() == 600 && second.is_disjoint(&lines(&s)));
 }
 
+/// Twelve sets for the way down to the Sanctum came to nothing in each of six lives from one save, 27 seconds each time.
+#[test]
+fn a_life_goes_without_what_came_to_nothing_in_the_one_before() {
+    let mut s = State::default();
+    s.hero.turn = 100;
+    assert!(!s.is_dud("wings"));
+    s.notes_dud("wings");
+    // At the same moment its copies would do the same, and a turn later they may not.
+    assert!(s.is_dud("wings") && !s.is_dud("arms"));
+    s.hero.turn = 101;
+    assert!(!s.is_dud("wings"));
+    let mut line = s;
+    for life in 0..5 {
+        let mut next = State::default();
+        next.learns_from(&line);
+        assert_eq!(next.is_dud("wings"), life < 4, "life {life}");
+        next.hero.place.level += 1;
+        assert!(!next.is_dud("wings"), "another level");
+        next.hero.place.level -= 1;
+        line = next;
+    }
+}
+
 /// A line that begins again from a save knew nothing of what the one before it had seen of that very level, and looked for the same stairs again.
 #[test]
 fn a_line_knows_what_another_saw_of_its_level() {
