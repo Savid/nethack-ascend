@@ -238,6 +238,9 @@ pub struct Notes {
     /// Those that it tried to make a wand of teleportation of.
     #[serde(default)]
     pub wings: u8,
+    /// The level with a shop whose keeper it owes more than it has and can sell him.
+    #[serde(default)]
+    pub debt: Option<Place>,
     /// The level on which a look on foot found no stairs up.
     #[serde(default)]
     pub walled: Option<Place>,
