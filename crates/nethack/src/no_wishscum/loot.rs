@@ -2124,7 +2124,10 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
             }
         };
         let heavy = first_down(s, most, spare);
-        let before = leaps && !vain && s.in_gehennom() && heavy.is_none_or(lasts);
+        // With the Bell it leaps down too, to the Valley: 10 of the 16 light pieces that heroes left behind on their way there lay beside a mattock or a
+        // sword that they took along.
+        let down = s.in_gehennom() || s.pack.relics().bell;
+        let before = leaps && !vain && down && heavy.is_none_or(lasts);
         if let Some((i, _)) = burden(s, most).filter(|_| before) {
             let i = i.clone();
             vain = !unload(g, &i).await?;

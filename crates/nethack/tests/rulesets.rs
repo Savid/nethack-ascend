@@ -15,6 +15,7 @@ use nethack::guard::{Refusal, fishes, refuse};
 use nethack::image::Character;
 use nethack::kit::Goal;
 use nethack::machine::{Clock, Lost, Machine, Reply, Step};
+use nethack::no_wishscum::loot;
 use nethack::no_wishscum::ready::Part;
 use nethack::play::{Game, Halt};
 use nethack::proto::Request;
@@ -1116,6 +1117,53 @@ fn a_wish_of_a_wand_she_did_not_know_is_declined() {
         let world = machine.world.lock().expect("the world");
         let first: Value = serde_json::from_str(world.asked.first().expect("an answer")).expect("a request");
         assert_eq!(first["keys"].as_str() == Some(r"nothing\r"), declines, "{first}");
+    }
+}
+
+/// A Ranger with the Bell left his helm, his boots and his cloak in the Quest for the leap to the Valley, and took a broad pick along.
+#[test]
+fn a_leap_with_the_bell_leaves_the_weapon_behind_before_the_helm() {
+    for (bell, first) in [(true, r"w-\e"), (false, r"Tb\e")] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max) = (16, 16);
+        let mut holds = |id: u32, letter, kind, worn| {
+            s.pack.items.push(Item {
+                id,
+                letter: Some(letter),
+                kind,
+                look: String::new(),
+                count: 1,
+                bless: Bless::Uncursed,
+                spe: 3,
+                eroded: 0,
+                greased: false,
+                lit: false,
+                artifact: None,
+                of: None,
+                worn,
+                name: String::new(),
+                contents: Vec::new(),
+            });
+        };
+        holds(1, 'a', Kind::LONG_SWORD, Worn::WIELDED);
+        holds(2, 'b', Kind::HELMET, Worn(4));
+        if bell {
+            holds(3, 'c', Kind::BELL_OF_OPENING, Worn::default());
+        }
+        let most = s.pack.weight() - 20;
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(loot::pare(&mut g, most, true));
+        let world = machine.world.lock().expect("the world");
+        let asked: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
+        assert_eq!(asked["keys"].as_str(), Some(first), "{bell}");
     }
 }
 
