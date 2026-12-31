@@ -145,8 +145,11 @@ impl State {
             s.foes()
                 .any(|m| m.name.contains("watchman") || m.name.contains("watch captain"))
         };
+        // Nor does the keeper of a shop, who follows it to other levels: he ended ten lives in 52 games, at level 7 or 8 most of them.
+        let keeper = |s: &State| s.foes().any(|m| m.is(&[Species::SHOPKEEPER]));
         3000 * i64::from(angry)
             + 2000 * i64::from(watch(self) && !watch(from))
+            + 2000 * i64::from(keeper(self) && !keeper(from))
             + 150 * i64::from(from.luck() - self.luck()).max(0)
     }
 

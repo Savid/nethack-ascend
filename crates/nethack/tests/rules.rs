@@ -4712,3 +4712,24 @@ fn a_hero_frees_its_hand_of_a_cursed_pick_by_a_scroll_that_it_can_spare() {
     s.pack.items[0].bless = Bless::Uncursed;
     assert_eq!(s.unclasps_pick(), None, "it lets go of that by itself");
 }
+
+/// Copies of a fight came out of it well, with a shopkeeper after them, and the hero went on as one.
+#[test]
+fn a_copy_that_angers_a_shopkeeper_counts_for_less() {
+    let with = |mood| {
+        let mut s = State::default();
+        s.hero.at = Square::new(20, 5);
+        s.view.monsters.push(Monster {
+            species: Some(Species::SHOPKEEPER),
+            name: "shopkeeper".to_owned(),
+            glyph: '@',
+            at: Square::new(21, 5),
+            mood,
+            still: false,
+        });
+        s
+    };
+    let (calm, angry) = (with(Mood::Peaceful), with(Mood::Hostile));
+    assert!(angry.wronged(&calm) > 0);
+    assert_eq!((calm.wronged(&calm), angry.wronged(&angry)), (0, 0));
+}
