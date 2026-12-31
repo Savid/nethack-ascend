@@ -155,9 +155,7 @@ impl Game {
         }
         // Whatever else is typed there names a thing, and an Escape has the game pick one. No copy gets this far: it fishes.
         if let Some(words) = self.state.wish_words().filter(|_| !r.answers()) {
-            tracing::info!(words, copy = self.copy, said = ?self.state.view.messages, text = %self.state.progress().summary, "a wish that came of itself");
-            let request = Request::answer(WISHES, format!(r"{words}\r")).json();
-            self.step(vec![Step { request, expect: None }]).await?;
+            Box::pin(self.asks_for(words)).await?;
         }
         // To whoever has the Amulet the game shows the level every 30 turns or so, and waits with a cursor for what it likes to look at (`detect.c`
         // `do_vicinity_map`). Steps moved that cursor to the stairs, a Rogue took it for himself 44 times, and no save was made meanwhile.
@@ -201,6 +199,13 @@ impl Game {
         }])
         .await
         .map(|_| ())
+    }
+
+    /// Answers a wish that came of itself.
+    async fn asks_for(&mut self, words: String) -> Result<(), Halt> {
+        tracing::info!(words, copy = self.copy, said = ?self.state.view.messages, text = %self.state.progress().summary, "a wish that came of itself");
+        let request = Request::answer(WISHES, format!(r"{words}\r")).json();
+        self.step(vec![Step { request, expect: None }]).await.map(|_| ())
     }
 
     /// A game taken up again has read no view of all that stands there. A hero struck a peaceful roshi with its first command, and the

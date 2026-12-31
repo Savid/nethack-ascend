@@ -312,7 +312,8 @@ pub async fn at_stairs(g: &mut Game, foe: Species, fights: usize) -> Result<bool
     let (copies, fights, kill) = if finds { (64, 40, DEAR) } else { (16, fights, KILL) };
     for _ in 0..fights {
         if finds && foe == VLAD {
-            unshut(g).await?;
+            // Apart from this one, whose own frame is large enough: a test ran out of stack.
+            Box::pin(unshut(g)).await?;
             shape::wrest(g, Form::Worm).await?;
         }
         if finds && g.state.hero.form.is_none() {
