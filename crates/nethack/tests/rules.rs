@@ -4842,6 +4842,14 @@ fn a_hero_of_its_own_body_goes_through_rock_as_a_xorn() {
     };
     let mut own = calm(&NO_WISHSCUM_OWN);
     assert!(own.tunnels() && !calm(&NO_WISHSCUM).tunnels());
+    let mut empty = own.clone();
+    empty.pack.items[0].spe = 0;
+    assert!(
+        empty.tunnels() && empty.strains().is_none(),
+        "nor does an empty one tempt it before"
+    );
+    empty.found.lets = true;
+    assert_eq!(empty.strains(), Some('a'));
     own.found.ferried = Some((own.hero.place, own.hero.turn));
     assert!(!own.tunnels(), "it has tried");
     own.hero.form = Some(Form::Xorn);

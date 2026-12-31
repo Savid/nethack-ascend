@@ -55,7 +55,7 @@ impl State {
     /// A wand of polymorph that is empty, or that nobody told the charges of. One zap in 121 has one more (`zap.c` `zappable`), and where
     /// only wings lead on that is worth its turns: a Knight with the Bell stood before the stairs' own island for ten minutes. The wand is
     /// dust after it, so that is for Gehennom alone, and for a hero that cannot charge it: of forty in the Valley ten had lost theirs.
-    pub(super) fn strains(&self) -> Option<char> {
+    pub fn strains(&self) -> Option<char> {
         if self.stays() {
             return None;
         }
@@ -77,7 +77,8 @@ impl State {
         };
         // On the Planes whoever stands beside it stays there, and no other body is left.
         let calm = !self.pressed(1) || self.in_branch(Branch::Planes);
-        (self.shifter().is_none() && calm && !self.charges() && due()).then_some(l)
+        // One that stays in its own body asks for it in an emergency alone, and each of those is worth it.
+        (self.shifter().is_none() && calm && !self.charges() && (self.ruleset.own_body || due())).then_some(l)
     }
 
     /// Whether its armor comes off for a body that would burst it, or it gets nowhere with that on. A Ranger with the Bell took his cloak off
@@ -1033,7 +1034,11 @@ impl State {
 
     /// Whether a hero of its own body holds what an emergency takes: the wand with a charge or what charges it, and the ring that says into what.
     pub fn bears_change(&self) -> bool {
-        self.stays() && self.has_say() && (self.shifter().is_some() || self.charges())
+        // An empty one has a last charge yet, one zap in 121, which copies find where it is calm (`zap.c` `zappable`): two Barbarians, one before the rock
+        // and one before the ritual, held nothing else.
+        let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0;
+        let wand = self.shifter().is_some() || self.charges() || self.pack.items.iter().any(empty);
+        self.stays() && self.has_say() && wand
     }
 
     /// Whether something parts it from where it goes that wings cross and its feet do not: the Castle's moat and Medusa's sea with the Amulet, and water or
@@ -1081,16 +1086,15 @@ impl State {
         shown && own && calm && self.bears_change() && self.parted_by()
     }
 
-    /// Whether it goes through the rock of a level that it finds no way down from, with nothing to dig with: as a xorn, cloak and suit in the pack, and a charge
-    /// for the way back. A Barbarian in full health stood on one for 426 s, his last pick-axe gone and three wands of polymorph in the pack.
+    /// Whether it goes through the rock of a level that it finds no way down from, with nothing to dig with: as a xorn, cloak and suit in the pack. That
+    /// body gives out at last where no charge ends it. A Barbarian in full health stood on one for 426 s, his last pick-axe gone and three wands of polymorph in the pack.
     pub fn tunnels(&self) -> bool {
         const AGAIN: i64 = 200;
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         let own = self.hero.form.is_none() && !self.hero.polymorphed && !self.hero.floats();
-        let spare = self.pack.charges(Kind::WAN_POLYMORPH) > 1 || self.charges();
         let recent = |(place, turn): (Place, i64)| place == self.hero.place && self.hero.turn < turn + AGAIN;
         let tried = self.found.ferried.is_some_and(recent);
-        shown && own && spare && self.bears_change() && self.in_gehennom() && !tried && !self.pressed(2)
+        shown && own && self.bears_change() && self.in_gehennom() && !tried && !self.pressed(2)
     }
 
     /// Whether a hero of its own body may leave the one that saved it, or that woke the Wizard, for its own again: with a charge left for the next time,
