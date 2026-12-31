@@ -37,6 +37,7 @@ use crate::call::{Decision, Move, Why};
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Place, Spot, Square};
 use crate::kit::{Goal, Wish};
+use crate::legs::climb;
 use crate::legs::stock;
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
@@ -134,6 +135,9 @@ pub struct Notes {
     /// The squares that a cursed scroll of gold detection marked, of which one is the vibrating one, and the level.
     #[serde(default)]
     pub marked: Option<(Place, Vec<Square>)>,
+    /// The plane on which its copies last read a scroll of gold detection that may be cursed.
+    #[serde(default)]
+    pub doubted: Option<Place>,
     /// When no copy last leapt.
     #[serde(skip)]
     pub unleapt: Option<i64>,
@@ -253,9 +257,15 @@ pub struct Notes {
     /// The turn it last looked in the game's journal for Medusa's end.
     #[serde(skip)]
     pub looked_up: Option<i64>,
+    /// The level on which it looks for the stairs up through rock, and the middles of its parts that it stood by since they last all came round.
+    #[serde(default)]
+    pub combed: Option<(Place, Vec<Square>)>,
     /// The level on which a look on foot found no stairs up.
     #[serde(default)]
     pub walled: Option<Place>,
+    /// Whether it went on by itself last, and not by a look of its copies, on that level.
+    #[serde(default)]
+    pub walks: bool,
     /// The moment at which every copy last failed at a crossing: from there they would all do the same again.
     #[serde(skip)]
     pub foiled: Option<trek::Moment>,
@@ -274,6 +284,12 @@ pub struct Notes {
     /// The turn and the square on which the best that copies did last took no turn.
     #[serde(skip)]
     pub froze: Option<(i64, Square)>,
+    /// The level of Gehennom that is Orcus' town, once it was there with the Amulet.
+    #[serde(default)]
+    pub town: Option<u8>,
+    /// It drank its last cursed potion of gain level below that town, as nothing else led on ([`State::rises_on`]).
+    #[serde(default)]
+    pub drunk: bool,
     /// The level whose way up was looked at last, and whether a lord of demons is about up there.
     #[serde(default)]
     pub lorded: Option<(Place, bool)>,
@@ -297,6 +313,9 @@ pub struct Notes {
     /// When no copy that wore it was changed.
     #[serde(skip)]
     pub stiff: i64,
+    /// The level on which it stood before no way on, where a charge gets it the next body if the ring does not.
+    #[serde(default)]
+    pub penned: Option<Place>,
     /// When no copy came through that read a scroll of charging.
     #[serde(skip)]
     pub unfilled: Option<i64>,
@@ -363,6 +382,9 @@ pub struct Notes {
     /// How many levels it came to as the best of copies that were there first ([`leads`](crate::guard::leads)): a win tells of it.
     #[serde(default)]
     pub led: u32,
+    /// The levels whose stairs it knew only from a line before it, as it began again from a save: a win tells of them.
+    #[serde(default)]
+    pub recalled: u32,
     /// What its last save since the ritual had to go on by ([`State::means`]).
     #[serde(default)]
     pub means: Option<u32>,
@@ -656,12 +678,24 @@ pub fn has_wand(s: &State) -> bool {
     s.granter().is_some()
 }
 
+/// What its cursed potions of gain level count for in [`rank`], a level each.
+///
+/// Below Orcus' town one without that potion is no further on than one that holds it ten levels lower: a visit there with one, drunk at once, came
+/// through 45 times of 57, and one without 25 times of 1,955. Of 30 hours of lives that began there without one 12 went by while an earlier save of
+/// the same climb had it.
+/// One that drank it where nothing else led on would only do so again: a Ranger was moved back to the save that held hers from every level that she
+/// came to by it, for 426 s.
+pub fn lifts(s: &State) -> i64 {
+    let held = s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
+    let strands = s.ruleset.finds_gear && held == 0 && climb::beneath_orcus(s) && !s.found.drunk;
+    10 * i64::from(held.min(4)) - 100 * i64::from(strands)
+}
+
 pub fn rank(s: &State) -> Vec<i64> {
     if s.pack.relics().amulet {
         // Past a dead Orcus and with a potion that lifts it over him a hero is further on than one some levels higher: they slew him five times
         // in a game, and each life began from before that.
         let slew = s.kills.iter().any(|k| k.species == Species::ORCUS);
-        let lifts = i64::from(s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed).min(4));
         // Sokoban and Vlad's Tower stand over the level that leads there, and all of that way has to be gone back: a Samurai came to the first level of
         // the one by the wrong stairs, and it passed for a level nearer to the end.
         let level = i16::from(s.hero.place.level);
@@ -670,7 +704,7 @@ pub fn rank(s: &State) -> Vec<i64> {
             Branch::Vlad => s.depth() + 2 * (4 - level),
             _ => s.depth(),
         };
-        let up = 10 * i64::from(60 - depth) + 30 * i64::from(slew) + 10 * lifts;
+        let up = 10 * i64::from(60 - depth) + 30 * i64::from(slew) + lifts(s);
         return vec![s.reached.len() as i64, up];
     }
     let armor = i64::from((10 - s.hero.ac).clamp(0, 20));

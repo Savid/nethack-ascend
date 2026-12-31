@@ -159,8 +159,25 @@ impl Level {
         taken.into_iter().for_each(|(at, to)| self.leads(at, to));
     }
 
+    /// The level as it was before the ritual, which opens stairs down on it.
+    pub(super) fn unopened(&self) -> Level {
+        let mut was = self.clone();
+        let down = self.stairs.iter().filter(|w| !w.up).map(|w| w.at);
+        let down: Vec<Square> = down.collect();
+        was.sight.changed.extend(down.iter().map(|at| at.cell() as u16));
+        was.stairs.retain(|w| w.up);
+        was.ways.retain(|w| !down.contains(&w.0));
+        was
+    }
+
+    /// Whether the game itself shows stairs on a square: the ritual may open some where somebody had found none.
+    pub(super) fn shows_stairs(&self, at: Square) -> bool {
+        self.sight.stairs.iter().any(|w| w.at == at)
+    }
+
     /// Takes in stairs down on a square, whether or not the hero sees them.
     pub(super) fn opens(&mut self, at: Square) {
+        self.shams.retain(|s| *s != at);
         self.sight.cells[at.cell()] = Cell { typ: 26, flags: 0 };
         self.sight.stairs.retain(|s| s.at != at);
         self.sight.stairs.push(Stairs {
@@ -224,6 +241,17 @@ impl Level {
     /// Whether a square is as the level was made, so that it is the same for another game.
     pub(super) fn untouched(&self, i: usize) -> bool {
         !self.sight.changed.contains(&(i as u16))
+    }
+
+    /// The level as far as the hero itself has seen it, with nothing of what copies or a map of NetHack's told.
+    pub fn own(&self) -> Level {
+        let mut own = self.clone();
+        for (i, cell) in own.cells.iter_mut().enumerate() {
+            if self.unseen(i) {
+                *cell = Cell::UNSEEN;
+            }
+        }
+        own
     }
 
     /// Whether the hero itself never saw a square, whoever told of it.

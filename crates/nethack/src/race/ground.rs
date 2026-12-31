@@ -8,13 +8,14 @@
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::conduct::Conduct;
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
-use crate::no_wishscum::ready::Part;
+use crate::no_wishscum::{self, ready::Part};
 use crate::race::trip;
 use crate::race::watch::{Course, WANDLESS};
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
@@ -717,6 +718,19 @@ impl<'a> Record<'a> {
         state.course.vary = vary;
         // What the lines before it tried counts on, as the clock does.
         state.course.goes_on(tries(self.run));
+        // And what they saw of the levels that it knows, which are the same ones: in 177 recorded games half of the time of the looks for stairs up
+        // went by at depths where a line before had found them.
+        if state.ruleset.finds_gear {
+            let dungeon = Arc::make_mut(&mut state.dungeon);
+            let games = self.run.games.values();
+            let told: BTreeSet<Place> = games.flat_map(|g| dungeon.recall(&g.state.dungeon)).collect();
+            state.found.recalled += told.len() as u32;
+            if told.contains(&state.hero.place) && state.level().is_some_and(|l| l.up().is_some()) {
+                state.found.walled = None;
+            }
+        }
+        let row = self.stuck.get(&(level(&p.state), p.state.reached.len()));
+        state.course.fruitless = Some((p.state.hero.place, row.copied().unwrap_or_default()));
         if let Some(taken) = p.state.amulet_at {
             *self.lines.entry(taken).or_default() += 1;
         }
@@ -796,6 +810,8 @@ pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
     let short = record.short(id, line, |_, _| true);
     let mut restore = record.begin(id, p, short);
     restore.state.found.trip = trip;
+    // It is the same level for every line of the game.
+    restore.state.found.town = restore.state.found.town.or(line.found.town);
     // Its copies looked over the very plane it comes back to, and may have found the way off it.
     if line.ruleset.finds_gear && line.course.bare.knows(&restore.state) {
         let mut bare = line.course.bare.clone();
@@ -859,6 +875,8 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
                 && !record.tired(&p.state)
         };
         let ahead = |p: &Point<State>| ahead(p) && !(p.state.ruleset.finds_gear && record.begun_there(p) >= OFTEN);
+        let ahead =
+            |p: &Point<State>| ahead(p) && !(own.is_some() && p.state.amulet_at == own && regrets(&p.state, &g.state));
         // What it lacks a goal for it goes to at once. A climb is waited for.
         let due = |p: &Point<State>| p.state.rank()[0] > g.state.rank()[0] || run.now.saturating_sub(p.at) >= PATIENCE;
         let due = record
@@ -898,6 +916,14 @@ pub fn ahead(p: &State, line: &State) -> bool {
     let up = theirs[1] - mine[1];
     theirs[0] > mine[0]
         || theirs[0] == mine[0] && p.pack.relics().amulet && up >= if p.in_branch(Branch::Planes) { 1 } else { CLIMB }
+}
+
+/// Whether a point of a line's own climb is ahead of it by the potions alone that lift a level, which the line has drunk or lost since. A Valkyrie, alive and
+/// whole, was sent back three times to one with 11 HP on her own level for a potion that froze, and lost it again on the same dice each time.
+pub fn regrets(p: &State, line: &State) -> bool {
+    let climbed = |s: &State| s.rank()[1] - no_wishscum::lifts(s);
+    let both = [p, line].iter().all(|s| s.pack.relics().amulet);
+    p.ruleset.finds_gear && both && climbed(p) <= climbed(line)
 }
 
 /// The pieces a line needs and may run out of, each up to as many as matter.

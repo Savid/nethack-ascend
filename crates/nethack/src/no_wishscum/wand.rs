@@ -4,14 +4,15 @@
 use super::live::shifted;
 use super::{brawl, ink, jump, loot, scribe, shape};
 use crate::copies::{Tried, Verdict};
-use crate::data::Kind;
+use crate::data::{Class, Kind};
 use crate::guard::Refusal;
 use crate::kit::Goal;
+use crate::legs::stock;
 use crate::machine::Step;
 use crate::moves::{mend, pick_up, steady};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::state::State;
+use crate::state::{Form, Item, State};
 use crate::text::{Conditions, Hunger};
 
 /// Uses the wand, once it is held, for what is most wanted. Says whether there was anything to do.
@@ -27,6 +28,9 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
         g.state.found.strays.push(id);
     }
     if g.state.mistakes() && Box::pin(another(g)).await? {
+        return Ok(true);
+    }
+    if Box::pin(guesses(g)).await? {
         return Ok(true);
     }
     let Some(wand) = g.state.granter().and_then(|i| i.letter).filter(|_| g.state.grants()) else {
@@ -89,6 +93,11 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     tracing::info!(said = ?g.state.view.messages, asked = ?g.state.view.prompt, "a zap of the wand");
+    granted(g).await
+}
+
+/// Answers what the wand asks, and sees that it has what it was granted.
+async fn granted(g: &mut Game) -> Result<bool, Halt> {
     let had = g.state.hero.wishes;
     steady(g).await?;
     g.state.hears_slip();
@@ -106,6 +115,66 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
         return Err(Stop::Alone.into());
     }
     Ok(true)
+}
+
+impl State {
+    /// A wand in its pack that may be the Castle's though it never took it out of the chest: one that it does not know and that came to it on that level, the
+    /// last of them first, where the chest was found empty or in no tower. A kick had sent one to the far wall, and a Ranger took it up among other
+    /// things and besieged that tower for 538 s with it in her pack.
+    pub fn unproven(&self) -> Option<&Item> {
+        let bridge = &self.found.bridge;
+        let lost = bridge.robbed || bridge.nowhere();
+        let seeks = lost && self.granter().is_none() && !self.reached.contains(&Goal::Wand) && self.at_castle();
+        let may = |i: &&Item| {
+            let kind = i.kind.class() == Class::Wand && (i.kind.is_unknown() || i.kind == Kind::WAN_WISHING);
+            kind && i.letter.is_some() && !bridge.guessed.contains(&i.id) && !bridge.brought.contains(&i.id)
+        };
+        let all = self.pack.items.iter().filter(may).filter(|_| seeks);
+        all.filter(|i| !i.name.contains("unpaid")).max_by_key(|i| i.id)
+    }
+}
+
+/// Zaps such a wand once, before anything is written or charged for it. One of wishing asks for its wish at once, or says that its Luck lost it that, and
+/// any other is let go of again. Says whether it did something.
+async fn guesses(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let able = !g.copy && !s.view.engulfed && s.view.prompt.is_none() && s.hero.form.is_none_or(Form::hands);
+    let Some((id, letter)) = s.unproven().filter(|_| able).and_then(|i| Some((i.id, i.letter?))) else {
+        return Ok(false);
+    };
+    let bridge = &mut g.state.found.bridge;
+    (bridge.wand, bridge.letter) = (Some(id), Some(letter));
+    let luck = Box::pin(unlucky(g)).await?;
+    let bridge = &mut g.state.found.bridge;
+    if !matches!(luck, Luck::Waits) {
+        bridge.guessed.push(id);
+    }
+    if !matches!(luck, Luck::Serves) {
+        (bridge.wand, bridge.letter) = (None, None);
+        return Ok(matches!(luck, Luck::Waits));
+    }
+    g.keys(format!("z{letter}")).await?;
+    let lost = |m: &String| m.contains("Unfortunately, nothing happens");
+    let lost = g.state.view.messages.iter().any(lost);
+    let asked = stock::asked(&g.state);
+    tracing::info!(id, asked, lost, said = ?g.state.view.messages, text = %g.state.progress().summary, "a wand that may be the Castle's");
+    if !asked && !lost {
+        if g.state.view.prompt.is_some() {
+            g.keys(r"\e").await?;
+        }
+        let bridge = &mut g.state.found.bridge;
+        (bridge.wand, bridge.letter) = (None, None);
+        return Ok(true);
+    }
+    let found = &mut g.state.found;
+    (found.wished, found.charged) = (true, false);
+    (found.bridge.dry, found.bridge.robbed) = (false, false);
+    if lost {
+        let count = g.state.luck();
+        g.state.hero.favor.fell((count + 1).max(0));
+        return Ok(true);
+    }
+    granted(g).await
 }
 
 /// Whether its first zap told that the wand is not the Castle's, which grants one wish as it lies in its chest (`mkobj.c`). A Healer's did nothing, in two

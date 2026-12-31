@@ -1,6 +1,7 @@
 //! The way past what it grows on: the Quest first, for its Bell, while it is still above Medusa's level. No hero that has not wished
 //! for the means crosses the water there on its way back up. Then the Castle, and on from there.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,7 +29,7 @@ use crate::proto::reply::Monster;
 use crate::push::{self, advance, care};
 use crate::scout::{Trail, scout};
 use crate::state::{Bless, Form, Item, State};
-use crate::text::Conditions;
+use crate::text::{Conditions, Load};
 
 /// The copies of a look for the portal, and how long that takes at the most.
 const COPIES: usize = 48;
@@ -788,9 +789,10 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     // Where nothing is near, one that can be a tengu throws out what that cannot carry up a stair. Copies did so one thing a turn in a body of
     // 25 HP, and most were beaten out of it.
-    let calm = !s.pressed(3) && !s.view.engulfed && s.view.prompt.is_none();
-    let flies = s.chooses() && s.in_gehennom() && (s.pack.holds(Kind::WAN_POLYMORPH) || s.morphs());
-    if calm && flies && s.pack.weight() > s.climbs_under() {
+    // Under a load that lets it take no step it does so whoever is near: a xan beside her kept a Valkyrie from it for 110 s.
+    let still = !s.pressed(3) || s.hero.load >= Load::Overtaxed;
+    let calm = still && !s.view.engulfed && s.view.prompt.is_none();
+    if calm && s.too_heavy_with(0) {
         // Its light armor it keeps: a copy that is too heavy with it as a tengu lays it down itself, and any other way leads up with it on.
         return loot::cast(g, false).await;
     }
@@ -821,7 +823,7 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
         .max_by_key(|i| i.weight());
     let Some(l) = heavy
         .and_then(|i| i.letter)
-        .filter(|_| s.pack.weight() > SLIM && !s.pressed(3) && !s.view.engulfed)
+        .filter(|_| s.pack.weight() > SLIM && still && !s.view.engulfed)
     else {
         return Ok(false);
     };
@@ -995,14 +997,30 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if below && Box::pin(sanctum::unshut(g)).await? {
         return Ok(true);
     }
-    if (below || climb::flees(&g.state)) && lift(g, 1).await? {
+    climb::spots_town(&mut g.state);
+    let rises = below && !climb::spares(&g.state);
+    // Said before it drinks, as a save may be made the moment that it is up.
+    let last = held == 1 && climb::beneath_orcus(&g.state) && (rises || g.state.rises_on());
+    g.state.found.drunk |= last;
+    if (rises || climb::flees(&g.state)) && lift(g, 1).await? {
         return Ok(true);
+    }
+    if last && g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 0 {
+        g.state.found.drunk = false;
     }
     if Box::pin(loot::lace(g)).await? || Box::pin(loot::don(g)).await? || scribe::supply(g).await? {
         return Ok(true);
     }
     if lighten(g).await? {
         return Ok(true);
+    }
+    // What a tengu carries is seen to there.
+    let had = g.state.hero.turn;
+    if g.state.hero.load >= Load::Stressed && g.state.hero.form != Some(Form::Tengu) {
+        Box::pin(shape::unload(g)).await?;
+        if g.state.hero.turn > had {
+            return Ok(true);
+        }
     }
     if g.state.in_gehennom()
         && g.state.dungeon.bottom(Branch::Gehennom) != Some(g.state.hero.place)
@@ -1186,9 +1204,15 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
             g.play(Request::search(20)).await?;
             return Ok(true);
         }
-        // To tell of a map takes no turn: it goes on at once, or passes for one that is out of ideas. A lich walks the halls as its own body does.
+        // To tell of a map takes no turn: it goes on at once, or passes for one that is out of ideas.
+        // Who is no xorn looks for them on foot, and once that came to nothing on a level it goes about there itself every other time: of 826 more such looks
+        // 23 found them.
+        let walks = walled && !s.burrows() && !s.found.walks;
+        // A lich walks the halls as its own body does.
         let sees = !s.ruleset.own_body || s.burrows();
-        if hidden(s) && !fiery && sees {
+        let looks = hidden(s) && !fiery && !walks && sees;
+        g.state.found.walks = walks;
+        if looks {
             let went = prospect(g).await?;
             if hidden(&g.state) {
                 g.state.found.walled = Some(g.state.hero.place);
@@ -1416,6 +1440,10 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     if (depth == 1 || depth == EARTH || packed) && !portal && Box::pin(loot::don(g)).await? {
         return Ok(true);
     }
+    // Nobody comes to it here for the turn or five of a meal, and on Earth no god hears one that is weak with hunger.
+    if depth == 1 && g.state.meal_here().is_some() && Box::pin(loot::dine(g)).await? {
+        return Ok(true);
+    }
     // Over the first four nothing is as good as wings, but on the last one it needs eyes for the altars and hands for the doors.
     if depth < WATER && g.state.hero.form == Some(Form::Air) {
         match beside(&g.state) {
@@ -1586,7 +1614,7 @@ async fn steady(g: &mut Game) -> Result<bool, Halt> {
 }
 
 impl State {
-    fn walled(&self) -> bool {
+    pub fn walled(&self) -> bool {
         matches!(self.underfoot(), Terrain::Unseen | Terrain::Rock | Terrain::Wall)
     }
 
@@ -1596,9 +1624,13 @@ impl State {
     }
 }
 
+/// The squares from the middle of a part of a level at which it sees that.
+const NEAR: u8 = 3;
+/// How far to each side the Amulet shows the level (`detect.c` `do_vicinity_map`).
+const SIGHT: u8 = 9;
+
 /// One move of a look through rock: to the square nearest `mid`, and there a wait.
 async fn toward(c: &mut Game, mid: Square, idle: u16) -> Result<(), Halt> {
-    const NEAR: u8 = 3;
     let (at, way) = (c.state.hero.at, c.state.way(&[]));
     let reach = c.state.level().map(|l| Reach::new(l, at, &way));
     let all = (0..CELLS).map(Square::of_cell);
@@ -1629,6 +1661,7 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
     let end = g.state.hero.turn + TURNS;
     for n in 0..SETS {
         bare(g).await?;
+        combs(&mut g.state);
         if g.state.level().is_some_and(|l| l.up().is_some()) {
             return Ok(true);
         }
@@ -1663,12 +1696,13 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     // What stands about it kills the copies before they see enough: it goes the way of the one that came the farthest.
+    combs(&mut g.state);
     let (turn, parts) = (g.state.hero.turn, parts(&g.state));
     let went = scout(g, COPIES, "a way through rock", move |g, t| {
         let mid = parts[t.index % parts.len()];
         Box::pin(async move {
             while let Some(level) = g.state.level().filter(|l| l.up().is_none()) {
-                let left = 30 * unseen(level).len() as u32 + u32::from(g.state.hero.at.dist(mid));
+                let left = gloom(level) + u32::from(g.state.hero.at.dist(mid));
                 t.mark(g, left).await?;
                 look_on(g, mid, false, t.idle).await?;
             }
@@ -1683,6 +1717,19 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
     }
 }
 
+/// Whether what it knows of a special level brings it nearer to a square there.
+fn leads(s: &State, mid: Square) -> bool {
+    const NEARER: u8 = 3;
+    let Some(level) = s.level().filter(|l| !l.special.is_empty()) else {
+        return false;
+    };
+    let reach = Reach::new(level, s.hero.at, &s.way(&[]));
+    let far = s.hero.at.dist(mid);
+    level
+        .known()
+        .any(|q| q.dist(mid) + NEARER < far && reach.cost(q).is_some())
+}
+
 /// One move of a look through rock.
 async fn look_on(c: &mut Game, mid: Square, flies: bool, idle: u16) -> Result<(), Halt> {
     let explore = Request::Explore {
@@ -1690,7 +1737,8 @@ async fn look_on(c: &mut Game, mid: Square, flies: bool, idle: u16) -> Result<()
         near: Some(1),
     };
     let went = match care(c, 40).await {
-        Ok(false) if flies && idle == 0 => c.play(explore).await,
+        // Through a lair whose map it knows it goes straight on, and looks about only from there.
+        Ok(false) if flies && idle == 0 && !leads(&c.state, mid) => c.play(explore).await,
         Ok(false) => toward(c, mid, idle).await,
         seen => seen.map(|_| ()),
     };
@@ -1702,8 +1750,10 @@ async fn look_on(c: &mut Game, mid: Square, flies: bool, idle: u16) -> Result<()
         },
         went => went?,
     }
+    // What the Amulet shows it comes with no word where the things there were known already, and a thing on the stairs passes for floor: the copies of a
+    // Healer stood beside the only stairs up of a maze for 190 s, and told him that there were none.
     let saw = |m: &String| m.contains("sense your surroundings");
-    if c.state.view.messages.iter().any(saw) {
+    if c.state.hero.at.dist(mid) <= SIGHT || c.state.view.messages.iter().any(saw) {
         bare(c).await?;
     }
     Ok(())
@@ -1732,11 +1782,9 @@ pub async fn bare(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
-/// Where the stairs up of the Castle, of Medusa's level or of a demon lord's lair are by its own file (`castle.lua`, `medusa-3.lua`, `juiblex.lua`, `asmodeus.lua`, `baalz.lua`), which any
-/// player can read, as places to look from, and the body that comes there. It tells the lairs by where the stairs are that lead to them from below.
+/// Where the stairs up of the Castle, of Medusa's level or of a demon lord's lair are by its own file (`castle.lua`, `medusa-3.lua`, [`Level::upward`]),
+/// which any player can read, as places to look from, and the body that comes there.
 fn lair(s: &State) -> Option<(Form, Vec<Square>)> {
-    /// Those by which Juiblex's level passes for the swamp.
-    const WET: usize = 3;
     let level = s.level()?;
     let looks = |x: u8| [4, 10, 16].map(|y| Square::new(x, y));
     let banks = level.banks();
@@ -1754,27 +1802,17 @@ fn lair(s: &State) -> Option<(Form, Vec<Square>)> {
     if !shores.is_empty() {
         return Some((Form::Vampire, shores));
     }
-    if !s.in_gehennom() {
-        return None;
-    }
-    let from = level.way(false)?.at;
-    let wet = || level.squares(Terrain::Water).count() >= WET;
-    let (form, x) = match (s.hero.place.level, from.x, from.y) {
-        // The wings of three vampires gave out over the water, once Juiblex had swallowed them.
-        (4..=7, 1..=11, _) if wet() => (Form::Titan, 73),
-        // It lies turned over as often as not.
-        (6..=9, 3..=9, 9..=12) => (Form::Xorn, 70),
-        (6..=9, 69..=75, 9..=12) => (Form::Xorn, 8),
-        (2..=7, 27..=29, 8..=13) => (Form::Xorn, 4),
-        (2..=7, 51..=53, 8..=13) => (Form::Xorn, 74),
-        _ => return None,
-    };
+    // The wings of three vampires gave out over the water, once Juiblex had swallowed them.
+    let form = if level.swamp() { Form::Titan } else { Form::Xorn };
+    let x = level.upward()?;
     Some((form, looks(x).to_vec()))
 }
 
 /// Where to look for the stairs up: where a lair has them, and else in all parts that nobody has seen.
 fn parts(s: &State) -> Vec<Square> {
-    let unseen = s.level().map_or(Vec::new(), unseen);
+    let combed = s.found.combed.as_ref().filter(|(place, _)| *place == s.hero.place);
+    let combed = combed.map_or(&[][..], |(_, mids)| mids);
+    let unseen = s.level().map_or(Vec::new(), |l| unseen(l, combed));
     match lair(s) {
         // One in some goes elsewhere, should it be another level.
         Some((_, mut first)) => {
@@ -1786,23 +1824,105 @@ fn parts(s: &State) -> Vec<Square> {
     }
 }
 
-/// The middles of the parts of a level that nobody has seen, each as wide and high as the Amulet's sight.
-fn unseen(level: &Level) -> Vec<Square> {
+/// The middles of the parts that a level is looked over in, each as wide and high as the Amulet's sight.
+fn mids() -> impl Iterator<Item = Square> {
+    (0..8).map(|n| Square::new(10 + 19 * (n / 2), 5 + 10 * (n % 2)))
+}
+
+/// Notes the places to look from that it stands by, and forgets them all once each part was looked at. A part that is solid rock shows no floor however
+/// often it is looked at: a Barbarian went to the same corner of one 26 times, for 74 s.
+pub fn combs(s: &mut State) {
+    let (place, at) = (s.hero.place, s.hero.at);
+    let blank = s.level().map_or(Vec::new(), |l| [slits(l), slits(&l.own())].concat());
+    let combed = s.found.combed.get_or_insert_with(|| (place, Vec::new()));
+    if combed.0 != place {
+        *combed = (place, Vec::new());
+    }
+    for q in mids().chain(blank).filter(|q| q.dist(at) <= NEAR) {
+        if !combed.1.contains(&q) {
+            combed.1.push(q);
+        }
+    }
+    if mids().all(|mid| combed.1.contains(&mid)) {
+        combed.1.clear();
+    }
+}
+
+/// How much of a level nobody has seen, for the worth of a way through it.
+fn gloom(level: &Level) -> u32 {
+    30 * dark(level).len() as u32 + 5 * slits(level).len() as u32
+}
+
+/// Those of the parts that nobody has seen.
+fn dark(level: &Level) -> Vec<Square> {
     /// The squares with a floor or a door in one that was seen. A maze has 90.
     const SEEN: usize = 25;
     let known: Vec<Square> = level.known().collect();
-    let mids: Vec<Square> = (0..8)
-        .map(|n| Square::new(10 + 19 * (n / 2), 5 + 10 * (n % 2)))
-        .collect();
-    let seen = |mid: &&Square| {
+    let seen = |mid: &Square| {
         known
             .iter()
             .filter(|q| q.x.abs_diff(mid.x) < 10 && q.y.abs_diff(mid.y) < 6)
             .count()
     };
-    let dark: Vec<Square> = mids.iter().filter(|mid| seen(mid) < SEEN).copied().collect();
-    // Seen from afar, a part keeps some of its corners.
-    if dark.is_empty() { mids } else { dark }
+    mids().filter(|mid| seen(mid) < SEEN).collect()
+}
+
+/// Where to look from for the columns that nobody has seen in the upper or the lower half of a level, those at its ends first. The Amulet shows nine
+/// squares to a side, so from the middle of a part a hero that stopped a little short of it saw all but the last columns. One stairs up in eight of those
+/// below the Castle is in columns 1 to 3 or 75 to 78, and a Knight went to and fro before some in column 3 for 225 s.
+pub fn slits(level: &Level) -> Vec<Square> {
+    /// How far from its last column one is looked at: the hero stops up to three squares short of there.
+    const FAR: u8 = 5;
+    const WALLS: usize = 10;
+    let told = |x: u8, y: u8| level.terrain(Square::new(x, y)) != Terrain::Unseen;
+    let solid = |x: u8, y: u8| matches!(level.terrain(Square::new(x, y)), Terrain::Wall | Terrain::Rock);
+    // One with no way through it from top to bottom is the outer wall.
+    let shuts = |x: &u8| {
+        let mut rows = (3..=17).filter(|y| told(*x, *y));
+        rows.clone().count() >= WALLS && rows.all(|y| solid(*x, y))
+    };
+    let first = (1..40).rev().find(shuts).unwrap_or(2) + 1;
+    let last = (40..79).find(shuts).unwrap_or(79) - 1;
+    let mut found: Vec<(bool, Reverse<u8>, Square)> = Vec::new();
+    for (rows, y) in [(3..=10, 5), (10..=17, 15)] {
+        let blank = |x: &u8| !rows.clone().any(|y| told(*x, y));
+        let mut x = first;
+        while x <= last {
+            let wide = (x..=last).take_while(blank).count() as u8;
+            if wide == 0 {
+                x += 1;
+                continue;
+            }
+            let end = x + wide - 1;
+            let edge = x == first || end == last;
+            // One column between others that were seen is a wall that shows from no side.
+            if edge || wide > 1 {
+                let from = if end == last {
+                    end - FAR.min(wide - 1)
+                } else {
+                    x + FAR.min(wide - 1)
+                };
+                found.push((!edge, Reverse(wide), Square::new(from, y)));
+            }
+            x = end + 1;
+        }
+    }
+    found.sort_unstable();
+    found.into_iter().map(|f| f.2).collect()
+}
+
+/// The places to look about from, but for those that it has `combed`: the parts that nobody has seen, then the columns. With all of that seen something lies
+/// on the stairs, and a copy that passed took it for floor: then those that the hero itself has not seen.
+pub fn unseen(level: &Level, combed: &[Square]) -> Vec<Square> {
+    let left = |q: &Square| !combed.contains(q);
+    let own = level.own();
+    let edges = [slits(level), dark(&own)].concat();
+    let mut all = [dark(level), edges, slits(&own), mids().collect()].into_iter();
+    all.find_map(|some| {
+        let some: Vec<Square> = some.into_iter().filter(left).collect();
+        (!some.is_empty()).then_some(some)
+    })
+    .unwrap_or_else(|| mids().collect())
 }
 
 /// A move of the other rulesets. Its type is written out, as one of them plays this very file.

@@ -33,7 +33,20 @@ const AWAY: i64 = 400;
 /// The wands that it looks for on whom it kills. Each is a chance of one that puts to sleep, teleports, digs or makes monsters into others.
 const WANDS: u32 = 10;
 
+/// What its speed boots are worth, as much as the ring that says into what it changes: heroes that had them came 17 levels further up, more than by anything
+/// else that they wear.
+pub const SHOES: i64 = 2000;
+
 impl State {
+    /// Whether it has lost its speed boots since `from`: burst in lava, or to a nymph. What fell off a body too large lies there, and is gone back for.
+    pub fn barefoot(&self, from: &State) -> bool {
+        let lies = |(at, _, names): &(Place, Square, Vec<String>)| {
+            *at == self.hero.place && names.iter().any(|n| n.contains("speed boots"))
+        };
+        let had = from.pack.holds(Kind::SPEED_BOOTS) && !self.pack.holds(Kind::SPEED_BOOTS);
+        had && !self.found.shed.as_ref().is_some_and(lies)
+    }
+
     /// What the relics are worth that it has no more, and the wand and the rings that give it its bodies, beside a fight's thousand for all its HP. A thief is gone at once with what he took,
     /// and nobody stands beside a copy that he robbed: it looked better than the others. Lives in 38 games ended for the want of an Amulet that was
     /// lost, and 24 of 172 heroes lost the ring that says into what they change.
@@ -53,6 +66,7 @@ impl State {
         3000 * (had.of(had) - self.pack.relics().of(had)) as i64
             + (rings(from) - rings(self)).max(0)
             + 2000 * i64::from(self.burst(from))
+            + SHOES * i64::from(self.barefoot(from))
             + self.blinks_lost(from)
     }
 
@@ -831,6 +845,9 @@ pub async fn rob(g: &mut Game) -> Result<bool, Halt> {
 pub async fn out(g: &mut Game) -> Result<(), Halt> {
     let place = g.state.hero.place;
     for _ in 0..12 {
+        if !g.copy && Box::pin(shape::unbow(g)).await? {
+            continue;
+        }
         // Its own body is worn down as fast as the last one, and no copy of a fight takes another.
         if g.state.in_gehennom() && !g.copy && g.state.hero.form.is_none() && shape::shift(g).await? {
             continue;

@@ -4,7 +4,7 @@ use std::cell::LazyCell;
 use std::time::Duration;
 
 use crate::copies::{Tried, Verdict};
-use crate::data::role::Role;
+use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Spot, Square};
 use crate::guard::{self, kept};
@@ -404,10 +404,20 @@ impl State {
         self.weapon().map_or(0, |i| self.cuts(i))
     }
 
+    /// Whether one that can be a tengu could not go up a stair as that with so much more in its pack, and throws things out for it.
+    pub fn too_heavy_with(&self, more: u32) -> bool {
+        let flies = self.chooses() && self.in_gehennom() && (self.pack.holds(Kind::WAN_POLYMORPH) || self.morphs());
+        flies && self.pack.weight() + more > self.climbs_under()
+    }
+
     /// What taking a thing up is worth, 0 for nothing.
     fn wants_kind(&self, kind: Kind) -> u32 {
         let pack = &self.pack;
         let info = kind.info();
+        // A Barbarian laid his pick-axe down for the climb and took it up again 16 times on one level.
+        if kind.picks() && pack.relics().amulet && self.too_heavy_with(info.weight.into()) {
+            return 0;
+        }
         match kind.class() {
             Class::Wand | Class::Amulet | Class::Ring => 60,
             _ if kind == Kind::GOLD_PIECE => 5,
@@ -416,6 +426,7 @@ impl State {
             Class::Scroll if self.choosy() => 0,
             Class::Potion if self.hero.load > Load::Free => 0,
             Class::Potion | Class::Scroll => 30,
+            Class::Armor if kind == Kind::SPEED_BOOTS && !pack.holds(kind) => 100,
             Class::Armor => {
                 let Some(slot) = info.slot else { return 0 };
                 if self.martial() && matches!(slot, Slot::Suit | Slot::Shield)
@@ -431,6 +442,7 @@ impl State {
                 let better = i32::from(info.ac) > worn && !(slot == Slot::Shield && self.two_handed());
                 if better && slot != Slot::Shirt { 40 } else { 0 }
             }
+            Class::Weapon if kind == Kind::DWARVISH_MATTOCK && !pack.holds(kind) && self.takes_mattock() => 100,
             Class::Weapon if blade(self.hero.role, kind) > self.edge() => 90,
             // It throws them by twos and threes as nobody else does, and it threw them all away before it was level 8.
             Class::Weapon if self.juggles(kind) => {
@@ -490,9 +502,28 @@ impl State {
         of(what).is_some_and(|k| self.juggles(k))
     }
 
-    /// Whether its best weapon takes both hands, in hand or not.
+    /// Whether its best weapon takes both hands, in hand or not, or what it digs with does.
     pub fn two_handed(&self) -> bool {
-        self.weapon().is_some_and(|i| i.kind.two_handed())
+        self.weapon().is_some_and(|i| i.kind.two_handed()) || self.mattock().is_some()
+    }
+
+    /// Whether it digs with a dwarvish mattock where it finds one: it has nothing else to dig with, and no shield that is stuck to its arm or that it goes
+    /// up in. A Knight looked for a way to the stairs of the Mines for 280 s, and left one lying where he stood.
+    fn takes_mattock(&self) -> bool {
+        let pick = self.pack.all().any(|i| i.kind.digs());
+        let bound = self.pack.armor(Slot::Shield).is_some_and(Item::cursed) || self.shielded();
+        self.ruleset.finds_gear && !pick && self.digger().is_none() && !bound
+    }
+
+    /// The mattock that it digs with for want of a pick-axe. It does so with no shield on (`apply.c` `use_pick_axe`).
+    pub fn mattock(&self) -> Option<&Item> {
+        let is = |i: &Item| i.kind == Kind::DWARVISH_MATTOCK && !i.cursed() && !i.name.contains("unpaid");
+        self.pack.find(is).filter(|_| self.takes_mattock())
+    }
+
+    /// Whether that is it, or a pick-axe.
+    fn tool(&self, i: &Item) -> bool {
+        i.kind.digs() || self.mattock().is_some_and(|m| m.id == i.id)
     }
 
     /// Whether it is hungry with nothing to eat in its pack.
@@ -610,7 +641,7 @@ impl State {
         let kept = |at: Square| level.shop(at) || keeper.is_some_and(|k| k.dist(at) <= 10);
         // For anything but the one instrument that opens the Castle it does not part with what it digs with: a Ranger laid hers down before a
         // shop, bought a scroll, and went on without it.
-        let lays = self.pack.items.iter().any(|i| i.kind.digs());
+        let lays = self.pack.items.iter().any(|i| self.tool(i));
         let buys = |k: Kind| match k.class() {
             _ if lays && (self.plays() || !PLAYS.contains(&k)) => false,
             Class::Scroll => self.gold() >= PAPER_CHEAP && self.takes_paper(),
@@ -691,7 +722,7 @@ impl State {
         50 * self.edge()
             + 50 * i64::from(wands)
             + 400 * any(&|i| plays(i) && mine(i))
-            + 100 * any(&|i| i.kind.digs() && mine(i))
+            + 100 * any(&|i| self.tool(i) && mine(i))
             - 100 * i64::from(self.wants_paper())
             + 4 * i64::from(potions.min(10))
             + 40 * i64::from(self.papers().min(PAPERS))
@@ -719,6 +750,29 @@ impl State {
     }
 }
 
+/// Goes back for speed boots that it sees lying on its level, as where a nymph fell who had them. Says whether it did something.
+pub async fn reshoe(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let able = shown && !s.pressed(2) && s.ruleset.finds_gear && s.hero.form.is_none_or(Form::hands);
+    let bare = able && !s.pack.holds(Kind::SPEED_BOOTS) && s.hero.load < Load::Strained;
+    let Some(at) = s.nearest(|k| k == Kind::SPEED_BOOTS).filter(|_| bare) else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    // Once for each square.
+    g.state.found.left.insert(at.cell() as u16);
+    match walk(g, at, "speed boots").await {
+        Err(Halt::Stopped(_)) => return Ok(g.state.hero.turn > turn),
+        went => went?,
+    }
+    if g.state.hero.at == at {
+        crate::moves::pick_up(g, &["speed boots"]).await?;
+        tracing::info!(has = g.state.pack.holds(Kind::SPEED_BOOTS), text = %g.state.progress().summary, "back for speed boots");
+    }
+    Ok(g.state.hero.turn > turn)
+}
+
 /// Goes for the nearest thing worth it and takes it up. Says whether there was one.
 pub async fn gather(g: &mut Game) -> Result<bool, Halt> {
     let Some(at) = g.state.worth_going() else {
@@ -728,7 +782,7 @@ pub async fn gather(g: &mut Game) -> Result<bool, Halt> {
     if let Some(l) = g
         .state
         .pack
-        .find(|i| i.kind.digs())
+        .find(|i| g.state.tool(i))
         .filter(|_| shop)
         .and_then(|i| i.letter)
     {
@@ -2102,7 +2156,7 @@ impl State {
             || mine
             || self.saves_blink() && i.blinks()
             || self.shoots(i.kind)
-            || i.kind.digs()
+            || self.tool(i)
             || plays(i)
             || i.candle()
             || self.lifts_hand(i)
@@ -2212,6 +2266,24 @@ pub async fn thin(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
+/// Drops the heaviest thing that is of no use to it, whatever its load. Says whether it did.
+pub async fn ease(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let idle = |i: &&Item| s.junk(i) > 0 && !s.laid_by(i) && s.parts(i) == i.count;
+    let heavy = s.pack.items.iter().filter(idle).max_by_key(|i| i.weight());
+    let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, i.count))) else {
+        return Ok(false);
+    };
+    let (had, at) = (s.pack.weight(), s.hero.at.cell() as u16);
+    let count = if n > 1 { n.to_string() } else { String::new() };
+    match g.keys(format!(r"d{count}{l}\e")).await {
+        Err(Halt::Refused(_)) => return Ok(false),
+        went => went?,
+    }
+    g.state.found.dropped.insert(at);
+    Ok(g.state.pack.weight() < had)
+}
+
 impl State {
     /// Whether it took a piece of armor off to be a xorn, and wants it back. A Healer dropped its splint mail where no zap had come of it.
     fn laid_by(&self, i: &Item) -> bool {
@@ -2241,6 +2313,7 @@ impl State {
             let mine = own == Some(i.id) || self.shoots(i.kind) || i.smoky() || i.artifact.is_some() || kept(self, i);
             let spare = match i.kind.class() {
                 _ if i.kind.digs() => digs > 1,
+                _ if self.tool(i) => false,
                 Class::Weapon | Class::Armor | Class::Gem | Class::Spellbook | Class::Other | Class::Coin => true,
                 Class::Potion => !heals(i.kind) && i.kind != Kind::POT_WATER,
                 // An unknown one may save its life.
@@ -2438,7 +2511,11 @@ pub async fn shed(g: &mut Game) -> Result<bool, Halt> {
             Class::Food if meals(i) => true,
             Class::Food | Class::Potion if crushed => true,
             // Its own weapon, laid by for the pick-axe.
-            Class::Weapon if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) || s.fights_with(i) => false,
+            Class::Weapon
+                if s.weapon().is_some_and(|w| w.id == i.id) || s.shoots(i.kind) || s.tool(i) || s.fights_with(i) =>
+            {
+                false
+            }
             // Off for a body that it does not fit, it goes on again: heroes let their mail fall in the Valley, and were sent back for it.
             Class::Armor if i.slot().is_some_and(|slot| s.pack.armor(slot).is_none()) => {
                 s.hero.form.is_none_or(Form::dresses) && s.hero.load > Load::Burdened
@@ -2576,13 +2653,8 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
             let gold = i.kind.class() == Class::Coin;
             // Half of all heroes find no instrument, and a Priest who was born with a harp left it behind on Dlvl 3.
             let tune = plays(i) && !s.reached.contains(&Goal::Wand);
-            let needed = i.kind.digs() && digs < 2
-                || i.candle()
-                || food(i) && meals < 2
-                || s.excess(i) == 0
-                || pen
-                || gold
-                || tune;
+            let needed =
+                s.tool(i) && digs < 2 || i.candle() || food(i) && meals < 2 || s.excess(i) == 0 || pen || gold || tune;
             // Nor is a smoky potion let go of (`guard.rs` `parts_with`): each copy of a Tourist that was to leap ended at his, and he walked down through
             // Gehennom with six scrolls for it.
             let line = kept(s, i) || i.smoky();
@@ -2932,6 +3004,47 @@ async fn unbind(g: &mut Game) -> Result<bool, Halt> {
     let Some(best) = best else { return Ok(false) };
     g.replay(best.log).await?;
     Ok(true)
+}
+
+impl State {
+    /// The scroll that frees its hand of a cursed tool to dig with, where a better weapon waits in its pack: such a tool digs on as it is, so it prays for
+    /// none and tries no scroll that it doesn't know. The ritual may ask for one of remove curse, and that one it keeps.
+    pub fn unclasps_pick(&self) -> Option<char> {
+        let h = &self.hero;
+        let born = h.race == Race::Dwarf || h.role == Role::Archeologist;
+        let own = h.form.is_none() && !h.polymorphed && !h.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+        let held = self.pack.wielded().filter(|w| w.cursed() && w.kind.digs())?;
+        let better = || {
+            self.weapon()
+                .is_some_and(|w| !w.kind.digs() && self.cuts(w) > self.cuts(held))
+        };
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        if !self.ruleset.finds_gear || born || !own || !shown || self.pressed(3) || self.in_shop() || !better() {
+            return None;
+        }
+        let of = |kind: Kind| {
+            let sound = move |i: &Item| i.kind == kind && !i.cursed() && !i.name.contains("unpaid");
+            self.pack.find(sound).and_then(|i| i.letter)
+        };
+        let cures = self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed());
+        let spares = self.spares_cure() && (self.invoked() || cures > 1);
+        of(Kind::SCR_ENCHANT_WEAPON).or_else(|| of(Kind::SCR_REMOVE_CURSE).filter(|_| spares))
+    }
+}
+
+/// Reads it. Says whether it did.
+pub async fn unclasp(g: &mut Game) -> Result<bool, Halt> {
+    let Some(l) = g.state.unclasps_pick().filter(|_| !g.copy) else {
+        return Ok(false);
+    };
+    let turn = g.state.hero.turn;
+    match g.keys(format!(r"r{l}\e")).await {
+        Err(Halt::Refused(_)) => return Ok(false),
+        read => read?,
+    }
+    let held = g.state.pack.wielded().map(|w| &w.name);
+    tracing::info!(?held, said = ?g.state.view.messages, text = %g.state.progress().summary, "a scroll for the pick in its hand");
+    Ok(g.state.hero.turn > turn)
 }
 
 /// Prays once a copy that did was heard, weak with hunger and nothing to eat or near death, as even a prayer in time may

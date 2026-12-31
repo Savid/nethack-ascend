@@ -204,7 +204,7 @@ pub async fn travel(g: &mut Game, to: Place) -> Result<(), Halt> {
             }
             looked?;
             go_up(g).await?;
-        } else if let Some(way) = level.and_then(|l| l.stairs.iter().copied().find(|w| w.to == Some(to))) {
+        } else if let Some(way) = level.and_then(|l| l.leading(to)) {
             take_stairs(g, way.at, way.up).await?;
         } else {
             let next = if to.branch == Branch::Vlad { below } else { to };

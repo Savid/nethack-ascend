@@ -137,6 +137,9 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
         if lay_picks(g).await? {
             continue;
         }
+        if aim == Aim::Up {
+            Box::pin(shape::unload(g)).await?;
+        }
         let known = ways(&g.state, aim);
         // One that fell into a part of the level it had not seen knew the stairs and no way to them, and stood there for minutes.
         let shut = stood > 0 && aim == Aim::Down && !known.iter().any(|w| near(&g.state, *w));
@@ -210,6 +213,10 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
             }
             went => went,
         };
+        // It is no place to wait for the ring in: a Samurai stood in a maze cut up by lava for 83 s with two charges in the wand.
+        if matches!(went, Err(Halt::Stopped(Stop::NoWay(_)))) && !g.copy {
+            g.state.found.penned = Some(place);
+        }
         match went {
             Ok(_) => {}
             // A Knight in plate mail stood before the one gap for 365 crossings.
@@ -496,7 +503,8 @@ impl State {
 /// Archeologist who dug on fought the keeper and died by him. Says whether it did.
 pub async fn lay_picks(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
-    let pick = s.pack.find(|i| i.kind.digs()).filter(|_| s.in_shop() && !s.pressed(1));
+    // He lets nobody by with a mattock either (`shk.c` `inhishop`).
+    let pick = s.pack.find(|i| i.kind.picks()).filter(|_| s.in_shop() && !s.pressed(1));
     let Some(l) = pick.and_then(|i| i.letter) else {
         return Ok(false);
     };

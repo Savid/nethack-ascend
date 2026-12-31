@@ -16,10 +16,10 @@ use nethack::image::Character;
 use nethack::kit::Goal;
 use nethack::machine::{Clock, Lost, Machine, Reply, Step};
 use nethack::no_wishscum::ready::Part;
-use nethack::no_wishscum::{brawl, live, loot};
+use nethack::no_wishscum::{brawl, live, loot, quest};
 use nethack::play::{Game, Halt};
-use nethack::proto::Request;
-use nethack::proto::reply::{Monster, Mood};
+use nethack::proto::reply::{Monster, Mood, Status};
+use nethack::proto::{Request, Row};
 use nethack::race::Race;
 use nethack::rules::{self, Image, Next, Rules, Seat};
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
@@ -1427,6 +1427,38 @@ fn a_leap_with_the_bell_leaves_the_weapon_behind_before_the_helm() {
         let world = machine.world.lock().expect("the world");
         let asked: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
         assert_eq!(asked["keys"].as_str(), Some(first), "{bell}");
+    }
+}
+
+/// With teleport control NetHack asks where to, and a Wizard on his Quest gave no answer to seven charges of his wand.
+#[test]
+fn a_hero_on_its_quest_says_where_it_teleports_to() {
+    for (asked, answers) in [("Where do you want to be teleported?", true), ("Really attack?", false)] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let (at, stairs) = (Square::new(12, 8), Square::new(30, 6));
+        let land = json!([[at.cell(), FLOOR], [stairs.cell(), DOWN]]);
+        let row = json!({"t": 1, "whole": 1, "land": land, "ways": [{"i": stairs.cell(), "up": 0}],
+            "hero": {"x": at.x, "y": at.y, "dn": 3, "dl": 3, "dep": 17}});
+        s.take(Row::read(format!(r#"{{"k":"view",{}"#, &row.to_string()[1..]).as_bytes()).expect("a row"));
+        assert_eq!(s.hero.place, Place::new(Branch::Quest, 3));
+        s.reached.extend([Goal::Xl, Goal::Wand]);
+        s.legs.quest.admitted = true;
+        s.view.status = Some(Status::default());
+        s.view.prompt = Some(asked.to_owned());
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        assert_eq!(block_on(quest::lands(&mut g)).expect("a turn"), answers);
+        let world = machine.world.lock().expect("the world");
+        let first = world.asked.first();
+        let first = first.map(|r| serde_json::from_str::<Value>(r).expect("a request")["keys"].clone());
+        assert_eq!(first, answers.then(|| json!("@LLllkk.")));
     }
 }
 

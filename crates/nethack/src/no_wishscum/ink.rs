@@ -5,6 +5,7 @@ use super::live::shifted;
 use super::scribe::frees;
 use crate::copies::{Tried, Verdict};
 use crate::data::{Kind, Species};
+use crate::moves::pick_up;
 use crate::play::{Game, Halt};
 use crate::state::{Bless, Form, Item, State};
 use crate::text::Conditions;
@@ -278,9 +279,21 @@ pub async fn scribe(c: &mut Game, kind: Kind, nth: usize) -> Result<Option<char>
     }
     let came = |i: &&Item| i.kind != Kind::SCR_BLANK_PAPER && !had.contains(&(i.id, i.count));
     let new = |i: &&Item| i.kind.class() == kind.class() && came(i);
+    // Hands that fumble let it fall where the hero stands (`invent.c` `hold_another_object`): a Wizard's copies wrote him 60 maps a set, and read none.
+    if let Some(name) = c.state.view.messages.iter().find_map(|m| slipped(m).map(str::to_owned))
+        && c.state.view.prompt.is_none()
+    {
+        pick_up(c, &[&name]).await?;
+    }
     let letter = c.state.pack.items.iter().find(new).and_then(|i| i.letter);
     learn(c, letter, kind);
     Ok(letter)
+}
+
+/// What slipped from its hand as it came into it, as the game tells it.
+pub fn slipped(said: &str) -> Option<&str> {
+    let (_, rest) = said.split_once("Oops!  The ")?;
+    Some(rest.split_once(" slips out of your grasp")?.0)
 }
 
 /// It knows what it wrote, whatever the look of it.

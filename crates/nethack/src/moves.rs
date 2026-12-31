@@ -9,7 +9,7 @@ use futures::{FutureExt, StreamExt};
 
 use crate::conduct::{Conduct, body};
 use crate::copies::Tried;
-use crate::data::{Class, Kind, Species};
+use crate::data::{Class, Kind, Slot, Species};
 use crate::fight::fight;
 use crate::geom::{Branch, Dir, Place, Spot, Square};
 use crate::guard::{self, Refusal, prayer_heard};
@@ -247,7 +247,8 @@ impl State {
             Some(w) => w.id == i.id && i.kind.picks(),
             // On its way down with the Candelabrum it needs no other weapon: a Barbarian stood shut in on the Wizard's level with a cursed pick
             // in her pack.
-            None => i.kind.digs() && (!i.cursed() || self.found.grips || self.ruleset.finds_gear && self.bound_down()),
+            None if i.kind.digs() => !i.cursed() || self.found.grips || self.ruleset.finds_gear && self.bound_down(),
+            None => self.mattock().is_some_and(|m| m.id == i.id) && self.pack.armor(Slot::Shield).is_none(),
         }
     }
 
@@ -430,7 +431,7 @@ pub async fn walk_until(g: &mut Game, to: Square, what: &str, done: impl Fn(&Sta
         }
         if caught
             && !pit
-            && let Some(dir) = aslant(&g.state)
+            && let Some(dir) = g.state.pulls()
         {
             g.keys(dir.key()).await?;
             continue;
@@ -1795,10 +1796,18 @@ fn clear_of(s: &State, from: Square) -> Option<Dir> {
     s.hero.at.around().find(free).map(|(d, _)| d)
 }
 
-/// The way to pull out of a trap: each pull aslant loosens a bear trap, and one in five of the others.
-fn aslant(s: &State) -> Option<Dir> {
-    let free = |(d, q): &(Dir, Square)| d.diagonal() && s.monster_at(*q).is_none();
-    s.hero.at.around().find(free).map(|(d, _)| d)
+impl State {
+    /// The way to pull out of a trap: each pull aslant loosens a bear trap, and one in five of the others, but any does in a web (`trap.c` `trapmove`).
+    /// Not toward a trap that it knows: the game asks first whether to step in there, and no turn goes by. A Healer in a room full of webs pulled so at
+    /// one after another for 164 s.
+    pub fn pulls(&self) -> Option<Dir> {
+        let level = self.level();
+        let trap = |q: Square| level.and_then(|l| l.trap(q));
+        let web = trap(self.hero.at).is_some_and(|t| t.kind == TrapKind::Web);
+        let free =
+            |(d, q): &(Dir, Square)| (web || d.diagonal()) && self.monster_at(*q).is_none() && trap(*q).is_none();
+        self.hero.at.around().find(free).map(|(d, _)| d)
+    }
 }
 
 /// Walks to a square, afloat where only that leads there. Water and walls shut in the stairs to Vlad's Tower on one level, and
@@ -1867,7 +1876,7 @@ pub async fn float_to(g: &mut Game, to: Square) -> Result<(), Halt> {
         off_portal(g).await?;
         // What a trap holds does not rise.
         for _ in 0..60 {
-            let Some(dir) = aslant(&g.state).filter(|_| g.state.hero.is(Conditions::TRAPPED)) else {
+            let Some(dir) = g.state.pulls().filter(|_| g.state.hero.is(Conditions::TRAPPED)) else {
                 break;
             };
             g.keys(dir.key()).await?;
@@ -2033,6 +2042,7 @@ pub async fn take_stairs(g: &mut Game, at: Square, up: bool) -> Result<(), Halt>
     let from = g.state.hero.place;
     if up {
         lighten(g).await?;
+        Box::pin(shape::unload(g)).await?;
     }
     cross(g, at, "the stairs").await?;
     // Afloat, the hero goes up stairs but not down.

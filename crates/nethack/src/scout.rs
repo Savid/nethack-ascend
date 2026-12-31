@@ -13,6 +13,7 @@ use crate::data::{Class, Kind, Slot};
 use crate::dice;
 use crate::geom::{Branch, Place};
 use crate::guard::Refusal;
+use crate::legs::climb;
 use crate::legs::planes::{EARTH, WATER, readings};
 use crate::machine::Step;
 use crate::map::Terrain;
@@ -358,6 +359,14 @@ fn toll(before: &State, now: &State) -> Option<(i64, i64)> {
         let says = before.chooses() || before.stays() && before.has_say();
         if says && !now.pack.holds(Kind::RIN_POLYMORPH_CONTROL) {
             cost += 250;
+        }
+        // The last cursed potion of gain level is the way over Orcus' town, and there is hardly another.
+        if climb::spilt(before, now) {
+            cost += 250;
+        }
+        // Above that town it has no potion left, and one that comes there with few HP dies of who is about.
+        if climb::beneath_orcus(before) && !climb::beneath_orcus(now) {
+            cost += 2 * (60 - share(before, now)).max(0);
         }
         // Out of Juiblex' swamp a Caveman with nothing to cure him came up ill 45 times, and was dead of it on the next level.
         if now.sickens() {

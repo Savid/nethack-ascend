@@ -1128,7 +1128,15 @@ impl State {
         // A hole that is there already is no way for one that does not come to it.
         let tool = |i: &Item| self.digs_with(i) || i.kind == Kind::WAN_DIGGING && i.spe > 0;
         let digs = self.pack.all().any(tool) && self.level().is_none_or(Level::digs_down);
-        shown && own && !digs && self.bears_change() && self.in_gehennom() && !tried && !self.pressed(2)
+        // Thrown out of that body in the rock it takes it again at once: a Monk stood shut in for 213 s.
+        let shut = self.level().is_some() && self.walled();
+        shown
+            && own
+            && !digs
+            && self.bears_change()
+            && self.in_gehennom()
+            && (!tried || shut)
+            && !self.pressed(2)
     }
 
     /// Whether a hero of its own body may leave the one that saved it, or that woke the Wizard, for its own again: with a charge left for the next time,
@@ -1616,6 +1624,64 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     remake(g, form).await
 }
 
+/// Gets out from under a load with which nobody strikes a blow or zaps (`hack.c` `check_capacity`): lays down what it can do without, and
+/// where nothing is left of that takes another body at once. A tengu carries a fifth of what a human does, an arch-lich less than one, and hurt legs
+/// weigh on nobody that flies (`weight_cap`), as a vampire does. A Caveman in plate mail, stung in both legs, fought 199 sets of copies without a blow, and
+/// a Valkyrie stood by the stairs as a tengu for 110 s, both with charges in the wand. Says whether it did something.
+pub async fn unbow(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    if s.hero.load < Load::Overtaxed || s.view.prompt.is_some() {
+        return Ok(false);
+    }
+    if loot::shed(g).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
+    // A small body that nobody chose ends by itself where it is calm.
+    let waits = s.hero.polymorphed && s.hero.form.is_none() && !s.pressed(1);
+    if g.copy || waits || !s.chooses() || s.in_shop() || s.view.engulfed {
+        return Ok(false);
+    }
+    let was = s.hero.form;
+    let changed = turn(g, Form::Vampire).await?;
+    if changed {
+        tracing::info!(?was, load = ?g.state.hero.load, foes = %g.state.about(), text = %g.state.progress().summary, "a body that bears its load");
+    }
+    Ok(changed)
+}
+
+/// Gets its load down to what the game lets up a stair or a ladder, which is less than Stressed (`do.c` `doup`): what is of no use to it goes, then a
+/// borrowed body gives way to one that carries more, and then what it wears. A wand of make invisible made a Rogue's arch-lich too heavy, and he stood under
+/// a ladder of Vlad's Tower for 60 s and 143 tries.
+pub async fn unload(g: &mut Game) -> Result<(), Halt> {
+    const MOST: usize = 40;
+    for _ in 0..MOST {
+        let s = &g.state;
+        let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+        if !s.ruleset.finds_gear || s.hero.load < Load::Stressed || !shown || s.in_shop() {
+            break;
+        }
+        let (had, borrowed) = (s.pack.weight(), s.hero.form.is_some() && s.chooses());
+        if loot::shed(g).await? || loot::ease(g).await? {
+            continue;
+        }
+        if borrowed && !g.copy && turn(g, Form::Vampire).await? {
+            continue;
+        }
+        // One that stays in its own body lays a heavy suit down and nothing else that it wears: boots and helm are what it fights in.
+        if g.state.ruleset.own_body {
+            if loot::unmail(g).await? {
+                continue;
+            }
+            break;
+        }
+        if !loot::pare(g, had.saturating_sub(1), true).await? {
+            break;
+        }
+    }
+    Ok(())
+}
+
 /// A copy's zaps of an empty wand of polymorph, `most` of them, for its last charge and a body of `form`, where it can say into what. Says
 /// whether it has that.
 pub async fn strain(c: &mut Game, form: Form, most: usize) -> Result<bool, Halt> {
@@ -1652,7 +1718,8 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
         return Ok(false);
     }
     // Whoever stands beside it kills most copies in those turns: a charge is for that, and the wait for where it is calm.
-    let pressed = g.state.pressed(2);
+    // In the rock only what is beside it already strikes at it.
+    let pressed = g.state.pressed(if g.state.walled() { 1 } else { 2 });
     if pressed && g.state.shifter().is_some() {
         return Ok(false);
     }
@@ -1730,7 +1797,7 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
         return Ok(false);
     };
     g.replay(best.log).await?;
-    g.state.found.undressed = 0;
+    (g.state.found.undressed, g.state.found.penned) = (0, None);
     let h = &g.state.hero;
     tracing::info!(form = ?h.form, turns = h.turn - begun, hp = h.hp, ac = h.ac, own = h.own_hp().0, molts = g.state.found.molts, hunger = ?h.hunger, text = %g.state.progress().summary, "a body by the ring");
     Ok(true)
@@ -1967,6 +2034,7 @@ impl State {
             _ if self.ruleset.own_body => Form::Lich,
             _ if planes => past::suits(self.depth()),
             _ if self.veiled() => Form::Flayer,
+            _ if amulet && self.walled() => Form::Xorn,
             Some(form) if form.hands() || form == Form::Air => form,
             // What has no hands it was for one blow.
             _ if amulet => climb::body(self),
@@ -2015,7 +2083,8 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // The ring gives that body a few turns later. The last charges are for a hero in need, and for what it cannot wait for.
     let common = matches!(form, Form::Lich | Form::Xorn | Form::Vampire);
     let few = s.pack.charges(Kind::WAN_POLYMORPH) <= KEPT && !s.charges();
-    let waits = !g.copy && !ill && s.morphs() && common && few && !(s.pressed(2) && s.hero.below(40));
+    let penned = s.found.penned == Some(s.hero.place);
+    let waits = !g.copy && !ill && s.morphs() && common && few && !(s.pressed(2) && s.hero.below(40)) && !penned;
     if waits || bound || !hands || !wand && !(g.copy && s.morphs()) || wand && !ill && kept {
         return Ok(false);
     }
@@ -2098,7 +2167,7 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     }
     let Some(best) = best else { return Ok(false) };
     g.replay(best.log).await?;
-    g.state.found.undressed = 0;
+    (g.state.found.undressed, g.state.found.penned) = (0, None);
     let h = &g.state.hero;
     tracing::info!(form = ?h.form, hp = h.hp, ac = h.ac, said = ?g.state.view.messages.first(), "another body");
     Ok(true)
@@ -2538,15 +2607,21 @@ async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
     }
     // Nobody zaps under such a load (`zap.c` `dozap`): the ghoul that a sickness had made of a hero stood at the stairs for five minutes with
     // five charges in its wand. It lays down what is heavy, and takes that up in the new body.
+    // Other wands go too, and what a rule holds on to, as the Bell, stays: a Caveman's copies stopped at that, and his plate mail kept him a lich.
     let had = holds(&g.state);
+    let mut held: Vec<u32> = Vec::new();
     while g.state.hero.load >= Load::Overtaxed {
-        let spare = |i: &&Item| !i.on() && !i.worn.has(Worn::WIELDED) && i.kind.class() != Class::Wand;
+        let zaps = |i: &Item| i.kind == Kind::WAN_POLYMORPH;
+        let spare = |i: &&Item| !i.on() && !i.worn.has(Worn::WIELDED) && !zaps(i) && !held.contains(&i.id);
         let heaviest = g.state.pack.items.iter().filter(spare).max_by_key(|i| i.weight());
-        let (Some(l), weight) = (heaviest.and_then(|i| i.letter), g.state.pack.weight()) else {
+        let (Some((id, l)), weight) = (heaviest.and_then(|i| Some((i.id, i.letter?))), g.state.pack.weight()) else {
             return Ok(false);
         };
-        g.keys(format!(r"d{l}\e")).await?;
-        if g.state.pack.weight() >= weight {
+        match g.keys(format!(r"d{l}\e")).await {
+            Err(Halt::Refused(_)) => held.push(id),
+            went => went?,
+        }
+        if g.state.pack.weight() >= weight && !held.contains(&id) {
             return Ok(false);
         }
     }
@@ -2711,6 +2786,8 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
             Form::Worm
         }
         Some(Form::Xorn) => Form::Xorn,
+        // Worn down to its own body in the rock, a Monk was asked there by his ring, became an arch-lich, and stood shut in for 213 s.
+        _ if s.pack.relics().amulet && s.walled() => Form::Xorn,
         // Wings do not get out of a maze's closed part, and rock is no wall to a xorn.
         // The moat, Medusa's water and the rock of Earth lie ahead of one that has left Gehennom, and Medusa's gaze is nothing to it.
         _ if s.pack.relics().amulet && !(s.in_gehennom() && climb::open(s, Some(Form::Air))) => Form::Xorn,

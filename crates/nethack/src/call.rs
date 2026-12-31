@@ -1,5 +1,6 @@
 //! One call of the rules: what a game does next, and the playing of it.
 
+use std::sync::PoisonError;
 use std::time::Duration;
 
 use futures::future::BoxFuture;
@@ -293,6 +294,7 @@ pub async fn play(game: rules::Game<State>, ask: Ask, new: bool) -> Turn<State> 
     if silent {
         came = again(&mut g).await;
     }
+    let sets = std::mem::take(&mut *g.sets.lock().unwrap_or_else(PoisonError::into_inner));
     let (shared, tries) = (g.machine().hosts() > 1, g.tries.into_inner());
     let mut after = g.state;
     after.course.tries += tries;
@@ -301,6 +303,11 @@ pub async fn play(game: rules::Game<State>, ask: Ask, new: bool) -> Turn<State> 
         Err(Halt::Stopped(Stop::Fight)) => after.course.beaten = after.course.beaten.saturating_add(1),
         _ if !after.hero.below(50) => after.course.beaten = 0,
         _ => {}
+    }
+    if after.hero.place != before.hero.place || after.pack.relics() != before.pack.relics() {
+        after.course.doomed = 0;
+    } else {
+        sets.into_iter().for_each(|set| after.course.fares(set));
     }
     let keep = watch::note(&before, &mut after, g.clock.now());
     let passed = after.hero.turn - before.hero.turn;
@@ -390,11 +397,15 @@ fn end(halt: &Halt, s: &State) -> Option<End> {
                 0 => String::new(),
                 n => format!(", from the best of copies that came first to a level, times: {n}"),
             };
+            let recalled = match s.found.recalled {
+                0 => String::new(),
+                n => format!(", by stairs that only a line before it had found, levels: {n}"),
+            };
             let lady = match s.found.lady {
                 None => String::new(),
                 Some(turn) => format!(", with Excalibur from the best of copies that dipped a sword, on turn {turn}"),
             };
-            End::Won(format!("ascended{told}{led}{lady}"))
+            End::Won(format!("ascended{told}{led}{recalled}{lady}"))
         }
         Halt::Over(Death::Died(_)) => End::Died(halt.to_string()),
         Halt::Over(Death::Closed) => End::Exited("its terminal closed".to_owned()),

@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::conduct::Conduct;
+use crate::copies::Fared;
 use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::prayer_heard;
@@ -141,9 +142,15 @@ pub struct Course {
     /// The calls in which every copy of a fight died, since it last had half its HP.
     #[serde(default)]
     pub beaten: u8,
+    /// How many sets of copies in a row, of any kind, brought none back alive since it came to its level. One that took long counts for two.
+    #[serde(default)]
+    pub doomed: u8,
     /// How many stretches in a row none of its copies came through, and it played up to a moment of one that died, or not a turn.
     #[serde(default)]
     pub vain: u8,
+    /// The level that it was restored to, and how many lives in a row began there and came to nothing.
+    #[serde(default)]
+    pub fruitless: Option<(Place, usize)>,
     #[serde(default)]
     pub bare: Bare,
     /// The most HP it could hold: Death's touch takes it for good, and a hero is hurt by what it had. And its highest XL.
@@ -316,6 +323,17 @@ impl Bare {
 }
 
 impl Course {
+    /// Counts a set of copies for [`Course::doomed`].
+    pub fn fares(&mut self, set: Fared) {
+        const LONG: Duration = Duration::from_secs(5);
+        let counts = if set.took > LONG { 2 } else { 1 };
+        self.doomed = if set.lived {
+            0
+        } else {
+            self.doomed.saturating_add(counts)
+        };
+    }
+
     /// Counts on from `tries` copies.
     pub fn goes_on(&mut self, tries: u64) {
         (self.tries, self.begun_tries, self.gained_tries) = (tries, tries, tries);
@@ -345,7 +363,9 @@ impl Course {
             failed: 0,
             tried: 0,
             beaten: 0,
+            doomed: 0,
             vain: 0,
+            fruitless: state.course.fruitless,
             bare: state.course.bare.clone(),
             strongest: match state.hero.form {
                 None => state.course.strongest.max(state.hero.hp_max),
@@ -366,6 +386,14 @@ impl Course {
 
 /// How a life ends for which nothing is left of the Castle's wand.
 pub const WANDLESS: &str = "the Castle's wand is gone from its chest";
+
+impl State {
+    /// Whether three lives in a row began on its level and got no further.
+    pub fn balked(&self) -> bool {
+        const LIVES: usize = 3;
+        (self.course.fruitless).is_some_and(|(place, lives)| place == self.hero.place && lives >= LIVES)
+    }
+}
 
 /// Takes in a turn that came out as `after`: the moment to keep, if it is one.
 pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
@@ -477,6 +505,9 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // town, and had to slay him again.
     let slew = |s: &State| s.kills.iter().any(|k| k.species == Species::ORCUS);
     let freed = seeks && after.pack.relics().amulet && slew(after) && !slew(before);
+    // Nor is his town crossed twice as easily: a Ranger's last potion took him over it, and he died above without a save there.
+    let over = climb::beneath_orcus(before) && !climb::beneath_orcus(after) && after.depth() < before.depth();
+    let freed = freed || seeks && before.pack.relics().amulet && over;
     // Whoever lifts the Amulet has it before a turn passes, as it asks what is wished for, and some were dead by the end of the next call. At the
     // next look it is no goal newly reached, and nobody that was hurt by then was kept: of 114 heroes that lifted it 14 never had a save with it.
     let holds = seeks && after.pack.relics().amulet;
@@ -782,7 +813,7 @@ impl State {
     pub fn past_saving(&self) -> Option<String> {
         const BALKED: u8 = 2;
         // In a save from before its chest was opened it is in there still.
-        if self.found.bridge.robbed && !self.reached.contains(&Goal::Wand) {
+        if self.found.bridge.robbed && !self.reached.contains(&Goal::Wand) && self.unproven().is_none() {
             return Some(WANDLESS.to_owned());
         }
         let h = &self.hero;

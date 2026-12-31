@@ -50,6 +50,12 @@ pub struct Bridge {
     /// What other wands lay with it, of which one may be the Castle's in its place.
     #[serde(default)]
     pub others: Vec<u32>,
+    /// The wands that it came to the level with.
+    #[serde(default)]
+    pub brought: Vec<u32>,
+    /// Those that came to it there otherwise, of which it has zapped each once.
+    #[serde(default)]
+    pub guessed: Vec<u32>,
     /// Whether this copy has worked at its chest, which it found shut or full.
     #[serde(skip)]
     pub pried: bool,
@@ -114,6 +120,11 @@ impl Bridge {
     /// Whether the bridge is its weapon still: it knows the tune, and some come out yet.
     fn grinds(&self) -> bool {
         self.tune.is_some() && !self.gone && self.quiet < QUIET
+    }
+
+    /// Whether none of the towers has the chest, by what was seen: it broke, or somebody was wrong.
+    pub fn nowhere(&self) -> bool {
+        (0..TOWERS).all(|t| self.empty.contains(&t))
     }
 }
 
@@ -347,6 +358,10 @@ pub async fn storm(g: &mut Game) -> Result<bool, Halt> {
     // Once it was held there is no more to be had here, though it is dust.
     if g.state.reached.contains(&Goal::Wand) {
         return Ok(false);
+    }
+    if g.state.found.bridge.from.is_none() {
+        let wands = g.state.pack.items.iter().filter(|i| i.kind.class() == Class::Wand);
+        g.state.found.bridge.brought = wands.map(|i| i.id).collect();
     }
     g.state.found.bridge.from.get_or_insert(castle.span.x);
     // The last save on the bank is worth more, and has its paper dry.
