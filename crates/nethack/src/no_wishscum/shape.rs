@@ -1094,7 +1094,10 @@ impl State {
         let own = self.hero.form.is_none() && !self.hero.polymorphed && !self.hero.floats();
         let recent = |(place, turn): (Place, i64)| place == self.hero.place && self.hero.turn < turn + AGAIN;
         let tried = self.found.ferried.is_some_and(recent);
-        shown && own && self.bears_change() && self.in_gehennom() && !tried && !self.pressed(2)
+        // A hole that is there already is no way for one that does not come to it.
+        let tool = |i: &Item| self.digs_with(i) || i.kind == Kind::WAN_DIGGING && i.spe > 0;
+        let digs = self.pack.all().any(tool) && self.level().is_none_or(Level::digs_down);
+        shown && own && !digs && self.bears_change() && self.in_gehennom() && !tried && !self.pressed(2)
     }
 
     /// Whether a hero of its own body may leave the one that saved it, or that woke the Wizard, for its own again: with a charge left for the next time,
@@ -1238,7 +1241,11 @@ async fn turn_for(g: &mut Game, body: Form) -> Result<bool, Halt> {
 }
 
 /// Is itself again and whole before the ritual, or waits a little for copies that are ([`State::heals_first`]). Says whether it did something.
-async fn heal_first(g: &mut Game) -> Result<bool, Halt> {
+pub fn heal_first(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
+    Box::pin(heals(g))
+}
+
+async fn heals(g: &mut Game) -> Result<bool, Halt> {
     if g.copy || !g.state.heals_first() {
         return Ok(false);
     }

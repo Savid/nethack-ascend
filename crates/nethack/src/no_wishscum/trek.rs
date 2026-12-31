@@ -226,8 +226,7 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
                     && !g.state.wants_wings()
                     && shape::turn(g, Form::Xorn).await? => {}
             // For one that stays in its own body that is an emergency, whether it knows of stairs or not.
-            Err(Halt::Stopped(Stop::NoWay(_)))
-                if aim == Aim::Down && !digs(&g.state) && shape::through_rock(g).await? => {}
+            Err(Halt::Stopped(Stop::NoWay(_))) if aim == Aim::Down && shape::through_rock(g).await? => {}
             // Its hand is free again in a body that has none: a Caveman leapt into a pocket of a maze, and a cursed dagger kept her from her
             // pick-axe for as long as she played.
             Err(Halt::Stopped(Stop::NoWay(_)))

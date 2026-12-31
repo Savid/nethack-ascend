@@ -15,7 +15,7 @@ use crate::look;
 use crate::map::TrapKind;
 use crate::map::route::{Reach, Way};
 use crate::moves::{CONTROL, clear_head, fit_down, jump, land, obtain, put_on, steady, take_out};
-use crate::no_wishscum::{ink, loot, scribe, trek};
+use crate::no_wishscum::{ink, loot, scribe, shape, trek};
 use crate::play::{Game, Halt, Stop};
 use crate::push::{advance, care, rings, shelter};
 use crate::scout::{Trail, scout};
@@ -78,6 +78,10 @@ pub async fn invoke(g: &mut Game) -> Result<(), Halt> {
         && (!scribe::lands(g, to).await? || g.state.hero.at != to)
     {
         Box::pin(trek::over(g, to)).await?;
+    }
+    // Whoever chased it here may be dead by now.
+    if square(&g.state) == Some(g.state.hero.at) && shape::heal_first(g).await? {
+        return Ok(());
     }
     if square(&g.state) == Some(g.state.hero.at) {
         ready(g).await?;
