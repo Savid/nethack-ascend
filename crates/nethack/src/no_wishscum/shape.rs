@@ -15,7 +15,7 @@ use crate::map::{Level, Terrain};
 use crate::moves::{pick_up, put_on, rest, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
-use crate::push::lifts;
+use crate::push::{lifts, spoils};
 use crate::state::{Artifact, Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 use std::sync::Arc;
@@ -113,10 +113,12 @@ impl State {
     }
 
     /// Whether copies find it another body for no charge: a ring of polymorph changes whoever wears it 1 turn in 100 (`allmain.c`), and with the one of
-    /// polymorph control she says into what. A cursed one never comes off again, which is no harm to one that has it on by then.
+    /// polymorph control she says into what. A cursed one never comes off again, which is no harm to one that has it on by then, nor with the Amulet:
+    /// it stays on all the way up.
     pub fn morphs(&self) -> bool {
         let items = || self.pack.items.iter();
-        let sound = |i: &Item| i.kind == Kind::RIN_POLYMORPH && (i.on() || !i.cursed() && !self.sears(i));
+        let stays = self.pack.relics().amulet;
+        let sound = |i: &Item| i.kind == Kind::RIN_POLYMORPH && (i.on() || (stays || !i.cursed()) && !self.sears(i));
         self.chooses() && !self.ring_bound() && items().any(sound)
     }
 
@@ -336,9 +338,8 @@ async fn riot(g: &mut Game) -> Result<(), Halt> {
 pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
     // The worm that swallows the Wizard puts no ring on, and with this one it leaps as it is once it has the Book.
     let s = &g.state;
-    let hunts = s.in_gehennom() && s.pack.relics().candelabrum && !s.invoked();
     let calm = !s.pressed(2) && s.view.prompt.is_none() && !s.view.engulfed && s.hero.form.is_none_or(Form::hands);
-    if hunts && calm && !g.copy && s.chooses() && s.pack.ring(Kind::RIN_TELEPORT_CONTROL) {
+    if s.in_gehennom() && s.leaps_yet() && calm && !g.copy && s.chooses() {
         for kind in [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_TELEPORT_CONTROL] {
             match put_on(g, kind).await {
                 Err(Halt::Stopped(_) | Halt::Refused(_)) => break,
@@ -1165,7 +1166,8 @@ async fn wear_both(g: &mut Game) -> Result<bool, Halt> {
         if g.state.pack.wearing(kind) {
             continue;
         }
-        let sound = |i: &Item| i.kind == kind && (!i.cursed() || kind == Kind::RIN_POLYMORPH_CONTROL);
+        let stays = kind == Kind::RIN_POLYMORPH_CONTROL || g.state.pack.relics().amulet;
+        let sound = |i: &Item| i.kind == kind && (stays || !i.cursed());
         let Some(l) = g.state.pack.find(sound).and_then(|i| i.letter) else {
             return Ok(false);
         };
@@ -1184,7 +1186,14 @@ pub async fn ring_up(g: &mut Game) -> Result<bool, Halt> {
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let hands = s.hero.form.is_none_or(Form::hands);
     let on = s.pack.wearing(Kind::RIN_POLYMORPH) && s.pack.wearing(Kind::RIN_POLYMORPH_CONTROL);
-    if g.copy || !shown || !hands || on || !s.morphs() || !s.keeps_ring_on() || s.pressed(1) {
+    if g.copy || !shown || !hands || on || !s.keeps_ring_on() {
+        return Ok(false);
+    }
+    if loosen(g).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
+    if !s.morphs() || s.pressed(1) {
         return Ok(false);
     }
     let turn = s.hero.turn;
@@ -1195,11 +1204,71 @@ pub async fn ring_up(g: &mut Game) -> Result<bool, Halt> {
         Err(Halt::Stopped(_) | Halt::Refused(_)) => false,
         on => on?,
     };
-    if !on {
+    // One that it found cursed only now is for what lifts that, at once.
+    if !on && g.state.stuck_ring().is_none() {
         g.state.found.stiff = turn;
     }
     tracing::info!(on, said = ?g.state.view.messages, "the ring of polymorph stays on");
     Ok(g.state.hero.turn > turn)
+}
+
+/// Lifts the curse of a ring that keeps the one of polymorph off its hand, by holy water or a scroll of remove curse: the Wizard's curse fell on the ring
+/// that a Priest had leapt by, and he had two potions of holy water in his pack for the whole climb, in no body but his own. Copies choose, and have
+/// both rings on in the end. Says whether it did.
+async fn loosen(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 8;
+    let s = &g.state;
+    let (turn, has) = (s.hero.turn, s.chooses() && s.pack.holds(Kind::RIN_POLYMORPH));
+    let Some(ring) = s.stuck_ring().filter(|_| has) else {
+        return Ok(false);
+    };
+    // A blessed scroll frees all that it carries, and lifts the curse of the potions that take it past Orcus too.
+    let spoilt = s.pack.items.iter().any(spoils);
+    let holy = |i: &Item| i.is(Kind::POT_WATER, Bless::Blessed);
+    let helps = |i: &&Item| holy(i) || lifts(i) && !(spoilt && i.bless == Bless::Blessed);
+    let ways = s.pack.items.iter().filter(helps);
+    let ways: Vec<(char, bool)> = ways.filter_map(|i| Some((i.letter?, holy(i)))).collect();
+    if ways.is_empty() || (s.found.stiff..s.found.stiff + AGAIN).contains(&turn) {
+        return Ok(false);
+    }
+    let set = g.copies(COPIES, "a ring that sticks", move |i, c| {
+        let (letter, dips) = ways[i % ways.len()];
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i / 2).await?;
+            if dips {
+                c.keys(r"#dip\r").await?;
+                c.answer("want to dip?", ring).await?;
+                // A fountain or a pool underfoot is asked about first.
+                c.answer(" into the ", "n").await?;
+                c.answer("into?", letter).await?;
+            } else {
+                c.keys(format!("r{letter}")).await?;
+            }
+            if c.state.view.prompt.is_some() {
+                c.keys(r"\e").await?;
+            }
+            // What the game told of the ring is not known to the pack.
+            c.state.pack.learn(|i| {
+                if i.letter == Some(ring) {
+                    i.bless = Bless::Uncursed;
+                }
+            });
+            wear_both(c).await
+        })
+    });
+    let judge = |t: &Tried<bool>| match t.out {
+        Ok(true) if !t.died() => Verdict::Worth(t.state.hero.hp.into()),
+        _ => Verdict::Never,
+    };
+    let best = set.best(judge).await;
+    tracing::info!(freed = best.is_some(), text = %g.state.progress().summary, "a ring that sticks");
+    let Some(best) = best else {
+        g.state.found.stiff = turn;
+        return Ok(false);
+    };
+    g.replay(best.log).await?;
+    Ok(true)
 }
 
 /// Takes the ring of polymorph off, which would change it once more. What has no limbs gets no ring off (`do_wear.c` `select_off`): an elemental and
@@ -1248,10 +1317,24 @@ impl State {
     }
 
     /// Whether it wears the ring all the time, from the Castle's wand on: it gives a whole body every hundred turns or so while the hero goes on, and
-    /// sooner to the copies that walk and fight for it. From Vlad to the ritual that hand is for the ring that says where a leap goes.
-    fn keeps_ring_on(&self) -> bool {
-        let leaps = self.pack.relics().candelabrum && !self.invoked() && self.pack.ring(Kind::RIN_TELEPORT_CONTROL);
-        self.reached.contains(&Goal::Wand) && !leaps && !self.greasy()
+    /// sooner to the copies that walk and fight for it. From Vlad to the last leap that hand is for the ring that says where it goes.
+    pub fn keeps_ring_on(&self) -> bool {
+        self.reached.contains(&Goal::Wand) && !self.leaps_yet() && !self.greasy()
+    }
+
+    /// Whether it still leaps by the ring that says where to, on its way from Vlad to the ritual. With the Book on the last level that a leap goes to it is
+    /// done with that: the Wizard's curse found the ring on two heroes' hands there, and they climbed without a body from the other.
+    fn leaps_yet(&self) -> bool {
+        let r = self.pack.relics();
+        let there = r.book && self.dungeon.vibrating() == Some(self.hero.place) && !self.wants_candles();
+        r.candelabrum && !self.invoked() && !there && self.pack.ring(Kind::RIN_TELEPORT_CONTROL)
+    }
+
+    /// The ring on its hand that is known to be cursed and is neither of the two that it wants there.
+    pub fn stuck_ring(&self) -> Option<char> {
+        let both = [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH];
+        let sticks = |i: &Item| i.kind.class() == Class::Ring && i.on() && i.cursed() && !both.contains(&i.kind);
+        self.pack.find(sticks).and_then(|i| i.letter)
     }
 
     /// Whether the grease of Vlad's throne may still be on its hands. It lasts 100 to 200 turns, and every ring that it puts on slips off again.

@@ -605,6 +605,8 @@ fn a_ring_of_polymorph_gives_the_body_that_each_plane_asks_for() {
     ] {
         assert_eq!(hero(false, bless, control, Worn::default()).morphs(), morphs);
     }
+    // With the Amulet it wants that ring on for good, and a curse does no more.
+    assert!(hero(true, Bless::Cursed, true, Worn::default()).morphs());
     let plane = |level| Place::new(Branch::Planes, level);
     let first = Place::new(Branch::Doom, 1);
     let deep = Place::new(Branch::Gehennom, 9);
