@@ -2574,6 +2574,25 @@ fn a_lord_on_the_wizards_level_is_slain_from_below() {
     assert!(!climb::warded(&s, depth - 1), "slain");
 }
 
+/// A titan's body is for Juiblex' swamp alone, and copies tell whether that is above before the hero takes one.
+#[test]
+fn copies_look_for_the_swamp_before_a_hero_wades() {
+    let mut s = hall(19);
+    s.hero.form = Some(Form::Lich);
+    assert!(climb::unfathomed(&s) && !climb::wades(&s), "nobody has looked");
+    s.found.fen = Some((s.hero.place, false));
+    assert!(!climb::unfathomed(&s) && !climb::wades(&s), "another level");
+    s.found.fen = Some((s.hero.place, true));
+    assert!(climb::wades(&s));
+    s.hero.form = Some(Form::Titan);
+    assert!(!climb::wades(&s), "it has that body");
+    s.hero.form = Some(Form::Lich);
+    s.hero.place.level = 6;
+    assert!(climb::unfathomed(&s), "from another stair");
+    s.hero.place.level = 10;
+    assert!(!climb::unfathomed(&s), "too deep for it");
+}
+
 /// Inside of the rock a xorn stays one, and whoever is shut in there in another body wants a xorn's, or drinks its last potion.
 #[test]
 fn nobody_takes_wings_in_the_rock() {
