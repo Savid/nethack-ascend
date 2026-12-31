@@ -1,5 +1,5 @@
-//! What came to nothing with the Amulet in hand, for the hero and for the lives after it: a look for the stairs up from where its copies have just
-//! looked, and being a cockatrice where nobody turns to stone. Each is asked for again after some time.
+//! What came to nothing with the Amulet in hand: a look for the stairs up from where its copies have just looked, for this life, and being a cockatrice
+//! where nobody turns to stone, for the lives after it too. Each is asked for again after some time.
 
 use serde::{Deserialize, Serialize};
 
@@ -50,7 +50,7 @@ impl State {
         const SPARED: u8 = 6;
         let (place, at, seen) = (self.hero.place, self.hero.at, self.mapped());
         let same = |l: &&mut Look| l.place == place && l.at.dist(at) < NEAR && seen < l.seen + NEW && l.spared < SPARED;
-        let Some(look) = self.found.vain.look.as_mut().filter(same) else {
+        let Some(look) = self.found.fruitless.look.as_mut().filter(same) else {
             return false;
         };
         look.spared += 1;
@@ -59,7 +59,7 @@ impl State {
 
     /// Notes that they did.
     pub fn looks_in_vain(&mut self) {
-        self.found.vain.look = Some(Look {
+        self.found.fruitless.look = Some(Look {
             place: self.hero.place,
             at: self.hero.at,
             seen: self.mapped(),
@@ -77,14 +77,14 @@ impl State {
         let (charges, fills) = self.stakes();
         let here = |d: &Dud| d.place == self.hero.place && d.whom == whom && d.rests > 0;
         let less = |d: &Dud| charges <= d.had.0 && fills <= d.had.1;
-        self.found.vain.duds.iter().any(|d| here(d) && less(d))
+        self.found.fruitless.duds.iter().any(|d| here(d) && less(d))
     }
 
     /// Notes that no copy turned anybody to stone, which gives it up from now on: at once where all died, and else the second time in a row.
     pub fn stoned_nobody(&mut self, whom: &str, died: bool) {
         let before = self
             .found
-            .vain
+            .fruitless
             .duds
             .iter()
             .find(|d| d.place == self.hero.place && d.whom == whom);
@@ -97,19 +97,24 @@ impl State {
             rests: if died || before.is_some() { RESTS + 1 } else { 0 },
         };
         self.stoned_some(whom);
-        self.found.vain.duds.push(dud);
+        self.found.fruitless.duds.push(dud);
     }
 
     /// Forgets that nobody did, as somebody has.
     pub fn stoned_some(&mut self, whom: &str) {
         let place = self.hero.place;
-        self.found.vain.duds.retain(|d| d.place != place || d.whom != whom);
+        self.found.fruitless.duds.retain(|d| d.place != place || d.whom != whom);
     }
 
-    /// Takes over what the life before it found to come to nothing.
+    /// Takes over whom the life before it turned to stone in vain. It looks for the stairs up anew, though the save was made after such a look: on its own
+    /// dice the first look of a life found them in 47 of 287 sets where the one before had looked in vain from about there, for 0.4 s each, and a look
+    /// repeated in one life in 46 of 1,107.
     pub fn learns_from(&mut self, line: &State) {
-        self.found.vain.clone_from(&line.found.vain);
-        self.found.vain.duds.retain_mut(|d| {
+        self.found.fruitless = Vain {
+            duds: line.found.fruitless.duds.clone(),
+            ..Vain::default()
+        };
+        self.found.fruitless.duds.retain_mut(|d| {
             let once = d.rests == 0;
             d.rests = d.rests.saturating_sub(1);
             once || d.rests > 0

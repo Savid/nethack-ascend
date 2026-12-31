@@ -266,7 +266,7 @@ pub struct Notes {
     pub walks: bool,
     /// What came to nothing on the way up, in this life or the ones before it.
     #[serde(default)]
-    pub vain: vain::Vain,
+    pub fruitless: vain::Vain,
     /// The moment at which every copy last failed at a crossing: from there they would all do the same again.
     #[serde(skip)]
     pub foiled: Option<trek::Moment>,

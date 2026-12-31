@@ -2411,12 +2411,11 @@ fn a_hero_goes_on_before_its_copies_look_again_from_about_there() {
     assert!(with(&|s| seen(s, 6, 9, 19)));
     assert!(!with(&|s| seen(s, 6, 9, 20)), "it saw more of the level");
     assert!(!with(&|s| s.hero.place = Place::new(Branch::Gehennom, 17)));
-    // The next life begins from a save that knows nothing of it.
-    let mut next = State::default();
-    seen(&mut next, 4, 8, 30);
-    assert!(!next.looked_here());
+    // The next life has dice of its own, though the save was made after the look.
+    let mut next = s.clone();
     next.learns_from(&s);
-    let asked: Vec<bool> = (0..7).map(|_| next.looked_here()).collect();
+    assert!(!next.looked_here());
+    let asked: Vec<bool> = (0..7).map(|_| s.looked_here()).collect();
     assert_eq!(
         asked,
         [true, true, true, true, true, true, false],
