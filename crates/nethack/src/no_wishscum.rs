@@ -670,6 +670,8 @@ pub fn wish(s: &State) -> Option<Wish> {
             _ if s.strands() && !s.bears_up() => JUMPS,
             _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
             _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
+            // A Ranger whose three wishes all went for these scrolls had no body left in the Valley, and died there in her own 97 times.
+            _ if s.lacks_spin() && s.binds() => SPIN,
             _ => JUMPS,
         },
         // The Amulet grants one more. On the way up copies read a map of every level, and the hero keeps the scroll. A body lasts for a few

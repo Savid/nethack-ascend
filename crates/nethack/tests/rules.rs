@@ -3172,6 +3172,38 @@ fn a_vampire_says_nothing_with_a_ring_of_silver() {
     assert_eq!(s.takes_for(Form::Vampire), Form::Vampire);
 }
 
+/// Below 0 Luck a Ranger wished three times for scrolls of teleportation, and had no body left in the Valley. The ring that gives them comes cursed then, and
+/// goes on all the same, unless its hand is for the ring that says where a leap goes.
+#[test]
+fn a_hero_with_bad_luck_wishes_for_the_ring_that_gives_bodies() {
+    let (control, change, steers) = (
+        Kind::RIN_POLYMORPH_CONTROL,
+        Kind::RIN_POLYMORPH,
+        Kind::RIN_TELEPORT_CONTROL,
+    );
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.favor.luck = -4;
+    s.reached.insert(Goal::Wand);
+    let wand = Item {
+        spe: 8,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    let leap = item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed);
+    s.pack.items = vec![wand, leap, item(control, 1, Bless::Uncursed)];
+    let wish = |s: &State| s.next_wish().expect("a wish").kind;
+    assert_eq!(wish(&s), change);
+    s.pack.items.push(item(change, 1, Bless::Cursed));
+    assert!(s.morphs());
+    assert_eq!(wish(&s), Kind::SCR_TELEPORTATION);
+    s.pack.items.push(item(steers, 1, Bless::Uncursed));
+    assert!(!s.morphs());
+    s.pack.items.remove(3);
+    assert_eq!(wish(&s), Kind::SCR_TELEPORTATION);
+}
+
 #[test]
 fn a_ring_goes_on_the_hand_that_no_cursed_weapon_holds() {
     let (left, right) = (Worn::LEFT_RING, Worn::RIGHT_RING);
