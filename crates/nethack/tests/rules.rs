@@ -2046,6 +2046,33 @@ fn a_hero_that_gets_no_further_with_the_amulet_takes_another_body() {
     assert_eq!(walks(24, xorn), Form::Vampire);
 }
 
+/// A boulder that something stands behind is no way for a while, and a body that does not get by it is not asked for.
+#[test]
+fn a_boulder_that_did_not_move_is_shut_for_some_turns() {
+    let mut s = hall(19);
+    let rock = Square::new(20, 8);
+    s.take(view(6, &format!(r#""top":[[{},{}]]"#, rock.cell(), Kind::BOULDER.0)));
+    assert_eq!(s.boulders(), [rock]);
+    s.hero.form = Some(Form::Vampire);
+    assert_eq!(climb::body(&s), Form::Xorn);
+    let shut = |s: &State| s.level().expect("a level").balked(rock);
+    let said = ["You hear a monster behind the boulder.  Perhaps that's why you cannot move it.".to_owned()];
+    (s.hero.at, s.hero.turn) = (Square::new(15, 8), 100);
+    s.wedges(&said);
+    assert!(!shut(&s), "not beside it");
+    s.hero.at = Square::new(19, 8);
+    s.wedges(&["You climb up the stairs.".to_owned()]);
+    assert!(!shut(&s));
+    s.wedges(&said);
+    assert!(shut(&s));
+    s.hero.turn = 110;
+    s.unwedges();
+    assert!(shut(&s));
+    s.hero.turn = 120;
+    s.unwedges();
+    assert!(!shut(&s));
+}
+
 /// Nobody teleports in the Valley and its dead mind no cold, so that a xorn goes first there. What no copy becomes in two sets is given up for the next.
 #[test]
 fn a_hero_with_the_amulet_goes_through_the_valley_as_a_xorn_first() {

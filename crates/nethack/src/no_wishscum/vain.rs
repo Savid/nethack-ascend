@@ -1,6 +1,8 @@
 //! What came to nothing, for the hero and for the lives after it: a look about from where its copies have just looked, and sets of copies that no dice
 //! help. Each is asked again after some time.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 
 use crate::data::{Class, Kind};
@@ -80,6 +82,33 @@ impl State {
             seen: self.mapped(),
             spared: 0,
         });
+    }
+
+    /// Takes the boulders beside it for shut, where it pushed one in vain. Copies learn that for themselves alone, so that each new set pushed at the same
+    /// one: a Monk with something behind hers stood on one square of the Valley for 121 s. Only a xorn goes through one, a giant over it, and a pack of
+    /// next to nothing past it (`hack.c` `could_move_onto_boulder`).
+    pub fn wedges(&mut self, said: &[String]) {
+        let vain = |m: &String| m.contains("boulder, but in vain") || m.contains("why you cannot move it");
+        if self.burrows() || !said.iter().any(vain) {
+            return;
+        }
+        let (place, at, turn) = (self.hero.place, self.hero.at, self.hero.turn);
+        for q in self.boulders().into_iter().filter(|q| q.beside(at)) {
+            Arc::make_mut(&mut self.dungeon).firm(place, q);
+            self.found.wedged.push((place, q, turn));
+        }
+    }
+
+    /// Tries them again after some time, as who stood behind one may have gone.
+    pub fn unwedges(&mut self) {
+        const SHUT: i64 = 20;
+        let turn = self.hero.turn;
+        let all = std::mem::take(&mut self.found.wedged).into_iter();
+        let (old, new): (Vec<_>, Vec<_>) = all.partition(|(_, _, t)| turn >= t + SHUT);
+        self.found.wedged = new;
+        for (place, q, _) in old {
+            Arc::make_mut(&mut self.dungeon).loose(place, q);
+        }
     }
 
     /// What it has for new wands and bodies, and to teleport by.

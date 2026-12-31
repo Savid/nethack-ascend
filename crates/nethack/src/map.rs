@@ -659,6 +659,13 @@ impl Dungeon {
         }
     }
 
+    /// Forgets that it did, as what held the step up may be gone.
+    pub fn loose(&mut self, place: Place, at: Square) {
+        if let Some(level) = self.levels.get_mut(&place) {
+            Arc::make_mut(level).firm.remove(&(at.cell() as u16));
+        }
+    }
+
     /// Takes in where a teleportation trap took the hero. In a room full of them (`themerms.lua`) each leads to the same square every time,
     /// and is no way anywhere else: one lay before a door, and a Knight's copies stepped onto it over and over for 300 s.
     pub fn sent(&mut self, place: Place, trap: Square, to: Square) {

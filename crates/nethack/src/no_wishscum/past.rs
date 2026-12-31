@@ -747,6 +747,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if !holds || s.view.prompt.is_some() || s.view.status.is_none() {
         return Ok(false);
     }
+    g.state.unwedges();
+    let s = &g.state;
     // It has read where the Castle's trap doors are: an Archeologist who looked for the stairs up there as a xorn fell back to the Valley ten times.
     if s.level().is_some_and(|l| !l.trap_doors().is_empty()) {
         let place = s.hero.place;
@@ -1113,6 +1115,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     let vain = said
         .iter()
         .any(|m| m.contains("boulder, but in vain") || m.contains("why you cannot move it"));
+    g.state.wedges(&said);
     // Nor does any other body past two of them in the one passage, but for the xorn beside it: a Monk pushed there till her line was over.
     if vain && g.state.hero.at == from.1 && g.state.hero.place == from.0 {
         g.state.found.walled = Some(from.0);

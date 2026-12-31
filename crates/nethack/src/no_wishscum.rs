@@ -117,6 +117,9 @@ pub struct Notes {
     /// The levels on which it was a cockatrice for who strikes it, or had copies try, where one try is all.
     #[serde(default)]
     pub stoned: Vec<Place>,
+    /// The boulders that it pushed in vain, and the turn of that: each is no way for a while.
+    #[serde(default)]
+    pub wedged: Vec<(Place, Square, i64)>,
     /// The levels it left by a hole to come up elsewhere on them.
     #[serde(default)]
     pub rounds: Vec<Place>,
