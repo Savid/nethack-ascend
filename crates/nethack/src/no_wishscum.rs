@@ -294,6 +294,9 @@ pub struct Notes {
     /// Its zaps at idle wands.
     #[serde(default)]
     pub rearmed: u8,
+    /// How often copies zapped its cloak for the one that keeps magic off.
+    #[serde(default)]
+    pub coats: u8,
     /// How often no copy made one of a spare ring, and where that was last.
     #[serde(default)]
     pub minted: u8,
@@ -735,7 +738,7 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if !s.pack.relics().book && s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) < 2 => JUMPS,
         _ if !s.pack.relics().candelabrum && s.digger().is_none() => DIG,
         // What the deep casts at a hero kills one that does not resist it.
-        _ if !s.has(Prop::MagicResistance) => ARMOR,
+        _ if !s.has(Prop::MagicResistance) && !s.pack.holds(Kind::CLOAK_OF_MAGIC_RESISTANCE) => ARMOR,
         _ if !s.candled() => CANDLES,
         _ => LIFE,
     })

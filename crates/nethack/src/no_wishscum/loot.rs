@@ -869,9 +869,11 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
         if s.martial() && matches!(slot, Slot::Suit | Slot::Shield) || s.sheds_suits() && slot == Slot::Suit {
             return None;
         }
-        let new = s.pack.items.iter().filter(fits).max_by_key(|i| i.ac())?;
+        // No point is worth what keeps magic off.
+        let good = |i: &Item| (i.kind == Kind::CLOAK_OF_MAGIC_RESISTANCE, i.ac());
+        let new = s.pack.items.iter().filter(fits).max_by_key(|i| good(i))?;
         let old = s.pack.armor(slot);
-        if old.is_some_and(|o| o.cursed() || o.ac() >= new.ac()) || slot == Slot::Shield && s.two_handed() {
+        if old.is_some_and(|o| o.cursed() || good(o) >= good(new)) || slot == Slot::Shield && s.two_handed() {
             return None;
         }
         if slot == Slot::Gloves && s.pack.wielded().is_some_and(Item::cursed) {
@@ -980,8 +982,9 @@ pub fn lasts(i: &Item) -> bool {
     clings(i) && (i.ac() > 0 || i.slot() == Some(Slot::Helm) || mighty(i))
 }
 
+/// What is worth more than its points: those gauntlets, and the cloak that keeps magic off.
 fn mighty(i: &Item) -> bool {
-    i.kind == Kind::GAUNTLETS_OF_POWER
+    matches!(i.kind, Kind::GAUNTLETS_OF_POWER | Kind::CLOAK_OF_MAGIC_RESISTANCE)
 }
 
 /// How many such pieces it holds, and what keeps magic off them. Gauntlets of power count for three: without them it carries far less.
