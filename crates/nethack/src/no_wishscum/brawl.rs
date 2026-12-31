@@ -475,7 +475,14 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
     if index % 3 == 1 && loot::bite(c).await? {
         loot::bite(c).await?;
     }
+    // With the Amulet nothing is worth keeping a ray for: half of the copies begin with one, and some with two.
+    let rays = c.state.pack.relics().amulet && index % 2 == 1;
+    let zapped = rays && Box::pin(flee::ray(c, index / 2)).await?;
+    if zapped && index % 8 == 7 {
+        Box::pin(flee::ray(c, index / 8)).await?;
+    }
     match index % 4 {
+        _ if zapped => {}
         0 if isle && index % 8 == 4 && flee::up(c).await? => return Ok(()),
         1 if flee::away(c, index % 8 == 5).await? => return Ok(()),
         2 if castle::shut(c).await? => {}

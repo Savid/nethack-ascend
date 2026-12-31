@@ -13,6 +13,7 @@ use crate::moves::beside;
 use crate::play::{Game, Halt};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
+use crate::state::foes::death_proof;
 use crate::state::{Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger};
 
@@ -356,6 +357,96 @@ pub async fn lull(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     ways.sort_by_key(|w| std::cmp::Reverse(w.0));
     let beside = s.foes_in(1).any(|m| awake(&m));
     let Some((_, dir)) = ways.get(nth % 2).or(ways.first()).filter(|w| w.0 > 1 || beside) else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    match c.keys(format!("z{l}{}", dir.key())).await {
+        Err(Halt::Refused(_)) => {}
+        zapped => zapped?,
+    }
+    if c.state.view.prompt.is_some() {
+        c.keys(r"\e").await?;
+    }
+    Ok(c.state.hero.turn > turn)
+}
+
+/// Whether a ray of a kind of wand does nothing to a kind of monster (`monsters.h`), as far as it matters where to aim: copies see the rest. Of those
+/// that ended most lives on the way up earth elementals and xorns fall asleep, and shades burn, but neither sleep nor freeze.
+fn withstands(s: Species, wand: Kind) -> bool {
+    let class = s.info().class;
+    let of = |classes: &[&str]| classes.contains(&class);
+    let named = |words: &[&str]| s.info().names.iter().any(|n| words.contains(n));
+    let undead = s.is("M2_UNDEAD");
+    match wand {
+        Kind::WAN_DEATH => death_proof(s) || of(&["GOLEM", "VORTEX"]),
+        Kind::WAN_SLEEP => undead || s.is("M2_ELF") || of(&["GOLEM", "VORTEX", "ANGEL"]) || named(&["orange dragon"]),
+        Kind::WAN_COLD => {
+            undead && !of(&["VAMPIRE"])
+                || of(&["XORN", "ANGEL"])
+                || named(&[
+                    "earth elemental",
+                    "iron golem",
+                    "white dragon",
+                    "ice vortex",
+                    "ice devil",
+                ])
+        }
+        Kind::WAN_FIRE => {
+            s.is("M2_DEMON")
+                || of(&["XORN", "LICH"])
+                || named(&[
+                    "earth elemental",
+                    "fire elemental",
+                    "iron golem",
+                    "red dragon",
+                    "fire vortex",
+                ])
+                || s == Species::WIZARD_OF_YENDOR
+        }
+        Kind::WAN_LIGHTNING => of(&["ANGEL"]) || named(&["energy vortex", "iron golem", "blue dragon", "arch-lich"]),
+        _ => named(&["gray dragon"]),
+    }
+}
+
+/// Zaps the `nth` best of its rays with the Amulet: the wand and the way that most fall to of those who come. Of 8,459 lives that ended on the way up
+/// 3,221 had a charge left that their killer does not withstand, in 47 games of 78. For copies alone.
+pub async fn ray(c: &mut Game, nth: usize) -> Result<bool, Halt> {
+    const FAR: u8 = 8;
+    /// What one is worth that a ray hits: death ends it, and one asleep lets the hero by.
+    const RAYS: [(Kind, u32); 6] = [
+        (Kind::WAN_DEATH, 5),
+        (Kind::WAN_SLEEP, 4),
+        (Kind::WAN_COLD, 2),
+        (Kind::WAN_LIGHTNING, 2),
+        (Kind::WAN_FIRE, 2),
+        (Kind::WAN_MAGIC_MISSILE, 1),
+    ];
+    /// The ways that copies try, best first.
+    const WAYS: usize = 6;
+    let s = &c.state;
+    if s.view.engulfed || s.view.prompt.is_some() || !s.pressed(4) {
+        return Ok(false);
+    }
+    let at = s.hero.at;
+    let mut ways: Vec<(u32, char, Dir)> = Vec::new();
+    for (kind, worth) in RAYS {
+        let Some(l) = s.pack.find(|i| i.kind == kind && i.spe > 0).and_then(|i| i.letter) else {
+            continue;
+        };
+        let lies = |m: &Monster| kind == Kind::WAN_SLEEP && m.still;
+        for m in s.foes_in(FAR).filter(|m| s.clear_to(m.at) && !lies(m)) {
+            let falls = m.species.is_none_or(|k| !withstands(k, kind));
+            let Some(dir) = at.toward(m.at).filter(|_| falls) else {
+                continue;
+            };
+            match ways.iter_mut().find(|w| (w.1, w.2) == (l, dir)) {
+                Some(way) => way.0 += worth,
+                None => ways.push((worth, l, dir)),
+            }
+        }
+    }
+    ways.sort_by_key(|w| std::cmp::Reverse(w.0));
+    let Some((_, l, dir)) = ways.get(nth % ways.len().clamp(1, WAYS)).copied() else {
         return Ok(false);
     };
     let turn = s.hero.turn;
