@@ -242,18 +242,36 @@ impl State {
     /// (`mon.c` `xkilled`).
     fn prey(&self) -> Option<Dir> {
         let calm = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
-        let able = calm && !self.hero.polymorphed && !self.hero.below(50) && self.hero.load <= Load::Burdened;
+        let own = !self.hero.polymorphed;
+        let able = calm
+            && (own || self.hero.form.is_some_and(Form::hands))
+            && !self.hero.below(50)
+            && self.hero.load <= Load::Burdened;
         let early = self.in_branch(Branch::Doom) || self.in_branch(Branch::Mines);
         let easy = self.risk() < 60 && !self.danger_beside() && !self.foes_in(5).any(Monster::steals);
         let silent = !self.plays() && !self.reached.contains(&Goal::Wand);
-        let due = early && (silent || self.takes_paper() || self.seeks()) && !self.at_castle();
+        // At the Castle, on its Quest and in the bodies that it goes there in a sheet for its armor is all that it stops for.
+        let due = match own && early && !self.at_castle() {
+            true => silent || self.takes_paper() || self.seeks(),
+            false => (early || self.in_branch(Branch::Quest)) && self.wants_sheets(),
+        };
         if !able || !easy || !due || self.hero.turn < self.found.spoiled {
             return None;
         }
         let dir = beside(self)?;
         let foe = self.monster_at(self.hero.at.step(dir, 1)?)?;
         let leaves = foe.species.is_some_and(|s| !s.is("G_NOCORPSE")) && foe.class() != "KOP";
-        leaves.then_some(dir)
+        // He has what the Quest is for, and copies fight him for that.
+        (leaves && !foe.is(&[self.hero.role.info().nemesis])).then_some(dir)
+    }
+
+    /// Whether it has yet to enter the Valley, and fewer old sheets than its light armor takes to come to +5: each makes one point there or more.
+    pub fn wants_sheets(&self) -> bool {
+        const MOST: i16 = 5;
+        let light = self.pack.items.iter().filter(|i| loot::clings(i));
+        let lacks: i16 = light.map(|i| (MOST - i.spe).max(0)).sum();
+        let up = self.reached.contains(&Goal::Valley) || self.in_gehennom();
+        self.ruleset.finds_gear && !up && self.takes_paper() && i64::from(self.pile()) < i64::from(lacks)
     }
 }
 
@@ -283,7 +301,9 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     };
     let from = g.state.clone();
-    let (kills, silent) = (from.kills.len(), !from.plays());
+    // With the Castle's wand no tune is worth a set twice as large.
+    let silent = !from.plays() && !from.reached.contains(&Goal::Wand);
+    let kills = from.kills.len();
     // Not where the armor weighs it down.
     let clad = |s: &State| {
         if s.hero.load <= from.hero.load {
@@ -315,6 +335,8 @@ async fn kill(g: &mut Game) -> Result<bool, Halt> {
         let judge = |t: &Tried<()>| match &t.out {
             Err(Halt::Over(_) | Halt::Lost(_)) => Verdict::Never,
             _ if t.died() || t.state.kills.len() == kills || t.state.hero.below(50) => Verdict::Never,
+            // Its own body has all of its HP when the last one is gone.
+            _ if t.state.hero.form != from.hero.form => Verdict::Never,
             _ if silent && t.state.plays() => Verdict::Take,
             _ if !silent && gain(&t.state) >= enough && 10 * t.state.hero.hp >= 9 * from.hero.hp => Verdict::Take,
             // A scroll is for good, and a tenth of its HP is back in some turns.
