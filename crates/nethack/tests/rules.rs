@@ -2793,6 +2793,35 @@ fn a_hero_that_gets_no_further_below_the_town_drinks_its_potion() {
     assert!(stuck(14, 2, 3, 0), "and one of two goes there too");
 }
 
+/// A Ranger's last potion took him over the town, and he died above it with no save there, as somebody stood beside him.
+#[test]
+fn the_way_over_the_town_is_saved_at_once() {
+    let secs = Duration::from_secs;
+    let at = |level, turn| {
+        let mut s = below_the_town(level, 0);
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 13, turn);
+        s.hero.deeds.insert(Deed::Invoked);
+        s.hero.at = Square::new(20, 5);
+        s.course = Course::begun(&s, secs(1), 0);
+        s.view.monsters = vec![Monster {
+            species: Species::named("goblin"),
+            name: "goblin".to_owned(),
+            glyph: 'o',
+            at: Square::new(19, 6),
+            mood: Mood::Hostile,
+            still: false,
+        }];
+        s
+    };
+    let kept = |from, to| {
+        let (before, mut after) = (at(from, 100), at(to, 101));
+        after.course = before.course.clone();
+        nethack::race::watch::note(&before, &mut after, Duration::from_millis(1100)).is_some()
+    };
+    assert!(kept(13, 12), "over the town");
+    assert!(!kept(18, 17), "one level like another");
+}
+
 /// Below Orcus' town the last potion is worth more than some levels, and to be past the town more than both.
 #[test]
 fn a_climb_goes_on_from_where_it_had_its_potion() {

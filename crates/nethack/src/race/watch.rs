@@ -497,6 +497,9 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
     // town, and had to slay him again.
     let slew = |s: &State| s.kills.iter().any(|k| k.species == Species::ORCUS);
     let freed = seeks && after.pack.relics().amulet && slew(after) && !slew(before);
+    // Nor is his town crossed twice as easily: a Ranger's last potion took him over it, and he died above without a save there.
+    let over = climb::beneath_orcus(before) && !climb::beneath_orcus(after) && after.depth() < before.depth();
+    let freed = freed || seeks && before.pack.relics().amulet && over;
     // Whoever lifts the Amulet has it before a turn passes, as it asks what is wished for, and some were dead by the end of the next call. At the
     // next look it is no goal newly reached, and nobody that was hurt by then was kept: of 114 heroes that lifted it 14 never had a save with it.
     let holds = seeks && after.pack.relics().amulet;
