@@ -3155,9 +3155,9 @@ fn who_died_beside_the_crowd_on_the_astral_plane_lands_there_anew() {
 }
 
 /// A Caveman's saves with the Amulet: twelve lives from the first were over in a second, and all from the second before their first copy, over 1,000 of
-/// them. After ten of those the first has its turn again.
+/// them. After three of those the first has its turn again, and keeps it.
 #[test]
-fn ten_lives_without_a_copy_end_a_save_of_the_climb() {
+fn three_lives_without_a_copy_end_a_save_of_the_climb() {
     let stood = |level, turn| {
         let mut s = State {
             ruleset: &NO_WISHSCUM,
@@ -3204,8 +3204,8 @@ fn ten_lives_without_a_copy_end_a_save_of_the_climb() {
         from.push(race.restore(&run, GameId(n)).expect("a save").point.0);
         run.games.insert(GameId(n + 1), dies(&saves, 2, 0, 50));
     }
-    assert_eq!(from[..10], [2; 10]);
-    assert_eq!(from[10], 1);
+    assert_eq!(from[..3], [2; 3]);
+    assert_eq!(from[3..], [1; 8]);
     // One that is a goal further on, but blind, has three.
     let mut saves = saves;
     saves[1].reached.insert(Goal::Invocation);
@@ -3281,6 +3281,10 @@ fn six_lives_in_vain_send_a_climb_back_to_a_lower_save() {
     hurt.hero.hp = 9;
     assert!(!hurt.fit() && hurt.fit_hurt());
     assert_eq!(begins(&hurt, 20), [2, 2, 2, 2, 2, 2, 1]);
+    // A blind hero's is the highest too, but has three lives, and is not begun from again while there is another.
+    let mut blind = saves[1].clone();
+    blind.hero.conditions = Conditions::BLIND;
+    assert_eq!(begins(&blind, 19), [2, 2, 2, 1, 1, 1, 1]);
 }
 
 /// A Rogue stood before one Castle for 920 sets of copies. After thirty the next life begins before it, where a save is of a hero about as strong, and

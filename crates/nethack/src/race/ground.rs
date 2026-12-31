@@ -35,6 +35,8 @@ const SPENT: usize = 6;
 /// begun from the highest level after three to five such 22 came to a new best place, once in 200 s, and of 124 after six or more one did. Where that level
 /// had no save, 3 of 138 did from the highest one there was, and none of 42.
 const FRUITLESS: usize = 6;
+/// Those after which a save that no life comes to a copy from, or of a hero that is blind or dazed, is left for another.
+const SOON: usize = 3;
 /// Games from one point that ended [`SUDDEN`]ly, after which it is left alone. On one a Knight with 3 of Intelligence lost 25,900 lines to
 /// a mind flayer in 20 minutes, 21 a second.
 const HOPELESS: usize = 12;
@@ -104,7 +106,7 @@ pub struct Record<'a> {
     sieges: BTreeMap<&'a str, (usize, bool)>,
     /// How many games in a row began at one moment of a climb and ended with no copy made and nothing gained.
     barren: BTreeMap<(Place, i64), usize>,
-    /// How many in a row began at one moment and ended badly with no goal more, or no level higher with the Amulet.
+    /// How many in a row began at one moment and ended badly with no goal more.
     futile: BTreeMap<(Place, i64), usize>,
     /// How many in a row began at one moment of a climb and ended badly no higher than some game before had come with that Amulet.
     fruitless: BTreeMap<(Place, i64), usize>,
@@ -286,9 +288,8 @@ impl<'a> Record<'a> {
                     r.gained.insert(point);
                 }
                 if let Some(p) = from.filter(|p| p.ruleset.finds_gear) {
-                    let rose = p.pack.relics().amulet && g.state.depth() < p.depth();
                     let row = r.futile.entry(moment(p)).or_default();
-                    let on = on || rose || matches!(g.end, Some(End::Won(_)));
+                    let on = on || matches!(g.end, Some(End::Won(_)));
                     *row = if on { 0 } else { *row + usize::from(failed) };
                 }
                 if let Some(p) = from.filter(|p| p.ruleset.finds_gear && p.pack.relics().amulet) {
@@ -429,17 +430,21 @@ impl<'a> Record<'a> {
         soon >= HOPELESS && 4 * soon > 3 * all
     }
 
-    /// Whether ten games in a row from its moment were over before their first copy. None had other dice than the one before in anything that counts.
+    /// Whether so many games in a row from its moment were over before their first copy. None had other dice than the one before in anything that counts,
+    /// so it gives way sooner than one from which copies were made ([`FRUITLESS`]).
     fn barren(&self, s: &State) -> bool {
-        const TIMES: usize = 10;
-        self.barren.get(&moment(s)).is_some_and(|n| *n >= TIMES)
+        self.barren.get(&moment(s)).is_some_and(|n| *n >= SOON)
     }
 
-    /// Whether three games in a row came to nothing from the moment of a hero that is blind, stunned or confused. It does nearly nothing that it is to do:
-    /// a Valkyrie that had made the ritual blind lost 40 lives by the Sanctum's stairs.
+    /// Whether so many came to nothing from the moment of a hero that is blind, stunned or confused, on the climb as [`FRUITLESS`] counts it. It does nearly
+    /// nothing that it is to do: a Valkyrie that had made the ritual blind lost 40 lives by the Sanctum's stairs.
     fn blunted(&self, s: &State) -> bool {
-        const TIMES: usize = 3;
-        unsound(s) && self.futile.get(&moment(s)).is_some_and(|n| *n >= TIMES)
+        let rows = if s.pack.relics().amulet {
+            &self.fruitless
+        } else {
+            &self.futile
+        };
+        unsound(s) && rows.get(&moment(s)).is_some_and(|n| *n >= SOON)
     }
 
     /// Whether line after line from its level comes to nothing.
@@ -516,13 +521,13 @@ impl<'a> Record<'a> {
                 false if bound && p.runs_dry(3) => 1,
                 _ => 0,
             };
-            // Of two as far on the sound one comes first.
+            // Of two as far on the sound one comes first. On the climb the highest does, and a blind one there has fewer lives.
             let less = if climbs {
                 fruitless / FRUITLESS
             } else {
                 2 * (spent / most)
             } as i64;
-            let goals = 2 * come - less - dry - i64::from(unsound(p));
+            let goals = 2 * come - less - dry - i64::from(unsound(p) && !climbs);
             // One that got nowhere on a level of its Quest begins from the one before, whole, and comes back to it sooner.
             let there = if p.in_branch(Branch::Quest) { 25 } else { 3 } * lost;
             let stock = if p.reached.contains(&Goal::Valley) && !p.invoked() && !p.pack.relics().amulet {
