@@ -121,9 +121,9 @@ impl State {
         let hands = matches!(self.hero.form, None | Some(Form::Xorn | Form::Lich | Form::Vampire));
         let dazed = Conditions(Conditions::ASTRAY.0 | Conditions::SICK.0);
         let own = hands && !self.hero.polymorphed && !self.hero.is(dazed);
-        // In the temple the way out is another one, and Medusa's gaze is death to who meets it.
+        // In the temple the way out is another one, until its door is found. Medusa's gaze is death to who meets it.
         let gaze = climb::by_medusa(self) && !self.faces_medusa();
-        let apart = sanctum::inside(self) || gaze;
+        let apart = sanctum::inside(self) && stairs(self).is_none() || gaze;
         self.sturdy() && own && !apart && !self.view.engulfed && self.pack.relics().amulet
     }
 
@@ -134,10 +134,39 @@ impl State {
         self.walks() && spare > 0.0 && self.bleeds().is_some_and(|n| n * TURNS <= spare)
     }
 
-    /// Whether Medusa's gaze does nothing to it: it sees nothing, throws it back, or is of stone.
+    /// Whether Medusa's gaze does nothing to it: it sees nothing, throws it back, or is of stone, or she is dead.
     pub fn faces_medusa(&self) -> bool {
+        self.hero.is(Conditions::BLIND) || !self.minds_medusa()
+    }
+
+    /// Whether it is her that it has to cover its eyes from.
+    pub fn minds_medusa(&self) -> bool {
         let stone = matches!(self.hero.form, Some(Form::Xorn | Form::Air));
-        stone || self.hero.is(Conditions::BLIND) || self.has(Prop::Reflection) || self.killed(Species::MEDUSA).is_some()
+        !stone && !self.has(Prop::Reflection) && self.killed(Species::MEDUSA).is_none()
+    }
+
+    /// Whether it covers its eyes on the stairs that lead up to her before it takes them.
+    pub fn covers_up(&self) -> bool {
+        let hands = self.hero.form.map_or(!self.hero.polymorphed, Form::hands) && !self.view.engulfed;
+        hands && !self.faces_medusa() && self.fold().is_some() && climb::beneath_medusa(self)
+    }
+
+    /// The keys of a death ray at Medusa: she has no defense against one (`monsters.h`). With its eyes covered the hero zaps at what it feels beside it by
+    /// her stairs, where she waits for whoever comes up.
+    pub fn slays_medusa(&self) -> Option<String> {
+        let hands = self.hero.form.map_or(!self.hero.polymorphed, Form::hands);
+        if !hands || !self.minds_medusa() || !climb::by_medusa(self) {
+            return None;
+        }
+        let her = self.around.nearest(Species::MEDUSA, self.hero.at);
+        let ray = her.and_then(|her| self.death_ray(her, 0));
+        let hers = self.level().and_then(|l| l.way(false));
+        let by_stairs = hers.is_some_and(|w| w.at.dist(self.hero.at) <= 1);
+        let felt = || {
+            let mut near = self.foes_in(1).filter(|m| m.species.is_none());
+            near.find_map(|m| self.death_ray(m.at, 0))
+        };
+        ray.or_else(|| felt().filter(|_| by_stairs && self.folded().is_some()))
     }
 
     /// What covers its eyes.
@@ -161,35 +190,42 @@ fn folds(i: &Item) -> bool {
     matches!(i.kind, Kind::BLINDFOLD | Kind::TOWEL)
 }
 
-/// The stairs up, if a way that is known leads there.
+/// What it crosses on its feet, and searches where a door is hidden.
+fn afoot<'a>(s: &State, avoid: &'a [Square]) -> Way<'a> {
+    Way {
+        secrets: true,
+        ..s.way(avoid)
+    }
+}
+
+/// The stairs up, if a way that is known leads there, over water by a ring at hand.
 fn stairs(s: &State) -> Option<Square> {
     let level = s.level()?;
-    let way = Way {
-        secrets: true,
-        ..s.way(&[])
-    };
+    let way = climb::aloft(s, &[]).unwrap_or_else(|| afoot(s, &[]));
     let reach = Reach::new(level, s.hero.at, &way);
     level.ups().into_iter().find(|up| reach.cost(*up).is_some())
 }
 
-/// Where more of the level will show: a square with something unseen beside it that it has not stood on yet, near here and near the stairs.
-/// What stays unseen from beside it is rock.
-fn edge(s: &State, trod: &BTreeSet<Square>) -> Option<Square> {
+/// Where more of the level will show: a square with something unseen beside it that it has not stood on yet, near here and near the stairs, and
+/// whether it takes the ring of levitation to come there. What stays unseen from beside it is rock.
+fn edge(s: &State, trod: &BTreeSet<Square>) -> Option<(Square, bool)> {
     const PULL: u32 = 2;
     let level = s.level()?;
     let boulders = s.boulders();
-    let way = Way {
-        secrets: true,
-        ..s.way(&boulders)
-    };
-    let reach = Reach::new(level, s.hero.at, &way);
     let up = level.up();
     let dark = |q: Square| q.around().any(|(_, n)| level.terrain(n) == Terrain::Unseen);
     let far = |q: Square| up.map_or(0, |up| PULL * u32::from(q.dist(up)));
-    let all = level.known().filter(|q| !trod.contains(q) && dark(*q));
-    all.filter_map(|q| Some((reach.cost(q)? + far(q), q)))
-        .min()
-        .map(|w| w.1)
+    let nearest = |way: &Way| {
+        let reach = Reach::new(level, s.hero.at, way);
+        let all = level.known().filter(|q| !trod.contains(q) && dark(*q));
+        let all = all.filter_map(|q| Some((reach.cost(q)? + far(q), q)));
+        all.min().map(|w| w.1)
+    };
+    let walked = nearest(&afoot(s, &boulders));
+    // On its feet it pushes a boulder, and from the air it does not.
+    let walked = walked.or_else(|| nearest(&afoot(s, &[])).filter(|_| !s.hero.floats()));
+    let flown = || climb::aloft(s, &boulders).and_then(|way| nearest(&way));
+    walked.map(|q| (q, false)).or_else(|| flown().map(|q| (q, true)))
 }
 
 /// Up a level, or as far on the way there as it can go so. Says whether that brought it on: where it did not, copies look for the way.
@@ -214,7 +250,7 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
     let (from, begun, start, hp) = (h.place, h.turn, h.at, h.hp);
     let mut trail = Trail::of(g, 0);
     let (mut trod, mut vain, mut moves) = (BTreeSet::from([start]), 0, 0);
-    let (mut told, mut floated) = (false, false);
+    let mut told = false;
     let (why, on) = loop {
         if g.state.hero.place != from {
             break ("the next level", true);
@@ -257,18 +293,15 @@ pub async fn up(g: &mut Game) -> Result<bool, Halt> {
                         break ("the stairs", true);
                     }
                     climb::by_stairs(g, &trail).await
-                } else if let Some(next) = edge(&g.state, &trod) {
+                } else if let Some((next, flies)) = edge(&g.state, &trod) {
                     to = Some(next);
-                    let boulders = g.state.boulders();
-                    let way = Way {
-                        secrets: true,
-                        ..g.state.way(&boulders)
-                    };
-                    advance(g, next, way, trail.idle).await
-                } else if !g.state.hero.floats() && !floated && g.state.pack.ring(Kind::RIN_LEVITATION) {
-                    // Water or lava lies between: a Barbarian went to and fro on the bank of a moat with it in the pack.
-                    floated = true;
-                    rings(g, &[Kind::RIN_LEVITATION, Kind::RIN_FREE_ACTION]).await
+                    if flies {
+                        // Water or lava lies between.
+                        rings(g, &[Kind::RIN_LEVITATION, Kind::RIN_FREE_ACTION]).await
+                    } else {
+                        let way = afoot(&g.state, &[]);
+                        advance(g, next, way, trail.idle).await
+                    }
                 } else {
                     break ("nothing more to see", false);
                 }

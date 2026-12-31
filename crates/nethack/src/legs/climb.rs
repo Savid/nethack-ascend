@@ -13,8 +13,8 @@ use crate::geom::{Branch, Place, Square};
 use crate::guard::leads;
 use crate::legs::planes::to_astral;
 use crate::legs::sanctum::hurry;
-use crate::look::{look_about, map};
-use crate::map::route::{Reach, Way};
+use crate::look::{look_about, map, toward};
+use crate::map::route::{Reach, Way, shut_off};
 use crate::map::{Level, Terrain};
 use crate::moves::{back, drink_letter, take_out};
 use crate::no_wishscum::live::shifted;
@@ -339,7 +339,12 @@ fn left(s: &State, to: Square) -> u32 {
     if !s.ruleset.finds_gear {
         return straight;
     }
-    let reach = s.level().map(|l| Reach::new(l, s.hero.at, &s.way(&[])));
+    // What a ring at hand crosses counts before it is on, so that a door kicked open on the shore is a gain.
+    let way = aloft(s, &[]).unwrap_or(Way {
+        secrets: true,
+        ..s.way(&[])
+    });
+    let reach = s.level().map(|l| Reach::new(l, s.hero.at, &way));
     // Fifteen charges went on hops that each ended a little nearer, and none where the stairs could be walked to.
     let hops = s.pack.charges(Kind::WAN_TELEPORTATION) > 0;
     let apart = if hops { 200 } else { 2 * straight };
@@ -365,6 +370,11 @@ async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
         // The hero takes its body on the stairs itself.
         let dresses = g.state.ruleset.finds_gear && (wades(&g.state) || stares(&g.state) || wary(&g.state));
         if g.copy && up == Some(g.state.hero.at) && g.state.hero.turn > begun && dresses {
+            return Ok(());
+        }
+        // Nor does anybody go up to Medusa with open eyes and a blindfold in the pack: heroes that walked to those stairs and took them in one go were stone
+        // 53 times.
+        if up == Some(g.state.hero.at) && g.state.covers_up() {
             return Ok(());
         }
         // And its wings on Medusa's shore.
@@ -1005,6 +1015,34 @@ async fn other(g: &mut Game, t: &Trail, changed: &mut bool) -> Result<bool, Halt
     }
 }
 
+/// What it crosses once a ring that it has at hand lifts it.
+pub fn aloft<'a>(s: &State, avoid: &'a [Square]) -> Option<Way<'a>> {
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    let able = s.ruleset.finds_gear && hands && !s.hero.floats() && !s.burrows();
+    (able && s.pack.ring(Kind::RIN_LEVITATION)).then(|| Way {
+        floats: true,
+        secrets: true,
+        ..s.way(avoid)
+    })
+}
+
+/// What it sees to on its feet before that ring goes on, where nothing else brings it to a square ([`shut_off`]).
+fn lifted(s: &State, to: Square) -> Option<Option<Square>> {
+    let afoot = Way {
+        secrets: true,
+        ..s.way(&[])
+    };
+    shut_off(s.level()?, s.hero.at, to, &afoot, &aloft(s, &[])?, &s.boulders())
+}
+
+/// Whether that ring brings it to where more of the level will show.
+fn spans(s: &State, to: Square) -> bool {
+    let boulders = s.boulders();
+    let way = aloft(s, &boulders);
+    let onward = |level: &Level| toward(level, s.hero.at, to, &way?).map(|_| ());
+    s.level().and_then(onward).is_some()
+}
+
 /// One move to the stairs up, or up them, or in search of them.
 pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
     let up = way_up(&g.state, t.index);
@@ -1035,10 +1073,25 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
     // Every other copy looks on another side first.
     let side = Square::new(if t.index.is_multiple_of(2) { 8 } else { 72 }, 10);
     let Some(up) = up.or_else(|| g.state.brink(side, 1)) else {
+        if spans(&g.state, side) {
+            return rings(g, &[Kind::RIN_LEVITATION, Kind::RIN_FREE_ACTION]).await;
+        }
         return g.play(Request::search(5)).await;
     };
     if hop(g).await? {
         return Ok(());
+    }
+    // One put the ring on for the sea, took it off at a locked door that it could not kick from the air, and so on for minutes.
+    match lifted(&g.state, up) {
+        Some(Some(shut)) => {
+            let way = Way {
+                secrets: true,
+                ..g.state.way(&[])
+            };
+            return advance(g, shut, way, t.idle).await;
+        }
+        Some(None) => return rings(g, &[Kind::RIN_LEVITATION, Kind::RIN_FREE_ACTION]).await,
+        None => {}
     }
     // An elemental has no eyes for what stands on the stairs, and turned about before them for minutes.
     let next = g.state.hero.at.around().find(|(_, q)| *q == up);
@@ -1079,7 +1132,8 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
         return Err(halt);
     }
     // Rivers of lava cross the mazes, and water lies round some stairs. A hero that floats takes the stairs as well.
-    if t.idle < 2 && !g.state.hero.floats() && g.state.pack.ring(Kind::RIN_LEVITATION) {
+    let helps = !g.state.ruleset.finds_gear || spans(&g.state, up);
+    if t.idle < 2 && helps && !g.state.hero.floats() && g.state.pack.ring(Kind::RIN_LEVITATION) {
         return rings(g, &[Kind::RIN_LEVITATION, Kind::RIN_FREE_ACTION]).await;
     }
     let saves = g.state.ruleset.finds_gear && beneath_orcus(&g.state);

@@ -14,7 +14,7 @@ use crate::data::{Class, Kind as K, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::kit::{AC, Phase};
 use crate::legs::stock::asked;
-use crate::map::{Level, Terrain};
+use crate::map::{Door, Level, Terrain};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::push;
@@ -617,6 +617,8 @@ fn takes_off(s: &State, i: &Item) -> Option<Refusal> {
         {
             Some(Refusal::LiftOff(over))
         }
+        // But no foot kicks a door from the air, and no hand pushes a boulder.
+        _ if lifts && s.ruleset.finds_gear && shut_beside(s) => None,
         _ if lifts && !others && s.pack.relics().amulet && !s.in_branch(Branch::Planes) => Some(Refusal::FloatKept),
         k if k.info().slot == Some(Slot::Suit) && below && !s.ruleset.finds_gear => Some(Refusal::SuitOff),
         // The Planes are crossed in conflict, whose ring takes its hand.
@@ -624,6 +626,14 @@ fn takes_off(s: &State, i: &Item) -> Option<Refusal> {
         K::AMULET_OF_LIFE_SAVING if s.hero.below(50) && s.pressed(3) => Some(Refusal::LastLifeSavingOff),
         _ => None,
     }
+}
+
+/// Whether a locked door or a boulder is beside it.
+fn shut_beside(s: &State) -> bool {
+    let boulders = s.boulders();
+    let shut = |l: &Level, q: Square| l.terrain(q) == Terrain::Door(Door::Locked) || boulders.contains(&q);
+    s.level()
+        .is_some_and(|l| s.hero.at.around().any(|(d, q)| !d.diagonal() && shut(l, q)))
 }
 
 /// What the line leaves with and never sets down.
