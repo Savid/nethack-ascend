@@ -256,6 +256,9 @@ pub struct Notes {
     /// The level on which a look on foot found no stairs up.
     #[serde(default)]
     pub walled: Option<Place>,
+    /// Whether it went on by itself last, and not by a look of its copies, on that level.
+    #[serde(default)]
+    pub walks: bool,
     /// The moment at which every copy last failed at a crossing: from there they would all do the same again.
     #[serde(skip)]
     pub foiled: Option<trek::Moment>,
