@@ -1080,6 +1080,20 @@ fn both_stairs_up_under_vlads_tower_are_tried_till_one_leads_there() {
     assert_eq!(ways(&[]), [one, other]);
     assert_eq!(ways(&[one]), [other]);
     assert_eq!(ways(&[one, other]), [one, other]);
+    // Where the game told that it can't go up from one of them, there is but one.
+    let mut s = State::default();
+    let floor = format!("[{},19],[{},19]", one.cell(), other.cell());
+    let stairs = [one, other].map(|at| format!(r#"{{"i":{},"up":1,"to":[1,8]}}"#, at.cell()));
+    let hero = r#"{"x":30,"y":10,"dn":1,"dl":9,"dep":36}"#;
+    let seen = format!(
+        r#""whole":1,"hero":{hero},"land":[{floor}],"ways":[{}]"#,
+        stairs.join(",")
+    );
+    s.take(view(5, &seen));
+    assert_eq!(nethack::legs::vlad::ways_up(&s), [one, other]);
+    let place = s.hero.place;
+    Arc::make_mut(&mut s.dungeon).no_stairs(place, one);
+    assert!(nethack::legs::vlad::ways_up(&s).is_empty());
     // Back down by one of them, where no copy may look, a hero would take that one again and again.
     assert_eq!(from(one, &[one, other]), [other, one]);
 }
