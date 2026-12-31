@@ -830,7 +830,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if hidden(&g.state) && !g.state.view.engulfed {
         map_told(g).await;
     }
-    if climb::flit(g).await? {
+    if climb::flit(g).await? || Box::pin(climb::crosses(g)).await? {
         return Ok(true);
     }
     let last = if g.state.alters() || g.state.charger().is_some() {
