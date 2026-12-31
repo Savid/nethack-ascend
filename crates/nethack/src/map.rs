@@ -657,6 +657,16 @@ impl Dungeon {
         }
     }
 
+    /// Takes back that of the squares with a boulder.
+    pub fn loosens(&mut self, place: Place, boulders: &[Square]) {
+        let stuck = |l: &Arc<Level>| boulders.iter().any(|q| l.firm.contains(&(q.cell() as u16)));
+        if let Some(level) = self.levels.get_mut(&place).filter(|l| stuck(l)) {
+            Arc::make_mut(level)
+                .firm
+                .retain(|c| boulders.iter().all(|q| q.cell() != usize::from(*c)));
+        }
+    }
+
     /// Takes in where a teleportation trap took the hero. In a room full of them (`themerms.lua`) each leads to the same square every time,
     /// and is no way anywhere else: one lay before a door, and a Knight's copies stepped onto it over and over for 300 s.
     pub fn sent(&mut self, place: Place, trap: Square, to: Square) {

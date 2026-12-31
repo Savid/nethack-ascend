@@ -614,6 +614,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         return went.map(|_| ());
     }
     shots::learn(g).await?;
+    crate::push::loosens(g);
     if Box::pin(shape::unbow(g)).await? {
         return Ok(());
     }

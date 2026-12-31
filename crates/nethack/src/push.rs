@@ -410,6 +410,20 @@ impl State {
     }
 }
 
+/// Takes a boulder that nothing moved for one in the way again, once the hero holds what breaks it or digs through it. A Valkyrie stood behind one on the
+/// lowest level of Vlad's Tower for 139 s with six charges of striking, which a pile had given her a second after she pushed at it.
+pub fn loosens(g: &mut Game) {
+    let s = &g.state;
+    let force = || letter(s, |i| i.kind == Kind::WAN_STRIKING && i.spe > 0);
+    if g.copy || !s.ruleset.finds_gear || s.burrows() || s.pick().or_else(force).is_none() {
+        return;
+    }
+    let (place, boulders) = (s.hero.place, s.boulders());
+    if boulders.iter().any(|q| s.level().is_some_and(|l| l.firm(*q))) {
+        Arc::make_mut(&mut g.state.dungeon).loosens(place, &boulders);
+    }
+}
+
 /// Blows at what stands beside the hero, until it stands there no more.
 pub async fn strike(g: &mut Game, direction: Dir, count: u8) -> Result<(), Halt> {
     // Frozen by its gaze, a hero is anybody's.

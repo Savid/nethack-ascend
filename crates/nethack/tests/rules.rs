@@ -5327,6 +5327,21 @@ fn a_line_goes_back_to_before_its_nemesis_became_another() {
     assert_eq!(ends(2), PointId(1));
 }
 
+/// A Valkyrie pushed at a boulder in the only passage, held six charges of striking a second later, and stood behind it for 139 s.
+#[test]
+fn a_boulder_that_did_not_move_is_no_wall_for_good() {
+    let mut s = State::default();
+    let hero = r#"{"x":18,"y":12,"dn":1,"dl":10,"dep":35}"#;
+    s.take(view(5, &format!(r#""whole":1,"hero":{hero}"#)));
+    let (place, rock, other) = (s.hero.place, Square::new(18, 10), Square::new(20, 10));
+    let dungeon = Arc::make_mut(&mut s.dungeon);
+    dungeon.firm(place, rock);
+    dungeon.firm(place, other);
+    dungeon.loosens(place, &[rock]);
+    let level = s.level().expect("the level");
+    assert!(!level.firm(rock) && level.firm(other));
+}
+
 /// With the Castle's bridge broken down none of 120 sets of copies brought its wand, and four heroes stood before it to the end of their games.
 #[test]
 fn a_line_goes_back_to_before_the_castles_bridge_broke() {
