@@ -2546,6 +2546,34 @@ fn a_hero_that_gets_no_further_with_two_potions_drinks_one() {
     assert!(climb::flees(&s), "beneath a crowd that is not in the town");
 }
 
+/// While a lord of demons is on the Wizard's level he comes to nobody, so a hero slays that one from the stairs below first.
+#[test]
+fn a_lord_on_the_wizards_level_is_slain_from_below() {
+    let mut s = hall(19);
+    s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
+    let depth = s.depth();
+    let above = Place::new(Branch::Gehennom, s.hero.place.level - 1);
+    assert!(!climb::warded(&s, depth - 1), "with nobody there");
+    let at = Spot {
+        place: above,
+        at: Square::new(66, 17),
+    };
+    s.sighted.push(Sighting {
+        species: Species::YEENOGHU,
+        turn: 5,
+        at,
+        peaceful: false,
+    });
+    assert!(climb::warded(&s, depth - 1));
+    assert!(!climb::warded(&s, depth), "on its way to another level");
+    s.kills.push(Kill {
+        species: Species::YEENOGHU,
+        turn: 9,
+        at,
+    });
+    assert!(!climb::warded(&s, depth - 1), "slain");
+}
+
 /// Inside of the rock a xorn stays one, and whoever is shut in there in another body wants a xorn's, or drinks its last potion.
 #[test]
 fn nobody_takes_wings_in_the_rock() {
