@@ -3694,13 +3694,16 @@ fn a_castle_that_holds_out_is_left_for_another() {
             dungeon: dungeon(dl, 0),
             ..State::default()
         };
-        if castle {
-            let mut known = serde_json::to_value(&*s.dungeon).expect("the dungeon");
-            known["met"][0]["special"] = "castle".into();
-            s.dungeon = Arc::new(serde_json::from_value(known).expect("the dungeon"));
+        let mut known = serde_json::to_value(&*s.dungeon).expect("the dungeon");
+        for all in ["met", "levels"] {
+            known[all][0]["place"]["branch"] = serde_json::to_value(Branch::Doom).expect("a branch");
         }
+        if castle {
+            known["met"][0]["special"] = "castle".into();
+        }
+        s.dungeon = Arc::new(serde_json::from_value(known).expect("the dungeon"));
         (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, xl, turn);
-        s.hero.place = Place::new(Branch::Gehennom, dl);
+        s.hero.place = Place::new(Branch::Doom, dl);
         s.reached.insert(Goal::Xl);
         s.found.bridge.tries = tries;
         s.course = Course::begun(&s, Duration::ZERO, 0);
