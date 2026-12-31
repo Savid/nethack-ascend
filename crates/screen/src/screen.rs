@@ -263,15 +263,26 @@ impl View {
             || self.direction
             || self.getpos;
         self.hero = self.find_hero();
-        self.engulfed = self.hero.is_some_and(|hero| {
-            // On the edge of the map the game draws only what lies on it (`swallowed` in display.c).
-            let there = |p: &Pos| (1..=20).contains(&p.y) && p.x >= 1;
-            let drawn = |&(dy, dx, wall): &(i8, i8, char)| {
-                (hero.step(dy, dx).filter(there)).is_none_or(|p| self.ch(p) == wall)
-            };
-            STOMACH.iter().all(drawn)
-        });
+        self.engulfed = self.hero.is_some_and(|hero| self.walled_in(hero, 1));
         self.normal = self.hero.is_some() && !self.prompt && !self.ended;
+    }
+
+    /// Whether a stomach is drawn around a square, as far as its rows from `top` on show it.
+    fn walled_in(&self, at: Pos, top: u8) -> bool {
+        // On the edge of the map the game draws only what lies on it (`swallowed` in display.c).
+        let there = |p: &Pos| (top..=20).contains(&p.y) && p.x >= 1;
+        let drawn = |&(dy, dx, wall): &(i8, i8, char)| {
+            (at.step(dy, dx).filter(there)).is_none_or(|p| self.ch(p) == wall)
+        };
+        STOMACH.iter().all(drawn)
+    }
+
+    /// Whether the map shows the inside of a monster and no ground, with a question open too, while nobody can tell the
+    /// hero's square.
+    pub fn stomach(&self) -> bool {
+        let top = self.message_rows.max(1);
+        let mut all = (0..MAP_SQUARES).map(Pos::from_index);
+        all.any(|p| p.y >= top && self.ch(p) != ' ' && self.walled_in(p, top))
     }
 
     fn parse_message(&mut self) {
@@ -1279,6 +1290,16 @@ mod tests {
         assert!(v.engulfed);
         assert!(!testkit::view(&scr("", &[" |@|", " |.|"]), 1, 2).engulfed);
         assert!(!view(&room()).engulfed);
+    }
+
+    #[test]
+    fn a_stomach_shows_behind_a_question() {
+        let map = ["", " /-\\", " |@|", " \\-/"];
+        let ask = "What do you want to zap? [a or ?*] ";
+        let v = testkit::view(&scr(ask, &map), 0, ask.len() as u8);
+        assert!(v.hero.is_none() && !v.engulfed && v.stomach());
+        assert!(testkit::view(&scr("", &map), 3, 2).stomach());
+        assert!(!view(&room()).stomach());
     }
 
     #[test]
