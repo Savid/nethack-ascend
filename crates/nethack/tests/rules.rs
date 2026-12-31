@@ -801,6 +801,32 @@ fn a_hero_learns_that_its_hands_are_stuck_as_it_begins_to_write() {
     assert!(!s.writes_here());
 }
 
+/// The eighth charge bursts a wand. A hero whose wand of polymorph had seven made scrolls of charging for it on every level, and burst it in thousands
+/// of copies.
+#[test]
+fn no_paper_goes_into_charges_that_no_wand_can_take() {
+    let wand = |id: u32, kind: Kind, spe: i16| Item {
+        id,
+        letter: Some((b'a' + id as u8) as char),
+        spe,
+        ..item(kind, 1, Bless::Uncursed)
+    };
+    let mut s = State::default();
+    s.reached.insert(Goal::Wand);
+    s.pack.items = vec![wand(1, Kind::WAN_POLYMORPH, 3)];
+    s.found.refills.insert(1, 6);
+    assert_eq!(s.chargeable(), Some('b'));
+    s.found.refills.insert(1, 7);
+    assert_eq!(s.chargeable(), None);
+    // A second one that was charged less often takes it, and so does an empty one that digs.
+    s.pack.items.push(wand(2, Kind::WAN_POLYMORPH, 0));
+    assert_eq!(s.chargeable(), Some('c'));
+    s.pack.items[1] = wand(2, Kind::WAN_DIGGING, 0);
+    assert_eq!(s.chargeable(), Some('c'));
+    s.pack.items[1].spe = 4;
+    assert_eq!(s.chargeable(), None);
+}
+
 /// The street of Minetown was a shop to a fifth of the heroes, and a whole level round a keeper who had come out after one: they took
 /// nothing there and dug no hole.
 #[test]
