@@ -927,6 +927,22 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
             return Ok(true);
         }
     }
+    // A dragon has no hands for a wand, and lasts for some 750 turns: with its lord of demons dead it waits for its own body where it is calm. So does
+    // one that has no charge left, where it gets no further: a Knight stood by the stairs down of Baalzebub's level for 191 s and looked for those up from
+    // the one square, with a wand of death and one of sleep that he had no hands for. A ring of polymorph that is on works on in that time.
+    let s = &g.state;
+    let looked = !hidden(s) || walled;
+    let waits = looked && (s.alters() || hidden(s) || !open(s) || s.swaps_body());
+    if s.hero.form == Some(Form::Dragon) && s.in_gehennom() && !s.met(5) && !s.view.engulfed && waits {
+        g.play(Request::search(20)).await?;
+        return Ok(true);
+    }
+    // Nor has a cockatrice, and whoever strikes it turns to stone.
+    if s.hero.form == Some(Form::Cockatrice) && s.in_gehennom() && !s.view.engulfed && waits {
+        let turns = if s.pressed(5) { 1 } else { 20 };
+        g.play(Request::search(turns)).await?;
+        return Ok(true);
+    }
     let s = &g.state;
     if s.hero.form.is_some() && !s.view.engulfed {
         // Its HP come back in the rock, one in twenty turns. By the Castle's moat sharks and eels came for the one that waited so.
@@ -961,18 +977,6 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         if wring(g).await? {
             return Ok(true);
         }
-    }
-    // A dragon has no hands for a wand, and lasts for some 750 turns: with its lord of demons dead it waits for its own body where it is calm.
-    let s = &g.state;
-    if s.hero.form == Some(Form::Dragon) && s.in_gehennom() && !s.pressed(5) && !s.view.engulfed && s.alters() {
-        g.play(Request::search(20)).await?;
-        return Ok(true);
-    }
-    // Nor has a cockatrice, and whoever strikes it turns to stone.
-    if s.hero.form == Some(Form::Cockatrice) && s.in_gehennom() && !s.view.engulfed && s.alters() {
-        let turns = if s.pressed(5) { 1 } else { 20 };
-        g.play(Request::search(turns)).await?;
-        return Ok(true);
     }
     climb::peek(g).await?;
     if climb::through(g).await? {
