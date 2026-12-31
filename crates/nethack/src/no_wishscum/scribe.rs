@@ -27,6 +27,8 @@ use crate::text::Conditions;
 
 /// The fewest scrolls that are worth a charge.
 const LEAST: u32 = 2;
+/// What it brings each piece of its armor to before the Valley: at five the next goes up in smoke four times in five.
+const BEST: i16 = 5;
 /// Sets of copies in vain, after which it goes on without.
 const VAIN: u8 = 3;
 /// The scrolls beside those that charge which it keeps as paper for what else it lacks on its way: with so many 47 of 76 heroes did the ritual
@@ -896,8 +898,6 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
     /// Zaps on its way to the Castle, and in all, and while it gears up with the Castle's wand.
     const TRIES: [u8; 2] = [2, 4];
     const GEARS: u8 = 12;
-    /// What it brings each piece to then: at five the next goes up in smoke four times in five.
-    const MOST: i16 = 5;
     /// With two left it asks the Castle's wand for no other.
     const CHARGES: u32 = 3;
     if Box::pin(coat(g)).await? {
@@ -908,7 +908,7 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
     // Past the Castle one that rust and fire can take gains as well, whatever its enchantment (`proof.rs`).
     let hardens = armed && s.tempers();
     let gears = s.gears_up();
-    let short = |i: &Item| i.spe < if gears { MOST } else { 2 } || hardens && i.frail();
+    let short = |i: &Item| i.spe < if gears { BEST } else { 2 } || hardens && i.frail();
     let gains = |i: &&Item| i.on() && i.slot().is_some() && short(i) && (!armed || loot::clings(i));
     let plain = s.pack.items.iter().filter(gains).count();
     // Cursed ones take away from its armor: heroes came to the Castle with one to three of them, and with nothing to read.
@@ -988,6 +988,35 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
     // One of them becomes the scroll that confuses.
     let daze = u32::from(hardens && n > LEAST && !s.pack.holds(Kind::SCR_CONFUSE_MONSTER));
     change(g, Item::sound, n - daze, Kind::SCR_ENCHANT_ARMOR).await
+}
+
+impl State {
+    /// Whether it writes scrolls of enchant armor now, for no charge: before the Valley, with its wishes granted, a piece of light armor that one does
+    /// good, and more old and blank sheets than its next leap and two scrolls that charge take.
+    pub fn inks_armor(&self) -> bool {
+        const KIND: Kind = Kind::SCR_ENCHANT_ARMOR;
+        let bound = self.sets_out() || self.in_branch(Branch::Quest);
+        let short = |i: &Item| i.on() && loot::clings(i) && i.spe < BEST;
+        let unread = |i: &Item| i.kind == KIND && !i.cursed();
+        let kept = self.leap_sheets() + LEAST.saturating_sub(self.fills());
+        let due = self.gears_up() && bound && self.inks(KIND) && self.pile() > kept;
+        due && self.pack.items.iter().any(short) && !self.pack.items.iter().any(unread)
+    }
+}
+
+/// Writes a scroll of enchant armor, which [`loot::enchants`] reads next, or washes old ones to write on. Half of all heroes hold a marker at the
+/// Castle's wand, with ink for four in the middle, and wrote none: they went into the Valley with the ink, and what paper was left was not blank. Says
+/// whether it did something.
+pub async fn inscribe(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let reads = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    if g.copy || !reads || !s.inks_armor() || !s.brews() || s.pressed(2) || s.in_shop() {
+        return Ok(false);
+    }
+    if s.writes(Kind::SCR_ENCHANT_ARMOR) {
+        return ink::write(g, Kind::SCR_ENCHANT_ARMOR).await;
+    }
+    wash(g).await
 }
 
 /// Makes a scroll that confuses for the reader of those of enchant armor, of one sheet that is for nothing else, or of one of three of those. Says

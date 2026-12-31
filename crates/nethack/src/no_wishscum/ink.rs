@@ -14,7 +14,7 @@ pub fn costs(kind: Kind) -> u8 {
     match kind {
         Kind::SCR_MAGIC_MAPPING | Kind::SCR_GOLD_DETECTION | Kind::SCR_FIRE => 8,
         Kind::SCR_CONFUSE_MONSTER => 12,
-        Kind::SCR_CHARGING | Kind::SCR_REMOVE_CURSE => 16,
+        Kind::SCR_CHARGING | Kind::SCR_REMOVE_CURSE | Kind::SCR_ENCHANT_ARMOR => 16,
         Kind::SCR_TELEPORTATION | Kind::SCR_TAMING => 20,
         _ => 30,
     }
@@ -24,7 +24,12 @@ pub fn costs(kind: Kind) -> u8 {
 fn serves(kind: Kind) -> bool {
     !matches!(
         kind,
-        Kind::SCR_GENOCIDE | Kind::SCR_CHARGING | Kind::SCR_TAMING | Kind::SCR_REMOVE_CURSE | Kind::SCR_CONFUSE_MONSTER
+        Kind::SCR_GENOCIDE
+            | Kind::SCR_CHARGING
+            | Kind::SCR_TAMING
+            | Kind::SCR_REMOVE_CURSE
+            | Kind::SCR_CONFUSE_MONSTER
+            | Kind::SCR_ENCHANT_ARMOR
     )
 }
 
@@ -49,8 +54,8 @@ impl State {
         let pen = s.pack.find(|i| i.kind == Kind::MAGIC_MARKER)?.letter?;
         let blanks = s.pack.items.iter().filter(|i| i.blank());
         let (cursed, sound): (Vec<&Item>, Vec<&Item>) = blanks.partition(|i| i.cursed());
-        // One of remove curse on cursed paper alone would free nothing.
-        let papers = if sound.is_empty() && kind != Kind::SCR_REMOVE_CURSE {
+        // One of remove curse on cursed paper alone would free nothing, and one of enchant armor takes points away.
+        let papers = if sound.is_empty() && ![Kind::SCR_REMOVE_CURSE, Kind::SCR_ENCHANT_ARMOR].contains(&kind) {
             cursed
         } else {
             sound
@@ -84,7 +89,7 @@ pub async fn write(g: &mut Game, kind: Kind) -> Result<bool, Halt> {
     }
     // On cursed paper it frees nothing, and nothing tells which paper that is: each copy reads what it wrote, each on another one. A Samurai
     // freed his Bell with four cursed ones, took it for sound and rang it on the square until it was empty.
-    let reads = kind == Kind::SCR_REMOVE_CURSE;
+    let reads = [Kind::SCR_REMOVE_CURSE, Kind::SCR_ENCHANT_ARMOR].contains(&kind);
     let (mut said, mut cursed) = (Vec::new(), Vec::new());
     let mut best = None;
     for n in (0..SETS).map(|n| n * COPIES) {
@@ -95,6 +100,10 @@ pub async fn write(g: &mut Game, kind: Kind) -> Result<bool, Halt> {
                 let written = scribe(c, kind, if reads { i } else { 0 }).await?;
                 let steps = c.log().len();
                 let bad = match written.filter(|_| reads) {
+                    Some(l) if kind == Kind::SCR_ENCHANT_ARMOR => {
+                        c.keys(format!("r{l}")).await?;
+                        c.state.view.messages.iter().any(|m| m.contains(" black for a "))
+                    }
                     Some(l) => frees(c, l).await? == Some(false),
                     None => false,
                 };

@@ -1687,6 +1687,44 @@ fn armor_leaves_the_sheets_that_the_leaps_take() {
     assert_eq!(s.leap_sheets(), 0, "a cursed one does alone");
 }
 
+/// An Archeologist came to the Valley with ink for two scrolls and two points of armor on him.
+#[test]
+fn ink_goes_into_the_armor_before_the_valley() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Quest, 1);
+    s.reached.insert(Goal::Wand);
+    s.pack.items = vec![
+        item(Kind::MAGIC_MARKER, 1, Bless::Uncursed),
+        item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed),
+        item(Kind::SCR_CHARGING, 2, Bless::Uncursed),
+        Item {
+            worn: Worn(4),
+            spe: 3,
+            ..item(Kind::HELMET, 1, Bless::Uncursed)
+        },
+    ];
+    assert!(!s.inks_armor(), "nothing to write on");
+    s.pack.items.push(item(Kind::SCR_BLANK_PAPER, 1, Bless::Uncursed));
+    assert!(s.inks_armor());
+    let with = |change: fn(&mut State)| {
+        let mut s = s.clone();
+        change(&mut s);
+        s.inks_armor()
+    };
+    assert!(!with(|s| s.pack.items[1].kind = Kind::SCR_FIRE), "a sheet for the leap");
+    assert!(!with(|s| s.pack.items[2].count = 1), "a sheet that is to charge");
+    assert!(!with(|s| s.pack.items[3].spe = 5), "as good as it gets");
+    assert!(
+        !with(|s| s.pack.items[0].bless = Bless::Cursed),
+        "it would take points away"
+    );
+    assert!(!with(|s| s.found.dry = Some(16)), "too dry");
+    assert!(!with(|s| _ = s.reached.insert(Goal::Valley)), "in the Valley");
+}
+
 /// A Samurai with the Amulet was moved back to one save 94 times, each time after the 20 s that a game is left alone.
 #[test]
 fn a_hero_is_moved_to_the_same_save_three_times_and_no_more() {
