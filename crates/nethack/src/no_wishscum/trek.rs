@@ -498,7 +498,8 @@ impl State {
 /// Archeologist who dug on fought the keeper and died by him. Says whether it did.
 pub async fn lay_picks(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
-    let pick = s.pack.find(|i| i.kind.digs()).filter(|_| s.in_shop() && !s.pressed(1));
+    // He lets nobody by with a mattock either (`shk.c` `inhishop`).
+    let pick = s.pack.find(|i| i.kind.picks()).filter(|_| s.in_shop() && !s.pressed(1));
     let Some(l) = pick.and_then(|i| i.letter) else {
         return Ok(false);
     };

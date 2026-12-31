@@ -9,7 +9,7 @@ use futures::{FutureExt, StreamExt};
 
 use crate::conduct::{Conduct, body};
 use crate::copies::Tried;
-use crate::data::{Class, Kind, Species};
+use crate::data::{Class, Kind, Slot, Species};
 use crate::fight::fight;
 use crate::geom::{Branch, Dir, Place, Spot, Square};
 use crate::guard::{self, Refusal, prayer_heard};
@@ -247,7 +247,8 @@ impl State {
             Some(w) => w.id == i.id && i.kind.picks(),
             // On its way down with the Candelabrum it needs no other weapon: a Barbarian stood shut in on the Wizard's level with a cursed pick
             // in her pack.
-            None => i.kind.digs() && (!i.cursed() || self.found.grips || self.ruleset.finds_gear && self.bound_down()),
+            None if i.kind.digs() => !i.cursed() || self.found.grips || self.ruleset.finds_gear && self.bound_down(),
+            None => self.mattock().is_some_and(|m| m.id == i.id) && self.pack.armor(Slot::Shield).is_none(),
         }
     }
 
