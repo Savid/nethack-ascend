@@ -1129,7 +1129,7 @@ fn mighty(i: &Item) -> bool {
     might(i) > 0
 }
 
-/// The points that such a piece is worth beside its own. Of 40 heroes with speed boots 30 came up out of Gehennom, and 14 of 40 without.
+/// The points that such a piece is worth beside its own. Of 40 heroes with speed boots 30 came up out of Gehennom, and 15 of 40 without.
 fn might(i: &Item) -> i64 {
     match i.kind {
         Kind::SPEED_BOOTS => 10,
@@ -2303,16 +2303,16 @@ pub fn first_down(s: &State, most: u32, spare: impl Fn(&&Item) -> bool) -> Optio
     let all = || s.pack.items.iter().filter(&spare);
     let heavy = all()
         .filter(|i| !wears(i))
-        .max_by_key(|i| (!mighty(i), !turns(i), i.weight()));
+        .max_by_key(|i| (std::cmp::Reverse(might(i)), !turns(i), i.weight()));
     let over = s.pack.weight().saturating_sub(most);
     let enough = || {
         all()
             .filter(|i| i.weight() >= over)
-            .min_by_key(|i| (mighty(i), i.ac(), i.weight()))
+            .min_by_key(|i| (might(i), i.ac(), i.weight()))
     };
     heavy
         .or_else(enough)
-        .or_else(|| all().max_by_key(|i| (!mighty(i), i.weight())))
+        .or_else(|| all().max_by_key(|i| (std::cmp::Reverse(might(i)), i.weight())))
 }
 
 /// The gold that does for those who let it by for some: each asks for a share of what it has (`minion.c` `demon_talk`).
@@ -2439,9 +2439,12 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
             let enough = worn
                 .iter()
                 .filter(|i| had - i.weight() <= most)
-                .min_by_key(|i| (mighty(i), i.weight()));
+                .min_by_key(|i| (might(i), i.weight()));
             // A body that carries next to nothing wears next to nothing.
-            let heaviest = worn.iter().filter(|_| leaps).max_by_key(|i| (!mighty(i), i.weight()));
+            let heaviest = worn
+                .iter()
+                .filter(|_| leaps)
+                .max_by_key(|i| (std::cmp::Reverse(might(i)), i.weight()));
             let Some((l, suit)) = enough
                 .or(heaviest)
                 .and_then(|i| Some((i.letter?, i.slot() == Some(Slot::Suit))))
@@ -2498,7 +2501,7 @@ pub async fn cast(g: &mut Game, bare: bool) -> Result<bool, Halt> {
     spares.sort_by_key(|i| {
         (
             lasts(i) || i.wards(),
-            mighty(i),
+            might(i),
             i.kind.class() == Class::Wand || s.excess(i) == 0,
             std::cmp::Reverse(i.weight()),
         )

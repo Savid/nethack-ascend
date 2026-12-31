@@ -667,11 +667,8 @@ pub fn wish(s: &State) -> Option<Wish> {
     // With what to write on it writes those itself, and what shows it each level's stairs.
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
-    let leaps = s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
-    // Very fast in every body, all the way up: 30 of 40 heroes with such boots came up out of Gehennom, and 14 of 40 without. They take the place of a
-    // marker, of holes, of more leaps than the first ones, of mail that the first xorn bursts and of an amulet.
-    let boots = s.wants_boots();
-    let shod = |other: Wish| if boots { BOOTS } else { other };
+    // The last one waits for no zap.
+    let boots = s.wants_boots() || last && s.unshod();
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
         // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there.
@@ -745,23 +742,26 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
         // With it and a charge, heroes brought the Bell back in 28 of 58 games, and without in 2 of 51.
         _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
-        // It writes a map, what else takes it over the mazes, and the minotaurs' end. Of 133 heroes with one 84 took the Amulet, and 81 of 133 without.
-        _ if writes => shod(PEN),
+        // Very fast in every body, all the way up: 30 of 40 heroes with such boots came up out of Gehennom, and 15 of 40 without. Of those that held some at
+        // the Castle 35 of 40 took the Amulet, and 324 of 507 without. They come before the ring that gives bodies for no charge, and before all that no
+        // count has shown to help: a marker, holes, more leaps than the first, mail that the first xorn bursts.
+        _ if boots => BOOTS,
+        // It writes a map, what else takes it over the mazes, and the minotaurs' end.
+        _ if writes => PEN,
         // Bodies for the whole way down and up again are worth more than eight holes.
         _ if s.lacks_spin() => SPIN,
         // Eight mazes lie before Vlad's Tower.
-        _ if !s.pack.relics().candelabrum && s.digger().is_none() && !s.pack.all().any(|i| s.digs_with(i)) => shod(DIG),
+        _ if !s.pack.relics().candelabrum && s.digger().is_none() && !s.pack.all().any(|i| s.digs_with(i)) => DIG,
         // A tengu says where they take it: from Vlad to the Wizard, whom no real hero had come to through the mazes, and on to the square.
-        _ if !s.pack.relics().book && leaps == 1 => shod(JUMPS),
-        _ if !s.pack.relics().book && leaps == 0 => JUMPS,
-        _ if !s.pack.relics().candelabrum && s.digger().is_none() => shod(DIG),
+        _ if !s.pack.relics().book && s.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) < 2 => JUMPS,
+        _ if !s.pack.relics().candelabrum && s.digger().is_none() => DIG,
         // What the deep casts at a hero kills one that does not resist it.
         _ if !s.has(Prop::MagicResistance) && !s.pack.holds(Kind::CLOAK_OF_MAGIC_RESISTANCE) => {
             // Eight Monks of 86 carried that mail and had it on in no save.
-            shod(if s.martial() { COAT } else { ARMOR })
+            if s.martial() { COAT } else { ARMOR }
         }
         _ if !s.candled() => CANDLES,
-        _ => shod(LIFE),
+        _ => LIFE,
     })
 }
 

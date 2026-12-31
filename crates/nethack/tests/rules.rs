@@ -1890,7 +1890,7 @@ fn a_monk_wishes_for_the_cloak_that_keeps_magic_off() {
     }
 }
 
-/// Three wishes in ten of the third went on holes, on leaps beside those that it had, on a marker or on mail.
+/// Speed boots come right after the wand, the first leap and the ring that chooses a body.
 #[test]
 fn a_hero_wishes_for_speed_boots_where_no_zap_makes_them() {
     let mut s = State {
@@ -1910,6 +1910,13 @@ fn a_hero_wishes_for_speed_boots_where_no_zap_makes_them() {
     ];
     let wish = |s: &State| nethack::no_wishscum::wish(s).map(|w| w.kind);
     assert_eq!(wish(&s), Some(Kind::SPEED_BOOTS));
+    let without = |kind: Kind| {
+        let mut s = s.clone();
+        s.pack.items.retain(|i| i.kind != kind);
+        wish(&s)
+    };
+    assert_eq!(without(Kind::RIN_POLYMORPH), Some(Kind::SPEED_BOOTS));
+    assert_eq!(without(Kind::RIN_POLYMORPH_CONTROL), Some(Kind::RIN_POLYMORPH_CONTROL));
     s.pack.items.push(Item {
         letter: Some('k'),
         worn: Worn::ARMOR,
@@ -1919,6 +1926,10 @@ fn a_hero_wishes_for_speed_boots_where_no_zap_makes_them() {
     assert_eq!(wish(&s), Some(Kind::WAN_DIGGING), "a zap makes them");
     s.found.cobbled = 2;
     assert_eq!(wish(&s), Some(Kind::SPEED_BOOTS), "no copy did");
+    s.found.cobbled = 0;
+    s.view.messages = vec!["You wrest one last charge.".to_owned()];
+    assert_eq!(wish(&s), Some(Kind::SPEED_BOOTS), "it is the last wish");
+    s.view.messages.clear();
     s.pack.items.push(Item {
         letter: Some('s'),
         ..item(Kind::SPEED_BOOTS, 1, Bless::Blessed)

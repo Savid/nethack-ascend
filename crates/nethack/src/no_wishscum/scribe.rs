@@ -2707,7 +2707,7 @@ const COBBLES: u8 = 2;
 
 impl State {
     /// Whether it has the Castle's wand and no speed boots.
-    fn unshod(&self) -> bool {
+    pub fn unshod(&self) -> bool {
         self.gears_up() && !self.pack.holds(Kind::SPEED_BOOTS)
     }
 
