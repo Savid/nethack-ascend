@@ -153,12 +153,17 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
         if blind && (hop(g, aim).await? || aim == Aim::Down && !last && wrest(g).await?) {
             continue;
         }
-        if blind {
+        // In Gehennom 33 of 515 such looks found one by their first set, and 7 of 482 by the second: the hero goes on in between.
+        if blind && !g.state.looked_here(aim != Aim::Down) {
             // The copies tell what they saw of it.
             let found = move |s: &State| ways(s, aim).iter().any(|w| !shut || near(s, *w));
-            let looked = look::look_about(g, "the way on", found).await;
+            let sets = if g.state.in_gehennom() { 1 } else { look::SETS };
+            let looked = look::look_for(g, "the way on", sets, found).await;
             if let Err(halt @ (Halt::Over(_) | Halt::Lost(_))) = looked {
                 return Err(halt);
+            }
+            if matches!(looked, Err(Halt::Stopped(Stop::NoWay(_)))) {
+                g.state.looks_in_vain(aim != Aim::Down);
             }
         }
         if stood == 0 && stroll(g, place, aim).await? {
