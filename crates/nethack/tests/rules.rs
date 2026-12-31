@@ -2250,7 +2250,7 @@ fn orcus_may_be_above_a_hero_that_fell_past_his_town() {
 /// Below Orcus' town the last potion is worth more than some levels, and to be past the town more than both.
 #[test]
 fn a_climb_goes_on_from_where_it_had_its_potion() {
-    let up = |level, held: bool| {
+    let stood = |level, held: bool| {
         let mut s = State {
             ruleset: &NO_WISHSCUM,
             ..State::default()
@@ -2261,10 +2261,20 @@ fn a_climb_goes_on_from_where_it_had_its_potion() {
         if held {
             s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
         }
-        s.rank()
+        s
     };
+    let up = |level, held| stood(level, held).rank();
     assert!(up(21, true) > up(13, false), "the potion before eight levels");
     assert!(up(12, false) > up(14, true), "the town behind it before the potion");
+    // One that drank it as nothing else led on is not called back for it.
+    let mut drank = stood(16, false);
+    assert!(drank.rank() < up(17, true));
+    drank.found.stale.drunk = true;
+    assert!(drank.rank() >= up(17, true));
+    // Nor is a set of copies that all died beside somebody a reason to drink.
+    let mut beaten = stood(17, true);
+    (beaten.course.vain, beaten.course.beaten) = (3, 2);
+    assert!(!beaten.rises_on());
 }
 
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.

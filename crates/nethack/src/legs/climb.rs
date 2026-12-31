@@ -250,12 +250,11 @@ impl State {
     }
 
     /// Whether it leaves this level by a potion as it gets no further on it. A Ranger without a ring to choose bodies by stood below Orcus' town for 272 s and
-    /// kept both of his. The last one goes only where the rock shuts it in, or every copy or three lives in a row died: whoever dies below the town again and
-    /// again needs none there. A Wizard lost three lives to one crowd with it in his pack.
+    /// kept both of his. The last one goes only where the rock shuts it in or three lives in a row ended: a Wizard lost those to one crowd with it in his
+    /// pack. A set of copies that all died beside a crowd is no reason yet: a Ranger drank hers nine times for that.
     pub fn rises_on(&self) -> bool {
         let here = self.found.held.as_ref().filter(|h| h.place == self.hero.place);
-        let c = &self.course;
-        let lost = (c.beaten > 0 || c.vain > 0) && self.pressed(3) || here.is_some_and(|h| h.deadly) || shut_in(self);
+        let lost = here.is_some_and(|h| h.deadly) || shut_in(self);
         let climbs = self.ruleset.finds_gear && self.pack.relics().amulet && self.in_gehennom();
         // Off the lowest level it has a rule of its own ([`spares`]).
         let above = self.dungeon.bottom(Branch::Gehennom) != Some(self.hero.place);

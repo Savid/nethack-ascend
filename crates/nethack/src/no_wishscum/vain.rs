@@ -20,6 +20,9 @@ pub struct Stale {
     pub aim: Option<(Place, Square)>,
     /// The scrolls and the wands of polymorph that it had as it last laid paper for charges on a new level.
     pub stake: Option<(u32, u32)>,
+    /// It drank its last cursed potion of gain level below Orcus' town, as nothing else led on ([`State::rises_on`]).
+    #[serde(default)]
+    pub drunk: bool,
     /// Water made water of a potion of gain level.
     #[serde(default)]
     pub washed: bool,
