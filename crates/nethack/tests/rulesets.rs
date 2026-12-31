@@ -790,6 +790,51 @@ fn a_hero_wears_the_relic_that_keeps_magic_off() {
     }
 }
 
+/// A Monk and a Priest with both rings of polymorph on and an empty wand wished for charges and for another wand as they lifted the Amulet, and hardly left
+/// the lowest level. Two potions take a hero off that at once.
+#[test]
+fn the_amulets_wish_is_for_the_way_up_where_the_rings_give_bodies() {
+    let hero = |on: bool, charges| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Gehennom, 21);
+        s.hero.deeds.insert(Deed::Invoked);
+        let mut dungeon = serde_json::to_value(&*s.dungeon).expect("the dungeon");
+        dungeon["met"] = json!([{ "place": s.hero.place, "special": "sanctum", "into": [], "vibrates": false }]);
+        s.dungeon = Arc::new(serde_json::from_value(dungeon).expect("the dungeon"));
+        let worn = |hand| if on { hand } else { Worn::default() };
+        for (id, letter, kind, spe, worn) in [
+            (1, 'a', Kind::RIN_POLYMORPH, 0, worn(Worn::LEFT_RING)),
+            (2, 'b', Kind::RIN_POLYMORPH_CONTROL, 0, worn(Worn::RIGHT_RING)),
+            (3, 'c', Kind::WAN_POLYMORPH, charges, Worn::default()),
+        ] {
+            s.pack.items.push(Item {
+                id,
+                letter: Some(letter),
+                kind,
+                look: String::new(),
+                count: 1,
+                bless: Bless::Uncursed,
+                spe,
+                eroded: 0,
+                greased: false,
+                lit: false,
+                artifact: None,
+                of: None,
+                worn,
+                name: kind.to_string(),
+                contents: Vec::new(),
+            });
+        }
+        nethack::no_wishscum::wish(&s).map(|w| w.kind)
+    };
+    assert_eq!(hero(true, 0), Some(Kind::POT_GAIN_LEVEL));
+    assert_eq!(hero(false, 1), Some(Kind::POT_GAIN_LEVEL));
+    assert_ne!(hero(false, 0), Some(Kind::POT_GAIN_LEVEL));
+}
+
 /// Vlad's Tower is a dungeon of its own: a leap from it comes to the levels of Gehennom above its top, and one that is to go deeper to its own lowest.
 #[test]
 fn a_leap_out_of_vlads_tower_goes_up() {
