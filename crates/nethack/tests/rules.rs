@@ -3673,6 +3673,29 @@ fn light_armor_that_can_be_worn_down_is_made_proof() {
     assert_eq!((s.frail(), s.tempers()), (1, true));
 }
 
+/// An Archeologist walked back into his Quest, became a worm there, and looked for his speed boots where he had set out.
+#[test]
+fn armor_that_falls_off_on_a_walk_lies_where_that_ends() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let (stood, came) = (Place::new(Branch::Doom, 12), Place::new(Branch::Quest, 1));
+    let (from, to) = (Square::new(52, 17), Square::new(30, 8));
+    s.view.status = Some(Status::default());
+    s.view.messages = vec![
+        "You activated a magic portal!".to_owned(),
+        "You turn into a purple worm!".to_owned(),
+    ];
+    (s.hero.place, s.hero.at) = (came, to);
+    let had = [(7, "+3 pair of speed boots".to_owned())];
+    assert!(s.sheds(&had, (stood, from)));
+    assert_eq!(s.found.shed.take().map(|(p, at, _)| (p, at)), Some((came, to)));
+    s.view.messages.push("You materialize on a different level!".to_owned());
+    assert!(s.sheds(&had, (stood, from)));
+    assert_eq!(s.found.shed.map(|(p, at, _)| (p, at)), Some((stood, from)));
+}
+
 /// A blow with iron makes two puddings of one. A Ranger who fought with a pick-axe had twenty of them about him.
 #[test]
 fn no_iron_strikes_a_pudding() {
