@@ -1803,6 +1803,42 @@ proptest! {
     }
 }
 
+/// With a cursed sword in one hand and a cursed shield on the other a hero swings no pick-axe and opens no bag. A Barbarian swung hers at one boulder
+/// for four minutes, and her potions, her scrolls and what lifts a curse were in the bag.
+#[test]
+fn a_hero_with_both_hands_stuck_goes_back() {
+    let stuck = |sword: Bless, shield: Bless| {
+        let mut s = State::default();
+        s.hero.place = Place::new(Branch::Doom, 4);
+        (s.hero.hp, s.hero.hp_max) = (200, 200);
+        s.reached.insert(Goal::Gear);
+        s.hero.deeds.insert(Deed::Invoked);
+        let bag = Item {
+            contents: vec![item(Kind::SCR_REMOVE_CURSE, 5, Bless::Blessed)],
+            ..item(Kind::BAG_OF_HOLDING, 1, Bless::Blessed)
+        };
+        let pick = Item {
+            letter: Some('m'),
+            ..item(Kind::PICK_AXE, 1, Bless::Cursed)
+        };
+        let sword = Item {
+            worn: Worn::WIELDED,
+            ..item(Kind::SILVER_SABER, 1, sword)
+        };
+        let shield = Item {
+            worn: Worn(1),
+            ..item(Kind::SHIELD_OF_REFLECTION, 1, shield)
+        };
+        s.pack.items = vec![bag, pick, sword, shield];
+        let back = s.past_saving().is_some_and(|why| why.contains("hands"));
+        (s.pick().is_some(), back)
+    };
+    let (bound, free) = (Bless::Cursed, Bless::Blessed);
+    assert_eq!(stuck(free, bound), (true, false));
+    assert_eq!(stuck(bound, free), (false, false));
+    assert_eq!(stuck(bound, bound), (false, true));
+}
+
 /// The ritual fails with a cursed relic. A hero with no scroll left to lift that tried it again and again, for four minutes.
 #[test]
 fn a_cursed_relic_and_no_scroll_for_it_is_a_lack() {

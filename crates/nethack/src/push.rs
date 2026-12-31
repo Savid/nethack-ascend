@@ -230,8 +230,10 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     let pick = s.pick();
     // Out of a pocket by the pick, unless the hero has yet to float over what shuts it.
     let sinks = idle < 2 && !s.hero.floats() && s.pack.ring(Kind::RIN_LEVITATION);
+    // With a weapon stuck to its hand it swings no pick, and has a wand for that: a boulder in a corridor was the end of all ways to a Barbarian.
+    let wand = s.digger().filter(|_| s.clings() && !s.ruleset.finds_gear);
     let digs = || {
-        let digs = pick.is_some() && !sinks;
+        let digs = (pick.is_some() || wand.is_some()) && !sinks;
         route(level, at, to, &Way { digs, ..cross })
     };
     // Through a crowd that leaves no way round it.
@@ -280,6 +282,9 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     {
         return g.keys(format!(r"a{pick}{}\e", dir.key())).await;
     }
+    if rock && let Some(wand) = wand {
+        return g.keys(format!("z{wand}{}", dir.key())).await;
+    }
     if loose {
         return land(g).await;
     }
@@ -325,7 +330,7 @@ pub async fn advance(g: &mut Game, to: Square, cross: Way<'_>, idle: u16) -> Res
     // whole game. It is dug through or broken, or else the way is another one.
     let vain = |m: &String| m.contains("to move the boulder") || m.contains("why you cannot move it");
     let vain = s.view.messages.iter().any(vain);
-    if boulder && vain && s.ruleset.finds_gear && s.hero.at == at && s.hero.place == place {
+    if boulder && vain && s.hero.at == at && s.hero.place == place {
         let force = letter(s, |i| i.kind == Kind::WAN_STRIKING && i.spe != 0);
         return match (s.pick(), force) {
             (Some(pick), _) => g.keys(format!(r"a{pick}{}\e", dir.key())).await,
