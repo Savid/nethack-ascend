@@ -62,7 +62,7 @@ const NEEDS: [Need; 19] = [
     need(Part::Castle, "wands", 1, false, |s| of(i64::from(s.wands()), 6)),
     need(Part::Castle, "a meal", 1, false, |s| whole(s.provided())),
     need(Part::Gehennom, "a ring of polymorph control", 4, true, |s| {
-        whole(s.chooses())
+        whole(s.has_say())
     }),
     need(Part::Gehennom, "charges of polymorph", 5, true, |s| {
         of(i64::from(s.bodies()), 6)
@@ -86,7 +86,7 @@ const NEEDS: [Need; 19] = [
         whole(!s.jinxed() || s.may_lift())
     }),
     need(Part::Planes, "a ring of polymorph control", 4, true, |s| {
-        whole(s.chooses())
+        whole(s.has_say())
     }),
     // With two charges or three on Dlvl 1 heroes reached Fire in 13 of 21, with four in 12 of 12, and with one in none of 13.
     need(Part::Planes, "charges of polymorph", 5, true, |s| {
