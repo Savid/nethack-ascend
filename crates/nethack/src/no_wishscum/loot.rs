@@ -1793,7 +1793,10 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
             // Half of all heroes find no instrument, and a Priest who was born with a harp left it behind on Dlvl 3.
             let tune = plays(i) && !s.reached.contains(&Goal::Wand);
             let needed = i.kind.digs() && digs < 2 || i.candle() || food(i) && meals < 2 || pen || gold || tune;
-            let own = i.on() || i.worn.has(Worn::WIELDED) || kept(s, i) || !leaps && s.laid_by(i) || needed;
+            // Nor is a smoky potion let go of (`guard.rs` `parts_with`): each copy of a Tourist that was to leap ended at his, and he walked down through
+            // Gehennom with six scrolls for it.
+            let line = kept(s, i) || i.smoky();
+            let own = i.on() || i.worn.has(Worn::WIELDED) || line || !leaps && s.laid_by(i) || needed;
             // For a leap it leaves these too: a Knight with six scrolls for one was ten too heavy, by two amulets and wands that did nothing.
             let idle = leaps && i.kind != Kind::WAN_POLYMORPH && s.junk(i) > 0;
             !own && match i.kind.class() {
