@@ -1119,7 +1119,7 @@ fn first_keys(machine: &Fake) -> Option<String> {
 fn a_fight_tries_the_rays_before_the_other_wands() {
     let wands = [
         Kind::WAN_LIGHT,
-        Kind::WAN_SLOW_MONSTER,
+        Kind::WAN_CANCELLATION,
         Kind::WAN_NOTHING,
         Kind::WAN_COLD,
         Kind::WAN_DEATH,
