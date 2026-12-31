@@ -3214,6 +3214,29 @@ fn a_magic_cloak_is_zapped_until_it_has_the_one_that_keeps_magic_off() {
     assert!(!zaps(Kind::CLOAK_OF_MAGIC_RESISTANCE, Bless::Uncursed));
 }
 
+/// A sheet is worth a kill in many copies on the Quest and at the Castle while there is armor for it, and none is once it is in the Valley.
+#[test]
+fn a_hero_looks_for_as_many_sheets_as_its_armor_takes() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    assert!(!s.wants_sheets(), "nothing to enchant");
+    s.pack.items = vec![
+        Item {
+            spe: 2,
+            ..item(Kind::SPEED_BOOTS, 1, Bless::Uncursed)
+        },
+        item(Kind::SCR_BLANK_PAPER, 2, Bless::Uncursed),
+    ];
+    assert!(s.wants_sheets());
+    s.pack.items[1].count = 3;
+    assert!(!s.wants_sheets(), "one for each point");
+    s.pack.items[1].count = 2;
+    s.reached.insert(Goal::Valley);
+    assert!(!s.wants_sheets());
+}
+
 /// The liches wear light armor down till it is gone, and nothing that is proof (`do_wear.c` `destroy_arm`).
 #[test]
 fn light_armor_that_can_be_worn_down_is_made_proof() {
