@@ -773,15 +773,16 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
                 How::Go,
                 How::Run,
             ];
-            // With the tune it lets them come a few at a time, till nobody comes.
+            // With the tune three in four run for the towers: of 264 sets that brought the wand a copy that ran had it in 262, as one of twelve such in 32, and
+            // those that let the bridge crush who comes a few at a time never. That made nobody stronger either.
             const TUNED: [How; 8] = [
                 How::Crush,
                 How::Run,
-                How::Crush,
-                How::Dance,
-                How::Crush,
                 How::Run,
-                How::Crush,
+                How::Dance,
+                How::Run,
+                How::Run,
+                How::Run,
                 How::Run,
             ];
             let hows = if from.found.bridge.grinds() { TUNED } else { HOWS };
