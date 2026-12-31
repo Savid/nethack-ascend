@@ -577,8 +577,17 @@ pub fn again(was: &State, now: Duration) -> State {
     state
 }
 
-/// What the seat of a game that ended plays on from.
+/// What the seat of a game that ended plays on from, with what came to nothing in it.
 pub fn restore(run: &Run, ended: GameId) -> Option<Restore<State>> {
+    let mut restore = chosen(run, ended)?;
+    let line = &run.games.get(&ended)?.state;
+    if line.ruleset.finds_gear {
+        restore.state.learns_from(line);
+    }
+    Some(restore)
+}
+
+fn chosen(run: &Run, ended: GameId) -> Option<Restore<State>> {
     let mut record = Record::of(run);
     let ended = run.games.get(&ended)?;
     // Where each line dies within seconds none lives till it is moved.

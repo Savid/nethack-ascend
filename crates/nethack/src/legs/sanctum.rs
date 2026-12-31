@@ -621,7 +621,8 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         .dungeon
         .bottom(Branch::Gehennom)
         .is_some_and(|p| s.dungeon.level(p).is_none());
-    if g.copy || !s.ruleset.finds_gear || !s.invoked() || s.pack.relics().amulet || !above || !new {
+    let due = s.ruleset.finds_gear && s.invoked() && !s.pack.relics().amulet && !s.is_dud("down first");
+    if g.copy || !due || !above || !new {
         return Ok(false);
     }
     let mut fates: BTreeMap<String, u32> = BTreeMap::new();
@@ -709,6 +710,9 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     }
     let took = g.clock.now().saturating_sub(began);
     tracing::info!(went, sets, ?took, ?fates, led = g.state.found.led, hp = g.state.hero.hp, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), foes = %g.state.about(), text = %g.state.progress().summary, "down first");
+    if !went {
+        g.state.notes_dud("down first");
+    }
     Ok(went)
 }
 

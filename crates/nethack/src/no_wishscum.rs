@@ -23,6 +23,7 @@ pub mod sortie;
 pub mod tower;
 pub mod trap;
 pub mod trek;
+pub mod vain;
 pub mod wand;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -326,6 +327,9 @@ pub struct Notes {
     /// What its last save since the ritual had to go on by ([`State::means`]).
     #[serde(default)]
     pub means: Option<u32>,
+    /// The sets of copies that came to nothing in this life or the ones before it.
+    #[serde(default)]
+    pub duds: Vec<vain::Dud>,
     /// How far it has come with those by the stairs of the Sanctum.
     #[serde(default)]
     pub sorties: sortie::Sorties,
