@@ -254,6 +254,9 @@ pub struct Notes {
     /// How it gets on to the stairs up of its level, with the Amulet.
     #[serde(default)]
     pub held: Option<climb::Held>,
+    /// The levels of Gehennom where lives ended that began further down with the Amulet, and how many did ([`climb::kills`]).
+    #[serde(default)]
+    pub fell: Vec<(Place, u8)>,
     /// How its sets of copies on the way down through the Valley left it.
     #[serde(default)]
     pub bogged: Option<shape::Bogged>,

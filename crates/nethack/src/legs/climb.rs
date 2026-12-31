@@ -376,6 +376,25 @@ impl State {
             deadly: deadly || vain,
         });
     }
+
+    /// Counts the lives before it that ended on a level above the one that they began on, whichever that was: 488 of 979 with the Amulet in Gehennom did.
+    /// [`State::holds_on`] knows of none of them. What it asks for costs a potion or a charge on that level, where such a life had 1.7 s in the middle,
+    /// so these are only for [`kills`].
+    pub fn falls_on(&mut self, line: &State) {
+        let climbs = |s: &State| s.ruleset.finds_gear && s.pack.relics().amulet && s.in_gehennom();
+        if !climbs(line) {
+            return;
+        }
+        self.found.fell.clone_from(&line.found.fell);
+        let there = line.hero.place;
+        if !climbs(self) || there.level >= self.hero.place.level {
+            return;
+        }
+        match self.found.fell.iter_mut().find(|(p, _)| *p == there) {
+            Some((_, n)) => *n = n.saturating_add(1),
+            None => self.found.fell.push((there, 1)),
+        }
+    }
 }
 
 pub fn lifts(i: &Item) -> bool {
@@ -668,10 +687,14 @@ pub fn beneath_medusa(s: &State) -> bool {
     may && s.dungeon.special("medusa").is_none_or(|p| p.level == above)
 }
 
-/// Whether three lives in a row ended on the level that it stands on, on its way up through Gehennom.
+/// Whether three lives in a row ended on the level that it stands on, on its way up through Gehennom, or three that came from further down did there or on
+/// the level above. After those 18 of 291 lives came past that level.
 pub fn kills(s: &State) -> bool {
-    let here = |h: &Held| h.place == s.hero.place && h.deadly;
-    s.found.held.as_ref().is_some_and(here)
+    const LIVES: u8 = 3;
+    let place = s.hero.place;
+    let here = |h: &Held| h.place == place && h.deadly;
+    let near = |p: &Place| p.branch == place.branch && (p.level == place.level || p.level + 1 == place.level);
+    s.found.held.as_ref().is_some_and(here) || s.found.fell.iter().any(|(p, n)| *n >= LIVES && near(p))
 }
 
 /// Whether water lies in its way that washes its scrolls blank: the Castle's moat, which 64 of 66 heroes crossed on the bottom as a xorn and two as an

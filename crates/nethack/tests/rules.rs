@@ -2881,6 +2881,42 @@ fn the_last_scroll_of_charging_is_for_the_planes() {
     assert!(!s.keeps_scroll() && !climb::soaked_there(&s), "on the way down");
 }
 
+/// Lives that ended above their save count for the level that they ended on, whichever each began on, and the last scroll is read below that.
+#[test]
+fn lives_that_end_a_level_above_their_save_count_too() {
+    let mut save = hall(19);
+    let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+    wand.letter = Some('w');
+    let mut scroll = item(Kind::SCR_CHARGING, 1, Bless::Blessed);
+    scroll.letter = Some('c');
+    save.pack.items.extend([wand, scroll]);
+    let begun = |level| {
+        let mut s = save.clone();
+        s.hero.place.level = level;
+        s
+    };
+    let mut line = begun(5);
+    for (n, from) in [5, 7, 6].into_iter().enumerate() {
+        assert!(line.keeps_scroll(), "after {n} lives");
+        line.hero.place.level = 4;
+        let mut next = begun(from);
+        next.learns_from(&line);
+        line = next;
+    }
+    assert!(line.keeps_scroll(), "two levels below");
+    line.hero.place.level = 5;
+    assert_eq!(line.charger(), Some('c'), "right below");
+    line.hero.place.level = 4;
+    assert_eq!(line.charger(), Some('c'), "on that level");
+    line.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
+    assert!(
+        !line.rises_on() && !line.swaps_body(),
+        "nor is it a reason for another body or a potion"
+    );
+    line.hero.place.level = 3;
+    assert!(line.keeps_scroll(), "past it");
+}
+
 /// Out of Gehennom the last three charges are for the Planes, but not without the ring.
 #[test]
 fn the_last_charges_are_for_the_planes() {

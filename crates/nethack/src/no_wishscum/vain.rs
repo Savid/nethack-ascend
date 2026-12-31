@@ -230,6 +230,7 @@ impl State {
     /// Takes over what the life before it found to come to nothing.
     pub fn learns_from(&mut self, line: &State) {
         self.holds_on(line);
+        self.falls_on(line);
         self.found.stale.look.clone_from(&line.found.stale.look);
         // A save from before that curse holds them as they were. One from after it took them for sound again: an Archeologist laid the same cursed scrolls
         // down for charges life after life.
