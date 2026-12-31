@@ -1018,6 +1018,30 @@ fn a_life_goes_without_what_came_to_nothing_in_the_one_before() {
     }
 }
 
+/// The last charge of a wand that digs is wrested on any level but one that seems to be the Wizard's Tower's: where that may be a square was too hard.
+#[test]
+fn no_last_charge_is_wrested_into_a_floor_that_seems_to_be_the_towers() {
+    let mut s = State::default();
+    let at = Square::new(10, 8);
+    for level in [10, 11, 18, 19] {
+        let hero = format!(
+            r#""whole":1,"hero":{{"x":10,"y":8,"dn":1,"dl":{level},"dep":{}}}"#,
+            level + 25
+        );
+        let land = format!(r#""land":[[{},19]]"#, at.cell());
+        s.take(view(i64::from(level), &format!("{hero},{land}")));
+        s.pack.items = vec![Item {
+            letter: Some('d'),
+            ..item(Kind::WAN_DIGGING, 1, Bless::Uncursed)
+        }];
+        let place = Place::new(Branch::Gehennom, level);
+        assert_eq!(s.hero.place, place);
+        assert!(s.wrests().is_some(), "level {level}");
+        Arc::make_mut(&mut s.dungeon).hard(place, at);
+        assert_eq!(s.wrests().is_some(), !(11..=18).contains(&level), "level {level}, hard");
+    }
+}
+
 /// Each life has other dice for its copies, and they bring the Amulet more often than a hero that goes down by itself.
 #[test]
 fn each_life_sends_copies_down_to_the_sanctum_first() {

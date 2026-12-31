@@ -410,6 +410,14 @@ impl Dungeon {
         })
     }
 
+    /// Whether a level seems to be one of those three, whose floors nothing opens: it may be by its place, and either showed the tower's walls or a square
+    /// that was too hard to dig in.
+    pub fn seems_tower(&self, place: Place) -> bool {
+        let told = self.tower(place) == Some(true) || self.level(place).is_some_and(|l| !l.hard.is_empty());
+        let may = || self.first_towers().any(|f| (f..f + 3).contains(&place.level));
+        place.branch == Branch::Gehennom && told && may()
+    }
+
     /// The levels to look on for the first of them: that one once it is known, else those not told yet that would rule out one or
     /// another. On one start 15 had the tower, 14 showed too little of itself, and only a look at 17 told which is the first.
     pub fn tells_towers(&self) -> Vec<u8> {
