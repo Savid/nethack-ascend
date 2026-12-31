@@ -1725,6 +1725,24 @@ fn armor_leaves_the_sheets_that_the_leaps_take() {
     assert_eq!(s.leap_sheets(), 0, "a cursed one does alone");
 }
 
+/// A Caveman whose helm had turned him chaotic came to his Quest's leader for 230 s, and was sent away each time.
+#[test]
+fn a_helm_of_opposite_alignment_shuts_the_quest() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Quest, 1);
+    assert!(!s.spurned());
+    s.pack.items = vec![Item {
+        worn: Worn(4),
+        ..item(Kind::HELM_OF_OPPOSITE_ALIGNMENT, 1, Bless::Cursed)
+    }];
+    assert!(s.spurned());
+    s.pack.items.push(item(Kind::BELL_OF_OPENING, 1, Bless::Uncursed));
+    assert!(!s.spurned(), "with the Bell it is done with him");
+}
+
 /// Monks wished for gray dragon scale mail, in which their blows miss, and never put it on.
 #[test]
 fn a_monk_wishes_for_the_cloak_that_keeps_magic_off() {

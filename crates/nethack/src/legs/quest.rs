@@ -24,7 +24,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::request::WAIT;
 use crate::state::foes::death_proof;
-use crate::state::{Bless, State};
+use crate::state::{Bless, Item, State};
 
 const BELL: Kind = Kind::BELL_OF_OPENING;
 
@@ -223,10 +223,18 @@ impl State {
         near.then(|| self.death_ray(him.at, RAYS_KEPT)).flatten()
     }
 
-    /// Whether the Quest's leader is an enemy before he let the hero in: he never will.
+    /// Whether the Quest's leader is an enemy before he let the hero in, or finds it on another side than it was born to: he never will.
     pub fn spurned(&self) -> bool {
         let angry = (self.sighting(self.hero.role.info().leader)).is_some_and(|s| !s.peaceful);
-        angry && !self.legs.quest.admitted && !self.pack.relics().bell
+        let shut = angry || self.turned() && self.in_branch(Branch::Quest);
+        shut && !self.legs.quest.admitted && !self.pack.relics().bell
+    }
+
+    /// Whether it has a helm of opposite alignment on, which is cursed as it goes on. The leader sends away whoever is not of its first alignment, whatever
+    /// it kills to please him (`quest.c` `is_pure`): a Caveman came to him for 230 s, from saves that all had the helm on.
+    pub fn turned(&self) -> bool {
+        let helm = |i: &Item| i.kind == Kind::HELM_OF_OPPOSITE_ALIGNMENT && i.on();
+        self.pack.items.iter().any(helm)
     }
 }
 
