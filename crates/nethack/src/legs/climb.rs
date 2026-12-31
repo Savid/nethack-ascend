@@ -24,7 +24,7 @@ use crate::no_wishscum::{flee, jump, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::{advance, care, letter, regain, rings, strike};
-use crate::scout::{Trail, scout};
+use crate::scout::{Trail, scout, scout_alive};
 use crate::state::{Bless, Form, Item, State};
 use crate::text::Conditions;
 
@@ -329,10 +329,10 @@ pub fn lifts(i: &Item) -> bool {
     i.is(Kind::POT_GAIN_LEVEL, Bless::Cursed)
 }
 
-/// Goes up by `n` of its potions, a level for each.
+/// Goes up by `n` of its potions, a level for each. Where every copy died of that it is no way, and the hero drinks none.
 pub async fn by_potions(g: &mut Game, n: u32) -> Result<(), Halt> {
     let n = n.min(RISES).min((g.state.depth() - 1) as u32);
-    scout(g, COPIES, "rise", move |g, t| Box::pin(drink_up(g, t, n)))
+    scout_alive(g, COPIES, "rise", move |g, t| Box::pin(drink_up(g, t, n)))
         .await
         .map(|_| ())
 }

@@ -409,6 +409,22 @@ pub async fn scout<F>(g: &mut Game, n: usize, why: &'static str, leg: F) -> Resu
 where
     F: for<'g> Fn(&'g mut Game, &'g mut Trail) -> BoxFuture<'g, Result<(), Halt>> + Send + Sync + 'static,
 {
+    play_best(g, n, why, leg, true).await
+}
+
+/// The same for a leg that the hero can do without: where the best copy died it plays nothing, and says that there is no way.
+pub async fn scout_alive<F>(g: &mut Game, n: usize, why: &'static str, leg: F) -> Result<bool, Halt>
+where
+    F: for<'g> Fn(&'g mut Game, &'g mut Trail) -> BoxFuture<'g, Result<(), Halt>> + Send + Sync + 'static,
+{
+    play_best(g, n, why, leg, false).await
+}
+
+/// Whether it plays the best copy though that died is `dead`.
+async fn play_best<F>(g: &mut Game, n: usize, why: &'static str, leg: F, dead: bool) -> Result<bool, Halt>
+where
+    F: for<'g> Fn(&'g mut Game, &'g mut Trail) -> BoxFuture<'g, Result<(), Halt>> + Send + Sync + 'static,
+{
     let leg = Arc::new(leg);
     let (mut began, mut best, mut tried) = (g.clock.now(), None, 0);
     let mut first = None;
@@ -451,6 +467,10 @@ where
     // Sets of few copies say little of the way.
     let failed = vain.saturating_add(u8::from(!g.state.course.short));
     match best {
+        Some(Ok((ran, _))) if ran.died && !ran.through && !dead => {
+            g.state.course.vain = failed;
+            return Err(Stop::NoWay(why.to_owned()).into());
+        }
         Some(Ok((ran, mut log))) => {
             log.truncate(ran.steps);
             let same = g.replay(log).await?;

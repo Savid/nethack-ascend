@@ -116,6 +116,13 @@ impl State {
         self.view.engulfed || self.foes_in(r).next().is_some()
     }
 
+    /// Whether a blow or two end it for good, with somebody near for them. What wears down another body first counts with its own HP.
+    pub fn near_death(&self) -> bool {
+        const BLOWS: i32 = 20;
+        let own = self.hero.form.map_or(0, |_| self.hero.own_hp().0);
+        self.hero.hp + own < BLOWS && self.pressed(2)
+    }
+
     /// Whether one within `r` squares is soon beside the hero, and not shut off by walls or boulders: a hero wished for 500 turns
     /// behind a row of them, a crowd on the other side, and drank and wore nothing it was granted.
     pub fn met(&self, r: u8) -> bool {

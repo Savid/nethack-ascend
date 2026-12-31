@@ -776,12 +776,17 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // lords are, for one of those lords, and for when it is beaten.
     const KEPT: u32 = 4;
     const WRESTS: usize = 6;
+    // On the last level the next blow comes before the potion: a Priest with 3 HP and seven charges drank it among giant ants, and all 64 copies died.
+    let below = g.state.dungeon.bottom(Branch::Gehennom) == Some(g.state.hero.place);
+    let changes = below && g.state.near_death() && g.state.chooses() && g.state.alters();
+    if changes && shape::remake(g, Form::Xorn).await? {
+        return Ok(true);
+    }
     let held = g.state.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed);
     if held > KEPT && lift(g, held - KEPT).await? {
         return Ok(true);
     }
     // The crowd outside of the temple had each copy that left it in ten turns.
-    let below = g.state.dungeon.bottom(Branch::Gehennom) == Some(g.state.hero.place);
     if below && sanctum::blink(g).await? {
         return Ok(true);
     }
