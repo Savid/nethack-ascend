@@ -1005,6 +1005,8 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let all = batch.map_or(0, |(.., all)| all);
     let pile = match s.gears_up() {
+        // The four of above: a Ranger in his own body made six scrolls that charge of his nine sheets, and came to the Valley at AC 2.
+        true if s.stays() => pile,
         true => s.charging_sheets(sheets, all),
         false => pile - all.min(pile.saturating_sub(PLENTY)),
     };
@@ -1155,7 +1157,8 @@ impl State {
         let rich = self.affords() && self.shifter().is_some();
         let due = self.stays() && self.gears_up() && self.found.plated < TRIES && gains && !known;
         let few = if good >= 4 { MANY } else { 1 };
-        let n = self.pile().saturating_sub(self.leap_sheets());
+        // One cursed relic and there is no ritual.
+        let n = self.pile().saturating_sub(self.leap_sheets() + self.withholds());
         if due && whole && calm && bound && rich && n >= few {
             n
         } else {

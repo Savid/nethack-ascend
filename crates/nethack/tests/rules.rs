@@ -4879,7 +4879,7 @@ fn a_hero_of_its_own_body_makes_armor_of_its_paper() {
         change(&mut s);
         s.armor_sheets()
     };
-    assert_eq!(sheets(&NO_WISHSCUM_OWN, |_| {}), 9);
+    assert_eq!(sheets(&NO_WISHSCUM_OWN, |_| {}), 7, "two are for what frees a relic");
     assert_eq!(sheets(&NO_WISHSCUM, |_| {}), 0, "the others give none for points");
     assert_eq!(
         sheets(&NO_WISHSCUM_OWN, |s| s.pack.items[0].spe = 0),
@@ -4982,6 +4982,38 @@ fn a_hero_of_its_own_body_wishes_for_what_lasts() {
     s.hero.favor.luck = 0;
     s.ruleset = &NO_WISHSCUM;
     assert_eq!(asks(&s), Some(Kind::RIN_POLYMORPH_CONTROL));
+}
+
+/// A Ranger in his own body wished for a ring of levitation at Vlad's throne in ten lives, with no ring that says what a zap makes of him, at AC 2.
+#[test]
+fn a_hero_of_its_own_body_wishes_for_what_lasts_at_a_throne() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM_OWN,
+        ..State::default()
+    };
+    s.hero.role = Role::Ranger;
+    s.hero.place = Place::new(Branch::Vlad, 1);
+    s.reached.extend([Goal::Wand, Goal::Bell]);
+    s.pack.items = vec![
+        item(Kind::CANDELABRUM_OF_INVOCATION, 1, Bless::Uncursed),
+        item(Kind::WAX_CANDLE, 7, Bless::Uncursed),
+    ];
+    let mut asked = Vec::new();
+    for _ in 0..4 {
+        let wish = nethack::no_wishscum::wish(&s).expect("a wish");
+        asked.push(wish.kind);
+        s.pack.items.push(Item {
+            artifact: wish.artifact,
+            ..item(wish.kind, 1, Bless::Blessed)
+        });
+    }
+    let lasting = [
+        Kind::RIN_POLYMORPH_CONTROL,
+        Kind::SILVER_SABER,
+        Kind::GRAY_DRAGON_SCALE_MAIL,
+        Kind::RIN_LEVITATION,
+    ];
+    assert_eq!(asked, lasting);
 }
 
 /// A Samurai with Excalibur and a pick-axe went up through Gehennom with the pick-axe in hand, as any of ten levels may be Asmodeus' or Baalzebub's.

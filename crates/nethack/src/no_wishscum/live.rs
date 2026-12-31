@@ -681,6 +681,11 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         if !beset && (Box::pin(loot::lace(g)).await? || g.state.gears_up() && Box::pin(loot::don(g)).await?) {
             return Ok(());
         }
+        // Without that ring no body leads back to its own. It is on its way from the Castle on, and never came to where the others make one: a Ranger had
+        // another ring and eight charges from there to the Book, and died in whatever a zap made of him.
+        if !beset && g.state.stays() && Box::pin(shape::forge(g)).await? {
+            return Ok(());
+        }
         // Before the Quest and all that wears it down there.
         if !beset && Box::pin(shape::mature(g, false)).await? {
             return Ok(());

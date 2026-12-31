@@ -838,6 +838,7 @@ fn lasting(s: &State, last: bool) -> Wish {
     // Over Orcus, over Medusa's sea, and one to spare.
     const RISES: Wish = Wish::stack(3, Bless::Cursed, Kind::POT_GAIN_LEVEL);
     const FREE: Wish = Wish::blessed(Kind::RIN_FREE_ACTION);
+    const CONTROL: Wish = Wish::blessed(Kind::RIN_POLYMORPH_CONTROL);
     const FLIES: Wish = Wish::blessed(Kind::RIN_LEVITATION);
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
     let has = |k| s.pack.holds(k);
@@ -849,8 +850,12 @@ fn lasting(s: &State, last: bool) -> Wish {
     match () {
         _ if s.invoked() => RISES,
         _ if s.pack.relics().candelabrum && !s.candled() => CANDLES,
+        // Without it no zap makes it itself again.
+        _ if s.enthroned() && !has(CONTROL.kind) && sound => CONTROL,
         _ if s.enthroned() && blade.is_some() => blade.unwrap_or(MAIL),
-        // It takes it over the Castle's moat and Medusa's sea in its own body.
+        // Levitation goes after what lasts: over water it has wings by a charge, and a Ranger spent this wish on that ring in ten lives, at AC 2.
+        _ if s.enthroned() && !has(MAIL.kind) && !s.martial() => MAIL,
+        _ if s.enthroned() && !warded && s.martial() => COAT,
         _ if s.enthroned() && !has(FLIES.kind) && sound => FLIES,
         // One of them gives the Castle's wand its charge back. A zap at old scrolls makes them too, by a wand that it has or asks for.
         _ if !s.found.charged && !last && !s.fills_wands() && !s.enthroned() => {

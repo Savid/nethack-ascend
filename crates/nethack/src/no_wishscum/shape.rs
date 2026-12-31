@@ -2657,7 +2657,7 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
             i.kind = Kind::RIN_POLYMORPH_CONTROL;
         }
     });
-    tracing::info!(made = g.state.chooses(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), said = ?g.state.view.messages, "a ring");
+    tracing::info!(made = g.state.has_say(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), said = ?g.state.view.messages, "a ring");
     Ok(true)
 }
 
