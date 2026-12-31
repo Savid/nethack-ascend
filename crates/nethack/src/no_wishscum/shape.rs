@@ -628,6 +628,14 @@ pub async fn regain(c: &mut Game) -> Result<bool, Halt> {
 }
 
 impl State {
+    /// Whether it goes back for light armor in the body that it is in. As a worm it does once it has the Bell: a Wizard who had swallowed the Dark
+    /// One leapt out of his Quest half a second later, and came to the Valley at AC -11, where he had been at -31.
+    pub fn fetches_shed(&self) -> bool {
+        let lifts = matches!(self.hero.form, Some(Form::Worm | Form::Dragon));
+        let leaves = lifts && self.in_branch(Branch::Quest) && self.homeward();
+        leaves || self.hero.form.map_or(!self.hero.polymorphed, Form::hands)
+    }
+
     /// Whether the light armor that fell off it on this level is near enough to go back for. On Medusa's the way there is over her sea: whoever goes up
     /// flies on, and takes up only what lies beside it.
     pub fn nears_shed(&self) -> bool {
@@ -659,9 +667,8 @@ pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
         g.state.found.shed = None;
         return Ok(false);
     }
-    let whole = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    if g.copy || !whole || !shown || s.hero.turn < s.found.undressed || !s.nears_shed() {
+    if g.copy || !s.fetches_shed() || !shown || s.hero.turn < s.found.undressed || !s.nears_shed() {
         return Ok(false);
     }
     let (had, hp, form, relics) = (held(s), s.hero.hp, s.hero.form, s.pack.relics());

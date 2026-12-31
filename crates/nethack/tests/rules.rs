@@ -1687,6 +1687,26 @@ fn armor_leaves_the_sheets_that_the_leaps_take() {
     assert_eq!(s.leap_sheets(), 0, "a cursed one does alone");
 }
 
+/// As a worm it swallowed the nemesis, and left its Quest without the helm, gloves and boots that fell off it.
+#[test]
+fn a_worm_with_the_bell_goes_back_for_its_armor() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Xl);
+    let goes = |s: &mut State, branch, form| {
+        (s.hero.place, s.hero.form) = (Place::new(branch, 5), Some(form));
+        s.fetches_shed()
+    };
+    assert!(!goes(&mut s, Branch::Quest, Form::Worm), "he is yet to be swallowed");
+    s.pack.items.push(item(Kind::BELL_OF_OPENING, 1, Bless::Uncursed));
+    assert!(goes(&mut s, Branch::Quest, Form::Worm));
+    assert!(!goes(&mut s, Branch::Quest, Form::Cockatrice), "it can lift none of it");
+    assert!(!goes(&mut s, Branch::Gehennom, Form::Worm));
+    assert!(goes(&mut s, Branch::Gehennom, Form::Lich));
+}
+
 /// A ring mail weighs as much as twelve rations, and heroes took each that a soldier wore, as its name has a ring in it.
 #[test]
 fn a_ring_mail_is_no_ring() {
