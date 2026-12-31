@@ -448,8 +448,11 @@ pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
         }
         let sees = !g.state.hero.is(Conditions::BLIND) && !g.state.view.engulfed && g.state.view.prompt.is_none();
         if let Some(l) = fire(&g.state).filter(|_| sees) {
+            // In a body that its load crushes it reads nothing, and no turn passes (`hack.c` `check_capacity`): a Caveman pressed that key 50,000 times.
+            let turn = g.state.hero.turn;
             g.keys(format!(r"r{l}\e")).await?;
-            if !g.state.hero.is(Conditions::SLIMED) || g.state.shifter().is_none() {
+            let read = g.state.hero.turn > turn;
+            if !g.state.hero.is(Conditions::SLIMED) || read && g.state.shifter().is_none() {
                 return Ok(true);
             }
         }
