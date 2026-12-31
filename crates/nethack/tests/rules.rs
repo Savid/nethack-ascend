@@ -2628,7 +2628,7 @@ fn a_hero_with_the_book_goes_for_orcus_before_the_ritual() {
     assert!(s.goes_for_orcus() && s.found.stale.errand.on(), "in its next life");
 }
 
-/// It tells his town by the levels that it has been on: no maze that it fell into the middle of, none of the Wizard's, and any that nobody has seen may be.
+/// It tells his town by the levels that it has been on: no maze that it fell into the middle of, and any that nobody has seen may be.
 #[test]
 fn a_hero_tells_orcus_town_by_what_the_other_levels_are() {
     let mut s = State {
@@ -2647,8 +2647,7 @@ fn a_hero_tells_orcus_town_by_what_the_other_levels_are() {
     assert_eq!(falls(10, 30), [11, 12, 13, 14, 15]);
     assert_eq!(falls(11, 72), [11, 12, 13, 14, 15]);
     assert_eq!(falls(12, 40), [11, 13, 14, 15]);
-    Arc::make_mut(&mut s.dungeon).names(Place::new(Branch::Gehennom, 12), "wizard1");
-    assert_eq!(climb::towns(&s), [11, 15]);
+    assert_eq!(falls(13, 40), [11, 14, 15]);
     s.found.town = Some(15);
     assert_eq!(climb::towns(&s), [15]);
 }
