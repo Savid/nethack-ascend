@@ -548,7 +548,8 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         false if s.pack.relics().amulet => 5,
         _ => 3,
     };
-    if !able || s.remakes() < few || !worst && !lurks && !gathers(s) {
+    let bars = s.remakes() < few || s.keeps_for_town();
+    if !able || bars || !worst && !lurks && !gathers(s) {
         return Ok(false);
     }
     let (climbs, fills) = (s.pack.relics().amulet, s.fills());
