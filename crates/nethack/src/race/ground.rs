@@ -31,6 +31,9 @@ const DOOMED: usize = 3;
 const VAIN: usize = 5;
 /// Bad ends of games from one point that make it count as a goal less, for a hero that finds its gear.
 const SPENT: usize = 6;
+/// Games in a row from one moment of the climb that came no level higher, for each of which such a save counts as half a goal less. Of 251 lives begun from
+/// the highest level after three to five such 22 came to a new best place, once in 200 s, and of 124 after six or more one did.
+const FUTILE: usize = 6;
 /// Games from one point that ended [`SUDDEN`]ly, after which it is left alone. On one a Knight with 3 of Intelligence lost 25,900 lines to
 /// a mind flayer in 20 minutes, 21 a second.
 const HOPELESS: usize = 12;
@@ -467,6 +470,11 @@ impl<'a> Record<'a> {
             // A visit to the Sanctum takes half a minute, one in fifteen has the Amulet, and before the ritual lies nothing that would help but
             // the wand for one that lost it.
             let able = (p.pack.holds(Kind::WAN_POLYMORPH) || p.morphs()) && p.chooses();
+            // On the climb whoever begins lower has to come over the very level on which so many died. In 146 recorded games 6,775 lives that began below the
+            // best level, though a save on that had not come to nothing six times in a row, came to a new best place once in 820 s, and 1,005 that began on
+            // it once in 260 s. So neither the deaths there nor those from a save send it back, till that has had its lives.
+            let climbs = p.pack.relics().amulet && !p.in_branch(Branch::Planes);
+            let futile = self.futile.get(&moment(p)).copied().unwrap_or(0);
             let most = if p.invoked() && !p.pack.relics().amulet && able {
                 5 * SPENT
             } else {
@@ -488,7 +496,8 @@ impl<'a> Record<'a> {
                 _ => 0,
             };
             // Of two as far on the sound one comes first.
-            let goals = 2 * (come - (spent / most) as i64) - dry - i64::from(unsound(p));
+            let less = if climbs { futile / FUTILE } else { 2 * (spent / most) } as i64;
+            let goals = 2 * come - less - dry - i64::from(unsound(p));
             // One that got nowhere on a level of its Quest begins from the one before, whole, and comes back to it sooner.
             let there = if p.in_branch(Branch::Quest) { 25 } else { 3 } * lost;
             let stock = if p.reached.contains(&Goal::Valley) && !p.invoked() && !p.pack.relics().amulet {
@@ -498,7 +507,7 @@ impl<'a> Record<'a> {
                 // A level further on is worth next to nothing beside that.
                 (has - LOST * (1.0 + spent as f64).log2()) as i64 + rank[1] / 50
             } else {
-                rank[1] + bodies - (4 * spent * spent + there) as i64
+                rank[1] + bodies - if climbs { 0 } else { (4 * spent * spent + there) as i64 }
             };
             let stock = stock + rid(p);
             return Worth {
