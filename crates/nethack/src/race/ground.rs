@@ -37,6 +37,8 @@ const WORN: usize = 15;
 const TWICE: usize = 2;
 /// Bad ends of games from one save after the ritual, without a teleport or without another body, after which an older one that holds more comes first.
 const BARREN: usize = 2;
+/// How many lives after one that stood still begin elsewhere, where an older save holds as much.
+const ELSEWHERE: usize = 3;
 /// The bodies of one without the Book that is as good for the ritual as a poorer one that has it.
 const SPARE: u32 = 3;
 /// Lines from one level that ended badly in a row and none any further on, after which a hero that finds its gear goes on from another. In 175
@@ -112,6 +114,8 @@ pub struct Record<'a> {
     fresh: u32,
     /// Whether some game did the ritual.
     rited: bool,
+    /// The saves that a life which stood still of late began from, or made where it stood.
+    aside: BTreeSet<PointId>,
 }
 
 /// How good a point is, compared in order.
@@ -183,6 +187,28 @@ fn comes_again(end: &End) -> bool {
     matches!(end, End::Restore(why) if ENDS.contains(&why.as_str()))
 }
 
+/// The saves that the last lives, where they stood still on the way through Gehennom or up ([`State::marches`]), began from or made there. Seven lives of
+/// recorded games ended so, and six of the next began from a save that the last had made on that very level: a Knight stood below Medusa's four
+/// times for 71 s and more, each time from the newest of those.
+fn aside(run: &Run) -> BTreeSet<PointId> {
+    let ended = run.games.iter().rev().filter(|(_, g)| g.seated && g.end.is_some());
+    let stood = |g: &Line<State>| {
+        matches!(&g.end, Some(End::Restore(why)) if why.starts_with("it stood no further on")) && g.state.marches()
+    };
+    let mut aside = BTreeSet::new();
+    for (id, g) in ended.take(ELSEWHERE).filter(|(_, g)| stood(g)) {
+        let from = match g.origin {
+            Origin::Restored { point, .. } => run.points.get(&point).map(|p| moment(&p.state)),
+            _ => None,
+        };
+        let same = |p: &Point<State>| {
+            from == Some(moment(&p.state)) || p.game == *id && p.state.hero.place == g.state.hero.place
+        };
+        aside.extend(run.points.iter().filter(|(_, p)| same(p)).map(|(id, _)| *id));
+    }
+    aside
+}
+
 impl<'a> Record<'a> {
     pub fn of(run: &'a Run) -> Record<'a> {
         let mut r = Record {
@@ -208,6 +234,7 @@ impl<'a> Record<'a> {
             hunted: 0,
             fresh: 0,
             rited: run.games.values().any(|g| g.state.invoked()),
+            aside: aside(run),
         };
         // How many games in a row from a point ended for what comes again.
         let mut again: BTreeMap<PointId, usize> = BTreeMap::new();
@@ -508,6 +535,29 @@ impl<'a> Record<'a> {
         })
     }
 
+    /// Whether a point is left for an older one for now, as a life that began from it or made it stood still ([`aside`]). Not the last that holds so much:
+    /// the older one has as many goals behind it, with the same Amulet, and as many bodies, and what to teleport by where this one has that.
+    fn stood(&self, id: PointId, p: &State) -> bool {
+        self.aside.contains(&id)
+            && self.ready().any(|(other, point)| {
+                let q = &point.state;
+                let holds = q.bodies_held() >= p.bodies_held() && (q.jumps_below() || !p.jumps_below());
+                let far = q.amulet_at == p.amulet_at && q.reached.len() >= p.reached.len();
+                let spent = self.spent.get(&other).copied().unwrap_or(0);
+                holds
+                    && far
+                    && q.hero.turn < p.hero.turn
+                    && q.hero.wishes >= p.hero.wishes
+                    && spent < SPENT
+                    && !self.aside.contains(&other)
+                    && !self.hopeless(q)
+                    && !self.shut(other, q)
+                    && !self.stuck(q)
+                    && !self.broke(q)
+                    && !self.barren(other, point)
+            })
+    }
+
     /// Whether no ritual comes of a point: its hero lacks something for it, or those that went on from it found so.
     fn unready(&self, id: PointId, point: &Point<State>) -> bool {
         let p = &point.state;
@@ -567,7 +617,12 @@ impl<'a> Record<'a> {
             };
             return Worth {
                 vain: Reverse(
-                    self.hopeless(p) || p.misses_him() || self.shut(id, p) || self.broke(p) || self.barren(id, point),
+                    self.hopeless(p)
+                        || p.misses_him()
+                        || self.shut(id, p)
+                        || self.broke(p)
+                        || self.barren(id, point)
+                        || self.stood(id, p),
                 ),
                 worn: Reverse(false),
                 keeps: goals.max(0) as usize,
@@ -812,7 +867,7 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
         let to = record
             .best(&g.state, |id, p| trip::own(trip, id, p) && ahead(p))
             .filter(|(id, p)| due && !record.vain(*id) && p.state.pack.relics().cover(g.state.relics_due()))
-            .filter(|(id, p)| !record.shut(*id, &p.state) && !record.barren(*id, p));
+            .filter(|(id, p)| !record.shut(*id, &p.state) && !record.barren(*id, p) && !record.stood(*id, &p.state));
         // A seat took a point its own fork had kept on the climb, and the fork, further up with the race's first Amulet, was ended.
         let mut forks = run
             .games
@@ -867,7 +922,7 @@ fn kit(s: &State) -> [(&'static str, u32); 8] {
 /// Why ending this game for a restore would cost its seat more than it mends.
 pub fn loses(run: &Run, state: &State) -> Option<String> {
     // The relics of a hero past saving, or of a game that gets nowhere, are as good as lost.
-    if state.past_saving().is_some() || state.stalled(run.now) {
+    if state.past_saving().is_some() || state.gives_up(run.now) {
         return None;
     }
     let record = Record::of(run);
@@ -903,7 +958,7 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
     // One that lost a relic goes back to a point that holds it. That leaves a sword lost.
     let robbed = !state.pack.relics().cover(state.relics_due());
     // And before its first goal a line has nothing to lose.
-    if robbed || state.armed() || state.reached.is_empty() {
+    if robbed || state.armed() || state.reached.is_empty() || state.lingers(run.now) {
         return None;
     }
     let as_far = best.is_some_and(|b| b.armed() && b.rank()[0] >= state.rank()[0]);

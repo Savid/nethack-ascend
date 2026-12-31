@@ -42,9 +42,12 @@ const BARE_STALL: Duration = Duration::from_secs(20);
 /// The same on a level of the Quest, for a hero that finds its gear. Those that came back with the Bell were through in 18 to 90 s in most
 /// games. The others wore themselves out there, among more and more of what comes for them.
 const QUEST: Duration = Duration::from_secs(75);
-/// The same with the Amulet in the Dungeons. Of 5,866 waits there for a higher level 13 lasted for more than 4,500 copies, and one of those still came
-/// higher, before it had made 9,000.
-const ABOVE: Duration = Duration::from_secs(120);
+/// The same on the way down Gehennom and up with the Amulet ([`State::marches`]). In 203 recorded games 47 such stands went past that many copies, or
+/// twice the time. Three heroes still got on, one in 440 s, and lives begun from a save instead came past that place once in 166 s. With a limit of 60 s
+/// nine did, as often as new lives. A Samurai who was an arch-lich again each time that body gave out stood in one crowd for 145 s, and a Barbarian on
+/// a level without a way down for 452.
+const STAND: Duration = Duration::from_secs(75);
+const STAND_SLOWEST: u32 = 2;
 /// The same on the Astral Plane. Of 326 plays of these rules from the arrival there three ran for longer, and none of them won: one
 /// stood in a crowd for 240 sets of copies. A set has to be made that often first: on 8 cores the games of a race waited 30 s and more
 /// for their first, and the seats of those given up made more.
@@ -641,11 +644,33 @@ impl State {
 
     /// Whether the game has got nowhere for so long that its seat had better go on from a point.
     pub fn stalled(&self, now: Duration) -> bool {
+        self.gives_up(now) || self.lingers(now)
+    }
+
+    /// Whether it is on its way down Gehennom to the ritual, or up with the Amulet, where another life does better than one that stands. Between the two
+    /// most that stood for long still got on.
+    pub fn marches(&self) -> bool {
+        let climbs = self.pack.relics().amulet;
+        let on_way = match self.hero.place.branch {
+            Branch::Gehennom | Branch::Vlad => climbs || !self.invoked() && self.reached.contains(&Goal::Wand),
+            Branch::Doom => climbs,
+            _ => false,
+        };
+        self.ruleset.finds_gear && on_way
+    }
+
+    /// Whether it has stood no further on there for so long that a save had better have its turn, if one holds the relics it does.
+    pub fn lingers(&self, now: Duration) -> bool {
+        let long = now.saturating_sub(self.course.gained) > STAND_SLOWEST * STAND;
+        self.marches() && (long || self.stood(now, STAND))
+    }
+
+    /// Whether it has got nowhere for so long that its relics are as good as lost.
+    pub fn gives_up(&self, now: Duration) -> bool {
         let c = &self.course;
         let stands = c.idle >= MOVES && now.saturating_sub(c.passed) > STILL;
         let most = match self.phase() {
             _ if self.ruleset.finds_gear && self.in_branch(Branch::Quest) => QUEST,
-            _ if self.ruleset.finds_gear && self.in_branch(Branch::Doom) && self.pack.relics().amulet => ABOVE,
             Phase::Stock if c.shared => ALONE,
             Phase::Stock => DRY,
             _ if self.swore(Conduct::Nudist) => BARE_STALL * self.slower(),

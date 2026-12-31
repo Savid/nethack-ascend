@@ -2168,23 +2168,112 @@ fn a_hero_is_moved_to_the_same_save_three_times_and_no_more() {
     assert_eq!([0, 2, 3, 4].map(moved), [true, true, false, false]);
 }
 
-/// By the copies that it makes a hero with the Amulet would have stood on one level of the Dungeons for a quarter of an hour on a slow machine.
+/// By the copies that it makes a hero stands still on the way down Gehennom and up with the Amulet for a minute or so. Before the Castle's wand, and
+/// between the ritual and the Amulet, most of those that stood for longer still got on.
 #[test]
-fn a_hero_with_the_amulet_stands_still_for_less_long_above_gehennom() {
-    let stalled = |branch, tries| {
+fn a_hero_stands_still_for_less_long_on_its_way_down_and_up() {
+    let stalled = |branch, relic: Option<Kind>, wand, invoked| {
+        let after = |tries, secs| {
+            let mut s = State {
+                ruleset: &NO_WISHSCUM,
+                ..State::default()
+            };
+            s.hero.place = Place::new(branch, 10);
+            s.pack.items.extend(relic.map(|k| item(k, 1, Bless::Uncursed)));
+            if wand {
+                s.reached.insert(Goal::Wand);
+            }
+            if invoked {
+                s.hero.deeds.insert(Deed::Invoked);
+            }
+            s.course.goes_on(40_000);
+            s.course.tries += tries;
+            s.stalled(Duration::from_secs(secs))
+        };
+        [after(5_500, 60), after(5_700, 60), after(0, 140), after(0, 160)]
+    };
+    let amulet = Some(Kind::AMULET_OF_YENDOR);
+    let soon = [false, true, false, true];
+    for (branch, relic, wand, invoked, ends) in [
+        (Branch::Doom, amulet, true, true, soon),
+        (Branch::Gehennom, amulet, true, true, soon),
+        (Branch::Gehennom, None, true, false, soon),
+        (Branch::Gehennom, None, true, true, [false; 4]),
+        (Branch::Doom, None, true, false, [false; 4]),
+        (Branch::Doom, None, false, false, [false; 4]),
+    ] {
+        let case = format!("{branch:?}, {relic:?}, wand {wand}, invoked {invoked}");
+        assert_eq!(stalled(branch, relic, wand, invoked), ends, "{case}");
+    }
+}
+
+/// A Knight stood below Medusa's level four times for 71 s and more, each time from the newest save that the life before had made there.
+#[test]
+fn a_life_after_one_that_stood_still_begins_from_an_older_save() {
+    let on = |level, turn, charges| {
         let mut s = State {
             ruleset: &NO_WISHSCUM,
             ..State::default()
         };
-        s.hero.place = Place::new(branch, 10);
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 14, turn);
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        s.reached
+            .extend([Goal::Xl, Goal::Bell, Goal::Wand, Goal::Castle, Goal::Valley]);
+        s.hero.deeds.insert(Deed::Invoked);
         s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
-        s.course.goes_on(40_000);
-        s.course.tries += tries;
-        s.stalled(Duration::from_secs(60))
+        s.pack.items.push(Item {
+            spe: charges,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        });
+        s
     };
-    let there = |branch| [stalled(branch, 8_900), stalled(branch, 9_100), stalled(branch, 22_600)];
-    assert_eq!(there(Branch::Doom), [false, true, true]);
-    assert_eq!(there(Branch::Gehennom), [false, false, true]);
+    let point = |game, s: State| Point {
+        game: GameId(game),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s),
+    };
+    // Where each of five lives in a row begins after the second, which made a save on the level where it ended so.
+    let from = |why: &str, charges| {
+        let mut run = Archive {
+            now: Duration::from_secs(300),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::from([(GameId(1), game(on(11, 200, charges), 1, 1))]),
+            points: BTreeMap::from([
+                (PointId(1), point(1, on(12, 100, 2))),
+                (PointId(2), point(1, on(11, 200, charges))),
+                (PointId(3), point(2, on(10, 300, charges))),
+            ]),
+        };
+        let mut life = |n, from, end| {
+            let mut line = game(on(10, 400, charges), 1, 1);
+            line.origin = Origin::Restored {
+                point: from,
+                after: None,
+            };
+            (line.end, line.born) = (Some(end), run.now);
+            run.now += Duration::from_secs(60);
+            line.ended = Some(run.now);
+            run.games.insert(GameId(n), line);
+            race(&NO_WISHSCUM).restore(&run, GameId(n)).expect("a save").point
+        };
+        let mut next = life(2, PointId(2), End::Restore(why.to_owned()));
+        let mut all = vec![next.0];
+        for n in 3..=5 {
+            next = life(n, next, End::Died("dead".to_owned()));
+            all.push(next.0);
+        }
+        all
+    };
+    let stood = "it stood no further on for too long";
+    assert_eq!(from(stood, 2), [1, 1, 1, 3]);
+    // The last save that holds so much is not left for a poorer one, nor any for a death.
+    assert_eq!(from(stood, 6)[0], 3);
+    assert_eq!(from("robbed", 2)[0], 3);
 }
 
 /// What came to nothing on the old dice is tried again on new ones, though the save was made right after it.
