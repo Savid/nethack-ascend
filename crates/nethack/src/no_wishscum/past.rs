@@ -1522,7 +1522,21 @@ async fn scan(g: &mut Game) -> Result<bool, Halt> {
             break;
         }
     }
-    let wait = if barred { NEVER } else { AGAIN };
+    // Most were no tengu, or dead before they teleported, and it will be so for a while.
+    const PATIENT: u8 = 2;
+    let before = g
+        .state
+        .found
+        .rooted_looks
+        .filter(|(on, _)| *on == place)
+        .map_or(0, |(_, n)| n);
+    let rooted = if landed == 0 { before.saturating_add(1) } else { 0 };
+    g.state.found.rooted_looks = Some((place, rooted));
+    let wait = if barred {
+        NEVER
+    } else {
+        AGAIN << (2 * rooted.min(PATIENT))
+    };
     g.state.found.scanned = Some((place, g.state.hero.turn + wait));
     Ok(false)
 }

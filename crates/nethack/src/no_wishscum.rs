@@ -362,6 +362,9 @@ pub struct Notes {
     /// The level and the turn before which no copy teleports about it for its stairs up again.
     #[serde(default)]
     pub scanned: Option<(Place, i64)>,
+    /// The level on which no copy came down anywhere by those teleports, and how many looks in a row.
+    #[serde(default)]
+    pub rooted_looks: Option<(Place, u8)>,
     /// Where its copies last looked through rock for those in vain, and how many squares nobody had seen then.
     #[serde(default)]
     pub looked: Option<(Place, Square, u32)>,
