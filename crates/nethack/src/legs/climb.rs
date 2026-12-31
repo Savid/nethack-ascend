@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::conduct::Conduct;
 use crate::copies::{Tried, Verdict};
-use crate::data::{Kind, Species};
+use crate::data::{Kind, Slot, Species};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::leads;
 use crate::legs::planes::to_astral;
@@ -1283,6 +1283,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     // Before the ritual he is worth neither its last charge nor more than a minute.
     let errand = s.found.stale.errand.begun.filter(|_| s.found.stale.errand.on());
     let had = s.pack.charges(Kind::WAN_POLYMORPH);
+    let suit = s.pack.armor(Slot::Suit).is_some();
     let (over, mut lost) = (g.state.dungeon.depth(above), BTreeMap::new());
     let mut judge = |t: &Tried<()>| {
         let s = &t.state;
@@ -1308,7 +1309,8 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
             // A dragon keeps its body, which has no hands for a wand and is slow, and those by his stairs had it in some turns. A cockatrice is
             // soon itself again.
             let hp = match s.hero.form {
-                Some(Form::Dragon) => s.hero.hp / 2,
+                // It bursts the suit that it wears too, which the hero wants for all that is ahead before the ritual.
+                Some(Form::Dragon) => s.hero.hp / 2 - if suit && errand.is_some() { 100 } else { 0 },
                 Some(Form::Cockatrice) => s.hero.own_hp().0,
                 _ => s.hero.hp,
             };

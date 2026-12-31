@@ -124,7 +124,7 @@ pub async fn first(g: &mut Game) -> Result<(), Halt> {
     let slain = s.killed(Species::ORCUS).map(|k| k.at.place);
     if slain.is_some() && !late {
         // Either body has no hands to dig or read with, and lasts for hundreds of turns.
-        let paws = matches!(s.hero.form, Some(Form::Dragon | Form::Cockatrice)) && !s.morphs();
+        let paws = matches!(s.hero.form, Some(Form::Dragon | Form::Cockatrice));
         if paws && !s.pressed(5) && !s.view.engulfed {
             return g.play(Request::search(20)).await.map(|_| ());
         }
@@ -208,8 +208,8 @@ async fn learn(g: &mut Game, town: Place) -> Result<bool, Halt> {
 
 /// Tells what it holds as it has the Amulet, once.
 pub fn lifted(s: &mut State) {
-    if !s.found.lifted {
-        s.found.lifted = true;
+    if !s.found.bears {
+        s.found.bears = true;
         let slain = s.killed(Species::ORCUS).is_some();
         tracing::info!(slain, form = ?s.hero.form, hp = s.hero.hp, turn = s.hero.turn, leaps = s.leaps_held(), holds = %s.holdings(), text = %s.progress().summary, "with the Amulet");
     }

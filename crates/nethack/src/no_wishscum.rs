@@ -278,7 +278,7 @@ pub struct Notes {
     pub town: Option<u8>,
     /// Whether it told what it held as it had the Amulet.
     #[serde(default)]
-    pub lifted: bool,
+    pub bears: bool,
     /// The level whose way up was looked at last, and whether a lord of demons is about up there.
     #[serde(default)]
     pub lorded: Option<(Place, bool)>,
