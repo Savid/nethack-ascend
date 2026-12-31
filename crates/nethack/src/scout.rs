@@ -13,7 +13,7 @@ use crate::conduct::Conduct;
 use crate::copies::{Harm, harms_between};
 use crate::data::{Class, Kind, Slot};
 use crate::dice;
-use crate::geom::{Branch, Place};
+use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::legs::climb;
 use crate::legs::planes::{EARTH, WATER, readings};
