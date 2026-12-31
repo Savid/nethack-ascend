@@ -2580,6 +2580,7 @@ fn a_lord_on_the_wizards_level_is_slain_from_below() {
 fn a_hero_with_the_book_goes_for_orcus_before_the_ritual() {
     let mut s = hall(19);
     s.pack.items.retain(|i| i.kind != Kind::AMULET_OF_YENDOR);
+    let pack = s.pack.clone();
     let down = Square::new(66, 18).cell();
     let hero = r#"{"x":66,"y":18,"dn":1,"dl":12,"dep":37}"#;
     let (land, way) = (format!("[{down},19]"), format!(r#"{{"i":{down}}}"#));
@@ -2587,6 +2588,7 @@ fn a_hero_with_the_book_goes_for_orcus_before_the_ritual() {
         6,
         &format!(r#""whole":1,"hero":{hero},"land":[{land}],"ways":[{way}]"#),
     ));
+    s.pack = pack;
     assert_eq!(climb::town_told(&s), Some(12));
     s.hero.place.level = 13;
     assert!(!s.goes_for_orcus(), "without the Book he comes to nobody");
@@ -2617,7 +2619,7 @@ fn a_hero_with_the_book_goes_for_orcus_before_the_ritual() {
             at: Square::new(66, 18),
         },
     };
-    assert!(!with(&|s| s.kills.push(slain.clone())), "slain");
+    assert!(!with(&|s| s.kills.push(slain)), "slain");
     let mut line = s.clone();
     line.found.stale.errand.begun = Some(Duration::from_secs(200));
     line.hero.place.level = 16;
