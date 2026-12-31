@@ -372,7 +372,11 @@ impl<'a> Record<'a> {
 
     /// Whether an older point leads to the ritual with more bodies, or with something to teleport by that this one lacks, and has not been tried too
     /// often itself. One from before the Book has bodies to spare for it: a Monk had it twelve seconds after such a save. None that would give back a wish.
+    /// With neither a body nor a teleport no number of tries makes the older one worse: a Caveman lost six lives from his in eight seconds, and then
+    /// fifteen from the poor one in 200. Of 263 lives from such poor saves 2 had the Amulet, one in 1,400 s, and one in 300 s of those from older ones with more.
+    /// Where it dies as soon as it begins is left all the same.
     fn richer(&self, p: &State) -> bool {
+        let bare = p.bodies_held() == 0 && !p.jumps_below();
         self.ready().any(|(id, point)| {
             let q = &point.state;
             let more = q.bodies_held() > p.bodies_held() || q.jumps_below() && !p.jumps_below();
@@ -383,7 +387,7 @@ impl<'a> Record<'a> {
                 && q.hero.turn < p.hero.turn
                 && q.hero.wishes >= p.hero.wishes
                 && !q.invoked()
-                && spent < SPENT
+                && (bare || spent < SPENT)
                 && !self.unready(id, point)
                 && !self.hopeless(q)
                 && !self.stuck(q)

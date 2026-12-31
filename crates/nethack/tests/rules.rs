@@ -2136,8 +2136,8 @@ fn a_hero_with_nothing_left_after_the_ritual_goes_back_to_before_it() {
         at: Duration::ZERO,
         state: Arc::new(s.clone()),
     };
-    // Whether each of four lives in a row begins after the ritual, the first after the game that did the ritual.
-    let begins = |old: State, new: State| {
+    // Whether each of so many lives in a row begins after the ritual, the first after the game that did the ritual.
+    let lived = |old: State, new: State, lives: u32| {
         let (before, after) = (PointId(1), PointId(2));
         let mut run = Archive {
             now: Duration::from_secs(300),
@@ -2148,7 +2148,7 @@ fn a_hero_with_nothing_left_after_the_ritual_goes_back_to_before_it() {
             points: BTreeMap::from([(before, point(&old)), (after, point(&new))]),
         };
         let mut from = Vec::new();
-        for n in 1..=4 {
+        for n in 1..=lives {
             let to = race(&NO_WISHSCUM).restore(&run, GameId(n)).expect("a save").point;
             from.push(to == after);
             let mut line = game(new.clone(), 1, 1);
@@ -2160,12 +2160,17 @@ fn a_hero_with_nothing_left_after_the_ritual_goes_back_to_before_it() {
         }
         from
     };
+    let begins = |old, new| lived(old, new, 4);
     let old = stood(900, false, 1, 1);
     let left = |bodies, jumps| begins(old.clone(), stood(1000, true, bodies, jumps));
     assert_eq!(left(0, 0), [false; 4], "nothing left");
     assert_eq!(left(3, 0), [true, true, false, false], "bodies alone");
     assert_eq!(left(0, 3), [true, true, false, false], "teleports alone");
     assert_eq!(left(1, 1), [true; 4], "both");
+    let bare = lived(old.clone(), stood(1000, true, 0, 0), 9);
+    assert_eq!(bare, [false; 9], "nothing left, and six lives lost from the older one");
+    let some = lived(old.clone(), stood(1000, true, 3, 0), 9);
+    assert!(some[8], "bodies left, and six lives lost from the older one");
     let poor = begins(stood(900, false, 0, 0), stood(1000, true, 0, 0));
     assert_eq!(poor, [true; 4], "no older one has more");
     let mut bookless = stood(900, false, 4, 0);
