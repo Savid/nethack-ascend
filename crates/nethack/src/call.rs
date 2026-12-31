@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use futures::future::BoxFuture;
 use serde_json::json;
 
 use crate::conduct::body;
@@ -207,7 +208,12 @@ impl Move {
         }
     }
 
-    pub async fn play(self, g: &mut Game) -> Result<(), Halt> {
+    /// Plays it. It is on the heap: as a part of each call all legs of the game together left the tests no room on a thread's stack.
+    pub fn play(self, g: &mut Game) -> BoxFuture<'_, Result<(), Halt>> {
+        Box::pin(self.plays(g))
+    }
+
+    async fn plays(self, g: &mut Game) -> Result<(), Halt> {
         // The one, then the other.
         for _ in 0..2 {
             body::ready(g).await?;
@@ -444,15 +450,17 @@ async fn vary(g: &mut Game) -> Result<(), Halt> {
     // were over before its first move.
     let deep =
         g.state.ruleset.finds_gear && g.state.invoked() && (g.state.in_gehennom() || g.state.pack.relics().amulet);
-    let hurried = handless || g.state.pressed(3) || deep;
+    // Nor are there other dice in a line that the game refuses.
+    let hurried = handless || g.state.pressed(3) || deep || !g.state.engraves();
     // Four names more part the game from its last life, and not its copies: the best of them came to the same moment of the same dice again, and a
     // Samurai died one death in every four of his lives there. So it is above Gehennom: a Ranger with the Amulet came to one and the same moment of a
     // fight on Medusa's isle six times, from three saves, and to another beside the Wizard seven times.
-    if deep {
+    // And so it is anywhere: a Rogue below Vlad's Tower lived one life 38 times, in 165 s. The copies have these till its first turns are played (`watch.rs`
+    // `note`).
+    if g.state.ruleset.finds_gear {
         g.state.course.dice = owed.div_ceil(4);
     }
     if g.state.ruleset.finds_gear && hurried && g.state.slips_on().is_none() {
-        g.state.course.dice = owed.div_ceil(4);
         // Not every fight gives its copies those: a worm died the same death 21 times, and an Archeologist with the Bell 17 times, in the
         // very same turns. A move or two has others for the game itself.
         let moves = if handless { owed } else { owed.div_ceil(4) };

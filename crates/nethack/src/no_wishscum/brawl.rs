@@ -483,12 +483,17 @@ pub async fn on(g: &mut Game) -> Result<bool, Halt> {
 /// One copy's bout, of so many turns.
 pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
     let (place, end) = (c.state.hero.place, c.state.hero.turn + turns);
-    let mut draw = (index as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    // The first four have the dice of the moment, but in a life that begins again: there they won the fight that the last life had won, and it went on as that.
+    let life = usize::from(c.state.course.dice % 64);
+    let mut draw = ((index + 64 * life) as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     // Copies that do the same come to the same. A slip of the hand takes no turn. Those who hold nothing for it part by what they
     // do: half of them by letters in the dust, for one turn, and the rest by a pause or a kick now and then.
-    let own = index >= 4 && c.state.view.prompt.is_none();
-    let slips = own && crate::call::slip(c, index as u16 / 4).await?;
-    let parted = slips || own && index >= COPIES / 2 && super::live::shifted(c, index - COPIES / 2 + 1).await.is_ok();
+    let own = (index >= 4 || life > 0) && c.state.view.prompt.is_none();
+    let slips = own && crate::call::slip(c, (index / 4 + life) as u16).await?;
+    let writes = c.state.scrawl(1).is_some() || !c.state.steps().is_empty();
+    let shifts = own && writes && index >= COPIES / 2;
+    let parted = slips || shifts && super::live::shifted(c, index - COPIES / 2 + 1).await.is_ok();
+    let mut acts = 0;
     if index % 8 == 6 {
         for _ in 0..2 {
             let Some(dir) = c.state.nook() else { break };
@@ -589,7 +594,15 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
         draw ^= draw << 13;
         draw ^= draw >> 7;
         draw ^= draw << 17;
-        let other = if own && !parted { draw >> 20 & 7 } else { 7 };
+        // A life that begins again differs from the last by which of its first moves are a blow, a pause or a kick.
+        let other = match life / 3usize.pow(acts) % 3 {
+            _ if !own || parted => 7,
+            _ if life == 0 || acts >= 3 => draw >> 20 & 7,
+            0 => 7,
+            1 => 0,
+            _ => 1,
+        };
+        acts = (acts + 1).min(3);
         if other == 0 {
             c.play(Request::search(1)).await?;
             continue;

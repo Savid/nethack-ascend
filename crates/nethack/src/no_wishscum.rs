@@ -313,12 +313,18 @@ pub struct Notes {
     /// How often copies zapped its cloak for the one that keeps magic off.
     #[serde(default)]
     pub coats: u8,
+    /// How often copies zapped a magic piece of its armor for speed boots.
+    #[serde(default)]
+    pub cobbled: u8,
     /// The level at which copies no longer grew by becoming a new man, and the turn.
     #[serde(default)]
     pub settled: Option<(u8, i64)>,
     /// When it last left another body to rest in its own.
     #[serde(skip)]
     pub bared: Option<i64>,
+    /// Where it took wings for a crossing that its own feet don't make, and when.
+    #[serde(default)]
+    pub ferried: Option<(Place, i64)>,
     /// When it last tried to free its hand of a cursed thing to dig with.
     #[serde(skip)]
     pub pried: Option<i64>,
@@ -679,6 +685,7 @@ pub fn wish(s: &State) -> Option<Wish> {
     const JUMPS: Wish = Wish::stack(3, Bless::Cursed, Kind::SCR_TELEPORTATION);
     const MAPS: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_MAGIC_MAPPING);
     const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
+    const BOOTS: Wish = Wish::armor(Kind::SPEED_BOOTS);
     // One of them gives the wand of wishing its charge back, once in its life, and the others are 4 to 8 bodies each. The last wish of a
     // wand leaves no wand to charge.
     // One lifts it out of the Sanctum and one over Orcus. Asked for two it is granted two in four of six, and three of three in three.
@@ -690,6 +697,8 @@ pub fn wish(s: &State) -> Option<Wish> {
     if s.ruleset.own_body {
         return Some(lasting(s, last));
     }
+    // The last one waits for no zap.
+    let boots = s.wants_boots() || last && s.unshod();
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
         // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there.
@@ -763,6 +772,10 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.charges() => SHIFTER,
         // With it and a charge, heroes brought the Bell back in 28 of 58 games, and without in 2 of 51.
         _ if !s.pack.holds(Kind::RIN_POLYMORPH_CONTROL) => CONTROL,
+        // Very fast in every body, all the way up: 30 of 40 heroes with such boots came up out of Gehennom, and 15 of 40 without. Of those that held some at
+        // the Castle 35 of 40 took the Amulet, and 324 of 507 without. They come before the ring that gives bodies for no charge, and before all that no
+        // count has shown to help: a marker, holes, more leaps than the first, mail that the first xorn bursts.
+        _ if boots => BOOTS,
         // It writes a map, what else takes it over the mazes, and the minotaurs' end.
         _ if writes => PEN,
         // Bodies for the whole way down and up again are worth more than eight holes.
@@ -804,8 +817,9 @@ fn lasting(s: &State, last: bool) -> Wish {
     match () {
         _ if s.invoked() => RISES,
         _ if s.pack.relics().candelabrum && !s.candled() => CANDLES,
-        _ if s.enthroned() && !has(FREE.kind) && sound => FREE,
+        // It takes it over the Castle's moat and Medusa's sea in its own body.
         _ if s.enthroned() && !has(FLIES.kind) && sound => FLIES,
+        _ if s.enthroned() && !has(FREE.kind) && sound => FREE,
         // One of them gives the Castle's wand its charge back. A zap at old scrolls makes them too, by a wand that it has or asks for.
         _ if !s.found.charged && !last && !s.fills_wands() && !s.enthroned() => {
             if s.pile() > 2 && s.shifter().is_none() {
@@ -817,7 +831,8 @@ fn lasting(s: &State, last: bool) -> Wish {
         // Without the Bell there is no ritual, and the last wish is the way up to it.
         _ if climbs && (last || !sound || s.pressed(1) && s.hero.below(60)) => JUMPS,
         _ if !has(SHIFTER.kind) => SHIFTER,
-        _ if !has(BOOTS.kind) => BOOTS,
+        // A zap at a magic piece makes them too, and the last wish waits for none.
+        _ if !has(BOOTS.kind) && (s.leather().is_none() || last) => BOOTS,
         _ if climbs => JUMPS,
         _ if !warded && s.martial() => COAT,
         _ if !has(MAIL.kind) && !s.martial() => MAIL,

@@ -18,7 +18,7 @@ use crate::no_wishscum::ready::Part;
 use crate::race::trip;
 use crate::race::watch::Course;
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
-use crate::state::{Bless, Relics, Sighting, State};
+use crate::state::{Bless, Item, Relics, Sighting, State};
 
 /// Bad ends on a level that make its points count as a goal less.
 const DOOMED: usize = 3;
@@ -35,6 +35,10 @@ const SUDDEN: Duration = Duration::from_secs(3);
 const WORN: usize = 15;
 /// Games for one lack that make a point a dead end, and those in a row from it for what comes again.
 const TWICE: usize = 2;
+/// Bad ends of games from one save after the ritual, without a teleport or without another body, after which an older one that holds more comes first.
+const BARREN: usize = 2;
+/// The bodies of one without the Book that is as good for the ritual as a poorer one that has it.
+const SPARE: u32 = 3;
 /// Lines from one level that ended badly in a row and none any further on, after which a hero that finds its gear goes on from another. In 175
 /// long games lines that began on a level where none had failed yet came to 18 goals an hour, and those that began after twelve had to 2: that
 /// was a fifth of all the time played.
@@ -99,6 +103,8 @@ pub struct Record<'a> {
     wished: u32,
     /// The games that Asmodeus ended.
     unpaid: usize,
+    /// Whether some game did the ritual.
+    rited: bool,
 }
 
 /// How good a point is, compared in order.
@@ -190,6 +196,7 @@ impl<'a> Record<'a> {
             shut: BTreeSet::new(),
             wished: 0,
             unpaid: 0,
+            rited: run.games.values().any(|g| g.state.invoked()),
         };
         // How many games in a row from a point ended for what comes again.
         let mut again: BTreeMap<PointId, usize> = BTreeMap::new();
@@ -408,6 +415,52 @@ impl<'a> Record<'a> {
         s.ruleset.finds_gear && !level(s).is_empty() && row.is_some_and(|n| *n >= STUCK)
     }
 
+    /// Whether a point on the way from the ritual to the Amulet is left for an older one that holds more. The way takes something to teleport by, and
+    /// another body for the high priest: without either it is left at once, and without one of them after two games that came to nothing. In 213
+    /// recorded games with the ritual 194 lives began from saves with neither, for 1,655 s, and none had the Amulet. Of the third and later ones from
+    /// saves with bodies alone 3 of 146 had it, one in 525 s, and with a teleport alone 1 of 21, in 300 s: copies of a Monk came into the temple and
+    /// none had it off the high priest. With both it is one in 90 s, as for heroes who went back to before the ritual. That save is some seconds older.
+    fn barren(&self, id: PointId, point: &Point<State>) -> bool {
+        let p = &point.state;
+        let relics = p.pack.relics();
+        let there = p.invoked() || self.rited && relics.book;
+        if !p.ruleset.finds_gear || !there || relics.amulet {
+            return false;
+        }
+        let failed = self.failed.get(&id).copied().unwrap_or(0);
+        // One that stays in its own body goes to the high priest in that.
+        let poor = match (p.ruleset.own_body || p.bodies_held() > 0, p.jumps_below()) {
+            (false, false) => true,
+            // The same want would come down with it by another ritual.
+            (false, true) => !p.invoked() || failed >= BARREN,
+            (true, false) => p.invoked() && failed >= BARREN,
+            (true, true) => false,
+        };
+        poor && self.richer(p)
+    }
+
+    /// Whether an older point leads to the ritual with more bodies, or with something to teleport by that this one lacks, and has not been tried too
+    /// often itself. One from before the Book has bodies to spare for it: a Monk had it twelve seconds after such a save. None that would give back a wish,
+    /// or that is left for any other ([`Self::shut`]).
+    fn richer(&self, p: &State) -> bool {
+        self.ready().any(|(id, point)| {
+            let q = &point.state;
+            let more = q.bodies_held() > p.bodies_held() || q.jumps_below() && !p.jumps_below();
+            let spent = self.spent.get(&id).copied().unwrap_or(0);
+            let relics = q.pack.relics();
+            let leads = relics.bell && relics.candelabrum && (relics.book || q.bodies_held() >= SPARE);
+            more && leads
+                && q.hero.turn < p.hero.turn
+                && q.hero.wishes >= p.hero.wishes
+                && !q.invoked()
+                && spent < SPENT
+                && !self.unready(id, point)
+                && !self.hopeless(q)
+                && !self.shut(id, q)
+                && !self.stuck(q)
+        })
+    }
+
     /// Whether no ritual comes of a point: its hero lacks something for it, or those that went on from it found so.
     fn unready(&self, id: PointId, point: &Point<State>) -> bool {
         let p = &point.state;
@@ -466,7 +519,9 @@ impl<'a> Record<'a> {
                 rank[1] + bodies - (4 * spent * spent + there) as i64
             };
             return Worth {
-                vain: Reverse(self.hopeless(p) || p.misses_him() || self.shut(id, p) || self.broke(p)),
+                vain: Reverse(
+                    self.hopeless(p) || p.misses_him() || self.shut(id, p) || self.broke(p) || self.barren(id, point),
+                ),
                 worn: Reverse(false),
                 keeps: goals.max(0) as usize,
                 restocks: Reverse(false),
@@ -710,7 +765,7 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
         let to = record
             .best(&g.state, |id, p| trip::own(trip, id, p) && ahead(p))
             .filter(|(id, p)| due && !record.vain(*id) && p.state.pack.relics().cover(g.state.relics_due()))
-            .filter(|(id, p)| !record.shut(*id, &p.state));
+            .filter(|(id, p)| !record.shut(*id, &p.state) && !record.barren(*id, p));
         // A seat took a point its own fork had kept on the climb, and the fork, further up with the race's first Amulet, was ended.
         let mut forks = run
             .games
@@ -809,6 +864,17 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
 }
 
 impl State {
+    /// The other bodies that it has by its wand, with four for each scroll that fills it.
+    fn bodies_held(&self) -> u32 {
+        self.pack.charges(Kind::WAN_POLYMORPH) + 4 * self.fills()
+    }
+
+    /// Whether it has something to teleport by in the Sanctum, where a cursed scroll takes nobody.
+    fn jumps_below(&self) -> bool {
+        let reads = |i: &Item| i.kind == Kind::SCR_TELEPORTATION && !i.cursed();
+        self.pack.charges(Kind::WAN_TELEPORTATION) > 0 || self.pack.sum(reads) > 0
+    }
+
     /// Whether a hero without armor has little left of what does for it, on her way down or up: potions of full healing and other bodies. An
     /// Archeologist came to the Amulet with 11 and one of them, where others have 25 and 21, and began 58 times from there till his time was up.
     fn bare_of_all(&self) -> bool {

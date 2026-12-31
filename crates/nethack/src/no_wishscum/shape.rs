@@ -1,6 +1,7 @@
 //! Another body, by a wand of polymorph and a ring of polymorph control. What hits the hero wears that body down first, with HP that grow
 //! back, and leaves it as it was before. One zap in five makes it a new human whatever it asks for (`polyself.c`), so copies zap first.
 
+use super::castle::DOOMED;
 use super::live::shifted;
 use super::{brawl, ink, loot, past};
 use crate::copies::{Tried, Verdict};
@@ -38,7 +39,7 @@ pub const PIECE: i64 = 25;
 const ILL: Conditions = Conditions(Conditions::SICK.0 | Conditions::SLIMED.0);
 
 impl State {
-    /// Whether it goes on in its own body, whatever it has to take another one by. What keeps a suit on is worth more to it than the HP of a xorn. Its
+    /// Whether it goes on in its own body and changes shape only in an emergency, whatever it has to take another one by. What keeps a suit on is worth more to it than the HP of a xorn. Its
     /// wand of polymorph is a tool then, for old scrolls and idle things.
     pub fn stays(&self) -> bool {
         self.ruleset.own_body && !self.found.lets
@@ -599,15 +600,26 @@ impl State {
     }
 
     /// Notes what of the light armor that it `had` on is gone from its pack: a worm, a cockatrice, a dragon, a bat and whatever else the ring makes
-    /// of it drop that where they are (`polyself.c` `break_armor`). Says whether something is.
-    pub fn sheds(&mut self, had: &[(u32, String)], (place, at): (Place, Square)) -> bool {
+    /// of it drop that where they are (`polyself.c` `break_armor`). `stood` is where it was before, and `asked`
+    /// whether it was answering a question there. Says whether something is.
+    pub fn sheds(&mut self, had: &[(u32, String)], stood: (Place, Square), asked: bool) -> bool {
+        const LEAVES: [&str; 3] = ["You materialize", "You rise up", "You fall through"];
         let gone = had.iter().filter(|(id, _)| self.pack.items.iter().all(|i| i.id != *id));
         let gone: Vec<String> = gone.map(|(_, name)| name.clone()).collect();
         // What a spell or a blast destroyed lies nowhere.
-        let turned = self.view.messages.iter().any(|m| m.contains("You turn into "));
-        if gone.is_empty() || self.view.status.is_none() || !turned {
+        let turns = |m: &String| m.contains("You turn into ");
+        let turned = self.view.messages.iter().rposition(turns);
+        let Some(n) = turned.filter(|_| !gone.is_empty() && self.view.status.is_some()) else {
             return false;
-        }
+        };
+        // That word stops a walk of several steps, so it lies on the square that the hero has come to: an Archeologist who walked back into his Quest
+        // became a worm there, and looked for his armor where he had set out. One that chose its body changed where
+        // it stood, and a blow may have knocked it from there since, or it left in the same breath.
+        let left = |m: &String| LEAVES.iter().any(|w| m.contains(w));
+        let (place, at) = match asked || self.view.messages[n..].iter().any(left) {
+            true => stood,
+            false => (self.hero.place, self.hero.at),
+        };
         match &mut self.found.shed {
             Some((p, a, names)) if (*p, *a) == (place, at) => names.extend(gone),
             shed => *shed = Some((place, at, gone)),
@@ -705,7 +717,9 @@ pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
     }
     let (had, hp, form, relics) = (held(s), s.hero.hp, s.hero.form, s.pack.relics());
     let from = s.clone();
-    let set = g.copies(COPIES, "its armor on the floor", move |i, c| {
+    // Another try at the same moment has other dice by their number alone.
+    let tried = usize::from(s.found.sought);
+    let set = g.copies_from(tried * COPIES, COPIES, "its armor on the floor", move |i, c| {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
@@ -716,8 +730,17 @@ pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
         })
     });
     let mut bare = false;
+    let mut ends = std::collections::BTreeMap::new();
     let judge = |t: &Tried<bool>| {
         let s = &t.state;
+        let end: String = match &t.out {
+            _ if t.died() => "died".to_owned(),
+            Ok(true) => format!("{} pieces more", held(s) - had),
+            Ok(false) if s.hero.at != at => "not there".to_owned(),
+            Ok(false) => format!("no hands for it as {:?}", s.hero.form),
+            Err(halt) => format!("{halt}").chars().take(50).collect(),
+        };
+        *ends.entry(end).or_insert(0_u32) += 1;
         // So the game says on bare floor and on stairs.
         let empty = |m: &String| m.contains("nothing here to pick up") || m.contains("solidly affixed");
         bare |= s.hero.at == at && s.view.messages.iter().any(empty);
@@ -746,7 +769,7 @@ pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
         }
         g.state.found.undressed = g.state.hero.turn + WAIT;
     }
-    tracing::info!(went, had, holds = held(&g.state), of = names.len(), bare, was = hp, hp = g.state.hero.hp, ?form, text = %g.state.progress().summary, "back for its light armor");
+    tracing::info!(went, had, holds = held(&g.state), of = names.len(), bare, ?ends, was = hp, hp = g.state.hero.hp, ?form, text = %g.state.progress().summary, "back for its light armor");
     Ok(went)
 }
 
@@ -857,8 +880,14 @@ impl State {
     fn quickener(&self) -> Option<char> {
         let hands = self.hero.form.map_or(!self.hero.polymorphed, Form::hands);
         let shown = !self.view.engulfed && self.view.prompt.is_none();
+        let slow = !self.pack.wearing(Kind::SPEED_BOOTS);
         let wand = self.pack.find(|i| i.quickens() && !i.name.contains("unpaid"));
-        wand.filter(|_| hands && shown).and_then(|i| i.letter)
+        wand.filter(|_| hands && shown && slow).and_then(|i| i.letter)
+    }
+
+    /// Whether it is a charged wand of speed monster that is kept for its own speed: with speed boots it is a wand like any other.
+    pub fn hastens_by(&self, i: &Item) -> bool {
+        i.quickens() && !self.pack.holds(Kind::SPEED_BOOTS)
     }
 
     /// Whether a zap of that wand pays with the Amulet, before it sets out over a level. In each turn it moves then for two thirds of a man's speed more,
@@ -868,11 +897,10 @@ impl State {
         /// Less than the way over a level takes a fast one: what is left counts on.
         const LEFT: i64 = 25;
         let holds = self.ruleset.finds_gear && self.pack.relics().amulet;
-        let shod = self.pack.wearing(Kind::SPEED_BOOTS);
         let leaves = self.level().is_some_and(|l| l.ups().contains(&self.hero.at));
         let beset = self.pressed(1) && self.hero.below(40);
         let due = self.found.hasted < self.hero.turn + LEFT;
-        holds && due && !shod && !leaves && !beset && self.quickener().is_some()
+        holds && due && !leaves && !beset && self.quickener().is_some()
     }
 }
 
@@ -971,7 +999,9 @@ impl State {
     /// Whether a hero of its own body is as good as dead in it: a foe is beside it, little of its HP is left and it has nothing to drink, or an illness
     /// kills it that nothing it holds cures. Out of Gehennom a god is asked first ([`loot::beg`]).
     pub fn perishes(&self) -> bool {
-        const LOW: i32 = 25;
+        // Its own HP wait under the other body as they are, and no potion and no rest reaches them there (`allmain.c` `regen_hp`): with 19 of 137 left
+        // nobody could go back.
+        const LOW: i32 = 40;
         const ASKED: i64 = 25;
         let drinks = |i: &Item| {
             let heals = [Kind::POT_FULL_HEALING, Kind::POT_EXTRA_HEALING, Kind::POT_HEALING];
@@ -987,10 +1017,42 @@ impl State {
         shown && own && means && deaf && (beaten || ill)
     }
 
+    /// Whether a hero of its own body holds what an emergency takes: the wand with a charge or what charges it, and the ring that says into what.
+    pub fn may_change(&self) -> bool {
+        self.stays() && self.has_say() && (self.shifter().is_some() || self.charges())
+    }
+
+    /// Whether something parts it from where it goes that wings cross and its feet do not: the Castle's moat and Medusa's sea with the Amulet, and water or
+    /// lava before what it is after elsewhere.
+    fn parted_by(&self) -> bool {
+        let climbs = self.pack.relics().amulet;
+        let hers = climb::by_medusa(self);
+        let seen = || {
+            self.around
+                .nearest(Species::MEDUSA, self.hero.at)
+                .is_some_and(|her| self.clear_to(her))
+        };
+        if climbs {
+            let there = hers || self.dungeon.special("castle") == Some(self.hero.place);
+            return there && !climb::open(self, None) && climb::open(self, Some(Form::Vampire)) && !(hers && seen());
+        }
+        self.hangs_over()
+    }
+
+    /// The second emergency of a hero that stays in its own body, beside [`State::perishes`]: it stands before a place that it cannot pass otherwise. A
+    /// Samurai with the Amulet stood on the west bank of the Castle's moat for 356 s. In the body that crosses it all armor stays on.
+    pub fn ferries(&self) -> bool {
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let own = self.hero.form.is_none() && !self.hero.polymorphed && !self.hero.floats();
+        let ring = self.pack.ring(Kind::RIN_LEVITATION);
+        let rises = self.pack.relics().amulet && self.pack.all().any(climb::lifts);
+        shown && own && !ring && !rises && self.may_change() && !self.pressed(2) && self.parted_by()
+    }
+
     /// Whether a hero of its own body may leave the one that saved it, or that woke the Wizard, for its own again: with a charge left for the next time,
     /// and on firm ground.
     pub fn may_revert(&self) -> bool {
-        const AGAIN: i64 = 300;
+        const AGAIN: i64 = 100;
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         let borrowed = matches!(self.hero.form, Some(Form::Lich | Form::Flayer | Form::Vampire));
         // The Quest's nemesis takes some.
@@ -1006,6 +1068,14 @@ impl State {
     /// a lich has its teleport for the crowd, and on the Planes nobody rests.
     pub fn reverts(&self) -> bool {
         const NEAR: u8 = 8;
+        /// The turns that a crossing on wings takes at the most.
+        const CROSSES: i64 = 100;
+        let over = |(place, turn): (Place, i64)| place == self.hero.place && self.hero.turn < turn + CROSSES;
+        // Over the moat with the Amulet it is behind it once its feet lead to the stairs.
+        let behind = || self.pack.relics().amulet && climb::open(self, None);
+        if self.hero.form != Some(Form::Lich) && self.found.ferried.is_some_and(over) && !behind() {
+            return false;
+        }
         let crowd = self.dungeon.bottom(Branch::Gehennom) == Some(self.hero.place);
         !crowd && !self.in_branch(Branch::Planes) && !self.pressed(NEAR) && self.may_revert()
     }
@@ -1051,13 +1121,38 @@ async fn brace(g: &mut Game) -> Result<bool, Halt> {
 /// What keeps a hero of its own body alive and in its armor: another body before it dies, its own again once it is calm, and a ring for who would change
 /// it. Made here and not where it is asked for, it takes no room on the stack of what goes on without it. Says whether it did something.
 pub fn keeps_whole(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
-    Box::pin(async move { Ok(rescue(g).await? || revert(g).await? || brace(g).await?) })
+    Box::pin(async move { Ok(rescue(g).await? || ferry(g).await? || revert(g).await? || brace(g).await?) })
+}
+
+/// Takes wings before a place that its feet do not pass ([`State::ferries`]). Says whether it changed.
+async fn ferry(g: &mut Game) -> Result<bool, Halt> {
+    if g.copy || !g.state.ferries() {
+        return Ok(false);
+    }
+    let (place, turn) = (g.state.hero.place, g.state.hero.turn);
+    // What no copy did it does not try again at every step.
+    if g.state
+        .found
+        .ferried
+        .is_some_and(|f| f.0 == place && turn < f.1 + AGAIN)
+    {
+        return Ok(false);
+    }
+    g.state.found.ferried = Some((place, turn));
+    let went = freely(g, |g| Box::pin(turn_to_wings(g))).await?;
+    tracing::info!(went, form = ?g.state.hero.form, at = ?g.state.hero.at, ac = g.state.hero.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "wings for a crossing");
+    Ok(went)
+}
+
+async fn turn_to_wings(g: &mut Game) -> Result<bool, Halt> {
+    refill(g).await?;
+    turn(g, Form::Vampire).await
 }
 
 /// Leaves another body for its own where it is calm, and rests. Says whether it did.
 async fn revert(g: &mut Game) -> Result<bool, Halt> {
     const PART: i32 = 80;
-    if g.copy || !g.state.reverts() || !himself(g).await? {
+    if g.copy || !g.state.reverts() || !leaves(g, true).await? {
         return Ok(false);
     }
     match mend(g, PART).await {
@@ -1072,23 +1167,28 @@ async fn revert(g: &mut Game) -> Result<bool, Halt> {
 /// Makes a man of its own kind of one in another body, by a charge: what it wears stays on, and it has its own HP again, hurt as they were (`polyself.c`
 /// `newman`). Copies zap first, for one that is no weaker. Says whether it is one.
 pub fn himself(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
-    Box::pin(leaves(g))
+    Box::pin(leaves(g, false))
 }
 
-async fn leaves(g: &mut Game) -> Result<bool, Halt> {
+/// The same, and one that `rests` first stays where it is till it has HP to go on with, or does not change at all.
+async fn leaves(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     if g.copy || !g.state.may_revert() {
         return Ok(false);
     }
     g.state.found.bared = Some(g.state.hero.turn);
     let was = g.state.hero.form;
-    let done = freely(g, |g| Box::pin(bares(g))).await?;
+    let done = freely(g, move |g| Box::pin(bares(g, rests))).await?;
     let h = &g.state.hero;
     tracing::info!(done, ?was, hp = h.hp, hp_max = h.hp_max, xl = h.xl, ac = h.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), foes = %g.state.about(), text = %g.state.progress().summary, "its own body again");
     Ok(done)
 }
 
-async fn bares(g: &mut Game) -> Result<bool, Halt> {
+async fn bares(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     const COPIES: usize = 64;
+    /// The share of its HP that it goes on with. They come back by its level and its constitution in a hundred each turn, some one in three, and to no
+    /// other body (`allmain.c` `regen_hp`).
+    const FIT: i32 = 60;
+    const TURNS: i64 = 400;
     /// What it may cost: a level is some 8 HP and counts as many.
     const COST: i64 = 32;
     let from = g.state.clone();
@@ -1096,7 +1196,17 @@ async fn bares(g: &mut Game) -> Result<bool, Halt> {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
-            become_a(c, "human", 0).await
+            let done = become_a(c, "human", 0).await?;
+            let end = c.state.hero.turn + TURNS;
+            while done && rests && c.state.hero.below(FIT) && c.state.hero.turn < end {
+                let turn = c.state.hero.turn;
+                rest(c, 100, 3).await?;
+                // Somebody came.
+                if c.state.pressed(3) || c.state.hero.turn == turn {
+                    break;
+                }
+            }
+            Ok(done)
         })
     });
     let judge = |t: &Tried<bool>| {
@@ -1104,14 +1214,17 @@ async fn bares(g: &mut Game) -> Result<bool, Halt> {
         let wears = |i: &Item| s.pack.items.iter().any(|o| o.id == i.id && o.on());
         let clad = (from.pack.items.iter()).all(|i| !i.on() || i.slot().is_none() || wears(i));
         let man = s.hero.form.is_none() && !s.hero.polymorphed && s.view.prompt.is_none();
+        let fit = !rests || !s.hero.below(FIT);
         match t.out {
-            Ok(true) if !t.died() && man && clad && s.robbed_of(&from) <= 0 && s.vigor() + COST >= from.vigor() => {
+            Ok(true)
+                if !t.died() && man && clad && fit && s.robbed_of(&from) <= 0 && s.vigor() + COST >= from.vigor() =>
+            {
                 Verdict::Worth(s.vigor() + i64::from(s.hero.hp))
             }
             _ => Verdict::Never,
         }
     };
-    let Some(best) = set.within(Duration::from_secs(3)).best(judge).await else {
+    let Some(best) = set.within(Duration::from_secs(4)).best(judge).await else {
         return Ok(false);
     };
     g.replay(best.log).await?;
@@ -1680,15 +1793,14 @@ impl State {
         i64::from(self.hero.own_hp().1) + 8 * i64::from(self.hero.xl.min(ENOUGH))
     }
 
-    /// Whether it has what makes a new man of it before the Valley: the two rings for no charge, or the wand while that holds more than it needs.
+    /// Whether it has what makes a new man of it before the Valley: the two rings, for no charge. Twice the HP brought 40 heroes no level higher with the
+    /// Amulet than 40 without, and a charge is a body.
     fn remans(&self) -> bool {
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         let hands = self.hero.form.map_or(!self.hero.polymorphed, Form::hands);
         let ill = self.hero.is(Conditions(ILL.0 | Conditions::ASTRAY.0));
-        let zaps = !self.ruleset.own_body && self.hero.form.is_none();
-        let means = self.morphs() || zaps && self.pack.charges(Kind::WAN_POLYMORPH) > SPARE;
         let bound = self.sets_out() || self.in_branch(Branch::Quest);
-        shown && hands && !ill && self.gears_up() && bound && self.chooses() && means
+        shown && hands && !ill && self.gears_up() && bound && self.morphs()
     }
 
     /// Whether copies look for a stronger one. Where none was they do again at another level, or `again` turns later. It gives up another body for that
@@ -1713,8 +1825,6 @@ impl State {
 
 /// The level from which on another one is worth no more to it.
 const ENOUGH: u8 = 22;
-/// The charges of its wand that it makes no new man with.
-const SPARE: u32 = 4;
 
 /// Becomes a new man of its own kind again and again, as the copy that gained the most: each is of two levels less to two more, with HP rolled anew for
 /// every level, wears all that it wore and is fed (`polyself.c` `newman`). It ends once three sets on end brought little: one in five changes gains two
@@ -1729,14 +1839,11 @@ pub async fn mature(g: &mut Game, rests: bool) -> Result<bool, Halt> {
 
 async fn matures(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     const COPIES: usize = 64;
-    /// The sets at the most, and those of them that take a charge.
+    /// The sets at the most.
     const SETS: usize = 12;
-    const ZAPS: usize = 2;
     /// The turns that a copy wears the rings for, in the first set and in those after vain ones: 14 of 64 change in 24, and one in five of those is of
     /// two levels more.
     const TURNS: [u8; 3] = [24, 40, 60];
-    /// The charges from which on two are spent where the rings brought nothing.
-    const RICH: u32 = 10;
     /// What a set has to bring to be worth its half a second.
     const LEAST: i64 = 8;
     /// What it may cost to have its own body back, where that is hurt.
@@ -1767,7 +1874,7 @@ async fn matures(g: &mut Game, rests: bool) -> Result<bool, Halt> {
             fought => fought?,
         }
     }
-    let (mut sets, mut vain, mut zaps) = (0, 0, 0);
+    let (mut sets, mut vain) = (0, 0);
     while sets < SETS && !g.state.pressed(NEAR) {
         let bares = rests && g.state.bares_wounds();
         if !bares && !g.state.outgrows(again) {
@@ -1777,11 +1884,10 @@ async fn matures(g: &mut Game, rests: bool) -> Result<bool, Halt> {
             g.state.found.bared = Some(g.state.hero.turn);
         }
         let least = if bares { -COST } else { LEAST };
-        let ring = g.state.morphs() && vain < TURNS.len();
-        let turns = if ring { TURNS[vain] } else { 0 };
+        let turns = TURNS[vain];
         let from = g.state.clone();
         // Copies of the same moment have other dice by their number alone.
-        let set = g.copies_from(vain.min(TURNS.len()) * COPIES, COPIES, "a new man", move |i, c| {
+        let set = g.copies_from(vain * COPIES, COPIES, "a new man", move |i, c| {
             Box::pin(async move {
                 c.copy = true;
                 shifted(c, i).await?;
@@ -1802,21 +1908,11 @@ async fn matures(g: &mut Game, rests: bool) -> Result<bool, Halt> {
         };
         let best = set.within(Duration::from_secs(3)).best(judge).await;
         sets += 1;
-        zaps += usize::from(!ring && best.is_some());
         vain = if best.is_none() { vain + 1 } else { 0 };
         if let Some(best) = best {
             g.replay(best.log).await?;
         }
-        // Two charges are four levels.
-        let s = &g.state;
-        let floor = if s.morphs() { RICH } else { SPARE };
-        let zapped =
-            !s.ruleset.own_body && zaps < ZAPS && s.hero.form.is_none() && s.pack.charges(Kind::WAN_POLYMORPH) > floor;
-        let over = match ring {
-            true => vain >= TURNS.len() && !zapped,
-            false => vain > 0 && !s.morphs() || vain > TURNS.len() || zaps >= ZAPS,
-        };
-        if over || sets >= SETS {
+        if vain >= TURNS.len() || sets >= SETS {
             g.state.found.settled = Some((g.state.hero.xl, g.state.hero.turn));
             break;
         }
@@ -1839,7 +1935,7 @@ async fn matures(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     // Or why it did nothing.
     if sets > 0 || rested || rests && g.state.outgrows(again) {
         let h = &g.state.hero;
-        tracing::info!(from = xl, to = h.xl, ?own, now = ?h.own_hp(), form = ?h.form, sets, zaps, vain, fights, rested, turns = h.turn - begun, foes = %g.state.about(), ac = h.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a new man");
+        tracing::info!(from = xl, to = h.xl, ?own, now = ?h.own_hp(), form = ?h.form, sets, vain, fights, rested, turns = h.turn - begun, foes = %g.state.about(), ac = h.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a new man");
     }
     Ok(sets > 0 || rested)
 }
@@ -1941,10 +2037,12 @@ pub async fn devour(g: &mut Game, foe: Species, relic: Kind) -> Result<bool, Hal
         let was = g.state.hero.form;
         let (mut changed, mut last) = (false, Vec::new());
         let judge = |t: &Tried<bool>| match t.out {
-            // One that left another relic there is worse than any that did not.
+            // One that left another relic there is worse than any that did not, and then one that bit a green slime: a Samurai won the Book four times, and
+            // was slime before he came to the square.
             Ok(true) if !t.died() => {
-                let r = t.state.pack.relics();
-                Verdict::Worth(10_000 * r.of(r) as i64 + i64::from(t.state.hero.hp))
+                let (r, h) = (t.state.pack.relics(), &t.state.hero);
+                let doomed = DOOMED * i64::from(h.is(Conditions::DEADLY));
+                Verdict::Worth(10_000 * r.of(r) as i64 + i64::from(h.hp) - doomed)
             }
             _ => {
                 let h = &t.state.hero;

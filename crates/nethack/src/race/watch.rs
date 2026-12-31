@@ -857,6 +857,7 @@ impl State {
         let ring = |i: &Item| i.kind == Kind::RIN_LEVITATION;
         let ferried = h.floats()
             || self.alters()
+            || self.may_change()
             || self.pack.charges(Kind::WAN_COLD) > 0
             || self
                 .pack
@@ -874,7 +875,7 @@ impl State {
         // that he left there was the next one to begin from.
         const SHUT_IN: u8 = 3;
         let stays = |(p, _, _, n): (Place, Square, i64, u8)| p == h.place && n >= SHUT_IN;
-        if self.found.bored.is_some_and(stays) && !self.alters() && !self.charges() {
+        if self.found.bored.is_some_and(stays) && !self.alters() && !self.may_change() && !self.charges() {
             return Some("shut in for good".to_owned());
         }
         // A werewolf at the foot of the stairs called wolves for as long as a Caveman came back down to them.
@@ -978,6 +979,7 @@ impl State {
             && !holds(&[Kind::WAN_FIRE, Kind::SCR_FIRE])
             && self.to_fire().is_none()
             && !self.alters()
+            && !self.may_change()
         {
             "turning to slime with no fire at hand"
         } else if h.hunger >= Hunger::Fainting && !self.feeds() && !self.ruleset.finds_gear {

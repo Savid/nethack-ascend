@@ -998,7 +998,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if (below || climb::flees(&g.state)) && lift(g, 1).await? {
         return Ok(true);
     }
-    if Box::pin(loot::don(g)).await? || scribe::supply(g).await? {
+    if Box::pin(loot::lace(g)).await? || Box::pin(loot::don(g)).await? || scribe::supply(g).await? {
         return Ok(true);
     }
     if lighten(g).await? {
@@ -1225,7 +1225,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         g.play(Request::search(turns)).await?;
         return Ok(true);
     }
-    if shape::hurry(g).await? {
+    if Box::pin(shape::hurry(g)).await? {
         return Ok(true);
     }
     // From afar each copy has the whole way to the stairs before it, and a strong hero walks there first.
@@ -1449,7 +1449,7 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
             g.play(Request::search(2)).await?;
         }
     }
-    if !portal && shape::hurry(g).await? {
+    if !portal && Box::pin(shape::hurry(g)).await? {
         return Ok(true);
     }
     let (turn, at) = (g.state.hero.turn, g.state.hero.at);

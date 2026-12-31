@@ -54,6 +54,11 @@ impl State {
         self.pack.sum(|i| i.kind == Kind::SCR_ENCHANT_ARMOR && !i.cursed())
     }
 
+    /// Those that no piece under +3 waits for.
+    pub fn spare_scrolls(&self) -> u32 {
+        self.scrolls().saturating_sub(self.low_pieces())
+    }
+
     /// The scroll that confuses it for this: one that no leap needs, or one that it made for it.
     fn dazer(&self) -> Option<char> {
         let dazes = self.pack.count(Kind::SCR_CONFUSE_MONSTER);
@@ -62,6 +67,12 @@ impl State {
         let free = dazes > leaps.max(self.leaps_due()) || self.found.dazing;
         let scroll = self.pack.find(|i| i.kind == Kind::SCR_CONFUSE_MONSTER);
         scroll.filter(|_| free).and_then(|i| i.letter)
+    }
+
+    /// Whether the way to the ritual leaves it the sheets for that, and the charge where it takes one: in its own body each copy zaps itself first.
+    pub fn spares_proof(&self) -> bool {
+        let zaps = self.hero.form.is_none() && !self.morphs();
+        self.invoked() || if zaps { self.affords() } else { self.spares_sheet() }
     }
 
     /// Whether it may still make some of its armor proof: in a body that is no human's the scroll that confuses does so (`read.c`).
@@ -73,16 +84,19 @@ impl State {
     }
 }
 
-/// Reads its scrolls of enchant armor in confusion, one for each piece of light armor that is not proof, before any is read for points: a point is gone
-/// with the piece that it is on. It makes the scroll that confuses where it has none to spare. The game picks the piece, a cloak most often, so copies
+/// Reads its scrolls of enchant armor in confusion, one for each piece of light armor that is not proof, once it has one for each piece under +3 besides:
+/// that is two points there or three, and wear takes no more than one or two off a piece. Of 300 pieces that heroes lost between the Valley and their last
+/// save that spell had two, and heroes read 43 scrolls for this in 52 games, with 67 pieces under +3 on them. It makes the scroll that confuses where it has none
+/// to spare. The game picks the piece, a cloak most often, so copies
 /// read, wait till their heads are clear, and the hero goes on as the one with the most of it proof. Says whether it did something.
 pub async fn harden(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed && !s.in_shop();
     let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
-    let goal = s.frail().min(s.scrolls() as usize);
-    if g.copy || !shown || !sees || goal == 0 || !s.tempers() || s.pressed(3) {
+    let spare = s.spare_scrolls() as usize;
+    let goal = s.frail().min(spare);
+    if g.copy || !shown || !sees || goal == 0 || !s.tempers() || !s.spares_proof() || s.pressed(3) {
         return Ok(false);
     }
     let Some(daze) = s.dazer() else {
@@ -103,7 +117,10 @@ pub async fn harden(g: &mut Game) -> Result<bool, Halt> {
                 return Ok(());
             }
             c.keys(format!("r{daze}")).await?;
-            while c.state.frail() > 0 && c.state.hero.is(Conditions::CONFUSED) {
+            for _ in 0..spare {
+                if c.state.frail() == 0 || !c.state.hero.is(Conditions::CONFUSED) {
+                    break;
+                }
                 let (turn, next) = (c.state.hero.turn, c.state.pack.find(mine).and_then(|i| i.letter));
                 let Some(l) = next else { break };
                 c.keys(format!("r{l}")).await?;

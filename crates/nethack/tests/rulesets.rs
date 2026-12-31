@@ -15,8 +15,8 @@ use nethack::guard::{Refusal, fishes, refuse};
 use nethack::image::Character;
 use nethack::kit::Goal;
 use nethack::machine::{Clock, Lost, Machine, Reply, Step};
-use nethack::no_wishscum::loot;
 use nethack::no_wishscum::ready::Part;
+use nethack::no_wishscum::{brawl, live, loot};
 use nethack::play::{Game, Halt};
 use nethack::proto::Request;
 use nethack::proto::reply::{Monster, Mood};
@@ -24,6 +24,7 @@ use nethack::race::Race;
 use nethack::rules::{self, Image, Next, Rules, Seat};
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
 use nethack::state::{Bless, Deed, Form, Item, State, Worn};
+use nethack::text::Load;
 use serde_json::{Value, json};
 
 const FLOOR: u8 = 19;
@@ -63,6 +64,55 @@ struct World {
     foe: Option<Square>,
     kills: usize,
     asked: Vec<String>,
+    /// What keeps the hero from most keys there. The jackal then neither dies nor bites.
+    bars: Option<Bars>,
+}
+
+/// Where the game refuses what gives a life dice of its own elsewhere.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Bars {
+    /// In a wall of water, with floor on one side of it. Steps go there or astray.
+    Water,
+    /// Overloaded.
+    Load,
+    /// On stairs, with a trap that it knows on each square beside them.
+    Traps,
+}
+
+impl Bars {
+    /// What the game takes of a request.
+    fn takes(self, request: &str) -> String {
+        let r: Value = serde_json::from_str(request).expect("a request");
+        if r["cmd"] == "fight" {
+            return if self == Bars::Load {
+                String::new()
+            } else {
+                format!("F{}", r["direction"])
+            };
+        }
+        let more = r["repeat"]["keys"].as_str().unwrap_or_default();
+        let more = more.repeat(r["repeat"]["times"].as_u64().unwrap_or_default() as usize);
+        let all = more + r["keys"].as_str().unwrap_or_default();
+        let (mut left, mut took) = (all.as_str(), String::new());
+        while let Some(key) = left.chars().next() {
+            let strikes = left.starts_with('F') || left.starts_with(r"\x04");
+            let n = match () {
+                () if left.starts_with("E-") => left.find(r"\e").map_or(left.len(), |n| n + 2),
+                () if left.starts_with(r"\e") || left.starts_with("ms") => 2,
+                () if strikes => left
+                    .find(|c: char| "hjklyubn".contains(c))
+                    .map_or(left.len(), |n| n + 1),
+                () => key.len_utf8(),
+            };
+            let refused = left.starts_with("E-")
+                || left.starts_with(r"\e")
+                || "hjklyubn".contains(key) && self != Bars::Water
+                || strikes && self == Bars::Load;
+            took += if refused { "" } else { &left[..n] };
+            left = &left[n..];
+        }
+        took
+    }
 }
 
 const NOTE: Square = Square::new(25, 8);
@@ -80,6 +130,7 @@ impl World {
             foe: None,
             kills: 0,
             asked: Vec::new(),
+            bars: None,
         }
     }
 
@@ -87,9 +138,24 @@ impl World {
         self.turn += turns;
         self.hp = (self.hp + turns as i32 / 10).min(HP);
         match self.foe {
+            Some(_) if self.bars.is_some() => {}
             Some(_) => self.hp -= (self.turn % 3) as i32,
             None if self.turn % 7 == 0 => self.foe = self.at.around().map(|(_, s)| s).find(|s| s.x > 10 && s.y > 5),
             None => {}
+        }
+    }
+
+    /// What the map shows there.
+    fn lies(&self, s: Square) -> u8 {
+        const STAIRS: u8 = 25;
+        const WALL_OF_WATER: u8 = 48;
+        const TRAP: u8 = 49;
+        match self.bars {
+            Some(Bars::Water) if s.dist(self.at) <= 1 && s.x <= self.at.x => WALL_OF_WATER,
+            Some(Bars::Traps) if s == self.at => STAIRS,
+            Some(Bars::Traps) if s.dist(self.at) == 1 => TRAP,
+            _ if s == NOTE => self.note,
+            _ => FLOOR,
         }
     }
 
@@ -102,6 +168,7 @@ impl World {
                 self.at.x += 1;
                 self.passes(5);
             }
+            "fight" if self.bars.is_some() => self.passes(1),
             "fight" => {
                 self.foe = None;
                 self.kills += 1;
@@ -125,7 +192,7 @@ impl World {
         }
         let land: Vec<_> = (6..12u8)
             .flat_map(|y| (11..self.seen.max(13)).map(move |x| Square::new(x, y)))
-            .map(|s| json!([s.cell(), if s == NOTE { self.note } else { FLOOR }]))
+            .map(|s| json!([s.cell(), self.lies(s)]))
             .collect();
         let ways: Vec<_> = (self.note == DOWN)
             .then(|| json!({"i": NOTE.cell(), "up": 0}))
@@ -327,6 +394,55 @@ fn one_life_is_played_without_a_copy() {
         world.turn
     );
     assert!(world.kills > 10 && rests > 0, "{} kills, {rests} rests", world.kills);
+}
+
+/// A Rogue in a wall of water lived one life 38 times, a Valkyrie as a tengu under too much load one six times, and each third life of a Knight on the
+/// new stairs after the ritual was the same. Whatever the game refuses there, the same copy of two lives does not do the same.
+#[test]
+fn no_two_lives_from_one_save_are_the_same() {
+    for (bars, form) in [
+        (Bars::Water, Form::Lich),
+        (Bars::Load, Form::Tengu),
+        (Bars::Traps, Form::Vampire),
+    ] {
+        for index in [0, 5, 21] {
+            let plays = |life: u16| {
+                let foe = (bars == Bars::Traps).then(|| Square::new(13, 8));
+                let machine = Arc::new(Fake {
+                    world: Mutex::new(World {
+                        foe,
+                        bars: Some(bars),
+                        ..World::new(FLOOR, Square::new(12, 8))
+                    }),
+                    copies: None,
+                    copy: false,
+                });
+                let state = State {
+                    ruleset: &NO_WISHSCUM,
+                    ..State::default()
+                };
+                let mut g = Game::new(machine.clone(), Arc::new(Time::default()), state);
+                block_on(g.play(Request::Look)).expect("a look");
+                (g.state.hero.form, g.state.course.dice, g.copy) = (Some(form), life, true);
+                g.state.hero.load = if bars == Bars::Load {
+                    Load::Overloaded
+                } else {
+                    Load::Free
+                };
+                let _ = match foe {
+                    Some(_) => block_on(brawl::bout(&mut g, index, 8)),
+                    None => block_on(live::shifted(&mut g, index)),
+                };
+                let world = machine.world.lock().expect("the world");
+                let took = world.asked[1..].iter().map(|r| bars.takes(r));
+                took.collect::<String>()
+            };
+            let lives: Vec<String> = (1..=9).map(plays).collect();
+            for (n, life) in lives.iter().enumerate() {
+                assert!(!lives[..n].contains(life), "{bars:?}, copy {index}: {lives:#?}");
+            }
+        }
+    }
 }
 
 /// Copies, but none to fish in.
@@ -1177,8 +1293,7 @@ fn a_hero_grows_by_a_new_body_of_its_own_kind_before_the_valley() {
             Some((13, 700)),
             false,
         ),
-        (wand(8), None, &below[..1], None, true),
-        (wand(4), None, &below[..1], None, false),
+        (wand(8), None, &below[..1], None, false),
     ] {
         let mut s = State {
             ruleset: &NO_WISHSCUM,

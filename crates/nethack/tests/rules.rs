@@ -30,7 +30,7 @@ use nethack::rules::*;
 use nethack::ruleset::{ANY, NO_WISHSCUM, NO_WISHSCUM_OWN, ONE_LIFE, Ruleset};
 use nethack::scout;
 use nethack::state::{Alignment, Artifact, Bless, Deed, Form, Item, Kill, Prop, Relics, Sighting, State, Tries, Worn};
-use nethack::text::{Conditions, Hunger};
+use nethack::text::{Conditions, Hunger, Load};
 use proptest::prelude::*;
 
 fn item(kind: Kind, count: u32, bless: Bless) -> Item {
@@ -784,6 +784,27 @@ fn a_hero_steps_aside_to_write_where_nothing_lies() {
         s.ruleset = &NO_WISHSCUM;
         assert!(s.scrawl(3).is_none() && s.fidgets());
     }
+    // Nor does the game let one write that carries too much, or strike, and at the last it takes no step.
+    s.hero.conditions = Conditions(0);
+    s.hero.form = Some(Form::Tengu);
+    for (load, writes, walks) in [
+        (Load::Strained, true, true),
+        (Load::Overtaxed, false, true),
+        (Load::Overloaded, false, false),
+    ] {
+        s.hero.load = load;
+        assert_eq!(
+            (s.scrawl(3).is_some(), !s.steps().is_empty()),
+            (writes, walks),
+            "{load:?}"
+        );
+    }
+    assert_ne!(s.fidget(4), s.fidget(5), "it searches");
+    // What tells the copies of a life that begins again apart fits into a request.
+    (s.hero.load, s.hero.turn) = (Load::Free, 100);
+    s.course.dice = 63;
+    let long = s.scrawl(13 * 63 + 40).expect("it can write");
+    assert!(long.len() < 256, "{} keys", long.len());
 }
 
 /// Monsters curse what a hero holds untold. The game tells of it as the hero begins to write, and from then on copies write nothing over a pile.
@@ -1803,6 +1824,34 @@ fn armor_leaves_the_sheets_that_the_leaps_take() {
     assert_eq!(s.leap_sheets(), 0, "a cursed one does alone");
 }
 
+/// Sheets for its leaps and for the way to its Quest were taken off its pile one after the other, though those ways are among the leaps.
+#[test]
+fn the_sheets_of_its_leaps_are_held_back_once() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    assert_eq!(s.leap_sheets(), 6);
+    assert_eq!(s.charging_sheets(17, 0), 11);
+    assert_eq!((s.charging_sheets(17, 4), s.charging_sheets(17, 8)), (11, 9));
+    assert_eq!(
+        (s.charging_sheets(8, 8), s.charging_sheets(3, 0)),
+        (4, 3),
+        "the first scrolls"
+    );
+    let wand = |spe| Item {
+        spe,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![wand(6), item(Kind::SCR_CHARGING, 1, Bless::Uncursed)];
+    assert_eq!(s.charging_sheets(6, 0), 4, "one is not worse than none");
+    s.pack.items[0] = wand(22);
+    assert_eq!(s.charging_sheets(6, 0), 0, "it has bodies enough");
+    s.pack.items = vec![wand(6), item(Kind::SCR_CHARGING, 2, Bless::Uncursed)];
+    assert_eq!(s.charging_sheets(6, 0), 0);
+}
+
 /// Eleven of 28 heroes with the Amulet held a wand of speed monster, and none of them zapped it on the way up.
 #[test]
 fn a_hero_with_the_amulet_makes_itself_fast_before_each_way_over_a_level() {
@@ -1837,6 +1886,57 @@ fn a_hero_with_the_amulet_makes_itself_fast_before_each_way_over_a_level() {
         });
     };
     assert!(!with(boots), "its boots do that");
+}
+
+/// Heroes whose paper had become armor came to the Book with 6 bodies, and five of eight had no ritual in ten minutes. The others had 21.
+#[test]
+fn armor_leaves_the_bodies_that_the_way_to_the_ritual_takes() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    let wand = |spe| Item {
+        spe,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    s.reached.insert(Goal::Bell);
+    s.pack.items = vec![wand(8), item(Kind::SCR_CHARGING, 2, Bless::Uncursed)];
+    assert_eq!((s.body_floor(), s.affords()), (24, false), "a zap would leave it 23");
+    s.pack.items[0] = wand(9);
+    assert!(s.affords());
+    s.pack.items[0] = wand(8);
+    s.pack.items.push(item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed));
+    assert_eq!((s.body_floor(), s.affords()), (13, true));
+}
+
+/// A scroll of enchant armor is a sheet, and that is eight bodies.
+#[test]
+fn a_scroll_for_armor_is_paper_till_there_are_bodies_enough() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.extend([Goal::Wand, Goal::Bell]);
+    let wand = |spe| Item {
+        spe,
+        letter: Some('p'),
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    };
+    assert!(s.spares_sheet(), "with no wand it is no paper");
+    s.pack.items = vec![wand(0)];
+    assert!(s.spares_sheet(), "nor with an empty one");
+    s.pack.items = vec![wand(7), item(Kind::SCR_CHARGING, 2, Bless::Uncursed)];
+    assert!(!s.spares_sheet());
+    s.pack.items[0] = wand(8);
+    assert!(s.spares_sheet() && !s.affords(), "it takes no charge to read one");
+    assert!(!s.spares_proof(), "in its own body that takes one");
+    s.hero.form = Some(Form::Lich);
+    assert!(s.spares_proof());
+    s.hero.form = None;
+    s.pack.items[0] = wand(1);
+    s.hero.deeds.insert(Deed::Invoked);
+    assert!(s.spares_sheet(), "after the ritual");
 }
 
 /// A Caveman whose helm had turned him chaotic came to his Quest's leader for 230 s, and was sent away each time.
@@ -1879,6 +1979,7 @@ fn a_monk_wishes_for_the_cloak_that_keeps_magic_off() {
             ..item(Kind::WAN_DIGGING, 1, Bless::Uncursed)
         },
         item(Kind::SCR_TELEPORTATION, 2, Bless::Cursed),
+        item(Kind::SPEED_BOOTS, 1, Bless::Uncursed),
     ];
     for (role, kind) in [
         (Role::Samurai, Kind::GRAY_DRAGON_SCALE_MAIL),
@@ -1887,6 +1988,54 @@ fn a_monk_wishes_for_the_cloak_that_keeps_magic_off() {
         s.hero.role = role;
         assert_eq!(nethack::no_wishscum::wish(&s).map(|w| w.kind), Some(kind), "{role:?}");
     }
+}
+
+/// Speed boots come right after the wand, the first leap and the ring that chooses a body.
+#[test]
+fn a_hero_wishes_for_speed_boots_where_no_zap_makes_them() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.extend([Goal::Wand, Goal::Bell]);
+    s.found.charged = true;
+    s.pack.items = vec![
+        Item {
+            spe: 8,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        },
+        item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
+        item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed),
+        item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed),
+    ];
+    let wish = |s: &State| nethack::no_wishscum::wish(s).map(|w| w.kind);
+    assert_eq!(wish(&s), Some(Kind::SPEED_BOOTS));
+    let without = |kind: Kind| {
+        let mut s = s.clone();
+        s.pack.items.retain(|i| i.kind != kind);
+        wish(&s)
+    };
+    assert_eq!(without(Kind::RIN_POLYMORPH), Some(Kind::SPEED_BOOTS));
+    assert_eq!(without(Kind::RIN_POLYMORPH_CONTROL), Some(Kind::RIN_POLYMORPH_CONTROL));
+    s.pack.items.push(Item {
+        letter: Some('k'),
+        worn: Worn::ARMOR,
+        ..item(Kind::named("kicking boots").expect("a kind"), 1, Bless::Uncursed)
+    });
+    assert_eq!(s.leather().and_then(|i| i.letter), Some('k'));
+    assert_eq!(wish(&s), Some(Kind::WAN_DIGGING), "a zap makes them");
+    s.found.cobbled = 2;
+    assert_eq!(wish(&s), Some(Kind::SPEED_BOOTS), "no copy did");
+    s.found.cobbled = 0;
+    s.view.messages = vec!["You wrest one last charge.".to_owned()];
+    assert_eq!(wish(&s), Some(Kind::SPEED_BOOTS), "it is the last wish");
+    s.view.messages.clear();
+    s.pack.items.push(Item {
+        letter: Some('s'),
+        ..item(Kind::SPEED_BOOTS, 1, Bless::Blessed)
+    });
+    assert_eq!(wish(&s), Some(Kind::WAN_DIGGING));
+    assert_eq!(s.unlaced().and_then(|i| i.letter), Some('s'));
 }
 
 /// As a worm it swallowed the nemesis, and left its Quest without the helm, gloves and boots that fell off it.
@@ -1948,6 +2097,10 @@ fn ink_goes_into_the_armor_before_the_valley() {
             worn: Worn(4),
             spe: 3,
             ..item(Kind::HELMET, 1, Bless::Uncursed)
+        },
+        Item {
+            spe: 14,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
         },
     ];
     assert!(!s.inks_armor(), "nothing to write on");
@@ -2177,6 +2330,110 @@ fn a_line_that_asmodeus_ends_goes_back_to_a_save_with_gold() {
     assert_eq!(from(3), PointId(1));
 }
 
+/// A Ranger did the ritual and began ten lives in a row, 324 s, from the save after it, with no charge, no scroll and no way to the Amulet. The one from four
+/// seconds before had a charge, a teleport and a scroll. One that has a body and a teleport is as good as ever, and none goes back to before a wish.
+#[test]
+fn a_hero_with_nothing_left_after_the_ritual_goes_back_to_before_it() {
+    let stood = |turn, invoked: bool, charges: i16, jumps: i16| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 14, turn);
+        s.hero.place = Place::new(Branch::Gehennom, 20);
+        s.reached
+            .extend([Goal::Xl, Goal::Bell, Goal::Wand, Goal::Castle, Goal::Valley]);
+        s.reached.extend([Goal::Candelabrum, Goal::Book]);
+        let relics = [
+            Kind::BELL_OF_OPENING,
+            Kind::CANDELABRUM_OF_INVOCATION,
+            Kind::SPE_BOOK_OF_THE_DEAD,
+        ];
+        let charged = |kind, spe| Item {
+            spe,
+            ..item(kind, 1, Bless::Uncursed)
+        };
+        s.pack.items.extend(relics.map(|k| charged(k, 7)));
+        s.pack.items.push(charged(Kind::WAN_POLYMORPH, charges));
+        s.pack.items.push(charged(Kind::WAN_TELEPORTATION, jumps));
+        if invoked {
+            s.hero.deeds.insert(Deed::Invoked);
+            s.reached.extend([Goal::Square, Goal::Invocation]);
+        }
+        s
+    };
+    let point = |s: &State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    // Whether each of four lives in a row begins after the ritual, the first after the game that did the ritual.
+    let lives = |old: State, new: State, shut: bool| {
+        let (before, after) = (PointId(1), PointId(2));
+        let mut run = Archive {
+            now: Duration::from_secs(300),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::from([(GameId(1), game(new.clone(), 1, 1))]),
+            points: BTreeMap::from([(before, point(&old)), (after, point(&new))]),
+        };
+        // Two in a row ended for what comes again from the older one, and one older still holds as little as the new one.
+        if shut {
+            run.points.insert(PointId(3), point(&stood(100, false, 0, 0)));
+        }
+        for n in 5..=if shut { 6 } else { 4 } {
+            let mut line = game(old.clone(), 1, 1);
+            line.origin = Origin::Restored {
+                point: before,
+                after: None,
+            };
+            line.end = Some(End::Restore("no way down from its level".to_owned()));
+            run.games.insert(GameId(n), line);
+        }
+        let mut from = Vec::new();
+        for n in 1..=4 {
+            let to = race(&NO_WISHSCUM).restore(&run, GameId(n)).expect("a save").point;
+            from.push(to == after);
+            let mut line = game(new.clone(), 1, 1);
+            line.origin = Origin::Restored { point: to, after: None };
+            line.born = run.now;
+            run.now += Duration::from_secs(60);
+            line.ended = Some(run.now);
+            run.games.insert(GameId(n + 1), line);
+        }
+        from
+    };
+    let begins = |old, new| lives(old, new, false);
+    let old = stood(900, false, 1, 1);
+    assert_eq!(
+        lives(old.clone(), stood(1000, true, 0, 0), true),
+        [true; 4],
+        "the older one is left"
+    );
+    let left = |bodies, jumps| begins(old.clone(), stood(1000, true, bodies, jumps));
+    assert_eq!(left(0, 0), [false; 4], "nothing left");
+    assert_eq!(left(3, 0), [true, true, false, false], "bodies alone");
+    assert_eq!(left(0, 3), [true, true, false, false], "teleports alone");
+    assert_eq!(left(1, 1), [true; 4], "both");
+    let poor = begins(stood(900, false, 0, 0), stood(1000, true, 0, 0));
+    assert_eq!(poor, [true; 4], "no older one has more");
+    let mut bookless = stood(900, false, 4, 0);
+    bookless.reached.remove(&Goal::Book);
+    bookless.pack.items.retain(|i| i.kind != Kind::SPE_BOOK_OF_THE_DEAD);
+    assert_eq!(
+        begins(bookless, stood(1000, true, 0, 3)),
+        [true, true, false, false],
+        "from before the Book"
+    );
+    let mut wished = stood(1000, true, 0, 0);
+    wished.hero.wishes = 1;
+    assert_eq!(begins(old, wished), [true; 4], "a wish between them");
+}
+
 /// A Tourist with a Luck of -1 zapped the Castle's wand with a soldier near him, and more than half of his lives lost the wish for it. The point is over in some
 /// hundred turns, which he has once nobody comes to him. Nothing is to be waited for where Luck is worse, or a stone may hold it.
 #[test]
@@ -2404,10 +2661,8 @@ fn a_climb_is_saved_once_it_is_calm() {
     assert!(!go(&calm, 11, 160, 0, 8).1, "a second one on the level");
 }
 
-/// On one of Medusa's levels a hidden door shuts off the stairs up. A Samurai went for them on the sea's bottom, as wings seemed to lead nowhere, and
-/// 65 of 66 lines of hers ended among the eels.
-#[test]
-fn a_hero_with_the_amulet_flies_over_medusas_sea() {
+/// A hero on the shore of one of Medusa's levels, below the stairs up, which nobody has seen.
+fn by_the_sea(ruleset: &'static Ruleset) -> State {
     let maps = include_str!("../src/map/published.txt");
     let drawn = maps.split("\n\n").find(|m| m.starts_with("= medusa-2 "));
     let rows = drawn
@@ -2432,7 +2687,7 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
         }
     }
     let mut s = State {
-        ruleset: &NO_WISHSCUM,
+        ruleset,
         ..State::default()
     };
     let hero = r#"{"x":62,"y":11,"dn":0,"dl":22,"dep":22}"#;
@@ -2443,6 +2698,14 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
         rows: vec![row],
     });
     assert_eq!(s.dungeon.special("medusa"), Some(s.hero.place));
+    s
+}
+
+/// On one of Medusa's levels a hidden door shuts off the stairs up. A Samurai went for them on the sea's bottom, as wings seemed to lead nowhere, and
+/// 65 of 66 lines of hers ended among the eels.
+#[test]
+fn a_hero_with_the_amulet_flies_over_medusas_sea() {
+    let mut s = by_the_sea(&NO_WISHSCUM);
     s.pack.items.push(item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed));
     let form = |s: &mut State, form, x| {
         (s.hero.form, s.hero.at) = (Some(form), Square::new(x, 11));
@@ -3713,6 +3976,10 @@ fn light_armor_that_can_be_worn_down_is_made_proof() {
         },
     ];
     assert_eq!((s.frail(), s.tempers()), (2, true));
+    // Points come first: the pieces under +3 take five of six.
+    s.pack.items.push(item(Kind::SCR_ENCHANT_ARMOR, 6, Bless::Uncursed));
+    assert_eq!((s.low_pieces(), s.spare_scrolls()), (5, 1));
+    s.pack.items.pop();
     // A scroll that confuses does nothing to a man in his own body.
     s.hero.form = None;
     assert!(!s.tempers());
@@ -3733,6 +4000,55 @@ fn light_armor_that_can_be_worn_down_is_made_proof() {
         )
     });
     assert_eq!((s.frail(), s.tempers()), (1, true));
+}
+
+/// An Archeologist walked back into his Quest, became a worm there, and looked for his speed boots where he had set out.
+#[test]
+fn armor_that_falls_off_on_a_walk_lies_where_that_ends() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let (stood, came) = (Place::new(Branch::Doom, 12), Place::new(Branch::Quest, 1));
+    let (from, to) = (Square::new(52, 17), Square::new(30, 8));
+    s.view.status = Some(Status::default());
+    s.view.messages = vec![
+        "You activated a magic portal!".to_owned(),
+        "You turn into a purple worm!".to_owned(),
+    ];
+    (s.hero.place, s.hero.at) = (came, to);
+    let had = [(7, "+3 pair of speed boots".to_owned())];
+    assert!(s.sheds(&had, (stood, from), false));
+    assert_eq!(s.found.shed.take().map(|(p, at, _)| (p, at)), Some((came, to)));
+    assert!(s.sheds(&had, (stood, from), true));
+    assert_eq!(s.found.shed.take().map(|(p, at, _)| (p, at)), Some((stood, from)));
+    s.view.messages.push("You materialize on a different level!".to_owned());
+    assert!(s.sheds(&had, (stood, from), false));
+    assert_eq!(s.found.shed.map(|(p, at, _)| (p, at)), Some((stood, from)));
+}
+
+/// On the altar of the Sanctum stands a devil as the level is made, and whoever teleports to a square that is taken lands anywhere.
+#[test]
+fn a_jump_into_the_temple_goes_beside_the_altar() {
+    let altar = Square::new(20, 9);
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let taken = Square::new(21, 9);
+    s.view.monsters = vec![Monster {
+        species: Species::named("high cleric"),
+        name: "high priest of Moloch".to_owned(),
+        glyph: '@',
+        at: taken,
+        mood: Mood::Hostile,
+        still: false,
+    }];
+    let to: Vec<Square> = (0..7).map(|n| nethack::legs::sanctum::landing(&s, altar, n)).collect();
+    assert!(to.iter().all(|q| q.beside(altar) && *q != taken), "{to:?}");
+    let mut each = to.clone();
+    each.dedup();
+    assert_eq!(each.len(), 7, "copies part by it");
 }
 
 /// A blow with iron makes two puddings of one. A Ranger who fought with a pick-axe had twenty of them about him.
@@ -4270,6 +4586,10 @@ fn a_hero_of_its_own_body_takes_another_one_only_before_it_dies() {
     };
     assert!(dies(&NO_WISHSCUM_OWN, |_| {}));
     assert!(!dies(&NO_WISHSCUM, |_| {}), "the other rules never ask");
+    assert!(
+        dies(&NO_WISHSCUM_OWN, |s| s.hero.hp = 35),
+        "what is left waits for it as it is"
+    );
     assert!(!dies(&NO_WISHSCUM_OWN, |s| s.hero.hp = 60));
     assert!(!dies(&NO_WISHSCUM_OWN, |s| s.view.monsters.clear()));
     assert!(!dies(&NO_WISHSCUM_OWN, |s| s.pack.items.push(item(
@@ -4280,6 +4600,41 @@ fn a_hero_of_its_own_body_takes_another_one_only_before_it_dies() {
     assert!(!dies(&NO_WISHSCUM_OWN, |s| s.hero.form = Some(Form::Lich)));
     let above = |s: &mut State| s.hero.place = Place::new(Branch::Doom, 25);
     assert!(!dies(&NO_WISHSCUM_OWN, above), "a god may hear it there");
+}
+
+/// It takes wings where nothing else brings it over, and is itself again behind the water. A Samurai with the Amulet stood before the Castle's moat for
+/// 356 s, the wand and the ring in the pack.
+#[test]
+fn a_hero_of_its_own_body_changes_for_a_crossing_and_back() {
+    let shore = |ruleset| {
+        let mut s = by_the_sea(ruleset);
+        let place = s.hero.place;
+        Arc::make_mut(&mut s.dungeon).stands(place, Square::new(7, 10), true);
+        (s.hero.hp, s.hero.hp_max, s.hero.turn) = (100, 100, 9000);
+        s.view.status = Some(Status::default());
+        s.pack.items = changer(ruleset).pack.items;
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        s
+    };
+    let mut own = shore(&NO_WISHSCUM_OWN);
+    assert!(own.ferries() && !own.perishes(), "it is whole, and that is no reason");
+    assert!(!shore(&NO_WISHSCUM).ferries(), "the other rules have their own");
+    let with = |i: Item| {
+        let mut s = own.clone();
+        s.pack.items.push(i);
+        s.ferries()
+    };
+    assert!(!with(item(Kind::RIN_LEVITATION, 1, Bless::Uncursed)));
+    assert!(!with(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed)));
+    // All that it wears stays on in that body.
+    own.hero.form = Some(Form::Vampire);
+    own.found.ferried = Some((own.hero.place, own.hero.turn));
+    assert!(Form::Vampire.dresses() && !own.reverts(), "the water lies before it");
+    own.hero.turn += 20;
+    own.hero.at = Square::new(58, 11);
+    assert!(!own.may_revert(), "over the water");
+    own.hero.at = Square::new(10, 11);
+    assert!(own.reverts() && !own.ferries());
 }
 
 /// It is itself again once it is calm, while a charge is left for the next time.

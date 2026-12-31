@@ -748,10 +748,15 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
                 if (holds || rich) && c.state.hero.form != Some(Form::Lich) {
                     shape::turn(c, Form::Lich).await?;
                 }
+                // With that ring it says where each jump goes, and the ring of polymorph makes room for it. Down there each turn is a blow.
+                if c.state.pack.ring(Kind::RIN_TELEPORT_CONTROL) {
+                    rings(c, &[Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_TELEPORT_CONTROL]).await?;
+                }
                 enter(c, false).await?;
                 // An empty wand has a last charge one time in 121, and each copy has some turns before the crowd at the stairs is too much.
                 let (mut blinks, mut wrung) = (0, 0);
                 while let Some(to) = target(&c.state).filter(|_| !inside(&c.state)) {
+                    let to = landing(&c.state, to, i + blinks);
                     if blinks < BLINKS && leap::blink(c, to).await? {
                         blinks += 1;
                         continue;
@@ -791,6 +796,22 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
     let took = g.clock.now().saturating_sub(began);
     tracing::info!(went, sets, ?took, ?fates, led = g.state.found.led, hp = g.state.hero.hp, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), foes = %g.state.about(), text = %g.state.progress().summary, "down first");
     Ok(went)
+}
+
+/// Where the `n`th jump to a square goes that somebody is likely to stand on: beside it. The level is made with a devil on the altar itself, and whoever
+/// says a square that is taken lands anywhere (`sanctum.lua`, `teleport.c` `scrolltele`). Of heroes with a ring of teleport control one copy in thirty
+/// came into the temple by its first jump, as many as without it, and one in three by a third, when the devil had gone.
+pub fn landing(s: &State, to: Square, n: usize) -> Square {
+    let level = s.level();
+    let free = |q: &Square| {
+        let shut = level.is_some_and(|l| matches!(l.terrain(*q), Terrain::Wall | Terrain::Rock));
+        !shut && s.monster_at(*q).is_none()
+    };
+    if lies(s) == Some(to) && free(&to) {
+        return to;
+    }
+    let beside: Vec<Square> = to.around().map(|(_, q)| q).filter(free).collect();
+    beside.get(n % beside.len().max(1)).copied().unwrap_or(to)
 }
 
 /// Whether it is in his temple, or by the wall of it.

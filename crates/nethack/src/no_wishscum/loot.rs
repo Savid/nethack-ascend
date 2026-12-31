@@ -358,12 +358,15 @@ impl State {
         self.gears_up() && PARTS.contains(&slot) && !bars && !self.pack.items.iter().any(has)
     }
 
+    /// Those parts.
+    pub fn lacking(&self) -> Vec<Slot> {
+        let parts = [Slot::Helm, Slot::Gloves, Slot::Boots, Slot::Shield, Slot::Cloak];
+        parts.into_iter().filter(|s| self.lacks_piece(*s)).collect()
+    }
+
     /// Whether it looks for a piece, or for food to have in the Valley, among what fell at the Castle and lies about.
     pub fn wants_gear(&self) -> bool {
-        let bare = [Slot::Helm, Slot::Gloves, Slot::Boots, Slot::Shield, Slot::Cloak]
-            .iter()
-            .any(|s| self.lacks_piece(*s));
-        bare || self.gears_up() && (self.larder() < MEALS || self.rations() == 0)
+        !self.lacking().is_empty() || self.gears_up() && (self.larder() < MEALS || self.rations() == 0)
     }
 
     /// How hard it hits with a weapon as that is: rust eats what a blow does, down to nothing.
@@ -1082,8 +1085,8 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
         if s.martial() && matches!(slot, Slot::Suit | Slot::Shield) || s.sheds_suits() && slot == Slot::Suit {
             return None;
         }
-        // What keeps magic off counts for more than any points.
-        let rank = |i: &Item| (i.shields_magic(), s.speeds(i), i.ac());
+        // What keeps magic off counts for more than any points, and so do speed boots.
+        let rank = |i: &Item| (i.kind == Kind::SPEED_BOOTS, i.shields_magic(), i.ac());
         let new = s.pack.items.iter().filter(fits).max_by_key(|i| rank(i))?;
         let old = s.pack.armor(slot);
         if old.is_some_and(|o| o.cursed() || rank(o) >= rank(new)) || slot == Slot::Shield && s.two_handed() {
@@ -1156,6 +1159,47 @@ pub async fn dress(g: &mut Game) -> Result<bool, Halt> {
 }
 
 impl State {
+    /// The speed boots that it carries and has not on.
+    pub fn unlaced(&self) -> Option<&Item> {
+        let shoe = |i: &Item| i.kind == Kind::SPEED_BOOTS && !i.cursed() && !i.name.contains("unpaid");
+        self.pack
+            .find(|i| shoe(i) && !self.found.unfit.contains(&i.id))
+            .filter(|i| !i.on())
+    }
+}
+
+/// Puts its speed boots on in the place of others, in any body with hands, where nobody is near. Those that a body threw off [`don`] puts on again beside a
+/// foe as well. Says whether a turn went by.
+pub async fn lace(g: &mut Game) -> Result<bool, Halt> {
+    const TRIES: usize = 3;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    let old = s.pack.armor(Slot::Boots);
+    let able = shown && hands && !s.pressed(3) && !s.may_be_swamp() && old.is_none_or(|o| !o.cursed());
+    let Some((id, l)) = s.unlaced().filter(|_| able).and_then(|i| Some((i.id, i.letter?))) else {
+        return Ok(false);
+    };
+    let (turn, old) = (s.hero.turn, old.and_then(|o| o.letter));
+    let on = |g: &Game, l: char| g.state.pack.letter(l).is_some_and(Item::on);
+    if let Some(o) = old {
+        g.keys(format!(r"T{o}\e")).await?;
+    }
+    for _ in 0..TRIES {
+        if !on(g, l) && g.state.pack.armor(Slot::Boots).is_none() {
+            g.keys(format!(r"W{l}\e")).await?;
+        }
+    }
+    let laced = on(g, l);
+    // Its feet are stuck, or it is no shape for them.
+    if !laced && g.state.hero.turn == turn {
+        g.state.found.unfit.insert(id);
+    }
+    tracing::info!(copy = g.copy, laced, said = ?g.state.view.messages, text = %g.state.progress().summary, "speed boots");
+    Ok(g.state.hero.turn > turn)
+}
+
+impl State {
     /// The amulet that it knows to save its life, where it has none on. None on Dlvl 1 and the Planes with the Amulet of Yendor, whose warmth leads to the
     /// portals there and which goes on the same neck ([`feels`](crate::legs::planes::feels)).
     pub fn lifeline(&self) -> Option<&Item> {
@@ -1195,12 +1239,22 @@ pub fn lasts(i: &Item) -> bool {
     clings(i) && (i.ac() > 0 || i.slot() == Some(Slot::Helm) || mighty(i))
 }
 
-/// What is worth more than its points: those gauntlets, and the cloak that keeps magic off.
+/// What is worth more than its points: those gauntlets, the cloak that keeps magic off, and the boots that make every body very fast.
 fn mighty(i: &Item) -> bool {
-    matches!(i.kind, Kind::GAUNTLETS_OF_POWER | Kind::CLOAK_OF_MAGIC_RESISTANCE)
+    might(i) > 0
 }
 
-/// How many such pieces it holds, and what keeps magic off them. Gauntlets of power count for three: without them it carries far less.
+/// The points that such a piece is worth beside its own. Of 40 heroes with speed boots 30 came up out of Gehennom, and 15 of 40 without.
+fn might(i: &Item) -> i64 {
+    match i.kind {
+        Kind::SPEED_BOOTS => 10,
+        Kind::GAUNTLETS_OF_POWER | Kind::CLOAK_OF_MAGIC_RESISTANCE => 3,
+        _ => 0,
+    }
+}
+
+/// How many such pieces it holds, and what keeps magic off them. Gauntlets of power count for three, as without them it carries far less, and speed boots
+/// for ten.
 pub fn light(s: &State) -> i64 {
     count(s, |_| true)
 }
@@ -1211,9 +1265,8 @@ pub fn light_on(s: &State) -> i64 {
 }
 
 fn count(s: &State, of: impl Fn(&Item) -> bool) -> i64 {
-    const MIGHTY: i64 = 3;
     let held = s.pack.items.iter().filter(|i| (lasts(i) || i.wards()) && of(i));
-    held.map(|i| if mighty(i) { MIGHTY } else { 1 }).sum()
+    held.map(|i| might(i).max(1)).sum()
 }
 
 /// Whether it is of that kind, though rust or fire has made it worth nothing till it is enchanted.
@@ -1233,12 +1286,6 @@ fn tried_on(i: &Item) -> bool {
 }
 
 impl State {
-    /// Whether these make a hero that stays in its own body very fast, which it takes for any points: a Samurai wished for them at +2, and went on in snow
-    /// boots of +3.
-    fn speeds(&self, i: &Item) -> bool {
-        self.ruleset.own_body && i.kind == Kind::SPEED_BOOTS
-    }
-
     /// What it holds for each part of it that is bare in the body it is in, the best for each, but for those that it `left`.
     fn bare_parts(&self, left: &[u32]) -> Vec<char> {
         let h = &self.hero;
@@ -1282,7 +1329,7 @@ impl State {
                 .items
                 .iter()
                 .filter(fits)
-                .max_by_key(|i| (i.shields_magic(), self.speeds(i), i.ac()));
+                .max_by_key(|i| (might(i), i.shields_magic(), i.ac()));
             new.filter(|_| bare).and_then(|i| i.letter)
         };
         parts.iter().filter_map(best).collect()
@@ -1317,9 +1364,7 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
     const FIRST: i64 = 60;
     /// The HP that a point of armor is worth: at AC -6 four blows in five land down there, and at -20 one in two, and each does ten less.
     const POINT: i64 = 6;
-    /// The points that the strength of gauntlets of power is worth, and that magic kept off it is.
-    const MIGHT: i64 = 3;
-    let might = |s: &State| s.pack.items.iter().filter(|i| i.on() && mighty(i)).count() as i64;
+    let mights = |s: &State| -> i64 { s.pack.items.iter().filter(|i| i.on()).map(might).sum() };
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     // A vampire that is hurt gets its HP back first, and all falls off it as it does.
@@ -1331,6 +1376,8 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
     let first = s.unclad();
     let (point, wait, coats) = match first {
         true => (FIRST, SOON, s.suits()),
+        // Each stretch without its speed boots is a slow one.
+        false if s.unlaced().is_some() => (POINT, SOON, Vec::new()),
         false => (POINT, WAIT, Vec::new()),
     };
     let from = s.clone();
@@ -1378,7 +1425,7 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
         if harms.len() > harmed {
             return Verdict::Never;
         }
-        let gain = i64::from(ac - s.hero.ac) + MIGHT * (might(s) - might(&from));
+        let gain = i64::from(ac - s.hero.ac) + mights(s) - mights(&from);
         // A thief or a shock may have had the wand that it teleports by on the Astral Plane, or the one for its bodies.
         let gone = s.robbed_of(&from) / 10;
         let worth = point * gain - i64::from(hp - s.hero.hp) - gone;
@@ -1744,7 +1791,8 @@ pub async fn names_wands(g: &mut Game) -> Result<(), Halt> {
 /// Reads a scroll of enchant armor that it knows, wherever it stands. The game picks the piece, and one past +3 may go up in smoke instead
 /// (`read.c`), so copies read first and the hero goes on as the one whose armor came out best. Such a scroll was tried once among what it did
 /// not know, by four copies with the same dice, and not at all from Dlvl 20 on. With the Castle's wand it reads for its light armor alone, two
-/// points or more a scroll: a worm or a xorn bursts the rest long before the way up. Says whether it read.
+/// points or more a scroll: a worm or a xorn bursts the rest long before the way up. Short of bodies it keeps them as paper ([`State::spares_sheet`]). Says
+/// whether it read.
 pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 32;
     /// Turns that it keeps one for, once no copy was better for it.
@@ -1773,7 +1821,10 @@ pub async fn enchants(g: &mut Game) -> Result<bool, Halt> {
     let armed = s.reached.contains(&Goal::Wand);
     // Before the Valley a point is worth a sheet too.
     let least = if s.gears_up() { 0 } else { 1 };
-    let poor = !armed && s.found.plated > 0 && s.papers() <= MORE;
+    let poor = match armed {
+        true => !s.spares_sheet(),
+        false => s.found.plated > 0 && s.papers() <= MORE,
+    };
     if g.copy || had.is_empty() || ill || shut || poor || s.pressed(3) || s.hero.turn < s.found.unread {
         return Ok(false);
     }
@@ -2080,7 +2131,7 @@ impl State {
             // Empty too, as the Castle's scrolls charge it.
             Class::Wand if i.kind == Kind::WAN_POLYMORPH => 0,
             // Its speed is for the run through the Castle, and for the way up with the Amulet.
-            Class::Wand if i.quickens() => 0,
+            Class::Wand if self.hastens_by(i) => 0,
             // One zap at a pile of the others makes new ones of them.
             Class::Wand if i.spe <= 0 || IDLE.iter().any(|w| i.name.contains(w)) => 3,
             // A magic marker writes on them.
@@ -2373,16 +2424,16 @@ pub fn first_down(s: &State, most: u32, spare: impl Fn(&&Item) -> bool) -> Optio
     let all = || s.pack.items.iter().filter(&spare);
     let heavy = all()
         .filter(|i| !wears(i))
-        .max_by_key(|i| (!mighty(i), !turns(i), i.weight()));
+        .max_by_key(|i| (std::cmp::Reverse(might(i)), !turns(i), i.weight()));
     let over = s.pack.weight().saturating_sub(most);
     let enough = || {
         all()
             .filter(|i| i.weight() >= over)
-            .min_by_key(|i| (mighty(i), i.ac(), i.weight()))
+            .min_by_key(|i| (might(i), i.ac(), i.weight()))
     };
     heavy
         .or_else(enough)
-        .or_else(|| all().max_by_key(|i| (!mighty(i), i.weight())))
+        .or_else(|| all().max_by_key(|i| (std::cmp::Reverse(might(i)), i.weight())))
 }
 
 /// The gold that does for those who let it by for some: each asks for a share of what it has (`minion.c` `demon_talk`).
@@ -2509,9 +2560,12 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
             let enough = worn
                 .iter()
                 .filter(|i| had - i.weight() <= most)
-                .min_by_key(|i| (mighty(i), i.weight()));
+                .min_by_key(|i| (might(i), i.weight()));
             // A body that carries next to nothing wears next to nothing.
-            let heaviest = worn.iter().filter(|_| leaps).max_by_key(|i| (!mighty(i), i.weight()));
+            let heaviest = worn
+                .iter()
+                .filter(|_| leaps)
+                .max_by_key(|i| (std::cmp::Reverse(might(i)), i.weight()));
             let Some((l, suit)) = enough
                 .or(heaviest)
                 .and_then(|i| Some((i.letter?, i.slot() == Some(Slot::Suit))))
@@ -2559,7 +2613,7 @@ pub async fn cast(g: &mut Game, bare: bool) -> Result<bool, Halt> {
                 i.kind,
                 Kind::WAN_POLYMORPH | Kind::WAN_TELEPORTATION | Kind::SCR_CHARGING
             ),
-        } || i.quickens()
+        } || s.hastens_by(i)
             || s.saves_blink() && i.blinks();
         !held && !used && (bare || !lasts(i) && !i.wards())
     };
@@ -2568,7 +2622,7 @@ pub async fn cast(g: &mut Game, bare: bool) -> Result<bool, Halt> {
     spares.sort_by_key(|i| {
         (
             lasts(i) || i.wards(),
-            mighty(i),
+            might(i),
             i.kind.class() == Class::Wand || s.excess(i) == 0,
             std::cmp::Reverse(i.weight()),
         )

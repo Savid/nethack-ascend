@@ -29,6 +29,8 @@ use crate::text::Conditions;
 const LEAST: u32 = 2;
 /// What it brings each piece of its armor to before the Valley: at five the next goes up in smoke four times in five.
 const BEST: i16 = 5;
+/// The charges that a scroll gives a wand of polymorph, or nearly.
+const EACH_FILL: u32 = 8;
 /// Sets of copies in vain, after which it goes on without.
 const VAIN: u8 = 3;
 /// The scrolls beside those that charge which it keeps as paper for what else it lacks on its way: with so many 47 of 76 heroes did the ritual
@@ -113,13 +115,6 @@ impl State {
     /// of them for a minute.
     pub fn fills(&self) -> u32 {
         self.pack.sum(|i| i.kind == Kind::SCR_CHARGING && !i.cursed())
-    }
-
-    /// Those that no wand of polymorph is left to take: the eighth charge bursts each (`read.c` `recharge`). They are paper like any other.
-    fn beyond(&self) -> u32 {
-        const EACH: u32 = 7;
-        let wands = self.pack.items.iter().filter(|i| i.kind == Kind::WAN_POLYMORPH).count() as u32;
-        self.fills().saturating_sub(EACH * wands.max(1) + 1)
     }
 
     /// How many scrolls of charging it has lost since `from`, past the Castle's wand: burnt, cursed, stolen or left behind. Each is eight bodies.
@@ -274,17 +269,45 @@ impl State {
         self.ruleset.finds_gear && self.reached.contains(&Goal::Wand) && !below
     }
 
-    /// Whether it has bodies enough to zap at its paper for anything but more of them. Those that made none of it armor came to the Valley with 21 in the
-    /// middle, and the first that did with 8: a sheet that charges is some six. With more than 16 it is there with 16 at the least.
-    fn affords(&self) -> bool {
-        const KEPT: u32 = 16;
-        const FILL: u32 = 6;
-        /// What one that stays in its own body keeps, for a last one and what frees a relic.
-        const FEW: u32 = 4;
-        if self.stays() {
-            return self.pack.charges(Kind::WAN_POLYMORPH) + FILL * self.fills() > FEW;
+    /// The bodies, a charge each and eight for a scroll that charges, that armor leaves it. Of 527 heroes in the Valley 246 of the 325 with 21 or more
+    /// took the Amulet, and 45 of the 95 with 12 or fewer. At the Book it was 233 of 258 with 13 or more, and 103 of 174 with fewer, with both rings of
+    /// polymorph as well as without. The way to the Bell takes eight, and the one from there to the Valley a few.
+    pub fn body_floor(&self) -> u32 {
+        const QUEST: u32 = 29;
+        const CASTLE: u32 = 24;
+        const VALLEY: u32 = 21;
+        const BOOK: u32 = 13;
+        /// In its own body each change takes a second charge for the way back: one for the Wizard, one for a crossing and one to live on.
+        const OWN: u32 = 6;
+        match () {
+            () if self.stays() => OWN,
+            () if self.pack.relics().book => BOOK,
+            () if self.in_gehennom() => VALLEY,
+            () if self.lacks_bell() => QUEST,
+            () => CASTLE,
         }
-        self.fills() > 0 && self.pack.charges(Kind::WAN_POLYMORPH) + FILL * self.fills() > KEPT
+    }
+
+    /// Whether one more zap leaves it those: only then is its paper for anything but more of them.
+    pub fn affords(&self) -> bool {
+        let charges = self.pack.charges(Kind::WAN_POLYMORPH);
+        (self.fills() > 0 || self.stays()) && charges > 0 && charges + EACH_FILL * self.fills() > self.body_floor()
+    }
+
+    /// Whether it may use a sheet for its armor that costs no charge: it has those bodies, or nothing that makes any of a sheet. A scroll of enchant armor is
+    /// paper as any other till then. After the ritual none is made of paper that it still holds.
+    pub fn spares_sheet(&self) -> bool {
+        let charges = self.pack.charges(Kind::WAN_POLYMORPH);
+        let takes = self.takes_charge(Kind::WAN_POLYMORPH, i16::MAX).is_some();
+        let paper = takes && (charges > 0 || self.charges());
+        self.invoked() || !paper || charges + EACH_FILL * self.fills() >= self.body_floor()
+    }
+
+    /// The pieces of light armor that it has on and one scroll gives two points or three, not one (`read.c` `seffect_enchant_armor`).
+    pub fn low_pieces(&self) -> u32 {
+        const LOW: i16 = 3;
+        let low = |i: &&Item| i.on() && loot::clings(i) && i.spe < LOW;
+        self.pack.items.iter().filter(low).count() as u32
     }
 
     /// The scroll that it has yet to make for its pack before the Valley: one that frees a relic, and one that finds portals.
@@ -342,6 +365,16 @@ impl State {
         let dazes = self.pack.count(DAZE).saturating_sub(u32::from(self.found.dazing));
         let daze = if self.forgets() { 0 } else { due.saturating_sub(dazes) };
         (due.saturating_sub(plain), daze)
+    }
+
+    /// The sheets of a `pile` that become scrolls of charging while it gears up: what its leaps take stays, or the `batch` that takes it to its Quest and back,
+    /// which is some of the same. Taken off one after the other they left a hero 4 of 17. Short of bodies, with one such scroll or none, four go into that all the
+    /// same: a Caveman with 14 and seven sheets would have made none.
+    pub fn charging_sheets(&self, pile: u32, batch: u32) -> u32 {
+        const FIRST: u32 = 4;
+        let short = self.fills() < 2 && !self.affords();
+        let least = if short { pile.min(FIRST) } else { 0 };
+        pile.saturating_sub(self.leap_sheets().max(batch)).max(least)
     }
 
     /// The scroll that it makes next for those leaps, and how many, once it has the Bell: what goes with one that it holds comes first. A sheet is no
@@ -930,7 +963,7 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     // an empty wand.
     let found = s.dungeon.way_into(Branch::Vlad).is_some() && !s.invoked() && s.fills() == 0;
     let is: Is = if found { |i| i.sound() || i.map() } else { Item::sound };
-    let pile = s.pack.sum(is).saturating_sub(writes);
+    let sheets = s.pack.sum(is).saturating_sub(writes);
     let elsewhere = s.found.laid != Some(s.hero.place);
     // One sheet is worth the charge that the zap takes, and a wand bursts before it has used up so many scrolls.
     let most = if s.booked() { 4 } else { 2 };
@@ -941,16 +974,13 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let plated = s.reached.contains(&Goal::Wand) && s.found.plated > 0 && s.fills() > 0;
     let pile = match () {
         // What its armor wants of its paper it gets once there are bodies enough.
-        // Nor do the scrolls that charge get what its leaps take, but for four sheets where it has none of those.
-        // Four sheets charge the wand for all that its armor takes of the others.
-        () if s.gears_up() && s.stays() => pile.min(4),
-        () if s.gears_up() => {
-            let least = if s.fills() == 0 { pile.min(4) } else { 0 };
-            pile.saturating_sub(s.leap_sheets()).max(least)
-        }
-        () if more => pile.saturating_sub(SPARE),
-        () if plated => pile.saturating_sub(s.withholds()),
-        () => pile,
+        // Nor do the scrolls that charge get what its leaps take, but for four sheets where it has one of those or none.
+        // In its own body four sheets charge the wand for all that its armor takes of the others.
+        () if s.gears_up() && s.stays() => sheets.min(4),
+        () if s.gears_up() => s.charging_sheets(sheets, 0),
+        () if more => sheets.saturating_sub(SPARE),
+        () if plated => sheets.saturating_sub(s.withholds()),
+        () => sheets,
     };
     let least = if more { 1 } else { least };
     // Nor does it make any for wands that can take no more: a hero whose wand had been charged seven times had 12,664 copies burst it, for 80 of the 98
@@ -972,8 +1002,12 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     if let Some((kind, n, _)) = batch.filter(|_| !first) {
         return change(g, Item::sound, n, kind).await;
     }
-    let pile = pile - batch.map_or(0, |(.., all)| all.min(pile.saturating_sub(PLENTY)));
     let s = &g.state;
+    let all = batch.map_or(0, |(.., all)| all);
+    let pile = match s.gears_up() {
+        true => s.charging_sheets(sheets, all),
+        false => pile - all.min(pile.saturating_sub(PLENTY)),
+    };
     let bare = takes && s.fills() < most;
     if let Some((of, n)) = s.surplus().filter(|(_, n)| bare && *n > pile) {
         return change(g, of, n, Kind::SCR_CHARGING).await;
@@ -1045,110 +1079,61 @@ pub async fn outfit(g: &mut Game) -> Result<bool, Halt> {
     change(g, Item::sound, n, kind).await
 }
 
-/// Makes scrolls of enchant armor of its old and blank ones, by one zap of a wand of polymorph: a stack stays a stack, and what it does not read
-/// is paper to the next zap as before. On its way to the Castle it does so with a wand that it found, and [`loot::enchants`] keeps enough paper: of
-/// 217 heroes 63 had such a wand at Dlvl 10, with 15 scrolls in the middle and four pieces of armor. With the Castle's wand it does so for the
-/// light armor that stays on through its changes: 46 heroes with the Candelabrum held four points of that in the middle, and of 15 who were
-/// given twenty points more after the ritual 12 came out of Gehennom, and six of the same 15 without. Its leaps come first: with two scrolls of
-/// teleportation or more at the Book 11 heroes of 11 came to the Amulet, and 18 of 39 with fewer. Says whether it did something.
+/// On its way to the Castle it makes scrolls of enchant armor of its old and blank ones, by one zap of a wand of polymorph that it found: a stack stays a
+/// stack, and what it does not read is paper to the next zap as before. [`loot::enchants`] keeps enough of it: of 217 heroes 63 had such a wand at Dlvl
+/// 10, with 15 scrolls in the middle and four pieces of armor. With the Castle's wand its paper and its charges are for bodies, for leaps and for what
+/// the ritual takes, and none is for points: of 80 heroes the 40 with three pieces of +3 came no further up with the Amulet than the 40 without. Says
+/// whether it did something.
 pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
     /// It keeps ten on its way there, so with fewer there is little to read.
     const PAPER: u32 = 12;
     /// The pieces that gain two or three points each.
     const PIECES: usize = 3;
-    /// Zaps on its way to the Castle, and in all, and while it gears up with the Castle's wand.
-    const TRIES: [u8; 2] = [2, 4];
-    const GEARS: u8 = 12;
+    /// Zaps on its way to the Castle.
+    const TRIES: u8 = 2;
     /// With two left it asks the Castle's wand for no other.
     const CHARGES: u32 = 3;
-    if Box::pin(coat(g)).await? {
+    if Box::pin(coat(g)).await? || Box::pin(cobble(g)).await? {
         return Ok(true);
     }
+    if g.state.reached.contains(&Goal::Wand) {
+        return provide(g).await;
+    }
     let s = &g.state;
-    let armed = s.reached.contains(&Goal::Wand);
-    // Past the Castle one that rust and fire can take gains as well, whatever its enchantment (`proof.rs`).
-    let hardens = armed && s.tempers();
-    let gears = s.gears_up();
-    let short = |i: &Item| i.spe < if gears { BEST } else { 2 } || hardens && i.frail();
-    let gains = |i: &&Item| i.on() && i.slot().is_some() && short(i) && (!armed || loot::clings(i));
-    let plain = s.pack.items.iter().filter(gains).count();
+    let plain = |i: &&Item| i.on() && i.slot().is_some() && i.spe < 2;
+    let plain = s.pack.items.iter().filter(plain).count();
     // Cursed ones take away from its armor: heroes came to the Castle with one to three of them, and with nothing to read.
     let known = s.pack.sum(|i| i.kind == Kind::SCR_ENCHANT_ARMOR && !i.cursed()) > 0;
-    let tries = if gears { GEARS } else { TRIES[usize::from(armed)] };
-    let due = s.found.plated < tries && !known && !s.in_shop();
-    let fits = if gears { Form::hands } else { Form::dresses };
-    let whole = s.hero.form.map_or(!s.hero.polymorphed, fits);
-    let able = match armed {
-        // What charges the wand comes first, and past the Book it needs all that it has for bodies. After the ritual it lays the Book down.
-        true => {
-            let relics = s.pack.relics();
-            if gears {
-                // What takes it up to the Quest and back comes first. The rest is for its armor, and one scroll that charges is enough beside that.
-                let way = !s.lacks_way().is_empty() && s.batch().is_some();
-                let calm = !s.pressed(2) && !s.in_shop();
-                let bound = s.sets_out() || s.in_branch(Branch::Quest);
-                let rich = s.affords() && s.shifter().is_some() && s.brews();
-                if let Some(kind) = s.lacks_kit()
-                    && !g.copy
-                    && whole
-                    && calm
-                    && bound
-                    && rich
-                    && !way
-                    && s.pile() > s.leap_sheets()
-                {
-                    return change(g, Item::sound, 1, kind).await;
-                }
-                // With four pieces at three points a charge is too much for a sheet or two.
-                const GOOD: i16 = 3;
-                const MANY: u32 = 3;
-                let good = |i: &&Item| i.on() && loot::clings(i) && i.spe >= GOOD;
-                let few = if s.pack.items.iter().filter(good).count() >= 4 {
-                    MANY
-                } else {
-                    1
-                };
-                let paper = s.pile() >= few + s.leap_sheets();
-                whole && rich && paper && plain > 0 && calm && bound && !way
-            } else {
-                let paper = s.pile() >= LEAST + s.withholds() + s.leap_sheets() || s.beyond() >= LEAST;
-                let spare =
-                    whole && s.fills() >= LEAST && paper && plain > 1 && !relics.book && !s.invoked() && !s.pressed(2);
-                // Nor before the Castle's wishes are granted, or where one scroll for a leap is still to be made of it ([`State::batch`]).
-                let leaps = s.batch().is_none() && !(s.wants_teleport() && s.found.flown < VAIN);
-                spare && leaps && (s.sets_out() || s.in_gehennom())
-            }
-        }
-        false => whole && s.hero.form.is_none() && s.pile() >= PAPER && plain >= PIECES && !s.pressed(4),
-    };
+    let due = s.found.plated < TRIES && !known && !s.in_shop();
+    let own = !s.hero.polymorphed && s.hero.form.is_none();
+    let able = own && s.pile() >= PAPER && plain >= PIECES && !s.pressed(4);
     if g.copy || !due || !able || s.shifter().is_none() || !s.brews() {
         return Ok(false);
     }
-    if !armed {
-        // Nobody has counted those of a wand that it found: four to eight, as a rule (`mkobj.c`).
-        shape::sound(g).await?;
-        if g.state.pack.charges(Kind::WAN_POLYMORPH) < CHARGES {
-            return Ok(false);
-        }
+    // Nobody has counted those of a wand that it found: four to eight, as a rule (`mkobj.c`).
+    shape::sound(g).await?;
+    if g.state.pack.charges(Kind::WAN_POLYMORPH) < CHARGES {
+        return Ok(false);
     }
-    // The way up to the Quest and down again comes before it too.
-    if armed && haul(g).await? {
-        return Ok(true);
-    }
-    // On its way there ten stay unread, and are paper as before.
+    // Ten stay unread, and are paper as before.
+    let n = g.state.pile();
+    change(g, Item::sound, n, Kind::SCR_ENCHANT_ARMOR).await
+}
+
+/// Makes the scrolls of its kit that it has yet to have before the Valley, one of one sheet each. Says whether it did something.
+async fn provide(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
-    let kept = match armed {
-        true if gears => s.leap_sheets(),
-        true => s.withholds() + s.leap_sheets(),
-        false => 0,
-    };
-    let n = s.pile().saturating_sub(kept);
-    if armed && !gears && n < LEAST {
-        return change(g, Item::charges, s.beyond(), Kind::SCR_ENCHANT_ARMOR).await;
+    let whole = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
+    // What takes it up to the Quest and back comes first.
+    let way = !s.lacks_way().is_empty() && s.batch().is_some();
+    let calm = !s.pressed(2) && !s.in_shop();
+    let bound = s.sets_out() || s.in_branch(Branch::Quest);
+    let rich = s.affords() && s.shifter().is_some() && s.brews();
+    let due = !g.copy && whole && calm && bound && rich && !way && s.pile() > s.leap_sheets();
+    match s.lacks_kit().filter(|_| due) {
+        Some(kind) => change(g, Item::sound, 1, kind).await,
+        None => Ok(false),
     }
-    // One of them becomes the scroll that confuses.
-    let daze = u32::from(hardens && n > LEAST && !s.pack.holds(Kind::SCR_CONFUSE_MONSTER));
-    change(g, Item::sound, n - daze, Kind::SCR_ENCHANT_ARMOR).await
 }
 
 impl State {
@@ -1160,7 +1145,7 @@ impl State {
         let short = |i: &Item| i.on() && loot::clings(i) && i.spe < BEST;
         let unread = |i: &Item| i.kind == KIND && !i.cursed();
         let kept = self.leap_sheets() + LEAST.saturating_sub(self.fills());
-        let due = self.gears_up() && bound && self.inks(KIND) && self.pile() > kept;
+        let due = self.gears_up() && bound && self.affords() && self.inks(KIND) && self.pile() > kept;
         due && self.pack.items.iter().any(short) && !self.pack.items.iter().any(unread)
     }
 }
@@ -1196,7 +1181,7 @@ pub(super) async fn dazer(g: &mut Game) -> Result<bool, Halt> {
     // The last charge is a body, and in its own it takes one more to read.
     let reader = u32::from(s.hero.form.is_none() && !s.morphs());
     let spare = s.fills() > 0 || s.pack.charges(Kind::WAN_POLYMORPH) > 1 + reader;
-    let spare = spare && (!s.gears_up() || s.affords());
+    let spare = spare && (s.invoked() || s.affords());
     if !spare || s.shifter().is_none() || !s.brews() {
         return Ok(false);
     }
@@ -2250,7 +2235,7 @@ pub async fn arm(g: &mut Game) -> Result<bool, Halt> {
         | Kind::WAN_COLD
         | Kind::WAN_FIRE => true,
         Kind::WAN_DIGGING | Kind::WAN_TELEPORTATION | Kind::WAN_LIGHTNING => i.spe != 0,
-        Kind::WAN_SPEED_MONSTER => i.quickens(),
+        Kind::WAN_SPEED_MONSTER => s.hastens_by(i),
         // They open the Sanctum's hidden doors.
         Kind::WAN_STRIKING | Kind::WAN_OPENING | Kind::WAN_SECRET_DOOR_DETECTION => i.spe != 0,
         Kind::MAGIC_MARKER | Kind::UNICORN_HORN | Kind::CANDELABRUM_OF_INVOCATION | Kind::BELL_OF_OPENING => true,
@@ -2379,8 +2364,8 @@ async fn cancel(g: &mut Game) -> Result<bool, Halt> {
     let any =
         |i: &Item| i.kind.class() == Class::Wand && !kept.contains(&i.kind) && i.spe != 0 && !i.name.contains("unpaid");
     // The one that makes it fast on the way up goes for this only where no other is left.
-    let others = s.pack.items.iter().any(|i| any(i) && !i.quickens());
-    let old = letters(&|i| any(i) && !(others && i.quickens()));
+    let others = s.pack.items.iter().any(|i| any(i) && !s.hastens_by(i));
+    let old = letters(&|i| any(i) && !(others && s.hastens_by(i)));
     let bound: Vec<Kind> = (RELICS.into_iter())
         .filter(|k| *k != Kind::BELL_OF_OPENING && s.pack.find(|i| i.kind == *k && i.cursed()).is_some())
         .collect();
@@ -2532,7 +2517,7 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     let due = s.pack.charges(Kind::WAN_POLYMORPH) > least && s.pack.charges(Kind::WAN_TELEPORTATION) == 0;
     // Where no old one has a charge, another empty one is no better than what it holds.
     let full = s.pack.items.iter().any(|i| {
-        i.kind.class() == Class::Wand && i.spe != 0 && i.kind != Kind::WAN_POLYMORPH && (temple || !i.quickens())
+        i.kind.class() == Class::Wand && i.spe != 0 && i.kind != Kind::WAN_POLYMORPH && (temple || !s.hastens_by(i))
     });
     let due = due && (full || !temple || !s.pack.holds(Kind::WAN_TELEPORTATION));
     if able && !bare && !steps && due && temple && s.found.wings < TRIES {
@@ -2549,8 +2534,8 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     ];
     let old = |i: &&Item| i.kind.class() == Class::Wand && !kept.contains(&i.kind) && !i.name.contains("unpaid");
     // The one that makes it fast goes for the leap into the temple alone, where no other has a charge.
-    let others = s.pack.items.iter().filter(old).any(|i| i.spe != 0 && !i.quickens());
-    let old = |i: &&Item| old(i) && !(i.quickens() && (others || !temple));
+    let others = s.pack.items.iter().filter(old).any(|i| i.spe != 0 && !s.hastens_by(i));
+    let old = |i: &&Item| old(i) && !(s.hastens_by(i) && (others || !temple));
     let fullest = s.pack.items.iter().filter(old).max_by_key(|i| i.spe).map(|i| i.id);
     let lays: Vec<String> = (s.pack.items.iter().filter(old))
         .filter(|i| !steps || Some(i.id) == fullest)
@@ -2633,6 +2618,7 @@ impl State {
             // Its copies zapped it and learned nothing (`loot::names_wands`), which no good one lets them do.
             k if k.is_unknown() => self.found.tried.contains(&i.id),
             Kind::WAN_MAKE_INVISIBLE => self.found.veiled || self.hero.invisible,
+            Kind::WAN_SPEED_MONSTER => !self.hastens_by(i),
             k => IDLE.contains(&k.info().name) || twin(i),
         };
         let all = self.pack.items.iter().filter(full).filter(idle);
@@ -2677,8 +2663,9 @@ pub async fn coat(g: &mut Game) -> Result<bool, Halt> {
     let Some((coat, name)) = s.coat().and_then(|i| Some((i.letter?, i.name.clone()))) else {
         return Ok(false);
     };
-    // The last charge is a body.
+    // The last charge is a body. At the Castle's wand the paper is there still that makes it more of them.
     let spare = s.shifter().is_some() && (s.pack.charges(Kind::WAN_POLYMORPH) > 1 || s.charges());
+    let spare = spare && (s.affords() || s.pile() > s.leap_sheets() + LEAST);
     let dresses = s.hero.form.map_or(!s.hero.polymorphed, Form::dresses);
     let free = s.brews() && !s.pressed(1) && !s.in_shop() && !s.hero.below(40);
     if g.copy || !spare || !dresses || !free || s.found.coats >= TRIES {
@@ -2783,6 +2770,160 @@ async fn recut(c: &mut Game, i: usize, coat: char, had: &[u32]) -> Result<Option
         return Ok(None);
     };
     Ok(goes_on(c, new).await?.then_some(new))
+}
+
+/// The zaps at a magic piece for speed boots that copies try in one game.
+const COBBLES: u8 = 2;
+
+impl State {
+    /// Whether it has the Castle's wand and no speed boots.
+    pub fn unshod(&self) -> bool {
+        self.gears_up() && !self.pack.holds(Kind::SPEED_BOOTS)
+    }
+
+    /// The magic piece of its armor that a zap may make speed boots of, 28 of 1,000 where of a plain one it is fewer than one, as a zap keeps magic armor
+    /// magic (`zap.c` `poly_obj`): boots first, as they make room for those. Its cloak is for the one that keeps magic off ([`State::coat`]).
+    pub fn leather(&self) -> Option<&Item> {
+        const MAGIC: [&str; 15] = [
+            "kicking boots",
+            "jumping boots",
+            "elven boots",
+            "water walking boots",
+            "fumble boots",
+            "gauntlets of dexterity",
+            "gauntlets of fumbling",
+            "shield of drain resistance",
+            "shield of shock resistance",
+            "helm of brilliance",
+            "helm of caution",
+            "helm of opposite alignment",
+            "helm of telepathy",
+            "dunce cap",
+            "cornuthaum",
+        ];
+        // The looks of magic boots, and those of gloves and shields of which more than half are magic. On its feet speed boots have told their name.
+        const LOOKS: [&str; 12] = [
+            "combat boots",
+            "jungle boots",
+            "hiking boots",
+            "mud boots",
+            "buckled boots",
+            "riding boots",
+            "snow boots",
+            "old gloves",
+            "padded gloves",
+            "riding gloves",
+            "fencing gloves",
+            "wooden shield",
+        ];
+        let magic = |i: &&Item| match i.kind.is_unknown() {
+            true => i.on() && LOOKS.iter().any(|l| i.look == *l || i.name.contains(l)),
+            false => MAGIC.contains(&i.kind.info().name),
+        };
+        let free = |i: &&Item| {
+            let armor = i.kind.class() == Class::Armor && i.artifact.is_none();
+            armor && !i.cursed() && i.letter.is_some() && !i.name.contains("unpaid")
+        };
+        let bound = self.pack.armor(Slot::Boots).is_some_and(Item::cursed);
+        let pieces = self.pack.items.iter().filter(free).filter(magic);
+        let best = pieces.max_by_key(|i| (i.slot() == Some(Slot::Boots), !i.kind.is_unknown(), !i.on(), i.spe));
+        best.filter(|_| self.unshod() && !bound && self.found.cobbled < COBBLES)
+    }
+
+    /// Whether speed boots are worth a wish: it has none, and no zap makes them.
+    pub fn wants_boots(&self) -> bool {
+        self.unshod() && self.leather().is_none()
+    }
+}
+
+/// Makes speed boots of a magic piece of its armor, by one zap: copies zap, and put on what came of it, which tells its name as it goes on. The hero
+/// zaps only as one did that has them on. Says whether it did something.
+pub async fn cobble(g: &mut Game) -> Result<bool, Halt> {
+    const SETS: usize = 4;
+    let s = &g.state;
+    let Some((piece, name)) = s.leather().and_then(|i| Some((i.letter?, i.name.clone()))) else {
+        return Ok(false);
+    };
+    // The last charge is a body, and others are left above what the way to the ritual takes, or the paper that makes them.
+    let spare = s.shifter().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > 1;
+    let spare = spare && (s.affords() || s.pile() > s.leap_sheets() + LEAST);
+    let dresses = s.hero.form.map_or(!s.hero.polymorphed, Form::dresses);
+    let free = s.brews() && !s.pressed(1) && !s.in_shop() && !s.hero.below(40);
+    // Under a wand's speed they say nothing as they go on (`do_wear.c` `Boots_on`).
+    if g.copy || !spare || !dresses || !free || s.found.hasted > s.hero.turn {
+        return Ok(false);
+    }
+    if let Some(went) = to_floor(g).await? {
+        return Ok(went);
+    }
+    g.state.found.cobbled += 1;
+    let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
+    let (was, hp, began) = (g.state.hero.polymorphed, g.state.hero.hp, g.clock.now());
+    let judge = |t: &Tried<bool>| match t.out {
+        Ok(true) if !t.died() && !warps(was, &t.state) && 2 * t.state.hero.hp >= hp => Verdict::Take,
+        _ => Verdict::Never,
+    };
+    let (mut best, mut sets) = (None, 0);
+    while sets < SETS && best.is_none() {
+        let had = had.clone();
+        let set = g.copies_from(sets * COPIES, COPIES, "a zap for boots", move |i, c| {
+            let had = had.clone();
+            Box::pin(async move {
+                c.copy = true;
+                shoe(c, i, piece, &had).await
+            })
+        });
+        best = set.best(judge).await;
+        sets += 1;
+    }
+    let ms = g.clock.now().saturating_sub(began).as_millis();
+    let made = best.is_some();
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+        g.state.mars();
+    }
+    let on = g.state.pack.wearing(Kind::SPEED_BOOTS);
+    tracing::info!(%name, made, on, sets, ms, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "speed boots by a zap");
+    Ok(true)
+}
+
+/// One copy's zap at that piece. Says whether it has speed boots on after it.
+async fn shoe(c: &mut Game, i: usize, piece: char, had: &[u32]) -> Result<bool, Halt> {
+    if !takes_off(c, piece).await? {
+        return Ok(false);
+    }
+    // What it writes in the dust comes last, as for any other pile.
+    let writes = c.state.writes_here();
+    if !writes {
+        shifted(c, i).await?;
+    }
+    lay(c, &[piece]).await?;
+    if c.state.pack.letter(piece).is_some() {
+        return Ok(false);
+    }
+    if writes {
+        dusted(c, i).await?;
+    }
+    let Some(wand) = c.state.shifter() else {
+        return Ok(false);
+    };
+    c.keys(format!("z{wand}")).await?;
+    if c.state.view.prompt.is_none() {
+        return Ok(false);
+    }
+    c.keys(">").await?;
+    take_up(c).await?;
+    let new = |i: &Item| i.slot() == Some(Slot::Boots) && !had.contains(&i.id);
+    let Some(new) = c.state.pack.find(new).and_then(|i| i.letter) else {
+        return Ok(false);
+    };
+    if let Some(old) = c.state.pack.armor(Slot::Boots).and_then(|i| i.letter)
+        && !takes_off(c, old).await?
+    {
+        return Ok(false);
+    }
+    goes_on(c, new).await?;
+    Ok(c.state.pack.wearing(Kind::SPEED_BOOTS))
 }
 
 /// How often it begins again to take a cloak off or put it on, where somebody who comes into view breaks that off.
@@ -2915,6 +3056,9 @@ async fn armed(c: &mut Game, had: &[u32]) -> Result<Arms, Halt> {
     };
     let says = |c: &Game, what: &str| c.state.view.messages.iter().any(|m| m.contains(what));
     let holds = |s: &State, kinds: &[Kind]| kinds.iter().any(|k| s.pack.charges(*k) > 0);
+    // Speed boots do for good what a wand of speed monster does for some 62 turns a charge.
+    let shod = c.state.pack.holds(Kind::SPEED_BOOTS);
+    let hasty = holds(&c.state, &[Kind::WAN_SPEED_MONSTER]);
     let (digs, hops, lulls) = (
         holds(&c.state, &[Kind::WAN_DIGGING]),
         holds(&c.state, &[Kind::WAN_TELEPORTATION]),
@@ -2937,9 +3081,12 @@ async fn armed(c: &mut Game, had: &[u32]) -> Result<Arms, Halt> {
         if kind.is_none() && !c.state.hero.is(Conditions::BLIND) {
             c.keys(format!("z{l}")).await?;
             if c.answer("In what direction", ".").await? {
+                let speeds = says(c, "suddenly moving") || says(c, "get new energy");
                 // The Castle bars it, and says so.
                 let hops = warped(c, (place, at)).await?;
-                kind = known(c).or(hops.then_some(Kind::WAN_TELEPORTATION));
+                let kinds = [(speeds, Kind::WAN_SPEED_MONSTER), (hops, Kind::WAN_TELEPORTATION)];
+                let told = kinds.into_iter().find(|(is, _)| *is).map(|(_, k)| k);
+                kind = known(c).or(told);
                 used += 1;
             }
             settle(c).await?;
@@ -2948,6 +3095,8 @@ async fn armed(c: &mut Game, had: &[u32]) -> Result<Arms, Halt> {
         let (each, first) = match kind {
             Some(Kind::WAN_DIGGING) => (10, if digs { 0 } else { 60 }),
             Some(Kind::WAN_TELEPORTATION) => (10, if hops { 0 } else { 60 }),
+            // It is worth the first digging wand and more.
+            Some(Kind::WAN_SPEED_MONSTER) if !shod => (10, if hasty { 0 } else { 100 }),
             Some(Kind::WAN_SLEEP | Kind::WAN_DEATH) => (6, if lulls { 0 } else { 30 }),
             Some(Kind::WAN_COLD | Kind::WAN_FIRE | Kind::WAN_LIGHTNING) => (2, 0),
             _ => continue,

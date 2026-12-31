@@ -15,7 +15,7 @@ use crate::data::{Class, Kind, Slot};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
-use crate::legs::climb;
+use crate::legs::{climb, sanctum};
 use crate::machine::Step;
 use crate::moves::{put_on, take_out, walk};
 use crate::play::{Game, Halt};
@@ -704,8 +704,13 @@ pub async fn land(
                 c.copy = true;
                 c.state.found.slips = false;
                 shifted(c, i).await?;
-                for _ in 0..TRIES {
-                    if good(&c.state) || !blink(c, to).await? && !blinks(&c.state) {
+                for n in 0..TRIES {
+                    let aim = if climbs {
+                        to
+                    } else {
+                        sanctum::landing(&c.state, to, i + n)
+                    };
+                    if good(&c.state) || !blink(c, aim).await? && !blinks(&c.state) {
                         break;
                     }
                 }
@@ -792,6 +797,17 @@ pub async fn light(c: &mut Game, climbs: bool, hurry: bool) -> Result<bool, Halt
 pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     if !g.state.leaps(depth) {
         return Ok(false);
+    }
+    // What fell off it here would stay behind, and one vain try keeps it from there for fifteen turns, in which it leaps.
+    const SEEKS: usize = 3;
+    for _ in 0..SEEKS {
+        if g.copy || g.state.pressed(1) || !g.state.nears_shed() {
+            break;
+        }
+        g.state.found.undressed = 0;
+        if Box::pin(shape::fetch(g)).await? {
+            break;
+        }
     }
     while g.state.obeyed().is_none()
         && let Some(kind) = g.state.unwritten()

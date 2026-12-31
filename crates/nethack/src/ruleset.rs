@@ -23,7 +23,8 @@ pub struct Ruleset {
     pub wish_fishing: bool,
     /// Is the hero's gear what is found on the way, with no wish to count on?
     pub finds_gear: bool,
-    /// Does the hero go in its own body, and take another one only where its life would end ([`State::stays`])?
+    /// Does the hero go in its own body, and change shape only in an emergency? There are two kinds: its life would end ([`State::perishes`]), or it stands
+    /// before a place that it can't pass otherwise ([`State::ferries`]). Once nobody is near it heals and goes back to its own ([`State::reverts`]).
     pub own_body: bool,
     /// What the hero works toward, in order.
     pub goals: &'static [Goal],
