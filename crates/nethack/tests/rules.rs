@@ -713,6 +713,48 @@ fn a_hero_steps_aside_to_write_where_nothing_lies() {
         s.hero.conditions = aloft;
         assert_eq!(s.scrawl(3).is_some(), writes);
     }
+    // With an owlbear's arms about her she does not come down to it, and whoever else holds her leaves her hands free.
+    (s.hero.form, s.hero.conditions) = (None, Conditions::HELD);
+    for (name, writes) in [("giant mimic", true), ("owlbear", false)] {
+        s.view.monsters = vec![Monster {
+            species: Species::named(name),
+            name: name.to_owned(),
+            glyph: 'Y',
+            at: Square::new(31, 10),
+            mood: Mood::Hostile,
+            still: false,
+        }];
+        assert_eq!(s.scrawl(3).is_some(), writes, "{name}");
+    }
+    (s.hero.conditions, s.view.monsters) = (Conditions::IN_LAVA, Vec::new());
+    assert_eq!(s.scrawl(3), None);
+}
+
+/// A cursed scroll of remove curse says what a sound one does, and then that it is gone. A hero took all it had for free of its curses then.
+#[test]
+fn a_cursed_scroll_lifts_no_curse() {
+    for (said, freed) in [
+        (r#"[9,"You feel like someone is helping you."]"#, true),
+        (
+            r#"[9,"You feel like someone is helping you."],[9,"The scroll disintegrates."]"#,
+            false,
+        ),
+    ] {
+        let mut s = State::default();
+        let scroll = Item {
+            letter: Some('a'),
+            ..item(Kind::SCR_REMOVE_CURSE, 1, Bless::Blessed)
+        };
+        let ring = Item {
+            id: 2,
+            ..item(Kind::RIN_CONFLICT, 1, Bless::Cursed)
+        };
+        s.pack.items = vec![scroll, ring];
+        s.does(&Request::keys("ra").json());
+        s.take(view(9, &format!(r#""said":[{said}]"#)));
+        let sound = s.pack.items.iter().all(|i| !i.cursed());
+        assert_eq!(sound, freed);
+    }
 }
 
 /// The street of Minetown was a shop to a fifth of the heroes, and a whole level round a keeper who had come out after one: they took
