@@ -2893,6 +2893,65 @@ fn a_hero_without_its_potions_goes_back_to_where_it_was_whole() {
     }
 }
 
+/// Ten of a Tourist's lives began amid the crowd of the Astral Plane and came to nothing there. Six began on the Plane of Water and landed elsewhere,
+/// and one of them won.
+#[test]
+fn who_died_beside_the_crowd_on_the_astral_plane_lands_there_anew() {
+    let stood = |plane: &str, level| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: dungeon(1, 0),
+            ..State::default()
+        };
+        let place = Place::new(Branch::Planes, level);
+        let mut known = serde_json::to_value(&*s.dungeon).expect("the dungeon");
+        known["met"][0]["special"] = plane.into();
+        known["met"][0]["place"] = serde_json::to_value(place).expect("a place");
+        s.dungeon = Arc::new(serde_json::from_value(known).expect("the dungeon"));
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 14, 9000);
+        s.hero.place = place;
+        s.reached.insert(Goal::Amulet);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let (water, astral) = (stood("water", 2), stood("astral", 1));
+    let point = |s: &State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    let dies = |origin| {
+        let mut line = game(astral.clone(), 1, 1);
+        line.origin = origin;
+        line.ended = Some(Duration::from_secs(50));
+        line
+    };
+    let race = race(&NO_WISHSCUM);
+    let mut run = Archive {
+        now: Duration::from_secs(60),
+        dice: 0,
+        seats: 1,
+        start: None,
+        games: BTreeMap::from([(GameId(1), dies(Origin::Fresh { after: None }))]),
+        points: BTreeMap::from([(PointId(1), point(&water)), (PointId(2), point(&astral))]),
+    };
+    let mut from = Vec::new();
+    for n in 1..=9 {
+        let point = race.restore(&run, GameId(n)).expect("a save").point;
+        from.push(point.0);
+        run.games
+            .insert(GameId(n + 1), dies(Origin::Restored { point, after: None }));
+    }
+    assert_eq!(from, [2, 1, 1, 1, 1, 1, 1, 1, 1]);
+    // With no such save left it begins beside the crowd again.
+    run.points.remove(&PointId(1));
+    assert_eq!(race.restore(&run, GameId(10)).expect("a save").point, PointId(2));
+}
+
 /// A Rogue stood before one Castle for 920 sets of copies. After thirty the next life begins before it, where a save is of a hero about as strong, and
 /// comes to a Castle made anew. With none it goes on where it stands.
 #[test]

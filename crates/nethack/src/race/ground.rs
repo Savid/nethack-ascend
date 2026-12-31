@@ -97,6 +97,8 @@ pub struct Record<'a> {
     live: BTreeMap<PointId, usize>,
     /// The sets of copies that all lives went for the wand of a Castle with, and whether one of them gave it up.
     sieges: BTreeMap<&'a str, (usize, bool)>,
+    /// How many games began on the Astral Plane and ended badly.
+    mobbed: usize,
 }
 
 /// How good a point is, compared in order.
@@ -185,6 +187,7 @@ impl<'a> Record<'a> {
             lines: BTreeMap::new(),
             live: BTreeMap::new(),
             sieges: BTreeMap::new(),
+            mobbed: 0,
         };
         let mut lacked = BTreeSet::new();
         for (id, g) in &run.games {
@@ -234,6 +237,14 @@ impl<'a> Record<'a> {
             };
             let brief = within(BRIEF);
             if let Origin::Restored { point, .. } = g.origin {
+                let from = run.points.get(&point).map(|p| &p.state);
+                // Whom it brought to a further plane it did all for that a save can.
+                let rises = from.is_some_and(|p| {
+                    let planes = p.in_branch(Branch::Planes) && g.state.in_branch(Branch::Planes);
+                    p.ruleset.finds_gear && planes && g.state.depth() < p.depth()
+                });
+                let (failed, brief) = (failed && !rises, brief && !rises);
+                r.mobbed += usize::from(failed && from.is_some_and(|p| p.at_special("astral")));
                 *r.begun.entry(point).or_default() += 1;
                 *r.spent.entry(point).or_default() += usize::from(failed || brief);
                 *r.failed.entry(point).or_default() += usize::from(failed);
@@ -243,7 +254,6 @@ impl<'a> Record<'a> {
                     *soon += usize::from(failed && sudden);
                     *all += usize::from(failed);
                 }
-                let from = run.points.get(&point).map(|p| &p.state);
                 let on = from.is_some_and(|p| g.state.reached.len() > p.reached.len());
                 if matches!(g.end, Some(End::Won(_))) || on {
                     r.gained.insert(point);
@@ -324,6 +334,14 @@ impl<'a> Record<'a> {
             .filter_map(|(id, _)| self.begun.get(id))
             .map(|n| usize::from(*n))
             .sum()
+    }
+
+    /// Whether it stands on the Astral Plane where a life begun there came to nothing, and a save on the Plane of Water or of Fire is left. Its crowd stays about whoever begins beside it, who has used
+    /// up what it had to teleport by, and who comes from the plane before lands elsewhere, with that. In 22 recorded games that began again both ways
+    /// after the first such life 10 of 155 won from the plane before, one in 292 s, and 8 of 221 from here, one in 415.
+    fn beset(&self, s: &State) -> bool {
+        let before = |q: &State| (q.at_special("water") || q.at_special("fire")) && !self.hopeless(q);
+        s.ruleset.finds_gear && self.mobbed > 0 && s.at_special("astral") && self.ready().any(|(_, p)| before(&p.state))
     }
 
     fn vain(&self, id: PointId) -> bool {
@@ -443,7 +461,7 @@ impl<'a> Record<'a> {
             };
             let stock = stock + rid(p);
             return Worth {
-                vain: Reverse(self.hopeless(p) || p.misses_him()),
+                vain: Reverse(self.hopeless(p) || p.misses_him() || self.beset(p)),
                 worn: Reverse(false),
                 keeps: goals.max(0) as usize,
                 restocks: Reverse(false),
@@ -710,7 +728,9 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
                 && !p.state.bare_of_all()
                 && !record.tired(&p.state)
         };
-        let ahead = |p: &Point<State>| ahead(p) && !(p.state.ruleset.finds_gear && record.begun_there(p) >= OFTEN);
+        let ahead = |p: &Point<State>| {
+            ahead(p) && !record.beset(&p.state) && !(p.state.ruleset.finds_gear && record.begun_there(p) >= OFTEN)
+        };
         // What it lacks a goal for it goes to at once. A climb is waited for.
         let due = |p: &Point<State>| p.state.rank()[0] > g.state.rank()[0] || run.now.saturating_sub(p.at) >= PATIENCE;
         let due = record
