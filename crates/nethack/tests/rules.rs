@@ -395,10 +395,12 @@ fn a_potion_that_water_spoiled_calls_nobody_back() {
 /// A maze with walls of water: nobody goes through them who can go round, and no xorn is made where there is no rock.
 #[test]
 fn who_keeps_dry_goes_round_water() {
-    // The symbols of floor and of such a wall.
-    let drawn = |c: usize| {
-        let at = Square::of_cell(c);
-        if at.x == 40 && at.y < 16 { 48 } else { 19 }
+    let rock = Square::new(10, 10);
+    // The symbols of floor, of such a wall and of one of stone.
+    let drawn = |c: usize| match Square::of_cell(c) {
+        at if at.x == 40 && at.y < 16 => 48,
+        at if at == rock => 1,
+        _ => 19,
     };
     let land: Vec<String> = (0..CELLS).map(|c| format!("[{c},{},1]", drawn(c))).collect();
     let mut s = State {
@@ -428,6 +430,11 @@ fn who_keeps_dry_goes_round_water() {
     wand.spe = 3;
     s.pack.items.push(wand);
     assert_eq!(climb::body(&s), Form::Lich);
+    assert!(s.may_become("arch-lich"));
+    // Where there is some it stays one till it is out of that.
+    s.hero.at = rock;
+    assert_eq!(climb::body(&s), Form::Xorn);
+    assert!(!s.may_become("arch-lich") && !s.may_become("human") && s.may_become("xorn"));
 }
 
 /// A cursed scroll of remove curse says the same as any, and lifts nothing. What the hero read before it tells nothing of this one.
