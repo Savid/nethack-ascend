@@ -776,17 +776,14 @@ pub async fn settle(g: &mut Game) -> Result<bool, Halt> {
             i.kind.class(),
             Class::Ring | Class::Wand | Class::Gem | Class::Scroll | Class::Potion
         );
-        class && !i.on() && !i.name.contains("unpaid")
+        // What digs is a way out.
+        class && !i.on() && !i.name.contains("unpaid") && i.kind != Kind::WAN_DIGGING
     };
-    let all: Vec<char> = g
-        .state
-        .pack
-        .items
-        .iter()
-        .filter(sells)
-        .filter_map(|i| i.letter)
+    let all: Vec<(char, Class, String)> = (g.state.pack.items.iter().filter(sells))
+        .filter_map(|i| Some((i.letter?, i.kind.class(), i.name.clone())))
         .collect();
     pay(g).await?;
+    g.state.found.debt = None;
     // What it lays down where nobody buys it is left behind: a Caveman put all his wands down so in 13 lives, both of polymorph among them, and each was
     // ended for that.
     if g.state.keeperless() {
@@ -834,7 +831,17 @@ pub async fn settle(g: &mut Game) -> Result<bool, Halt> {
         tracing::info!(laid, out = !g.state.in_shop(), at = ?g.state.hero.at, ?keeper, brink = ?g.state.brink(to, 1), "it left a shop");
         return Ok(true);
     }
-    for l in all {
+    // Each buys what his shop sells and nothing else: a Caveman laid all his wands and scrolls down for one who trades in potions, and left them there.
+    let short = |m: &String| m.contains("have enough gold") || m.contains("have no gold");
+    let owes = |s: &State| s.view.messages.iter().any(short);
+    let (mut shunned, mut unsold) = (Vec::new(), Vec::new());
+    for (l, class, name) in all {
+        if shunned.contains(&class) {
+            continue;
+        }
+        if !owes(&g.state) {
+            break;
+        }
         match g.keys(format!("d{l}")).await {
             Err(Halt::Refused(_)) => continue,
             laid => laid?,
@@ -848,10 +855,23 @@ pub async fn settle(g: &mut Game) -> Result<bool, Halt> {
             };
             g.keys(keys).await?;
         }
+        if g.state.view.messages.iter().any(|m| m.contains("seems uninterested")) {
+            shunned.push(class);
+            unsold.push(name);
+        }
         pay(g).await?;
     }
-    tracing::info!(said = ?g.state.view.messages, gold = g.state.gold(), "it settled with a keeper");
-    Ok(true)
+    let debt = owes(&g.state);
+    g.state.found.debt = debt.then_some(g.state.hero.place);
+    tracing::info!(said = ?g.state.view.messages, gold = g.state.gold(), debt, ?unsold, "it settled with a keeper");
+    if !unsold.is_empty() {
+        let names: Vec<&str> = unsold.iter().map(String::as_str).collect();
+        match Box::pin(crate::moves::pick_up(g, &names)).await {
+            Err(Halt::Refused(_) | Halt::Stopped(_)) => {}
+            took => took?,
+        }
+    }
+    Ok(!debt)
 }
 
 async fn pay(g: &mut Game) -> Result<(), Halt> {
