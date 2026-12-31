@@ -935,6 +935,7 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
         return Ok(false);
     };
     g.replay(best.log).await?;
+    g.state.found.undressed = 0;
     let h = &g.state.hero;
     tracing::info!(form = ?h.form, turns = h.turn - begun, hp = h.hp, ac = h.ac, own = h.own_hp().0, molts = g.state.found.molts, hunger = ?h.hunger, text = %g.state.progress().summary, "a body by the ring");
     Ok(true)
@@ -1233,6 +1234,7 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     }
     let Some(best) = best else { return Ok(false) };
     g.replay(best.log).await?;
+    g.state.found.undressed = 0;
     let h = &g.state.hero;
     tracing::info!(form = ?h.form, hp = h.hp, ac = h.ac, said = ?g.state.view.messages.first(), "another body");
     Ok(true)
