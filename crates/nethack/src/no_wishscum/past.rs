@@ -889,7 +889,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     // A xorn looks for stairs that no map shows as well as any other, but its HP do not come back while it does.
     let hunted = climb::hunted(&g.state) && climb::open(&g.state, Some(Form::Air));
     // Baalzebub's lair has walls all about the stairs that lead there from below.
-    let walled = g.state.found.walled == Some(g.state.hero.place);
+    // And a maze with walls of lava none that a xorn goes through.
+    let fiery = g.state.level().is_some_and(Level::fiery);
+    let walled = g.state.found.walled == Some(g.state.hero.place) && !fiery;
     let lair = lair(&g.state).filter(|_| hidden(&g.state)).map(|(form, _)| form);
     let body = match deep && !walled {
         true if lair.is_some() => lair.unwrap_or(Form::Xorn),
@@ -1029,7 +1031,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
             return Ok(true);
         }
         // To tell of a map takes no turn: it goes on at once, or passes for one that is out of ideas.
-        if hidden(s) {
+        if hidden(s) && !fiery {
             let went = prospect(g).await?;
             if hidden(&g.state) {
                 g.state.found.walled = Some(g.state.hero.place);

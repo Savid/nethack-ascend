@@ -1243,8 +1243,18 @@ impl Level {
     pub fn watery(&self) -> bool {
         /// The squares of such walls that are enough to tell. In the other cold mazes one stands here and there.
         const WALLS: usize = 12;
-        let walls = self.squares(Terrain::WaterWall).count();
-        self.place.branch == Branch::Gehennom && walls >= WALLS && walls > self.squares(Terrain::Wall).count()
+        self.walled_by(Terrain::WaterWall, WALLS)
+    }
+
+    /// The same with walls of lava, which nobody goes through, and in which a xorn has no rock to go through.
+    pub fn fiery(&self) -> bool {
+        const WALLS: usize = 12;
+        self.walled_by(Terrain::LavaWall, WALLS)
+    }
+
+    fn walled_by(&self, what: Terrain, least: usize) -> bool {
+        let walls = self.squares(what).count();
+        self.place.branch == Branch::Gehennom && walls >= least && walls > self.squares(Terrain::Wall).count()
     }
 
     /// The columns to look in for the stairs up of the Castle's level: they lie in the ten at the drawbridge's end of it, and who comes from below arrives at
