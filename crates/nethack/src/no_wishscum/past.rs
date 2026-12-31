@@ -727,7 +727,7 @@ async fn veils(g: &mut Game) -> Result<bool, Halt> {
     let turn = s.hero.turn;
     let keys = match s.folded() {
         Some(fold) if !beneath && !climb::by_medusa(s) && !fold.cursed() => fold.letter.map(|l| s.pack.takes_off(l)),
-        None if beneath && !s.faces_medusa() => s.fold().map(|l| format!("P{l}")),
+        None if (beneath || climb::by_medusa(s)) && !s.faces_medusa() => s.fold().map(|l| format!("P{l}")),
         _ => None,
     };
     let Some(keys) = keys.filter(|_| hands) else {
@@ -765,6 +765,17 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         tracing::info!(%other, held = ?g.state.pack.wielded().map(|i| &i.name), text = %g.state.progress().summary, "a sword that lords of demons hate is put away");
     }
     if climb::emerge(g).await? || veils(g).await? {
+        return Ok(true);
+    }
+    // She has no defense against a death ray. A Ranger stood beside her for 89 s with one left in the wand.
+    let s = &g.state;
+    let her = s.around.nearest(Species::MEDUSA, s.hero.at);
+    let ray = her
+        .filter(|_| !s.faces_medusa() && hands)
+        .and_then(|her| s.death_ray(her, 0));
+    if let Some(ray) = ray {
+        g.keys(ray).await?;
+        tracing::info!(killed = g.state.killed(Species::MEDUSA).is_some(), text = %g.state.progress().summary, "a death ray at Medusa");
         return Ok(true);
     }
     let s = &g.state;
