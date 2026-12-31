@@ -15,6 +15,7 @@ use crate::conduct::Conduct;
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
+use crate::legs::planes::AIR;
 use crate::no_wishscum::{self, ready::Part};
 use crate::race::trip;
 use crate::race::watch::{Course, WANDLESS};
@@ -38,6 +39,12 @@ const WORN: usize = 15;
 const TWICE: usize = 2;
 /// Bad ends of games from one save after the ritual, without a teleport or without another body, after which an older one that holds more comes first.
 const BARREN: usize = 2;
+/// The HP of its own under which a save out of Gehennom with the Amulet is poor, and those from which one is well off. Of the lives that came onto the
+/// Plane of Earth none of 83 with fewer than the first came past Air, two of 21 between them, seven of 22 with more than the second. The last is where
+/// more of them help no further.
+const WEAK: i32 = 30;
+const HALE: i32 = 65;
+const SOUND: i32 = 100;
 /// The bodies of one without the Book that is as good for the ritual as a poorer one that has it.
 const SPARE: u32 = 3;
 /// Lines from one level that ended badly in a row and none any further on, after which a hero that finds its gear goes on from another. In 175
@@ -113,6 +120,8 @@ pub struct Record<'a> {
     fresh: u32,
     /// Whether some game did the ritual.
     rited: bool,
+    /// Whether some game stood on a plane with the Amulet and ended.
+    risen: bool,
 }
 
 /// How good a point is, compared in order.
@@ -209,6 +218,10 @@ impl<'a> Record<'a> {
             hunted: 0,
             fresh: 0,
             rited: run.games.values().any(|g| g.state.invoked()),
+            risen: run
+                .games
+                .values()
+                .any(|g| g.end.is_some() && g.state.pack.relics().amulet && g.state.in_branch(Branch::Planes)),
         };
         // How many games in a row from a point ended for what comes again.
         let mut again: BTreeMap<PointId, usize> = BTreeMap::new();
@@ -508,6 +521,31 @@ impl<'a> Record<'a> {
         })
     }
 
+    /// Whether a point with the Amulet is left for a better one out of Gehennom, once a game has come to the planes: a poor one ([`State::frail`]) up to the
+    /// Plane of Air, and any that lies in Gehennom, where nobody goes back to who was out of it. In recorded games 490 lives began from such poor ones,
+    /// 1,737 s, and none came past Air: a Monk began some 40 with 4 HP on Earth and had 165 on Dlvl 10, seventeen seconds before. The way
+    /// back costs little beside that: lives from Dlvl 1 to 5 came to Earth once in 8 s, from the ten levels below once in 14 and 21 s, and from the next
+    /// five once in 43. Further on than Air the poor ones do as well as others.
+    fn frail_up_there(&self, p: &State) -> bool {
+        let left = match p.hero.place.branch {
+            Branch::Planes => p.depth() >= AIR && p.frail(),
+            Branch::Gehennom | Branch::Vlad => true,
+            _ => p.frail(),
+        };
+        left && self.leads_on(p)
+    }
+
+    /// Whether some game has come to the planes with the Amulet, and one of its saves out of Gehennom is fit to go on from.
+    fn leads_on(&self, p: &State) -> bool {
+        self.risen
+            && p.ruleset.finds_gear
+            && p.pack.relics().amulet
+            && self.ready().any(|(id, point)| {
+                let q = &point.state;
+                q.sturdy() && q.hero.wishes >= p.hero.wishes && !self.hopeless(q) && !self.shut(id, q) && !self.stuck(q)
+            })
+    }
+
     /// Whether no ritual comes of a point: its hero lacks something for it, or those that went on from it found so.
     fn unready(&self, id: PointId, point: &Point<State>) -> bool {
         let p = &point.state;
@@ -563,11 +601,22 @@ impl<'a> Record<'a> {
                 // A level further on is worth next to nothing beside that.
                 (has - LOST * (1.0 + spent as f64).log2()) as i64 + rank[1] / 50
             } else {
-                rank[1] + bodies - (4 * spent * spent + there) as i64
+                // Of two in the Dungeons the one with more HP of its own goes on, though it stands up to ten levels lower.
+                let worn = if p.in_branch(Branch::Doom) && self.leads_on(p) {
+                    3 * i64::from((SOUND - p.hero.own_hp().0).clamp(0, SOUND))
+                } else {
+                    0
+                };
+                rank[1] + bodies - worn - (4 * spent * spent + there) as i64
             };
             return Worth {
                 vain: Reverse(
-                    self.hopeless(p) || p.misses_him() || self.shut(id, p) || self.broke(p) || self.barren(id, point),
+                    self.hopeless(p)
+                        || p.misses_him()
+                        || self.shut(id, p)
+                        || self.broke(p)
+                        || self.barren(id, point)
+                        || self.frail_up_there(p),
                 ),
                 worn: Reverse(false),
                 keeps: goals.max(0) as usize,
@@ -829,7 +878,9 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
         let to = record
             .best(&g.state, |id, p| trip::own(trip, id, p) && ahead(p))
             .filter(|(id, p)| due && !record.vain(*id) && p.state.pack.relics().cover(g.state.relics_due()))
-            .filter(|(id, p)| !record.shut(*id, &p.state) && !record.barren(*id, p));
+            .filter(|(id, p)| {
+                !record.shut(*id, &p.state) && !record.barren(*id, p) && !record.frail_up_there(&p.state)
+            });
         // A seat took a point its own fork had kept on the climb, and the fork, further up with the race's first Amulet, was ended.
         let mut forks = run
             .games
@@ -939,6 +990,25 @@ impl State {
     /// The other bodies that it has by its wand, with four for each scroll that fills it.
     fn bodies_held(&self) -> u32 {
         self.pack.charges(Kind::WAN_POLYMORPH) + 4 * self.fills()
+    }
+
+    /// Whether it has a charge for another body, or what puts one into its wand. The ring of polymorph is none in hand, as it changes whoever wears it one
+    /// turn in a hundred: nearly all of the 490 poor lives held it, and with it the one that says into what.
+    fn holds_body(&self) -> bool {
+        self.pack.charges(Kind::WAN_POLYMORPH) > 0 || self.pack.holds(Kind::WAN_POLYMORPH) && self.charges()
+    }
+
+    /// Whether it has few HP of its own and no other body in hand.
+    fn frail(&self) -> bool {
+        self.hero.own_hp().0 < WEAK && !self.holds_body()
+    }
+
+    /// Whether a save out of Gehennom with the Amulet is one to go back to: with many HP of its own, or with some and another body in hand. With a body and
+    /// fewer than some 1 of 48 lives came past Air.
+    fn sturdy(&self) -> bool {
+        let own = self.hero.own_hp().0;
+        let out = self.in_branch(Branch::Doom) || self.in_branch(Branch::Planes);
+        out && (own >= HALE || own >= WEAK && self.holds_body()) && self.pack.relics().amulet && self.fit()
     }
 
     /// Whether it has something to teleport by in the Sanctum, where a cursed scroll takes nobody.

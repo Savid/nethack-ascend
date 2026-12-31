@@ -2630,6 +2630,90 @@ fn a_hero_with_nothing_left_after_the_ritual_goes_back_to_before_it() {
     assert_eq!(begins(old, wished), [true; 4], "a wish between them");
 }
 
+/// A Monk came to the Plane of Earth with 4 HP of his own and began some 40 lives there and on Air, for 230 s, and none from Dlvl 10, where he had had 165
+/// seventeen seconds before.
+#[test]
+fn no_life_begins_again_poor_on_a_plane_that_had_a_better_save() {
+    // On Dlvl `depth`, or on a plane or in Gehennom, with so many HP of its own under a xorn's and so many charges for another body.
+    let stood = |(dn, dl, depth): (u8, u8, i16), turn: i64, own: i32, charges: i16| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let hero = format!(r#""hero":{{"x":20,"y":8,"dn":{dn},"dl":{dl},"dep":{depth}}}"#);
+        s.take(view(turn, &hero));
+        (s.hero.hp, s.hero.hp_max, s.hero.xl) = (40, 40, 20);
+        (s.hero.form, s.hero.under) = (Some(Form::Xorn), Some((own, 170)));
+        s.amulet_at = Some(50);
+        s.reached.extend([Goal::Invocation, Goal::Amulet]);
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        s.pack.items.push(Item {
+            spe: charges,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        });
+        s
+    };
+    let doom = |level: u8| (0, level, i16::from(level));
+    let plane = |depth: i16| (7, (6 + depth) as u8, depth);
+    let point = |s: &State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    // Which of the saves the next life begins from, the first being the oldest, after so many that ended where `died` stands and began from the last.
+    let after = |lives: u32, died: &State, saves: &[&State]| {
+        let last = PointId(saves.len() as u32);
+        let line = |n| {
+            let mut line = game(died.clone(), 1, 1);
+            line.origin = Origin::Restored {
+                point: last,
+                after: None,
+            };
+            line.ended = Some(Duration::from_secs(30));
+            (GameId(n), line)
+        };
+        let ids = (1..).map(PointId);
+        let run = Archive {
+            now: Duration::from_secs(400),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: (1..=lives).map(line).collect(),
+            points: ids.zip(saves.iter().map(|s| point(s))).collect(),
+        };
+        race(&NO_WISHSCUM).restore(&run, GameId(lives)).expect("a save").point.0
+    };
+    let begins = |died: &State, saves: &[&State]| after(1, died, saves);
+    let whole = stood(doom(10), 1000, 165, 0);
+    let worn = stood(doom(3), 1100, 4, 0);
+    let earth = stood(plane(-1), 1200, 4, 0);
+    let air = stood(plane(-2), 1250, 12, 0);
+    assert_eq!(begins(&earth, &[&whole, &worn, &earth]), 1);
+    assert_eq!(begins(&air, &[&whole, &worn, &earth, &air]), 1);
+    assert_eq!(begins(&worn, &[&whole, &worn]), 2, "not before it was on a plane");
+    assert_eq!(begins(&earth, &[&worn, &earth]), 2, "no better one");
+    let water = stood(plane(-4), 1300, 4, 0);
+    assert_eq!(begins(&water, &[&whole, &earth, &water]), 3, "past Air it goes on");
+    let charged = stood(plane(-1), 1200, 4, 1);
+    assert_eq!(begins(&charged, &[&whole, &charged]), 2, "a body in hand");
+    let some = stood(plane(-1), 1200, 40, 0);
+    assert_eq!(begins(&some, &[&whole, &some]), 2, "some HP");
+    let less = stood(doom(5), 1050, 70, 0);
+    assert_eq!(begins(&earth, &[&whole, &less, &earth]), 1, "the one with more HP");
+    // Nobody who was out of Gehennom goes back into it, however whole he was there, nor once the better save has cost some lives.
+    let mut valley = stood((1, 1, 27), 500, 170, 20);
+    valley.pack.items.push(item(Kind::POT_GAIN_LEVEL, 4, Bless::Cursed));
+    assert_eq!(begins(&earth, &[&valley, &earth]), 2, "into Gehennom");
+    let deep = stood(doom(25), 600, 100, 0);
+    assert_eq!(begins(&earth, &[&valley, &deep, &earth]), 2);
+    for lives in 1..12 {
+        assert_eq!(after(lives, &earth, &[&valley, &deep]), 2, "{lives} lives lost");
+    }
+}
+
 /// A Tourist with a Luck of -1 zapped the Castle's wand with a soldier near him, and more than half of his lives lost the wish for it. The point is over in some
 /// hundred turns, which he has once nobody comes to him. Nothing is to be waited for where Luck is worse, or a stone may hold it.
 #[test]
