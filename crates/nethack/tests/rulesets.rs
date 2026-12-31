@@ -933,6 +933,26 @@ fn a_hero_asks_for_no_body_that_is_wiped_out() {
     }
 }
 
+/// The second scroll of genocide has its use too, blessed or not, and none ends a body that the hero becomes, but for the titan, which goes with the
+/// minotaurs.
+#[test]
+fn a_scroll_of_genocide_is_for_the_minotaurs_and_then_for_others() {
+    let mut s = State::default();
+    let named = |word: &str| Species::named(word).expect("a kind");
+    assert_eq!(s.hero.dooms(), Some(("H", "minotaur")));
+    s.hero.genocided.insert(named("minotaur"));
+    let (class, kind) = s.hero.dooms().expect("a second");
+    assert_eq!(class, "q");
+    for gone in [kind, "leocrotta"] {
+        let mut s = s.clone();
+        s.hero.genocided.insert(named(gone));
+        assert_eq!(s.hero.dooms(), None, "{gone}");
+        for form in Form::ALL {
+            assert!(s.hero.body(form).is_some(), "{gone}: {form:?}");
+        }
+    }
+}
+
 /// What was sworn is written down with the game, by the names that `--conduct` takes.
 #[test]
 fn a_saved_game_keeps_what_was_sworn() {
