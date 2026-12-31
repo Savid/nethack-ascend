@@ -3990,6 +3990,9 @@ fn a_hero_with_bad_luck_wishes_for_the_ring_that_gives_bodies() {
     assert!(!s.morphs());
     s.pack.items.remove(3);
     assert_eq!(wish(&s), Kind::SCR_TELEPORTATION);
+    // With no charge left that comes first.
+    s.pack.items[0].spe = 0;
+    assert_eq!(wish(&s), Kind::WAN_POLYMORPH);
 }
 
 /// A pick-axe is no way down through Gehennom's mazes. A wand that digs is wished for behind the bodies, the ring that gives them and the way back up to the
