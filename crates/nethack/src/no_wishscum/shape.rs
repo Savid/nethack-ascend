@@ -694,7 +694,7 @@ async fn cycle(g: &mut Game) -> Result<bool, Halt> {
     });
     let judge = |t: &Tried<()>| match t.out {
         Ok(()) if !t.died() && t.state.hero.form == Some(Form::Vampire) && (t.state.hero.hp > had || flits) => {
-            Verdict::Worth(i64::from(t.state.hero.hp))
+            Verdict::Worth(i64::from(t.state.hero.hp) + PIECE * loot::light(&t.state))
         }
         _ => Verdict::Never,
     };
@@ -939,7 +939,8 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let mut judge = |t: &Tried<bool>| match t.out {
         Ok(true) if !t.died() && holds(&t.state) && t.state.hero.hp > had && !t.state.hero.below(25) => {
             let gone = t.state.robbed_of(&from) / 10;
-            Verdict::Worth(i64::from(t.state.hero.hp) - 5 * i64::from(t.state.hero.ac) - gone)
+            let light = PIECE * loot::light(&t.state);
+            Verdict::Worth(i64::from(t.state.hero.hp) - 5 * i64::from(t.state.hero.ac) + light - gone)
         }
         _ => {
             stuck |= t.state.found.stuck;
