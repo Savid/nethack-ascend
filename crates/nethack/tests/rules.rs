@@ -3484,6 +3484,57 @@ fn a_hero_whom_little_can_hurt_walks_up_without_copies() {
     assert!(!s.strolls());
 }
 
+/// A Samurai with the Amulet had thirteen scrolls of teleportation cursed at one stroke, and never read the blessed scroll that frees them.
+#[test]
+fn a_blessed_scroll_frees_what_the_way_up_goes_by() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let amulet = item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed);
+    let hops = |n: u32| item(Kind::SCR_TELEPORTATION, n, Bless::Cursed);
+    let free = |bless: Bless| Item {
+        letter: Some('r'),
+        ..item(Kind::SCR_REMOVE_CURSE, 1, bless)
+    };
+    let on = |kind: Kind| Item {
+        worn: Worn::LEFT_RING,
+        ..item(kind, 1, Bless::Cursed)
+    };
+    let gain = item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed);
+    let gold = item(Kind::SCR_GOLD_DETECTION, 1, Bless::Cursed);
+    for (what, held, reads) in [
+        ("many", vec![hops(13), free(Bless::Blessed)], true),
+        ("one", vec![hops(1), free(Bless::Blessed)], false),
+        (
+            "a scroll that frees what is worn alone",
+            vec![hops(13), free(Bless::Uncursed)],
+            false,
+        ),
+        ("a ring", vec![on(Kind::RIN_FREE_ACTION), free(Bless::Blessed)], true),
+        (
+            "a ring that a curse does no harm",
+            vec![on(Kind::RIN_POLYMORPH_CONTROL), free(Bless::Blessed)],
+            false,
+        ),
+        (
+            "what lifts by its curse",
+            vec![hops(13), gain, free(Bless::Blessed)],
+            false,
+        ),
+        (
+            "what shows a portal by its curse",
+            vec![hops(13), gold, free(Bless::Blessed)],
+            false,
+        ),
+    ] {
+        s.pack.items = held;
+        assert_eq!(s.freer(), None, "{what}, with no Amulet");
+        s.pack.items.push(amulet.clone());
+        assert_eq!(s.freer(), reads.then_some('r'), "{what}");
+    }
+}
+
 /// A ring of conflict from the Sanctum was cursed on the hand on the way up, and no ring that gives another body went on beside it.
 #[test]
 fn a_ring_of_conflict_comes_off_once_the_amulet_is_there() {

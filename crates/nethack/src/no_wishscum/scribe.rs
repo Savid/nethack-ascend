@@ -14,7 +14,7 @@ use crate::dice;
 use crate::geom::{Branch, Place, Square};
 use crate::guard::Refusal;
 use crate::kit::Goal;
-use crate::legs::{RELICS, invoke};
+use crate::legs::{RELICS, climb, invoke};
 use crate::look;
 use crate::machine::Step;
 use crate::map::route::{Reach, Way};
@@ -22,7 +22,7 @@ use crate::map::{Terrain, TrapKind};
 use crate::moves::{put_on, take_out, walk};
 use crate::play::{Game, Halt};
 use crate::proto::Request;
-use crate::state::{Bless, Form, Item, Prop, State, Worn};
+use crate::state::{Bless, Form, Item, Pack, Prop, State, Worn};
 use crate::text::Conditions;
 
 /// The fewest scrolls that are worth a charge.
@@ -558,6 +558,43 @@ pub async fn unhex(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     invoke::lift(g).await
+}
+
+impl State {
+    /// The blessed scroll that frees all it carries, where a curse on the way up took two scrolls that it goes on by or a thing that it wears. With the
+    /// Amulet a cursed scroll of teleportation does nothing (`teleport.c` `level_tele`).
+    pub fn freer(&self) -> Option<char> {
+        const WORTH: u32 = 2;
+        const GOES_BY: [Kind; 4] = [
+            Kind::SCR_TELEPORTATION,
+            Kind::SCR_MAGIC_MAPPING,
+            Kind::SCR_CHARGING,
+            Kind::POT_FULL_HEALING,
+        ];
+        let climbs = self.ruleset.finds_gear && self.pack.relics().amulet;
+        let dazed = self.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+        let reads = !dazed && self.hero.form.is_none_or(Form::hands);
+        let bound = self.pack.sum(|i| i.cursed() && GOES_BY.contains(&i.kind));
+        let on = |i: &Item| i.cursed() && (i.on() || i.worn.has(Worn::WIELDED)) && i.kind != Pack::STAYS;
+        // By its curse a potion lifts it a level, and a scroll shows the portal of a plane to who has nothing to confuse itself with.
+        let gold = |i: &Item| i.is(Kind::SCR_GOLD_DETECTION, Bless::Cursed);
+        let keeps = self.pack.all().any(climb::lifts) || self.pack.all().any(gold) && self.dazes() == 0;
+        let due = climbs && reads && !keeps && (bound >= WORTH || self.pack.items.iter().any(on));
+        let scroll = self.pack.find(|i| i.is(Kind::SCR_REMOVE_CURSE, Bless::Blessed));
+        scroll.filter(|_| due)?.letter
+    }
+}
+
+/// Reads it. Says whether it did.
+pub async fn free(g: &mut Game) -> Result<bool, Halt> {
+    let shown = g.state.view.prompt.is_none() && g.state.view.status.is_some() && !g.state.view.engulfed;
+    let Some(l) = g.state.freer().filter(|_| shown && !g.copy) else {
+        return Ok(false);
+    };
+    let turn = g.state.hero.turn;
+    g.keys(format!(r"r{l}\e")).await?;
+    tracing::info!(said = ?g.state.view.messages, text = %g.state.progress().summary, "freed what it carries of its curses");
+    Ok(g.state.hero.turn > turn)
 }
 
 /// Makes what it goes up with, a thing at a time. Says whether it did something.
