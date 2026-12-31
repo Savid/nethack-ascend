@@ -4673,3 +4673,42 @@ fn a_hero_looks_at_each_part_of_a_level_before_it_comes_to_one_again() {
     assert_eq!(looked, all);
     assert_eq!(parts(&s), all, "they all come round again");
 }
+
+/// A cursed pick-axe stuck to a Valkyrie's hand, her sword in the pack.
+#[test]
+fn a_hero_frees_its_hand_of_a_cursed_pick_by_a_scroll_that_it_can_spare() {
+    let thing = |id: u32, kind, count, bless| Item {
+        id,
+        letter: Some((b'a' + id as u8) as char),
+        ..item(kind, count, bless)
+    };
+    let holds = |cures: u32| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.role = Role::Valkyrie;
+        s.view.status = Some(Status::default());
+        let mut pick = thing(0, Kind::PICK_AXE, 1, Bless::Cursed);
+        pick.worn = Worn::WIELDED;
+        s.pack.items = vec![pick, thing(1, Kind::LONG_SWORD, 1, Bless::Uncursed)];
+        if cures > 0 {
+            s.pack
+                .items
+                .push(thing(2, Kind::SCR_REMOVE_CURSE, cures, Bless::Uncursed));
+        }
+        s
+    };
+    assert_eq!(holds(2).unclasps_pick(), Some('c'));
+    assert_eq!(holds(1).unclasps_pick(), None, "the ritual may ask for it");
+    let mut s = holds(1);
+    s.pack
+        .items
+        .push(thing(3, Kind::SCR_ENCHANT_WEAPON, 1, Bless::Uncursed));
+    assert_eq!(s.unclasps_pick(), Some('d'));
+    s.pack.items.remove(1);
+    assert_eq!(s.unclasps_pick(), None, "with nothing better to fight with");
+    let mut s = holds(2);
+    s.pack.items[0].bless = Bless::Uncursed;
+    assert_eq!(s.unclasps_pick(), None, "it lets go of that by itself");
+}
