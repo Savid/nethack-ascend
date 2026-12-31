@@ -967,9 +967,13 @@ pub async fn saves(g: &mut Game) -> Result<bool, Halt> {
 
 /// Whether it is armor that it goes up in, light and never burst by a change of body: what is on its head, hands and feet and its shield stays on a lich, a
 /// xorn, a titan and a tengu (`polyself.c` `break_armor`). A cloak falls off the last three whole, and a xorn and a titan may put it on again (`do_wear.c`
-/// `canwearobj`). A helmet keeps tentacles off its brain whatever its AC.
+/// `canwearobj`). A helmet keeps tentacles off its brain whatever its AC, and gauntlets of power give any body the strength to carry more.
 pub fn lasts(i: &Item) -> bool {
-    clings(i) && (i.ac() > 0 || i.slot() == Some(Slot::Helm))
+    clings(i) && (i.ac() > 0 || i.slot() == Some(Slot::Helm) || mighty(i))
+}
+
+fn mighty(i: &Item) -> bool {
+    i.kind == Kind::GAUNTLETS_OF_POWER
 }
 
 /// How many such pieces it holds, and what keeps magic off them.
@@ -1029,7 +1033,7 @@ impl State {
                 // through all of Gehennom and up again.
                 let known = tried_on(i) || !self.found.unfit.contains(&i.id);
                 let sound = !i.on() && (stays || !i.cursed()) && !hampers(i) && known && !left.contains(&i.id);
-                i.slot() == Some(*slot) && i.kind.class() == Class::Armor && i.ac() > 0 && sound
+                i.slot() == Some(*slot) && i.kind.class() == Class::Armor && (i.ac() > 0 || mighty(i)) && sound
             };
             let bare = self.pack.armor(*slot).is_none() && !bars(*slot);
             let new = self.pack.items.iter().filter(fits).max_by_key(|i| i.ac());
@@ -1047,6 +1051,9 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
     const WAIT: i64 = 15;
     /// The HP that a point of armor is worth: at AC -6 four blows in five land down there, and at -20 one in two, and each does ten less.
     const POINT: i64 = 6;
+    /// The points that the strength of gauntlets of power is worth.
+    const MIGHT: i64 = 3;
+    let might = |s: &State| i64::from(s.pack.wearing(Kind::GAUNTLETS_OF_POWER));
     let s = &g.state;
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     // A vampire that is hurt gets its HP back first, and all falls off it as it does.
@@ -1081,7 +1088,7 @@ pub async fn don(g: &mut Game) -> Result<bool, Halt> {
     });
     let judge = |t: &Tried<()>| {
         let s = &t.state;
-        let gain = i64::from(ac - s.hero.ac);
+        let gain = i64::from(ac - s.hero.ac) + MIGHT * (might(s) - might(&from));
         // A thief or a shock may have had the wand that it teleports by on the Astral Plane, or the one for its bodies.
         let gone = s.robbed_of(&from) / 10;
         let worth = POINT * gain - i64::from(hp - s.hero.hp) - gone;
