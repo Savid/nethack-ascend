@@ -1090,8 +1090,17 @@ fn mighty(i: &Item) -> bool {
 
 /// How many such pieces it holds, and what keeps magic off them. Gauntlets of power count for three: without them it carries far less.
 pub fn light(s: &State) -> i64 {
+    count(s, |_| true)
+}
+
+/// The same of those that it has on.
+pub fn light_on(s: &State) -> i64 {
+    count(s, Item::on)
+}
+
+fn count(s: &State, of: impl Fn(&Item) -> bool) -> i64 {
     const MIGHTY: i64 = 3;
-    let held = s.pack.items.iter().filter(|i| lasts(i) || i.wards());
+    let held = s.pack.items.iter().filter(|i| (lasts(i) || i.wards()) && of(i));
     held.map(|i| if mighty(i) { MIGHTY } else { 1 }).sum()
 }
 

@@ -26,7 +26,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
 use crate::push::{self, advance, care};
-use crate::scout::scout;
+use crate::scout::{Trail, scout};
 use crate::state::{Bless, Form, Item, State};
 use crate::text::Conditions;
 
@@ -493,28 +493,124 @@ pub fn gathers(s: &State) -> bool {
     some && (!amulet || s.depth() == EARTH || s.foes_in(1).any(|m| m.glyph == UNSEEN))
 }
 
+/// Those worth a charge by themselves: they are beside the hero again wherever it goes, or shut its way.
+const WORST: [&str; 11] = [
+    "Wizard of Yendor",
+    "Orcus",
+    "Baalzebub",
+    "Asmodeus",
+    "Demogorgon",
+    "Dispater",
+    "Geryon",
+    "Yeenoghu",
+    "arch-lich",
+    "master lich",
+    "minotaur",
+];
+
+/// How a copy stands on the way up some turns after the others of its moment were made as well, in quarters of a HP: its HP with those of the body under
+/// it, its light armor, on or yet to be put on, the levels and the charges, and who of those about it is gone, `stoned` or killed. The worst counts for
+/// 50 HP. With 100 a cockatrice was worth more than an arch-lich of 118 HP with all its armor on in 88 of 89 choices, and of the 33 heroes who
+/// had 90 HP or more and became one 10 lived for another hundred turns, where of 42 who stayed as they were 15 did.
+pub fn stands(s: &State, from: &State, stoned: (usize, usize, usize)) -> i64 {
+    const HP: i64 = 4;
+    const WORTH: i64 = 200;
+    const SOME: i64 = 60;
+    const NEAR: i64 = 30;
+    /// A level is a body's way, and a charge makes a body.
+    const LEVEL: i64 = 160;
+    const FILL: i64 = 160;
+    let h = &s.hero;
+    // So small a body is over in a turn or two.
+    let body = match h.form {
+        Some(Form::Cockatrice) => 0,
+        _ => h.hp,
+    };
+    let own = h.under.map_or(0, |(hp, _)| hp);
+    let killed = |is: &dyn Fn(Species) -> bool| s.kills.iter().skip(from.kills.len()).filter(|k| is(k.species)).count();
+    let bad = |k: Species| k.info().names.iter().any(|n| WORST.iter().any(|w| n.contains(w)));
+    let some = stoned.0.max(killed(&|_| true)) as i64;
+    let worst = stoned.1.max(killed(&bad)) + stoned.2.max(killed(&|k| k == Species::WIZARD_OF_YENDOR));
+    let near = s.foes_in(1).filter(|m| !m.still).count() as i64;
+    let light = shape::PIECE * (loot::light(s) + loot::light_on(s)) / 2;
+    let up = i64::from(from.depth() - s.depth());
+    let charges = |s: &State| i64::from(s.pack.charges(Kind::WAN_POLYMORPH));
+    let spent = (charges(from) - charges(s)).max(0) + i64::from(from.fills().saturating_sub(s.fills()));
+    HP * (i64::from(body + own) + light) + WORTH * worst as i64 + SOME * some - NEAR * near + LEVEL * up - FILL * spent
+}
+
+/// A copy's way on from here till a turn, as it goes on any level, and a fight for the turns that are left.
+async fn goes_on(c: &mut Game, i: usize, end: i64) -> Result<(), Halt> {
+    let mut t = Trail::of(c, i);
+    match Box::pin(climb::walk_till(c, &mut t, end)).await {
+        Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
+        went => went?,
+    }
+    fights_on(c, i, end).await
+}
+
+async fn fights_on(c: &mut Game, i: usize, end: i64) -> Result<(), Halt> {
+    let left = end - c.state.hero.turn;
+    if left <= 0 || !c.state.pressed(2) {
+        return Ok(());
+    }
+    match Box::pin(brawl::bout(c, i, left)).await {
+        Err(Halt::Stopped(_) | Halt::Refused(_)) => Ok(()),
+        fought => fought,
+    }
+}
+
+/// What else it has than to become a cockatrice, by as many copies: it fights as it is, goes on, takes another whole body, or zaps sleep, death or cold.
+/// The best of them for as many turns.
+async fn stays(g: &mut Game, copies: usize, turns: i64) -> Option<(i64, Tried<()>)> {
+    /// The most rays of one copy.
+    const RAYS: usize = 3;
+    let from = g.state.clone();
+    let end = from.hero.turn + turns;
+    let set = g.copies(copies, "no cockatrice", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            apart(c, i).await?;
+            match i % 4 {
+                0 => return fights_on(c, i, end).await,
+                2 => {
+                    let form = if i % 8 < 4 { Form::Lich } else { Form::Vampire };
+                    _ = shape::remake(c, form).await?;
+                }
+                3 => {
+                    for n in 0..RAYS {
+                        if !flee::lull(c, i / 4 + n).await? {
+                            break;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            goes_on(c, i, end).await
+        })
+    });
+    let mut best = None;
+    let judge = |t: &Tried<()>| match t.out {
+        Ok(()) if !t.died() && t.state.hero.turn > from.hero.turn && t.state.pack.relics().amulet => {
+            Verdict::Worth(stands(&t.state, &from, (0, 0, 0)))
+        }
+        _ => Verdict::Never,
+    };
+    set.better(&mut best, judge).await;
+    best
+}
+
 /// Lets who stands about it strike a cockatrice: bare hands, claws and teeth turn to stone on that, a prince of demons too (`mhitu.c`
-/// `passiveum`), and so does who it touches. Copies change and wait first, and the game does so as the one that was rid of the worst. Says whether it did.
+/// `passiveum`), and so does who it touches. Copies change and wait first, and the game does so as the one that was rid of the worst. On the way up they go on
+/// from there for some turns, and what else it has is tried for as many: the game goes on as the best of all. Says whether it did.
 async fn petrify(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 64;
     const SETS: usize = 2;
     const TURNS: usize = 8;
     const WAITS: usize = 12;
     const KOPS: usize = 4;
-    /// Those worth a charge by themselves: they are beside the hero again wherever it goes, or shut its way.
-    const WORST: [&str; 11] = [
-        "Wizard of Yendor",
-        "Orcus",
-        "Baalzebub",
-        "Asmodeus",
-        "Demogorgon",
-        "Dispater",
-        "Geryon",
-        "Yeenoghu",
-        "arch-lich",
-        "master lich",
-        "minotaur",
-    ];
+    /// The turns that a cockatrice's copies and the others are held against each other for: of 89 heroes that came out of one 41 were dead within 20.
+    const SPAN: i64 = 20;
     let s = &g.state;
     // A lord of demons is beside whoever has the Amulet a turn later.
     let far = if s.pack.relics().amulet { 4 } else { 1 };
@@ -543,6 +639,9 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     let (climbs, fills) = (s.pack.relics().amulet, s.fills());
+    // The Planes let nobody go on past him.
+    let weighs = climbs && !s.in_branch(Branch::Planes);
+    let (from, end) = (s.clone(), s.hero.turn + SPAN);
     let mut ends: BTreeMap<String, u32> = BTreeMap::new();
     let mut words = Vec::new();
     let mut judge = |t: &Tried<(usize, usize, usize)>| {
@@ -557,6 +656,9 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         match t.out {
             // On the way up its own HP and the charges are worth more than those who only stand about.
             Ok((some, worst, him)) if some > 0 && (worst > 0 || !climbs) && (him > 0 || !lurks) && !t.died() => {
+                if weighs {
+                    return Verdict::Worth(stands(&t.state, &from, (some, worst, him)));
+                }
                 let hp = i64::from(if t.state.hero.form.is_some() {
                     60
                 } else {
@@ -610,7 +712,7 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                 if !shape::burst_past(c, Form::Cockatrice, kops).await? && c.state.hero.turn == turn {
                     return Ok(fell);
                 }
-                for n in 0..TURNS {
+                for n in 0..if weighs { SPAN as usize } else { TURNS } {
                     // Yeenoghu's flail does not touch it, and it touches him.
                     let at = c.state.hero.at;
                     let bad = |m: &&Monster| veiled && m.glyph == UNSEEN || WORST.iter().any(|w| m.name.contains(w));
@@ -628,7 +730,7 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                             fell.2 += usize::from(him);
                         }
                     }
-                    if c.state.hero.form != Some(Form::Cockatrice) {
+                    if c.state.hero.form != Some(Form::Cockatrice) || weighs && c.state.hero.turn >= end {
                         break;
                     }
                 }
@@ -637,6 +739,9 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
                     match shape::take_up(c, &had).await {
                         Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
                         took => took?,
+                    }
+                    if weighs && c.state.hero.form != Some(Form::Cockatrice) {
+                        goes_on(c, i, end).await?;
                     }
                 }
                 Ok(fell)
@@ -650,6 +755,13 @@ async fn petrify(g: &mut Game) -> Result<bool, Halt> {
         tracing::info!(lurks, veiled, ?ends, ?words, foes = %g.state.about(), text = %g.state.progress().summary, "nobody to stone");
         return Ok(false);
     };
+    if weighs && let Some((other, stay)) = stays(g, COPIES, SPAN).await {
+        tracing::info!(cockatrice = worth, other, copy = stay.index, from = g.state.hero.hp, form = ?g.state.hero.form, left = best.state.hero.hp, hp = stay.state.hero.hp, body = ?stay.state.hero.form, foes = %g.state.about(), text = %g.state.progress().summary, "a cockatrice or not");
+        if other >= worth {
+            g.replay(stay.log).await?;
+            return Ok(true);
+        }
+    }
     let (copy, fell) = (best.index, best.out.as_ref().ok().copied());
     let same = g.replay(best.log).await?;
     if fell.is_some_and(|f| f.2 > 0) {
