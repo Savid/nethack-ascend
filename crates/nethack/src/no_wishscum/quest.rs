@@ -791,6 +791,27 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         }
         return went;
     }
+    // What it neither wears nor needs stays on this side of a gap that its pack does not go through. Else each of its copies has to lay that down
+    // for itself, a turn a thing, at every fourth step with nobody beside it.
+    let free = g.state.view.prompt.is_none() && !g.state.view.engulfed && !g.state.pressed(1);
+    if free && g.state.pack.weight() > SLIM && g.state.squeezes() {
+        let (turn, weight, suit) = (
+            g.state.hero.turn,
+            g.state.pack.weight(),
+            g.state.pack.armor(Slot::Suit).is_some(),
+        );
+        let went = loot::slim(g, SLIM).await;
+        if suit && g.state.pack.armor(Slot::Suit).is_none() {
+            g.state.sheds_armor();
+        }
+        tracing::info!(?went, from = weight, to = g.state.pack.weight(), text = %g.state.progress().summary, "it lays down what keeps it from a gap");
+        if !matches!(went, Err(Halt::Refused(_))) {
+            went?;
+        }
+        if g.state.hero.turn > turn {
+            return Ok(());
+        }
+    }
     // Where he went up to he is no more.
     if aim == Aim::Nemesis(None) && g.state.fled_to().is_some() && g.state.found.slow >= 2 {
         let seen = g.state.sighting(g.state.foe()).map(|s| s.turn);
