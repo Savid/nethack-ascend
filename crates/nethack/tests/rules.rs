@@ -3468,6 +3468,43 @@ fn a_hero_with_the_amulet_makes_itself_fast_before_each_way_over_a_level() {
     assert!(!with(boots), "its boots do that");
 }
 
+/// Three wishes in ten of the third went on holes, on leaps beside those that it had, on a marker or on mail.
+#[test]
+fn a_hero_wishes_for_speed_boots_where_no_zap_makes_them() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.extend([Goal::Wand, Goal::Bell]);
+    s.found.charged = true;
+    s.pack.items = vec![
+        Item {
+            spe: 8,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        },
+        item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed),
+        item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed),
+        item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed),
+    ];
+    let wish = |s: &State| nethack::no_wishscum::wish(s).map(|w| w.kind);
+    assert_eq!(wish(&s), Some(Kind::SPEED_BOOTS));
+    s.pack.items.push(Item {
+        letter: Some('k'),
+        worn: Worn::ARMOR,
+        ..item(Kind::named("kicking boots").expect("a kind"), 1, Bless::Uncursed)
+    });
+    assert_eq!(s.leather().and_then(|i| i.letter), Some('k'));
+    assert_eq!(wish(&s), Some(Kind::WAN_DIGGING), "a zap makes them");
+    s.found.cobbled = 2;
+    assert_eq!(wish(&s), Some(Kind::SPEED_BOOTS), "no copy did");
+    s.pack.items.push(Item {
+        letter: Some('s'),
+        ..item(Kind::SPEED_BOOTS, 1, Bless::Blessed)
+    });
+    assert_eq!(wish(&s), Some(Kind::WAN_DIGGING));
+    assert_eq!(s.unlaced().and_then(|i| i.letter), Some('s'));
+}
+
 /// A blow with iron makes two puddings of one. A Ranger who fought with a pick-axe had twenty of them about him.
 #[test]
 fn no_iron_strikes_a_pudding() {
