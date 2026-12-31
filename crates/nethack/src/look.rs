@@ -13,6 +13,7 @@ use crate::fight::fight;
 use crate::geom::{Branch, CELLS, Dir, Place, Square};
 use crate::kit::Wish;
 use crate::legs::invoke::hop;
+use crate::legs::planes;
 use crate::legs::stock::dig;
 use crate::map::route::{Reach, Way, route};
 use crate::map::{Level, Room, Terrain, Trap, TrapKind};
@@ -307,6 +308,60 @@ pub async fn trap(g: &mut Game, kind: TrapKind, what: &str) -> Result<Square, Ha
         }
     }
     at(&g.state).ok_or_else(|| Stop::NoWay(what.to_owned()).into())
+}
+
+impl State {
+    /// The scrolls of gold detection of its open pack that may be cursed though it knows of no curse: the Wizard's takes a few things of the pack and
+    /// names none (`sit.c` `rndcurse`). By the bytes of 113 games on the Plane of Earth nine heroes held one so cursed, and took it for uncursed. Five
+    /// of them had nothing to confuse themselves with and never read it, one of those for 164 s on that plane.
+    fn doubtful(&self) -> Vec<char> {
+        let gold = |i: &&Item| i.kind == Kind::SCR_GOLD_DETECTION && !i.cursed();
+        let hexed = self.hero.cursed_turn.is_some();
+        let scrolls = self.pack.items.iter().filter(gold).filter_map(|i| i.letter);
+        scrolls.filter(|_| hexed).collect()
+    }
+
+    /// Whether its copies are to read such a scroll for the portal of its plane, unconfused: on Earth and on Air, once on each. On Fire a cursed one
+    /// marks forty traps, and on Water each copy reads its own.
+    pub fn doubts_scroll(&self) -> bool {
+        let here = [planes::EARTH, planes::AIR].contains(&self.depth());
+        let tried = self.found.doubted == Some(self.hero.place);
+        here && !tried && self.ruleset.finds_gear && self.dazes() == 0 && !self.doubtful().is_empty()
+    }
+}
+
+/// Has copies read each scroll that may be cursed. One that is marks the portal, the one trap of its plane, and is known for cursed from then on.
+/// Says whether one did.
+pub async fn doubted(g: &mut Game) -> bool {
+    let place = g.state.hero.place;
+    g.state.found.doubted = Some(place);
+    let scrolls = g.state.doubtful();
+    let n = scrolls.len().max(READERS);
+    let gold = g.state.shown('$');
+    let set = g.copies(n, "a scroll read", move |i, c| {
+        let (scroll, gold) = (scrolls[i % scrolls.len()], gold.clone());
+        Box::pin(async move {
+            c.copy = true;
+            c.keys(format!("r{scroll}")).await?;
+            let mut marks = c.state.shown('$');
+            marks.retain(|m| !gold.contains(m));
+            match (greedy(&c.state), &marks[..]) {
+                (true, [mark]) => Ok((scroll, *mark)),
+                _ => Err(Stop::NoWay("a mark".to_owned()).into()),
+            }
+        })
+    });
+    let read = set.best(first).await.and_then(|t| t.out.ok());
+    if let Some((scroll, mark)) = read {
+        Arc::make_mut(&mut g.state.dungeon).portal(place, mark);
+        g.state.pack.learn(|i| {
+            if i.letter == Some(scroll) {
+                i.bless = Bless::Cursed;
+            }
+        });
+    }
+    tracing::info!(n, portal = ?read, text = %g.state.progress().summary, "a scroll that may be cursed");
+    read.is_some()
 }
 
 /// The trap of that kind on its level, or what a cursed scroll of gold detection marked there as one of some kind.

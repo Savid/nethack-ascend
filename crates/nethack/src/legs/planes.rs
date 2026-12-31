@@ -67,7 +67,7 @@ pub async fn cross(g: &mut Game) -> Result<(), Halt> {
         course.failed = course.failed.saturating_add(course.short.into());
         course.tried = course.tried.saturating_add(1);
         came
-    } else if blank(&g.state) || !told(g).await? {
+    } else if blank(&g.state) && !doubted(g).await || !told(g).await? {
         // Open ground alone holds a portal (`mkmaze.c` `bad_location`), and a map shows most of what is open in Earth's rock. Once the Amulet was
         // warm that tells more.
         let (place, bare) = (g.state.hero.place, &g.state.course.bare);
@@ -110,6 +110,12 @@ async fn told(g: &mut Game) -> Result<bool, Halt> {
         Err(Halt::Stopped(Stop::NoWay(_))) => Ok(false),
         done => done.map(|_| true),
     }
+}
+
+/// Has copies read a scroll that may have been cursed unseen ([`State::doubts_scroll`]), once a plane. Says whether that showed the portal.
+async fn doubted(g: &mut Game) -> bool {
+    let due = g.state.doubts_scroll() && !known(&g.state);
+    due && look::doubted(g).await
 }
 
 /// All the way to the Astral Plane in one copy. Of 32 most come through each plane, and a set of its own for each cost a
