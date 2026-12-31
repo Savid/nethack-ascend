@@ -1234,7 +1234,9 @@ async fn leave(g: &mut Game, t: &mut Trail, aim: Aim) -> Result<(), Halt> {
         };
         // A scroll that takes it above the Castle ends the line as a death does.
         let thrown = t.before.in_gehennom() && !g.state.in_gehennom();
-        let lost = 3 * washed + robbed + if thrown { 400 } else { 0 };
+        // A lich's spell ends a worn helm, and a body with no hands drops it: nobody finds another down there.
+        let bared = (shape::PIECE * (loot::light(&t.before) - loot::light(&g.state)).max(0)) as u32;
+        let lost = 3 * washed + robbed + bared + if thrown { 400 } else { 0 };
         t.mark(g, 2 * left + CROWD * crowd + gone + lost).await?;
         // A flame lights the candles of the ritual on the way, and they burned out in one crossing.
         if climb(g).await?
