@@ -854,6 +854,10 @@ impl State {
         if self.ruleset.finds_gear && self.found.flights >= DRIVEN_OFF && self.reached.is_empty() {
             return Some("driven off a level again and again".to_owned());
         }
+        // Its keeper stands in the one door till he is paid.
+        if self.found.debt == Some(h.place) && self.in_shop() {
+            return Some("shut in a shop over a debt".to_owned());
+        }
         // Two of 13 games stood on such a level for minutes. From a save above it the game makes another.
         if self.ruleset.finds_gear && self.walled_in() {
             return Some("no way down from its level".to_owned());

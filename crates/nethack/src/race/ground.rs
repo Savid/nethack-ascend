@@ -157,8 +157,9 @@ fn lack(line: &Line<State>) -> Option<&str> {
 /// dice mend that no more than the last ones did: in the two recorded games where two from one save had ended so for the second or third of these, all 18
 /// that followed did.
 fn comes_again(end: &End) -> bool {
-    const ENDS: [&str; 4] = [
+    const ENDS: [&str; 5] = [
         "shut in for good",
+        "shut in a shop over a debt",
         "no way down from its level",
         "robbed of the ring for its other bodies",
         "robbed of the wand for its other bodies",
