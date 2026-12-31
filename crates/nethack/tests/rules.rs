@@ -2575,7 +2575,7 @@ fn a_lord_on_the_wizards_level_is_slain_from_below() {
 }
 
 /// With the Book it slays Orcus before the ritual, where it knows his town by the stairs down and has bodies for it beside its last charge. It gives him up
-/// after three lives.
+/// after a while.
 #[test]
 fn a_hero_with_the_book_goes_for_orcus_before_the_ritual() {
     let mut s = hall(19);
@@ -2601,7 +2601,11 @@ fn a_hero_with_the_book_goes_for_orcus_before_the_ritual() {
     };
     let mut wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
     wand.spe = 1;
-    assert!(!with(&|s| s.pack.items.push(wand.clone())), "its last charge");
+    let last = |s: &mut State| {
+        s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH);
+        s.pack.items.push(wand.clone());
+    };
+    assert!(!with(&last), "its last charge");
     assert!(
         !with(&|s| s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH)),
         "no body"

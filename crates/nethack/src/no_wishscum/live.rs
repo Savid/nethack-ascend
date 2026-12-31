@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{Been, brawl, castle, delve, flee, jump, lake, loot, past, quest, scribe, shape, shots, trek, wand};
+use super::{Been, brawl, castle, delve, flee, jump, lake, loot, orcus, past, quest, scribe, shape, shots, trek, wand};
 use crate::copies::{Tried, Verdict};
 use crate::data::role::Race;
 use crate::data::{Class, Kind, Slot, Species};
@@ -678,8 +678,8 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     let s = &g.state;
     let last = s.dungeon.vibrating() == Some(s.hero.place);
     let done = s.pack.relics().candelabrum && s.pack.relics().book && s.reached.contains(&Goal::Bell);
-    let bound = done && !last && !s.invoked() && s.in_gehennom() && s.candled() && !s.goes_for_orcus();
-    if bound && !g.copy && jump::leap(g, DEEPEST).await? {
+    let bound = done && !last && !g.copy && !s.invoked() && s.in_gehennom() && s.candled();
+    if bound && !orcus::holds(g) && jump::leap(g, DEEPEST).await? {
         return Ok(());
     }
     if Box::pin(scribe::unhex(g)).await? {
@@ -1270,9 +1270,12 @@ pub async fn stretch(g: &mut Game) -> Result<(), Halt> {
     });
     // The best moment of the best copy.
     let (mut changes, slips) = (None, before.slips_by());
+    // One that looked for the stairs up below Orcus' town, with nobody near, went down again for the squares it saw there.
+    let stays = before.found.stale.errand.on() && !before.pressed(2);
     let judge = |t: &Tried<(i64, usize)>| {
         changes = changes.or(t.state.found.changes);
         match t.out {
+            _ if stays && t.state.depth() > before.depth() => Verdict::Never,
             // Whoever was near is dead at next to no cost, and the hero goes on alone from there.
             Ok((_, steps)) if steps > 0 && slips && t.state.at_ease() && t.state.cleared(&before) => Verdict::Take,
             Ok((worth, steps)) if steps > 0 => Verdict::Worth(worth),

@@ -107,7 +107,7 @@ impl State {
         // With the Book each stair up is one to go down again, among the same foes: a Knight took one of them up and down for four minutes.
         let back = if self.pack.relics().book { 600 } else { 150 };
         let down = match (self.depth() - from.depth()).signum() {
-            _ if !self.bound_down() => 0,
+            _ if !self.bound_down() || self.found.stale.errand.on() => 0,
             1 => 150,
             -1 => -back,
             _ => 0,

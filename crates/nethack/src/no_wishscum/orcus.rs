@@ -16,14 +16,14 @@ use crate::geom::{Branch, Place, Square};
 use crate::legs::climb;
 use crate::look;
 use crate::map::Level;
-use crate::play::{Game, Halt};
+use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::state::{Form, State};
 
 /// How long it may take in all lives together, after which the hero goes on as if there were no town.
 pub const LONG: Duration = Duration::from_secs(60);
 /// The lives that may end of it.
-const LIVES: u8 = 3;
+const LIVES: u8 = 8;
 /// How often the game may come out other than the copy that slew him.
 const TRIES: u8 = 2;
 /// How far it goes up on foot for it, in levels whose stairs it knows. Before the ritual it is over one in a second or two.
@@ -72,7 +72,7 @@ impl State {
         let r = self.pack.relics();
         let bound = r.book && !r.amulet && !self.invoked() && !self.wants_candles() && self.in_branch(Branch::Gehennom);
         let left = self.pack.charges(Kind::WAN_POLYMORPH);
-        let able = self.chooses() && (left > 1 || self.charges() || left == 0 && self.morphs());
+        let able = self.chooses() && (left > 1 || self.charges() || self.morphs());
         bound && able && self.ruleset.finds_gear && self.killed(Species::ORCUS).is_none()
     }
 
@@ -140,19 +140,41 @@ impl State {
     }
 }
 
+/// Whether the hero stays up here for him. Its time and its lives count from now on, also where it does not get away from those about it.
+pub fn holds(g: &mut Game) -> bool {
+    if !g.state.goes_for_orcus() {
+        return false;
+    }
+    begins(g);
+    !late(g)
+}
+
+/// When it set out for him, which is now if it has not yet.
+fn begins(g: &mut Game) -> Duration {
+    if let Some(begun) = g.state.found.stale.errand.begun {
+        return begun;
+    }
+    let now = g.clock.now();
+    let s = &mut g.state;
+    s.found.stale.errand.begun = Some(now);
+    s.found.lorded = None;
+    tracing::info!(to = ?s.orcus_stop(), form = ?s.hero.form, hp = s.hero.hp, turn = s.hero.turn, leaps = s.leaps_held(), holds = %s.holdings(), text = %s.progress().summary, "before Orcus");
+    now
+}
+
+/// Whether it had its time and its lives for him.
+fn late(g: &Game) -> bool {
+    let e = &g.state.found.stale.errand;
+    e.begun.is_some_and(|begun| g.past(begun, LONG)) || e.lives >= LIVES
+}
+
 /// Goes to the level below his town, has copies slay him from there, and learns where the stairs up of the town are if nobody saw them. Gives it up after a
 /// while, and the hero goes down to the ritual as it is.
 pub async fn first(g: &mut Game) -> Result<(), Halt> {
     let now = g.clock.now();
-    let begun = g.state.found.stale.errand.begun.unwrap_or(now);
-    if g.state.found.stale.errand.begun.is_none() {
-        let s = &mut g.state;
-        s.found.stale.errand.begun = Some(now);
-        s.found.lorded = None;
-        tracing::info!(to = ?s.orcus_stop(), form = ?s.hero.form, hp = s.hero.hp, turn = s.hero.turn, leaps = s.leaps_held(), holds = %s.holdings(), text = %s.progress().summary, "before Orcus");
-    }
+    let begun = begins(g);
+    let late = late(g);
     let s = &g.state;
-    let late = g.past(begun, LONG) || s.found.stale.errand.lives >= LIVES;
     let slain = s.killed(Species::ORCUS).map(|k| k.at.place);
     if slain.is_some() {
         // Either body has no hands to dig or read with, and lasts for hundreds of turns.
@@ -185,6 +207,11 @@ pub async fn first(g: &mut Game) -> Result<(), Halt> {
                 }
             }
             return Ok(());
+        }
+        if !known(&g.state) || g.state.level().and_then(Level::up) != Some(g.state.hero.at) {
+            // It did not come to the stairs, which says nothing of him.
+            climb::forgets_lord(&mut g.state);
+            return Err(Stop::Fight.into());
         }
         // He may live above another level that it knows.
         climb::forgets_lord(&mut g.state);

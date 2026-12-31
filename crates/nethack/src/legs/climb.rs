@@ -1336,6 +1336,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     let had = s.pack.charges(Kind::WAN_POLYMORPH);
     let suit = s.pack.armor(Slot::Suit).is_some();
     let (over, mut lost) = (g.state.dungeon.depth(above), BTreeMap::new());
+    let mut whys: BTreeMap<String, u32> = BTreeMap::new();
     let mut judge = |t: &Tried<()>| {
         let s = &t.state;
         if climbs && t.out.is_ok() && !t.died() && s.depth() < over && s.pack.relics().amulet {
@@ -1375,6 +1376,11 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
             far / 10 * 10
         );
         *lost.entry(end).or_insert(0u32) += 1;
+        if s.hero.place == here {
+            let said = s.view.messages.last().map_or("", String::as_str);
+            let why = format!("{:?} {:?} {:?} {said}", s.hero.form, s.hero.load, t.out);
+            *whys.entry(why.chars().take(110).collect()).or_default() += 1;
+        }
         Verdict::Never
     };
     let (mut best, mut since) = (None, 0);
@@ -1388,13 +1394,20 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                 shifted(c, i).await?;
                 c.state.found.lorded = Some((here, false));
                 // Whoever strikes a cockatrice turns to stone on it, and he does so each turn.
-                let stony = i % 8 > 4 || i % 4 == 3 || !climbs && i % 4 > 0;
+                // The ring by itself takes too long beside him, so with that the change comes first. A cockatrice carries 20, and the Book alone weighs 50:
+                // nobody climbs with half as much again as it can carry (`do.c` `doup`), so without the Amulet it becomes one up there.
+                let ring = c.state.morphs() && c.state.pack.charges(Kind::WAN_POLYMORPH) < 2;
+                let stony = if climbs {
+                    i % 8 > 4 || i % 4 == 3
+                } else {
+                    !ring && i % 4 == 3
+                };
                 // An empty wand has one more in it, one time in 121 (`zap.c` `zappable`), and down here there is time to look for it.
                 const WRESTS: usize = 30;
                 let empty = !c.state.alters();
                 // The ring by itself changes one copy in a hundred a turn, and here there is time for that too.
                 const WEARS: u8 = 40;
-                if c.state.morphs() && c.state.shifter().is_none() && !c.state.pressed(1) {
+                if (ring && !climbs || c.state.morphs() && c.state.shifter().is_none()) && !c.state.pressed(1) {
                     c.state.found.waits = WEARS;
                 }
                 match i % 4 {
@@ -1402,13 +1415,14 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                         let body = if stony { Form::Cockatrice } else { Form::Dragon };
                         shape::strain(c, body, WRESTS).await?;
                     }
-                    _ if stony => _ = shape::burst(c, Form::Cockatrice).await?,
+                    _ if stony && climbs => _ = shape::burst(c, Form::Cockatrice).await?,
+                    _ if ring && !climbs => _ = shape::burst(c, Form::Dragon).await?,
                     0 => _ = shape::burst(c, Form::Dragon).await?,
                     // He stumbles about for some fifty turns after one gaze, and so do those about him.
-                    2 if i % 8 == 2 && c.state.remakes() > 1 => {
+                    2 if i % 8 == 2 && c.state.remakes() > if climbs { 1 } else { 3 } => {
                         _ = shape::burst(c, Form::Hulk).await?;
                     }
-                    2 => _ = shape::turn(c, Form::Vampire).await?,
+                    2 if climbs => _ = shape::turn(c, Form::Vampire).await?,
                     _ => {}
                 }
                 c.state.found.waits = 0;
@@ -1419,8 +1433,11 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                     shape::gaze(c).await?;
                     shape::burst(c, Form::Vampire).await?;
                 }
+                if stony && !climbs && c.state.hero.place != here {
+                    shape::burst(c, Form::Cockatrice).await?;
+                }
                 let stony = stony && c.state.hero.form == Some(Form::Cockatrice);
-                if i % 4 < 2 || stony || c.state.hero.form == Some(Form::Dragon) {
+                if !climbs || i % 4 < 2 || stony || c.state.hero.form == Some(Form::Dragon) {
                     if stony {
                         sit(c).await?;
                     } else {
@@ -1488,7 +1505,7 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     if g.state.hero.place == here {
         g.state.found.lorded = Some((here, false));
     }
-    tracing::info!(went, ?copy, ?lost, text = %g.state.progress().summary, "past a demon lord");
+    tracing::info!(went, ?copy, ?whys, ?lost, text = %g.state.progress().summary, "past a demon lord");
     Ok(went)
 }
 
