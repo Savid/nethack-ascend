@@ -656,6 +656,22 @@ fn a_ring_of_polymorph_gives_the_body_that_each_plane_asks_for() {
             "{place:?} {first}"
         );
     }
+    // Keys for anything else stop before the question, and do so only while the ring is on.
+    for (worn, stops) in [(Worn::LEFT_RING, true), (Worn::default(), false)] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let state = hero(true, Bless::Uncursed, true, worn);
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), state);
+        let _ = block_on(g.keys(r"E-n ::\r\e"));
+        let world = machine.world.lock().expect("the world");
+        let first: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
+        let guard = first["guard"].as_array().expect("a guard");
+        let asks = guard.iter().any(|t| t == "Become what kind of monster");
+        assert_eq!(asks, stops, "{first}");
+    }
 }
 
 /// A hero may zap a wand that she doesn't know and be asked for a wish. She asks for nothing, which declines it. An Escape would come to a thing at
