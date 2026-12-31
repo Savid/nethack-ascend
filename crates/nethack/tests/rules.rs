@@ -4895,6 +4895,7 @@ fn a_hero_of_its_own_body_changes_for_the_planes() {
     assert!(on(4, -2, Some(Form::Xorn)) && !on(4, -2, Some(Form::Vampire)));
     assert!(!on(2, -4, None) && !on(1, -5, None), "there it goes as itself");
     assert!(on(1, -5, Some(Form::Air)), "that sees no altar");
+    assert!(on(4, -2, Some(Form::Lich)) && !on(1, -5, Some(Form::Lich)));
 }
 
 /// It wishes for what lasts: the wand that makes its scrolls, then speed, the way up to the Bell, and mail. The other rules ask for what they did.

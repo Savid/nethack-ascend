@@ -1084,8 +1084,15 @@ impl State {
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         let planes = self.in_branch(Branch::Planes);
         // Out of Earth's rock it comes to Air as a xorn, which falls there.
-        let own = self.hero.form.is_none() || planes && self.hero.form == Some(Form::Xorn);
-        let own = own && !self.hero.polymorphed && !self.hero.floats();
+        // Nor does an arch-lich fly there, and Earth's rock shuts it in among all that follows it: that charge is spared where few are left.
+        let spare = self.depth() < EARTH || self.pack.charges(Kind::WAN_POLYMORPH) > KEPT;
+        let walks = match self.hero.form {
+            None => true,
+            Some(Form::Xorn) => planes,
+            Some(Form::Lich) => planes && spare,
+            _ => false,
+        };
+        let own = walks && !self.hero.polymorphed && !self.hero.floats();
         // An elemental sees no altar on the last plane and opens no door there.
         let own = own || planes && self.depth() == ASTRAL && self.hero.form == Some(Form::Air);
         let ring = self.pack.ring(Kind::RIN_LEVITATION);
