@@ -408,6 +408,19 @@ impl State {
         self.pack.find(loot::plays).is_some()
     }
 
+    /// Whether a bolt of force that way would break the bridge that it can play a tune to, let down or raised (`zap.c` `bhit`).
+    pub fn risks_bridge(&self, dir: Dir) -> bool {
+        /// The squares that a bolt flies at the most.
+        const FAR: i16 = 13;
+        let wants = self.plays() && !self.found.bridge.gone && !self.reached.contains(&Goal::Wand);
+        let Some(castle) = self.castle().filter(|_| wants) else {
+            return false;
+        };
+        let bridge = [castle.span, castle.at((6, 8))];
+        let mut path = (1..=FAR).filter_map(|n| self.hero.at.step(dir, n));
+        path.any(|q: Square| bridge.contains(&q))
+    }
+
     /// How many are up and near, but for those that a wall keeps off the hero, and those it only senses.
     fn crowd(&self) -> usize {
         self.foes_in(8)

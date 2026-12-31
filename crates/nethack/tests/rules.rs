@@ -3011,6 +3011,24 @@ fn what_shows_a_thing_in_the_moat_is_the_bridge_let_down() {
     }
 }
 
+/// A Wizard fought an elemental on the Castle's bridge with bolts of force, which broke that down, and never came in.
+#[test]
+fn no_bolt_of_force_flies_over_the_castles_bridge() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    on_the_bank(&mut s, 5, &format!(r#""land":[{}]"#, castle_seen()));
+    assert!(!s.risks_bridge(Dir::L), "it has nothing to play a tune on");
+    s.pack.items = vec![item(Kind::TOOLED_HORN, 1, Bless::Uncursed)];
+    let risks = |s: &State| [Dir::L, Dir::H, Dir::J, Dir::U].map(|d| s.risks_bridge(d));
+    assert_eq!(risks(&s), [true, false, false, false]);
+    s.hero.at = Square::new(13, 10);
+    assert!(s.risks_bridge(Dir::N), "aslant from the bank");
+    s.found.bridge.gone = true;
+    assert!(!s.risks_bridge(Dir::N), "it is broken already");
+}
+
 /// A copy told of a wall in the corridor that leads to the Castle's last tower, where NetHack's own map has floor. The hero believed it, and no copy found a
 /// way there for ten minutes.
 #[test]

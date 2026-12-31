@@ -174,7 +174,12 @@ pub async fn shoot(c: &mut Game, nth: usize) -> Result<bool, Halt> {
     let Some((dir, far)) = c.state.line() else {
         return Ok(false);
     };
-    let all = c.state.shots(far);
+    let mut all = c.state.shots(far);
+    // A Wizard knows it from the start. One fought an elemental across the Castle's bridge, and that lay in the moat for the rest of his game.
+    if c.state.risks_bridge(dir) {
+        let force = c.state.bolt();
+        all.retain(|shot| !matches!(shot, Shot::Spell(l) if Some(*l) == force));
+    }
     let Some(shot) = all.get(nth % all.len().max(1)).copied() else {
         return Ok(false);
     };
