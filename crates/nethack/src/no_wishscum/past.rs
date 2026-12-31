@@ -920,6 +920,8 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         // The last charges are worth more than another body to one in a whole one: it looks for the way on its feet.
         Some(form @ (Form::Lich | Form::Vampire)) if lair.is_some() => form == body,
         Some(form) if s.swaps_body() => form == body,
+        // It walks through the Castle's moat as it is, and asks for a xorn's body where that leads nowhere.
+        Some(Form::Lich) if s.fords() => !s.hero.below(50),
         Some(Form::Lich | Form::Vampire) if hunted || walled => false,
         Some(Form::Lich | Form::Vampire) if hops => true,
         // The high priest's temple has no door that anyone knows of: a Monk stood in it for 200 turns, whole, with a charge and a scroll.
