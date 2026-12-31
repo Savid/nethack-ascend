@@ -249,6 +249,14 @@ impl State {
         bound && needs && !self.charges() && !self.invoked() && self.pack.charges(Kind::WAN_POLYMORPH) == 1
     }
 
+    /// Whether its last charge is for Orcus, as it has no potion to come over his town by: copies slay him from the stairs below as a dragon or a cockatrice.
+    /// A Samurai spent four between Dlvl 47 and 43 and never left the stairs of the town in 18 lives. Only with the ring, which gives it its other bodies.
+    pub fn keeps_for_town(&self) -> bool {
+        let lacks = self.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0 && !self.charges();
+        let last = self.pack.charges(Kind::WAN_POLYMORPH) == 1 && self.morphs();
+        self.pack.relics().amulet && lacks && last && climb::beneath_orcus(self) && !climb::in_town(self)
+    }
+
     /// Whether it stands on the vibrating square, where the ritual takes some turns with nobody near.
     fn on_square(&self) -> bool {
         let square = |l: &crate::map::Level| l.trap_of(crate::map::TrapKind::VibratingSquare).map(|t| t.at);
@@ -976,7 +984,7 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     }
     // Whoever stands beside it kills most copies in those turns: a charge is for that, and the wait for where it is calm.
     let pressed = g.state.pressed(2);
-    if pressed && g.state.shifter().is_some() {
+    if pressed && g.state.shifter().is_some() && !g.state.keeps_for_town() {
         return Ok(false);
     }
     // On the Planes nothing gets calmer. Of 29 visits to Air where the first 64 copies found no wings by the ring 27 ended there, and on Earth half of
@@ -1422,7 +1430,7 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // Where lava parts it from the only stairs it is wings or nothing: an Archeologist kept his last charge for Vlad, and stood before a
     // river of it for six minutes.
     let wakes = form == Form::Flayer && s.pack.relics().candelabrum;
-    let kept = s.keeps_last() && !matches!(form, Form::Vampire | Form::Tengu) && !wakes;
+    let kept = s.keeps_last() && !matches!(form, Form::Vampire | Form::Tengu) && !wakes || s.keeps_for_town();
     if !bound && hands && !g.copy && molt(g, form).await? {
         return Ok(true);
     }
