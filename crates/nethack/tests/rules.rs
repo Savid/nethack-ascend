@@ -1803,6 +1803,24 @@ fn armor_leaves_the_sheets_that_the_leaps_take() {
     assert_eq!(s.leap_sheets(), 0, "a cursed one does alone");
 }
 
+/// Sheets for its leaps and for the way to its Quest were taken off its pile one after the other, though those ways are among the leaps.
+#[test]
+fn the_sheets_of_its_leaps_are_held_back_once() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    assert_eq!(s.leap_sheets(), 6);
+    assert_eq!(s.charging_sheets(17, 0), 11);
+    assert_eq!((s.charging_sheets(17, 4), s.charging_sheets(17, 8)), (11, 9));
+    assert_eq!(
+        (s.charging_sheets(8, 8), s.charging_sheets(3, 0)),
+        (4, 3),
+        "the first scrolls"
+    );
+}
+
 /// A Samurai came to the Amulet with no shield, and a xorn had burst his +2 splint mail long before.
 #[test]
 fn a_suit_is_cloth_for_a_bare_part_where_rings_are_the_bodies() {
