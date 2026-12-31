@@ -485,7 +485,7 @@ impl State {
         let spare = self.pack.charges(Kind::WAN_POLYMORPH) > 1 || self.charges() || self.pack.relics().book;
         // Before that it keeps the last one: with one in hand heroes with the Book did the ritual in half a minute.
         // On the way to Orcus' town the last one is for the way down from there.
-        let kept = self.found.stale.errand.on() && self.leaps_held() < 2;
+        let kept = self.found.stale.errand.on() && !self.spares_leap(depth);
         spare && !kept && !self.keeps_leap() && self.pack.relics().candelabrum && self.leaps(depth)
     }
 

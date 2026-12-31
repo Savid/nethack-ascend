@@ -109,9 +109,18 @@ impl State {
             let level = self.dungeon.level(Place::new(Branch::Gehennom, l));
             if level.is_some_and(|l| l.up().is_some()) { 1 } else { 2 }
         };
-        let known = self.dungeon.level(to).is_some();
-        let climbs = here >= to.level && known && (to.level + 1..=here).map(cost).sum::<u8>() <= FAR;
-        here + 1 == to.level || climbs || self.leaps_held() > 1 && self.leaps(self.dungeon.depth(to))
+        let new = u8::from(self.dungeon.level(to).is_none());
+        let climbs = here >= to.level && new + (to.level + 1..=here).map(cost).sum::<u8>() <= FAR;
+        let depth = self.dungeon.depth(to);
+        here + 1 == to.level || climbs || self.spares_leap(depth) && self.leaps(depth)
+    }
+
+    /// Whether it leaps there on that errand: one more is left for the way down to the square, and a body beside the last charge, and it is no short way up.
+    pub fn spares_leap(&self, depth: i16) -> bool {
+        const SHORT: i16 = 2;
+        let body =
+            self.pack.charges(Kind::WAN_POLYMORPH) > 2 || self.charges() || self.pack.ring(Kind::RIN_TELEPORT_CONTROL);
+        self.leaps_held() > 1 && body && !(0..=SHORT).contains(&(self.depth() - depth))
     }
 
     /// All that it holds, by kind: how many, and the charges of those that have some.
