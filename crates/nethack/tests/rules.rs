@@ -2300,6 +2300,15 @@ fn what_is_past_the_edge_of_a_level_lets_no_xorn_through() {
     let firm = |s: &State, x, y| s.level().expect("the level").firm(Square::new(x, y));
     assert!(firm(&s, 30, 1) && firm(&s, 79, 10) && firm(&s, 1, 10));
     assert!(!firm(&s, 30, 2) && !firm(&s, 78, 10) && !firm(&s, 2, 10));
+    let mut rooms = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    rooms.take(view(
+        5,
+        r#""whole":1,"hero":{"x":10,"y":0,"dn":0,"dl":11,"dep":11},"land":[[90,19]]"#,
+    ));
+    assert!(!firm(&rooms, 10, 1), "a room's wall is in that row");
     let place = s.hero.place;
     // The outermost wall of a smaller one lies further in, and one step into it tells of all the row.
     let mut refused = |x, y| Arc::make_mut(&mut s.dungeon).firm(place, Square::new(x, y));
