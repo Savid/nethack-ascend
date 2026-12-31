@@ -159,6 +159,9 @@ pub struct Notes {
     /// The last turn on which it put out the candles in its pack.
     #[serde(default)]
     pub snuffed: i64,
+    /// What it held as it last sat down there, by number and name.
+    #[serde(default)]
+    pub seated: Vec<(u32, String)>,
     /// The turn that throne sprayed it with grease: its rings and what it wields slip from its hands for up to 200 turns.
     #[serde(default)]
     pub greased: Option<i64>,
