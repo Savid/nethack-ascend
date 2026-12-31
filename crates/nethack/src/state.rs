@@ -559,6 +559,7 @@ impl State {
         for said in Said::read(message) {
             match said {
                 Said::Gained(p) => drop(self.hero.own.insert(p)),
+                Said::Lost(p) => drop(self.hero.own.remove(&p)),
                 Said::Djinni => self.wishes.djinn += 1,
                 Said::DjinniWish => self.found.granted += 1,
                 // The square under the hero is not drawn, so that no look tells.
