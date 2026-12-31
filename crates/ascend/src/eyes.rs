@@ -549,6 +549,9 @@ impl Eyes {
                 g.name_trap(&mut news, self.now.at, *kind);
             }
         }
+        if !new_level {
+            g.sinks(&mut news, self.now.at, &late.messages);
+        }
         // Under the hero, or what lies there, no glyph shows it.
         if !new_level
             && late

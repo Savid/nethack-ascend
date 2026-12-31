@@ -550,6 +550,25 @@ impl Ground {
         self.set(news, at, THRONE, 0);
     }
 
+    /// Notes the water that the hero stands under, by the last that the game said of it (`trap.c` `drown`, `back_on_ground`): no glyph shows a hole
+    /// that filled or ice that melted beneath it. A Barbarian took such water for floor, two squares from the stairs that the ritual had opened, and
+    /// fought and drowned there for 270 s.
+    pub fn sinks(&mut self, news: &mut News, at: Square, messages: &[String]) {
+        const UNDER: [&str; 3] = ["You touch bottom", "keel hits the bottom", "write on the bottom"];
+        const OUT: [&str; 5] = [
+            "You are back ",
+            "You fly out of",
+            "You pop out of",
+            "above the surface",
+            "Pheew",
+        ];
+        let said = messages.join("  ");
+        let last = |all: &[&str]| all.iter().filter_map(|m| said.rfind(m)).max();
+        if last(&UNDER) > last(&OUT) {
+            self.set(news, at, POOL, 0);
+        }
+    }
+
     /// Notes that a fountain or a throne is no more.
     pub fn vanish(&mut self, news: &mut News, at: Square) {
         if matches!(self.typ(at), FOUNTAIN | THRONE) {
@@ -703,6 +722,25 @@ mod tests {
         ground.came_by(&mut news, others, true, false, Some(tower));
         let known: Vec<_> = ground.stairs.iter().map(|w| (w.at, w.to)).collect();
         assert_eq!(known, [(own, None), (others, Some(tower))]);
+    }
+
+    /// The square that a Barbarian stood on beside a moat was water, and nothing but the game's words told him so.
+    #[test]
+    fn the_water_over_the_hero_is_known_by_what_the_game_says() {
+        let at = Square::new(5, 15);
+        let ground = |said: &[&str]| {
+            let (mut ground, mut news) = (Ground::new(Place::new(Branch::Gehennom, 19)), News::default());
+            ground.set(&mut news, at, ROOM, 0);
+            ground.sinks(&mut news, at, &said.iter().map(|m| (*m).to_owned()).collect::<Vec<_>>());
+            ground.typ(at)
+        };
+        let (falls, climbs) = (
+            "You sink like a rock.  But you aren't drowning.  You touch bottom.",
+            "You are back on solid ground.",
+        );
+        assert_eq!(ground(&["As you dig, the hole fills with water!", falls]), POOL);
+        assert_eq!(ground(&[falls, climbs]), ROOM);
+        assert_eq!(ground(&["It misses!"]), ROOM);
     }
 
     /// Heroes took the stairs there for food, and searched the walls for them until their games ended.
