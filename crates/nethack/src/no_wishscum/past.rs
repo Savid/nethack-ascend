@@ -1189,7 +1189,12 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
             return Ok(true);
         }
         // To tell of a map takes no turn: it goes on at once, or passes for one that is out of ideas.
-        if hidden(s) && !fiery {
+        // Who is no xorn looks for them on foot, and once that came to nothing on a level it goes about there itself every other time: of 826 more such looks
+        // 23 found them.
+        let walks = walled && !s.burrows() && !s.found.walks;
+        let looks = hidden(s) && !fiery && !walks;
+        g.state.found.walks = walks;
+        if looks {
             let went = prospect(g).await?;
             if hidden(&g.state) {
                 g.state.found.walled = Some(g.state.hero.place);
