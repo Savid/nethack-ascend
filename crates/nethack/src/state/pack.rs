@@ -194,6 +194,32 @@ impl Item {
         self.worn.has(Worn::ON)
     }
 
+    /// Whether a blow with it is one with iron (`objects.h`): not with what is of wood, bone, silver or leather, nor with what is meant to be thrown or
+    /// shot (`uhitm.c` `hmon_hitmon_splitmon`).
+    pub fn iron(&self) -> bool {
+        const OTHERS: [&str; 15] = [
+            "boomerang",
+            "worm tooth",
+            "crysknife",
+            "club",
+            "rubber hose",
+            "quarterstaff",
+            "bullwhip",
+            "bow",
+            "yumi",
+            "sling",
+            "arrow",
+            "crossbow bolt",
+            "dart",
+            "shuriken",
+            "ya",
+        ];
+        let name = self.kind.info().name;
+        let other =
+            ["elven ", "silver "].iter().any(|w| name.starts_with(w)) || OTHERS.iter().any(|w| name.ends_with(w));
+        self.kind.digs() || self.kind.class() == Class::Weapon && !other
+    }
+
     /// Whether it is the ring that is of silver in this game: what a ring is made of goes with its look (`o_init.c` `shuffle`).
     pub fn silver_ring(&self) -> bool {
         self.kind.class() == Class::Ring && self.look == "silver"

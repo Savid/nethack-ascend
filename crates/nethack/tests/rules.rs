@@ -2819,6 +2819,62 @@ fn a_leap_counts_for_more_than_the_paper_it_took() {
     assert_eq!(share(&[(jump, 2, Bless::Cursed)]), share(&[(jump, 5, Bless::Cursed)]));
 }
 
+/// A blow with iron makes two puddings of one. A Ranger who fought with a pick-axe had twenty of them about him.
+#[test]
+fn no_iron_strikes_a_pudding() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.at = Square::new(20, 8);
+    let there = Square::new(21, 8);
+    let foe = |name: &str| Monster {
+        species: Species::named(name),
+        name: name.to_owned(),
+        glyph: 'P',
+        at: there,
+        mood: Mood::Hostile,
+        still: false,
+    };
+    let held = |kind: Kind, bless: Bless| Item {
+        letter: Some('a'),
+        worn: Worn::WIELDED,
+        ..item(kind, 1, bless)
+    };
+    for (name, kind, bless, bares, leaves) in [
+        ("black pudding", Kind::PICK_AXE, Bless::Uncursed, true, true),
+        ("brown pudding", Kind::KATANA, Bless::Uncursed, true, true),
+        // It cannot lay that down.
+        ("black pudding", Kind::PICK_AXE, Bless::Cursed, false, true),
+        ("black pudding", Kind::SILVER_SABER, Bless::Uncursed, false, false),
+        ("black pudding", Kind::QUARTERSTAFF, Bless::Uncursed, false, false),
+        ("green slime", Kind::PICK_AXE, Bless::Uncursed, false, false),
+    ] {
+        s.view.monsters = vec![foe(name)];
+        s.pack.items = vec![held(kind, bless)];
+        assert_eq!(
+            (s.bares_hand(Dir::L), s.leaves_pudding(there)),
+            (bares, leaves),
+            "{name}"
+        );
+        assert!(!s.bares_hand(Dir::H));
+    }
+    // With a weapon that is not of iron it takes that. With its own hands alone it walks away, but not in a body that has claws.
+    s.view.monsters = vec![foe("black pudding")];
+    let saber = Item {
+        letter: Some('b'),
+        ..item(Kind::SILVER_SABER, 1, Bless::Uncursed)
+    };
+    s.hero.role = Role::Samurai;
+    s.pack.items = vec![held(Kind::KATANA, Bless::Uncursed), saber];
+    assert_eq!(s.weapon().map(|i| i.kind), Some(Kind::KATANA));
+    assert_eq!(s.weapon_now().map(|i| i.kind), Some(Kind::SILVER_SABER));
+    s.pack.items.clear();
+    assert!(s.leaves_pudding(there));
+    s.hero.form = Some(Form::Vampire);
+    assert!(!s.leaves_pudding(there));
+}
+
 /// A ring of conflict from the Sanctum was cursed on the hand on the way up, and no ring that gives another body went on beside it.
 #[test]
 fn a_ring_of_conflict_comes_off_once_the_amulet_is_there() {
