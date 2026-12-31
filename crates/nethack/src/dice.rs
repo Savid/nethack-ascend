@@ -16,6 +16,8 @@ use crate::text::Conditions;
 pub const LINE: usize = 77;
 /// The most dice a request passes before its keys, of which it holds 256. The lines and the steps beside them take 22, and four sits 20.
 pub const MOST: usize = 226;
+/// The most turns that one waits for them which cannot write. A request takes 480 at the most: whole sets of copies of a hero in the Sanctum did nothing.
+pub const WAITS: usize = 211;
 
 /// Gives a copy `n` other dice in a body that cannot write, past the guard, which knows no names.
 pub async fn fidget(c: &mut Game, n: usize) -> Result<(), Halt> {
@@ -133,7 +135,9 @@ impl State {
 
     /// Whether it does so for want of a floor to write on.
     pub fn fidgets(&self) -> bool {
-        self.ruleset.finds_gear && (self.hero.form.is_some() || self.kept_off()) && self.view.prompt.is_none()
+        // Beside a crowd nobody waits for long, in his own body no more than in another.
+        let hurried = self.hero.form.is_some() || self.kept_off() || self.pressed(3);
+        self.ruleset.finds_gear && hurried && self.view.prompt.is_none()
     }
 
     /// Whether it has a hand for that, and the floor within its reach.
