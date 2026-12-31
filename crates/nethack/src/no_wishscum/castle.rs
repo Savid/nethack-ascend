@@ -189,6 +189,17 @@ impl State {
         self.castle().is_some()
     }
 
+    /// The points of armor that it has on more than `from`, but where they weigh it down, less those that the best it holds for each part lost. Rust
+    /// takes most of what it loses before the Valley here, and nine in ten of the copies that were played cost none.
+    pub fn refits(&self, from: &State) -> i64 {
+        let clad = if self.hero.load <= from.hero.load {
+            self.clad() - from.clad()
+        } else {
+            0
+        };
+        clad.max(0) + (self.wardrobe() - from.wardrobe()).min(0)
+    }
+
     /// Whether it climbed out of the moat on the wrong side. An arch-lich walks there under water, and three of 102 heroes stood there, one of them for
     /// 320 seconds: the wand's towers are as far from everywhere on it.
     pub fn behind_moat(&self) -> bool {
@@ -628,7 +639,7 @@ const BOUT: i64 = 3;
 /// The steps of a copy with the wand in its pack, on its way out: a real hero took it with a captain beside it, and died there before it could
 /// wish.
 const HELD: usize = 12;
-/// What a point of armor that a copy found on the bank and put on is worth, where one killed is worth 25.
+/// What a point of armor that a copy found on the bank and put on is worth, or one that rust took, where one killed is worth 25.
 const ARMOR: i64 = 40;
 /// The turns after which it blows its horn again.
 const BLOWN: i64 = 15;
@@ -1004,17 +1015,11 @@ async fn raid(c: &mut Game, castle: Castle, tower: usize, how: How, index: usize
             last_left = if has { 0 } else { left(s, castle, to) };
         }
         let kills = s.kills.len().saturating_sub(from.kills.len()) as i64;
-        // Not where the armor weighs it down.
-        let clad = if s.hero.load <= from.hero.load {
-            s.clad() - from.clad()
-        } else {
-            0
-        };
         let there = has || !above && s.hero.at.dist(to) <= 1;
         moments.push(Moment {
             turn: s.hero.turn,
             hp,
-            worth: 2 * s.grown() + 25 * kills + ARMOR * clad.max(0)
+            worth: 2 * s.grown() + 25 * kills + ARMOR * s.refits(from)
                 - 4 * last_left
                 - hurt
                 - s.risk()
