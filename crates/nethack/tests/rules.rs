@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use nethack::call::{Decision, Move};
 use nethack::conduct::{Conduct, Conducts};
+use nethack::data::role::Role;
 use nethack::data::{Class, Kind, Slot, Species};
 use nethack::geom::{Branch, CELLS, COLS, Dir, Place, Spot, Square};
 use nethack::guard::keys::commands;
