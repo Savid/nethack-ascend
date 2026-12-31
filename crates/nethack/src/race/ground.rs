@@ -521,16 +521,16 @@ impl<'a> Record<'a> {
         })
     }
 
-    /// Whether a point with the Amulet is left for a better one out of Gehennom, once a game has come to the planes: a poor one ([`State::frail`]) up to the
+    /// Whether a point with the Amulet is left for a better one out of Gehennom, once a game has come to the planes: a poor one ([`State::poor_aloft`]) up to the
     /// Plane of Air, and any that lies in Gehennom, where nobody goes back to who was out of it. In recorded games 490 lives began from such poor ones,
     /// 1,737 s, and none came past Air: a Monk began some 40 with 4 HP on Earth and had 165 on Dlvl 10, seventeen seconds before. The way
     /// back costs little beside that: lives from Dlvl 1 to 5 came to Earth once in 8 s, from the ten levels below once in 14 and 21 s, and from the next
     /// five once in 43. Further on than Air the poor ones do as well as others.
-    fn frail_up_there(&self, p: &State) -> bool {
+    fn poor_up_there(&self, p: &State) -> bool {
         let left = match p.hero.place.branch {
-            Branch::Planes => p.depth() >= AIR && p.frail(),
+            Branch::Planes => p.depth() >= AIR && p.poor_aloft(),
             Branch::Gehennom | Branch::Vlad => true,
-            _ => p.frail(),
+            _ => p.poor_aloft(),
         };
         left && self.leads_on(p)
     }
@@ -542,7 +542,11 @@ impl<'a> Record<'a> {
             && p.pack.relics().amulet
             && self.ready().any(|(id, point)| {
                 let q = &point.state;
-                q.sturdy() && q.hero.wishes >= p.hero.wishes && !self.hopeless(q) && !self.shut(id, q) && !self.stuck(q)
+                q.whole_aloft()
+                    && q.hero.wishes >= p.hero.wishes
+                    && !self.hopeless(q)
+                    && !self.shut(id, q)
+                    && !self.stuck(q)
             })
     }
 
@@ -616,7 +620,7 @@ impl<'a> Record<'a> {
                         || self.shut(id, p)
                         || self.broke(p)
                         || self.barren(id, point)
-                        || self.frail_up_there(p),
+                        || self.poor_up_there(p),
                 ),
                 worn: Reverse(false),
                 keeps: goals.max(0) as usize,
@@ -878,9 +882,7 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
         let to = record
             .best(&g.state, |id, p| trip::own(trip, id, p) && ahead(p))
             .filter(|(id, p)| due && !record.vain(*id) && p.state.pack.relics().cover(g.state.relics_due()))
-            .filter(|(id, p)| {
-                !record.shut(*id, &p.state) && !record.barren(*id, p) && !record.frail_up_there(&p.state)
-            });
+            .filter(|(id, p)| !record.shut(*id, &p.state) && !record.barren(*id, p) && !record.poor_up_there(&p.state));
         // A seat took a point its own fork had kept on the climb, and the fork, further up with the race's first Amulet, was ended.
         let mut forks = run
             .games
@@ -999,13 +1001,13 @@ impl State {
     }
 
     /// Whether it has few HP of its own and no other body in hand.
-    fn frail(&self) -> bool {
+    fn poor_aloft(&self) -> bool {
         self.hero.own_hp().0 < WEAK && !self.holds_body()
     }
 
     /// Whether a save out of Gehennom with the Amulet is one to go back to: with many HP of its own, or with some and another body in hand. With a body and
     /// fewer than some 1 of 48 lives came past Air.
-    fn sturdy(&self) -> bool {
+    fn whole_aloft(&self) -> bool {
         let own = self.hero.own_hp().0;
         let out = self.in_branch(Branch::Doom) || self.in_branch(Branch::Planes);
         out && (own >= HALE || own >= WEAK && self.holds_body()) && self.pack.relics().amulet && self.fit()
