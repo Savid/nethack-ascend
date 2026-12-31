@@ -347,10 +347,11 @@ impl State {
 
     /// Whether it has a scroll of remove curse for something else than the relics known to be cursed, without which there is no ritual. On the level of
     /// the vibrating square a Monk made one six times for his Bell, and read each confused for the curse that a potion of gain level needs: the
-    /// ritual was at 304 s, and at 16 s for another from the same save.
+    /// ritual was at 304 s, and at 16 s for another from the same save. The last one stays till then with no relic cursed yet: the Wizard and the liches on
+    /// the way there curse them.
     pub fn spares_cure(&self) -> bool {
         let scrolls = self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed());
-        scrolls > if self.invoked() { 0 } else { self.cursed_relics() }
+        scrolls > if self.invoked() { 0 } else { self.cursed_relics().max(1) }
     }
 
     /// How many relics are known to be cursed. A scroll of remove curse that is not blessed frees one, taken in hand.

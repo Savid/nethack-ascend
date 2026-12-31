@@ -4770,13 +4770,14 @@ fn a_xorn_with_little_left_takes_another_body_beside_the_portal_of_earth() {
     assert!(not(|s| s.course.slips = true), "a second time");
 }
 
-/// Till the ritual a cursed relic comes before a potion that wants a curse, and gets the only scroll there is.
+/// Till the ritual the last scroll of remove curse is for a relic, cursed already or not yet, and none goes for a potion that wants a curse.
 #[test]
 fn a_cursed_relic_gets_the_last_scroll_of_remove_curse() {
     for (bell, scrolls, spares) in [
         (Bless::Cursed, 1, false),
         (Bless::Cursed, 2, true),
-        (Bless::Uncursed, 1, true),
+        (Bless::Uncursed, 1, false),
+        (Bless::Uncursed, 2, true),
         (Bless::Uncursed, 0, false),
     ] {
         let mut s = State {
