@@ -1135,7 +1135,7 @@ impl State {
     /// and on firm ground.
     pub fn may_revert(&self) -> bool {
         /// The turns after which it tries where no copy came back: it is somewhere else by then.
-        const AGAIN: i64 = 40;
+        const AGAIN: i64 = 20;
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         // Out of the rock it is behind it.
         let solid = matches!(self.underfoot(), Terrain::Unseen | Terrain::Rock | Terrain::Wall);
@@ -1506,7 +1506,7 @@ async fn bares(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     /// Without the ring four copies in five are something else.
     const BLINDLY: usize = 192;
     /// The least that it goes on with where nobody is near, and it can rest on.
-    const ALONE: i32 = 30;
+    const ALONE: i32 = 45;
     const NEAR: u8 = 8;
     /// What it may cost: a level is some 8 HP and counts as many.
     const COST: i64 = 32;
@@ -1528,7 +1528,8 @@ async fn bares(g: &mut Game, rests: bool) -> Result<bool, Halt> {
             let done = become_a(c, "human", 0).await?;
             let man = c.state.hero.form.is_none() && !c.state.hero.polymorphed;
             // Whoever comes meanwhile it beats off: of those that gave up for that hardly one in Gehennom had its HP back.
-            if done && man && rests {
+            // One in eight only comes back: with nobody near and near half of its HP it rests on in sets that cost no charge ([`convalesce`]).
+            if done && man && rests && i % 8 != 7 {
                 recover(c, i).await?;
             }
             Ok(done && man)
