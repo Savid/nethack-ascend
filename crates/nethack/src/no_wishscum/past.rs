@@ -1190,11 +1190,13 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
             return Ok(true);
         }
     }
+    if beds(g).await? {
+        return Ok(true);
+    }
     let s = &g.state;
     if s.hero.form.is_some() && !s.view.engulfed {
         // Its HP come back in the rock, one in twenty turns. By the Castle's moat sharks and eels came for the one that waited so.
-        // Nor does another body come above the Castle to one with no charge: a Ranger went up from there as a xorn with 4 to 13 HP of 42, and lost eight
-        // lives at the top of Medusa's stairs.
+        // And above the Castle too no other body comes to one with no charge.
         let rests = (s.in_gehennom() || s.burrows() && !s.alters())
             && (s.hero.below(85) && s.buried() && !s.pressed(2) || s.hero.below(60) && s.walled() && !s.pressed(1));
         if rests {
@@ -1614,6 +1616,43 @@ impl State {
     /// Whether it is in rock where nothing that stands on a floor comes beside it.
     fn buried(&self) -> bool {
         self.level().is_some_and(|l| l.buried(self.hero.at))
+    }
+}
+
+impl State {
+    /// The rock that a worn xorn with no other body to come goes to for its HP, once on a level: the nearest where nothing that stands on a floor comes
+    /// beside it.
+    pub fn bed(&self) -> Option<Square> {
+        const WORN: i32 = 40;
+        const FAR: u32 = 25;
+        let worn = self.hero.form == Some(Form::Xorn) && self.hero.below(WORN) && !self.alters();
+        if !worn || self.view.engulfed || self.pressed(1) || self.found.bedded == Some(self.hero.place) {
+            return None;
+        }
+        let level = self.level()?;
+        let way = self.way(&[]);
+        let reach = Reach::new(level, self.hero.at, &way);
+        let rock = (0..CELLS)
+            .map(Square::of_cell)
+            .filter(|q| q.y > 0 && level.buried(*q) && !level.firm(*q));
+        let near = rock.filter_map(|q| Some((reach.cost(q).filter(|c| *c <= FAR)?, q)));
+        near.min().map(|(_, q)| q)
+    }
+}
+
+/// Goes to rock to rest in. A Ranger went up from the Castle with 4 to 13 HP of 42, a xorn from stairs to stairs, and lost eight lives at the top of
+/// Medusa's: her gaze is nothing to a xorn, and the first blow there ended that body. Says whether it went.
+async fn beds(g: &mut Game) -> Result<bool, Halt> {
+    let Some(rock) = g.state.bed().filter(|_| !g.copy) else {
+        return Ok(false);
+    };
+    let turn = g.state.hero.turn;
+    g.state.found.bedded = Some(g.state.hero.place);
+    let went = walk(g, rock, "rock to rest in").await;
+    tracing::info!(?rock, ?went, at = ?g.state.hero.at, foes = %g.state.about(), text = %g.state.progress().summary, "to rock to rest in");
+    match went {
+        Err(Halt::Stopped(_)) => Ok(false),
+        went => went.map(|()| g.state.hero.turn > turn),
     }
 }
 

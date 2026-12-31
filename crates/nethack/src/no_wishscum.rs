@@ -211,6 +211,9 @@ pub struct Notes {
     pub mapped: Vec<Place>,
     #[serde(default)]
     pub cancels: u8,
+    /// The last level on whose rock it went to rest.
+    #[serde(default)]
+    pub bedded: Option<Place>,
     /// The turn that its copies last tried on, with the Amulet, which of its rings come off again.
     #[serde(default)]
     pub tested: Option<i64>,

@@ -4491,6 +4491,40 @@ fn a_blessed_scroll_frees_what_the_way_up_goes_by() {
     }
 }
 
+/// A Ranger went up from the Castle as a xorn with 13 of 42 HP, from stairs to stairs, and lost eight lives at the top of Medusa's.
+#[test]
+fn a_worn_xorn_with_no_other_body_to_come_goes_to_rock_to_rest() {
+    const WALL: u8 = 1;
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    // A corridor through rock.
+    let land = (5..40).flat_map(|x| (3..18).map(move |y| (x, y)));
+    let land = land.map(|(x, y)| format!("[{},{}]", Square::new(x, y).cell(), if y == 10 { FLOOR } else { WALL }));
+    let land: Vec<String> = land.collect();
+    let hero = r#"{"x":20,"y":10,"dn":0,"dl":28,"dep":28}"#;
+    s.take(view(
+        5,
+        &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+    ));
+    (s.hero.form, s.hero.hp, s.hero.hp_max) = (Some(Form::Xorn), 13, 42);
+    let bed = s.bed().expect("rock to rest in");
+    assert_eq!(bed.dist(Square::new(20, 10)), 2);
+    s.hero.hp = 30;
+    assert_eq!(s.bed(), None, "whole enough");
+    s.hero.hp = 13;
+    s.pack.items = vec![Item {
+        letter: Some('w'),
+        spe: 4,
+        ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+    }];
+    assert_eq!(s.bed(), None, "a charge is another body");
+    s.pack.items.clear();
+    s.found.bedded = Some(s.hero.place);
+    assert_eq!(s.bed(), None, "once on a level");
+}
+
 /// A Ranger's ring of teleport control was cursed on the hand for 379 s, and the scroll that frees no more than what is worn does for that.
 #[test]
 fn any_scroll_that_frees_the_hand_for_new_bodies_is_read() {
