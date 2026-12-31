@@ -1444,6 +1444,19 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
     }
 }
 
+/// Whether what it knows of a special level brings it nearer to a square there.
+fn leads(s: &State, mid: Square) -> bool {
+    const NEARER: u8 = 3;
+    let Some(level) = s.level().filter(|l| !l.special.is_empty()) else {
+        return false;
+    };
+    let reach = Reach::new(level, s.hero.at, &s.way(&[]));
+    let far = s.hero.at.dist(mid);
+    level
+        .known()
+        .any(|q| q.dist(mid) + NEARER < far && reach.cost(q).is_some())
+}
+
 /// One move of a look through rock.
 async fn look_on(c: &mut Game, mid: Square, flies: bool, idle: u16) -> Result<(), Halt> {
     let explore = Request::Explore {
@@ -1451,7 +1464,8 @@ async fn look_on(c: &mut Game, mid: Square, flies: bool, idle: u16) -> Result<()
         near: Some(1),
     };
     let went = match care(c, 40).await {
-        Ok(false) if flies && idle == 0 => c.play(explore).await,
+        // Through a lair whose map it knows it goes straight on, and looks about only from there.
+        Ok(false) if flies && idle == 0 && !leads(&c.state, mid) => c.play(explore).await,
         Ok(false) => toward(c, mid, idle).await,
         seen => seen.map(|_| ()),
     };
@@ -1493,11 +1507,9 @@ pub async fn bare(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
-/// Where the stairs up of the Castle, of Medusa's level or of a demon lord's lair are by its own file (`castle.lua`, `medusa-3.lua`, `juiblex.lua`, `asmodeus.lua`, `baalz.lua`), which any
-/// player can read, as places to look from, and the body that comes there. It tells the lairs by where the stairs are that lead to them from below.
+/// Where the stairs up of the Castle, of Medusa's level or of a demon lord's lair are by its own file (`castle.lua`, `medusa-3.lua`, [`Level::upward`]),
+/// which any player can read, as places to look from, and the body that comes there.
 fn lair(s: &State) -> Option<(Form, Vec<Square>)> {
-    /// Those by which Juiblex's level passes for the swamp.
-    const WET: usize = 3;
     let level = s.level()?;
     let looks = |x: u8| [4, 10, 16].map(|y| Square::new(x, y));
     let banks = level.banks();
@@ -1515,21 +1527,9 @@ fn lair(s: &State) -> Option<(Form, Vec<Square>)> {
     if !shores.is_empty() {
         return Some((Form::Vampire, shores));
     }
-    if !s.in_gehennom() {
-        return None;
-    }
-    let from = level.way(false)?.at;
-    let wet = || level.squares(Terrain::Water).count() >= WET;
-    let (form, x) = match (s.hero.place.level, from.x, from.y) {
-        // The wings of three vampires gave out over the water, once Juiblex had swallowed them.
-        (4..=7, 1..=11, _) if wet() => (Form::Titan, 73),
-        // It lies turned over as often as not.
-        (6..=9, 3..=9, 9..=12) => (Form::Xorn, 70),
-        (6..=9, 69..=75, 9..=12) => (Form::Xorn, 8),
-        (2..=7, 27..=29, 8..=13) => (Form::Xorn, 4),
-        (2..=7, 51..=53, 8..=13) => (Form::Xorn, 74),
-        _ => return None,
-    };
+    // The wings of three vampires gave out over the water, once Juiblex had swallowed them.
+    let form = if level.swamp() { Form::Titan } else { Form::Xorn };
+    let x = level.upward()?;
     Some((form, looks(x).to_vec()))
 }
 
