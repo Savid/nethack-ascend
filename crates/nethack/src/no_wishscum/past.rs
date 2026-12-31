@@ -1,6 +1,7 @@
 //! The way past what it grows on: the Quest first, for its Bell, while it is still above Medusa's level. No hero that has not wished
 //! for the means crosses the water there on its way back up. Then the Castle, and on from there.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -1670,7 +1671,7 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
         let mid = parts[t.index % parts.len()];
         Box::pin(async move {
             while let Some(level) = g.state.level().filter(|l| l.up().is_none()) {
-                let left = 30 * unseen(level, &[]).len() as u32 + u32::from(g.state.hero.at.dist(mid));
+                let left = gloom(level) + u32::from(g.state.hero.at.dist(mid));
                 t.mark(g, left).await?;
                 look_on(g, mid, false, t.idle).await?;
             }
@@ -1795,23 +1796,32 @@ fn mids() -> impl Iterator<Item = Square> {
     (0..8).map(|n| Square::new(10 + 19 * (n / 2), 5 + 10 * (n % 2)))
 }
 
-/// Notes the part of the level that it stands in the middle of as looked at, and forgets them all once each was. A part that is solid rock shows no
-/// floor however often it is looked at: a Barbarian went to the same corner of one 26 times, for 74 s.
+/// Notes the places to look from that it stands by, and forgets them all once each part was looked at. A part that is solid rock shows no floor however
+/// often it is looked at: a Barbarian went to the same corner of one 26 times, for 74 s.
 pub fn combs(s: &mut State) {
     let (place, at) = (s.hero.place, s.hero.at);
+    let blank = s.level().map_or(Vec::new(), slits);
     let combed = s.found.combed.get_or_insert_with(|| (place, Vec::new()));
     if combed.0 != place {
         *combed = (place, Vec::new());
     }
-    let by = mids().find(|mid| mid.dist(at) <= NEAR && !combed.1.contains(mid));
-    combed.1.extend(by);
-    if combed.1.len() == mids().count() {
+    for q in mids().chain(blank).filter(|q| q.dist(at) <= NEAR) {
+        if !combed.1.contains(&q) {
+            combed.1.push(q);
+        }
+    }
+    if mids().all(|mid| combed.1.contains(&mid)) {
         combed.1.clear();
     }
 }
 
-/// The middles of the parts of a level that nobody has seen, but for those that it has `combed`.
-pub fn unseen(level: &Level, combed: &[Square]) -> Vec<Square> {
+/// How much of a level nobody has seen, for the worth of a way through it.
+fn gloom(level: &Level) -> u32 {
+    30 * dark(level).len() as u32 + 5 * slits(level).len() as u32
+}
+
+/// Those of the parts that nobody has seen.
+fn dark(level: &Level) -> Vec<Square> {
     /// The squares with a floor or a door in one that was seen. A maze has 90.
     const SEEN: usize = 25;
     let known: Vec<Square> = level.known().collect();
@@ -1821,10 +1831,63 @@ pub fn unseen(level: &Level, combed: &[Square]) -> Vec<Square> {
             .filter(|q| q.x.abs_diff(mid.x) < 10 && q.y.abs_diff(mid.y) < 6)
             .count()
     };
-    let fresh: Vec<Square> = mids().filter(|mid| !combed.contains(mid)).collect();
-    let dark: Vec<Square> = fresh.iter().filter(|mid| seen(mid) < SEEN).copied().collect();
-    // Seen from afar, a part keeps some of its corners.
-    if dark.is_empty() { fresh } else { dark }
+    mids().filter(|mid| seen(mid) < SEEN).collect()
+}
+
+/// Where to look from for the columns that nobody has seen in the upper or the lower half of a level, those at its ends first. The Amulet shows nine
+/// squares to a side, so from the middle of a part a hero that stopped a little short of it saw all but the last columns. One stairs up in eight of those
+/// below the Castle is in columns 1 to 3 or 75 to 78, and a Knight went to and fro before some in column 3 for 225 s.
+pub fn slits(level: &Level) -> Vec<Square> {
+    /// How far from its last column one is looked at: the hero stops up to three squares short of there.
+    const FAR: u8 = 5;
+    const WALLS: usize = 10;
+    let told = |x: u8, y: u8| level.terrain(Square::new(x, y)) != Terrain::Unseen;
+    let solid = |x: u8, y: u8| matches!(level.terrain(Square::new(x, y)), Terrain::Wall | Terrain::Rock);
+    // One with no way through it from top to bottom is the outer wall.
+    let shuts = |x: &u8| {
+        let mut rows = (3..=17).filter(|y| told(*x, *y));
+        rows.clone().count() >= WALLS && rows.all(|y| solid(*x, y))
+    };
+    let first = (1..40).rev().find(shuts).unwrap_or(2) + 1;
+    let last = (40..79).find(shuts).unwrap_or(79) - 1;
+    let mut found: Vec<(bool, Reverse<u8>, Square)> = Vec::new();
+    for (rows, y) in [(3..=10, 5), (10..=17, 15)] {
+        let blank = |x: &u8| !rows.clone().any(|y| told(*x, y));
+        let mut x = first;
+        while x <= last {
+            let wide = (x..=last).take_while(blank).count() as u8;
+            if wide == 0 {
+                x += 1;
+                continue;
+            }
+            let end = x + wide - 1;
+            let edge = x == first || end == last;
+            // One column between others that were seen is a wall that shows from no side.
+            if edge || wide > 1 {
+                let from = if end == last {
+                    end - FAR.min(wide - 1)
+                } else {
+                    x + FAR.min(wide - 1)
+                };
+                found.push((!edge, Reverse(wide), Square::new(from, y)));
+            }
+            x = end + 1;
+        }
+    }
+    found.sort_unstable();
+    found.into_iter().map(|f| f.2).collect()
+}
+
+/// The places to look about from, but for those that it has `combed`: the parts that nobody has seen, then the columns. With all of that seen something lies
+/// on the stairs, or shuts them in.
+pub fn unseen(level: &Level, combed: &[Square]) -> Vec<Square> {
+    let left = |q: &Square| !combed.contains(q);
+    let mut all = [dark(level), slits(level), mids().collect()].into_iter();
+    all.find_map(|some| {
+        let some: Vec<Square> = some.into_iter().filter(left).collect();
+        (!some.is_empty()).then_some(some)
+    })
+    .unwrap_or_else(|| mids().collect())
 }
 
 /// A move of the other rulesets. Its type is written out, as one of them plays this very file.
