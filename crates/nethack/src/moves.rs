@@ -657,7 +657,7 @@ pub async fn steady(g: &mut Game) -> Result<(), Halt> {
         return Ok(());
     }
     g.nested += 1;
-    let done = settle(g).await;
+    let done = Box::pin(settle(g)).await;
     g.nested -= 1;
     done
 }
