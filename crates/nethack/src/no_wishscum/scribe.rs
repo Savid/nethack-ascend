@@ -839,7 +839,8 @@ async fn atlas(g: &mut Game) -> Result<bool, Halt> {
     let paper: Is = match s.surplus() {
         _ if s.pile() > s.reserve() => Item::sound,
         Some((is, _)) => is,
-        None if s.spares_fill() => Item::charges,
+        // With the Amulet each of those is a wand full of bodies, and worth more than a map.
+        None if s.spares_fill() && !relics.amulet => Item::charges,
         None => return Ok(false),
     };
     if !able || s.found.charted >= VAIN && !s.afresh() {
