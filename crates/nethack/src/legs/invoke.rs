@@ -99,17 +99,19 @@ pub async fn invoke(g: &mut Game) -> Result<(), Halt> {
 /// Healer had 72 sets of copies there that did nothing.
 async fn see(g: &mut Game) -> Result<(), Halt> {
     const RESTS: usize = 30;
+    const NEAR: u8 = 8;
     let covered = |i: &Item| i.on() && matches!(i.kind, Kind::BLINDFOLD | Kind::TOWEL);
     for _ in 0..RESTS {
         let s = &g.state;
         let blind = s.hero.is(Conditions::BLIND) && !s.pack.items.iter().any(covered);
-        if !s.ruleset.finds_gear || !blind || s.pressed(3) || s.view.engulfed || s.view.prompt.is_some() {
+        if !s.ruleset.finds_gear || !blind || s.pressed(NEAR) || s.view.engulfed || s.view.prompt.is_some() {
             break;
         }
-        let hp = s.hero.hp;
-        rest(g, 10, 3).await?;
-        // Who strikes it is not seen.
-        if g.state.hero.hp < hp {
+        let (hp, form, turn) = (s.hero.hp, s.hero.form, s.hero.turn);
+        rest(g, 10, NEAR).await?;
+        // Who strikes it is not seen, nor who only casts at it, as the Wizard does: a new body has more HP than the one that he ended.
+        let h = &g.state.hero;
+        if h.hp < hp || h.form != form || h.struck.is_some_and(|t| t >= turn) {
             break;
         }
     }
