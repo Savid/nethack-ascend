@@ -1164,6 +1164,10 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
     if depth == EARTH && !portal && Box::pin(petrify(g)).await? || crouch(g).await? {
         return Ok(true);
     }
+    // All that a cockatrice wore fell off it, and is in the pack at best.
+    if (depth == 1 || depth == EARTH) && !portal && Box::pin(loot::don(g)).await? {
+        return Ok(true);
+    }
     // Over the first four nothing is as good as wings, but on the last one it needs eyes for the altars and hands for the doors.
     if depth < WATER && g.state.hero.form == Some(Form::Air) {
         match beside(&g.state) {
