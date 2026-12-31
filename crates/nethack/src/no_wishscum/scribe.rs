@@ -2177,8 +2177,19 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     let temple = (relics.book || s.invoked()) && !relics.amulet;
     /// The charges that are worth a body on the way up.
     const LEAST: i16 = 3;
+    // On the way to the square bodies come first, and it lays down no wand that it has a use for. Nobody can try one in the Wizard's Tower.
+    let early = temple && !s.invoked() && s.dungeon.vibrating() != Some(s.hero.place);
+    let idle = if early { s.idle_wands() } else { Vec::new() };
+    let tower = ["wizard1", "wizard2", "wizard3"].iter().any(|n| s.at_special(n));
+    if early && (idle.is_empty() || tower) {
+        return Ok(false);
+    }
     // An empty one still has a last charge, which copies in there wrest.
-    let worth = if temple { 0 } else { LEAST };
+    let worth = match temple {
+        true if early => 1,
+        true => 0,
+        false => LEAST,
+    };
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
     // After the ritual lava and traps lie about the stairs down, and no floor for a pile. On the stairs one thing in three falls down them, and
@@ -2197,6 +2208,7 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
         _ if whole => 0,
         _ => 2,
     };
+    let least = if early { 2 } else { least };
     let due = s.pack.charges(Kind::WAN_POLYMORPH) > least && s.pack.charges(Kind::WAN_TELEPORTATION) == 0;
     // Where no old one has a charge, another empty one is no better than what it holds.
     let full = s
@@ -2222,6 +2234,7 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     let lays: Vec<String> = (s.pack.items.iter().filter(old))
         .filter(|i| !steps || Some(i.id) == fullest)
         .filter_map(|i| i.letter)
+        .filter(|l| !early || idle.contains(l))
         .map(|l| format!("d{l}"))
         .collect();
     if lays.is_empty() {
@@ -2230,7 +2243,9 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     g.state.found.wings += 1;
     let had: Vec<u32> = g.state.pack.items.iter().map(|i| i.id).collect();
     let mut ends: BTreeMap<String, u32> = BTreeMap::new();
+    let died = AtomicUsize::new(0);
     let mut judge = |t: &Tried<Option<(char, i16, usize)>>| {
+        died.fetch_add(usize::from(t.died()), Ordering::Relaxed);
         let said = t.state.view.messages.last().map_or("", String::as_str);
         let end = format!("{:?} {}", t.out, said.chars().take(50).collect::<String>());
         *ends.entry(end.chars().take(110).collect()).or_default() += 1;
@@ -2261,13 +2276,18 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
                 hopped(c, &had).await
             })
         });
-        if set.better(&mut best, &mut judge).await {
+        // Where most of a set die more sets do too: 162 of 293 tries in vain ended so, and a Wizard beside a gargoyle made 26 of 768 copies each, 225 seconds.
+        if set.better(&mut best, &mut judge).await || 4 * died.load(Ordering::Relaxed) > 3 * (n + COPIES) {
             break;
         }
     }
+    let beaten = 4 * died.load(Ordering::Relaxed) > 3 * COPIES;
     let Some(((l, charges, steps), log)) = best.and_then(|(_, t)| Some((t.out.ok()??, t.log))) else {
-        tracing::info!(?lays, ?ends, "no copy made wings");
+        tracing::info!(?lays, ?ends, beaten, "no copy made wings");
         g.state.notes_dud("wings");
+        if beaten {
+            g.state.found.wings = TRIES;
+        }
         return Ok(true);
     };
     if g.replay(log[..steps].to_vec()).await? {
