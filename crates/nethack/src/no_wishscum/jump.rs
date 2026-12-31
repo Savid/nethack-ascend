@@ -105,6 +105,10 @@ impl State {
 
     /// The scroll that confuses it in another body, and the plain one that it reads then.
     fn pair(&self) -> Option<[char; 2]> {
+        // It confuses no human (`read.c` `seffect_confuse_monster`), and one that stays in its own body reads it for nothing.
+        if self.stays() && self.hero.form.is_none() {
+            return None;
+        }
         let letter = |kind| self.pack.find(|i| i.kind == kind).and_then(|i| i.letter);
         Some([letter(Kind::SCR_CONFUSE_MONSTER)?, letter(Kind::SCR_TELEPORTATION)?])
     }

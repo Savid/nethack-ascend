@@ -23,6 +23,8 @@ pub struct Ruleset {
     pub wish_fishing: bool,
     /// Is the hero's gear what is found on the way, with no wish to count on?
     pub finds_gear: bool,
+    /// Does the hero go in its own body, and take another one only where its life would end ([`State::stays`])?
+    pub own_body: bool,
     /// What the hero works toward, in order.
     pub goals: &'static [Goal],
     /// What of NetHack she does without.
@@ -145,6 +147,7 @@ pub const ANY: Ruleset = Ruleset {
     copies: true,
     wish_fishing: true,
     finds_gear: false,
+    own_body: false,
     goals: &Goal::ALL,
     conducts: Conducts::of(&[]),
     next: call::next,
@@ -182,6 +185,7 @@ pub const ONE_LIFE: Ruleset = Ruleset {
     copies: false,
     wish_fishing: false,
     finds_gear: false,
+    own_body: false,
     goals: &Goal::ALL,
     conducts: Conducts::of(&[]),
     next: one_life::next,
@@ -214,6 +218,7 @@ pub const NO_WISHSCUM: Ruleset = Ruleset {
     copies: true,
     wish_fishing: false,
     finds_gear: true,
+    own_body: false,
     goals: &no_wishscum::GOALS,
     conducts: Conducts::of(&[]),
     next: no_wishscum::next,
@@ -245,8 +250,14 @@ pub const NO_WISHSCUM: Ruleset = Ruleset {
     ],
 };
 
+/// The same for a hero that stays in its own body: it wishes for what lasts, and all its armor stays on.
+pub const NO_WISHSCUM_OWN: Ruleset = Ruleset {
+    own_body: true,
+    ..NO_WISHSCUM
+};
+
 /// All there are: a state written down holds only the name of its own.
-pub const ALL: [&Ruleset; 4] = [&ANY, &UNARMED_NAKED_VEGAN, &NO_WISHSCUM, &ONE_LIFE];
+pub const ALL: [&Ruleset; 4] = [&ANY, &UNARMED_NAKED_VEGAN, &NO_WISHSCUM_OWN, &ONE_LIFE];
 
 impl Ruleset {
     pub fn named(name: &str) -> Option<&'static Ruleset> {

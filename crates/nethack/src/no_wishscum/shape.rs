@@ -18,6 +18,7 @@ use crate::proto::Request;
 use crate::push::lifts;
 use crate::state::{Artifact, Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
+use futures::future::BoxFuture;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -37,6 +38,12 @@ pub const PIECE: i64 = 25;
 const ILL: Conditions = Conditions(Conditions::SICK.0 | Conditions::SLIMED.0);
 
 impl State {
+    /// Whether it goes on in its own body, whatever it has to take another one by. What keeps a suit on is worth more to it than the HP of a xorn. Its
+    /// wand of polymorph is a tool then, for old scrolls and idle things.
+    pub fn stays(&self) -> bool {
+        self.ruleset.own_body && !self.found.lets
+    }
+
     /// The wand that changes it.
     pub fn shifter(&self) -> Option<char> {
         let wand = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe > 0;
@@ -47,6 +54,9 @@ impl State {
     /// only wings lead on that is worth its turns: a Knight with the Bell stood before the stairs' own island for ten minutes. The wand is
     /// dust after it, so that is for Gehennom alone, and for a hero that cannot charge it: of forty in the Valley ten had lost theirs.
     pub(super) fn strains(&self) -> Option<char> {
+        if self.stays() {
+            return None;
+        }
         let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0;
         let l = self.pack.find(empty)?.letter?;
         // Few cross the Valley on foot.
@@ -80,7 +90,7 @@ impl State {
     pub fn chooses(&self) -> bool {
         const CONTROL: Kind = Kind::RIN_POLYMORPH_CONTROL;
         let sears = |i: &Item| i.kind == CONTROL && self.sears(i);
-        self.has_say() && (self.pack.wearing(CONTROL) || !self.pack.all().any(sears))
+        !self.stays() && self.has_say() && (self.pack.wearing(CONTROL) || !self.pack.all().any(sears))
     }
 
     /// The same in any body: whether it has that ring, and nothing cursed keeps it off.
@@ -142,12 +152,15 @@ impl State {
 
     /// Whether it has another body at hand, by the wand or by that ring.
     pub fn alters(&self) -> bool {
-        self.shifter().is_some() || self.morphs()
+        !self.stays() && self.shifter().is_some() || self.morphs()
     }
 
     /// The bodies that it has left, by the charges of the wand. With the ring there is always another.
     pub fn remakes(&self) -> u32 {
         const ALWAYS: u32 = 8;
+        if self.stays() {
+            return 0;
+        }
         self.pack.charges(Kind::WAN_POLYMORPH) + if self.morphs() { ALWAYS } else { 0 }
     }
 
@@ -344,6 +357,9 @@ async fn riot(g: &mut Game) -> Result<(), Halt> {
 
 /// Sees to the body it goes through Gehennom in, once it is in need of it. Says whether it changed.
 pub async fn shift(g: &mut Game) -> Result<bool, Halt> {
+    if Box::pin(rescue(g)).await? {
+        return Ok(true);
+    }
     // The worm that swallows the Wizard puts no ring on, and with this one it leaps as it is once it has the Book.
     let s = &g.state;
     let hunts = s.in_gehennom() && s.pack.relics().candelabrum && !s.invoked();
@@ -940,6 +956,49 @@ pub async fn veil(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
+/// Does what takes a hero of its own body into another one, and no more after that.
+pub async fn freely<T>(
+    g: &mut Game,
+    act: impl for<'a> FnOnce(&'a mut Game) -> BoxFuture<'a, Result<T, Halt>>,
+) -> Result<T, Halt> {
+    g.state.found.lets = true;
+    let done = act(g).await;
+    g.state.found.lets = false;
+    done
+}
+
+impl State {
+    /// Whether a hero of its own body is as good as dead in it: a foe is beside it, little of its HP is left and it has nothing to drink, or an illness
+    /// kills it that nothing it holds cures. Out of Gehennom a god is asked first ([`loot::beg`]).
+    pub fn perishes(&self) -> bool {
+        const LOW: i32 = 25;
+        const ASKED: i64 = 25;
+        let drinks = |i: &Item| {
+            let heals = [Kind::POT_FULL_HEALING, Kind::POT_EXTRA_HEALING, Kind::POT_HEALING];
+            heals.contains(&i.kind) && !i.cursed()
+        };
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let own = self.stays() && self.hero.form.is_none() && !self.hero.polymorphed;
+        let deaf = self.in_gehennom() || self.hero.turn < self.found.begged + ASKED;
+        let beaten = self.pressed(1) && self.hero.below(LOW) && self.pack.sum(drinks) == 0;
+        let ill = self.hero.is(ILL) && (self.hero.is(Conditions::SLIMED) || self.horn().is_none());
+        let means = self.has_say() && self.shifter().is_some();
+        shown && own && means && deaf && (beaten || ill)
+    }
+}
+
+/// Makes an arch-lich of a hero of its own body whose life would end, for as long as that lasts: all its armor stays on. Says whether it changed.
+pub async fn rescue(g: &mut Game) -> Result<bool, Halt> {
+    if g.copy || !g.state.perishes() {
+        return Ok(false);
+    }
+    let (hp, charges) = (g.state.hero.hp, g.state.pack.charges(Kind::WAN_POLYMORPH));
+    let went = freely(g, |g| Box::pin(turn(g, Form::Lich))).await?;
+    g.state.found.rescues = g.state.found.rescues.saturating_add(u8::from(went));
+    tracing::info!(went, hp, charges, form = ?g.state.hero.form, ac = g.state.hero.ac, foes = %g.state.about(), text = %g.state.progress().summary, "another body, or it is dead");
+    Ok(went)
+}
+
 /// Turns it into `form`, where it has the means and is not in it. It is to be asked for again whenever the body is due: each lasts till
 /// its HP are gone. What sickens or slimes the hero is cured first, by a body that ends it. Says whether it changed.
 pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
@@ -1304,6 +1363,7 @@ impl State {
         let planes = amulet && (self.in_branch(Branch::Planes) || self.depth() == 1);
         // A whole one of the kind that it is in, which it chose for where it is.
         let form = match self.hero.form {
+            _ if self.ruleset.own_body => Form::Lich,
             _ if planes => past::suits(self.depth()),
             _ if self.veiled() => Form::Flayer,
             Some(form) if form.hands() || form == Form::Air => form,
@@ -1332,6 +1392,9 @@ const SENSED: &str = "You sense your surroundings";
 /// turns.
 pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     let s = &g.state;
+    if s.stays() {
+        return Ok(false);
+    }
     let form = s.takes_for(form);
     let ill = s.hero.is(ILL);
     // Nothing can hold an elemental inside of it.
@@ -1439,6 +1502,10 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
 /// `newman`). With no food left heroes stood weak and in a faint for thousands of turns. Says whether it is fed.
 pub async fn renew(g: &mut Game) -> Result<bool, Halt> {
     const COPIES: usize = 16;
+    // It is its own body that it has anew.
+    if g.state.stays() {
+        return Box::pin(freely(g, |g| Box::pin(renew(g)))).await;
+    }
     let s = &g.state;
     let spare = s.remakes() > 1 || s.charges() || s.hero.hunger >= Hunger::Fainting;
     // After the ritual it is for the rest that a body of its own takes.
@@ -1483,7 +1550,8 @@ impl State {
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         let hands = self.hero.form.map_or(!self.hero.polymorphed, Form::hands);
         let ill = self.hero.is(Conditions(ILL.0 | Conditions::ASTRAY.0));
-        let means = self.morphs() || self.hero.form.is_none() && self.pack.charges(Kind::WAN_POLYMORPH) > SPARE;
+        let zaps = !self.ruleset.own_body && self.hero.form.is_none();
+        let means = self.morphs() || zaps && self.pack.charges(Kind::WAN_POLYMORPH) > SPARE;
         let bound = self.sets_out() || self.in_branch(Branch::Quest);
         shown && hands && !ill && self.gears_up() && bound && self.chooses() && means
     }
@@ -1543,6 +1611,9 @@ pub async fn mature(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     if g.copy {
         return Ok(false);
     }
+    if g.state.stays() {
+        return Box::pin(freely(g, move |g| Box::pin(mature(g, rests)))).await;
+    }
     let (begun, xl, own) = (g.state.hero.turn, g.state.hero.xl, g.state.hero.own_hp());
     let mut fights = 0;
     while rests && fights < FIGHTS && g.state.pressed(NEAR) {
@@ -1600,7 +1671,8 @@ pub async fn mature(g: &mut Game, rests: bool) -> Result<bool, Halt> {
         // Two charges are four levels.
         let s = &g.state;
         let floor = if s.morphs() { RICH } else { SPARE };
-        let zapped = zaps < ZAPS && s.hero.form.is_none() && s.pack.charges(Kind::WAN_POLYMORPH) > floor;
+        let zapped =
+            !s.ruleset.own_body && zaps < ZAPS && s.hero.form.is_none() && s.pack.charges(Kind::WAN_POLYMORPH) > floor;
         let over = match ring {
             true => vain >= TURNS.len() && !zapped,
             false => vain > 0 && !s.morphs() || vain > TURNS.len() || zaps >= ZAPS,
@@ -2031,6 +2103,8 @@ pub async fn asked(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     let form = match s.hero.form {
+        // An arch-lich keeps on all that it wears.
+        _ if s.ruleset.own_body => Form::Lich,
         // The genetic engineers that come to a hero on the Planes ask too.
         _ if s.in_branch(Branch::Planes) => past::suits(s.depth()),
         // One bite of a worm is the high priest's end.
@@ -2785,6 +2859,9 @@ pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
     let small = xl < XL && (s.saves_charges() || spare) && bare && !s.pressed(6);
     if !starves && !small || s.shifter().is_none() || s.view.engulfed || s.view.prompt.is_some() {
         return Ok(false);
+    }
+    if s.stays() {
+        return Box::pin(freely(g, |g| Box::pin(grow(g)))).await;
     }
     let set = g.copies(64, "a new hero", |i, c| {
         Box::pin(async move {

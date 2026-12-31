@@ -28,6 +28,10 @@ const FAR: u8 = 16;
 impl State {
     /// Whether only such a trap gives it another body: a Monk stood before the Wizard's Tower for twenty minutes with no wand for it.
     pub fn wants_trap(&self) -> bool {
+        // In its own body it takes the one that it needs by that wand.
+        if self.stays() && self.pack.holds(Kind::WAN_POLYMORPH) {
+            return false;
+        }
         // Its last charge is wrested from an empty wand sooner than a trap is found, and is any body without the ring.
         let wrests = self.chooses() && self.pack.holds(Kind::WAN_POLYMORPH);
         !matches!(self.hero.form, Some(Form::Flayer | Form::Worm)) && !self.alters() && !wrests

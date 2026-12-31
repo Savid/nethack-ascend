@@ -279,6 +279,11 @@ impl State {
     fn affords(&self) -> bool {
         const KEPT: u32 = 16;
         const FILL: u32 = 6;
+        /// What one that stays in its own body keeps, for a last one and what frees a relic.
+        const FEW: u32 = 4;
+        if self.stays() {
+            return self.pack.charges(Kind::WAN_POLYMORPH) + FILL * self.fills() > FEW;
+        }
         self.fills() > 0 && self.pack.charges(Kind::WAN_POLYMORPH) + FILL * self.fills() > KEPT
     }
 
@@ -312,6 +317,8 @@ impl State {
     pub fn leaps_due(&self) -> u32 {
         let relics = self.pack.relics();
         let leaps: u32 = match () {
+            // It leaps by cursed scrolls alone, which no paper of its makes.
+            () if self.stays() => 0,
             () if self.invoked() || !self.reached.contains(&Goal::Wand) => 0,
             () if self.gears_up() => {
                 let up = self.strands() && self.lacks_bell();
@@ -508,6 +515,7 @@ impl State {
         if self.jinxed() {
             return None;
         }
+        let leap = leap && !self.stays();
         let n = self.pile();
         let bound = self.pack.relics().book && !self.invoked() && self.found.brewed < VAIN && n > 0;
         let lacks = |k: &Kind| !self.pack.holds(*k) && !self.writes(*k);
@@ -533,7 +541,7 @@ impl State {
         let relics = self.pack.relics();
         let due = relics.candelabrum && !relics.book && !self.invoked();
         let able = self.pack.charges(Kind::WAN_POLYMORPH) >= RICH || self.shifter().is_some() && self.fills() > 1;
-        if !due || !able || self.found.brewed >= VAIN {
+        if !due || !able || self.found.brewed >= VAIN || self.stays() {
             return None;
         }
         let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
@@ -919,6 +927,8 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let pile = match () {
         // What its armor wants of its paper it gets once there are bodies enough.
         // Nor do the scrolls that charge get what its leaps take, but for four sheets where it has none of those.
+        // Four sheets charge the wand for all that its armor takes of the others.
+        () if s.gears_up() && s.stays() => pile.min(4),
         () if s.gears_up() => {
             let least = if s.fills() == 0 { pile.min(4) } else { 0 };
             pile.saturating_sub(s.leap_sheets()).max(least)
@@ -1196,6 +1206,9 @@ impl State {
     /// What it would wish for that a zap at old scrolls may make: the way back up to the Quest, or with the Bell the leap down to the Valley, and with
     /// that a charge for its wands.
     fn lacks_way(&self) -> Vec<Kind> {
+        if self.stays() {
+            return Vec::new();
+        }
         let up = self.strands() && !self.bears_up();
         let back =
             self.reached.contains(&Goal::Bell) && self.in_branch(Branch::Doom) && !self.pack.relics().candelabrum;

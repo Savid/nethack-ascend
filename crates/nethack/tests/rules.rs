@@ -27,7 +27,7 @@ use nethack::proto::{Request, Row, View};
 use nethack::race::Race;
 use nethack::race::watch::{Bare, Course};
 use nethack::rules::*;
-use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
+use nethack::ruleset::{ANY, NO_WISHSCUM, NO_WISHSCUM_OWN, ONE_LIFE, Ruleset};
 use nethack::scout;
 use nethack::state::{Alignment, Artifact, Bless, Deed, Form, Item, Kill, Prop, Relics, Sighting, State, Tries, Worn};
 use nethack::text::{Conditions, Hunger};
@@ -4207,4 +4207,104 @@ fn a_hero_that_stumbles_knows_its_gloves() {
     ));
     s.take(says(6, "You stumble."));
     assert!(s.hampered().is_none());
+}
+
+/// A hero with the wand and both rings, whole or nearly dead, beside a foe in Gehennom.
+fn changer(ruleset: &'static Ruleset) -> State {
+    let mut s = State {
+        ruleset,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, 5);
+    s.hero.at = Square::new(20, 8);
+    (s.hero.hp, s.hero.hp_max) = (100, 100);
+    s.view.status = Some(Status::default());
+    s.pack.items = vec![
+        Item {
+            letter: Some('a'),
+            spe: 4,
+            ..item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed)
+        },
+        Item {
+            letter: Some('b'),
+            ..item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed)
+        },
+        Item {
+            letter: Some('c'),
+            ..item(Kind::RIN_POLYMORPH, 1, Bless::Uncursed)
+        },
+    ];
+    s.view.monsters = vec![Monster {
+        species: Species::named("minotaur"),
+        name: "minotaur".to_owned(),
+        glyph: 'H',
+        at: Square::new(21, 8),
+        mood: Mood::Hostile,
+        still: false,
+    }];
+    s
+}
+
+/// One that stays in its own body has none at hand till its life would end, and its wand is a tool. Nothing of that touches a hero of the other rules.
+#[test]
+fn a_hero_of_its_own_body_takes_another_one_only_before_it_dies() {
+    let bodies = |s: &State| (s.chooses(), s.alters(), s.morphs(), s.remakes());
+    let (today, mut own) = (changer(&NO_WISHSCUM), changer(&NO_WISHSCUM_OWN));
+    assert!(!today.stays() && own.stays());
+    assert_eq!(bodies(&today), (true, true, true, 12));
+    assert_eq!(bodies(&own), (false, false, false, 0));
+    assert!(
+        own.shifter() == Some('a') && own.has_say(),
+        "the wand and the ring are there"
+    );
+    // While it may, it has what the other one has.
+    own.found.lets = true;
+    assert_eq!(bodies(&own), bodies(&today));
+    own.found.lets = false;
+    let dies = |ruleset, change: fn(&mut State)| {
+        let mut s = changer(ruleset);
+        s.hero.hp = 20;
+        change(&mut s);
+        s.perishes()
+    };
+    assert!(dies(&NO_WISHSCUM_OWN, |_| {}));
+    assert!(!dies(&NO_WISHSCUM, |_| {}), "the other rules never ask");
+    assert!(!dies(&NO_WISHSCUM_OWN, |s| s.hero.hp = 60));
+    assert!(!dies(&NO_WISHSCUM_OWN, |s| s.view.monsters.clear()));
+    assert!(!dies(&NO_WISHSCUM_OWN, |s| s.pack.items.push(item(
+        Kind::POT_HEALING,
+        1,
+        Bless::Uncursed
+    ))));
+    assert!(!dies(&NO_WISHSCUM_OWN, |s| s.hero.form = Some(Form::Lich)));
+    let above = |s: &mut State| s.hero.place = Place::new(Branch::Doom, 25);
+    assert!(!dies(&NO_WISHSCUM_OWN, above), "a god may hear it there");
+}
+
+/// It wishes for what lasts: the wand that makes its scrolls, then speed, the way up to the Bell, and mail. The other rules ask for what they did.
+#[test]
+fn a_hero_of_its_own_body_wishes_for_what_lasts() {
+    let asks = |s: &State| nethack::no_wishscum::wish(s).map(|w| w.kind);
+    let charging = || item(Kind::SCR_CHARGING, 1, Bless::Uncursed);
+    let mut s = State {
+        ruleset: &NO_WISHSCUM_OWN,
+        ..State::default()
+    };
+    s.reached.insert(Goal::Wand);
+    s.reached.insert(Goal::Bell);
+    s.pack.items = vec![charging()];
+    let mut asked = Vec::new();
+    for _ in 0..3 {
+        let kind = asks(&s).expect("a wish");
+        asked.push(kind);
+        s.pack.items.push(Item {
+            spe: 4,
+            ..item(kind, 1, Bless::Blessed)
+        });
+    }
+    let lasting = [Kind::WAN_POLYMORPH, Kind::SPEED_BOOTS, Kind::GRAY_DRAGON_SCALE_MAIL];
+    assert_eq!(asked, lasting);
+    s.ruleset = &NO_WISHSCUM;
+    s.pack.items.truncate(2);
+    assert_eq!(asks(&s), Some(Kind::RIN_POLYMORPH_CONTROL));
 }

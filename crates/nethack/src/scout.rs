@@ -312,7 +312,10 @@ fn toll(before: &State, now: &State) -> Option<(i64, i64)> {
             Harm::Cursed(k) if k.class() == Class::Amulet || k.info().slot == Some(Slot::Gloves) => 30,
             // After the ritual one goes on in bodies that armor has no room on.
             Harm::Lost(k) | Harm::Undressed(k)
-                if before.invoked() && before.ruleset.finds_gear && k.class() == Class::Armor =>
+                if before.invoked()
+                    && before.ruleset.finds_gear
+                    && !before.ruleset.own_body
+                    && k.class() == Class::Armor =>
             {
                 0
             }

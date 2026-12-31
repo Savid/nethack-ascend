@@ -806,6 +806,7 @@ impl State {
         // A shock bursts it. Of forty heroes in the Valley ten had none, and hardly one of those came to Vlad.
         let bound = self.reached.contains(&Goal::Wand) && !self.pack.relics().amulet;
         if self.course.shifted
+            && !self.ruleset.own_body
             && bound
             && !self.pack.holds(Kind::WAN_POLYMORPH)
             && !self.morphs()
@@ -829,7 +830,8 @@ impl State {
             && below
             && !self.pack.relics().amulet
             && h.form.is_none()
-            && (!self.alters() && self.pack.holds(Kind::WAN_POLYMORPH) && h.below(50) || h.below(15) && self.pressed(1))
+            && (!self.ruleset.own_body && !self.alters() && self.pack.holds(Kind::WAN_POLYMORPH) && h.below(50)
+                || h.below(15) && self.pressed(1))
         {
             return Some("no other body to go on in".to_owned());
         }

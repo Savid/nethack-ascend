@@ -235,6 +235,13 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
             return Err(Stop::Alone.into());
         }
         mend(g, 80).await?;
+        if g.state.stays() {
+            if sends(g).await? {
+                return Ok(());
+            }
+            g.state.found.vain.entry(SQUARES.to_owned()).or_default().push(told(n));
+            continue;
+        }
         if !g.state.alters() {
             shape::wrest(g, Form::Flayer).await?;
         }
@@ -264,6 +271,28 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
     }
     g.state.found.vain.entry(TOWER.to_owned()).or_default().push(depth);
     Err(Stop::Alone.into())
+}
+
+/// Wakes him with the one blast that a hero of its own body becomes a mind flayer for: all its armor stays on, and it fights him as that. Says whether he
+/// came.
+async fn sends(g: &mut Game) -> Result<bool, Halt> {
+    let place = g.state.hero.place;
+    let came = shape::freely(g, |g| {
+        Box::pin(async move {
+            if !g.state.alters() {
+                shape::wrest(g, Form::Flayer).await?;
+            }
+            shape::rouse(g, WIZARD).await
+        })
+    })
+    .await?;
+    tracing::info!(came, form = ?g.state.hero.form, ac = g.state.hero.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a blast out of its own body");
+    if came {
+        Arc::make_mut(&mut g.state.dungeon).names(place, "wizard1");
+        g.state.legs.book.drummed = Some(place);
+        shape::devour(g, WIZARD, BOOK).await?;
+    }
+    Ok(came)
 }
 
 /// The depths to look for his first level at.

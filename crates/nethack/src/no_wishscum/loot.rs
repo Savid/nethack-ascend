@@ -962,7 +962,7 @@ impl State {
     /// Whether no suit is worth its weight: on the way up with the Amulet a xorn bursts it, and it falls off a tengu, which carries less than most weigh.
     /// A Ranger put a chain mail of 300 on there, and left her wands and her food behind for it.
     fn sheds_suits(&self) -> bool {
-        self.ruleset.finds_gear && self.pack.relics().amulet
+        self.ruleset.finds_gear && !self.ruleset.own_body && self.pack.relics().amulet
     }
 
     /// What hinders it that it wears, and can take off.

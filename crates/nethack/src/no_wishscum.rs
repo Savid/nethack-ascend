@@ -392,6 +392,12 @@ pub struct Notes {
     /// The turn before which it reads no scroll of enchant armor: no copy's armor was better for one.
     #[serde(default)]
     pub unread: i64,
+    /// That a hero of its own body may take another one now: its life would end, or it sends out a blast ([`State::stays`]).
+    #[serde(skip)]
+    pub lets: bool,
+    /// How often it did so to live on.
+    #[serde(default)]
+    pub rescues: u8,
     /// The turn it got Excalibur from a fountain that copies had dipped its sword into: a win tells of it.
     #[serde(default)]
     pub lady: Option<i64>,
@@ -675,6 +681,9 @@ pub fn wish(s: &State) -> Option<Wish> {
     // With what to write on it writes those itself, and what shows it each level's stairs.
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
+    if s.ruleset.own_body {
+        return Some(lasting(s, last));
+    }
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
         // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there.
@@ -765,6 +774,52 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if !s.candled() => CANDLES,
         _ => LIFE,
     })
+}
+
+/// What a hero of its own body asks for: what stays on it, and what no zap makes. The wand of polymorph is a tool to it, which makes scrolls of its old ones.
+fn lasting(s: &State, last: bool) -> Wish {
+    const SHIFTER: Wish = Wish::blessed(Kind::WAN_POLYMORPH);
+    const JUMPS: Wish = Wish::stack(3, Bless::Cursed, Kind::SCR_TELEPORTATION);
+    const CANDLES: Wish = Wish::stack(7, Bless::Blessed, Kind::WAX_CANDLE);
+    const CHARGES: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_CHARGING);
+    const BOOTS: Wish = Wish::armor(Kind::SPEED_BOOTS);
+    const MAIL: Wish = Wish::armor(Kind::GRAY_DRAGON_SCALE_MAIL);
+    const COAT: Wish = Wish::armor(Kind::CLOAK_OF_MAGIC_RESISTANCE);
+    // Over Orcus, over Medusa's sea, and one to spare.
+    const RISES: Wish = Wish::stack(3, Bless::Cursed, Kind::POT_GAIN_LEVEL);
+    const FREE: Wish = Wish::blessed(Kind::RIN_FREE_ACTION);
+    const FLIES: Wish = Wish::blessed(Kind::RIN_LEVITATION);
+    const LIFE: Wish = Wish::blessed(Kind::AMULET_OF_LIFE_SAVING);
+    let has = |k| s.pack.holds(k);
+    let climbs = s.strands() && !s.bears_up();
+    // Below 0 Luck what it asks for blessed comes cursed, and that is no armor to put on.
+    let sound = s.luck() >= 0;
+    let warded = s.has(Prop::MagicResistance) || has(MAIL.kind) || has(COAT.kind);
+    match () {
+        _ if s.invoked() => RISES,
+        _ if s.pack.relics().candelabrum && !s.candled() => CANDLES,
+        _ if s.enthroned() && !has(FREE.kind) && sound => FREE,
+        _ if s.enthroned() && !has(FLIES.kind) && sound => FLIES,
+        // One of them gives the Castle's wand its charge back. A zap at old scrolls makes them too, by a wand that it has or asks for.
+        _ if !s.found.charged && !last && !s.fills_wands() && !s.enthroned() => {
+            if s.pile() > 2 && s.shifter().is_none() {
+                SHIFTER
+            } else {
+                CHARGES
+            }
+        }
+        // Without the Bell there is no ritual, and the last wish is the way up to it.
+        _ if climbs && (last || !sound || s.pressed(1) && s.hero.below(60)) => JUMPS,
+        _ if !has(SHIFTER.kind) => SHIFTER,
+        _ if !sound => JUMPS,
+        _ if !has(BOOTS.kind) => BOOTS,
+        _ if climbs => JUMPS,
+        _ if !warded && s.martial() => COAT,
+        _ if !has(MAIL.kind) && !s.martial() => MAIL,
+        _ if !has(FREE.kind) => FREE,
+        _ if !has(FLIES.kind) => FLIES,
+        _ => LIFE,
+    }
 }
 
 /// The turns a hero waits that was refused with nobody near.

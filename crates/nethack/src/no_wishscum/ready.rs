@@ -155,7 +155,7 @@ impl State {
     /// it. Of 88 heroes that had so many after the Quest 44 came to the Amulet, and 20 of 65 with fewer.
     pub fn wants_bodies(&self) -> bool {
         const ENOUGH: u32 = 24;
-        self.outfits() && self.pack.charges(Kind::WAN_POLYMORPH) + 8 * self.fills() < ENOUGH
+        !self.stays() && self.outfits() && self.pack.charges(Kind::WAN_POLYMORPH) + 8 * self.fills() < ENOUGH
     }
 
     /// Whether it has nothing to teleport by, for the way from the Castle on: of 67 heroes with that 40 did the ritual in half an hour, and 33 of 86
