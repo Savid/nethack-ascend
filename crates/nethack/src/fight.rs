@@ -267,13 +267,7 @@ pub async fn duel(g: &mut Game, foe: Species, lair: Option<Square>, keep: u32) -
     for _ in 0..duels {
         // In its own body it fights with its weapon, and leaves that body before it dies.
         if g.state.stays() {
-            Box::pin(shape::rescue(g)).await?;
-            if g.state.takes_arms() {
-                match Box::pin(flee::ready(g)).await {
-                    Err(Halt::Refused(_)) => {}
-                    armed => _ = armed?,
-                }
-            }
+            stands(g).await?;
         }
         // A worm has him at one blow of two, and the bodies that a duel takes leave no charge for that one.
         if hunts && shape::devour(g, foe, Kind::SPE_BOOK_OF_THE_DEAD).await? {
@@ -319,6 +313,19 @@ pub async fn duel(g: &mut Game, foe: Species, lair: Option<Square>, keep: u32) -
         }
     }
     Err(Stop::Stuck(format!("the fight with {foe}")).into())
+}
+
+/// Another body before it dies, and else its weapon in hand.
+fn stands(g: &mut Game) -> BoxFuture<'_, Result<(), Halt>> {
+    Box::pin(async move {
+        if !shape::rescue(g).await? && g.state.takes_arms() {
+            match flee::ready(g).await {
+                Err(Halt::Refused(_)) => {}
+                armed => _ = armed?,
+            }
+        }
+        Ok(())
+    })
 }
 
 /// The rounds of a duel.

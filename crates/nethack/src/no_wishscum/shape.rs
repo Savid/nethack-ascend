@@ -1032,7 +1032,7 @@ impl State {
 }
 
 /// Puts that ring on ([`State::braces`]). Says whether it is on.
-pub async fn brace(g: &mut Game) -> Result<bool, Halt> {
+async fn brace(g: &mut Game) -> Result<bool, Halt> {
     if g.copy || !g.state.braces() {
         return Ok(false);
     }
@@ -1048,8 +1048,14 @@ pub async fn brace(g: &mut Game) -> Result<bool, Halt> {
     Ok(on)
 }
 
+/// What keeps a hero of its own body alive and in its armor: another body before it dies, its own again once it is calm, and a ring for who would change
+/// it. Made here and not where it is asked for, it takes no room on the stack of what goes on without it. Says whether it did something.
+pub fn keeps_whole(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
+    Box::pin(async move { Ok(rescue(g).await? || revert(g).await? || brace(g).await?) })
+}
+
 /// Leaves another body for its own where it is calm, and rests. Says whether it did.
-pub async fn revert(g: &mut Game) -> Result<bool, Halt> {
+async fn revert(g: &mut Game) -> Result<bool, Halt> {
     const PART: i32 = 80;
     if g.copy || !g.state.reverts() || !himself(g).await? {
         return Ok(false);
@@ -1065,7 +1071,11 @@ pub async fn revert(g: &mut Game) -> Result<bool, Halt> {
 
 /// Makes a man of its own kind of one in another body, by a charge: what it wears stays on, and it has its own HP again, hurt as they were (`polyself.c`
 /// `newman`). Copies zap first, for one that is no weaker. Says whether it is one.
-pub async fn himself(g: &mut Game) -> Result<bool, Halt> {
+pub fn himself(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
+    Box::pin(leaves(g))
+}
+
+async fn leaves(g: &mut Game) -> Result<bool, Halt> {
     if g.copy || !g.state.may_revert() {
         return Ok(false);
     }

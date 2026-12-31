@@ -16,6 +16,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::state::{Artifact, Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
+use futures::future::BoxFuture;
 
 /// How far it goes for a thing.
 const FAR: u32 = 40;
@@ -2721,7 +2722,11 @@ impl State {
 }
 
 /// Frees its hand of that: by a scroll that no cursed relic waits for, or by one that a zap makes of old paper. Says whether it did something.
-pub async fn pry(g: &mut Game) -> Result<bool, Halt> {
+pub fn pry(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
+    Box::pin(pries(g))
+}
+
+async fn pries(g: &mut Game) -> Result<bool, Halt> {
     if g.copy || !g.state.sticks() {
         return Ok(false);
     }
