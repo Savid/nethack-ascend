@@ -1959,7 +1959,7 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     }
     let s = &g.state;
     // A xorn has 8 to 64 HP, and the walk to the Amulet takes most of them.
-    // Nor does one of its own body ask before its life is at stake: 98 of 185 times no copy out of 12 lived to it.
+    // Nor does one of its own body ask before its life is at stake: 40 of 77 times no copy of a Knight out of 12 lived to it.
     let most = if s.invoked() || s.ruleset.own_body {
         4 * COPIES
     } else {
