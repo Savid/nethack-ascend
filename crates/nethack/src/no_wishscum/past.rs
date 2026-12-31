@@ -745,6 +745,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if loot::dine(g).await? || loot::warded(g).await? {
         return Ok(true);
     }
+    // Before the scrolls of charging: on the cursed paper that he had a Caveman wrote two of those, which empty a wand, and had no ink left.
+    if scribe::light(g).await? {
+        return Ok(true);
+    }
     // A Knight came up eleven levels and died in his own body with two scrolls of charging unread.
     shape::refill(g).await?;
     // Most at once: frost breaks them, and a lich's touch cost one hero six. The rest is for a level that is shut, as the lairs of the demon
