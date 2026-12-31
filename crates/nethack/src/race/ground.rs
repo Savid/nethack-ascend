@@ -309,7 +309,10 @@ impl<'a> Record<'a> {
                 *r.begun.entry(point).or_default() += 1;
                 *r.spent.entry(point).or_default() += usize::from(failed || brief);
                 *r.failed.entry(point).or_default() += usize::from(failed);
-                let sudden = within(SUDDEN);
+                // By the clock as well: where a hero makes 300 copies in a second, lives of 1.4 s were not over soon by their copies, and a Tourist began
+                // 257 from one save. On the climb the deaths send nobody back.
+                let soon = g.ended.is_some_and(|t| t.saturating_sub(g.born) <= SUDDEN);
+                let sudden = within(SUDDEN) || soon && !g.state.pack.relics().amulet;
                 if let Some(p) = run.points.get(&point) {
                     let (soon, all) = r.sudden.entry(moment(&p.state)).or_default();
                     *soon += usize::from(failed && sudden);
