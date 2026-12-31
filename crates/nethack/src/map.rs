@@ -186,7 +186,7 @@ impl Dungeon {
             }
             any |= self.meet(m);
         }
-        self.recall(told);
+        self.shares(told, false);
         self.names_towers();
         any
     }
@@ -194,15 +194,27 @@ impl Dungeon {
     /// Takes in what another line of the same game saw of the levels that this one knows. They were made once, before both.
     /// Says on which of them it told of stairs that this one did not know.
     pub fn recall(&mut self, told: &Dungeon) -> Vec<Place> {
+        self.shares(told, true)
+    }
+
+    /// The same of another line, or of a copy, which was made of this very moment.
+    fn shares(&mut self, told: &Dungeon, line: bool) -> Vec<Place> {
         let (mut news, mut stairs) = (Vec::new(), Vec::new());
         if told.root != self.root {
             return stairs;
         }
+        let last = told.vibrating();
         for (place, level) in &mut self.levels {
-            let of = told.levels.get(place);
-            if let Some(told) = of.filter(|t| !Arc::ptr_eq(t, level) && t.id == level.id && level.lacks(t)) {
+            // The bubbles of the Plane of Water drift, and its portal with them.
+            let drifts = line && place.branch == Branch::Planes && place.level == 2;
+            let of = told.levels.get(place).filter(|_| !drifts);
+            let of = of.filter(|t| !Arc::ptr_eq(t, level) && t.id == level.id);
+            // The ritual opened the stairs down there, and before it there are none.
+            let rite = |t: &Arc<Level>| line && Some(*place) == last && t.stairs.iter().any(|w| !w.up);
+            let of = of.map(|t| if rite(t) { Arc::new(t.unopened()) } else { t.clone() });
+            if let Some(told) = of.filter(|t| level.lacks(t)) {
                 let had = level.stairs.len();
-                Arc::make_mut(level).hear(told);
+                Arc::make_mut(level).hear(&told);
                 news.push(*place);
                 if level.stairs.len() > had {
                     stairs.push(*place);
@@ -1127,7 +1139,10 @@ impl Level {
         (0..CELLS).any(more)
             || told.found().any(|t| self.trap(t.at).is_none())
             || told.ways.iter().any(|w| !self.ways.contains(w))
-            || told.shams.iter().any(|at| !self.shams.contains(at))
+            || told
+                .shams
+                .iter()
+                .any(|at| !self.shams.contains(at) && !self.shows_stairs(*at))
             || told
                 .stairs
                 .iter()
@@ -1152,7 +1167,10 @@ impl Level {
         }
         let new = told.found().filter(|t| self.traps.iter().all(|k| k.at != t.at));
         self.heard.extend(new.copied().collect::<Vec<_>>());
-        let shams = told.shams.iter().filter(|at| !self.shams.contains(at));
+        let shams = told
+            .shams
+            .iter()
+            .filter(|at| !self.shams.contains(at) && !self.shows_stairs(**at));
         let shams: Vec<Square> = shams.copied().collect();
         self.shams.extend(shams);
         let new = told.stairs.iter().filter(|w| self.stairs.iter().all(|k| k.at != w.at));
