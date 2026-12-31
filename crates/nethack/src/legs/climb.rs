@@ -685,11 +685,14 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     }
     let here = s.hero.place;
     let (over, mut lost) = (g.state.dungeon.depth(above), BTreeMap::new());
+    let light = loot::light(&g.state);
     let mut judge = |t: &Tried<()>| {
         let s = &t.state;
         if t.out.is_ok() && !t.died() && s.depth() < over && s.pack.relics().amulet {
             let bodies = i64::from(s.remakes()) + 4 * i64::from(s.fills());
-            return Verdict::Worth(400 + i64::from(s.hero.hp) + 40 * bodies);
+            // What falls off a cockatrice or a dragon before the stairs is left behind.
+            let bared = shape::PIECE * (light - loot::light(s)).max(0);
+            return Verdict::Worth(400 + i64::from(s.hero.hp) + 40 * bodies - bared);
         }
         let slain = s.kills.iter().any(|k| LORDS.contains(&k.species) && k.turn > turn);
         let hale = s.hero.hp > 30 || s.hero.form == Some(Form::Cockatrice) && s.hero.own_hp().0 > 30;
