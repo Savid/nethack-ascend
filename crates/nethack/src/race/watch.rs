@@ -806,10 +806,13 @@ impl State {
         let errand = self.lacks_bell() || self.legs.quest.fetched;
         let out =
             self.ruleset.finds_gear && self.reached.contains(&Goal::Valley) && !self.pack.relics().amulet && !errand;
-        if out
-            && self.in_branch(Branch::Doom)
-            && self.dungeon.special("castle").is_some_and(|c| c.level >= h.place.level)
-        {
+        let above = || match h.place.branch {
+            Branch::Doom => self.dungeon.special("castle").is_some_and(|c| c.level >= h.place.level),
+            // A scroll took a Knight from above the Sanctum to the Mines, and 79 lives began there, till each came up out of them.
+            Branch::Mines | Branch::Sokoban | Branch::Ludios => true,
+            _ => false,
+        };
+        if out && above() {
             return Some("thrown out of Gehennom".to_owned());
         }
         // In Gehennom other bodies fight for one that finds its gear: a Caveman whom new ones had cost levels was sent back 28 times.

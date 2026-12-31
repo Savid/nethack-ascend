@@ -3083,6 +3083,26 @@ fn a_map_rules_a_level_out_till_none_of_them_had_what_it_looks_for() {
     assert_eq!(told(&s, "a portal"), [true, false]);
 }
 
+/// A scroll took a Knight from above the Sanctum to the Mines, and 79 of his lives began there.
+#[test]
+fn a_hero_in_the_mines_is_out_of_gehennom() {
+    let out = |branch: Branch, amulet: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(branch, 1);
+        (s.hero.xl, s.hero.hp, s.hero.hp_max) = (12, 90, 90);
+        s.reached.extend([Goal::Bell, Goal::Valley]);
+        if amulet {
+            s.pack.items = vec![item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed)];
+        }
+        s.past_saving().is_some_and(|why| why.contains("thrown out"))
+    };
+    let mines = [out(Branch::Mines, false), out(Branch::Mines, true)];
+    assert_eq!((mines, out(Branch::Gehennom, false)), ([true, false], false));
+}
+
 /// Heroes at the Castle were sent back as robbed whose mail had rusted in the moat, who had laid it down, or who stood well without it.
 #[test]
 fn a_hero_that_finds_its_gear_is_robbed_only_by_what_leaves_it_worse_off() {
