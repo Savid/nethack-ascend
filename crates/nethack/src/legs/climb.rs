@@ -1427,7 +1427,11 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                 c.state.found.waits = 0;
                 regains(c, up).await?;
                 c.keys("<").await?;
-                let down = (c.state.hero.place != here).then(|| landed(&c.state));
+                let downs = if c.state.hero.place == here {
+                    Vec::new()
+                } else {
+                    landed(&c.state)
+                };
                 if c.state.hero.form == Some(Form::Hulk) {
                     shape::gaze(c).await?;
                     shape::burst(c, Form::Vampire).await?;
@@ -1459,7 +1463,10 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
                     // The hero goes on over his town from below, whole. Of 11,264 copies that slew him as a dragon and went on at once 26 came over it, and of
                     // 1,222 that were to go straight back down 298 were there as good as new. Two heroes' maps had more than one way down by those stairs, and
                     // of 5,731 such copies of theirs one came back: they went by the first on the map.
-                    if let Some(down) = down.filter(|q| q.dist(c.state.hero.at) <= 2) {
+                    for down in downs {
+                        if down.dist(c.state.hero.at) > 2 {
+                            continue;
+                        }
                         if down != c.state.hero.at {
                             _ = regains(c, down).await;
                         }
@@ -1511,12 +1518,30 @@ pub async fn through(g: &mut Game) -> Result<bool, Halt> {
     Ok(went)
 }
 
-/// The stairs down by which it came up. Where somebody stood on them it may be put beside them (`do.c` `u_collide_m`): three of the five copies that slew
-/// Orcus for an Archeologist stayed in his town so, a square from the stairs, and were dead in a second.
-fn landed(s: &State) -> Square {
-    let downs = s.level().into_iter().flat_map(|l| l.stairs.iter());
-    let beside = downs.filter(|w| !w.up).map(|w| w.at).filter(|q| q.dist(s.hero.at) <= 1);
-    beside.min_by_key(|q| q.dist(s.hero.at)).unwrap_or(s.hero.at)
+/// Where the stairs down may be by which it came up, the likeliest first. Where somebody stood on them it may be put beside them (`do.c` `u_collide_m`), and
+/// its map then has them where it stands: three of the five copies that slew Orcus for an Archeologist stayed in his town so, a square from the stairs,
+/// and were dead in a second.
+fn landed(s: &State) -> Vec<Square> {
+    /// Those of his town are on one of these (`orcus.lua`).
+    const TOWNS: [Square; 4] = [
+        Square::new(14, 4),
+        Square::new(14, 18),
+        Square::new(66, 4),
+        Square::new(66, 18),
+    ];
+    let at = s.hero.at;
+    let mut known: Vec<Square> = s
+        .level()
+        .into_iter()
+        .flat_map(|l| l.stairs.iter())
+        .filter(|w| !w.up)
+        .map(|w| w.at)
+        .collect();
+    known.sort_by_key(|q| q.dist(at));
+    let mut all: Vec<Square> = TOWNS.into_iter().chain(known).filter(|q| q.dist(at) <= 1).collect();
+    all.push(at);
+    all.dedup();
+    all
 }
 
 /// A copy's way to a stair near by, mostly back to the one up. In a body that cannot write it steps about for dice of its own, and by the ring it waits where a tengu's flesh
