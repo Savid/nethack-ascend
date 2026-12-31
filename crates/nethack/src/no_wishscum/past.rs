@@ -28,7 +28,7 @@ use crate::proto::reply::Monster;
 use crate::push::{self, advance, care};
 use crate::scout::{Trail, scout};
 use crate::state::{Bless, Form, Item, State};
-use crate::text::Conditions;
+use crate::text::{Conditions, Load};
 
 /// The copies of a look for the portal, and how long that takes at the most.
 const COPIES: usize = 48;
@@ -788,7 +788,9 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     // Where nothing is near, one that can be a tengu throws out what that cannot carry up a stair. Copies did so one thing a turn in a body of
     // 25 HP, and most were beaten out of it.
-    let calm = !s.pressed(3) && !s.view.engulfed && s.view.prompt.is_none();
+    // Under a load that lets it take no step it does so whoever is near: a xan beside her kept a Valkyrie from it for 110 s.
+    let still = !s.pressed(3) || s.hero.load >= Load::Overtaxed;
+    let calm = still && !s.view.engulfed && s.view.prompt.is_none();
     let flies = s.chooses() && s.in_gehennom() && (s.pack.holds(Kind::WAN_POLYMORPH) || s.morphs());
     if calm && flies && s.pack.weight() > s.climbs_under() {
         // Its light armor it keeps: a copy that is too heavy with it as a tengu lays it down itself, and any other way leads up with it on.
@@ -820,7 +822,7 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
         .max_by_key(|i| i.weight());
     let Some(l) = heavy
         .and_then(|i| i.letter)
-        .filter(|_| s.pack.weight() > SLIM && !s.pressed(3) && !s.view.engulfed)
+        .filter(|_| s.pack.weight() > SLIM && still && !s.view.engulfed)
     else {
         return Ok(false);
     };

@@ -608,7 +608,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         return went.map(|_| ());
     }
     shots::learn(g).await?;
-    if g.state.hero.load >= Load::Overtaxed && g.state.view.prompt.is_none() && loot::shed(g).await? {
+    if Box::pin(shape::unbow(g)).await? {
         return Ok(());
     }
     // In a small body that nobody chose it moves nowhere under its pack, and copies looked for a way on for minutes till that ended.
