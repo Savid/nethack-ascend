@@ -3778,6 +3778,22 @@ fn an_arch_lich_in_a_wall_of_water_is_under_water() {
     assert!(!maze.submerged());
 }
 
+/// A harp that nobody has named is known for a plain one by its sound, and no copy plays that in a crowd again.
+#[test]
+fn a_harp_that_only_twangs_is_known_for_a_plain_one() {
+    let harp = Item {
+        id: 7,
+        name: "a harp".to_owned(),
+        ..item(Kind::MAGIC_HARP, 1, Bless::Uncursed)
+    };
+    let mut s = State::default();
+    s.pack.items.push(harp);
+    s.take(says(1, "Your harp produces very attractive music."));
+    assert!(s.found.dull.is_empty());
+    s.take(says(2, "Your harp produces a lilting melody."));
+    assert!(s.found.dull.contains(&7));
+}
+
 /// What nobody named tells itself by the words of who fumbles, and comes off again.
 #[test]
 fn a_hero_that_stumbles_knows_its_gloves() {

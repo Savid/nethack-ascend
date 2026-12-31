@@ -238,6 +238,9 @@ pub struct Notes {
     /// Those that it tried to make a wand of teleportation of.
     #[serde(default)]
     pub wings: u8,
+    /// The harps and flutes that sounded as those without magic do.
+    #[serde(default)]
+    pub dull: BTreeSet<u32>,
     /// The level on which a look on foot found no stairs up.
     #[serde(default)]
     pub walled: Option<Place>,
