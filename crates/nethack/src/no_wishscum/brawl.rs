@@ -786,6 +786,10 @@ pub async fn rob(g: &mut Game) -> Result<bool, Halt> {
 pub async fn out(g: &mut Game) -> Result<(), Halt> {
     let place = g.state.hero.place;
     for _ in 0..12 {
+        // Nor does a body end slime, and one that fought on turned to it with five charges of fire in its pack.
+        if Box::pin(shape::singe(g)).await? {
+            continue;
+        }
         // Its own body is worn down as fast as the last one, and no copy of a fight takes another.
         if g.state.in_gehennom() && !g.copy && g.state.hero.form.is_none() && shape::shift(g).await? {
             continue;
