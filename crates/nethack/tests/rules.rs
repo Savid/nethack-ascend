@@ -1967,6 +1967,110 @@ fn a_line_that_asmodeus_ends_goes_back_to_a_save_with_gold() {
     assert_eq!(from(3), PointId(1));
 }
 
+/// A Ranger did the ritual and began ten lives in a row, 324 s, from the save after it, with no charge, no scroll and no way to the Amulet. The one from four
+/// seconds before had a charge, a teleport and a scroll. One that has a body and a teleport is as good as ever, and none goes back to before a wish.
+#[test]
+fn a_hero_with_nothing_left_after_the_ritual_goes_back_to_before_it() {
+    let stood = |turn, invoked: bool, charges: i16, jumps: i16| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 14, turn);
+        s.hero.place = Place::new(Branch::Gehennom, 20);
+        s.reached
+            .extend([Goal::Xl, Goal::Bell, Goal::Wand, Goal::Castle, Goal::Valley]);
+        s.reached.extend([Goal::Candelabrum, Goal::Book]);
+        let relics = [
+            Kind::BELL_OF_OPENING,
+            Kind::CANDELABRUM_OF_INVOCATION,
+            Kind::SPE_BOOK_OF_THE_DEAD,
+        ];
+        let charged = |kind, spe| Item {
+            spe,
+            ..item(kind, 1, Bless::Uncursed)
+        };
+        s.pack.items.extend(relics.map(|k| charged(k, 7)));
+        s.pack.items.push(charged(Kind::WAN_POLYMORPH, charges));
+        s.pack.items.push(charged(Kind::WAN_TELEPORTATION, jumps));
+        if invoked {
+            s.hero.deeds.insert(Deed::Invoked);
+            s.reached.extend([Goal::Square, Goal::Invocation]);
+        }
+        s
+    };
+    let point = |s: &State| Point {
+        game: GameId(1),
+        key: String::new(),
+        data: Default::default(),
+        stage: Kept::Ready,
+        at: Duration::ZERO,
+        state: Arc::new(s.clone()),
+    };
+    // Whether each of four lives in a row begins after the ritual, the first after the game that did the ritual.
+    let lives = |old: State, new: State, shut: bool| {
+        let (before, after) = (PointId(1), PointId(2));
+        let mut run = Archive {
+            now: Duration::from_secs(300),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::from([(GameId(1), game(new.clone(), 1, 1))]),
+            points: BTreeMap::from([(before, point(&old)), (after, point(&new))]),
+        };
+        // Two in a row ended for what comes again from the older one, and one older still holds as little as the new one.
+        if shut {
+            run.points.insert(PointId(3), point(&stood(100, false, 0, 0)));
+        }
+        for n in 5..=if shut { 6 } else { 4 } {
+            let mut line = game(old.clone(), 1, 1);
+            line.origin = Origin::Restored {
+                point: before,
+                after: None,
+            };
+            line.end = Some(End::Restore("no way down from its level".to_owned()));
+            run.games.insert(GameId(n), line);
+        }
+        let mut from = Vec::new();
+        for n in 1..=4 {
+            let to = race(&NO_WISHSCUM).restore(&run, GameId(n)).expect("a save").point;
+            from.push(to == after);
+            let mut line = game(new.clone(), 1, 1);
+            line.origin = Origin::Restored { point: to, after: None };
+            line.born = run.now;
+            run.now += Duration::from_secs(60);
+            line.ended = Some(run.now);
+            run.games.insert(GameId(n + 1), line);
+        }
+        from
+    };
+    let begins = |old, new| lives(old, new, false);
+    let old = stood(900, false, 1, 1);
+    assert_eq!(
+        lives(old.clone(), stood(1000, true, 0, 0), true),
+        [true; 4],
+        "the older one is left"
+    );
+    let left = |bodies, jumps| begins(old.clone(), stood(1000, true, bodies, jumps));
+    assert_eq!(left(0, 0), [false; 4], "nothing left");
+    assert_eq!(left(3, 0), [true, true, false, false], "bodies alone");
+    assert_eq!(left(0, 3), [true, true, false, false], "teleports alone");
+    assert_eq!(left(1, 1), [true; 4], "both");
+    let poor = begins(stood(900, false, 0, 0), stood(1000, true, 0, 0));
+    assert_eq!(poor, [true; 4], "no older one has more");
+    let mut bookless = stood(900, false, 4, 0);
+    bookless.reached.remove(&Goal::Book);
+    bookless.pack.items.retain(|i| i.kind != Kind::SPE_BOOK_OF_THE_DEAD);
+    assert_eq!(
+        begins(bookless, stood(1000, true, 0, 3)),
+        [true, true, false, false],
+        "from before the Book"
+    );
+    let mut wished = stood(1000, true, 0, 0);
+    wished.hero.wishes = 1;
+    assert_eq!(begins(old, wished), [true; 4], "a wish between them");
+}
+
 /// A Tourist with a Luck of -1 zapped the Castle's wand with a soldier near him, and more than half of his lives lost the wish for it. The point is over in some
 /// hundred turns, which he has once nobody comes to him. Nothing is to be waited for where Luck is worse, or a stone may hold it.
 #[test]
