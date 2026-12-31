@@ -1593,21 +1593,138 @@ impl State {
 /// The level from which on another one is worth no more to it.
 const ENOUGH: u8 = 22;
 
+/// The turns that a copy wears the rings for to have its own body, in the first set and in those after vain ones: 14 of 64 change in 24, and one in five
+/// of those is of two levels more.
+const TURNS: [u8; 3] = [24, 40, 60];
+/// What it may cost to have its own body back, where that is hurt.
+const COST: i64 = 24;
+
+/// Becomes a new man of its own kind as the copy did that is worth the most, by `least` at the least more than it is. The set is the one after `vain`
+/// others. Says whether one did.
+async fn own_body(g: &mut Game, vain: usize, least: i64) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    let turns = TURNS[vain];
+    let from = g.state.clone();
+    let set = g.copies_from(vain * COPIES, COPIES, "a new man", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            c.state.found.waits = turns;
+            become_a(c, "human", 0).await
+        })
+    });
+    let judge = |t: &Tried<bool>| {
+        let s = &t.state;
+        let wears = |i: &Item| s.pack.items.iter().any(|o| o.id == i.id && o.on());
+        let clad = (from.pack.items.iter()).all(|i| !i.on() || i.slot().is_none() || wears(i));
+        let whole = clad && s.robbed_of(&from) <= 0 && s.hero.load <= from.hero.load.max(Load::Burdened);
+        let man = s.hero.form.is_none() && !s.hero.polymorphed && s.view.prompt.is_none();
+        match t.out {
+            Ok(true) if !t.died() && man && whole && s.vigor() >= from.vigor() + least => Verdict::Worth(s.vigor()),
+            _ => Verdict::Never,
+        }
+    };
+    let best = set.within(Duration::from_secs(3)).best(judge).await;
+    let made = best.is_some();
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+    }
+    Ok(made)
+}
+
+/// Takes the ring of polymorph off, which would make something else of it while it rests.
+async fn ring_off(g: &mut Game) -> Result<(), Halt> {
+    let ring = |i: &Item| i.kind == Kind::RIN_POLYMORPH && i.on();
+    match g.state.pack.find(ring).and_then(|i| i.letter) {
+        Some(l) => g.keys(g.state.pack.takes_off(l)).await,
+        None => Ok(()),
+    }
+}
+
+impl State {
+    /// Whether it gets its own HP back before it goes up to the Planes: with few of them, no other body in hand, and the Amulet on one of the first four
+    /// levels, where it has not tried yet. Of 86 lives that came up to the Plane of Earth so with fewer than 45 none came past Air, and of 55 with more 6.
+    pub fn mends_aloft(&self) -> bool {
+        const FEW: i32 = 65;
+        const TOP: i16 = 4;
+        let near = self.in_branch(Branch::Doom) && self.depth() <= TOP && self.pack.relics().amulet;
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let borrowed = self.hero.form.is_some() || self.hero.polymorphed;
+        // Another body comes off by the two rings alone, and only what has hands wears them.
+        let able = !borrowed || self.hero.form.is_some_and(Form::hands) && self.morphs();
+        let ill = self.hero.is(Conditions(ILL.0 | Conditions::ASTRAY.0));
+        let (own, most) = self.hero.own_hp();
+        let hurt = own < FEW && 100 * own < RESTED * most && !self.holds_body();
+        let tried = self.found.mended == Some(self.hero.place);
+        self.ruleset.finds_gear && near && hurt && !tried && shown && able && !ill
+    }
+}
+
+/// The hundredths of its HP that it rests for before the Planes.
+const RESTED: i32 = 90;
+
+/// Gets its own HP back before the Planes, which come only to the body it is in: it leaves another one for its own, asks its god, and else rests as the
+/// copy that came out of it best, behind Elbereth where it can write. In its own body about one HP comes back for a hundred turns over the sum of its level
+/// and its Constitution (`allmain.c` `regen_hp`), and 100 to 350 such turns took 0.002 to 1.6 s. On those levels one turn in 25 brings somebody, and
+/// one in 150 what the Wizard sends. Says whether it did something.
+pub async fn mend_aloft(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 16;
+    const RESTS: usize = 4;
+    const NEAR: u8 = 4;
+    /// What a set has to bring.
+    const LEAST: i32 = 10;
+    if g.copy || !g.state.mends_aloft() || g.state.pressed(NEAR) {
+        return Ok(false);
+    }
+    let borrowed = |s: &State| s.hero.form.is_some() || s.hero.polymorphed;
+    let (begun, own, form) = (g.state.hero.turn, g.state.hero.own_hp(), g.state.hero.form);
+    g.state.found.mended = Some(g.state.hero.place);
+    let (mut sets, mut rests) = (0, 0);
+    while borrowed(&g.state) && sets < TURNS.len() && !g.state.pressed(NEAR) {
+        own_body(g, sets, -COST).await?;
+        sets += 1;
+    }
+    let prayed = !borrowed(&g.state) && Box::pin(loot::beg(g)).await?;
+    while !borrowed(&g.state) && rests < RESTS && g.state.hero.below(RESTED) && g.state.view.prompt.is_none() {
+        let from = g.state.clone();
+        let set = g.copies_from(rests * COPIES, COPIES, "a rest before the Planes", |i, c| {
+            Box::pin(async move {
+                c.copy = true;
+                shifted(c, i).await?;
+                ring_off(c).await?;
+                if i % 2 == 0 {
+                    super::flee::shelter(c, RESTED).await?;
+                }
+                mend(c, RESTED).await
+            })
+        });
+        let judge = |t: &Tried<()>| {
+            let s = &t.state;
+            let sound = !t.died() && !borrowed(s) && s.view.prompt.is_none() && s.robbed_of(&from) <= 0;
+            match s.hero.hp >= from.hero.hp + LEAST && sound && s.hero.place == from.hero.place {
+                true => Verdict::Worth(i64::from(s.hero.hp) - 20 * s.foes_in(2).count() as i64),
+                false => Verdict::Never,
+            }
+        };
+        let best = set.within(Duration::from_secs(3)).best(judge).await;
+        rests += 1;
+        let Some(best) = best else { break };
+        g.replay(best.log).await?;
+    }
+    let h = &g.state.hero;
+    tracing::info!(?own, now = ?h.own_hp(), was = ?form, form = ?h.form, sets, prayed, rests, turns = h.turn - begun, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "its own HP before the Planes");
+    Ok(h.turn > begun)
+}
+
 /// Becomes a new man of its own kind again and again, as the copy that gained the most: each is of two levels less to two more, with HP rolled anew for
 /// every level, wears all that it wore and is fed (`polyself.c` `newman`). It ends once three sets on end brought little: one in five changes gains two
 /// levels, and one vain set kept heroes at level 16 till the Valley. One that `rests` goes down next: it beats off who is near and leaves another body
 /// for that, and then gets its HP back, eight times as fast as in any other. Says whether it did something.
 pub async fn mature(g: &mut Game, rests: bool) -> Result<bool, Halt> {
-    const COPIES: usize = 64;
     /// The sets at the most.
     const SETS: usize = 12;
-    /// The turns that a copy wears the rings for, in the first set and in those after vain ones: 14 of 64 change in 24, and one in five of those is of
-    /// two levels more.
-    const TURNS: [u8; 3] = [24, 40, 60];
     /// What a set has to bring to be worth its half a second.
     const LEAST: i64 = 8;
-    /// What it may cost to have its own body back, where that is hurt.
-    const COST: i64 = 24;
     const PART: i32 = 90;
     /// The turns after which it tries again, on its way and before it goes down.
     const AGAIN: i64 = 300;
@@ -1644,34 +1761,10 @@ pub async fn mature(g: &mut Game, rests: bool) -> Result<bool, Halt> {
             g.state.found.bared = Some(g.state.hero.turn);
         }
         let least = if bares { -COST } else { LEAST };
-        let turns = TURNS[vain];
-        let from = g.state.clone();
         // Copies of the same moment have other dice by their number alone.
-        let set = g.copies_from(vain * COPIES, COPIES, "a new man", move |i, c| {
-            Box::pin(async move {
-                c.copy = true;
-                shifted(c, i).await?;
-                c.state.found.waits = turns;
-                become_a(c, "human", 0).await
-            })
-        });
-        let judge = |t: &Tried<bool>| {
-            let s = &t.state;
-            let wears = |i: &Item| s.pack.items.iter().any(|o| o.id == i.id && o.on());
-            let clad = (from.pack.items.iter()).all(|i| !i.on() || i.slot().is_none() || wears(i));
-            let whole = clad && s.robbed_of(&from) <= 0 && s.hero.load <= from.hero.load.max(Load::Burdened);
-            let man = s.hero.form.is_none() && !s.hero.polymorphed && s.view.prompt.is_none();
-            match t.out {
-                Ok(true) if !t.died() && man && whole && s.vigor() >= from.vigor() + least => Verdict::Worth(s.vigor()),
-                _ => Verdict::Never,
-            }
-        };
-        let best = set.within(Duration::from_secs(3)).best(judge).await;
+        let made = own_body(g, vain, least).await?;
         sets += 1;
-        vain = if best.is_none() { vain + 1 } else { 0 };
-        if let Some(best) = best {
-            g.replay(best.log).await?;
-        }
+        vain = if made { 0 } else { vain + 1 };
         if vain >= TURNS.len() || sets >= SETS {
             g.state.found.settled = Some((g.state.hero.xl, g.state.hero.turn));
             break;
@@ -1682,11 +1775,7 @@ pub async fn mature(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     let tired = s.hero.below(PART) && s.hero.hunger < Hunger::Hungry && !s.pressed(NEAR);
     let rested = rests && s.gears_up() && man && tired;
     if rested {
-        // The ring would make something else of it meanwhile.
-        let ring = |i: &Item| i.kind == Kind::RIN_POLYMORPH && i.on();
-        if let Some(l) = s.pack.find(ring).and_then(|i| i.letter) {
-            g.keys(g.state.pack.takes_off(l)).await?;
-        }
+        ring_off(g).await?;
         match mend(g, PART).await {
             Err(Halt::Stopped(_)) => {}
             done => done?,
