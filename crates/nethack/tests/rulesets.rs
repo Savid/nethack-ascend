@@ -686,11 +686,15 @@ fn a_ring_of_polymorph_gives_the_body_that_each_plane_asks_for() {
         let state = hero(true, Bless::Uncursed, control, worn);
         let mut g = Game::new(machine.clone(), Arc::new(Time::default()), state);
         let _ = block_on(g.keys(r"E-n ::\r\e"));
+        let _ = block_on(nethack::dice::fidget(&mut g, 3));
         let world = machine.world.lock().expect("the world");
-        let first: Value = serde_json::from_str(world.asked.first().expect("a request")).expect("a request");
-        let guard = first["guard"].as_array().expect("a guard");
-        let asks = guard.iter().any(|t| t == "Become what kind of monster");
-        assert_eq!(asks, stops, "{first}");
+        assert!(world.asked.len() > 1, "both were sent");
+        for asked in &world.asked {
+            let sent: Value = serde_json::from_str(asked).expect("a request");
+            let guard = sent["guard"].as_array().expect("a guard");
+            let asks = guard.iter().any(|t| t == "Become what kind of monster");
+            assert_eq!(asks, stops, "{sent}");
+        }
     }
 }
 

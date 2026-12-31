@@ -17,9 +17,14 @@ pub const LINE: usize = 77;
 /// The most dice a request passes before its keys, of which it holds 256. The lines and the steps beside them take 22, and four sits 20.
 pub const MOST: usize = 226;
 
-/// Gives a copy `n` other dice in a body that cannot write, past the guard, which knows no names.
+/// Gives a copy `n` other dice in a body that cannot write, past the guard, which knows no names. What a ring of polymorph asks meanwhile no Escape
+/// among them answers: a Knight who walked through the rock as a xorn became a giant eel by one, and left her helm and her shoes there.
 pub async fn fidget(c: &mut Game, n: usize) -> Result<(), Halt> {
-    let request = Request::keys(c.state.fidget(n) + r"\e").json();
+    let mut keys = Request::keys(c.state.fidget(n) + r"\e");
+    if let Some(asks) = c.state.may_ask() {
+        keys.stops_before(asks);
+    }
+    let request = keys.json();
     c.replay(vec![Step { request, expect: None }]).await.map(|_| ())
 }
 
