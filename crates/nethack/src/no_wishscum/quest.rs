@@ -792,6 +792,9 @@ async fn portal(g: &mut Game) -> Result<bool, Halt> {
 /// Goes on through the Quest.
 pub async fn on(g: &mut Game) -> Result<(), Halt> {
     tires(g);
+    if !g.copy && loot::reshoe(g).await? {
+        return Ok(());
+    }
     if keepsake(g).await? || portal(g).await? || jump::home_by_orb(g).await? {
         return Ok(());
     }
@@ -1228,6 +1231,7 @@ fn lost(from: &State, now: &State) -> i64 {
     });
     // Poison takes HP for good, and the longer it stays the more of what lives there comes at it.
     costs.sum::<i64>()
+        + brawl::SHOES * i64::from(now.barefoot(from))
         + SCROLL * (now.forfeits(from) + now.leaps_lost(from))
         + WET * (i64::from(now.soaked(from)) - now.leaps_lost(from)).max(0)
         + (now.hero.turn - from.hero.turn) / 20

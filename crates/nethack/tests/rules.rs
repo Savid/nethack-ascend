@@ -4937,3 +4937,29 @@ fn no_line_goes_back_for_a_potion_that_it_lost() {
     let above = on(18, 0);
     assert_eq!(ground::regrets(&above, &line), above.depth() >= line.depth());
 }
+
+/// A Rogue and a Valkyrie went on as copies that had lost their speed boots on the Quest, at the price of any other piece of armor.
+#[test]
+fn speed_boots_that_are_gone_cost_a_copy_dear() {
+    let shod = |on: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Quest, 1);
+        if on {
+            let boots = item(Kind::SPEED_BOOTS, 1, Bless::Uncursed);
+            s.pack.items.push(Item {
+                worn: Worn(0x20),
+                ..boots
+            });
+        }
+        s
+    };
+    let (had, mut lost) = (shod(true), shod(false));
+    assert!(lost.barefoot(&had) && !had.barefoot(&had) && !lost.barefoot(&lost));
+    assert!(lost.wants_name("a pair of speed boots") && !had.wants_name("a pair of speed boots"));
+    // A worm's feet threw them off, and they lie there.
+    lost.found.shed = Some((lost.hero.place, lost.hero.at, vec!["+2 pair of speed boots".to_owned()]));
+    assert!(!lost.barefoot(&had));
+}

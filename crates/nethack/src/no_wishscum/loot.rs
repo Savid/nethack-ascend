@@ -325,6 +325,7 @@ impl State {
             Class::Scroll if self.choosy() => 0,
             Class::Potion if self.hero.load > Load::Free => 0,
             Class::Potion | Class::Scroll => 30,
+            Class::Armor if kind == Kind::SPEED_BOOTS && !pack.holds(kind) => 100,
             Class::Armor => {
                 let Some(slot) = info.slot else { return 0 };
                 if self.martial() && matches!(slot, Slot::Suit | Slot::Shield)
@@ -646,6 +647,29 @@ impl State {
         let any = WORDS.iter().any(|w| has(w)) && (!self.choosy() || has(" wand") || has(" ring") || has("amulet"));
         any || told(name).is_some_and(|k| self.wants_kind(k) > 0)
     }
+}
+
+/// Goes back for speed boots that it sees lying on its level, as where a nymph fell who had them. Says whether it did something.
+pub async fn reshoe(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let able = shown && !s.pressed(2) && s.ruleset.finds_gear && s.hero.form.is_none_or(Form::hands);
+    let bare = able && !s.pack.holds(Kind::SPEED_BOOTS) && s.hero.load < Load::Strained;
+    let Some(at) = s.nearest(|k| k == Kind::SPEED_BOOTS).filter(|_| bare) else {
+        return Ok(false);
+    };
+    let turn = s.hero.turn;
+    // Once for each square.
+    g.state.found.left.insert(at.cell() as u16);
+    match walk(g, at, "speed boots").await {
+        Err(Halt::Stopped(_)) => return Ok(g.state.hero.turn > turn),
+        went => went?,
+    }
+    if g.state.hero.at == at {
+        crate::moves::pick_up(g, &["speed boots"]).await?;
+        tracing::info!(has = g.state.pack.holds(Kind::SPEED_BOOTS), text = %g.state.progress().summary, "back for speed boots");
+    }
+    Ok(g.state.hero.turn > turn)
 }
 
 /// Goes for the nearest thing worth it and takes it up. Says whether there was one.
