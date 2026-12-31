@@ -572,11 +572,18 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
     let lost = || {
         let (had, has) = (before.pack.relics(), after.pack.relics());
         // The invocation spends its three, and what a thief has is taken back.
-        let due = !after.invoked() && after.robbed().is_none();
+        // Each by itself: the Wizard had a Knight's Bell, and nobody asked for the Candelabrum.
+        let due = |relic: Kind| !after.invoked() && !after.stolen(relic);
         let lost = [
-            ("Bell of Opening", due && had.bell && !has.bell),
-            ("Candelabrum of Invocation", due && had.candelabrum && !has.candelabrum),
-            ("Book of the Dead", due && had.book && !has.book),
+            ("Bell of Opening", due(Kind::BELL_OF_OPENING) && had.bell && !has.bell),
+            (
+                "Candelabrum of Invocation",
+                due(Kind::CANDELABRUM_OF_INVOCATION) && had.candelabrum && !has.candelabrum,
+            ),
+            (
+                "Book of the Dead",
+                due(Kind::SPE_BOOK_OF_THE_DEAD) && had.book && !has.book,
+            ),
             ("Amulet of Yendor", had.amulet && !has.amulet),
             ("weapon", after.lost_sword()),
             ("stock of potions of gain level", after.course.spilt),

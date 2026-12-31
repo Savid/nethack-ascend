@@ -537,6 +537,10 @@ impl State {
         self.dropped.retain(|(_, d)| back.all().all(|i| i.id != d.id));
         self.taken.retain(|(_, t)| back.all().all(|i| i.id != t.id));
         self.legs.holders.retain(|h| !back.holds(h.relic));
+        // That hunt is over. One for what is stolen again begins anew.
+        if self.ruleset.finds_gear {
+            self.legs.hunt = self.legs.hunt.filter(|h| !back.holds(h.relic));
+        }
     }
 
     /// Takes in how the kinds look that the hero holds and knows: the next that looks so is one of them.
@@ -711,7 +715,10 @@ impl State {
                 }
                 // "She stole" it: the nymph beside the hero.
                 Said::Stole { what, by } => {
-                    let Some(by) = by.or_else(|| self.around.nymph(self.hero.at)) else {
+                    let Some(by) = by
+                        .or_else(|| self.around.nymph(self.hero.at))
+                        .or_else(|| self.unseen_thief(&what))
+                    else {
                         continue;
                     };
                     let at = self.spot();

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::data::{Kind, Species};
 use crate::fight::{duel, fight};
 use crate::geom::{Branch, Place, Spot, Square};
-use crate::kit::Wish;
+use crate::kit::{Goal, Wish};
 use crate::legs::vlad::leave_tower;
 use crate::map::Terrain;
 use crate::map::route::{Reach, Way, drowns};
@@ -241,6 +241,37 @@ impl State {
         self.legs.holders.iter().find(gone).copied().filter(|_| !self.invoked())
     }
 
+    /// Whether a relic is still with who stole it from the hero, or lies where he fell.
+    pub fn stolen(&self, relic: Kind) -> bool {
+        let his = |h: &Holder| h.stolen && h.relic == relic;
+        !self.pack.holds(relic) && !self.invoked() && self.legs.holders.iter().any(his)
+    }
+
+    /// A relic of the ritual that it had and has no more, where nobody it knows of has that and it looks for it no longer. The Wizard stole the Bell and the
+    /// Candelabrum of a Knight, who got back the one and went to the square 43 times without the other.
+    pub fn bereft(&self) -> Option<&'static str> {
+        const NAMES: [(Goal, Kind, &str); 3] = [
+            (Goal::Candelabrum, RELICS[0], "the Candelabrum of Invocation"),
+            (Goal::Bell, RELICS[1], "the Bell of Opening"),
+            (Goal::Book, RELICS[2], "the Book of the Dead"),
+        ];
+        let sought = |k: Kind| self.legs.hunt.is_some_and(|h| h.relic == k && !h.lost);
+        let gone = |(goal, k, _): &&(Goal, Kind, &str)| {
+            self.reached.contains(goal) && !self.pack.holds(*k) && !self.stolen(*k) && !sought(*k)
+        };
+        let due = !self.invoked() && !self.pack.items.is_empty();
+        NAMES.iter().find(gone).filter(|_| due).map(|(.., name)| *name)
+    }
+
+    /// Who took a relic of the ritual unseen. "Someone steals" it in Gehennom, and the Wizard was about just now (`steal.c` `stealamulet`).
+    pub fn unseen_thief(&self, what: &str) -> Option<Species> {
+        let relic = RELICS
+            .iter()
+            .any(|r| what.contains(r.info().look) || what.contains(r.info().name));
+        let his = self.ruleset.finds_gear && relic && self.in_gehennom() && self.sees_wizard();
+        his.then_some(Species::WIZARD_OF_YENDOR)
+    }
+
     /// Whether who stole a relic was last seen on a level above.
     pub fn robbed_above(&self) -> bool {
         self.robbed()
@@ -394,7 +425,12 @@ async fn pursue(g: &mut Game, relic: Kind) -> Result<(), Halt> {
             g.state.legs.forget(relic);
             g.state.legs.book.searched.push(his.at);
             let died = g.state.killed(his.species).map_or(g.state.hero.turn, |k| k.turn);
-            recover(g, relic, &names, his.at.at, glyph, !wizard).await?;
+            let found = recover(g, relic, &names, his.at.at, glyph, !wizard).await;
+            // Broken off, it lies there still.
+            if found.is_err() && !g.state.pack.holds(relic) && g.state.legs.holder(relic).is_none() {
+                g.state.legs.holders.push(his);
+            }
+            found?;
             if g.state.pack.holds(relic) || g.state.legs.holder(relic).is_some() {
                 continue;
             }
@@ -436,7 +472,11 @@ async fn pursue(g: &mut Game, relic: Kind) -> Result<(), Halt> {
                 jump(g, g.state.dungeon.depth(last.place)).await?;
             }
             g.state.legs.forget(relic);
-            if !recover(g, relic, &names, last.at, glyph, true).await? {
+            let found = recover(g, relic, &names, last.at, glyph, true).await;
+            if found.is_err() && !g.state.pack.holds(relic) && g.state.legs.holder(relic).is_none() {
+                g.state.legs.holders.push(Holder { at: last, ..his });
+            }
+            if !found? {
                 if combed {
                     break;
                 }
