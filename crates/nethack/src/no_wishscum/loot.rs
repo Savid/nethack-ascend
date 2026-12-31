@@ -1845,6 +1845,27 @@ pub async fn slim(g: &mut Game, most: u32) -> Result<bool, Halt> {
     pare(g, most, most < SLIM).await
 }
 
+/// What it drops first of what it can `spare` for a pack of `most`: the heaviest, and what a zap makes something better of after that. The pieces that it
+/// has for a bare part of itself go last, unless somebody is near, as each thing takes a turn: a worm that had swallowed the Wizard took up what fell
+/// off it, and laid its helm and its boots of +3 down again for the next leap. Of those the one that is worth the least goes, if it is heavy enough.
+pub fn first_down(s: &State, most: u32, spare: impl Fn(&&Item) -> bool) -> Option<&Item> {
+    let calm = !s.pressed(2);
+    let cloak = |i: &Item| i.slot() == Some(Slot::Cloak) && !i.cursed() && i.ac() > 0;
+    let wears = |i: &Item| {
+        let bare = i.slot().is_some_and(|slot| s.pack.armor(slot).is_none());
+        s.ruleset.finds_gear && calm && bare && (lasts(i) || cloak(i))
+    };
+    let all = || s.pack.items.iter().filter(&spare);
+    let heavy = all().filter(|i| !wears(i)).max_by_key(|i| (!turns(i), i.weight()));
+    let over = s.pack.weight().saturating_sub(most);
+    let enough = || {
+        all()
+            .filter(|i| i.weight() >= over)
+            .min_by_key(|i| (i.ac(), i.weight()))
+    };
+    heavy.or_else(enough).or_else(|| all().max_by_key(|i| i.weight()))
+}
+
 /// Drops what it can spare till its pack weighs no more than `most`, and where it `leaps` also what it would go on with otherwise. Says whether it
 /// does.
 pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
@@ -1874,12 +1895,7 @@ pub async fn pare(g: &mut Game, most: u32, leaps: bool) -> Result<bool, Halt> {
                 _ => true,
             }
         };
-        let heavy = s
-            .pack
-            .items
-            .iter()
-            .filter(spare)
-            .max_by_key(|i| (!turns(i), i.weight()));
+        let heavy = first_down(s, most, spare);
         let had = s.pack.weight();
         let but_one = |i: &Item| i.count - u32::from(food(i) && i.count == meals);
         let Some((l, n)) = heavy.and_then(|i| Some((i.letter?, but_one(i)))) else {
