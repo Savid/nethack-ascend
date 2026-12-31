@@ -404,6 +404,15 @@ impl State {
         }
     }
 
+    /// The stairs down that it goes for on a level of the Quest, once it has seen them.
+    pub(super) fn descends(&self) -> Option<Square> {
+        let aim = self.in_branch(Branch::Quest).then(|| self.aim())?;
+        let Some(Aim::Down(to)) = aim else {
+            return None;
+        };
+        self.level()?.stairs.iter().any(|w| w.at == to).then_some(to)
+    }
+
     /// Whether it is a few steps from what gets it off this level, with the HP to come there.
     fn arrives(&self) -> bool {
         const STEPS: u32 = 12;
@@ -970,7 +979,8 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     }
     let from = g.state.clone();
     let long = LEG * u32::from(1 + g.state.found.slow);
-    let until = g.clock.now() + long;
+    let began = g.clock.now();
+    let until = began + long;
     let base = from.stage(place.level, 0);
     // A fight with the nemesis is over in some turns, and each of them is chosen from many.
     let duel = !from.homeward() && from.sees(from.foe(), 3) && from.found.slow < SLOW;
@@ -1030,7 +1040,10 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
         }
     };
     let best = set.within(long + WAIT).best(judge).await;
+    let stairs: Vec<Square> = from.descends().into_iter().collect();
     let Some((worth, best, steps)) = best.and_then(|t| best_mark(&t).map(|m| (m.0, t, m.2))) else {
+        let took = g.clock.now().saturating_sub(began);
+        g.state.tried(from.hero.at, &stairs, took, stairs.is_empty());
         tracing::info!(?aim, text = %g.state.progress().summary, foes = %g.state.about(), "no copy came further in the Quest");
         if g.state.pressed(2) {
             return brawl::out(g).await;
@@ -1046,6 +1059,9 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     let mut log = best.log;
     log.truncate(steps);
     let same = g.replay(log).await?;
+    let took = g.clock.now().saturating_sub(began);
+    let came = stairs.is_empty() || g.state.hero.place != place || left == Left::Down;
+    g.state.tried(from.hero.at, &stairs, took, came);
     if g.state.pack.armor(Slot::Suit).is_none() && from.pack.armor(Slot::Suit).is_some() && from.squeezes() {
         g.state.sheds_armor();
     }

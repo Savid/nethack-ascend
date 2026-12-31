@@ -51,6 +51,11 @@ impl State {
             // A Rogue three squares from the stairs that the ritual opened had 34 tries in 178 seconds, and a Barbarian in the rock above the temple 12
             // in 78, where nothing killed them. Tries tell nothing there: 13 took one hero 18 s, and then it was on those stairs.
             () if self.invoked() && !has && below => Some((Limit::Time(Duration::from_secs(20)), "the Amulet")),
+            // Of 194 stays on the way to stairs down that it knew of in the Quest five had 20 s without a step nearer to them and two had 30, of which one
+            // came there after 75 more and the other never, in 290. A Caveman stood before his for 429: what each try killed made up for it.
+            () if self.descends().is_some() => {
+                Some((Limit::Time(Duration::from_secs(30)), "the stairs down of the Quest"))
+            }
             () => None,
         }
     }
