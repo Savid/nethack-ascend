@@ -689,7 +689,9 @@ pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
     }
     let (had, hp, form, relics) = (held(s), s.hero.hp, s.hero.form, s.pack.relics());
     let from = s.clone();
-    let set = g.copies(COPIES, "its armor on the floor", move |i, c| {
+    // Another try at the same moment has other dice by their number alone.
+    let tried = usize::from(s.found.sought);
+    let set = g.copies_from(tried * COPIES, COPIES, "its armor on the floor", move |i, c| {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
