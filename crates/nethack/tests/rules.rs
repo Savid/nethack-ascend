@@ -1018,6 +1018,20 @@ fn a_life_goes_without_what_came_to_nothing_in_the_one_before() {
     }
 }
 
+/// The last charge of a wand that digs is wrested where the floor opens, and not where the Wizard's Tower may be.
+#[test]
+fn no_last_charge_is_wrested_into_a_floor_that_may_be_the_towers() {
+    let mut s = State::default();
+    s.pack.items.push(Item {
+        letter: Some('d'),
+        ..item(Kind::WAN_DIGGING, 1, Bless::Uncursed)
+    });
+    for (level, wrests) in [(10, true), (11, false), (18, false), (19, true)] {
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        assert_eq!(s.wrests().is_some(), wrests, "level {level}");
+    }
+}
+
 /// Each life has other dice for its copies, and they bring the Amulet more often than a hero that goes down by itself.
 #[test]
 fn each_life_sends_copies_down_to_the_sanctum_first() {
