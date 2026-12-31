@@ -1151,7 +1151,7 @@ fn the_columns_that_nobody_saw_are_looked_at_first() {
 #[test]
 fn only_wings_lead_over_lava_that_parts_a_level() {
     const WALL: u8 = 1;
-    const LAVA: u8 = 20;
+    const LAVA: u8 = 40;
     let parted = |gap: Option<u8>, picks: bool| {
         let land = (0..CELLS).map(Square::of_cell).map(|q| {
             let is = match q {
