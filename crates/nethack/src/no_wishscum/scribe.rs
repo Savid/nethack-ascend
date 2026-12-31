@@ -33,6 +33,8 @@ const LEAST: u32 = 2;
 const VAIN: u8 = 3;
 /// The most sheets of a cursed stack that a zap may change: a larger one always shudders, and loses some (`zap.c` `obj_shudders`).
 const HEXED: u32 = 4;
+/// Scrolls of its leaps laid down for one that charges. Of 76 such piles of any paper 55 came right at once, and of 50 after two in vain eight.
+const LEAPS_LAID: &str = "charges for good leaps";
 /// The scrolls beside those that charge which it keeps as paper for what else it lacks on its way: with so many 47 of 76 heroes did the ritual
 /// within half an hour of the Quest, and 26 of 77 with fewer.
 const SPARE: u32 = 5;
@@ -916,7 +918,7 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let pile = pile - batch.map_or(0, |(.., all)| all.min(pile.saturating_sub(PLENTY)));
     let s = &g.state;
     let bare = takes && s.fills() < most;
-    if let Some((of, n)) = s.surplus().filter(|(_, n)| bare && *n > pile) {
+    if let Some((of, n)) = s.surplus().filter(|(_, n)| bare && *n > pile && !s.gave_up(LEAPS_LAID)) {
         return change(g, of, n, Kind::SCR_CHARGING).await;
     }
     if due {
@@ -1805,12 +1807,16 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     stacks.sort_by_key(|i| (!whole(i), again(i), i.blank()));
     // What a zap makes of cursed paper is cursed, and of other paper it is not.
     let hexes = stacks.iter().all(|i| i.cursed());
+    let leaps = to == Kind::SCR_CHARGING && stacks.iter().all(|i| PAIR.contains(&i.kind));
     let (mut lays, mut sheets) = (Vec::new(), Vec::new());
-    let mut clean = 0;
+    // What is of one kind lies there as one stack, whatever letters it had.
+    let mut heaps: BTreeMap<Kind, u32> = BTreeMap::new();
     for i in stacks {
         let few = i.count.min(n);
         n -= few;
-        clean += if i.blank() { few } else { 0 };
+        if !i.kind.is_unknown() {
+            *heaps.entry(i.kind).or_default() += few;
+        }
         if let Some(l) = i.letter.filter(|_| few > 0) {
             sheets.push((i.id, few));
             lays.push(if few == i.count {
@@ -1830,15 +1836,16 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     let died = AtomicUsize::new(0);
     // Those that could make nothing whatever their dice, and whether the pile came out as the right scroll and cursed.
     let (barred, hexed) = (AtomicUsize::new(0), AtomicBool::new(false));
-    // Those that took up blank sheets again and nothing new. Of five that are not cursed one copy in three does, of five that are all do, and as none
-    // came out as another scroll nothing told: 8 sets of a Healer's copies, and 50 of a Knight's, zapped such a stack.
-    let faded = AtomicUsize::new(0);
-    let kept = g.state.pack.sum(Item::blank).saturating_sub(clean);
-    let others = g
-        .state
-        .stake()
-        .0
-        .saturating_sub(g.state.pack.sum(Item::blank) + laid - clean);
+    // Those that took up some of the largest stack again and nothing new, and those that took up something new. Of five sheets that are not cursed one
+    // copy in three does the first, of five that are all do, and as none came out as another scroll nothing told: 8 sets of a Healer's copies, and 50 of
+    // a Knight's, zapped such a stack of blank ones, and 48 rounds of an Archeologist's six or seven of teleportation.
+    let (faded, turned) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let (of, heap) = heaps
+        .into_iter()
+        .max_by_key(|(_, n)| *n)
+        .unwrap_or((Kind::SCR_BLANK_PAPER, 0));
+    let kept = g.state.pack.count(of).saturating_sub(heap);
+    let others = (g.state.stake().0).saturating_sub(g.state.pack.count(of) + laid - heap);
     let was = g.state.hero.polymorphed;
     let mut judge = |t: &Tried<Made>| match &t.out {
         Ok(_) if warps(was, &t.state) => Verdict::Never,
@@ -1847,8 +1854,10 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
         Ok(made) if made.count > 0 && !t.died() => Verdict::Worth(made.count.into()),
         Ok(made) => {
             empty |= made.empty;
-            let (blank, all) = (t.state.pack.sum(Item::blank), t.state.stake().0);
-            faded.fetch_add(usize::from(blank > kept && all - blank <= others), Ordering::Relaxed);
+            let back = t.state.pack.count(of);
+            let new = t.state.stake().0.saturating_sub(back) > others;
+            faded.fetch_add(usize::from(back > kept && !new), Ordering::Relaxed);
+            turned.fetch_add(usize::from(new), Ordering::Relaxed);
             hexed.fetch_or(made.spoiled.contains(&laid), Ordering::Relaxed);
             let blind = t.state.hero.is(Conditions::BLIND) || !t.state.hero.reaches_floor();
             // One stack in eight vanishes under a zap, and one in three that is cursed.
@@ -1880,6 +1889,8 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     // One stack in 16 becomes enchant armor, and one in 67 charges.
     let few = g.state.pressed(1) || to == Kind::SCR_ENCHANT_ARMOR;
     let sets = if few { 2 } else { SETS };
+    /// The copies that are enough to tell a cursed stack by. In a crowd few of a set come to take anything up.
+    const TOLD: usize = 16;
     let mut stuck = false;
     for n in (0..sets).map(|n| n * COPIES) {
         let (lays, had) = (lays.clone(), had.clone());
@@ -1906,7 +1917,8 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
             })
         });
         let whole = set.better(&mut best, &mut judge).await;
-        stuck = clean > HEXED && 2 * faded.load(Ordering::Relaxed) > n + COPIES;
+        let back = faded.load(Ordering::Relaxed);
+        stuck = heap > HEXED && back >= TOLD && 8 * turned.load(Ordering::Relaxed) < back;
         // Where nearly all of them ended alike they had the same dice, and no more sets come to others: 127 copies of 128 made one and the same scroll, and
         // a Samurai lost 206 seconds to 72 such sets. The next pile lies elsewhere, and its copies step aside for their dice first.
         let alike = one_end(&ends.lock().unwrap_or_else(PoisonError::into_inner));
@@ -1932,12 +1944,13 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
         // Only what is cursed alike comes back as one stack, so one of the whole pile tells of every sheet in it: a Rogue laid the same two single
         // sheets again and again for five minutes.
         let all = stuck || spoiled.contains(&laid);
-        for (id, _) in sheets.iter().filter(|(_, few)| all || spoiled.contains(few)) {
-            g.state.pack.learn(|i| {
-                if i.id == *id {
-                    i.bless = Bless::Cursed;
-                }
-            });
+        let cursed = sheets.iter().filter(|(_, few)| all || spoiled.contains(few));
+        let cursed: Vec<u32> = cursed.map(|(id, _)| *id).collect();
+        if !cursed.is_empty() {
+            g.state.spoils(&cursed);
+        }
+        if leaps {
+            g.state.gives_up(LEAPS_LAID, false);
         }
         if empty {
             g.state.pack.learn(|i| {
@@ -1965,6 +1978,9 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
         // Only what was in vain counts.
         let f = &mut g.state.found;
         (f.scribed, f.charted, f.brewed, f.flown) = (0, 0, 0, 0);
+        if leaps {
+            g.state.clears_dud(LEAPS_LAID);
+        }
     }
     tracing::info!(%to, count = made.count, same, cursed = made.cursed.len(), said = ?g.state.view.messages, text = %g.state.progress().summary, "another pile");
     Ok(true)

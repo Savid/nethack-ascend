@@ -3158,6 +3158,34 @@ fn a_scroll_that_frees_is_tried_after_each_curse_on_the_pack() {
     assert!(s.may_lift());
 }
 
+/// What a pile in vain told of its paper the lives after it know as well, but for one that begins before the curse.
+#[test]
+fn a_life_knows_the_paper_that_the_one_before_found_cursed() {
+    let holds = |turn: Option<i64>| {
+        let mut s = State::default();
+        s.hero.cursed_turn = turn;
+        let leap = |id| Item {
+            id,
+            ..item(Kind::SCR_TELEPORTATION, 1, Bless::Uncursed)
+        };
+        s.pack.items.extend([leap(7), leap(8)]);
+        s
+    };
+    let mut line = holds(Some(900));
+    line.spoils(&[7]);
+    let cursed = |s: &State| -> Vec<bool> { s.pack.items.iter().map(Item::cursed).collect() };
+    assert_eq!(cursed(&line), [true, false]);
+    for (turn, knows) in [(Some(900), true), (Some(800), false), (None, false)] {
+        let mut next = holds(turn);
+        next.learns_from(&line);
+        assert_eq!(cursed(&next), [knows, false], "{turn:?}");
+        // It is told on, whichever save a life begins from.
+        let mut third = holds(Some(900));
+        third.learns_from(&next);
+        assert_eq!(cursed(&third), [true, false], "{turn:?}");
+    }
+}
+
 /// The second of two scrolls that charge goes on no wand of digging and no pen before the ritual, where it is all that could lift a relic's curse.
 #[test]
 fn the_second_scroll_that_charges_is_kept_for_a_relics_curse() {
