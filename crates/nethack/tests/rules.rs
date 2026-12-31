@@ -1019,6 +1019,40 @@ fn the_columns_that_nobody_saw_are_looked_at_first() {
     assert_eq!(looks(&|x, _| x < 15), [(8, 5), (8, 15)]);
 }
 
+/// The ground under a thing is told as floor. Copies had passed the stairs up of a Healer's maze, under what lay there, and with all of it known he went
+/// round its middle for 190 s.
+#[test]
+fn what_only_copies_saw_is_looked_at_once_all_is_known() {
+    // The symbol of a wall.
+    const WALL: u8 = 1;
+    let sees = |turn: i64, from: u8| {
+        let cells = (0..CELLS).map(Square::of_cell);
+        let seen = cells.filter(|q| (from..=74).contains(&q.x) && (2..=18).contains(&q.y));
+        let land = seen.map(|q| {
+            let edge = q.x == 2 || q.x == 74 || q.y == 2 || q.y == 18;
+            format!("[{},{},1]", q.cell(), if edge { WALL } else { FLOOR })
+        });
+        let land: Vec<String> = land.collect();
+        let hero = r#"{"x":30,"y":10,"dn":1,"dl":8,"dep":36}"#;
+        view(turn, &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")))
+    };
+    let mut hero = State::default();
+    hero.take(sees(5, 9));
+    let mut copy = hero.clone();
+    copy.take(sees(6, 2));
+    let looks = |s: &State| {
+        let all = past::unseen(s.level().expect("the level"), &[]);
+        all.iter().map(|q| (q.x, q.y)).collect::<Vec<_>>()
+    };
+    let near = vec![(8, 5), (8, 15)];
+    assert_eq!(looks(&hero), near);
+    assert_eq!(looks(&copy).len(), 8, "it has seen all of it itself");
+    Arc::make_mut(&mut hero.dungeon).recall(&copy.dungeon);
+    let level = hero.level().expect("the level");
+    assert_eq!(level.terrain(Square::new(5, 10)), Terrain::Floor);
+    assert_eq!(looks(&hero), near);
+}
+
 /// Stairs that somebody stood on and found to be none come back by no line that still took them for some.
 #[test]
 fn stairs_that_are_none_are_told_of_no_more() {

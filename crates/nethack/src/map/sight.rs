@@ -243,6 +243,17 @@ impl Level {
         !self.sight.changed.contains(&(i as u16))
     }
 
+    /// The level as far as the hero itself has seen it, with nothing of what copies or a map of NetHack's told.
+    pub fn own(&self) -> Level {
+        let mut own = self.clone();
+        for (i, cell) in own.cells.iter_mut().enumerate() {
+            if self.unseen(i) {
+                *cell = Cell::UNSEEN;
+            }
+        }
+        own
+    }
+
     /// Whether the hero itself never saw a square, whoever told of it.
     pub(super) fn unseen(&self, i: usize) -> bool {
         self.sight.cells[i] == Cell::UNSEEN
