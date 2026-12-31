@@ -4365,3 +4365,43 @@ fn a_hero_of_its_own_body_keeps_a_real_weapon() {
     assert_eq!(holds(&own), Some(Kind::KATANA));
     assert!(own.fights_with(&own.pack.items[0]));
 }
+
+/// A Samurai came up to Asmodeus with Excalibur in hand, and put it away six turns after he had taken offence, for a pick-axe.
+#[test]
+fn a_sword_is_put_away_before_the_lair_of_a_demon_lord_and_not_after() {
+    let state = |ruleset| {
+        let mut s = State {
+            ruleset,
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Gehennom, 4);
+        let excalibur = Item {
+            id: 1,
+            artifact: Some(Artifact::Excalibur),
+            worn: Worn::WIELDED,
+            ..item(Kind::LONG_SWORD, 1, Bless::Blessed)
+        };
+        let katana = Item {
+            id: 2,
+            ..item(Kind::KATANA, 1, Bless::Uncursed)
+        };
+        s.pack.items = vec![excalibur, katana, item(Kind::GOLD_PIECE, 208, Bless::Uncursed)];
+        s
+    };
+    let above = |s: &State| s.provokes_above(&s.pack.items[0]);
+    let (mut today, mut own) = (state(&NO_WISHSCUM), state(&NO_WISHSCUM_OWN));
+    assert!(above(&own) && !above(&today));
+    let mut deep = own.clone();
+    deep.hero.place = Place::new(Branch::Gehennom, 14);
+    assert!(!above(&deep), "neither of them lives there");
+    let mut poor = own.clone();
+    poor.pack.items.pop();
+    assert!(!above(&poor), "nothing to pay with");
+    for s in [&mut today, &mut own] {
+        s.view.messages = vec!["You feel tension building.".to_owned()];
+        s.hears_anger();
+    }
+    assert!(today.provokes(&today.pack.items[0]) && !own.provokes(&own.pack.items[0]));
+    own.hero.place = Place::new(Branch::Gehennom, 3);
+    assert!(own.provokes(&own.pack.items[0]), "he stays on his level");
+}

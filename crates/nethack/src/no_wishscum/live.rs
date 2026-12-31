@@ -610,6 +610,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
         tracing::info!(%wish, said = ?g.state.view.messages, "the Amulet's wish");
         return went.map(|_| ());
     }
+    g.state.hears_anger();
     shots::learn(g).await?;
     if Box::pin(shape::rescue(g)).await? {
         return Ok(());

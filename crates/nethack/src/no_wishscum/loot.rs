@@ -236,7 +236,10 @@ impl State {
         let lords = [Species::ASMODEUS, Species::BAALZEBUB];
         let due =
             || near("asmodeus", 2, 7, Species::ASMODEUS) && !self.shunned() || near("baalz", 6, 9, Species::BAALZEBUB);
-        let angry = || self.view.monsters.iter().any(|m| m.hostile() && m.is(&lords));
+        let angry = || {
+            let unseen = self.found.angered == Some(self.hero.place);
+            unseen || self.view.monsters.iter().any(|m| m.hostile() && m.is(&lords))
+        };
         // One that fights in its own body gives the sword out of its hand where such a lord is known to live or stands in sight, and elsewhere only for
         // another weapon: a Samurai with none but a pick-axe beside hers went up with that.
         let lives = |name: &str| {
@@ -250,6 +253,28 @@ impl State {
         };
         let gives = || !self.ruleset.own_body || surely() || other();
         self.ruleset.finds_gear && sword && self.in_gehennom() && gold() && due() && !angry() && gives()
+    }
+
+    /// The same of the level above for a hero of its own body, where it doesn't know the lair of one of them: he is beside the Amulet as it arrives. A
+    /// Samurai who put it away six turns later died of him nine times.
+    pub fn provokes_above(&self, i: &Item) -> bool {
+        let above = self.hero.place.level.saturating_sub(1);
+        let may = |name: &str, first: u8, last: u8, lord: Species| {
+            let unknown = self.dungeon.special(name).is_none() && self.killed(lord).is_none();
+            unknown && (first..=last).contains(&above)
+        };
+        let sword = i.artifact == Some(Artifact::Excalibur) || i.name.contains("Demonbane");
+        let lives = may("asmodeus", 2, 7, Species::ASMODEUS) || may("baalz", 6, 9, Species::BAALZEBUB);
+        let pays = self.pack.sum(|i| i.kind == Kind::GOLD_PIECE) > 0;
+        self.ruleset.own_body && sword && self.in_gehennom() && lives && pays
+    }
+
+    /// Takes in that a lord of demons it may not see took offence at its sword (`minion.c` `demon_talk`): to put that away is too late then.
+    pub fn hears_anger(&mut self) {
+        let told = |m: &String| m.contains("You feel tension building") || m.contains("looks very angry");
+        if self.ruleset.own_body && self.in_gehennom() && self.view.messages.iter().any(told) {
+            self.found.angered = Some(self.hero.place);
+        }
     }
 
     /// Whether this is the weapon that a hero of its own body fights with, in its hand or laid by for a lord of demons: it lays that down for no weight.

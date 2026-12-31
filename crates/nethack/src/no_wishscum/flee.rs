@@ -494,6 +494,17 @@ pub async fn prove(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
+/// Puts a sword that lords of demons hate out of its hand before the stairs to where one of them may live ([`State::provokes_above`]).
+pub async fn lowers(g: &mut Game) -> Result<(), Halt> {
+    let s = &g.state;
+    let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands) && !s.view.engulfed;
+    let due = |w: &Item| !w.cursed() && s.provokes_above(w);
+    if hands && s.pack.relics().amulet && s.pack.wielded().is_some_and(due) {
+        g.keys(r"w-\e").await?;
+    }
+    Ok(())
+}
+
 /// Takes its own weapon in hand, whoever is near. Says whether it did.
 pub async fn ready(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
