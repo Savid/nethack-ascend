@@ -172,6 +172,10 @@ impl Trail {
                 first: false,
             };
             self.marks.push((turn, ran));
+            // Where a hero of its own body has to take another one it goes on from there, and not from what is left of it some steps later.
+            if g.copy && g.state.perishes() && !self.before.perishes() {
+                return Err(Stop::Hurt.into());
+            }
         }
         if self.moves == self.at && self.waits > 0 {
             // A line in the dust takes a turn or more, and a hero in the crowd on a plane has none to lose: of 20 turns that one lived on the

@@ -4736,6 +4736,32 @@ fn a_hero_of_its_own_body_leaves_the_one_that_saved_it() {
     assert_eq!(lich(&NO_WISHSCUM_OWN, |_| {}), (true, false), "a minotaur is beside it");
     assert_eq!(lich(&NO_WISHSCUM_OWN, calm), (true, true));
     assert_eq!(lich(&NO_WISHSCUM, calm), (false, false), "the other rules never ask");
+    // One zap in five makes a man of it without the ring too, but in a dragon's mail.
+    let ringless = |s: &mut State| {
+        s.view.monsters.clear();
+        s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH_CONTROL);
+    };
+    assert_eq!(lich(&NO_WISHSCUM_OWN, ringless), (true, true));
+    let mailed = |s: &mut State| {
+        s.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH_CONTROL);
+        s.pack.items.push(Item {
+            worn: Worn(1),
+            ..item(Kind::GRAY_DRAGON_SCALE_MAIL, 1, Bless::Uncursed)
+        });
+    };
+    assert_eq!(lich(&NO_WISHSCUM_OWN, mailed), (false, false));
+    // And hurt in its own body it rests before it goes on.
+    let rests = |ruleset, hp, near: bool| {
+        let mut s = changer(ruleset);
+        s.reached.insert(Goal::Wand);
+        s.hero.hp = hp;
+        if !near {
+            calm(&mut s);
+        }
+        s.convalesces()
+    };
+    assert!(rests(&NO_WISHSCUM_OWN, 30, false) && !rests(&NO_WISHSCUM, 30, false));
+    assert!(!rests(&NO_WISHSCUM_OWN, 80, false) && !rests(&NO_WISHSCUM_OWN, 30, true));
     let last = |s: &mut State| s.pack.items[0].spe = 1;
     assert_eq!(lich(&NO_WISHSCUM_OWN, last), (false, false));
     // Before the ritual the last one is for that, if little is left of its own HP.
@@ -4748,7 +4774,10 @@ fn a_hero_of_its_own_body_leaves_the_one_that_saved_it() {
         }
         s.hides_wounds()
     };
-    assert!(hides(2, false) && !hides(100, false) && !hides(2, true));
+    assert!(
+        hides(2, false) && !hides(100, false) && hides(2, true),
+        "whoever is near it beats off first"
+    );
 }
 
 /// A genetic engineer's touch asks who has the ring of polymorph control on, and slime leaves nothing to lose without it.
@@ -4927,7 +4956,6 @@ fn a_hero_of_its_own_body_changes_for_the_planes() {
     assert!(on(5, -1, None) && !on(5, -1, Some(Form::Xorn)));
     assert!(on(4, -2, Some(Form::Xorn)) && !on(4, -2, Some(Form::Vampire)));
     assert!(!on(2, -4, None) && !on(1, -5, None), "there it goes as itself");
-    assert!(on(1, -5, Some(Form::Air)), "that sees no altar");
     assert!(on(4, -2, Some(Form::Lich)) && !on(1, -5, Some(Form::Lich)));
 }
 
@@ -5238,8 +5266,9 @@ fn a_line_goes_back_to_before_it_met_a_nemesis_that_roams() {
         race(&NO_WISHSCUM).restore(&run, GameId(1 + n)).expect("a save").point
     };
     let lost = || End::Restore("the relic it hunts is lost".to_owned());
-    assert_ne!(from(7, 1, lost()), PointId(1));
+    let died = || End::Died("killed by a dragon".to_owned());
+    assert_ne!(from(7, 2, died()), PointId(1));
+    assert_eq!(from(7, 4, died()), PointId(1));
     assert_eq!(from(7, 2, lost()), PointId(1));
-    assert_eq!(from(7, 4, End::Died("killed by a dragon".to_owned())), PointId(1));
-    assert_ne!(from(1, 2, lost()), PointId(1), "that one holds nothing more");
+    assert_ne!(from(1, 4, died()), PointId(1), "that one holds nothing more");
 }

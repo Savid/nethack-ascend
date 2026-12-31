@@ -322,6 +322,9 @@ pub struct Notes {
     /// When it last left another body to rest in its own.
     #[serde(skip)]
     pub bared: Option<i64>,
+    /// When no copy that rested in its own body came to more HP.
+    #[serde(skip)]
+    pub rested: Option<i64>,
     /// Where it took wings for a crossing that its own feet don't make, and when.
     #[serde(default)]
     pub ferried: Option<(Place, i64)>,
@@ -868,6 +871,9 @@ fn lasting(s: &State, last: bool) -> Wish {
         // Without the Bell there is no ritual, and the last wish is the way up to it.
         _ if climbs && (last || !sound || s.pressed(1) && s.hero.below(60)) => JUMPS,
         _ if !has(SHIFTER.kind) => SHIFTER,
+        // By it a charge takes it into the body that saves its life, and back. A zap at another ring makes one as a rule, and where none did it comes before
+        // all that lasts: a Ranger had none in 28 saves of 28, all in bodies that he had no say in.
+        _ if !has(CONTROL.kind) && sound && s.forged_out() => CONTROL,
         // A zap at a magic piece makes them too, and the last wish waits for none.
         _ if !has(BOOTS.kind) && (s.leather().is_none() || last) => BOOTS,
         _ if climbs => JUMPS,

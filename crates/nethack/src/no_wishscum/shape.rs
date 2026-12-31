@@ -9,12 +9,12 @@ use crate::data::role::{Race, Role};
 use crate::data::{Class, Kind, Slot, Species};
 use crate::geom::{Branch, Dir, Place, Square};
 use crate::kit::{Goal, XL};
-use crate::legs::planes::{AIR, EARTH, FIRE, WATER};
+use crate::legs::planes::{AIR, EARTH, FIRE};
 use crate::legs::vlad::DEEPEST;
 use crate::legs::{climb, stock};
 use crate::map::route::{Reach, Way, drowns};
 use crate::map::{Level, Terrain};
-use crate::moves::{mend, pick_up, put_on, rest, walk};
+use crate::moves::{drink_letter, mend, pick_up, put_on, rest, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::lifts;
@@ -38,8 +38,6 @@ const BURNS: &str = "salamander";
 /// The HP that a piece of light armor is worth: some four points of it.
 pub const PIECE: i64 = 25;
 const ILL: Conditions = Conditions(Conditions::SICK.0 | Conditions::SLIMED.0);
-/// The depth of the last plane.
-const ASTRAL: i16 = WATER - 1;
 
 impl State {
     /// Whether it goes on in its own body and changes shape only in an emergency, whatever it has to take another one by. What keeps a suit on is worth more to it than the HP of a xorn. Its
@@ -1047,6 +1045,13 @@ impl State {
         self.stays() && self.has_say() && wand
     }
 
+    /// Whether a zap can make a man of it again: it says so by the ring, and without that one zap in five does, whatever else it would become (`polyself.c`
+    /// `polyself`). A dragon's mail, a vampire's body and a were's bite each settle what that is.
+    fn comes_back(&self) -> bool {
+        let settled = self.scaled() || self.hero.lycanthrope || self.hero.form == Some(Form::Vampire);
+        self.has_say() || !settled
+    }
+
     /// Whether something parts it from where it goes that wings cross and its feet do not: the Castle's moat and Medusa's sea with the Amulet, and water or
     /// lava before what it is after elsewhere.
     fn parted_by(&self) -> bool {
@@ -1068,15 +1073,11 @@ impl State {
         self.hangs_over()
     }
 
-    /// The body for a crossing: wings, which leave all its armor on, and through the rock of Earth a xorn's, with cloak and suit in the pack. An air
-    /// elemental has three times the HP at home and nothing there swallows it (`polyself.c` `polymon`): as a vampire of some 60 HP a Samurai lost 57 lives
-    /// on Air. On the last plane it needs eyes and hands.
+    /// The body for a crossing: wings, which leave all its armor on, and through the rock of Earth a xorn's, with cloak and suit in the pack.
     fn crosses_in(&self) -> Option<Form> {
         match self.depth() {
             EARTH => Some(Form::Xorn),
-            AIR => Some(Form::Air),
-            FIRE => Some(Form::Vampire),
-            ASTRAL if self.hero.form == Some(Form::Air) => Some(Form::Lich),
+            AIR | FIRE => Some(Form::Vampire),
             _ if self.in_branch(Branch::Planes) => None,
             _ => Some(Form::Vampire),
         }
@@ -1097,8 +1098,6 @@ impl State {
             _ => false,
         };
         let own = walks && !self.hero.polymorphed && !self.hero.floats();
-        // An elemental sees no altar on the last plane and opens no door there.
-        let own = own || planes && self.depth() == ASTRAL && self.hero.form == Some(Form::Air);
         let ring = self.pack.ring(Kind::RIN_LEVITATION);
         let rises = self.pack.relics().amulet && self.pack.all().any(climb::lifts);
         let calm = planes || !ring && !rises && !self.pressed(2);
@@ -1133,14 +1132,15 @@ impl State {
         let spare = self.pack.charges(Kind::WAN_POLYMORPH) > least || self.charges();
         let ill = self.hero.is(Conditions(ILL.0 | Conditions::ASTRAY.0));
         let due = self.found.bared.is_none_or(|t| self.hero.turn >= t + AGAIN);
-        let means = self.has_say() && self.shifter().is_some() && spare;
+        let means = self.comes_back() && self.shifter().is_some() && spare;
         self.stays() && shown && borrowed && means && !ill && due && !drowns(self.underfoot())
     }
 
     /// Whether it does so at once: nobody is near who would strike at what HP it has in its own body, which come back while it rests. In the Sanctum
     /// a lich has its teleport for the crowd, and on the Planes nobody rests.
     pub fn reverts(&self) -> bool {
-        const NEAR: u8 = 8;
+        // Whoever stands further off the copies meet, or they don't.
+        const NEAR: u8 = 4;
         /// The turns that a crossing on wings takes at the most.
         const CROSSES: i64 = 100;
         let over = |(place, turn): (Place, i64)| place == self.hero.place && self.hero.turn < turn + CROSSES;
@@ -1154,20 +1154,37 @@ impl State {
         !crowd && !self.in_branch(Branch::Planes) && !self.pressed(NEAR) && self.may_revert()
     }
 
-    /// Whether a hero of its own body is in another one over less than half of its own HP, has a charge for the way back, be it the last, and nobody near.
+    /// Whether a hero of its own body is in another one over less than half of its own HP, and has a charge for the way back, be it the last.
     pub fn hides_wounds(&self) -> bool {
-        const NEAR: u8 = 8;
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         let borrowed = matches!(self.hero.form, Some(Form::Lich | Form::Flayer | Form::Vampire));
         let ill = self.hero.is(Conditions(ILL.0 | Conditions::ASTRAY.0));
         let (hp, most) = self.hero.own_hp();
         let hurt = borrowed && 2 * hp < most && !ill;
-        shown && hurt && self.bears_change() && !self.pressed(NEAR) && !drowns(self.underfoot())
+        let empty = |i: &Item| i.kind == Kind::WAN_POLYMORPH && i.spe == 0 && self.has_say();
+        let wand = self.shifter().is_some() || self.charges() || self.pack.items.iter().any(empty);
+        self.stays() && shown && hurt && self.comes_back() && wand && !drowns(self.underfoot())
+    }
+
+    /// Whether it rests in its own body, with the Castle's wand behind it: it has lost two fifths of its HP or more, and nobody is near. It walked on with
+    /// 5 to 35 of 130 till somebody met it, and then its HP waited under another body as they were.
+    pub fn convalesces(&self) -> bool {
+        const LOW: i32 = 60;
+        const NEAR: u8 = 3;
+        const AGAIN: i64 = 40;
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let own = self.stays() && self.hero.form.is_none() && !self.hero.polymorphed;
+        let ill = self.hero.is(Conditions(ILL.0 | Conditions::ASTRAY.0));
+        let due = self.found.rested.is_none_or(|t| self.hero.turn >= t + AGAIN);
+        let crowd = self.in_branch(Branch::Planes) || self.dungeon.bottom(Branch::Gehennom) == Some(self.hero.place);
+        let able = !ill && !crowd && self.hero.hunger < Hunger::Weak && !drowns(self.underfoot());
+        let armed = self.reached.contains(&Goal::Wand);
+        shown && own && armed && able && due && self.hero.below(LOW) && !self.pressed(NEAR)
     }
 
     /// Whether it heals before the ritual. Three heroes began that over 10 HP of their own or fewer, and none of them had the Amulet.
     fn heals_first(&self) -> bool {
-        const TRIES: u8 = 5;
+        const TRIES: u8 = 8;
         let r = self.pack.relics();
         let there = self.dungeon.vibrating() == Some(self.hero.place) && !self.invoked();
         there && r.book && r.bell && r.candelabrum && self.found.healed < TRIES && self.hides_wounds()
@@ -1215,7 +1232,12 @@ async fn brace(g: &mut Game) -> Result<bool, Halt> {
 /// it. Made here and not where it is asked for, it takes no room on the stack of what goes on without it. Says whether it did something.
 pub fn keeps_whole(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
     Box::pin(async move {
-        Ok(rescue(g).await? || ferry(g).await? || heal_first(g).await? || revert(g).await? || brace(g).await?)
+        Ok(rescue(g).await?
+            || ferry(g).await?
+            || heal_first(g).await?
+            || revert(g).await?
+            || convalesce(g).await?
+            || brace(g).await?)
     })
 }
 
@@ -1282,11 +1304,98 @@ async fn heals(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     g.state.found.healed += 1;
+    // In the other body it first beats off who is there: a bat and a devil about the square kept a Knight in a lich with 1 of 116 HP of his own.
+    if g.state.pressed(2) {
+        let fought = brawl::out(g).await;
+        return if let Err(halt @ (Halt::Over(_) | Halt::Lost(_))) = fought {
+            Err(halt)
+        } else {
+            Ok(true)
+        };
+    }
     refill(g).await?;
     if !undoes(g, true).await? {
-        g.play(Request::search(20)).await?;
+        g.play(Request::search(10)).await?;
     }
     Ok(true)
+}
+
+/// Rests in its own body, in copies first, as [`State::convalesces`] has it. Says whether it did.
+async fn convalesce(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 32;
+    /// The hundredths of its HP that it wants back at the least.
+    const GAIN: i32 = 10;
+    if g.copy || !g.state.convalesces() {
+        return Ok(false);
+    }
+    let from = g.state.clone();
+    let set = g.copies(COPIES, "a rest", |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            recover(c, i).await
+        })
+    });
+    let judge = |t: &Tried<()>| {
+        let (s, h) = (&t.state, &t.state.hero);
+        let better = 100 * (h.hp - from.hero.hp) >= GAIN * h.hp_max;
+        let whole = h.form.is_none() && !h.polymorphed && h.ac <= from.hero.ac + 2 && s.robbed_of(&from) <= 0;
+        if t.out.is_ok() && !t.died() && better && whole && s.view.prompt.is_none() && !s.pressed(1) {
+            Verdict::Worth(i64::from(h.hp))
+        } else {
+            Verdict::Never
+        }
+    };
+    let best = set.within(Duration::from_secs(5)).best(judge).await;
+    let rested = best.is_some();
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+    }
+    if !rested {
+        g.state.found.rested = Some(g.state.hero.turn);
+    }
+    let h = &g.state.hero;
+    tracing::info!(rested, from = from.hero.hp, hp = h.hp, hp_max = h.hp_max, turns = h.turn - from.hero.turn, foes = %g.state.about(), text = %g.state.progress().summary, "a rest in its own body");
+    Ok(rested)
+}
+
+/// A copy's way back to its HP in its own body: every other one drinks what heals, and then each rests and beats off who comes.
+async fn recover(c: &mut Game, index: usize) -> Result<(), Halt> {
+    /// The share of its HP that it goes on with. They come back by its level and its constitution in a hundred each turn, some one in three, and to no
+    /// other body (`allmain.c` `regen_hp`).
+    const FIT: i32 = 75;
+    const DRINKS: [Kind; 3] = [Kind::POT_FULL_HEALING, Kind::POT_EXTRA_HEALING, Kind::POT_HEALING];
+    const CUTS: u8 = 12;
+    let ends = |went: Result<(), Halt>| match went {
+        Err(halt @ (Halt::Over(_) | Halt::Lost(_))) => Err(halt),
+        _ => Ok(()),
+    };
+    while index.is_multiple_of(2) && c.state.hero.below(FIT) {
+        let sound = |k: Kind| move |i: &Item| i.kind == k && !i.cursed() && !i.name.contains("unpaid");
+        let Some(l) = DRINKS
+            .into_iter()
+            .find_map(|k| c.state.pack.find(sound(k)).and_then(|i| i.letter))
+        else {
+            break;
+        };
+        let turn = c.state.hero.turn;
+        ends(drink_letter(c, l).await)?;
+        if c.state.hero.turn == turn {
+            break;
+        }
+    }
+    let mut cut = 0;
+    while c.state.hero.below(FIT) && cut < CUTS {
+        // With few HP the other rests gave up as soon as somebody came, and none of them came back with more.
+        if c.state.pressed(1) {
+            ends(brawl::bout(c, index, 6).await)?;
+        }
+        let turn = c.state.hero.turn;
+        let near = if c.state.pressed(3) { 1 } else { 3 };
+        ends(rest(c, 200, near).await)?;
+        cut += u8::from(c.state.hero.turn < turn + 20);
+    }
+    Ok(())
 }
 
 /// Leaves another body for its own where it is calm, and rests there in copies. Says whether it did. To rest on in the game itself cost a Samurai 72 of 95 HP,
@@ -1320,32 +1429,45 @@ async fn undoes(g: &mut Game, rests: bool) -> Result<bool, Halt> {
 
 async fn bares(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     const COPIES: usize = 64;
-    /// The share of its HP that it goes on with. They come back by its level and its constitution in a hundred each turn, some one in three, and to no
-    /// other body (`allmain.c` `regen_hp`).
-    const FIT: i32 = 75;
-    /// The least that it goes on with, well over where it would need another body at once.
+    /// Without the ring four copies in five are something else.
+    const BLINDLY: usize = 192;
+    /// The least that it goes on with, well over where it would need another body at once, and with nobody near, where it can rest on.
     const LEAST: i32 = 55;
+    const ALONE: i32 = 30;
+    const NEAR: u8 = 8;
     /// What it may cost: a level is some 8 HP and counts as many.
     const COST: i64 = 32;
     let from = g.state.clone();
-    let set = g.copies(COPIES, "its own body", move |i, c| {
+    let count = if g.state.has_say() { COPIES } else { BLINDLY };
+    let set = g.copies(count, "its own body", move |i, c| {
         Box::pin(async move {
             c.copy = true;
             shifted(c, i).await?;
             let done = become_a(c, "human", 0).await?;
+            let man = c.state.hero.form.is_none() && !c.state.hero.polymorphed;
             // Whoever comes meanwhile it beats off: of those that gave up for that hardly one in Gehennom had its HP back.
-            if done && rests {
-                mend(c, FIT).await?;
+            if done && man && rests {
+                recover(c, i).await?;
             }
-            Ok(done)
+            Ok(done && man)
         })
     });
+    let mut ends: std::collections::BTreeMap<&str, u32> = std::collections::BTreeMap::new();
     let judge = |t: &Tried<bool>| {
         let s = &t.state;
         let wears = |i: &Item| s.pack.items.iter().any(|o| o.id == i.id && o.on());
         let clad = (from.pack.items.iter()).all(|i| !i.on() || i.slot().is_none() || wears(i));
         let man = s.hero.form.is_none() && !s.hero.polymorphed && s.view.prompt.is_none();
-        let fit = !rests || !s.hero.below(LEAST) && !s.pressed(1);
+        let fit = !rests || !s.hero.below(LEAST) && !s.pressed(1) || !s.hero.below(ALONE) && !s.pressed(NEAR);
+        let end = match t.out {
+            _ if t.died() => "died",
+            Err(_) => "stopped",
+            Ok(false) => "something else",
+            Ok(true) if !fit => "weak or pressed",
+            Ok(true) if !clad => "bared",
+            Ok(true) => "whole",
+        };
+        *ends.entry(end).or_default() += 1;
         match t.out {
             Ok(true)
                 if !t.died() && man && clad && fit && s.robbed_of(&from) <= 0 && s.vigor() + COST >= from.vigor() =>
@@ -1355,7 +1477,9 @@ async fn bares(g: &mut Game, rests: bool) -> Result<bool, Halt> {
             _ => Verdict::Never,
         }
     };
-    let Some(best) = set.within(Duration::from_secs(6)).best(judge).await else {
+    let best = set.within(Duration::from_secs(6)).best(judge).await;
+    tracing::info!(?ends, own = ?from.hero.own_hp(), say = from.has_say(), "copies in its own body");
+    let Some(best) = best else {
         return Ok(false);
     };
     g.replay(best.log).await?;
@@ -2659,6 +2783,14 @@ pub async fn forge(g: &mut Game) -> Result<bool, Halt> {
     });
     tracing::info!(made = g.state.has_say(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), said = ?g.state.view.messages, "a ring");
     Ok(true)
+}
+
+impl State {
+    /// Whether no zap makes the ring that says into what: it has no other ring for that, or copies of its zaps made none here.
+    pub fn forged_out(&self) -> bool {
+        let rings = self.junk_rings().len();
+        rings == 0 || self.found.forged >= rings
+    }
 }
 
 /// Makes a ring of polymorph of one it has no use for, as [`forge`] makes the other: one zap in 28 does, and what a ring is shows as it changes the

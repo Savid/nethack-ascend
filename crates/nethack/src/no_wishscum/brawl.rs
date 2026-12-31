@@ -521,8 +521,13 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
     }
     // Those it cannot strike where it stands, as past a door's corner.
     let mut vain: Vec<Dir> = Vec::new();
+    let begun = c.state.hero.turn;
     for n in 0..24 {
         if c.state.hero.turn >= end || c.state.hero.place != place {
+            break;
+        }
+        // One of its own body is saved between two sets alone: of 107 most had 5 to 30 HP left by then, and those are all that it goes back to.
+        if c.copy && c.state.hero.turn > begun && c.state.perishes() {
             break;
         }
         if flee::guarded(&c.state) {
