@@ -3231,6 +3231,25 @@ fn a_closet_with_its_door_closed_is_shut() {
     assert_eq!(shut(&[(me, FLOOR), (next, DOOR)]), None);
 }
 
+/// A peaceful one's death costs a point of Luck half the time. A Ranger who had killed ten waited for a Luck of -10 to mend, and had 0.
+#[test]
+fn every_other_death_of_a_peaceful_one_is_counted() {
+    let mut s = State::default();
+    let jackal = Species::named("jackal").expect("a kind").0;
+    let hero = r#"{"x":20,"y":10,"dn":0,"dl":5,"dep":5}"#;
+    let near = Square::new(22, 10).cell();
+    s.take(view(
+        5,
+        &format!(r#""whole":1,"hero":{hero},"mon":[{{"i":{near},"mnum":{jackal},"peace":1}}]"#),
+    ));
+    let mut counted = Vec::new();
+    for turn in 6..10 {
+        s.take(says(turn, "You kill the jackal!"));
+        counted.push(s.luck());
+    }
+    assert_eq!(counted, [-1, -1, -2, -2]);
+}
+
 /// Below 0 Luck a Ranger wished three times for scrolls of teleportation, and had no body left in the Valley. The ring that gives them comes cursed then, and
 /// goes on all the same, unless its hand is for the ring that says where a leap goes.
 #[test]
