@@ -3561,6 +3561,10 @@ fn light_armor_that_can_be_worn_down_is_made_proof() {
         },
     ];
     assert_eq!((s.frail(), s.tempers()), (2, true));
+    // Points come first: the pieces under +3 take five of six.
+    s.pack.items.push(item(Kind::SCR_ENCHANT_ARMOR, 6, Bless::Uncursed));
+    assert_eq!((s.low_pieces(), s.spare_scrolls()), (5, 1));
+    s.pack.items.pop();
     // A scroll that confuses does nothing to a man in his own body.
     s.hero.form = None;
     assert!(!s.tempers());

@@ -1127,8 +1127,8 @@ pub async fn plate(g: &mut Game) -> Result<bool, Halt> {
     if armed && !gears && n < LEAST {
         return change(g, Item::charges, s.beyond(), Kind::SCR_ENCHANT_ARMOR).await;
     }
-    // One of them becomes the scroll that confuses.
-    let daze = u32::from(hardens && n > LEAST && !s.pack.holds(Kind::SCR_CONFUSE_MONSTER));
+    // One of them becomes the scroll that confuses, where each piece under +3 has one besides.
+    let daze = u32::from(hardens && n > LEAST.max(s.low_pieces()) && !s.pack.holds(Kind::SCR_CONFUSE_MONSTER));
     change(g, Item::sound, n - daze, Kind::SCR_ENCHANT_ARMOR).await
 }
 
