@@ -377,7 +377,7 @@ impl State {
             };
             let Some(i) = self.pack.letter(l) else { continue };
             if let Some(Aim::At(dir)) = aim
-                && (i.kind.digs() || i.kind == Kind::WAN_DIGGING)
+                && (i.kind.picks() || i.kind == Kind::WAN_DIGGING)
             {
                 self.digs = self.hero.at.step(dir, 1);
             }

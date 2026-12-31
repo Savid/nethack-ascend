@@ -749,7 +749,7 @@ impl Dungeon {
 /// The Wizard's Tower stands in the middle of its three levels, whichever way they are flipped.
 const TOWER: Room = Room {
     low: Square::new(25, 5),
-    high: Square::new(54, 17),
+    high: Square::new(55, 17),
 };
 
 /// Where none of those levels has its stairs, whichever way it is flipped (`wizard1.lua`, `wizard2.lua`, `wizard3.lua`): what leads up or down there are
@@ -1771,6 +1771,12 @@ impl Level {
             .min_by_key(|s| s.ladder)
     }
 
+    /// What leads from where it stands to another level, stairs before a ladder.
+    pub fn leading(&self, to: Place) -> Option<Stairs> {
+        let there = |s: &Stairs| s.to == Some(to) && self.leads_on(s);
+        self.stairs.iter().copied().filter(there).min_by_key(|s| s.ladder)
+    }
+
     /// The stairs up on the way out of the dungeon. The Valley's and Dlvl 1's lead into another branch. Those to Sokoban are no way
     /// out: copies of the climb that had seen no others went up them.
     pub fn up(&self) -> Option<Square> {
@@ -2092,6 +2098,15 @@ mod tests {
             let stairs = Square::new(20, 9);
             Arc::make_mut(&mut dungeon).stands(place, stairs, true);
             assert_eq!(up(&dungeon), Some(stairs));
+            // Both lead to the level above. Mirrored, the tower has its outer wall at column 55: a Ranger dug at that for 249 s, for the ladder.
+            let mut level = Level::clone(dungeon.level(place).expect("the tower"));
+            let above = Place::new(Branch::Gehennom, 11);
+            level.stairs.iter_mut().for_each(|s| s.to = Some(above));
+            assert_eq!(level.leading(above).map(|s| s.at), Some(stairs));
+            level.stairs.retain(|s| s.at == ladder);
+            assert_eq!(level.leading(above).map(|s| s.at), None);
+            assert!([25, 28, 52, 55].iter().all(|x| level.undiggable(Square::new(*x, 9))));
+            assert!(!level.undiggable(Square::new(56, 9)));
             let maze = Place::new(Branch::Gehennom, 9);
             let mut level = Level::blank(
                 Spot {

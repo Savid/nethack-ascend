@@ -5065,6 +5065,31 @@ fn no_pick_axe_is_taken_up_that_is_laid_down_again_at_once() {
     assert!(s.wants_name("a pick-axe"), "light enough with it");
 }
 
+/// A Ranger dug at one wall of the Wizard's Tower for 249 s with a mattock, and nothing kept in mind that the game had called it too hard.
+#[test]
+fn a_wall_too_hard_for_a_mattock_is_not_dug_at_again() {
+    for kind in [Kind::PICK_AXE, Kind::DWARVISH_MATTOCK] {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            dungeon: Arc::new(Dungeon::new("r".into())),
+            ..State::default()
+        };
+        let (at, wall) = (Square::new(20, 10), Square::new(21, 10));
+        let hero = r#"{"x":20,"y":10,"dn":1,"dl":9,"dep":35}"#;
+        let land = format!("[{},{FLOOR}],[{},1]", at.cell(), wall.cell());
+        s.take(view(5, &format!(r#""whole":1,"hero":{hero},"land":[{land}]"#)));
+        s.pack.items.push(Item {
+            letter: Some('a'),
+            ..item(kind, 1, Bless::Uncursed)
+        });
+        let hard = |s: &State| s.level().expect("a level").undiggable(wall);
+        assert!(!hard(&s));
+        s.does(&Request::keys(r"aal\e").json());
+        s.take(says(6, "You continue digging.  This wall is too hard to dig into."));
+        assert!(hard(&s), "{kind}");
+    }
+}
+
 /// Heroes drank themselves out of Orcus' town with him and his zombies beside them, who came along, and died on the level above.
 #[test]
 fn who_stands_beside_it_comes_along_and_is_stepped_away_from() {
