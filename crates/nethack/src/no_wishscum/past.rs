@@ -8,7 +8,7 @@ use std::time::Duration;
 use futures::future::BoxFuture;
 
 use super::live::{apart, search, shifted, stretch};
-use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, stroll, tower, trek};
+use super::{brawl, castle, flee, jump, loot, quest, scribe, shape, sortie, tower, trek};
 use crate::call::{self, Decision, Move};
 use crate::copies::{Tried, Verdict};
 use crate::data::{Class, Kind, Species};
@@ -1014,9 +1014,6 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
                 g.state.found.walled = None;
             }
         }
-    }
-    if stroll::up(g).await? {
-        return Ok(true);
     }
     if !open(&g.state) {
         // A trap that changes it takes it on for some levels, and a charge only over this one: copies walk about for one first.
