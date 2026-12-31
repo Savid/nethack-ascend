@@ -694,17 +694,14 @@ pub fn wish(s: &State) -> Option<Wish> {
     let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
     // The last one waits for no zap.
     let boots = s.wants_boots() || last && s.unshod();
-    let spins = s.morphs() && s.pack.wearing(Kind::RIN_POLYMORPH);
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     Some(match () {
         // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there.
-        // Without a charge the next wand takes more of them on: 5 of 21 came to Dlvl 41 with that, and 1 of 11 with the potions. But those had no ring of
-        // polymorph, and with both rings on it has bodies without a charge: of the lives that began the climb so 21 of 46 with the potions left the
-        // lowest level, and one of 11 with a wand or scrolls of charging.
+        // Without a charge the next wand takes more of them on: 5 of 21 came to Dlvl 41 with that, and 1 of 11 with the potions.
         _ if s.invoked()
             && s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place)
             && s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) == 0
-            && (s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charges() || spins) =>
+            && (s.pack.charges(Kind::WAN_POLYMORPH) > 0 || s.charges()) =>
         {
             RISES
         }
