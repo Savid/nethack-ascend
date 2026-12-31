@@ -17,6 +17,7 @@ use crate::legs::sanctum;
 use crate::legs::stock::Buy;
 use crate::map::TrapKind;
 use crate::map::route::drowns;
+use crate::no_wishscum::castle::HOLDS_OUT;
 use crate::push::gloves;
 use crate::rules::Offer;
 use crate::state::{Bless, Deed, Item, Prop, State};
@@ -570,6 +571,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
         (after.ruleset.finds_gear && after.moated_in())
             .then(|| "nothing takes it off the strip behind the Castle's moat".to_owned())
     };
+    let shut_out = || after.held_out().then(|| HOLDS_OUT.to_owned());
     let unready = || Some(format!("it lacks {}", after.unready_for_ritual()?));
     after
         .dying()
@@ -580,6 +582,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
         .or_else(crowded)
         .or_else(failed)
         .or_else(moated)
+        .or_else(shut_out)
         .or_else(unready)
 }
 
