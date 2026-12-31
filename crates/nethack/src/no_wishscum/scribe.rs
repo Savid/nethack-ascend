@@ -80,6 +80,12 @@ impl Item {
             && !self.name.contains("unpaid")
     }
 
+    /// Whether it is a cursed scroll that is paper for a cursed one of teleportation.
+    fn hexed(&self) -> bool {
+        let other = self.kind.class() == Class::Scroll && self.kind != Kind::SCR_TELEPORTATION;
+        other && self.cursed() && !self.name.contains("unpaid")
+    }
+
     fn spoiled(&self) -> bool {
         self.blank() && self.cursed()
     }
@@ -721,7 +727,7 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     // One zap may make what takes it on its way as well.
-    if haul(g).await? {
+    if way_out(g).await? || haul(g).await? {
         return Ok(true);
     }
     // One with no scroll that charges makes that first, and keeps what its leaps take if four sheets are left for it: an Archeologist made three scrolls of
@@ -832,6 +838,58 @@ impl State {
         }
         lacks
     }
+}
+
+impl State {
+    /// The next scroll for a leap out of where it is shut in with the Bell, or for one beside that which takes it to the Quest where it may come to be shut
+    /// in, and what to make it of.
+    pub fn next_way_out(&self) -> Option<(Kind, bool)> {
+        let penned = self.penned();
+        let bound = !penned && self.may_be_penned() && self.strands() && self.sets_out();
+        let least = if penned { 1 } else { 2 };
+        if !(penned || bound) || self.leaps_held() >= least || self.found.flown.max(self.found.brewed) >= VAIN {
+            return None;
+        }
+        // What a zap makes of a cursed one is cursed too, and that alone is a leap, in its own body.
+        if self.pack.sum(Item::hexed) > 0 {
+            return Some((Kind::SCR_TELEPORTATION, true));
+        }
+        let plain =
+            self.pack.count(Kind::SCR_TELEPORTATION) - self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
+        let dazes = self.pack.count(Kind::SCR_CONFUSE_MONSTER);
+        let kind = if plain <= dazes {
+            Kind::SCR_TELEPORTATION
+        } else {
+            Kind::SCR_CONFUSE_MONSTER
+        };
+        Some((kind, false))
+    }
+}
+
+/// Makes that scroll, before any that charges: by ink, or by a zap at one sheet. Says whether it did something.
+async fn way_out(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let Some((kind, hexed)) = s.next_way_out() else {
+        return Ok(false);
+    };
+    if !hexed && s.writes(kind) {
+        return ink::write(g, kind).await;
+    }
+    let charges = s.pack.charges(Kind::WAN_POLYMORPH);
+    // On its way there it keeps what the Quest takes.
+    let spare = if s.penned() { charges > 0 } else { charges > 3 };
+    let paper: Is = match () {
+        () if hexed => Item::hexed,
+        () if s.pile() > 0 => Item::sound,
+        () if s.penned() && s.fills() > 1 => Item::charges,
+        () => return Ok(false),
+    };
+    if !spare || s.shifter().is_none() || s.pressed(1) {
+        return Ok(false);
+    }
+    let went = change(g, paper, 1, kind).await?;
+    tracing::info!(went, %kind, hexed, penned = g.state.penned(), leaps = g.state.leaps_held(), charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a leap for the way out of the Quest");
+    Ok(went)
 }
 
 /// Makes the scrolls that take it back up to the Quest or down again, and one that charges, of its old ones by one zap at them all, before it wishes for any. Ten

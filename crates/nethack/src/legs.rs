@@ -573,6 +573,9 @@ pub struct Quest {
     /// When no copy of the hero with the Bell came back to the Quest's first level by a scroll.
     #[serde(default)]
     pub stayed: Option<i64>,
+    /// When its copies last looked for a body by chance that leads out of where it is shut in with the Bell.
+    #[serde(default)]
+    pub reshaped: Option<i64>,
     /// When it first took a body that sees the invisible to look for the nemesis, since it last saw him.
     #[serde(default)]
     pub unveiled: Option<i64>,

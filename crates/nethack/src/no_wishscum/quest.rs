@@ -46,6 +46,8 @@ const ABOVE: u8 = 2;
 const LEG: Duration = Duration::from_secs(3);
 const WAIT: Duration = Duration::from_secs(5);
 const SLOW: u8 = 3;
+/// The turns after which copies look again for a body by chance.
+const AGAIN: i64 = 20;
 /// The turns a copy goes on for.
 const TURNS: i64 = 400;
 /// The hundredths of its HP it goes down a level with.
@@ -453,6 +455,17 @@ impl State {
         self.in_branch(Branch::Quest) && self.heads_for().is_some_and(|to| self.parted(to))
     }
 
+    /// Whether it has the Bell in a part of the Quest that no way on foot leads out of, and has no say in what a zap makes of it. The parts of the
+    /// Rogue's last level are such, where walls are not dug and nobody teleports (`Rog-goal.lua`).
+    pub fn penned(&self) -> bool {
+        self.pack.holds(BELL) && self.hero.place.level > 2 && !self.chooses() && !self.burrows() && self.walled_off()
+    }
+
+    /// Whether its Quest may end so: a Rogue with no say in what a zap makes of him.
+    pub fn may_be_penned(&self) -> bool {
+        self.hero.role == Role::Rogue && !self.chooses() && self.lacks_bell()
+    }
+
     /// Whether what it is after on this level lies behind a gap that its pack does not go through.
     fn squeezes(&self) -> bool {
         let Some(to) = self.heads_for() else {
@@ -857,6 +870,19 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     }
     // A xorn has few HP to lose in the open before it is in the rock.
     let near = g.state.pressed(4) || g.state.sees(g.state.foe(), 9);
+    // One zap in 420 or so makes a xorn of whoever has no say (`polyself.c`): of 256 copies one is that two times in five, and the hero's charge goes
+    // only where one was. A Rogue stood in that part of the level for 404 seconds, with eight charges.
+    let turn = g.state.hero.turn;
+    let again = g.state.legs.quest.reshaped.is_none_or(|t| turn >= t + AGAIN);
+    if g.state.hero.form.is_none() && !near && again && g.state.penned() {
+        g.state.legs.quest.reshaped = Some(turn);
+        let went = shape::turn(g, Form::Xorn).await?;
+        tracing::info!(went, form = ?g.state.hero.form, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "a xorn by chance");
+        if went {
+            g.state.found.slow = 0;
+            return Ok(());
+        }
+    }
     let spare = g.state.spares();
     if g.state.hero.form.is_none() && !near && spare && g.state.wants_rock() && shape::turn(g, Form::Xorn).await? {
         return Ok(());
@@ -876,7 +902,10 @@ pub async fn on(g: &mut Game) -> Result<(), Halt> {
     }
     // Past a level with a hard floor a cursed scroll takes it one time in two (`teleport.c` `random_teleport_level`). A Priest with four walked
     // about the graves of his third level for five minutes. The last two are for the leap from Vlad's Tower, if it gets on without them.
-    let spare = g.state.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 2 || g.state.found.slow >= SLOW;
+    // The last leap of one that may be shut in with the Bell is its way out.
+    let last = g.state.may_be_penned() && g.state.leaps_held() < 2;
+    let spare =
+        g.state.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed) > 2 || g.state.found.slow >= SLOW && !last;
     let calm = g.state.view.prompt.is_none() && !g.state.view.engulfed && !g.state.hero.is(Conditions::BLIND);
     if matches!(aim, Aim::Down(_) | Aim::Look(false))
         && g.state.found.slow >= 2

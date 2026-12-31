@@ -616,10 +616,16 @@ pub async fn home(g: &mut Game) -> Result<bool, Halt> {
             done => _ = done?,
         }
     }
-    if !g.state.strays() && !tell(g).await? {
+    // The scroll that confuses does so in a monster's body alone. With no say copies zap themselves for one that has hands, as 125 of 283 do.
+    let s = &g.state;
+    let bodies = !s.strays() && s.hero.form.is_none() && !s.chooses() && s.pair().is_some();
+    let wand = s.shifter().filter(|_| bodies);
+    if !g.state.strays() && wand.is_none() && !tell(g).await? {
         return Ok(false);
     }
     let from = g.state.hero.clone();
+    let worn = |s: &State| s.pack.items.iter().filter(|i| i.on()).count() as i64;
+    let had = worn(&g.state);
     let mut best = None;
     for n in 0..SETS {
         let set = g.copies_from(n * COPIES, COPIES, "the way home", move |i, c| {
@@ -630,6 +636,9 @@ pub async fn home(g: &mut Game) -> Result<bool, Halt> {
                     if c.state.jumper().is_none() && c.state.forgets() {
                         c.keys(r"Za\e").await?;
                     }
+                }
+                if let Some(l) = wand {
+                    c.keys(format!("z{l}.")).await?;
                 }
                 let one = c.state.jumper().map(|l| vec![l]);
                 for l in one.or(c.state.pair().map(Vec::from)).unwrap_or_default() {
@@ -644,7 +653,9 @@ pub async fn home(g: &mut Game) -> Result<bool, Halt> {
                 return Verdict::Never;
             }
             let portal = s.portal_here().map_or(40, |at| i64::from(at.dist(s.hero.at)));
-            Verdict::Worth(-portal - i64::from(s.hero.hp_max - s.hero.hp) / 2)
+            // What burst or fell off is left behind.
+            let bare = if wand.is_some() { (had - worn(s)).max(0) } else { 0 };
+            Verdict::Worth(-portal - i64::from(s.hero.hp_max - s.hero.hp) / 2 - 15 * bare)
         };
         if set.better(&mut best, judge).await || best.is_some() {
             break;
