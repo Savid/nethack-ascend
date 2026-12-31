@@ -2341,6 +2341,63 @@ fn an_end_that_comes_again_sends_a_hero_to_a_save_from_before_it() {
     assert!(!begins(End::Died("killed by a soldier".to_owned()), 0).contains(&1));
 }
 
+/// A Healer stood on a side of her Quest's first level that nothing leads on from, and each life began from the newest save of the last one there. Those from
+/// since it last came further are left, but for one with the Amulet, and nobody goes back to before a wish for it.
+#[test]
+fn a_life_that_came_no_further_leaves_the_saves_of_that_stay() {
+    let stood = |level, turn, wishes, amulet: bool| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.xl, s.hero.turn) = (90, 90, 13, turn);
+        s.hero.place = Place::new(Branch::Doom, level);
+        s.hero.wishes = wishes;
+        // Whoever holds it goes on no trip.
+        let vlads = item(Kind::CANDELABRUM_OF_INVOCATION, 1, Bless::Uncursed);
+        s.pack.items.push(vlads);
+        let yendor = item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed);
+        s.pack.items.extend(amulet.then_some(yendor));
+        s.course = Course::begun(&s, Duration::ZERO, 0);
+        s
+    };
+    let next = |further, wishes, amulet| {
+        // The level before it, which is the one below on the climb.
+        let before = stood(if amulet { 9 } else { 7 }, 8000, 0, amulet);
+        let there = |turn| stood(8, turn, wishes, amulet);
+        let mut line = game(there(9500), 1, 1);
+        Arc::make_mut(&mut line.state).course.gained_turn = further;
+        line.end = Some(End::Restore("it stood no further on for too long".to_owned()));
+        line.ended = Some(Duration::from_secs(600));
+        line.stage = Stage::Ended;
+        let point = |s: State| Point {
+            game: GameId(1),
+            key: String::new(),
+            data: Default::default(),
+            stage: Kept::Ready,
+            at: Duration::ZERO,
+            state: Arc::new(s),
+        };
+        let run = Archive {
+            now: Duration::from_secs(600),
+            dice: 0,
+            seats: 1,
+            start: None,
+            games: BTreeMap::from([(GameId(1), line)]),
+            points: BTreeMap::from([
+                (PointId(1), point(before)),
+                (PointId(2), point(there(9000))),
+                (PointId(3), point(there(9200))),
+            ]),
+        };
+        let restore = race(&NO_WISHSCUM).restore(&run, GameId(1));
+        restore.expect("a save").point.0
+    };
+    assert_eq!([8500, 9000, 9500].map(|t| next(t, 0, false)), [1, 2, 3]);
+    assert_eq!(next(8500, 1, false), 3, "before a wish");
+    assert_eq!(next(8500, 0, true), 3, "on the climb");
+}
+
 /// On the climb with the Amulet a crowd often stands where the hero comes up. A save is due on that level all the same once it is calm, and
 /// not a second one, nor one further down.
 #[test]

@@ -198,14 +198,22 @@ fn lack(line: &Line<State>) -> Option<&str> {
 /// Whether a game ended for what every other from the same save comes to as well: it stands where nothing leads out, or lacks what is gone for good. Other
 /// dice mend that no more than the last ones did: in the two recorded games where two from one save had ended so for the second or third of these, all 18
 /// that followed did.
-fn comes_again(end: &End) -> bool {
+fn comes_again(line: &Line<State>) -> bool {
     const ENDS: [&str; 4] = [
         "shut in for good",
         "no way down from its level",
         "robbed of the ring for its other bodies",
         "robbed of the wand for its other bodies",
     ];
-    matches!(end, End::Restore(why) if ENDS.contains(&why.as_str()))
+    matches!(&line.end, Some(End::Restore(why)) if ENDS.contains(&why.as_str())) || stood_still(line)
+}
+
+/// Whether a game without the Amulet ended because it came no further. Of 26 that began within two squares of where such a one had stood one did, in 1,807 s,
+/// and of 226 that began elsewhere in those runs ten, in 4,038 s. On the climb it was two of 29 there and one of 157 elsewhere, in as many seconds, so it is
+/// let be there.
+fn stood_still(line: &Line<State>) -> bool {
+    let still = matches!(&line.end, Some(End::Restore(why)) if why.starts_with("it stood no further on"));
+    still && line.state.ruleset.finds_gear && !line.state.pack.relics().amulet
 }
 
 impl<'a> Record<'a> {
@@ -287,9 +295,9 @@ impl<'a> Record<'a> {
             let brief = within(BRIEF);
             if let Origin::Restored { point, .. } = g.origin {
                 let from = run.points.get(&point).map(|p| &p.state);
-                if let Some(end) = &g.end {
+                if g.end.is_some() {
                     let row = again.entry(point).or_default();
-                    *row = if comes_again(end) { *row + 1 } else { 0 };
+                    *row = if comes_again(g) { *row + 1 } else { 0 };
                 }
                 // Whom it brought to a further plane it did all for that a save can.
                 let rises = from.is_some_and(|p| {
@@ -370,15 +378,18 @@ impl<'a> Record<'a> {
         // By their numbers those that a game made come after the one it began from.
         for (id, p) in run.points.iter().filter(|(_, p)| p.state.ruleset.finds_gear) {
             let own = again.get(id).is_some_and(|n| *n >= TWICE);
-            let made = run
-                .games
-                .get(&p.game)
-                .filter(|g| g.end.as_ref().is_some_and(comes_again));
+            let made = run.games.get(&p.game).filter(|g| comes_again(g));
+            // What it kept there since it last came further is the same stay. A Healer had come out of the water on a side of her Quest's first level that
+            // nothing leads on from, made some five saves there in each life, and began the next from the newest.
+            let stay = made.is_some_and(|g| {
+                let (s, at) = (&g.state, &p.state.hero);
+                stood_still(g) && at.place == s.hero.place && at.turn > s.course.gained_turn
+            });
             let from = made.and_then(|g| match g.origin {
                 Origin::Restored { point, .. } => Some(point),
                 _ => None,
             });
-            if own || from.is_some_and(|from| r.shut.contains(&from)) {
+            if own || stay || from.is_some_and(|from| r.shut.contains(&from)) {
                 r.shut.insert(*id);
                 r.wished = r.wished.max(p.state.hero.wishes);
             }
