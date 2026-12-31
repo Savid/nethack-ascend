@@ -730,7 +730,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if (r.book || r.candelabrum) && !s.view.engulfed && !s.pressed(1) {
         sanctum::unburden(g).await?;
     }
-    if loot::dine(g).await? {
+    if loot::dine(g).await? || loot::saves(g).await? {
         return Ok(true);
     }
     // A Knight came up eleven levels and died in his own body with two scrolls of charging unread.
