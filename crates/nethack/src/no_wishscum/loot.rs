@@ -2337,33 +2337,57 @@ pub async fn take_back(g: &mut Game) -> Result<bool, Halt> {
     Ok(true)
 }
 
-/// Lays down a heavy suit that is no dragon's, for a hero in its own body whom the load slows by half: a Tourist went through the Valley so in splint mail,
-/// and kicked at a locked door 22 times, which nobody does under such a load. Says whether it did something.
-pub async fn unmail(g: &mut Game) -> Result<bool, Halt> {
-    const HEAVY: u32 = 200;
-    let s = &g.state;
-    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
-    let own = s.stays() && s.hero.form.is_none_or(Form::dresses) && !s.hero.polymorphed;
-    let slowed = s.hero.load > Load::Burdened && s.reached.contains(&Goal::Wand);
-    let suit = s.pack.armor(Slot::Suit).filter(|i| i.weight() >= HEAVY && !i.cursed());
-    let cloak = s.pack.armor(Slot::Cloak);
-    let Some((id, l)) = suit.and_then(|i| Some((i.id, i.letter?))) else {
+/// Lays down heavy armor, for a hero in its own body whom the load slows by half: nobody kicks, fights well or climbs a ladder so. A Tourist kicked at a
+/// locked door of the Valley 22 times in splint mail, and a Rogue came up Vlad's stairs in none of 143 tries, with a lich's strength in plate mail and a
+/// large shield. A dragon's mail weighs 40. Says whether it did something.
+pub fn unmail(g: &mut Game) -> BoxFuture<'_, Result<bool, Halt>> {
+    Box::pin(unloads(g))
+}
+
+impl State {
+    /// The piece that goes for that, the heaviest first.
+    pub fn weighs_down(&self) -> Option<&Item> {
+        const HEAVY: u32 = 80;
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let own = self.stays() && self.hero.form.is_none_or(Form::dresses) && !self.hero.polymorphed;
+        let slowed = self.hero.load > Load::Burdened && self.reached.contains(&Goal::Wand) && !self.in_shop();
+        let cloaked = self.pack.armor(Slot::Cloak).is_some_and(Item::cursed);
+        let bound = self.pack.wielded().is_some_and(|w| w.cursed() && w.kind.two_handed());
+        let goes = |i: &&Item| match i.slot() {
+            Some(Slot::Suit) => !cloaked,
+            Some(Slot::Shield) => !bound,
+            _ => false,
+        };
+        let worn = self
+            .pack
+            .items
+            .iter()
+            .filter(|i| i.on() && !i.cursed() && i.weight() >= HEAVY);
+        let piece = worn.filter(goes).max_by_key(|i| i.weight())?;
+        // A suit takes five turns.
+        let near = if piece.slot() == Some(Slot::Suit) { 3 } else { 1 };
+        (shown && own && slowed && !self.pressed(near)).then_some(piece)
+    }
+}
+
+async fn unloads(g: &mut Game) -> Result<bool, Halt> {
+    let piece = g.state.weighs_down().map(|i| (i.id, i.letter, i.slot()));
+    let Some((id, Some(l), slot)) = piece.filter(|_| !g.copy) else {
         return Ok(false);
     };
-    if g.copy || !shown || !own || !slowed || s.pressed(5) || cloak.is_some_and(Item::cursed) || s.in_shop() {
-        return Ok(false);
-    }
+    let turn = g.state.hero.turn;
+    let cloak = g.state.pack.armor(Slot::Cloak).filter(|_| slot == Some(Slot::Suit));
     if let Some(cloak) = cloak.and_then(|i| i.letter) {
         g.keys(format!(r"T{cloak}\e")).await?;
     }
     g.keys(format!(r"T{l}\e")).await?;
-    if g.state.pack.armor(Slot::Suit).is_none() {
+    if g.state.pack.letter(l).is_some_and(|i| i.id == id && !i.on()) {
         g.keys(format!(r"d{l}\e")).await?;
         // It takes that up no more. The cloak goes on again as any piece that it holds.
         g.state.found.unfit.insert(id);
     }
-    tracing::info!(load = ?g.state.hero.load, ac = g.state.hero.ac, weight = g.state.pack.weight(), text = %g.state.progress().summary, "laid a heavy suit down");
-    Ok(true)
+    tracing::info!(?slot, load = ?g.state.hero.load, ac = g.state.hero.ac, weight = g.state.pack.weight(), text = %g.state.progress().summary, "laid heavy armor down");
+    Ok(g.state.hero.turn > turn)
 }
 
 /// Drops what only weighs it down, once it goes slower for it. Says whether it did.

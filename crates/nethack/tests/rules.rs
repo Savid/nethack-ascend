@@ -4676,6 +4676,39 @@ fn a_hero_of_its_own_body_puts_a_ring_on_for_a_genetic_engineer() {
     assert!(!own.braces() && !own.perishes());
     own.hero.conditions = Conditions::SLIMED;
     assert!(own.perishes());
+    // Nor has it anything to lose nearly dead, but it asks no copies for it at every step.
+    own.hero.conditions = Conditions::default();
+    own.hero.hp = 20;
+    assert!(own.perishes());
+    own.found.unsaved = Some(own.hero.turn);
+    assert!(!own.perishes());
+    // In a dragon's mail every zap makes that dragon of it then.
+    own.found.unsaved = None;
+    own.pack.items.push(Item {
+        worn: Worn(1),
+        ..item(Kind::GRAY_DRAGON_SCALE_MAIL, 1, Bless::Blessed)
+    });
+    assert!(own.scaled() && !own.perishes());
+}
+
+/// A Rogue in plate mail came up Vlad's stairs in none of 143 tries.
+#[test]
+fn a_hero_of_its_own_body_lays_heavy_armor_down() {
+    let slowed = |suit: Kind, load| {
+        let mut s = changer(&NO_WISHSCUM_OWN);
+        s.view.monsters.clear();
+        s.reached.insert(Goal::Wand);
+        s.hero.load = load;
+        s.pack.items.push(Item {
+            worn: Worn(1),
+            ..item(suit, 1, Bless::Uncursed)
+        });
+        s.weighs_down().map(|i| i.kind)
+    };
+    let plate = Kind::named("plate mail").expect("a kind");
+    assert_eq!(slowed(plate, Load::Stressed), Some(plate));
+    assert_eq!(slowed(plate, Load::Burdened), None);
+    assert_eq!(slowed(Kind::GRAY_DRAGON_SCALE_MAIL, Load::Stressed), None);
 }
 
 /// A Valkyrie came through the Valley with a cursed pick-axe in hand and a sword in the pack.

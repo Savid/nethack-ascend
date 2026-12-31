@@ -325,6 +325,9 @@ pub struct Notes {
     /// Where it took wings for a crossing that its own feet don't make, and when.
     #[serde(default)]
     pub ferried: Option<(Place, i64)>,
+    /// When no copy that zapped without the ring found a body to live on in.
+    #[serde(skip)]
+    pub unsaved: Option<i64>,
     /// When it last tried to free its hand of a cursed thing to dig with.
     #[serde(skip)]
     pub pried: Option<i64>,

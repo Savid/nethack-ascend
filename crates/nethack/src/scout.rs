@@ -351,7 +351,8 @@ fn toll(before: &State, now: &State) -> Option<(i64, i64)> {
             cost += PIECE * (loot::light(before) - loot::light(now)).max(0);
         }
         // A nymph by the Castle's stairs took a Valkyrie's ring, and with it every body that she would have asked for on the Planes.
-        if before.chooses() && !now.pack.holds(Kind::RIN_POLYMORPH_CONTROL) {
+        let says = before.chooses() || before.stays() && before.has_say();
+        if says && !now.pack.holds(Kind::RIN_POLYMORPH_CONTROL) {
             cost += 250;
         }
         // Out of Juiblex' swamp a Caveman with nothing to cure him came up ill 45 times, and was dead of it on the next level.

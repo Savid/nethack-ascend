@@ -523,7 +523,8 @@ impl State {
     /// Whether a purple worm swallows its nemesis: not a dragon, nor a giant.
     fn swallows(&self) -> bool {
         use Role::{Caveman, Healer, Knight, Valkyrie};
-        !matches!(self.hero.role, Caveman | Healer | Knight | Valkyrie)
+        // That body bursts what a hero of its own wears: a Tourist lost his dragon's mail so, twice, and with it 44 points of armor.
+        !self.stays() && !matches!(self.hero.role, Caveman | Healer | Knight | Valkyrie)
     }
 
     /// The HP that the last blows took from the nemesis, as far as their words tell.

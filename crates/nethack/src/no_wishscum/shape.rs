@@ -1013,9 +1013,22 @@ impl State {
         let deaf = self.in_gehennom() || self.hero.turn < self.found.begged + ASKED;
         let beaten = self.pressed(1) && self.hero.below(LOW) && self.pack.sum(drinks) == 0;
         let ill = self.hero.is(ILL) && (self.hero.is(Conditions::SLIMED) || self.horn().is_none());
-        // Slime and sickness leave nothing to lose, and one of many copies finds a body that ends them without the ring too.
-        let means = self.shifter().is_some() && (self.has_say() || ill);
+        // Who dies anyway has nothing to lose, and one of many copies finds a body that lives on without the ring too: a Caveman whose ring was gone had
+        // five charges unused through 60 lives.
+        let tried = self
+            .found
+            .unsaved
+            .is_some_and(|t| (t..t + AGAIN).contains(&self.hero.turn));
+        let means = self.shifter().is_some() && (self.has_say() || !tried && !self.scaled());
         shown && own && means && deaf && (beaten || ill)
+    }
+
+    /// Whether it wears the scales or the mail of a dragon: without the ring that says into what every zap makes that dragon of it, and all else that it
+    /// wears falls off (`polyself.c` `polyself`). An Archeologist who starved did so three times.
+    pub fn scaled(&self) -> bool {
+        self.pack
+            .armor(Slot::Suit)
+            .is_some_and(|i| i.name.contains("dragon scale") || i.kind == Kind::GRAY_DRAGON_SCALE_MAIL)
     }
 
     /// Whether a hero of its own body holds what an emergency takes: the wand with a charge or what charges it, and the ring that says into what.
@@ -1252,6 +1265,7 @@ pub async fn rescue(g: &mut Game) -> Result<bool, Halt> {
     let (hp, charges) = (g.state.hero.hp, g.state.pack.charges(Kind::WAN_POLYMORPH));
     let went = freely(g, |g| Box::pin(turn(g, Form::Lich))).await?;
     g.state.found.rescues = g.state.found.rescues.saturating_add(u8::from(went));
+    g.state.found.unsaved = (!went).then_some(g.state.hero.turn);
     tracing::info!(went, hp, charges, form = ?g.state.hero.form, ac = g.state.hero.ac, foes = %g.state.about(), text = %g.state.progress().summary, "another body, or it is dead");
     Ok(went)
 }
@@ -2388,7 +2402,12 @@ async fn steer(g: &mut Game) -> Result<bool, Halt> {
 }
 
 /// Zaps itself and says what it is to be, after so many Kops. Says whether it zapped.
+///
+/// Every change by the wand comes through here, and a hero that stays in its own body makes none but by [`freely`], whatever asks for it.
 async fn become_a(g: &mut Game, body: &str, kops: usize) -> Result<bool, Halt> {
+    if g.state.stays() {
+        return Ok(false);
+    }
     const ZAPS: usize = 100;
     /// The turns that a copy of something else wears the ring for.
     const WAITS: u8 = 8;
@@ -3100,6 +3119,9 @@ async fn try_tools(c: &mut Game, wand: char, tools: &[char], wanted: fn(&str) ->
 /// much. With no ring to choose by one zap in five does it all the same. Says whether it became one.
 pub async fn grow(g: &mut Game) -> Result<bool, Halt> {
     if g.state.stays() {
+        if g.state.scaled() && !g.state.has_say() {
+            return Ok(false);
+        }
         return freely(g, |g| Box::pin(grows(g))).await;
     }
     grows(g).await

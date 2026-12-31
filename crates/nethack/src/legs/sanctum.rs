@@ -700,6 +700,7 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     let mut fates: BTreeMap<String, u32> = BTreeMap::new();
+    let says = s.stays() && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL);
     let mut judge = |t: &Tried<Option<Step>>| {
         let s = &t.state;
         let lifts = matches!(t.out, Ok(Some(_))) || s.pack.relics().amulet || stock::asked(s);
@@ -729,7 +730,13 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
         }
         // What light armor it leaves on the floor there nobody fetches.
         let light = shape::PIECE * loot::light(s);
-        Verdict::Worth(i64::from(s.hero.hp) + 40 * i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(5)) + light)
+        // Without that ring a hero of its own body has no other one in need: a Caveman lost his there, and climbed for 465 s with five charges unused.
+        let ring = if says && !s.pack.ring(Kind::RIN_POLYMORPH_CONTROL) {
+            300
+        } else {
+            0
+        };
+        Verdict::Worth(i64::from(s.hero.hp) + 40 * i64::from(s.pack.charges(Kind::WAN_POLYMORPH).min(5)) + light - ring)
     };
     let mut best = None;
     let (began, mut sets) = (g.clock.now(), 0);
