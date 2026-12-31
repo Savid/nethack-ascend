@@ -383,6 +383,11 @@ pub async fn kick(g: &mut Game, at: Square) -> Result<bool, Halt> {
     };
     for _ in 0..KICKS {
         g.keys(format!(r"\x04{}", back.key())).await?;
+        // What is of glass breaks in there: a Monk's wand of wishing was of crystal, and he stood on its chest for 544 s. No copy that broke it is played.
+        let broke = g.state.view.messages.iter().any(|m| m.contains("muffled shatter"));
+        if broke && g.state.at_special("castle") {
+            return Err(Stop::Lacks("the wand of its chest".to_owned()).into());
+        }
         let opens = |m: &String| m.contains("open the lock") || m.contains("lid slams open");
         if g.state.view.messages.iter().any(opens) || g.state.hero.at != door || g.state.view.prompt.is_some() {
             break;
