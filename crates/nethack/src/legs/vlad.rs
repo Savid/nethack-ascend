@@ -234,6 +234,11 @@ pub async fn leave_tower(g: &mut Game, to: i16) -> Result<(), Halt> {
             Some(at) => match take_stairs(g, at, false).await {
                 // Two boulders shut a Tourist in on its lowest level. She kept her two scrolls for the way after it, and was given up.
                 Err(Halt::Stopped(Stop::NoWay(_))) => jump(g, above.min(to)).await?,
+                // The next is by a leap, if it has one to spare (`tower.rs` `vault`).
+                Err(Halt::Stopped(why @ Stop::Stuck(_))) => {
+                    g.state.found.hemmed = Some(g.state.hero.place);
+                    return Err(why.into());
+                }
                 done => done?,
             },
             None => return Err(Stop::NoWay("the way out of Vlad's Tower".to_owned()).into()),

@@ -1238,6 +1238,18 @@ fn stairs_that_are_none_are_told_of_no_more() {
     }
 }
 
+/// A Healer in the rock of Vlad's Tower had nobody within two squares, and yet no copy came to the stairs.
+#[test]
+fn a_way_out_of_vlads_tower_that_came_to_nothing_hems_a_hero_in_on_that_level() {
+    let mut s = State::default();
+    s.hero.place = Place::new(Branch::Vlad, 3);
+    assert!(!s.hemmed());
+    s.found.hemmed = Some(s.hero.place);
+    assert!(s.hemmed());
+    s.hero.place.level = 2;
+    assert!(!s.hemmed());
+}
+
 /// The street of Minetown was a shop to a fifth of the heroes, and a whole level round a keeper who had come out after one: they took
 /// nothing there and dug no hole.
 #[test]

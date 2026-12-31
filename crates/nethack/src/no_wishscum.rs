@@ -263,6 +263,9 @@ pub struct Notes {
     /// The level on which it does not know the vibrating square, and how often its copies looked for that in vain.
     #[serde(skip)]
     pub unfelt: Option<(Place, u8)>,
+    /// The level of Vlad's Tower that its last way out came to nothing on.
+    #[serde(skip)]
+    pub hemmed: Option<Place>,
     /// The level, its floor within reach and how often its copies looked over that for the Quest's portal in vain.
     #[serde(skip)]
     pub paced: Option<(Place, usize, u8)>,
