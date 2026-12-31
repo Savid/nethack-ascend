@@ -698,6 +698,8 @@ async fn cycle(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     let (had, begun, flits) = (g.state.hero.hp, g.state.hero.turn, g.state.flits());
+    // Its HP are worth no light armor, but the last of them are.
+    let (light, last) = (loot::light(&g.state), g.state.hero.below(10));
     let set = g.copies(COPIES, "a vampire's shapes", move |i, c| {
         Box::pin(async move {
             c.copy = true;
@@ -706,7 +708,12 @@ async fn cycle(g: &mut Game) -> Result<bool, Halt> {
         })
     });
     let judge = |t: &Tried<()>| match t.out {
-        Ok(()) if !t.died() && t.state.hero.form == Some(Form::Vampire) && (t.state.hero.hp > had || flits) => {
+        Ok(())
+            if !t.died()
+                && t.state.hero.form == Some(Form::Vampire)
+                && (t.state.hero.hp > had || flits)
+                && (last || flits || loot::light(&t.state) >= light) =>
+        {
             Verdict::Worth(i64::from(t.state.hero.hp) + PIECE * loot::light(&t.state))
         }
         _ => Verdict::Never,
