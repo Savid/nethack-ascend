@@ -1080,7 +1080,10 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         const ROAMS: u32 = 6;
         let s = &g.state;
         let roams = s.found.levels.get(&s.hero.place).map_or(0, |been| been.dry.into());
-        let able = s.chooses() && !s.hero.polymorphed && !s.hero.below(70) && !s.pressed(3) && !s.view.engulfed;
+        // Whom the ring gave a body does not pass for changed, and needs no trap: three xorns walked about the shut Castle for 39 to 59 s, and were out of
+        // it in one as they stopped.
+        let bare = !s.hero.polymorphed && s.hero.form.is_none() && !s.morphs();
+        let able = s.chooses() && bare && !s.hero.below(70) && !s.pressed(3) && !s.view.engulfed;
         if able && roams < ROAMS && s.view.prompt.is_none() {
             return stretch(g).await.map(|()| true);
         }
