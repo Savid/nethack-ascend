@@ -678,6 +678,11 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     let s = &g.state;
     let last = s.dungeon.vibrating() == Some(s.hero.place);
     let done = s.pack.relics().candelabrum && s.pack.relics().book && s.reached.contains(&Goal::Bell);
+    // The Castle's last wish, if it was put off, comes before even that where nobody is near: a crowd waits on that level.
+    if s.found.deferred.is_some() && s.redeems() && wand::wish(g).await? {
+        return Ok(());
+    }
+    let s = &g.state;
     if done && !last && !g.copy && !s.invoked() && s.in_gehennom() && s.candled() && jump::leap(g, DEEPEST).await? {
         return Ok(());
     }

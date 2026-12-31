@@ -86,6 +86,7 @@ impl State {
         let done = if self.found.quit || self.found.quits { 3000 } else { 0 };
         // The wish of Vlad's throne comes once: lines that had it went back to a save before it, and fought for it again.
         let done = done + if self.found.throned.is_some() { 100 } else { 0 };
+        let done = done + if self.found.belated.is_some() { 100 } else { 0 };
         done + match self.errand() {
             // On the way back each level nearer the portal is a gain, and to be out of it one more.
             _ if place.branch == Branch::Quest && self.homeward() => -20 * i64::from(place.level),
