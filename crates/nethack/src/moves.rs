@@ -291,8 +291,9 @@ impl State {
 
     /// The stairs and ladders up, or down, that are known of this level.
     pub(crate) fn stairs(&self, up: bool) -> Vec<Stairs> {
-        let all = self.level().map_or(&[][..], |l| &l.stairs);
-        all.iter().filter(|w| w.up == up).copied().collect()
+        let level = self.level().into_iter();
+        let all = level.flat_map(|l| l.stairs.iter().filter(move |w| l.leads_on(w)));
+        all.filter(|w| w.up == up).copied().collect()
     }
 
     pub(crate) fn drawn(&self, glyph: char) -> Vec<Square> {
@@ -1990,6 +1991,12 @@ pub async fn take_stairs(g: &mut Game, at: Square, up: bool) -> Result<(), Halt>
         .is_some_and(|p| p.contains("sure you want to enter"))
     {
         g.keys("y").await?;
+    }
+    // Something else had passed for them. A Wizard's map had two stairs up side by side on Dlvl 36, and she went up the one and back to the other, where
+    // there are none, 173 times.
+    let none = |m: &String| m.contains("can't go up here") || m.contains("can't go down here");
+    if g.state.on_level(from) && g.state.hero.at == at && g.state.view.messages.iter().any(none) {
+        Arc::make_mut(&mut g.state.dungeon).no_stairs(from, at);
     }
     if g.state.on_level(from) {
         Err(Stop::Stuck("the stairs".to_owned()).into())

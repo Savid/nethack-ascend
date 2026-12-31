@@ -402,6 +402,12 @@ impl Dungeon {
         let firsts: Vec<u8> = self.first_towers().collect();
         if let Some(named) = self.special("wizard1") {
             if firsts.contains(&named.level) {
+                // The other two lie right below it. Who came to one from further down saw its ladder first, and took that for the stairs up.
+                for (l, name) in (named.level + 1..).zip(["wizard2", "wizard3"]) {
+                    if self.level(place(l)).is_some_and(|l| l.special.is_empty()) && self.special(name).is_none() {
+                        self.names(place(l), name);
+                    }
+                }
                 return;
             }
             // More was seen since, and it is not that one.
@@ -546,12 +552,28 @@ impl Dungeon {
             .get_mut(&place)
             .filter(|l| l.stairs.iter().all(|k| k.at != at))
         {
-            Arc::make_mut(level).stairs.push(Stairs {
+            let level = Arc::make_mut(level);
+            let ladder = level.in_tower(at);
+            level.stairs.push(Stairs {
                 at,
                 up,
-                ladder: false,
+                ladder,
                 to: None,
             });
+        }
+    }
+
+    /// Takes in where the hero stands: the ladders in the Wizard's Tower are ways for one inside of it alone.
+    pub fn treads(dungeon: &mut Arc<Dungeon>, place: Place, at: Square) {
+        let is = |p: &Place, l: &Level| *p == place && WITHIN.holds(at) && l.in_tower(at);
+        if dungeon.levels.iter().all(|(p, l)| l.within == is(p, l)) {
+            return;
+        }
+        for (p, level) in &mut Arc::make_mut(dungeon).levels {
+            let within = is(p, level);
+            if level.within != within {
+                Arc::make_mut(level).within = within;
+            }
         }
     }
 
@@ -657,6 +679,18 @@ const TOWER: Room = Room {
     high: Square::new(54, 17),
 };
 
+/// Where none of those levels has its stairs, whichever way it is flipped (`wizard1.lua`, `wizard2.lua`, `wizard3.lua`): what leads up or down there are
+/// the ladders inside of the tower.
+const LADDERS: Room = Room {
+    low: Square::new(27, 5),
+    high: Square::new(53, 17),
+};
+/// What is inside of its walls either way.
+const WITHIN: Room = Room {
+    low: Square::new(29, 6),
+    high: Square::new(51, 16),
+};
+
 /// A level, as far as the hero has seen it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Level {
@@ -702,6 +736,9 @@ pub struct Level {
     /// Those whose floor the hero found too hard to dig through.
     #[serde(default)]
     hard: BTreeSet<u16>,
+    /// Whether the hero stands inside of the Wizard's Tower there.
+    #[serde(default)]
+    within: bool,
 }
 
 /// Terrain as two letters a cell.
@@ -1009,6 +1046,7 @@ impl Level {
             sent: Vec::new(),
             refused: Vec::new(),
             hard: BTreeSet::new(),
+            within: false,
             inner: Room {
                 low: Square::new(2, 1),
                 high: Square::new(77, 19),
@@ -1426,6 +1464,17 @@ impl Level {
         open.map(|(i, _)| Square::of_cell(i))
     }
 
+    /// Whether a square is where the Wizard's Tower has its ladders, and the level is one of its three.
+    fn in_tower(&self, at: Square) -> bool {
+        LADDERS.holds(at) && (self.special.starts_with("wizard") || published::is_tower(self.outline) == Some(true))
+    }
+
+    /// Whether stairs or a ladder are a way for the hero from where it stands. Nobody digs or walks through the walls of the Wizard's Tower: a Priest
+    /// whose copies had seen the ladder in there took it for the stairs up, and stood before the outer wall for ten minutes.
+    pub fn leads_on(&self, way: &Stairs) -> bool {
+        self.within || !self.in_tower(way.at)
+    }
+
     /// The squares of a terrain.
     pub fn squares(&self, of: Terrain) -> impl Iterator<Item = Square> {
         self.cells
@@ -1482,7 +1531,7 @@ impl Level {
         self.stairs
             .iter()
             .copied()
-            .filter(|s| s.up == up && s.to.is_none_or(|p| p.branch == self.place.branch))
+            .filter(|s| s.up == up && s.to.is_none_or(|p| p.branch == self.place.branch) && self.leads_on(s))
             .min_by_key(|s| s.ladder)
     }
 
@@ -1495,7 +1544,10 @@ impl Level {
     /// Those that may be, as nobody has taken them yet, the ladders last.
     pub fn ups(&self) -> Vec<Square> {
         let aside = |p: Place| p.branch != self.place.branch && matches!(p.branch, Branch::Sokoban | Branch::Vlad);
-        let out = self.stairs.iter().filter(|s| s.up && !s.to.is_some_and(aside));
+        let out = self
+            .stairs
+            .iter()
+            .filter(|s| s.up && !s.to.is_some_and(aside) && self.leads_on(s));
         let mut out: Vec<&Stairs> = out.collect();
         // Those known to be come before all others.
         out.sort_by_key(|s| (s.ladder, s.to.is_none()));
@@ -1521,5 +1573,81 @@ impl Level {
     /// Whether the square is in a shop.
     pub fn shop(&self, s: Square) -> bool {
         self.shops.iter().any(|r| r.holds(s))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A hero who comes up to a level of the Wizard's Tower has seen none of its walls, and knows it by the first of the three.
+    #[test]
+    fn the_first_level_of_the_wizards_tower_tells_the_two_below_it() {
+        let mut dungeon = Dungeon::new("a dungeon".to_owned());
+        let place = |level: u8| Place::new(Branch::Gehennom, level);
+        for (level, name) in [(12, "wizard1"), (15, ""), (14, ""), (13, "")] {
+            let entry = Spot {
+                place: place(level),
+                at: Square::new(5, 5),
+            };
+            let depth = 26 + i16::from(level);
+            let mut new = Level::blank(entry, depth, format!("level {level}"));
+            new.special = name.to_owned();
+            dungeon.enter(place(level), depth);
+            dungeon.levels.insert(place(level), Arc::new(new));
+            dungeon.look(place(level), |_| {});
+        }
+        let named = |l: u8| dungeon.level(place(l)).map(|l| l.special.clone());
+        assert_eq!(
+            [12, 13, 14, 15].map(named),
+            ["wizard1", "wizard2", "wizard3", ""].map(|n| Some(n.to_owned()))
+        );
+        dungeon.stands(place(14), Square::new(36, 10), true);
+        assert_eq!(dungeon.level(place(14)).and_then(|l| l.up()), None);
+    }
+
+    /// The ladder inside of the Wizard's Tower passed for the stairs up of its level, for a hero outside of it.
+    #[test]
+    fn a_ladder_in_the_wizards_tower_is_a_way_for_who_is_inside() {
+        let place = Place::new(Branch::Gehennom, 12);
+        // One mirrored, and one also turned over.
+        for (name, ladder) in [("wizard2", Square::new(43, 6)), ("wizard3", Square::new(44, 10))] {
+            let entry = Spot {
+                place,
+                at: Square::new(5, 5),
+            };
+            let mut level = Level::blank(entry, 40, "a level".to_owned());
+            level.special = name.to_owned();
+            let mut dungeon = Dungeon::new("a dungeon".to_owned());
+            dungeon.levels.insert(place, Arc::new(level));
+            let mut dungeon = Arc::new(dungeon);
+            Arc::make_mut(&mut dungeon).stands(place, ladder, true);
+            let up = |d: &Arc<Dungeon>| d.level(place).and_then(|l| l.up());
+            assert_eq!(up(&dungeon), None);
+            for (at, way) in [(40, Some(ladder)), (24, None), (56, None)] {
+                Dungeon::treads(&mut dungeon, place, Square::new(at, 9));
+                assert_eq!(up(&dungeon), way);
+            }
+            // The stairs outside are a way, and on another level so is what lies in the middle.
+            let stairs = Square::new(20, 9);
+            Arc::make_mut(&mut dungeon).stands(place, stairs, true);
+            assert_eq!(up(&dungeon), Some(stairs));
+            let maze = Place::new(Branch::Gehennom, 9);
+            let mut level = Level::blank(
+                Spot {
+                    place: maze,
+                    at: stairs,
+                },
+                37,
+                "a maze".to_owned(),
+            );
+            level.stairs.push(Stairs {
+                at: ladder,
+                up: true,
+                ladder: false,
+                to: None,
+            });
+            assert_eq!(level.up(), Some(ladder));
+        }
     }
 }
