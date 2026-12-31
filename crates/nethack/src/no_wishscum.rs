@@ -250,6 +250,9 @@ pub struct Notes {
     /// The turn it last looked in the game's journal for Medusa's end.
     #[serde(skip)]
     pub looked_up: Option<i64>,
+    /// The level on which it looks for the stairs up through rock, and the middles of its parts that it stood by since they last all came round.
+    #[serde(default)]
+    pub combed: Option<(Place, Vec<Square>)>,
     /// The level on which a look on foot found no stairs up.
     #[serde(default)]
     pub walled: Option<Place>,

@@ -1594,9 +1594,11 @@ impl State {
     }
 }
 
+/// The squares from the middle of a part of a level at which it sees that.
+const NEAR: u8 = 3;
+
 /// One move of a look through rock: to the square nearest `mid`, and there a wait.
 async fn toward(c: &mut Game, mid: Square, idle: u16) -> Result<(), Halt> {
-    const NEAR: u8 = 3;
     let (at, way) = (c.state.hero.at, c.state.way(&[]));
     let reach = c.state.level().map(|l| Reach::new(l, at, &way));
     let all = (0..CELLS).map(Square::of_cell);
@@ -1627,6 +1629,7 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
     let end = g.state.hero.turn + TURNS;
     for n in 0..SETS {
         bare(g).await?;
+        combs(&mut g.state);
         if g.state.level().is_some_and(|l| l.up().is_some()) {
             return Ok(true);
         }
@@ -1661,12 +1664,13 @@ async fn prospect(g: &mut Game) -> Result<bool, Halt> {
         }
     }
     // What stands about it kills the copies before they see enough: it goes the way of the one that came the farthest.
+    combs(&mut g.state);
     let (turn, parts) = (g.state.hero.turn, parts(&g.state));
     let went = scout(g, COPIES, "a way through rock", move |g, t| {
         let mid = parts[t.index % parts.len()];
         Box::pin(async move {
             while let Some(level) = g.state.level().filter(|l| l.up().is_none()) {
-                let left = 30 * unseen(level).len() as u32 + u32::from(g.state.hero.at.dist(mid));
+                let left = 30 * unseen(level, &[]).len() as u32 + u32::from(g.state.hero.at.dist(mid));
                 t.mark(g, left).await?;
                 look_on(g, mid, false, t.idle).await?;
             }
@@ -1772,7 +1776,9 @@ fn lair(s: &State) -> Option<(Form, Vec<Square>)> {
 
 /// Where to look for the stairs up: where a lair has them, and else in all parts that nobody has seen.
 fn parts(s: &State) -> Vec<Square> {
-    let unseen = s.level().map_or(Vec::new(), unseen);
+    let combed = s.found.combed.as_ref().filter(|(place, _)| *place == s.hero.place);
+    let combed = combed.map_or(&[][..], |(_, mids)| mids);
+    let unseen = s.level().map_or(Vec::new(), |l| unseen(l, combed));
     match lair(s) {
         // One in some goes elsewhere, should it be another level.
         Some((_, mut first)) => {
@@ -1784,23 +1790,41 @@ fn parts(s: &State) -> Vec<Square> {
     }
 }
 
-/// The middles of the parts of a level that nobody has seen, each as wide and high as the Amulet's sight.
-fn unseen(level: &Level) -> Vec<Square> {
+/// The middles of the parts that a level is looked over in, each as wide and high as the Amulet's sight.
+fn mids() -> impl Iterator<Item = Square> {
+    (0..8).map(|n| Square::new(10 + 19 * (n / 2), 5 + 10 * (n % 2)))
+}
+
+/// Notes the part of the level that it stands in the middle of as looked at, and forgets them all once each was. A part that is solid rock shows no
+/// floor however often it is looked at: a Barbarian went to the same corner of one 26 times, for 74 s.
+pub fn combs(s: &mut State) {
+    let (place, at) = (s.hero.place, s.hero.at);
+    let combed = s.found.combed.get_or_insert_with(|| (place, Vec::new()));
+    if combed.0 != place {
+        *combed = (place, Vec::new());
+    }
+    let by = mids().find(|mid| mid.dist(at) <= NEAR && !combed.1.contains(mid));
+    combed.1.extend(by);
+    if combed.1.len() == mids().count() {
+        combed.1.clear();
+    }
+}
+
+/// The middles of the parts of a level that nobody has seen, but for those that it has `combed`.
+pub fn unseen(level: &Level, combed: &[Square]) -> Vec<Square> {
     /// The squares with a floor or a door in one that was seen. A maze has 90.
     const SEEN: usize = 25;
     let known: Vec<Square> = level.known().collect();
-    let mids: Vec<Square> = (0..8)
-        .map(|n| Square::new(10 + 19 * (n / 2), 5 + 10 * (n % 2)))
-        .collect();
-    let seen = |mid: &&Square| {
+    let seen = |mid: &Square| {
         known
             .iter()
             .filter(|q| q.x.abs_diff(mid.x) < 10 && q.y.abs_diff(mid.y) < 6)
             .count()
     };
-    let dark: Vec<Square> = mids.iter().filter(|mid| seen(mid) < SEEN).copied().collect();
+    let fresh: Vec<Square> = mids().filter(|mid| !combed.contains(mid)).collect();
+    let dark: Vec<Square> = fresh.iter().filter(|mid| seen(mid) < SEEN).copied().collect();
     // Seen from afar, a part keeps some of its corners.
-    if dark.is_empty() { mids } else { dark }
+    if dark.is_empty() { fresh } else { dark }
 }
 
 /// A move of the other rulesets. Its type is written out, as one of them plays this very file.
