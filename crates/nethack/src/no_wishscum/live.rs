@@ -547,6 +547,8 @@ pub async fn parted(c: &mut Game, i: usize) -> Result<bool, Halt> {
 
 /// Gives a copy dice of its own.
 pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
+    /// One that cannot write passes a turn for each, and a request takes 480 at the most: whole sets of copies of a hero in the Sanctum did nothing.
+    const WAITS: usize = 211;
     let i = i + 13 * usize::from(c.state.course.dice % 64);
     if parted(c, i).await? {
         return Ok(());
@@ -559,7 +561,9 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
             n => c.play(c.state.shifted(n, r"\e")).await,
         };
     }
-    let mut left = i;
+    let mut left = if c.state.scrawl(1).is_some() { i } else { i % WAITS };
+    // Beside a crowd nobody waits that long, in his own body no more than in another.
+    let hurried = c.state.ruleset.finds_gear && c.state.view.prompt.is_none() && c.state.pressed(3);
     while left > 0 {
         // A request holds no more, and a copy whose letters went beyond did nothing at all.
         let n = if c.state.scrawl(1).is_some() {
@@ -568,9 +572,9 @@ pub async fn shifted(c: &mut Game, i: usize) -> Result<(), Halt> {
             left
         };
         left -= n;
-        if c.state.fidgets() && c.state.scrawl(n).is_none() {
+        if (hurried || c.state.fidgets()) && c.state.scrawl(n).is_none() {
             // In the rock it can but wait, a turn for each.
-            dice::fidget(c, (n + 67 * usize::from(c.state.course.nth)) % 211).await?;
+            dice::fidget(c, (n + 67 * usize::from(c.state.course.nth)) % WAITS).await?;
         } else {
             c.play(c.state.shifted(n, r"\e")).await?;
         }
