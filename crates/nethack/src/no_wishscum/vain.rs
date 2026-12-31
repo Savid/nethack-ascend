@@ -113,6 +113,7 @@ impl State {
     pub fn learns_from(&mut self, line: &State) {
         /// The lives that go without such a set, after which one tries it again.
         const RESTS: u8 = 4;
+        self.holds_on(line);
         self.found.stale.look.clone_from(&line.found.stale.look);
         let next = |d: &Dud| Dud {
             rests: if d.failed.is_some() {

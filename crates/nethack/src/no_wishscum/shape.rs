@@ -981,7 +981,9 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
     }
     // On the Planes nothing gets calmer. Of 29 visits to Air where the first 64 copies found no wings by the ring 27 ended there, and on Earth half of
     // the heroes that found no body by it had five turns left.
-    let sets = if pressed && !planes { 1 } else { SETS.len() };
+    // Nor beside those that hold it up.
+    let stays = planes || g.state.swaps_body();
+    let sets = if pressed && !stays { 1 } else { SETS.len() };
     let mut ends: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
     let (mut stuck, mut waited, mut asked) = (false, 0, false);
     // Whoever stands about it may have beaten the new body down again by then.
@@ -1425,7 +1427,9 @@ pub async fn remake(g: &mut Game, form: Form) -> Result<bool, Halt> {
     // The ring gives that body a few turns later. The last charges are for a hero in need, and for what it cannot wait for.
     let common = matches!(form, Form::Lich | Form::Xorn | Form::Vampire);
     let few = s.pack.charges(Kind::WAN_POLYMORPH) <= KEPT && !s.charges();
-    let waits = !g.copy && !ill && s.morphs() && common && few && !(s.pressed(2) && s.hero.below(40));
+    // Where it gets no further it is in need: beside a crowd that ring was not asked while it had a charge, nor the charge used.
+    let needs = s.pressed(2) && (s.hero.below(40) || s.swaps_body());
+    let waits = !g.copy && !ill && s.morphs() && common && few && !needs;
     if waits || bound || !hands || !wand && !(g.copy && s.morphs()) || wand && !ill && kept {
         return Ok(false);
     }
