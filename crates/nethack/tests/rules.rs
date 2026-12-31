@@ -1707,6 +1707,12 @@ fn armor_leaves_the_sheets_that_the_leaps_take() {
     // Of two sheets one is for what confuses.
     bell.pack.items = vec![item(Kind::SCR_BLANK_PAPER, 2, Bless::Uncursed)];
     assert_eq!(bell.lacks_leap(), Some((Kind::SCR_TELEPORTATION, 1)));
+    // A third is for what frees a relic, and no more than one.
+    assert!(!bell.cures_first());
+    bell.pack.items[0].count = 3;
+    assert!(bell.cures_first());
+    bell.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Uncursed));
+    assert!(!bell.cures_first());
     // Whoever forgot a spell needs none of that.
     bell.pack.items = vec![item(Kind::SCR_TELEPORTATION, 4, Bless::Uncursed)];
     assert_eq!(bell.leaps_held(), 0);

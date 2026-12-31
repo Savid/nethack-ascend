@@ -289,6 +289,14 @@ impl State {
         lacks.filter(|_| self.gears_up() && self.found.brewed < VAIN)
     }
 
+    /// Whether one of its old sheets becomes the scroll that frees a relic before its leaps get theirs: the first leap keeps its two. Of 71 heroes that kept
+    /// sheets for one leap alone 47 came to the Valley with such a scroll, and of 39 that kept them for all 18. A sheet and a charge are half a leap, and
+    /// with one cursed relic there is no ritual.
+    pub fn cures_first(&self) -> bool {
+        const LEAP: u32 = 2;
+        self.lacks_kit() == Some(Kind::SCR_REMOVE_CURSE) && self.pile() > self.leap_sheets().min(LEAP)
+    }
+
     /// The sheets that its leaps still take, which no armor gets: one to Vlad's Tower, one to the Wizard's and one from there to the vibrating square,
     /// each a scroll of teleportation and one that confuses, but for a cursed one, which does alone. A Monk came to Gehennom with eight sheets and
     /// made scrolls of enchant armor of them. He walked down from Dlvl 38 for 337 s and never had the Book, and with two leaps he had it after 85.
@@ -936,13 +944,26 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     change(g, Item::spoiled, spoiled, Kind::SCR_TELEPORTATION).await
 }
 
-/// Writes or makes the scrolls of its leaps down to the Book before its armor gets any paper, from the Bell on. A leap is worth three charges, and the last
-/// scroll that charges stays unread for it. Says whether it did something.
+/// Makes the scroll that frees a relic, and then, from the Bell on, writes or makes those of its leaps down to the Book before its armor gets any paper. A
+/// leap is worth three charges, and the last scroll that charges stays unread for it. Says whether it did something.
 pub async fn outfit(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
     let bound = s.sets_out() || s.in_branch(Branch::Quest);
     let hands = s.hero.form.map_or(!s.hero.polymorphed, Form::hands);
     let calm = bound && hands && !s.pressed(2) && !s.in_shop() && s.brews();
+    // With one charge left it reads the last scroll that charges.
+    let least = match s.fills() {
+        0 => 3,
+        1 => 2,
+        _ => 1,
+    };
+    let spare = |s: &State| s.shifter().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > least;
+    // What takes it up to the Quest and back comes before that.
+    let way = !s.lacks_way().is_empty() && s.batch().is_some();
+    // A scroll that charges comes before all, as it is eight zaps.
+    if calm && !g.copy && !way && spare(s) && s.fills() > 0 && s.cures_first() {
+        return change(g, Item::sound, 1, Kind::SCR_REMOVE_CURSE).await;
+    }
     let Some((kind, n)) = s.lacks_leap().filter(|_| calm && !g.copy) else {
         return Ok(false);
     };
@@ -953,17 +974,10 @@ pub async fn outfit(g: &mut Game) -> Result<bool, Halt> {
     if s.writes(kind) {
         return ink::write(g, kind).await;
     }
-    // With one charge left it reads the last scroll that charges.
-    let least = match s.fills() {
-        0 => 3,
-        1 => 2,
-        _ => 1,
-    };
-    let spare = s.shifter().is_some() && s.pack.charges(Kind::WAN_POLYMORPH) > least;
     let tried = if kind == DAZE { s.found.brewed } else { s.found.flown };
     // A stack becomes one kind, and two stacks seldom the same.
     let n = n.min(s.stacks().into_iter().max().unwrap_or(0));
-    if !spare || n == 0 || tried >= VAIN {
+    if !spare(s) || n == 0 || tried >= VAIN {
         return Ok(false);
     }
     change(g, Item::sound, n, kind).await
