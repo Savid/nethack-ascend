@@ -672,6 +672,18 @@ fn a_ring_of_polymorph_gives_the_body_that_each_plane_asks_for() {
         let asks = guard.iter().any(|t| t == "Become what kind of monster");
         assert_eq!(asks, stops, "{first}");
     }
+    // What else asks the same is no proof that the ring is one.
+    for (said, lent) in [
+        ("The jackal misses!", false),
+        ("You are subjected to a freakish metamorphosis.", true),
+        ("You step onto a polymorph trap!", true),
+    ] {
+        let mut s = hero(false, Bless::Uncursed, true, Worn::LEFT_RING);
+        s.view.messages = vec![said.to_owned()];
+        assert!(!s.lends(), "nothing is asked");
+        s.view.prompt = Some("Become what kind of monster? [type the name]".to_owned());
+        assert_eq!(s.lends(), lent, "{said}");
+    }
 }
 
 /// The relic of its Quest keeps the spell off that eats its armor, once it is worn or in hand. In Gehennom the Eye takes the place of what saves its

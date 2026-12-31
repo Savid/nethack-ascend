@@ -968,6 +968,8 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
         const PROVED: u32 = 5;
         if waited >= ENOUGH && !asked && g.state.found.molts < PROVED {
             let is = |i: &&Item| i.kind == Kind::RIN_POLYMORPH;
+            let worn = g.state.pack.find(|i| i.kind == Kind::RIN_POLYMORPH && i.on());
+            let worn = worn.and_then(|i| i.letter);
             if let Some(look) = g.state.pack.items.iter().find(is).map(Item::known_by) {
                 Arc::make_mut(&mut g.state.dungeon).looks.remove(&look);
             }
@@ -977,7 +979,12 @@ async fn molt(g: &mut Game, form: Form) -> Result<bool, Halt> {
                 }
             });
             g.state.found.minted += 1;
-            tracing::info!(waited, "no ring of polymorph after all");
+            // Whatever it is, it does nothing for the hero, and one of conflict sets all about it on it.
+            let sheds = g.state.hero.form.is_none_or(Form::sheds_rings) && g.state.view.prompt.is_none();
+            if let Some(l) = worn.filter(|_| sheds) {
+                g.keys(g.state.pack.takes_off(l)).await?;
+            }
+            tracing::info!(waited, ?worn, "no ring of polymorph after all");
         }
         g.state.pack.learn(|i| {
             if stuck && i.kind == Kind::RIN_POLYMORPH {
@@ -1189,7 +1196,16 @@ impl State {
 
     /// Whether a ring of polymorph just made something else of it.
     pub fn molted(&self) -> bool {
-        self.view.answered(BECOMES) && self.pack.wearing(Kind::RIN_POLYMORPH)
+        self.view.answered(BECOMES) && self.pack.wearing(Kind::RIN_POLYMORPH) && !self.lent
+    }
+
+    /// Whether the game asks it what to become for a zap of its own, a trap or a genetic engineer's touch, whatever ring it has on. A Barbarian took a ring
+    /// of conflict for one of polymorph so, and counted eleven bodies by it: whole sets of copies wore that in vain 75 times.
+    pub fn lends(&self) -> bool {
+        let asked = self.view.prompt.as_deref().is_some_and(|p| p.contains(BECOMES));
+        const TOLD: [&str; 2] = ["freakish metamorphosis", "a polymorph trap"];
+        let touched = || self.view.messages.iter().any(|m| TOLD.iter().any(|t| m.contains(t)));
+        asked && (self.lent || self.zapped().is_some() || touched())
     }
 
     /// Whether the game shows it the level around it and waits with a cursor there, or did in its last step.
@@ -2166,7 +2182,7 @@ async fn prove(c: &mut Game, ring: char) -> Result<Proof, Halt> {
     for _ in 0..WAITS {
         // A genetic engineer's touch does the same: a Samurai took a ring for this one with it beside her, and copies wore that in vain for two minutes.
         let touched = c.state.foes_in(2).any(|m| m.is(&[Species::GENETIC_ENGINEER]));
-        is = is || c.answer(BECOMES, format!(r"{body}\r")).await? && !touched;
+        is = is || c.answer(BECOMES, format!(r"{body}\r")).await? && !touched && !c.state.lent;
         if is || !on(c) || c.state.hero.turn >= end {
             break;
         }
