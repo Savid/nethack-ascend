@@ -1859,7 +1859,8 @@ pub async fn cast(g: &mut Game) -> Result<bool, Halt> {
         !held && !used
     };
     let mut spares: Vec<&Item> = s.pack.items.iter().filter(spare).collect();
-    spares.sort_by_key(|i| (i.kind.class() == Class::Wand, std::cmp::Reverse(i.weight())));
+    // Its meals go last: there is nothing to eat on the Planes, and a hero that faints there is struck.
+    spares.sort_by_key(|i| (s.sound(i), i.kind.class() == Class::Wand, std::cmp::Reverse(i.weight())));
     let spares: Vec<_> = spares
         .iter()
         .filter_map(|i| Some((i.letter?, i.on(), i.count)))
@@ -2136,7 +2137,34 @@ pub async fn dine(g: &mut Game) -> Result<bool, Halt> {
         let feeds = calm && more && s.hero.hunger >= Hunger::Weak && s.meal_here().is_none();
         return Ok(feeds && super::shape::renew(g).await?);
     };
-    let turn = s.hero.turn;
+    eats(g, l).await
+}
+
+/// Eats a ration ahead of its hunger from the Castle's wand on, where nobody is near: later somebody always is, and what it carries is burnt, stolen or
+/// left behind by then. It chokes on none before it is satiated (`eat.c` `bite`). A Tourist that was fed had a ration on Dlvl 12 and lost it by
+/// Dlvl 9, and stood on the Plane of Earth fainting for 212 s. Says whether it ate.
+pub async fn dine_ahead(g: &mut Game) -> Result<bool, Halt> {
+    /// Its turns, less those that the rings and the Amulet take.
+    const LASTS: i64 = 700;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let due = s.hero.hunger == Hunger::Fed && s.hero.turn > s.found.ate + LASTS;
+    let calm = shown && !g.copy && !s.in_branch(Branch::Planes) && s.foes_in(5).next().is_none();
+    // Not what feeds it for less, nor the tripe that some bring up again.
+    let feeds = |i: &&Item| {
+        let name = i.kind.info().name;
+        s.sound(i) && (i.kind == Kind::LEMBAS_WAFER || name.ends_with("ration") && !name.contains("tripe"))
+    };
+    let meal = s.pack.items.iter().find(feeds);
+    let Some(l) = meal.and_then(|i| i.letter).filter(|_| due && calm) else {
+        return Ok(false);
+    };
+    eats(g, l).await
+}
+
+/// Eats what lies under a letter. Says whether it did.
+async fn eats(g: &mut Game, l: char) -> Result<bool, Halt> {
+    let turn = g.state.hero.turn;
     match g.keys("me").await {
         Err(Halt::Refused(_)) => return Ok(false),
         asked => asked?,
