@@ -28,6 +28,10 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
     let Some(wand) = g.state.granter().and_then(|i| i.letter).filter(|_| g.state.grants()) else {
         return Ok(false);
     };
+    let s = &g.state;
+    if s.found.deferred.is_some() || s.found.bridge.dry && s.in_gehennom() && s.redeems() {
+        return belated(g, wand).await;
+    }
     if !g.state.pressed(3) {
         mend(g, 60).await?;
     }
@@ -76,9 +80,19 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
     }
     if g.state.view.messages.iter().any(|m| m.contains("othing happens")) {
         g.state.found.bridge.dry = true;
+        if g.state.puts_off() {
+            g.state.found.deferred = Some(g.state.hero.turn);
+            tracing::info!(charges = g.state.pack.charges(Kind::WAN_POLYMORPH), text = %g.state.progress().summary, "puts the last wish off");
+            return Ok(true);
+        }
         wrest(g, wand).await?;
     }
     tracing::info!(said = ?g.state.view.messages, asked = ?g.state.view.prompt, "a zap of the wand");
+    has_it(g, false).await
+}
+
+/// Has the game make the wish that it asks for, and takes up what falls to the floor.
+async fn has_it(g: &mut Game, late: bool) -> Result<bool, Halt> {
     let had = g.state.hero.wishes;
     steady(g).await?;
     // A full pack drops what is granted. A Barbarian left the five scrolls that take him back up to the Quest on the floor so.
@@ -92,9 +106,27 @@ pub async fn wish(g: &mut Game) -> Result<bool, Halt> {
     }
     // What it was granted is a moment to come back to.
     if g.state.hero.wishes > had {
+        if late {
+            g.state.found.belated = Some(g.state.hero.turn);
+            tracing::info!(deferred = ?g.state.found.deferred, text = %g.state.progress().summary, "the Castle's last wish, had in Gehennom");
+        }
         return Err(Stop::Alone.into());
     }
     Ok(true)
+}
+
+/// Has the last wish of the wand in Gehennom, where it was put off or nothing left it the turns for it before. Nothing is charged, made or waited for: it is
+/// one wish, and the ritual waits for none.
+async fn belated(g: &mut Game, wand: char) -> Result<bool, Halt> {
+    if g.copy || !g.state.found.wished || !g.state.redeems() {
+        return Ok(false);
+    }
+    wrest(g, wand).await?;
+    if g.state.view.prompt.is_none() {
+        // Somebody came. The next calm turn is as good.
+        return Ok(true);
+    }
+    has_it(g, true).await
 }
 
 /// Whether its first zap told that the wand is not the Castle's, which grants one wish as it lies in its chest (`mkobj.c`). A Healer's did nothing, in two
@@ -229,6 +261,7 @@ async fn wrest(g: &mut Game, wand: char) -> Result<(), Halt> {
     tracing::info!(
         turns = g.state.hero.turn - begun,
         spent = g.state.found.spent,
+        text = %g.state.progress().summary,
         "wrested the wand"
     );
     Ok(())

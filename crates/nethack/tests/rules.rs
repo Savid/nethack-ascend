@@ -4365,6 +4365,65 @@ fn a_hero_wishes_for_one_leap_then_for_a_wand_that_digs_and_then_for_more() {
     assert_eq!(wish(&s), Kind::SCR_TELEPORTATION);
 }
 
+/// The last wish of the Castle's wand goes for charges right before the ritual where it would go for little now, and for nothing else.
+#[test]
+fn the_last_wish_waits_where_it_would_go_for_little() {
+    let one = |id, kind, spe| Item {
+        id,
+        spe,
+        ..item(kind, 1, Bless::Uncursed)
+    };
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    (s.hero.hp, s.hero.hp_max) = (90, 90);
+    s.reached.extend([Goal::Wand, Goal::Bell]);
+    (s.found.wished, s.found.charged, s.found.bridge.dry) = (true, true, true);
+    s.found.bridge.wand = Some(9);
+    s.pack.items = vec![
+        one(1, Kind::WAN_POLYMORPH, 6),
+        one(2, Kind::RIN_POLYMORPH_CONTROL, 0),
+        one(3, Kind::RIN_POLYMORPH, 0),
+        item(Kind::SCR_TELEPORTATION, 1, Bless::Cursed),
+        one(9, Kind::WAN_WISHING, 0),
+    ];
+    assert!(s.puts_off() && s.grants(), "a wand that digs");
+    let without = |kind: Kind| {
+        let mut s = s.clone();
+        s.pack.items.retain(|i| i.kind != kind);
+        s.puts_off()
+    };
+    assert!(!without(Kind::RIN_POLYMORPH) && !without(Kind::RIN_POLYMORPH_CONTROL));
+    assert!(!without(Kind::SCR_TELEPORTATION), "its first leap");
+    let mut early = s.clone();
+    early.found.bridge.dry = false;
+    assert!(!early.puts_off(), "a wish that is not the last");
+
+    s.found.deferred = Some(100);
+    assert!(!s.grants() && !s.puts_off() && !s.recharges() && s.grown_up());
+    s.hero.place = Place::new(Branch::Gehennom, 12);
+    assert!(!s.grants(), "no relic yet");
+    let mut bare = s.clone();
+    bare.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH);
+    assert!(!bare.grants());
+    bare.pack.items[0].spe = 0;
+    assert!(bare.grants(), "no other body left");
+    s.pack.items.extend([
+        one(10, Kind::BELL_OF_OPENING, 3),
+        one(11, Kind::CANDELABRUM_OF_INVOCATION, 7),
+        one(12, Kind::SPE_BOOK_OF_THE_DEAD, 0),
+    ]);
+    assert!(s.grants() && s.grown_up() && !s.recharges());
+    assert_eq!(s.next_wish().map(|w| w.kind), Some(Kind::SCR_CHARGING));
+    s.hero.favor.luck = -1;
+    assert!(!s.grants(), "what it asks for would come cursed");
+    s.hero.favor.luck = 0;
+    // The wand is gone, and no life ends for that.
+    s.pack.items.retain(|i| i.kind != Kind::WAN_WISHING);
+    assert!(!s.grants());
+}
+
 #[test]
 fn a_ring_goes_on_the_hand_that_no_cursed_weapon_holds() {
     let (left, right) = (Worn::LEFT_RING, Worn::RIGHT_RING);

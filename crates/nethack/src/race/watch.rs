@@ -381,7 +381,7 @@ impl Course {
             clad: state.clad_new(),
             ringed: state.chooses(),
             shifted: state.shifter().is_some(),
-            wishing: state.grants(),
+            wishing: state.grants() && state.found.deferred.is_none(),
             highest: state.course.highest.max(state.hero.xl),
             trouble: None,
             shared: false,
@@ -409,7 +409,8 @@ pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
         after.course.shifted = after.shifter().is_some();
     }
     if after.granter().is_some() {
-        after.course.wishing = after.grants();
+        // One that was put off goes for little: no life ends for want of it.
+        after.course.wishing = after.grants() && after.found.deferred.is_none();
     }
     after.course.highest = after.course.highest.max(after.hero.xl);
     let passed = after.hero.turn != before.hero.turn;

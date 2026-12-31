@@ -1854,7 +1854,7 @@ pub async fn cast(g: &mut Game) -> Result<bool, Halt> {
             Class::Potion => i.cursed(),
             _ => matches!(
                 i.kind,
-                Kind::WAN_POLYMORPH | Kind::WAN_TELEPORTATION | Kind::SCR_CHARGING
+                Kind::WAN_POLYMORPH | Kind::WAN_TELEPORTATION | Kind::WAN_WISHING | Kind::SCR_CHARGING
             ),
         } || s.saves_blink() && i.blinks();
         !held && !used
