@@ -1070,8 +1070,9 @@ impl State {
 }
 
 impl State {
-    /// The keys that have its Quest's relic keep magic off it, after those that make room, where that takes more than to carry it: the Eyes and the Eye are worn, and the Sceptre is in
-    /// hand, which does not begin the conflict that is in it. The Eye makes room for the Amulet of Yendor as what saves its life does.
+    /// The keys that have its Quest's relic keep magic off it, after those that make room, where that takes more than to carry it: the Eyes and the
+    /// Eye are worn, and the Sceptre is in hand, which does not begin the conflict that is in it. The Eye makes room for the Amulet of Yendor as what
+    /// saves its life does.
     fn wards_by(&self) -> Option<(u32, [String; 2])> {
         let relic = self
             .pack
