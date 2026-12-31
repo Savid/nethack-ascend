@@ -228,10 +228,12 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
             Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && round(g, aim).await? => {
                 return Err(Stop::Alone.into());
             }
-            // Rock bars no xorn from stairs that it knows of, where it has nothing that digs and no wings lead there.
+            // Rock bars no xorn from stairs that it knows of, or out of a cell with nothing unseen about it, where it has nothing that digs and no
+            // wings lead there. Nor where its digs came to nothing: a Wizard stood in one on the Wizard's Tower's first level for 200 s, whose
+            // floor and walls no pick opens, with a cursed pick-axe in the pack and five charges.
             Err(Halt::Stopped(Stop::NoWay(_)))
-                if left.is_some()
-                    && !digs(&g.state)
+                if (left.is_some() || g.state.unwalked().is_none())
+                    && (!digs(&g.state) || stood > 1 || dry > 3)
                     && !g.state.wants_wings()
                     && shape::turn(g, Form::Xorn).await? => {}
             // Its hand is free again in a body that has none: a Caveman leapt into a pocket of a maze, and a cursed dagger kept her from her
