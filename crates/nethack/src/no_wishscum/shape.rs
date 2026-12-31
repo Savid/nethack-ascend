@@ -984,6 +984,32 @@ pub async fn turn(g: &mut Game, form: Form) -> Result<bool, Halt> {
     remake(g, form).await
 }
 
+/// Gets out from under a load with which nobody strikes a blow or zaps (`hack.c` `check_capacity`): lays down what it can do without, and
+/// where nothing is left of that takes another body at once. A tengu carries a fifth of what a human does, an arch-lich less than one, and hurt legs
+/// weigh on nobody that flies (`weight_cap`), as a vampire does. A Caveman in plate mail, stung in both legs, fought 199 sets of copies without a blow, and
+/// a Valkyrie stood by the stairs as a tengu for 110 s, both with charges in the wand. Says whether it did something.
+pub async fn unbow(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    if s.hero.load < Load::Overtaxed || s.view.prompt.is_some() {
+        return Ok(false);
+    }
+    if loot::shed(g).await? {
+        return Ok(true);
+    }
+    let s = &g.state;
+    // A small body that nobody chose ends by itself where it is calm.
+    let waits = s.hero.polymorphed && s.hero.form.is_none() && !s.pressed(1);
+    if g.copy || waits || !s.chooses() || s.in_shop() || s.view.engulfed {
+        return Ok(false);
+    }
+    let was = s.hero.form;
+    let changed = turn(g, Form::Vampire).await?;
+    if changed {
+        tracing::info!(?was, load = ?g.state.hero.load, foes = %g.state.about(), text = %g.state.progress().summary, "a body that bears its load");
+    }
+    Ok(changed)
+}
+
 /// A copy's zaps of an empty wand of polymorph, `most` of them, for its last charge and a body of `form`, where it can say into what. Says
 /// whether it has that.
 pub async fn strain(c: &mut Game, form: Form, most: usize) -> Result<bool, Halt> {
@@ -1882,15 +1908,21 @@ async fn zap(g: &mut Game, form: Form) -> Result<bool, Halt> {
     }
     // Nobody zaps under such a load (`zap.c` `dozap`): the ghoul that a sickness had made of a hero stood at the stairs for five minutes with
     // five charges in its wand. It lays down what is heavy, and takes that up in the new body.
+    // Other wands go too, and what a rule holds on to, as the Bell, stays: a Caveman's copies stopped at that, and his plate mail kept him a lich.
     let had = holds(&g.state);
+    let mut held: Vec<u32> = Vec::new();
     while g.state.hero.load >= Load::Overtaxed {
-        let spare = |i: &&Item| !i.on() && !i.worn.has(Worn::WIELDED) && i.kind.class() != Class::Wand;
+        let zaps = |i: &Item| i.kind == Kind::WAN_POLYMORPH;
+        let spare = |i: &&Item| !i.on() && !i.worn.has(Worn::WIELDED) && !zaps(i) && !held.contains(&i.id);
         let heaviest = g.state.pack.items.iter().filter(spare).max_by_key(|i| i.weight());
-        let (Some(l), weight) = (heaviest.and_then(|i| i.letter), g.state.pack.weight()) else {
+        let (Some((id, l)), weight) = (heaviest.and_then(|i| Some((i.id, i.letter?))), g.state.pack.weight()) else {
             return Ok(false);
         };
-        g.keys(format!(r"d{l}\e")).await?;
-        if g.state.pack.weight() >= weight {
+        match g.keys(format!(r"d{l}\e")).await {
+            Err(Halt::Refused(_)) => held.push(id),
+            went => went?,
+        }
+        if g.state.pack.weight() >= weight && !held.contains(&id) {
             return Ok(false);
         }
     }
