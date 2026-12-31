@@ -112,7 +112,7 @@ async fn told(g: &mut Game) -> Result<bool, Halt> {
     }
 }
 
-/// Has copies read a scroll that may have been cursed unseen ([`State::doubts_scroll`]), once a plane. Says whether that showed the portal.
+/// Has copies read a scroll that may be cursed ([`State::doubts_scroll`]), once a plane. Says whether that showed the portal.
 async fn doubted(g: &mut Game) -> bool {
     let due = g.state.doubts_scroll() && !known(&g.state);
     due && look::doubted(g).await

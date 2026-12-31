@@ -311,14 +311,14 @@ pub async fn trap(g: &mut Game, kind: TrapKind, what: &str) -> Result<Square, Ha
 }
 
 impl State {
-    /// The scrolls of gold detection of its open pack that may be cursed though it knows of no curse: the Wizard's takes a few things of the pack and
-    /// names none (`sit.c` `rndcurse`). By the bytes of 113 games on the Plane of Earth nine heroes held one so cursed, and took it for uncursed. Five
-    /// of them had nothing to confuse themselves with and never read it, one of those for 164 s on that plane.
+    /// The scrolls of gold detection of its open pack that may be cursed: a name says so only once the hero has seen it, and any other counts as uncursed
+    /// till then. Some lay so, and the Wizard curses a few things of a pack and names none (`sit.c` `rndcurse`). By the bytes of 113 games on the Plane
+    /// of Earth nine heroes held one that was cursed, and none knew. Five of them had nothing to confuse themselves with and never read it, one of
+    /// those for 164 s on that plane.
     fn doubtful(&self) -> Vec<char> {
-        let gold = |i: &&Item| i.kind == Kind::SCR_GOLD_DETECTION && !i.cursed();
-        let hexed = self.hero.cursed_turn.is_some();
-        let scrolls = self.pack.items.iter().filter(gold).filter_map(|i| i.letter);
-        scrolls.filter(|_| hexed).collect()
+        let told = |i: &Item| i.cursed() || ["uncursed", "blessed"].iter().any(|w| i.name.contains(w));
+        let gold = |i: &&Item| i.kind == Kind::SCR_GOLD_DETECTION && !told(i);
+        self.pack.items.iter().filter(gold).filter_map(|i| i.letter).collect()
     }
 
     /// Whether its copies are to read such a scroll for the portal of its plane, unconfused: on Earth and on Air, once on each. On Fire a cursed one

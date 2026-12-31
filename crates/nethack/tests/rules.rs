@@ -185,10 +185,10 @@ fn what_was_found_out_about_a_plane_is_there_when_a_hero_comes_back_to_it() {
     assert_eq!(bare.from(&next).from(&first).portal, Some(Square::new(30, 12)));
 }
 
-/// The Wizard's curse names nothing that it takes, and a Valkyrie looked for the portal of the Plane of Earth for 164 s with a scroll that would have
-/// shown it, as she held that for uncursed.
+/// Nothing tells a hero that a scroll it holds is cursed, and a Valkyrie looked for the portal of the Plane of Earth for 164 s with one that would have
+/// shown it.
 #[test]
-fn a_scroll_that_may_be_cursed_unseen_is_read_once_on_earth_and_on_air() {
+fn a_scroll_that_may_be_cursed_is_read_once_on_earth_and_on_air() {
     let on = |dl: u8| {
         let mut s = State {
             ruleset: &NO_WISHSCUM,
@@ -200,7 +200,6 @@ fn a_scroll_that_may_be_cursed_unseen_is_read_once_on_earth_and_on_air() {
             letter: Some('z'),
             ..item(Kind::SCR_GOLD_DETECTION, 1, Bless::Uncursed)
         });
-        s.hero.cursed_turn = Some(3);
         s
     };
     assert_eq!(
@@ -212,7 +211,10 @@ fn a_scroll_that_may_be_cursed_unseen_is_read_once_on_earth_and_on_air() {
         change(&mut s);
         s.doubts_scroll()
     };
-    assert!(!with(|s| s.hero.cursed_turn = None), "nothing cursed its pack");
+    assert!(
+        !with(|s| s.pack.items[0].name = "an uncursed scroll of gold detection".to_owned()),
+        "it is known for uncursed"
+    );
     assert!(!with(|s| s.found.doubted = Some(s.hero.place)), "its copies did");
     assert!(
         !with(|s| s.pack.items[0].bless = Bless::Cursed),
