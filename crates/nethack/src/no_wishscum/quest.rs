@@ -440,17 +440,24 @@ impl State {
 
     /// Whether no way leads to a square, by hidden doors or with the lightest pack.
     fn parted(&self, to: Square) -> bool {
+        self.severed(to, false)
+    }
+
+    /// The same, or whether none would even with wings.
+    fn severed(&self, to: Square, wings: bool) -> bool {
+        let way = self.way(&[]);
         let way = Way {
             secrets: true,
             slim: true,
-            ..self.way(&[])
+            floats: way.floats || wings,
+            ..way
         };
         self.level().is_some_and(|l| route(l, self.hero.at, to, &way).is_none())
     }
 
-    /// Whether hidden doors that no map tells of part it from what it is after in the Quest.
+    /// Whether hidden doors that no map tells of part it from what it is after in the Quest. Over water and lava no search finds a way.
     pub(super) fn walled_off(&self) -> bool {
-        self.in_branch(Branch::Quest) && self.heads_for().is_some_and(|to| self.parted(to))
+        self.in_branch(Branch::Quest) && self.heads_for().is_some_and(|to| self.severed(to, true))
     }
 
     /// Whether what it is after on this level lies behind a gap that its pack does not go through.
