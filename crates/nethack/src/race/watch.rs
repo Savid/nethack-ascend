@@ -361,7 +361,7 @@ impl Course {
 }
 
 /// How a life ends for which nothing is left of the Castle's wand.
-pub const ROBBED: &str = "the Castle's wand is gone from its chest";
+pub const WANDLESS: &str = "the Castle's wand is gone from its chest";
 
 /// Takes in a turn that came out as `after`: the moment to keep, if it is one.
 pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
@@ -756,7 +756,7 @@ impl State {
         const BALKED: u8 = 2;
         // In a save from before its chest was opened it is in there still.
         if self.found.bridge.robbed && !self.reached.contains(&Goal::Wand) {
-            return Some(ROBBED.to_owned());
+            return Some(WANDLESS.to_owned());
         }
         let h = &self.hero;
         let holds = |kinds: &[Kind]| self.pack.all().any(|i| kinds.contains(&i.kind));
