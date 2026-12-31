@@ -15,7 +15,7 @@ use crate::conduct::Conduct;
 use crate::data::{Kind, Species};
 use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
-use crate::no_wishscum::ready::Part;
+use crate::no_wishscum::{self, ready::Part};
 use crate::race::trip;
 use crate::race::watch::Course;
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
@@ -785,6 +785,8 @@ pub fn moves(run: &Run) -> Vec<Move<State>> {
                 && !record.tired(&p.state)
         };
         let ahead = |p: &Point<State>| ahead(p) && !(p.state.ruleset.finds_gear && record.begun_there(p) >= OFTEN);
+        let ahead =
+            |p: &Point<State>| ahead(p) && !(own.is_some() && p.state.amulet_at == own && regrets(&p.state, &g.state));
         // What it lacks a goal for it goes to at once. A climb is waited for.
         let due = |p: &Point<State>| p.state.rank()[0] > g.state.rank()[0] || run.now.saturating_sub(p.at) >= PATIENCE;
         let due = record
@@ -824,6 +826,14 @@ pub fn ahead(p: &State, line: &State) -> bool {
     let up = theirs[1] - mine[1];
     theirs[0] > mine[0]
         || theirs[0] == mine[0] && p.pack.relics().amulet && up >= if p.in_branch(Branch::Planes) { 1 } else { CLIMB }
+}
+
+/// Whether a point of a line's own climb is ahead of it by the potions alone that lift a level, which the line has drunk or lost since. A Valkyrie, alive and
+/// whole, was sent back three times to one with 11 HP on her own level for a potion that froze, and lost it again on the same dice each time.
+pub fn regrets(p: &State, line: &State) -> bool {
+    let climbed = |s: &State| s.rank()[1] - no_wishscum::lifts(s);
+    let both = [p, line].iter().all(|s| s.pack.relics().amulet);
+    p.ruleset.finds_gear && both && climbed(p) <= climbed(line)
 }
 
 /// The pieces a line needs and may run out of, each up to as many as matter.

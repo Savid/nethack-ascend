@@ -24,8 +24,8 @@ use nethack::no_wishscum::ready::Part;
 use nethack::no_wishscum::{ink, past};
 use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
 use nethack::proto::{Request, Row, View};
-use nethack::race::Race;
 use nethack::race::watch::{Bare, Course};
+use nethack::race::{Race, ground};
 use nethack::rules::*;
 use nethack::ruleset::{ANY, NO_WISHSCUM, ONE_LIFE, Ruleset};
 use nethack::scout;
@@ -4690,4 +4690,31 @@ fn a_line_goes_back_to_before_its_nemesis_became_another() {
     };
     assert_ne!(ends(1), PointId(1));
     assert_eq!(ends(2), PointId(1));
+}
+
+/// The potion that lifts a level counts for one, and a Valkyrie whose last one froze was sent back for it three times.
+#[test]
+fn no_line_goes_back_for_a_potion_that_it_lost() {
+    let on = |level, lifts: u32| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        s.hero.place = Place::new(Branch::Gehennom, level);
+        s.dungeon = {
+            let mut dungeon = Dungeon::new("r".into());
+            dungeon.deepest(Place::new(Branch::Gehennom, 20));
+            Arc::new(dungeon)
+        };
+        s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+        if lifts > 0 {
+            s.pack.items.push(item(Kind::POT_GAIN_LEVEL, lifts, Bless::Cursed));
+        }
+        s
+    };
+    let line = on(19, 0);
+    assert!(ground::regrets(&on(19, 1), &line), "on the same level");
+    assert!(ground::regrets(&on(19, 0), &line));
+    let above = on(18, 0);
+    assert_eq!(ground::regrets(&above, &line), above.depth() >= line.depth());
 }

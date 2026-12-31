@@ -638,12 +638,16 @@ pub fn has_wand(s: &State) -> bool {
     s.granter().is_some()
 }
 
+/// What its cursed potions of gain level count for in [`rank`], a level each.
+pub fn lifts(s: &State) -> i64 {
+    10 * i64::from(s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed).min(4))
+}
+
 pub fn rank(s: &State) -> Vec<i64> {
     if s.pack.relics().amulet {
         // Past a dead Orcus and with a potion that lifts it over him a hero is further on than one some levels higher: they slew him five times
         // in a game, and each life began from before that.
         let slew = s.kills.iter().any(|k| k.species == Species::ORCUS);
-        let lifts = i64::from(s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed).min(4));
         // Sokoban and Vlad's Tower stand over the level that leads there, and all of that way has to be gone back: a Samurai came to the first level of
         // the one by the wrong stairs, and it passed for a level nearer to the end.
         let level = i16::from(s.hero.place.level);
@@ -652,7 +656,7 @@ pub fn rank(s: &State) -> Vec<i64> {
             Branch::Vlad => s.depth() + 2 * (4 - level),
             _ => s.depth(),
         };
-        let up = 10 * i64::from(60 - depth) + 30 * i64::from(slew) + 10 * lifts;
+        let up = 10 * i64::from(60 - depth) + 30 * i64::from(slew) + lifts(s);
         return vec![s.reached.len() as i64, up];
     }
     let armor = i64::from((10 - s.hero.ac).clamp(0, 20));
