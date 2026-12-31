@@ -3678,6 +3678,22 @@ fn the_town_of_a_dead_orcus_is_right_above() {
     // He had come down after the hero.
     s.found.town = Some(12);
     assert!(climb::beneath_ghosts(&s));
+    // The last potion is for them, and is not drunk before that whatever stands about the hero.
+    s.pack.items.push(item(Kind::POT_GAIN_LEVEL, 1, Bless::Cursed));
+    s.course.vain = 1;
+    s.view.monsters.push(Monster {
+        species: Species::named("vampire bat"),
+        name: "vampire bat".to_owned(),
+        glyph: 'B',
+        at: s.hero.at,
+        mood: Mood::Hostile,
+        still: false,
+    });
+    (s.hero.hp, s.hero.hp_max) = (50, 100);
+    assert!(!climb::flees(&s), "below it");
+    s.hero.place = gehennom(12);
+    assert!(climb::flees(&s), "in it");
+    s.hero.place = gehennom(13);
     s.pack.items.clear();
     assert!(!climb::beneath_ghosts(&s), "without the Amulet");
 }

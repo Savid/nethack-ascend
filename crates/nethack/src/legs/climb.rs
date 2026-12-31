@@ -251,7 +251,10 @@ impl State {
     pub fn rises_on(&self) -> bool {
         let here = self.found.held.as_ref().filter(|h| h.place == self.hero.place);
         let c = &self.course;
-        let lost = (c.beaten > 0 || c.vain > 0) && self.pressed(3) || here.is_some_and(|h| h.deadly) || shut_in(self);
+        let lost = (c.beaten > 0 || c.vain > 0) && self.pressed(3) || here.is_some_and(|h| h.deadly);
+        // Right below the town it would set the hero in it with none: of 14 visits that began so three got over it, and
+        // of 369 that came up the stairs with one 232.
+        let lost = lost && !next_to_town(self) || shut_in(self);
         let climbs = self.ruleset.finds_gear && self.pack.relics().amulet && self.in_gehennom();
         // Off the lowest level it has a rule of its own ([`spares`]).
         let above = self.dungeon.bottom(Branch::Gehennom) != Some(self.hero.place);
@@ -500,9 +503,24 @@ pub fn spots_town(s: &mut State) {
     }
 }
 
+/// Whether the level above is Orcus' town, by its map or as copies saw him by the stairs there, or slew him.
+fn next_to_town(s: &State) -> bool {
+    let above = s.hero.place.level.saturating_sub(1);
+    let known = s.in_branch(Branch::Gehennom) && town(s) == Some(above);
+    known || lorded(s) && beneath_orcus(s) || beneath_ghosts(s)
+}
+
+/// Whether the last potions are for Orcus' town, which it has not come to yet. His ghosts are there when he is dead too: a Tourist whose copies had slain him
+/// from below went up and drank it beside them, and was over the town in a second.
+pub fn keeps_potion(s: &State) -> bool {
+    beneath_orcus(s) || beneath_ghosts(s)
+}
+
 /// Whether it stands in Orcus' town.
 pub fn in_town(s: &State) -> bool {
-    s.ruleset.finds_gear && s.in_branch(Branch::Gehennom) && town(s) == Some(s.hero.place.level)
+    s.ruleset.finds_gear
+        && s.in_branch(Branch::Gehennom)
+        && town(s).or_else(|| Some(slain_at(s)?.level)) == Some(s.hero.place.level)
 }
 
 /// Whether its last potion is kept for that town where the Amulet was lifted: of 38 heroes those that drank none there were out of the Sanctum in
@@ -518,7 +536,7 @@ pub fn spares(s: &State) -> bool {
 pub fn spilt(before: &State, now: &State) -> bool {
     let held = |s: &State| s.pack.count_of(Kind::POT_GAIN_LEVEL, Bless::Cursed) > 0;
     let below = now.hero.place.level >= town(now).unwrap_or(TOWN);
-    beneath_orcus(before) && now.in_gehennom() && below && held(before) && !held(now)
+    keeps_potion(before) && now.in_gehennom() && below && held(before) && !held(now)
 }
 
 /// Whether the hero had better leave this level by a potion than cross it: a demon lord's at once, another one hale.
@@ -535,7 +553,7 @@ pub fn flees(s: &State) -> bool {
     // stayed there, and two had drunk four each on the way, where copies need seconds for a level.
     // One that has no other body left drinks one of them where it is stuck: three Monks stood for minutes below the Wizard's Tower with two.
     let kept = if s.alters() || s.charger().is_some() { 2 } else { 1 };
-    if s.ruleset.finds_gear && held <= kept && beneath_orcus(s) {
+    if s.ruleset.finds_gear && held <= kept && keeps_potion(s) {
         return false;
     }
     hunted(s) || !s.hero.below(LOW) && (crowd > 2 || crowd > 0 && s.hero.below(60))
@@ -1495,7 +1513,7 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
         let wanted = if g.state.morphs() { &both[..1] } else { &both[..] };
         return rings(g, wanted).await;
     }
-    let saves = g.state.ruleset.finds_gear && beneath_orcus(&g.state);
+    let saves = g.state.ruleset.finds_gear && keeps_potion(&g.state);
     if !saves && drink_one(g).await? || take_out(g, |i| i.kind.digs(), 1).await?.is_some() {
         return Ok(());
     }

@@ -838,7 +838,7 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     } else {
         1
     };
-    let spare = held > last || !climb::beneath_orcus(&g.state);
+    let spare = held > last || !climb::keeps_potion(&g.state);
     if spare && (climb::by_medusa(&g.state) || !open(&g.state)) && lift(g, 1).await? {
         return Ok(true);
     }
