@@ -15,6 +15,7 @@ use crate::map::{Level, Terrain};
 use crate::moves::{pick_up, put_on, rest, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
+use crate::proto::reply::Monster;
 use crate::push::lifts;
 use crate::state::{Artifact, Bless, Form, Item, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
@@ -1183,15 +1184,69 @@ pub async fn unring(g: &mut Game) -> Result<(), Halt> {
 }
 
 impl State {
+    /// Those that the ring of conflict may set on one another: it sees them, by eight squares at the most (`mon.c` `movemon_singlemon`).
+    fn in_reach(&self) -> impl Iterator<Item = &Monster> {
+        const BOLT: u32 = 8;
+        let at = self.hero.at;
+        let far = move |o: Square| u32::from(at.x.abs_diff(o.x)).pow(2) + u32::from(at.y.abs_diff(o.y)).pow(2);
+        let seen = move |m: &&Monster| m.glyph != 'I' && m.at != at && far(m.at) <= BOLT.pow(2);
+        self.view
+            .monsters
+            .iter()
+            .filter(seen)
+            .filter(move |m| self.clear_to(m.at))
+    }
+
+    /// Whether that ring turns it on who stands by it ten times in twenty or more, by its level alone (`mondata.c` `resist_conflict`). It has to see the
+    /// hero, and the Wizard never does.
+    fn obeys(&self, m: &Monster) -> bool {
+        /// The hero's own is in no view.
+        const CHARISMA: i32 = 10;
+        let level = |s: Species| i32::from(s.info().level);
+        let sees = |s: Species| !self.hero.invisible || s.is("M1_SEE_INVIS");
+        let weak = |s: Species| s != Species::WIZARD_OF_YENDOR && CHARISMA + i32::from(self.hero.xl) - level(s) >= 10;
+        !m.still && m.species.is_some_and(|s| weak(s) && sees(s))
+    }
+
+    /// Whether a hero in its own body, with nothing to change it, has the Amulet, and nobody in sight at peace with it that the ring would turn on it
+    /// for no good: a priest, whose temple that is, or who keeps a shop or a vault.
+    fn brawls(&self) -> bool {
+        let own = self.hero.form.is_none() && !self.hero.polymorphed && !self.alters();
+        let keeps = [
+            Species::HIGH_CLERIC,
+            Species::ALIGNED_CLERIC,
+            Species::SHOPKEEPER,
+            Species::GUARD,
+            Species::WATCHMAN,
+        ];
+        let climbs = self.ruleset.finds_gear && self.pack.relics().amulet && !self.in_branch(Branch::Planes);
+        climbs && own && self.hero.hunger < Hunger::Weak && !self.in_reach().any(|m| !m.hostile() && m.is(&keeps))
+    }
+
+    /// Whether the ring of conflict goes on: two foes or more are about it, near one another, and one of them would turn on the other. Heroes in their own
+    /// bodies stood before such crowds for 5,000 of 19,000 seconds with it in the pack.
+    pub fn embroils(&self) -> bool {
+        /// So near they soon stand side by side.
+        const NEAR: u8 = 3;
+        let foes: Vec<&Monster> = self.in_reach().filter(|m| m.hostile()).collect();
+        let pair = |m: &&Monster| foes.iter().any(|o| o.at != m.at && o.at.dist(m.at) <= NEAR);
+        self.brawls() && foes.iter().any(|m| self.obeys(m) && pair(m))
+    }
+
+    /// Whether it stays on: somebody is about yet that it works on.
+    fn brawled(&self) -> bool {
+        self.brawls() && self.in_reach().any(|m| m.hostile() && self.obeys(m))
+    }
+
     /// The ring of conflict that it has on once it has the Amulet, where that comes off. It was for the high priest, and the hand is for a ring that gives
     /// bodies: a Monk wore his up from the Sanctum till it was cursed, had no other body after that, and starved of it in 22 lives. In the crowd of the
-    /// Sanctum it stays on, and the Planes put it on for themselves.
+    /// Sanctum it stays on, and so it does before one on the way up in its own body. The Planes put it on for themselves.
     pub fn ends_conflict(&self) -> Option<char> {
         let p = &self.pack;
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         let limbs = !self.hero.polymorphed && self.hero.form.is_none_or(Form::sheds_rings);
         let crowd = self.pressed(1) && self.dungeon.bottom(Branch::Gehennom) == Some(self.hero.place);
-        let due = p.relics().amulet && shown && limbs && !crowd && !self.in_branch(Branch::Planes);
+        let due = p.relics().amulet && shown && limbs && !crowd && !self.brawled() && !self.in_branch(Branch::Planes);
         // A cursed weapon holds the ring of its hand on, and cursed gloves hold both (`do_wear.c` `select_off`).
         let gloves = p
             .items

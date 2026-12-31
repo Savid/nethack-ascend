@@ -8,13 +8,13 @@ use std::time::Duration;
 
 use crate::conduct::Conduct;
 use crate::copies::{Tried, Verdict};
-use crate::data::{Kind, Species};
+use crate::data::{Class, Kind, Species};
 use crate::geom::{Branch, Place, Square};
 use crate::guard::leads;
 use crate::legs::planes::to_astral;
 use crate::legs::sanctum::hurry;
 use crate::look::{look_about, map, toward};
-use crate::map::route::{Reach, Way, shut_off};
+use crate::map::route::{Reach, Way, drowns, shut_off};
 use crate::map::{Level, Terrain};
 use crate::moves::{back, drink_letter, take_out};
 use crate::no_wishscum::live::shifted;
@@ -1051,6 +1051,48 @@ fn shored(s: &State) -> bool {
     let any = Square::new(40, 10);
     let unseen = s.level().is_some_and(|l| l.up().is_none());
     s.ruleset.finds_gear && unseen && s.brink(any, 1).is_none() && spans(s, any)
+}
+
+/// Puts the ring of conflict on before a crowd ([`State::embroils`]). A ring of levitation gives way to it where the hero stands on dry ground and walks
+/// to the stairs, and one of free action never does. No copy goes first: the ring does nothing in the first turn, and the best of them would do without.
+/// Says whether a turn went by.
+pub async fn embroil(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    let able = shown && !g.copy && !s.pack.wearing(Kind::RIN_CONFLICT) && s.pack.ring(Kind::RIN_CONFLICT);
+    // Nor before a lord of demons, whom one leaves by a potion.
+    if !able || hunted(s) || !s.embroils() {
+        return Ok(false);
+    }
+    let on: Vec<&Item> = s
+        .pack
+        .items
+        .iter()
+        .filter(|i| i.on() && i.kind.class() == Class::Ring)
+        .collect();
+    let gives = |i: &&Item| !i.cursed() && i.kind != Kind::RIN_FREE_ACTION;
+    let afoot = Way {
+        floats: false,
+        secrets: true,
+        ..s.way(&[])
+    };
+    let lifts = s.pack.wearing(Kind::RIN_LEVITATION);
+    let borne = |up: Square| {
+        if lifts {
+            s.level().is_some_and(|l| toward(l, s.hero.at, up, &afoot).is_none())
+        } else {
+            lifted(s, up).is_some()
+        }
+    };
+    let held_up = lifts && drowns(s.underfoot()) || way_up(s, 0).is_some_and(borne);
+    if held_up || on.len() > 1 && !on.iter().any(gives) {
+        return Ok(false);
+    }
+    let turn = s.hero.turn;
+    let foes = s.about();
+    rings(g, &[Kind::RIN_CONFLICT]).await?;
+    tracing::info!(on = g.state.pack.wearing(Kind::RIN_CONFLICT), %foes, said = ?g.state.view.messages, text = %g.state.progress().summary, "the ring of conflict before a crowd");
+    Ok(g.state.hero.turn > turn)
 }
 
 /// One move to the stairs up, or up them, or in search of them.

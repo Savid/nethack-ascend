@@ -3622,6 +3622,70 @@ fn a_ring_of_conflict_comes_off_once_the_amulet_is_there() {
     assert_eq!(s.ends_conflict(), None);
 }
 
+/// Heroes in their own bodies stood before crowds with that ring in the pack. It sets those on one another that see the hero, by their level alone, and a
+/// priest at peace with it too.
+#[test]
+fn a_ring_of_conflict_goes_on_before_a_crowd_and_stays_while_one_is_there() {
+    let land: Vec<String> = (10..30u8)
+        .map(|x| format!("[{},19]", Square::new(x, 8).cell()))
+        .collect();
+    let hero = r#""hero":{"x":20,"y":8,"dn":1,"dl":9,"dep":35}"#;
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.take(view(1, &format!(r#""whole":1,"land":[{}],{hero}"#, land.join(","))));
+    s.view.status = Some(Status::default());
+    (s.hero.hp, s.hero.hp_max, s.hero.xl) = (200, 200, 15);
+    let ring = Item {
+        letter: Some('p'),
+        ..item(Kind::RIN_CONFLICT, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![ring, item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed)];
+    let one = |name: &str, x: u8, mood: Mood| Monster {
+        species: Species::named(name),
+        name: name.to_owned(),
+        glyph: 'X',
+        at: Square::new(x, 8),
+        mood,
+        still: false,
+    };
+    let foe = |name: &str, x: u8| one(name, x, Mood::Hostile);
+    // Who is about, whether it goes on, and whether one that is on comes off.
+    for (about, on, off) in [
+        (vec![], false, true),
+        (vec![foe("xorn", 21)], false, false),
+        (vec![foe("xorn", 21), foe("vampire bat", 22)], true, false),
+        (vec![foe("xorn", 12), foe("vampire bat", 28)], false, false),
+        (vec![foe("xorn", 11), foe("vampire bat", 10)], false, true),
+        (vec![foe("Orcus", 21), foe("Asmodeus", 22)], false, true),
+        (
+            vec![
+                foe("xorn", 21),
+                foe("vampire bat", 22),
+                one("aligned cleric", 25, Mood::Peaceful),
+            ],
+            false,
+            true,
+        ),
+    ] {
+        let names: Vec<_> = about.iter().map(|m| (m.name.clone(), m.at.x)).collect();
+        s.view.monsters = about;
+        assert_eq!(s.embroils(), on, "{names:?}");
+        s.pack.items[0].worn = Worn::RIGHT_RING;
+        assert_eq!(s.ends_conflict().is_some(), off, "{names:?}, on");
+        s.pack.items[0].worn = Worn::default();
+    }
+    s.view.monsters = vec![foe("xorn", 21), foe("vampire bat", 22)];
+    s.hero.invisible = true;
+    assert!(!s.embroils(), "they don't see it");
+    s.view.monsters.push(foe("ice devil", 23));
+    assert!(s.embroils(), "a devil does");
+    s.hero.invisible = false;
+    s.hero.form = Some(Form::Lich);
+    assert!(!s.embroils(), "in another body");
+}
+
 /// A ring of silver falls off whoever becomes a vampire, and does not go on again (`artifact.c` `retouch_object`). It goes on a lich.
 #[test]
 fn a_vampire_says_nothing_with_a_ring_of_silver() {
