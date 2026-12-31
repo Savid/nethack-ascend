@@ -615,7 +615,7 @@ impl<'a> Record<'a> {
         // What the lines before it tried counts on, as the clock does.
         state.course.goes_on(tries(self.run));
         let row = self.stuck.get(&(level(&p.state), p.state.reached.len()));
-        state.course.balked = Some((p.state.hero.place, row.copied().unwrap_or_default()));
+        state.course.fruitless = Some((p.state.hero.place, row.copied().unwrap_or_default()));
         if let Some(taken) = p.state.amulet_at {
             *self.lines.entry(taken).or_default() += 1;
         }

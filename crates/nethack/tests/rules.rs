@@ -2758,7 +2758,7 @@ fn the_last_potion_is_for_the_town_of_orcus() {
     assert!(!climb::flees(&below_the_town(13, 0)), "with none left");
     let mut s = below_the_town(20, 1);
     assert!(climb::spares(&s), "where the Amulet was lifted");
-    s.course.balked = Some((s.hero.place, 3));
+    s.course.fruitless = Some((s.hero.place, 3));
     assert!(!climb::spares(&s), "where life after life comes to nothing");
     s.hero.place.level = 19;
     assert!(climb::spares(&s), "on another level");
@@ -2782,7 +2782,7 @@ fn the_last_potion_is_for_the_town_of_orcus() {
 fn a_hero_that_gets_no_further_below_the_town_drinks_its_potion() {
     let stuck = |level, potions, lives, sets| {
         let mut s = below_the_town(level, potions);
-        s.course.balked = Some((s.hero.place, lives));
+        s.course.fruitless = Some((s.hero.place, lives));
         s.course.vain = sets;
         climb::flees(&s)
     };
