@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::data::{Class, Kind};
 use crate::geom::{Place, Square};
-use crate::state::State;
+use crate::state::{Bless, State};
 
 /// The lives that go without a kind of set that came to nothing, after which one tries it again.
 const RESTS: u8 = 4;
@@ -39,6 +39,9 @@ pub struct Stale {
     /// The stacks of scrolls of remove curse that copies read and found sound, and when something had last cursed its pack then.
     #[serde(default)]
     pub sworn: (Option<i64>, Vec<u32>),
+    /// The stacks that a pile in vain showed to be cursed, and when something had last cursed its pack then.
+    #[serde(default)]
+    spoilt: (Option<i64>, Vec<u32>),
     /// The sets of copies that no copy came through, in this life or the ones before it.
     duds: Vec<Dud>,
 }
@@ -140,6 +143,25 @@ impl State {
         ]
     }
 
+    /// Notes that these stacks are cursed, for the lives after it as well.
+    pub fn spoils(&mut self, ids: &[u32]) {
+        let when = self.hero.cursed_turn;
+        let spoilt = &mut self.found.stale.spoilt;
+        if spoilt.0 != when {
+            *spoilt = (when, Vec::new());
+        }
+        for id in ids {
+            if !spoilt.1.contains(id) {
+                spoilt.1.push(*id);
+            }
+        }
+        self.pack.learn(|i| {
+            if ids.contains(&i.id) {
+                i.bless = Bless::Cursed;
+            }
+        });
+    }
+
     /// Whether such sets came to nothing here in a life before this one, for a hero that had as much for them, and it is not yet time to ask again.
     pub fn is_dud(&self, what: &str) -> bool {
         let has = self.means_held();
@@ -209,6 +231,12 @@ impl State {
     pub fn learns_from(&mut self, line: &State) {
         self.holds_on(line);
         self.found.stale.look.clone_from(&line.found.stale.look);
+        // A save from before that curse holds them as they were. One from after it took them for sound again: an Archeologist laid the same cursed scrolls
+        // down for charges life after life.
+        self.found.stale.spoilt.clone_from(&line.found.stale.spoilt);
+        if self.hero.cursed_turn.is_some() && self.hero.cursed_turn == line.found.stale.spoilt.0 {
+            self.spoils(&line.found.stale.spoilt.1);
+        }
         let next = |d: &Dud| Dud {
             rests: match d.failed {
                 _ if d.once || d.what == DOWN_FIRST && d.rests == 0 => 0,

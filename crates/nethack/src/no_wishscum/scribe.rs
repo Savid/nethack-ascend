@@ -33,6 +33,8 @@ const LEAST: u32 = 2;
 const VAIN: u8 = 3;
 /// The most sheets of a cursed stack that a zap may change: a larger one always shudders, and loses some (`zap.c` `obj_shudders`).
 const HEXED: u32 = 4;
+/// Good scrolls of its leaps laid down for one that charges. Of 76 such piles of any paper 55 came right at once, and of 50 after two in vain eight.
+const LEAPS_LAID: &str = "charges for good leaps";
 /// The scrolls beside those that charge which it keeps as paper for what else it lacks on its way: with so many 47 of 76 heroes did the ritual
 /// within half an hour of the Quest, and 26 of 77 with fewer.
 const SPARE: u32 = 5;
@@ -916,7 +918,7 @@ pub async fn stock(g: &mut Game) -> Result<bool, Halt> {
     let pile = pile - batch.map_or(0, |(.., all)| all.min(pile.saturating_sub(PLENTY)));
     let s = &g.state;
     let bare = takes && s.fills() < most;
-    if let Some((of, n)) = s.surplus().filter(|(_, n)| bare && *n > pile) {
+    if let Some((of, n)) = s.surplus().filter(|(_, n)| bare && *n > pile && !s.gave_up(LEAPS_LAID)) {
         return change(g, of, n, Kind::SCR_CHARGING).await;
     }
     if due {
@@ -1797,6 +1799,7 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
     stacks.sort_by_key(|i| (!whole(i), again(i), i.blank()));
     // What a zap makes of cursed paper is cursed, and of other paper it is not.
     let hexes = stacks.iter().all(|i| i.cursed());
+    let leaps = to == Kind::SCR_CHARGING && stacks.iter().all(|i| PAIR.contains(&i.kind));
     let (mut lays, mut sheets) = (Vec::new(), Vec::new());
     let mut clean = 0;
     for i in stacks {
@@ -1924,12 +1927,13 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
         // Only what is cursed alike comes back as one stack, so one of the whole pile tells of every sheet in it: a Rogue laid the same two single
         // sheets again and again for five minutes.
         let all = stuck || spoiled.contains(&laid);
-        for (id, _) in sheets.iter().filter(|(_, few)| all || spoiled.contains(few)) {
-            g.state.pack.learn(|i| {
-                if i.id == *id {
-                    i.bless = Bless::Cursed;
-                }
-            });
+        let cursed = sheets.iter().filter(|(_, few)| all || spoiled.contains(few));
+        let cursed: Vec<u32> = cursed.map(|(id, _)| *id).collect();
+        if !cursed.is_empty() {
+            g.state.spoils(&cursed);
+        }
+        if leaps {
+            g.state.gives_up(LEAPS_LAID, false);
         }
         if empty {
             g.state.pack.learn(|i| {
@@ -1957,6 +1961,9 @@ async fn change(g: &mut Game, is: Is, mut n: u32, to: Kind) -> Result<bool, Halt
         // Only what was in vain counts.
         let f = &mut g.state.found;
         (f.scribed, f.charted, f.brewed, f.flown) = (0, 0, 0, 0);
+        if leaps {
+            g.state.clears_dud(LEAPS_LAID);
+        }
     }
     tracing::info!(%to, count = made.count, same, cursed = made.cursed.len(), said = ?g.state.view.messages, text = %g.state.progress().summary, "another pile");
     Ok(true)
