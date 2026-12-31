@@ -1488,7 +1488,7 @@ fn a_copy_that_walks_up_with_the_amulet_sends_off_who_bars_the_way() {
         (3, vec![wand, amulet], "jackal", true),
         (2, vec![wand, amulet], "jackal", false),
         (3, vec![wand, amulet], "aligned cleric", false),
-        (3, vec![Kind::WAN_NOTHING, amulet], "jackal", false),
+        (3, vec![Kind::WAN_SLEEP, amulet], "jackal", false),
     ] {
         let (machine, s) = barred(&things, foe);
         let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
