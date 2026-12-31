@@ -662,6 +662,21 @@ impl State {
         {
             return Some("its gauntlets are cursed, with nothing at hand to lift it".to_owned());
         }
+        // With both hands stuck to cursed things it opens no bag, where all is that it climbs by, finds the portals by and lifts that curse with. A
+        // Barbarian so walked from Dlvl 10 to the Plane of Earth, and died there in all of 32 lives.
+        let lifts = |i: &Item| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed();
+        let below = self.reached.contains(&Goal::Gear) && !self.in_branch(Branch::Planes);
+        let bagged = || self.pack.bag().is_some_and(|b| !b.contents.is_empty());
+        if bought && below && !self.pack.free_hand() && bagged() && !self.pack.items.iter().any(lifts) && !wishes() {
+            return Some("its hands are stuck to cursed things, and its bag stays shut".to_owned());
+        }
+        // Water blanks all scrolls at once: those that find the portals of the Planes, and those that lift a curse from a relic. A Rogue looked for one
+        // portal for three minutes so, and a Healer never did the ritual.
+        const WASHED: u32 = 5;
+        let washed = self.pack.count(Kind::SCR_BLANK_PAPER) >= WASHED && self.pack.count(Kind::SCR_GOLD_DETECTION) == 0;
+        if bought && below && washed && !self.pack.relics().amulet && !wishes() {
+            return Some("water blanked its scrolls".to_owned());
+        }
         // One asked for a scroll there 120 times in 900 turns.
         let deep = self.in_branch(Branch::Quest) && self.hero.place.level > 1;
         if bought && deep && self.pack.count(Kind::SCR_TELEPORTATION) == 0 && !wishes() {

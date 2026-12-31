@@ -14,6 +14,7 @@ use crate::conduct::Conduct;
 use crate::data::role::Role;
 use crate::data::{Class, Kind, Slot};
 use crate::geom::Branch;
+use crate::legs::RELICS;
 use crate::legs::stock::{Buy, Source};
 use crate::no_wishscum;
 use crate::state::{Alignment, Artifact, Bless, Deed, Item, Prop, State};
@@ -293,7 +294,8 @@ impl State {
         below && !self.rises()
     }
 
-    /// What the invocation lacks and only a wish brings: candles that burned out, or charges for a Bell rung too often. A line
+    /// What the invocation lacks and only a wish brings: candles that burned out, charges for a Bell rung too often, or what lifts a curse
+    /// from a relic. Water had blanked all scrolls of a Healer, and she tried the ritual with a cursed relic till her time was up. A line
     /// that left the first levels lacks candles before it has the Candelabrum too: its points would lead a seat no further.
     pub fn unready(&self) -> Option<Wish> {
         const CANDLES: Wish = Wish::stack(7, Bless::Blessed, K::WAX_CANDLE);
@@ -304,9 +306,13 @@ impl State {
         let on = spe(K::CANDELABRUM_OF_INVOCATION).or(left);
         let dark = on.is_some_and(|on| i32::from(on) + (candles as i32) < 7);
         let mute = spe(K::BELL_OF_OPENING).is_some_and(|left| left <= 0) && self.pack.count(K::SCR_CHARGING) == 0;
-        match (self.invoked(), dark, mute) {
-            (false, true, _) => Some(CANDLES),
-            (false, _, true) => Some(CHARGING),
+        // One that finds its gear makes such scrolls.
+        let lifts = self.pack.all().any(|i| i.is(K::SCR_REMOVE_CURSE, Bless::Blessed));
+        let bound = self.pack.items.iter().any(|i| i.cursed() && RELICS.contains(&i.kind));
+        match (self.invoked(), dark, mute, bound && !lifts && !self.ruleset.finds_gear) {
+            (false, true, _, _) => Some(CANDLES),
+            (false, _, true, _) => Some(CHARGING),
+            (false, _, _, true) => Some(LIFTS),
             _ => None,
         }
     }
@@ -644,11 +650,6 @@ impl State {
     /// What nothing else comes before.
     fn urgent_wish(&self) -> Option<Wish> {
         // The invocation fails on a cursed one.
-        const RELICS: [Kind; 3] = [
-            K::BELL_OF_OPENING,
-            K::CANDELABRUM_OF_INVOCATION,
-            K::SPE_BOOK_OF_THE_DEAD,
-        ];
         let cursed = self.pack.all().any(|i| i.cursed() && RELICS.contains(&i.kind));
         let lifts = self.pack.sum(|i| i.kind == K::SCR_REMOVE_CURSE && !i.cursed());
         let smoky: u32 = self.pack.smoky().map(|i| i.count).sum();

@@ -1918,6 +1918,82 @@ proptest! {
     }
 }
 
+/// With a cursed sword in one hand and a cursed shield on the other a hero swings no pick-axe and opens no bag. A Barbarian swung hers at one boulder
+/// for four minutes, and her potions, her scrolls and what lifts a curse were in the bag.
+#[test]
+fn a_hero_with_both_hands_stuck_goes_back() {
+    let stuck = |sword: Bless, shield: Bless| {
+        let mut s = State::default();
+        s.hero.place = Place::new(Branch::Doom, 4);
+        (s.hero.hp, s.hero.hp_max) = (200, 200);
+        s.reached.insert(Goal::Gear);
+        s.hero.deeds.insert(Deed::Invoked);
+        let bag = Item {
+            contents: vec![item(Kind::SCR_REMOVE_CURSE, 5, Bless::Blessed)],
+            ..item(Kind::BAG_OF_HOLDING, 1, Bless::Blessed)
+        };
+        let pick = Item {
+            letter: Some('m'),
+            ..item(Kind::PICK_AXE, 1, Bless::Cursed)
+        };
+        let sword = Item {
+            worn: Worn::WIELDED,
+            ..item(Kind::SILVER_SABER, 1, sword)
+        };
+        let shield = Item {
+            worn: Worn(1),
+            ..item(Kind::SHIELD_OF_REFLECTION, 1, shield)
+        };
+        s.pack.items = vec![bag, pick, sword, shield];
+        let back = s.past_saving().is_some_and(|why| why.contains("hands"));
+        (s.pick().is_some(), back)
+    };
+    let (bound, free) = (Bless::Cursed, Bless::Blessed);
+    assert_eq!(stuck(free, bound), (true, false));
+    assert_eq!(stuck(bound, free), (false, false));
+    assert_eq!(stuck(bound, bound), (false, true));
+}
+
+/// A Rogue whose scrolls had turned blank in the water of his Quest looked for the way out of the Plane of Earth for three minutes.
+#[test]
+fn a_hero_whose_scrolls_are_blank_goes_back() {
+    let washed = |blank: u32, reads: u32, relics: &[Kind]| {
+        let mut s = State::default();
+        s.hero.place = Place::new(Branch::Quest, 5);
+        (s.hero.hp, s.hero.hp_max) = (200, 200);
+        s.reached.insert(Goal::Gear);
+        let candles = item(Kind::WAX_CANDLE, 7, Bless::Blessed);
+        let blank = item(Kind::SCR_BLANK_PAPER, blank, Bless::Uncursed);
+        let leaves = item(Kind::SCR_TELEPORTATION, 2, Bless::Cursed);
+        let reads = (reads > 0).then(|| item(Kind::SCR_GOLD_DETECTION, reads, Bless::Uncursed));
+        let relics = relics.iter().map(|k| item(*k, 1, Bless::Uncursed));
+        s.pack.items = [candles, blank, leaves]
+            .into_iter()
+            .chain(reads)
+            .chain(relics)
+            .collect();
+        s.past_saving().is_some_and(|why| why.contains("blanked"))
+    };
+    assert!(washed(9, 0, &[]));
+    assert!(!washed(2, 0, &[]) && !washed(9, 3, &[]) && !washed(9, 0, &[Kind::AMULET_OF_YENDOR]));
+}
+
+/// The ritual fails with a cursed relic. A hero with no scroll left to lift that tried it again and again, for four minutes.
+#[test]
+fn a_cursed_relic_and_no_scroll_for_it_is_a_lack() {
+    let mut s = State::default();
+    let candles = Item {
+        spe: 7,
+        ..item(Kind::CANDELABRUM_OF_INVOCATION, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![candles, item(Kind::SPE_BOOK_OF_THE_DEAD, 1, Bless::Uncursed)];
+    assert!(s.unready().is_none());
+    s.pack.items[1].bless = Bless::Cursed;
+    assert_eq!(s.unready().map(|w| w.kind), Some(Kind::SCR_REMOVE_CURSE));
+    s.pack.items.push(item(Kind::SCR_REMOVE_CURSE, 1, Bless::Blessed));
+    assert!(s.unready().is_none());
+}
+
 /// Only words tell where a sword went. A Priest's was pulled to her feet by a whip, and she fought on above it with bare hands; a nymph
 /// who had a Rogue's fell to a ray, and he walked over it. Another's boots went the same way.
 #[test]

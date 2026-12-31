@@ -205,12 +205,13 @@ impl State {
         self.pack.find(|i| self.swings(i))?.letter
     }
 
-    /// Whether it would dig with that. A cursed bow in its hands keeps the pick out of them: a Monk tried it so for minutes.
+    /// Whether it would dig with that. A cursed bow in its hands keeps the pick out of them: a Monk tried it so for minutes, and a Barbarian whose
+    /// sword stuck to her swung hers at one boulder till her time was up.
     fn swings(&self, i: &Item) -> bool {
         if self.ruleset.finds_gear {
             self.digs_with(i)
         } else {
-            i.kind.digs()
+            i.kind.digs() && !self.clings()
         }
     }
 
