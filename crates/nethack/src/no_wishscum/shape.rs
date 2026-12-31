@@ -1162,7 +1162,8 @@ async fn loosen(g: &mut Game) -> Result<bool, Halt> {
     let spoilt = s.pack.items.iter().any(spoils);
     let kept = s.pack.relics().book && !s.invoked();
     let holy = |i: &Item| i.is(Kind::POT_WATER, Bless::Blessed);
-    let helps = |i: &&Item| holy(i) || lifts(i) && !kept && !(spoilt && i.bless == Bless::Blessed);
+    let bound = s.jinxed() && !s.invoked();
+    let helps = |i: &&Item| holy(i) && !bound || lifts(i) && !kept && !(spoilt && i.bless == Bless::Blessed);
     let ways = s.pack.items.iter().filter(helps);
     let ways: Vec<(char, bool)> = ways.filter_map(|i| Some((i.letter?, holy(i)))).collect();
     if ways.is_empty() || (s.found.stiff..s.found.stiff + AGAIN).contains(&turn) {
@@ -2982,7 +2983,7 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
     let cursed = s.jinxed() && !s.frees() && !s.invoked();
     let spare = s.fills() > 1 && !s.pressed(3) && !cursed;
     // With a pick-axe it takes the third scroll: two are for bodies.
-    let bores = !digs && spare || s.lacks_bore() && spare && s.fills() > 2;
+    let bores = !digs && spare && !s.hoards() || s.lacks_bore() && spare && s.fills() > 2;
     let dig = || low(Kind::WAN_DIGGING, 0).filter(|_| bores && s.reached.contains(&Goal::Wand));
     // Fire, water and curses take what lies in its pack as paper, and no charge out of a wand. Heroes with two of these wands carried an empty one
     // beside up to fourteen scrolls, and one curse took the three that a Tourist had left.

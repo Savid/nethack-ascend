@@ -2746,6 +2746,67 @@ fn a_relic_takes_one_scroll_that_frees_it() {
     assert_eq!(s.cursed_relics(), 2);
 }
 
+/// On its way from the Book it makes a scroll of remove curse ahead of any curse, while it has three bodies or more and nothing else against one.
+#[test]
+fn what_frees_a_relic_is_made_before_the_vibrating_squares_level() {
+    let has = |bodies: i16, more: &[(Kind, Bless)]| {
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        let all = nethack::legs::RELICS.map(|k| (k, Bless::Uncursed));
+        let leap = [Kind::SCR_TELEPORTATION, Kind::SCR_CONFUSE_MONSTER].map(|k| (k, Bless::Uncursed));
+        for (n, (kind, bless)) in all.iter().chain(&leap).chain(more).enumerate() {
+            let letter = Some(char::from(b'a' + n as u8));
+            s.pack.items.push(Item {
+                letter,
+                ..item(*kind, 1, *bless)
+            });
+        }
+        let wand = item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed);
+        s.pack.items.push(Item { spe: bodies, ..wand });
+        s
+    };
+    let sheet = (Kind::SCR_BLANK_PAPER, Bless::Uncursed);
+    let made = Some((Kind::SCR_REMOVE_CURSE, 1));
+    assert_eq!(has(3, &[sheet]).barters(true), made);
+    assert_eq!(has(2, &[sheet]).barters(true), None, "its bodies come first");
+    assert_eq!(has(3, &[]).barters(true), None, "no paper");
+    for (kind, bless, frees) in [
+        (Kind::SCR_REMOVE_CURSE, Bless::Uncursed, true),
+        (Kind::SCR_REMOVE_CURSE, Bless::Cursed, false),
+        (Kind::POT_WATER, Bless::Blessed, true),
+        (Kind::POT_WATER, Bless::Uncursed, false),
+    ] {
+        let s = has(3, &[sheet, (kind, bless)]);
+        assert_eq!(s.frees(), frees, "{kind} {bless:?}");
+        assert_eq!(s.barters(true).is_none(), frees, "{kind} {bless:?}");
+    }
+}
+
+/// The second of two scrolls that charge goes on no wand of digging and no pen before the ritual, where it is all that could lift a relic's curse.
+#[test]
+fn the_second_scroll_that_charges_is_kept_for_a_relics_curse() {
+    let hoards = |fills: u32, more: Option<(Kind, Bless)>| {
+        let mut s = State::default();
+        let relics = nethack::legs::RELICS.map(|k| item(k, 1, Bless::Uncursed));
+        s.pack.items.extend(relics);
+        s.pack.items.push(item(Kind::SCR_CHARGING, fills, Bless::Uncursed));
+        s.pack.items.extend(more.map(|(k, b)| Item {
+            letter: Some('w'),
+            ..item(k, 1, b)
+        }));
+        s.hoards()
+    };
+    assert_eq!([1, 2, 3].map(|n| hoards(n, None)), [false, true, false]);
+    let others = [
+        (Kind::SCR_BLANK_PAPER, Bless::Uncursed),
+        (Kind::SCR_REMOVE_CURSE, Bless::Uncursed),
+        (Kind::POT_WATER, Bless::Blessed),
+    ];
+    assert_eq!(others.map(|o| hoards(2, Some(o))), [false; 3]);
+}
+
 /// A hero that had read a map of each level Vlad's Tower may rise from went to none of them again, though one had left its stairs out.
 #[test]
 fn a_map_rules_a_level_out_till_none_of_them_had_what_it_looks_for() {

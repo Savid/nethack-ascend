@@ -255,7 +255,10 @@ impl State {
     /// Else it takes one of the reserve: one relic takes one sheet, and the minotaurs end more heroes than two cursed ones do.
     fn sheets(&self) -> Option<(Is, u32)> {
         const MANY: u32 = 3;
-        match self.pile().saturating_sub(self.reserve()) {
+        // Till the ritual the last one is for a relic's curse: a map is paper for that too, and one that charges beside another.
+        let bare = self.fills() < 2 && self.pack.sum(Item::map) == 0 && !self.frees();
+        let last = u32::from(self.pack.relics().book && !self.invoked() && bare);
+        match self.pile().saturating_sub(self.reserve().max(last)) {
             0 if self.fills() >= MANY => Some((Item::charges, 1)),
             0 if self.pile() > 1 => Some((Item::sound, 1)),
             // Copies make maps of their own, while there is paper. From the Book on there is none, and it keeps the one it has ([`atlas`]).
@@ -352,9 +355,17 @@ impl State {
         self.pack.all().any(|i| i.cursed() && RELICS.contains(&i.kind))
     }
 
-    /// Whether it has the scroll that frees a relic. A Wizard's own was cursed as well.
-    pub(super) fn frees(&self) -> bool {
-        self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed()) > 0
+    /// Whether it has what frees a relic: the scroll, or holy water to dip that into. A Wizard's own scroll was cursed as well.
+    pub fn frees(&self) -> bool {
+        let holy = self.pack.holy().is_some();
+        holy || self.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed()) > 0
+    }
+
+    /// Whether the second of two scrolls that charge is all it has against a relic's curse, from Vlad's Tower to the ritual. It goes on no wand of digging
+    /// and no pen then. The last one is no paper: the wand may need it for the zap.
+    pub fn hoards(&self) -> bool {
+        let due = self.pack.relics().candelabrum && !self.invoked();
+        due && self.fills() == 2 && !self.has_paper() && !self.frees()
     }
 
     /// Whether it has a scroll, beside those that charge, that a zap may make what lifts a curse of.
@@ -391,7 +402,7 @@ impl State {
     /// What it makes of its old scrolls once it has the Book, where it can write no more, and of how many. A leap over the mazes below the
     /// Wizard's Tower is worth three charges: a Monk with eight of them fought there for 180 lines. And the ritual fails with a relic that the
     /// Wizard has cursed.
-    fn barters(&self, leap: bool) -> Option<(Kind, u32)> {
+    pub fn barters(&self, leap: bool) -> Option<(Kind, u32)> {
         const LEAP: u32 = 3;
         let bodies = self.pack.charges(Kind::WAN_POLYMORPH);
         if self.jinxed() && !self.frees() {
@@ -406,12 +417,16 @@ impl State {
         // One sheet is enough for each: of 512 copies some fifteen make either.
         let able = bodies >= LEAP || bodies > 0 && self.fills() > 0;
         let far = leap && able && !self.bears_up() && pair.clone().count() <= n as usize;
-        let hexed = !leap && bodies > 1 && self.hexed() && !self.frees() && !self.writes(Kind::SCR_REMOVE_CURSE);
+        let without = !self.frees() && !self.writes(Kind::SCR_REMOVE_CURSE);
+        let hexed = !leap && bodies > 1 && self.hexed() && without;
+        // While it is rich it makes that before it goes down, whether or not a relic is cursed yet: 20 heroes of 50 lost lives as one was and nothing was
+        // left against it. On the square's level all 64 copies died of the zap, set after set.
+        let ahead = leap && bodies >= LEAP && without;
         let kind = pair
             .next()
             .filter(|_| far)
-            .or(hexed.then_some(Kind::SCR_REMOVE_CURSE))?;
-        bound.then_some((kind, if far { 1 } else { n }))
+            .or((hexed || ahead).then_some(Kind::SCR_REMOVE_CURSE))?;
+        bound.then_some((kind, if leap { 1 } else { n }))
     }
 
     /// What it makes for the way from the Book while it is rich, once it has the Candelabrum: a leap to the vibrating square's level, and of its old
@@ -599,7 +614,7 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     let sinks = s.reached.contains(&Goal::Bell) && !s.invoked() && s.digger().is_none() && !(leap && s.bears_up());
     let wand = s.pack.find(bores).and_then(|i| i.letter);
     let mapped = s.pack.holds(Kind::SCR_MAGIC_MAPPING) || !s.writes(Kind::SCR_MAGIC_MAPPING);
-    let spare = s.fills() > 2 || bodies > 1 && mapped && s.charges();
+    let spare = s.fills() > 2 || bodies > 1 && mapped && s.charges() && !s.hoards();
     if let Some(l) = wand.filter(|_| sinks && spare) {
         return shape::charge(g, l).await.map(|()| true);
     }
@@ -607,7 +622,9 @@ pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     // Full again it writes three such scrolls for the one it takes, and a map tells the way to Vlad's stairs at once, where a look for
     // them took minutes.
     let kept = u32::from(if leap { paper < 2 } else { bodies < 3 });
-    let refills = s.fills() > kept && (leap || paper > 1);
+    // With nothing to write on it is worth none: a Wizard went to the vibrating square with fifty charges in his, no paper and no scroll that charges.
+    let sheets = paper > 0 || water > 0;
+    let refills = s.fills() > kept && (leap && sheets || paper > 1) && !s.hoards();
     if let Some(l) = pen.filter(|_| s.found.dry.is_some() && !s.found.inked && refills) {
         return shape::ink(g, l).await.map(|()| true);
     }

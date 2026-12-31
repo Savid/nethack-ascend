@@ -564,6 +564,11 @@ impl Pack {
         self.items.iter().find(|i| is(i))
     }
 
+    /// The letter of holy water in the open pack.
+    pub fn holy(&self) -> Option<char> {
+        self.find(|i| i.is(Kind::POT_WATER, Bless::Blessed))?.letter
+    }
+
     pub fn holds(&self, kind: Kind) -> bool {
         self.all().any(|i| i.kind == kind)
     }
