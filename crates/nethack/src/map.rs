@@ -1361,8 +1361,13 @@ impl Level {
             }
         }
         for (thing, up) in [("up", true), ("down", false)] {
+            // Under a thing or a monster they look like floor. A Monk who had seen those of the Valley so before anything told which way it lies looked for
+            // them for 227 s.
+            let hidden = |l: &Level, at: Square| {
+                l.drawn.contains(&(at.cell() as u16)) || l.terrain(at) == Terrain::Floor && !l.shams.contains(&at)
+            };
             if let [at] = published::places(fits, thing)[..]
-                && self.drawn.contains(&(at.cell() as u16))
+                && hidden(self, at)
                 && self.way(up).is_none()
             {
                 let level = if up { self.place.level - 1 } else { self.place.level + 1 };
