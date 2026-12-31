@@ -592,6 +592,8 @@ impl State {
         90 * i64::from(h.ac) - blest - if digs { 300 } else { 0 } - 150 * lulls - bodies + hurt + self.risk()
             - 40 * self.kills.len() as i64
             + if ill { 600 } else { 0 }
+            // An arch-lich sinks for some turns, and few got out: the line went on as such a copy three times beside the pool where Master Kaen fell.
+            + if self.in_lava() { 3000 } else { 0 }
             + if asked { 3000 } else { 0 }
     }
 
