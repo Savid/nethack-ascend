@@ -1,0 +1,168 @@
+//! Armor that no rust, fire or rot wears down. The spell of the liches that destroys armor takes one to four steps of wear at a time from what a hero
+//! wears, and what is worn through is gone, but it passes over what is proof (`do_wear.c` `destroy_arm`): it was the end of most of the light armor that
+//! heroes went up in. A scroll of enchant armor that is read in confusion makes one worn piece proof, and as good as new (`read.c`
+//! `seffect_enchant_armor`).
+
+use super::live::shifted;
+use super::{loot, scribe, shape};
+use crate::copies::{Tried, Verdict};
+use crate::data::Kind;
+use crate::kit::Goal;
+use crate::play::{Game, Halt};
+use crate::proto::Request;
+use crate::state::{Artifact, Bless, Form, Item, State};
+use crate::text::Conditions;
+use std::time::Duration;
+
+/// How often it makes a scroll that confuses for this, or has copies read in vain, in one game.
+const TRIES: u8 = 4;
+
+impl Item {
+    /// Whether the game calls it proof, as it does once the hero saw it made so (`objnam.c` `add_erosion_words`).
+    pub fn proof(&self) -> bool {
+        const WORDS: [&str; 6] = [
+            "rustproof",
+            "corrodeproof",
+            "fireproof",
+            "tempered",
+            "rotproof",
+            "fixed",
+        ];
+        self.name.split(' ').any(|w| WORDS.contains(&w))
+    }
+
+    /// Whether it is light armor that stays on through its changes, has it on, and can be worn down. Nothing wears silver down.
+    pub fn frail(&self) -> bool {
+        self.on() && loot::clings(self) && !self.proof() && self.kind != Kind::SHIELD_OF_REFLECTION
+    }
+
+    /// Whether it is an artifact that keeps magic from whoever wears it, in nearly every body.
+    fn wards(&self) -> bool {
+        const NAMES: [&str; 2] = ["Aethiopica", "Overworld"];
+        self.on() && self.artifact == Some(Artifact::Quest) && NAMES.iter().any(|n| self.name.contains(n))
+    }
+}
+
+impl State {
+    /// How many of the pieces that it goes up in the spell of the liches would wear down. With magic resistance from what no change of body takes off
+    /// it does nothing to any of them (`mcastu.c`).
+    pub fn frail(&self) -> usize {
+        let items = || self.pack.items.iter();
+        match items().any(|i| i.stops_magic() || i.wards()) {
+            true => 0,
+            false => items().filter(|i| i.frail()).count(),
+        }
+    }
+
+    fn scrolls(&self) -> u32 {
+        self.pack.sum(|i| i.kind == Kind::SCR_ENCHANT_ARMOR && !i.cursed())
+    }
+
+    /// The scroll that confuses it for this: one that no leap needs, or one that it made for it.
+    fn dazer(&self) -> Option<char> {
+        let dazes = self.pack.count(Kind::SCR_CONFUSE_MONSTER);
+        let cursed = self.pack.count_of(Kind::SCR_TELEPORTATION, Bless::Cursed);
+        let leaps = self.pack.count(Kind::SCR_TELEPORTATION) - cursed;
+        let free = dazes > leaps || self.found.dazing;
+        let scroll = self.pack.find(|i| i.kind == Kind::SCR_CONFUSE_MONSTER);
+        scroll.filter(|_| free).and_then(|i| i.letter)
+    }
+
+    /// Whether it may still make some of its armor proof: in a body that is no human's the scroll that confuses does so (`read.c`).
+    pub fn tempers(&self) -> bool {
+        let own = self.hero.form.is_none() && !self.hero.polymorphed;
+        let body = self.hero.form.is_some_and(Form::dresses) || own && self.chooses() && self.alters();
+        self.reached.contains(&Goal::Wand) && self.found.tempers < TRIES && body && self.frail() > 0
+    }
+}
+
+/// Reads its scrolls of enchant armor in confusion, one for each piece of light armor that is not proof, before any is read for points: a point is gone
+/// with the piece that it is on. It makes the scroll that confuses where it has none to spare. The game picks the piece, a cloak most often, so copies
+/// read, wait till their heads are clear, and the hero goes on as the one with the most of it proof. Says whether it did something.
+pub async fn harden(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed && !s.in_shop();
+    let sees = !s.hero.is(Conditions(Conditions::BLIND.0 | Conditions::ASTRAY.0));
+    let goal = s.frail().min(s.scrolls() as usize);
+    if g.copy || !shown || !sees || goal == 0 || !s.tempers() || s.pressed(3) {
+        return Ok(false);
+    }
+    let Some(daze) = s.dazer() else {
+        // One piece is not worth a zap and a sheet.
+        return if goal > 1 { scribe::dazer(g).await } else { Ok(false) };
+    };
+    let mine = |i: &Item| i.kind == Kind::SCR_ENCHANT_ARMOR && !i.cursed() && !i.name.contains("unpaid");
+    let Some(id) = s.pack.find(mine).map(|i| i.id) else {
+        return Ok(false);
+    };
+    let proof = |s: &State| s.pack.items.iter().filter(|i| loot::clings(i) && i.proof()).count();
+    let (had, turn, hp) = (proof(s), s.hero.turn, s.hero.hp);
+    let set = g.copies(COPIES, "armor made proof", move |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            if c.state.hero.form.is_none() && !shape::turn(c, Form::Lich).await? {
+                return Ok(());
+            }
+            c.keys(format!("r{daze}")).await?;
+            while c.state.frail() > 0 && c.state.hero.is(Conditions::CONFUSED) {
+                let (turn, next) = (c.state.hero.turn, c.state.pack.find(mine).and_then(|i| i.letter));
+                let Some(l) = next else { break };
+                c.keys(format!("r{l}")).await?;
+                if c.state.hero.turn == turn {
+                    break;
+                }
+            }
+            // It walks astray as long as that lasts, up to a hundred turns.
+            for _ in 0..12 {
+                if !c.state.hero.is(Conditions::CONFUSED) || c.state.pressed(2) {
+                    break;
+                }
+                c.play(Request::Rest {
+                    count: 10,
+                    near: Some(3),
+                })
+                .await?;
+            }
+            Ok(())
+        })
+    });
+    let mut black = false;
+    let judge = |t: &Tried<()>| {
+        let s = &t.state;
+        black |= s.view.messages.iter().any(|m| m.contains("mottled"));
+        let made = proof(s).saturating_sub(had);
+        if t.out.is_err() || t.died() || made == 0 {
+            return Verdict::Never;
+        }
+        let clear = !s.hero.is(Conditions::CONFUSED);
+        if made >= goal && clear && s.hero.hp >= hp {
+            return Verdict::Take;
+        }
+        let lost = 200 * i64::from((hp - s.hero.hp).max(0)) / i64::from(hp.max(1));
+        let astray = if clear { 0 } else { 60 };
+        Verdict::Worth(400 * made as i64 + 20 * i64::from(s.scrolls()) - lost - astray)
+    };
+    let best = set.within(Duration::from_secs(5)).best(judge).await;
+    let read = best.is_some();
+    g.state.found.dazing = false;
+    if let Some(best) = best {
+        g.replay(best.log).await?;
+    } else {
+        g.state.found.tempers += 1;
+        if black {
+            g.state.pack.learn(|i| {
+                if i.id == id {
+                    i.bless = Bless::Cursed;
+                }
+            });
+        }
+    }
+    let now = &g.state;
+    let worn: Vec<&str> = (now.pack.items.iter().filter(|i| i.on() && i.slot().is_some()))
+        .map(|i| i.name.as_str())
+        .collect();
+    tracing::info!(read, black, goal, had, proof = proof(now), left = now.scrolls(), turns = now.hero.turn - turn, hp = now.hero.hp, worn = %worn.join("; "), text = %now.progress().summary, "armor made proof");
+    Ok(read)
+}
