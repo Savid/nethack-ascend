@@ -205,8 +205,11 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
             Ok(_) if unmoved && left.is_none_or(|n| n >= UNSEEN) || dry > 3 => {
                 Err(Stop::NoWay("a way on".to_owned()).into())
             }
-            // On a rim of floor with lava all about it every dig comes to nothing: a Caveman on one stood by its stairs, whole and alone.
-            Err(Halt::Stopped(Stop::Stuck(_))) if unmoved && stood > 1 && barred && !g.state.pressed(3) => {
+            // On a rim of floor with lava all about it every dig comes to nothing: a Caveman on one stood by its stairs, whole and alone. One that
+            // walks to and fro on it is no better off: a Knight did for 201 s, with three charges for the wings that take it over.
+            Err(Halt::Stopped(Stop::Stuck(_)))
+                if (unmoved && stood > 1 || dry > 3) && barred && !g.state.pressed(3) =>
+            {
                 Err(Stop::NoWay("a way on".to_owned()).into())
             }
             went => went,
