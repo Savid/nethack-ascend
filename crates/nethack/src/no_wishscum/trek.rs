@@ -227,7 +227,7 @@ async fn cross(g: &mut Game, aim: Aim, leap: Option<i16>) -> Result<(), Halt> {
             Ok(_) => {}
             // A Knight in plate mail stood before the one gap for 365 crossings.
             Err(Halt::Stopped(Stop::NoWay(_))) if pinched(&g.state) && loot::slim(g, SLIM).await? => {}
-            Err(Halt::Stopped(Stop::NoWay(_))) if hop(g, aim).await? || bore(g, aim).await? => {}
+            Err(Halt::Stopped(Stop::NoWay(_))) if hop(g, aim).await? || soar(g, aim).await? || bore(g, aim).await? => {}
             // A river of lava parts many a maze. The stairs up from the level below end on its other side, or a fall there does.
             Err(Halt::Stopped(Stop::NoWay(_))) if aim != Aim::Down && round(g, aim).await? => {
                 return Err(Stop::Alone.into());
@@ -675,6 +675,22 @@ async fn hop(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
     g.replay(best.log).await?;
     tracing::info!(copy = best.index, at = ?g.state.hero.at, way = ?ways(&g.state, aim).first(), said = ?g.state.view.messages, text = %g.state.progress().summary, "a hop");
     Ok(true)
+}
+
+/// Whether lava or water parts it from a square, so that no dig leads there, and wings and a dig do.
+pub fn parted(s: &State, to: Square) -> bool {
+    let leads = |floats| {
+        let way = Way { floats, ..bored(s) };
+        s.level().is_some_and(|l| Reach::of(l, s.hero.at, to, &way).is_some())
+    };
+    !s.hero.floats() && !s.burrows() && !leads(false) && leads(true)
+}
+
+/// Takes wings where nothing else leads to the square that it wants: lakes of lava lie in the mazes about the Wizard's Tower, and no hole in a wall leads
+/// over them. Says whether it did.
+async fn soar(g: &mut Game, aim: Aim) -> Result<bool, Halt> {
+    let due = matches!(aim, Aim::At(to) if !g.copy && parted(&g.state, to));
+    Ok(due && shape::turn(g, Form::Vampire).await?)
 }
 
 /// Breaks out of a part of the level that nothing leads out of: a Monk with 133 HP stood before a boulder above the Wizard's Tower, that a

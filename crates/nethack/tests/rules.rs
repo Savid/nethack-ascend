@@ -22,6 +22,7 @@ use nethack::map::route::{Reach, Way, route};
 use nethack::map::{Dungeon, Terrain};
 use nethack::no_wishscum::past;
 use nethack::no_wishscum::ready::Part;
+use nethack::no_wishscum::trek;
 use nethack::no_wishscum::vain::DOWN_FIRST;
 use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
 use nethack::proto::{Request, Row, View};
@@ -1144,6 +1145,41 @@ fn the_columns_that_nobody_saw_are_looked_at_first() {
     assert_eq!(looks(&|x, _| x > 72), [(73, 5), (73, 15)]);
     // Of a wide one its near side is looked at, as far as the sight goes.
     assert_eq!(looks(&|x, _| x < 15), [(8, 5), (8, 15)]);
+}
+
+/// A lake of lava from one edge of a level to the other bars every dig, and one with a gap does not.
+#[test]
+fn only_wings_lead_over_lava_that_parts_a_level() {
+    const WALL: u8 = 1;
+    const LAVA: u8 = 20;
+    let parted = |gap: Option<u8>, picks: bool| {
+        let land = (0..CELLS).map(Square::of_cell).map(|q| {
+            let is = match q {
+                _ if q == Square::new(60, 10) => FLOOR,
+                _ if q.x == 50 && gap != Some(q.y) => LAVA,
+                _ => WALL,
+            };
+            format!("[{},{is},1]", q.cell())
+        });
+        let land: Vec<String> = land.collect();
+        let mut s = State::default();
+        let hero = r#"{"x":60,"y":10,"dn":1,"dl":12,"dep":38}"#;
+        s.take(view(
+            5,
+            &format!(r#""whole":1,"hero":{hero},"land":[{}]"#, land.join(",")),
+        ));
+        if picks {
+            s.pack.items.push(Item {
+                letter: Some('p'),
+                ..item(Kind::PICK_AXE, 1, Bless::Uncursed)
+            });
+        }
+        trek::parted(&s, Square::new(41, 4))
+    };
+    assert!(parted(None, true));
+    assert!(!parted(Some(9), true));
+    // Without anything to dig with no wings lead through walls either.
+    assert!(!parted(None, false));
 }
 
 /// Stairs that somebody stood on and found to be none come back by no line that still took them for some.
