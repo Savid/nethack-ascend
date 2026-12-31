@@ -789,8 +789,7 @@ pub async fn leap(g: &mut Game, depth: i16) -> Result<bool, Halt> {
     if !g.state.leaps(depth) {
         return Ok(false);
     }
-    // What fell off it here would stay behind: an Archeologist leapt to the Valley half a second after one vain try, and left speed boots, gloves, a
-    // helm, a cloak and a shield on the level that he came from.
+    // What fell off it here would stay behind, and one vain try keeps it from there for fifteen turns, in which it leaps.
     const SEEKS: usize = 3;
     for _ in 0..SEEKS {
         if g.copy || g.state.pressed(1) || !g.state.nears_shed() {
