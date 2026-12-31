@@ -446,7 +446,7 @@ impl State {
 
     /// Whether a change of shape where it is loses what it has: a bat and a cloud wear nothing and carry no load, and the lava below takes all of that. A
     /// Priest over it lost his armor and five scrolls of charging to one. Water takes what it had on.
-    fn sinks(&self) -> bool {
+    fn spills(&self) -> bool {
         let wears = || self.pack.items.iter().any(|i| i.on() && i.slot().is_some());
         let below = self.underfoot();
         below == Terrain::Lava || drowns(below) && wears()
@@ -458,7 +458,7 @@ impl State {
         const LAST: i32 = 10;
         // One that did so at three quarters of them before a single foe never came to a blow.
         let low = match () {
-            () if self.sinks() => LAST,
+            () if self.spills() => LAST,
             () if self.foes_in(3).next().is_some() => 50,
             () => 75,
         };
