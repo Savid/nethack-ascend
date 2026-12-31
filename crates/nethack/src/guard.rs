@@ -616,7 +616,11 @@ fn takes_off(s: &State, i: &Item) -> Option<Refusal> {
         {
             Some(Refusal::LiftOff(over))
         }
-        _ if lifts && !others && s.pack.relics().amulet && !s.in_branch(Branch::Planes) => Some(Refusal::FloatKept),
+        // One that finds its gear crosses a river with it, and needs that hand again for the ring that says what it becomes: a Caveman with eight charges
+        // flew on with it from Dlvl 42, and each zap in 515 seconds ended at this.
+        _ if lifts && !others && !s.ruleset.finds_gear && s.pack.relics().amulet && !s.in_branch(Branch::Planes) => {
+            Some(Refusal::FloatKept)
+        }
         k if k.info().slot == Some(Slot::Suit) && below && !s.ruleset.finds_gear => Some(Refusal::SuitOff),
         // The Planes are crossed in conflict, whose ring takes its hand.
         K::RIN_FREE_ACTION if below && s.pressed(8) && !s.in_branch(Branch::Planes) => Some(Refusal::FreeActionOff),

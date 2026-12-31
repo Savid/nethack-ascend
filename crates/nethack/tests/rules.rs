@@ -3313,6 +3313,27 @@ fn a_ring_of_conflict_comes_off_once_the_amulet_is_there() {
     assert_eq!(s.ends_conflict(), None);
 }
 
+/// A Caveman crossed a river of lava with the Amulet by a ring of levitation. It never came off again, and that hand was for the ring that says what a
+/// zap makes of him: he had eight charges, and no other body for the rest of his game.
+#[test]
+fn a_ring_of_levitation_comes_off_on_the_way_up() {
+    let mut s = State::default();
+    s.hero.place = Place::new(Branch::Gehennom, 15);
+    s.view.status = Some(Status::default());
+    let ring = Item {
+        letter: Some('f'),
+        worn: Worn::RIGHT_RING,
+        ..item(Kind::RIN_LEVITATION, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![ring, item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed)];
+    let stays = |s: &State| nethack::guard::refuse(s, &Request::keys("Rf")).is_some();
+    // Who goes up as itself floats up all the way.
+    s.ruleset = &ANY;
+    assert!(stays(&s));
+    s.ruleset = &NO_WISHSCUM;
+    assert!(!stays(&s));
+}
+
 /// The Wizard's curse fell on the ring that a hero had leapt by, and the one that gives bodies lay in the pack from there to the Planes.
 #[test]
 fn the_ring_of_the_leap_leaves_the_hand_on_the_last_level() {

@@ -1188,7 +1188,9 @@ pub async fn ring_up(g: &mut Game) -> Result<bool, Halt> {
     let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
     let hands = s.hero.form.is_none_or(Form::hands);
     let on = s.pack.wearing(Kind::RIN_POLYMORPH) && s.pack.wearing(Kind::RIN_POLYMORPH_CONTROL);
-    if g.copy || !shown || !hands || on || !s.keeps_ring_on() {
+    // The ring that carries it over a river stays on till a way leads on without: taken off before that it went on again, and so forth.
+    let crosses = s.pack.wearing(Kind::RIN_LEVITATION) && s.pack.relics().amulet && !climb::open(s, s.hero.form);
+    if g.copy || !shown || !hands || on || crosses || !s.keeps_ring_on() {
         return Ok(false);
     }
     if loosen(g).await? {

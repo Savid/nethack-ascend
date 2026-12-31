@@ -895,8 +895,11 @@ pub async fn rings(g: &mut Game, wanted: &[Kind]) -> Result<(), Halt> {
             .filter(|i| g.state.fasts().is_none_or(|w| w.wish.kind != i.kind))
             // The one on the hand of a cursed weapon stays.
             .filter(|i| !(gripped && i.worn.has(Worn::RIGHT_RING)))
-            // Beside monsters the guard keeps this one on.
-            .min_by_key(|i| (wanted.contains(&i.kind), i.kind == Kind::RIN_FREE_ACTION))
+            // Beside monsters the guard keeps this one on. And a ring of polymorph alone, without the one that says into what, kills.
+            .min_by_key(|i| {
+                let keeps = i.kind == Kind::RIN_FREE_ACTION;
+                (wanted.contains(&i.kind), keeps, i.kind == Kind::RIN_POLYMORPH_CONTROL)
+            })
             .and_then(|i| i.letter);
         let keys = match (on.len(), off) {
             (2, None) => continue,

@@ -1209,7 +1209,10 @@ pub async fn by_stairs(g: &mut Game, t: &Trail) -> Result<(), Halt> {
     }
     // Rivers of lava cross the mazes, and water lies round some stairs. A hero that floats takes the stairs as well.
     if t.idle < 2 && !g.state.hero.floats() && g.state.pack.ring(Kind::RIN_LEVITATION) {
-        return rings(g, &[Kind::RIN_LEVITATION, Kind::RIN_FREE_ACTION]).await;
+        // One that has its bodies by two rings takes one of them off for this, not both.
+        let both = [Kind::RIN_LEVITATION, Kind::RIN_FREE_ACTION];
+        let wanted = if g.state.morphs() { &both[..1] } else { &both[..] };
+        return rings(g, wanted).await;
     }
     let saves = g.state.ruleset.finds_gear && beneath_orcus(&g.state);
     if !saves && drink_one(g).await? || take_out(g, |i| i.kind.digs(), 1).await?.is_some() {
@@ -1232,7 +1235,9 @@ async fn hop(g: &mut Game) -> Result<bool, Halt> {
         return Ok(false);
     }
     if !s.pack.wearing(Kind::RIN_TELEPORT_CONTROL) {
-        rings(g, &[Kind::RIN_TELEPORT_CONTROL, Kind::RIN_FREE_ACTION]).await?;
+        let both = [Kind::RIN_TELEPORT_CONTROL, Kind::RIN_FREE_ACTION];
+        let wanted = if s.morphs() { &both[..1] } else { &both[..] };
+        rings(g, wanted).await?;
     }
     g.keys(format!("z{wand}.")).await?;
     // The cursor starts from the hero, and `<` moves it to the stairs up.
