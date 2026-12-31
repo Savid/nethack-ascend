@@ -41,6 +41,8 @@ pub struct Game {
     log: Vec<Step>,
     /// The step that took a copy to a level nobody had made yet. It was taken back, and the game itself plays it.
     pub(crate) brink: Option<Step>,
+    /// Whether that step lifts the Amulet.
+    pub(crate) lifts: bool,
     /// Whether a step of a copy was taken back: its game stands elsewhere than its state says, and plays no more.
     pub(crate) strayed: bool,
     /// The turn of its last steps, and how many times it played some on that.
@@ -130,6 +132,7 @@ impl Game {
             died: false,
             log: Vec::new(),
             brink: None,
+            lifts: false,
             strayed: false,
             idle: (0, 0),
             tries: AtomicU64::new(0),
@@ -291,6 +294,7 @@ impl Game {
             self.strayed = true;
             self.log.truncate(played);
             self.brink = new.then_some(Step { request, expect: None });
+            self.lifts = lifts;
             return fished();
         }
         came
