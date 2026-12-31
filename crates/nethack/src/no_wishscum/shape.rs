@@ -485,14 +485,17 @@ pub async fn flitted(c: &mut Game) -> Result<(), Halt> {
     if held.is_some() && !c.state.flits() {
         c.keys(r"w-\e").await?;
     }
-    let had = holds(&c.state);
+    let mut had = holds(&c.state);
+    // On the way up it goes on at once, and takes up its helmet alone.
+    let hat = c.state.pack.armor(Slot::Helm).map(|i| i.id).filter(|_| climbs);
+    had.retain(|(id, _)| !climbs || Some(*id) == hat);
     for n in 0..TURNS {
         if n > 0 && !c.state.flits() {
             break;
         }
         flit(c).await?;
     }
-    if climbs || c.state.flits() {
+    if had.is_empty() || c.state.flits() {
         return Ok(());
     }
     take_up(c, &had).await

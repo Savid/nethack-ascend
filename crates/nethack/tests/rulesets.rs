@@ -782,6 +782,59 @@ fn a_leap_out_of_vlads_tower_goes_up() {
     }
 }
 
+/// A helmet turns seven in eight of a mind flayer's tentacles whatever rust left of it, and goes on in every body with hands.
+#[test]
+fn a_bare_head_gets_the_helmet_in_the_pack() {
+    let item = |id, letter, kind: Kind, bless, worn| Item {
+        id,
+        letter: Some(letter),
+        kind,
+        look: String::new(),
+        count: 1,
+        bless,
+        spe: 0,
+        eroded: 3,
+        greased: false,
+        lit: false,
+        artifact: None,
+        of: None,
+        worn,
+        name: kind.to_string(),
+        contents: Vec::new(),
+    };
+    let rusty = |bless| item(1, 'h', Kind::HELMET, bless, Worn::default());
+    let on = || item(2, 'i', Kind::HELMET, Bless::Uncursed, Worn::ARMOR);
+    for (form, items, keys) in [
+        (Some(Form::Xorn), vec![rusty(Bless::Uncursed)], Some(r"Wh\e")),
+        (None, vec![rusty(Bless::Uncursed)], Some(r"Wh\e")),
+        (None, vec![rusty(Bless::Cursed)], None),
+        (Some(Form::Worm), vec![rusty(Bless::Uncursed)], None),
+        (Some(Form::Lich), vec![rusty(Bless::Uncursed), on()], None),
+    ] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.form) = (16, 16, form);
+        s.view.status = Some(Default::default());
+        s.reached.insert(Goal::Wand);
+        s.pack.items = items;
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(nethack::no_wishscum::loot::hat(&mut g));
+        let world = machine.world.lock().expect("the world");
+        let asked = world
+            .asked
+            .first()
+            .map(|a| serde_json::from_str::<Value>(a).expect("a request"));
+        assert_eq!(asked.as_ref().and_then(|a| a["keys"].as_str()), keys, "{form:?}");
+    }
+}
+
 /// The Amulet shows its hero the level now and then, and the game waits with a cursor there. Steps typed then move the cursor and nobody else, so
 /// that is closed first. An answer to a question goes to that question.
 #[test]
