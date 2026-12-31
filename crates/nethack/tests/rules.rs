@@ -1776,6 +1776,42 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
     assert!(!climb::open(&s, Some(Form::Vampire)) && climb::entombed(&s));
 }
 
+/// An arch-lich's touch is cold and nothing else, which no ghost minds: one stood in the Valley for 854 s and took only other arch-liches' bodies.
+#[test]
+fn a_hero_that_gets_no_further_with_the_amulet_takes_another_body() {
+    let land: Vec<String> = (5..40).map(|x| format!("[{},19]", Square::new(x, 8).cell())).collect();
+    let way = format!(r#"{{"i":{},"up":1}}"#, Square::new(39, 8).cell());
+    let hero = r#"{"x":10,"y":8,"dn":1,"dl":5,"dep":30}"#;
+    let row = view(
+        5,
+        &format!(r#""whole":1,"hero":{hero},"land":[{}],"ways":[{way}]"#, land.join(",")),
+    );
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.read(Answer {
+        outcome: Outcome::Done,
+        view: View::default(),
+        rows: vec![row],
+    });
+    for kind in [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH, Kind::AMULET_OF_YENDOR] {
+        s.pack.items.push(item(kind, 1, Bless::Uncursed));
+    }
+    s.hero.form = Some(Form::Lich);
+    let mut walks = |x: u8, form| {
+        (s.hero.at, s.hero.form) = (Square::new(x, 8), Some(form));
+        s.holds_up();
+        climb::body(&s)
+    };
+    let (lich, xorn) = (Form::Lich, Form::Xorn);
+    assert_eq!([10, 13, 16, 16, 17].map(|x| walks(x, lich)), [lich; 5]);
+    assert_eq!(walks(16, lich), xorn, "three sets in vain");
+    // It stays one as long as that gets on, and then has wings.
+    assert_eq!([16, 20, 24, 24, 24].map(|x| walks(x, xorn)), [xorn; 5]);
+    assert_eq!(walks(24, xorn), Form::Vampire);
+}
+
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.
 #[test]
 fn a_seat_goes_back_to_where_it_had_its_potions() {

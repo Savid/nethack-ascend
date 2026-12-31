@@ -6,6 +6,8 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
+
 use crate::conduct::Conduct;
 use crate::copies::{Tried, Verdict};
 use crate::data::{Kind, Species};
@@ -114,11 +116,86 @@ pub fn body(s: &State) -> Form {
     if s.dungeon.bottom(Branch::Gehennom) == Some(s.hero.place) {
         return Form::Xorn;
     }
+    let shut = !open(s, Some(Form::Vampire)) || entombed(s);
+    match s
+        .found
+        .held
+        .as_ref()
+        .filter(|h| h.place == s.hero.place)
+        .map(|h| h.round % 3)
+    {
+        Some(1) => return Form::Xorn,
+        Some(2) => return if shut { Form::Xorn } else { Form::Vampire },
+        _ => {}
+    }
     // The last charge is for that one: it outlasts any crowd that it can leave.
     if s.remakes() > 1 && open(s, None) {
         Form::Lich
     } else {
         Form::Vampire
+    }
+}
+
+/// How near it came to the stairs up of a level, and how many sets of copies in a row brought it no nearer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Held {
+    pub place: Place,
+    form: Option<Form>,
+    best: u32,
+    vain: u8,
+    /// How often it was given up as it was: each time another body is tried ([`body`]).
+    pub round: u8,
+}
+
+impl State {
+    /// Whether it takes another body here than it would, as it got no further in that.
+    pub fn held_up(&self) -> bool {
+        let here = |h: &Held| h.place == self.hero.place && h.round % 3 != 0;
+        self.found.held.as_ref().is_some_and(here)
+    }
+
+    /// Whether somebody stands beside it to whom the touch of an arch-lich, which is cold and nothing else, does no harm (`monsters.h`). A hero that is
+    /// one casts no spell (`uhitm.c` `hmonas`).
+    fn chills_none(&self) -> bool {
+        const COLD: [&str; 5] = ["GHOST", "WRAITH", "ZOMBIE", "MUMMY", "LICH"];
+        let proof = |s: Species| COLD.contains(&s.info().class) || s.info().names[0] == "earth elemental";
+        self.hero.form == Some(Form::Lich) && self.foes_in(1).any(|m| m.species.is_some_and(proof))
+    }
+
+    /// Notes how a set of copies on its way up left it. A Barbarian stood as an arch-lich on one square of the Valley for 854 s, among wraiths and ghosts,
+    /// with seven bodies left that all became arch-liches again.
+    pub fn holds_up(&mut self) {
+        const VAIN: u8 = 3;
+        let place = self.hero.place;
+        let up = self
+            .level()
+            .and_then(Level::up)
+            .filter(|_| self.in_gehennom() && self.chooses());
+        let Some(up) = up.filter(|_| self.pack.relics().amulet && self.alters()) else {
+            return;
+        };
+        let (now, form) = (left(self, up), self.hero.form);
+        let most = if self.chills_none() { 1 } else { VAIN };
+        let was = self.found.held.take().filter(|h| h.place == place);
+        let round = was.as_ref().map_or(0, |h| h.round);
+        let new = Held {
+            place,
+            form,
+            best: now,
+            vain: 0,
+            round,
+        };
+        // How far it is depends on the body.
+        self.found.held = Some(match was {
+            Some(h) if h.form == form && now + 1 >= h.best => match h.vain + 1 {
+                vain if vain >= most => Held {
+                    round: round.wrapping_add(1),
+                    ..new
+                },
+                vain => Held { vain, ..h },
+            },
+            _ => new,
+        });
     }
 }
 
