@@ -43,7 +43,7 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::seen::Run;
 use crate::race::trip::Trip;
-use crate::state::{Bless, Prop, State};
+use crate::state::{Bless, Item, Pack, Prop, State};
 
 /// Its goals: what is its own first, and then those of the route every ruleset ends by.
 pub static GOALS: [Goal; 11] = [
@@ -159,6 +159,9 @@ pub struct Notes {
     /// The last turn on which it put out the candles in its pack.
     #[serde(default)]
     pub snuffed: i64,
+    /// The turns that its candles, or those on the Candelabrum, still burn, by their number. Only those are here of which the game said that they are short.
+    #[serde(default)]
+    pub wicks: BTreeMap<u32, i64>,
     /// The turn that throne sprayed it with grease: its rings and what it wields slip from its hands for up to 200 turns.
     #[serde(default)]
     pub greased: Option<i64>,
@@ -601,14 +604,80 @@ impl State {
         self.grants() && !self.found.charged && self.found.wished && self.fills_wands()
     }
 
-    /// Whether it has the seven candles of the ritual, on the Candelabrum or off it.
+    /// Whether it has the seven candles of the ritual, on the Candelabrum or off it. Stumps are none, but beside the square those are that burn for the
+    /// three turns that it takes: a Barbarian began 40 lives from saves whose seven candles had some turns left, one of them a single one.
     pub fn candled(&self) -> bool {
-        let loose = self.pack.sum(crate::state::Item::candle);
-        let on = self
-            .pack
-            .find(|i| i.kind == Kind::CANDELABRUM_OF_INVOCATION)
-            .map_or(0, |i| i.spe);
+        const STUMP: i64 = 15;
+        const RITUAL: i64 = 5;
+        let there = self.dungeon.vibrating() == Some(self.hero.place);
+        let least = if there { RITUAL } else { STUMP };
+        let burns = |i: &Item| self.wick(i) > least;
+        let loose = self.pack.sum(|i| i.candle() && burns(i));
+        let stick = self.pack.find(|i| i.kind == Kind::CANDELABRUM_OF_INVOCATION);
+        let on = stick.filter(|i| burns(i)).map_or(0, |i| i.spe);
         loose as i32 + i32::from(on) >= 7
+    }
+
+    /// How many turns such a one still burns, as far as the game told.
+    pub fn wick(&self, i: &Item) -> i64 {
+        self.found.wicks.get(&i.id).copied().unwrap_or(i64::MAX)
+    }
+
+    /// Takes in that so many turns went by.
+    pub(crate) fn burns(&mut self, turns: i64) {
+        for (id, left) in &mut self.found.wicks {
+            if self.pack.all().any(|i| i.id == *id && i.lit) {
+                *left -= turns;
+            }
+        }
+    }
+
+    /// Takes in that the game says of candles how long they last. It names a stack by no more than whether that is one or several.
+    pub(crate) fn burns_low(&mut self, left: i64, message: &str) {
+        let (stick, many) = (message.contains("candelabrum"), message.contains("candles"));
+        let is = |i: &&Item| {
+            i.lit
+                && match stick {
+                    true => i.kind == Kind::CANDELABRUM_OF_INVOCATION,
+                    false => i.candle() && (i.count > 1) == many,
+                }
+        };
+        let told: Vec<u32> = self.pack.items.iter().filter(is).map(|i| i.id).collect();
+        self.found.wicks.extend(told.into_iter().map(|id| (id, left)));
+    }
+
+    /// Takes over what is known of candles that went onto the Candelabrum, which burns as long as the shortest of its own (`apply.c` `use_candle`), or
+    /// into another stack. Of two stacks nobody knew which one was short, so that where one has burned away the others count as new.
+    pub(crate) fn passes_wicks(&mut self, old: &Pack) {
+        if self.found.wicks.is_empty() {
+            return;
+        }
+        let new = &self.pack;
+        let stick = |p: &Pack| {
+            let it = p.find(|i| i.kind == Kind::CANDELABRUM_OF_INVOCATION);
+            it.map(|i| (i.id, i.spe))
+        };
+        let count = |p: &Pack, id: u32| p.all().find(|i| i.id == id).map_or(0, |i| i.count);
+        let less = old.all().filter(|i| i.candle() && count(new, i.id) < i.count);
+        let less: Vec<u32> = less.map(|i| i.id).collect();
+        let more = new.all().filter(|i| i.candle() && count(old, i.id) < i.count);
+        let more: Vec<u32> = more.map(|i| i.id).collect();
+        let least = less.iter().filter_map(|id| self.found.wicks.get(id)).min().copied();
+        let on = stick(new).filter(|(_, n)| stick(old).is_some_and(|(_, had)| *n > had));
+        let to = on.map(|(id, _)| vec![id]).unwrap_or(more);
+        let gone = less.iter().any(|id| count(new, *id) == 0);
+        if let Some(least) = least {
+            for id in &to {
+                let left = self.found.wicks.entry(*id).or_insert(least);
+                *left = least.min(*left);
+            }
+        }
+        let held: Vec<u32> = new.all().filter(|i| !i.candle()).map(|i| i.id).collect();
+        let burned = gone && to.is_empty();
+        let there: Vec<u32> = new.all().map(|i| i.id).collect();
+        self.found
+            .wicks
+            .retain(|id, _| there.contains(id) && (!burned || held.contains(id)));
     }
 
     /// Its experience: what its kills earned, within what its level says.

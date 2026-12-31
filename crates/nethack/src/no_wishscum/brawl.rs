@@ -63,7 +63,11 @@ impl State {
                 from.pack.relics()
             }
         };
+        // A copy fought on beside a fire elemental till its candles had burned away, and passed for as good as any other: 24 heroes of 156 lost lives
+        // for want of candles that they had had.
+        let dark = !self.invoked() && from.pack.relics().candelabrum && from.candled() && !self.candled();
         3000 * (had.of(had) - self.pack.relics().of(had)) as i64
+            + 2000 * i64::from(dark)
             + (rings(from) - rings(self)).max(0)
             + 2000 * i64::from(self.burst(from))
             + SHOES * i64::from(self.barefoot(from))
@@ -549,6 +553,10 @@ pub async fn bout(c: &mut Game, index: usize, turns: i64) -> Result<(), Halt> {
         }
         if c.state.view.engulfed {
             c.keys("FjFj").await?;
+            continue;
+        }
+        // The hero does it only between two fights, and one takes most of what a candle has.
+        if c.copy && index.is_multiple_of(2) && Box::pin(tower::snuff(c)).await? {
             continue;
         }
         if !index.is_multiple_of(4) && shape::scorch(c).await? {

@@ -523,6 +523,7 @@ impl State {
         let dons = |i: &Item| i.on() && matches!(i.slot(), Some(Slot::Gloves | Slot::Boots)) && !wore(i);
         self.found.donned = self.pack.find(dons).map(|i| i.id).or(self.found.donned);
         self.learn_looks();
+        self.passes_wicks(&old);
         let gone = |i: &Item| self.pack.all().all(|n| n.id != i.id);
         self.laid.retain(|(_, i)| gone(i));
         let down = |i: &&Item| self.used.iter().any(|u| u.id == i.id && matches!(u.how, Use::Drop));
@@ -591,6 +592,7 @@ impl State {
                         i.bless = Bless::Cursed;
                     }
                 }),
+                Said::Wick(left) => self.burns_low(left, message),
                 Said::Jinxed => self.pack.learn(|i| {
                     if i.kind == Kind::BELL_OF_OPENING {
                         i.bless = Bless::Cursed;

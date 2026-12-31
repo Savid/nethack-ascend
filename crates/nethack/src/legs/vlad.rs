@@ -1,6 +1,7 @@
 //! Past the Dungeons' bottom by one jump, and on to Vlad's Tower: up its ladders, the fight with him, the Candelabrum and its
 //! candles.
 
+use std::cmp::Reverse;
 use std::ops::RangeInclusive;
 use std::sync::Arc;
 
@@ -539,7 +540,9 @@ pub async fn candles(g: &mut Game) -> Result<(), Halt> {
     if !g.state.pack.all().any(candle) {
         obtain(g, Wish::stack(7, Bless::Blessed, Kind::WAX_CANDLE)).await?;
     }
-    let letter = match g.state.pack.find(candle).and_then(|i| i.letter) {
+    // Those that burn the longest: the whole stick lasts no longer than the shortest on it.
+    let loose = g.state.pack.items.iter().filter(|i| i.candle());
+    let letter = match loose.min_by_key(|i| Reverse(g.state.wick(i))).and_then(|i| i.letter) {
         Some(l) => Some(l),
         None => take_out(g, candle, 7).await?,
     };
