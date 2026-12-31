@@ -20,7 +20,7 @@ use nethack::map::route::{Reach, Way, route};
 use nethack::map::{Dungeon, Terrain};
 use nethack::no_wishscum::past::{self, Sweep, unseen};
 use nethack::no_wishscum::ready::Part;
-use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Thing};
+use nethack::proto::reply::{Answer, Monster, Mood, Outcome, Status, Thing};
 use nethack::proto::{Request, Row, View};
 use nethack::race::Race;
 use nethack::race::watch::{Bare, Course};
@@ -3001,6 +3001,39 @@ fn a_leap_counts_for_more_than_the_paper_it_took() {
     assert_eq!(share(&[(jump, 2, Bless::Uncursed)]), paper);
     assert!(share(&[(jump, 1, Bless::Uncursed), (daze, 1, Bless::Uncursed)]) > paper);
     assert_eq!(share(&[(jump, 2, Bless::Cursed)]), share(&[(jump, 5, Bless::Cursed)]));
+}
+
+/// A ring of conflict from the Sanctum was cursed on the hand on the way up, and no ring that gives another body went on beside it.
+#[test]
+fn a_ring_of_conflict_comes_off_once_the_amulet_is_there() {
+    let mut s = State::default();
+    s.hero.place = Place::new(Branch::Gehennom, 15);
+    s.view.status = Some(Status::default());
+    let on = |worn: Worn| Item {
+        letter: Some('p'),
+        worn,
+        ..item(Kind::RIN_CONFLICT, 1, Bless::Uncursed)
+    };
+    let amulet = item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed);
+    s.pack.items = vec![on(Worn::RIGHT_RING)];
+    assert_eq!(s.ends_conflict(), None, "without the Amulet");
+    s.pack.items.push(amulet);
+    assert_eq!(s.ends_conflict(), Some('p'));
+    s.hero.form = Some(Form::Worm);
+    assert_eq!(s.ends_conflict(), None, "no limbs");
+    s.hero.form = None;
+    // A cursed weapon holds the ring of its own hand.
+    let blade = Item {
+        worn: Worn::WIELDED,
+        name: "a cursed katana (weapon in right hand)".to_owned(),
+        ..item(Kind::KATANA, 1, Bless::Cursed)
+    };
+    s.pack.items.push(blade);
+    assert_eq!(s.ends_conflict(), None);
+    s.pack.items[0] = on(Worn::LEFT_RING);
+    assert_eq!(s.ends_conflict(), Some('p'));
+    s.pack.items[0].bless = Bless::Cursed;
+    assert_eq!(s.ends_conflict(), None);
 }
 
 /// A ring of silver falls off whoever becomes a vampire, and does not go on again (`artifact.c` `retouch_object`). It goes on a lich.

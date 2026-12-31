@@ -993,13 +993,44 @@ pub async fn unring(g: &mut Game) -> Result<(), Halt> {
     let free = s.view.prompt.is_none() && s.view.status.is_some() && s.hero.form.is_none_or(Form::sheds_rings);
     let on = |i: &Item| i.kind == Kind::RIN_POLYMORPH && i.on();
     let stays = s.keeps_ring_on() && s.pack.wearing(Kind::RIN_POLYMORPH_CONTROL);
-    match s.pack.find(on).filter(|_| free && !stays).and_then(|i| i.letter) {
-        Some(l) => g.keys(g.state.pack.takes_off(l)).await,
-        None => Ok(()),
+    if let Some(l) = s.pack.find(on).filter(|_| free && !stays).and_then(|i| i.letter) {
+        return g.keys(g.state.pack.takes_off(l)).await;
     }
+    let Some(l) = s.ends_conflict().filter(|_| !g.copy) else {
+        return Ok(());
+    };
+    g.keys(s.pack.takes_off(l)).await?;
+    // What is still on stays on, and is not asked for again.
+    g.state.pack.learn(|i| {
+        if i.letter == Some(l) && i.on() {
+            i.bless = Bless::Cursed;
+        }
+    });
+    tracing::info!(off = !g.state.pack.wearing(Kind::RIN_CONFLICT), said = ?g.state.view.messages, "the ring of conflict comes off");
+    Ok(())
 }
 
 impl State {
+    /// The ring of conflict that it has on once it has the Amulet, where that comes off. It was for the high priest, and the hand is for a ring that gives
+    /// bodies: a Monk wore his up from the Sanctum till it was cursed, had no other body after that, and starved of it in 22 lives. In the crowd of the
+    /// Sanctum it stays on, and the Planes put it on for themselves.
+    pub fn ends_conflict(&self) -> Option<char> {
+        let p = &self.pack;
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let limbs = !self.hero.polymorphed && self.hero.form.is_none_or(Form::sheds_rings);
+        let crowd = self.pressed(1) && self.dungeon.bottom(Branch::Gehennom) == Some(self.hero.place);
+        let due = p.relics().amulet && shown && limbs && !crowd && !self.in_branch(Branch::Planes);
+        // A cursed weapon holds the ring of its hand on, and cursed gloves hold both (`do_wear.c` `select_off`).
+        let gloves = p
+            .items
+            .iter()
+            .any(|i| i.on() && i.cursed() && i.slot() == Some(Slot::Gloves));
+        let both = p.wielded().is_some_and(|w| w.cursed() && w.kind.two_handed());
+        let loose = |i: &Item| !gloves && !both && p.ring_hand().is_none_or(|hand| i.worn.has(hand));
+        let on = |i: &Item| i.kind == Kind::RIN_CONFLICT && i.on() && !i.cursed() && loose(i);
+        p.find(on).filter(|_| due).and_then(|i| i.letter)
+    }
+
     /// Whether it wears the ring all the time, from the Castle's wand on: it gives a whole body every hundred turns or so while the hero goes on, and
     /// sooner to the copies that walk and fight for it. From Vlad to the ritual that hand is for the ring that says where a leap goes.
     fn keeps_ring_on(&self) -> bool {
