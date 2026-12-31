@@ -1903,7 +1903,8 @@ pub fn slits(level: &Level) -> Vec<Square> {
 pub fn unseen(level: &Level, combed: &[Square]) -> Vec<Square> {
     let left = |q: &Square| !combed.contains(q);
     let own = level.own();
-    let mut all = [dark(level), slits(level), dark(&own), slits(&own), mids().collect()].into_iter();
+    let edges = [slits(level), dark(&own)].concat();
+    let mut all = [dark(level), edges, slits(&own), mids().collect()].into_iter();
     all.find_map(|some| {
         let some: Vec<Square> = some.into_iter().filter(left).collect();
         (!some.is_empty()).then_some(some)
