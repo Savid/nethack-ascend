@@ -1918,10 +1918,13 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
     assert!(!wanes(&mut s, 20) && wanes(&mut s, 5));
 }
 
-/// An arch-lich's touch is cold and nothing else, which no ghost minds: one stood in the Valley for 854 s and took only other arch-liches' bodies.
-#[test]
-fn a_hero_that_gets_no_further_with_the_amulet_takes_another_body() {
-    let land: Vec<String> = (5..40).map(|x| format!("[{},19]", Square::new(x, 8).cell())).collect();
+/// A hero with the Amulet and both rings of polymorph, on a level of Gehennom whose stairs up are at the end of a hall that the map's `symbol` fills from 20 to 23. Notes one
+/// set of copies after another that leave it on a square in a body, and says which it is to have then.
+fn walks_up(symbol: u8) -> impl FnMut(u8, Form) -> Form {
+    let symbol = |x: u8| if (20..24).contains(&x) { symbol } else { 19 };
+    let land: Vec<String> = (5..40)
+        .map(|x| format!("[{},{}]", Square::new(x, 8).cell(), symbol(x)))
+        .collect();
     let way = format!(r#"{{"i":{},"up":1}}"#, Square::new(39, 8).cell());
     let hero = r#"{"x":10,"y":8,"dn":1,"dl":5,"dep":30}"#;
     let row = view(
@@ -1940,18 +1943,36 @@ fn a_hero_that_gets_no_further_with_the_amulet_takes_another_body() {
     for kind in [Kind::RIN_POLYMORPH_CONTROL, Kind::RIN_POLYMORPH, Kind::AMULET_OF_YENDOR] {
         s.pack.items.push(item(kind, 1, Bless::Uncursed));
     }
-    s.hero.form = Some(Form::Lich);
-    let mut walks = |x: u8, form| {
+    move |x, form| {
         (s.hero.at, s.hero.form) = (Square::new(x, 8), Some(form));
         s.holds_up();
         climb::body(&s)
-    };
+    }
+}
+
+/// An arch-lich's touch is cold and nothing else, which no ghost minds: one stood in the Valley for 854 s and took only other arch-liches' bodies.
+#[test]
+fn a_hero_that_gets_no_further_with_the_amulet_takes_another_body() {
+    let mut walks = walks_up(19);
     let (lich, xorn) = (Form::Lich, Form::Xorn);
     assert_eq!([10, 13, 16, 16, 17].map(|x| walks(x, lich)), [lich; 5]);
     assert_eq!(walks(16, lich), xorn, "three sets in vain");
     // It stays one as long as that gets on, and then has wings.
     assert_eq!([16, 20, 24, 24, 24].map(|x| walks(x, xorn)), [xorn; 5]);
     assert_eq!(walks(24, xorn), Form::Vampire);
+}
+
+/// Water and lava that only wings lead over are no place for a xorn: one stood by Juiblex' for 226 s, who swallows a vampire and no titan.
+#[test]
+fn a_hero_with_the_amulet_before_water_keeps_to_wings() {
+    const WATER: u8 = 38;
+    const LAVA: u8 = 40;
+    let (vampire, titan) = (Form::Vampire, Form::Titan);
+    let mut walks = walks_up(LAVA);
+    assert_eq!([10; 4].map(|x| walks(x, vampire)), [vampire, vampire, vampire, titan]);
+    assert_eq!([10; 4].map(|x| walks(x, titan)), [titan, titan, titan, vampire]);
+    let mut walks = walks_up(WATER);
+    assert_eq!([10; 9].map(|x| walks(x, titan)), [titan; 9]);
 }
 
 /// The last potion takes a hero with the Amulet over Orcus' town, and is no use on the level below it, where he may have followed.
