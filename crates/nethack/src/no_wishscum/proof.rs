@@ -39,12 +39,13 @@ impl Item {
 
 impl State {
     /// How many of the pieces that it goes up in the spell of the liches would wear down. With magic resistance from what no change of body takes off
-    /// it does nothing to any of them (`mcastu.c`).
+    /// it does nothing to any of them (`mcastu.c`), and then only those count that wear has cost two points: read in confusion the scroll gives both
+    /// back, and else it adds one or two (`read.c` `seffect_enchant_armor`). The Castle's moat and its rust monsters leave most heroes such a piece.
     pub fn frail(&self) -> usize {
         let items = || self.pack.items.iter();
         // The Sceptre falls with each body that has no hands, and the Orb is too heavy for the way up.
         match items().any(|i| i.wards() && (i.on() || i.stops_magic())) {
-            true => 0,
+            true => items().filter(|i| i.frail() && i.ac_new() - i.ac() > 1).count(),
             false => items().filter(|i| i.frail()).count(),
         }
     }
