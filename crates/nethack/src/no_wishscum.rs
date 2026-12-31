@@ -40,7 +40,8 @@ use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::seen::Run;
 use crate::race::trip::Trip;
-use crate::state::{Bless, Prop, State};
+use crate::state::{Bless, Form, Prop, State};
+use crate::text::Hunger;
 
 /// Its goals: what is its own first, and then those of the route every ruleset ends by.
 pub static GOALS: [Goal; 11] = [
@@ -168,6 +169,12 @@ pub struct Notes {
     /// The turn that throne granted its wish: each save tells whether a win had it.
     #[serde(default)]
     pub throned: Option<i64>,
+    /// The turn that it put the last wish of the Castle's wand off, for right before the ritual.
+    #[serde(default)]
+    pub deferred: Option<i64>,
+    /// The turn that it had that wish of the Castle's wand in Gehennom, wherever it was wrested: each save tells whether a win did.
+    #[serde(default)]
+    pub belated: Option<i64>,
     /// The turn before which the relic it invoked is tired.
     #[serde(default)]
     pub tired: i64,
@@ -540,7 +547,7 @@ impl Notes {
 impl State {
     /// Whether it has made what wishes the Castle's wand grants, whatever its level: in another body it grows on the way.
     pub fn grown_up(&self) -> bool {
-        self.reached.contains(&Goal::Wand) && !self.grants()
+        self.reached.contains(&Goal::Wand) && (!self.grants() || self.found.deferred.is_some())
     }
 
     /// Whether it stands at Vlad's throne with his Candelabrum.
@@ -550,12 +557,44 @@ impl State {
 
     /// Whether it holds a wand that may grant a wish yet.
     pub fn grants(&self) -> bool {
-        !self.found.spent && self.granter().is_some()
+        !self.found.spent && self.granter().is_some() && (self.found.deferred.is_none() || self.redeems())
+    }
+
+    /// Whether the wish that it wrests from the Castle's wand now would go for little: more leaps than its first, a wand that digs, mail or an amulet. Of 30
+    /// heroes 11 had one of these, and 78 of 99 took the Amulet with fewer than ten bodies. Three scrolls of charging right before the ritual are a dozen of
+    /// them that nothing burns, curses or spends before. One that lacks a ring for its other bodies, or its first leap, has that wish now.
+    pub fn puts_off(&self) -> bool {
+        const LITTLE: [Kind; 3] = [
+            Kind::WAN_DIGGING,
+            Kind::GRAY_DRAGON_SCALE_MAIL,
+            Kind::AMULET_OF_LIFE_SAVING,
+        ];
+        let holds = self.pack.holds(Kind::RIN_POLYMORPH) && self.has_say() && self.leaps_held() > 0;
+        let way = !self.strands() || self.bears_up();
+        let next = wanted(self, true).kind;
+        let little = LITTLE.contains(&next) || next == Kind::SCR_TELEPORTATION;
+        let early = !self.in_gehennom() && !self.pack.relics().candelabrum;
+        self.found.bridge.dry && self.found.deferred.is_none() && early && holds && way && little && self.luck() >= 0
+    }
+
+    /// Whether it wrests the last wish in Gehennom now: with the three relics, or before if it has no other body left and nothing to make one of. Below 0 Luck
+    /// what it asks for comes cursed, or not at all.
+    pub fn redeems(&self) -> bool {
+        const NEAR: u8 = 3;
+        let r = self.pack.relics();
+        let ready = r.bell && r.candelabrum && r.book || self.invoked();
+        let stripped = self.pack.charges(Kind::WAN_POLYMORPH) == 0 && !self.morphs() && !self.charges();
+        let hands = self.hero.form.map_or(!self.hero.polymorphed, Form::hands);
+        let calm = !self.pressed(NEAR) && self.view.prompt.is_none() && !self.view.engulfed;
+        let due = ready || self.in_gehennom() && stripped;
+        due && hands && calm && self.hero.hunger < Hunger::Weak && self.luck() >= 0
     }
 
     /// Whether its wand of wishing is to be charged: all it had went on the scrolls for that.
     pub fn recharges(&self) -> bool {
-        self.grants() && !self.found.charged && self.found.wished && self.fills_wands()
+        // One that was put off is the last: no charge makes another of it.
+        let last = self.found.deferred.is_some();
+        self.grants() && !last && !self.found.charged && self.found.wished && self.fills_wands()
     }
 
     /// Whether it has the seven candles of the ritual, on the Candelabrum or off it.
@@ -654,6 +693,12 @@ pub fn wish(s: &State) -> Option<Wish> {
     if s.declines() {
         return None;
     }
+    let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
+    Some(wanted(s, last))
+}
+
+/// The same for a wish that is or is not the last of its wand.
+fn wanted(s: &State, last: bool) -> Wish {
     const ARMOR: Wish = Wish::blessed(Kind::GRAY_DRAGON_SCALE_MAIL);
     const CANDLES: Wish = Wish::stack(7, Bless::Blessed, Kind::WAX_CANDLE);
     const CONTROL: Wish = Wish::blessed(Kind::RIN_POLYMORPH_CONTROL);
@@ -672,12 +717,11 @@ pub fn wish(s: &State) -> Option<Wish> {
     const CHARGES: Wish = Wish::stack(3, Bless::Blessed, Kind::SCR_CHARGING);
     // With what to write on it writes those itself, and what shows it each level's stairs.
     const PEN: Wish = Wish::blessed(Kind::MAGIC_MARKER);
-    let last = s.view.messages.iter().any(|m| m.contains("You wrest"));
     let writes = s.blanks() > 2 && s.hero.favor.luck >= 0 && !s.pack.holds(Kind::MAGIC_MARKER);
     let spins = s.morphs() && s.pack.wearing(Kind::RIN_POLYMORPH);
     // No body is left, in its bag or out of it, and nothing to make one of.
     let stripped = s.pack.charges(Kind::WAN_POLYMORPH) == 0 && !s.morphs() && !s.charges();
-    Some(match () {
+    match () {
         // From inside of the temple they lift it past the crowd that waits outside: of seven heroes with the Amulet four stayed down there.
         // Without a charge the next wand takes more of them on: 5 of 21 came to Dlvl 41 with that, and 1 of 11 with the potions. But those had no ring of
         // polymorph, and with both rings on it has bodies without a charge: of the lives that began the climb so 21 of 46 with the potions left the
@@ -728,6 +772,14 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if s.enthroned() && s.pack.ring(Kind::RIN_POLYMORPH_CONTROL) => SHIFTER,
         // Without them there is no ritual, and they are all the way back up in Vlad's Tower.
         _ if s.pack.relics().candelabrum && !s.candled() => CANDLES,
+        // The one that was put off till now.
+        _ if s.found.deferred.is_some() && !s.enthroned() => {
+            if s.worn_wand() || !s.pack.holds(Kind::WAN_POLYMORPH) {
+                SHIFTER
+            } else {
+                CHARGES
+            }
+        }
         // Its paper makes the charges, and nothing makes that ring: an Archeologist with 20 blank sheets, four charges and no ring at all wished
         // for charges, made eleven scrolls of them besides, and 37 lines of hers ended on Vlad in bodies she had no say in.
         _ if !last
@@ -774,7 +826,7 @@ pub fn wish(s: &State) -> Option<Wish> {
         _ if !s.has(Prop::MagicResistance) => ARMOR,
         _ if !s.candled() => CANDLES,
         _ => LIFE,
-    })
+    }
 }
 
 /// The turns a hero waits that was refused with nobody near.

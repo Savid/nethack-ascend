@@ -2237,7 +2237,7 @@ async fn cancel(g: &mut Game) -> Result<bool, Halt> {
         .pack
         .find(|i| i.kind == Kind::WAN_CANCELLATION && i.spe != 0)
         .is_some();
-    let kept = [Kind::WAN_POLYMORPH, Kind::WAN_DEATH, Kind::WAN_SLEEP];
+    let kept = [Kind::WAN_POLYMORPH, Kind::WAN_DEATH, Kind::WAN_SLEEP, Kind::WAN_WISHING];
     let old = letters(&|i| {
         i.kind.class() == Class::Wand && !kept.contains(&i.kind) && i.spe != 0 && !i.name.contains("unpaid")
     });
@@ -2421,6 +2421,7 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
         Kind::WAN_DEATH,
         Kind::WAN_SLEEP,
         Kind::WAN_TELEPORTATION,
+        Kind::WAN_WISHING,
     ];
     let old = |i: &&Item| i.kind.class() == Class::Wand && !kept.contains(&i.kind) && !i.name.contains("unpaid");
     let fullest = s.pack.items.iter().filter(old).max_by_key(|i| i.spe).map(|i| i.id);
