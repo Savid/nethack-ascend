@@ -1134,7 +1134,8 @@ impl State {
     /// Whether a hero of its own body may leave the one that saved it, or that woke the Wizard, for its own again: with a charge left for the next time,
     /// and on firm ground.
     pub fn may_revert(&self) -> bool {
-        const AGAIN: i64 = 100;
+        /// The turns after which it tries where no copy came back: it is somewhere else by then.
+        const AGAIN: i64 = 40;
         let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
         // Out of the rock it is behind it.
         let solid = matches!(self.underfoot(), Terrain::Unseen | Terrain::Rock | Terrain::Wall);
@@ -1492,6 +1493,9 @@ async fn undoes(g: &mut Game, rests: bool) -> Result<bool, Halt> {
     g.state.found.bared = Some(g.state.hero.turn);
     let was = g.state.hero.form;
     let done = freely(g, move |g| Box::pin(bares(g, rests))).await?;
+    if done {
+        g.state.found.bared = None;
+    }
     let h = &g.state.hero;
     tracing::info!(done, ?was, hp = h.hp, hp_max = h.hp_max, xl = h.xl, ac = h.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), foes = %g.state.about(), text = %g.state.progress().summary, "its own body again");
     Ok(done)
