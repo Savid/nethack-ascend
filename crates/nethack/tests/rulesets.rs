@@ -693,6 +693,34 @@ fn a_ring_of_polymorph_gives_the_body_that_each_plane_asks_for() {
     }
 }
 
+/// A black dragon out of a wand's last charge went up past a lord of demons, and its helm, gloves, boots and shield stayed on the stairs below.
+#[test]
+fn a_dragon_takes_up_the_armor_that_fell_off_it() {
+    for (form, lifts) in [(Form::Worm, true), (Form::Dragon, true), (Form::Cockatrice, false)] {
+        let machine = Arc::new(Fake {
+            world: Mutex::new(World::new(FLOOR, Square::new(12, 8))),
+            copies: None,
+            copy: false,
+        });
+        let mut s = State {
+            ruleset: &NO_WISHSCUM,
+            ..State::default()
+        };
+        (s.hero.hp, s.hero.hp_max, s.hero.form) = (60, 60, Some(form));
+        s.view.status = Some(Default::default());
+        s.found.shed = Some((s.hero.place, s.hero.at, vec!["+3 pair of hard shoes".to_owned()]));
+        let mut g = Game::new(machine.clone(), Arc::new(Time::default()), s);
+        let _ = block_on(nethack::no_wishscum::shape::regain(&mut g));
+        let world = machine.world.lock().expect("the world");
+        let asked = world
+            .asked
+            .first()
+            .map(|a| serde_json::from_str::<Value>(a).expect("a request"));
+        let keys = asked.as_ref().and_then(|a| a["keys"].as_str());
+        assert_eq!(keys, lifts.then_some(","), "{form:?}");
+    }
+}
+
 /// The relic of its Quest keeps the spell off that eats its armor, once it is worn or in hand. In Gehennom the Eye takes the place of what saves its
 /// life, and on the Planes of nothing, as the Amulet's warmth is needed there. One that does so in the pack is left there.
 #[test]

@@ -607,8 +607,8 @@ pub async fn aside(c: &mut Game, form: Form) -> Result<(), Halt> {
     }
 }
 
-/// Takes up the light armor that fell off it where it stands. A worm can, and a snake that the ring made of it waits till it has hands again. Says
-/// whether it tried.
+/// Takes up the light armor that fell off it where it stands. A worm and a dragon can, and a snake that the ring made of it waits till it has hands
+/// again. Says whether it tried.
 pub async fn regain(c: &mut Game) -> Result<bool, Halt> {
     let s = &c.state;
     let Some((place, at, names)) = s.found.shed.clone() else {
@@ -617,7 +617,7 @@ pub async fn regain(c: &mut Game) -> Result<bool, Halt> {
     let whole = s
         .hero
         .form
-        .map_or(!s.hero.polymorphed, |f| f.hands() || f == Form::Worm);
+        .map_or(!s.hero.polymorphed, |f| f.hands() || matches!(f, Form::Worm | Form::Dragon));
     let shut = s.view.engulfed || s.view.prompt.is_some();
     if (s.hero.place, s.hero.at) != (place, at) || !whole || shut {
         return Ok(false);
