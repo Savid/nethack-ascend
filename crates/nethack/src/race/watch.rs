@@ -16,6 +16,7 @@ use crate::legs::climb;
 use crate::legs::sanctum;
 use crate::legs::stock::Buy;
 use crate::map::TrapKind;
+use crate::map::route::drowns;
 use crate::push::gloves;
 use crate::rules::Offer;
 use crate::state::{Bless, Deed, Item, Prop, State};
@@ -614,6 +615,7 @@ impl State {
         // from a save under water, up to five times from the same one. From the last one on the bank the blow may miss.
         hale && heard
             && !self.submerged()
+            && !(self.fords() && drowns(self.underfoot()))
             && self.found.flights < DRIVEN_OFF / 3
             && !(self.ruleset.finds_gear
                 && (self.stranded() || self.behind_moat() && !self.reached.contains(&Goal::Wand)))

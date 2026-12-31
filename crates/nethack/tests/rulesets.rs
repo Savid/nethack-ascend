@@ -684,6 +684,22 @@ fn a_ring_of_polymorph_gives_the_body_that_each_plane_asks_for() {
         s.view.prompt = Some("Become what kind of monster? [type the name]".to_owned());
         assert_eq!(s.lends(), lent, "{said}");
     }
+    // An arch-lich breathes as little as a xorn does, and goes through the Castle's moat as well.
+    let castle = Place::new(Branch::Doom, 27);
+    for (place, form, amulet, wet) in [
+        (castle, Some(Form::Lich), true, true),
+        (castle, Some(Form::Xorn), true, true),
+        (castle, Some(Form::Lich), false, false),
+        (castle, None, true, false),
+        (Place::new(Branch::Doom, 26), Some(Form::Lich), true, false),
+    ] {
+        let mut s = hero(amulet, Bless::Uncursed, true, Worn::LEFT_RING);
+        (s.hero.place, s.hero.form) = (place, form);
+        let mut dungeon = serde_json::to_value(&*s.dungeon).expect("the dungeon");
+        dungeon["met"] = json!([{ "place": castle, "special": "castle", "into": [], "vibrates": false }]);
+        s.dungeon = Arc::new(serde_json::from_value(dungeon).expect("the dungeon"));
+        assert_eq!(s.way(&[]).wet, wet, "{place:?} {form:?}");
+    }
 }
 
 /// The relic of its Quest keeps the spell off that eats its armor, once it is worn or in hand. In Gehennom the Eye takes the place of what saves its
