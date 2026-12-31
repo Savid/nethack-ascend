@@ -113,13 +113,20 @@ impl State {
     }
 
     /// Whether copies find it another body for no charge: a ring of polymorph changes whoever wears it 1 turn in 100 (`allmain.c`), and with the one of
-    /// polymorph control she says into what. A cursed one never comes off again, which is no harm to one that has it on by then, nor with the Amulet:
-    /// it stays on all the way up.
+    /// polymorph control she says into what. A cursed one never comes off again, which is no harm to one that has it on by then, or that
+    /// [`binds`](State::binds) itself to it.
     pub fn morphs(&self) -> bool {
         let items = || self.pack.items.iter();
-        let stays = self.pack.relics().amulet;
-        let sound = |i: &Item| i.kind == Kind::RIN_POLYMORPH && (i.on() || (stays || !i.cursed()) && !self.sears(i));
+        let loose = |i: &Item| !self.sears(i) && (!i.cursed() || self.binds());
+        let sound = |i: &Item| i.kind == Kind::RIN_POLYMORPH && (i.on() || loose(i));
         self.chooses() && !self.ring_bound() && items().any(sound)
+    }
+
+    /// Whether it may put a cursed one on. With the Amulet that stays on all the way up, and from the Castle on where it has no ring that says where a leap
+    /// goes, for which it would need the hand.
+    pub fn binds(&self) -> bool {
+        let amulet = self.pack.relics().amulet;
+        amulet || self.keeps_ring_on() && !self.pack.holds(Kind::RIN_TELEPORT_CONTROL)
     }
 
     /// Whether it looks for a body by that ring now. What no copy did it tries again some turns later.
@@ -1166,7 +1173,7 @@ async fn wear_both(g: &mut Game) -> Result<bool, Halt> {
         if g.state.pack.wearing(kind) {
             continue;
         }
-        let stays = kind == Kind::RIN_POLYMORPH_CONTROL || g.state.pack.relics().amulet;
+        let stays = kind == Kind::RIN_POLYMORPH_CONTROL || g.state.binds();
         let sound = |i: &Item| i.kind == kind && (stays || !i.cursed());
         let Some(l) = g.state.pack.find(sound).and_then(|i| i.letter) else {
             return Ok(false);
