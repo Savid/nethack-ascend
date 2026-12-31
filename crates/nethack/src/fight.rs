@@ -11,7 +11,7 @@ use crate::data::{Kind, Species};
 use crate::geom::{Branch, Spot, Square};
 use crate::guard::Refusal;
 use crate::moves::{rest, steady, walk_until};
-use crate::no_wishscum::shape;
+use crate::no_wishscum::{flee, shape};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::proto::reply::Monster;
@@ -265,6 +265,16 @@ pub async fn duel(g: &mut Game, foe: Species, lair: Option<Square>, keep: u32) -
     tracing::info!(%foe, sighted = ?g.state.sighting(foe), form = ?g.state.hero.form, text = %g.state.progress().summary, "a duel");
     let hunts = finds && foe == Species::WIZARD_OF_YENDOR && !g.state.pack.relics().book && !g.state.invoked();
     for _ in 0..duels {
+        // In its own body it fights with its weapon, and leaves that body before it dies.
+        if g.state.stays() {
+            shape::rescue(g).await?;
+            if g.state.takes_arms() {
+                match flee::ready(g).await {
+                    Err(Halt::Refused(_)) => {}
+                    armed => _ = armed?,
+                }
+            }
+        }
         // A worm has him at one blow of two, and the bodies that a duel takes leave no charge for that one.
         if hunts && shape::devour(g, foe, Kind::SPE_BOOK_OF_THE_DEAD).await? {
             return Ok(true);

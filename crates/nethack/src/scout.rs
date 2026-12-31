@@ -286,6 +286,17 @@ fn toll(before: &State, now: &State) -> Option<(i64, i64)> {
     if robbed || rung || now.dying().is_some() && before.dying().is_none() {
         return None;
     }
+    // One that stays in its own body loses all it wears with a shape that somebody else gives it: the way ends before that, and not behind it.
+    let own = |s: &State| s.hero.form.is_none() && !s.hero.polymorphed;
+    let bitten = before.hero.lycanthrope;
+    if now.ruleset.own_body
+        && !bitten
+        && own(before)
+        && now.hero.polymorphed
+        && now.hero.form.is_none_or(|f| !f.dresses())
+    {
+        return None;
+    }
     // Its body may end over the lava that it flies over.
     if now.ruleset.finds_gear && now.hero.form.is_some() && now.underfoot() == Terrain::Lava {
         return None;

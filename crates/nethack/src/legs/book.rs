@@ -273,8 +273,8 @@ async fn draw_out(g: &mut Game) -> Result<(), Halt> {
     Err(Stop::Alone.into())
 }
 
-/// Wakes him with the one blast that a hero of its own body becomes a mind flayer for: all its armor stays on, and it fights him as that. Says whether he
-/// came.
+/// Wakes him with the one blast that a hero of its own body becomes a mind flayer for: all its armor stays on, and with a charge to spare it is itself again
+/// for the fight. As a mind flayer 12 heroes of 101 had the Book of him in half a minute. Says whether he came.
 async fn sends(g: &mut Game) -> Result<bool, Halt> {
     let place = g.state.hero.place;
     let came = shape::freely(g, |g| {
@@ -290,7 +290,10 @@ async fn sends(g: &mut Game) -> Result<bool, Halt> {
     if came {
         Arc::make_mut(&mut g.state.dungeon).names(place, "wizard1");
         g.state.legs.book.drummed = Some(place);
-        shape::devour(g, WIZARD, BOOK).await?;
+        let (hp, most) = g.state.hero.own_hp();
+        if 2 * hp < most || !shape::himself(g).await? {
+            shape::devour(g, WIZARD, BOOK).await?;
+        }
     }
     Ok(came)
 }

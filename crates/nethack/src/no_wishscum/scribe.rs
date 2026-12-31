@@ -663,6 +663,21 @@ pub async fn free(g: &mut Game) -> Result<bool, Halt> {
     Ok(g.state.hero.turn > turn)
 }
 
+/// Makes a scroll of remove curse of one old sheet, where it has paper and charges to spare. Says whether it did something.
+pub async fn lifter(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    if !s.affords() || s.pack.sum(Item::sound) < 2 || s.shifter().is_none() {
+        return Ok(false);
+    }
+    let turn = s.hero.turn;
+    let made = change(g, Item::sound, 1, Kind::SCR_REMOVE_CURSE).await?;
+    // The next look reads it at once.
+    if g.state.pack.sum(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed()) > 0 {
+        g.state.found.pried = None;
+    }
+    Ok(made && g.state.hero.turn > turn)
+}
+
 /// Makes what it goes up with, a thing at a time. Says whether it did something.
 pub async fn supply(g: &mut Game) -> Result<bool, Halt> {
     // Nobody lingers where Juiblex may come: what he has swallowed is deadly ill.

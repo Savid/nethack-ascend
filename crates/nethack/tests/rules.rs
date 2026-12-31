@@ -4282,6 +4282,66 @@ fn a_hero_of_its_own_body_takes_another_one_only_before_it_dies() {
     assert!(!dies(&NO_WISHSCUM_OWN, above), "a god may hear it there");
 }
 
+/// It is itself again once it is calm, while a charge is left for the next time.
+#[test]
+fn a_hero_of_its_own_body_leaves_the_one_that_saved_it() {
+    let lich = |ruleset, change: fn(&mut State)| {
+        let mut s = changer(ruleset);
+        s.hero.form = Some(Form::Lich);
+        change(&mut s);
+        (s.may_revert(), s.reverts())
+    };
+    let calm = |s: &mut State| s.view.monsters.clear();
+    assert_eq!(lich(&NO_WISHSCUM_OWN, |_| {}), (true, false), "a minotaur is beside it");
+    assert_eq!(lich(&NO_WISHSCUM_OWN, calm), (true, true));
+    assert_eq!(lich(&NO_WISHSCUM, calm), (false, false), "the other rules never ask");
+    let last = |s: &mut State| s.pack.items[0].spe = 1;
+    assert_eq!(lich(&NO_WISHSCUM_OWN, last), (false, false));
+}
+
+/// A genetic engineer's touch asks who has the ring of polymorph control on, and slime leaves nothing to lose without it.
+#[test]
+fn a_hero_of_its_own_body_puts_a_ring_on_for_a_genetic_engineer() {
+    let mut own = changer(&NO_WISHSCUM_OWN);
+    let mut today = changer(&NO_WISHSCUM);
+    for s in [&mut own, &mut today] {
+        s.reached.insert(Goal::Wand);
+        s.hero.turn = 5000;
+    }
+    assert!(own.braces() && !today.braces());
+    let mut warded = own.clone();
+    warded.pack.items.push(Item {
+        worn: Worn::ARMOR,
+        ..item(Kind::GRAY_DRAGON_SCALE_MAIL, 1, Bless::Blessed)
+    });
+    assert!(!warded.braces(), "magic resistance stops the touch");
+    own.pack.items.retain(|i| i.kind != Kind::RIN_POLYMORPH_CONTROL);
+    assert!(!own.braces() && !own.perishes());
+    own.hero.conditions = Conditions::SLIMED;
+    assert!(own.perishes());
+}
+
+/// A Valkyrie came through the Valley with a cursed pick-axe in hand and a sword in the pack.
+#[test]
+fn a_cursed_pick_axe_is_pried_out_of_the_hand_for_a_weapon() {
+    let mut own = changer(&NO_WISHSCUM_OWN);
+    own.view.monsters.clear();
+    let pick = Item {
+        id: 7,
+        worn: Worn::WIELDED,
+        ..item(Kind::PICK_AXE, 1, Bless::Cursed)
+    };
+    own.pack.items.push(pick);
+    assert!(!own.sticks(), "there is nothing else to fight with");
+    own.pack.items.push(Item {
+        id: 8,
+        ..item(Kind::LONG_SWORD, 1, Bless::Uncursed)
+    });
+    assert!(own.sticks());
+    own.ruleset = &NO_WISHSCUM;
+    assert!(!own.sticks());
+}
+
 /// It wishes for what lasts: the wand that makes its scrolls, then speed, the way up to the Bell, and mail. The other rules ask for what they did.
 #[test]
 fn a_hero_of_its_own_body_wishes_for_what_lasts() {

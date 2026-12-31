@@ -612,7 +612,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     }
     g.state.hears_anger();
     shots::learn(g).await?;
-    if Box::pin(shape::rescue(g)).await? {
+    if Box::pin(shape::rescue(g)).await? || Box::pin(shape::revert(g)).await? || shape::brace(g).await? {
         return Ok(());
     }
     if !g.copy && g.state.takes_arms() {
@@ -727,7 +727,7 @@ async fn wheel(g: &mut Game) -> Result<(), Halt> {
     if leaves && jump::up(g).await? {
         return Ok(());
     }
-    if loot::beg(g).await? || loot::thin(g).await? {
+    if Box::pin(loot::pry(g)).await? || loot::beg(g).await? || loot::thin(g).await? {
         return Ok(());
     }
     if g.state.eats_kin() && shape::turn(g, Form::Vampire).await? {

@@ -319,6 +319,9 @@ pub struct Notes {
     /// When it last left another body to rest in its own.
     #[serde(skip)]
     pub bared: Option<i64>,
+    /// When it last tried to free its hand of a cursed thing to dig with.
+    #[serde(skip)]
+    pub pried: Option<i64>,
     /// How often no copy made one of a spare ring, and where that was last.
     #[serde(default)]
     pub minted: u8,

@@ -16,7 +16,7 @@ use crate::moves::{mend, pick_up, put_on, rest, walk};
 use crate::play::{Game, Halt, Stop};
 use crate::proto::Request;
 use crate::push::lifts;
-use crate::state::{Artifact, Bless, Form, Item, State, Worn};
+use crate::state::{Artifact, Bless, Form, Item, Prop, State, Worn};
 use crate::text::{Conditions, Hunger, Load};
 use futures::future::BoxFuture;
 use std::sync::Arc;
@@ -982,9 +982,130 @@ impl State {
         let deaf = self.in_gehennom() || self.hero.turn < self.found.begged + ASKED;
         let beaten = self.pressed(1) && self.hero.below(LOW) && self.pack.sum(drinks) == 0;
         let ill = self.hero.is(ILL) && (self.hero.is(Conditions::SLIMED) || self.horn().is_none());
-        let means = self.has_say() && self.shifter().is_some();
+        // Slime and sickness leave nothing to lose, and one of many copies finds a body that ends them without the ring too.
+        let means = self.shifter().is_some() && (self.has_say() || ill);
         shown && own && means && deaf && (beaten || ill)
     }
+
+    /// Whether a hero of its own body may leave the one that saved it, or that woke the Wizard, for its own again: with a charge left for the next time,
+    /// and on firm ground.
+    pub fn may_revert(&self) -> bool {
+        const AGAIN: i64 = 300;
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let borrowed = matches!(self.hero.form, Some(Form::Lich | Form::Flayer | Form::Vampire));
+        // The Quest's nemesis takes some.
+        let least = if self.saves_charges() { KEPT } else { 1 };
+        let spare = self.pack.charges(Kind::WAN_POLYMORPH) > least || self.charges();
+        let ill = self.hero.is(Conditions(ILL.0 | Conditions::ASTRAY.0));
+        let due = self.found.bared.is_none_or(|t| self.hero.turn >= t + AGAIN);
+        let means = self.has_say() && self.shifter().is_some() && spare;
+        self.stays() && shown && borrowed && means && !ill && due && !drowns(self.underfoot())
+    }
+
+    /// Whether it does so at once: nobody is near who would strike at what HP it has in its own body, which come back while it rests. In the Sanctum
+    /// a lich has its teleport for the crowd, and on the Planes nobody rests.
+    pub fn reverts(&self) -> bool {
+        const NEAR: u8 = 8;
+        let crowd = self.dungeon.bottom(Branch::Gehennom) == Some(self.hero.place);
+        !crowd && !self.in_branch(Branch::Planes) && !self.pressed(NEAR) && self.may_revert()
+    }
+
+    /// Whether it puts the ring of polymorph control on for a genetic engineer: his touch asks then what it is to be, and an arch-lich keeps on all that
+    /// it wears. A Samurai without magic resistance was made a dragon twice on the way up, his mail, boots and sword gone.
+    pub fn braces(&self) -> bool {
+        const CONTROL: Kind = Kind::RIN_POLYMORPH_CONTROL;
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let own = self.stays() && self.hero.form.is_none() && !self.hero.polymorphed;
+        let worn = self
+            .pack
+            .items
+            .iter()
+            .filter(|i| i.kind.class() == Class::Ring && i.on());
+        let gloves = |i: &Item| i.on() && i.slot() == Some(Slot::Gloves) && i.cursed();
+        let bound = self.pack.ring_hand().is_some() || self.pack.items.iter().any(gloves);
+        let free = worn.count() < 2 && !bound && !self.greasy();
+        let bare = !self.has(Prop::MagicResistance);
+        let tried = (self.found.stiff..self.found.stiff + AGAIN).contains(&self.hero.turn);
+        let lacks = self.pack.ring(CONTROL) && !self.pack.wearing(CONTROL);
+        shown && own && bare && lacks && free && !tried && self.reached.contains(&Goal::Wand)
+    }
+}
+
+/// Puts that ring on ([`State::braces`]). Says whether it is on.
+pub async fn brace(g: &mut Game) -> Result<bool, Halt> {
+    if g.copy || !g.state.braces() {
+        return Ok(false);
+    }
+    let turn = g.state.hero.turn;
+    let on = match put_on(g, Kind::RIN_POLYMORPH_CONTROL).await {
+        Err(Halt::Stopped(_) | Halt::Refused(_)) => false,
+        on => on.map(|()| g.state.pack.wearing(Kind::RIN_POLYMORPH_CONTROL))?,
+    };
+    if !on {
+        g.state.found.stiff = turn;
+    }
+    tracing::info!(on, said = ?g.state.view.messages, "a ring for a genetic engineer's touch");
+    Ok(on)
+}
+
+/// Leaves another body for its own where it is calm, and rests. Says whether it did.
+pub async fn revert(g: &mut Game) -> Result<bool, Halt> {
+    const PART: i32 = 80;
+    if g.copy || !g.state.reverts() || !himself(g).await? {
+        return Ok(false);
+    }
+    match mend(g, PART).await {
+        Err(Halt::Stopped(_)) => {}
+        done => done?,
+    }
+    let h = &g.state.hero;
+    tracing::info!(hp = h.hp, hp_max = h.hp_max, turn = h.turn, foes = %g.state.about(), "rested in its own body");
+    Ok(true)
+}
+
+/// Makes a man of its own kind of one in another body, by a charge: what it wears stays on, and it has its own HP again, hurt as they were (`polyself.c`
+/// `newman`). Copies zap first, for one that is no weaker. Says whether it is one.
+pub async fn himself(g: &mut Game) -> Result<bool, Halt> {
+    if g.copy || !g.state.may_revert() {
+        return Ok(false);
+    }
+    g.state.found.bared = Some(g.state.hero.turn);
+    let was = g.state.hero.form;
+    let done = freely(g, |g| Box::pin(bares(g))).await?;
+    let h = &g.state.hero;
+    tracing::info!(done, ?was, hp = h.hp, hp_max = h.hp_max, xl = h.xl, ac = h.ac, charges = g.state.pack.charges(Kind::WAN_POLYMORPH), foes = %g.state.about(), text = %g.state.progress().summary, "its own body again");
+    Ok(done)
+}
+
+async fn bares(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 64;
+    /// What it may cost: a level is some 8 HP and counts as many.
+    const COST: i64 = 32;
+    let from = g.state.clone();
+    let set = g.copies(COPIES, "its own body", |i, c| {
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            become_a(c, "human", 0).await
+        })
+    });
+    let judge = |t: &Tried<bool>| {
+        let s = &t.state;
+        let wears = |i: &Item| s.pack.items.iter().any(|o| o.id == i.id && o.on());
+        let clad = (from.pack.items.iter()).all(|i| !i.on() || i.slot().is_none() || wears(i));
+        let man = s.hero.form.is_none() && !s.hero.polymorphed && s.view.prompt.is_none();
+        match t.out {
+            Ok(true) if !t.died() && man && clad && s.robbed_of(&from) <= 0 && s.vigor() + COST >= from.vigor() => {
+                Verdict::Worth(s.vigor() + i64::from(s.hero.hp))
+            }
+            _ => Verdict::Never,
+        }
+    };
+    let Some(best) = set.within(Duration::from_secs(3)).best(judge).await else {
+        return Ok(false);
+    };
+    g.replay(best.log).await?;
+    Ok(g.state.hero.form.is_none() && !g.state.hero.polymorphed)
 }
 
 /// Makes an arch-lich of a hero of its own body whose life would end, for as long as that lasts: all its armor stays on. Says whether it changed.

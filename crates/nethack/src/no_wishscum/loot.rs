@@ -2706,6 +2706,42 @@ async fn devour(g: &mut Game) -> Result<bool, Halt> {
     Ok(ate)
 }
 
+impl State {
+    /// Whether what a hero of its own body digs with sticks to its hand by a curse, and a real weapon stays in the pack for it. A Valkyrie came through the
+    /// Valley so, a cursed pick-axe in hand and a sword beside it.
+    pub fn sticks(&self) -> bool {
+        const AGAIN: i64 = 300;
+        let shown = self.view.prompt.is_none() && self.view.status.is_some() && !self.view.engulfed;
+        let own = self.stays() && self.hero.form.is_none_or(Form::hands) && !self.hero.polymorphed;
+        let held = self.pack.wielded().is_some_and(|w| w.cursed() && w.kind.digs());
+        let arm = |i: &Item| real(i) && !i.cursed() && !i.name.contains("unpaid") && self.cuts(i) > 1;
+        let due = self.found.pried.is_none_or(|t| self.hero.turn >= t + AGAIN);
+        shown && own && held && due && !self.pressed(3) && self.pack.items.iter().any(arm)
+    }
+}
+
+/// Frees its hand of that: by a scroll that no cursed relic waits for, or by one that a zap makes of old paper. Says whether it did something.
+pub async fn pry(g: &mut Game) -> Result<bool, Halt> {
+    if g.copy || !g.state.sticks() {
+        return Ok(false);
+    }
+    let holds = |s: &State| {
+        s.pack
+            .items
+            .iter()
+            .any(|i| i.kind == Kind::SCR_REMOVE_CURSE && !i.cursed())
+    };
+    if !holds(&g.state) {
+        g.state.found.pried = Some(g.state.hero.turn);
+        return Box::pin(scribe::lifter(g)).await;
+    }
+    if !g.state.spares_cure() {
+        return Ok(false);
+    }
+    g.state.found.pried = Some(g.state.hero.turn);
+    unbind(g).await
+}
+
 /// Frees its hand of a cursed weapon by a scroll, as one of remove curse does and one of enchant weapon (`wield.c` `chwepon`): each copy reads another
 /// one that is either or may be. At a Luck of 0 no god lifts such a curse (`pray.c`): of 189 prayers for that 7 were heard, and a Rogue went about with
 /// a pick-axe and a cursed flail for six minutes, the scroll in his pack. Says whether it did.
@@ -2729,7 +2765,7 @@ async fn unbind(g: &mut Game) -> Result<bool, Halt> {
         })
     });
     let judge = |t: &Tried<()>| match t.out {
-        Ok(()) if !t.died() && !t.state.clings() => Verdict::Take,
+        Ok(()) if !t.died() && !t.state.clings() && !t.state.pack.wielded().is_some_and(Item::cursed) => Verdict::Take,
         _ => Verdict::Never,
     };
     let best = set.within(Duration::from_secs(3)).best(judge).await;
