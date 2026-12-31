@@ -565,7 +565,7 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
         g.state.found.grounded = Some((place, g.state.hero.turn + wait));
     }
     let laid = light - loot::light(&g.state);
-    tracing::info!(went, light, laid, flits = g.state.found.flits, ?ends, hp = g.state.hero.hp, weight = g.state.pack.weight(), text = %g.state.progress().summary, "a tengu's teleport");
+    tracing::info!(went, flits = g.state.found.flits, ?ends, hp = g.state.hero.hp, weight = g.state.pack.weight(), text = %g.state.progress().summary, light, laid, "a tengu's teleport");
     Ok(went)
 }
 
