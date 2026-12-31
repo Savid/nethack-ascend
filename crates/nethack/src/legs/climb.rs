@@ -4,6 +4,7 @@
 //! all the way. A copy the Amulet was stolen from is never played.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -498,7 +499,7 @@ pub fn towns(s: &State) -> Vec<u8> {
         Square::new(66, 4),
         Square::new(66, 18),
     ];
-    let (west, east) = (|q: Square| q.x <= 12, |q: Square| q.x >= 67);
+    let (west, east) = (|q: Square| q.x <= 12, |q: Square| q.x >= 68);
     let told = |l: &Level| {
         let ends = |up: bool| l.stairs.iter().filter(move |w| w.up == up && !w.ladder).map(|w| w.at);
         ends(false)
@@ -530,6 +531,22 @@ pub fn towns(s: &State) -> Vec<u8> {
             Some(l) if l.special.is_empty() && may(l) => all.push((level, told(l).is_ok())),
             Some(_) => {}
         }
+    }
+    // Two heroes had marks of stairs beside the true ones, and one of them those alone.
+    let beside = |l: &&Arc<Level>| {
+        let downs = l.stairs.iter().filter(|w| !w.up).map(|w| w.at);
+        let may =
+            l.place.branch == Branch::Gehennom && (TOWN..TOWN + 6).contains(&l.place.level) && l.special.is_empty();
+        may && !tower(l.place.level) && downs.into_iter().any(|q| DOWN.iter().any(|d| d.dist(q) <= 1))
+    };
+    if all.is_empty() {
+        return s
+            .dungeon
+            .levels()
+            .find(beside)
+            .map(|l| l.place.level)
+            .into_iter()
+            .collect();
     }
     // Stairs down on such a square are chance on hardly any other level.
     let sure: Vec<u8> = all.iter().filter(|(_, sure)| *sure).map(|(l, _)| *l).collect();

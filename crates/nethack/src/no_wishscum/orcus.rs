@@ -26,8 +26,8 @@ pub const LONG: Duration = Duration::from_secs(60);
 const LIVES: u8 = 3;
 /// How often the game may come out other than the copy that slew him.
 const TRIES: u8 = 2;
-/// The levels that it goes up on foot for it, where it knows the stairs of each.
-const FAR: u8 = 5;
+/// How far it goes up on foot for it, in levels whose stairs it knows. Before the ritual it is over one in a second or two.
+const FAR: u8 = 12;
 
 /// How far it is with that, over its lives.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -76,7 +76,7 @@ impl State {
         bound && able && self.ruleset.finds_gear && self.killed(Species::ORCUS).is_none()
     }
 
-    /// Which level it takes for his town. Where several may be, it is for one that has seen them all to try them, the one right above it first.
+    /// Which level it takes for his town. Where several may be it tries those that it has been on first, from the nearest one up.
     fn town_now(&self) -> Option<u8> {
         let vain = &self.found.stale.errand.vain;
         let mut may = climb::towns(self);
@@ -85,8 +85,7 @@ impl State {
         let here = self.hero.place.level;
         match may[..] {
             [one] => Some(one),
-            _ if may.iter().all(seen) => may.into_iter().rfind(|l| *l < here),
-            _ => None,
+            _ => may.into_iter().rfind(|l| *l < here && seen(l)),
         }
     }
 
@@ -104,7 +103,7 @@ impl State {
     /// between anyhow.
     fn is_near(&self, to: Place) -> bool {
         let here = self.hero.place.level;
-        // One whose stairs up nobody saw takes twice as long.
+        // One whose stairs up nobody saw counts twice.
         let cost = |l: u8| {
             let level = self.dungeon.level(Place::new(Branch::Gehennom, l));
             if level.is_some_and(|l| l.up().is_some()) { 1 } else { 2 }

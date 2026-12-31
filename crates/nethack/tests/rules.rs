@@ -2608,7 +2608,7 @@ fn a_hero_with_the_book_goes_for_orcus_before_the_ritual() {
     );
     assert!(!with(&|s| s.hero.place.level = 10), "above the town");
     assert!(
-        !with(&|s| s.hero.place.level = 16),
+        !with(&|s| s.hero.place.level = 20),
         "too far by stairs that it does not know"
     );
     let slain = Kill {
