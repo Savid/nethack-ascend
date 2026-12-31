@@ -2560,6 +2560,10 @@ pub async fn wing(g: &mut Game) -> Result<bool, Halt> {
     }
     let Some(((l, charges, steps), log)) = best.and_then(|(_, t)| Some((t.out.ok()??, t.log))) else {
         tracing::info!(?lays, ?ends, "no copy made wings");
+        // Not a turn has passed, and the dice of the next sets are the same: a Knight's 768 copies came to the same ends twice, for 72 s.
+        if steps {
+            g.state.found.wings = TRIES;
+        }
         return Ok(true);
     };
     if g.replay(log[..steps].to_vec()).await? {
