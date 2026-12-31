@@ -2894,9 +2894,10 @@ pub async fn ink(g: &mut Game, pen: char) -> Result<(), Halt> {
     Ok(())
 }
 
-/// Has copies count the charges of its wand of polymorph, after each time that it was filled and at its last one: they name no direction for a zap, which
-/// spends the charge on nothing, till nothing happens (`zap.c` `dozap`). Nobody tells it that number otherwise. A Valkyrie, a Knight and a
-/// Monk each stood beside the high priest with one charge by their count, and none was in the wand.
+/// Has copies count the charges of its wand of polymorph, and from the Book to the Amulet those of its wands of teleportation, after each time that
+/// one was filled and at its last charge: they name no direction for a zap, which spends the charge on nothing, till nothing happens (`zap.c`
+/// `dozap`). Nobody tells it that number otherwise. A Valkyrie, a Knight and a Monk each stood beside the high priest with one charge by their
+/// count, and none was in the wand.
 pub async fn sound(g: &mut Game) -> Result<(), Halt> {
     const COPIES: usize = 4;
     const MOST: i16 = 12;
@@ -2910,7 +2911,16 @@ pub async fn sound(g: &mut Game) -> Result<(), Halt> {
     // Once more at its last one: what a line did after its save is not in the count.
     let fill = |i: &Item| (i.id, s.refilled(i), i.spe == 1);
     let known = |i: &Item| counted.contains(&fill(i)) || i.spe == 0 && !counted.is_empty();
+    // One that it zapped before stays at one charge till the game says otherwise. Of five heroes with one such charge to teleport by at the ritual
+    // three had none, and who believes that he has one makes no other wand for it, nor a scroll.
+    let relics = s.pack.relics();
+    let warps = (relics.book || s.invoked()) && !relics.amulet;
     let next = s.pack.find(|i| i.kind == Kind::WAN_POLYMORPH && !known(i));
+    let next = next.or_else(|| {
+        s.pack
+            .find(|i| i.kind == Kind::WAN_TELEPORTATION && !known(i))
+            .filter(|_| warps)
+    });
     let Some(wand) = next.filter(|i| sees && (i.spe == 1 || s.invoked() || !s.pressed(2))) else {
         return Ok(());
     };
