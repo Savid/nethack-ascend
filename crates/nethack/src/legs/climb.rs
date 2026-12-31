@@ -823,7 +823,10 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
         let took = set.better(&mut best, judge).await;
         // None was light enough, or lived for it. Ten sets of 64 beside a crowd took a Healer over a minute.
         let vain = !ends.contains_key("waited") && !ends.contains_key("up in a crowd") && n > 0;
-        let vain = vain || g.past(begun, LONGEST);
+        // Where nine in ten never became one, as with an empty wand, no later set ever went: a Tourist asked for them for two minutes.
+        let tried: u32 = ends.values().sum();
+        let heavy = ends.get("heavy").is_some_and(|h| 10 * h > 9 * tried);
+        let vain = vain || heavy || g.past(begun, LONGEST);
         if took || barred || vain || best.is_some() {
             break;
         }
