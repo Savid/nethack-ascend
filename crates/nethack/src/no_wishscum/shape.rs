@@ -706,8 +706,17 @@ pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
         })
     });
     let mut bare = false;
+    let mut ends = std::collections::BTreeMap::new();
     let judge = |t: &Tried<bool>| {
         let s = &t.state;
+        let end: String = match &t.out {
+            _ if t.died() => "died".to_owned(),
+            Ok(true) => format!("{} pieces more", held(s) - had),
+            Ok(false) if s.hero.at != at => "not there".to_owned(),
+            Ok(false) => format!("no hands for it as {:?}", s.hero.form),
+            Err(halt) => format!("{halt}").chars().take(50).collect(),
+        };
+        *ends.entry(end).or_insert(0_u32) += 1;
         // So the game says on bare floor and on stairs.
         let empty = |m: &String| m.contains("nothing here to pick up") || m.contains("solidly affixed");
         bare |= s.hero.at == at && s.view.messages.iter().any(empty);
@@ -736,7 +745,7 @@ pub async fn fetch(g: &mut Game) -> Result<bool, Halt> {
         }
         g.state.found.undressed = g.state.hero.turn + WAIT;
     }
-    tracing::info!(went, had, holds = held(&g.state), of = names.len(), bare, was = hp, hp = g.state.hero.hp, ?form, text = %g.state.progress().summary, "back for its light armor");
+    tracing::info!(went, had, holds = held(&g.state), of = names.len(), bare, ?ends, was = hp, hp = g.state.hero.hp, ?form, text = %g.state.progress().summary, "back for its light armor");
     Ok(went)
 }
 
