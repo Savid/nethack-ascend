@@ -1501,6 +1501,53 @@ fn a_save_out_of_gehennom_is_fit_whatever_its_god_thinks() {
     assert!(!fit(Branch::Doom, true, |s| s.hero.conditions = Conditions::DEADLY));
 }
 
+/// An arch-lich of 118 HP with all its armor on became a cockatrice for one that stood by, and was itself again with 16 HP and that armor in its pack.
+/// It holds what it is against that now. One that is all but beaten still comes out better so.
+#[test]
+fn a_whole_hero_is_worth_more_than_one_turned_to_stone() {
+    let mut from = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    let foe = Monster {
+        species: Species::named("master lich"),
+        name: "master lich".to_owned(),
+        glyph: 'L',
+        at: Square::new(21, 5),
+        mood: Mood::Hostile,
+        still: false,
+    };
+    from.hero.at = Square::new(20, 5);
+    let piece = |id, kind, on| Item {
+        id,
+        worn: Worn(u32::from(on)),
+        ..item(kind, 1, Bless::Uncursed)
+    };
+    let is = |body: Option<(Form, i32)>, own, on, near: bool| {
+        let mut s = from.clone();
+        (s.hero.form, s.hero.hp, s.hero.under) = match body {
+            Some((form, hp)) => (Some(form), hp, Some((own, 100))),
+            None => (None, own, None),
+        };
+        let light = [
+            Kind::HELMET,
+            Kind::IRON_SHOES,
+            Kind::SHIELD_OF_REFLECTION,
+            Kind::CLOAK_OF_PROTECTION,
+        ];
+        s.pack.items = (1..).zip(light).map(|(id, k)| piece(id, k, on)).collect();
+        s.view.monsters.extend(near.then(|| foe.clone()));
+        s
+    };
+    let stands = |s: State, stoned| past::stands(&s, &from, stoned);
+    let after = stands(is(None, 16, false, false), (1, 1, 0));
+    assert!(stands(is(Some((Form::Lich, 60)), 16, true, true), (0, 0, 0)) > after);
+    assert!(stands(is(None, 5, true, true), (0, 0, 0)) < after);
+    // It is over in a turn or two, whatever HP it has.
+    let small = stands(is(Some((Form::Cockatrice, 25)), 16, false, false), (1, 1, 0));
+    assert_eq!(small, after);
+}
+
 /// With the Amulet nobody but the Wizard, a lord of demons, a great lich or a minotaur is worth a cockatrice, and copies became one beside others.
 #[test]
 fn a_crowd_alone_is_worth_no_cockatrice_with_the_amulet() {

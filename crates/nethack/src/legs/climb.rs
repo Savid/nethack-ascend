@@ -353,9 +353,14 @@ fn left(s: &State, to: Square) -> u32 {
 
 /// To the way up and up it, teleporting there where the level and the kit allow.
 async fn walk_up(g: &mut Game, t: &mut Trail) -> Result<(), Halt> {
+    walk_till(g, t, i64::MAX).await
+}
+
+/// The same till a turn, for copies that are held against others of as many.
+pub async fn walk_till(g: &mut Game, t: &mut Trail, end: i64) -> Result<(), Halt> {
     let (mut from, mut blown, mut changed, mut hops, mut dazed) = (g.state.depth(), 0, false, 0, false);
     let begun = g.state.hero.turn;
-    while g.state.depth() >= from || aside(&g.state) {
+    while g.state.hero.turn < end && (g.state.depth() >= from || aside(&g.state)) {
         // By stairs that nobody had taken.
         if aside(&g.state) {
             back(g).await?;
