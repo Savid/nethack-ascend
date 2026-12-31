@@ -711,6 +711,12 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if !holds || s.view.prompt.is_some() || s.view.status.is_none() {
         return Ok(false);
     }
+    // It has read where the Castle's trap doors are: an Archeologist who looked for the stairs up there as a xorn fell back to the Valley ten times.
+    if s.level().is_some_and(|l| !l.trap_doors().is_empty()) {
+        let place = s.hero.place;
+        Arc::make_mut(&mut g.state.dungeon).knows_trap_doors(place);
+    }
+    let s = &g.state;
     let r = s.pack.relics();
     // Each takes a turn that no copy looked at: a Knight fresh from the high priest's altar was dead of it at each restore.
     if (r.book || r.candelabrum) && !s.view.engulfed && !s.pressed(1) {
@@ -1605,12 +1611,20 @@ pub async fn bare(g: &mut Game) -> Result<(), Halt> {
     Ok(())
 }
 
-/// Where the stairs up of a demon lord's lair are by its own file (`juiblex.lua`, `asmodeus.lua`, `baalz.lua`), which any player can read, as places
-/// to look from, and the body that comes there. It tells the lairs by where the stairs are that lead to them from below.
+/// Where the stairs up of the Castle or of a demon lord's lair are by its own file (`castle.lua`, `juiblex.lua`, `asmodeus.lua`, `baalz.lua`), which any
+/// player can read, as places to look from, and the body that comes there. It tells the lairs by where the stairs are that lead to them from below.
 fn lair(s: &State) -> Option<(Form, Vec<Square>)> {
     /// Those by which Juiblex's level passes for the swamp.
     const WET: usize = 3;
-    let level = s.level().filter(|_| s.in_gehennom())?;
+    let level = s.level()?;
+    let looks = |x: u8| [4, 10, 16].map(|y| Square::new(x, y));
+    let banks = level.banks();
+    if !banks.is_empty() {
+        return Some((Form::Xorn, banks.into_iter().flat_map(looks).collect()));
+    }
+    if !s.in_gehennom() {
+        return None;
+    }
     let from = level.way(false)?.at;
     let wet = || level.squares(Terrain::Water).count() >= WET;
     let (form, x) = match (s.hero.place.level, from.x, from.y) {
@@ -1623,7 +1637,7 @@ fn lair(s: &State) -> Option<(Form, Vec<Square>)> {
         (2..=7, 51..=53, 8..=13) => (Form::Xorn, 74),
         _ => return None,
     };
-    Some((form, [4, 10, 16].map(|y| Square::new(x, y)).to_vec()))
+    Some((form, looks(x).to_vec()))
 }
 
 /// Where to look for the stairs up: where a lair has them, and else in all parts that nobody has seen.
