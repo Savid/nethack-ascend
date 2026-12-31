@@ -1590,12 +1590,19 @@ pub async fn devour(g: &mut Game, foe: Species, relic: Kind) -> Result<bool, Hal
     /// Sets of copies for one with no charge for a worm: the body that woke him goes on, and a few times in a hundred it has him before he is
     /// gone.
     const SETS: usize = 3;
+    /// Those for a worm. The first set had him 60 times of 86, 14 of 20 when he was woken again: the next has other dice, and a hero that lost him so was
+    /// some 15 s in waking him anew.
+    const WORMS: usize = 3;
     let worm = g.state.chooses() && g.state.alters();
-    let sets = [(true, usize::from(worm)), (false, SETS)];
+    let sets = [(true, if worm { WORMS } else { 0 }), (false, SETS)];
+    let mut empty = false;
     for (worm, n) in sets
         .into_iter()
         .flat_map(|(worm, sets)| (0..sets).map(move |n| (worm, n)))
     {
+        if worm && empty {
+            continue;
+        }
         if !worm && g.state.hero.form != Some(Form::Flayer) || !g.state.sees(foe, 4) {
             return Ok(false);
         }
@@ -1639,7 +1646,8 @@ pub async fn devour(g: &mut Game, foe: Species, relic: Kind) -> Result<bool, Hal
         last.truncate(8);
         tracing::info!(worm, changed, turn = g.state.hero.turn, foes = %g.state.about(), ?last, "no copy swallowed him");
         // The wand was counted on for a charge that it has not.
-        if worm && !changed {
+        empty = worm && !changed;
+        if empty {
             g.state.pack.learn(|i| {
                 if i.kind == Kind::WAN_POLYMORPH {
                     i.spe = 0;
