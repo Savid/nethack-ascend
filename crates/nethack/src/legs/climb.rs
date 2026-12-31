@@ -502,6 +502,7 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
     }
     let (from, place, fills, begun) = (s.depth(), s.hero.place, s.fills(), g.clock.now());
     let light = loot::light(s);
+    let saved = s.pack.holds(Kind::AMULET_OF_LIFE_SAVING);
     let (mut ends, mut barred) = (BTreeMap::new(), false);
     // From where it is calm it can wait for one that comes through a crowd above.
     let sets = if g.state.pressed(3) { 4 } else { 10 };
@@ -533,9 +534,21 @@ pub async fn flit(g: &mut Game) -> Result<bool, Halt> {
                         let lost = i64::from(fills.saturating_sub(s.fills()));
                         // And its light armor is what it goes on in up there.
                         let bared = shape::PIECE * (light - loot::light(s)).max(0);
-                        return Verdict::Worth((worth - 100 * lost - bared).max(1));
+                        // A Barbarian laid down ten such scrolls and the amulet that saves a life for one level, and hung there with one charge.
+                        const LEVEL: i64 = 50;
+                        let life = if saved && !s.pack.holds(Kind::AMULET_OF_LIFE_SAVING) {
+                            200
+                        } else {
+                            0
+                        };
+                        let paid = 100 * lost + bared + life;
+                        if paid < worth + LEVEL {
+                            return Verdict::Worth((worth - paid).max(1));
+                        }
+                        "paid too much"
+                    } else {
+                        "up in a crowd"
                     }
-                    "up in a crowd"
                 }
                 Ok(false) => "heavy",
                 Ok(true) if s.barred.contains(&place) => "barred",
