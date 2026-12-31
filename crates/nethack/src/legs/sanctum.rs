@@ -4,6 +4,7 @@
 //! hold the Amulet is the one the game plays, which draws a good arrival with no rule for what one is.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use crate::conduct::Conduct;
 use crate::copies::{Tried, Verdict};
@@ -606,6 +607,74 @@ pub async fn blink(g: &mut Game) -> Result<bool, Halt> {
     }
 }
 
+/// The squares of the high priest's temple along its walls, where it stands in there and knows of no door. That is a hidden one, in any of the four
+/// walls (`sanctum.lua`).
+fn shut_in(s: &State) -> Option<Vec<Square>> {
+    /// Its floor is seven squares by four.
+    const FLOOR: usize = 28;
+    let level = s.level()?;
+    let by_altar = level.places("altar").iter().any(|a| a.dist(s.hero.at) <= FAR);
+    let reach = Reach::new(level, s.hero.at, &s.way(&[]));
+    let inside: Vec<Square> = (level.squares(Terrain::Floor))
+        .filter(|q| *q == s.hero.at || reach.cost(*q).is_some())
+        .collect();
+    let by = |q: &Square, is: fn(Terrain) -> bool| q.around().any(|(_, o)| is(level.terrain(o)));
+    let door = inside.iter().any(|q| by(q, |t| matches!(t, Terrain::Door(_))));
+    let shut = by_altar && !door && !inside.is_empty() && inside.len() <= FLOOR;
+    shut.then(|| inside.into_iter().filter(|q| by(q, |t| t == Terrain::Wall)).collect())
+}
+
+/// How far from its altar the temple reaches.
+const FAR: u8 = 4;
+
+/// Finds the temple's hidden door from inside, for one with the Amulet that has no body to go through the wall in: by a wand or the Bell, which show
+/// all that is near, or else by copies that search along the walls. A Ranger looked for the stairs up in there for 240 s. Says whether it did something.
+pub async fn unshut(g: &mut Game) -> Result<bool, Halt> {
+    const COPIES: usize = 36;
+    /// One search in seven finds what is beside it.
+    const ROUNDS: usize = 5;
+    const TURNS: u16 = 10;
+    let s = &g.state;
+    let shown = s.view.prompt.is_none() && s.view.status.is_some() && !s.view.engulfed;
+    if g.copy || !shown || !s.ruleset.finds_gear || s.burrows() || s.alters() {
+        return Ok(false);
+    }
+    let Some(walls) = shut_in(s).filter(|w| !w.is_empty()) else {
+        return Ok(false);
+    };
+    if opens(g, None).await? {
+        tracing::info!(found = shut_in(&g.state).is_none(), said = ?g.state.view.messages, "a look for the temple's door");
+        return Ok(true);
+    }
+    let set = g.copies(COPIES, "the temple's door", move |i, c| {
+        // Neighbours in the list see much the same wall.
+        let to = walls[i * 5 % walls.len()];
+        Box::pin(async move {
+            c.copy = true;
+            shifted(c, i).await?;
+            if c.state.hero.at != to {
+                walk(c, to, "the temple's wall").await?;
+            }
+            for _ in 0..ROUNDS {
+                if shut_in(&c.state).is_none() {
+                    return Ok(true);
+                }
+                c.play(Request::search(TURNS)).await?;
+            }
+            Ok(shut_in(&c.state).is_none())
+        })
+    });
+    let judge = |t: &Tried<bool>| match t.out {
+        Ok(true) if !t.died() && t.state.pack.relics().amulet => Verdict::Worth(t.state.hero.hp.into()),
+        _ => Verdict::Never,
+    };
+    let best = set.within(Duration::from_secs(5)).best(judge).await;
+    tracing::info!(found = best.is_some(), text = %g.state.progress().summary, "a search for the temple's door");
+    let Some(best) = best else { return Ok(false) };
+    g.replay(best.log).await?;
+    Ok(true)
+}
+
 /// Has the Amulet from the stairs above, by copies that go down first, each to a Sanctum of its own ([`leads`](crate::guard::leads)), and see it
 /// through: teleport to the temple as an arch-lich, or get there on foot, and take it off the high priest. All or nothing, so the hero stands above
 /// till one of them did. Says whether it did.
@@ -718,7 +787,6 @@ pub async fn lead(g: &mut Game) -> Result<bool, Halt> {
 
 /// Whether it is in his temple, or by the wall of it.
 pub fn inside(s: &State) -> bool {
-    const FAR: u8 = 4;
     s.legs.sanctum.entered && target(s).is_some_and(|to| to.dist(s.hero.at) <= FAR)
 }
 

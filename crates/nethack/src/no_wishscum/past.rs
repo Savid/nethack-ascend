@@ -778,6 +778,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
     if below && sanctum::blink(g).await? {
         return Ok(true);
     }
+    if below && Box::pin(sanctum::unshut(g)).await? {
+        return Ok(true);
+    }
     if (below || climb::flees(&g.state)) && lift(g, 1).await? {
         return Ok(true);
     }
