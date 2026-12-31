@@ -1115,6 +1115,21 @@ fn a_life_asks_for_no_tengu_where_one_from_its_save_did_in_vain() {
     assert!(begins(&life, 100).is_grounded());
 }
 
+/// A hero that fell through the Castle's trap doors without the wand gives its life up, and one that has it does not.
+#[test]
+fn a_life_past_the_castles_wand_is_given_up() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Doom, 27);
+    assert!(!s.fell_past());
+    s.hero.place = Place::new(Branch::Gehennom, 1);
+    assert!(s.fell_past());
+    s.reached.insert(Goal::Wand);
+    assert!(!s.fell_past());
+}
+
 /// Each life has other dice for its copies, and they bring the Amulet more often than a hero that goes down by itself.
 #[test]
 fn lives_send_copies_down_to_the_sanctum_first_while_some_come_near() {

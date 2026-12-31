@@ -606,6 +606,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
             .then(|| "nothing takes it off the strip behind the Castle's moat".to_owned())
     };
     let shut_out = || after.held_out().then(|| HOLDS_OUT.to_owned());
+    let past = || after.fell_past().then(|| "it fell past the Castle's wand".to_owned());
     let unready = || Some(format!("it lacks {}", after.unready_for_ritual()?));
     after
         .dying()
@@ -617,6 +618,7 @@ pub fn ends(before: &State, after: &State, seated: bool, now: Duration) -> Optio
         .or_else(failed)
         .or_else(moated)
         .or_else(shut_out)
+        .or_else(past)
         .or_else(unready)
 }
 

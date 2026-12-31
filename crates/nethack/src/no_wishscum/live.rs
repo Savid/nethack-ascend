@@ -489,6 +489,8 @@ impl State {
             Branch::Mines if done && (place.level < MINED || fit) => On::Down,
             Branch::Mines if done => On::Camp,
             Branch::Sokoban => On::Back,
+            // With no save from before that.
+            Branch::Gehennom if self.fell_past() => On::Up,
             Branch::Doom if done => {
                 let mines = level.and_then(|l| l.way_into(Branch::Mines)).or_else(|| {
                     // Of two ways down one leads there, though nobody may know yet which.

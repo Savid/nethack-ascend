@@ -229,6 +229,13 @@ impl State {
         p.relics().amulet && self.behind_moat() && !self.fords() && !bodies() && !lifts() && !rises()
     }
 
+    /// Whether it fell through the Castle's trap doors without its wand. The stairs up from the Valley lead behind the moat (`do.c` `goto_level`,
+    /// `castle.lua`), where the towers are out of reach, so the way back is a save from before the fall: a Knight stood in the Valley for 178 seconds.
+    pub fn fell_past(&self) -> bool {
+        let lacks = !self.reached.contains(&Goal::Wand) && self.granter().is_none();
+        self.ruleset.finds_gear && self.in_gehennom() && lacks && !self.pack.relics().amulet
+    }
+
     /// Whether it stands at the Castle and has not had its wand.
     pub fn besieges(&self) -> bool {
         let wants = self.ruleset.finds_gear && !self.reached.contains(&Goal::Wand) && self.granter().is_none();

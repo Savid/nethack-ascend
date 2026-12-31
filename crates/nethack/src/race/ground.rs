@@ -733,7 +733,8 @@ fn chosen(run: &Run, ended: GameId) -> Option<Restore<State>> {
     let trip = line.found.trip;
     let fresh = |p: &Point<State>| !record.barren(&p.state) && !record.blunted(&p.state);
     let leads = |p: &Point<State>| {
-        fresh(p) && !record.hopeless(&p.state) && !record.stuck(&p.state) && !record.holds_out(&p.state)
+        let leads = !record.hopeless(&p.state) && !record.stuck(&p.state) && !record.holds_out(&p.state);
+        fresh(p) && leads && !p.state.fell_past()
     };
     let (id, p) = record
         .best(line, |id, p| trip::own(trip, id, p) && leads(p))
@@ -895,6 +896,12 @@ pub fn loses(run: &Run, state: &State) -> Option<String> {
         return None;
     }
     let record = Record::of(run);
+    if state.fell_past() {
+        let above = record
+            .ready()
+            .any(|(_, p)| !p.state.fell_past() && p.state.fit() && !record.hopeless(&p.state));
+        return (!above).then(|| "no save is from before it fell".to_owned());
+    }
     if state.held_out() {
         return (!record.outside(state)).then(|| "no save from before the Castle is as strong".to_owned());
     }
