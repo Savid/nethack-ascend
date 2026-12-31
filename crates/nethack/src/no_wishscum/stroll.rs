@@ -121,9 +121,9 @@ impl State {
         let hands = matches!(self.hero.form, None | Some(Form::Xorn | Form::Lich | Form::Vampire));
         let dazed = Conditions(Conditions::ASTRAY.0 | Conditions::SICK.0);
         let own = hands && !self.hero.polymorphed && !self.hero.is(dazed);
-        // In the temple the way out is another one, and Medusa's gaze is death to who meets it.
+        // In the temple the way out is another one, until its door is found. Medusa's gaze is death to who meets it.
         let gaze = climb::by_medusa(self) && !self.faces_medusa();
-        let apart = sanctum::inside(self) || gaze;
+        let apart = sanctum::inside(self) && stairs(self).is_none() || gaze;
         self.sturdy() && own && !apart && !self.view.engulfed && self.pack.relics().amulet
     }
 
