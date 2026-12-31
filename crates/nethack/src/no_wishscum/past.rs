@@ -1186,8 +1186,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
             g.play(Request::search(20)).await?;
             return Ok(true);
         }
-        // To tell of a map takes no turn: it goes on at once, or passes for one that is out of ideas.
-        if hidden(s) && !fiery {
+        // To tell of a map takes no turn: it goes on at once, or passes for one that is out of ideas. A lich walks the halls as its own body does.
+        let sees = !s.ruleset.own_body || s.burrows();
+        if hidden(s) && !fiery && sees {
             let went = prospect(g).await?;
             if hidden(&g.state) {
                 g.state.found.walled = Some(g.state.hero.place);
