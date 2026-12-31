@@ -814,16 +814,53 @@ const HASTE: i64 = 50;
 /// Makes it very fast for a while, by a wand of speed monster. Says whether it zapped.
 pub async fn quicken(g: &mut Game) -> Result<bool, Halt> {
     let s = &g.state;
-    let hands = s.hero.form.is_none_or(Form::hands) && !s.view.engulfed && s.view.prompt.is_none();
-    let wand = |i: &Item| i.kind == Kind::WAN_SPEED_MONSTER && i.spe > 0 && !i.name.contains("unpaid");
-    let due = s.found.hasted <= s.hero.turn && hands;
-    let Some(l) = s.pack.find(wand).filter(|_| due).and_then(|i| i.letter) else {
+    let Some(l) = s.quickener().filter(|_| s.found.hasted <= s.hero.turn) else {
         return Ok(false);
     };
-    let turn = s.hero.turn;
-    g.keys(format!("z{l}.")).await?;
-    // It is not asked again soon where nothing happened.
-    g.state.found.hasted = turn + HASTE;
+    speed(g, l).await?;
+    Ok(true)
+}
+
+async fn speed(g: &mut Game, wand: char) -> Result<(), Halt> {
+    // It is not asked again soon where nothing happened. What is left of the last zap counts on (`potion.c` `speed_up`).
+    let lasts = g.state.found.hasted.max(g.state.hero.turn) + HASTE;
+    g.keys(format!("z{wand}.")).await?;
+    g.state.found.hasted = lasts;
+    Ok(())
+}
+
+impl State {
+    /// The wand that makes it very fast, where it can zap that.
+    fn quickener(&self) -> Option<char> {
+        let hands = self.hero.form.map_or(!self.hero.polymorphed, Form::hands);
+        let shown = !self.view.engulfed && self.view.prompt.is_none();
+        let wand = self.pack.find(|i| i.quickens() && !i.name.contains("unpaid"));
+        wand.filter(|_| hands && shown).and_then(|i| i.letter)
+    }
+
+    /// Whether a zap of that wand pays with the Amulet, before it sets out over a level. In each turn it moves then for two thirds of a man's speed more,
+    /// or a third where it is fast by itself, whatever body it is in (`allmain.c` `u_calc_moveamt`): for one move that is some forty in 62 turns, or
+    /// twenty. On stairs that lead up it goes at once, and hurt with a foe beside it a move is dear.
+    pub fn hurries(&self) -> bool {
+        /// Less than the way over a level takes a fast one: what is left counts on.
+        const LEFT: i64 = 25;
+        let holds = self.ruleset.finds_gear && self.pack.relics().amulet;
+        let shod = self.pack.wearing(Kind::SPEED_BOOTS);
+        let leaves = self.level().is_some_and(|l| l.ups().contains(&self.hero.at));
+        let beset = self.pressed(1) && self.hero.below(40);
+        let due = self.found.hasted < self.hero.turn + LEFT;
+        holds && due && !shod && !leaves && !beset && self.quickener().is_some()
+    }
+}
+
+/// Makes it very fast for the way over the next level or two, with the Amulet. Says whether it zapped.
+pub async fn hurry(g: &mut Game) -> Result<bool, Halt> {
+    let s = &g.state;
+    let Some(l) = s.quickener().filter(|_| !g.copy && s.hurries()) else {
+        return Ok(false);
+    };
+    speed(g, l).await?;
+    tracing::info!(charges = g.state.pack.charges(Kind::WAN_SPEED_MONSTER), form = ?g.state.hero.form, foes = %g.state.about(), said = ?g.state.view.messages, text = %g.state.progress().summary, "very fast by its wand");
     Ok(true)
 }
 

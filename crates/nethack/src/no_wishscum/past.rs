@@ -1153,6 +1153,9 @@ pub async fn climb(g: &mut Game) -> Result<bool, Halt> {
         g.play(Request::search(turns)).await?;
         return Ok(true);
     }
+    if shape::hurry(g).await? {
+        return Ok(true);
+    }
     // From afar each copy has the whole way to the stairs before it, and a strong hero walks there first.
     if !g.state.sturdy() || g.state.level().and_then(Level::up) == Some(g.state.hero.at) {
         climb::peek(g).await?;
@@ -1373,6 +1376,9 @@ pub async fn planes(g: &mut Game) -> Result<bool, Halt> {
             }
             g.play(Request::search(2)).await?;
         }
+    }
+    if !portal && shape::hurry(g).await? {
+        return Ok(true);
     }
     let (turn, at) = (g.state.hero.turn, g.state.hero.at);
     let went = Box::pin(cross(g)).await;

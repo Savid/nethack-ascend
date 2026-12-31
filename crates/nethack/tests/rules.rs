@@ -3432,6 +3432,42 @@ fn a_helm_of_opposite_alignment_shuts_the_quest() {
     assert!(!s.spurned(), "with the Bell it is done with him");
 }
 
+/// Eleven of 28 heroes with the Amulet held a wand of speed monster, and none of them zapped it on the way up.
+#[test]
+fn a_hero_with_the_amulet_makes_itself_fast_before_each_way_over_a_level() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    (s.hero.hp, s.hero.hp_max, s.hero.turn) = (50, 50, 1000);
+    s.hero.form = Some(Form::Xorn);
+    let wand = Item {
+        letter: Some('a'),
+        spe: 2,
+        ..item(Kind::WAN_SPEED_MONSTER, 1, Bless::Uncursed)
+    };
+    s.pack.items = vec![wand];
+    assert!(!s.hurries(), "without the Amulet");
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(s.hurries());
+    let with = |change: fn(&mut State)| {
+        let mut s = s.clone();
+        change(&mut s);
+        s.hurries()
+    };
+    assert!(with(|s| s.found.hasted = 1010), "what is left counts on");
+    assert!(!with(|s| s.found.hasted = 1050), "it is fast for long yet");
+    assert!(!with(|s| s.pack.items[0].spe = 0), "an empty wand");
+    assert!(!with(|s| s.hero.form = Some(Form::Dragon)), "no hands");
+    let boots = |s: &mut State| {
+        s.pack.items.push(Item {
+            worn: Worn::ARMOR,
+            ..item(Kind::SPEED_BOOTS, 1, Bless::Uncursed)
+        });
+    };
+    assert!(!with(boots), "its boots do that");
+}
+
 /// A blow with iron makes two puddings of one. A Ranger who fought with a pick-axe had twenty of them about him.
 #[test]
 fn no_iron_strikes_a_pudding() {
