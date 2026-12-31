@@ -4938,6 +4938,29 @@ fn no_line_goes_back_for_a_potion_that_it_lost() {
     assert_eq!(ground::regrets(&above, &line), above.depth() >= line.depth());
 }
 
+/// A Barbarian laid his pick-axe down for the climb and took it up again 16 times on one level.
+#[test]
+fn no_pick_axe_is_taken_up_that_is_laid_down_again_at_once() {
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    s.hero.place = Place::new(Branch::Gehennom, 7);
+    s.pack.items.push(Item {
+        worn: Worn::LEFT_RING,
+        ..item(Kind::RIN_POLYMORPH_CONTROL, 1, Bless::Uncursed)
+    });
+    s.pack.items.push(item(Kind::WAN_POLYMORPH, 1, Bless::Uncursed));
+    let mail = Kind::named("plate mail").expect("a kind");
+    s.pack.items.push(item(mail, 1, Bless::Uncursed));
+    assert!(s.chooses() && s.too_heavy_with(0));
+    assert!(s.wants_name("a pick-axe"), "on its way down it digs");
+    s.pack.items.push(item(Kind::AMULET_OF_YENDOR, 1, Bless::Uncursed));
+    assert!(!s.wants_name("a pick-axe"));
+    s.pack.items.retain(|i| i.kind != mail);
+    assert!(s.wants_name("a pick-axe"), "light enough with it");
+}
+
 /// A Rogue and a Valkyrie went on as copies that had lost their speed boots on the Quest, at the price of any other piece of armor.
 #[test]
 fn speed_boots_that_are_gone_cost_a_copy_dear() {

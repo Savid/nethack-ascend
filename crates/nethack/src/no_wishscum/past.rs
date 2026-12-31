@@ -792,8 +792,7 @@ async fn lighten(g: &mut Game) -> Result<bool, Halt> {
     // Under a load that lets it take no step it does so whoever is near: a xan beside her kept a Valkyrie from it for 110 s.
     let still = !s.pressed(3) || s.hero.load >= Load::Overtaxed;
     let calm = still && !s.view.engulfed && s.view.prompt.is_none();
-    let flies = s.chooses() && s.in_gehennom() && (s.pack.holds(Kind::WAN_POLYMORPH) || s.morphs());
-    if calm && flies && s.pack.weight() > s.climbs_under() {
+    if calm && s.too_heavy_with(0) {
         // Its light armor it keeps: a copy that is too heavy with it as a tengu lays it down itself, and any other way leads up with it on.
         return loot::cast(g, false).await;
     }
