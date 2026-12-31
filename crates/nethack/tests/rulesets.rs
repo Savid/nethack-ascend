@@ -1432,7 +1432,6 @@ fn a_leap_with_the_bell_leaves_the_weapon_behind_before_the_helm() {
     }
 }
 
-<<<<<<< HEAD
 /// With teleport control NetHack asks where to, and a Wizard on his Quest gave no answer to seven charges of his wand.
 #[test]
 fn a_hero_on_its_quest_says_where_it_teleports_to() {
@@ -1465,8 +1464,6 @@ fn a_hero_on_its_quest_says_where_it_teleports_to() {
     }
 }
 
-||||||| 3ba1b834
-=======
 /// A hero in Gehennom with a jackal beside it in a passage, and with these things, lettered from `a`. Wands have four charges.
 fn barred(things: &[Kind], foe: &str) -> (Arc<Fake>, State) {
     let machine = Arc::new(Fake {
@@ -1540,7 +1537,6 @@ fn a_copy_that_walks_up_with_the_amulet_sends_off_who_bars_the_way() {
     }
 }
 
->>>>>>> 27f01e1b
 /// Those that a player reads in `#conduct` are kept, and no other. The game leaves out what a stricter one implies.
 #[test]
 fn the_game_says_which_conducts_are_kept() {
