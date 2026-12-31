@@ -243,6 +243,11 @@ impl Level {
         !self.sight.changed.contains(&(i as u16))
     }
 
+    /// Whether the hero itself never saw a square, whoever told of it.
+    pub(super) fn unseen(&self, i: usize) -> bool {
+        self.sight.cells[i] == Cell::UNSEEN
+    }
+
     /// The traps it saw, but for pits and holes, which heroes dig and drums make.
     pub(super) fn found(&self) -> impl Iterator<Item = &Trap> {
         let made = |k: TrapKind| matches!(k, TrapKind::Pit | TrapKind::SpikedPit | TrapKind::Hole);

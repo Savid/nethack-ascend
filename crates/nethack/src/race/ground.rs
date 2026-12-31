@@ -17,7 +17,7 @@ use crate::geom::{Branch, Place};
 use crate::kit::{Goal, Phase};
 use crate::no_wishscum::{self, ready::Part};
 use crate::race::trip;
-use crate::race::watch::Course;
+use crate::race::watch::{Course, WANDLESS};
 use crate::rules::{Archive, End, GameId, Kept, Line, Move, Origin, Piece, Point, PointId, Restore, Short, Stage};
 use crate::state::{Bless, Item, Relics, Sighting, State};
 
@@ -169,7 +169,8 @@ fn lack(line: &Line<State>) -> Option<&str> {
 /// dice mend that no more than the last ones did: in the two recorded games where two from one save had ended so for the second or third of these, all 18
 /// that followed did.
 fn comes_again(end: &End) -> bool {
-    const ENDS: [&str; 5] = [
+    const ENDS: [&str; 6] = [
+        WANDLESS,
         "shut in for good",
         "shut in a shop over a debt",
         "no way down from its level",

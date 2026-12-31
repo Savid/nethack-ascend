@@ -2865,6 +2865,86 @@ fn a_hero_with_the_amulet_flies_over_medusas_sea() {
     assert!(!wanes(&mut s, 40) && wanes(&mut s, 20));
 }
 
+/// A copy told of a wall in the corridor that leads to the Castle's last tower, where NetHack's own map has floor. The hero believed it, and no copy found a
+/// way there for ten minutes.
+#[test]
+fn no_copy_walls_up_a_corridor_of_the_castle() {
+    let maps = include_str!("../src/map/published.txt");
+    let drawn = maps.split("\n\n").find(|m| m.starts_with("= castle "));
+    let rows = drawn.expect("the Castle").lines().filter_map(|l| l.strip_prefix(':'));
+    let shut = Square::new(43, 16);
+    let mut land = Vec::new();
+    for (y, row) in (3..).zip(rows) {
+        for (x, c) in (9..).zip(row.chars()) {
+            // What is hidden looks like the wall that it is in.
+            let code = match c {
+                '}' => 38,
+                '|' | 'S' => 1,
+                '-' => 2,
+                '.' => 19,
+                _ => continue,
+            };
+            // He sees the moat, the walls and the bank.
+            if x < 40 && Square::new(x, y) != shut {
+                land.push(format!("[{},{code}]", Square::new(x, y).cell()));
+            }
+        }
+    }
+    let hero = r#"{"x":10,"y":11,"dn":0,"dl":27,"dep":27}"#;
+    let read = |s: &mut State, turn, land: &str| {
+        s.read(Answer {
+            outcome: Outcome::Done,
+            view: View::default(),
+            rows: vec![view(turn, &format!(r#""hero":{hero},"land":[{land}]"#))],
+        });
+    };
+    let mut s = State {
+        ruleset: &NO_WISHSCUM,
+        ..State::default()
+    };
+    read(&mut s, 5, &land.join(","));
+    assert_eq!(s.dungeon.special("castle"), Some(s.hero.place));
+    let there = |s: &State| s.level().expect("the Castle").terrain(shut);
+    assert_eq!(there(&s), Terrain::Floor, "by the map");
+    let mut copy = s.clone();
+    let wall = Square::new(43, 17);
+    read(&mut copy, 6, &format!("[{},1],[{},2]", shut.cell(), wall.cell()));
+    assert_eq!(there(&copy), Terrain::Wall, "it saw one itself");
+    Arc::make_mut(&mut s.dungeon).hear(&copy.dungeon);
+    assert_eq!(there(&s), Terrain::Floor, "and he goes by the map");
+    let level = s.level().expect("the Castle");
+    assert_eq!(level.terrain(wall), Terrain::Wall, "a true one");
+}
+
+/// Taken while blind the Castle's wand is another thing by its number once the hero sees it, and has its letter still.
+#[test]
+fn the_castles_wand_is_known_again_by_its_letter() {
+    let unknown = Kind::unknown(Class::Wand);
+    let holds = |id, letter| {
+        let mut s = State::default();
+        s.pack.items.push(Item {
+            id,
+            letter: Some(letter),
+            ..item(unknown, 1, Bless::Uncursed)
+        });
+        s
+    };
+    let next = |before: &State, id, letter| {
+        let mut s = holds(id, letter);
+        s.found = before.found.clone();
+        s.keeps_wand(before);
+        s
+    };
+    let mut blind = holds(96, 'G');
+    blind.found.bridge.wand = Some(96);
+    blind.keeps_wand(&State::default());
+    let sees = next(&blind, 97, 'G');
+    assert_eq!(sees.granter().map(|i| i.id), Some(97));
+    let other = next(&blind, 98, 'H');
+    assert!(other.granter().is_none(), "another letter");
+    assert!(next(&other, 99, 'G').granter().is_none(), "one that came later");
+}
+
 /// A cursed bag lost a Knight's potions of gain level, and all he went back to were saves without them.
 #[test]
 fn a_seat_goes_back_to_where_it_had_its_potions() {

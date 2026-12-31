@@ -360,8 +360,12 @@ impl Course {
     }
 }
 
+/// How a life ends for which nothing is left of the Castle's wand.
+pub const WANDLESS: &str = "the Castle's wand is gone from its chest";
+
 /// Takes in a turn that came out as `after`: the moment to keep, if it is one.
 pub fn note(before: &State, after: &mut State, now: Duration) -> Option<Offer> {
+    after.keeps_wand(before);
     let rank = after.rank();
     if rank > after.course.best {
         after.course.best = rank;
@@ -751,6 +755,10 @@ impl State {
     /// Why the hero is as good as dead: what ends it has no cure at hand, or nothing it can do passes a turn alive.
     pub fn past_saving(&self) -> Option<String> {
         const BALKED: u8 = 2;
+        // In a save from before its chest was opened it is in there still.
+        if self.found.bridge.robbed && !self.reached.contains(&Goal::Wand) {
+            return Some(WANDLESS.to_owned());
+        }
         let h = &self.hero;
         let holds = |kinds: &[Kind]| self.pack.all().any(|i| kinds.contains(&i.kind));
         // A trap that throws it out of Gehennom leaves it all of the way there to go again. One that had yet to fetch the Bell is there on its

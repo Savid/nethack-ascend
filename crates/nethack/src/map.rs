@@ -1479,7 +1479,10 @@ impl Level {
             // Floor that nobody has seen is drawn blank, as rock is, once a mark on it is taken back. In Vlad's Tower a Monk saw no way
             // on past such a square, and two lines were given up there.
             let blank = self.cells[i].terrain() == Terrain::Rock && told.is_some_and(|t| !Cell::drawn(Some(t)).solid());
-            if self.saw(i) && !blank {
+            // A copy tells of a wall now and then where the map has floor, by something that was drawn there for a moment. One such square shut a corridor of the
+            // Castle that is one wide, and a Ranger's copies stood before it for ten minutes. What the hero saw itself stays.
+            let walled = told == Some(Terrain::Floor) && self.cells[i].terrain() == Terrain::Wall && self.unseen(i);
+            if self.saw(i) && !blank && !walled {
                 // It passes for wall or rock until it is found. And what a copy broke through is no hidden way: a Caveman searched for a door in
                 // the outer wall of Asmodeus' lair, where there is none.
                 let secret = matches!(self.cells[i].terrain(), Terrain::SecretDoor | Terrain::SecretCorridor);

@@ -44,9 +44,18 @@ pub struct Bridge {
     casts: u8,
     /// The wand out of its chest.
     pub wand: Option<u32>,
+    /// Its letter in the pack.
+    #[serde(default)]
+    pub letter: Option<char>,
     /// What other wands lay with it, of which one may be the Castle's in its place.
     #[serde(default)]
     pub others: Vec<u32>,
+    /// Whether this copy has worked at its chest, which it found shut or full.
+    #[serde(skip)]
+    pub pried: bool,
+    /// Its chest was found open and empty, and nothing else in that tower holds the wand.
+    #[serde(default)]
+    pub robbed: bool,
     /// It has gone back for that wand once, with one in its pack that was none.
     #[serde(default)]
     pub missed: bool,
@@ -156,6 +165,21 @@ impl State {
     /// The wand of wishing out of the Castle's chest, and no other.
     pub fn granter(&self) -> Option<&Item> {
         self.pack.find(|i| self.found.bridge.wand == Some(i.id))
+    }
+
+    /// Knows the Castle's wand again by its letter where that has another number from one call to the next. A Wizard had taken hers while blind, and it was
+    /// a new thing once she saw it: she stormed the tower for 230 s with it in her pack.
+    pub fn keeps_wand(&mut self, before: &State) {
+        let Some(id) = self.found.bridge.wand else { return };
+        let old = self.pack.items.iter().find(|i| i.id == id);
+        let may = |i: &&Item| i.kind.class() == Class::Wand && (i.kind == Kind::WAN_WISHING || i.kind.is_unknown());
+        let new = |i: &&Item| before.pack.items.iter().all(|b| b.id != i.id);
+        let same = |i: &&Item| i.letter.is_some() && i.letter == self.found.bridge.letter;
+        let now = old.or_else(|| self.pack.items.iter().find(|i| same(i) && may(i) && new(i)));
+        let now = now.map(|i| (i.id, i.letter));
+        // One that is gone is not whatever has its letter later.
+        self.found.bridge.letter = now.and_then(|n| n.1);
+        self.found.bridge.wand = now.map_or(Some(id), |n| Some(n.0));
     }
 
     /// Whether what it took for the Castle's wand is known to be another. A Barbarian zapped one of secret door detection empty for his wishes, and asked
@@ -735,6 +759,7 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
         let (from, tower) = (from.clone(), towers[i % towers.len()]);
         Box::pin(async move {
             c.copy = true;
+            c.state.found.bridge.pried = false;
             // Each has dice of its own, for a turn in ten letters. With the same for every fourth copy each tower had one game of a set of 32, played
             // three times over: all but one of 40 heroes had the wand by a copy that runs.
             shifted(c, i).await?;
@@ -767,9 +792,11 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     // What one of them found counts for all, whatever became of it.
     let (mut empty, mut broke, mut tune) = (Vec::new(), Vec::new(), before.found.bridge.tune);
     let (mut won, mut ends) = (Vec::new(), BTreeMap::<_, [usize; 2]>::new());
+    let mut robbed = false;
     let judge = |t: &Tried<(usize, Option<Moment>)>| {
         empty.extend(t.state.found.bridge.empty.iter().copied());
         tune = tune.or(t.state.found.bridge.tune);
+        robbed |= t.state.found.bridge.robbed;
         let has = t.state.granter().is_some();
         let above = !t.state.on_level(before.hero.place);
         let part = if above { "above" } else { castle.part(t.state.hero.at) };
@@ -800,6 +827,12 @@ async fn enter(g: &mut Game, castle: Castle) -> Result<(), Halt> {
     tracing::debug!(?empty, "towers");
     g.state.found.bridge.empty.clone_from(&empty);
     g.state.found.bridge.tune = tune;
+    // The next life takes it from a save in which it lies in there still.
+    if robbed && won.is_empty() {
+        g.state.found.bridge.robbed = true;
+        tracing::info!(text = %g.state.progress().summary, "the Castle's wand is gone from its chest");
+        return Ok(());
+    }
     let Some(best) = best else {
         g.state.found.bridge.vain.extend(broke);
         return stretch(g).await;
@@ -1428,12 +1461,98 @@ async fn finish(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
     }
 }
 
+/// What pries a lock open and does not bash it (`obj.h` `is_blade`).
+const SHARP: [&str; 9] = [
+    "sword", "katana", "tsurugi", "axe", "saber", "scimitar", "dagger", "knife", "athame",
+];
+
+/// Whether a kick may open the chest that a look underfoot tells of: it is not known to be open, and lies there alone. A kick goes to what lies on top
+/// (`dokick.c` `kick_object`), and the wand that lay there flew to the far wall of the tower: a Valkyrie stood on its open chest for 553 s.
+fn kicks_open(here: &str) -> bool {
+    let shut = |l: &str| l.contains("chest") && !["empty", "broken", "unlocked"].iter().any(|w| l.contains(w));
+    !here.contains("hings that are here") && !here.contains("objects here") && here.lines().any(shut)
+}
+
+/// Whether a look or a word tells that the chest underfoot is empty.
+fn emptied(s: &State) -> bool {
+    let lists = |l: &str| l.contains("empty") && l.contains("chest");
+    s.view.here.as_deref().is_some_and(|h| h.lines().any(lists)) || s.view.messages.iter().any(|m| lists(m))
+}
+
+/// Goes to what else lies in the tower of the chest at `from`, for a wand among it. Says whether it stands over one, or `None` where it could not see to
+/// all of that.
+async fn sweep(g: &mut Game, from: Square) -> Result<Option<bool>, Halt> {
+    let Some(castle) = g.state.castle().filter(|_| !g.state.hero.is(Conditions::BLIND)) else {
+        return Ok(None);
+    };
+    let s = &g.state;
+    let within = |q: &Square| {
+        let floor = s.level().is_some_and(|l| l.terrain(*q) == Terrain::Floor);
+        *q != from && q.x.abs_diff(from.x) <= 4 && q.y.abs_diff(from.y) <= 1 && floor
+    };
+    let lying = s.found.things.keys().map(|cell| Square::of_cell(usize::from(*cell)));
+    let mut all: Vec<Square> = lying.filter(within).collect();
+    all.sort_by_key(|q| q.dist(from));
+    // Who stands about may stand on it.
+    let mut whole = s.foes_in(4).next().is_none();
+    for q in all {
+        match rush(g, castle, q).await {
+            Err(Halt::Stopped(_) | Halt::Refused(_)) => {}
+            went => went?,
+        }
+        if g.state.hero.at != q {
+            whole = false;
+            continue;
+        }
+        g.keys(":").await?;
+        if g.state.here(" wand") {
+            return Ok(Some(true));
+        }
+    }
+    Ok(whole.then_some(false))
+}
+
+/// Takes up the wands underfoot, or tips the chest there over, and answers what that asks. Says whether the chest gave up what it held.
+async fn takes(g: &mut Game, lies: bool) -> Result<bool, Halt> {
+    if lies {
+        make_room(g).await?;
+    }
+    let mut tipped = false;
+    // Tipped over it gives up what it holds to one whose hands are not free too.
+    g.keys(if lies { "," } else { r"#tip\r" }).await?;
+    for _ in 0..8 {
+        let asked = g.state.view.prompt.clone().unwrap_or_default();
+        let menu: Vec<(char, String)> = g
+            .state
+            .view
+            .menu()
+            .into_iter()
+            .map(|(k, n)| (k, n.to_owned()))
+            .collect();
+        let out = menu.iter().find(|(_, n)| n.contains("on the floor"));
+        let kept = |n: &str| n.contains(" wand") || n.contains(" potion");
+        let wand: String = menu.iter().filter(|(_, n)| kept(n)).map(|(k, _)| *k).collect();
+        let keys = match out {
+            // That is all it asks, and one key more is a step off the chest: a hero with a bag in its pack took that step each time.
+            Some((k, _)) => k.to_string(),
+            None if !wand.is_empty() => format!(r"{wand}\r"),
+            _ if !menu.is_empty() => r"A\r".to_owned(),
+            _ if asked.contains("tip it") => "y".to_owned(),
+            _ if asked.is_empty() => break,
+            _ => r"\e".to_owned(),
+        };
+        tipped |= out.is_some();
+        g.keys(keys).await?;
+    }
+    Ok(tipped)
+}
+
 /// Forces the chest underfoot and takes the wand out of it, or off the floor where the chest broke. Its look is new to the hero,
 /// but there is no other in there.
 async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
     let held = |s: &State| -> Vec<u32> { s.pack.items.iter().map(|i| i.id).collect() };
     let mut had = held(&g.state);
-    let (mut tipped, mut cleared, mut strays, mut kicked) = (false, false, Vec::new(), false);
+    let (mut tipped, mut cleared, mut strays, mut kicked, mut zapped) = (false, false, Vec::new(), false, false);
     let place = g.state.hero.at;
     for n in 0..6 {
         if fights {
@@ -1472,35 +1591,8 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
             }
             return Ok(());
         }
-        if lies {
-            make_room(g).await?;
-        }
-        // Tipped over it gives up what it holds to one whose hands are not free too.
-        g.keys(if lies { "," } else { r"#tip\r" }).await?;
-        for _ in 0..8 {
-            let asked = g.state.view.prompt.clone().unwrap_or_default();
-            let menu: Vec<(char, String)> = g
-                .state
-                .view
-                .menu()
-                .into_iter()
-                .map(|(k, n)| (k, n.to_owned()))
-                .collect();
-            let out = menu.iter().find(|(_, n)| n.contains("on the floor"));
-            let kept = |n: &str| n.contains(" wand") || n.contains(" potion");
-            let wand: String = menu.iter().filter(|(_, n)| kept(n)).map(|(k, _)| *k).collect();
-            let keys = match out {
-                // That is all it asks, and one key more is a step off the chest: a hero with a bag in its pack took that step each time.
-                Some((k, _)) => k.to_string(),
-                None if !wand.is_empty() => format!(r"{wand}\r"),
-                _ if !menu.is_empty() => r"A\r".to_owned(),
-                _ if asked.contains("tip it") => "y".to_owned(),
-                _ if asked.is_empty() => break,
-                _ => r"\e".to_owned(),
-            };
-            tipped |= out.is_some();
-            g.keys(keys).await?;
-        }
+        let here = g.state.view.here.clone().unwrap_or_default();
+        tipped |= takes(g, lies).await?;
         // Nobody knows a wand of wishing by its look, and one that it knows for another kind is none.
         let may = |i: &Item| i.kind == Kind::WAN_WISHING || i.kind.is_unknown();
         let new = |i: &&Item| i.kind.class() == Class::Wand && may(i) && !had.contains(&i.id);
@@ -1509,27 +1601,60 @@ async fn unlock(g: &mut Game, tower: usize, fights: bool) -> Result<(), Halt> {
             (cleared, strays, had) = (true, wands, held(&g.state));
             continue;
         }
-        // It was driven off with the wand out of the chest and on the floor.
-        if g.state.view.messages.iter().any(|m| m.contains("chest is empty")) {
-            wands.append(&mut strays);
-        }
-        if let Some((wand, others)) = wands.split_first() {
+        // It was driven off with the wand out of the chest, on the floor there or some squares on.
+        if !lies && wands.is_empty() && emptied(&g.state) {
+            let found = sweep(g, place).await?;
+            if found == Some(true) {
+                takes(g, true).await?;
+                wands = g.state.pack.items.iter().filter(new).map(|i| i.id).collect();
+            }
+            tracing::info!(copy = g.copy, ?found, ?wands, ?strays, at = ?g.state.hero.at, said = ?g.state.view.messages, "its chest is empty");
             let bridge = &mut g.state.found.bridge;
+            // Of what lay beside the chest it has tried each once.
+            if !bridge.missed {
+                wands.append(&mut strays);
+            }
+            if wands.is_empty() {
+                bridge.robbed = found == Some(false) && !bridge.pried;
+                return Ok(());
+            }
+        }
+        g.state.found.bridge.pried = true;
+        if let Some((wand, others)) = wands.split_first() {
+            let letter = g.state.pack.items.iter().find(|i| i.id == *wand).and_then(|i| i.letter);
+            let bridge = &mut g.state.found.bridge;
+            bridge.letter = letter;
             (bridge.wand, bridge.others) = (Some(*wand), [others, &strays[..]].concat());
             return Ok(());
         }
         if lies {
             continue;
         }
+        // A wand opens it and harms nothing in there, and so does a blade (`lock.c`).
+        let opens = |i: &Item| i.kind == Kind::WAN_OPENING && i.spe > 0;
+        if let Some(l) = g.state.pack.find(opens).and_then(|i| i.letter).filter(|_| !zapped) {
+            zapped = true;
+            g.keys(format!("z{l}>")).await?;
+            continue;
+        }
         // Whoever strikes it breaks off the forcing before that has begun (`allmain.c` `stop_occupation`), and a pick-axe forces one lock in seventeen
         // turns at best. Nothing breaks off a kick, and one in five opens it: a Ranger stood on the chest for 35 turns with two soldiers beside her,
-        // in six sets of copies, and none of them had it open.
-        kicked = !kicked && g.state.hero.load <= Load::Burdened && tower::kick(g, place).await?;
+        // in six sets of copies, and none of them had it open. But each kick breaks a wand of glass or crystal in there two times in three (`dokick.c`
+        // `container_impact_dmg`), and what is blunt smashes one chest in three: it kicks after a try with a blade, if it has one.
+        let role = g.state.hero.role;
+        let arm = |i: &Item| i.kind.class() == Class::Weapon && blade(role, i.kind) > 0;
+        let edged = |i: &Item| arm(i) && !i.kind.digs() && SHARP.iter().any(|w| i.kind.info().name.contains(w));
+        let pries = n == 0 && g.state.pack.all().any(|i| edged(i) && !i.cursed());
+        kicked = !kicked
+            && !pries
+            && kicks_open(&here)
+            && g.state.hero.load <= Load::Burdened
+            && tower::kick(g, place).await?;
         if kicked {
             continue;
         }
         // A lock gives way to a weapon alone, or to a pick-axe: a Monk stood on the chest for a hundred turns with bare hands.
-        let fit = |i: &Item| i.kind.class() == Class::Weapon && blade(g.state.hero.role, i.kind) > 0 || i.kind.digs();
+        let fit = |i: &Item| edged(i) || !pries && (arm(i) || i.kind.digs());
         if !g.state.pack.wielded().is_some_and(fit)
             && let Some(l) = g.state.pack.find(|i| fit(i) && !i.cursed()).and_then(|i| i.letter)
         {
@@ -1567,6 +1692,22 @@ mod tests {
             for bank in [(4, 8), (1, 8), (0, 6), (4, 10), (-1, 2)] {
                 assert!(!c.holds(c.at(bank)), "{bank:?} of {c:?}");
             }
+        }
+    }
+
+    /// A kick at the open chest sent the wand that lay on it to the tower's far wall.
+    #[test]
+    fn a_chest_is_kicked_only_while_it_is_shut_and_alone() {
+        for here in ["You see here a chest.", "You see here a locked chest."] {
+            assert!(kicks_open(here), "{here}");
+        }
+        for here in [
+            "Things that are here:\na balsa wand\na chest",
+            "You see here an empty broken chest.",
+            "You see here an unlocked chest.",
+            "You see here a balsa wand.",
+        ] {
+            assert!(!kicks_open(here), "{here}");
         }
     }
 
