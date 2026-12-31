@@ -3042,6 +3042,7 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
         let more = spare && wands.clone().count() > 1;
         wands.find(|i| more && i.spe == 0 && s.refilled(i) < 2)?.letter
     };
+    let body = body.or_else(|| s.fledges().filter(|_| calm));
     let body = body.or_else(|| second().filter(|_| calm));
     match body.or_else(dig).filter(|_| !bound) {
         Some(wand) => charge(g, wand).await,
@@ -3050,6 +3051,23 @@ pub async fn refill(g: &mut Game) -> Result<(), Halt> {
 }
 
 impl State {
+    /// The empty wand of teleportation that a scroll goes on once it has the Book. An arch-lich zaps itself with that in the Sanctum, where nobody else
+    /// teleports, and comes to the temple (`teleport.c` `noteleport_level`). 19 heroes of 91 had five charges or more at the ritual, and the Amulet 5
+    /// seconds after it in the middle; 54 had none, and took 50, and 376 on the average. A wand keeps its charges where fire, water and curses take the scrolls: a Wizard with
+    /// three such wands and three blessed scrolls had none of these left 80 seconds later.
+    fn fledges(&self) -> Option<char> {
+        const HOPS: Kind = Kind::WAN_TELEPORTATION;
+        let relics = self.pack.relics();
+        let there = self.invoked() || self.dungeon.vibrating() == Some(self.hero.place);
+        // The last scroll is for its bodies till it stands above the Sanctum with two of them left: with none or one 16 heroes took 307 seconds from there,
+        // and with more than two no less than with two.
+        let spare = self.fills() > 1 || there && self.pack.charges(Kind::WAN_POLYMORPH) > 1;
+        let due = relics.book && !relics.amulet && self.has_say() && self.fills_wands() && spare;
+        let few = if self.fills() > 1 { 2 } else { 0 };
+        self.takes_charge(HOPS, few)
+            .filter(|_| due && self.pack.charges(HOPS) <= few as u32)
+    }
+
     /// Whether no door bars a worm's way to Vlad's throne, where he sits till he sees it. A Rogue, a Samurai and a Barbarian gave their
     /// last bodies for a worm that lay by the ladder with a shut door before it.
     fn worms_in(&self) -> bool {
