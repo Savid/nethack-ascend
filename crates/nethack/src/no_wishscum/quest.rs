@@ -1253,7 +1253,10 @@ async fn pursue(
             Ok(left) => return Ok(left),
             // The wand shows all that is hidden within eight squares in sight, where a turn's search finds one door in seven beside it.
             Err(Halt::Stopped(Stop::NoWay(_)))
-                if i % 3 == 0 && n % 2 == 0 && c.state.walled_off() && c.state.pack.find(shows).is_some() =>
+                if i.is_multiple_of(3)
+                    && n.is_multiple_of(2)
+                    && c.state.walled_off()
+                    && c.state.pack.find(shows).is_some() =>
             {
                 reveal(c).await?;
             }
